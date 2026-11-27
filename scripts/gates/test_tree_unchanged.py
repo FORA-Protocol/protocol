@@ -15,14 +15,12 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ratchet_harness import ProcessTestCase
-from script_harness import ToolRepo
+from script_harness import ToolTestCase
 
 if TYPE_CHECKING:
     import subprocess
 
 SCRIPT = Path(__file__).resolve().parents[1] / "check-tree-unchanged.sh"
-TOOLS = ("bash", "cat", "comm", "dirname", "git", "go", "sh", "sort", "xargs")
 CHANGED = "changed the working tree"
 
 # A Go test that rewrites its committed corpus before it compares, through an API
@@ -47,18 +45,20 @@ func TestRewritesItsCorpus(t *testing.T) {
 """
 
 
-class TreeUnchangedTest(ProcessTestCase):
+class TreeUnchangedTest(ToolTestCase):
+    TOOLS = ("bash", "cat", "comm", "dirname", "git", "sh", "sort", "xargs")
+
     def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = ToolRepo(Path(tmp), TOOLS)
+        super().setUp()
         shutil.copy2(SCRIPT, self.repo.root / "scripts" / "check-tree-unchanged.sh")
         self.repo.write(".gitignore", "__pycache__/\nbin/\n*.got\n")
         self.repo.write("tracked.txt", "committed\n")
         self.repo.commit("base")
 
-    def run_script(self, *command: str) -> subprocess.CompletedProcess[str]:
-        return self.repo.run_tool("bash", "scripts/check-tree-unchanged.sh", *command)
+    def run_script(
+        self, *command: str, env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        return self.repo.run_tool("bash", "scripts/check-tree-unchanged.sh", *command, env=env)
 
     def test_a_command_that_changes_nothing_passes_with_its_own_status(self) -> None:
         self.assert_exit(self.run_script("sh", "-c", "true"), 0)
@@ -89,16 +89,13 @@ class TreeUnchangedTest(ProcessTestCase):
         self.repo.write("testdata/c.json", '{"committed": true}\n')
         self.repo.write("p_test.go", REWRITING_TEST)
         self.repo.commit("a test that rewrites its corpus")
+        self.repo.link("go")
         cache = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, cache)
-        proc = self.repo.run_command(
-            ["bash", "scripts/check-tree-unchanged.sh", "go", "test", "./..."],
-            env={
-                "PATH": str(self.repo.bin),
-                "HOME": str(cache),
-                "GOCACHE": str(cache / "build"),
-                "GOPATH": str(cache / "path"),
-                "GOTOOLCHAIN": "local",
-            },
-        )
+        go_env = {
+            "HOME": str(cache),
+            "GOCACHE": str(cache / "build"),
+            "GOPATH": str(cache / "path"),
+        }
+        proc = self.run_script("go", "test", "./...", env={**go_env, "GOTOOLCHAIN": "local"})
         self.assert_exit(proc, 1, CHANGED, " M testdata/c.json")

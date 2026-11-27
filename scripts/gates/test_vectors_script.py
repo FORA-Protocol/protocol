@@ -14,21 +14,17 @@ from __future__ import annotations
 import json
 import shutil
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ratchet_harness import ProcessTestCase
-from script_harness import ToolRepo
+from script_harness import ToolTestCase
 
 if TYPE_CHECKING:
     import subprocess
 
 SCRIPT = Path(__file__).resolve().parents[1] / "vectors.sh"
 CORPORA = ("sdk/go/a/testdata/a-vectors.json", "sdk/go/b/testdata/b-vectors.json")
-TOOLS = ("bash", "cat", "dirname", "find", "rm")
-
 # The commands vectors.sh runs, in order: corpusgen, the run that writes the .got
 # files, and the last run, which adds the conformance tests.
 CALLS = [
@@ -61,11 +57,11 @@ for path in step["gots"]:
 sys.exit(step["exit"])"""
 
 
-class VectorsScriptTest(ProcessTestCase):
+class VectorsScriptTest(ToolTestCase):
+    TOOLS = ("bash", "cat", "dirname", "find", "rm")
+
     def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = ToolRepo(Path(tmp), TOOLS)
+        super().setUp()
         self.root = self.repo.root
         shutil.copy2(SCRIPT, self.root / "scripts" / "vectors.sh")
         for path in CORPORA:

@@ -14,14 +14,11 @@ Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 from __future__ import annotations
 
 import json
-import shutil
-import tempfile
 import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ratchet_harness import ProcessTestCase
-from script_harness import ToolRepo
+from script_harness import ToolRepo, ToolTestCase
 
 if TYPE_CHECKING:
     import subprocess
@@ -65,11 +62,11 @@ class ScriptRepo(ToolRepo):
         return self.run_tool("bash", f"scripts/gates/{script}", *args)
 
 
-class ScriptTestCase(ProcessTestCase):
-    def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = ScriptRepo(Path(tmp))
+class ScriptTestCase(ToolTestCase):
+    repo: ScriptRepo
+
+    def make_repo(self, root: Path) -> ScriptRepo:
+        return ScriptRepo(root)
 
 
 class GoToolsTest(ScriptTestCase):
