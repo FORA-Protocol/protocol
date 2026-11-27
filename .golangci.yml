@@ -18,15 +18,17 @@ version: "2"
 # depguard is not enabled. The SDK's import boundaries are held by its guard
 # tests (sdk/go/helpers/io_leaf_guard_test.go and the connect-free guards of
 # helpers and core). forbidigo refuses, in the Go SDK's tests and in
-# sdk/go/internal/vectorio/vectorio.go, the identifiers through which a test
-# could read a switch: os.Getenv, os.LookupEnv, os.Environ, os.ExpandEnv,
-# os.Args, syscall.Getenv, anything in flag, testing.Short and testing.Verbose
-# (ADR-002 rule 7: nothing a test reads chooses between comparing and writing).
-# With analyze-types it resolves an identifier to its package, so a renamed
-# import or a function value is refused too. Other shapes of a switch are left to
-# review. That no test writes a committed file is a behavior, checked by
-# scripts/check-tree-unchanged.sh around the Go tests, not a list of names here.
-# The exclusion rule below scopes forbidigo to those files. No rule denies a JCS library: the SDK is where JSON
+# sdk/go/internal/vectorio/vectorio.go, the identifiers its pattern below names,
+# through which a test can read a switch (ADR-002 rule 7: nothing a test reads
+# chooses between comparing and writing); scripts/gates/test_forbidigo_rule.py
+# plants a read of each. With analyze-types it resolves an identifier to its
+# package, so a renamed import or a function value is refused too. Other shapes
+# of a switch are left to review. That the tests leave no committed file changed
+# is a behavior, checked by scripts/check-tree-unchanged.sh around the Go tests,
+# not a list of names here. The exclusion rule below scopes forbidigo to those
+# files.
+#
+# No rule denies a JCS library: the SDK is where JSON
 # canonicalization belongs, and github.com/gowebpki/jcs is the vetted one that
 # sdk/go/internal/canonicalsign, sdk/go/helpers/regschema.go and two corpus
 # emitters import. The wall clock is not banned: a config's nil clock means
