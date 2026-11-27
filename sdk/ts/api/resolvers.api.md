@@ -9,19 +9,19 @@ import { ValidateFunction } from 'ajv/dist/2020.js';
 import { z } from 'zod';
 
 // @public
-export function activeEd25519Key(directory: WBAFile_2, now: number, maxScan?: number): Uint8Array | null;
+export function activeEd25519Key(directory: WBAFile, now: number, maxScan?: number): Uint8Array | null;
 
 // @public
-export function activeEd25519KeyScreened(directory: WBAFile_2, now: number, revoked: (thumbprint: string) => boolean, maxScan?: number): Promise<Uint8Array | null>;
+export function activeEd25519KeyScreened(directory: WBAFile, now: number, revoked: (thumbprint: string) => boolean, maxScan?: number): Promise<Uint8Array | null>;
 
 // @public
-export function activeEd25519KeyWithExpiry(directory: WBAFile_2, now: number, maxScan?: number): {
+export function activeEd25519KeyWithExpiry(directory: WBAFile, now: number, maxScan?: number): {
     key: Uint8Array;
     notAfter: number;
 } | null;
 
 // @public
-export function activeEd25519KeyWithExpiryScreened(directory: WBAFile_2, now: number, revoked: (thumbprint: string) => boolean, maxScan?: number): Promise<{
+export function activeEd25519KeyWithExpiryScreened(directory: WBAFile, now: number, revoked: (thumbprint: string) => boolean, maxScan?: number): Promise<{
     key: Uint8Array;
     notAfter: number;
 } | null>;
@@ -124,6 +124,17 @@ export class ExchangeNotPermitted extends ResolverError {
 }
 
 // @public
+export interface FetchBodyReader {
+    // (undocumented)
+    cancel(reason?: unknown): Promise<void>;
+    // (undocumented)
+    read(): Promise<{
+        done: boolean;
+        value?: Uint8Array | undefined;
+    }>;
+}
+
+// @public
 export interface FetchInit {
     // (undocumented)
     redirect?: "follow" | "manual";
@@ -222,7 +233,7 @@ export class NoEndpoint extends ResolverError {
 }
 
 // @public
-export type OfferDirectoryFetch = (domain: string) => Promise<WBAFile_3 | undefined>;
+export type OfferDirectoryFetch = (domain: string) => Promise<WBAFile | undefined>;
 
 // @public
 export type ReadDocumentOptions = Omit<documents.ReadDocumentOptions, "fetch"> & {

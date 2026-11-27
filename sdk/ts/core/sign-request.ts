@@ -40,10 +40,13 @@ import {
 	WebBotAuthError,
 } from "./wba.ts";
 
+// A parsed signature, which coverEarlier takes.
+export type { ParsedSignature } from "./multisig-parse.ts";
 // The profile's public names that are defined in core/wba.ts, re-exported from this
 // published module so a caller importing the signer reaches them.
 export {
 	acceptSignature,
+	type CoveredComponent,
 	checkHttpsOrigin,
 	MAX_SIGNATURE_LIFETIME,
 	WebBotAuthError,

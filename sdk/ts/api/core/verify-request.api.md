@@ -7,11 +7,43 @@
 // @public
 export function acceptSignature(entitlement: boolean): string;
 
+// @public
+export type Checked<T> = {
+    ok: true;
+    value: T;
+} | {
+    ok: false;
+    refusal: Refusal;
+};
+
 // @public (undocumented)
 export function ed25519Verify(pub: Uint8Array<ArrayBuffer>, sig: Uint8Array<ArrayBuffer>, message: Uint8Array<ArrayBuffer>): Promise<boolean>;
 
 // @public
 export const ENTITLEMENT_COVERED = "x-entitlement-token";
+
+// @public
+export interface ParsedSignature {
+    // (undocumented)
+    alg?: string;
+    // (undocumented)
+    covered: CoveredComponent[];
+    // (undocumented)
+    created?: number;
+    // (undocumented)
+    expires?: number;
+    // (undocumented)
+    keyid: string;
+    // (undocumented)
+    label: string;
+    // (undocumented)
+    nonce?: string;
+    // (undocumented)
+    rawInner: string;
+    signature: Uint8Array<ArrayBuffer>;
+    // (undocumented)
+    tag?: string;
+}
 
 // @public
 export function readHeader(headers: Record<string, string | undefined>, name: string): string | undefined;

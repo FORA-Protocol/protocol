@@ -61,6 +61,11 @@ export function signingTransportFor<R>(keyPair: CryptoKeyPair, directory: string
 export function verifyDirectoryResponse(authority: string, headers: ResponseHeaders, body: Uint8Array<ArrayBuffer>, keys: readonly Uint8Array<ArrayBuffer>[], now: number, opts?: VerifyDirectoryResponseOptions): Promise<Set<string>>;
 
 // @public
+export interface VerifyDirectoryResponseOptions {
+    verifyEd25519?: Ed25519Verify | undefined;
+}
+
+// @public
 export type WBAFile = z.infer<typeof WBAFileSchema>;
 
 // (No @packageDocumentation comment for this package)

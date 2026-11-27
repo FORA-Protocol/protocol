@@ -9,10 +9,10 @@ import { z } from 'zod';
 
 // @public
 export interface AdminClient {
-    confirmDomainVerification(request: Request_3<DomainVerificationConfirmation>): Promise<DomainVerificationResult>;
-    requestDomainVerification(request: Request_3<DomainVerificationRequest>): Promise<DomainVerificationChallenge>;
-    setReportingPolicy(request: Request_3<SetReportingPolicyRequest>): Promise<SetReportingPolicyResponse>;
-    setTenantFeeRate(request: Request_3<SetTenantFeeRateRequest>): Promise<SetTenantFeeRateResponse>;
+    confirmDomainVerification(request: Request_2<DomainVerificationConfirmation>): Promise<DomainVerificationResult>;
+    requestDomainVerification(request: Request_2<DomainVerificationRequest>): Promise<DomainVerificationChallenge>;
+    setReportingPolicy(request: Request_2<SetReportingPolicyRequest>): Promise<SetReportingPolicyResponse>;
+    setTenantFeeRate(request: Request_2<SetTenantFeeRateRequest>): Promise<SetTenantFeeRateResponse>;
 }
 
 // @public
@@ -27,6 +27,20 @@ export interface BrokerClient {
 
 // @public
 export type BrokerTransactionResponse = z.infer<typeof BrokerTransactionResponseSchema>;
+
+// @public
+export interface CallErrorInit {
+    cause?: unknown;
+    code?: string;
+    detail?: ErrorDetail;
+    headers?: Headers | undefined;
+    // (undocumented)
+    kind: CallErrorKind;
+    op: string;
+    peerMessage?: string;
+    reason?: string;
+    status?: number;
+}
 
 // @public
 export type CallErrorKind = "refused" | "unreachable" | "not_sent" | "malformed" | "too_large" | "not_signable" | "unknown";
@@ -220,6 +234,10 @@ export type RemoveResourcesRequest = z.input<typeof RemoveResourcesRequestSchema
 
 // @public
 export type RemoveResourcesResponse = z.infer<typeof RemoveResourcesResponseSchema>;
+
+// @public
+type Request_2<T> = T | Record<string, unknown> | RawBody;
+export { Request_2 as Request }
 
 // @public
 export type ResourceQuery = z.input<typeof ResourceQuerySchema>;

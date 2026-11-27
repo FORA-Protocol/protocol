@@ -4,6 +4,12 @@
 
 ```ts
 
+// @public (undocumented)
+export interface AnyZod {
+    // (undocumented)
+    readonly _def: ZodDef;
+}
+
 // @public
 export function fromWireOffer(offerWire: Record<string, unknown>): Record<string, unknown>;
 

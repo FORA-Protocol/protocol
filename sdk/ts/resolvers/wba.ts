@@ -12,12 +12,12 @@
 // live in the SHARED refresh routine (refreshRevocationFor), invoked by BOTH the
 // sync directory-fetch path AND the Run poller — never poller-only.
 
-import type { KeyRevocationListSchema, WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
+import type { KeyRevocationListSchema } from "../../../gen/ts/wire/schemas.ts";
 import { decodeBase64UrlStrict } from "../src/base64url.ts";
 import { hostAnchored } from "../src/hosts.ts";
 import type { Ed25519Verify } from "../src/pop.ts";
 import { thumbprint } from "../src/thumbprint.ts";
-import { fetchRevocationList, fetchWBAFile, WBA_DIRECTORY_PATH } from "./documents.ts";
+import { fetchRevocationList, fetchWBAFile, WBA_DIRECTORY_PATH, type WBAFile } from "./documents.ts";
 import { DirectoryUnavailable, KeyExpired, KeyRevoked, RevocationUnevaluated } from "./errors.ts";
 import type { FetchLike } from "./fetch.ts";
 
@@ -31,7 +31,6 @@ const DEFAULT_SYNC_DEBOUNCE_MS = 5_000; // unknown-thumbprint force-refresh thro
 const AS_OF_SKEW_MS = 300_000; // far-future as_of clamp ceiling
 const ED25519_PUBLIC_KEY_BYTES = 32;
 
-type WBAFile = ReturnType<typeof WBAFileSchema.parse>;
 type WBAJwk = NonNullable<WBAFile["keys"]>[number];
 
 /** Options for the WBA resolver. Zero values are safe defaults; tests inject the

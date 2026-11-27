@@ -42,7 +42,7 @@ interface ZodDef {
 	readonly element?: AnyZod; // Zod 4 array
 	readonly in?: AnyZod; // Zod 4 pipe
 }
-interface AnyZod {
+export interface AnyZod {
 	readonly _def: ZodDef;
 }
 

@@ -1,3 +1,88 @@
 {
-  "findings": []
+  "findings": [
+    {
+      "path": "sdk/ts/api/client.api.md",
+      "rule": "removed",
+      "message": "`confirmDomainVerification(request: Request_3<DomainVerificationConfirmation>): Promise<DomainVerificationResult>;` is no longer declared",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/api/client.api.md",
+      "rule": "removed",
+      "message": "`requestDomainVerification(request: Request_3<DomainVerificationRequest>): Promise<DomainVerificationChallenge>;` is no longer declared",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/api/client.api.md",
+      "rule": "removed",
+      "message": "`setReportingPolicy(request: Request_3<SetReportingPolicyRequest>): Promise<SetReportingPolicyResponse>;` is no longer declared",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/api/client.api.md",
+      "rule": "removed",
+      "message": "`setTenantFeeRate(request: Request_3<SetTenantFeeRateRequest>): Promise<SetTenantFeeRateResponse>;` is no longer declared",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/api/resolvers.api.md",
+      "rule": "removed",
+      "message": "`export function activeEd25519Key(directory: WBAFile_2, now: number, maxScan?: number): Uint8Array | null;` is no longer declared",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/api/resolvers.api.md",
+      "rule": "removed",
+      "message": "`export function activeEd25519KeyScreened(directory: WBAFile_2, now: number, revoked: (thumbprint: string) => boolean, maxScan?: number): Promise<Uint8Array | null>;` is no longer declared",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/api/resolvers.api.md",
+      "rule": "removed",
+      "message": "`export function activeEd25519KeyWithExpiry(directory: WBAFile_2, now: number, maxScan?: number): {` is no longer declared",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/api/resolvers.api.md",
+      "rule": "removed",
+      "message": "`export function activeEd25519KeyWithExpiryScreened(directory: WBAFile_2, now: number, revoked: (thumbprint: string) => boolean, maxScan?: number): Promise<{` is no longer declared",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/api/resolvers.api.md",
+      "rule": "removed",
+      "message": "`export type OfferDirectoryFetch = (domain: string) => Promise<WBAFile_3 | undefined>;` is no longer declared",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/api/resolvers/edge.api.md",
+      "rule": "removed",
+      "message": "`export function activeEd25519Key(directory: WBAFile_3, now: number, maxScan?: number): Uint8Array | null;` is no longer declared",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/api/resolvers/edge.api.md",
+      "rule": "removed",
+      "message": "`export function activeEd25519KeyScreened(directory: WBAFile_3, now: number, revoked: (thumbprint: string) => boolean, maxScan?: number): Promise<Uint8Array | null>;` is no longer declared",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/api/resolvers/edge.api.md",
+      "rule": "removed",
+      "message": "`export function activeEd25519KeyWithExpiry(directory: WBAFile_3, now: number, maxScan?: number): {` is no longer declared",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/api/resolvers/edge.api.md",
+      "rule": "removed",
+      "message": "`export function activeEd25519KeyWithExpiryScreened(directory: WBAFile_3, now: number, revoked: (thumbprint: string) => boolean, maxScan?: number): Promise<{` is no longer declared",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/api/resolvers/edge.api.md",
+      "rule": "removed",
+      "message": "`export type OfferDirectoryFetch = (domain: string) => Promise<WBAFile_2 | undefined>;` is no longer declared",
+      "count": 1
+    }
+  ]
 }

@@ -29,6 +29,29 @@ export interface MultisigVerifyVerdict {
 }
 
 // @public
+export interface ParsedSignature {
+    // (undocumented)
+    alg?: string;
+    // (undocumented)
+    covered: CoveredComponent[];
+    // (undocumented)
+    created?: number;
+    // (undocumented)
+    expires?: number;
+    // (undocumented)
+    keyid: string;
+    // (undocumented)
+    label: string;
+    // (undocumented)
+    nonce?: string;
+    // (undocumented)
+    rawInner: string;
+    signature: Uint8Array<ArrayBuffer>;
+    // (undocumented)
+    tag?: string;
+}
+
+// @public
 export interface VerifyMultisigRequestInput {
     // (undocumented)
     body: Uint8Array<ArrayBuffer>;

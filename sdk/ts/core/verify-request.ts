@@ -30,7 +30,8 @@ import {
 	signatureDirectory,
 } from "./wba.ts";
 
-export { acceptSignature, ENTITLEMENT_COVERED } from "./wba.ts";
+export type { ParsedSignature } from "./multisig-parse.ts";
+export { acceptSignature, type Checked, ENTITLEMENT_COVERED } from "./wba.ts";
 
 /**
  * The classified reject reason (connectserver classify.go RejectReason.String()).
