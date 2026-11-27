@@ -23,17 +23,17 @@ in its first 8000 bytes is binary and is not read.
 The kinds, in KINDS:
 
 - tracker-key: an issue key of the project's private tracker (`FORA-` and a
-  number, in any letter case, after anything but a letter or a digit). The
-  key of the project's former name is not repeated here:
-  scripts/check-doc-conformance.sh refuses that name anywhere in the tree, in
-  any letter case, so any such key already fails it.
+  number, in any letter case, after anything but a letter or a digit), under
+  the project's name or its former one. scripts/check-doc-conformance.sh also
+  refuses the former name in file contents; this gate reads paths and the
+  hidden spellings too.
 - tracker: the private tracker by name, or the local task tracker the private
   repositories use.
 - task-id: an id of the local task tracker in this project's own form: the
   project's lowercase name, a hyphen, and a short id that holds a digit,
-  optionally with dotted child numbers. NOT_TASK_IDS lists the names of that
-  form that are not ids, such as the C2PA profile's. The form under the
-  project's former name is refused by scripts/check-doc-conformance.sh, as above.
+  optionally with dotted child numbers, under the project's name or its former
+  one. NOT_TASK_IDS lists the names of that form that are not ids, such as the
+  C2PA profile's.
 - private-repository: the name of a private repository, in any letter case,
   with its words joined by a hyphen, an underscore or nothing (so in camel case
   too). Some local task ids carry their repository's name as their prefix, and
@@ -87,7 +87,9 @@ END = r"(?![A-Za-z0-9])"
 # The words the patterns are built from. Each kind in KINDS names the words every
 # match of it contains, and TRIGGER is built from those, so a word added here and
 # to a pattern is searched for without a second list to keep in step.
-PROJECT = "for[a]"
+# The project's name and its former one, the prefixes of its tracker keys and task ids.
+PROJECTS = ("for[a]", "r[a]mp")
+PROJECT = "(?:" + "|".join(PROJECTS) + ")"
 TRACKER_NAME, TRACKER_HOST, TASK_TRACKER = "jir[a]", "atlassia[n]", "bead[s]"
 # The private repositories, each as its words.
 REPOSITORY_NAMES = (("agentic", "content", "acces[s]"), ("piarc[h]",), ("pi", "terrafor[m]"))
@@ -144,9 +146,9 @@ def longest_word(words: tuple[str, ...]) -> str:
 
 # Each kind: its name, its pattern, and the words one of which every match holds.
 KINDS: tuple[tuple[str, re.Pattern[str], tuple[str, ...]], ...] = (
-    ("tracker-key", re.compile(START + PROJECT + r"-[0-9]+" + END, re.IGNORECASE), (PROJECT,)),
+    ("tracker-key", re.compile(START + PROJECT + r"-[0-9]+" + END, re.IGNORECASE), PROJECTS),
     ("tracker", re.compile(TRACKER, re.IGNORECASE), (TRACKER_NAME, TRACKER_HOST, TASK_TRACKER)),
-    ("task-id", re.compile(TASK_ID, re.IGNORECASE), (PROJECT,)),
+    ("task-id", re.compile(TASK_ID, re.IGNORECASE), PROJECTS),
     (
         "private-repository",
         re.compile(REPOSITORIES, re.IGNORECASE),

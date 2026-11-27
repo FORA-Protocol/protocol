@@ -15,6 +15,8 @@ from scanner_harness import ScannerTestCase
 
 SCANNER = "private_references.py"
 KEY = "FOR" + "A-84"
+# The project's former name, which scripts/check-doc-conformance.sh refuses verbatim.
+FORMER = "RA" + "MP"
 
 # One line per form, with the kind the scanner reports it as.
 FORMS = [
@@ -25,6 +27,8 @@ FORMS = [
     ("cat .be" + "ads/issues.jsonl", "tracker"),
     ("the unset-kind half (for" + "a-4c7)", "task-id"),
     ("child task for" + "a-4c7.2", "task-id"),
+    (f"tracked as {FORMER}-12", "tracker-key"),
+    (f"the half ({FORMER.lower()}-4c7)", "task-id"),
     ("see agentic-content-" + "access-un015", "private-repository"),
     ("derived in pi" + "arch", "private-repository"),
     ("the pi-" + "terraform stack", "private-repository"),
@@ -147,10 +151,14 @@ class PrivateReferencesTest(ScannerTestCase):
         self.assertEqual(self.scanned(), [])
 
     def test_a_tracked_path_is_read_too(self) -> None:
-        self.repo.write(f"docs/{KEY}-notes.md", "clean\n")
+        for key in (KEY, f"{FORMER}-12"):
+            self.repo.write(f"docs/{key}-notes.md", "clean\n")
         self.assertEqual(
             self.scanned(),
-            [(f"docs/{KEY}-notes.md", "-", "tracker-key", "-", "private reference in the path")],
+            [
+                (f"docs/{key}-notes.md", "-", "tracker-key", "-", "private reference in the path")
+                for key in sorted((KEY, f"{FORMER}-12"))
+            ],
         )
 
     def test_utf16_text_with_a_byte_order_mark_is_read(self) -> None:
