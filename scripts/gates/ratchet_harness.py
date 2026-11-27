@@ -221,10 +221,10 @@ class GateRepo:
             shutil.copy2(GATES / name, self.root / "scripts" / "gates" / name)
 
     def run_command(
-        self, argv: list[str], env: dict[str, str] | None = None, timeout: float | None = None
+        self, argv: list[str], env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
         """Run `argv` from the root, with git kept out of the developer's config and `env`
-        added. A run longer than `timeout` seconds raises subprocess.TimeoutExpired."""
+        added."""
         return subprocess.run(
             argv,
             cwd=self.root,
@@ -232,41 +232,12 @@ class GateRepo:
             text=True,
             check=False,
             env={**GIT_ENV, **(env or {})},
-            timeout=timeout,
         )
 
     def script(self, name: str, *args: str) -> subprocess.CompletedProcess[str]:
         """Run the copy of the Python script scripts/gates/`name` from the root."""
         return self.run_command(
             [sys.executable, str(self.root / "scripts" / "gates" / name), *args]
-        )
-
-
-class ToolRepo(GateRepo):
-    """A GateRepo whose PATH holds only the system `tools` it is given and the stubs a
-    test writes, so a tool installed on the developer's machine cannot change the outcome."""
-
-    def __init__(self, root: Path, tools: tuple[str, ...]) -> None:
-        super().__init__(root)
-        self.bin = root / "bin"
-        self.bin.mkdir()
-        for tool in tools:
-            found = shutil.which(tool)
-            if found is None:
-                raise unittest.SkipTest(f"{tool} is not installed")
-            (self.bin / tool).symlink_to(found)
-
-    def stub(self, name: str, body: str, interpreter: str = "/bin/sh") -> None:
-        """Put an executable `name` on PATH that runs `body` with `interpreter`."""
-        path = self.bin / name
-        path.write_text(f"#!{interpreter}\n{body}\n")
-        path.chmod(0o755)
-
-    def run_tool(self, tool: str, *args: str) -> subprocess.CompletedProcess[str]:
-        """Run this PATH's `tool` with `args` from the root, with only this PATH."""
-        return self.run_command(
-            [str(self.bin / tool), *args],
-            env={"PATH": str(self.bin), "HOME": str(self.root)},
         )
 
 
@@ -366,7 +337,17 @@ class RatchetRepo(GateRepo):
         self.baseline.write_text(json.dumps({"findings": entries}, indent=2) + "\n")
 
 
-class RepoTestCase(unittest.TestCase):
+class ProcessTestCase(unittest.TestCase):
+    def assert_exit(
+        self, proc: subprocess.CompletedProcess[str], code: int, *expected: str
+    ) -> None:
+        """Assert that `proc` exited `code` and printed each of `expected`."""
+        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
+        for text in expected:
+            self.assertIn(text, proc.stdout + proc.stderr)
+
+
+class RepoTestCase(ProcessTestCase):
     """A test case with a fresh throwaway repository, with the planted sources, in `self.repo`."""
 
     def setUp(self) -> None:
@@ -391,12 +372,10 @@ class RepoTestCase(unittest.TestCase):
         self, proc: subprocess.CompletedProcess[str], *expected: str, code: int = 1
     ) -> None:
         """Assert that `proc` exited `code` and printed each of `expected`."""
-        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
-        for text in expected:
-            self.assertIn(text, proc.stdout + proc.stderr)
+        self.assert_exit(proc, code, *expected)
 
     def assert_passes(self, proc: subprocess.CompletedProcess[str]) -> None:
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assert_exit(proc, 0)
 
 
 # The tool-change tests (test_ratchet_tool_change.py and test_ratchet_lock_tools.py).

@@ -20,7 +20,8 @@ import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ratchet_harness import ToolRepo
+from ratchet_harness import ProcessTestCase
+from script_harness import ToolRepo
 
 if TYPE_CHECKING:
     import subprocess
@@ -64,19 +65,11 @@ class ScriptRepo(ToolRepo):
         return self.run_tool("bash", f"scripts/gates/{script}", *args)
 
 
-class ScriptTestCase(unittest.TestCase):
+class ScriptTestCase(ProcessTestCase):
     def setUp(self) -> None:
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         self.repo = ScriptRepo(Path(tmp))
-
-    def assert_exit(
-        self, proc: subprocess.CompletedProcess[str], code: int, *expected: str
-    ) -> None:
-        """Assert that `proc` exited `code` and printed each of `expected`."""
-        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
-        for text in expected:
-            self.assertIn(text, proc.stdout + proc.stderr)
 
 
 class GoToolsTest(ScriptTestCase):

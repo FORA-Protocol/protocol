@@ -19,7 +19,8 @@ import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ratchet_harness import ToolRepo
+from ratchet_harness import ProcessTestCase
+from script_harness import ToolRepo
 
 if TYPE_CHECKING:
     import subprocess
@@ -60,7 +61,7 @@ for path in step["gots"]:
 sys.exit(step["exit"])"""
 
 
-class VectorsScriptTest(unittest.TestCase):
+class VectorsScriptTest(ProcessTestCase):
     def setUp(self) -> None:
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
@@ -77,11 +78,6 @@ class VectorsScriptTest(unittest.TestCase):
 
     def calls(self) -> list[str]:
         return (self.root / "calls.log").read_text().splitlines()
-
-    def assert_exit(self, proc: subprocess.CompletedProcess[str], code: int, *texts: str) -> None:
-        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
-        for text in texts:
-            self.assertIn(text, proc.stdout + proc.stderr)
 
     def test_every_stale_corpus_is_replaced_from_one_run(self) -> None:
         proc = self.run_script({"2": {"gots": list(CORPORA), "exit": 1}})
