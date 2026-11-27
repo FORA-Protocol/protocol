@@ -46,7 +46,7 @@ func TestRewritesItsCorpus(t *testing.T) {
 
 
 class TreeUnchangedTest(ToolTestCase):
-    TOOLS = ("bash", "cat", "comm", "dirname", "git", "sh", "sort", "xargs")
+    TOOLS = ("bash", "cp", "dirname", "git", "mktemp", "rm", "sh")
 
     def setUp(self) -> None:
         super().setUp()
@@ -64,25 +64,43 @@ class TreeUnchangedTest(ToolTestCase):
         self.assert_exit(self.run_script("sh", "-c", "true"), 0)
         self.assert_exit(self.run_script("sh", "-c", "exit 3"), 3)
 
+    def test_no_command_is_a_usage_error(self) -> None:
+        self.assert_exit(self.run_script(), 2, "usage:")
+
     def test_a_changed_tracked_file_fails_and_is_named(self) -> None:
         proc = self.run_script("sh", "-c", "echo rewritten > tracked.txt")
-        self.assert_exit(proc, 1, CHANGED, " M tracked.txt")
+        self.assert_exit(proc, 1, CHANGED, "M\ttracked.txt")
+
+    def test_a_removed_tracked_file_fails_and_is_named(self) -> None:
+        self.assert_exit(self.run_script("rm", "tracked.txt"), 1, CHANGED, "D\ttracked.txt")
 
     def test_a_new_file_git_does_not_ignore_fails_and_is_named(self) -> None:
         proc = self.run_script("sh", "-c", "echo new > new.txt")
-        self.assert_exit(proc, 1, CHANGED, "?? new.txt")
+        self.assert_exit(proc, 1, CHANGED, "A\tnew.txt")
 
     def test_a_rendering_git_ignores_passes(self) -> None:
         self.assert_exit(self.run_script("sh", "-c", "echo rendering > tracked.txt.got"), 0)
 
     def test_an_edit_made_before_the_run_does_not_count(self) -> None:
         self.repo.write("tracked.txt", "edited by hand\n", stage=False)
+        self.repo.write("untracked.txt", "made by hand\n", stage=False)
         self.assert_exit(self.run_script("sh", "-c", "true"), 0)
 
-    def test_an_edited_file_that_changes_again_fails(self) -> None:
+    def test_an_edited_file_that_changes_again_fails_and_is_named(self) -> None:
         self.repo.write("tracked.txt", "edited by hand\n", stage=False)
         proc = self.run_script("sh", "-c", "echo again >> tracked.txt")
-        self.assert_exit(proc, 1, CHANGED, "changed again")
+        self.assert_exit(proc, 1, CHANGED, "M\ttracked.txt")
+
+    def test_content_moved_between_untracked_files_fails_and_both_are_named(self) -> None:
+        self.repo.write("a.txt", "first\n", stage=False)
+        self.repo.write("b.txt", "second\n", stage=False)
+        proc = self.run_script("sh", "-c", "cp a.txt c && cp b.txt a.txt && cp c b.txt && rm c")
+        self.assert_exit(proc, 1, CHANGED, "M\ta.txt", "M\tb.txt")
+
+    def test_a_tree_git_cannot_record_fails(self) -> None:
+        shutil.rmtree(self.repo.root / ".git")
+        proc = self.run_script("sh", "-c", "echo rewritten > tracked.txt")
+        self.assert_exit(proc, 2, "git cannot record the working tree")
 
     def test_a_go_test_that_rewrites_its_corpus_fails(self) -> None:
         self.repo.write("go.mod", "module example.test/p\n\ngo 1.26\n")
@@ -97,5 +115,7 @@ class TreeUnchangedTest(ToolTestCase):
             "GOCACHE": str(cache / "build"),
             "GOPATH": str(cache / "path"),
         }
-        proc = self.run_script("go", "test", "./...", env={**go_env, "GOTOOLCHAIN": "local"})
-        self.assert_exit(proc, 1, CHANGED, " M testdata/c.json")
+        proc = self.run_script(
+            "go", "test", "-count=1", "./...", env={**go_env, "GOTOOLCHAIN": "local"}
+        )
+        self.assert_exit(proc, 1, CHANGED, "M\ttestdata/c.json")
