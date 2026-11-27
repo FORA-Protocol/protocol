@@ -181,12 +181,12 @@ These are recommended claim keys for `ResourceAttestation.claims` in the legal d
 
 | Claim key | Type | Description | Verifier examples |
 |-----------|------|-------------|-------------------|
-| `legal.authority_level` | string | Source authority. Values: `official` (government publisher), `commercial_enhanced` (publisher with value-add), `aggregator` (third-party aggregator like CourtListener). | EUR-Lex attests `official`; Casebrook Legal attests `commercial_enhanced`. |
+| `legal.authority_level` | string | Source authority. Values: `official` (government publisher), `commercial_enhanced` (publisher with value-add), `aggregator` (third-party aggregator like CourtListener). | The EU Law Library attests `official`; Casebrook Legal attests `commercial_enhanced`. |
 | `legal.consolidation_verified` | boolean | Whether the consolidated text has been verified against all amending acts. | The EU Law Library attests true for consolidations it publishes. |
 | `legal.consolidation_date` | string | Date through which amendments are incorporated. ISO 8601. | Casebrook Legal attests the consolidation currency date. |
 | `legal.ocr_confidence` | number | OCR quality score (0.0-1.0) for scanned documents. | PACER aggregator attests OCR quality for older filings. |
 | `legal.text_extractable` | boolean | Whether full text can be reliably extracted (vs. image-only PDF). | A docket service attests based on PDF/A conformance level. |
-| `legal.authenticity` | string | Language version status. Values: `authentic` (legally binding), `machine_translated`, `unofficial_translation`. | EUR-Lex attests `authentic` for all 24 official language versions. |
+| `legal.authenticity` | string | Language version status. Values: `authentic` (legally binding), `machine_translated`, `unofficial_translation`. | The EU Law Library attests `authentic` for all 24 official language versions. |
 | `legal.patent.examination_status` | string | Patent examination stage. Values: `searched`, `examined`, `granted`, `opposed`. | EPO OPS attests based on register data. |
 | `legal.patent.maintenance_current` | boolean | Whether maintenance fees are paid and patent is in good standing. | A patent data service attests based on fee payment records. |
 

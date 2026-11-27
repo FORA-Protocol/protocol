@@ -24,7 +24,7 @@ The agent does not know individual document URIs — it knows a company name and
 |---|----------|-------------|---------------|------------|-----------|
 | 1 | Ledgerline credit report | `exchange.ledgerline.example` | PER_UNIT ($61.99/record) | DYNAMIC | $61.99 |
 | 2 | PACER court filings (3 found) | `exchange.legaldata.example` | PER_UNIT ($0.10/page, ~105 pages) | STATIC | $10.50 |
-| 3 | CoreLogic property records (5 properties) | `exchange.propertydata.example` | PER_UNIT ($2.50/record) | STATIC | $12.50 |
+| 3 | Deedmark property records (5 properties) | `exchange.propertydata.example` | PER_UNIT ($2.50/record) | STATIC | $12.50 |
 | 4 | EDGAR SEC filings (4 10-K/10-Q) | `exchange.secdata.example` | FREE | STATIC | $0.00 |
 | 5 | News articles (8 recent) | `exchange.newsagg.example` | PER_UNIT ($0.05/access) | STATIC | $0.40 |
 | 6 | Patents citing Acme tech (2 patents) | `exchange.secdata.example` | FREE | STATIC | $0.00 |
@@ -93,7 +93,7 @@ Input:  "Due diligence on Acme Corp (DUNS: 123456789)"
 Broker decomposition:
 ├── Credit Exchange     → Ledgerline report for DUNS 123456789
 ├── Legal Exchange      → PACER search: party="Acme Corp" + CIK from SEC
-├── Property Exchange   → CoreLogic: owner="Acme Corp" + known addresses
+├── Property Exchange   → Deedmark: owner="Acme Corp" + known addresses
 ├── SEC Exchange        → EDGAR: CIK 0001234567 (resolved from DUNS)
 ├── News Exchange       → Entity search: "Acme Corp" last 90 days
 └── SEC Exchange (reuse)→ USPTO: assignee="Acme Corp"
@@ -492,7 +492,7 @@ The Broker collects all 6 `ResourceResponse` results and builds an aggregate cos
 ├────────────────────┬────────────┬───────────┬───────────┬──────────┤
 │ Resource           │ Exchange│ Model     │ Items     │ Est Cost │
 ├────────────────────┼────────────┼───────────┼───────────┼──────────┤
-│ Ledgerline Report  │ creditdata │ PER_UNIT  │ 1 report  │  $61.99  │
+│ Ledgerline Report  │ ledgerline │ PER_UNIT  │ 1 report  │  $61.99  │
 │ PACER Filings      │ legaldata  │ PER_UNIT  │ 105 pages │  $10.50  │
 │ Property Records   │ propertydata│PER_UNIT  │ 5 records │  $12.50  │
 │ SEC EDGAR Filings  │ secdata    │ FREE      │ 4 filings │   $0.00  │
@@ -812,13 +812,13 @@ The Broker maintains a running budget ledger for `deal:acme-acquisition`, from t
 │ Budget Scope: deal:acme-acquisition                      │
 │ Period Budget: $1,500.00                                 │
 ├─────────────────────┬─────────────┬──────────────────────┤
-│ Exchange         │ Actual Cost │ Report IDs           │
+│ Exchange            │ Actual Cost │ Report IDs           │
 ├─────────────────────┼─────────────┼──────────────────────┤
-│ ledgerline.example      │   $61.99    │ rpt-credit-001       │
-│ legaldata.example       │   $10.50    │ rpt-legal-001,002,003│
-│ propertydata.example    │   $12.50    │ rpt-prop-001..005    │
-│ secdata.example         │    $0.00    │ rpt-sec-001..006     │
-│ newsagg.example         │    $0.40    │ rpt-news-001..008    │
+│ ledgerline.example  │   $61.99    │ rpt-credit-001       │
+│ legaldata.example   │   $10.50    │ rpt-legal-001,002,003│
+│ propertydata.example│   $12.50    │ rpt-prop-001..005    │
+│ secdata.example     │    $0.00    │ rpt-sec-001..006     │
+│ newsagg.example     │    $0.40    │ rpt-news-001..008    │
 ├─────────────────────┼─────────────┼──────────────────────┤
 │ TOTAL SPENT         │   $85.39    │                      │
 │ REMAINING           │ $1,414.61   │                      │

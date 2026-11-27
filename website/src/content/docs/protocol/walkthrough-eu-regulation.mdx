@@ -315,14 +315,14 @@ The Broker receives one response from each Exchange. Here are both offers side b
 | **Pricing model** | `PRICING_MODEL_FREE` | `PRICING_MODEL_PER_UNIT` |
 | **Size (tokens, attested)** | 89,000 | 111,200 (more due to annotations) |
 | **Mutability** | `STATIC` (original OJ text) | `DYNAMIC` (consolidated, updates with amendments) |
-| **Attestation** | Level 2 -- `gazette.example` (the gazette registry) | Level 1 -- self-attested by `casebrook.example` |
+| **Attestation** | Level 2 -- `gazette.example` (the official gazette) | Level 1 -- self-attested by `casebrook.example` |
 | **Consolidation** | `original` (as published July 2024) | `consolidated_to_2026-01-15` (includes all amendments) |
 | **Annotations** | None | 47 cross-references, expert commentary |
 | **Training permitted** | Yes (public domain, Decision 2011/833/EU) | No (`ai-train` prohibited) |
 | **Format** | Akoma Ntoso XML | HTML |
 | **Languages** | 24 (all EU official) | 4 (en, de, fr, nl) |
 
-The agent sees both options with transparent pricing. The free EU Law Library version carries a **higher attestation level** (Level 2, from the gazette registry that records the EU -- the entity that publishes the Official Journal). The Casebrook Legal version carries a **higher token count** because annotations, cross-references, and consolidation notes add ~22,000 tokens of value-added content.
+The agent sees both options with transparent pricing. The free EU Law Library version carries a **higher attestation level** (Level 2, from the official gazette that publishes the regulation). The Casebrook Legal version carries a **higher token count** because annotations, cross-references, and consolidation notes add ~22,000 tokens of value-added content.
 
 ---
 
@@ -510,7 +510,7 @@ The `fora-legal-v1` profile provides the vocabulary that makes this walkthrough 
 
 ### Attestation Levels Tell the Trust Story
 
-EU Law Library carries a **Level 2** attestation from `gazette.example`, the registry that records the Official Journal. For legislation, this is the highest possible authority: the entity that publishes the Official Journal is attesting to the content. Casebrook Legal carries a **Level 1** (self) attestation -- trustworthy as a legal publisher, but not the authoritative source.
+EU Law Library carries a **Level 2** attestation from `gazette.example`, the official gazette that publishes the regulation. For legislation, this is the highest possible authority: the publisher of record is attesting to the content. Casebrook Legal carries a **Level 1** (self) attestation -- trustworthy as a legal publisher, but not the authoritative source.
 
 ### Free Access Still Flows Through FORA
 

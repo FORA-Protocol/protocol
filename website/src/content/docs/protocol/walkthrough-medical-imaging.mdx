@@ -91,7 +91,7 @@ The agent sends a `ResourceQuery` using a DICOM-style URI that encodes the Study
 
 **Key observations:**
 
-- **`ResourceQuery.uris`** — `dicom://study/1.2.840.113619.2.388.10180.7.2026.3.14.8.12.42` is a Study Instance UID, the globally unique identifier for a DICOM imaging study. The Broker resolved "brain MRI from the Kestrel Imaging Archive TCGA-GBM collection, patient TCGA-06-0152" into this UID before querying the Exchange.
+- **`ResourceQuery.uris`** — `dicom://study/1.2.840.113619.2.388.10180.7.2026.3.14.8.12.42` is a Study Instance UID, the globally unique identifier for a DICOM imaging study. The Broker resolved "brain MRI of TCGA-GBM patient TCGA-06-0152, served by the Kestrel Imaging Archive" into this UID before querying the Exchange.
 - **`acceptable_restrictions`** — axis `FUNCTION` with value `ai-input` (inference), not `ai-train`. This distinction matters: training use requires a different DUA class and often carries different pricing.
 - **`supported_profiles`** — declares that the agent understands `fora-medimg-v1` extension fields. The Exchange will include imaging-specific metadata in the response.
 
@@ -285,7 +285,7 @@ The agent commits to the offer. Because `medimg.dua_required` was flagged as cri
 
 An agent without the agreement does not buy the offer. The DUA is a declared term the agent agrees to by accepting the offer, not a restriction the Exchange checks, so meeting it is the agent's responsibility, and it bears the compliance.
 
-The agent already knows which agreement it needs from the offer: `ext["medimg.dua_type"]` is `KIA-Standard-v3`, and `ext["comp.seller"]` names `imaging.tcia.org` as the party that grants it. The agent or Broker can surface this to the human researcher, who applies to the Kestrel Imaging Archive for that agreement. Correlation back to the request rides on the `X-Request-ID` response header.
+The agent already knows which agreement it needs from the offer: `ext["medimg.dua_type"]` is `KIA-Standard-v3`, and `ext["comp.seller"]` names `imaging.kestrel.example` as the party that grants it. The agent or Broker can surface this to the human researcher, who applies to the Kestrel Imaging Archive for that agreement. Correlation back to the request rides on the `X-Request-ID` response header.
 
 **Successful response:**
 

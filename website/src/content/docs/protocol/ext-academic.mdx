@@ -9,7 +9,7 @@ FORA-Academic v1 defines the standardized `ext` field vocabulary for scholarly a
 
 **Who should implement this profile:**
 
-- **Exchanges** serving academic content (aggregators like Semantic Scholar, OpenAlex; publisher platforms like Corvid Scientific, Halden Academic; preprint servers like arXiv, bioRxiv)
+- **Exchanges** serving academic content (aggregators like Semantic Scholar, OpenAlex; publisher platforms like Elsevier, Springer Nature; preprint servers like arXiv, bioRxiv)
 - **Brokers** building academic research workflows (literature review agents, systematic review tools, research assistants)
 - **Providers** publishing scholarly content who want their articles discoverable and transactable through FORA
 
@@ -480,7 +480,7 @@ A Broker sends a batch query for 50 DOIs. This example shows two of the resultin
       "lid": "agent-license-001",
       "uri": [
         "https://doi.org/10.5555/hlet.2024.07234",
-        "https://doi.org/10.5555/hletters.retracted2023",
+        "https://doi.org/10.5555/hlet.retracted2023",
         "... 48 more DOIs ..."
       ]
     }
@@ -532,7 +532,7 @@ A Broker sends a batch query for 50 DOIs. This example shows two of the resultin
       ]
     },
     {
-      "uri": "https://doi.org/10.5555/hletters.retracted2023",
+      "uri": "https://doi.org/10.5555/hlet.retracted2023",
       "offers": [
         {
           "offer_id": "6eb1e78d-d14d-472c-885e-7fa134d867f0",
@@ -545,7 +545,7 @@ A Broker sends a batch query for 50 DOIs. This example shows two of the resultin
             "estimated_quantity": 1
           },
           "identity": {
-            "doi": "10.5555/hletters.retracted2023",
+            "doi": "10.5555/hlet.retracted2023",
             "resource_mutability": "STATIC"
           },
           "ext": {
@@ -553,11 +553,11 @@ A Broker sends a batch query for 50 DOIs. This example shows two of the resultin
             "academic.oa_status": "closed",
             "academic.is_retracted": true,
             "academic.crossmark_status": "retracted",
-            "academic.retraction_doi": "10.5555/hletters.retraction2024",
-            "academic.publisher": "AAAS",
+            "academic.retraction_doi": "10.5555/hlet.retraction2024",
+            "academic.publisher": "Halden Academic",
             "academic.related_works": [
               {
-                "doi": "10.5555/hletters.retraction2024",
+                "doi": "10.5555/hlet.retraction2024",
                 "type": "isRetractedBy"
               }
             ]

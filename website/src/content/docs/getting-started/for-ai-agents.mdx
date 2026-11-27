@@ -9,7 +9,7 @@ import DeferredSdkNotice from '../../../components/DeferredSdkNotice.mdx';
 
 ## The Problem You Have
 
-Your agent is building a due-diligence report. It needs a Ledgerline credit report (one API, one auth scheme, one pricing model). It needs a PACER court filing (completely different API). It needs drug interaction data from Pharmalattice (yet another). Academic literature from Corvid Scientific (yet another). A satellite image of a property from Planet (yet another).
+Your agent is building a due-diligence report. It needs a Ledgerline credit report (one API, one auth scheme, one pricing model). It needs a PACER court filing (completely different API). It needs drug interaction data from Pharmalattice (yet another). Academic literature from Corvid Scientific (yet another). A satellite image of a property from Nimbusline Imaging (yet another).
 
 Every integration is bespoke. Every provider has its own discovery mechanism, pricing model, authentication scheme, delivery format, and terms of use. You can't compare prices across providers. You can't enforce a unified budget. You can't verify what you received in a consistent way. And if something goes wrong, every dispute process is different too.
 
@@ -249,7 +249,7 @@ A literature review pulling 50 papers across publishers:
 ```go
 dois := []string{
     "doi:10.5555/hlet.2024.07487",   // Halden Letters
-    "doi:10.5555/hletters.adq3858",       // Halden Methods
+    "doi:10.5555/hmeth.2024.02401",      // Halden Methods
     "doi:10.5555/ccell.2024.03.012",    // Corvid Cell Reports (Corvid Scientific)
     "doi:10.5555/cmed.2024.5678",        // Corvid Medicine (Corvid Scientific)
     // ... 46 more DOIs
