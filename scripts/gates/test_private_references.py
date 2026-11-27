@@ -51,9 +51,14 @@ EVASIONS = [
     ("in any case: For" + "a-123", "tracker-key"),
     ("joined to a word: fix_FOR" + "A-123", "tracker-key"),
     ("an HTML reference: FOR" + "A&#45;123", "tracker-key"),
-    ("a non-breaking hyphen: FOR" + "A\u2011123", "tracker-key"),
-    ("a zero-width space: FO\u200b" + "RA-123", "tracker-key"),
+    *[(f"dash U+{c:04X}: FOR" + f"A{chr(c)}123", "tracker-key") for c in range(0x2010, 0x2016)],
+    *[
+        (f"zero-width U+{c:04X}: FO{chr(c)}" + "RA-123", "tracker-key")
+        for c in (0x200B, 0x200C, 0x200D)
+    ],
+    ("an encoded dash: FOR" + "A&#8209;123", "tracker-key"),
     ("emphasis inside: FO**" + "RA-123", "tracker-key"),
+    ("underscore emphasis inside: FO__" + "RA-123", "tracker-key"),
     ("an escaped hyphen: FOR" + "A\\-123", "tracker-key"),
     ("in any case: Agentic-Content-" + "Access", "private-repository"),
     ("snake case: agentic_content_" + "access", "private-repository"),
@@ -88,6 +93,7 @@ CLEAN = [
     "cd src/" + "edge, then run the build",
     "my-src/" + "edge/x and x-internal/" + "somepkg",
     "the for" + "a-c2pa-v1 profile and the for" + "a-exchange image",
+    "the my-for" + "a-v2 image",
     "state in ~/" + ".fora/budget.json",
     "key.replace(/~/" + 'g, "~0")',
     "tool state in $" + "HOME/.fora/budget.json",
@@ -145,6 +151,16 @@ class PrivateReferencesTest(ScannerTestCase):
             ],
         )
 
+    def test_a_task_id_and_a_repository_name_split_across_a_line_break_are_found(self) -> None:
+        self.repo.write(
+            "docs/split.md",
+            "see for" + "a-\n4c7 for the task\nsee agentic-content-\n" + "access for the code\n",
+        )
+        self.assertEqual(
+            [(line, kind) for _, line, kind, _, _ in self.scanned()],
+            [("1", "task-id"), ("3", "private-repository")],
+        )
+
     def test_a_word_and_a_minus_on_the_next_line_are_not_joined(self) -> None:
         self.repo.write(
             "docs/prose.md", "the protocol is called FOR" + "A\n-1 point on the scale\n"
@@ -164,10 +180,16 @@ class PrivateReferencesTest(ScannerTestCase):
 
     def test_utf16_text_with_a_byte_order_mark_is_read(self) -> None:
         (self.repo.root / "docs").mkdir()
-        (self.repo.root / "docs/wide.txt").write_bytes(f"\ufeffsee {KEY}\n".encode("utf-16-le"))
-        self.repo.git("add", "docs/wide.txt")
+        for order in ("le", "be"):
+            path = f"docs/wide-{order}.txt"
+            (self.repo.root / path).write_bytes(f"\ufeffsee {KEY}\n".encode(f"utf-16-{order}"))
+            self.repo.git("add", path)
         self.assertEqual(
-            self.scanned(), [("docs/wide.txt", "1", "tracker-key", "-", "private reference")]
+            self.scanned(),
+            [
+                (f"docs/wide-{order}.txt", "1", "tracker-key", "-", "private reference")
+                for order in ("be", "le")
+            ],
         )
 
     def test_a_decision_a_reader_cannot_open_is_found(self) -> None:
