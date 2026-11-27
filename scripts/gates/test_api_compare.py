@@ -52,6 +52,17 @@ class GoGateTest(GoTestCase):
         self.repo.write("sdk/go/core/core.go", CORE + ADDED)
         self.assert_passes(self.gate())
 
+    def test_a_package_that_does_not_build_fails_on_its_errors(self) -> None:
+        self.repo.write("sdk/go/core/core.go", CORE)
+        self.tag()
+        self.serve_release("v1.2.1")
+        self.repo.write("sdk/go/core/core.go", CORE + "\nfunc Broken() int { return undefined }\n")
+        self.gate()
+        self.assert_reported(
+            "go.mod: [release] Cannot suggest a release version. Errors were found.",
+            "sdk/go/core: [error] sdk/go/core: sdk/go/core/core.go:6:28: undefined: undefined",
+        )
+
     def test_a_release_run_compares_with_the_release_before_the_tag_on_head(self) -> None:
         self.repo.write("sdk/go/core/core.go", CORE + REMOVED)
         self.tag()

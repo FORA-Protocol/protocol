@@ -64,40 +64,35 @@ class ToolError(Exception):
     """A tool the comparison runs could not run, or failed; the message says which."""
 
 
-def tool(argv: list[str], cwd: Path = REPO_ROOT, ok: tuple[int, ...] = (0,)) -> str:
-    """Run `argv` in `cwd` and return its stdout; raise ToolError on any other exit code."""
+def tool(
+    argv: list[str], cwd: Path = REPO_ROOT, ok: tuple[int, ...] = (0,)
+) -> subprocess.CompletedProcess[str]:
+    """Run `argv` in `cwd`; raise ToolError if it cannot start or exits with a code not in `ok`."""
     try:
-        proc: subprocess.CompletedProcess[str] = run(argv, cwd)
+        proc = run(argv, cwd)
     except OSError as exc:
         raise ToolError(f"cannot run {argv[0]}: {exc}") from exc
     if proc.returncode not in ok:
         raise ToolError(
             f"{' '.join(argv[:3])} exited {proc.returncode}:\n{proc.stdout}{proc.stderr}"
         )
-    sys.stderr.write(proc.stderr)
-    return proc.stdout
+    return proc
 
 
 def go(tag: str) -> tuple[str, int]:
     """Return gorelease's report and its exit code, 1 when the release is not valid."""
-    files = tool(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+    files = tool(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]).stdout
     with tempfile.TemporaryDirectory() as tmp:
         for rel in filter(None, files.split("\0")):
             source = REPO_ROOT / rel
             if source.is_file():
                 (Path(tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, Path(tmp) / rel)
-        version = manifest_version("go")
         flags = [f"-base={tag}"]
         if major_release("go", tag):
-            flags = ["-base=none", f"-version=v{version}"]
-        try:
-            proc = run(["gorelease", *flags], Path(tmp))
-        except OSError as exc:
-            raise ToolError(f"cannot run gorelease: {exc}") from exc
+            flags = ["-base=none", f"-version=v{manifest_version('go')}"]
+        proc = tool(["gorelease", *flags], Path(tmp), ok=(0, 1))
     sys.stderr.write(proc.stderr)
-    if proc.returncode not in (0, 1):
-        raise ToolError(f"gorelease exited {proc.returncode}:\n{proc.stdout}{proc.stderr}")
     return proc.stdout, proc.returncode
 
 
@@ -106,12 +101,7 @@ def python(tag: str) -> tuple[str, int]:
     if major_release("python", tag):
         return "", 0
     argv = ["griffe", "check", "fora_sdk", "-s", "sdk/python", "-a", tag, "-f", "oneline"]
-    try:
-        proc = run([*argv, "--no-color"])
-    except OSError as exc:
-        raise ToolError(f"cannot run griffe: {exc}") from exc
-    if proc.returncode not in (0, 1):
-        raise ToolError(f"griffe exited {proc.returncode}:\n{proc.stdout}{proc.stderr}")
+    proc = tool([*argv, "--no-color"], ok=(0, 1))
     lines = proc.stderr.splitlines(keepends=True)
     sys.stderr.write(proc.stdout + "".join(line for line in lines if GRIFFE_LOG.match(line)))
     return "".join(line for line in lines if not GRIFFE_LOG.match(line)), proc.returncode
@@ -159,10 +149,11 @@ def extracted(mode: str, work: Path) -> list[dict[str, Any]]:
         "files": [str(REPO_ROOT / e["source"]) for e in entries],
     }
     config.write_text(json.dumps(tsconfig), encoding="utf-8")
-    tool([str(REPO_ROOT / TS_MODULES / ".bin/tsc"), "-p", str(config)])
-    driver = ["node", "scripts/gates/api-extractor.mjs", mode, str(dts), json.dumps(entries)]
+    sys.stderr.write(tool([str(REPO_ROOT / TS_MODULES / ".bin/tsc"), "-p", str(config)]).stderr)
+    driver = tool(["node", "scripts/gates/api-extractor.mjs", mode, str(dts), json.dumps(entries)])
+    sys.stderr.write(driver.stderr)
     try:
-        return [json.loads(line) for line in tool(driver).splitlines() if line]
+        return [json.loads(line) for line in driver.stdout.splitlines() if line]
     except ValueError as exc:
         raise ToolError(f"api-extractor.mjs printed a line that is not JSON: {exc}") from exc
 
@@ -195,8 +186,9 @@ def report_base(tag: str) -> str | None:
     """
     if any(p.startswith(f"{REPORTS}/") for p in paths_at(tag, refuse)):
         return tag
-    added = tool(["git", "log", "--diff-filter=A", "--format=%H", "--reverse", "--", REPORTS])
-    return added.split()[0] if added.split() else None
+    git = ["git", "log", "--diff-filter=A", "--format=%H", "--reverse", "--", REPORTS]
+    added = tool(git).stdout.split()
+    return added[0] if added else None
 
 
 def removed(base: str, reports: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
