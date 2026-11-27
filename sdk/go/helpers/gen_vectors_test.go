@@ -984,7 +984,6 @@ func buildWireCanonicalVectors(t *testing.T) []wireCanonicalVector {
 // Several vectors bind an empty Authorization, which is still sent. Every vector
 // names an https Signature-Agent origin: a signer refuses to sign without one
 // (ErrSignatureAgentRequired), so the corpus has no empty Signature-Agent case.
-
 func buildSignRequestVectors(t *testing.T) []signRequestVector {
 	t.Helper()
 	const (
@@ -1079,7 +1078,7 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 			// format.
 			name: "doc_single_hop_example", method: "POST",
 			url:  "https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
-			body: []byte(docQuery + "}"), authorization: "", signatureAgent: "https://" + docAuthority,
+			body: []byte(docSingleHopBody), authorization: "", signatureAgent: "https://" + docAuthority,
 			nonce: "TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg",
 			seed:  rfc8037Seed, keyid: seedThumbprint(t, rfc8037Seed), created: 1790812800, expires: 1790813100,
 		},
@@ -1088,7 +1087,7 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 			// signed alone, with the RFC 9421 Appendix B.1.4 test key.
 			name: "doc_broker_example", method: "POST",
 			url:  "https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
-			body: []byte(docQuery + `,"deadline":"0.4s"}`), authorization: "", signatureAgent: "https://broker.example",
+			body: []byte(docBrokerBody), authorization: "", signatureAgent: "https://broker.example",
 			nonce: "7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg",
 			seed:  rfc9421Seed, keyid: seedThumbprint(t, rfc9421Seed), created: 1790812801, expires: 1790813101,
 		},

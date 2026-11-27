@@ -25,7 +25,8 @@ const MaxRequestAcceptanceItemsForTest = canonicalsign.MaxRequestAcceptanceItems
 // file, so they never reach the API-parity gate.
 const (
 	DocAuthorityForTest     = docAuthority
-	DocQueryForTest         = docQuery
+	DocSingleHopBodyForTest = docSingleHopBody
+	DocBrokerBodyForTest    = docBrokerBody
 	DocDirectoryBodyForTest = docBody
 )
 
