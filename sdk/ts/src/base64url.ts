@@ -1,6 +1,6 @@
 // base64url codec — the shared byte primitive under the thumbprint, signed-URL,
-// and PoP helpers. It started as the edge worker's codec, so the
-// SDK's canonical encodings stay byte-identical to the wire contract the sdk/go
+// and PoP helpers. It started as the edge worker's codec. The parity suites keep
+// the SDK's canonical encodings byte-identical to the wire contract the sdk/go
 // oracle emits.
 //
 // The decoder accepts both url- and std-alphabet input (it remaps `-_` -> `+/`

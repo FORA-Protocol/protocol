@@ -5,9 +5,9 @@
 // core, never the reverse.
 //
 // The Verifier splits received offers into {verified, rejected} by ed25519-
-// verifying the canonical offer signature. Per the JCS switch (reference-implementation ADR-020 §4), the
-// signed payload is RFC 8785 JCS over the canonical proto-JSON of the offer with
-// signature/signature_algorithm cleared:
+// verifying the canonical offer signature. The signed payload is RFC 8785 JCS
+// over the canonical proto-JSON of the offer with signature/signature_algorithm
+// cleared (docs/design-history.md, "Canonical signing: JCS over proto-JSON"):
 //
 //     signed_payload = JCS(protojson(offer with sig+alg cleared))
 //
