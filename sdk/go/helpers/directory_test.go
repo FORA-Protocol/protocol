@@ -12,17 +12,12 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
-// docAuthority is the host the documented agent's directory is served from.
-const docAuthority = "research.acme.example"
-
 // The authentication page's Key Directory example: the directory of the agent in
 // the single-hop example, signed with the RFC 8037 test key.
-const docDirectoryBody = "{\n  \"keys\": [\n    {\n      \"kty\": \"OKP\",\n      \"crv\": \"Ed25519\",\n" +
-	"      \"use\": \"sig\",\n      \"alg\": \"EdDSA\",\n" +
-	"      \"x\": \"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\",\n" +
-	"      \"not_before\": \"2026-07-01T00:00:00Z\",\n      \"not_after\": \"2027-01-01T00:00:00Z\"\n" +
-	"    }\n  ],\n" +
-	"  \"revocation_url\": \"https://research.acme.example/.well-known/fora-invalidations.json\"\n}"
+const (
+	docAuthority     = helpers.DocAuthorityForTest
+	docDirectoryBody = helpers.DocDirectoryBodyForTest
+)
 
 func rfc8037Signer(t *testing.T) (helpers.Signer, ed25519.PublicKey) {
 	t.Helper()

@@ -984,11 +984,6 @@ func buildWireCanonicalVectors(t *testing.T) []wireCanonicalVector {
 // Several vectors bind an empty Authorization, which is still sent. Every vector
 // names an https Signature-Agent origin: a signer refuses to sign without one
 // (ErrSignatureAgentRequired), so the corpus has no empty Signature-Agent case.
-// docQuery is the request body of the authentication page's examples, without its
-// closing brace: the single-hop example closes it, the Broker example adds a deadline.
-const docQuery = `{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42",` +
-	`"domain":"research.acme.example","type":"REQUESTER_TYPE_AGENT"},` +
-	`"uris":["https://publisher.example/premium/ai-funding-roundup"]`
 
 func buildSignRequestVectors(t *testing.T) []signRequestVector {
 	t.Helper()
@@ -1084,7 +1079,7 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 			// format.
 			name: "doc_single_hop_example", method: "POST",
 			url:  "https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
-			body: []byte(docQuery + "}"), authorization: "", signatureAgent: "https://research.acme.example",
+			body: []byte(docQuery + "}"), authorization: "", signatureAgent: "https://" + docAuthority,
 			nonce: "TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg",
 			seed:  rfc8037Seed, keyid: seedThumbprint(t, rfc8037Seed), created: 1790812800, expires: 1790813100,
 		},

@@ -20,6 +20,15 @@ func RefusingSchemaLoaderForTest() jsonschema.URLLoader { return refusingSchemaL
 // reaches the API-parity gate.
 const MaxRequestAcceptanceItemsForTest = canonicalsign.MaxRequestAcceptanceItems
 
+// The authentication page's documented example inputs (docexamples_test.go), for
+// the tests in package helpers_test that reproduce the page. Declared in a _test.go
+// file, so they never reach the API-parity gate.
+const (
+	DocAuthorityForTest     = docAuthority
+	DocQueryForTest         = docQuery
+	DocDirectoryBodyForTest = docBody
+)
+
 // RawSignature describes a signature by its exact covered set and parameters, for
 // the tests that need a signature the shipped signers refuse to make: no tag, a
 // legacy Signature-Agent form, a member key that differs from the label, an
