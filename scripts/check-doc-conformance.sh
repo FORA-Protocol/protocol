@@ -355,26 +355,28 @@ fi
 
 # --- 5. Real companies the example cast replaced ----------------------------
 # Examples once used real companies as their actors (a publisher, an agent's
-# operator, a verifier, a law firm, a data vendor). The fictional cast replaced
-# them, and these are the hosts they acted under, so an example that drifts back
-# to one fails here, in any tracked file: code, tests, corpora, pages and docs. A
-# host the documentation still cites where the text is about that company (a news
-# article's own URL) is not listed. Each pattern is built from two pieces, like
-# the guards above, so this script scans its own file too; the history files are
-# left out, as in section 1.
+# operator or product, a verifier, a law firm, a data vendor). The fictional cast
+# replaced them, and these are the hosts they acted under, so an example that
+# drifts back to one fails here, in any tracked file: code, tests, corpora, pages
+# and docs. The list is the recast's, so it holds companies only. The registries
+# and public bodies the docs cite where the text is about them (arXiv, Crossref,
+# a patent office, an official journal) are not actors and are not listed, nor is
+# a host the docs still cite as a real article's source. A match is case-blind and
+# may start a line. Each pattern is built from two pieces, like the guards above,
+# so this script scans its own file too; the history files are left out, as in
+# section 1.
 replaced_hosts=(
   'dn''b\.com' 'true''pic\.com' 'kirk''land\.com' 'wolters''kluwer\.com' 'tci''a\.org'
   'cancerimaging''archive\.net' '(research|agents?|iam|fora-internal)\.acm''e\.com'
-  'anthro''pic\.com' 'apne''ws\.com' '[^a-z]a''p\.org' 'arstech''nica\.com' 'digi''cert\.com'
-  'double''verify\.com' 'elsev''ier\.com' 'gum''gum\.com' 'hea''rst\.com'
-  'integral''ads\.com' '[^a-z]natu''re\.com' 'np''r\.org' 'nyti''mes\.com' 'pod''trac\.com'
+  'anthro''pic\.com' 'clau''de\.ai' 'apne''ws\.com' '(^|[^a-z])a''p\.org' 'arstech''nica\.com'
+  'digi''cert\.com' 'double''verify\.com' 'elsev''ier\.com' 'gum''gum\.com' 'hea''rst\.com'
+  'integral''ads\.com' '(^|[^a-z])natu''re\.com' 'np''r\.org' 'nyti''mes\.com' 'pod''trac\.com'
   'reu''ters\.com' 'science''direct\.com' 'sprin''ger\.com' 'springer''nature\.com'
-  'stanf''ord\.edu' 'plo''s\.org' '[Cc]ore''[Ll]ogic'
+  'stanf''ord\.edu' 'plo''s\.org' 'core''logic'
 )
 for p in "${replaced_hosts[@]}"; do
   assert_ere "$p" || { status=1; continue; }
-  host_hits=$(git grep -nIE -- "$p" -- . ':!proto/CHANGELOG.md' ':!docs/design-history.md' \
-    ':!website/src/content/docs/reference/changelog.mdx' 2>/dev/null || true)
+  host_hits=$(git grep -niIE -- "$p" -- . 2>/dev/null | grep -Ev "$exclude_re" || true)
   if [ -n "$host_hits" ]; then
     echo "::error::a real company the example cast replaced is back: $p"
     echo "$host_hits"
