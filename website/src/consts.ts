@@ -50,8 +50,8 @@ export const BUILD_LINKS: readonly PackageLink[] = [
 	PACKAGES.go,
 	{
 		label: "FORA Server",
-		url: "https://github.com/FORA-Protocol/reference-implementation",
-		coordinate: "FORA-Protocol/reference-implementation",
+		url: "https://github.com/FORA-Protocol/reference-implementation/tree/v1.1.0",
+		coordinate: "FORA-Protocol/reference-implementation@v1.1.0",
 		icon: "/icons/github.svg",
 	},
 ];

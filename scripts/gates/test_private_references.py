@@ -220,19 +220,27 @@ class PrivateReferencesTest(ScannerTestCase):
             ],
         )
 
-    def test_a_link_into_the_reference_implementation_must_name_a_release(self) -> None:
-        repo = "https://github.com/FORA-" + "Protocol/reference-implementation"
-        links = [
-            f"see {repo}/blob/main/src/exchange/RUNBOOK.md",
-            f"see {repo}/tree/develop/src/broker",
-            f"see {repo}/blob/v1.1.0/src/exchange/RUNBOOK.md",
-            f"see {repo}/tree/v1.1.0",
-            f"see {repo} for the services",
+    def test_a_line_naming_the_reference_implementation_must_carry_a_release(self) -> None:
+        repo = "FORA-" + "Protocol/reference-implementation"
+        unpinned = [
+            f"see https://github.com/{repo}/blob/main/src/exchange/RUNBOOK.md",
+            f'source = "git::https://github.com/{repo}.git//deploy/edge?ref=main"',
+            f"git clone --branch main https://github.com/{repo}",
+            f"the {repo} repository",
+            f"see https://github.com/{repo}/tree/V1.1.0",
         ]
-        self.repo.write("docs/links.md", "".join(f"{line}\n" for line in links))
+        pinned = [
+            f"see [the runbook](https://github.com/{repo}/blob/v1.1.0/RUNBOOK.md#3-troubleshooting)",
+            f"see https://github.com/{repo}/tree/v1.1.0#readme",
+            f"it is at https://github.com/{repo}/tree/v1.1.0.",
+            f"[the release](https://github.com/{repo}/tree/v1.1.0)",
+            f'source = "git::https://github.com/{repo}.git//deploy/edge?ref=v1.1.0"',
+            f"git clone --branch v1.1.0 https://github.com/{repo}",
+            "the reference implementation runs the services",
+        ]
+        self.repo.write("docs/links.md", "".join(f"{line}\n" for line in unpinned + pinned))
         self.assertEqual(
-            self.named_lines(),
-            [("docs/links.md", "unpinned-link", line) for line in links[:2]],
+            self.named_lines(), [("docs/links.md", "unpinned-link", line) for line in unpinned]
         )
 
     def test_a_line_close_to_a_reference_is_not_one(self) -> None:
@@ -263,7 +271,8 @@ class PrivateReferencesTest(ScannerTestCase):
         (self.repo.root / "docs/notes.md").symlink_to("/" + "Users/dev/notes.md")
         self.repo.git("add", "docs/notes.md")
         self.assertEqual(
-            self.scanned(), [("docs/notes.md", "1", "local-path", "-", "private reference")]
+            self.scanned(),
+            [("docs/notes.md", "-", "local-path", "-", "private reference in the link target")],
         )
 
     def test_untracked_and_binary_files_are_not_read(self) -> None:
@@ -289,6 +298,15 @@ class ScannerThroughTheRatchetTest(ScannerTestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("findings not in the baseline", out)
         self.assertIn(KEY, out)
+
+    def test_a_link_to_a_home_directory_fails_the_gate_with_its_row(self) -> None:
+        self.repo.write("docs/a.md", "clean\n")
+        self.assertEqual(self.gate("record")[0], 0)
+        (self.repo.root / "docs/notes.md").symlink_to("/" + "Users/dev/notes.md")
+        self.repo.git("add", "docs/notes.md")
+        code, out = self.gate("check")
+        self.assertEqual(code, 1, out)
+        self.assertIn("docs/notes.md: [local-path] private reference in the link target", out)
 
 
 if __name__ == "__main__":

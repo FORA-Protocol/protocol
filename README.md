@@ -4,7 +4,7 @@ Open transaction protocol for licensed AI content access.
 
 Built on [IAB Tech Lab CoMP V1](https://github.com/IABTechLab/CoMP/blob/880238e0100b3d0d67d5afd7357a18fc21a97be5/CoMP-1.0.md) and [RSL 1.0](https://rslstandard.org/rsl); extends both with discovery, transaction execution, and settlement infrastructure so an autonomous agent can negotiate access to a publisher's content under that publisher's licensing terms, pay through an exchange, and produce a cryptographically auditable record of the transaction.
 
-📖 **Spec & docs:** [fora-protocol.org](https://fora-protocol.org) — start with the [proto reference](https://fora-protocol.org/reference/proto-fora/) · 🧩 **Reference implementation:** [FORA-Protocol/reference-implementation](https://github.com/FORA-Protocol/reference-implementation)
+📖 **Spec & docs:** [fora-protocol.org](https://fora-protocol.org) — start with the [proto reference](https://fora-protocol.org/reference/proto-fora/) · 🧩 **Reference implementation:** [FORA-Protocol/reference-implementation](https://github.com/FORA-Protocol/reference-implementation/tree/v1.1.0)
 
 Maintainers: see [RELEASING.md](RELEASING.md) for the version, tag, registry, and
 recovery procedure.
@@ -78,7 +78,7 @@ amplify.yml   AWS Amplify build configuration for the website
 
 ## Reference implementation
 
-A working multi-language stack — Exchange (Go), Broker (Go), Identity with the MCP adapter (Go), and Edge (TypeScript) — lives at [`FORA-Protocol/reference-implementation`](https://github.com/FORA-Protocol/reference-implementation). It implements the protocol end-to-end, and its docker-compose suite drives the whole stack — three Exchanges, a Broker, and the edge worker on all three runtimes — on one machine.
+A working multi-language stack — Exchange (Go), Broker (Go), Identity with the MCP adapter (Go), and Edge (TypeScript) — lives at [`FORA-Protocol/reference-implementation`](https://github.com/FORA-Protocol/reference-implementation/tree/v1.1.0). It implements the protocol end-to-end, and its docker-compose suite drives the whole stack — three Exchanges, a Broker, and the edge worker on all three runtimes — on one machine.
 
 ## Wire types (generated)
 
@@ -111,7 +111,7 @@ import (
 
 ### TypeScript
 
-Zod schemas for every message are generated under [`gen/ts/wire/schemas.ts`](gen/ts/wire/schemas.ts) (validated message types; the edge worker uses them for request validation), with vocabulary constants under [`gen/ts/vocab/`](gen/ts/vocab); the [reference implementation](https://github.com/FORA-Protocol/reference-implementation) shows them in use.
+Zod schemas for every message are generated under [`gen/ts/wire/schemas.ts`](gen/ts/wire/schemas.ts) (validated message types; the edge worker uses them for request validation), with vocabulary constants under [`gen/ts/vocab/`](gen/ts/vocab); the [reference implementation](https://github.com/FORA-Protocol/reference-implementation/tree/v1.1.0) shows them in use.
 
 ```typescript
 import { OfferSchema } from "@fora-protocol/sdk/wire/schemas";

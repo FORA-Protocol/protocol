@@ -13,7 +13,7 @@ itself are in [`../design-history.md`](../design-history.md).
 ## Decisions of the reference implementation
 
 The SDKs and the documentation cite some decisions of the reference implementation,
-[FORA-Protocol/reference-implementation](https://github.com/FORA-Protocol/reference-implementation),
+[FORA-Protocol/reference-implementation](https://github.com/FORA-Protocol/reference-implementation/tree/v1.1.0),
 as "reference-implementation ADR-NNN". Each links that repository's file at release `v1.1.0`.
 Its numbering is its own: its ADR-001 to ADR-003 are not the files above.
 

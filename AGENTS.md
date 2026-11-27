@@ -198,12 +198,11 @@ runs the same gates on the same commit.
   a list that refuses the private repositories has to name them, as a
   `.gitignore` names what it ignores, and the names are already in this
   repository's history. The private-reference gate
-  (`scripts/gates/gate-private-references.sh`) fails on a tracker key or name, a
-  local task id, a private repository's name, a home directory, a path into the
-  services' repository, a decision number that `docs/architecture/` neither
-  holds nor links in its index of the reference implementation's decisions, or a
-  link into the reference implementation at anything but a release tag, in any
-  tracked text file or path. It has no exception list and no inline form,
+  (`scripts/gates/gate-private-references.sh`) fails on such a reference in any
+  tracked text file or path: the kinds it refuses (among them a decision number
+  that `docs/architecture/` neither holds nor indexes, and a line that names the
+  reference implementation's repository without a release tag) are listed once,
+  in the docstring of `scripts/gates/private_references.py`. It has no exception list and no inline form,
   and its baseline stays empty, so a reported line is rewritten. A
   customer's name has no pattern, so review catches it.
 - **Commits** use the subject form `Area: sentence` (for example

@@ -59,9 +59,13 @@ depend on what the tree holds):
   docs/architecture holds no file for its number, and the index of the
   reference implementation's decisions in docs/architecture/README.md does not
   link it at a release tag.
-- unpinned-link: a link into the reference implementation at anything but a
-  release tag, such as its main branch, so what the link shows moves with every
-  merge there. An index entry linked that way also links no decision.
+- unpinned-link: a line that names the reference implementation's repository,
+  its owner and name as any URL, module source or clone command writes them,
+  and carries no release tag (`v` and three numbers, ending at a character
+  that cannot continue a tag). What such a line points at moves with every
+  merge there. Prose that says "the reference implementation" without naming
+  the repository is not read. An index entry linked that way also links no
+  decision.
 
 A pattern that would match its own text spells one character as a class, as in
 `[s]`, so this file reads clean. The tests build every sample from parts.
@@ -154,11 +158,10 @@ def longest_word(words: tuple[str, ...]) -> str:
 
 
 RELEASE = r"v[0-9]+\.[0-9]+\.[0-9]+"
-REFERENCE_IMPLEMENTATION = "reference-implementation/"
+REFERENCE_IMPLEMENTATION = "reference-implementation"
+# A line that names the repository, and holds no release tag in its own letter case.
 UNPINNED = (
-    r"github\.com/FORA-Protocol/"
-    + REFERENCE_IMPLEMENTATION
-    + rf"(?:blob|tree|raw|commits?)/(?!{RELEASE}(?:/|$))"
+    rf"^(?!.*(?-i:{RELEASE})(?![\w-]|\.\w)).*FORA-Protocol/" + REFERENCE_IMPLEMENTATION + r"\b"
 )
 
 
@@ -200,7 +203,7 @@ LOCAL_ADR = re.compile(re.escape(ARCHITECTURE) + r"adr-([0-9]{3})-")
 INDEX_LINK = re.compile(
     r"https://github\.com/FORA-Protocol/"
     + REFERENCE_IMPLEMENTATION
-    + r"blob/([^/\s)]+)/docs/architecture/adr-([0-9]{3})-[\w.-]+\.md"
+    + r"/blob/([^/\s)]+)/docs/architecture/adr-([0-9]{3})-[\w.-]+\.md"
 )
 RELEASE_TAG = re.compile(RELEASE)
 SPLIT_WINDOW = 64
@@ -334,6 +337,11 @@ def main() -> int:
             print(f"{path}\t-\t{kind}\t-\tprivate reference in the path")
         text = text_of(path)
         if text is None:
+            continue
+        if (REPO_ROOT / path).is_symlink():
+            # The ratchet reads a named line through the link, so a link's row is about the file.
+            for kind in kinds_in(text, tree):
+                print(f"{path}\t-\t{kind}\t-\tprivate reference in the link target")
             continue
         for kind, number, _ in references(text, tree):
             print(f"{path}\t{number}\t{kind}\t-\tprivate reference")
