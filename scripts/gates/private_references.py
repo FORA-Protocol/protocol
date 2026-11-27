@@ -58,11 +58,9 @@ The kinds, in KINDS:
 A pattern that would match its own text spells one character as a class, as in
 `[s]`, so this file reads clean. The tests build every sample from parts.
 
-A deliberate exception is an entry in ALLOWED, this gate's config: the path, the
-kind, the exact text of the line with its outer whitespace removed, and the
-reason. An entry allows that one line in that one file. An entry that matches no
-line is printed as a `stale-allowance` row about its file, which fails the
-gate, so the list only holds exceptions that are still needed. There is no inline form.
+There is no exception list and no inline form. The gate's baseline holds no
+entry, and CI refuses a baseline that gains one, so a line this scanner reports
+is rewritten, never excused.
 
 Usage: private_references.py   (prints the rows; exits 0)
 """
@@ -72,22 +70,8 @@ from __future__ import annotations
 import html
 import re
 import sys
-from dataclasses import dataclass
 
 from scope import REPO_ROOT, lines, tracked
-
-
-@dataclass(frozen=True)
-class Allowed:
-    """One allowed line: its file, its kind, its stripped text, and why it may stay."""
-
-    path: str
-    kind: str
-    line: str
-    reason: str
-
-
-ALLOWED: tuple[Allowed, ...] = ()
 
 # Not preceded by a path, a host or a hyphen, so `github.com/org/repo/blob/main/src/...`,
 # `sdk/go/internal/...` and `my-src/...` are not read as bare paths. A leading
@@ -115,8 +99,8 @@ REPOSITORIES = (
 # A home directory. `/Users/<name>` (macOS) and `/home/<name>` (Linux) count in any
 # position, quoted or not, with or without a path under the name, matched in their
 # own letter case. A leaked path is most often quoted, so that is the safe side to
-# err on; a web route under /home is a finding too, and a real one takes an
-# ALLOWED entry. Lower-case `/users/` is also a common URL path, so it counts
+# err on; a web route under /home is a finding too, so such a line is written
+# another way. Lower-case `/users/` is also a common URL path, so it counts
 # only as a path, a user name and a file or directory under it, and not after an
 # HTTP method, a quote or a `#` (`GET /users/me/settings`, a JSON pointer). Under
 # the superuser's home a dot-file or a usual working directory counts anywhere, and
@@ -259,25 +243,17 @@ def references(text: str, internal: frozenset[str]) -> list[tuple[str, int, str]
 
 
 def main() -> int:
-    """Print one row per reference not in ALLOWED, and one per stale ALLOWED entry."""
+    """Print one row per reference in a tracked path or a tracked text file."""
     paths = tracked()
     internal = sdk_internal_packages(paths)
-    allowed = {(a.path, a.kind, a.line): a for a in ALLOWED}
-    used: set[tuple[str, str, str]] = set()
     for path in paths:
         for kind in kinds_in(path, internal):
             print(f"{path}\t-\t{kind}\t-\tprivate reference in the path")
         text = text_of(path)
         if text is None:
             continue
-        for kind, number, line in references(text, internal):
-            if (path, kind, line) in allowed:
-                used.add((path, kind, line))
-            else:
-                print(f"{path}\t{number}\t{kind}\t-\tprivate reference")
-    for key, entry in allowed.items():
-        if key not in used:
-            print(f"{entry.path}\t-\tstale-allowance\t-\t{entry.kind}: {entry.line}")
+        for kind, number, _ in references(text, internal):
+            print(f"{path}\t{number}\t{kind}\t-\tprivate reference")
     return 0
 
 

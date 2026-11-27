@@ -4,12 +4,13 @@
 # generated code included, against scripts/gates/baselines/private-references.json.
 # This repository is public, so no tracked file may name a private tracker or its
 # keys, a private repository, a developer's home directory, or a path into the
-# services' repository. scripts/gates/private_references.py holds the kinds and
-# ALLOWED, the one place a deliberate exception goes, each with its reason. The
-# baseline is empty and stays empty.
+# services' repository. scripts/gates/private_references.py holds the kinds. There
+# is no exception list: the baseline is empty, and CI refuses a baseline that gains
+# an entry.
 #
 # Usage:  scripts/gates/gate-private-references.sh [--base-ref REF]   check the tree
-#         scripts/gates/gate-private-references.sh record             shrink the baseline
+#         scripts/gates/gate-private-references.sh record [--base-ref REF]
+#                                                    record the (empty) baseline
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."

@@ -11,12 +11,10 @@ from __future__ import annotations
 
 import unittest
 
-from ratchet_harness import GATES
 from scanner_harness import ScannerTestCase
 
 SCANNER = "private_references.py"
 KEY = "FOR" + "A-84"
-EMPTY_ALLOWED = "ALLOWED: tuple[Allowed, ...] = ()"
 
 # One line per form, with the kind the scanner reports it as.
 FORMS = [
@@ -105,15 +103,6 @@ class PrivateReferencesTest(ScannerTestCase):
         super().setUp()
         self.repo.write("sdk/go/internal/vectorio/vectorio.go", "package vectorio\n")
 
-    def allow(self, *entries: str) -> None:
-        """Rewrite the copy of the scanner with `entries` (Allowed(...) source) as ALLOWED."""
-        text = (GATES / SCANNER).read_text()
-        self.assertIn(EMPTY_ALLOWED, text)
-        allowed = "ALLOWED: tuple[Allowed, ...] = (" + "".join(e + ", " for e in entries) + ")"
-        self.repo.write(
-            f"scripts/gates/{SCANNER}", text.replace(EMPTY_ALLOWED, allowed), stage=False
-        )
-
     def test_each_form_is_found_with_its_kind_and_line(self) -> None:
         self.repo.write("docs/notes.md", "".join(f"  {text}\n" for text, _ in FORMS))
         self.assertEqual(
@@ -200,19 +189,6 @@ class PrivateReferencesTest(ScannerTestCase):
         (self.repo.root / "logo.png").write_bytes(b"\x89PNG\0" + KEY.encode())
         self.repo.git("add", "logo.png")
         self.assertEqual(self.named_lines(), [])
-
-    def test_an_allowed_line_passes_only_in_its_own_file(self) -> None:
-        line = f"see {KEY}"
-        self.repo.write("docs/a.md", line + "\n")
-        self.repo.write("docs/b.md", line + "\n")
-        self.allow('Allowed("docs/a.md", "tracker-key", "see FOR" + "A-84", "a quoted record")')
-        self.assertEqual(self.named_lines(), [("docs/b.md", "tracker-key", line)])
-
-    def test_an_allowance_that_matches_nothing_is_reported(self) -> None:
-        self.allow('Allowed("docs/a.md", "tracker-key", "see FOR" + "A-84", "a quoted record")')
-        self.assertEqual(
-            self.scanned(), [("docs/a.md", "-", "stale-allowance", "-", f"tracker-key: see {KEY}")]
-        )
 
 
 class ScannerThroughTheRatchetTest(ScannerTestCase):
