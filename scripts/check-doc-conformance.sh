@@ -86,11 +86,6 @@ patterns=(
   # banned word does not appear verbatim anywhere in the repo (the runtime pattern
   # is still [Bb]loomberg).
   '[Bb]loom''berg'
-  # The real companies the example cast replaced, by the hosts they acted under, so a
-  # recast example cannot drift back to them. Split like the entry above. Real
-  # organisations stay where the text is about them; none of these is such a page.
-  'dn''b\.com' 'true''pic\.com' 'kirk''land\.com' 'wolters''kluwer\.com' 'tci''a\.org'
-  'acm''e\.com\b' '[Cc]ore''[Ll]ogic'
   # Identity split (#16): keys moved out of the manifest (WellKnownManifest.
   # public_keys / invalidation_url) into the WBA directory (WBAFile.keys /
   # revocation_url), and the per-key `kid` label was dropped in favour of the
@@ -357,6 +352,35 @@ if [ -n "$name_hits" ]; then
   echo "$name_hits"
   status=1
 fi
+
+# --- 5. Real companies the example cast replaced ----------------------------
+# Examples once used real companies as their actors (a publisher, an agent's
+# operator, a verifier, a law firm, a data vendor). The fictional cast replaced
+# them, and these are the hosts they acted under, so an example that drifts back
+# to one fails here, in any tracked file: code, tests, corpora, pages and docs. A
+# host the documentation still cites where the text is about that company (a news
+# article's own URL) is not listed. Each pattern is built from two pieces, like
+# the guards above, so this script scans its own file too; the history files are
+# left out, as in section 1.
+replaced_hosts=(
+  'dn''b\.com' 'true''pic\.com' 'kirk''land\.com' 'wolters''kluwer\.com' 'tci''a\.org'
+  'cancerimaging''archive\.net' '(research|agents?|iam|fora-internal)\.acm''e\.com'
+  'anthro''pic\.com' 'apne''ws\.com' '[^a-z]a''p\.org' 'arstech''nica\.com' 'digi''cert\.com'
+  'double''verify\.com' 'elsev''ier\.com' 'gum''gum\.com' 'hea''rst\.com'
+  'integral''ads\.com' '[^a-z]natu''re\.com' 'np''r\.org' 'nyti''mes\.com' 'pod''trac\.com'
+  'reu''ters\.com' 'science''direct\.com' 'sprin''ger\.com' 'springer''nature\.com'
+  'stanf''ord\.edu' 'plo''s\.org' '[Cc]ore''[Ll]ogic'
+)
+for p in "${replaced_hosts[@]}"; do
+  assert_ere "$p" || { status=1; continue; }
+  host_hits=$(git grep -nIE -- "$p" -- . ':!proto/CHANGELOG.md' ':!docs/design-history.md' \
+    ':!website/src/content/docs/reference/changelog.mdx' 2>/dev/null || true)
+  if [ -n "$host_hits" ]; then
+    echo "::error::a real company the example cast replaced is back: $p"
+    echo "$host_hits"
+    status=1
+  fi
+done
 
 if [ "$status" -eq 0 ]; then
   echo "doc-conformance: clean"
