@@ -15,9 +15,15 @@ version: "2"
 # scripts/gates/gate-file-length.sh, the one file-length check for every
 # language, so revive's file-length rule is not enabled here.
 #
-# depguard and forbidigo are not enabled. The SDK's import boundaries are held
-# by its guard tests (sdk/go/helpers/io_leaf_guard_test.go and the connect-free
-# guards of helpers and core). No rule denies a JCS library: the SDK is where JSON
+# depguard is not enabled. The SDK's import boundaries are held by its guard
+# tests (sdk/go/helpers/io_leaf_guard_test.go and the connect-free guards of
+# helpers and core). forbidigo holds the corpus emitters to comparing (ADR-002
+# rule 7): no test under sdk/go, and not sdk/go/internal/vectorio/vectorio.go,
+# reads the environment, a flag or os.Args, or asks testing.Short or
+# testing.Verbose, so nothing a test reads chooses what it checks; and no emitter
+# (a gen_*_test.go file) writes a file, because vectorio.Require leaves the .got
+# rendering. analyze-types matches by import path, so a renamed import or a
+# function value is caught too. The two exclusion rules below scope it. No rule denies a JCS library: the SDK is where JSON
 # canonicalization belongs, and github.com/gowebpki/jcs is the vetted one that
 # sdk/go/internal/canonicalsign, sdk/go/helpers/regschema.go and two corpus
 # emitters import. The wall clock is not banned: a config's nil clock means
@@ -72,7 +78,17 @@ linters:
     - misspell
     - prealloc
     - gocritic
+
+    # Repository rules
+    - forbidigo
   settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^(os\.(Getenv|LookupEnv|Environ|ExpandEnv|Args)|syscall\.Getenv|flag\..+|testing\.(Short|Verbose))$'
+          msg: "test-switch: nothing a test under sdk/go reads may choose what it checks"
+        - pattern: '^(os\.(WriteFile|Create|OpenFile|Rename)|io/ioutil\.WriteFile)$'
+          msg: "emitter-write: an emitter only compares; vectorio.Require leaves the .got file"
     cyclop:
       max-complexity: 10
     funlen:
@@ -122,6 +138,17 @@ linters:
       - path: _test\.go
         linters:
           - gosec
+      # forbidigo's two rules (see the header) apply where the emitters and their
+      # comparison live: the test-switch rule to the Go SDK's tests and to
+      # vectorio.go, the emitter-write rule to the emitters alone. Other tests
+      # write temporary files, and the SDK's non-test code is not a corpus emitter.
+      - path-except: '^sdk/go/(.+_test\.go|internal/vectorio/vectorio\.go)$'
+        linters:
+          - forbidigo
+      - path-except: '(^|/)gen_[^/]+_test\.go$'
+        text: 'emitter-write'
+        linters:
+          - forbidigo
 
 formatters:
   enable:
