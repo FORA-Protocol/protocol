@@ -93,7 +93,9 @@ fi
 step "go build / vet / test"
 go build ./... || fail=1
 go vet ./... || fail=1
-go test ./... || fail=1
+# A test leaves every file as it found it: one that writes a committed file, a
+# corpus included, fails here whatever it writes through.
+./scripts/check-tree-unchanged.sh go test ./... || fail=1
 
 step "doc conformance"
 ./scripts/check-doc-conformance.sh || fail=1
