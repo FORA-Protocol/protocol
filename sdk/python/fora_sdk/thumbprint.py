@@ -1,4 +1,4 @@
-"""RFC 7638 JWK Thumbprint of an Ed25519 public key (ADR-013 D4).
+"""RFC 7638 JWK Thumbprint of an Ed25519 public key (reference-implementation ADR-013 D4).
 
 It is the agent-side implementation a FORA service used before this SDK existed,
 moved here unchanged.

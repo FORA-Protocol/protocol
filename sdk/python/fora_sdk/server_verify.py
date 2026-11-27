@@ -1,4 +1,4 @@
-"""Framework-agnostic RFC 9421 SERVER-verify faces (ADR-020 §4).
+"""Framework-agnostic RFC 9421 SERVER-verify faces (reference-implementation ADR-020 §4).
 
 The Python sibling of sdk/go/connectserver's verify path. Where
 ``httpsig.verify_request`` is the pure primitive (an already-resolved key, explicit

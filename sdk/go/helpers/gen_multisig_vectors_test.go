@@ -1,6 +1,6 @@
 package helpers
 
-// Multi-signature golden-vector emitter (ADR-020 §8).
+// Multi-signature golden-vector emitter (reference-implementation ADR-020 §8).
 //
 // The sdk/ts and sdk/python multi-signature faces assert byte-parity against this
 // Go oracle: a request signed by SignRequest (sig1) and AppendSignature (sig2,

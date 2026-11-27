@@ -1,6 +1,6 @@
 package helpers
 
-// Host-rule golden-vector emitter (ADR-020 §5).
+// Host-rule golden-vector emitter (reference-implementation ADR-020 §5).
 //
 // The three routing predicates — HostOf, IsBareHost, HostAnchored — decide where
 // a signed call is allowed to go, from values a network party supplied. They are

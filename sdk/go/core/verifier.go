@@ -27,7 +27,7 @@ const (
 
 // ErrOfferExpired signals an offer whose expires_at is in the past. Verification
 // is fail-closed on freshness as well as signature: an expired offer is rejected
-// even if its signature is genuine (ADR-020 §4 "verify everything").
+// even if its signature is genuine (reference-implementation ADR-020 §4 "verify everything").
 var ErrOfferExpired = errors.New("fora: offer expires_at is in the past")
 
 // VerifiedOffer wraps an Offer that has passed the SDK's fail-closed verification
@@ -37,7 +37,7 @@ var ErrOfferExpired = errors.New("fora: offer expires_at is in the past")
 // composite literal: the only way to obtain a VerifiedOffer is the SDK verify path
 // or the explicit .Unsafe() escape. That is what makes Client.Execute(ctx,
 // VerifiedOffer) a real COMPILE guard rather than a runtime check a caller can
-// forget (ADR-020 §4, fora-sdk-api.md compile-time guard).
+// forget (reference-implementation ADR-020 §4, fora-sdk-api.md compile-time guard).
 type VerifiedOffer struct {
 	offer *forav1.Offer
 }

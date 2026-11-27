@@ -1,6 +1,6 @@
 # FORA SDK — Go
 
-Layered protocol libraries co-located with the contract (ADR-020). The SDK is
+Layered protocol libraries co-located with the contract (reference-implementation ADR-020). The SDK is
 consumed off-commit from this repo; it imports the generated L0 wire types
 directly with no `replace` directive.
 
@@ -90,7 +90,7 @@ the SDK closes); the signature covers `pricing`, `terms`, and `expires_at`:
 err := helpers.VerifyOffer(offer, offer.GetSignature(), exchangePub)
 ```
 
-**Signed delivery URLs + proof-of-possession** (ADR-013), byte-identical with the
+**Signed delivery URLs + proof-of-possession** (reference-implementation ADR-013), byte-identical with the
 edge worker:
 
 ```go
@@ -123,7 +123,7 @@ rejects one.
 if err := helpers.Validate(req); err != nil { /* helpers.ValidationRuleIDs(err) */ }
 ```
 
-**Agent-binding proof of possession** (ADR-013) — the SIGN face of the headers a
+**Agent-binding proof of possession** (reference-implementation ADR-013) — the SIGN face of the headers a
 bound delivery fetch presents: a Web Bot Auth signature plus `@method` and
 `@target-uri`, and the agent's public key in `X-FORA-Agent-Key`. A GET has no body to
 digest, and the signed URL is itself the credential. The key arrives as a `Signer` plus
@@ -253,7 +253,7 @@ one through the same code, and a structured list on one side and a sentence on t
 other would read as two different problems. Its `domain` names the client rather than
 the Exchange, which never saw the request.
 
-**Also:** RFC 7638 `Thumbprint`, ADR-019 `ErrorDetail` constructors +
+**Also:** RFC 7638 `Thumbprint`, reference-implementation ADR-019 `ErrorDetail` constructors +
 `AsConnectError`/`ErrorDetailFrom`/`Reason`, `NewIdempotencyKey`, scope helpers,
 `RedactURL` (a signed URL carries its credential in the query — never log it raw),
 and `RetrievalAuthFailureReasonFromToken` (the delivery edge's refusal vocabulary,
@@ -420,7 +420,7 @@ response or re-implements signing:
 ## Guarantees
 
 - **Relocation, not rewrite.** The RFC 9421 / 7638 crypto is byte-identical with
-  the service-internal implementations it replaces (ADR-020 §8).
+  the service-internal implementations it replaces (reference-implementation ADR-020 §8).
 - **Cross-field CEL is pinned** to `conformance/corpus/crossfield.json`, generated
   by the same protovalidate oracle the rest of the conformance suite uses.
 - Covered by the repo gate: `go build/vet/test ./...` via `scripts/ci-local.sh`.

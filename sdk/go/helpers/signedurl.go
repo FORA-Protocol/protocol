@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Ed25519 signed delivery URLs (ADR-013). The Exchange issues a URL signed over
+// Ed25519 signed delivery URLs (reference-implementation ADR-013). The Exchange issues a URL signed over
 // the canonical message "GET\n<url>"; the edge worker that guards the
 // publisher's origin and this SDK verify it identically. The signature covers the URL as OPAQUE
 // BYTES: neither signer nor verifier re-normalizes

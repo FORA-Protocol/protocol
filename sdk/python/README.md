@@ -1,6 +1,6 @@
 # fora-protocol-sdk
 
-FORA protocol libraries for Python, co-located with the contract (ADR-020). One
+FORA protocol libraries for Python, co-located with the contract (reference-implementation ADR-020). One
 distribution, the `fora_sdk` package, layered so that the parts holding no keys and doing
 no I/O can be used on their own.
 

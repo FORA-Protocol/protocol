@@ -1,4 +1,6 @@
-"""ADR-019 ErrorDetail reader + typed detail builders (both halves of the contract).
+"""reference-implementation ADR-019 ErrorDetail reader + typed detail builders.
+
+Both halves of the contract.
 
 FORA's failure envelope is a typed ``ErrorDetail`` attached to the transport
 error: the Connect/gRPC ``Code`` is the coarse class, the ``ErrorDetail`` oneof
