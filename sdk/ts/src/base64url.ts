@@ -1,5 +1,5 @@
 // base64url codec — the shared byte primitive under the thumbprint, signed-URL,
-// and PoP helpers. It is the edge worker's codec, moved here unchanged, so the
+// and PoP helpers. It started as the edge worker's codec, so the
 // SDK's canonical encodings stay byte-identical to the wire contract the sdk/go
 // oracle emits.
 //

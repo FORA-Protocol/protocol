@@ -1,9 +1,9 @@
 package connectserver_test
 
 // Equivalence suite for connectserver.EmitUnpopulatedJSONCodec(). The SDK codec
-// replaces a JSON codec that the services once kept for themselves. These cases
-// are that codec's tests, unchanged, plus a MarshalAppend case, so the SDK codec
-// meets every case the codec it replaces met. No case may be weakened or removed.
+// replaces a JSON codec that the services once kept for themselves, and these
+// cases, with a MarshalAppend case added, pin the behavior that codec had. No
+// case may be weakened or removed.
 //
 // Binding pin: snake_case names (UseProtoNames=true). The FORA wire is
 // snake_case proto-JSON everywhere — the proto field names, the corpus, the

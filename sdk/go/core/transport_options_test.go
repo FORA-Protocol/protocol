@@ -2,10 +2,10 @@ package core_test
 
 // The SigningTransport options and the sigwindow constructors.
 //
-// The tests cover each option (the signing window, appending a signature, the
-// Signature-Agent member, the signer source, covering an earlier signature and
-// the sign predicate), the default behavior, and the two windows, ClockWindow and
-// MonotonicWindow.
+// The tests cover each option (the signing window, the clock, which a set window
+// overrides, appending a signature, the Signature-Agent member, the signer source,
+// covering an earlier signature and the sign predicate), the default behavior, and
+// the two windows, ClockWindow and MonotonicWindow.
 //
 // Transport-neutrality rule (TestCoreConnectrpcFree): this file imports NO
 // connectrpc.com/* — core must stay Connect-free.

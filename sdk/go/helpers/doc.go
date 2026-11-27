@@ -25,9 +25,10 @@
 // read); verifying keys arrive through an injected KeyResolver. Everything in
 // this package is a pure function over its inputs or a small value type — it is
 // safe to share across goroutines and trivial to unit-test, and it is the same
-// code the Broker, Exchange, MCP adapter, Edge, and external implementors all build
-// on. The request signatures, the key thumbprints, the well-known documents and
-// the offer and URL signing were service-internal code before; this package
-// makes them one reusable surface, and the crypto is kept byte-identical across
-// the move (reference-implementation ADR-020 §8).
+// code the Go services and external Go implementors build on; the TypeScript and
+// Python SDKs mirror it against the shared corpora. The request signatures, the
+// key thumbprints, the well-known documents and the offer and URL signing were
+// service-internal code before; this package makes them one reusable surface, and
+// the crypto is kept byte-identical across the move (reference-implementation
+// ADR-020 §8).
 package helpers
