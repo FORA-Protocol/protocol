@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-import shutil
-import tempfile
-import unittest
-from pathlib import Path
-
-from ratchet_harness import RatchetRepo
+from ratchet_harness import RepoTestCase
 from scope import lines
 
 
-class ScannerTestCase(unittest.TestCase):
+class ScannerTestCase(RepoTestCase):
     """A test case for one scanner of this directory, named by `scanner`.
 
     `self.repo` is a fresh RatchetRepo holding a copy of the scanner, and `gate`
@@ -24,10 +19,8 @@ class ScannerTestCase(unittest.TestCase):
     # The scanner's gate, by the name in scripts/gates/gate-<name>.sh.
     gate_name = ""
 
-    def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = RatchetRepo(Path(tmp))
+    def prepare(self) -> None:
+        """Copy the scanner into the repository."""
         self.repo.copy(self.scanner)
 
     def scanned(self) -> list[tuple[str, str, str, str, str]]:

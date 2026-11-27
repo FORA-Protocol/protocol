@@ -337,12 +337,16 @@ class RatchetRepo(GateRepo):
 
 
 class RepoTestCase(unittest.TestCase):
-    """A test case with a fresh throwaway repository, with the planted sources, in `self.repo`."""
+    """A test case with a fresh throwaway repository in `self.repo`, set up by `prepare`."""
 
     def setUp(self) -> None:
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         self.repo = RatchetRepo(Path(tmp))
+        self.prepare()
+
+    def prepare(self) -> None:
+        """Plant the sources the ratchet tests read."""
         self.repo.plant()
 
     def record(self, fmt: str, out: str, tool_exit: int = 1) -> None:

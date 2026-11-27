@@ -9,14 +9,11 @@ Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 import unittest
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from inline_suppressions import KINDS
-from ratchet_harness import GATES, RatchetRepo
+from ratchet_harness import GATES, RepoTestCase
 from scanner_harness import ScannerTestCase
 from scope import GATES as LANGUAGE_GATES
 from scope import LANGUAGES
@@ -283,7 +280,7 @@ class ScannerThroughTheRatchetTest(ScannerTestCase):
         self.assertIn("scripts/a.sh: [jscpd-ignore]", out)
 
 
-class SuppressionCarryTest(unittest.TestCase):
+class SuppressionCarryTest(RepoTestCase):
     """The gate with --base-ref: a suppression's entry never moves to another file.
 
     On main, sdk/ts/src/old.ts opens with a baselined file-wide suppression.
@@ -291,10 +288,8 @@ class SuppressionCarryTest(unittest.TestCase):
 
     OLD = "sdk/ts/src/old.ts"
 
-    def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = RatchetRepo(Path(tmp))
+    def prepare(self) -> None:
+        """Record the baselined suppression on main and branch off it."""
         self.repo.write(self.OLD, f"{TS_NOCHECK}\nexport const a = 1;\nexport const b = 2;\n")
         self.assertEqual(self.gate("record").returncode, 0)
         self.repo.branch_off_main("introduce the gate")
