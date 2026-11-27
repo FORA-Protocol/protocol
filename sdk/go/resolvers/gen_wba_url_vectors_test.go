@@ -72,7 +72,5 @@ func TestGenerateWBAURLVector(t *testing.T) {
 	corpus := buildWBAURLCorpus()
 	path := filepath.Join("testdata", "wba-url-vectors.json")
 
-	if err := vectorio.Check(path, corpus); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, path, corpus)
 }

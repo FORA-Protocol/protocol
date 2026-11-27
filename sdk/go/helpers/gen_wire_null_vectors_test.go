@@ -28,6 +28,7 @@ import (
 	"github.com/gowebpki/jcs"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
@@ -137,5 +138,5 @@ func acceptedByOracle(t *testing.T, name, message string, body []byte) bool {
 
 func TestGenerateWireNullVectors(t *testing.T) {
 	doc := map[string]any{"vectors": buildWireNullVectors(t)}
-	assertMatches(t, filepath.FromSlash(wireNullVectorsPath), doc)
+	vectorio.Require(t, filepath.FromSlash(wireNullVectorsPath), doc)
 }

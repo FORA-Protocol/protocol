@@ -80,9 +80,7 @@ func TestGenerateErrorDetailWireVectors(t *testing.T) {
 		"wire":    map[string]any{"messages": messages, "enums": enums},
 		"vectors": vectors,
 	}
-	if err := vectorio.Check(errorDetailWireVectorsPath, doc); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, errorDetailWireVectorsPath, doc)
 }
 
 // TestErrorDetailWireCorpusReplay decodes every committed value with the generated code

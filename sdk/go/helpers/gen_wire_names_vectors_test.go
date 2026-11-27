@@ -136,7 +136,5 @@ func TestGenerateWireNamesVectors(t *testing.T) {
 		"snake_from_json_name": snakes,
 		"hex_decode":           hexes,
 	}
-	if err := vectorio.Check(wireNamesVectorsPath, doc); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, wireNamesVectorsPath, doc)
 }

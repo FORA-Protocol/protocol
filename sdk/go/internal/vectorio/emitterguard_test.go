@@ -104,14 +104,18 @@ func parseGoFile(p string) (goFile, []byte, error) {
 	return g, src, nil
 }
 
-var checkCall = call{vectorioPath, "Check"}
+// checkCalls are the vectorio functions that compare a corpus: an emitter calls one.
+var checkCalls = []call{{vectorioPath, "Check"}, {vectorioPath, "Require"}}
 
-// checkers returns, per package, the functions whose bodies call vectorio.Check.
+func isCheckCall(c call) bool { return slices.Contains(checkCalls, c) }
+
+// checkers returns, per package, the functions whose bodies call vectorio.Check or
+// vectorio.Require.
 func checkers(files []goFile) map[string]map[string]bool {
 	out := map[string]map[string]bool{}
 	for _, g := range files {
 		for name, calls := range g.decls {
-			if slices.Contains(calls, checkCall) {
+			if slices.ContainsFunc(calls, isCheckCall) {
 				if out[g.pkg] == nil {
 					out[g.pkg] = map[string]bool{}
 				}
@@ -123,14 +127,14 @@ func checkers(files []goFile) map[string]map[string]bool {
 }
 
 // isEmitter reports whether g writes a corpus: it is named gen_*_test.go, or it calls
-// vectorio.Check or a function of its own package that does.
+// vectorio.Check or vectorio.Require, or a function of its own package that does.
 func isEmitter(g goFile, pkgCheckers map[string]bool) bool {
 	base := filepath.Base(g.path)
 	if strings.HasPrefix(base, "gen_") && strings.HasSuffix(base, "_test.go") {
 		return true
 	}
 	return slices.ContainsFunc(g.calls, func(c call) bool {
-		return c == checkCall || (c.pkg == "" && pkgCheckers[c.name])
+		return isCheckCall(c) || (c.pkg == "" && pkgCheckers[c.name])
 	})
 }
 

@@ -107,7 +107,5 @@ func TestGenerateWBAJoinVector(t *testing.T) {
 	corpus := buildWBAJoinCorpus()
 	path := filepath.Join("testdata", "wba-join-vectors.json")
 
-	if err := vectorio.Check(path, corpus); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, path, corpus)
 }

@@ -1951,19 +1951,12 @@ func TestGenerateVectors(t *testing.T) {
 	offerVerifyDocValue := offerVerifyDoc{Canonicalization: "jcs", Vectors: offerVerifyVectors}
 	wireCanonicalDoc := map[string]any{"canonicalization": "jcs", "vectors": wireCanonicalVectors}
 
-	assertMatches(t, signedURLPath, signedURLVectors)
-	assertMatches(t, popPath, popVectors)
-	assertMatches(t, signRequestPath, signRequestDoc)
-	assertMatches(t, verifyNegPath, verifyNegDoc)
-	assertMatches(t, verifyAcceptPath, verifyAcceptDoc)
-	assertMatches(t, acceptancePath, acceptanceDoc)
-	assertMatches(t, offerVerifyPath, offerVerifyDocValue)
-	assertMatches(t, wireCanonicalPath, wireCanonicalDoc)
-}
-
-func assertMatches(t *testing.T, path string, v any) {
-	t.Helper()
-	if err := vectorio.Check(path, v); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, signedURLPath, signedURLVectors)
+	vectorio.Require(t, popPath, popVectors)
+	vectorio.Require(t, signRequestPath, signRequestDoc)
+	vectorio.Require(t, verifyNegPath, verifyNegDoc)
+	vectorio.Require(t, verifyAcceptPath, verifyAcceptDoc)
+	vectorio.Require(t, acceptancePath, acceptanceDoc)
+	vectorio.Require(t, offerVerifyPath, offerVerifyDocValue)
+	vectorio.Require(t, wireCanonicalPath, wireCanonicalDoc)
 }

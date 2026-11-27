@@ -21,16 +21,16 @@ package helpers
 // port cannot pass green. An all-empty scopes input exercises Go's nil →
 // JSON-null normalization.
 //
-// Like TestGenerateVectors this test only compares (it asserts the committed files match a
-// fresh emit) and a mismatch leaves a .got file beside the corpus (vectorio.Check) — the
-// emitter is both generator and drift gate. It is TEST INFRASTRUCTURE, not the code under
-// test.
+// Like TestGenerateVectors this test only compares: a mismatch leaves a .got file beside
+// the stale corpus (vectorio.Require). It is TEST INFRASTRUCTURE, not the code under test.
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
 	"path/filepath"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // scopesNormalizeVector is one NormalizeScopes case: an input scope list and
@@ -307,6 +307,6 @@ func TestGenerateUtilVectors(t *testing.T) {
 	}
 	for _, d := range docs {
 		path := filepath.Join("testdata", d.file)
-		assertMatches(t, path, d.doc)
+		vectorio.Require(t, path, d.doc)
 	}
 }

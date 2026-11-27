@@ -115,9 +115,7 @@ func TestGenerateSynthesizedDetailVectors(t *testing.T) {
 		"registration_precheck": buildPrecheckVectors(t),
 		"edge_refusal":          buildEdgeRefusalVectors(t),
 	}
-	if err := vectorio.Check(synthesizedDetailVectorsPath, doc); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, synthesizedDetailVectorsPath, doc)
 }
 
 func buildPrecheckVectors(t *testing.T) []precheckVector {

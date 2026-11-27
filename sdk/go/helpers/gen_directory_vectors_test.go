@@ -16,6 +16,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 type directoryResponseVector struct {
@@ -274,5 +276,5 @@ func TestGenerateDirectoryResponseVectors(t *testing.T) {
 	}
 	path := filepath.Join("testdata", "directory-response-vectors.json")
 	doc := map[string]any{"vectors": vectors}
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }
