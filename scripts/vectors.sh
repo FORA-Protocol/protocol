@@ -54,7 +54,7 @@ if [ -n "$(gots -print -quit)" ]; then
   exit 1
 fi
 if [ "$status" -ne 0 ]; then
-  echo "vectors: the tests fail and no corpus is stale; fix that failure first" >&2
+  echo "vectors: the tests fail and no emitter left a .got file; fix that failure first" >&2
   exit 1
 fi
 echo "vectors: corpusgen ran and $moved emitter corpus file(s) were updated; every corpus matches"

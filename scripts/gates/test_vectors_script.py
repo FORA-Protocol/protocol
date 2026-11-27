@@ -89,7 +89,7 @@ class VectorsScriptTest(ProcessTestCase):
 
     def test_a_rendering_left_by_an_earlier_run_is_removed_and_not_moved(self) -> None:
         self.repo.write(f"{CORPORA[0]}.got", "an earlier rendering\n", stage=False)
-        # A .got file beside anything but a JSON corpus is not an emitter's rendering,
+        # A .got file beside anything but a JSON file is not an emitter's rendering,
         # so the script neither removes it nor moves it over the file beside it.
         self.repo.write("sdk/go/a/source.go", "package a\n")
         proc = self.run_script({"2": {"gots": ["sdk/go/a/source.go"], "exit": 0}})

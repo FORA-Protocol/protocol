@@ -6,8 +6,8 @@ package helpers
 // oracle for the signed-URL and RFC 9421 GET-PoP schemes. Rather than
 // hand-author vectors (which would silently defeat the "no re-sort on verify"
 // guard — see signedurl.go), this emitter signs with the REAL Go signer and
-// writes the vectors to committed JSON, exactly as testdata/thumbprint-vectors.json
-// pins the thumbprint scheme.
+// requires the committed JSON to match what it renders, exactly as
+// testdata/thumbprint-vectors.json pins the thumbprint scheme.
 //
 // DETERMINISM: every key is derived from a FIXED hardcoded Ed25519 seed and
 // every created/expires/now is a FIXED unix timestamp — never time.Now() or a
