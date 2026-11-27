@@ -81,7 +81,8 @@ EVASIONS = [
 CLEAN = [
     "https://github.com/org/repo/blob/main/src/" + "edge/src/verify.ts",
     "https://example.com/" + "home/dev",
-    "the FORA-" + "Protocol organization, ADR-013 and RFC-7638",
+    "the FORA-" + "Protocol organization and RFC-7638",
+    "the file adr-" + "013-agent-key.md, in lower case",
     "sdk/go/internal/" + "vectorio holds the reader",
     "internal/" + "vectorio is this SDK's package",
     "cd src/" + "edge, then run the build",
@@ -167,6 +168,31 @@ class PrivateReferencesTest(ScannerTestCase):
         self.repo.git("add", "docs/wide.txt")
         self.assertEqual(
             self.scanned(), [("docs/wide.txt", "1", "tracker-key", "-", "private reference")]
+        )
+
+    def test_a_decision_a_reader_cannot_open_is_found(self) -> None:
+        ref = "https://github.com/FORA-" + "Protocol/reference-implementation/blob/"
+        self.repo.write("docs/architecture/adr-001-gates.md", "# the gates\n")
+        unpinned = f"| [the binding]({ref}main/docs/architecture/adr-013-binding.md) | PoP |"
+        self.repo.write(
+            "docs/architecture/README.md",
+            f"| [the SDK]({ref}v1.1.0/docs/architecture/adr-020-sdk.md) | SDK |\n{unpinned}\n",
+        )
+        adr = "AD" + "R-"
+        cited = [
+            f"{adr}001 here",
+            f"reference-implementation {adr}020 §8",
+            f"{adr}013",
+            f"{adr}777",
+        ]
+        self.repo.write("docs/notes.md", "".join(f"{line}\n" for line in cited))
+        self.assertEqual(
+            self.named_lines(),
+            [
+                ("docs/architecture/README.md", "adr", unpinned),
+                ("docs/notes.md", "adr", f"{adr}013"),
+                ("docs/notes.md", "adr", f"{adr}777"),
+            ],
         )
 
     def test_a_line_close_to_a_reference_is_not_one(self) -> None:

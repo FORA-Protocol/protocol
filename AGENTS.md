@@ -192,8 +192,10 @@ runs the same gates on the same commit.
   a private repository, a developer's local path or a customer. Describe the
   behavior or the reason instead. The private-reference gate
   (`scripts/gates/gate-private-references.sh`) fails on a tracker key or name, a
-  local task id, a private repository's name, a home directory or a path into the
-  services' repository, in any tracked file. It has no exception list and no
+  local task id, a private repository's name, a home directory, a path into the
+  services' repository, or a decision number that `docs/architecture/` neither
+  holds nor links in its index of the reference implementation's decisions, in
+  any tracked file. It has no exception list and no
   inline form, and its baseline stays empty, so a reported line is rewritten. A
   customer's name has no pattern, so review catches it.
 - **Commits** use the subject form `Area: sentence` (for example
