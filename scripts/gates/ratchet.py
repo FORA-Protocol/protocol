@@ -105,7 +105,16 @@ from formats import FORMATS as TOOL_FORMATS
 from formats import Finding, Format, measure, relpath
 from history import changes_since, git_show, merge_base, paths_at
 from scope import REPO_ROOT, lines, run
-from toolfiles import Declared, declare, path_of, reader_spec, tool_edits, unreadable
+from toolfiles import (
+    API_FORMATS_FILE,
+    FORMATS_FILE,
+    Declared,
+    declare,
+    path_of,
+    reader_spec,
+    tool_edits,
+    unreadable,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -289,7 +298,8 @@ def earlier(ref: str, gate: str, fmt: str) -> Earlier | None:
     old_text = git_show(commit, old)
     if old_text is None:
         fail(f"{gate} {at} names the baseline {old}, which does not exist there")
-    changes = tool_change(ref, commit, changes, named.tool_files | {reader_spec(fmt)})
+    module = API_FORMATS_FILE if fmt in API_FORMATS else FORMATS_FILE
+    changes = tool_change(ref, commit, changes, named.tool_files | {reader_spec(fmt, module)})
     return Earlier(ref, read_baseline(old_text, f"{old} {at}"), changes, left)
 
 

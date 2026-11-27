@@ -1,213 +1,245 @@
-"""Tests that run the Go and Python API comparisons with the real apidiff and griffe.
+"""Tests that run each SDK's API gate with its real tool against a planted release.
 
-Each test builds a throwaway repository with a release tag and a change after it,
-and runs the comparison the way its gate does. The Go tests run gate-api-go.sh
-itself, which checks the pinned apidiff and golangci-lint on PATH as every Go gate
-does. The Python tests run `api_diff.py python`, the command gate-api-python.sh
-runs, with this checkout's sdk/python/.venv linked in: the gate script first
-checks that environment against the SDK's lock, which the throwaway repository
-does not hold.
+Each test builds a throwaway repository, commits a release and tags it, changes the
+tree after it, and runs the comparison the way the gate does. Go runs through
+gate-api-go.sh, with gorelease reading the release from a file proxy. Python and
+TypeScript run their gate's command through ratchet.py, with the gate's format:
+their gate scripts first check the toolchain against the SDK's lockfiles, which the
+throwaway repository does not hold, so this checkout's installed tools are linked in.
 
 Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 """
 
 from __future__ import annotations
 
-import re
 import unittest
-from typing import TYPE_CHECKING
 
-from api_harness import ApiTestCase, api_diff_with, changelog
-from scope import REPO_ROOT, surface
+from api_harness import MODULE, GoTestCase, LinkedToolsTestCase, TsTestCase
 
-if TYPE_CHECKING:
-    import subprocess
-
-MODULE = "github.com/FORA-Protocol/protocol"
-REMOVED = "./sdk/go/core.Removed"
-GO_MOD = "module {module}\n\ngo 1.26\n"
-CORE_NOW = (
-    "package core\n\n// Kept stays.\nfunc Kept() {}\n\n// Token stays.\ntype Token struct{}\n"
-)
-CORE_AT_TAG = CORE_NOW + "\n// Removed is removed after the release.\nfunc Removed() {}\n"
-# A kept function whose signature names a type of another package of the module.
-USER = (
-    'package user\n\nimport "{module}/sdk/go/core"\n\n'
-    "// Use takes a type of another package.\nfunc Use(core.Token) {{}}\n"
+CORE = "package core\n\n// Kept stays.\nfunc Kept() int { return 1 }\n"
+REMOVED = "\n// Removed is removed after the release.\nfunc Removed() int { return 2 }\n"
+ADDED = "\n// Added is added after the release.\nfunc Added() int { return 3 }\n"
+HELPERS = (
+    "package helpers\n\n// ProtocolVersion is the protocol version.\n"
+    'const ProtocolVersion = "{v}"\n'
 )
 
 
-def helpers(module: str) -> str:
-    """Return the import path of the removed package sdk/go/helpers in `module`."""
-    return f"{module}/sdk/go/helpers"
+class GoGateTest(GoTestCase):
+    def test_a_removal_a_rename_and_a_changed_signature_fail_and_an_alias_passes(self) -> None:
+        self.plant("old", "go")
+        self.tag()
+        self.serve_release("v1.2.1")
+        self.plant("new", "go")
+        self.gate()
+        self.assert_reported(
+            "sdk/go/core: [incompatible] sdk/go/core.PlantedValue: value changed from "
+            '"1.0" to "1.1"',
+            "sdk/go/core: [incompatible] sdk/go/core: PlantedConstToVar: changed from const to var",
+            "sdk/go/core: [incompatible] sdk/go/core: PlantedRemoved: removed",
+            "sdk/go/core: [incompatible] sdk/go/core: PlantedRenamedOld: removed",
+            "sdk/go/core: [incompatible] sdk/go/core: PlantedRetyped: changed from untyped string "
+            "to string",
+            "sdk/go/core: [incompatible] sdk/go/core: PlantedSignature: changed from func(int) int "
+            "to func(int, string) int",
+            "sdk/go/core: [incompatible] sdk/go/core: PlantedType.Dropped: removed",
+        )
+
+    def test_an_addition_passes(self) -> None:
+        self.repo.write("sdk/go/core/core.go", CORE)
+        self.tag()
+        self.serve_release("v1.2.1")
+        self.repo.write("sdk/go/core/core.go", CORE + ADDED)
+        self.assert_passes(self.gate())
+
+    def test_a_release_run_compares_with_the_release_before_the_tag_on_head(self) -> None:
+        self.repo.write("sdk/go/core/core.go", CORE + REMOVED)
+        self.tag()
+        self.serve_release("v1.2.1")
+        self.repo.write("sdk/go/core/core.go", CORE)
+        self.manifests("1.3.0")
+        self.tag("v1.3.0")
+        self.serve_release("v1.3.0")
+        self.gate(commit=False)
+        self.assert_reported("sdk/go/core: [incompatible] sdk/go/core: Removed: removed")
+        self.assertIn("against v1.2.1", self.proc.stderr)
+
+    def test_a_version_constant_may_take_a_new_value_within_its_major(self) -> None:
+        self.repo.write("sdk/go/helpers/helpers.go", HELPERS.format(v="1.2"))
+        self.tag()
+        self.serve_release("v1.2.1")
+        self.repo.write("sdk/go/helpers/helpers.go", HELPERS.format(v="1.3"))
+        self.assert_passes(self.gate())
+        self.assertIn("sdk/go/helpers.ProtocolVersion is a version constant", self.proc.stderr)
+        self.repo.write("sdk/go/helpers/helpers.go", HELPERS.format(v="2.0"))
+        self.gate()
+        self.assert_reported(
+            "sdk/go/helpers: [incompatible] sdk/go/helpers.ProtocolVersion: value changed from "
+            '"1.2" to "2.0"'
+        )
+
+    def test_a_major_release_is_not_compared_when_the_module_path_names_its_major(self) -> None:
+        self.repo.write("sdk/go/core/core.go", CORE + REMOVED)
+        self.tag()
+        self.serve_release("v1.2.1")
+        self.repo.write("sdk/go/core/core.go", CORE)
+        self.manifests("2.0.0")
+        self.repo.write("go.mod", f"module {MODULE}/v2\n\ngo 1.26\n")
+        self.assert_passes(self.gate())
+        self.assertIn("a major release after v1.2.1", self.proc.stderr)
+
+    def test_a_major_release_on_the_old_module_path_is_refused(self) -> None:
+        self.repo.write("sdk/go/core/core.go", CORE)
+        self.tag()
+        self.serve_release("v1.2.1")
+        self.manifests("2.0.0")
+        self.gate()
+        self.assert_reported(
+            "go.mod: [release] v2.0.0 is not a valid semantic version for this release. The "
+            "module path does not end with the major version suffix /v2, which is required for "
+            "major versions v2 or greater."
+        )
+
+    def test_without_a_release_tag_the_gate_refuses_with_that_reason(self) -> None:
+        self.repo.write("sdk/go/core/core.go", CORE)
+        self.repo.commit("no release yet")
+        self.assert_fails(self.gate(), "no release tag (vX.Y.Z) is merged into HEAD")
 
 
-class ApiCompareTestCase(ApiTestCase):
-    def copy_api_diff(self, constant: str, value: str) -> None:
-        """Replace the copy of api_diff.py with one whose `constant` is `value`."""
-        self.repo.write("scripts/gates/api_diff.py", api_diff_with(constant, value))
-
-    def link_venv(self) -> None:
-        """Link this checkout's sdk/python/.venv, where griffe is, into the repository."""
-        (self.repo.root / "sdk/python").mkdir(parents=True, exist_ok=True)
-        (self.repo.root / "sdk/python/.venv").symlink_to(REPO_ROOT / "sdk/python/.venv")
-        self.repo.write(".gitignore", ".venv/\n")
-
-    def tag(self, files: dict[str, str]) -> None:
-        """Commit `files` as the release v1.2.1."""
-        for path, text in files.items():
-            self.repo.write(path, text)
-        self.repo.commit("the release")
-        self.repo.git("tag", "v1.2.1")
-
-
-class GoCompareTest(ApiCompareTestCase):
-    """gate-api-go.sh, with and without a major release that moves the module path."""
-
+class PythonGateTest(LinkedToolsTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.repo.copy("gate-api-go.sh", "go-tools.sh", "tool-helper.sh")
-        self.repo.write("scripts/gates/baselines/api-go.json", '{\n  "findings": []\n}\n')
-        self.tag(
-            {
-                "go.mod": GO_MOD.format(module=MODULE),
-                "sdk/go/core/core.go": CORE_AT_TAG,
-                "sdk/go/helpers/helpers.go": "package helpers\n\n// H is removed.\nfunc H() {}\n",
-                "sdk/go/user/user.go": USER.format(module=MODULE),
-            }
-        )
-        self.repo.git("rm", "-q", "-r", "sdk/go/helpers")
-        self.repo.write("sdk/go/core/core.go", CORE_NOW)
-
-    def gate(self, module: str, *listed: str) -> subprocess.CompletedProcess[str]:
-        """Release 2.0.0 of the module `module`, `listed` under Breaking; run the gate."""
-        self.repo.write("go.mod", GO_MOD.format(module=module))
-        self.repo.write("sdk/go/user/user.go", USER.format(module=module))
-        self.release("2.0.0", None, changelog(("Unreleased", "Breaking", list(listed))))
-        self.proc = self.repo.run_command(["scripts/gates/gate-api-go.sh"])
-        return self.proc
-
-    def test_a_major_release_that_moves_the_module_path_passes_with_its_removals_listed(
-        self,
-    ) -> None:
-        moved = f"{MODULE}/v2"
-        proc = self.gate(moved, REMOVED, helpers(moved))
-        self.assert_passes(proc)
-        self.assertIn(f"api: {REMOVED} is listed under Breaking", proc.stderr)
-        self.assertIn(f"api: {helpers(moved)} is listed under Breaking", proc.stderr)
-
-    def test_a_removed_package_the_major_release_does_not_list_fails_in_its_directory(
-        self,
-    ) -> None:
-        moved = f"{MODULE}/v2"
-        self.gate(moved, REMOVED)
-        self.assert_reported(helpers(moved))
-        removed = f"  sdk/go/helpers: [incompatible] {helpers(moved)}: removed"
-        self.assertIn(removed, self.proc.stdout)
-
-    def test_a_module_path_moved_other_than_by_a_major_suffix_is_refused(self) -> None:
-        self.repo.git("checkout", "-q", "v1.2.1", "--", "sdk/go")
-        self.gate("example.com/elsewhere/protocol")
-        moved = f"the module path moved from {MODULE} to example.com/elsewhere/protocol, not by"
-        self.assert_fails(self.proc, moved, "failed with exit code 3")
-
-    def test_a_release_on_the_same_module_path_reports_each_unlisted_removal(self) -> None:
-        self.gate(MODULE, helpers(MODULE))
-        self.assert_reported(REMOVED)
-        self.assertIn(f"  sdk/go/core: [incompatible] {REMOVED}: removed", self.proc.stdout)
-
-    def test_apidiff_compares_the_packages_go_packages_names(self) -> None:
-        self.copy_api_diff("GO_PACKAGES", "sdk/go/core")
-        self.assert_passes(self.gate(MODULE, REMOVED))
-        self.assertNotIn("helpers", self.proc.stdout + self.proc.stderr)
-
-
-class PythonCompareTest(ApiCompareTestCase):
-    """api_diff.py python: griffe checks the package PYTHON_PACKAGE names."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.link_venv()
-        removed = "def removed() -> None:\n    pass\n"
-        self.tag(
-            {
-                "sdk/python/fora_sdk/__init__.py": removed,
-                "sdk/python/other/__init__.py": "",
-                "sdk/other/fora_sdk/__init__.py": "",
-            }
-        )
         self.repo.write("sdk/python/fora_sdk/__init__.py", "")
-        self.repo.write("sdk/python/other/__init__.py", removed)
-        self.release("1.2.1", None)
 
-    def test_griffe_reports_a_removal_from_python_package(self) -> None:
-        proc = self.repo.script("api_diff.py", "python")
-        self.assertEqual(proc.returncode, 1, proc.stderr)
-        self.assertEqual(
-            proc.stdout, "sdk/python/fora_sdk/__init__.py:0: removed: Public object was removed\n"
+    def test_a_removal_a_rename_and_a_changed_signature_fail_and_an_alias_passes(self) -> None:
+        self.plant("old", "python")
+        self.tag()
+        self.plant("new", "python")
+        self.ratchet("griffe", "python", self.venv_path())
+        planted = "sdk/python/fora_sdk/zz_api_planted.py: [incompatible]"
+        self.assert_reported(
+            f"{planted} PlantedClass.dropped: Public object was removed",
+            f"{planted} planted_removed: Public object was removed",
+            f"{planted} planted_renamed_old: Public object was removed",
+            f"{planted} planted_signature(b): Parameter was added as required",
         )
 
-    def test_griffe_checks_the_package_python_package_names(self) -> None:
-        self.copy_api_diff("PYTHON_PACKAGE", "other")
-        proc = self.repo.script("api_diff.py", "python")
-        self.assertEqual((proc.returncode, proc.stdout), (0, ""), proc.stderr)
+    def test_griffe_compares_no_annotations_so_a_type_only_change_passes(self) -> None:
+        self.repo.write("sdk/python/fora_sdk/typed.py", "def f(a: int) -> int:\n    return a\n")
+        self.tag()
+        self.repo.write("sdk/python/fora_sdk/typed.py", "def f(a: str) -> str:\n    return a\n")
+        self.ratchet("griffe", "python", self.venv_path())
+        self.assert_passes(self.proc)
 
-    def test_griffe_finds_the_package_under_python_search_path(self) -> None:
-        self.copy_api_diff("PYTHON_SEARCH_PATH", "sdk/other")
-        proc = self.repo.script("api_diff.py", "python")
-        self.assertEqual((proc.returncode, proc.stdout), (0, ""), proc.stderr)
+    def test_a_major_release_is_not_compared(self) -> None:
+        self.plant("old", "python")
+        self.tag()
+        self.plant("new", "python")
+        self.manifests("2.0.0")
+        self.ratchet("griffe", "python", self.venv_path())
+        self.assert_passes(self.proc)
+        self.assertIn("sdk/python/pyproject.toml is at 2.0.0, a major release", self.proc.stderr)
 
 
-class EveryPackageTest(ApiCompareTestCase):
-    """A removal in each package or module of an SDK's public surface reaches the report.
+HASHURL = "sdk/ts/api/hashurl.api.md: [removed]"
+WIRE = 'export const ProtocolVersion = "{v}";\n'
 
-    The packages and modules are this checkout's, from scope.SURFACES, each planted
-    with one function at the release that the change removes. A gate that dropped
-    the tool's lines for one package would fail here.
-    """
 
-    def plant(self, gate: str, directories: list[str], at_tag: str, now: str) -> None:
-        """Commit `at_tag` into each of `directories` as v1.2.1, then `now` as 1.3.0.
+class TsGateTest(TsTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.plant("old", "ts")
+        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2"))
+        self.update()
 
-        Each text is formatted with `name`, the package name of its directory in
-        this checkout's surface of `gate`, for Go.
-        """
-        names: dict[str, str] = {}
-        for path in surface(gate):
-            m = re.search(
-                r"^package (\w+)", (REPO_ROOT / path).read_text(encoding="utf-8"), re.MULTILINE
-            )
-            names.setdefault(path.rsplit("/", 1)[0], m[1] if m else "")
-        self.tag({d: at_tag.format(name=names.get(d.rsplit("/", 1)[0], "")) for d in directories})
-        for d in directories:
-            self.repo.write(d, now.format(name=names.get(d.rsplit("/", 1)[0], "")))
-        self.release("1.3.0", None)
+    def test_a_removal_a_rename_and_a_changed_signature_fail_and_an_alias_passes(self) -> None:
+        self.tag()
+        self.plant("new", "ts")
+        self.update()
+        self.ratchet("api-extractor", "ts")
+        self.assert_reported(*PLANTED_TS)
 
-    def test_a_removal_in_each_go_package_is_reported(self) -> None:
-        self.repo.copy("gate-api-go.sh", "go-tools.sh", "tool-helper.sh")
-        self.repo.write("scripts/gates/baselines/api-go.json", '{\n  "findings": []\n}\n')
-        self.repo.write("go.mod", GO_MOD.format(module=MODULE))
-        packages = sorted({p.rsplit("/", 1)[0] for p in surface("api-go")})
-        files = [f"{d}/zz_gone.go" for d in packages]
-        self.plant(
-            "api-go",
-            files,
-            "package {name}\n\n// Gone is removed.\nfunc Gone() {{}}\n",
-            "package {name}\n",
+    def test_a_committed_report_that_differs_from_the_code_fails(self) -> None:
+        self.tag()
+        self.repo.write(
+            "sdk/ts/src/hashurl.ts", "export function only(): number {\n\treturn 1;\n}\n"
         )
-        self.proc = self.repo.run_command(["scripts/gates/gate-api-go.sh"])
-        self.assert_reported(*(f"./{d}.Gone" for d in packages))
+        self.ratchet("api-extractor", "ts")
+        self.assertIn(
+            "sdk/ts/api/hashurl.api.md: [console-api-report-not-copied] the committed API report",
+            self.proc.stdout,
+        )
 
-    def test_a_removal_in_each_python_module_is_reported(self) -> None:
-        self.link_venv()
-        modules = surface("api-python")
-        self.plant("api-python", modules, "def gone() -> None:\n    pass\n", "")
-        proc = self.repo.script("api_diff.py", "python")
-        self.assertEqual(proc.returncode, 1, proc.stderr)
-        reported = sorted(line.split(":", 1)[0] for line in proc.stdout.splitlines())
-        # griffe reports no object of a private module, one whose name starts with `_`.
-        public = [m for m in modules if not re.search(r"/_(?!_init__\.py$)", m)]
-        self.assertEqual(reported, sorted(public))
+    def test_a_report_no_entry_point_has_fails(self) -> None:
+        self.tag()
+        self.repo.write("sdk/ts/api/gone.api.md", "## a report\n")
+        self.ratchet("api-extractor", "ts")
+        self.assert_reported(
+            "sdk/ts/api/gone.api.md: [orphaned-report] no entry point has this report"
+        )
+
+    def test_before_a_release_carries_reports_the_first_committed_reports_stand_for_it(
+        self,
+    ) -> None:
+        self.repo.git("rm", "-q", "-r", "-f", "sdk/ts/api")
+        self.tag()
+        self.update()
+        self.repo.commit("the reports")
+        self.plant("new", "ts")
+        self.update()
+        self.ratchet("api-extractor", "ts")
+        self.assert_reported(*PLANTED_TS)
+
+    def test_a_version_constant_may_take_a_new_value_within_its_major(self) -> None:
+        self.tag()
+        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.3"))
+        self.update()
+        self.ratchet("api-extractor", "ts")
+        self.assert_passes(self.proc)
+        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="2.0"))
+        self.update()
+        self.ratchet("api-extractor", "ts")
+        self.assert_reported(
+            'sdk/ts/api/wire.api.md: [removed] `export const ProtocolVersion = "1.2";` is no '
+            "longer declared"
+        )
+
+    def test_a_major_release_is_not_compared(self) -> None:
+        self.tag()
+        self.plant("new", "ts")
+        self.update()
+        self.manifests("2.0.0")
+        self.ratchet("api-extractor", "ts")
+        self.assert_passes(self.proc)
+
+    def test_a_removal_beside_baselined_ones_still_fails(self) -> None:
+        self.tag()
+        self.plant("new", "ts")
+        self.update()
+        self.repo.commit("the change")
+        argv = ["python3", "scripts/gates/ratchet.py", "record", "--format", "api-extractor"]
+        argv += ["--baseline", str(self.repo.baseline), "--"]
+        recorded = self.repo.run_command([*argv, "python3", "scripts/gates/api_diff.py", "ts"])
+        self.assert_passes(recorded)
+        planted = (self.repo.root / "sdk/ts/src/hashurl.ts").read_text()
+        start = planted.index("/**\n * Kept for callers")
+        end = planted.index("/** Added by the change. */")
+        self.repo.write("sdk/ts/src/hashurl.ts", planted[:start] + planted[end:])
+        self.update()
+        self.ratchet("api-extractor", "ts")
+        self.assert_reported(
+            f"{HASHURL} `export function plantedDeprecated(a: number): number;` is no longer "
+            "declared"
+        )
+
+
+PLANTED_TS = (
+    f"{HASHURL} `dropped(): number;` is no longer declared",
+    f"{HASHURL} `dropped: number;` is no longer declared",
+    f"{HASHURL} `export function plantedRemoved(): number;` is no longer declared",
+    f"{HASHURL} `export function plantedRenamedOld(): number;` is no longer declared",
+    f"{HASHURL} `export function plantedSignature(a: number): number;` is no longer declared",
+)
 
 
 if __name__ == "__main__":

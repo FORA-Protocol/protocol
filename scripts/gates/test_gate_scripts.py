@@ -96,23 +96,23 @@ class ScriptTestCase(unittest.TestCase):
             self.assertIn(text, proc.stdout + proc.stderr)
 
 
-APIDIFF = "v0.0.0-20261106192419-47ce03d25ef0"
+GORELEASE = "v0.0.0-20261106192419-47ce03d25ef0"
 
 
 class GoToolsTest(ScriptTestCase):
-    def pin(self, apidiff: str = APIDIFF, module: str = "golang.org/x/exp") -> None:
-        """Stub the pinned golangci-lint, and an apidiff built from `module` at `apidiff`.
+    def pin(self, gorelease: str = GORELEASE, module: str = "golang.org/x/exp") -> None:
+        """Stub the pinned golangci-lint, and a gorelease built from `module` at `gorelease`.
 
-        `go version -m` reports the build; with an empty `apidiff` it names no module.
+        `go version -m` reports the build; with an empty `gorelease` it names no module.
         """
         self.repo.stub("golangci-lint", "echo 2.12.2")
-        self.repo.stub("apidiff", "exit 0")
-        mod = f"printf '\\tmod\\t{module}\\t{apidiff}\\th1:x=\\n'" if apidiff else ""
+        self.repo.stub("gorelease", "exit 0")
+        mod = f"printf '\\tmod\\t{module}\\t{gorelease}\\th1:x=\\n'" if gorelease else ""
         self.repo.stub(
             "go",
             '[ "$1 $2" = "version -m" ] || exit 2\n'
             'echo "$3: go1.26.8"\n'
-            "printf '\\tpath\\tgolang.org/x/exp/cmd/apidiff\\n'\n"
+            "printf '\\tpath\\tgolang.org/x/exp/cmd/gorelease\\n'\n"
             f"{mod}",
         )
 
@@ -135,26 +135,28 @@ class GoToolsTest(ScriptTestCase):
         self.pin()
         self.assert_exit(self.repo.sh("go-tools.sh", "check"), 0)
 
-    def test_a_missing_apidiff_is_refused_with_the_install_command(self) -> None:
+    def test_a_missing_gorelease_is_refused_with_the_install_command(self) -> None:
         self.repo.stub("golangci-lint", "echo 2.12.2")
         proc = self.repo.sh("go-tools.sh", "check")
         self.assert_exit(proc, 1)
         self.assertEqual(
             proc.stderr,
-            f"go-tools.sh: apidiff is not installed, the Go gates pin {APIDIFF}. "
+            f"go-tools.sh: gorelease is not installed, the Go gates pin {GORELEASE}. "
             "Install it with: scripts/gates/go-tools.sh install\n",
         )
 
-    def test_an_apidiff_built_from_another_commit_is_refused(self) -> None:
+    def test_an_gorelease_built_from_another_commit_is_refused(self) -> None:
         self.pin("v0.0.0-20261014143641-f0251eb4aa3e")
         proc = self.repo.sh("go-tools.sh", "check")
         self.assert_exit(
-            proc, 1, f"apidiff is v0.0.0-20261014143641-f0251eb4aa3e, the Go gates pin {APIDIFF}"
+            proc,
+            1,
+            f"gorelease is v0.0.0-20261014143641-f0251eb4aa3e, the Go gates pin {GORELEASE}",
         )
 
-    def test_an_apidiff_of_another_module_or_of_no_module_version_is_refused(self) -> None:
-        unknown = f"apidiff is of an unknown version, the Go gates pin {APIDIFF}"
-        for version, module in ((APIDIFF, "example.com/fork"), ("", "golang.org/x/exp")):
+    def test_an_gorelease_of_another_module_or_of_no_module_version_is_refused(self) -> None:
+        unknown = f"gorelease is of an unknown version, the Go gates pin {GORELEASE}"
+        for version, module in ((GORELEASE, "example.com/fork"), ("", "golang.org/x/exp")):
             with self.subTest(module=module, version=version):
                 self.pin(version, module)
                 self.assert_exit(self.repo.sh("go-tools.sh", "check"), 1, unknown)

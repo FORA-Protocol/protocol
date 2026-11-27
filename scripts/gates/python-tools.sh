@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# The Python gates' tools, and the step the three Python gates (gate-python-format.sh,
-# gate-python-lint.sh and gate-python-types.sh) share.
+# The Python gates' tools, and the step the Python gates (gate-python-format.sh,
+# gate-python-lint.sh, gate-python-types.sh and gate-api-python.sh) share.
 #
 # The tools are ruff, mypy and griffe, which the Python SDK API gate
 # (gate-api-python.sh) runs. Their versions are pinned in one place, the `gates`
@@ -23,6 +23,9 @@
 #       first on PATH and the hand-written Python files appended to CMD. A first ARG
 #       of `record` shrinks the baseline; the other ARGs, such as --base-ref REF and
 #       the gate's own --tool-file FILE, go to ratchet.py.
+#   scripts/gates/python-tools.sh ratchet-package GATE FORMAT BASELINE [record] [ARG...] -- CMD...
+#       The same, with no file list appended: for a gate whose tool reads a package,
+#       as griffe does for the Python SDK API gate.
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -55,7 +58,7 @@ check() {
   fi
 }
 
-usage="usage: $0 check|install|ratchet GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
+usage="usage: $0 check|install|ratchet|ratchet-package GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
 case "${1:-}" in
   check)
     check
@@ -76,6 +79,13 @@ case "${1:-}" in
     export PATH="$PWD/$VENV/bin:$PATH"
     shift
     gate_ratchet "$@" "${files[@]}"
+    ;;
+  ratchet-package)
+    [ "$#" -ge 4 ] || { echo "$usage" >&2; exit 2; }
+    check
+    export PATH="$PWD/$VENV/bin:$PATH"
+    shift
+    gate_ratchet "$@"
     ;;
   *)
     echo "$usage" >&2

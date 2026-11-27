@@ -1,50 +1,50 @@
-// Run API Extractor over every entry point of the TypeScript SDK, and print one JSON line
-// per entry point: its export subpath, its source file, its report's path relative to the
-// report folder, the report API Extractor generated, and the warnings and errors it
-// reported. scripts/gates/api_diff.py runs it, for the tree and for the last release.
+// Run API Extractor over the entry points it is given, and print one JSON line per entry
+// point: its export subpath, its source file, its report's path relative to sdk/ts/api,
+// the report API Extractor generated, and the warnings and errors it reported.
+// scripts/gates/api_diff.py runs it and chooses the entry points.
 //
-// The entry points are the export map of TREE/sdk/ts/package.json, the map the published
-// package is built from. Each entry point's declarations are read from DTS, which mirrors
-// TREE's layout (tsc writes them there). One TypeScript program is built for all of them
-// and shared, so the declarations are parsed once. The report of `./core/sign` is
-// `core/sign.api.md` under the report folder.
+// Each entry point's declarations are read from DTS, which mirrors the repository's
+// layout (tsc writes them there). One TypeScript program is built for all of them and
+// shared, so the declarations are parsed once. It is analyzed with the SDK's own
+// sdk/ts/tsconfig.json, and its imports of packages resolve against sdk/ts/node_modules.
+// The report of `./core/sign` is `core/sign.api.md`.
 //
-// check  compares each generated report with the committed one in REPORTS, and reports
-//        each that is missing or differs (API Extractor's console-api-report-not-copied).
-// write  writes each generated report into REPORTS.
+// check  compares each generated report with the committed one under sdk/ts/api, and
+//        reports each that is missing or differs (API Extractor's own check,
+//        console-api-report-not-copied).
+// write  writes each generated report into sdk/ts/api.
 //
-// Only API Extractor's own console messages and the compiler's are reported; its
-// documentation messages (a missing release tag, an undocumented member) are not this
-// gate's subject, and are turned off. Imports from packages resolve against the
-// TypeScript SDK's own node_modules in this checkout, for either tree.
+// API Extractor's analysis messages and its documentation messages are all turned off;
+// only the compiler's messages and the report check are reported. So a type that a
+// public signature names, but no entry point exports, is not reported (ae-forgotten-
+// export), and its declaration is not in any report: docs/architecture/
+// adr-004-sdk-api-gates.md records that limit.
 //
-// Usage:  node scripts/gates/api-extractor.mjs check|write TREE DTS REPORTS
+// Usage:  node scripts/gates/api-extractor.mjs check|write DTS ENTRIES
+//         ENTRIES is a JSON list of {"subpath": "./core", "source": "sdk/ts/core/verifier.ts"}.
 
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CompilerState, Extractor, ExtractorConfig, ExtractorLogLevel } from "@microsoft/api-extractor";
 
-const modules = resolve(dirname(fileURLToPath(import.meta.url)), "../../sdk/ts/node_modules");
+const tree = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const modules = join(tree, "sdk/ts/node_modules");
+const reports = join(tree, "sdk/ts/api");
 
-/**
- * @param {string} dts
- * @param {string} entry
- */
-const compilerOptions = (dts, entry) => ({
+/** @param {string} entry */
+const compilerOptions = (entry) => ({
+	extends: join(tree, "sdk/ts/tsconfig.json"),
 	compilerOptions: {
-		module: "ESNext",
-		moduleResolution: "Bundler",
-		target: "ES2022",
-		allowImportingTsExtensions: true,
-		strict: true,
-		skipLibCheck: true,
-		lib: ["ES2023", "DOM"],
+		noEmit: true,
+		allowJs: false,
+		checkJs: false,
 		types: ["node"],
 		typeRoots: [join(modules, "@types")],
 		paths: { "*": [join(modules, "*")] },
 	},
-	files: [join(dts, entry)],
+	include: [],
+	files: [entry],
 });
 
 const silent = { default: { logLevel: ExtractorLogLevel.None, addToApiReportFile: false } };
@@ -53,21 +53,20 @@ const silent = { default: { logLevel: ExtractorLogLevel.None, addToApiReportFile
  * One entry point's API Extractor configuration. In write mode its report folder is
  * created; a check never writes into the report folder.
  *
- * @param {{ mode: string, tree: string, dts: string, reports: string, temp: string }} dirs
- * @param {string} subpath
- * @param {string} target
+ * @param {{ mode: string, dts: string, temp: string }} dirs
+ * @param {{ subpath: string, source: string }} entry
  */
-function configure(dirs, subpath, target) {
+function configure(dirs, { subpath, source }) {
 	const report = `${subpath.slice(2)}.api.md`;
-	const entry = `sdk/ts/${target.slice(2).replace(/\.ts$/, ".d.ts")}`;
-	const folder = dirname(join(dirs.reports, report));
+	const dts = join(dirs.dts, source.replace(/\.ts$/, ".d.ts"));
+	const folder = dirname(join(reports, report));
 	if (dirs.mode === "write") mkdirSync(folder, { recursive: true });
 	const config = ExtractorConfig.prepare({
 		configObject: {
 			projectFolder: dirs.dts,
 			newlineKind: "lf",
-			mainEntryPointFilePath: join(dirs.dts, entry),
-			compiler: { overrideTsconfig: compilerOptions(dirs.dts, entry) },
+			mainEntryPointFilePath: dts,
+			compiler: { overrideTsconfig: compilerOptions(dts) },
 			apiReport: {
 				enabled: true,
 				reportFileName: report.split("/").pop() ?? report,
@@ -84,26 +83,25 @@ function configure(dirs, subpath, target) {
 			},
 		},
 		configObjectFullPath: join(dirs.dts, "api-extractor.json"),
-		packageJsonFullPath: join(dirs.tree, "sdk/ts/package.json"),
+		packageJsonFullPath: join(tree, "sdk/ts/package.json"),
 	});
-	return { subpath, source: `sdk/ts/${target.slice(2)}`, report, config };
+	return { subpath, source, report, config };
 }
 
 /**
  * Run each entry point and print its JSON line.
  *
- * @param {{ mode: string, tree: string, dts: string, reports: string, temp: string }} dirs
+ * @param {{ mode: string, dts: string, temp: string }} dirs
+ * @param {{ subpath: string, source: string }[]} given
  */
-function main(dirs) {
+function main(dirs, given) {
 	// A message names files by absolute path, under temporary directories; the tree's
 	// and the declarations' prefixes are dropped, so a message reads the same every run.
 	/** @param {string} text */
-	const relative = (text) => text.replaceAll(`${dirs.dts}/`, "").replaceAll(`${dirs.tree}/`, "");
-	/** @type {Record<string, string>} */
-	const exportsMap = JSON.parse(readFileSync(join(dirs.tree, "sdk/ts/package.json"), "utf8")).exports;
-	const entries = Object.entries(exportsMap).map(([subpath, target]) => configure(dirs, subpath, target));
+	const relative = (text) => text.replaceAll(`${dirs.dts}/`, "").replaceAll(`${tree}/`, "");
+	const entries = given.map((entry) => configure(dirs, entry));
 	const first = entries[0];
-	if (first === undefined) throw new Error(`${dirs.tree}/sdk/ts/package.json exports nothing`);
+	if (first === undefined) throw new Error("no entry point was given");
 	const compilerState = CompilerState.create(first.config, {
 		additionalEntryPoints: entries.map((e) => e.config.mainEntryPointFilePath),
 	});
@@ -124,9 +122,9 @@ function main(dirs) {
 	}
 }
 
-const [mode, tree, dts, reports] = process.argv.slice(2);
-if ((mode !== "check" && mode !== "write") || !tree || !dts || !reports) {
-	process.stderr.write("usage: node scripts/gates/api-extractor.mjs check|write TREE DTS REPORTS\n");
+const [mode, dts, entries] = process.argv.slice(2);
+if ((mode !== "check" && mode !== "write") || !dts || !entries) {
+	process.stderr.write("usage: node scripts/gates/api-extractor.mjs check|write DTS ENTRIES\n");
 	process.exit(2);
 }
-main({ mode, tree, dts, reports, temp: join(dts, ".api-extractor") });
+main({ mode, dts, temp: join(dts, ".api-extractor") }, JSON.parse(entries));

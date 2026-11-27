@@ -1,30 +1,30 @@
 #!/usr/bin/env bash
 #
-# TypeScript SDK API gate: API Extractor over every entry point of the export map of
-# sdk/ts/package.json, comparing the tree with the last release (the newest vX.Y.Z tag
-# reachable from HEAD), against the shrink-only baseline
-# scripts/gates/baselines/api-ts.json. Each declaration of an entry point's report at
-# the release that the tree's report no longer has (a removed, renamed or changed
-# export or member) is a finding, with two exceptions (scripts/gates/api_rules.py):
-# the release is a major version and sdk/ts/CHANGELOG.md lists the symbol under
-# Breaking, or the change is a new value of a protocol or manifest version constant
-# within its major. So
-# is each committed report under sdk/ts/api that is missing, differs from the code or
-# belongs to no entry point: `python3 scripts/gates/api_diff.py ts --update` rewrites
-# them. scripts/gates/api_diff.py runs tsc and API Extractor; the pinned API Extractor
-# is checked by scripts/gates/node-tools.sh. --base-ref reaches only the baseline's own
-# shrink check: the API is always compared with the release.
+# TypeScript SDK API gate: API Extractor over every hand-written entry point of the
+# published package, checking each entry point's report against the one committed
+# under sdk/ts/api, and comparing the committed reports with those of the last release
+# (scripts/gates/api_rules.py), against the shrink-only baseline
+# scripts/gates/baselines/api-ts.json. A committed report that is missing, differs
+# from the code or belongs to no entry point is a finding, and so is each declaration
+# line a report had at the last release and no longer has;
+# docs/architecture/adr-004-sdk-api-gates.md states what is allowed. A major release
+# is not compared. `python3 scripts/gates/api_diff.py ts --update` rewrites the
+# reports. scripts/gates/api_diff.py runs tsc and API Extractor; the pinned API
+# Extractor is checked by scripts/gates/node-tools.sh. --base-ref reaches only the
+# baseline's own shrink check: the API is always compared with the release.
 #
 # Usage:  scripts/gates/gate-api-ts.sh [--base-ref REF]          check the tree
 #         scripts/gates/gate-api-ts.sh record [--base-ref REF]   shrink the baseline
-# A finding names a symbol, not a line, so an edit elsewhere never moves it. Its
-# tool files are the API Extractor and TypeScript pins, which node-tools.sh passes,
-# and the scripts passed with --tool-file below, which run tsc and API Extractor
-# and read their output.
+# A finding names a report, not a line, so an edit elsewhere never moves it. Its tool
+# files are the API Extractor and TypeScript pins, which node-tools.sh passes, its
+# reader, which ratchet.py adds, the scripts passed with --tool-file below, which run
+# tsc and API Extractor, and the configs that decide what tsc writes.
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 exec scripts/gates/node-tools.sh ratchet "scripts/gates/${0##*/}" api-extractor scripts/gates/baselines/api-ts.json \
   "$@" --tool-file scripts/gates/api-extractor.mjs --tool-file scripts/gates/api_diff.py \
-  --tool-file scripts/gates/api_formats.py --tool-file scripts/gates/api_rules.py \
+  --tool-file scripts/gates/api_rules.py --tool-file sdk/ts/tsconfig.json \
+  --tool-file tsconfig.strict.json --tool-file sdk/ts/package.json#devDependencies.@types/node \
+  --tool-file sdk/ts/package-lock.json#packages.node_modules/@types/node \
   -- python3 scripts/gates/api_diff.py ts

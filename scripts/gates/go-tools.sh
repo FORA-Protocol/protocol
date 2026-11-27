@@ -2,17 +2,17 @@
 #
 # The Go gates' tools, pinned in one place, and the step the Go gates share.
 # golangci-lint carries its own formatters, so its one pin covers the formatters
-# .golangci.yml enables as well as its linters. apidiff, which the Go SDK's API gate
+# .golangci.yml enables as well as its linters. gorelease, which the Go API gate
 # (gate-api-go.sh) runs, is a command of golang.org/x/exp, a module with no
 # releases, so it is pinned to a pseudo-version: one commit of that module.
 #
 # Usage:
 #   scripts/gates/go-tools.sh check
 #       Exit 1 and print the install command unless the pinned golangci-lint
-#       and apidiff are on PATH. apidiff prints no version, so its version is read
-#       from the module build information that `go version -m` prints.
+#       and gorelease are on PATH. gorelease prints no version, so its version is
+#       read from the module build information that `go version -m` prints.
 #   scripts/gates/go-tools.sh install
-#       Install the pinned golangci-lint and apidiff (.github/workflows/gates.yml
+#       Install the pinned golangci-lint and gorelease (.github/workflows/gates.yml
 #       runs this).
 #   scripts/gates/go-tools.sh ratchet GATE FORMAT BASELINE [record] [ARG...] -- CMD...
 #       Run `check`, then CMD through ratchet.py for the gate script GATE, with
@@ -32,8 +32,8 @@ GOLANGCI_LINT_MODULE=github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 TOOL_FILES=(
   --tool-file scripts/gates/go-tools.sh
 )
-APIDIFF_VERSION=v0.0.0-20261106192419-47ce03d25ef0
-APIDIFF_MODULE=golang.org/x/exp/cmd/apidiff
+GORELEASE_VERSION=v0.0.0-20261106192419-47ce03d25ef0
+GORELEASE_MODULE=golang.org/x/exp/cmd/gorelease
 
 check() {
   local have
@@ -41,17 +41,17 @@ check() {
   if [ "$have" != "$GOLANGCI_LINT_VERSION" ]; then
     gate_refuse go-tools.sh "golangci-lint is ${have}, the Go gates pin ${GOLANGCI_LINT_VERSION}"
   fi
-  have=$(apidiff_version)
-  if [ "$have" != "$APIDIFF_VERSION" ]; then
-    gate_refuse go-tools.sh "apidiff is ${have}, the Go gates pin ${APIDIFF_VERSION}"
+  have=$(gorelease_version)
+  if [ "$have" != "$GORELEASE_VERSION" ]; then
+    gate_refuse go-tools.sh "gorelease is ${have}, the Go gates pin ${GORELEASE_VERSION}"
   fi
 }
 
-# apidiff_version: print the golang.org/x/exp version the apidiff on PATH was built
-# from, `not installed`, or `of an unknown version` when `go version -m` names none.
-apidiff_version() {
+# gorelease_version: print the golang.org/x/exp version the gorelease on PATH was
+# built from, `not installed`, or `of an unknown version` when `go version -m` names none.
+gorelease_version() {
   local bin info version
-  if ! bin=$(command -v apidiff); then
+  if ! bin=$(command -v gorelease); then
     echo 'not installed'
     return
   fi
@@ -67,7 +67,7 @@ case "${1:-}" in
     ;;
   install)
     go install "${GOLANGCI_LINT_MODULE}@v${GOLANGCI_LINT_VERSION}"
-    go install "${APIDIFF_MODULE}@${APIDIFF_VERSION}"
+    go install "${GORELEASE_MODULE}@${GORELEASE_VERSION}"
     ;;
   ratchet)
     [ "$#" -ge 4 ] || { echo "$usage" >&2; exit 2; }

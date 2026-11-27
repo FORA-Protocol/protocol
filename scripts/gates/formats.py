@@ -42,8 +42,10 @@ class Reported:
     `line` is the 1-based line the finding points at, or None for a finding about
     a whole file. `size` is a size the tool states apart from its message (only
     the `lines` format has one); every other size is measured from the message.
-    `symbol` names the public API symbol a finding of an API gate is about, as
-    the gate's tool spells it (api_formats.py), and is None for every other gate.
+    `symbol` and `values` are set by an API gate's reader (api_formats.py) for a
+    constant whose value changed: the constant, as the gate prints it, and its value
+    before and after the change, which api_rules.kept() reads. They are None for
+    every other finding.
     """
 
     path: str
@@ -52,6 +54,7 @@ class Reported:
     line: int | None = None
     size: int | None = None
     symbol: str | None = None
+    values: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True, order=True)

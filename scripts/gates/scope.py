@@ -17,19 +17,13 @@ tool which files it reads, and fails on a hand-written file a gate of its
 language does not read, and on a generated file any gate reads. The scanners in
 this directory read their files through `sources()`.
 
-An API gate (gate-api-*.sh) reads one SDK's public API, not every file of its
-language. SURFACES declares that public surface for each API gate, and
-gate-scope.sh fails when an API gate does not read exactly its surface.
-
 Usage:  scope.py files [--language L]...   print the hand-written paths, one per line
-        scope.py surface --gate GATE       print the public surface of an API gate
         scope.py check                     print what is wrong with GENERATED; exit 1 if any
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import subprocess
 import sys
@@ -71,37 +65,6 @@ GATES = {
     "javascript": _TS_GATES,
     "shell": ("inline-suppressions", "duplication"),
     "astro": ("ts-format", "ts-lint", "astro-types", *_SOURCE_GATES),
-}
-
-
-@dataclass(frozen=True)
-class Surface:
-    """The public API an API gate reads: hand-written files of one language under `root`.
-
-    A file is left out when a directory on its path is named in `skip_dirs`, or
-    its name ends with one of `skip_suffixes`. With a `manifest`, a package.json
-    under `root`, the surface is instead the files its export map names: the
-    entry points of the package.
-    """
-
-    language: str
-    root: str
-    skip_dirs: frozenset[str] = frozenset()
-    skip_suffixes: tuple[str, ...] = ()
-    manifest: str = ""
-
-
-# The public surface of each API gate, by the name in scripts/gates/gate-<name>.sh.
-SURFACES = {
-    # Every package under sdk/go but the internal ones, which no other module can
-    # import; a test file and testdata are not part of a package's API.
-    "api-go": Surface("go", "sdk/go/", frozenset({"internal", "testdata"}), ("_test.go",)),
-    # Every module of the fora_sdk package. A module whose name starts with an
-    # underscore is private, but griffe reads it, because a public name may be
-    # defined there and exported elsewhere.
-    "api-python": Surface("python", "sdk/python/fora_sdk/"),
-    # The entry points of the published package, which is built from this export map.
-    "api-ts": Surface("typescript", "sdk/ts/", manifest="package.json"),
 }
 
 # Generated code: glob patterns over repository paths (`**` crosses directories),
@@ -188,8 +151,7 @@ def read(path: str) -> str:
 def run(argv: list[str], cwd: Path = REPO_ROOT) -> subprocess.CompletedProcess[str]:
     """Run `argv` in `cwd`, the repository root by default, capturing its text output.
 
-    The gate modules run git and the gates' tools through this one function; the
-    caller reads the exit code.
+    The caller reads the exit code.
     """
     return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)
 
@@ -246,37 +208,13 @@ def hand_written(languages: list[str]) -> list[str]:
     ]
 
 
-def surface(gate: str) -> list[str]:
-    """Return the hand-written paths of the public surface SURFACES declares for `gate`."""
-    s = SURFACES[gate]
-    if s.manifest:
-        exports = json.loads(read(s.root + s.manifest))["exports"].values()
-        entries = {(Path(s.root) / target).as_posix() for target in exports}
-        return [path for path in hand_written([s.language]) if path in entries]
-    return [
-        path
-        for path in hand_written([s.language])
-        if path.startswith(s.root)
-        and not s.skip_dirs & set(path.split("/")[:-1])
-        and not path.endswith(s.skip_suffixes)
-    ]
-
-
 def main(argv: list[str]) -> int:
-    """Run the `files`, `surface` or `check` command."""
+    """Run the `files` or the `check` command."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
-    parser.add_argument("command", choices=["files", "surface", "check"])
+    parser.add_argument("command", choices=["files", "check"])
     parser.add_argument("--language", action="append", default=[], choices=sorted(GATES))
-    parser.add_argument("--gate", choices=sorted(SURFACES))
     args = parser.parse_args(argv)
-    if args.command == "surface" and args.gate is None:
-        parser.error("surface needs --gate")
-    commands = {
-        "files": lambda: hand_written(args.language),
-        "surface": lambda: surface(args.gate),
-        "check": check_generated,
-    }
-    lines = commands[args.command]()
+    lines = hand_written(args.language) if args.command == "files" else check_generated()
     for line in lines:
         print(line)
     return 1 if args.command == "check" and lines else 0
