@@ -229,10 +229,10 @@ In short:
   `<corpus>.got` (gitignored). Never edit a corpus by hand: run
   `scripts/vectors.sh`, which runs corpusgen and the emitters, moves every `.got`
   file over its corpus and runs the tests again, and commit the result.
-  `sdk/go/internal/vectorio` holds the comparison. forbidigo, in
-  `.golangci.yml`, refuses an environment, flag or `os.Args` read and
-  `testing.Short` in the Go SDK's tests, and `scripts/check-tree-unchanged.sh`
-  fails the Go tests when they leave the tree changed.
+  `sdk/go/internal/vectorio` holds the comparison. forbidigo refuses, in the Go
+  SDK's tests, the switch reads its pattern in `.golangci.yml` names, and
+  `scripts/check-tree-unchanged.sh` fails the Go tests when they leave the tree
+  changed.
 - List every corpus in the registry, `sdk/parity/corpora.json`, one entry per
   case list. Every gate that enumerates corpora reads it; never list corpus
   locations anywhere else.

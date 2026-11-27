@@ -130,15 +130,14 @@ its own conventions:
    corpus, and runs the tests again. Nothing a test reads chooses between
    comparing and writing, which is what the no-test-switch rule (ADR-003 decision
    2) requires; the `FORA_UPDATE_VECTORS` variable that once did is gone. Two
-   checks hold this. forbidigo in the Go lint gate (`.golangci.yml`) refuses, in
-   every test under `sdk/go` and in `vectorio.go`, `os.Getenv`, `os.LookupEnv`,
-   `os.Environ`, `os.ExpandEnv`, `os.Args`, `syscall.Getenv`, anything in `flag`,
-   `testing.Short` and `testing.Verbose`, also under a renamed import or as a
-   function value. `scripts/ci-local.sh` runs the Go tests through
-   `scripts/check-tree-unchanged.sh`, which fails when they leave a tracked file
-   changed or an unignored file created, so a test that writes a committed corpus
-   fails whatever it writes through. A switch read some other way is left to
-   review.
+   checks hold this. forbidigo in the Go lint gate refuses, in every test under
+   `sdk/go` and in `vectorio.go`, the switch reads its pattern in `.golangci.yml`
+   names, also under a renamed import or as a function value; a switch read some
+   other way is left to review. `scripts/ci-local.sh` runs the Go tests through
+   `scripts/check-tree-unchanged.sh`, which fails when they leave a file git does
+   not ignore changed, created or removed, so a test that leaves a committed
+   corpus changed fails whatever it writes through. A write the test undoes before
+   it ends is not seen.
 8. A replay drives the SDK's public API, the same entry point a user calls.
 
 ## Consequences
