@@ -86,6 +86,11 @@ patterns=(
   # banned word does not appear verbatim anywhere in the repo (the runtime pattern
   # is still [Bb]loomberg).
   '[Bb]loom''berg'
+  # The real companies the example cast replaced, by the hosts they acted under, so a
+  # recast example cannot drift back to them. Split like the entry above. Real
+  # organisations stay where the text is about them; none of these is such a page.
+  'dn''b\.com' 'true''pic\.com' 'kirk''land\.com' 'wolters''kluwer\.com' 'tci''a\.org'
+  'acm''e\.com\b' '[Cc]ore''[Ll]ogic'
   # Identity split (#16): keys moved out of the manifest (WellKnownManifest.
   # public_keys / invalidation_url) into the WBA directory (WBAFile.keys /
   # revocation_url), and the per-key `kid` label was dropped in favour of the
