@@ -37,7 +37,7 @@ var ErrOfferExpired = errors.New("fora: offer expires_at is in the past")
 // composite literal: the only way to obtain a VerifiedOffer is the SDK verify path
 // or the explicit .Unsafe() escape. That is what makes Client.Execute(ctx,
 // VerifiedOffer) a real COMPILE guard rather than a runtime check a caller can
-// forget (reference-implementation ADR-020 §4, fora-sdk-api.md compile-time guard).
+// forget (reference-implementation ADR-020 §4).
 type VerifiedOffer struct {
 	offer *forav1.Offer
 }
@@ -65,8 +65,8 @@ func (r RejectedOffer) Unsafe() VerifiedOffer { return VerifiedOffer{offer: r.Of
 
 // Result is the fail-closed {verified, rejected} contract every discover/resolve
 // call returns. Neither list is silently dropped: a caller can act on Verified and
-// inspect Rejected (count + reason). It is the canonical cross-language shape
-// (fora-sdk-api.md); Go/TS add the VerifiedOffer compile guard on top.
+// inspect Rejected (count + reason). It is the shape all three SDKs return; Go
+// and TypeScript add the VerifiedOffer compile guard on top.
 type Result struct {
 	Verified []VerifiedOffer
 	Rejected []RejectedOffer

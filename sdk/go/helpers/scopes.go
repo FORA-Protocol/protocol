@@ -7,7 +7,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 )
 
-// Scopes / entitlements (reference-implementation ADR-020 §5, fora-sdk-api.md "Scopes / entitlements").
+// Scopes / entitlements (reference-implementation ADR-020 §5).
 // The subscriptions/entitlements a requester holds are a SUPPLIED credential:
 // the application hands the SDK what it holds and the SDK plumbs it into the
 // request (Requester.scopes / Delegation.scopes). The caller never constructs an

@@ -7,9 +7,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Validation (reference-implementation ADR-014 and ADR-019, fora-sdk-api.md "Wire-encoding
-// reality"). The
-// SDK validates messages against the proto's protovalidate rules — including the
+// Validation (reference-implementation ADR-014 and ADR-019). The SDK validates
+// messages against the proto's protovalidate rules — including the
 // cross-field message-level CEL (FREE⇒rate 0, REFERENCE_ONLY⇒uri, PER_UNIT⇒unit,
 // one-restriction-per-kind, …) — so a client catches a violation before the
 // round-trip and a server re-checks on the way in.
