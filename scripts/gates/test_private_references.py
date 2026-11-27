@@ -110,8 +110,9 @@ class PrivateReferencesTest(ScannerTestCase):
     message = "private reference"
     gate_name = "private-references"
 
-    def setUp(self) -> None:
-        super().setUp()
+    def prepare(self) -> None:
+        """Copy the scanner, and hold one package under sdk/go/internal."""
+        super().prepare()
         self.repo.write("sdk/go/internal/vectorio/vectorio.go", "package vectorio\n")
 
     def test_each_form_is_found_with_its_kind_and_line(self) -> None:
