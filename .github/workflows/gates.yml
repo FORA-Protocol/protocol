@@ -32,7 +32,7 @@ jobs:
         with:
           # The shrink check reads each baseline as of the base commit, and the SDK
           # API gates compare against the last release: the newest vX.Y.Z tag
-          # reachable from HEAD. So the checkout has the whole history and the tags.
+          # merged into HEAD. So the checkout has the whole history and the tags.
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false

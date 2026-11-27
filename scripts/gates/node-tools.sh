@@ -35,7 +35,8 @@ DIRS=(sdk/ts gen/ts scripts/sdk-types website scripts/gates)
 # The tool files of the npm toolchain, which gate_ratchet passes for every gate that
 # runs through this script: this script; biome and tsc by their pins in the SDK's
 # manifest and their packages in its lock, with what only they bring (biome's
-# platform binaries); and jscpd's manifest and lock, which pin nothing else. The
+# platform binaries); and the gates' own manifest and lock, which pin jscpd and API
+# Extractor, so a new version of either is a tool change of every npm gate. The
 # rest of the SDK's manifest and lock, such as its own version and its dependencies,
 # is not the tool: an edit to it re-keys nothing.
 TOOL_FILES=(
