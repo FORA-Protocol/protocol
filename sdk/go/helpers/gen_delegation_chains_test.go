@@ -828,7 +828,7 @@ func documentedChains(t *testing.T) []chainCase {
 				[]ed25519.PrivateKey{market},
 				hedgePub,
 				"marketdata.example.com",
-				[]string{"exchange.marketdata.example"},
+				[]string{"exchange.marketdata.example.com"},
 				"quote:* earnings:* news:read subscription:enterprise-sub-HF-001",
 				float64(yearEnd.Unix()),
 				[]tokenSpec{{claims: map[string]any{"jti": "md-hf-001-2026", "sub": "enterprise-sub-HF-001"}}},
@@ -837,7 +837,7 @@ func documentedChains(t *testing.T) []chainCase {
 				"marketdata.example.com",
 				marketPub,
 			),
-			Audience: "exchange.marketdata.example",
+			Audience: "exchange.marketdata.example.com",
 			Holder:   mustThumbprint(t, hedgePub),
 			Now:      nowStr,
 			Expect: expect(

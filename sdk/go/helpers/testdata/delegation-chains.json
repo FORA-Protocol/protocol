@@ -1573,14 +1573,14 @@
     {
       "name": "docs_walkthrough_v1",
       "note": "walkthrough v1 scenario B: the MarketData root token for the hedge fund's agent",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6ImZvcmEtZGVsZWdhdGlvbitqd3QifQ.eyJhdWQiOlsiZXhjaGFuZ2UubWFya2V0ZGF0YS5leGFtcGxlIl0sImNuZiI6eyJqa3QiOiJTZmN5ZlRCelRSaFJvLWUxUGVELWlMLUlfWC1RRGxnQUpndlV5Nk43b0NFIn0sImV4cCI6MTc5ODc2MTU5OSwiaXNzIjoibWFya2V0ZGF0YS5leGFtcGxlLmNvbSIsImp0aSI6Im1kLWhmLTAwMS0yMDI2Iiwic2NvcGUiOiJxdW90ZToqIGVhcm5pbmdzOiogbmV3czpyZWFkIHN1YnNjcmlwdGlvbjplbnRlcnByaXNlLXN1Yi1IRi0wMDEiLCJzdWIiOiJlbnRlcnByaXNlLXN1Yi1IRi0wMDEifQ.kp8-DW_How3GLRjlpQbF_kGp-PGWtNICnDcxcT8KDt0j9-oM_vi9jXGGn3LjkxfmQ9Fl_3x-vjpxQaLOw0eUAQ",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6ImZvcmEtZGVsZWdhdGlvbitqd3QifQ.eyJhdWQiOlsiZXhjaGFuZ2UubWFya2V0ZGF0YS5leGFtcGxlLmNvbSJdLCJjbmYiOnsiamt0IjoiU2ZjeWZUQnpUUmhSby1lMVBlRC1pTC1JX1gtUURsZ0FKZ3ZVeTZON29DRSJ9LCJleHAiOjE3OTg3NjE1OTksImlzcyI6Im1hcmtldGRhdGEuZXhhbXBsZS5jb20iLCJqdGkiOiJtZC1oZi0wMDEtMjAyNiIsInNjb3BlIjoicXVvdGU6KiBlYXJuaW5nczoqIG5ld3M6cmVhZCBzdWJzY3JpcHRpb246ZW50ZXJwcmlzZS1zdWItSEYtMDAxIiwic3ViIjoiZW50ZXJwcmlzZS1zdWItSEYtMDAxIn0.FGvrE-USJoSdLsHQmCMZ0sbMb9oyVnoByR_U43u5RRv8htY7J0gXQfnRoz8wF6kViIItG7hHfjVJUKdf6IrKDA",
       "trusted": [
         {
           "identity": "marketdata.example.com",
           "key_x": "dPyio7OJ-xpk2b9SzA3UwpZPOATAz3x1XoUTxtuBmNw"
         }
       ],
-      "audience": "exchange.marketdata.example",
+      "audience": "exchange.marketdata.example.com",
       "holder": "SfcyfTBzTRhRo-e1PeD-iL-I_X-QDlgAJgvUy6N7oCE",
       "now": "2026-06-01T12:00:00Z",
       "expect": {

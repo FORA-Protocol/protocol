@@ -1263,7 +1263,7 @@ message ResourceIdentity {
   //
   // Validated across 18 use cases: static content (articles, patents, legislation),
   // dynamic data (credit reports, drug interactions, stock snapshots), and live
-  // streams (MarketData quotes, NPR broadcast, news monitoring feeds).
+  // streams (MarketData quotes, live radio broadcasts, news monitoring feeds).
   ResourceMutability resource_mutability = 8 [(buf.validate.field).enum = {not_in: [0]}];
 
 

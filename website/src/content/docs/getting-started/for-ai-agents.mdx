@@ -226,7 +226,7 @@ Not all resources are static files. FORA classifies resources by mutability, whi
 |---|---|---|---|
 | **STATIC** | Journal article, patent filing, archived news story | Hash is stable -- verify it | Compare SHA-256 of received bytes to attested `content_hash`. Mismatch is disputable. |
 | **DYNAMIC** | Ledgerline credit report, Pharmalattice interaction database, satellite catalog | Hash changes between offer and fetch | Do NOT auto-dispute hash mismatch. Check `data_as_of` for freshness instead. |
-| **LIVE** | MarketData quote feed, NPR live broadcast, news monitoring stream | No content exists at offer time | No hash verification. Metering is time-based (minutes, hours). |
+| **LIVE** | MarketData quote feed, live radio broadcast, news monitoring stream | No content exists at offer time | No hash verification. Metering is time-based (minutes, hours). |
 
 For dynamic resources, the `data_as_of` field on the Offer tells you when the data was current. Your agent can set `max_data_age` to filter out stale offers:
 

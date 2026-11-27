@@ -350,8 +350,8 @@ curl -s https://marketdata.example.com/.well-known/fora.json | jq
   "contact": "data-licensing@marketdata.example.com",
   "exchanges": [
     {
-      "domain": "exchange.marketdata.example",
-      "endpoint": "https://exchange.marketdata.example/fora/v1",
+      "domain": "exchange.marketdata.example.com",
+      "endpoint": "https://exchange.marketdata.example.com/fora/v1",
       "relationship": "PROVIDER_RELATIONSHIP_DIRECT"
     }
   ],
@@ -361,16 +361,16 @@ curl -s https://marketdata.example.com/.well-known/fora.json | jq
 
 ### Step 2 — ResourceQuery with Delegation (JWT)
 
-Here is where v1.0's `Requester` + `Delegation` model shows its power. The agent states its subscription scope and includes a delegation token that grants it. The token is a real one from the shared chain cases (`docs_walkthrough_v1`), addressed to `exchange.marketdata.example` and bound to the agent's request key:
+Here is where v1.0's `Requester` + `Delegation` model shows its power. The agent states its subscription scope and includes a delegation token that grants it. The token is a real one from the shared chain cases (`docs_walkthrough_v1`), addressed to `exchange.marketdata.example.com` and bound to the agent's request key:
 
-`POST https://exchange.marketdata.example/fora/v1/fora.v1.ExchangeService/DiscoverResources`
+`POST https://exchange.marketdata.example.com/fora/v1/fora.v1.ExchangeService/DiscoverResources`
 
 {/* delegation-chain: docs_walkthrough_v1 */}
 {/* fora-validate: ResourceQuery */}
 ```json
 {
   "ver": "1.0",
-  "exchange": "exchange.marketdata.example",
+  "exchange": "exchange.marketdata.example.com",
   "uris": [
     "https://marketdata.example.com/earnings/ACME/2026-Q1-transcript"
   ],
@@ -387,7 +387,7 @@ Here is where v1.0's `Requester` + `Delegation` model shows its power. The agent
       "principal_id": "enterprise-sub-HF-001",
       "scopes": ["quote:*", "earnings:*", "news:read", "subscription:enterprise-sub-HF-001"],
       "expires_at": "2026-12-31T23:59:59Z",
-      "token": "ZXlKaGJHY2lPaUpGWkVSVFFTSXNJblI1Y0NJNkltWnZjbUV0WkdWc1pXZGhkR2x2Yml0cWQzUWlmUS5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXViV0Z5YTJWMFpHRjBZUzVsZUdGdGNHeGxJbDBzSW1OdVppSTZleUpxYTNRaU9pSlRabU41WmxSQ2VsUlNhRkp2TFdVeFVHVkVMV2xNTFVsZldDMVJSR3huUVVwbmRsVjVOazQzYjBORkluMHNJbVY0Y0NJNk1UYzVPRGMyTVRVNU9Td2lhWE56SWpvaWJXRnlhMlYwWkdGMFlTNWxlR0Z0Y0d4bExtTnZiU0lzSW1wMGFTSTZJbTFrTFdobUxUQXdNUzB5TURJMklpd2ljMk52Y0dVaU9pSnhkVzkwWlRvcUlHVmhjbTVwYm1kek9pb2dibVYzY3pweVpXRmtJSE4xWW5OamNtbHdkR2x2YmpwbGJuUmxjbkJ5YVhObExYTjFZaTFJUmkwd01ERWlMQ0p6ZFdJaU9pSmxiblJsY25CeWFYTmxMWE4xWWkxSVJpMHdNREVpZlEua3A4LURXX0hvdzNHTFJqbHBRYkZfa0dwLVBHV3ROSUNuRGN4Y1Q4S0R0MGo5LW9NX3ZpOWpYR0duM0xqa3hmbVE5RmxfM3gtdmpweFFhTE93MGVVQVE=",
+      "token": "ZXlKaGJHY2lPaUpGWkVSVFFTSXNJblI1Y0NJNkltWnZjbUV0WkdWc1pXZGhkR2x2Yml0cWQzUWlmUS5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXViV0Z5YTJWMFpHRjBZUzVsZUdGdGNHeGxMbU52YlNKZExDSmpibVlpT25zaWFtdDBJam9pVTJaamVXWlVRbnBVVW1oU2J5MWxNVkJsUkMxcFRDMUpYMWd0VVVSc1owRktaM1pWZVRaT04yOURSU0o5TENKbGVIQWlPakUzT1RnM05qRTFPVGtzSW1semN5STZJbTFoY210bGRHUmhkR0V1WlhoaGJYQnNaUzVqYjIwaUxDSnFkR2tpT2lKdFpDMW9aaTB3TURFdE1qQXlOaUlzSW5OamIzQmxJam9pY1hWdmRHVTZLaUJsWVhKdWFXNW5jem9xSUc1bGQzTTZjbVZoWkNCemRXSnpZM0pwY0hScGIyNDZaVzUwWlhKd2NtbHpaUzF6ZFdJdFNFWXRNREF4SWl3aWMzVmlJam9pWlc1MFpYSndjbWx6WlMxemRXSXRTRVl0TURBeEluMC5GR3ZyRS1VU0pvU2RMc0hRbUNNWjBzYk1iOW95Vm5vQnlSX1U0M3U1UlJ2OGh0WTdKMGdYUWZuUm96OHdGNmtWaUlJdEc3aEhmalZKVUtkZjZJcktEQQ==",
       "token_format": "jwt"
     }
   },
@@ -406,7 +406,7 @@ The `delegation.token` is a root token in the [delegation profile](/protocol/aut
 {
   "iss": "marketdata.example.com",
   "sub": "enterprise-sub-HF-001",
-  "aud": ["exchange.marketdata.example"],
+  "aud": ["exchange.marketdata.example.com"],
   "jti": "md-hf-001-2026",
   "scope": "quote:* earnings:* news:read subscription:enterprise-sub-HF-001",
   "exp": 1798761599,
@@ -430,7 +430,7 @@ The Exchange verifies the chain as [Verification](/protocol/authentication/#veri
 // claims — iss is the thumbprint of that key, which is also the root's cnf.jkt
 {
   "iss": "<thumbprint of the principal's key>",
-  "aud": ["exchange.marketdata.example"],
+  "aud": ["exchange.marketdata.example.com"],
   "scope": "earnings:ACME",
   "exp": 1790000000,
   "cnf": { "jkt": "<thumbprint of the agent's key>" },
@@ -445,14 +445,14 @@ The Exchange verifies the JWT chain, confirms that the stated and the granted sc
 ```json
 {
   "ver": "1.0",
-  "exchange": "exchange.marketdata.example",
+  "exchange": "exchange.marketdata.example.com",
   "offer_groups": [
     {
       "uri": "https://marketdata.example.com/earnings/ACME/2026-Q1-transcript",
       "offers": [
         {
           "offer_id": "c2301145-0f74-43af-be4e-eb8cd2a988be",
-          "exchange": "exchange.marketdata.example",
+          "exchange": "exchange.marketdata.example.com",
           "title": "Acme Corp Q1 2026 Earnings Call Transcript",
           "ext": {
             "comp.package_id": "PKG-MD-ACME-Q1-TRANSCRIPT",

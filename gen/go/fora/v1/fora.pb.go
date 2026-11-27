@@ -3257,7 +3257,7 @@ type ResourceIdentity struct {
 	//
 	// Validated across 18 use cases: static content (articles, patents, legislation),
 	// dynamic data (credit reports, drug interactions, stock snapshots), and live
-	// streams (MarketData quotes, NPR broadcast, news monitoring feeds).
+	// streams (MarketData quotes, live radio broadcasts, news monitoring feeds).
 	ResourceMutability ResourceMutability `protobuf:"varint,8,opt,name=resource_mutability,json=resourceMutability,proto3,enum=fora.v1.ResourceMutability" json:"resource_mutability,omitempty"`
 	// C2PA content credentials manifest URI.
 	// Points to a sidecar or embedded C2PA manifest for this resource.
