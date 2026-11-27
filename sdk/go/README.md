@@ -26,7 +26,7 @@ connect-free guards of helpers and core scan their packages' closures the same w
 ## L1 — `helpers`
 
 Stateless, **no network IO** (no HTTP client, no dial), no secret custody, no state.
-The same code the Broker, Exchange, MCP, Edge, and external implementors build on.
+The same code the Go services and external Go implementors build on.
 (The well-known JWKS, WBA-directory, and `fora.json` endpoint fetches moved one tier
 up into `sdk/go/resolvers`; `helpers` keeps only the pure `KeyResolver` interface and
 the static resolver.)

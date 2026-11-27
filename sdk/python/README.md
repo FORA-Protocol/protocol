@@ -179,8 +179,8 @@ against an in-process Exchange, and fails if any name in it stops resolving.
 
 ## L1 — the protocol mechanics
 
-Stateless, **no network I/O**, no secret custody, no state. The same code the Broker,
-Exchange, MCP adapter and edge worker build on.
+Stateless, **no network I/O**, no secret custody, no state. It implements the
+mechanics the Go SDK defines, held to them by the shared corpora.
 
 ```python
 from fora_sdk import thumbprint, sign_request, verify_request
