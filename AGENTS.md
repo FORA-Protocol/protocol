@@ -200,9 +200,10 @@ runs the same gates on the same commit.
   repository's history. The private-reference gate
   (`scripts/gates/gate-private-references.sh`) fails on a tracker key or name, a
   local task id, a private repository's name, a home directory, a path into the
-  services' repository, or a decision number that `docs/architecture/` neither
-  holds nor links in its index of the reference implementation's decisions, in
-  any tracked text file or path. It has no exception list and no inline form,
+  services' repository, a decision number that `docs/architecture/` neither
+  holds nor links in its index of the reference implementation's decisions, or a
+  link into the reference implementation at anything but a release tag, in any
+  tracked text file or path. It has no exception list and no inline form,
   and its baseline stays empty, so a reported line is rewritten. A
   customer's name has no pattern, so review catches it.
 - **Commits** use the subject form `Area: sentence` (for example

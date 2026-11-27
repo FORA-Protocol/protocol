@@ -20,7 +20,8 @@ first. A tracked symbolic link is read as its target. A file that starts with a
 UTF-16 byte order mark is read as UTF-16; any other file with a NUL byte in its
 first 8000 bytes is binary and is not read.
 
-The kinds, in KINDS:
+The kinds, all but adr in KINDS (adr and the `internal/` half of service-path
+depend on what the tree holds):
 
 - tracker-key: an issue key of the project's private tracker (`FORA-` and a
   number, in any letter case, after anything but a letter or a digit), under
@@ -57,9 +58,10 @@ The kinds, in KINDS:
 - adr: a decision cited as `ADR-` and three digits that a reader cannot open:
   docs/architecture holds no file for its number, and the index of the
   reference implementation's decisions in docs/architecture/README.md does not
-  link it at a release tag. An index link into the reference implementation
-  that names anything but a release tag (a branch, say) is an adr finding on
-  its own line, and links nothing.
+  link it at a release tag.
+- unpinned-link: a link into the reference implementation at anything but a
+  release tag, such as its main branch, so what the link shows moves with every
+  merge there. An index entry linked that way also links no decision.
 
 A pattern that would match its own text spells one character as a class, as in
 `[s]`, so this file reads clean. The tests build every sample from parts.
@@ -151,6 +153,15 @@ def longest_word(words: tuple[str, ...]) -> str:
     return max(words, key=lambda w: len(w.replace("[", "").replace("]", "")))
 
 
+RELEASE = r"v[0-9]+\.[0-9]+\.[0-9]+"
+REFERENCE_IMPLEMENTATION = "reference-implementation/"
+UNPINNED = (
+    r"github\.com/FORA-Protocol/"
+    + REFERENCE_IMPLEMENTATION
+    + rf"(?:blob|tree|raw|commits?)/(?!{RELEASE}(?:/|$))"
+)
+
+
 # Each kind: its name, its pattern, and the words one of which every match holds.
 KINDS: tuple[tuple[str, re.Pattern[str], tuple[str, ...]], ...] = (
     ("tracker-key", re.compile(START + PROJECT + r"-[0-9]+" + END, re.IGNORECASE), PROJECTS),
@@ -163,6 +174,7 @@ KINDS: tuple[tuple[str, re.Pattern[str], tuple[str, ...]], ...] = (
     ),
     ("local-path", re.compile(f"{HOME}|{HOME_RELATIVE}", re.IGNORECASE), HOME_WORDS),
     ("service-path", re.compile(BARE + rf"src/(?:{SERVICES})/"), ("src/",)),
+    ("unpinned-link", re.compile(UNPINNED, re.IGNORECASE), (REFERENCE_IMPLEMENTATION,)),
 )
 # The kinds a line break can split: a key, a task id, a repository name.
 JOINABLE = frozenset({"tracker-key", "task-id", "private-repository"})
@@ -186,10 +198,11 @@ ARCHITECTURE = "docs/architecture/"
 ADR_INDEX = ARCHITECTURE + "README.md"
 LOCAL_ADR = re.compile(re.escape(ARCHITECTURE) + r"adr-([0-9]{3})-")
 INDEX_LINK = re.compile(
-    r"https://github\.com/FORA-Protocol/reference-implementation/blob/([^/\s)]+)"
-    r"/docs/architecture/adr-([0-9]{3})-[\w.-]+\.md"
+    r"https://github\.com/FORA-Protocol/"
+    + REFERENCE_IMPLEMENTATION
+    + r"blob/([^/\s)]+)/docs/architecture/adr-([0-9]{3})-[\w.-]+\.md"
 )
-RELEASE_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
+RELEASE_TAG = re.compile(RELEASE)
 SPLIT_WINDOW = 64
 # A comment marker that opens the second line of a split key; it is not part of the key.
 CONTINUATION = re.compile(r"^\s*(?://+|#+|\*+|--)\s*")
@@ -272,15 +285,6 @@ def kinds_in(line: str, tree: Tree) -> list[str]:
     return found
 
 
-def unpinned_links(text: str) -> list[int]:
-    """Return the 1-based numbers of the index lines that link a decision at no release tag."""
-    return [
-        number
-        for number, line in enumerate(lines(text), start=1)
-        if any(not RELEASE_TAG.fullmatch(m[1]) for m in INDEX_LINK.finditer(line))
-    ]
-
-
 def split_kinds(line: str, following: str) -> list[str]:
     """Return the joinable kinds a match across the end of `line` and the start of
     `following` finds. A key, a task id or a name is short, so SPLIT_WINDOW characters
@@ -331,10 +335,7 @@ def main() -> int:
         text = text_of(path)
         if text is None:
             continue
-        found = [(kind, number) for kind, number, _ in references(text, tree)]
-        if path == ADR_INDEX:
-            found += [("adr", n) for n in unpinned_links(text) if ("adr", n) not in found]
-        for kind, number in sorted(found, key=lambda row: row[1]):
+        for kind, number, _ in references(text, tree):
             print(f"{path}\t{number}\t{kind}\t-\tprivate reference")
     return 0
 

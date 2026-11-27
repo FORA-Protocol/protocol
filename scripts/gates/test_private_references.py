@@ -206,15 +206,32 @@ class PrivateReferencesTest(ScannerTestCase):
             f"reference-implementation {adr}020 §8",
             f"{adr}013",
             f"{adr}777",
+            "AD" + "R\u2011778",
         ]
         self.repo.write("docs/notes.md", "".join(f"{line}\n" for line in cited))
         self.assertEqual(
             self.named_lines(),
             [
-                ("docs/architecture/README.md", "adr", unpinned),
+                ("docs/architecture/README.md", "unpinned-link", unpinned),
                 ("docs/notes.md", "adr", f"{adr}013"),
                 ("docs/notes.md", "adr", f"{adr}777"),
+                ("docs/notes.md", "adr", "AD" + "R\u2011778"),
             ],
+        )
+
+    def test_a_link_into_the_reference_implementation_must_name_a_release(self) -> None:
+        repo = "https://github.com/FORA-" + "Protocol/reference-implementation"
+        links = [
+            f"see {repo}/blob/main/src/exchange/RUNBOOK.md",
+            f"see {repo}/tree/develop/src/broker",
+            f"see {repo}/blob/v1.1.0/src/exchange/RUNBOOK.md",
+            f"see {repo}/tree/v1.1.0",
+            f"see {repo} for the services",
+        ]
+        self.repo.write("docs/links.md", "".join(f"{line}\n" for line in links))
+        self.assertEqual(
+            self.named_lines(),
+            [("docs/links.md", "unpinned-link", line) for line in links[:2]],
         )
 
     def test_a_line_close_to_a_reference_is_not_one(self) -> None:
