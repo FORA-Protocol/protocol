@@ -20,9 +20,9 @@ reads every corpus through the registry and enforces:
 
 Each migrated replay enforces the rest of rules 3, 4 and 6: it compares the token
 the SDK's public error reports with the row's outcome, or with the port's
-expected-failure entry. Rule 7 is enforced by each emitter's comparison and by the
-guard test in `sdk/go/internal/vectorio`. Rule 8, the pointer as a test name in
-rule 5, and one operation per row in rule 3 are enforced by review.
+expected-failure entry. Rule 7 is enforced by each emitter's comparison and by
+forbidigo in the Go lint gate (`.golangci.yml`). Rule 8, the pointer as a test name
+in rule 5, and one operation per row in rule 3 are enforced by review.
 
 The gate's baseline holds the case lists that do not state their outcomes in the
 one format yet, each at its number of such rows. Like every gate baseline it only
@@ -128,11 +128,13 @@ its own conventions:
    it runs corpusgen, runs the emitters once, moves every `.got` file over its
    corpus, and runs the tests again. Nothing a test reads chooses between
    comparing and writing, which is what the no-test-switch rule (ADR-003 decision
-   2) requires; the `FORA_UPDATE_VECTORS` variable that once did is gone. A guard
-   test in `vectorio` fails when any Go file names that variable, or when an
-   emitter reads the environment or a flag, or writes a file itself. An emitter
-   is a `gen_*_test.go` file, or a file that calls `vectorio.Check` or a function
-   of its own package that does.
+   2) requires; the `FORA_UPDATE_VECTORS` variable that once did is gone. The Go
+   lint gate holds that with forbidigo (`.golangci.yml`): no test under `sdk/go`,
+   and not `vectorio.go`, reads the environment, a flag or `os.Args`, or calls
+   `testing.Short` or `testing.Verbose`; and no emitter, a `gen_*_test.go` file,
+   writes a file. It matches by import path, so a renamed import or a function
+   value is refused too. A test that is not an emitter may write temporary files;
+   that such a test does not write a corpus is left to review.
 8. A replay drives the SDK's public API, the same entry point a user calls.
 
 ## Consequences
