@@ -15,9 +15,8 @@
 // request verifiers and the key-directory response signatures share
 // (buildSignatureBase), so sign and verify reconstruct the same bytes by construction.
 //
-// created/expires are INJECTED unix seconds (L1-pure, no wall clock). Values pass
-// through verbatim: the caller supplies an absolute @target-uri; the signer never
-// normalizes it.
+// created/expires are INJECTED unix seconds (L1-pure, no wall clock). Values pass through verbatim: the caller
+// supplies an absolute @target-uri; the signer never normalizes it.
 
 import { stdBase64 } from "../src/base64url.ts";
 import { opaqueUrl } from "../src/opaque-url.ts";
@@ -40,10 +39,8 @@ import {
 	WebBotAuthError,
 } from "./wba.ts";
 
-// A parsed signature, which coverEarlier takes.
+// The profile's public names, from core/wba.ts and multisig-parse.ts, re-exported so a signer's caller reaches them.
 export type { ParsedSignature } from "./multisig-parse.ts";
-// The profile's public names that are defined in core/wba.ts, re-exported from this
-// published module so a caller importing the signer reaches them.
 export {
 	acceptSignature,
 	type CoveredComponent,
