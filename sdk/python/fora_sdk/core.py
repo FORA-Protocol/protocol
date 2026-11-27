@@ -8,9 +8,9 @@ never the reverse. The core is stateless — the key resolver and clock are inje
 It carries three things:
 
   * the offer Verifier that splits received offers into {verified, rejected} by
-    ed25519-verifying the canonical offer signature: RFC 8785 JCS over the offer's
-    canonical proto-JSON with signature/signature_algorithm cleared, as the design
-    history records under "Canonical signing: JCS over proto-JSON"::
+    ed25519-verifying the canonical offer signature: RFC 8785 JCS over its canonical
+    proto-JSON with signature/signature_algorithm cleared (docs/design-history.md,
+    "Canonical signing: JCS over proto-JSON")::
 
         signed_payload = JCS(protojson(offer with sig+alg cleared))
 

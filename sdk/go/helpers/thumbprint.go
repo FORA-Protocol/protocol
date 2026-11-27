@@ -44,7 +44,7 @@ func Thumbprint(pub ed25519.PublicKey) (string, error) {
 
 // ThumbprintBytes returns the raw 32-byte SHA-256 digest underlying the
 // thumbprint. The digest is what the transaction_log.agent_identity_hash BYTEA
-// column stores (reference-implementation ADR-013 17.6); base64url-no-pad of it is the wire form.
+// column stores (reference-implementation ADR-009 D5); base64url-no-pad of it is the wire form.
 func ThumbprintBytes(pub ed25519.PublicKey) ([32]byte, error) {
 	if len(pub) != ed25519.PublicKeySize {
 		return [32]byte{}, fmt.Errorf("%w: got %d", ErrInvalidKeyLength, len(pub))

@@ -3,7 +3,8 @@
 //
 // Both kinds of signed FORA payload — an Offer's signature and an agent's
 // acceptances — cover a canonical serialization of a protobuf message, defined once
-// on Offer.signature in fora.proto (reference-implementation ADR-020 §4):
+// on Offer.signature in fora.proto (docs/design-history.md, "Canonical signing: JCS
+// over proto-JSON"):
 //
 //	signed_payload = JCS( protojson(msg with sig/sig_algorithm cleared) )
 //

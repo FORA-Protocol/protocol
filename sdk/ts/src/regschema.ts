@@ -128,7 +128,7 @@ export type SchemaVerdict = (typeof schemaVerdicts)[number];
 // The wire shape is declared once, next to the refusal builder that consumes it, and
 // re-exported here so a caller importing only this module still names one type.
 // Re-declaring it would be a third copy of an L0 shape that gen/ts already generates,
-// against reference-implementation ADR-020's "L0 is consumed, never rebuilt".
+// against reference-implementation ADR-020 §1: the L0 wire types are generated, single-source.
 export type { RegistrationFieldError } from "./errordetail.ts";
 
 /** One failure before it is narrowed to the wire's two-field shape. */
