@@ -84,18 +84,26 @@ NOT_TASK_IDS = ("c2pa",)
 # does not hide it, as a word boundary would let `fix_` do.
 START = r"(?<![A-Za-z0-9])"
 END = r"(?![A-Za-z0-9])"
+# The words the patterns are built from. Each kind in KINDS names the words every
+# match of it contains, and TRIGGER is built from those, so a word added here and
+# to a pattern is searched for without a second list to keep in step.
+PROJECT = "for[a]"
+TRACKER_NAME, TRACKER_HOST, TASK_TRACKER = "jir[a]", "atlassia[n]", "bead[s]"
+# The private repositories, each as its words.
+REPOSITORY_NAMES = (("agentic", "content", "acces[s]"), ("piarc[h]",), ("pi", "terrafor[m]"))
+# Words every home-directory match holds: `/Users/`, `/home/`, `$HOME/`, `/root/`,
+# `C:\Users\`, `/private/var/` and `~`.
+HOME_WORDS = ("users", "home", "root", "/private/", "~")
 TASK_ID = (
     START
-    + r"(?<!-)for[a]-(?!(?:"
+    + rf"(?<!-){PROJECT}-(?!(?:"
     + "|".join(NOT_TASK_IDS)
     + r")\b)(?=[a-z0-9]*[0-9])(?=[a-z0-9]*[a-z])[a-z0-9]{2,8}(?:\.[0-9]+)*"
     + END
 )
 # The words of a repository name, joined by a hyphen, an underscore or nothing.
 SEP = r"[-_]?"
-REPOSITORIES = (
-    rf"agentic{SEP}content{SEP}acces[s]|{START}piarc[h]{END}|{START}pi{SEP}terrafor[m]{END}"
-)
+REPOSITORIES = "|".join(START + SEP.join(words) + END for words in REPOSITORY_NAMES)
 # A home directory. `/Users/<name>` (macOS) and `/home/<name>` (Linux) count in any
 # position, quoted or not, with or without a path under the name, matched in their
 # own letter case. A leaked path is most often quoted, so that is the safe side to
@@ -126,13 +134,26 @@ HOME_RELATIVE = (
     r"(?<![\w./-])(?:~|\$\{?home\}?)/[a-z0-9_]"
     r"|(?<![\w./&|^-])~[a-z][a-z0-9_-]*/(?=[\w.-]*[a-z])[\w.-]"
 )
-KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("tracker-key", re.compile(START + r"FOR[A]-[0-9]+" + END, re.IGNORECASE)),
-    ("tracker", re.compile(r"\bjir[a]\b|atlassia[n]\.net|\bbead[s]\b|\.bead[s]/", re.IGNORECASE)),
-    ("task-id", re.compile(TASK_ID, re.IGNORECASE)),
-    ("private-repository", re.compile(REPOSITORIES, re.IGNORECASE)),
-    ("local-path", re.compile(f"{HOME}|{HOME_RELATIVE}", re.IGNORECASE)),
-    ("service-path", re.compile(BARE + rf"src/(?:{SERVICES})/")),
+TRACKER = rf"\b{TRACKER_NAME}\b|{TRACKER_HOST}\.net|\b{TASK_TRACKER}\b|\.{TASK_TRACKER}/"
+
+
+def longest_word(words: tuple[str, ...]) -> str:
+    """Return the longest of a name's words, its character classes not counted."""
+    return max(words, key=lambda w: len(w.replace("[", "").replace("]", "")))
+
+
+# Each kind: its name, its pattern, and the words one of which every match holds.
+KINDS: tuple[tuple[str, re.Pattern[str], tuple[str, ...]], ...] = (
+    ("tracker-key", re.compile(START + PROJECT + r"-[0-9]+" + END, re.IGNORECASE), (PROJECT,)),
+    ("tracker", re.compile(TRACKER, re.IGNORECASE), (TRACKER_NAME, TRACKER_HOST, TASK_TRACKER)),
+    ("task-id", re.compile(TASK_ID, re.IGNORECASE), (PROJECT,)),
+    (
+        "private-repository",
+        re.compile(REPOSITORIES, re.IGNORECASE),
+        tuple(longest_word(words) for words in REPOSITORY_NAMES),
+    ),
+    ("local-path", re.compile(f"{HOME}|{HOME_RELATIVE}", re.IGNORECASE), HOME_WORDS),
+    ("service-path", re.compile(BARE + rf"src/(?:{SERVICES})/"), ("src/",)),
 )
 # The kinds a line break can split: a key, a task id, a repository name.
 JOINABLE = frozenset({"tracker-key", "task-id", "private-repository"})
@@ -141,16 +162,17 @@ DASHES = str.maketrans(
 )
 HIDING = str.maketrans({"*": None, "_": None, "\\": None})
 UTF16_BOMS = (b"\xff\xfe", b"\xfe\xff")
-# A word every kind's match contains part of; a spelling without one is not searched.
+INTERNAL_WORD = "internal/"
+# A word every kind's match holds, and the INTERNAL check's; a spelling without one
+# is not searched.
 TRIGGER = re.compile(
-    r"for[a]|jir[a]|atlassia[n]|bead[s]|agentic|piarc[h]|terrafor[m]|users|home|root|/private/"
-    r"|~|src/|internal/",
+    "|".join(dict.fromkeys(w for _, _, words in KINDS for w in words)) + "|" + INTERNAL_WORD,
     re.IGNORECASE,
 )
 SPLIT_WINDOW = 64
 # A comment marker that opens the second line of a split key; it is not part of the key.
 CONTINUATION = re.compile(r"^\s*(?://+|#+|\*+|--)\s*")
-INTERNAL = re.compile(BARE + r"internal/([a-z0-9_]+)")
+INTERNAL = re.compile(BARE + INTERNAL_WORD + r"([a-z0-9_]+)")
 SDK_INTERNAL = "sdk/go/internal/"
 BINARY_PROBE = 8000
 
@@ -195,7 +217,7 @@ def kinds_in(line: str, internal: frozenset[str]) -> list[str]:
     service-path for an `internal/` package sdk/go/internal does not hold comes last.
     """
     forms = spellings(line)
-    found = [kind for kind, pattern in KINDS if any(pattern.search(form) for form in forms)]
+    found = [kind for kind, pattern, _ in KINDS if any(pattern.search(form) for form in forms)]
     foreign = any(m[1] not in internal for form in forms for m in INTERNAL.finditer(form))
     if "service-path" not in found and foreign:
         found.append("service-path")
@@ -217,7 +239,7 @@ def split_kinds(line: str, following: str) -> list[str]:
         # A line that starts with a minus or a list dash starts a new phrase.
         return []
     joined, cut = tail + head, len(tail)
-    joinable = [(kind, pattern) for kind, pattern in KINDS if kind in JOINABLE]
+    joinable = [(kind, pattern) for kind, pattern, _ in KINDS if kind in JOINABLE]
     found = []
     for kind, pattern in joinable:
         for m in pattern.finditer(joined):
