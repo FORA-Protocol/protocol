@@ -118,12 +118,15 @@ its own conventions:
    fails differently. The gate refuses an entry whose pointer names no row, whose
    row records no outcome, whose outcome is the row's own, or that lists a row
    twice. Go is the oracle and has no such file.
-7. Corpora are rendered only by their Go emitter, and an emitter only compares:
+7. Corpora are rendered only by Go. The validation corpora under
+   `conformance/corpus` are written by `conformance/corpusgen`, a `go run`
+   program. Every other corpus has a Go emitter, a test that only compares:
    `go test` fails when the committed file differs from what the emitter renders,
-   and `vectorio.Check` (`sdk/go/internal/vectorio`) then writes the rendering
-   beside the corpus as `<corpus>.got`, which git ignores. Regeneration is its own
-   command, `scripts/vectors.sh`: it runs the emitters, moves every `.got` file
-   over its corpus, and runs the tests again. Nothing a test reads chooses between
+   and `vectorio.Require` (`sdk/go/internal/vectorio`) then writes the rendering
+   beside the corpus as `<corpus>.got`, which git ignores, and goes on to the
+   emitter's next corpus. Regeneration is its own command, `scripts/vectors.sh`:
+   it runs corpusgen, runs the emitters once, moves every `.got` file over its
+   corpus, and runs the tests again. Nothing a test reads chooses between
    comparing and writing, which is what the no-test-switch rule (ADR-003 decision
    2) requires; the `FORA_UPDATE_VECTORS` variable that once did is gone. A guard
    test in `vectorio` fails when any Go file names that variable, or when an
