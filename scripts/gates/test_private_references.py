@@ -240,6 +240,14 @@ class PrivateReferencesTest(ScannerTestCase):
             self.scanned(), [("docs/a.md", "2", "tracker-key", "-", "private reference")]
         )
 
+    def test_a_tracked_link_is_read_as_its_target(self) -> None:
+        (self.repo.root / "docs").mkdir()
+        (self.repo.root / "docs/notes.md").symlink_to("/" + "Users/dev/notes.md")
+        self.repo.git("add", "docs/notes.md")
+        self.assertEqual(
+            self.scanned(), [("docs/notes.md", "1", "local-path", "-", "private reference")]
+        )
+
     def test_untracked_and_binary_files_are_not_read(self) -> None:
         self.repo.write("docs/draft.md", f"{KEY}\n", stage=False)
         (self.repo.root / "logo.png").write_bytes(b"\x89PNG\0" + KEY.encode())

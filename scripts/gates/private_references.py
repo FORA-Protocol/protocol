@@ -16,9 +16,9 @@ decoded, the dashes U+2010 to U+2015 read as `-`, the zero-width characters
 U+200B to U+200D dropped, and then asterisks, underscores and backslashes
 dropped as well. A line that ends inside a key, a task id or a repository name
 is also matched joined to the next line, and the finding is reported on the
-first. A file that starts
-with a UTF-16 byte order mark is read as UTF-16; any other file with a NUL byte
-in its first 8000 bytes is binary and is not read.
+first. A tracked symbolic link is read as its target. A file that starts with a
+UTF-16 byte order mark is read as UTF-16; any other file with a NUL byte in its
+first 8000 bytes is binary and is not read.
 
 The kinds, in KINDS:
 
@@ -226,7 +226,13 @@ def sdk_internal_packages(paths: list[str]) -> frozenset[str]:
 
 
 def text_of(path: str) -> str | None:
-    """Return the file's text, or None for a binary file or one missing from the tree."""
+    """Return the file's text, or None for a binary file or one missing from the tree.
+
+    A tracked symbolic link's text is its target, which is what git stores and
+    publishes, not the file the link points at.
+    """
+    if (REPO_ROOT / path).is_symlink():
+        return str((REPO_ROOT / path).readlink())
     try:
         data = (REPO_ROOT / path).read_bytes()
     except (FileNotFoundError, IsADirectoryError):
