@@ -11,8 +11,7 @@ Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 from __future__ import annotations
 
 import shutil
-import tempfile
-from pathlib import Path
+import unittest
 from typing import TYPE_CHECKING
 
 from script_harness import ToolTestCase
@@ -20,7 +19,6 @@ from script_harness import ToolTestCase
 if TYPE_CHECKING:
     import subprocess
 
-SCRIPT = Path(__file__).resolve().parents[1] / "check-tree-unchanged.sh"
 CHANGED = "changed the working tree"
 
 # A Go test that rewrites its committed corpus before it compares, through an API
@@ -50,7 +48,7 @@ class TreeUnchangedTest(ToolTestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        shutil.copy2(SCRIPT, self.repo.root / "scripts" / "check-tree-unchanged.sh")
+        self.repo.copy_script("check-tree-unchanged.sh")
         self.repo.write(".gitignore", "__pycache__/\nbin/\n*.got\n")
         self.repo.write("tracked.txt", "committed\n")
         self.repo.commit("base")
@@ -122,8 +120,7 @@ class TreeUnchangedTest(ToolTestCase):
         self.repo.write("p_test.go", REWRITING_TEST)
         self.repo.commit("a test that rewrites its corpus")
         self.repo.link("go")
-        cache = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, cache)
+        cache = self.tempdir()
         go_env = {
             "HOME": str(cache),
             "GOCACHE": str(cache / "build"),
@@ -133,3 +130,7 @@ class TreeUnchangedTest(ToolTestCase):
             "go", "test", "-count=1", "./...", env={**go_env, "GOTOOLCHAIN": "local"}
         )
         self.assert_exit(proc, 1, CHANGED, "M\ttestdata/c.json")
+
+
+if __name__ == "__main__":
+    unittest.main()

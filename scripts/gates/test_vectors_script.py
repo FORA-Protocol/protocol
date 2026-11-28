@@ -12,10 +12,8 @@ Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 from __future__ import annotations
 
 import json
-import shutil
 import sys
 import unittest
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from script_harness import ToolTestCase
@@ -23,7 +21,6 @@ from script_harness import ToolTestCase
 if TYPE_CHECKING:
     import subprocess
 
-SCRIPT = Path(__file__).resolve().parents[1] / "vectors.sh"
 CORPORA = ("sdk/go/a/testdata/a-vectors.json", "sdk/go/b/testdata/b-vectors.json")
 # The commands vectors.sh runs, in order: corpusgen, the run that writes the .got
 # files, and the last run, which adds the conformance tests.
@@ -63,7 +60,7 @@ class VectorsScriptTest(ToolTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.root = self.repo.root
-        shutil.copy2(SCRIPT, self.root / "scripts" / "vectors.sh")
+        self.repo.copy_script("vectors.sh")
         for path in CORPORA:
             self.repo.write(path, "stale\n")
         self.repo.stub("go", STUB.format(first=CORPORA[0]), interpreter=sys.executable)

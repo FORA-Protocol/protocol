@@ -220,6 +220,10 @@ class GateRepo:
         for name in names:
             shutil.copy2(GATES / name, self.root / "scripts" / "gates" / name)
 
+    def copy_script(self, name: str) -> None:
+        """Copy scripts/`name` into the repository, keeping its mode."""
+        shutil.copy2(GATES.parent / name, self.root / "scripts" / name)
+
     def run_command(
         self, argv: list[str], env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
@@ -338,6 +342,10 @@ class RatchetRepo(GateRepo):
 
 
 class ProcessTestCase(unittest.TestCase):
+    def tempdir(self) -> Path:
+        """Return a new directory that is removed when the test ends."""
+        return Path(self.enterContext(tempfile.TemporaryDirectory()))
+
     def assert_exit(
         self, proc: subprocess.CompletedProcess[str], code: int, *expected: str
     ) -> None:
@@ -351,9 +359,7 @@ class RepoTestCase(ProcessTestCase):
     """A test case with a fresh throwaway repository, with the planted sources, in `self.repo`."""
 
     def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = RatchetRepo(Path(tmp))
+        self.repo = RatchetRepo(self.tempdir())
         self.repo.plant()
 
     def record(self, fmt: str, out: str, tool_exit: int = 1) -> None:

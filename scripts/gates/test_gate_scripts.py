@@ -53,8 +53,8 @@ SYSTEM_TOOLS = (
 class ScriptRepo(ToolRepo):
     """A ToolRepo with the gate shell scripts."""
 
-    def __init__(self, root: Path) -> None:
-        super().__init__(root, SYSTEM_TOOLS)
+    def __init__(self, root: Path, tools: tuple[str, ...]) -> None:
+        super().__init__(root, tools)
         self.copy(*SCRIPTS)
 
     def sh(self, script: str, *args: str) -> subprocess.CompletedProcess[str]:
@@ -63,10 +63,11 @@ class ScriptRepo(ToolRepo):
 
 
 class ScriptTestCase(ToolTestCase):
+    TOOLS = SYSTEM_TOOLS
     repo: ScriptRepo
 
     def make_repo(self, root: Path) -> ScriptRepo:
-        return ScriptRepo(root)
+        return ScriptRepo(root, self.TOOLS)
 
 
 class GoToolsTest(ScriptTestCase):

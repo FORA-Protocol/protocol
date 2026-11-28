@@ -7,15 +7,14 @@ Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 from __future__ import annotations
 
 import shutil
-import tempfile
 import unittest
-from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
 from ratchet_harness import GateRepo, ProcessTestCase
 
 if TYPE_CHECKING:
     import subprocess
+    from pathlib import Path
 
 
 class ToolRepo(GateRepo):
@@ -59,9 +58,7 @@ class ToolTestCase(ProcessTestCase):
     TOOLS: ClassVar[tuple[str, ...]] = ()
 
     def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = self.make_repo(Path(tmp))
+        self.repo = self.make_repo(self.tempdir())
 
     def make_repo(self, root: Path) -> ToolRepo:
         return ToolRepo(root, self.TOOLS)

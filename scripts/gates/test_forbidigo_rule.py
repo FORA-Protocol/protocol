@@ -14,8 +14,7 @@ from __future__ import annotations
 
 import re
 import shutil
-import tempfile
-from pathlib import Path
+import unittest
 
 from formats import parse_golangci_json
 from ratchet_harness import GATES, GateRepo, ProcessTestCase
@@ -116,8 +115,7 @@ class ForbidigoRuleTest(ProcessTestCase):
             self.assertRegex(ident, pattern(), "a plant the pattern does not name")
 
     def test_every_switch_read_in_a_sdk_test_is_reported_and_nothing_else(self) -> None:
-        repo = GateRepo(Path(tempfile.mkdtemp()))
-        self.addCleanup(shutil.rmtree, repo.root)
+        repo = GateRepo(self.tempdir())
         repo.copy("go-tools.sh", "tool-helper.sh")
         self.assert_exit(repo.run_command(["bash", "scripts/gates/go-tools.sh", "check"]), 0)
         shutil.copy(CONFIG, repo.root / ".golangci.yml")
@@ -125,8 +123,7 @@ class ForbidigoRuleTest(ProcessTestCase):
             repo.write(path, src, stage=False)
         # golangci-lint caches results by package path and content, with the absolute
         # paths of the run that filled the cache; a fresh cache keeps them this run's.
-        cache = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, cache)
+        cache = self.tempdir()
         proc = repo.run_command(
             [
                 "golangci-lint",
@@ -145,3 +142,7 @@ class ForbidigoRuleTest(ProcessTestCase):
             m = IDENTIFIER.search(r.message)
             got.add((r.path, r.line, m.group(1) if m else r.message))
         self.assertEqual(got, expected(), proc.stdout + proc.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
