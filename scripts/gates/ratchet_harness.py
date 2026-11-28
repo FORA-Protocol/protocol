@@ -2,9 +2,10 @@
 
 Each test copies the gate modules (MODULES) into a throwaway git repository, so
 each script finds that repository as its root exactly as it finds this one, and
-the --base-ref check reads real commits. A RepoTestCase's repository also holds
-the planted sources the recorded tool samples point at (testdata/planted/),
-because the ratchet reads the line each finding points at. git runs without the
+the --base-ref check reads real commits. A RepoTestCase prepares its repository
+in prepare(); by default that plants the sources the recorded tool samples point
+at (testdata/planted/), because the ratchet reads the line each finding points
+at, and a subclass that runs a scanner instead copies that scanner. git runs without the
 developer's global and system config, so a setting there, such as commit signing,
 cannot change a test's outcome. It also runs without any GIT_* variable of the
 process that started the tests: a hook or `git rebase -x` exports GIT_DIR,

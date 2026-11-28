@@ -200,11 +200,14 @@ runs the same gates on the same commit.
   repository's history. The private-reference gate
   (`scripts/gates/gate-private-references.sh`) fails on such a reference in any
   tracked text file or path: the kinds it refuses (among them a decision number
-  that `docs/architecture/` neither holds nor indexes, and a line that names the
-  reference implementation's repository without a release tag) are listed once,
-  in the docstring of `scripts/gates/private_references.py`. It has no exception list and no inline form,
-  and its baseline stays empty, so a reported line is rewritten. A
-  customer's name has no pattern, so review catches it.
+  that `docs/architecture/` neither holds nor indexes, and a mention of the
+  reference implementation's repository without the release its index links)
+  are listed once, in the docstring of `scripts/gates/private_references.py`. It
+  has no exception list and no inline form, and its baseline stays empty, so a
+  reported line is rewritten. A customer's name has no pattern, so review
+  catches it. Examples use a fictional cast on `.example` domains, never a real
+  company as an actor, and `scripts/check-doc-conformance.sh` refuses the hosts
+  of the companies that cast replaced.
 - **Commits** use the subject form `Area: sentence` (for example
   `Go SDK: refuse a Signature-Agent member with parameters`), one change per
   commit.

@@ -8,7 +8,9 @@ site and the generated code included, and prints one
 matches a kind, in ratchet.py's `lines` format, so the ratchet keys each
 finding by the text of its line. It reads every tracked path too, and prints a
 row about the whole file, with `private reference in the path`, for a path that
-matches a kind.
+matches a kind. A tracked symbolic link is read as its target, which is what
+git stores, and its rows are about the whole file, with `private reference in
+the link target`, because the ratchet reads a named line through the link.
 
 A spelling that hides a reference from a plain match is still found. Each line
 is matched as it is and in a normalized form: HTML character references
@@ -16,7 +18,7 @@ decoded, the dashes U+2010 to U+2015 read as `-`, the zero-width characters
 U+200B to U+200D dropped, and then asterisks, underscores and backslashes
 dropped as well. A line that ends inside a key, a task id or a repository name
 is also matched joined to the next line, and the finding is reported on the
-first. A tracked symbolic link is read as its target. A file that starts with a
+first. A file that starts with a
 UTF-16 byte order mark is read as UTF-16; any other file with a NUL byte in its
 first 8000 bytes is binary and is not read.
 
@@ -264,14 +266,20 @@ def sdk_internal_packages(paths: list[str]) -> frozenset[str]:
     )
 
 
+def link_target(path: str) -> str | None:
+    """Return a tracked symbolic link's target, which is what git stores, or None."""
+    link = REPO_ROOT / path
+    return str(link.readlink()) if link.is_symlink() else None
+
+
 def text_of(path: str) -> str | None:
     """Return the file's text, or None for a binary file or one missing from the tree.
 
-    A tracked symbolic link's text is its target, which is what git stores and
-    publishes, not the file the link points at.
+    A tracked symbolic link's text is its target, not the file it points at.
     """
-    if (REPO_ROOT / path).is_symlink():
-        return str((REPO_ROOT / path).readlink())
+    target = link_target(path)
+    if target is not None:
+        return target
     try:
         data = (REPO_ROOT / path).read_bytes()
     except (FileNotFoundError, IsADirectoryError):
@@ -338,8 +346,8 @@ def split_kinds(line: str, following: str) -> list[str]:
     return found
 
 
-def references(text: str, tree: Tree) -> list[tuple[str, int, str]]:
-    """Return the (kind, 1-based line number, stripped line) of each reference in `text`.
+def references(text: str, tree: Tree) -> list[tuple[str, int]]:
+    """Return the (kind, 1-based line number) of each reference in `text`.
 
     Lines are counted at each newline, as the ratchet counts them.
     """
@@ -348,7 +356,7 @@ def references(text: str, tree: Tree) -> list[tuple[str, int, str]]:
     for number, line in enumerate(numbered, start=1):
         following = numbered[number] if number < len(numbered) else ""
         kinds = kinds_in(line, tree) + split_kinds(line, following)
-        found += [(kind, number, line.strip()) for kind in kinds]
+        found += [(kind, number) for kind in kinds]
     return found
 
 
@@ -361,15 +369,16 @@ def main() -> int:
     for path in paths:
         for kind in kinds_in(path, tree):
             print(f"{path}\t-\t{kind}\t-\tprivate reference in the path")
+        target = link_target(path)
+        if target is not None:
+            # The ratchet reads a named line through the link, so a link's row is about the file.
+            for kind in kinds_in(target, tree):
+                print(f"{path}\t-\t{kind}\t-\tprivate reference in the link target")
+            continue
         text = text_of(path)
         if text is None:
             continue
-        if (REPO_ROOT / path).is_symlink():
-            # The ratchet reads a named line through the link, so a link's row is about the file.
-            for kind in kinds_in(text, tree):
-                print(f"{path}\t-\t{kind}\t-\tprivate reference in the link target")
-            continue
-        for kind, number, _ in references(text, tree):
+        for kind, number in references(text, tree):
             print(f"{path}\t{number}\t{kind}\t-\tprivate reference")
     return 0
 
