@@ -1,6 +1,6 @@
 package helpers
 
-// Registration-schema golden-vector emitter (reference-implementation ADR-020 §5).
+// Registration-schema golden-vector emitter.
 //
 // A published data_schema is read by two parties that must agree — the Exchange
 // enforcing it and a client pre-checking against it — and soon by three languages.

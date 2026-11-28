@@ -1,4 +1,4 @@
-"""reference-implementation ADR-019 ErrorDetail reader + typed detail builders.
+"""Reference-implementation ADR-019 ErrorDetail reader + typed detail builders.
 
 Both halves of the contract.
 

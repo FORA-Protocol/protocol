@@ -8,9 +8,8 @@ import { describe, expect, it } from "vitest";
 // hand-written wire-type mirrors instead of the generated gen/ts schemas, or a
 // drifted canonical thumbprint JWK string.
 //
-// SCOPE — deliberately sdk/ts/src ONLY. The guard reads this SDK's own sources.
-// An edge worker that still carries its own copy of this crypto lives in another
-// repository, and a guard over that code belongs there.
+// SCOPE — deliberately sdk/ts/src ONLY. The guard reads this SDK's own sources;
+// code in other repositories is outside it.
 //
 // The behavioral guard for byte-parity is the parity suite
 // (thumbprint/signedurl-pop/crossfield .parity.test.ts vs the Go oracle

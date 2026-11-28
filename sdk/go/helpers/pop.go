@@ -34,7 +34,7 @@ import (
 // testdata/pop-vectors.json.
 
 // AgentKeyHeader carries the raw Ed25519 public key the fetcher presents, as
-// base64url with no padding. reference-implementation ADR-013 chose a dedicated header over an inline JWK
+// base64url with no padding. Reference-implementation ADR-013 chose a dedicated header over an inline JWK
 // in keyid: the edge hashes this value and requires the digest to equal the
 // URL's agent_id, so a fetcher cannot present one key while naming another.
 const AgentKeyHeader = "X-FORA-Agent-Key"

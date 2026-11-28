@@ -4,7 +4,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 )
 
-// reference-implementation ADR-019 error contract. Failure is a typed ErrorDetail attached to the
+// Reference-implementation ADR-019 error contract. Failure is a typed ErrorDetail attached to the
 // transport error: the Connect/gRPC Code is the coarse class, the ErrorDetail
 // oneof carries the precise machine-readable reason. Clients branch on the typed
 // reason, never on a human string. These helpers are the single place the SDK

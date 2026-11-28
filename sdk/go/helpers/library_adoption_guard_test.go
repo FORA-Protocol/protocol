@@ -1,19 +1,13 @@
 package helpers_test
 
-// Structural guard for the SDK-quality library-adoption refactor
-// (partial-adoption decision under reference-implementation ADR-020 L1). This is a behavior-PRESERVING
-// upgrade whose Core Invariant is BYTE-PARITY, so there is no new
-// runtime-observable behavior to pin — the shared-vector tests
-// (thumbprint-vectors.json, verify_test.go, keyresolver_test.go, the
-// multisig_chain tests) remain the behavioral safety net and MUST stay green.
+// Structural guard for the library adoption in three helpers. The adoption keeps
+// every output byte for byte, so the shared-vector tests (thumbprint-vectors.json,
+// verify_test.go, keyresolver_test.go, the multisig_chain tests) are the
+// behavioral check. This file checks the source: each site below uses the vetted
+// library and keeps no hand-written copy of what the library does, so it fails if
+// a hand-rolled canonical JWK, JWK decode or RFC 8941 parser comes back.
 //
-// This file is the sanctioned "structural check IS the test" exception: it
-// FAILS while the hand-rolled crypto / JWK-decode / RFC-8941-parser instances
-// still exist in the three MIGRATE sites, and PASSES once implementation swaps
-// them for the vetted libraries. It is designed to be re-run verbatim by the
-// sweep-verify atom.
-//
-// Scope (partial adoption — ONLY these three sites):
+// Scope (ONLY these three sites):
 //  1. thumbprint.go       — hand-rolled fmt.Sprintf canonical-JWK + sha256.Sum256
 //                           -> go-jose JSONWebKey.Thumbprint(crypto.SHA256)
 //  2. keyresolver.go +    — manual kty/crv EqualFold + RawURLEncoding.DecodeString(k.X)
@@ -26,8 +20,8 @@ package helpers_test
 //
 // DELIBERATELY OUT OF SCOPE — the retained hand-built signature BASE builder in
 // sigbase.go (buildSignatureBase/renderComponent/renderParamsTail/
-// reconstructTargetURI) and sign.go: per reference-implementation ADR-020 L1 the base is the cross-language
-// BYTE CONTRACT (injectable clock, pluggable Signer), NOT a reinvented crypto
+// reconstructTargetURI) and sign.go: the base is the cross-language byte contract the
+// corpora pin (injectable clock, pluggable Signer), not a reinvented crypto
 // primitive. This guard MUST NOT flag those sites, and it does not read them.
 
 import (
@@ -85,7 +79,7 @@ func TestLibraryAdoptionGuard_ThumbprintUsesGoJose(t *testing.T) {
 // Signature-Input / Signature dictionaries via dunglas/httpsfv.
 //
 // It deliberately does NOT touch sigbase.go's retained signature-BASE builder:
-// buildSignatureBase and its helpers stay hand-built (reference-implementation ADR-020 L1 byte contract).
+// buildSignatureBase and its helpers stay hand-built: they are the byte contract the corpora pin.
 func TestLibraryAdoptionGuard_VerifyUsesHTTPSFVParser(t *testing.T) {
 	assertSite(t, siteGuard{
 		file: "verify.go",

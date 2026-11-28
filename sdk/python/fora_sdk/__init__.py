@@ -1,4 +1,4 @@
-"""FORA L1 protocol-mechanics helpers (reference-implementation ADR-020 tree sdk/{go,ts,python}/).
+"""FORA L1 protocol-mechanics helpers (reference-implementation ADR-020 §6, sdk/{go,ts,python}/).
 
 Stateless, IO-free protocol mechanics — RFC 7638 thumbprint, Ed25519 signed-URL
 verify, RFC 9421 request sign/verify + GET proof-of-possession (both faces),

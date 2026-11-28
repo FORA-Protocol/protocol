@@ -19,14 +19,13 @@ package core_test
 //     core would reach only through another package fails here too.
 //
 // SCOPE — deliberately the sdk/go L2/L1 packages ONLY. The guard reads this SDK's
-// own packages. A service that still signs and verifies by hand lives in another
-// repository, and a guard over that code belongs there.
+// own packages; code in other repositories is outside it.
 //
 // The behavioral guards (client sign→verify round-trip, fail-closed
 // {verified,rejected}, replay rejection, and the compile guard that
 // TestExecuteAcceptsOnlyAVerifiedOffer in sdk/go/connect builds) remain the
-// primary safety net; this file adds the
-// source-level composition + neutrality guards the sweep atom asks for.
+// primary safety net; this file adds source-level composition and neutrality
+// guards beside them.
 
 import (
 	"fmt"

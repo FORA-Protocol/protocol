@@ -32,8 +32,7 @@ func defaultWindow(now func() time.Time) Window { return ClockWindow(now, signWi
 // the proto message, not the serialized payload). So signing MUST happen at the
 // HTTP seam, after Connect has marshaled the request. This is the single correct
 // place to sign; realizing sign as a connect.Interceptor would produce a wrong or
-// absent Content-Digest and break interop with every verifier (reference-implementation ADR-020 §2, the
-// sign-as-RoundTripper decision).
+// absent Content-Digest and break interop with every verifier.
 type signingTransport struct {
 	base   http.RoundTripper
 	signer helpers.Signer
