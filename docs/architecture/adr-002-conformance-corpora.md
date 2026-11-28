@@ -22,8 +22,10 @@ Each migrated replay enforces the rest of rules 3, 4 and 6: it compares the toke
 the SDK's public error reports with the row's outcome, or with the port's
 expected-failure entry. Rule 7 is enforced by each emitter's comparison, by
 forbidigo in the Go lint gate (`.golangci.yml`), and by
-`scripts/check-tree-unchanged.sh` around the Go tests. Rule 8, the pointer as a test
-name in rule 5, and one operation per row in rule 3 are enforced by review.
+`scripts/check-tree-unchanged.sh` around the Go tests, except a switch read that no
+forbid entry names and a write a test undoes before it ends, which review enforces.
+Rule 8, the pointer as a test name in rule 5, and one operation per row in rule 3 are
+enforced by review.
 
 The gate's baseline holds the case lists that do not state their outcomes in the
 one format yet, each at its number of such rows. Like every gate baseline it only
@@ -131,13 +133,13 @@ its own conventions:
    comparing and writing, which is what the no-test-switch rule (ADR-003 decision
    2) requires; the `FORA_UPDATE_VECTORS` variable that once did is gone. Two
    checks hold this. forbidigo in the Go lint gate refuses, in every test under
-   `sdk/go` and in `vectorio.go`, the switch reads its pattern in `.golangci.yml`
-   names, also under a renamed import or as a function value; a switch read some
-   other way is left to review. `scripts/ci-local.sh` runs the Go tests through
-   `scripts/check-tree-unchanged.sh`, which fails when they leave a file git does
-   not ignore changed, created or removed, so a test that leaves a committed
-   corpus changed fails whatever it writes through. A write the test undoes before
-   it ends is not seen.
+   `sdk/go` and in `vectorio.go`, the switch reads its forbid entries in
+   `.golangci.yml` name, also under a renamed import or as a function value; a
+   switch read some other way is left to review. `scripts/ci-local.sh` runs the Go
+   tests through `scripts/check-tree-unchanged.sh`, which fails when they leave a
+   file git does not ignore changed, created or removed, so a test that leaves a
+   committed corpus changed fails whatever it writes through. A write the test
+   undoes before it ends is not seen.
 8. A replay drives the SDK's public API, the same entry point a user calls.
 
 ## Consequences
