@@ -1,11 +1,15 @@
 r"""Tests for the forbidigo rule in .golangci.yml: no Go SDK test reads a switch.
 
 The rule lists one `forbid` entry per identifier, and the test reads those entries
-from .golangci.yml. It accepts an entry's pattern in exactly two shapes:
-`^pkg\.Name$`, one identifier, and `^pkg\..+$`, every identifier of a package. It
-refuses every other pattern, a regular-expression alternative or any shape it does
-not know, so an entry it cannot read fails the test instead of passing unread.
-Every entry must have a planted read, and every planted read must be an entry.
+from .golangci.yml line by line. Every line that is not a comment and mentions
+`pattern` must be exactly `- pattern: '<pattern>'`, so an entry in any other YAML
+spelling (double-quoted, unquoted, with a trailing comment, with `msg` first, or as a
+flow mapping) fails the test instead of passing unread. It accepts the pattern in
+exactly two shapes: `^pkg\.Name$`, one identifier, and `^pkg\..+$`, every identifier
+of a package; it refuses every other pattern, such as a regular-expression
+alternative. Every entry must have a planted read, and every planted read must be
+an entry. The one limit is a key spelled with an escape, such as "patt\x65rn",
+which a line does not show: only deliberately dodging the test gets past it.
 
 The test then checks that golangci-lint is the version scripts/gates/go-tools.sh
 pins, and runs it, with this repository's own .golangci.yml, over a throwaway
@@ -26,8 +30,8 @@ from ratchet_harness import GATES, GateRepo, ProcessTestCase
 
 CONFIG = GATES.parents[1] / ".golangci.yml"
 
-# One read of every identifier the pattern names, in an emitter: flag has two, since
-# its alternative is the whole package. Each forbidden line ends with the identifier
+# One read of every identifier a forbid entry names, in an emitter: flag has two,
+# since its entry is the whole package. Each forbidden line ends with the identifier
 # forbidigo must report on it.
 EMITTER = """package p
 
@@ -85,7 +89,7 @@ def expected() -> set[tuple[str, int, str]]:
     return out
 
 
-ENTRY = re.compile(r"^\s*- pattern: '([^']*)'\s*$", re.MULTILINE)
+ENTRY = re.compile(r"\s*- pattern: '([^']*)'")
 ONE = re.compile(r"\^([a-z][a-z0-9/]*)\\\.([A-Z][A-Za-z0-9]*)\$")
 PACKAGE = re.compile(r"\^([a-z][a-z0-9/]*)\\\.\.\+\$")
 
@@ -94,7 +98,13 @@ def forbidden(config: str) -> list[str]:
     """Return the identifier each forbid entry of `config` names, `pkg.Name`, or
     `pkg.` for a whole package. Raise ValueError on a pattern of any other shape."""
     out = []
-    for pat in ENTRY.findall(config):
+    for line in config.splitlines():
+        if line.lstrip().startswith("#") or "pattern" not in line:
+            continue
+        entry = ENTRY.fullmatch(line)
+        if entry is None:
+            raise ValueError(f"cannot read {line.strip()!r}: write it as - pattern: '<pattern>'")
+        pat = entry[1]
         if one := ONE.fullmatch(pat):
             out.append(f"{one[1]}.{one[2]}")
         elif package := PACKAGE.fullmatch(pat):
@@ -120,9 +130,21 @@ class ForbidigoRuleTest(ProcessTestCase):
         for ident in planted:
             self.assertTrue(any(names(e, ident) for e in entries), f"{ident} is no entry")
 
+    def test_an_entry_in_another_yaml_spelling_is_refused(self) -> None:
+        for spelling in (
+            '        - pattern: "^os\\.Getenv$"',
+            "        - pattern: ^os\\.Getenv$",
+            "        - pattern: '^os\\.Getenv$'  # read",
+            "        - msg: read\n          pattern: '^os\\.Getenv$'",
+            "        - {pattern: '^os\\.Getenv$', msg: read}",
+        ):
+            valid = "        - pattern: '^os\\.Args$'\n"
+            with self.subTest(spelling), self.assertRaisesRegex(ValueError, "cannot read"):
+                forbidden(valid + spelling + "\n")
+
     def test_a_pattern_of_another_shape_is_refused(self) -> None:
         for pat in (r"^(os|syscall)\.Environ$", r"^os\.Get.*$", r"os\.Getenv", r"^os\.(Getenv)$"):
-            with self.subTest(pat), self.assertRaises(ValueError):
+            with self.subTest(pat), self.assertRaisesRegex(ValueError, "is neither"):
                 forbidden(f"        - pattern: '{pat}'\n")
 
     def test_every_switch_read_in_a_sdk_test_is_reported_and_nothing_else(self) -> None:
