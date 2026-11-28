@@ -1,11 +1,16 @@
-"""Tests for the forbidigo rule in .golangci.yml: no Go SDK test reads a switch.
+r"""Tests for the forbidigo rule in .golangci.yml: no Go SDK test reads a switch.
 
-The test checks that golangci-lint is the version scripts/gates/go-tools.sh pins,
-then runs it, with this repository's own .golangci.yml, over a throwaway module
-that plants a read of every identifier the rule's pattern names where the rule
-applies, and the same read where it does not, and reads its JSON report the way the
-go-lint gate does. A plant that the pattern no longer matches, or an alternative of
-the pattern that no plant reads, fails the test, so the plants follow the pattern.
+The rule lists one `forbid` entry per identifier, and the test reads those entries
+from .golangci.yml. It accepts an entry's pattern in exactly two shapes:
+`^pkg\.Name$`, one identifier, and `^pkg\..+$`, every identifier of a package. It
+refuses every other pattern, a regular-expression alternative or any shape it does
+not know, so an entry it cannot read fails the test instead of passing unread.
+Every entry must have a planted read, and every planted read must be an entry.
+
+The test then checks that golangci-lint is the version scripts/gates/go-tools.sh
+pins, and runs it, with this repository's own .golangci.yml, over a throwaway
+module that plants those reads where the rule applies and an os.Getenv read where it
+does not, and reads its JSON report the way the go-lint gate does.
 
 Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 """
@@ -80,39 +85,45 @@ def expected() -> set[tuple[str, int, str]]:
     return out
 
 
-def pattern() -> str:
-    """Return the forbid pattern of .golangci.yml (the rule has one)."""
-    found: list[str] = re.findall(r"- pattern: '([^']+)'", CONFIG.read_text())
-    if len(found) != 1:
-        raise AssertionError(f"want one forbidigo pattern in {CONFIG}, found {found}")
-    return found[0]
+ENTRY = re.compile(r"^\s*- pattern: '([^']*)'\s*$", re.MULTILINE)
+ONE = re.compile(r"\^([a-z][a-z0-9/]*)\\\.([A-Z][A-Za-z0-9]*)\$")
+PACKAGE = re.compile(r"\^([a-z][a-z0-9/]*)\\\.\.\+\$")
 
 
-def alternatives(pat: str) -> list[str]:
-    """Expand the pattern into the identifiers it names, in the forms it uses today:
-    `^(A|B|...)$`, each a `pkg\\.Name`, a `pkg\\.(N1|N2)` or a whole package
-    `pkg\\..+` (returned as `pkg.`)."""
-    body = re.fullmatch(r"\^\((.*)\)\$", pat)
-    if body is None:
-        raise AssertionError(f"the pattern changed shape: {pat}")
+def forbidden(config: str) -> list[str]:
+    """Return the identifier each forbid entry of `config` names, `pkg.Name`, or
+    `pkg.` for a whole package. Raise ValueError on a pattern of any other shape."""
     out = []
-    for alt in re.findall(r"[\w/]+\\\.(?:\([^)]*\)|\.\+|\w+)", body.group(1)):
-        pkg, _, names = alt.partition("\\.")
-        if names == ".+":
-            out.append(pkg + ".")
+    for pat in ENTRY.findall(config):
+        if one := ONE.fullmatch(pat):
+            out.append(f"{one[1]}.{one[2]}")
+        elif package := PACKAGE.fullmatch(pat):
+            out.append(f"{package[1]}.")
         else:
-            out += [f"{pkg}.{n}" for n in names.strip("()").split("|")]
+            raise ValueError(f"forbid pattern {pat!r} is neither ^pkg\\.Name$ nor ^pkg\\..+$")
+    if not out:
+        raise ValueError("no forbid entry found")
     return out
 
 
+def names(entry: str, ident: str) -> bool:
+    """Report whether the forbid entry `entry` (as forbidden returns it) names `ident`."""
+    return ident == entry or (entry.endswith(".") and ident.startswith(entry))
+
+
 class ForbidigoRuleTest(ProcessTestCase):
-    def test_every_identifier_the_pattern_names_is_planted(self) -> None:
+    def test_every_forbid_entry_is_planted_and_every_plant_is_an_entry(self) -> None:
+        entries = forbidden(CONFIG.read_text())
         planted = {ident.replace("xos.", "os.") for _, _, ident in expected()}
-        for alt in alternatives(pattern()):
-            hits = [p for p in planted if p == alt or (alt.endswith(".") and p.startswith(alt))]
-            self.assertTrue(hits, f"no plant reads {alt}, which the pattern names")
+        for entry in entries:
+            self.assertTrue(any(names(entry, p) for p in planted), f"no plant reads {entry}")
         for ident in planted:
-            self.assertRegex(ident, pattern(), "a plant the pattern does not name")
+            self.assertTrue(any(names(e, ident) for e in entries), f"{ident} is no entry")
+
+    def test_a_pattern_of_another_shape_is_refused(self) -> None:
+        for pat in (r"^(os|syscall)\.Environ$", r"^os\.Get.*$", r"os\.Getenv", r"^os\.(Getenv)$"):
+            with self.subTest(pat), self.assertRaises(ValueError):
+                forbidden(f"        - pattern: '{pat}'\n")
 
     def test_every_switch_read_in_a_sdk_test_is_reported_and_nothing_else(self) -> None:
         repo = GateRepo(self.tempdir())

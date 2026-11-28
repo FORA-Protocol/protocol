@@ -18,7 +18,7 @@ version: "2"
 # depguard is not enabled. The SDK's import boundaries are held by its guard
 # tests (sdk/go/helpers/io_leaf_guard_test.go and the connect-free guards of
 # helpers and core). forbidigo refuses, in the Go SDK's tests and in
-# sdk/go/internal/vectorio/vectorio.go, the identifiers its pattern below names,
+# sdk/go/internal/vectorio/vectorio.go, the identifiers its forbid entries name,
 # through which a test can read a switch (ADR-002 rule 7: nothing a test reads
 # chooses between comparing and writing); scripts/gates/test_forbidigo_rule.py
 # plants a read of each. With analyze-types it resolves an identifier to its
@@ -89,9 +89,27 @@ linters:
   settings:
     forbidigo:
       analyze-types: true
+      # One entry per identifier, each ^pkg\.Name$ or, for a whole package, ^pkg\..+$:
+      # scripts/gates/test_forbidigo_rule.py reads them and plants a read of each.
       forbid:
-        - pattern: '^(os\.(Getenv|LookupEnv|Environ|ExpandEnv|Args)|syscall\.Getenv|flag\..+|testing\.(Short|Verbose))$'
-          msg: "test-switch: nothing a test reads may choose between comparing and writing"
+        - pattern: '^os\.Getenv$'
+          msg: &test-switch "test-switch: nothing a test reads may choose between comparing and writing"
+        - pattern: '^os\.LookupEnv$'
+          msg: *test-switch
+        - pattern: '^os\.Environ$'
+          msg: *test-switch
+        - pattern: '^os\.ExpandEnv$'
+          msg: *test-switch
+        - pattern: '^os\.Args$'
+          msg: *test-switch
+        - pattern: '^syscall\.Getenv$'
+          msg: *test-switch
+        - pattern: '^flag\..+$'
+          msg: *test-switch
+        - pattern: '^testing\.Short$'
+          msg: *test-switch
+        - pattern: '^testing\.Verbose$'
+          msg: *test-switch
     cyclop:
       max-complexity: 10
     funlen:
