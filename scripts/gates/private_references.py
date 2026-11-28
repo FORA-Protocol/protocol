@@ -59,13 +59,18 @@ depend on what the tree holds):
   docs/architecture holds no file for its number, and the index of the
   reference implementation's decisions in docs/architecture/README.md does not
   link it at a release tag.
-- unpinned-link: a line that names the reference implementation's repository,
-  its owner and name as any URL, module source or clone command writes them,
-  and carries no release tag (`v` and three numbers, ending at a character
-  that cannot continue a tag). What such a line points at moves with every
-  merge there. Prose that says "the reference implementation" without naming
-  the repository is not read. An index entry linked that way also links no
-  decision.
+- unpinned-link: a mention of the reference implementation's repository, its
+  owner and name as any URL, module source or clone command writes them, with
+  no release tag (`v` and three numbers in that letter case, ending at a
+  character that cannot continue a tag) in the mention's own word or the word
+  before it, so a branch link beside a pinned one is still found. What such a
+  mention points at moves with every merge there. Prose that says "the
+  reference implementation" without naming the repository is not read.
+- other-release: a mention whose release is not the one the index of the
+  reference implementation's decisions links: that index declares the release
+  this repository cites, and every mention cites the same one, so a bump that
+  misses a copy fails. An index that links more than one release is a finding
+  on the index.
 
 A pattern that would match its own text spells one character as a class, as in
 `[s]`, so this file reads clean. The tests build every sample from parts.
@@ -159,10 +164,9 @@ def longest_word(words: tuple[str, ...]) -> str:
 
 RELEASE = r"v[0-9]+\.[0-9]+\.[0-9]+"
 REFERENCE_IMPLEMENTATION = "reference-implementation"
-# A line that names the repository, and holds no release tag in its own letter case.
-UNPINNED = (
-    rf"^(?!.*(?-i:{RELEASE})(?![\w-]|\.\w)).*FORA-Protocol/" + REFERENCE_IMPLEMENTATION + r"\b"
-)
+# A mention of the repository, and a release tag ending where a tag cannot go on.
+MENTION = re.compile(r"FORA-Protocol/" + REFERENCE_IMPLEMENTATION + r"\b", re.IGNORECASE)
+PINNED = re.compile(rf"(?<![\w.-]){RELEASE}(?![\w-]|\.\w)|(?<=[=/@]){RELEASE}(?![\w-]|\.\w)")
 
 
 # Each kind: its name, its pattern, and the words one of which every match holds.
@@ -177,7 +181,6 @@ KINDS: tuple[tuple[str, re.Pattern[str], tuple[str, ...]], ...] = (
     ),
     ("local-path", re.compile(f"{HOME}|{HOME_RELATIVE}", re.IGNORECASE), HOME_WORDS),
     ("service-path", re.compile(BARE + rf"src/(?:{SERVICES})/"), ("src/",)),
-    ("unpinned-link", re.compile(UNPINNED, re.IGNORECASE), (REFERENCE_IMPLEMENTATION,)),
 )
 # The kinds a line break can split: a key, a task id, a repository name.
 JOINABLE = frozenset({"tracker-key", "task-id", "private-repository"})
@@ -188,11 +191,11 @@ HIDING = str.maketrans({"*": None, "_": None, "\\": None})
 UTF16_BOMS = (b"\xff\xfe", b"\xfe\xff")
 INTERNAL_WORD = "internal/"
 ADR_WORD = "ADR-"
-# A word every kind's match holds, and the INTERNAL and ADR checks'; a spelling
-# without one is not searched.
+# A word every kind's match holds, and the words of the checks that read the tree
+# (INTERNAL, ADR, MENTION); a spelling without one is not searched.
 TRIGGER = re.compile(
     "|".join(dict.fromkeys(w for _, _, words in KINDS for w in words))
-    + f"|{INTERNAL_WORD}|{ADR_WORD}",
+    + f"|{INTERNAL_WORD}|{ADR_WORD}|{REFERENCE_IMPLEMENTATION}",
     re.IGNORECASE,
 )
 # A cited decision, in its own letter case, so a file name such as adr-001-x.md is not one.
@@ -222,14 +225,34 @@ class Tree(NamedTuple):
     # The decision numbers a reader can open: a file in docs/architecture, or an
     # index entry linked at a release tag.
     adrs: frozenset[str]
+    # The releases the index links; one, when the tree is consistent.
+    releases: frozenset[str]
 
 
-def adr_numbers(paths: list[str]) -> frozenset[str]:
-    """Return the numbers of the decisions docs/architecture holds or its index links at a tag."""
+def read_index(paths: list[str]) -> tuple[frozenset[str], frozenset[str]]:
+    """Return the decision numbers a reader can open, and the releases the index links."""
     local = {m[1] for p in paths if (m := LOCAL_ADR.match(p))}
     index = text_of(ADR_INDEX) if ADR_INDEX in paths else None
-    linked = {m[2] for m in INDEX_LINK.finditer(index or "") if RELEASE_TAG.fullmatch(m[1])}
-    return frozenset(local | linked)
+    pinned = [m for m in INDEX_LINK.finditer(index or "") if RELEASE_TAG.fullmatch(m[1])]
+    return frozenset(local | {m[2] for m in pinned}), frozenset(m[1] for m in pinned)
+
+
+def release_kinds(form: str, tree: Tree) -> list[str]:
+    """Return unpinned-link and other-release for the mentions of the repository in `form`.
+
+    A mention's release is a tag in its own word or the word before it.
+    """
+    found = []
+    words = [(m.start(), m.end()) for m in re.finditer(r"\S+", form)]
+    for mention in MENTION.finditer(form):
+        at = next(i for i, (start, end) in enumerate(words) if start <= mention.start() < end)
+        near = " ".join(form[s:e] for s, e in words[max(at - 1, 0) : at + 1])
+        tags = {m[0] for m in PINNED.finditer(near)}
+        if not tags:
+            found.append("unpinned-link")
+        elif len(tree.releases) == 1 and not tags & tree.releases:
+            found.append("other-release")
+    return found
 
 
 def sdk_internal_packages(paths: list[str]) -> frozenset[str]:
@@ -285,6 +308,7 @@ def kinds_in(line: str, tree: Tree) -> list[str]:
         found.append("service-path")
     if any(m[1] not in tree.adrs for form in forms for m in ADR.finditer(form)):
         found.append("adr")
+    found += dict.fromkeys(k for form in forms for k in release_kinds(form, tree) if k not in found)
     return found
 
 
@@ -331,7 +355,9 @@ def references(text: str, tree: Tree) -> list[tuple[str, int, str]]:
 def main() -> int:
     """Print one row per reference in a tracked path or a tracked text file."""
     paths = tracked()
-    tree = Tree(sdk_internal_packages(paths), adr_numbers(paths))
+    tree = Tree(sdk_internal_packages(paths), *read_index(paths))
+    if len(tree.releases) > 1:
+        print(f"{ADR_INDEX}\t-\tother-release\t-\tthe index links more than one release")
     for path in paths:
         for kind in kinds_in(path, tree):
             print(f"{path}\t-\t{kind}\t-\tprivate reference in the path")

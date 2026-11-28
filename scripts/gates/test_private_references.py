@@ -220,7 +220,7 @@ class PrivateReferencesTest(ScannerTestCase):
             ],
         )
 
-    def test_a_line_naming_the_reference_implementation_must_carry_a_release(self) -> None:
+    def test_each_mention_of_the_reference_implementation_must_carry_a_release(self) -> None:
         repo = "FORA-" + "Protocol/reference-implementation"
         unpinned = [
             f"see https://github.com/{repo}/blob/main/src/exchange/RUNBOOK.md",
@@ -228,6 +228,11 @@ class PrivateReferencesTest(ScannerTestCase):
             f"git clone --branch main https://github.com/{repo}",
             f"the {repo} repository",
             f"see https://github.com/{repo}/tree/V1.1.0",
+            f"[a](https://github.com/{repo}/tree/v1.1.0) and [b](https://github.com/{repo}/blob/main/x)",
+            f"SDK v1.3.0 is the one at https://github.com/{repo}/blob/main/x",
+            f"see https://github.com/{repo}/tree/v1.1.0-rc1",
+            f"see https://github.com/{repo}/tree/v1.1.0.1",
+            f"see https://github.com/{repo}/tree/v1.1.0x",
         ]
         pinned = [
             f"see [the runbook](https://github.com/{repo}/blob/v1.1.0/RUNBOOK.md#3-troubleshooting)",
@@ -236,11 +241,38 @@ class PrivateReferencesTest(ScannerTestCase):
             f"[the release](https://github.com/{repo}/tree/v1.1.0)",
             f'source = "git::https://github.com/{repo}.git//deploy/edge?ref=v1.1.0"',
             f"git clone --branch v1.1.0 https://github.com/{repo}",
+            f'coordinate: "{repo}@v1.1.0",',
             "the reference implementation runs the services",
         ]
         self.repo.write("docs/links.md", "".join(f"{line}\n" for line in unpinned + pinned))
         self.assertEqual(
             self.named_lines(), [("docs/links.md", "unpinned-link", line) for line in unpinned]
+        )
+
+    def test_every_mention_cites_the_release_the_index_links(self) -> None:
+        repo = "https://github.com/FORA-" + "Protocol/reference-implementation"
+        index = f"| [the SDK]({repo}/blob/v1.1.0/docs/architecture/adr-020-sdk.md) | SDK |\n"
+        self.repo.write("docs/architecture/README.md", index)
+        other = f"see {repo}/tree/v1.2.0/src"
+        self.repo.write("docs/links.md", f"see {repo}/tree/v1.1.0/src\n{other}\n")
+        self.assertEqual(self.named_lines(), [("docs/links.md", "other-release", other)])
+
+    def test_an_index_that_links_two_releases_is_a_finding(self) -> None:
+        repo = "https://github.com/FORA-" + "Protocol/reference-implementation"
+        index = "".join(
+            f"| [{n}]({repo}/blob/{tag}/docs/architecture/adr-0{n}-x.md) | x |\n"
+            for n, tag in (("13", "v1.1.0"), ("20", "v1.2.0"))
+        )
+        self.repo.write("docs/architecture/README.md", index)
+        self.assertIn(
+            (
+                "docs/architecture/README.md",
+                "-",
+                "other-release",
+                "-",
+                "the index links more than one release",
+            ),
+            self.scanned(),
         )
 
     def test_a_line_close_to_a_reference_is_not_one(self) -> None:
