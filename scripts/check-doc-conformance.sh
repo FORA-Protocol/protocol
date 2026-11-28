@@ -376,7 +376,9 @@ replaced_hosts=(
 )
 for p in "${replaced_hosts[@]}"; do
   assert_ere "$p" || { status=1; continue; }
-  host_hits=$(git grep -niIE -- "$p" -- . 2>/dev/null | grep -Ev "$exclude_re" || true)
+  # Match the history files against the path field of each hit, not its text: a
+  # line elsewhere may name a history file and still carry a replaced host.
+  host_hits=$(git grep -niIE -- "$p" -- . 2>/dev/null | grep -Ev "^[^:]*${exclude_re}:" || true)
   if [ -n "$host_hits" ]; then
     echo "::error::a real company the example cast replaced is back: $p"
     echo "$host_hits"
