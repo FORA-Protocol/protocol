@@ -97,6 +97,20 @@ class TreeUnchangedTest(ToolTestCase):
         proc = self.run_script("sh", "-c", "cp a.txt c && cp b.txt a.txt && cp c b.txt && rm c")
         self.assert_exit(proc, 1, CHANGED, "M\ta.txt", "M\tb.txt")
 
+    def test_the_real_index_is_left_as_it_was(self) -> None:
+        self.repo.write("staged.txt", "staged by hand\n")
+        self.repo.write("tracked.txt", "edited, not staged\n", stage=False)
+        self.repo.write("untracked.txt", "not added\n", stage=False)
+        index = self.repo.root / ".git" / "index"
+        before = index.read_bytes()
+        self.assert_exit(self.run_script("sh", "-c", "true"), 0)
+        self.assertEqual(index.read_bytes(), before, "the run changed the real index")
+
+    def test_a_skip_worktree_flag_in_the_real_index_does_not_hide_a_write(self) -> None:
+        self.repo.git("update-index", "--skip-worktree", "tracked.txt")
+        proc = self.run_script("sh", "-c", "echo rewritten > tracked.txt")
+        self.assert_exit(proc, 1, CHANGED, "M\ttracked.txt")
+
     def test_a_tree_git_cannot_record_fails(self) -> None:
         shutil.rmtree(self.repo.root / ".git")
         proc = self.run_script("sh", "-c", "echo rewritten > tracked.txt")

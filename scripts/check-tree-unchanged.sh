@@ -11,8 +11,10 @@
 # ignores, and the test fails on its own.
 #
 # It records the tree as git sees it, before and after the command, in a temporary
-# index (git add -A, then git write-tree), so edits made before the run do not count
-# and git diff-tree names each path the command changed.
+# index read from HEAD (git read-tree, git add -A, then git write-tree), so edits made
+# before the run do not count, git diff-tree names each path the command changed, and
+# the real index, with any assume-unchanged or skip-worktree flags in it, is neither
+# read nor written.
 #
 # Usage:  scripts/check-tree-unchanged.sh COMMAND [ARG...]
 # Exit:   2 on a usage error or when git cannot record the tree; 1 when the command
@@ -30,28 +32,24 @@ dir=$(mktemp -d) || exit 2
 trap 'rm -rf "$dir"' EXIT
 
 # tree prints the id of a tree object holding every path git does not ignore, as it
-# is in the working tree. It starts from a copy of the real index, so git hashes only
-# the files whose stat changed, and leaves the real index alone.
+# is in the working tree.
 tree() {
-  local real
-  rm -f "$dir/index"
-  real=$(git rev-parse --git-path index) || return 1
-  if [ -f "$real" ]; then
-    cp "$real" "$dir/index" || return 1
-  fi
-  GIT_INDEX_FILE="$dir/index" git add -A . && GIT_INDEX_FILE="$dir/index" git write-tree
+  local base=HEAD
+  git rev-parse -q --verify HEAD >/dev/null || base=--empty
+  GIT_INDEX_FILE="$dir/index" git read-tree "$base" &&
+    GIT_INDEX_FILE="$dir/index" git add -A . &&
+    GIT_INDEX_FILE="$dir/index" git write-tree
 }
 
-if ! before=$(tree); then
-  echo "check-tree-unchanged: git cannot record the working tree" >&2
+refuse() {
+  echo "::error:: check-tree-unchanged: git cannot record the working tree" >&2
   exit 2
-fi
+}
+
+before=$(tree) || refuse
 status=0
 "$@" || status=$?
-if ! after=$(tree); then
-  echo "check-tree-unchanged: git cannot record the working tree" >&2
-  exit 2
-fi
+after=$(tree) || refuse
 
 if [ "$before" != "$after" ]; then
   echo "::error:: '$*' changed the working tree; a test must leave every file as it found it:" >&2
