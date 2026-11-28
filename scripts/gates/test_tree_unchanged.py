@@ -109,6 +109,18 @@ class TreeUnchangedTest(ToolTestCase):
         proc = self.run_script("sh", "-c", "echo rewritten > tracked.txt")
         self.assert_exit(proc, 1, CHANGED, "M\ttracked.txt")
 
+    def test_a_repository_with_no_commit_is_recorded_from_the_empty_tree(self) -> None:
+        self.repo.git("update-ref", "-d", "HEAD")
+        self.assert_exit(self.run_script("sh", "-c", "true"), 0)
+        self.assert_exit(self.run_script("sh", "-c", "echo new > new.txt"), 1, "A\tnew.txt")
+
+    def test_a_tracked_file_that_matches_gitignore_is_watched(self) -> None:
+        self.repo.write("kept.txt.got", "committed on purpose\n", stage=False)
+        self.repo.git("add", "-f", "kept.txt.got")
+        self.repo.commit("a tracked file git would ignore")
+        proc = self.run_script("sh", "-c", "echo rewritten > kept.txt.got")
+        self.assert_exit(proc, 1, CHANGED, "M\tkept.txt.got")
+
     def test_a_tree_git_cannot_record_fails(self) -> None:
         shutil.rmtree(self.repo.root / ".git")
         proc = self.run_script("sh", "-c", "echo rewritten > tracked.txt")
