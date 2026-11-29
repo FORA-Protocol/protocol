@@ -60,12 +60,25 @@ func loopbackManifestServerWith(
 		hits   atomic.Int64
 		origin string
 	)
+	srv := httptest.NewServer(selfAdvertising(func() string { return origin }, rest, extra, &hits))
+	t.Cleanup(srv.Close)
+	origin = srv.URL
+	return strings.TrimPrefix(srv.URL, "http://"), &hits
+}
+
+// selfAdvertising serves an Exchange's well-known manifest naming origin() as its
+// endpoint, with the extra members, counting each fetch in hits, and everything
+// else from rest. origin is read per request, so a server can learn its own URL
+// after it starts.
+func selfAdvertising(
+	origin func() string, rest http.Handler, extra func() map[string]any, hits *atomic.Int64,
+) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/.well-known/fora.json", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc(helpers.WellKnownPath, func(w http.ResponseWriter, _ *http.Request) {
 		hits.Add(1)
 		doc := map[string]any{
 			"ver":      helpers.WellKnownManifestVersion,
-			"endpoint": origin,
+			"endpoint": origin(),
 			"role":     "ROLE_EXCHANGE",
 		}
 		if extra != nil {
@@ -76,10 +89,7 @@ func loopbackManifestServerWith(
 		_ = json.NewEncoder(w).Encode(doc)
 	})
 	mux.Handle("/", rest)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	origin = srv.URL
-	return strings.TrimPrefix(srv.URL, "http://"), &hits
+	return mux
 }
 
 // memReplayStore is a minimal in-memory nonce store: SeenOrAdd reports whether a
