@@ -17,6 +17,9 @@ SCANNER = "private_references.py"
 KEY = "FOR" + "A-84"
 # The project's former name, which scripts/check-doc-conformance.sh refuses verbatim.
 FORMER = "RA" + "MP"
+# The reference implementation's repository, and its URL on GitHub.
+REPOSITORY = "FORA-" + "Protocol/reference-implementation"
+REPO_URL = f"https://github.com/{REPOSITORY}"
 
 # One line per form, with the kind the scanner reports it as.
 FORMS = [
@@ -203,7 +206,7 @@ class PrivateReferencesTest(ScannerTestCase):
         )
 
     def test_a_decision_a_reader_cannot_open_is_found(self) -> None:
-        ref = "https://github.com/FORA-" + "Protocol/reference-implementation/blob/"
+        ref = f"{REPO_URL}/blob/"
         self.repo.write("docs/architecture/adr-001-gates.md", "# the gates\n")
         unpinned = f"| [the binding]({ref}main/docs/architecture/adr-013-binding.md) | PoP |"
         candidate = f"| [the release]({ref}v1.1.0-rc1/docs/architecture/adr-777-x.md) | x |"
@@ -232,40 +235,57 @@ class PrivateReferencesTest(ScannerTestCase):
             ],
         )
 
+    def test_only_a_github_file_link_at_a_release_makes_a_decision_citable(self) -> None:
+        path = "docs/architecture/adr-0"
+        rows = [
+            # A link that ends a sentence still counts.
+            ("20", f"See {REPO_URL}/blob/v1.1.0/{path}20-sdk.md."),
+            ("31", f'"{REPOSITORY}@v1.1.0/{path}31-x.md"'),
+            ("32", f"{REPO_URL}/{path}32-x.md?ref=v1.1.0"),
+            ("33", f"https://gitlab.com/{REPOSITORY}/blob/v1.1.0/{path}33-x.md"),
+            ("34", f"{REPO_URL}/tree/v1.1.0/{path}34-x.md"),
+            ("35", f"https://github.com/{REPOSITORY}@v1.1.0/{path}35-x.md"),
+        ]
+        self.repo.write("docs/architecture/README.md", "".join(f"{r}\n" for _, r in rows))
+        adr = "AD" + "R-"
+        self.repo.write("docs/notes.md", "".join(f"{adr}0{n}\n" for n, _ in rows))
+        self.assertEqual(
+            self.named_lines(), [("docs/notes.md", "adr", f"{adr}0{n}") for n, _ in rows[1:]]
+        )
+
     def test_each_url_into_the_reference_implementation_must_name_a_release(self) -> None:
-        repo = "FORA-" + "Protocol/reference-implementation"
-        url = f"https://github.com/{repo}"
         unpinned = [
-            f"see {url}/blob/main/src/exchange/RUNBOOK.md",
-            f'source = "git::{url}.git//deploy/edge?ref=main"',
-            f"git clone --branch main {url}",
-            f"git clone {url}",
-            f"see {url}/tree/V1.1.0",
-            f"see {url}/tree/v1.1.0-rc1",
-            f"see {url}/tree/v1.1.0.1",
-            f"see {url}/tree/v1.1.0x",
-            f"see {url}/raw/main/README.md",
-            f'coordinate: "{repo}@main",',
-            f'source = "github.com/{repo}//deploy/edge?ref=main"',
-            f"see {url}/blob/v1.1.0/a.md,{url}/blob/main/b.md",
-            f"see {url}/blob/v1.1.0/a.md;{url}/blob/main/b.md",
-            f"| {url}/blob/v1.1.0/a.md|{url}/blob/main/b.md |",
-            f"see GitHub.com/{repo}/blob/main/x",
+            f"see {REPO_URL}/blob/main/src/exchange/RUNBOOK.md",
+            f'source = "git::{REPO_URL}.git//deploy/edge?ref=main"',
+            f"git clone --branch main {REPO_URL}",
+            f"git clone {REPO_URL}",
+            f"see {REPO_URL}/tree/V1.1.0",
+            f"see {REPO_URL}/tree/v1.1.0-rc1",
+            f"see {REPO_URL}/tree/v1.1.0.1",
+            f"see {REPO_URL}/tree/v1.1.0x",
+            f"see {REPO_URL}/raw/main/README.md",
+            f'coordinate: "{REPOSITORY}@main",',
+            f'source = "github.com/{REPOSITORY}//deploy/edge?ref=main"',
+            f"see {REPO_URL}/blob/v1.1.0/a.md,{REPO_URL}/blob/main/b.md",
+            f"see {REPO_URL}/blob/v1.1.0/a.md;{REPO_URL}/blob/main/b.md",
+            f"| {REPO_URL}/blob/v1.1.0/a.md|{REPO_URL}/blob/main/b.md |",
+            f"see GitHub.com/{REPOSITORY}/blob/main/x",
+            "see https://github.com/fora-" + "protocol/Reference-Implementation/blob/main/x",
             # The four forms where a release near the URL is not its ref.
-            f"[v1.1.0]({url}/blob/main/x.md)",
-            f"[a]({url}/tree/v1.1.0),[b]({url}/blob/main/x)",
-            f"SDK v1.1.0 is at {url}/blob/main/x",
-            f"see {url}/tree/main#v1.1.0",
+            f"[v1.1.0]({REPO_URL}/blob/main/x.md)",
+            f"[a]({REPO_URL}/tree/v1.1.0),[b]({REPO_URL}/blob/main/x)",
+            f"SDK v1.1.0 is at {REPO_URL}/blob/main/x",
+            f"see {REPO_URL}/tree/main#v1.1.0",
         ]
         pinned = [
-            f"see [the runbook]({url}/blob/v1.1.0/RUNBOOK.md#3-troubleshooting)",
-            f"see {url}/tree/v1.1.0#readme, and it is at {url}/tree/v1.1.0.",
-            f'source = "git::{url}.git//deploy/edge?ref=v1.1.0"',
-            f'source = "github.com/{repo}//deploy/edge?ref=v1.1.0"',
-            f"see {url}/raw/v1.1.0/README.md",
-            f"git clone --branch v1.1.0 {url} and git clone -b v1.1.0 {url}",
-            f'coordinate: "{repo}@v1.1.0",',
-            f"the [`{repo}`]({url}/tree/v1.1.0) repository, and {repo} in prose",
+            f"see [the runbook]({REPO_URL}/blob/v1.1.0/RUNBOOK.md#3-troubleshooting)",
+            f"see {REPO_URL}/tree/v1.1.0#readme, and it is at {REPO_URL}/tree/v1.1.0.",
+            f'source = "git::{REPO_URL}.git//deploy/edge?ref=v1.1.0"',
+            f'source = "github.com/{REPOSITORY}//deploy/edge?ref=v1.1.0"',
+            f"see {REPO_URL}/raw/v1.1.0/README.md",
+            f"git clone --branch v1.1.0 {REPO_URL} and git clone -b v1.1.0 {REPO_URL}",
+            f'coordinate: "{REPOSITORY}@v1.1.0",',
+            f"the [`{REPOSITORY}`]({REPO_URL}/tree/v1.1.0) repository, and {REPOSITORY} in prose",
         ]
         self.repo.write("docs/links.md", "".join(f"{line}\n" for line in unpinned + pinned))
         self.assertEqual(
@@ -273,17 +293,15 @@ class PrivateReferencesTest(ScannerTestCase):
         )
 
     def test_every_url_cites_the_release_the_index_links(self) -> None:
-        repo = "https://github.com/FORA-" + "Protocol/reference-implementation"
-        index = f"| [the SDK]({repo}/blob/v1.1.0/docs/architecture/adr-020-sdk.md) | SDK |\n"
+        index = f"| [the SDK]({REPO_URL}/blob/v1.1.0/docs/architecture/adr-020-sdk.md) | SDK |\n"
         self.repo.write("docs/architecture/README.md", index)
-        other = f"see {repo}/tree/v1.1.0/a,{repo}/tree/v1.2.0/src"
-        self.repo.write("docs/links.md", f"see {repo}/tree/v1.1.0/src\n{other}\n")
+        other = f"see {REPO_URL}/tree/v1.1.0/a,{REPO_URL}/tree/v1.2.0/src"
+        self.repo.write("docs/links.md", f"see {REPO_URL}/tree/v1.1.0/src\n{other}\n")
         self.assertEqual(self.named_lines(), [("docs/links.md", "other-release", other)])
 
     def test_an_index_that_links_two_releases_is_a_finding(self) -> None:
-        repo = "https://github.com/FORA-" + "Protocol/reference-implementation"
         index = "".join(
-            f"| [{n}]({repo}/blob/{tag}/docs/architecture/adr-0{n}-x.md) | x |\n"
+            f"| [{n}]({REPO_URL}/blob/{tag}/docs/architecture/adr-0{n}-x.md) | x |\n"
             for n, tag in (("13", "v1.1.0"), ("20", "v1.2.0"))
         )
         self.repo.write("docs/architecture/README.md", index)

@@ -61,7 +61,8 @@ holds:
 - adr: a decision cited as `ADR-` and three digits that a reader cannot open:
   docs/architecture holds no file for its number, and the index of the
   reference implementation's decisions in docs/architecture/README.md does not
-  link it at a release tag.
+  link its file on github.com at a release tag (a `blob/` link; a coordinate,
+  a `ref=` query or another host does not count).
 - unpinned-link: a URL that names the reference implementation's repository
   and whose ref is not a release tag (`v` and three numbers, in that letter
   case). The URL is parsed: its ref is the path segment after `blob/`, `tree/`
@@ -213,6 +214,7 @@ ADR = re.compile(r"(?<![\w-])" + ADR_WORD + r"([0-9]{3})(?![0-9])")
 ARCHITECTURE = "docs/architecture/"
 ADR_INDEX = ARCHITECTURE + "README.md"
 LOCAL_ADR = re.compile(re.escape(ARCHITECTURE) + r"adr-([0-9]{3})-")
+GITHUB = "github.com"
 # An index link's decision: the adr-NNN file it names under docs/architecture.
 INDEX_ADR = re.compile(r"/docs/architecture/adr-([0-9]{3})-[\w.-]+\.md$", re.IGNORECASE)
 RELEASE_TAG = re.compile(RELEASE)
@@ -230,7 +232,7 @@ class Tree(NamedTuple):
     # The packages under sdk/go/internal that hold a tracked file.
     internal: frozenset[str]
     # The decision numbers a reader can open: a file in docs/architecture, or an
-    # index entry linked at a release tag.
+    # index entry that links its file on github.com at a release tag.
     adrs: frozenset[str]
     # The releases the index links; one, when the tree is consistent.
     releases: frozenset[str]
@@ -240,13 +242,24 @@ def read_index(paths: list[str]) -> tuple[frozenset[str], frozenset[str]]:
     """Return the decision numbers a reader can open, and the releases the index links."""
     local = {m[1] for p in paths if (m := LOCAL_ADR.match(p))}
     index = text_of(ADR_INDEX) if ADR_INDEX in paths else None
-    pinned = [
-        (ref, m[1])
-        for url in repository_urls(index or "")
-        if (ref := url_ref(url)) is not None and RELEASE_TAG.fullmatch(ref)
-        if (m := INDEX_ADR.search(urlsplit(trimmed(url)).path))
-    ]
+    pinned = [entry for url in repository_urls(index or "") if (entry := index_entry(url))]
     return frozenset(local | {n for _, n in pinned}), frozenset(r for r, _ in pinned)
+
+
+def index_entry(url: str) -> tuple[str, str] | None:
+    """Return the release and decision number an index link opens, or None.
+
+    The link must be a GitHub file view: host github.com, the repository's path,
+    then blob/, a release tag and a docs/architecture/adr-NNN file.
+    """
+    parts = urlsplit(trimmed(url))
+    ref = url_ref(url)
+    if parts.hostname != GITHUB or ref is None or not RELEASE_TAG.fullmatch(ref):
+        return None
+    if not parts.path.lower().startswith(f"/{SLUG}/blob/{ref}/".lower()):
+        return None
+    m = INDEX_ADR.search(parts.path)
+    return (ref, m[1]) if m else None
 
 
 def trimmed(url: str) -> str:
@@ -277,7 +290,7 @@ def url_ref(url: str) -> str | None:
 
 def is_url(run: str) -> bool:
     """Return whether a run has the shape of a URL: a scheme, a GitHub host or an @."""
-    return any(mark in run.lower() for mark in ("://", "github.com/", "@"))
+    return any(mark in run.lower() for mark in ("://", GITHUB + "/", "@"))
 
 
 def names_repository(run: str) -> bool:
