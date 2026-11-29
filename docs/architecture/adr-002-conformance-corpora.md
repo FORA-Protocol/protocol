@@ -140,9 +140,9 @@ its own conventions:
    comparing and writing, which is what the no-test-switch rule (ADR-003 decision
    2) requires; the `FORA_UPDATE_VECTORS` variable that once did is gone. Two
    checks hold this. forbidigo in the Go lint gate refuses, in every test under
-   `sdk/go` and in `vectorio.go`, the switch reads its forbid entries in
-   `.golangci.yml` name, also under a renamed import or as a function value; a
-   switch read in other files, or of another shape, is left to review.
+   `sdk/go` and in every Go file of `vectorio`, the switch reads its forbid
+   entries in `.golangci.yml` name, also under a renamed import or as a function
+   value; a switch read in other files, or of another shape, is left to review.
    `scripts/ci-local.sh` runs the Go tests through `scripts/check-tree-unchanged.sh`,
    which fails when they leave a file git does not ignore changed, created or
    removed, so a test that leaves a committed corpus changed fails whatever it

@@ -16,9 +16,10 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// The forbidigo rule in .golangci.yml refuses, in the Go SDK's tests and in vectorio.go,
-// the identifiers through which a test could read a switch (ADR-002 rule 7). Its entries
-// hold only a pattern, so forbidigo names the pattern that matched in every report.
+// The forbidigo rule in .golangci.yml refuses, in the Go SDK's tests and in every Go file
+// of vectorio, the identifiers through which a test could read a switch (ADR-002 rule
+// 7). Its entries hold only a pattern, so forbidigo names the pattern that matched in
+// every report.
 // testdata/forbidigo-plants.json plants a module and lists the reads forbidigo reports on
 // it; what scripts/gates/test_forbidigo_rule.py checks with the pinned tool is stated in
 // its docstring. These tests read the rule with a YAML library and hold it to the
