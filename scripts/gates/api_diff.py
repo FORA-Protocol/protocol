@@ -202,44 +202,52 @@ NOT_DECLARED = re.compile(r"^\s*(?://|import |[})\];,\s]*$)")
 # The first line of a top-level declaration in a report, and the name it declares.
 DECLARATION = re.compile(
     r"^(?:export )?(?:declare )?(?:abstract )?"
-    r"(?:class|const|enum|function|interface|let|namespace|type|var) ([\w$]+)"
+    r"(?:class|const enum|const|enum|function|interface|let|namespace|type|var) ([\w$]+)"
 )
 # API Extractor's export of a declaration it renamed: `export { Window_2 as Window }`.
 RENAMED = re.compile(r"^export \{ ([\w$]+) as ([\w$]+) \}")
 REPORT_BLOCK = re.compile(r"^```ts\n(.*?)^```", re.MULTILINE | re.DOTALL)
 
 
-def declared(report: str) -> Counter[tuple[str, str]]:
+def parse_report(report: str) -> tuple[Counter[tuple[str, str]], set[str]]:
     """Return each declaration line of a report's ```ts block, keyed by the name the entry
-    point exports its declaration as.
+    point exports its declaration as, and the names read from a declaration line.
 
     A top-level declaration starts at the start of a line (DECLARATION); API Extractor
     writes one it renamed (`interface Document_2<T> {`) without `export`, and exports it
     under its own name on a line of its own. Each line is paired with that name, so a
     member that moves to another declaration reads as removed from the first, and a
-    line occurring more than once in a declaration is counted. `ts()` checks that the
-    names are those API Extractor exports.
+    line occurring more than once in a declaration is counted. `unparsed()` checks the
+    names read from declaration lines against the type checker's exports.
     """
     block = REPORT_BLOCK.search(report)
     lines = block[1].splitlines() if block else []
     renamed = {m[1]: m[2] for line in lines if (m := RENAMED.match(line))}
     found: Counter[tuple[str, str]] = Counter()
+    heads: set[str] = set()
     name = ""
     for line in lines:
         if NOT_DECLARED.match(line):
             continue
         if m := DECLARATION.match(line):
             name = renamed.get(m[1], m[1])
+            heads.add(name)
         elif m := RENAMED.match(line):
             name = m[2]
         found[name, line.rstrip()] += 1
-    return found
+    return found, heads
+
+
+def declared(report: str) -> Counter[tuple[str, str]]:
+    """Return each declaration line of a report, keyed by its declaration (parse_report)."""
+    return parse_report(report)[0]
 
 
 def unparsed(row: dict[str, Any]) -> list[dict[str, str]]:
-    """Return a message when the declarations read from a report are not the ones API
-    Extractor says the entry point exports: the comparison would pair lines wrongly."""
-    names = {name for name, _ in declared(row["text"])}
+    """Return a message when the declarations read from a report, each from its own
+    declaration line, are not the ones the type checker lists as the entry point's
+    exports: the comparison would pair lines wrongly."""
+    names = parse_report(row["text"])[1]
     exports = set(row["exports"])
     if names == exports:
         return []
@@ -305,7 +313,7 @@ def differs(row: dict[str, Any]) -> list[dict[str, str]]:
     the one API Extractor generated: the removal check reads the committed text as
     API Extractor writes it, and API Extractor's own check ignores whitespace."""
     committed = REPO_ROOT / row["path"]
-    if committed.is_file() and committed.read_text(encoding="utf-8") == row["text"]:
+    if committed.is_file() and committed.read_bytes() == row["text"].encode():
         return []
     text = (
         f"the committed API report is missing or differs from the code: run "
@@ -359,7 +367,7 @@ def update() -> None:
     for row in rows:
         report = REPO_ROOT / row["path"]
         report.parent.mkdir(parents=True, exist_ok=True)
-        report.write_text(row["text"], encoding="utf-8")
+        report.write_bytes(row["text"].encode())
     written = {row["path"] for row in rows}
     for orphan in committed_reports() - written:
         (REPO_ROOT / orphan).unlink()

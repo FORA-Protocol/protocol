@@ -16,6 +16,10 @@ import unittest
 from api_harness import TsTestCase
 
 HASHURL = "sdk/ts/api/hashurl.api.md: [removed]"
+STALE = (
+    "[report-differs] the committed API report is missing or differs from the code: run "
+    "`python3 scripts/gates/api_diff.py ts --update` and commit sdk/ts/api"
+)
 WIRE = 'export const ProtocolVersion = "{v}";\n'
 # The manifest version constant beside it; the version test sets both.
 VERSIONS = '\n/** The manifest layout version. */\nexport const WellKnownManifestVersion = "{v}";\n'
@@ -111,6 +115,18 @@ class TsGateTest(TsTestCase):
             "differs from the code: run `python3 scripts/gates/api_diff.py ts --update` and "
             "commit sdk/ts/api"
         )
+
+    def test_a_committed_report_with_other_line_endings_fails(self) -> None:
+        self.tag()
+        report = self.repo.root / "sdk/ts/api/hashurl.api.md"
+        report.write_bytes(report.read_bytes().replace(b"\n", b"\r\n"))
+        self.ts_gate()
+        self.assert_reported(f"sdk/ts/api/hashurl.api.md: {STALE}")
+
+    def test_a_const_enum_is_read_as_the_declaration_it_is(self) -> None:
+        self.tag()
+        self.write_wire("\n/** A const enum. */\nexport const enum Color {\n\tRed = 0,\n}\n")
+        self.assert_passes(self.ts_gate())
 
     def test_a_type_the_api_names_and_no_entry_point_exports_fails(self) -> None:
         self.tag()

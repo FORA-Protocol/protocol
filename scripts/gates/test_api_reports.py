@@ -16,7 +16,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from api_diff import SDKS, committed_reports, declared, extracted
+from api_diff import SDKS, committed_reports, extracted, unparsed
 from scope import REPO_ROOT
 
 
@@ -29,7 +29,7 @@ class CommittedReportsTest(unittest.TestCase):
         for row in rows:
             text = (REPO_ROOT / row["path"]).read_text(encoding="utf-8")
             with self.subTest(report=row["path"]):
-                self.assertEqual({name for name, _ in declared(text)}, set(row["exports"]))
+                self.assertEqual(unparsed({**row, "text": text}), [])
             renamed += [n for n in ("Document", "Request", "Window") if f"{n}_2 as {n}" in text]
         # The declarations API Extractor renames are in the tree, so the check covers them.
         self.assertEqual(set(renamed), {"Document", "Request", "Window"})

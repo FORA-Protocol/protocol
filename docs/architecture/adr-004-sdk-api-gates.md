@@ -97,8 +97,10 @@ symbols in exactly that way.
      so a member that moves to another declaration fails; a declaration API
      Extractor renamed in the report (`interface Document_2`, exported as
      `Document`) keeps its own name. The gate fails when the declarations it reads
-     from a report are not the names the type checker lists as the entry point's
-     exports, so a report shape it cannot read is never compared. Until a release
+     from a report, each from its own declaration line, are not the names the type
+     checker lists as the entry point's exports, so a report shape it cannot read is
+     never compared. A committed report is held to API Extractor's output byte for
+     byte, line endings included. Until a release
      carries the reports, the newest commit that changed `sdk/ts/api` on main's
      first-parent history stands for the release, read from where HEAD's history
      left `--base-ref`: a branch's own commits, and a history merged into it, cannot
