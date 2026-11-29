@@ -20,6 +20,7 @@ import { Agent, buildConnector, type Dispatcher, interceptors, request as undici
 
 import { type FetchLike, type FetchResponse, MAX_DOC_BYTES } from "./fetch.ts";
 import { allowedScheme, blockedAddress, MAX_REDIRECTS } from "./ssrf.ts";
+import { sharedUnlessRoots, type TrustOptions, tlsSettings } from "./trust.ts";
 
 // The transport contract and the document GET are edge-safe and live in fetch.ts; they
 // are re-exported here so every import of them through this module keeps working.
@@ -67,28 +68,6 @@ function ssrfRefusal(host: string): SsrfBlockedError {
 	return new SsrfBlockedError(`SSRF guard: refusing to dial ${host}`);
 }
 
-/** The TLS trust of a transport this SDK builds. The roots sit UNDER the SSRF guard: the
- * guard still resolves and checks every address, and the roots only decide which server
- * certificate the pinned dial accepts. */
-export interface TrustOptions {
-	/** The roots a server certificate must chain to, in place of Node's default store.
-	 * Node's `ca` option (tls.createSecureContext) replaces its default roots, the ones
-	 * NODE_EXTRA_CA_CERTS adds included, so a certificate chaining only to Node's store
-	 * is refused. Absent, Node's default store applies, which the runtime may extend with
-	 * NODE_EXTRA_CA_CERTS; the SDK reads no environment variable for it. */
-	ca?: TrustRoots;
-}
-
-/** One PEM certificate or a list of them, the form Node's `tls.connect` takes. */
-export type TrustRoots = string | readonly string[];
-
-/** The TLS settings of a connector built for `trust`: its roots, or none (Node's store). */
-function tlsSettings(trust: TrustOptions): buildConnector.BuildOptions {
-	const { ca } = trust;
-	if (ca === undefined) return {};
-	return { ca: typeof ca === "string" ? ca : [...ca] };
-}
-
 /** An SSRF-guarded undici connector, injectable into any undici Dispatcher.
  *
  * DX: `new Agent({ connect: ssrfGuard() })`. The guard runs at the CONNECTION
@@ -134,18 +113,26 @@ export function ssrfGuard(trust: TrustOptions = {}): buildConnector.connector {
 	};
 }
 
+/** How a leg's Agent treats the address guard: "guarded" composes it unless the deployment
+ * set SKIP_SSRF, "always-guarded" composes it whatever SKIP_SSRF says, and "plain" dials
+ * with no address guard. */
+export type DialMode = "plain" | "guarded" | "always-guarded";
+
 /**
  * dialAgent is the undici Agent every leg this SDK builds dials through, so the address
  * guard and the trust roots are decided in one place.
  *
- * A guarded leg composes the SSRF connector over `trust`'s roots, unless the deployment
- * set SKIP_SSRF; an unguarded leg, or a guarded one under SKIP_SSRF, connects with
- * `trust`'s roots alone. An undici Agent takes no proxy from the environment (only
- * undici's EnvHttpProxyAgent reads HTTP_PROXY and its siblings), so no leg built here is
- * tunnelled through one.
+ * A guarded leg composes the SSRF connector over `trust`'s roots; an unguarded leg, or a
+ * "guarded" one under SKIP_SSRF, connects with `trust`'s roots alone. "always-guarded" is
+ * the WBA key resolver's default, whose host comes from an unauthenticated
+ * Signature-Agent and is fetched before any signature is checked, so it keeps the guard
+ * as Go's newGuardedWBAClient does. An undici Agent takes no proxy from the environment
+ * (only undici's EnvHttpProxyAgent reads HTTP_PROXY and its siblings), so no leg built
+ * here is tunnelled through one.
  */
-export function dialAgent(guarded: boolean, trust: TrustOptions = {}): Agent {
-	return new Agent({ connect: guarded && !skipSSRF() ? ssrfGuard(trust) : tlsSettings(trust) });
+export function dialAgent(mode: DialMode, trust: TrustOptions = {}): Agent {
+	const guarded = mode === "always-guarded" || (mode === "guarded" && !skipSSRF());
+	return new Agent({ connect: guarded ? ssrfGuard(trust) : tlsSettings(trust) });
 }
 
 /** A FetchLike over `base`: a read that refuses redirects dials `base`, which follows
@@ -246,6 +233,9 @@ export function undiciHeaderFields(record: Record<string, string | string[] | un
 	return fields;
 }
 
+/** The always-guarded transport over `trust`'s roots, shared when it names none. */
+const wbaTransport = sharedUnlessRoots((trust) => transport(dialAgent("always-guarded", trust), allowedScheme));
+
 /** The SSRF-guarded default transport. The directory host is derived from a
  * caller-supplied Signature-Agent and the fetch runs BEFORE the ed25519 check,
  * so an unguarded default would be a pre-auth SSRF lever. Runs on undici through
@@ -254,13 +244,12 @@ export function undiciHeaderFields(record: Record<string, string | string[] | un
  * pinned, the redirect chain is bounded to MAX_REDIRECTS, and undici owns
  * status/redirect/1xx so a non-2xx is an ordinary response, never a crash. One
  * Agent backs it, shared by every resolver that takes it. */
-export const guardedFetch: FetchLike = transport(new Agent({ connect: ssrfGuard() }), allowedScheme);
+export const guardedFetch: FetchLike = wbaTransport({})();
 
 /** guardedFetch's transport with `trust`'s roots: guardedFetch itself when `trust` names
  * none, else a transport of its own, built for the caller and held by it. */
 export function guardedFetchFor(trust: TrustOptions): FetchLike {
-	if (trust.ca === undefined) return guardedFetch;
-	return transport(new Agent({ connect: ssrfGuard(trust) }), allowedScheme);
+	return wbaTransport(trust)();
 }
 
 // ---------------------------------------------------------------------------
@@ -338,8 +327,11 @@ export function guardedFetchFromEnv(): FetchLike;
  * whether or not SKIP_SSRF turned the address guard off. */
 export function guardedFetchFromEnv(trust: TrustOptions): FetchLike;
 export function guardedFetchFromEnv(trust: TrustOptions = {}): FetchLike {
-	return transport(dialAgent(true, trust), schemeGuardAllows);
+	return transport(dialAgent("guarded", trust), schemeGuardAllows);
 }
+
+/** The unguarded transport over `trust`'s roots, shared when it names none. */
+const plainTransport = sharedUnlessRoots((trust) => transport(dialAgent("plain", trust), allowedScheme));
 
 /** Default transport for a resolver whose URL is a FIXED, operator-chosen address
  * (the well-known JWKS): NOT SSRF-guarded. An on-prem JWKS may legitimately be
@@ -360,11 +352,10 @@ export function guardedFetchFromEnv(trust: TrustOptions = {}): FetchLike {
  * names when that is set; an Agent takes no proxy from the environment. Like the
  * guarded transport, it bounds the body to MAX_DOC_BYTES and follows at most
  * MAX_REDIRECTS redirects. */
-export const defaultFetch: FetchLike = transport(dialAgent(false), allowedScheme);
+export const defaultFetch: FetchLike = plainTransport({})();
 
 /** defaultFetch's transport with `trust`'s roots: defaultFetch itself when `trust` names
  * none, else a transport of its own, built for the caller and held by it. */
 export function defaultFetchFor(trust: TrustOptions): FetchLike {
-	if (trust.ca === undefined) return defaultFetch;
-	return transport(dialAgent(false, trust), allowedScheme);
+	return plainTransport(trust)();
 }

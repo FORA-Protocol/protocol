@@ -27,7 +27,8 @@
 
 import { type Dispatcher, request as undiciRequest } from "undici";
 
-import { dialAgent, type TrustRoots } from "../resolvers/http.ts";
+import { dialAgent } from "../resolvers/http.ts";
+import { type TrustRoots, trustOf } from "../resolvers/trust.ts";
 import { ForaCallError } from "./errors.ts";
 import {
 	answerHeaders,
@@ -62,7 +63,7 @@ export function createUnarySend(opts: SendOptions): UnarySend {
 	// Go reads in NewGuardedTransport and Python in guarded_client. The scheme gate in
 	// unaryCall is separate and is NOT covered by that flag; ALLOW_INSECURE is its own
 	// decision.
-	const dispatcher: Dispatcher = dialAgent(opts.guarded, opts);
+	const dispatcher: Dispatcher = dialAgent(opts.guarded ? "guarded" : "plain", trustOf(opts));
 	return async (req: UnaryRequest): Promise<UnaryResponse> => {
 		const response = await undiciRequest(req.url, {
 			method: "POST",

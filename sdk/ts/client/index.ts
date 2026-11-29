@@ -48,7 +48,7 @@ import { checkAudience, hostOf } from "../src/hosts.ts";
 import { generateIdempotencyKey } from "../src/idempotency.ts";
 import { checkRegistrationData } from "../src/regschema.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { type Content, fetchContent } from "./content.ts";
+import type { Content } from "./content.ts";
 import { ForaCallError, malformed, notSent } from "./errors.ts";
 import { type CallOptions, type ClientOptions, call, type Resolved, resolve } from "./options.ts";
 import { RawBody, type Request, rawExchange, rawObject } from "./raw.ts";
@@ -1009,7 +1009,7 @@ async function fetchVerb(r: Resolved, signedURL: string): Promise<Content> {
 			),
 		});
 	}
-	return fetchContent(signedURL, {
+	return r.fetchContent(signedURL, {
 		// One private key, held by the signer. The public half rides alongside because
 		// custody keeps the private one and a CryptoKey cannot be asked for its pair.
 		keyPair: { privateKey: r.opts.signer.privKey, publicKey: r.opts.agentPublicKey },

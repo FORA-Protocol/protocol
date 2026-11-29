@@ -53,16 +53,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/client/content.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "export async function fetchContent(signedURL: string, opts: ContentFetchOptions): Promise<Content> {",
-      "count": 1,
-      "sizes": [
-        73
-      ]
-    },
-    {
       "path": "sdk/ts/client/index.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",

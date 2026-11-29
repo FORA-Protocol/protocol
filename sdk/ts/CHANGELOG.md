@@ -29,7 +29,9 @@ API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rul
   `createWBAOfferDirectoryFetch`, and `ClientOptions.ca` (`./client`), which the client
   applies to its home send, its guarded send, its default registration-requirements
   reader and its delivery fetch. `ca` replaces Node's default certificate store with the
-  roots it names; without it, Node's default store applies as before.
+  roots it names; without it, Node's default store applies as before. A `ca` that names
+  no certificate (an empty string or list, or a string with no PEM certificate block) is
+  refused with a `TypeError` when the transport or the client is built.
 
 - The hand-written types that public signatures name are exported, each from at
   least one entry point: `ParsedSignature` (`./core/verify-request` and

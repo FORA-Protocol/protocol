@@ -5,17 +5,17 @@
 // on the network rather than by configuration — the exact threat shape the guard exists
 // to contain. The transport-neutral tiers above stay free of any dialing surface.
 
-import { type Agent, type Dispatcher, request as undiciRequest } from "undici";
+import { type Dispatcher, request as undiciRequest } from "undici";
 
 import { signInbound } from "../core/sign.ts";
 import { newNonce } from "../core/signing-transport.ts";
 import type { Window } from "../core/window.ts";
 import { dialAgent, requireScheme } from "../resolvers/http.ts";
-import { retrievalAuthFailureDetail } from "../src/errordetail.ts";
+import { sharedUnlessRoots, type TrustOptions } from "../resolvers/trust.ts";
 import { escapePair } from "../src/host-ref.ts";
-import { MAX_BODY_DEPTH, rawNestingDepth } from "../src/jsondepth.ts";
 import { AGENT_KEY_HEADER } from "../src/pop.ts";
 import { RequestIDHeader, SignatureAgentHeader } from "../src/wire.ts";
+import { edgeRefusal } from "./edge-refusal.ts";
 import { ForaCallError } from "./errors.ts";
 import { concat, reclaim } from "./send.ts";
 import { answerHeaders, IDENTITY_ENCODING, refuseUnrequestedEncoding } from "./transport.ts";
@@ -34,30 +34,10 @@ export const DEFAULT_CONTENT_TIMEOUT_MS = 30_000;
  */
 export const DEFAULT_MAX_CONTENT_BYTES = 8 << 20;
 
-/** How much of a refusal body is read before the edge's reason is parsed out of it. The
- * payload is a small JSON object; anything past this is not a refusal that can be
- * interpreted. */
-const MAX_ERROR_BODY_BYTES = 4 << 10;
-
 /** What a body with no usable Content-Type is labelled. Guessing from the bytes would be
  * worse: the caller is told what the publisher said, and "unknown" is a true answer where
  * a sniffed guess might not be. */
 const DEFAULT_CONTENT_MIME_TYPE = "application/octet-stream";
-
-/**
- * The shape a refusal token may have.
- *
- * The body this is read from is written by the host just fetched from, and the value is
- * promoted over this SDK's own classification. Unchecked, a publisher could answer any
- * 4 KiB of text and have it render as though the SDK had said it. Anything that is not
- * token-shaped falls back to the failure class, which the SDK does own.
- */
-const EDGE_REASON_TOKEN = /^[a-z][a-z0-9_]{0,63}$/;
-
-/** The ErrorDetail domain for a refusal by a delivery edge. It is the failing surface,
- * not the fetched resource: the field is a stable grouping key for tooling, so it names
- * the tier that refused. */
-const EDGE_ERROR_DOMAIN = "fora.v1.Edge";
 
 /** The range a TCP port has. A delivery URL naming one outside it names nothing
  * reachable, whatever a URL parser makes of the value. */
@@ -102,9 +82,31 @@ export interface ContentFetchOptions {
 	dispatcher?: Dispatcher;
 }
 
+// The delivery leg's dispatcher, built here and nowhere else, over the client's roots. It
+// always composes the address guard, unless the deployment set SKIP_SSRF: a delivery URL
+// names a host chosen by another party. An Agent holds a connection pool, so one per fetch
+// would discard every kept-alive connection and re-dial for each item of a batch; a client
+// that names no roots shares one, and a client that names roots holds its own. The scheme
+// gate in vetDialable is separate from the dispatcher and applies to both.
+const deliveryDispatcher = sharedUnlessRoots((trust) => dialAgent("guarded", trust));
+
+/** One client's delivery fetch. */
+export type ContentFetch = (signedURL: string, opts: ContentFetchOptions) => Promise<Content>;
+
+/** createContentFetch returns the delivery fetch of a client that trusts `trust`'s roots,
+ * dialing through the guarded dispatcher built for them. A `ca` that names no certificate
+ * is refused here, with a TypeError. */
+export function createContentFetch(trust: TrustOptions): ContentFetch {
+	const dispatcher = deliveryDispatcher(trust);
+	return (signedURL, opts) => deliver(signedURL, opts, opts.dispatcher ?? dispatcher());
+}
+
+/** The delivery fetch of a client that names no roots: see deliver. */
+export const fetchContent: ContentFetch = createContentFetch({});
+
 /**
- * fetchContent retrieves the content at signedURL, presenting the proof of possession
- * minted for it.
+ * deliver retrieves the content at signedURL through `dispatcher`, presenting the proof of
+ * possession minted for it.
  *
  * Redirects are REFUSED. Following one would either replay a proof bound to the old URL,
  * which the edge's own check rejects, or hand a fresh proof of possession of the agent's
@@ -113,7 +115,7 @@ export interface ContentFetchOptions {
  * The URL is taken as given. Verifying it is the delivery edge's job: the edge checks the
  * URL signature and, where it can, the agent binding against the proof presented here.
  */
-export async function fetchContent(signedURL: string, opts: ContentFetchOptions): Promise<Content> {
+async function deliver(signedURL: string, opts: ContentFetchOptions, dispatcher: Dispatcher): Promise<Content> {
 	const op = "fetch content";
 	const maxBytes = opts.maxBytes ?? DEFAULT_MAX_CONTENT_BYTES;
 	const controller = new AbortController();
@@ -124,31 +126,14 @@ export async function fetchContent(signedURL: string, opts: ContentFetchOptions)
 	const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? DEFAULT_CONTENT_TIMEOUT_MS);
 	try {
 		vetDialable(op, signedURL);
-		const proof = await mintProof(op, signedURL, opts);
-		const headers: Record<string, string> = {
-			[AGENT_KEY_HEADER]: proof.agentKey,
-			[SignatureAgentHeader.toLowerCase()]: proof.signatureAgent,
-			"signature-input": proof.signatureInput,
-			signature: proof.signature,
-			...IDENTITY_ENCODING,
-		};
-		// Stamped BESIDE the proof rather than covered by it: the correlation id
-		// identifies the request in two sets of logs, it authorises nothing. It matters on
-		// THIS leg in particular — the RPC legs correlate through the transport, which a
-		// plain GET never traverses, so without it the delivery fetch is the one leg
-		// carrying no id and an edge that mints its own logs a refusal under a value
-		// nothing else knows.
-		if (opts.requestId !== undefined) headers[RequestIDHeader] = opts.requestId();
-
+		const headers = proofHeaders(await mintProof(op, signedURL, opts), opts.requestId);
 		const response = await undiciRequest(signedURL, {
 			method: "GET",
 			headers,
 			signal: controller.signal,
 			maxRedirections: 0,
-			// The guard is composed here and cannot be handed in already built: a caller
-			// supplies what sits UNDER it, never what replaces it. A delivery URL names a
-			// host chosen by another party, so the address pin applies in every case.
-			dispatcher: opts.dispatcher ?? sharedContentDispatcher(),
+			// Built by createContentFetch, which composes the address pin over the roots.
+			dispatcher,
 		}).catch((cause: unknown) => {
 			throw dialFailure(op, cause);
 		});
@@ -199,6 +184,25 @@ export async function fetchContent(signedURL: string, opts: ContentFetchOptions)
 	} finally {
 		clearTimeout(timer);
 	}
+}
+
+/** The headers one delivery GET carries: the proof, the identity coding, and the
+ * correlation id when the client mints one. */
+function proofHeaders(proof: Proof, requestId: (() => string) | undefined): Record<string, string> {
+	const headers: Record<string, string> = {
+		[AGENT_KEY_HEADER]: proof.agentKey,
+		[SignatureAgentHeader.toLowerCase()]: proof.signatureAgent,
+		"signature-input": proof.signatureInput,
+		signature: proof.signature,
+		...IDENTITY_ENCODING,
+	};
+	// Stamped BESIDE the proof rather than covered by it: the correlation id identifies the
+	// request in two sets of logs, it authorises nothing. It matters on THIS leg in
+	// particular — the RPC legs correlate through the transport, which a plain GET never
+	// traverses, so without it the delivery fetch is the one leg carrying no id and an edge
+	// that mints its own logs a refusal under a value nothing else knows.
+	if (requestId !== undefined) headers[RequestIDHeader] = requestId();
+	return headers;
 }
 
 /**
@@ -321,108 +325,6 @@ async function mintProof(op: string, signedURL: string, opts: ContentFetchOption
 	};
 }
 
-// edgeRefusal builds the failure for an edge that answered and said no, promoting the
-// edge's own refusal token to a typed protocol reason when the vocabularies line up.
-//
-// The detail is SYNTHESIZED here rather than received: a delivery edge answers a small
-// JSON object, not a protobuf. Its domain names the delivery edge as the failing SURFACE
-// — a stable grouping, matching the value the cross-language error-detail corpus already
-// uses for this reason block. Deliberately not the fetched URL: domain mirrors
-// google.rpc.ErrorInfo.domain so generic tooling can group errors, and a per-URL value
-// has unbounded cardinality and groups nothing.
-async function edgeRefusal(
-	op: string,
-	status: number,
-	body: AsyncIterable<Uint8Array>,
-	headers: Headers,
-): Promise<ForaCallError> {
-	const token = await edgeReason(body);
-	const init = {
-		kind: "refused" as const,
-		op,
-		status,
-		headers,
-		...(token !== "" ? { reason: token } : {}),
-	};
-	if (token === "") return new ForaCallError(init);
-	const detail = retrievalAuthFailureDetailOrUndefined(token);
-	return new ForaCallError(detail !== undefined ? { ...init, detail } : init);
-}
-
-/** The edge's refusal token, mapped to its typed reason.
- *
- * The two vocabularies are separate on purpose — the edge is a code-capable worker with
- * no protobuf runtime, so it answers a string — and `fora.proto` records which token each
- * enum value stands for, beside the value. This table IS that record; it is not derived
- * from the enum's own spelling, and deriving it would be wrong: `expired` names
- * URL_EXPIRED, `pop_expired` names PROOF_EXPIRED, and neither is the enum suffix
- * lowercased. A port that computed the name instead of reading the record typed two of
- * the eleven tokens and silently dropped the rest.
- *
- * `missing_sig` is deliberately ABSENT rather than guessed at: both checkers emit it —
- * the signed-URL check for a missing `sig` parameter and the proof check for a missing
- * Signature header — and the enum has a distinct value for each, so the body does not say
- * which ran. An unmapped token still reaches the caller as the raw refusal string; only
- * the typed reason is withheld, which is the honest outcome when the wire cannot say
- * which failure occurred. The edge's parse-level tokens have no enum value at all. */
-const EDGE_REASON_TOKENS: Readonly<Record<string, string>> = {
-	// Signed-URL checks.
-	expired: "RETRIEVAL_AUTH_FAILURE_REASON_URL_EXPIRED",
-	missing_exp: "RETRIEVAL_AUTH_FAILURE_REASON_URL_EXPIRY_MISSING",
-	signature_mismatch: "RETRIEVAL_AUTH_FAILURE_REASON_URL_SIGNATURE_MISMATCH",
-	// Proof-of-possession checks.
-	missing_agent_key: "RETRIEVAL_AUTH_FAILURE_REASON_AGENT_KEY_MISSING",
-	keyid_mismatch: "RETRIEVAL_AUTH_FAILURE_REASON_KEYID_MISMATCH",
-	thumbprint_mismatch: "RETRIEVAL_AUTH_FAILURE_REASON_THUMBPRINT_MISMATCH",
-	pop_missing_created: "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_CREATED_MISSING",
-	pop_missing_exp: "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_EXPIRY_MISSING",
-	pop_expired: "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_EXPIRED",
-	pop_sig_invalid: "RETRIEVAL_AUTH_FAILURE_REASON_PROOF_SIGNATURE_INVALID",
-};
-
-// retrievalAuthFailureDetailOrUndefined promotes an edge token to the typed reason when
-// the protocol records one for it, and answers undefined otherwise. The edge's vocabulary
-// and the protocol's are deliberately separate, and this is the single place they meet.
-function retrievalAuthFailureDetailOrUndefined(token: string) {
-	const named = EDGE_REASON_TOKENS[token];
-	if (named === undefined) return undefined;
-	try {
-		return retrievalAuthFailureDetail(EDGE_ERROR_DOMAIN, `delivery refused: ${token}`, named as never);
-	} catch {
-		return undefined;
-	}
-}
-
-// edgeReason pulls the edge's own refusal token out of a rejection body. The edge answers
-// {"error": "...", "reason": "..."} on a binding failure; anything else yields "".
-//
-// Bounded at the same depth the response reader bounds, and for the same reason: the two
-// JSON clients must answer one thing for a document neither of them wrote. The 4 KiB cap
-// above does not bound the nesting — 4 KiB of "[" nests four thousand deep — and Python's
-// parser raises out of a reader that promises a value at a depth that varies by release.
-//
-// A body past the bound yields "" rather than a new failure: the fetch has already been
-// refused by the edge, and the token is the one part of that refusal the SDK does not own.
-// Falling back to the failure class is what this reader already answers for any body it
-// cannot interpret.
-async function edgeReason(body: AsyncIterable<Uint8Array>): Promise<string> {
-	let text: string;
-	try {
-		text = await readText(body, MAX_ERROR_BODY_BYTES);
-	} catch {
-		return "";
-	}
-	if (rawNestingDepth(text) > MAX_BODY_DEPTH) return "";
-	try {
-		const payload: unknown = JSON.parse(text);
-		const reason =
-			typeof payload === "object" && payload !== null ? (payload as Record<string, unknown>).reason : undefined;
-		return typeof reason === "string" && EDGE_REASON_TOKEN.test(reason) ? reason : "";
-	} catch {
-		return "";
-	}
-}
-
 // readBody consumes the content under the configured cap, one byte past it so an
 // oversized body is DETECTED rather than silently truncated. Truncated content that looks
 // whole is worse than a refusal: the caller has paid for it and has no way to tell.
@@ -441,18 +343,6 @@ async function readBody(op: string, body: AsyncIterable<Uint8Array>, maxBytes: n
 		chunks.push(chunk);
 	}
 	return concat(chunks, total);
-}
-
-async function readText(body: AsyncIterable<Uint8Array>, maxBytes: number): Promise<string> {
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	for await (const chunk of body) {
-		if (total >= maxBytes) break;
-		const take = chunk.subarray(0, maxBytes - total);
-		total += take.length;
-		chunks.push(take);
-	}
-	return new TextDecoder().decode(concat(chunks, total));
 }
 
 /**
@@ -517,16 +407,4 @@ function dialFailure(op: string, cause: unknown): ForaCallError {
 		op,
 		cause: redact(cause),
 	});
-}
-
-// The delivery leg's dispatcher for a client that names no trust roots, guarded like
-// every host chosen by another party and built once: an Agent holds a connection pool, so
-// one per fetch would discard every kept-alive connection and re-dial for each item of a
-// batch. A client that names roots builds its own, once, in resolve (options.ts). The
-// scheme gate in vetDialable is separate from the dispatcher and applies to both.
-let contentDispatcher: Agent | undefined;
-
-function sharedContentDispatcher(): Agent {
-	contentDispatcher ??= dialAgent(true);
-	return contentDispatcher;
 }

@@ -23,7 +23,7 @@ import type {
 } from "./documents.ts";
 import * as documents from "./documents.ts";
 import type { FetchLike } from "./fetch.ts";
-import { defaultFetchFor, guardedFetchFor, guardedFetchFromEnv, type TrustRoots } from "./http.ts";
+import { defaultFetchFor, guardedFetchFor, guardedFetchFromEnv } from "./http.ts";
 import type {
 	WBAOfferDirectoryFetchOptions as BaseWBAOfferDirectoryFetchOptions,
 	OfferDirectoryFetch,
@@ -34,6 +34,7 @@ import type {
 	WellKnownRequirementsReader,
 } from "./registration-requirements.ts";
 import * as requirements from "./registration-requirements.ts";
+import type { TrustRoots } from "./trust.ts";
 import type { WBAKeyResolverOptions as BaseWBAKeyResolverOptions, WBAKeyResolver } from "./wba.ts";
 import * as wba from "./wba.ts";
 import type {
