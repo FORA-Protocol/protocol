@@ -58,38 +58,22 @@ holds:
   that sdk/go/internal does not hold, either one with or without a leading
   `./`. A link to a published repository names its host first, so a path that
   follows a `/`, a word character, a dot or a hyphen is not a finding.
-- adr: a decision cited as `ADR-` and three digits, in that letter case, with no
-  letter, digit, `_` or `-` just before it and no digit just after it, that a
-  reader cannot open. A reader can open a number when a tracked path is
-  `docs/architecture/adr-NNN-<name>.md` (letters, digits, `_`, `.` and `-` in
-  the name, in that letter case), or when docs/architecture/README.md holds a
-  URL into the reference implementation, as unpinned-link reads one, whose host
-  is github.com, whose path starts with the repository's owner and name, whose
-  ref follows `blob/` written in lower case, is a release tag, and has directly
-  below it a path of that same form.
-- unpinned-link: a URL into the reference implementation whose ref is not a
-  release tag (`v` and three numbers, in that letter case). A run is a stretch
-  of characters other than white space, parentheses, brackets, angle brackets,
-  quotes, backticks, commas, semicolons and `|`; the periods and colons at its
-  end are dropped. A run is a URL into the reference implementation when it
-  holds `FORA-Protocol/reference-implementation` in any letter case, with no
-  letter, digit, `_` or `-` just before it or just after it, an optional `.git`
-  between the name and what follows, and when it also holds `://`,
-  `github.com/`, `github:` or `@`, in any letter case. Its path is
-  percent-decoded (urllib.parse.unquote) and its `.` and `..` segments resolved
-  (posixpath.normpath). Its ref is, in this order: in that path after the name,
-  the part up to the next `/` when an `@` comes directly after the name or its
-  `.git`, or else the segment after `blob`, `tree` or `raw` (in any letter case)
-  when that is the next segment; else a `ref=` value in its query; else, when
-  the run two runs before it is `--branch` or `-b`, the run just before it.
-  Anything else, a `#` fragment included, names no ref, and a URL that names no
-  ref is unpinned. Link text and the words around a URL do not count. The
-  repository's name outside such a URL is not read.
-- other-release: a URL into the reference implementation whose ref is a release
-  tag other than the one the index of the reference implementation's decisions
-  links, when the index links exactly one: that index declares the release this
-  repository cites, and every URL cites the same one, so a bump that misses a
-  copy fails. An index that links more than one release is a finding on it.
+- adr: a decision cited as `ADR-` and three digits that a reader cannot open: no
+  decision file in docs/architecture has its number, and no decision link in the
+  index, docs/architecture/README.md, opens the reference implementation's file
+  for it at a release tag.
+- unpinned-link: a URL into the reference implementation that does not pin a
+  release tag such as `v1.1.0`. A ref is read only from a `blob/`, `tree/` or
+  `raw/` segment, an `@` after the repository's name, a `ref=` query, or a
+  clone command's `--branch` or `-b`. A URL into the reference implementation
+  whose form the scanner does not read as pinned is refused.
+- other-release: a URL into the reference implementation pinned to a release
+  other than the one the index's decision links name, when they name one. An
+  index whose decision links name more than one release is a finding on the
+  index instead.
+
+The test rows in test_private_references.py define every form these three kinds
+refuse or accept.
 
 A pattern that would match its own text spells one character as a class, as in
 `[s]`, so this file reads clean. The tests build every sample from parts.
@@ -270,12 +254,12 @@ def index_entry(url: str) -> tuple[str, str] | None:
 
 
 def trimmed(url: str) -> str:
-    """Return `url` without the trailing characters unpinned-link above drops."""
+    """Return `url` without its trailing characters; see the kinds above."""
     return url.rstrip(".:")
 
 
 class Ref(NamedTuple):
-    """Where a URL names its ref, by unpinned-link above, and the parts adr above checks."""
+    """Where a URL names its ref; see the kinds above."""
 
     host: str | None
     before: str
@@ -305,12 +289,12 @@ def parse_ref(url: str) -> Ref:
 
 
 def is_url(run: str) -> bool:
-    """Return whether a run counts as a URL; see unpinned-link above."""
+    """Return whether a run may be a URL; see the kinds above."""
     return any(mark in run.lower() for mark in ("://", GITHUB + "/", "github:", "@"))
 
 
 def names_repository(run: str) -> bool:
-    """Return whether a run is a URL into the reference implementation; see unpinned-link."""
+    """Return whether a run is a URL into the reference implementation; see the kinds."""
     return bool(MENTION.search(run)) and is_url(run)
 
 

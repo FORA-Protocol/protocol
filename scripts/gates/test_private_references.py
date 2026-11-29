@@ -123,6 +123,8 @@ CLEAN = [
     "x & ~" + "mask/2 and y ~" + "mask/2",
     f"another repository: https://github.com/{SLUG}-examples/blob/main/x",
     f"another owner: https://github.com/x{SLUG}/blob/main/x",
+    f"another name: https://github.com/{SLUG}_x/blob/main/x",
+    f"x{ADR}777 and {ADR}7770",
 ]
 
 
@@ -227,11 +229,13 @@ class PrivateReferencesTest(ScannerTestCase):
 
     def test_a_decision_a_reader_cannot_open_is_found(self) -> None:
         self.repo.write(f"{DECISION}001-gates.md", "# the gates\n")
+        self.repo.write(f"{DECISION}002-x.MD", "# another case\n")
         unpinned = index_row("013", "main")
         candidate = index_row("777", "v1.1.0-rc1")
         self.repo.write(INDEX, f"{SDK_ROW}\n{unpinned}\n{candidate}\n")
         cited = [
             f"{ADR}001 here",
+            f"{ADR}002",
             f"reference-implementation {ADR}020 §8",
             f"{ADR}013",
             f"{ADR}777",
@@ -243,6 +247,7 @@ class PrivateReferencesTest(ScannerTestCase):
             [
                 (INDEX, "unpinned-link", unpinned),
                 (INDEX, "unpinned-link", candidate),
+                ("docs/notes.md", "adr", f"{ADR}002"),
                 ("docs/notes.md", "adr", f"{ADR}013"),
                 ("docs/notes.md", "adr", f"{ADR}777"),
                 ("docs/notes.md", "adr", ADR[:-1] + "\u2011778"),
@@ -282,6 +287,7 @@ class PrivateReferencesTest(ScannerTestCase):
             f"see {SLUG_URL}/tree/v1.1.0-rc1",
             f"see {SLUG_URL}/tree/v1.1.0.1",
             f"see {SLUG_URL}/tree/v1.1.0x",
+            f"see {SLUG_URL}/tree/v1-1-0",
             f"see {SLUG_URL}/raw/main/README.md",
             f'coordinate: "{SLUG}@main",',
             f'source = "github.com/{SLUG}//deploy/edge?ref=main"',
@@ -307,6 +313,8 @@ class PrivateReferencesTest(ScannerTestCase):
             f'source = "git::{SLUG_URL}.git//deploy/edge?ref=v1.1.0"',
             f'source = "github.com/{SLUG}//deploy/edge?ref=v1.1.0"',
             f"see {SLUG_URL}/raw/v1.1.0/README.md",
+            f"see {SLUG_URL}/Tree/v1.1.0/src and {SLUG_URL}/tree/v1.1.0: the source",
+            f"<{SLUG_URL}/tree/v1.1.0>",
             f"git clone --branch v1.1.0 {SLUG_URL} and git clone -b v1.1.0 {SLUG_URL}",
             f'coordinate: "{SLUG}@v1.1.0",',
             f"pip install git+{SLUG_URL}.git@v1.1.0",
@@ -318,10 +326,14 @@ class PrivateReferencesTest(ScannerTestCase):
         )
 
     def test_every_url_cites_the_release_the_index_links(self) -> None:
-        self.repo.write(INDEX, f"{SDK_ROW}\n")
+        source = f"the source is at {SLUG_URL}/tree/v1.2.0"
+        self.repo.write(INDEX, f"{SDK_ROW}\n{source}\n")
         other = f"see {SLUG_URL}/tree/v1.1.0/a,{SLUG_URL}/tree/v1.2.0/src"
         self.repo.write("docs/links.md", f"see {SLUG_URL}/tree/v1.1.0/src\n{other}\n")
-        self.assertEqual(self.named_lines(), [("docs/links.md", "other-release", other)])
+        self.assertEqual(
+            self.named_lines(),
+            [(INDEX, "other-release", source), ("docs/links.md", "other-release", other)],
+        )
 
     def test_an_index_that_links_two_releases_is_a_finding(self) -> None:
         index = "".join(
