@@ -1393,12 +1393,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/core-offer-verify.parity.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/signedurl-pop.parity.test.ts, fragment a40ef39aadcf5b2a",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/delivery-left-to-edge.test.ts",
       "rule": "clone",
       "message": "duplicated in sdk/ts/tests/refusal-header.parity.test.ts, fragment a0c1063ff4d0da70",
@@ -1558,12 +1552,6 @@
       "path": "sdk/ts/tests/signature-nonce.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment e06e992b5b01c123",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/signedurl-pop.parity.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/thumbprint.parity.test.ts, fragment 0478c3aae3b63e53",
       "count": 1
     },
     {

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import pytest
 from conftest import GO_TESTDATA, load_json
+from corpus_harness import ACCEPTED, cases
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 # RED: sdk/python/fora_sdk/signedurl.py has no sign face yet (TDD red).
@@ -59,11 +60,11 @@ def test_tricky_url_vectors_that_expose_the_divergence_exist() -> None:
     assert names >= _REQUIRED_TRICKY_VECTORS
 
 
-_POSITIVE = [v for v in _SIGNEDURL_VECTORS if v["outcome"] == "accepted"]
+_POSITIVE = cases("signedurl", [v for v in _SIGNEDURL_VECTORS if v["outcome"] == ACCEPTED])
 
 
-@pytest.mark.parametrize("vector", _POSITIVE, ids=[f"signedurl#{v['name']}" for v in _POSITIVE])
-def test_signedurl_sign_matches_go_oracle_string(vector: dict[str, object]) -> None:
+@pytest.mark.parametrize(("pointer", "vector"), _POSITIVE)
+def test_signedurl_sign_matches_go_oracle_string(pointer: str, vector: dict[str, object]) -> None:
     # POSITIVE parity: re-sign the vector's SOURCE under its signer seed; the
     # emitted STRING must be byte-identical to the oracle's signed_url.
     seed = bytes.fromhex(str(vector["signer_seed_hex"]))
@@ -75,14 +76,16 @@ def test_signedurl_sign_matches_go_oracle_string(vector: dict[str, object]) -> N
         agent_id=str(vector["agent_id"]),
         exp=int(vector["exp_unix"]),  # type: ignore[call-overload]
     )
-    assert emitted == str(vector["signed_url"])
+    assert emitted == str(vector["signed_url"]), pointer
     # Guard against an accidentally-unused priv import; the real assertion is the
     # string equality above (deterministic Ed25519).
     assert isinstance(priv, Ed25519PrivateKey)
 
 
-@pytest.mark.parametrize("vector", _POSITIVE, ids=[f"signedurl#{v['name']}" for v in _POSITIVE])
-def test_signedurl_sign_under_wrong_seed_does_not_match(vector: dict[str, object]) -> None:
+@pytest.mark.parametrize(("pointer", "vector"), _POSITIVE)
+def test_signedurl_sign_under_wrong_seed_does_not_match(
+    pointer: str, vector: dict[str, object]
+) -> None:
     # NEGATIVE (Testing Doctrine point 10): re-signing the SAME source under the
     # WRONG seed MUST NOT reproduce the genuine signed_url — different key, different
     # deterministic signature, different string.
@@ -94,4 +97,4 @@ def test_signedurl_sign_under_wrong_seed_does_not_match(vector: dict[str, object
         agent_id=str(vector["agent_id"]),
         exp=int(vector["exp_unix"]),  # type: ignore[call-overload]
     )
-    assert emitted != str(vector["signed_url"])
+    assert emitted != str(vector["signed_url"]), pointer

@@ -6,7 +6,9 @@ reads every corpus through the registry and enforces:
 - rule 1 as far as a scan of the source text can: each SDK names the corpus file in
   a string literal, and names every column the file declares. A quoted mention in a
   comment still counts; no replay names its corpus by registry id yet, which would
-  close that, and a shared replay module per language is to add it;
+  close that, and the corpus replay module of each language
+  (`sdk/python/tests/corpus_harness.py`, `sdk/ts/tests/corpus-harness.ts`) is where
+  that is to be added;
 - rule 2, except that no other file lists corpus locations by hand and that a corpus
   outside the file-name convention is registered, which review enforces; every
   fixture is held by the gate's baseline, so a new one fails;
