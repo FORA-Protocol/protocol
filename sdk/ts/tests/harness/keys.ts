@@ -58,10 +58,10 @@ export async function publicKeyForSeed(seedHex: string): Promise<CryptoKey> {
 }
 
 /** Import a raw 32-byte Ed25519 public key, given as bytes or as base64 or base64url
- * text, as a verify key. */
-export async function importVerifyKey(pub: Uint8Array<ArrayBuffer> | string): Promise<CryptoKey> {
+ * text, as a verify key; extractable when a test hands it to a signer that exports it. */
+export async function importVerifyKey(pub: Uint8Array<ArrayBuffer> | string, extractable = false): Promise<CryptoKey> {
 	const raw = typeof pub === "string" ? b64urlToBytes(pub) : pub;
-	return crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, false, ["verify"]);
+	return crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, extractable, ["verify"]);
 }
 
 /** A freshly generated Ed25519 signer for transport tests that pin plumbing, not byte

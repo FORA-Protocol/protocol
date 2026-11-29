@@ -266,9 +266,7 @@ func TestGenerateConnectErrorVectors(t *testing.T) {
 			"detail, or read exactly as the lenient client reads it.",
 		"vectors": buildConnectErrorVectors(t),
 	}
-	if err := vectorio.Check(connectErrorVectorsPath, doc); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, connectErrorVectorsPath, doc)
 }
 
 func buildConnectErrorVectors(t *testing.T) []connectErrorVector {

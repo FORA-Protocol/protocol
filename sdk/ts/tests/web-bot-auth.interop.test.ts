@@ -25,6 +25,7 @@ import { contentDigest, signRequest } from "../core/sign-request.ts";
 import { newNonce } from "../core/signing-transport.ts";
 import { verifyRequestServer } from "../core/verify-request.ts";
 import { thumbprint } from "../src/thumbprint.ts";
+import { namedCases } from "./harness/corpus.ts";
 import { AGENT_DIRECTORY, b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import { directoryResolver } from "./harness/requests.ts";
 
@@ -111,10 +112,8 @@ describe("web-bot-auth verifies the Go-emitted vectors", () => {
 		});
 	}
 
-	type PopVector = (typeof popVectors)[number];
-	for (const name of ["valid", "valid_no_nonce"]) {
-		it(`accepts the delivery-proof vector pop#${name}`, async () => {
-			const v = popVectors.find((x) => x.name === name) as PopVector;
+	for (const { pointer, row: v } of namedCases("pop", popVectors, ["valid", "valid_no_nonce"])) {
+		it(`accepts the delivery-proof vector ${pointer}`, async () => {
 			const request = new Request(v.url, {
 				method: "GET",
 				headers: { "signature-agent": v.signature_agent, "signature-input": v.signature_input, signature: v.signature },

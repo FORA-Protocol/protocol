@@ -960,13 +960,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/signedurl-sign.parity.test.ts",
-      "rule": "as-unknown-as",
-      "message": "inline suppression",
-      "source": "const vectors = signedUrlVectors as unknown as SignedUrlVector[];",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/synthesized-detail.parity.test.ts",
       "rule": "as-unknown-as",
       "message": "inline suppression",

@@ -21,15 +21,15 @@ package helpers
 // from here as data — the conformance package cannot import sdk/go, so a
 // committed file is the only channel between the two tiers.
 //
-// Like TestGenerateVectors this test only compares (it asserts the committed file matches a
-// fresh emit) and a mismatch leaves a .got file beside the corpus (vectorio.Check) — the
-// emitter is both generator and drift gate. It is TEST INFRASTRUCTURE, not the code under
-// test.
+// Like TestGenerateVectors this test only compares: a mismatch leaves a .got file beside
+// the stale corpus (vectorio.Require). It is TEST INFRASTRUCTURE, not the code under test.
 
 import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // bareDomainVector is one IsBareDomain case: a candidate value and whether the
@@ -312,5 +312,5 @@ func TestGenerateAudienceVectors(t *testing.T) {
 		"audience":            buildAudienceVectors(t),
 	}
 	path := filepath.Join("testdata", "audience-vectors.json")
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }

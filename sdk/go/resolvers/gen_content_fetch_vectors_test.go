@@ -39,6 +39,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // contentFetchVector is one delivery answer and what a client must read out of it.
@@ -190,7 +191,7 @@ func TestGenerateContentFetchVectors(t *testing.T) {
 		"vectors":      vectors,
 		"url_refusals": urlRefusals,
 	}
-	emitOrCheck(t, filepath.Join("testdata", "content-fetch-vectors.json"), doc)
+	vectorio.Require(t, filepath.Join("testdata", "content-fetch-vectors.json"), doc)
 }
 
 func buildURLRefusalVectors(t *testing.T) []urlRefusalVector {

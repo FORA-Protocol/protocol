@@ -29,7 +29,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
-from .b64 import b64url_decode, b64url_nopad
+from .b64 import b64url_decode_strict, b64url_nopad
 
 _SIG_PARAM = "sig"
 _EXP_PARAM = "exp"
@@ -182,18 +182,27 @@ def sign_ed25519_signed_url(
     return _canonical_url(unsigned, lambda pairs: _set_param(pairs, _SIG_PARAM, sig_param))
 
 
+def _exp_refusal(exp_raw: str) -> str | None:
+    """Return the token for an ``exp`` parameter the verifier refuses, or None: an
+    absent or empty one is ``missing_exp``, and any other that is not ASCII digits
+    ``bad_exp_encoding``."""
+    if not exp_raw:
+        return "missing_exp"
+    if not (exp_raw.isascii() and exp_raw.isdigit()):
+        return "bad_exp_encoding"
+    return None
+
+
 def verify_ed25519_signed_url(
     raw_url: str,
     *,
     now: int,
     resolve_key: ResolveKey,
 ) -> SignedUrlResult:
-    """Verify a signed URL against the resolved key, then check expiry at ``now``.
+    """Verify a signed URL against the resolved key at ``now``.
 
-    ``now`` is unix seconds (injected — no wall clock). The signature is verified
-    before trusting expiry (both are covered by the sig), as the Go and TypeScript
-    verifiers do, so a URL that fails both is refused for its signature. The URL is
-    refused at or after its ``exp``.
+    ``now`` is unix seconds (injected — no wall clock). Expiry is checked last: the
+    URL is refused at or after its ``exp``.
     """
     _prefix, _sep, raw_query = raw_url.partition("?")
     params = dict(_parse_query_pairs(raw_query))
@@ -201,16 +210,17 @@ def verify_ed25519_signed_url(
     sig_b64 = params.get(_SIG_PARAM)
     if not sig_b64:
         return SignedUrlResult(valid=False, expired=False, reason="missing_sig")
-    exp_raw = params.get(_EXP_PARAM)
-    if not exp_raw or not exp_raw.isdigit():
-        return SignedUrlResult(valid=False, expired=False, reason="missing_exp")
+    exp_raw = params.get(_EXP_PARAM, "")
+    exp_refusal = _exp_refusal(exp_raw)
+    if exp_refusal is not None:
+        return SignedUrlResult(valid=False, expired=False, reason=exp_refusal)
     exp = int(exp_raw)
 
     kid = params.get(_KID_PARAM)
     agent_id = params.get(_AGENT_ID_PARAM)
 
     try:
-        sig = b64url_decode(sig_b64)
+        sig = b64url_decode_strict(sig_b64)
     except (ValueError, TypeError):
         return SignedUrlResult(valid=False, expired=False, kid=kid, reason="bad_sig_encoding")
 

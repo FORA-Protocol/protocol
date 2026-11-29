@@ -1,10 +1,8 @@
 """A real in-process Exchange: the WBA directory, fora.json, the three agent RPCs and
 the delivery edge, over one ``ThreadingHTTPServer``.
 
-``harness.origin`` serves the well-known documents the resolvers read, and stops
-there on purpose — its docstring pins the constraint that it imports only
-byte-parity-guarded primitives so a red run points at a missing resolver face. An
-Exchange needs more: POST routing, a JCS-signed offer, an Ed25519 signed delivery URL
+``harness.origin`` serves the well-known documents the resolvers read. An Exchange
+needs more: POST routing, a JCS-signed offer, an Ed25519 signed delivery URL
 and a delivery leg that checks the proof of possession. That belongs in its own module,
 which imports the shared document builders rather than restating them.
 

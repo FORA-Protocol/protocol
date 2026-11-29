@@ -37,6 +37,8 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // documentFetchVector is one answer to a document read and what the read reports.
@@ -121,7 +123,7 @@ func TestGenerateDocumentFetchVectors(t *testing.T) {
 		c.Verdict = verdict
 		vectors = append(vectors, c)
 	}
-	emitOrCheck(t, filepath.Join("testdata", "document-fetch-vectors.json"), map[string]any{
+	vectorio.Require(t, filepath.Join("testdata", "document-fetch-vectors.json"), map[string]any{
 		"note": "The verdict a document read reports for each status it can be answered with, " +
 			"derived by driving the shared GET. A key_directory read refuses every 3xx; a " +
 			"document read may follow redirects, so only the 3xx answers it does not follow " +

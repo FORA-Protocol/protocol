@@ -16,9 +16,9 @@ https origin and ``WBAKeyResolver`` always fetches it over https, so a WBA suite
 ``Origin(tls=True)``: the origin serves TLS with a certificate for 127.0.0.1 that
 ``loopback_client()`` (in ``harness.loopback``) trusts, and ``Origin.origin`` is the member.
 
-This module imports ONLY the byte-parity-pinned SDK primitives (``thumbprint``,
+This module imports the byte-parity-pinned SDK primitives (``thumbprint``,
 ``b64url_nopad``, the directory response signer) and never the ``fora_sdk.resolvers``
-faces, so a RED run points at the faces rather than at this fixture.
+faces.
 """
 
 from __future__ import annotations

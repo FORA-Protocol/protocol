@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +34,7 @@ import (
 // next to the token. Nothing in this repository reads them: the verifier takes
 // only the token. Only an Exchange's own tests replay the mirrors, by sending
 // the case's Delegation message and checking the offers come out as declared.
+const delegationChainsPath = "testdata/delegation-chains.json"
 
 // chainFileNote is written at the top of delegation-chains.json so a reader of
 // the file sees the two contracts above without opening this generator.
@@ -902,16 +902,14 @@ func tamperPayload(t *testing.T, token string) string {
 }
 
 func TestGenerateDelegationChains(t *testing.T) {
-	doc := chainFile{Note: chainFileNote, Cases: buildDelegationChains(t)}
-	path := filepath.Join("testdata", "delegation-chains.json")
-	assertMatches(t, path, doc)
+	vectorio.Require(t, delegationChainsPath, chainFile{Note: chainFileNote, Cases: buildDelegationChains(t)})
 }
 
 // TestDelegationChainsReplay drives the committed file through VerifyDelegation
 // and compares with the declared outcome of every case.
 func TestDelegationChainsReplay(t *testing.T) {
 	var doc chainFile
-	err := vectorio.Load(filepath.Join("testdata", "delegation-chains.json"), &doc)
+	err := vectorio.Load(delegationChainsPath, &doc)
 	if err != nil {
 		t.Fatal(err)
 	}

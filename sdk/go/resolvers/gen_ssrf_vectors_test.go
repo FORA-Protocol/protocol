@@ -233,8 +233,6 @@ func TestGenerateSSRFVectors(t *testing.T) {
 	}
 	for _, d := range docs {
 		path := filepath.Join("testdata", d.file)
-		if err := vectorio.Check(path, d.doc); err != nil {
-			t.Fatal(err)
-		}
+		vectorio.Require(t, path, d.doc)
 	}
 }

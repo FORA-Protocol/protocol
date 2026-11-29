@@ -1,13 +1,16 @@
 {
-  "note": "Every refusal token a conformance corpus row may record, with its meaning. A row records refused:<token>, and all three SDKs report the token through their public errors, so a replay compares it as it is. A token is added in the change that first records it and removed when no row records it. ADR-002 holds the rules.",
+  "note": "Every refusal token a conformance corpus row may record, with its meaning. A row records refused:<token>, and all three SDKs report the token through their public API (a refusal error or a verdict), so a replay compares it as it is. A token is added in the change that first records it and removed when no row records it. ADR-002 holds the rules.",
   "reasons": {
     "bad_covered_components": "The signature does not cover the components the profile requires, or covers one the request does not carry, so its signature base cannot be rebuilt.",
+    "bad_exp_encoding": "`exp` is not an integer.",
+    "bad_sig_encoding": "`sig` is not valid base64url.",
     "bad_signature_agent": "The request carries no Signature-Agent member the signature names, or one the profile refuses.",
     "bad_tag": "The signature's tag parameter is not web-bot-auth.",
-    "expired": "The signed URL's signature verifies, and the verifier's clock is at or after its exp.",
+    "expired": "The signature verifies, and the verifier's clock is at or after `exp`.",
+    "missing_exp": "No `exp` parameter.",
     "missing_sig": "There is no signature to verify: the request carries no Signature-Input or Signature header, or the URL has no sig parameter.",
     "pop_expired": "The delivery proof's expires time is not after the verifier's clock.",
-    "signature_mismatch": "The signed URL's signature does not verify over its bytes with the key.",
+    "signature_mismatch": "The signature does not verify, or `kid` resolved to no key.",
     "thumbprint_mismatch": "The JWK thumbprint of the presented key is not the agent_id the URL is bound to.",
     "unsupported_alg": "The signature names an algorithm other than ed25519."
   }

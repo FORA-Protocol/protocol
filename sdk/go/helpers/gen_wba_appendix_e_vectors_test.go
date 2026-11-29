@@ -52,6 +52,8 @@ import (
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 const (
@@ -444,5 +446,5 @@ func TestGenerateWBAAppendixEVectors(t *testing.T) {
 		"request_vectors": requests,
 	}
 	path := filepath.Join("testdata", "wba-appendix-e-vectors.json")
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }

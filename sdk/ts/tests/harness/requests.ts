@@ -1,10 +1,13 @@
 // The collaborators a request-signature replay injects: key resolvers that record what
 // they were asked for, an in-memory replay store, a fixed clock, the header bag a vector
 // describes, a send that captures what a transport forwards, and the Signature-Agent
-// spelling a signer emits.
+// spelling a signer emits. A signed-URL replay verifies a row through
+// verifySignedUrlRow, whose key resolver records each kid it is asked for.
 
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../../core/verify-request.ts";
+import { type VerifyDeps, type VerifyResult, verifyEd25519SignedUrl } from "../../src/verify.ts";
 import { SignatureAgentHeader } from "../../src/wire.ts";
+import { importVerifyKey } from "./keys.ts";
 
 /** A resolver that finds a key only under the directory it was registered in, and
  * records every (directory, keyid) it was asked for. */
@@ -140,3 +143,30 @@ export function capturingSend(): {
  * covered name break the rebuilt signature base. It is derived from the exported
  * constant, never written as a literal. */
 export const SIGNATURE_AGENT_EMITTED = SignatureAgentHeader.toLowerCase();
+
+/** A signed-URL key resolver that records every kid it was asked for, then returns what
+ * `answer` returns for it, or rejects with what `answer` throws. */
+export function recordingKeyResolver<K>(answer: (kid: string | undefined) => K | undefined): {
+	asked: Array<string | undefined>;
+	resolveKey: VerifyDeps<K>["resolveKey"];
+} {
+	const asked: Array<string | undefined> = [];
+	return {
+		asked,
+		async resolveKey(kid) {
+			asked.push(kid);
+			return answer(kid);
+		},
+	};
+}
+
+/** verifyEd25519SignedUrl of a signed-URL corpus row's URL at `nowMs`, through a
+ * recordingKeyResolver that answers the row's key for the row's kid. */
+export async function verifySignedUrlRow(
+	row: { signed_url: string; pub_b64url: string; kid: string },
+	nowMs: number,
+): Promise<VerifyResult> {
+	const pub = await importVerifyKey(row.pub_b64url);
+	const resolver = recordingKeyResolver((kid) => (kid === row.kid ? pub : undefined));
+	return verifyEd25519SignedUrl(row.signed_url, { now: () => nowMs, resolveKey: resolver.resolveKey });
+}

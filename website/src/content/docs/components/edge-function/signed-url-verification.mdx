@@ -88,19 +88,20 @@ Two behaviours here are deliberate and neither is obvious.
 
 **Verification fails closed.** If the key-resolution leg throws — the directory is unreachable, the response is malformed — the edge answers `503 verify_unavailable`. It never falls through to the origin.
 
-**The signature is checked before expiry, in every SDK.** The Go, TypeScript and Python verifiers all verify the signature first, so `expired` means the signature was good and the URL is at or after its `exp`, and a URL that fails both checks is refused as `signature_mismatch`. The shared conformance corpus pins this order in all three, including a URL at exactly its `exp` and one that is both expired and tampered.
+**Expiry is checked last, in every SDK.** In the shared conformance corpus, `signedurl#expired_and_tampered` pins that the signature is checked before expiry in all three, and `signedurl#expired_at_exp` pins the boundary.
 
-Refusals from the URL check:
+Refusals from the checks all three verifiers run, in the order they run them. A URL is refused for the first check it fails:
 
 | Reason | Meaning |
 |---|---|
 | `missing_sig` | No `sig` parameter on a request that reached the verifier. |
 | `missing_exp` | No `exp` parameter. |
-| `bad_sig_encoding` | `sig` is not valid base64url. |
 | `bad_exp_encoding` | `exp` is not an integer. |
-| `expired` | The signature verifies, and the verifier's clock is at or after `exp`. |
-| `bad_agent_encoding` | `agent_id` is not valid base64url. |
+| `bad_sig_encoding` | `sig` is not valid base64url. |
 | `signature_mismatch` | The signature does not verify, or `kid` resolved to no key. |
+| `expired` | The signature verifies, and the verifier's clock is at or after `exp`. |
+
+The TypeScript verifier and the edge also refuse `bad_agent_encoding` when `agent_id` is not base64url.
 
 Refusals from the edge itself: `method_not_bound` (405), `ai_bot` (403), `verify_unavailable` (503), `origin_fetch_failed` (502), and `unknown` (403) when a result carries no reason. Every rejection uses the same JSON body shape, `{error, reason}`, and the `reason` matches the structured log record.
 

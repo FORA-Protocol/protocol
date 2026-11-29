@@ -69,9 +69,6 @@ func (e *PoPError) Error() string {
 
 func (e *PoPError) Unwrap() error { return e.Err }
 
-// RefusalReason returns the refusal's PoPFailure token, so ReasonOf reports it.
-func (e *PoPError) RefusalReason() string { return string(e.Reason) }
-
 // PoPVerifyOptions tune VerifyAgentBinding. Now is the verifier's clock (zero
 // means time.Now); MaxFutureSkew bounds how far created may lead it (zero means
 // 300 seconds).
@@ -91,8 +88,9 @@ type VerifiedAgentBinding struct {
 
 // VerifyAgentBinding verifies the proof of possession on a delivery fetch of
 // rawURL, the URL exactly as the request line carried it, bound to agentID, the
-// signed URL's agent_id. h is the request's headers. Every refusal is a *PoPError
-// naming its PoPFailure.
+// signed URL's agent_id. h is the request's headers. Every refusal is a
+// *RefusalError whose Reason is the PoPFailure token, wrapping the *PoPError that
+// names it.
 func VerifyAgentBinding(
 	method, rawURL string,
 	h http.Header,
@@ -147,12 +145,12 @@ func VerifyAgentBinding(
 	return &VerifiedAgentBinding{KeyID: p.KeyID, SignatureAgent: directory, Created: p.Created, Expires: p.Expires}, nil
 }
 
-func popRefusal(reason PoPFailure, accept bool, err error) *PoPError {
+func popRefusal(reason PoPFailure, accept bool, err error) error {
 	e := &PoPError{Reason: reason, Err: err}
 	if accept {
 		e.AcceptSignature = PoPAcceptSignature
 	}
-	return e
+	return refusedFor(reason, e)
 }
 
 // presentedAgentKey reads X-FORA-Agent-Key: base64url without padding, 32 bytes.

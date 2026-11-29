@@ -27,6 +27,8 @@ package helpers
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // hostOfVector is one HostOf case. Host is the authority the face extracted —
@@ -484,5 +486,5 @@ func TestGenerateHostRuleVectors(t *testing.T) {
 		"host_anchored": buildHostAnchoredVectors(t),
 	}
 	path := filepath.Join("testdata", "host-rule-vectors.json")
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }

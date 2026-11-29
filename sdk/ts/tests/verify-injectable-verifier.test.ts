@@ -1,7 +1,7 @@
 // sdk/ts injectable-Ed25519-verifier guard (DRY-02).
 //
 // verifyEd25519SignedUrl owns the signed-URL verify ENVELOPE — param parse,
-// expiry, sig/agent decode, reason mapping. The Ed25519 primitive is the ONE
+// sig/agent decode, reason mapping, expiry. The Ed25519 primitive is the ONE
 // injectable seam (VerifyDeps.verify), defaulting to WebCrypto native. A runtime
 // whose SubtleCrypto lacks Ed25519 (Fastly Compute) injects @noble/ed25519 and
 // reuses the whole envelope instead of re-hand-rolling it. These tests pin:

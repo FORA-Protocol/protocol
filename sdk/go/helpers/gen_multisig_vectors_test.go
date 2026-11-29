@@ -32,6 +32,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // Shared request material for every multi-signature vector — one target, one
@@ -452,10 +454,8 @@ func msSwapTwoMembers(raw string) string {
 	return parts[1] + ", " + parts[0]
 }
 
-// TestGenerateMultisigChainVectors emits the multi-signature golden corpus. Like
-// TestGenerateVectors it only compares (it asserts the committed file matches a fresh emit)
-// and a mismatch leaves a .got file beside the corpus (vectorio.Check) — the emitter is
-// both generator and drift gate.
+// TestGenerateMultisigChainVectors renders the multi-signature golden corpus and, like
+// TestGenerateVectors, only compares: a mismatch leaves a .got file beside it (vectorio.Require).
 func TestGenerateMultisigChainVectors(t *testing.T) {
 	vectors := buildMultisigChainVectors(t)
 	for _, v := range vectors {
@@ -464,5 +464,5 @@ func TestGenerateMultisigChainVectors(t *testing.T) {
 	path := filepath.Join("testdata", "multisig-chain-vectors.json")
 	doc := map[string]any{"vectors": vectors}
 
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }

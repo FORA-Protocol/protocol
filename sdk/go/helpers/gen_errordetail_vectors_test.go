@@ -28,10 +28,8 @@ package helpers
 // boundary. The Go replay (errordetail_corpus_test.go) does the same via
 // protojson + helpers.Reason.
 //
-// Like TestGenerateVectors this test only compares (it asserts the committed file matches a
-// fresh emit) and a mismatch leaves a .got file beside the corpus (vectorio.Check) — the
-// emitter is both generator and drift gate. It is TEST INFRASTRUCTURE, not the code under
-// test.
+// Like TestGenerateVectors this test only compares: a mismatch leaves a .got file beside
+// the stale corpus (vectorio.Require). It is TEST INFRASTRUCTURE, not the code under test.
 
 import (
 	"encoding/json"
@@ -302,5 +300,5 @@ func TestGenerateErrorDetailVectors(t *testing.T) {
 		"vectors":          buildErrorDetailVectors(t),
 	}
 	path := filepath.Join("testdata", "error-detail-vectors.json")
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }
