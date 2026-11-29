@@ -1,4 +1,5 @@
-"""Tests for section 5 of scripts/check-doc-conformance.sh, run through its command line.
+"""Tests for section 5 of scripts/check-doc-conformance.sh, and for the history-file
+filter it shares with section 1, run through its command line.
 
 Section 5 refuses the hosts of the real companies the example cast replaced, in any
 tracked file. Each test copies the script into a throwaway git repository, then
@@ -27,6 +28,10 @@ ACME = "research.acme" + ".com"
 AP = "ap" + ".org"
 NYT = "nytimes" + ".com"
 PRODUCT = "clau" + "de.ai"
+# A scanner maker's registered DICOM UID root, which the imaging examples once used.
+UID_ROOT = "1.2.840." + "113619"
+# An identifier section 1 refuses in the documentation.
+RETIRED = "max_display" + "_words"
 
 
 class ReplacedHostsTest(RepoTestCase):
@@ -53,15 +58,27 @@ class ReplacedHostsTest(RepoTestCase):
         self.repo.write("sdk/go/x_test.go", f"// signs as {ACME.upper()}\n")
         self.repo.write("website/src/pages/a.astro", f"{AP}/news at the start\n")
         self.repo.write("docs/c.md", f"the agent ran on {PRODUCT}\n")
+        self.repo.write("docs/d.md", f"study {UID_ROOT}.2.55\n")
         self.assertEqual(
             self.reported(),
-            (1, ["docs/c.md:1", "sdk/go/x_test.go:1", "website/src/pages/a.astro:1"]),
+            (
+                1,
+                ["docs/c.md:1", "docs/d.md:1", "sdk/go/x_test.go:1", "website/src/pages/a.astro:1"],
+            ),
         )
 
     def test_a_history_file_is_left_out_by_its_path_not_by_its_name_in_a_line(self) -> None:
         self.repo.write("docs/design-history.md", f"the example once used {NYT}\n")
         self.repo.write("sdk/ts/y.ts", f"// see docs/design-history.md; {NYT}\n")
         self.assertEqual(self.reported(), (1, ["sdk/ts/y.ts:1"]))
+
+    def test_section_1_leaves_out_a_history_file_by_its_path_not_by_its_name_in_a_line(
+        self,
+    ) -> None:
+        self.repo.write("docs/design-history.md", f"{RETIRED} was retired\n")
+        self.assertEqual(self.reported()[0], 0)
+        self.repo.write("docs/f.md", f"see docs/design-history.md; {RETIRED} is back\n")
+        self.assertEqual(self.reported()[0], 1)
 
     def test_the_check_passes_without_a_listed_host_and_a_near_miss_is_not_one(self) -> None:
         self.assertEqual(self.reported(), (0, []))

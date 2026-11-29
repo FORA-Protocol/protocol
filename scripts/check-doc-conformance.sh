@@ -359,7 +359,8 @@ fi
 # --- 5. Real companies the example cast replaced ----------------------------
 # Examples once used real companies as their actors (a publisher, an agent's
 # operator or product, a verifier, a law firm, a data vendor). The fictional cast
-# replaced them, and these are the hosts they acted under, so an example that
+# replaced them, and these are the hosts and identifiers they acted under (a
+# scanner maker's name, and its registered DICOM UID root), so an example that
 # drifts back to one fails here, in any tracked file: code, tests, corpora, pages
 # and docs. The list is the recast's, so it holds companies only. The registries
 # and public bodies the docs cite where the text is about them (arXiv, Crossref,
@@ -376,6 +377,7 @@ replaced_hosts=(
   'integral''ads\.com' '(^|[^a-z])natu''re\.com' 'np''r\.org' 'nyti''mes\.com' 'pod''trac\.com'
   'reu''ters\.com' 'science''direct\.com' 'sprin''ger\.com' 'springer''nature\.com'
   'stanf''ord\.edu' 'plo''s\.org' 'core''logic'
+  '(^|[^a-z])ge medical ''systems' '(^|[^0-9.])1\.2\.840\.''113619'
 )
 for p in "${replaced_hosts[@]}"; do
   assert_ere "$p" || { status=1; continue; }
