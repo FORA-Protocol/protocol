@@ -14,7 +14,8 @@ itself are in [`../design-history.md`](../design-history.md).
 
 The SDKs and the documentation cite some decisions of the reference implementation,
 [FORA-Protocol/reference-implementation](https://github.com/FORA-Protocol/reference-implementation/tree/v1.1.0),
-as "reference-implementation ADR-NNN". Each links that repository's file at release `v1.1.0`.
+as "reference-implementation ADR-NNN". Each links that repository's file at the release
+the private-reference gate holds every reference-implementation link to.
 Its numbering is its own: its ADR-001 to ADR-003 are not the files above.
 
 | Decision | Subject |

@@ -308,13 +308,10 @@ def link_target(path: str) -> str | None:
 
 
 def text_of(path: str) -> str | None:
-    """Return the file's text, or None for a binary file or one missing from the tree.
+    """Return a file's text, or None for a binary file or one missing from the tree.
 
-    A tracked symbolic link's text is its target, not the file it points at.
+    main reads a tracked symbolic link's target through link_target instead.
     """
-    target = link_target(path)
-    if target is not None:
-        return target
     try:
         data = (REPO_ROOT / path).read_bytes()
     except (FileNotFoundError, IsADirectoryError):
@@ -339,10 +336,10 @@ def spellings(line: str) -> tuple[str, ...]:
 
 
 def kinds_in(line: str, tree: Tree) -> list[str]:
-    """Return the kinds any spelling of `line` matches, in KINDS order.
-
-    service-path for an `internal/` package sdk/go/internal does not hold comes
-    next, then adr for a decision a reader cannot open.
+    """Return the kinds any spelling of `line` matches: those of KINDS in order, then
+    service-path for an `internal/` package sdk/go/internal does not hold, adr for a
+    decision a reader cannot open, and unpinned-link and other-release for the URLs
+    into the reference implementation.
     """
     forms = spellings(line)
     found = [kind for kind, pattern, _ in KINDS if any(pattern.search(form) for form in forms)]

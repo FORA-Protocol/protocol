@@ -1,19 +1,16 @@
 package helpers_test
 
-// Structural guard for the library adoption in three helpers. The adoption keeps
+// Structural guard for the library adoption in two helpers. The adoption keeps
 // every output byte for byte, so the shared-vector tests (thumbprint-vectors.json,
-// verify_test.go, keyresolver_test.go, the multisig_chain tests) are the
-// behavioral check. This file checks the source: each site below uses the vetted
-// library and keeps no hand-written copy of what the library does, so it fails if
-// a hand-rolled canonical JWK, JWK decode or RFC 8941 parser comes back.
+// verify_test.go and the multisig vectors) are the behavioral check. This file
+// checks the source: each site below uses the vetted library and keeps no
+// hand-written copy of what the library does, so it fails if a hand-rolled
+// canonical JWK or RFC 8941 parser comes back.
 //
-// Scope (ONLY these three sites):
+// Scope (ONLY these two sites):
 //  1. thumbprint.go       — hand-rolled fmt.Sprintf canonical-JWK + sha256.Sum256
 //                           -> go-jose JSONWebKey.Thumbprint(crypto.SHA256)
-//  2. keyresolver.go +    — manual kty/crv EqualFold + RawURLEncoding.DecodeString(k.X)
-//     endpointresolver.go   + the hand-rolled wellKnownDoc.Keys JWK struct
-//                           -> go-jose jose.JSONWebKeySet decode
-//  3. verify.go           — hand-rolled RFC 8941 parser cluster
+//  2. verify.go           — hand-rolled RFC 8941 parser cluster
 //                           (parseSignatureInput/parseComponentList/splitParams/
 //                            parseSignatureField)
 //                           -> dunglas/httpsfv UnmarshalDictionary
