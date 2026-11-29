@@ -24,6 +24,7 @@ Usage:  scope.py files [--language L]...   print the hand-written paths, one per
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -32,7 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator
+    from collections.abc import Collection, Iterator, Mapping
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -153,15 +154,19 @@ class ToolError(Exception):
 
 
 def run(
-    argv: list[str], cwd: Path = REPO_ROOT, ok: Collection[int] | None = (0,)
+    argv: list[str], ok: Collection[int] | None = (0,), env: Mapping[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """Run `argv` in `cwd`, the repository root by default, capturing its text output.
+    """Run `argv` in the repository root, capturing its text output, with `env` added to
+    the environment.
 
     Raise ToolError when it cannot start, or when its exit code is not in `ok`. With
     `ok` None, any exit code is returned, for the caller to read.
     """
+    environ = {**os.environ, **(env or {})}
     try:
-        proc = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(
+            argv, cwd=REPO_ROOT, capture_output=True, text=True, check=False, env=environ
+        )
     except OSError as exc:
         raise ToolError(f"cannot run {argv[0]}: {exc}") from exc
     if ok is not None and proc.returncode not in ok:

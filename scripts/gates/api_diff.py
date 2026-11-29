@@ -61,6 +61,8 @@ REFUSED = 3
 # A log line of griffe, which writes it beside its breakages: `LEVEL     message`.
 GRIFFE_LOG = re.compile(r"^(?:DEBUG|INFO|WARNING|ERROR|CRITICAL)\s")
 
+# The Go API gate's command, a Go module of its own (scripts/gates/go-tools.sh).
+GOAPI = "scripts/gates/goapi"
 REPORTS = "sdk/ts/api"
 # The SDK's own tsconfig, which the analysis config of the TypeScript gate extends.
 SDK_TSCONFIG = "sdk/ts/tsconfig.json"
@@ -71,7 +73,8 @@ def go(tag: str, _base_ref: str | None) -> tuple[str, int]:
     """Return goapi's rows and its exit code, 1 when it printed one."""
     with tempfile.TemporaryDirectory() as tmp:
         command = str(Path(tmp) / "goapi")
-        run(["go", "build", "-o", command, "./scripts/gates/goapi"])
+        # goapi is a module of its own, built as such, whatever go.work is around.
+        run(["go", "-C", GOAPI, "build", "-o", command, "."], env={"GOWORK": "off"})
         argv = [command, "-version", manifest_version("go")]
         files = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"])
         paths = files.stdout.split("\0")

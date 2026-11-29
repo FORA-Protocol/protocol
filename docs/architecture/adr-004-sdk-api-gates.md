@@ -20,19 +20,22 @@ symbols in exactly that way.
    `.github/workflows/gates.yml`. The Go and Python gates leave the comparison to
    their tool; the TypeScript gate compares the committed API reports itself,
    because no tool classifies a change of one (decision 3).
-   `scripts/gates/api_diff.py` runs each tool. Each tool is pinned to an exact
-   version, at least two weeks old when it was pinned, and installed by the gates'
-   installers:
+   `scripts/gates/api_diff.py` runs each tool. Each tool, and each library the Go
+   gate calls, is pinned to an exact version, at least two weeks old when it was
+   pinned:
    - Go: `golang.org/x/exp/apidiff`, called as a library by `scripts/gates/goapi`
      on the packages `golang.org/x/tools/go/packages` loads, over every package of
      the module (`github.com/FORA-Protocol/protocol`) but the internal, `main` and
      generated ones. A generated package is a directory whose Go files `GENERATED`
      in `scripts/gates/scope.py` all lists, on either side; its wire is held by
      `buf breaking`, so the method a new RPC adds to a generated Connect interface
-     passes. `golang.org/x/exp` has no releases, so its pin is a pseudo-version, one
-     commit of that module; the module's `go.mod` pins it and `golang.org/x/tools`.
-     The last release is written out of git (`git archive`) and loaded beside the
-     tree; no release is downloaded.
+     passes. `scripts/gates/goapi` is a Go module of its own: its `go.mod` pins
+     `golang.org/x/exp` (which has no releases, so the pin is a pseudo-version, one
+     commit of that module), `golang.org/x/tools` and `golang.org/x/mod`, so they are
+     not requirements of the published module, and the go command fetches them when
+     the gate builds the command. `scripts/gates/go-tools.sh` lists the two modules
+     for the Go gates. The last release is written out of git (`git archive`) and
+     loaded beside the tree; no release is downloaded.
    - Python: `griffe check`, over the `fora_sdk` package under `sdk/python`,
      pinned in the `gates` dependency group of `sdk/python/pyproject.toml` and
      locked in `sdk/python/uv.lock` (`scripts/gates/python-tools.sh`). griffe

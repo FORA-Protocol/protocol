@@ -6,9 +6,9 @@ manifests at the paths the release tooling uses, written here literally, and the
 release tag a test makes. Each test runs the real tool of its SDK.
 
 The Go and TypeScript tests run their gate script. For Go, the repository is this
-module: its go.mod and go.sum and the goapi command are copied in, so the gate
-builds goapi with the pinned libraries, from the module cache that building it in
-the tree fills. For TypeScript, the npm lockfiles the gate's helper checks are
+module: its go.mod and go.sum and the goapi command's module are copied in, so the
+gate builds goapi with its pinned libraries, from the module cache that building it
+in the tree fills. For TypeScript, the npm lockfiles the gate's helper checks are
 copied in and this checkout's installed packages linked. The Python gate's helper
 checks the SDK's environment against sdk/python/uv.lock, which a repository whose
 manifest the test writes cannot match, so the Python tests run the format and the
@@ -21,6 +21,7 @@ import json
 import os
 from typing import TYPE_CHECKING
 
+from api_diff import GOAPI
 from ratchet_harness import GATES, RepoTestCase
 from toolfiles import declared, words
 
@@ -29,8 +30,6 @@ if TYPE_CHECKING:
 
 ROOT = GATES.parent.parent
 TESTDATA_API = GATES / "testdata" / "api"
-# The Go API gate's command, which a GoTestCase's repository builds as the tree does.
-GOAPI = ("scripts/gates/goapi/main.go", "scripts/gates/goapi/packages.go")
 # The npm package directories node-tools.sh checks, each with its lockfile.
 NPM_DIRS = ("sdk/ts", "gen/ts", "scripts/sdk-types", "website", "scripts/gates")
 
@@ -103,7 +102,8 @@ class GoTestCase(ApiTestCase):
         super().setUp()
         self.use_gate("api-go")
         self.repo.copy("go-tools.sh", "tool-helper.sh")
-        for name in ("go.mod", "go.sum", *GOAPI):
+        goapi = [p.relative_to(ROOT).as_posix() for p in (ROOT / GOAPI).iterdir()]
+        for name in ("go.mod", "go.sum", *goapi):
             self.repo.write(name, (ROOT / name).read_text())
 
     def move_module(self, suffix: str) -> None:
