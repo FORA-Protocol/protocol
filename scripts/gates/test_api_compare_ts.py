@@ -67,6 +67,15 @@ NAMES_ELSEWHERE = (
     "/** Names Foo and Request. */\nexport function both(f: Foo, r: Request): Foo {\n"
     "\treturn r.r > 0 ? f : f;\n}\n"
 )
+# A module that declares Limit and a Limit_2 of its own, and ./wire's API naming Limit_2.
+LIMITS = (
+    "/** Exported by ./hashurl. */\nexport interface Limit {\n\ta: number;\n}\n\n"
+    "/** Exported by no entry point. */\nexport interface Limit_2 {\n\tb: number;\n}\n"
+)
+NAMES_LIMIT_2 = (
+    '\nimport type { Limit_2 } from "./limits.ts";\n\n'
+    "/** Names Limit_2. */\nexport function limit(l: Limit_2): Limit_2 {\n\treturn l;\n}\n"
+)
 # What ./wire's API names and no entry point exports, in ./wire itself.
 FORGOTTEN_IN_WIRE = ("Base", "Inner", "Middle", "limits")
 # A module that no entry point is, whose exported type ./wire's API names.
@@ -101,12 +110,8 @@ class TsGateTest(TsTestCase):
         self.repo.write("sdk/ts/src/hashurl.ts", hashurl.read_text() + LATER_TS)
         self.repo.git("rm", "-q", "sdk/ts/api/wire.api.md")
         self.ts_gate()
-        stale = "[report-differs] the committed API report is missing or differs"
         self.assert_reported(
-            f"sdk/ts/api/hashurl.api.md: {stale} from the code: run `python3 "
-            "scripts/gates/api_diff.py ts --update` and commit sdk/ts/api",
-            f"sdk/ts/api/wire.api.md: {stale} from the code: run `python3 "
-            "scripts/gates/api_diff.py ts --update` and commit sdk/ts/api",
+            f"sdk/ts/api/hashurl.api.md: {STALE}", f"sdk/ts/api/wire.api.md: {STALE}"
         )
 
     def test_a_committed_report_that_differs_only_in_whitespace_fails(self) -> None:
@@ -119,11 +124,7 @@ class TsGateTest(TsTestCase):
         self.assertNotEqual(joined, text)
         self.repo.write("sdk/ts/api/hashurl.api.md", joined)
         self.ts_gate()
-        self.assert_reported(
-            "sdk/ts/api/hashurl.api.md: [report-differs] the committed API report is missing or "
-            "differs from the code: run `python3 scripts/gates/api_diff.py ts --update` and "
-            "commit sdk/ts/api"
-        )
+        self.assert_reported(f"sdk/ts/api/hashurl.api.md: {STALE}")
 
     def test_a_committed_report_with_other_line_endings_fails(self) -> None:
         self.tag()
@@ -161,6 +162,23 @@ class TsGateTest(TsTestCase):
         self.repo.write("sdk/ts/src/hashurl.ts", hashurl.read_text() + reexports)
         self.write_wire(NAMES_ELSEWHERE)
         self.assert_passes(self.ts_gate())
+
+    def test_a_declaration_named_like_a_suffixed_one_is_still_forgotten(self) -> None:
+        # limits.ts declares Limit, which ./hashurl exports, and Limit_2, which nothing
+        # exports: the _2 is its own name, not API Extractor's suffix for Limit.
+        self.tag()
+        self.repo.write("sdk/ts/src/limits.ts", LIMITS)
+        hashurl = self.repo.root / "sdk/ts/src/hashurl.ts"
+        self.repo.write(
+            "sdk/ts/src/hashurl.ts",
+            hashurl.read_text() + 'export type { Limit } from "./limits.ts";\n',
+        )
+        self.write_wire(NAMES_LIMIT_2)
+        self.ts_gate()
+        self.assert_reported(
+            "sdk/ts/api/wire.api.md: [forgotten-export] Limit_2 (sdk/ts/src/limits.ts) is named "
+            "by this entry point's API, and no entry point exports it"
+        )
 
     def test_a_report_no_entry_point_has_fails(self) -> None:
         self.tag()
@@ -264,15 +282,9 @@ class TsGateTest(TsTestCase):
         return (self.repo.root / "sdk/ts/api/wire.api.md").read_text()
 
     def test_a_member_moved_to_another_declaration_fails(self) -> None:
-        self.repo.write(
-            "sdk/ts/src/wire.ts", WIRE.format(v="1.2") + MOVED.format(a="\tkeyid: string;\n", b="")
-        )
-        self.update()
+        self.write_wire(MOVED.format(a="\tkeyid: string;\n", b=""))
         self.tag()
-        self.repo.write(
-            "sdk/ts/src/wire.ts", WIRE.format(v="1.2") + MOVED.format(a="", b="\tkeyid: string;\n")
-        )
-        self.update()
+        self.write_wire(MOVED.format(a="", b="\tkeyid: string;\n"))
         self.ts_gate()
         self.assert_reported(
             "sdk/ts/api/wire.api.md: [removed] `keyid: string;` is no longer declared in `First`"

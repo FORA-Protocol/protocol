@@ -219,7 +219,7 @@ GOLANGCI_FORMATTERS = frozenset({"gci", "gofmt", "gofumpt", "goimports", "goline
 
 
 def parse_golangci_json(out: str) -> list[Reported]:
-    """Read `golangci-lint run --output.json`, once per Go module: a report per line."""
+    """Read `golangci-lint run --output.json.path=stdout` per Go module: one report per line."""
     if not (reports := [line for line in out.splitlines() if line.strip()]):
         raise ValueError("golangci-lint printed no report")
     found = []

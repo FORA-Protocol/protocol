@@ -228,8 +228,15 @@ class GateRepo:
 
     def copy(self, *names: str) -> None:
         """Copy more of scripts/gates/ (by name) into the repository, keeping their mode."""
-        for name in names:
-            shutil.copy2(GATES / name, self.root / "scripts" / "gates" / name)
+        self.copy_paths(*(f"scripts/gates/{name}" for name in names))
+
+    def copy_paths(self, *paths: str) -> None:
+        """Copy each of `paths`, from the repository root, from this checkout into the
+        repository at the same path, keeping its mode."""
+        for path in paths:
+            target = self.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(GATES.parent.parent / path, target)
 
     def run_command(
         self, argv: list[str], env: dict[str, str] | None = None

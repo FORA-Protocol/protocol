@@ -112,6 +112,43 @@ function forgottenSources(json) {
 }
 
 /**
+ * What the driver asks the type checker of API Extractor's program: each entry point's
+ * exports, with the name it exports each under (a declaration API Extractor renamed in
+ * its report keeps its own name); the declaration an export resolves to, keyed
+ * `SOURCE#NAME` by its source file and its own name there; and whether a declaration
+ * file itself declares a name, as the checker's scope there lists it.
+ *
+ * @param {import("typescript").Program} program
+ * @param {string} dts the folder of the emitted declarations
+ */
+function typeChecker(program, dts) {
+	const checker = program.getTypeChecker();
+	const scopeFlags = ts.SymbolFlags.Type | ts.SymbolFlags.Value | ts.SymbolFlags.Namespace;
+	return {
+		/** @param {string} file */
+		exportsOf: (file) => {
+			const source = program.getSourceFile(file);
+			const module = source && checker.getSymbolAtLocation(source);
+			return module ? checker.getExportsOfModule(module) : [];
+		},
+		/** @param {import("typescript").Symbol} symbol */
+		declarationKey: (symbol) => {
+			const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+			const file = target.declarations?.[0]?.getSourceFile().fileName ?? "";
+			return `${relativeTo(dts, file).replace(/\.d\.ts$/, ".ts")}#${target.name}`;
+		},
+		/** @param {string} source @param {string} name */
+		declares: (source, name) => {
+			const file = program.getSourceFile(join(dts, source.replace(/\.ts$/, ".d.ts")));
+			if (file === undefined) return false;
+			return checker
+				.getSymbolsInScope(file, scopeFlags)
+				.some((s) => s.name === name && s.declarations?.some((d) => d.getSourceFile() === file));
+		},
+	};
+}
+
+/**
  * Run each entry point, and print its JSON line once every entry point's exports are
  * known.
  *
@@ -129,24 +166,10 @@ function main(setup) {
 	const compilerState = CompilerState.create(first.config, {
 		additionalEntryPoints: entries.map((e) => e.config.mainEntryPointFilePath),
 	});
-	// Each entry point's exports, as the type checker of API Extractor's program lists
-	// them: the name it exports each under (a declaration API Extractor renamed in its
-	// report keeps its own name), and the declaration each resolves to, keyed
-	// `SOURCE#NAME` by its source file and its own name there.
-	const program = /** @type {import("typescript").Program} */ (compilerState.program);
-	const checker = program.getTypeChecker();
-	/** @param {string} file */
-	const exportsOf = (file) => {
-		const source = program.getSourceFile(file);
-		const module = source && checker.getSymbolAtLocation(source);
-		return module ? checker.getExportsOfModule(module) : [];
-	};
-	/** @param {import("typescript").Symbol} symbol */
-	const declarationKey = (symbol) => {
-		const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-		const file = target.declarations?.[0]?.getSourceFile().fileName ?? "";
-		return `${relativeTo(setup.dts, file).replace(/\.d\.ts$/, ".ts")}#${target.name}`;
-	};
+	const { exportsOf, declarationKey, declares } = typeChecker(
+		/** @type {import("typescript").Program} */ (compilerState.program),
+		setup.dts,
+	);
 	const exported = new Set();
 	const rows = entries.map(({ subpath, source, report, config }) => {
 		/** @type {{ id: string, level: string, category: string, text: string }[]} */
@@ -173,11 +196,13 @@ function main(setup) {
 	});
 	for (const row of rows) {
 		// A forgotten export's name is API Extractor's: a declaration it renamed carries
-		// the `_N` suffix it added (Window_2), so the declaration's own name is the name
-		// without it.
-		row.forgotten = row.forgotten.filter(
-			(f) => !exported.has(`${f.source}#${f.name}`) && !exported.has(`${f.source}#${f.name.replace(/_\d+$/, "")}`),
-		);
+		// the `_N` suffix it added (Window_2), so its own name is the name without it,
+		// unless its file declares the full name itself.
+		row.forgotten = row.forgotten.filter((f) => {
+			if (exported.has(`${f.source}#${f.name}`)) return false;
+			const own = f.name.replace(/_\d+$/, "");
+			return own === f.name || declares(f.source, f.name) || !exported.has(`${f.source}#${own}`);
+		});
 		process.stdout.write(`${JSON.stringify(row)}\n`);
 	}
 }

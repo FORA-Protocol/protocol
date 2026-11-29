@@ -2,8 +2,8 @@
 
 An API gate compares the tree with the last release tag, and reads each SDK's
 release manifest to tell a major release. An ApiTestCase's repository holds the
-manifests at the paths the release tooling uses, written here literally, and the
-release tag a test makes. Each test runs the real tool of its SDK.
+manifests at the paths api_diff.SDKS names, and the release tag a test makes. Each
+test runs the real tool of its SDK.
 
 The Go and TypeScript tests run their gate script. For Go, the repository is this
 module: its go.mod and go.sum and the goapi command's module are copied in, so the
@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 from typing import TYPE_CHECKING
 
 from api_diff import GOAPI, SDKS
@@ -53,9 +52,7 @@ class ApiTestCase(RepoTestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.repo.write(
-            "scripts/release/version.py", (ROOT / "scripts/release/version.py").read_text()
-        )
+        self.from_checkout("scripts/release/version.py")
         self.manifests()
 
     def manifests(self, version: str = "1.2.1", **sdks: str) -> None:
@@ -89,11 +86,8 @@ class ApiTestCase(RepoTestCase):
 
     def from_checkout(self, *paths: str) -> None:
         """Copy each of `paths` from this checkout, keeping its mode, and stage it."""
-        for path in paths:
-            target = self.repo.root / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(ROOT / path, target)
-            self.repo.git("add", path)
+        self.repo.copy_paths(*paths)
+        self.repo.git("add", *paths)
 
     def gate_tool_files(self, name: str) -> list[str]:
         """Return the whole files gate-`name`.sh and its helper pass as tool files."""

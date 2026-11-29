@@ -17,7 +17,7 @@ from api_diff import GOAPI, SDK_TSCONFIG
 from ratchet_harness import GATES
 from scope import tracked
 from scope_coverage import go_files
-from toolfiles import declared, tool_args
+from toolfiles import declared, tool_args, words
 
 # A tsconfig's `extends`: one path, or a list of them.
 EXTENDS = re.compile(r'"extends"\s*:\s*(\[[^\]]*\]|"[^"]*")')
@@ -82,6 +82,10 @@ class TypeGateToolFilesTest(unittest.TestCase):
 
 class GoApiGateToolFilesTest(unittest.TestCase):
     """gate-api-go.sh passes every file of the goapi module, which is the gate's tool."""
+
+    def test_the_gate_runs_the_ratchet_step_without_the_golangci_lint_check(self) -> None:
+        ws = words((GATES / "gate-api-go.sh").read_text())
+        self.assertEqual(ws[ws.index("scripts/gates/go-tools.sh") + 1], "ratchet-api")
 
     def test_each_tracked_file_of_goapi_is_a_tool_file(self) -> None:
         tools = declared((GATES / "gate-api-go.sh").read_text()).tool_files
