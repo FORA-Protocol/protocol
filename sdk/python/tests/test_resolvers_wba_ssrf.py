@@ -144,11 +144,11 @@ def test_guarded_client_refuses_loopback() -> None:
     127.0.0.1, so a successful GET would prove the guard is absent. The refusal is
     an ``SsrfError`` (an ``OSError``) raised at the dial seam, mentioning the guard.
     """
-    server, port = serve(_OkHandler)
+    server = serve(_OkHandler)
     client = guarded_client()
     try:
         with pytest.raises(SsrfError) as excinfo:
-            client.get(f"http://127.0.0.1:{port}/")
+            client.get(f"http://127.0.0.1:{server.port}/")
         assert "SSRF" in str(excinfo.value)
     finally:
         client.close()
@@ -165,12 +165,12 @@ def test_guarded_async_client_refuses_loopback() -> None:
     closure of the DNS-rebinding window the async path previously lacked. Driven
     via ``asyncio.run`` so the suite needs no async-test plugin.
     """
-    server, port = serve(_OkHandler)
+    server = serve(_OkHandler)
 
     async def _attempt() -> None:
         client = guarded_async_client()
         try:
-            await client.get(f"http://127.0.0.1:{port}/")
+            await client.get(f"http://127.0.0.1:{server.port}/")
         finally:
             await client.aclose()
 
@@ -203,14 +203,14 @@ def test_guarded_client_refuses_redirect_to_ftp(monkeypatch: pytest.MonkeyPatch)
         def log_message(self, *_a: object) -> None:
             return
 
-    server, port = serve(_RedirectHandler)
+    server = serve(_RedirectHandler)
     # The scheme+address re-vetting on each redirect hop is a property of the
     # guard-ALWAYS transport (ssrf_guard), not the env-gated public factory (which
     # is https-only in secure mode and would refuse this plaintext-http initial
     # hop). Exercise the transport primitive directly so the http-loopback wiring
     # this test asserts is reachable.
     client = httpx.Client(transport=ssrf_guard(), follow_redirects=True)
-    url = f"http://127.0.0.1:{port}/"
+    url = f"http://127.0.0.1:{server.port}/"
     try:
         with pytest.raises(httpx.UnsupportedProtocol):
             client.get(url)
@@ -248,7 +248,7 @@ def test_guarded_client_refuses_redirect_to_internal_address(
         def log_message(self, *_a: object) -> None:
             return
 
-    server, port = serve(_RedirectHandler)
+    server = serve(_RedirectHandler)
     # Redirect-hop ADDRESS re-vetting is a property of the guard-ALWAYS transport
     # (ssrf_guard re-dials every hop through the pinning backend), not the env-gated
     # public factory (https-only in secure mode would refuse this http initial hop
@@ -257,7 +257,7 @@ def test_guarded_client_refuses_redirect_to_internal_address(
     client = httpx.Client(transport=ssrf_guard(), follow_redirects=True)
     try:
         with pytest.raises(SsrfError) as excinfo:
-            client.get(f"http://127.0.0.1:{port}/")
+            client.get(f"http://127.0.0.1:{server.port}/")
         assert "SSRF" in str(excinfo.value)
     finally:
         client.close()
@@ -286,8 +286,8 @@ def test_guarded_client_non_2xx_returns_status_not_crash(
         def log_message(self, *_a: object) -> None:
             return
 
-    server, port = serve(_NotFoundHandler)
-    url = f"http://127.0.0.1:{port}/"
+    server = serve(_NotFoundHandler)
+    url = f"http://127.0.0.1:{server.port}/"
     # Non-2xx surfacing is a property of the guard-ALWAYS transport (ssrf_guard);
     # the env-gated public factory is https-only in secure mode and would refuse
     # this plaintext-http loopback hop for scheme. Exercise the transport directly.

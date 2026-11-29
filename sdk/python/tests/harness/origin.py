@@ -1,25 +1,4 @@
-"""Shared served-directory harness for the resolver integration suites.
-
-Per the FORA testing doctrine the ported resolver faces are IO-BOUND, so the
-suites drive them against a REAL in-process ``http.server.ThreadingHTTPServer``
-on 127.0.0.1:0 — never a mocked HTTP callable. The WBA suites inject
-``loopback_client()`` (a plain, unguarded httpx.Client) so the guarded default
-does not refuse the loopback origin; only the clock (and the poll timer/seams for
-the WBA poller) are injected for determinism.
-
-A key directory is served under the Web Bot Auth profile: its own media type and a
-response signed, for the authority it was fetched from, by every listed key a test
-minted. Every key ``make_key`` mints is registered by its public half, and a test that
-mints keys elsewhere registers them with ``register_directory_key``; a listed key
-nobody registered is left unsigned, which a reader treats as absent. A member is an
-https origin and ``WBAKeyResolver`` always fetches it over https, so a WBA suite builds
-``Origin(tls=True)``: the origin serves TLS with a certificate for 127.0.0.1 that
-``loopback_client()`` (in ``harness.loopback``) trusts, and ``Origin.origin`` is the member.
-
-This module imports the byte-parity-pinned SDK primitives (``thumbprint``,
-``b64url_nopad``, the directory response signer) and never the ``fora_sdk.resolvers``
-faces.
-"""
+"""The well-known documents the resolver suites read, and the in-process origin that serves them."""
 
 from __future__ import annotations
 
@@ -43,7 +22,7 @@ from fora_sdk.directory_signature import sign_directory_response
 from fora_sdk.thumbprint import thumbprint
 from fora_sdk.wire import WellKnownManifestVersion
 
-from .loopback import listen
+from .loopback import serve
 
 # Well-known paths the origin serves. The WBA directory path is the fixed Web Bot
 # Auth path; the JWKS key doc and the endpoint manifest sit on distinct paths so
@@ -79,18 +58,32 @@ def register_directory_key(priv: Ed25519PrivateKey) -> None:
         _DIRECTORY_KEYS[x] = priv
 
 
-def signed_directory_headers(
-    authority: str,
+def send_directory(
+    handler: BaseHTTPRequestHandler,
     body: bytes,
     *,
-    created: int = _DIRECTORY_SIGNATURE_CREATED,
-    expires: int = _DIRECTORY_SIGNATURE_EXPIRES,
-) -> dict[str, str]:
-    """The response-signature headers for a directory ``body`` served under
-    ``authority``: one signature per listed key a test registered, none when the
-    body lists no registered key or is not a directory at all. The window is the wide
-    default unless ``created`` and ``expires`` (unix seconds) give one: a test of the
-    clock a read judges the signatures at signs for a narrow one."""
+    content_type: str | None = WBA_MEDIA_TYPE,
+    window: tuple[int, int] | None = None,
+) -> None:
+    """Answer ``handler``'s request with the key directory ``body``, signed for the
+    authority it was fetched from by every listed key a test registered.
+
+    ``content_type`` ``None`` sends no Content-Type. The signatures cover the wide default
+    window unless ``window`` gives ``(created, expires)`` in unix seconds. A body that
+    lists no registered key, or is not a directory at all, goes unsigned."""
+    created, expires = window or (_DIRECTORY_SIGNATURE_CREATED, _DIRECTORY_SIGNATURE_EXPIRES)
+    handler.send_response(200)
+    if content_type is not None:
+        handler.send_header("content-type", content_type)
+    authority = (handler.headers.get("host") or "").lower()
+    for name, value in _directory_signature(authority, body, created, expires).items():
+        handler.send_header(name, value)
+    handler.send_header("content-length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
+def _directory_signature(authority: str, body: bytes, created: int, expires: int) -> dict[str, str]:
     try:
         listed = [k.get("x") for k in json.loads(body).get("keys") or []]
     except (ValueError, AttributeError, TypeError):
@@ -100,8 +93,7 @@ def signed_directory_headers(
     if not privs:
         return {}
     seeds = [p.private_bytes_raw() for p in privs]
-    signed = sign_directory_response(authority, body, seeds, created, expires)
-    return signed.headers()
+    return sign_directory_response(authority, body, seeds, created, expires).headers()
 
 
 @dataclass
@@ -256,37 +248,26 @@ class Origin:
                     self.end_headers()
                     return
                 code, body = hit
-                self.send_response(code)
                 default_type = WBA_MEDIA_TYPE if path == WBA_DIR_PATH else "application/json"
                 content_type = state.content_types.get(path, default_type)
+                if path == WBA_DIR_PATH and code == 200:
+                    send_directory(self, body, content_type=content_type, window=state.wba_window)
+                    return
+                self.send_response(code)
                 if content_type is not None:
                     self.send_header("content-type", content_type)
-                if path == WBA_DIR_PATH and code == 200:
-                    authority = (self.headers.get("Host") or "").lower()
-                    window = state.wba_window
-                    signed = (
-                        signed_directory_headers(authority, body)
-                        if window is None
-                        else signed_directory_headers(
-                            authority, body, created=window[0], expires=window[1]
-                        )
-                    )
-                    for name, value in signed.items():
-                        self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(body)
 
             def log_message(self, *_args: Any) -> None:  # silence the test server
                 return
 
-        self._server = listen(_Handler, tls=tls)
-        self.host = f"127.0.0.1:{self._server.server_address[1]}"
+        self._server = serve(_Handler, tls=tls)
+        self.host = f"127.0.0.1:{self._server.port}"
         self.url = f"{'https' if tls else 'http'}://{self.host}"
         #: The https origin a Signature-Agent member names for this origin's directory.
         #: Only an ``Origin(tls=True)`` answers it.
         self.origin = f"https://{self.host}"
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
-        self._thread.start()
 
     def set_wba(self, body: str) -> None:
         self._state.wba = body

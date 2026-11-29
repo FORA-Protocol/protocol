@@ -907,12 +907,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_resolvers_wba_debounce.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/tests/test_resolvers_wellknown_integration.py, fragment f97a9dd16cfe36c4",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_resolvers_wba_integration.py",
       "rule": "clone",
       "message": "duplicated within this file, fragment b12a7cd5f73fbaa3",

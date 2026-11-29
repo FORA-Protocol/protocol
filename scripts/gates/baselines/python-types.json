@@ -1100,13 +1100,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/harness/client.py",
-      "rule": "no-any-return",
-      "message": "Returning Any from function declared to return \"dict[str, Any]\"",
-      "source": "return json.loads(self.seen[index].content)",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/harness/signed_peer.py",
       "rule": "no-any-return",
       "message": "Returning Any from function declared to return \"str | None\"",

@@ -66,7 +66,8 @@ class Recorder(Answerer):
         return [str(request.url) for request in self.seen]
 
     def body(self, index: int = 0) -> dict[str, Any]:
-        return json.loads(self.seen[index].content)
+        body: dict[str, Any] = json.loads(self.seen[index].content)
+        return body
 
 
 class Face:
@@ -113,11 +114,7 @@ def manifest_client(
     """A client whose every request is answered with the manifest ``manifest_json``
     renders for ``endpoint`` and ``ver``."""
     body = manifest_json(endpoint, ver=ver).encode()
-
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=body, headers={"content-type": "application/json"})
-
-    return httpx.Client(transport=httpx.MockTransport(handler))
+    return Recorder.raw(200, body, {"content-type": "application/json"}).sync()
 
 
 class FixedEndpoint:

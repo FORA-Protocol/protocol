@@ -17,25 +17,23 @@ from __future__ import annotations
 import queue
 import threading
 from datetime import timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import Any
 
 import pytest
-from harness.loopback import loopback_client, serve_tls
+from harness.loopback import loopback_client, serve
 from harness.origin import (
     ANCHOR,
     HOUR,
-    WBA_MEDIA_TYPE,
+    WBA_DIR_PATH,
     MutableClock,
     long_jwk,
     make_key,
-    signed_directory_headers,
+    send_directory,
     wba_file_json,
 )
 
 from fora_sdk.resolvers import UnknownKeyError, WBAKeyResolver
-
-_WBA_DIR_PATH = "/.well-known/http-message-signatures-directory"
 
 
 class CountingOrigin:
@@ -55,7 +53,7 @@ class CountingOrigin:
 
         class _Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:  # BaseHTTPRequestHandler method contract
-                if self.path.split("?")[0] != _WBA_DIR_PATH:
+                if self.path.split("?")[0] != WBA_DIR_PATH:
                     self.send_response(404)
                     self.end_headers()
                     return
@@ -69,22 +67,13 @@ class CountingOrigin:
                     self.send_response(404)
                     self.end_headers()
                     return
-                self.send_response(200)
-                self.send_header("content-type", WBA_MEDIA_TYPE)
-                authority = (self.headers.get("Host") or "").lower()
-                for name, value in signed_directory_headers(authority, doc).items():
-                    self.send_header(name, value)
-                self.end_headers()
-                self.wfile.write(doc)
+                send_directory(self, doc)
 
             def log_message(self, *_args: Any) -> None:  # silence the test server
                 return
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        serve_tls(self._server)
-        self.url = f"https://127.0.0.1:{self._server.server_address[1]}"
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
-        self._thread.start()
+        self._server = serve(_Handler, tls=True)
+        self.url = f"https://127.0.0.1:{self._server.port}"
 
     def _record_hit(self) -> None:
         with self._hits_lock:

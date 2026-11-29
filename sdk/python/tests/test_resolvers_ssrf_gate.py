@@ -42,11 +42,11 @@ class _OkHandler(http.server.BaseHTTPRequestHandler):
 
 def _assert_the_sync_client_refuses_loopback_http() -> None:
     """The sync factory client refuses a plain-http GET of a loopback server."""
-    server, port = serve(_OkHandler)
+    server = serve(_OkHandler)
     client = resolvers_pkg.guarded_client()
     try:
         with pytest.raises(SsrfError) as excinfo:
-            client.get(f"http://127.0.0.1:{port}/")
+            client.get(f"http://127.0.0.1:{server.port}/")
         assert "SSRF" in str(excinfo.value)
     finally:
         client.close()
@@ -69,12 +69,12 @@ def test_skip_ssrf_reaches_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
     is permitted — proving SKIP_SSRF alone drops the address pin (async face)."""
     monkeypatch.setenv(_ENV_SKIP_SSRF, "true")
     monkeypatch.setenv(_ENV_ALLOW_INSECURE, "true")
-    server, port = serve(_OkHandler)
+    server = serve(_OkHandler)
 
     async def _attempt() -> int:
         client = resolvers_pkg.guarded_async_client()
         try:
-            resp = await client.get(f"http://127.0.0.1:{port}/")
+            resp = await client.get(f"http://127.0.0.1:{server.port}/")
             return resp.status_code
         finally:
             await client.aclose()
@@ -101,10 +101,10 @@ def test_allow_insecure_permits_http(monkeypatch: pytest.MonkeyPatch) -> None:
     alone permits the http scheme."""
     monkeypatch.setenv(_ENV_SKIP_SSRF, "true")
     monkeypatch.setenv(_ENV_ALLOW_INSECURE, "true")
-    server, port = serve(_OkHandler)
+    server = serve(_OkHandler)
     client = resolvers_pkg.guarded_client()
     try:
-        assert client.get(f"http://127.0.0.1:{port}/").status_code == 200
+        assert client.get(f"http://127.0.0.1:{server.port}/").status_code == 200
     finally:
         client.close()
         server.shutdown()
@@ -121,11 +121,11 @@ def test_proxy_env_does_not_tunnel_past_guard(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv(_ENV_ALLOW_INSECURE, "true")
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
-    server, port = serve(_OkHandler)
+    server = serve(_OkHandler)
     client = resolvers_pkg.guarded_client()
     try:
         with pytest.raises(SsrfError):
-            client.get(f"http://127.0.0.1:{port}/")
+            client.get(f"http://127.0.0.1:{server.port}/")
     finally:
         client.close()
         server.shutdown()

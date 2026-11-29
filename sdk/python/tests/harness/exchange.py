@@ -1,39 +1,12 @@
-"""A real in-process Exchange: the WBA directory, fora.json, the three agent RPCs and
-the delivery edge, over one ``ThreadingHTTPServer``.
-
-``harness.origin`` serves the well-known documents the resolvers read. An Exchange
-needs more: POST routing, a JCS-signed offer, an Ed25519 signed delivery URL
-and a delivery leg that checks the proof of possession. That belongs in its own module,
-which imports the shared document builders rather than restating them.
-
-**Everything it answers is really signed, and everything an agent sends is really
-checked.** The offer carries a signature the strict Verifier resolves against the key
-this origin publishes in its directory; the delivery URL is bound to the agent's
-thumbprint and the edge refuses a fetch whose proof does not present that key; and every
-one of the three RPCs is verified with ``verify_request_server`` before it is answered,
-resolving the caller's key through the covered Signature-Agent header exactly as the
-protocol's Key Lookup section describes. Without that, a test could only prove the calls
-did not raise — not that an Exchange would have accepted them. The RPC leg went
-unverified for a while, and in that window an example could ship a client no real
-Exchange would authenticate and the suite stayed green.
-
-**The exchange domain IS the origin string** (``127.0.0.1:<port>``), and that is
-load-bearing rather than convenient. It passes ``is_bare_domain``, so the wire fields
-carrying a recipient validate; it passes ``is_bare_host``, so the client's own
-``vet_exchange_endpoint`` lets a usage report through; and it anchors under
-``endpoint_refusal``, which compares hostname AND canonical port, so the manifest may
-advertise this origin as its own endpoint. Serving the Exchange on a different port from
-the one its domain names breaks the third of those.
-"""
+"""An in-process Exchange that signs what it answers and verifies what an agent sends."""
 
 from __future__ import annotations
 
 import json
-import threading
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -41,22 +14,23 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fora_sdk.b64 import b64url_nopad
 from fora_sdk.core import sign_offer_jcs
 from fora_sdk.pop import verify_agent_binding
-from fora_sdk.server_verify import verify_request_server
 from fora_sdk.signedurl import sign_ed25519_signed_url, verify_ed25519_signed_url
 from fora_sdk.thumbprint import thumbprint
 
+from .loopback import serve
 from .origin import (
     MANIFEST_PATH,
     WBA_DIR_PATH,
-    WBA_MEDIA_TYPE,
     make_key,
     manifest_json,
     register_directory_key,
     rfc3339,
-    signed_directory_headers,
+    send_directory,
     wba_file_json,
     wba_jwk,
 )
+from .replay import ed25519_identity
+from .signed_peer import server_verdict, unauthenticated
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -239,18 +213,6 @@ def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(body)
 
-        def _send_directory(self, body: bytes) -> None:
-            """A key directory as the profile serves it: its own media type and a
-            response signed, for the authority it was fetched from, by its keys."""
-            authority = (self.headers.get("host") or "").lower()
-            self.send_response(200)
-            self.send_header("content-type", WBA_MEDIA_TYPE)
-            for name, value in signed_directory_headers(authority, body).items():
-                self.send_header(name, value)
-            self.send_header("content-length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
         def _json(self, code: int, payload: dict[str, Any]) -> None:
             self._send(code, json.dumps(payload).encode(), "application/json")
 
@@ -260,7 +222,7 @@ def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:
                 if not state.serve_directory:
                     self._send(404, b"", "application/json")
                     return
-                self._send_directory(state.directory().encode())
+                send_directory(self, state.directory().encode())
                 return
             if path == MANIFEST_PATH:
                 self._send(200, manifest_json(endpoint=state.url).encode(), "application/json")
@@ -312,27 +274,15 @@ def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:
                 return
             self._send(200, state.content, "text/plain; charset=utf-8")
 
-        def _verify_signature(self, raw: bytes) -> str | None:
-            """Verify the RFC 9421 signature on this request; return a reason if bad."""
-            headers = {k.lower(): v for k, v in self.headers.items()}
-            verdict = verify_request_server(
-                method="POST",
-                url=f"http://{self.headers.get('host', state.domain)}{self.path}",
-                body=raw,
-                headers=headers,
-                resolver=state,
-                now=int(time.time()),
-            )
-            return None if verdict.valid else (verdict.reason or "invalid signature")
-
         def do_POST(self) -> None:
             raw = self.rfile.read(int(self.headers.get("content-length") or 0))
-            reason = self._verify_signature(raw)
-            if reason is not None:
+            url = f"http://{self.headers.get('host', state.domain)}{self.path}"
+            verdict = server_verdict("POST", url, raw, dict(self.headers.items()), state)
+            if not verdict.valid:
                 # The reference Exchange answers 401 here, and the SDK's own
                 # WithSignatureAgent doc predicts the symptom: "a 401 from a healthy
                 # Exchange" for a client that never named its directory.
-                self._json(401, {"code": "unauthenticated", "message": reason})
+                self._json(401, unauthenticated(verdict))
                 return
             try:
                 body = json.loads(raw or b"{}")
@@ -375,9 +325,9 @@ def fake_exchange(
     DIFFERENT reasons: one is an offer whose signature does not check out, the other an
     exchange whose key never resolved.
     """
-    agent_public = Ed25519PrivateKey.from_private_bytes(agent_seed).public_key().public_bytes_raw()
+    agent_thumbprint, agent_public = ed25519_identity(agent_seed)
     state = _Exchange(
-        agent_thumbprint=thumbprint(agent_public),
+        agent_thumbprint=agent_thumbprint,
         agent_public=agent_public,
         agent_directory=agent_directory,
         content=content,
@@ -385,11 +335,11 @@ def fake_exchange(
     )
     state.serve_directory = serve_directory
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(state))
-    state.domain = f"127.0.0.1:{server.server_address[1]}"
+    server = serve(_make_handler(state))
+    # The domain is the origin string: the wire fields take a bare host:port, and the
+    # manifest advertises this origin as its own endpoint, port included.
+    state.domain = f"127.0.0.1:{server.port}"
     state.url = f"http://{state.domain}"
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
 
     def shutdown() -> None:
         server.shutdown()

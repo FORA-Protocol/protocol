@@ -1,10 +1,4 @@
-"""The in-process loopback servers the suites drive the SDK against.
-
-A server listens on 127.0.0.1 and a free port, counts the connections it accepts, and
-answers over TLS with a self-signed identity when asked. ``loopback_client()`` is the
-plain httpx.Client that trusts that identity and reaches the loopback address the SDK's
-guarded default refuses.
-"""
+"""The loopback servers the suites drive the SDK against, and the client that reaches them."""
 
 from __future__ import annotations
 
@@ -30,8 +24,8 @@ _FETCH_TIMEOUT_S = 10.0
 @functools.cache
 def _tls_files() -> tuple[str, str]:
     """The certificate and key files of the self-signed TLS identity every
-    ``Origin(tls=True)`` serves: one P-256 certificate for 127.0.0.1 and localhost,
-    minted once per test run and trusted by ``loopback_client()``."""
+    ``serve(..., tls=True)`` server answers with: one P-256 certificate for 127.0.0.1 and
+    localhost, minted once per test run and trusted by ``loopback_client()``."""
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "fora-sdk test origin")])
     ski = x509.SubjectKeyIdentifier.from_public_key(key.public_key())
@@ -81,7 +75,7 @@ def _tls_files() -> tuple[str, str]:
     return str(cert_path), str(key_path)
 
 
-def serve_tls(server: ThreadingHTTPServer) -> None:
+def _serve_tls(server: ThreadingHTTPServer) -> None:
     """Make ``server`` answer over TLS with the test identity ``loopback_client()``
     trusts. Call it before the server starts serving."""
     cert_path, key_path = _tls_files()
@@ -101,19 +95,15 @@ class CountingServer(ThreadingHTTPServer):
 
     connections = 0
 
+    @property
+    def port(self) -> int:
+        """The port the server listens on."""
+        return int(self.server_address[1])
+
     def verify_request(self, _request: object, _client_address: object) -> bool:
         """The socketserver hook called once per accepted connection: count it, keep it."""
         self.connections += 1
         return True
-
-
-def listen(handler: type[BaseHTTPRequestHandler], *, tls: bool) -> CountingServer:
-    """A server for ``handler`` on 127.0.0.1 and a free port that counts the connections
-    it accepts (``CountingServer``), answering over TLS when ``tls`` is set."""
-    server = CountingServer(("127.0.0.1", 0), handler)
-    if tls:
-        serve_tls(server)
-    return server
 
 
 def loopback_client() -> httpx.Client:
@@ -125,17 +115,19 @@ def loopback_client() -> httpx.Client:
     httptest suites inject their own client past the guarded default — the
     integration suites inject this plain client via ``http=`` to REACH the private
     test directory. It is the escape hatch: a maintained httpx.Client with no SSRF
-    guard, so 127.0.0.1 is reachable. It trusts the certificate a TLS origin serves
-    (``Origin(tls=True)``, ``serve_tls``), the way the Go suites use the client of an
+    guard, so 127.0.0.1 is reachable. It trusts the certificate a TLS server answers
+    with (``serve(..., tls=True)``), the way the Go suites use the client of an
     ``httptest.NewTLSServer``.
     """
     verify = ssl.create_default_context(cafile=_tls_files()[0])
     return httpx.Client(follow_redirects=True, timeout=_FETCH_TIMEOUT_S, verify=verify)
 
 
-def serve(handler: type[BaseHTTPRequestHandler]) -> tuple[ThreadingHTTPServer, int]:
-    """Start a plain-HTTP server for ``handler`` on 127.0.0.1; return it and its port.
-    The caller shuts it down."""
-    server = listen(handler, tls=False)
+def serve(handler: type[BaseHTTPRequestHandler], *, tls: bool = False) -> CountingServer:
+    """Start a ``CountingServer`` for ``handler`` on 127.0.0.1 and a free port, on a daemon
+    thread, answering over TLS when ``tls`` is set. The caller shuts it down."""
+    server = CountingServer(("127.0.0.1", 0), handler)
+    if tls:
+        _serve_tls(server)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server, server.server_address[1]
+    return server

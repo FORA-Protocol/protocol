@@ -832,7 +832,7 @@
       "source": "def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:",
       "count": 1,
       "sizes": [
-        22
+        19
       ]
     },
     {

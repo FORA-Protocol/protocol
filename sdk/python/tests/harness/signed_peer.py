@@ -1,19 +1,4 @@
-"""A peer that authenticates every request before it answers, behind ``httpx.MockTransport``.
-
-The client suites inject an httpx transport so a test sees exactly what went on the wire.
-A plain recorder proves the bytes were sent; it cannot prove a server would have ACCEPTED
-them. Two capabilities depend on that second property: a request altered before it is
-signed is only useful if the signature covers the altered bytes, and a freshly minted
-identity is only useful if a verifier can resolve its key. So this peer runs the SDK's own
-server-side verifier, ``verify_request_server``, on every request and refuses one that
-fails with the 401 envelope an Exchange sends.
-
-The key lookup is injected as a function of the received Signature-Agent header that
-returns the resolver the verifier uses. The verifier asks that resolver for each
-signature's key in the directory the signature's own covered member names, which is how
-a real Exchange finds a caller's key: a static map for a test that only needs one fixed
-identity, a WBA directory resolver for one that mints its own.
-"""
+"""A peer that verifies every request with the SDK's server-side verifier before it answers."""
 
 from __future__ import annotations
 
@@ -29,7 +14,7 @@ from fora_sdk.server_verify import verify_request_server
 from .client import Answerer
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from fora_sdk.httpsig import VerifiedRequest
     from fora_sdk.keyresolver import KeyResolver
@@ -37,6 +22,26 @@ if TYPE_CHECKING:
 #: What a peer answers a verified request with when the test supplies no answer of its
 #: own. Both ResourceResponse and every catalog response validate against it.
 DEFAULT_ANSWER: dict[str, Any] = {"ver": "1.0", "exchange": "exchange.test"}
+
+
+def server_verdict(
+    method: str, url: str, body: bytes, headers: Mapping[str, str], resolver: KeyResolver
+) -> VerifiedRequest:
+    """``verify_request_server`` on one received request, its header names lowercased,
+    at the wall clock."""
+    return verify_request_server(
+        method=method,
+        url=url,
+        body=body,
+        headers={k.lower(): v for k, v in headers.items()},
+        resolver=resolver,
+        now=int(time.time()),
+    )
+
+
+def unauthenticated(verdict: VerifiedRequest) -> dict[str, str]:
+    """The 401 envelope an Exchange answers a request that did not verify with."""
+    return {"code": "unauthenticated", "message": verdict.reason or "signature"}
 
 
 @dataclass(frozen=True)
@@ -65,20 +70,13 @@ class SignedPeer(Answerer):
 
     def _respond(self, request: httpx.Request) -> httpx.Response:
         request.read()
-        headers = {k.lower(): v for k, v in request.headers.items()}
-        verdict = verify_request_server(
-            method=request.method,
-            url=str(request.url),
-            body=request.content,
-            headers=headers,
-            resolver=self.keys(headers.get("signature-agent", "")),
-            now=int(time.time()),
+        resolver = self.keys(request.headers.get("signature-agent", ""))
+        verdict = server_verdict(
+            request.method, str(request.url), request.content, request.headers, resolver
         )
         self.seen.append(Received(request=request, verdict=verdict))
         if not verdict.valid:
-            return httpx.Response(
-                401, json={"code": "unauthenticated", "message": verdict.reason or "signature"}
-            )
+            return httpx.Response(401, json=unauthenticated(verdict))
         if self.answer is not None:
             return self.answer(request)
         return httpx.Response(200, json=DEFAULT_ANSWER)

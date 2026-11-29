@@ -23,12 +23,12 @@ import json
 import queue
 import threading
 from datetime import timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from harness.loopback import loopback_client
+from harness.loopback import loopback_client, serve
 from harness.origin import (
     ANCHOR,
     HOUR,
@@ -311,10 +311,8 @@ class _GatedJwksOrigin:
             def log_message(self, *_args: Any) -> None:  # silence the test server
                 return
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self.url = f"http://127.0.0.1:{self._server.server_address[1]}"
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
-        self._thread.start()
+        self._server = serve(_Handler)
+        self.url = f"http://127.0.0.1:{self._server.port}"
 
     def _record_hit(self) -> None:
         with self._hits_lock:
