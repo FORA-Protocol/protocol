@@ -24,9 +24,11 @@ expected-failure entry. Rule 7 is enforced by each emitter's comparison, by the
 corpusgen drift step in `scripts/ci-local.sh` for the corpora under
 `conformance/corpus`, by forbidigo in the Go lint gate (`.golangci.yml`), and by
 `scripts/check-tree-unchanged.sh` around the Go tests, except a switch read that no
-forbid entry names or that sits outside the files forbidigo checks, and a write a
-test undoes before it ends, which review enforces. Rule 8, the pointer as a test name
-in rule 5, and one operation per row in rule 3 are enforced by review.
+forbid entry names or that sits outside the files forbidigo checks, a write a test
+undoes before it ends, and a write to a file that matches `.gitignore` and was
+staged with `git add -f` but never committed, which review enforces. Rule 8, the
+pointer as a test name in rule 5, and one operation per row in rule 3 are enforced
+by review.
 
 The gate's baseline holds the case lists that do not state their outcomes in the
 one format yet, each at its number of such rows. Like every gate baseline it only
