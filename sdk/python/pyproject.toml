@@ -25,8 +25,8 @@
 # types are consumed from gen/python (PYTHONPATH=gen/python at test time).
 
 # Ruff: the rule set is the repository's shared one (../../ruff.toml), so the SDK, its
-# tests, the hand-written code of gen/python and the scripts are linted alike. This file adds only
-# per-module waivers, each with its own reason.
+# tests, the hand-written code of gen/python and the scripts are linted alike. This file adds
+# per-module waivers, each with its own reason, and the test modules no module may import.
 [tool.ruff]
 extend = "../../ruff.toml"
 
@@ -38,6 +38,16 @@ extend = "../../ruff.toml"
 # table used to exempt are listed one by one in the lint gate's baseline, so a new
 # function in the same module is held to the limits.
 "fora_sdk/resolvers/wba.py" = ["S311"]
+
+# A test module never imports another test module: shared test code is in tests/harness.
+# Ruff bans a module by its exact name and has no pattern form, so each test module the
+# suite has imported helpers from is listed.
+[tool.ruff.lint.flake8-tidy-imports.extend-banned-api]
+"test_account".msg = "Import shared test code from tests/harness, not from a test module."
+"test_broker_execute".msg = "Import shared test code from tests/harness, not from a test module."
+"test_call_error_code".msg = "Import shared test code from tests/harness, not from a test module."
+"test_client".msg = "Import shared test code from tests/harness, not from a test module."
+"test_typed_inputs".msg = "Import shared test code from tests/harness, not from a test module."
 
 # mypy: the repository's mypy.ini (../../mypy.ini) holds fora_sdk, its tests, the
 # hand-written code of gen/python and the scripts to --strict; the types gate runs it.
