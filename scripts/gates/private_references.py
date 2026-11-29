@@ -95,7 +95,8 @@ import sys
 from typing import NamedTuple
 from urllib.parse import parse_qs, urlsplit
 
-from scope import REPO_ROOT, lines, row, tracked
+from formats import row
+from scope import REPO_ROOT, lines, tracked
 
 # Not preceded by a path, a host or a hyphen, so `github.com/org/repo/blob/main/src/...`,
 # `sdk/go/internal/...` and `my-src/...` are not read as bare paths. A leading
@@ -171,7 +172,7 @@ def longest_word(words: tuple[str, ...]) -> str:
 RELEASE = r"v[0-9]+\.[0-9]+\.[0-9]+"
 REFERENCE_IMPLEMENTATION = "reference-implementation"
 # The repository's owner and name, in any letter case.
-SLUG = r"FORA-Protocol/" + REFERENCE_IMPLEMENTATION
+SLUG = "FORA-Protocol/" + REFERENCE_IMPLEMENTATION
 MENTION = re.compile(SLUG + r"\b", re.IGNORECASE)
 # A URL-like run: no space and none of the characters that bracket or quote a link.
 URL_RUN = re.compile(r"[^\s()\[\]<>\"'`,;|]+")
@@ -215,8 +216,8 @@ ARCHITECTURE = "docs/architecture/"
 ADR_INDEX = ARCHITECTURE + "README.md"
 LOCAL_ADR = re.compile(re.escape(ARCHITECTURE) + r"adr-([0-9]{3})-")
 GITHUB = "github.com"
-# An index link's decision: the adr-NNN file it names under docs/architecture.
-INDEX_ADR = re.compile(r"/docs/architecture/adr-([0-9]{3})-[\w.-]+\.md$", re.IGNORECASE)
+# An index link's decision: the path below the ref is a docs/architecture/adr-NNN file.
+INDEX_ADR = re.compile(r"docs/architecture/adr-([0-9]{3})-[\w.-]+\.md", re.IGNORECASE)
 RELEASE_TAG = re.compile(RELEASE)
 SPLIT_WINDOW = 64
 # A comment marker that opens the second line of a split key; it is not part of the key.
@@ -249,17 +250,17 @@ def read_index(paths: list[str]) -> tuple[frozenset[str], frozenset[str]]:
 def index_entry(url: str) -> tuple[str, str] | None:
     """Return the release and decision number an index link opens, or None.
 
-    The link must be a GitHub file view: host github.com, the repository's path,
-    then blob/, a release tag and a docs/architecture/adr-NNN file.
+    The link must be a GitHub file view: host github.com, the path
+    /FORA-Protocol/reference-implementation/blob/, a release tag, then directly a
+    docs/architecture/adr-NNN file.
     """
-    parts = urlsplit(trimmed(url))
-    ref = url_ref(url)
-    if parts.hostname != GITHUB or ref is None or not RELEASE_TAG.fullmatch(ref):
+    ref = parse_ref(url)
+    if ref.host != GITHUB or ref.view != "blob" or ref.slug.lower() != SLUG.lower():
         return None
-    if not parts.path.lower().startswith(f"/{SLUG}/blob/{ref}/".lower()):
+    if ref.ref is None or not RELEASE_TAG.fullmatch(ref.ref):
         return None
-    m = INDEX_ADR.search(parts.path)
-    return (ref, m[1]) if m else None
+    m = INDEX_ADR.fullmatch("/".join(ref.below))
+    return (ref.ref, m[1]) if m else None
 
 
 def trimmed(url: str) -> str:
@@ -267,8 +268,21 @@ def trimmed(url: str) -> str:
     return url.rstrip(".:")
 
 
-def url_ref(url: str) -> str | None:
-    """Return the ref a URL into the repository names, or None when it names none.
+class Ref(NamedTuple):
+    """Where a URL into the repository names its ref, and the ref."""
+
+    host: str | None
+    # The owner and name the path gives, as `owner/name`; "" when it gives none.
+    slug: str
+    # blob, tree or raw (in lower case), "@", "ref=", or "" when the URL names no ref.
+    view: str
+    ref: str | None
+    # The path segments below the ref, for a blob/, tree/ or raw/ URL.
+    below: list[str]
+
+
+def parse_ref(url: str) -> Ref:
+    """Return where a URL into the repository names its ref, and the ref.
 
     The ref is the path segment after blob/, tree/ or raw/, the part after @ in the
     repository's own segment, or a ref= query value.
@@ -278,14 +292,18 @@ def url_ref(url: str) -> str | None:
     at = next(
         (i for i, s in enumerate(segments) if s.lower().startswith(REFERENCE_IMPLEMENTATION)), None
     )
+    slug = f"{segments[at - 1]}/{segments[at].split('@', 1)[0]}" if at else ""
     if at is not None:
         if "@" in segments[at]:
-            return segments[at].split("@", 1)[1]
+            return Ref(parts.hostname, slug, "@", segments[at].split("@", 1)[1], [])
         rest = segments[at + 1 :]
         if rest and rest[0].lower() in REF_SEGMENTS:
-            return rest[1] if len(rest) > 1 else None
+            ref = rest[1] if len(rest) > 1 else None
+            return Ref(parts.hostname, slug, rest[0].lower(), ref, rest[2:])
     query = parse_qs(parts.query).get("ref")
-    return query[0] if query else None
+    if query:
+        return Ref(parts.hostname, slug, "ref=", query[0], [])
+    return Ref(parts.hostname, slug, "", None, [])
 
 
 def is_url(run: str) -> bool:
@@ -311,7 +329,7 @@ def release_kinds(form: str, tree: Tree) -> set[str]:
         text = run[0]
         if not names_repository(text):
             continue
-        ref = url_ref(text)
+        ref = parse_ref(text).ref
         option = runs[k - 2][0] if k > 1 else ""
         if ref is None and option in BRANCH_OPTIONS:
             ref = runs[k - 1][0]

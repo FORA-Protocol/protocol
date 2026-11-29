@@ -32,10 +32,10 @@ PRODUCT = "clau" + "de.ai"
 class ReplacedHostsTest(RepoTestCase):
     def prepare(self) -> None:
         """Copy the script, then the files it reports as required and missing."""
-        self.repo.copy_tree(SCRIPT)
+        self.repo.copy_files(SCRIPT, stage=True)
         required = MISSING.findall(self.repo.run_command(["bash", SCRIPT]).stdout)
         self.assertTrue(required, "the script reports no required file")
-        self.repo.copy_tree(*required)
+        self.repo.copy_files(*required, stage=True)
 
     def reported(self) -> tuple[int, list[str]]:
         """Run the docs check; return its exit code and the file:line of each host line."""

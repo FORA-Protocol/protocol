@@ -17,6 +17,7 @@ from __future__ import annotations
 import unittest
 from typing import TYPE_CHECKING
 
+from formats import row
 from ratchet_harness import (
     BASELINE,
     CHANGED,
@@ -31,7 +32,6 @@ from ratchet_harness import (
     entry,
     names_tools,
 )
-from scope import row
 
 if TYPE_CHECKING:
     import subprocess

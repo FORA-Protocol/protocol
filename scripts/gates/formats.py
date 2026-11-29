@@ -205,6 +205,17 @@ def parse_lines(out: str) -> list[Reported]:
     return findings
 
 
+def row(
+    path: str, rule: str, message: str, size: int | None = None, *, line: int | None = None
+) -> str:
+    """Return one row of ratchet.py's `lines` format, described above.
+
+    With no `line`, the finding is about the whole file.
+    """
+    at = "-" if line is None else line
+    return f"{path}\t{at}\t{rule}\t{'-' if size is None else size}\t{message}"
+
+
 # golangci-lint's formatters. `golangci-lint run` reports their findings next to
 # the linters'; the lint gate drops them, because the format gate reports them.
 GOLANGCI_FORMATTERS = frozenset({"gci", "gofmt", "gofumpt", "goimports", "golines", "swaggo"})

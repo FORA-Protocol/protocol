@@ -63,7 +63,8 @@ from __future__ import annotations
 import re
 import sys
 
-from scope import lines, row, sources
+from formats import row
+from scope import lines, sources
 
 NOT_IN_STRING = r"(?<![\"'`])"
 # A comment in the C family: `//`, `///`, `/*` or `/**`, or the start of a line

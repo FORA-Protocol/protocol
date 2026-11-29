@@ -24,7 +24,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scope import REPO_ROOT, lines, row
+from formats import row
+from scope import REPO_ROOT, lines
 from toolfiles import declared
 
 GATES = Path(__file__).parent
@@ -210,12 +211,12 @@ class GateRepo:
 
     def copy(self, *names: str) -> None:
         """Copy more of scripts/gates/ (by name) into the repository, keeping their mode."""
-        self.copy_tree(*(f"scripts/gates/{name}" for name in names), stage=False)
+        self.copy_files(*(f"scripts/gates/{name}" for name in names), stage=False)
 
-    def copy_tree(self, *paths: str, stage: bool = True) -> None:
-        """Copy `paths` of this repository to the same paths here, keeping their mode.
+    def copy_files(self, *paths: str, stage: bool) -> None:
+        """Copy files of the repository under test, by path, to the same paths here.
 
-        The copies are staged unless `stage` is False.
+        Each copy keeps its file mode, and is staged when `stage` is True.
         """
         for path in paths:
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
