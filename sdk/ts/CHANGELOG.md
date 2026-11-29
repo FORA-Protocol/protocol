@@ -19,10 +19,11 @@ API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rul
 
 ### Added
 
-- The types that public signatures name are exported from the entry points that
-  name them: `ParsedSignature` (`./core/sign-request`, `./core/verify-request`
-  and `./core/verify-multisig-request`), `CoveredComponent`
-  (`./core/sign-request`), `Checked` (`./core/verify-request`),
-  `VerifyDirectoryResponseOptions` (`./identity`), `CallErrorInit` and `Request`
-  (`./client`), `FetchBodyReader` (`./resolvers` and `./resolvers/edge`), `AnyZod`
-  (`./core/wire-canon`) and `Obj` (`./licenseterm`).
+- The hand-written types that public signatures name are exported, each from at
+  least one entry point: `ParsedSignature` (`./core/sign-request`,
+  `./core/verify-request` and `./core/verify-multisig-request`), `CoveredComponent`
+  (`./core/sign-request`), `Checked`, `ComponentParam` and `Refusal`
+  (`./core/verify-request`), `VerifyDirectoryResponseOptions` (`./identity`),
+  `CallErrorInit` and `Request` (`./client`), `FetchBodyReader` (`./resolvers` and
+  `./resolvers/edge`), `AnyZod` and `ZodDef` (`./core/wire-canon`) and `Obj`
+  (`./licenseterm`).

@@ -223,8 +223,8 @@ runs the same gates on the same commit.
   name as a deprecated alias that calls the new one. Only a major release removes
   it, and a major release is not compared; list what it breaks under
   `### Breaking` in that SDK's `CHANGELOG.md`. Export every hand-written type a
-  public signature names: the TypeScript gate cannot see one that no entry point
-  exports. [ADR-004](docs/architecture/adr-004-sdk-api-gates.md) records what each
+  public signature names from an entry point: the TypeScript gate fails on one that
+  no entry point exports, because no report would hold its members. [ADR-004](docs/architecture/adr-004-sdk-api-gates.md) records what each
   tool compares. A clone needs the release tags to run these gates
   (`git fetch --tags` from this repository's remote). The TypeScript SDK's API
   reports under

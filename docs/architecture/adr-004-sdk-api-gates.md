@@ -44,7 +44,8 @@ symbols in exactly that way.
      report is committed under `sdk/ts/api`, and API Extractor's own check fails
      when a report is missing or differs from the code;
      `python3 scripts/gates/api_diff.py ts --update` rewrites them. A report that
-     belongs to no entry point fails too.
+     belongs to no entry point fails too, and so does a forgotten export (decision
+     7).
 2. The gate compares the SDK's public API in the tree with the API of the last
    release: the newest final release tag, `vX.Y.Z` as
    `scripts/release/version.py` reads a tag, that is merged into HEAD and is not on
@@ -119,15 +120,18 @@ symbols in exactly that way.
    copies of an exported type were merged into it, which changed no API: their
    entries stop occurring once a release carries the reports, and recording the
    baseline then removes them. Every baseline only shrinks.
-7. A type that a public signature names, and that no entry point exports, is not
-   in any report, because API Extractor leaves such a forgotten export out of the
-   report and the gate turns its messages off. Its members are therefore not
-   compared. The hand-written types of that kind were exported when this gate was
-   added; a new one would pass the gate unseen, and review has to catch it.
-   Including forgotten exports in the reports would also put the generated Zod
-   schema types there, whose text changes with every addition to the proto. Those
-   types, and the rest of the generated code, are held by `buf breaking` and by the
-   generators' drift checks, not by the API gates.
+7. A declaration that an entry point's API names, and that no entry point exports,
+   is in no report: API Extractor leaves such a forgotten export out. Its members
+   would therefore not be compared, so the TypeScript gate fails on each one
+   outside the generated code. `scripts/gates/api-extractor.mjs` finds them in API
+   Extractor's own TypeScript program: from each entry point's exports it follows
+   every type reference, heritage clause and `typeof` query to the declaration the
+   type checker resolves it to, and on from each forgotten one. A declaration that
+   another entry point exports is not forgotten, unlike API Extractor's own
+   ae-forgotten-export message, which reports per entry point. The generated
+   forgotten exports, the Zod schema types, are left out: they and the rest of the
+   generated code are held by `buf breaking` and by the generators' drift checks,
+   not by the API gates.
 
 ## Consequences
 

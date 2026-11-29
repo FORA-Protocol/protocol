@@ -212,6 +212,17 @@ class PythonGateTest(LinkedToolsTestCase):
 
 HASHURL = "sdk/ts/api/hashurl.api.md: [removed]"
 WIRE = 'export const ProtocolVersion = "{v}";\n'
+# A type ./hashurl exports, and four that ./wire's API names and no entry point
+# exports: Middle and the value `limits` directly, Inner and Base through Middle.
+SHARED = "\n/** Exported by ./hashurl. */\nexport interface Shared {\n\tn: number;\n}\n"
+HIDDEN = (
+    'import type { Shared } from "./hashurl.ts";\n\n'
+    "interface Inner {\n\tvalue: number;\n}\n\n"
+    "interface Base {\n\tbase: number;\n}\n\n"
+    "interface Middle extends Base {\n\tinner: Inner;\n\tshared: Shared;\n}\n\n"
+    "/** Names Middle. */\nexport function reveal(m: Middle): Middle {\n\treturn m;\n}\n\n"
+    "const limits = { most: 3 };\n\n/** Names limits. */\nexport type Limits = typeof limits;\n"
+)
 
 
 class TsGateTest(TsTestCase):
@@ -237,6 +248,21 @@ class TsGateTest(TsTestCase):
         self.assertIn(
             "sdk/ts/api/hashurl.api.md: [console-api-report-not-copied] the committed API report",
             self.proc.stdout,
+        )
+
+    def test_a_type_the_api_names_and_no_entry_point_exports_fails(self) -> None:
+        self.tag()
+        hashurl = self.repo.root / "sdk/ts/src/hashurl.ts"
+        self.repo.write("sdk/ts/src/hashurl.ts", hashurl.read_text() + SHARED)
+        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2") + HIDDEN)
+        self.update()
+        self.ratchet("api-extractor", "ts")
+        why = "is named by this entry point's API, and no entry point exports it"
+        self.assert_reported(
+            *(
+                f"sdk/ts/api/wire.api.md: [forgotten-export] {name} (sdk/ts/src/wire.ts) {why}"
+                for name in ("Base", "Inner", "Middle", "limits")
+            )
         )
 
     def test_a_report_no_entry_point_has_fails(self) -> None:

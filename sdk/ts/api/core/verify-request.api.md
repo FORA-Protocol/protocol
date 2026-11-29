@@ -16,6 +16,14 @@ export type Checked<T> = {
     refusal: Refusal;
 };
 
+// @public
+export interface ComponentParam {
+    // (undocumented)
+    key: string;
+    // (undocumented)
+    value: string | true;
+}
+
 // @public (undocumented)
 export function ed25519Verify(pub: Uint8Array<ArrayBuffer>, sig: Uint8Array<ArrayBuffer>, message: Uint8Array<ArrayBuffer>): Promise<boolean>;
 
@@ -47,6 +55,26 @@ export interface ParsedSignature {
 
 // @public
 export function readHeader(headers: Record<string, string | undefined>, name: string): string | undefined;
+
+// @public
+export type Refusal = {
+    kind: "unsigned";
+} | {
+    kind: "malformed";
+} | {
+    kind: "missing_component";
+    component: string;
+} | {
+    kind: "tag";
+} | {
+    kind: "form";
+} | {
+    kind: "not_origin";
+} | {
+    kind: "unsupported_alg";
+} | {
+    kind: "signature";
+};
 
 // @public
 export type RejectReason = "signature" | "replay";

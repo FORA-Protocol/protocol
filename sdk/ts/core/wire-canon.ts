@@ -34,7 +34,7 @@ import { OfferSchema } from "../../../gen/ts/wire/schemas.ts";
 // Zod 4 in `type` ("optional"), where `type` is the array ELEMENT in Zod 3. A
 // refinement is a ZodEffects wrapper in Zod 3 and the same object in Zod 4; a
 // transform is ZodEffects in Zod 3 and a pipe in Zod 4.
-interface ZodDef {
+export interface ZodDef {
 	readonly typeName?: string; // Zod 3 kind
 	readonly type?: AnyZod | string; // Zod 3: array element or branded inner; Zod 4: kind
 	readonly innerType?: AnyZod; // optional/default/nullable, both majors

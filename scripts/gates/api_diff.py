@@ -21,7 +21,8 @@ release cannot be told or a tool cannot run, the script prints why and exits 3
   ts: API Extractor, over every entry point of the published package written by hand
       (api-extractor.mjs): the export map of sdk/ts/package.json, and the entries of
       gen/ts/package.json's map that scope.GENERATED does not list. It checks each
-      entry point's report against the one committed under sdk/ts/api. Within a
+      entry point's report against the one committed under sdk/ts/api, and reports
+      each forgotten export the driver finds outside the generated code. Within a
       major, each line of the committed reports at the last release that the tree's
       reports no longer have is printed too; until a release carries the reports,
       the reports as first committed stand for it. One JSON line per report.
@@ -200,10 +201,26 @@ def removed(base: str, reports: dict[str, dict[str, Any]]) -> list[dict[str, Any
     return rows
 
 
+def forgotten(row: dict[str, Any]) -> list[dict[str, str]]:
+    """Return a message for each forgotten export of an entry point that is not generated."""
+    return [
+        {
+            "id": "forgotten-export",
+            "text": f"{f['name']} ({f['source']}) is named by this entry point's API, and no "
+            "entry point exports it",
+        }
+        for f in row["forgotten"]
+        if generated_by(f["source"]) is None
+    ]
+
+
 def ts(tag: str) -> tuple[str, int]:
     with tempfile.TemporaryDirectory() as tmp:
         reports = {f"{REPORTS}/{row['report']}": row for row in extracted("check", Path(tmp))}
-    rows = [{"report": path, "messages": row["messages"]} for path, row in reports.items()]
+    rows = [
+        {"report": path, "messages": row["messages"] + forgotten(row)}
+        for path, row in reports.items()
+    ]
     orphaned = {"id": "orphaned-report", "text": "no entry point has this report"}
     rows += [
         {"report": p, "messages": [orphaned]} for p in sorted(committed_reports() - reports.keys())
