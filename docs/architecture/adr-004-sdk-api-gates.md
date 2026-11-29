@@ -21,14 +21,16 @@ symbols in exactly that way.
    `scripts/gates/api_diff.py` runs the tool. Each tool is pinned to an exact
    version, at least two weeks old when it was pinned, and installed by the gates'
    installers:
-   - Go: `gorelease` (`golang.org/x/exp/cmd/gorelease`), over every package of the
-     module (`github.com/FORA-Protocol/protocol`) but the internal and `main`
-     ones, which gorelease leaves out itself. `golang.org/x/exp` has no releases,
-     so the pin is a pseudo-version, one commit of that module
-     (`scripts/gates/go-tools.sh`). gorelease downloads the last release from the
-     module proxy, so the Go gate needs the network. It runs on a copy of the files
-     git tracks or would add, because the zip it builds of the module may hold at
-     most 500 MB, and the installed `node_modules` are above that.
+   - Go: `golang.org/x/exp/apidiff`, called as a library by `scripts/gates/goapi`
+     on the packages `golang.org/x/tools/go/packages` loads, over every package of
+     the module (`github.com/FORA-Protocol/protocol`) but the internal, `main` and
+     generated ones. A generated package is a directory whose Go files `GENERATED`
+     in `scripts/gates/scope.py` all lists, on either side; its wire is held by
+     `buf breaking`, so the method a new RPC adds to a generated Connect interface
+     passes. `golang.org/x/exp` has no releases, so its pin is a pseudo-version, one
+     commit of that module; the module's `go.mod` pins it and `golang.org/x/tools`.
+     The last release is written out of git (`git archive`) and loaded beside the
+     tree; no release is downloaded.
    - Python: `griffe check`, over the `fora_sdk` package under `sdk/python`,
      pinned in the `gates` dependency group of `sdk/python/pyproject.toml` and
      locked in `sdk/python/uv.lock` (`scripts/gates/python-tools.sh`). griffe
@@ -56,10 +58,10 @@ symbols in exactly that way.
    checkouts fetch the whole history with its tags.
 3. Within a major version, an incompatible change that the SDK's tool reports
    fails, and a compatible addition passes. What each tool compares:
-   - gorelease reports what apidiff classifies as incompatible: a removed or
-     renamed package or object, a changed signature or type, a method added to an
-     interface, a changed constant value. It also refuses a release it cannot
-     accept, such as a module that depends on a higher version of itself.
+   - apidiff reports as incompatible a removed object (a rename reads as one), a
+     changed signature or type, a method added to an interface, and a changed
+     constant value; `goapi` adds a package the release has and the tree does not.
+     A `main` package is not compared, so removing a command passes.
    - griffe reports a removed object, an object that now points to a different
      kind of object, a removed base class, a moved, removed or newly required
      parameter, a parameter added as required, and a changed parameter kind or
@@ -88,22 +90,24 @@ symbols in exactly that way.
    `warnings.warn(..., DeprecationWarning, stacklevel=2)` call and a note in the
    docstring; TypeScript: an `@deprecated` tag in its JSDoc). The tool then reports
    no change to the old name, so a deprecation needs no exception in the gate.
-4. A major release is not compared, as gorelease compares a Go module of a new
-   major version with no earlier version. A change goes into a major release when
+4. A major release is not compared, as Go treats a module of a new major version
+   as a new module, with no earlier version. A change goes into a major release when
    the major of the version in the SDK's release manifest is above the major of the
    last release. The manifests are the ones the release tooling holds to the tag
    (`scripts/release/check-versions.py`, `RELEASING.md`): the repository's
    `package.json` for the Go module, which has no manifest of its own,
-   `sdk/python/pyproject.toml` and `sdk/ts/package.json`. For Go, gorelease then
-   checks that the module path ends with the major's suffix (`/v2`), and refuses
-   the release otherwise. A release-preparation change raises the version, so
+   `sdk/python/pyproject.toml` and `sdk/ts/package.json`. For Go, `goapi` checks
+   the manifest's version against the module path on every run, as the go command
+   reads a module's major (`golang.org/x/mod/module.CheckPathMajor`): v2 and above
+   need the major's suffix (`/v2`), and v0 and v1 none. A release-preparation change raises the version, so
    every change merged after it, until the tag, goes into that release. The
    changelog of the SDK (`sdk/<sdk>/CHANGELOG.md`) lists what a major release
    breaks, for its reviewers; the gate does not read it.
 5. Within a major version one change is allowed: a new value, with the same
    major and not empty, of a protocol or manifest version constant
-   (`ProtocolVersion` and `WellKnownManifestVersion` in the Go and TypeScript
-   SDKs). Their value is the version of the protocol, and of the manifest layout,
+   (`ProtocolVersion` and `WellKnownManifestVersion`: in Go, the re-exports in
+   `sdk/go/helpers` of the generated package's constants, which are not compared;
+   in TypeScript, `sdk/ts/src/wire.ts`). Their value is the version of the protocol, and of the manifest layout,
    that the SDK implements, which a minor release moves within its major; a party
    reads the value instead of depending on an old one, and a manifest reader gates
    only on the major. Any other change to them, a new major included, fails like
@@ -135,9 +139,10 @@ symbols in exactly that way.
   one.
 - A Go major release above 1 also changes the module path (`/v2`), as Go modules
   require. Changing `go.mod` and the module's imports of its own packages is the
-  release's work; gorelease refuses the release until it is done.
-- A clone without the release tags cannot run the API gates, and the Go gate
-  cannot run without the module proxy. `git fetch --tags` from the repository's
-  remote fixes the first.
+  release's work; the Go gate fails until it is done.
+- A clone without the release tags cannot run the API gates; `git fetch --tags`
+  from the repository's remote fixes that. The Go gate builds the release's
+  packages, so the go command fetches their dependencies when the module cache
+  lacks them.
 - After a release, the comparison moves to the new tag on its own; nothing in the
   repository is updated.

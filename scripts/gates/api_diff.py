@@ -7,13 +7,13 @@ release is and the one change allowed within a major are api_rules.py's. When th
 release cannot be told or a tool cannot run, the script prints why and exits 3
 (REFUSED), a code no API gate's Format counts as a run.
 
-  go: gorelease, over every package of the module but the internal and main ones,
-      run on a copy of the files git tracks or would add (gorelease zips the module,
-      at most 500 MB, and the installed node_modules are above that). Within a major
-      it runs with -base set to the last release, which it downloads from the module
-      proxy, and reports each incompatible change. For a major release it runs with
-      -version set to the manifest's version instead: it then compares nothing, and
-      refuses a module path without that major's suffix.
+  go: scripts/gates/goapi, which calls golang.org/x/exp/apidiff on the module's
+      packages and prints each incompatible change as a JSON line. Within a major
+      it compares the tree with the last release, which git archive writes into a
+      temporary directory; the internal and main packages and the generated ones
+      (scope.GENERATED, on either side) are not compared. It also checks the
+      manifest's version against the module path's major, so a major release needs
+      the /vN path, and compares nothing else.
   python: griffe check, over fora_sdk under sdk/python, against the last release,
       which griffe checks out itself. Its breakages, written on stderr beside its
       log, are printed on stdout, and its exit code, 1 when it reports one, is this
@@ -33,9 +33,10 @@ Usage:  api_diff.py go|python|ts
 from __future__ import annotations
 
 import json
+import posixpath
 import re
-import shutil
 import sys
+import tarfile
 import tempfile
 from collections import Counter
 from pathlib import Path
@@ -60,20 +61,36 @@ TS_MODULES = "sdk/ts/node_modules"
 
 
 def go(tag: str) -> tuple[str, int]:
-    """Return gorelease's report and its exit code, 1 when the release is not valid."""
-    files = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]).stdout
+    """Return goapi's rows and its exit code, 1 when it printed one."""
     with tempfile.TemporaryDirectory() as tmp:
-        for rel in filter(None, files.split("\0")):
-            source = REPO_ROOT / rel
-            if source.is_file():
-                (Path(tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source, Path(tmp) / rel)
-        flags = [f"-base={tag}"]
-        if major_release("go", tag):
-            flags = ["-base=none", f"-version=v{manifest_version('go')}"]
-        proc = run(["gorelease", *flags], Path(tmp), ok=(0, 1))
+        command = str(Path(tmp) / "goapi")
+        run(["go", "build", "-o", command, "./scripts/gates/goapi"])
+        argv = [command, "-version", manifest_version("go")]
+        files = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+        paths = files.stdout.split("\0")
+        if not major_release("go", tag):
+            release = Path(tmp) / "release"
+            archive = Path(tmp) / "release.tar"
+            run(["git", "archive", "--format=tar", "-o", str(archive), tag])
+            with tarfile.open(archive) as tar:
+                paths += tar.getnames()
+                tar.extractall(release, filter="data")
+            argv += ["-base", str(release)]
+        for directory in sorted(generated_packages(paths)):
+            argv += ["-skip", directory]
+        proc = run(argv, ok=(0, 1))
     sys.stderr.write(proc.stderr)
     return proc.stdout, proc.returncode
+
+
+def generated_packages(paths: list[str]) -> set[str]:
+    """Return the directories of `paths` whose Go files, tests aside, are all generated."""
+    generated: dict[str, bool] = {}
+    for path in paths:
+        if path.endswith(".go") and not path.endswith("_test.go"):
+            directory = posixpath.dirname(path) or "."
+            generated[directory] = generated.get(directory, True) and bool(generated_by(path))
+    return {directory for directory, all_generated in generated.items() if all_generated}
 
 
 def python(tag: str) -> tuple[str, int]:

@@ -5,10 +5,9 @@ release manifest to tell a major release. An ApiTestCase's repository holds the
 manifests at the paths the release tooling uses, written here literally, and the
 release tag a test makes. Each test runs the real tool of its SDK.
 
-For Go, gorelease downloads the release from a module proxy. The repository's
-module, example.com/gatetest, is served by a file proxy that `serve_release` writes
-from the tagged tree, and the go command runs with a module cache of its own, so a
-test needs no network and leaves the developer's cache alone.
+For Go, the repository is this module: its go.mod and go.sum and the goapi command
+are copied in, so the gate builds goapi with the pinned libraries, from the module
+cache that building it in the tree fills.
 """
 
 from __future__ import annotations
@@ -17,21 +16,18 @@ import json
 import os
 import shutil
 import tempfile
-import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ratchet_harness import GATES, RatchetRepo, RepoTestCase
+from toolfiles import declared
 
 if TYPE_CHECKING:
     import subprocess
 
-MODULE = "example.com/gatetest"
 TESTDATA_API = GATES / "testdata" / "api"
-
-
-def no_findings() -> str:
-    return '{\n  "findings": []\n}\n'
+# The Go API gate's command, which a GoTestCase's repository builds as the tree does.
+GOAPI = ("scripts/gates/goapi/main.go", "scripts/gates/goapi/packages.go")
 
 
 class ApiTestCase(RepoTestCase):
@@ -47,13 +43,16 @@ class ApiTestCase(RepoTestCase):
         shutil.copy(GATES.parent / "release" / "version.py", release / "version.py")
         self.manifests("1.2.1")
 
-    def manifests(self, version: str) -> None:
-        """Write each SDK's release manifest at `version`: Go's is the root package.json."""
-        self.repo.write("package.json", json.dumps({"version": version}) + "\n")
-        self.repo.write("sdk/python/pyproject.toml", f'[project]\nversion = "{version}"\n')
+    def manifests(self, version: str = "1.2.1", **sdks: str) -> None:
+        """Write each SDK's release manifest at `version`, or at the version `sdks` names
+        for it (go=, python=, ts=). Go's is the root package.json."""
+        versions = {"go": version, "python": version, "ts": version, **sdks}
+        self.repo.write("package.json", json.dumps({"version": versions["go"]}) + "\n")
+        pyproject = f'[project]\nversion = "{versions["python"]}"\n'
+        self.repo.write("sdk/python/pyproject.toml", pyproject)
         ts = self.repo.root / "sdk/ts/package.json"
         manifest = json.loads(ts.read_text()) if ts.exists() else {"name": "sdk", "exports": {}}
-        self.repo.write("sdk/ts/package.json", json.dumps({**manifest, "version": version}))
+        self.repo.write("sdk/ts/package.json", json.dumps({**manifest, "version": versions["ts"]}))
 
     def tag(self, name: str = "v1.2.1") -> None:
         """Commit the tree and tag it `name`."""
@@ -90,53 +89,36 @@ class ApiTestCase(RepoTestCase):
 
 
 class GoTestCase(ApiTestCase):
-    """An ApiTestCase with a Go module, run through gate-api-go.sh against a file proxy."""
+    """An ApiTestCase with this module's go.mod and goapi, run through gate-api-go.sh.
+
+    The repository is a copy of this module's go.mod, go.sum and the goapi command,
+    so the gate builds the command with the pinned libraries from the module cache,
+    as it does in the tree, and the planted packages are packages of this module.
+    """
 
     def setUp(self) -> None:
         super().setUp()
         self.repo.copy("gate-api-go.sh", "go-tools.sh", "tool-helper.sh")
-        self.repo.write("scripts/gates/baselines/api-go.json", no_findings())
-        self.repo.write("go.mod", f"module {MODULE}\n\ngo 1.26\n")
-        self.proxy = self.repo.root.parent / "proxy"
-        self.cache = self.repo.root.parent / "modcache"
-        self.addCleanup(self.clean_cache)
+        (baseline,) = declared((GATES / "gate-api-go.sh").read_text()).baselines
+        self.repo.baseline = self.repo.root / baseline
+        self.repo.write_entries([])
+        root = GATES.parent.parent
+        for name in ("go.mod", "go.sum", *GOAPI):
+            self.repo.write(name, (root / name).read_text())
 
-    def clean_cache(self) -> None:
-        """Make the test's module cache, which the go command writes read-only, removable."""
-        for directory, _, _ in os.walk(self.cache):
-            Path(directory).chmod(0o755)
-
-    def serve_release(self, version: str, module: str = MODULE) -> None:
-        """Serve the Go files of the tree as `module` at `version` from the file proxy."""
-        versions = self.proxy / module / "@v"
-        versions.mkdir(parents=True, exist_ok=True)
-        files = [p for p in self.repo.root.rglob("*") if p.suffix == ".go" or p.name == "go.mod"]
-        with zipfile.ZipFile(versions / f"{version}.zip", "w") as archive:
-            for path in files:
-                rel = path.relative_to(self.repo.root).as_posix()
-                archive.write(path, f"{module}@{version}/{rel}")
-        (versions / f"{version}.mod").write_text((self.repo.root / "go.mod").read_text())
-        info = {"Version": version, "Time": "2026-01-01T00:00:00Z"}
-        (versions / f"{version}.info").write_text(json.dumps(info))
-        listed = versions / "list"
-        known = listed.read_text().split() if listed.exists() else []
-        listed.write_text("".join(f"{v}\n" for v in sorted({*known, version})))
+    def move_module(self, suffix: str) -> None:
+        """Append `suffix` to the module path, with the go command's own edit."""
+        module = json.loads(self.repo.run_command(["go", "mod", "edit", "-json"]).stdout)
+        moved = module["Module"]["Path"] + suffix
+        self.assertEqual(
+            self.repo.run_command(["go", "mod", "edit", "-module", moved]).returncode, 0
+        )
 
     def gate(self, *, commit: bool = True) -> subprocess.CompletedProcess[str]:
-        """Commit the change unless `commit` is False, and run gate-api-go.sh.
-
-        The go command reads the file proxy only.
-        """
+        """Commit the change unless `commit` is False, and run gate-api-go.sh."""
         if commit:
             self.repo.commit("the change")
-        env = {
-            "GOPROXY": f"file://{self.proxy}",
-            "GOSUMDB": "off",
-            "GOMODCACHE": str(self.cache),
-            "GOFLAGS": "-mod=mod",
-            "GOWORK": "off",
-        }
-        self.proc = self.repo.run_command(["scripts/gates/gate-api-go.sh"], env)
+        self.proc = self.repo.gate("api-go")
         return self.proc
 
 

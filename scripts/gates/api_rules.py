@@ -9,8 +9,8 @@ nothing can be compared, so the gate fails and says how to fetch the tags.
 
 A major release is not compared. When the major of the version in an SDK's release
 manifest is above the major of the last release, the change goes into a release that
-may break anything, and the gate compares nothing, as gorelease compares a Go module
-of a new major version with no earlier version. The manifests are the ones the
+may break anything, and the gate compares nothing, as Go treats a module of a new
+major version as a new module, with no earlier version. The manifests are the ones the
 release tooling holds to the tag (scripts/release/check-versions.py): the repository's
 package.json for the Go module, which has no manifest of its own,
 sdk/python/pyproject.toml and sdk/ts/package.json.
@@ -48,7 +48,9 @@ MANIFESTS = {
 
 # The protocol and manifest version constants, by SDK, spelled as each gate prints
 # them (a Go package by its directory in the module): in Go
-# sdk/go/helpers/constants.go, in TypeScript sdk/ts/src/wire.ts.
+# sdk/go/helpers/constants.go, which re-exports the constants of the generated
+# gen/go/fora/v1, a package the Go gate does not compare; in TypeScript
+# sdk/ts/src/wire.ts.
 # ProtocolVersion is the version of the protocol the SDK speaks, stamped on every
 # message's `ver`, and WellKnownManifestVersion is the version of the
 # /.well-known/fora.json layout, whose MAJOR a manifest reader gates on (fora.proto,

@@ -218,7 +218,7 @@ runs the same gates on the same commit.
 - Within a major version an SDK's public API only grows. The API gates
   (`scripts/gates/gate-api-*.sh`) compare it with the last release, the newest
   `vX.Y.Z` tag merged into HEAD, and fail on what each SDK's tool reports as
-  incompatible: gorelease for the Go module, griffe for the Python SDK, and the
+  incompatible: apidiff for the Go module, griffe for the Python SDK, and the
   committed API reports for the TypeScript SDK. To rename a symbol, keep the old
   name as a deprecated alias that calls the new one. Only a major release removes
   it, and a major release is not compared; list what it breaks under
@@ -226,8 +226,8 @@ runs the same gates on the same commit.
   public signature names: the TypeScript gate cannot see one that no entry point
   exports. [ADR-004](docs/architecture/adr-004-sdk-api-gates.md) records what each
   tool compares. A clone needs the release tags to run these gates
-  (`git fetch --tags` from this repository's remote), and the Go gate reads the
-  release from the module proxy. The TypeScript SDK's API reports under
+  (`git fetch --tags` from this repository's remote). The TypeScript SDK's API
+  reports under
   `sdk/ts/api` are committed; after a change to its API,
   `python3 scripts/gates/api_diff.py ts --update` rewrites them.
 

@@ -1,11 +1,12 @@
 """The readers of the SDK API gates' output, one Format per gate, as formats.py has for the rest.
 
 An API gate's command is scripts/gates/api_diff.py, which prints what the SDK's tool
-reports. Each finding is one incompatible change, or one reason the tool refused the
-tree. A finding has no line: it is about a symbol or a report, and an edit elsewhere
-in a file must not change it. Each Format's `keep` is api_rules.kept, which drops a
-version constant's new value within its major; the readers decide nothing. ratchet.py
-reads API_FORMATS by the name a gate passes as --format.
+reports. Each finding is one incompatible change, or, for Go, a module path that does
+not fit the release's major. A finding has no line: it is about a symbol or a report,
+and an edit elsewhere in a file must not change it. Each Format's `keep` is
+api_rules.kept, which drops a version constant's new value within its major; the
+readers decide nothing. ratchet.py reads API_FORMATS by the name a gate passes as
+--format.
 
 The module needs only the Python standard library.
 """
@@ -14,90 +15,32 @@ from __future__ import annotations
 
 import json
 import re
-from functools import cache
 
 from api_rules import kept
 from formats import Format, Reported
-from scope import run
-
-# apidiff's words for a constant whose value changed.
-VALUE_CHANGED = re.compile(r"^(?P<object>\S+): value changed from (?P<old>.+) to (?P<new>.+)$")
-# A reason gorelease gives for a release it cannot suggest or accept that the
-# per-package changes already report, or that is only about its suggestion: it
-# compared against an older release than the newest it knows of.
-REPORTED_REASONS = (
-    "Incompatible changes were detected.",
-    "There are incompatible changes.",
-    "Can only suggest a release version when compared against the most recent version",
-)
 
 
-@cache
-def go_module() -> str:
-    """Return the module path of the tree's go.mod, as the go command reads it."""
-    return run(["go", "list", "-m"]).stdout.strip()
+def parse_goapi(out: str) -> list[Reported]:
+    """Read scripts/gates/goapi's output: one JSON object per finding.
 
-
-def package_directory(import_path: str) -> str:
-    """Return the directory of the package `import_path` within the tree's module."""
-    return import_path.removeprefix(go_module()).removeprefix("/") or "."
-
-
-def _summary(lines: list[str]) -> list[Reported]:
-    """Return a finding for the reason gorelease gives under its summary, if it gives one."""
-    for i, line in enumerate(lines):
-        if line == "Cannot suggest a release version." or line.endswith(
-            "is not a valid semantic version for this release."
-        ):
-            reason = " ".join(lines[i + 1 :]).strip()
-            if not reason.startswith(REPORTED_REASONS):
-                return [Reported("go.mod", "release", f"{line} {reason}")]
-    return []
-
-
-def parse_gorelease(out: str) -> list[Reported]:
-    """Read gorelease's report: a `# PACKAGE` section per package, then `# summary`.
-
-    Each line under a package's `## incompatible changes` is a finding about that
-    package, named by its directory in the module; so is each line under its
-    `## errors in ... version:`. Each line under `# diagnostics` is a finding about
-    go.mod, and so is the reason the summary gives for refusing the release, unless
-    the per-package findings already report it.
+    A row names the package directory, or go.mod for the module path, the kind of
+    finding, and apidiff's message; a changed string constant also carries its
+    symbol and both values, which `keep` reads.
     """
-    findings: list[Reported] = []
-    package, section, summary = "", "", []
-    for line in out.splitlines():
-        if line.startswith("# "):
-            package, section = line[2:], ""
-        elif line.startswith("## "):
-            section = line[3:]
-        elif not line.strip():
-            continue
-        elif package == "summary":
-            summary.append(line)
-        elif package == "diagnostics":
-            findings.append(Reported("go.mod", "diagnostic", line))
-        elif section == "incompatible changes" or section.startswith("errors in"):
-            findings.append(_change(package, section, line))
-        elif section != "compatible changes":
-            raise ValueError(f"not a line of gorelease's report: {line!r}")
-    return findings + _summary(summary)
-
-
-def _change(package: str, section: str, line: str) -> Reported:
-    """Return the finding of one line of a package's section of gorelease's report."""
-    directory = package_directory(package)
-    rule = "incompatible" if section == "incompatible changes" else "error"
-    if m := VALUE_CHANGED.match(line):
-        symbol = f"{directory}.{m['object']}"
-        return Reported(
-            directory,
-            rule,
-            f"{symbol}: {line.split(': ', 1)[1]}",
-            symbol=symbol,
-            values=(_literal(m["old"]), _literal(m["new"])),
+    findings = []
+    for line in filter(str.strip, out.splitlines()):
+        row = json.loads(line)
+        values = row.get("values")
+        findings.append(
+            Reported(
+                row["path"],
+                row["rule"],
+                f"{row['path']}: {row['message']}",
+                symbol=row.get("symbol"),
+                values=None if values is None else (values[0], values[1]),
+            )
         )
-    return Reported(directory, rule, f"{directory}: {line}")
+    return findings
 
 
 def _literal(value: str) -> str:
@@ -181,9 +124,9 @@ def _removed(report: str, line: str, added: dict[str, str]) -> Reported:
 
 
 API_FORMATS: dict[str, Format] = {
-    # api_diff.py exits 0 when gorelease accepts the release, and 1 when it does not.
-    "gorelease": Format(
-        parse_gorelease,
+    # api_diff.py exits 0 when goapi printed nothing, and 1 when it printed a finding.
+    "goapi": Format(
+        parse_goapi,
         ran=frozenset({0}),
         found=frozenset({1}),
         keep=lambda r: kept("go", r),
