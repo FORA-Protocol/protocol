@@ -31,7 +31,7 @@ import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { signInbound } from "../core/sign.ts";
 import { POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
-import { cases, expectedOutcome, outcomeOf, ownResultApplies } from "./corpus-harness.ts";
+import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./corpus-harness.ts";
 import { b64urlToBytes, importSigningKey } from "./wba-fixtures.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
@@ -58,7 +58,7 @@ async function vectorKeyPair(v: PopVector): Promise<CryptoKeyPair> {
 }
 
 // The pop rows Go produced through SignAgentBinding unaltered, which signInbound reproduces.
-const RESIGNED = new Set(["valid", "valid_no_nonce", "expired"]);
+const RESIGNED = ["valid", "valid_no_nonce", "expired"];
 
 async function importEd25519PublicKey(raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
 	return crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, false, ["verify"]);
@@ -133,7 +133,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 	// RE-SIGN: signInbound, given the vector's seed, directory, nonce and window,
 	// reproduces the Go signer's Signature-Agent, Signature-Input and Signature byte for
 	// byte, for the RESIGNED rows.
-	for (const { pointer, row: v } of cases("pop", vectors).filter((c) => RESIGNED.has(c.row.name))) {
+	for (const { pointer, row: v } of namedCases("pop", vectors, RESIGNED)) {
 		it(`[re-sign] ${pointer}: signInbound reproduces the Go proof`, async () => {
 			const created = Number(/;created=(\d+)/.exec(v.signature_input)?.[1]);
 			const expires = Number(/;expires=(\d+)/.exec(v.signature_input)?.[1]);
@@ -150,7 +150,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 		});
 	}
 
-	for (const { pointer, row: v } of cases("pop", vectors).filter((c) => c.row.name === "member_not_https_origin")) {
+	for (const { pointer, row: v } of namedCases("pop", vectors, ["member_not_https_origin"])) {
 		it(`[re-sign] ${pointer}: signInbound refuses a directory that is not an https origin`, async () => {
 			const keyPair = await vectorKeyPair(v);
 			await expect(signInbound(keyPair, v.url, { signatureAgent: v.agent_directory })).rejects.toMatchObject({

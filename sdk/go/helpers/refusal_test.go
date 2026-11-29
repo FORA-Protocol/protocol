@@ -31,7 +31,7 @@ var signedURLSentinels = map[helpers.URLFailure]error{
 func refusedSignedURLRows(t *testing.T) []corpusrow.SignedURL {
 	t.Helper()
 	var refused []corpusrow.SignedURL
-	for _, r := range readCorpusRows[corpusrow.SignedURL](t, "signedurl-vectors.json") {
+	for _, r := range readCorpusRows[corpusrow.SignedURL](t, corpusrow.SignedURLFile) {
 		if _, ok := vectorio.Refusal(r.Outcome); ok {
 			refused = append(refused, r)
 		}
@@ -94,7 +94,7 @@ func TestRefusalError_SignedURLRowsKeepTheirSentinel(t *testing.T) {
 		reason, _ := vectorio.Refusal(row.Outcome)
 		token := helpers.URLFailure(reason)
 		seen[token] = true
-		t.Run(vectorio.Pointer("signedurl", row.Name), func(t *testing.T) { assertSignedURLRefusal(t, row, token) })
+		t.Run(corpusrow.SignedURLPointer(row.Name), func(t *testing.T) { assertSignedURLRefusal(t, row, token) })
 	}
 	for _, token := range urlFailureTokens(t) {
 		if !seen[token] {

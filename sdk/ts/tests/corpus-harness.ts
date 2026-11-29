@@ -69,6 +69,21 @@ export function cases<R extends Record<string, unknown>>(
 	});
 }
 
+/** The cases of the rows of `corpus` named `names`, in that order. A name with no row
+ * throws, so a test of a renamed or removed row fails instead of not being defined. */
+export function namedCases<R extends Record<string, unknown>>(
+	corpus: CorpusId,
+	rows: readonly R[],
+	names: readonly string[],
+): { pointer: string; row: R }[] {
+	const byPointer = new Map(cases(corpus, rows).map((c) => [c.pointer, c]));
+	return names.map((name) => {
+		const found = byPointer.get(`${corpus}#${name}`);
+		if (found === undefined) throw new Error(`${corpus}#${name} is not a row of the corpus`);
+		return found;
+	});
+}
+
 /** The outcome a replay asserts for the row at `pointer`: the outcome the expected-failure
  * `entries` record for it, or else the row's own. So a listed row fails when it starts
  * passing and when it fails differently. `entries` defaults to this port's file. */

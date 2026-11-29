@@ -1,7 +1,25 @@
 // Package corpusrow declares the rows of signedurl-vectors.json and pop-vectors.json,
 // which the emitters in package helpers and the replays in package helpers_test both
-// read. It imports nothing from the SDK, so both packages can import it.
+// read, and names each of the two corpora once: its file and the registry id its row
+// pointers carry. It imports nothing from the SDK, so both packages can import it.
 package corpusrow
+
+import "github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+
+// The two corpora: each file under sdk/go/helpers/testdata and its registry id in
+// sdk/parity/corpora.json.
+const (
+	SignedURLFile = "signedurl-vectors.json"
+	PopFile       = "pop-vectors.json"
+	signedURLID   = "signedurl"
+	popID         = "pop"
+)
+
+// SignedURLPointer names the row of signedurl-vectors.json whose name is name.
+func SignedURLPointer(name string) string { return vectorio.Pointer(signedURLID, name) }
+
+// PopPointer names the row of pop-vectors.json whose name is name.
+func PopPointer(name string) string { return vectorio.Pointer(popID, name) }
 
 // SignedURL is a row of signedurl-vectors.json. The SIGN-parity fields (SignerSeedHex,
 // SourceURL, AgentID, ExpUnix) let a TS/python port re-sign the exact SOURCE under the

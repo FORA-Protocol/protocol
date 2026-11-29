@@ -24,13 +24,11 @@ import (
 // header bytes exactly (Ed25519 is deterministic). Python replays the same file
 // against its own signer, which is what makes the three faces one contract.
 
-const popVectorsFile = "pop-vectors.json"
-
 type popVector = corpusrow.Pop
 
 func loadPopVectors(t *testing.T) []popVector {
 	t.Helper()
-	return readCorpusRows[popVector](t, popVectorsFile)
+	return readCorpusRows[popVector](t, corpusrow.PopFile)
 }
 
 // readCorpusRows returns the rows of the corpus file testdata/<file>, a bare JSON array

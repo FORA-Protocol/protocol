@@ -391,7 +391,7 @@ func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 	}
 	v.Outcome, v.ExpectedAcceptSignature = popOracle(t, v)
 	if (v.Outcome == vectorio.Accepted) != sp.valid {
-		t.Fatalf("%s: the oracle answered %q, want valid=%v", vectorio.Pointer("pop", sp.name), v.Outcome, sp.valid)
+		t.Fatalf("%s: the oracle answered %q, want valid=%v", corpusrow.PopPointer(sp.name), v.Outcome, sp.valid)
 	}
 	return v
 }
@@ -416,7 +416,7 @@ func popOracle(t *testing.T, v popVector) (string, string) {
 	}
 	var perr *PoPError
 	if !errors.As(err, &perr) {
-		t.Fatalf("%s: not a PoPError: %v", vectorio.Pointer("pop", v.Name), err)
+		t.Fatalf("%s: not a PoPError: %v", corpusrow.PopPointer(v.Name), err)
 	}
 	return vectorio.Outcome(err, ReasonOf(err)), perr.AcceptSignature
 }
@@ -1841,7 +1841,7 @@ func signedURLOutcome(t *testing.T, v signedURLVector) string {
 	t.Helper()
 	pubBytes, err := base64.RawURLEncoding.DecodeString(v.PubB64URL)
 	if err != nil {
-		t.Fatalf("%s: decode pub: %v", vectorio.Pointer("signedurl", v.Name), err)
+		t.Fatalf("%s: decode pub: %v", corpusrow.SignedURLPointer(v.Name), err)
 	}
 	_, err = VerifyURLEd25519(v.SignedURL, ed25519.PublicKey(pubBytes), time.Unix(v.NowUnix, 0))
 	return vectorio.Outcome(err, ReasonOf(err))
@@ -1881,8 +1881,8 @@ func TestGenerateVectors(t *testing.T) {
 	offerVerifyVectors := buildOfferVerifyVectors(t)
 	wireCanonicalVectors := buildWireCanonicalVectors(t)
 
-	signedURLPath := filepath.Join("testdata", "signedurl-vectors.json")
-	popPath := filepath.Join("testdata", "pop-vectors.json")
+	signedURLPath := filepath.Join("testdata", corpusrow.SignedURLFile)
+	popPath := filepath.Join("testdata", corpusrow.PopFile)
 	signRequestPath := filepath.Join("testdata", "sign-request-vectors.json")
 	verifyNegPath := filepath.Join("testdata", "verify-request-neg-vectors.json")
 	verifyAcceptPath := filepath.Join("testdata", "verify-request-accept-vectors.json")
