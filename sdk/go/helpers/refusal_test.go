@@ -3,20 +3,21 @@ package helpers_test
 import (
 	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // signedURLSentinels maps each URLFailure to the sentinel its refusal wraps: what
-// errors.Is matched before the token existed. Every token here must have a refused
-// row in signedurl-vectors.json, which all three SDKs replay.
+// errors.Is matched before the token existed.
 var signedURLSentinels = map[helpers.URLFailure]error{
 	helpers.URLMissingSignature:     helpers.ErrURLMissingSignature,
 	helpers.URLMissingExpiry:        helpers.ErrURLMissingExpiry,
@@ -26,28 +27,11 @@ var signedURLSentinels = map[helpers.URLFailure]error{
 	helpers.URLExpired:              helpers.ErrURLExpired,
 }
 
-// signedURLRow is the part of a signedurl-vectors.json row the verify face reads.
-type signedURLRow struct {
-	Name      string `json:"name"`
-	PubB64URL string `json:"pub_b64url"`
-	SignedURL string `json:"signed_url"`
-	NowUnix   int64  `json:"now_unix"`
-	Outcome   string `json:"outcome"`
-}
-
 // refusedSignedURLRows returns the corpus rows VerifyURLEd25519 refuses.
-func refusedSignedURLRows(t *testing.T) []signedURLRow {
+func refusedSignedURLRows(t *testing.T) []corpusrow.SignedURL {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "signedurl-vectors.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rows []signedURLRow
-	if err := json.Unmarshal(raw, &rows); err != nil {
-		t.Fatal(err)
-	}
-	var refused []signedURLRow
-	for _, r := range rows {
+	var refused []corpusrow.SignedURL
+	for _, r := range readCorpusRows[corpusrow.SignedURL](t, "signedurl-vectors.json") {
 		if _, ok := vectorio.Refusal(r.Outcome); ok {
 			refused = append(refused, r)
 		}
@@ -55,10 +39,55 @@ func refusedSignedURLRows(t *testing.T) []signedURLRow {
 	return refused
 }
 
+// urlFailureTokens returns the value of every URLFailure constant signedurl.go
+// declares, read from its source, so a constant added there is checked below without
+// being listed by hand.
+func urlFailureTokens(t *testing.T) []helpers.URLFailure {
+	t.Helper()
+	f, err := parser.ParseFile(token.NewFileSet(), "signedurl.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tokens []helpers.URLFailure
+	ast.Inspect(f, func(n ast.Node) bool {
+		spec, ok := n.(*ast.ValueSpec)
+		if !ok {
+			return true
+		}
+		if typ, ok := spec.Type.(*ast.Ident); ok && typ.Name == "URLFailure" {
+			tokens = append(tokens, urlFailureValues(t, spec)...)
+		}
+		return false
+	})
+	if len(tokens) == 0 {
+		t.Fatal("signedurl.go declares no URLFailure constant")
+	}
+	return tokens
+}
+
+// urlFailureValues returns the URLFailure values the string literals of spec assign.
+func urlFailureValues(t *testing.T, spec *ast.ValueSpec) []helpers.URLFailure {
+	t.Helper()
+	values := make([]helpers.URLFailure, 0, len(spec.Values))
+	for _, v := range spec.Values {
+		lit, ok := v.(*ast.BasicLit)
+		if !ok {
+			t.Fatalf("a URLFailure constant is not a string literal: %T", v)
+		}
+		value, err := strconv.Unquote(lit.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		values = append(values, helpers.URLFailure(value))
+	}
+	return values
+}
+
 // TestRefusalError_SignedURLRowsKeepTheirSentinel verifies each refused signedurl
 // row and requires what only Go has: a *RefusalError whose Reason is the row's token,
 // the sentinel errors.Is matched before the token existed, and that error's message.
-// It also requires a refused row for every URLFailure, so a token no row records fails.
+// It also requires a refused row for every URLFailure constant signedurl.go declares,
+// so a token no row records fails.
 func TestRefusalError_SignedURLRowsKeepTheirSentinel(t *testing.T) {
 	seen := map[helpers.URLFailure]bool{}
 	for _, row := range refusedSignedURLRows(t) {
@@ -67,7 +96,7 @@ func TestRefusalError_SignedURLRowsKeepTheirSentinel(t *testing.T) {
 		seen[token] = true
 		t.Run(vectorio.Pointer("signedurl", row.Name), func(t *testing.T) { assertSignedURLRefusal(t, row, token) })
 	}
-	for token := range signedURLSentinels {
+	for _, token := range urlFailureTokens(t) {
 		if !seen[token] {
 			t.Errorf("no refused signedurl row records %q", token)
 		}
@@ -76,7 +105,7 @@ func TestRefusalError_SignedURLRowsKeepTheirSentinel(t *testing.T) {
 
 // assertSignedURLRefusal verifies row and requires a *RefusalError for token that
 // still matches the token's sentinel and keeps the wrapped error's message.
-func assertSignedURLRefusal(t *testing.T, row signedURLRow, token helpers.URLFailure) {
+func assertSignedURLRefusal(t *testing.T, row corpusrow.SignedURL, token helpers.URLFailure) {
 	t.Helper()
 	sentinel, ok := signedURLSentinels[token]
 	if !ok {

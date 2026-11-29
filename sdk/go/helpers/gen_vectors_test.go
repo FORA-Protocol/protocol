@@ -40,6 +40,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/gowebpki/jcs"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -48,54 +49,12 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// signedURLVector mirrors the SignedUrlVector shape the TS/py parity tests read.
-// The SIGN-parity fields (SignerSeedHex, SourceURL, AgentID, ExpUnix) let a
-// TS/python port re-sign the exact SOURCE under the oracle's seed and reproduce
-// the emitted SignedURL string byte-for-byte.
-type signedURLVector struct {
-	Name      string `json:"name"`
-	PubB64URL string `json:"pub_b64url"`
-	KID       string `json:"kid"`
-	SignedURL string `json:"signed_url"`
-	NowUnix   int64  `json:"now_unix"`
-	// Outcome is what the REAL Go VerifyURLEd25519 answers at NowUnix, in the corpus
-	// outcome format: "accepted", or "refused:" and the ReasonOf token.
-	Outcome string `json:"outcome"`
-	// --- SIGN-parity additions ---
-	SignerSeedHex string `json:"signer_seed_hex"`
-	SourceURL     string `json:"source_url"`
-	AgentID       string `json:"agent_id"`
-	ExpUnix       int64  `json:"exp_unix"`
-}
-
-// popVector mirrors the PopVector shape the TS/py parity tests read.
-type popVector struct {
-	Name               string `json:"name"`
-	Method             string `json:"method"`
-	URL                string `json:"url"`
-	AgentID            string `json:"agent_id"`
-	PresentedKeyB64URL string `json:"presented_key_b64url"`
-	// SignerSeedHex is the raw Ed25519 seed of the key that PRODUCED the
-	// vector's signature, so a sign-face port can re-sign and byte-compare
-	// against the stored Signature (the same self-contained-oracle shape
-	// acceptance-vectors.json uses via seed_hex).
-	SignerSeedHex string `json:"signer_seed_hex"`
-	// AgentDirectory is the https origin the proof names as the agent's key
-	// directory, and Nonce the nonce it signed with ("" for none): the inputs a
-	// sign-face port needs beyond the seed to reproduce the stored bytes.
-	AgentDirectory string `json:"agent_directory"`
-	Nonce          string `json:"nonce,omitempty"`
-	// SignatureAgent is the Signature-Agent header the fetch carries.
-	SignatureAgent string `json:"signature_agent"`
-	SignatureInput string `json:"signature_input"`
-	Signature      string `json:"signature"`
-	NowUnix        int64  `json:"now_unix"`
-	// Outcome is what the REAL Go VerifyAgentBinding answers: "accepted", or
-	// "refused:" and the PoPFailure token. ExpectedAcceptSignature is the
-	// Accept-Signature value the refusal carries ("" for none).
-	Outcome                 string `json:"outcome"`
-	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
-}
+// signedURLVector and popVector are the rows of the signed-URL and pop corpora, which
+// the Go replays in helpers_test read too.
+type (
+	signedURLVector = corpusrow.SignedURL
+	popVector       = corpusrow.Pop
+)
 
 // fixedSeed returns a deterministic 32-byte Ed25519 seed: byte i = (b+i) mod 256.
 func fixedSeed(b byte) []byte {
