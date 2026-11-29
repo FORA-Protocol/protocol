@@ -1,12 +1,13 @@
-"""The git history ratchet.py's --base-ref check compares with.
+"""The gates' reads of the git history: ratchet.py's --base-ref check, and api_diff.py.
 
 The check reads, through these functions, where HEAD's history left the ref
 (`merge_base`), what git sees renamed, copied and changed since that commit
 (`changes_since`), the paths of the files at it (`paths_at`), and a file as it was
-there (`git_show`). Each runs git through scope.run. A git failure that leaves
-nothing to compare goes to the `fail` the caller passes, which exits; a file that
-does not exist at the commit is None. The module needs only the Python standard
-library.
+there (`git_show`); api_diff.py reads the paths at a release. Each runs git through
+scope.run. A git failure that leaves nothing to compare goes to the `fail` the
+caller passes, which does not return; `git_show` returns None when git cannot show
+the file, which includes a file that does not exist at the commit. The module needs
+only the Python standard library.
 """
 
 from __future__ import annotations

@@ -17,8 +17,10 @@ symbols in exactly that way.
 1. Each SDK has an API gate, `scripts/gates/gate-api-<sdk>.sh`, which runs like
    every other gate: through `scripts/gates/ratchet.py`, against a shrink-only
    baseline, from `scripts/gates/run.sh`, `scripts/ci-local.sh` and
-   `.github/workflows/gates.yml`. Each gate leaves the comparison to its tool, and
-   `scripts/gates/api_diff.py` runs the tool. Each tool is pinned to an exact
+   `.github/workflows/gates.yml`. The Go and Python gates leave the comparison to
+   their tool; the TypeScript gate compares the committed API reports itself,
+   because no tool classifies a change of one (decision 3).
+   `scripts/gates/api_diff.py` runs each tool. Each tool is pinned to an exact
    version, at least two weeks old when it was pinned, and installed by the gates'
    installers:
    - Go: `golang.org/x/exp/apidiff`, called as a library by `scripts/gates/goapi`
@@ -34,7 +36,10 @@ symbols in exactly that way.
    - Python: `griffe check`, over the `fora_sdk` package under `sdk/python`,
      pinned in the `gates` dependency group of `sdk/python/pyproject.toml` and
      locked in `sdk/python/uv.lock` (`scripts/gates/python-tools.sh`). griffe
-     checks the release out itself and exits 1 when it reports a breakage.
+     checks the release out itself and exits 1 when it reports a breakage. The
+     hand-written modules of the generated types distribution (`gen/python/wire`)
+     are not compared: unlike the TypeScript ones, they are published in a
+     distribution of their own, `fora-protocol`, which this gate does not read.
    - TypeScript: `@microsoft/api-extractor`, pinned in `scripts/gates/package.json`
      and its lockfile (`scripts/gates/node-tools.sh`). It runs over every entry
      point of the published package that is written by hand: the export map of

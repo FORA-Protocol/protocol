@@ -17,7 +17,8 @@ release cannot be told or a tool cannot run, the script prints why and exits 3
   python: griffe check, over fora_sdk under sdk/python, against the last release,
       which griffe checks out itself. Its breakages, written on stderr beside its
       log, are printed on stdout, and its exit code, 1 when it reports one, is this
-      script's. A major release is not compared.
+      script's; a griffe that fails with a traceback refuses the comparison. A major
+      release is not compared.
   ts: API Extractor, over every entry point of the published package written by hand
       (api-extractor.mjs): the export map of sdk/ts/package.json, and the entries of
       gen/ts/package.json's map that scope.GENERATED does not list. It checks each
@@ -61,6 +62,8 @@ REFUSED = 3
 GRIFFE_LOG = re.compile(r"^(?:DEBUG|INFO|WARNING|ERROR|CRITICAL)\s")
 
 REPORTS = "sdk/ts/api"
+# The SDK's own tsconfig, which the analysis config of the TypeScript gate extends.
+SDK_TSCONFIG = "sdk/ts/tsconfig.json"
 TS_MODULES = "sdk/ts/node_modules"
 
 
@@ -103,6 +106,8 @@ def python(tag: str, _base_ref: str | None) -> tuple[str, int]:
         return "", 0
     argv = ["griffe", "check", "fora_sdk", "-s", "sdk/python", "-a", tag, "-f", "oneline"]
     proc = run([*argv, "--no-color"], ok=(0, 1))
+    if "Traceback (most recent call last):" in proc.stderr:
+        raise ToolError(f"griffe failed:\n{proc.stderr}")
     lines = proc.stderr.splitlines(keepends=True)
     sys.stderr.write(proc.stdout + "".join(line for line in lines if GRIFFE_LOG.match(line)))
     return "".join(line for line in lines if not GRIFFE_LOG.match(line)), proc.returncode
@@ -149,7 +154,7 @@ def extracted(mode: str, work: Path) -> list[dict[str, Any]]:
     analysis.write_text(
         json.dumps(
             {
-                "extends": str(REPO_ROOT / "sdk/ts/tsconfig.json"),
+                "extends": str(REPO_ROOT / SDK_TSCONFIG),
                 "compilerOptions": shared,
                 "include": [],
             }
@@ -292,7 +297,12 @@ def ts(tag: str, base_ref: str | None) -> tuple[str, int]:
 
 
 def update() -> None:
-    """Write the report of every entry point of the tree into sdk/ts/api, and remove the rest."""
+    """Write the report of every entry point of the tree into sdk/ts/api, and remove the rest.
+
+    The pinned tools are checked first, as the gate checks them, so a report is never
+    written by another API Extractor or TypeScript.
+    """
+    sys.stderr.write(run(["scripts/gates/node-tools.sh", "check"]).stderr)
     with tempfile.TemporaryDirectory() as tmp:
         rows = extracted("write", Path(tmp))
     written = {row["path"] for row in rows}

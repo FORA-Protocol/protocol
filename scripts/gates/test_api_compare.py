@@ -186,6 +186,18 @@ class PythonGateTest(PythonTestCase):
         self.python_gate()
         self.assert_passes(self.proc)
 
+    def test_a_griffe_that_fails_refuses_the_comparison(self) -> None:
+        self.repo.write("sdk/python/fora_sdk/core.py", PY_CORE + PY_LATER)
+        self.tag()
+        self.repo.write("sdk/python/fora_sdk/core.py", PY_CORE)
+        self.repo.commit("the change")
+        # griffe checks the release out into a worktree, which git cannot write without it.
+        blob = self.repo.git("rev-parse", "v1.2.1:sdk/python/fora_sdk/core.py").strip()
+        (self.repo.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        self.python_gate()
+        self.assert_fails(self.proc, "failed with exit code 3")
+        self.assertIn("api_diff: griffe failed:", self.proc.stderr)
+
     def test_without_git_the_comparison_is_refused(self) -> None:
         self.tag()
         argv = [sys.executable, "scripts/gates/api_diff.py", "python"]

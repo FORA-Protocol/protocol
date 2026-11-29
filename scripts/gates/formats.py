@@ -11,12 +11,13 @@ the line each finding points at, and compares the findings against the gate's
 baseline (baseline.py); it reads FORMATS, and the API gates' formats in
 api_formats.py, by the name a gate passes as --format.
 
-Each tool's Format has a test in its own test_ratchet_<tool>.py that reads a real
-sample of that tool's output, recorded by testdata/record.sh; test_ratchet.py
-covers the `lines` format of this repository's own scanners. A parser refuses output it
-cannot read with a ValueError, so a tool that wrote something else fails its gate
-instead of reading as a run with no findings. The module needs only the Python
-standard library.
+Each tool's Format here has a test in its own test_ratchet_<tool>.py that reads a
+real sample of that tool's output, recorded by testdata/record.sh; test_ratchet.py
+covers the `lines` format of this repository's own scanners. The API gates' Formats,
+in api_formats.py, are tested by test_api_compare.py, which runs each SDK's real
+tool against a planted release. A parser refuses output it cannot read with a
+ValueError, so a tool that wrote something else fails its gate instead of reading as
+a run with no findings. The module needs only the Python standard library.
 """
 
 from __future__ import annotations
@@ -95,8 +96,9 @@ class Format:
     `ran` lists the exit codes of a run that worked; any other code is a failed
     run. `found` lists the codes among them that the tool uses to say it reported
     something, so a run that exits with one and holds no finding failed (a crash
-    that exits 1, for one). `keep` drops the findings another gate reports, or
-    that are not about this repository's code. `sizes` are the measured values
+    that exits 1, for one). `keep` drops the findings another gate reports, those
+    that are not about this repository's code, and, for an API gate, a change its
+    rule allows (api_rules.kept). `sizes` are the measured values
     the tool's messages carry, and `unstable` the values that change with
     unrelated edits and measure nothing the gate can hold; both are replaced by
     `N` in the message. `line_refs` replaces the number in a reference to another

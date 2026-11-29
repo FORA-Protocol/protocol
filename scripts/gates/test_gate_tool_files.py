@@ -1,6 +1,8 @@
-"""Tests that the type gate passes, as tool files, every tsconfig that decides what tsc reports.
+"""Tests that the gates that run tsc pass, as tool files, every tsconfig that decides
+what tsc reports.
 
-They read the repository's own gate-ts-types.sh and the tsconfig files it runs.
+They read the repository's own gate-ts-types.sh and gate-api-ts.sh and the tsconfig
+files they run tsc over.
 
 Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 """
@@ -11,6 +13,7 @@ import os
 import re
 import unittest
 
+from api_diff import SDK_TSCONFIG
 from ratchet_harness import GATES
 from toolfiles import declared, tool_args
 
@@ -21,9 +24,12 @@ EXTENDS = re.compile(r'"extends"\s*:\s*(\[[^\]]*\]|"[^"]*")')
 class TypeGateToolFilesTest(unittest.TestCase):
     """gate-ts-types.sh passes, as tool files, every tsconfig that decides what tsc reports."""
 
+    gate = "gate-ts-types.sh"
+    project_count = 5
+
     def setUp(self) -> None:
         self.root = GATES.parent.parent
-        self.text = (GATES / "gate-ts-types.sh").read_text()
+        self.text = (GATES / self.gate).read_text()
         self.tools = declared(self.text).tool_files
 
     def projects(self) -> list[str]:
@@ -55,7 +61,7 @@ class TypeGateToolFilesTest(unittest.TestCase):
 
     def test_each_project_is_a_tool_file(self) -> None:
         projects = self.projects()
-        self.assertEqual(len(projects), 5, projects)
+        self.assertEqual(len(projects), self.project_count, projects)
         self.assertEqual(set(projects) - self.tools, set())
 
     def test_each_file_a_project_extends_is_a_tool_file(self) -> None:
@@ -70,6 +76,17 @@ class TypeGateToolFilesTest(unittest.TestCase):
                     if "#" not in target:
                         pending.append(target)
         self.assertIn("tsconfig.strict.json", seen)
+
+
+class ApiGateToolFilesTest(TypeGateToolFilesTest):
+    """gate-api-ts.sh passes the SDK's tsconfig, which the configs api_diff.py writes for
+    tsc and API Extractor extend, and every file it extends."""
+
+    gate = "gate-api-ts.sh"
+    project_count = 1
+
+    def projects(self) -> list[str]:
+        return [SDK_TSCONFIG]
 
 
 if __name__ == "__main__":
