@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 
 def git(*args: str) -> subprocess.CompletedProcess[str]:
-    return run(["git", *args])
+    return run(["git", *args], ok=None)
 
 
 def git_show(commit: str, rel: str) -> str | None:

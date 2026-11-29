@@ -35,10 +35,7 @@ REPORTED_REASONS = (
 @cache
 def go_module() -> str:
     """Return the module path of the tree's go.mod, as the go command reads it."""
-    proc = run(["go", "list", "-m"])
-    if proc.returncode != 0:
-        raise ValueError(f"go list -m failed: {proc.stderr.strip()}")
-    return proc.stdout.strip()
+    return run(["go", "list", "-m"]).stdout.strip()
 
 
 def package_directory(import_path: str) -> str:

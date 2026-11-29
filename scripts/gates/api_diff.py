@@ -43,10 +43,9 @@ from typing import TYPE_CHECKING
 
 from api_rules import ReleaseError, last_release, major_release, manifest_version
 from history import git_show, paths_at
-from scope import REPO_ROOT, generated_by, run
+from scope import REPO_ROOT, ToolError, generated_by, run
 
 if TYPE_CHECKING:
-    import subprocess
     from typing import Any, NoReturn
 
 # The exit code of a comparison that could not be made: no release tag, or a tool that
@@ -60,28 +59,9 @@ REPORTS = "sdk/ts/api"
 TS_MODULES = "sdk/ts/node_modules"
 
 
-class ToolError(Exception):
-    """A tool the comparison runs could not run, or failed; the message says which."""
-
-
-def tool(
-    argv: list[str], cwd: Path = REPO_ROOT, ok: tuple[int, ...] = (0,)
-) -> subprocess.CompletedProcess[str]:
-    """Run `argv` in `cwd`; raise ToolError if it cannot start or exits with a code not in `ok`."""
-    try:
-        proc = run(argv, cwd)
-    except OSError as exc:
-        raise ToolError(f"cannot run {argv[0]}: {exc}") from exc
-    if proc.returncode not in ok:
-        raise ToolError(
-            f"{' '.join(argv[:3])} exited {proc.returncode}:\n{proc.stdout}{proc.stderr}"
-        )
-    return proc
-
-
 def go(tag: str) -> tuple[str, int]:
     """Return gorelease's report and its exit code, 1 when the release is not valid."""
-    files = tool(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]).stdout
+    files = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]).stdout
     with tempfile.TemporaryDirectory() as tmp:
         for rel in filter(None, files.split("\0")):
             source = REPO_ROOT / rel
@@ -91,7 +71,7 @@ def go(tag: str) -> tuple[str, int]:
         flags = [f"-base={tag}"]
         if major_release("go", tag):
             flags = ["-base=none", f"-version=v{manifest_version('go')}"]
-        proc = tool(["gorelease", *flags], Path(tmp), ok=(0, 1))
+        proc = run(["gorelease", *flags], Path(tmp), ok=(0, 1))
     sys.stderr.write(proc.stderr)
     return proc.stdout, proc.returncode
 
@@ -101,7 +81,7 @@ def python(tag: str) -> tuple[str, int]:
     if major_release("python", tag):
         return "", 0
     argv = ["griffe", "check", "fora_sdk", "-s", "sdk/python", "-a", tag, "-f", "oneline"]
-    proc = tool([*argv, "--no-color"], ok=(0, 1))
+    proc = run([*argv, "--no-color"], ok=(0, 1))
     lines = proc.stderr.splitlines(keepends=True)
     sys.stderr.write(proc.stdout + "".join(line for line in lines if GRIFFE_LOG.match(line)))
     return "".join(line for line in lines if not GRIFFE_LOG.match(line)), proc.returncode
@@ -149,8 +129,8 @@ def extracted(mode: str, work: Path) -> list[dict[str, Any]]:
         "files": [str(REPO_ROOT / e["source"]) for e in entries],
     }
     config.write_text(json.dumps(tsconfig), encoding="utf-8")
-    sys.stderr.write(tool([str(REPO_ROOT / TS_MODULES / ".bin/tsc"), "-p", str(config)]).stderr)
-    driver = tool(["node", "scripts/gates/api-extractor.mjs", mode, str(dts), json.dumps(entries)])
+    sys.stderr.write(run([str(REPO_ROOT / TS_MODULES / ".bin/tsc"), "-p", str(config)]).stderr)
+    driver = run(["node", "scripts/gates/api-extractor.mjs", mode, str(dts), json.dumps(entries)])
     sys.stderr.write(driver.stderr)
     try:
         return [json.loads(line) for line in driver.stdout.splitlines() if line]
@@ -187,7 +167,7 @@ def report_base(tag: str) -> str | None:
     if any(p.startswith(f"{REPORTS}/") for p in paths_at(tag, refuse)):
         return tag
     git = ["git", "log", "--diff-filter=A", "--format=%H", "--reverse", "--", REPORTS]
-    added = tool(git).stdout.split()
+    added = run(git).stdout.split()
     return added[0] if added else None
 
 

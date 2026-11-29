@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Collection, Iterator
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -148,19 +148,35 @@ def read(path: str) -> str:
     return (REPO_ROOT / path).read_text(encoding="utf-8", errors="replace")
 
 
-def run(argv: list[str], cwd: Path = REPO_ROOT) -> subprocess.CompletedProcess[str]:
+class ToolError(Exception):
+    """A command could not start, or exited with a code its caller does not accept."""
+
+
+def run(
+    argv: list[str], cwd: Path = REPO_ROOT, ok: Collection[int] | None = (0,)
+) -> subprocess.CompletedProcess[str]:
     """Run `argv` in `cwd`, the repository root by default, capturing its text output.
 
-    The caller reads the exit code.
+    Raise ToolError when it cannot start, or when its exit code is not in `ok`. With
+    `ok` None, any exit code is returned, for the caller to read.
     """
-    return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)
+    try:
+        proc = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)
+    except OSError as exc:
+        raise ToolError(f"cannot run {argv[0]}: {exc}") from exc
+    if ok is not None and proc.returncode not in ok:
+        raise ToolError(
+            f"{' '.join(argv[:3])} exited {proc.returncode}:\n{proc.stdout}{proc.stderr}"
+        )
+    return proc
 
 
 def tracked(*pathspecs: str) -> list[str]:
     """Return every tracked path that matches one of git's `pathspecs` (all when none), sorted."""
-    proc = run(["git", "ls-files", "-z", "--", *pathspecs])
-    if proc.returncode != 0:
-        raise SystemExit(f"scope.py: git ls-files failed: {proc.stderr}")
+    try:
+        proc = run(["git", "ls-files", "-z", "--", *pathspecs])
+    except ToolError as exc:
+        raise SystemExit(f"scope.py: {exc}") from exc
     return sorted(p for p in proc.stdout.split("\0") if p)
 
 

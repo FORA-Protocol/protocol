@@ -45,11 +45,12 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+import scope
 from scope import (
     GATES,
     LANGUAGES,
@@ -62,17 +63,20 @@ from scope import (
 )
 from toolfiles import tool_args
 
+if TYPE_CHECKING:
+    import subprocess
+
 VENV = "sdk/python/.venv/bin"
 NODE = "sdk/ts/node_modules/.bin"
 JSCPD = "scripts/gates/node_modules/.bin/jscpd"
 
 
 def run(argv: list[str], *, ok: tuple[int, ...] = (0, 1)) -> subprocess.CompletedProcess[str]:
-    proc = subprocess.run(argv, cwd=REPO_ROOT, capture_output=True, text=True, check=False)
-    if proc.returncode not in ok:
-        sys.stderr.write(proc.stdout + proc.stderr)
-        raise SystemExit(f"scope_coverage: {' '.join(argv[:3])} exited {proc.returncode}")
-    return proc
+    """Run a tool the way its gate does; exit with the reason when it fails."""
+    try:
+        return scope.run(argv, ok=ok)
+    except scope.ToolError as exc:
+        raise SystemExit(f"scope_coverage: {exc}") from exc
 
 
 def rel(path: str, base: Path = REPO_ROOT) -> str:

@@ -86,8 +86,6 @@ def _release_version() -> ModuleType:
 def last_release() -> str:
     """Return the newest final release tag merged into HEAD and not on HEAD, or raise."""
     proc = run(["git", "tag", "--merged", "HEAD", "--no-contains", "HEAD", "--sort=-v:refname"])
-    if proc.returncode != 0:
-        raise ReleaseError(f"git tag failed: {proc.stderr.strip()}")
     parse = _release_version().parse
     for tag in proc.stdout.split():
         try:

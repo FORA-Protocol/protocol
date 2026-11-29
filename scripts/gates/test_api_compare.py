@@ -12,6 +12,7 @@ Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 
 from __future__ import annotations
 
+import sys
 import unittest
 
 from api_harness import MODULE, GoTestCase, LinkedToolsTestCase, TsTestCase
@@ -141,6 +142,13 @@ class PythonGateTest(LinkedToolsTestCase):
         self.repo.write("sdk/python/fora_sdk/typed.py", "def f(a: str) -> str:\n    return a\n")
         self.ratchet("griffe", "python", self.venv_path())
         self.assert_passes(self.proc)
+
+    def test_without_git_the_comparison_is_refused(self) -> None:
+        self.tag()
+        argv = [sys.executable, "scripts/gates/api_diff.py", "python"]
+        proc = self.repo.run_command(argv, {"PATH": str(self.repo.root / "no-tools")})
+        self.assertEqual(proc.returncode, 3, proc.stderr)
+        self.assertIn("api_diff: cannot run git", proc.stderr)
 
     def test_a_major_release_is_not_compared(self) -> None:
         self.plant("old", "python")

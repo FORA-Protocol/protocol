@@ -104,7 +104,7 @@ from exclusions import left_since, with_inherited
 from formats import FORMATS as TOOL_FORMATS
 from formats import Finding, Format, measure, relpath
 from history import changes_since, git_show, merge_base, paths_at
-from scope import REPO_ROOT, lines, run
+from scope import REPO_ROOT, ToolError, lines, run
 from toolfiles import (
     API_FORMATS_FILE,
     FORMATS_FILE,
@@ -166,7 +166,10 @@ class Sources:
 
 def run_tool(fmt: Format, cmd: list[str]) -> State:
     """Run `cmd` from the repository root, check that it ran, and measure its findings."""
-    proc = run(cmd)
+    try:
+        proc = run(cmd, ok=None)
+    except ToolError as exc:
+        fail(str(exc))
     sys.stderr.write(proc.stderr)
     name, code = cmd[0], proc.returncode
     if code not in fmt.ran | fmt.found:
