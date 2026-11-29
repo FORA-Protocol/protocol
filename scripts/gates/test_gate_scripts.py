@@ -96,6 +96,20 @@ class ScriptTestCase(unittest.TestCase):
 
 
 class GoToolsTest(ScriptTestCase):
+    def test_each_module_runs_the_command_in_each_go_module_with_the_worst_exit_code(self) -> None:
+        listed = self.repo.sh("go-tools.sh", "modules")
+        self.assert_exit(listed, 0)
+        modules = listed.stdout.split()
+        self.assertEqual(modules[0], ".")
+        for module in modules:
+            self.repo.write(f"{module}/here", module)
+        # Each run appends the module it ran in; the root's run exits 7, the others 1.
+        ran = self.repo.root / "ran"
+        command = f'cat here >>"{ran}"; [ "$(cat here)" = . ] && exit 7; exit 1'
+        proc = self.repo.sh("go-tools.sh", "each-module", "sh", "-c", command)
+        self.assert_exit(proc, 7)
+        self.assertEqual(ran.read_text(), "".join(modules))
+
     def test_a_missing_golangci_lint_is_refused_on_stderr_with_the_install_command(self) -> None:
         proc = self.repo.sh("go-tools.sh", "check")
         self.assert_exit(proc, 1)

@@ -220,20 +220,24 @@ GOLANGCI_FORMATTERS = frozenset({"gci", "gofmt", "gofumpt", "goimports", "goline
 
 
 def parse_golangci_json(out: str) -> list[Reported]:
-    """Read `golangci-lint run --output.json.path=stdout`."""
-    report = load_json(out, "golangci-lint")
-    issues = report.get("Issues", False) if isinstance(report, dict) else False
-    if issues is not None and not isinstance(issues, list):
-        raise ValueError(f"not a golangci-lint report with an Issues list: {out[:200]!r}")
-    return [
-        Reported(
-            relpath(i["Pos"]["Filename"]),
-            i["FromLinter"],
-            i["Text"],
-            line_number(i["Pos"]["Line"]),
-        )
-        for i in issues or []
-    ]
+    """Read `golangci-lint run --output.json.path=stdout`, run once in each Go module: one
+    report per line, each naming its files from the root, where .golangci.yml is."""
+    found = []
+    for line in filter(str.strip, out.splitlines()):
+        report = load_json(line, "golangci-lint")
+        issues = report.get("Issues", False) if isinstance(report, dict) else False
+        if issues is not None and not isinstance(issues, list):
+            raise ValueError(f"not a golangci-lint report with an Issues list: {line[:200]!r}")
+        found += [
+            Reported(
+                relpath(i["Pos"]["Filename"]),
+                i["FromLinter"],
+                i["Text"],
+                line_number(i["Pos"]["Line"]),
+            )
+            for i in issues or []
+        ]
+    return found
 
 
 GOLANGCI_FMT_FILE = re.compile(r"^diff (\S+)\.orig (\S+)$")

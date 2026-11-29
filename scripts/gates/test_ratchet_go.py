@@ -50,6 +50,15 @@ class GolangciLintTest(RepoTestCase):
     def record_sample(self) -> None:
         self.record("golangci-lint", self.repo.sample(RUN))
 
+    def test_a_report_per_go_module_reads_as_the_one_report_of_them_all(self) -> None:
+        issues = self.report["Issues"]
+        parts = (issues[: len(issues) // 2], issues[len(issues) // 2 :])
+        self.record(
+            "golangci-lint", "\n".join(json.dumps({**self.report, "Issues": p}) for p in parts)
+        )
+        self.check()
+        self.assert_passes(self.proc)
+
     def test_record_keeps_rule_message_and_line_with_the_size_apart(self) -> None:
         self.record_sample()
         got = {(e["rule"], e.get("source")): e for e in self.repo.entries()}

@@ -13,8 +13,9 @@ gate runs it, and prints one problem per line:
   list.
 
 How each tool's files are found:
-- go-lint and go-format: golangci-lint reads the packages of `./...`, which
-  `go list` names with every file of each package, minus the paths that the
+- go-lint and go-format: golangci-lint reads the packages of `./...` in each Go
+  module that `go-tools.sh modules` lists, which `go list` names there with every
+  file of each package, minus the paths that the
   `exclusions` of the linters and of the formatters in .golangci.yml remove.
   golangci-lint has no file listing, so this is derived from its config.
 - python-lint: `ruff check --show-files` over the files the Python gates pass,
@@ -124,11 +125,15 @@ def go_files() -> dict[str, set[str]]:
     constraint leaves out (IgnoredGoFiles) too.
     """
     built = "{{.GoFiles}}{{.CgoFiles}}{{.TestGoFiles}}{{.XTestGoFiles}}"
-    out = run(
-        ["go", "list", "-f", "{{.Dir}}\t" + built + "\t{{.IgnoredGoFiles}}", "./..."], ok=(0,)
-    )
+    listing = ["list", "-f", "{{.Dir}}\t" + built + "\t{{.IgnoredGoFiles}}", "./..."]
+    modules = run(["scripts/gates/go-tools.sh", "modules"], ok=(0,)).stdout.split()
+    lines = [
+        line
+        for module in modules
+        for line in run(["go", "-C", module, *listing], ok=(0,)).stdout.splitlines()
+    ]
     linted, formatted = set(), set()
-    for line in out.stdout.splitlines():
+    for line in lines:
         directory, names, ignored = line.split("\t")
         files = {rel(f"{directory}/{n}") for n in re.findall(r"[^\[\] ]+\.go", names)}
         linted |= files

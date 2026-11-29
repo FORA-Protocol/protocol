@@ -4,7 +4,19 @@
 # golangci-lint carries its own formatters, so this one pin covers the formatters
 # .golangci.yml enables as well as its linters.
 #
+# The repository has two Go modules, listed once, in GO_MODULES below: the
+# published module at the root, and the Go API gate's command (scripts/gates/goapi),
+# a module of its own so that its libraries are not requirements of the published
+# one. The go command's `./...` stops at a module's edge, so the lint gate runs
+# golangci-lint in each module, with the root's .golangci.yml; the format gate's
+# `golangci-lint fmt ./...` walks the directories and reads both.
+#
 # Usage:
+#   scripts/gates/go-tools.sh modules
+#       Print the directory of each Go module, one per line.
+#   scripts/gates/go-tools.sh each-module CMD...
+#       Run CMD in the directory of each Go module, in turn, and exit with the
+#       highest exit code a run had.
 #   scripts/gates/go-tools.sh check
 #       Exit 1 and print the install command unless the pinned golangci-lint
 #       is on PATH.
@@ -28,6 +40,7 @@ GOLANGCI_LINT_MODULE=github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 TOOL_FILES=(
   --tool-file scripts/gates/go-tools.sh
 )
+GO_MODULES=(. scripts/gates/goapi)
 
 check() {
   local have
@@ -37,8 +50,22 @@ check() {
   fi
 }
 
-usage="usage: $0 check|install|ratchet GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
+usage="usage: $0 modules|each-module CMD...|check|install|ratchet GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
 case "${1:-}" in
+  modules)
+    printf '%s\n' "${GO_MODULES[@]}"
+    ;;
+  each-module)
+    [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }
+    shift
+    worst=0
+    for module in "${GO_MODULES[@]}"; do
+      code=0
+      (cd "$module" && "$@") || code=$?
+      [ "$code" -le "$worst" ] || worst=$code
+    done
+    exit "$worst"
+    ;;
   check)
     check
     ;;
