@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.client import Recorder
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
+from harness.corpus import GO_RESOLVERS_TESTDATA, load_json, missing_labels
 
 from fora_sdk.resolvers import create_wba_offer_directory_fetch, wba_directory_url
 
@@ -91,9 +91,8 @@ def test_wba_join_corpus_nonempty() -> None:
 
 
 def test_wba_join_corpus_covers_required_behaviors() -> None:
-    labels = {v["label"] for v in _CORPUS["vectors"]}
-    missing = _REQUIRED_LABELS - labels
-    assert not missing, f"corpus is missing required vectors: {sorted(missing)}"
+    missing = missing_labels(_CORPUS["vectors"], sorted(_REQUIRED_LABELS))
+    assert not missing, f"corpus is missing required vectors: {missing}"
 
 
 @pytest.fixture

@@ -33,12 +33,12 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import GO_TESTDATA, cases, load_json, row_named
 from harness.replay import RecordingResolver, vector_headers
 
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import append_signature, sign_request
-from fora_sdk.server_verify import verify_multisig_request_server
+from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
 from fora_sdk.wba import SignatureAgentFormError, SignatureLabelError
 
 _VECTORS = load_json(GO_TESTDATA / "multisig-chain-vectors.json")["vectors"]
@@ -52,13 +52,6 @@ _RESIGNABLE = [
     if str(v["name"]).startswith(("positive_", "hop_budget_", "absent_authorization", "duplicate_"))
     or v["name"] == "canonical_case_two"
 ]
-
-
-def _by_name(name: str) -> dict[str, object]:
-    for v in _VECTORS:
-        if v["name"] == name:
-            return v
-    raise AssertionError(f"missing vector {name}")
 
 
 def _hop_resolver(v: dict[str, object]) -> RecordingResolver:
@@ -107,7 +100,7 @@ def test_vector_set_covers_the_positive_and_every_negative_case() -> None:
     } <= names
 
 
-def _verify(v: dict[str, object], **overrides: object) -> object:
+def _verify(v: dict[str, object], **overrides: object) -> MultisigVerdict:
     now = (int(v["created"]) + int(v["expires"])) // 2  # type: ignore[call-overload]
     kwargs: dict[str, object] = {
         "method": str(v["method"]),
@@ -122,37 +115,37 @@ def _verify(v: dict[str, object], **overrides: object) -> object:
     return verify_multisig_request_server(**kwargs)  # type: ignore[arg-type]
 
 
-_NEGATIVE = [str(v["name"]) for v in _VECTORS if not v["expected_verified"]]
-_POSITIVE = [str(v["name"]) for v in _VECTORS if v["expected_verified"]]
+_NEGATIVE = cases("multisig-chain", [v for v in _VECTORS if not v["expected_verified"]])
+_POSITIVE = cases("multisig-chain", [v for v in _VECTORS if v["expected_verified"]])
 
 
-@pytest.mark.parametrize("name", _NEGATIVE, ids=_NEGATIVE)
-def test_negative_case_rejects_with_go_reason(name: str) -> None:
+@pytest.mark.parametrize(("pointer", "v"), _NEGATIVE)
+def test_negative_case_rejects_with_go_reason(pointer: str, v: dict[str, Any]) -> None:
     # NEGATIVE: each Go-emitted reject case rejects with the exact taxonomy token,
     # honoring the hop_budget → broken_chain → signature precedence in the vectors.
-    v = _by_name(name)
     verdict = _verify(v)
-    assert verdict.valid is False  # type: ignore[attr-defined]
-    assert verdict.reason == str(v["expected_reason"])  # type: ignore[attr-defined]
+    assert verdict.valid is False
+    assert verdict.reason == str(v["expected_reason"]), pointer
 
 
-@pytest.mark.parametrize("name", _POSITIVE, ids=_POSITIVE)
-def test_positive_case_verifies_with_go_keyids_and_directories(name: str) -> None:
+@pytest.mark.parametrize(("pointer", "v"), _POSITIVE)
+def test_positive_case_verifies_with_go_keyids_and_directories(
+    pointer: str, v: dict[str, Any]
+) -> None:
     # POSITIVE: every Go-emitted set the oracle ACCEPTS verifies here too, returning the
     # same keyids and the same directories in header order. The rejects above cannot
     # stand in for this: a face that refuses everything passes all of them.
-    v = _by_name(name)
     verdict = _verify(v)
-    assert verdict.valid is True, f"{name}: {verdict.reason}"  # type: ignore[attr-defined]
-    assert list(verdict.keyids) == list(v["expected_keyids"])  # type: ignore[attr-defined]
-    assert list(verdict.directories) == list(v["expected_directories"])  # type: ignore[attr-defined]
+    assert verdict.valid is True, f"{pointer}: {verdict.reason}"
+    assert list(verdict.keyids) == list(v["expected_keyids"])
+    assert list(verdict.directories) == list(v["expected_directories"])
 
 
 def test_each_key_is_resolved_in_its_own_signers_directory() -> None:
-    v = _by_name("positive_covering_two")
+    v = row_named(_VECTORS, "positive_covering_two")
     resolver = _hop_resolver(v)
     verdict = _verify(v, resolver=resolver)
-    assert verdict.valid is True  # type: ignore[attr-defined]
+    assert verdict.valid is True
     assert resolver.calls == [(str(h["directory"]), str(h["keyid"])) for h in v["hops"]]
 
 
@@ -192,23 +185,26 @@ def _resign(v: dict[str, object]) -> tuple[str, str, str]:
     return signature_input, signature, signature_agent
 
 
-@pytest.mark.parametrize("name", _RESIGNABLE, ids=_RESIGNABLE)
-def test_append_signature_reproduces_the_go_set_byte_identically(name: str) -> None:
+@pytest.mark.parametrize(
+    ("pointer", "v"), cases("multisig-chain", [v for v in _VECTORS if v["name"] in _RESIGNABLE])
+)
+def test_append_signature_reproduces_the_go_set_byte_identically(
+    pointer: str, v: dict[str, Any]
+) -> None:
     # BYTE-IDENTITY: re-signing the hops live reproduces the Go-emitted Signature-Input,
     # Signature and Signature-Agent byte for byte — the cross-language contract for the
     # member each hop adds and for a complete coverage of the hop before it.
-    v = _by_name(name)
     signature_input, signature, signature_agent = _resign(v)
     assert signature_input == str(v["signature_input"])
     assert signature == str(v["signature"])
-    assert signature_agent == str(v["signature_agent"])
+    assert signature_agent == str(v["signature_agent"]), pointer
 
 
 def test_append_to_unsigned_request_equals_sign_request_n1() -> None:
     # N=1 INVARIANT: appending to an unsigned request is byte-identical to sign_request,
     # and cover_previous is a no-op when there is no earlier signature.
-    v = _by_name("positive_covering_two")
-    h1 = v["hops"][0]  # type: ignore[index]
+    v = row_named(_VECTORS, "positive_covering_two")
+    h1 = v["hops"][0]
     common: dict[str, Any] = {**_first_hop(v), "signature_agent": str(h1["directory"])}
     signed = sign_request(**common)
     for cover in (False, True):
@@ -235,7 +231,7 @@ def _first_hop(v: dict[str, object]) -> dict[str, object]:
 def test_append_takes_the_first_label_no_signature_or_member_uses() -> None:
     # The label is the first sigN not used by Signature-Input, Signature, or a
     # Signature-Agent member: a member "sig2" already present pushes the new one to sig3.
-    common = _first_hop(_by_name("positive_covering_two"))
+    common = _first_hop(row_named(_VECTORS, "positive_covering_two"))
     first = sign_request(signature_agent="https://agent.example", **common)  # type: ignore[arg-type]
     appended = append_signature(
         signature_agent="https://broker.example",
@@ -249,7 +245,7 @@ def test_append_takes_the_first_label_no_signature_or_member_uses() -> None:
 
 
 def test_append_refuses_a_label_already_in_use() -> None:
-    common = _first_hop(_by_name("positive_covering_two"))
+    common = _first_hop(row_named(_VECTORS, "positive_covering_two"))
     first = sign_request(signature_agent="https://agent.example", **common)  # type: ignore[arg-type]
     with pytest.raises(SignatureLabelError):
         append_signature(
@@ -266,7 +262,7 @@ def test_append_refuses_a_label_already_in_use() -> None:
 def test_append_refuses_a_signature_agent_that_is_not_a_dictionary(legacy: str) -> None:
     # The legacy String form and the bare v1.0.8 value cannot take a second member, and
     # rewriting them would break the earlier signature.
-    common = _first_hop(_by_name("positive_covering_two"))
+    common = _first_hop(row_named(_VECTORS, "positive_covering_two"))
     with pytest.raises(SignatureAgentFormError):
         append_signature(
             signature_agent="https://broker.example",
@@ -279,8 +275,8 @@ def test_append_refuses_a_signature_agent_that_is_not_a_dictionary(legacy: str) 
 
 def _positive_two_call(
     *, extra_headers: dict[str, str] | None = None, max_signature_age: int = 0
-) -> object:
-    v = _by_name("positive_covering_two")
+) -> MultisigVerdict:
+    v = row_named(_VECTORS, "positive_covering_two")
     headers = vector_headers(v)
     headers.update(extra_headers or {})
     return _verify(v, headers=headers, max_signature_age=max_signature_age)
@@ -293,33 +289,33 @@ def test_multisig_uncovered_entitlement_header_is_rejected_per_signature() -> No
     verdict = _positive_two_call(
         extra_headers={"X-Entitlement-Token": "jwt:demo-unsigned-entitlement-token"}
     )
-    assert verdict.valid is False  # type: ignore[attr-defined]
-    assert verdict.reason == "signature"  # type: ignore[attr-defined]
-    assert "x-entitlement-token" in (verdict.accept_signature or "")  # type: ignore[attr-defined]
+    assert verdict.valid is False
+    assert verdict.reason == "signature"
+    assert "x-entitlement-token" in (verdict.accept_signature or "")
 
 
 def test_multisig_covered_entitlement_absent_header_still_verifies() -> None:
     # CONTROL: without the entitlement header, the set verifies.
     verdict = _positive_two_call()
-    assert verdict.valid is True  # type: ignore[attr-defined]
+    assert verdict.valid is True
 
 
 def test_multisig_signature_within_max_age_bound_verifies() -> None:
     # Lifetime clamp — WITHIN the bound: the declared window is 300s; 400s admits it.
-    assert _positive_two_call(max_signature_age=400).valid is True  # type: ignore[attr-defined]
+    assert _positive_two_call(max_signature_age=400).valid is True
 
 
 def test_multisig_signature_equal_to_max_age_bound_verifies() -> None:
     # Lifetime clamp — EQUAL to the bound (inclusive), as Go's `> maxAge` reject.
-    assert _positive_two_call(max_signature_age=300).valid is True  # type: ignore[attr-defined]
+    assert _positive_two_call(max_signature_age=300).valid is True
 
 
 def test_multisig_signature_exceeding_max_age_bound_is_rejected() -> None:
     # Lifetime clamp — EXCEEDING the bound: a 200s clamp rejects the 300s window.
     verdict = _positive_two_call(max_signature_age=200)
-    assert verdict.valid is False  # type: ignore[attr-defined]
-    assert verdict.reason == "signature"  # type: ignore[attr-defined]
+    assert verdict.valid is False
+    assert verdict.reason == "signature"
 
 
 def test_multisig_unbounded_max_age_default_verifies() -> None:
-    assert _positive_two_call(max_signature_age=0).valid is True  # type: ignore[attr-defined]
+    assert _positive_two_call(max_signature_age=0).valid is True

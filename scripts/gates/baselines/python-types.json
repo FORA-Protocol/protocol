@@ -1257,13 +1257,6 @@
       "path": "sdk/python/tests/test_multisig_chain_parity.py",
       "rule": "attr-defined",
       "message": "\"object\" has no attribute \"__iter__\"; maybe \"__dir__\" or \"__str__\"? (not iterable)",
-      "source": "assert resolver.calls == [(str(h[\"directory\"]), str(h[\"keyid\"])) for h in v[\"hops\"]]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "attr-defined",
-      "message": "\"object\" has no attribute \"__iter__\"; maybe \"__dir__\" or \"__str__\"? (not iterable)",
       "source": "for hop in v[\"hops\"]:",
       "count": 1
     },
@@ -1272,27 +1265,6 @@
       "rule": "attr-defined",
       "message": "\"object\" has no attribute \"get\"",
       "source": "extra = (v.get(\"extra_headers\") or {}).get(\"Authorization\")",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "call-overload",
-      "message": "No overload variant of \"list\" matches argument type \"object\"",
-      "source": "assert list(verdict.directories) == list(v[\"expected_directories\"])  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "call-overload",
-      "message": "No overload variant of \"list\" matches argument type \"object\"",
-      "source": "assert list(verdict.keyids) == list(v[\"expected_keyids\"])  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "no-any-return",
-      "message": "Returning Any from function declared to return \"dict[str, object]\"",
-      "source": "return v",
       "count": 1
     },
     {

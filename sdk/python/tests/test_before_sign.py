@@ -25,7 +25,7 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from harness.client import FACE_IDS, FACES, Face, Recorder
-from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.corpus import GO_CONNECT_TESTDATA, load_json, row_named
 from harness.signed_peer import SignedPeer, envelope_response
 from test_client import AGENT_SEED, _config, _signed_offer, _verifier
 
@@ -52,10 +52,8 @@ _SIGNER_HEADERS = [
     "AUTHORIZATION",
 ]
 
-_CATALOG_REJECTION = next(
-    v
-    for v in load_json(GO_CONNECT_TESTDATA / "connect-error-vectors.json")["vectors"]
-    if v["name"] == "catalog_rejection"
+_CATALOG_REJECTION = row_named(
+    load_json(GO_CONNECT_TESTDATA / "connect-error-vectors.json")["vectors"], "catalog_rejection"
 )
 
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import GO_TESTDATA, load_json, row_named
 
 from fora_sdk.pop import (
     AGENT_KEY_HEADER,
@@ -29,14 +29,6 @@ _POP_VECTORS = load_json(GO_TESTDATA / "pop-vectors.json")
 _DIRECTORY = "https://agent.example"
 
 
-def _valid_vector() -> dict[str, object]:
-    """Return the pop#valid vector (accepted, with a nonce)."""
-    for v in _POP_VECTORS:
-        if v["name"] == "valid":
-            return v  # type: ignore[no-any-return]
-    raise KeyError("no valid pop vector found")
-
-
 def _seed_of(v: dict[str, object]) -> bytes:
     """The raw Ed25519 seed that produced the vector's signature."""
     return bytes.fromhex(str(v["signer_seed_hex"]))
@@ -52,7 +44,7 @@ def _parse_created_expires(signature_input: str) -> tuple[int, int]:
 
 
 def _sign_valid(**overrides: object) -> object:
-    v = _valid_vector()
+    v = row_named(_POP_VECTORS, "valid")
     created, expires = _parse_created_expires(str(v["signature_input"]))
     kwargs: dict[str, object] = {
         "url": str(v["url"]),
@@ -68,7 +60,7 @@ def _sign_valid(**overrides: object) -> object:
 
 def _verify_valid(headers: dict[str, str], *, now: int) -> PopResult:
     """Verify ``headers`` as a GET of the 'valid' vector's URL by its agent, at ``now``."""
-    v = _valid_vector()
+    v = row_named(_POP_VECTORS, "valid")
     return verify_agent_binding(
         method="GET", url=str(v["url"]), headers=headers, agent_id=str(v["agent_id"]), now=now
     )
@@ -79,7 +71,7 @@ def _verify_valid(headers: dict[str, str], *, now: int) -> PopResult:
 
 def test_sign_agent_binding_matches_go_oracle() -> None:
     """The oracle seed, directory and nonce reproduce the four stored values."""
-    v = _valid_vector()
+    v = row_named(_POP_VECTORS, "valid")
     binding = _sign_valid()
     assert binding.agent_key == str(v["presented_key_b64url"])  # type: ignore[attr-defined]
     assert binding.signature_agent == str(v["signature_agent"])  # type: ignore[attr-defined]
@@ -102,7 +94,7 @@ def test_the_binding_headers_are_the_four_the_edge_reads() -> None:
 
 def test_sign_then_verify_round_trips() -> None:
     """Signing then verifying within the window succeeds and names the directory."""
-    v = _valid_vector()
+    v = row_named(_POP_VECTORS, "valid")
     created, _ = _parse_created_expires(str(v["signature_input"]))
     binding = _sign_valid()
     result = _verify_valid(
@@ -115,7 +107,7 @@ def test_sign_then_verify_round_trips() -> None:
 
 def test_sign_agent_binding_rejects_when_expired() -> None:
     """verify_agent_binding rejects a valid signature once now reaches expires."""
-    v = _valid_vector()
+    v = row_named(_POP_VECTORS, "valid")
     _, expires = _parse_created_expires(str(v["signature_input"]))
     binding = _sign_valid()
     result = _verify_valid(
@@ -128,7 +120,7 @@ def test_sign_agent_binding_rejects_when_expired() -> None:
 
 def test_a_proof_whose_member_was_repointed_does_not_verify() -> None:
     """The member is covered: moving it to another directory breaks the signature."""
-    v = _valid_vector()
+    v = row_named(_POP_VECTORS, "valid")
     created, _ = _parse_created_expires(str(v["signature_input"]))
     headers = _sign_valid().headers()  # type: ignore[attr-defined]
     headers["signature-agent"] = 'sig1="https://evil.example"'

@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import GO_TESTDATA, cases, load_json, row_named
 
 import fora_sdk
 from fora_sdk._sigbase import parse_all_signatures
@@ -82,8 +82,8 @@ def test_the_corpus_covers_every_case() -> None:
     )
 
 
-@pytest.mark.parametrize("v", _VECTORS, ids=[v["name"] for v in _VECTORS])
-def test_verify_directory_response_matches_the_oracle(v: dict[str, Any]) -> None:
+@pytest.mark.parametrize(("pointer", "v"), cases("directory-response", _VECTORS))
+def test_verify_directory_response_matches_the_oracle(pointer: str, v: dict[str, Any]) -> None:
     if "expected_base" in v:
         first = parse_all_signatures(_headers(v))[0][0]
         assert _base_for(v["authority"], v["content_digest"], first) == v["expected_base"]
@@ -98,12 +98,14 @@ def test_verify_directory_response_matches_the_oracle(v: dict[str, Any]) -> None
         with pytest.raises(_ERRORS[v["expected_error"]]):
             verify()
         return
-    assert sorted(verify()) == v["expected_verified"]
+    assert sorted(verify()) == v["expected_verified"], pointer
 
 
-@pytest.mark.parametrize("name", _RESIGNABLE)
-def test_sign_directory_response_reproduces_the_oracle(name: str) -> None:
-    v = next(x for x in _VECTORS if x["name"] == name)
+@pytest.mark.parametrize(
+    ("pointer", "v"),
+    cases("directory-response", [row_named(_VECTORS, name) for name in _RESIGNABLE]),
+)
+def test_sign_directory_response_reproduces_the_oracle(pointer: str, v: dict[str, Any]) -> None:
     signed = sign_directory_response(
         v["authority"],
         v["body"].encode(),
@@ -113,11 +115,11 @@ def test_sign_directory_response_reproduces_the_oracle(name: str) -> None:
     )
     assert signed.content_digest == v["content_digest"]
     assert signed.signature_input == v["signature_input"]
-    assert signed.signature == v["signature"]
+    assert signed.signature == v["signature"], pointer
 
 
 def test_a_response_signed_for_one_authority_does_not_verify_under_another() -> None:
-    v = next(x for x in _VECTORS if x["name"] == "doc_directory_example")
+    v = row_named(_VECTORS, "doc_directory_example")
     keys = [b64url_decode_strict(k) for k in v["keys"]]
     assert verify_directory_response(
         v["authority"], _headers(v), v["body"].encode(), keys, v["now"]

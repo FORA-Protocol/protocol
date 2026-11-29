@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
 # sdk/python/tests/harness/corpus.py -> repo root is parents[4]
 # (harness -> tests -> python -> sdk -> <repo root>).
@@ -146,3 +146,17 @@ def own_result_applies(pointer: str, entries: Mapping[str, str] | None = None) -
     ``entries`` defaults to this port's expected-failure file."""
     listed = _expected_failures() if entries is None else entries
     return pointer not in listed
+
+
+def row_named(rows: Sequence[Mapping[str, Any]], name: str) -> Any:
+    """Return the row whose ``name`` is ``name``; fail the test when no row has it."""
+    for row in rows:
+        if row["name"] == name:
+            return row
+    raise AssertionError(f"missing vector {name}")
+
+
+def missing_labels(rows: Sequence[Mapping[str, Any]], required: Iterable[str]) -> list[str]:
+    """Return the labels in ``required`` that no row carries, in ``required``'s order."""
+    labels = {row["label"] for row in rows}
+    return [label for label in required if label not in labels]

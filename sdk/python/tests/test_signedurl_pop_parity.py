@@ -35,6 +35,7 @@ from harness.corpus import (
     load_json,
     outcome_of,
     own_result_applies,
+    row_named,
 )
 from harness.replay import verify_signedurl_row
 
@@ -153,7 +154,7 @@ def test_pop_a_covered_component_the_request_cannot_supply_is_refused_with_accep
     # does this face: the fetcher fixes it by covering what it sends.
     from fora_sdk.pop import POP_ACCEPT_SIGNATURE
 
-    vector = next(v for v in _POP_VECTORS if v["name"] == "superset_authority_first_and_agent_key")
+    vector = row_named(_POP_VECTORS, "superset_authority_first_and_agent_key")
     headers = _pop_headers(vector)
     headers["signature-input"] = str(vector["signature_input"]).replace(
         '"x-fora-agent-key"', '"x-missing-header"'

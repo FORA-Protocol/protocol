@@ -35,7 +35,7 @@ from typing import Any
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from harness.corpus import GO_TESTDATA, load_json
+from harness.corpus import GO_TESTDATA, load_json, row_named
 from harness.replay import MemoryReplayStore, RecordingResolver, vector_headers
 
 from fora_sdk.b64 import b64url_decode
@@ -243,8 +243,7 @@ def test_replay_uses_the_injected_store_only() -> None:
     # injected store. The neg_replay vector proves this — the first presentation
     # passes and mutates OUR store; the second trips OUR store's `seen`. Assert the
     # store actually recorded the nonce (state lives here, not in the SDK).
-    replay = next((v for v in _NEG_VECTORS if v["name"] == "neg_replay"), None)
-    assert replay is not None
+    replay = row_named(_NEG_VECTORS, "neg_replay")
     assert replay["expected_reason"] == "replay"
 
     keys = {}
