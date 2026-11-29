@@ -6,8 +6,8 @@ package helpers
 // oracle for the signed-URL and RFC 9421 GET-PoP schemes. Rather than
 // hand-author vectors (which would silently defeat the "no re-sort on verify"
 // guard — see signedurl.go), this emitter signs with the REAL Go signer and
-// writes the vectors to committed JSON, exactly as testdata/thumbprint-vectors.json
-// pins the thumbprint scheme.
+// requires the committed JSON to match what it renders, exactly as
+// testdata/thumbprint-vectors.json pins the thumbprint scheme.
 //
 // DETERMINISM: every key is derived from a FIXED hardcoded Ed25519 seed and
 // every created/expires/now is a FIXED unix timestamp — never time.Now() or a
@@ -1946,19 +1946,12 @@ func TestGenerateVectors(t *testing.T) {
 	offerVerifyDocValue := offerVerifyDoc{Canonicalization: "jcs", Vectors: offerVerifyVectors}
 	wireCanonicalDoc := map[string]any{"canonicalization": "jcs", "vectors": wireCanonicalVectors}
 
-	assertMatches(t, signedURLPath, signedURLVectors)
-	assertMatches(t, popPath, popVectors)
-	assertMatches(t, signRequestPath, signRequestDoc)
-	assertMatches(t, verifyNegPath, verifyNegDoc)
-	assertMatches(t, verifyAcceptPath, verifyAcceptDoc)
-	assertMatches(t, acceptancePath, acceptanceDoc)
-	assertMatches(t, offerVerifyPath, offerVerifyDocValue)
-	assertMatches(t, wireCanonicalPath, wireCanonicalDoc)
-}
-
-func assertMatches(t *testing.T, path string, v any) {
-	t.Helper()
-	if err := vectorio.Check(path, v); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, signedURLPath, signedURLVectors)
+	vectorio.Require(t, popPath, popVectors)
+	vectorio.Require(t, signRequestPath, signRequestDoc)
+	vectorio.Require(t, verifyNegPath, verifyNegDoc)
+	vectorio.Require(t, verifyAcceptPath, verifyAcceptDoc)
+	vectorio.Require(t, acceptancePath, acceptanceDoc)
+	vectorio.Require(t, offerVerifyPath, offerVerifyDocValue)
+	vectorio.Require(t, wireCanonicalPath, wireCanonicalDoc)
 }

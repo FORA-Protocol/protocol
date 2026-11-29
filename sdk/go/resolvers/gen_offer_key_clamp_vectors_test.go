@@ -83,7 +83,5 @@ func TestGenerateOfferKeyClampVector(t *testing.T) {
 	corpus := buildOfferKeyClampCorpus()
 	path := filepath.Join("testdata", "offer-key-clamp-vectors.json")
 
-	if err := vectorio.Check(path, corpus); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, path, corpus)
 }

@@ -222,13 +222,17 @@ are in
 [ADR-002: Conformance corpora](docs/architecture/adr-002-conformance-corpora.md).
 In short:
 
-- The Go emitter (`gen_*_vectors_test.go`) renders its corpus and only
-  compares: `go test` fails when the committed file differs from the rendering,
-  and leaves the rendering beside the corpus as `<corpus>.got` (gitignored).
-  Never edit a corpus by hand: run `scripts/vectors.sh`, which runs the emitters,
-  moves every `.got` file over its corpus and runs the tests again, and commit
-  the result. No emitter reads the environment or writes a corpus;
-  `sdk/go/internal/vectorio` holds the comparison and a guard test for both.
+- Go renders every corpus: `conformance/corpusgen` writes the validation
+  corpora under `conformance/corpus`, and every other corpus has a Go emitter
+  (`gen_*_test.go`) that only compares: `go test` fails when the committed file
+  differs from the rendering, and leaves the rendering beside the corpus as
+  `<corpus>.got` (gitignored). Never edit a corpus by hand: run
+  `scripts/vectors.sh`, which runs corpusgen and the emitters, moves every `.got`
+  file over its corpus and runs the tests again, and commit the result.
+  `sdk/go/internal/vectorio` holds the comparison. forbidigo refuses, in the Go
+  SDK's tests and in `vectorio.go`, the switch reads its forbid entries in
+  `.golangci.yml` name, and `scripts/check-tree-unchanged.sh` fails the Go tests
+  when they leave the tree changed.
 - List every corpus in the registry, `sdk/parity/corpora.json`, one entry per
   case list. Every gate that enumerates corpora reads it; never list corpus
   locations anywhere else.

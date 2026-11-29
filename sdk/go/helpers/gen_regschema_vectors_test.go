@@ -26,10 +26,8 @@ package helpers
 // tier reads them from here as data — the conformance package cannot import sdk/go,
 // so a committed file is the only channel between the two tiers.
 //
-// Like TestGenerateVectors this test only compares (it asserts the committed file matches a
-// fresh emit) and a mismatch leaves a .got file beside the corpus (vectorio.Check) — the
-// emitter is both generator and drift gate. It is TEST INFRASTRUCTURE, not the code under
-// test.
+// Like TestGenerateVectors this test only compares: a mismatch leaves a .got file beside
+// the stale corpus (vectorio.Require). It is TEST INFRASTRUCTURE, not the code under test.
 
 import (
 	"encoding/base64"
@@ -42,6 +40,8 @@ import (
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/types/known/structpb"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // compileVector is one CompileRegistrationSchema case. The schema is carried as the
@@ -1534,5 +1534,5 @@ func TestGenerateRegSchemaVectors(t *testing.T) {
 		"registration_data":             buildRegDataVectors(t),
 	}
 	path := filepath.Join("testdata", "registration-schema-vectors.json")
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }

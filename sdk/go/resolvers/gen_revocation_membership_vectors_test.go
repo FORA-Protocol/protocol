@@ -215,7 +215,5 @@ func TestGenerateRevocationMembershipVector(t *testing.T) {
 	vec := buildRevocationMembershipVector(t)
 	path := filepath.Join("testdata", "revocation-membership-vectors.json")
 
-	if err := vectorio.Check(path, vec); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, path, vec)
 }

@@ -135,9 +135,7 @@ func TestGenerateRefusalHeaderVectors(t *testing.T) {
 			"a repeated field joined with \", \", and is empty when no field is carried at all.",
 		"refusals": buildRefusalHeaderVectors(t),
 	}
-	if err := vectorio.Check(refusalHeaderVectorsPath, doc); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, refusalHeaderVectorsPath, doc)
 }
 
 func buildRefusalHeaderVectors(t *testing.T) []refusalHeaderVector {

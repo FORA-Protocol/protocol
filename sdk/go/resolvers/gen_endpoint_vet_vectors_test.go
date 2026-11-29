@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/endpointrule"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // endpointVetVector is one Vet case: the host that SERVED the manifest, the
@@ -127,5 +128,5 @@ func buildEndpointVetVectors(t *testing.T) []endpointVetVector {
 // mismatch leaves a .got file beside the corpus (vectorio.Check).
 func TestGenerateEndpointVetVectors(t *testing.T) {
 	doc := map[string]any{"endpoint_vet": buildEndpointVetVectors(t)}
-	emitOrCheck(t, filepath.Join("testdata", "endpoint-vet-vectors.json"), doc)
+	vectorio.Require(t, filepath.Join("testdata", "endpoint-vet-vectors.json"), doc)
 }

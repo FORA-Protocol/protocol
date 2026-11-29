@@ -242,9 +242,7 @@ func TestGenerateSigningWindowVectors(t *testing.T) {
 		"max_signature_lifetime_sec": int64(helpers.MaxSignatureLifetime.Seconds()),
 		"vectors":                    vectors,
 	}
-	if err := vectorio.Check(signingWindowVectorsPath, doc); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, signingWindowVectorsPath, doc)
 }
 
 // TestSigningWindow_NoClockReadsTheRealClock covers the one default-path case the

@@ -79,9 +79,7 @@ func TestGenerateClientRequestVectors(t *testing.T) {
 			"same message legitimately renders differently.",
 		"vectors": buildClientRequestVectors(t),
 	}
-	if err := vectorio.Check(clientRequestVectorsPath, doc); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, clientRequestVectorsPath, doc)
 }
 
 // capturedRequest is what the recording server saw.

@@ -62,6 +62,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // The outcomes a row can record. A refusal is classified by which check refused, so a
@@ -328,5 +329,5 @@ func TestGenerateResolverDefaultVectors(t *testing.T) {
 		"license_digest":    defaultsLicenseDigest,
 		"resolver_defaults": buildResolverDefaultVectors(t),
 	}
-	emitOrCheck(t, filepath.Join("testdata", "resolver-default-vectors.json"), doc)
+	vectorio.Require(t, filepath.Join("testdata", "resolver-default-vectors.json"), doc)
 }
