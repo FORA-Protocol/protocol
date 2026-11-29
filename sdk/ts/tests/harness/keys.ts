@@ -64,6 +64,11 @@ export async function importVerifyKey(pub: Uint8Array<ArrayBuffer> | string, ext
 	return crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, extractable, ["verify"]);
 }
 
+/** The raw 32 bytes of an extractable Ed25519 public key. */
+export async function rawPublicKey(publicKey: CryptoKey): Promise<Uint8Array<ArrayBuffer>> {
+	return new Uint8Array(await crypto.subtle.exportKey("raw", publicKey));
+}
+
 /** A freshly generated Ed25519 signer for transport tests that pin plumbing, not byte
  * parity: any real key works. pub is the raw public key, for a verifier's resolver. */
 export async function genSigner(signatureAgent: string = AGENT_DIRECTORY): Promise<{

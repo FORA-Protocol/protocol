@@ -37,7 +37,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from harness.origin import (
+
+from fora_sdk.b64 import b64url_nopad
+from fora_sdk.core import sign_offer_jcs
+from fora_sdk.pop import verify_agent_binding
+from fora_sdk.server_verify import verify_request_server
+from fora_sdk.signedurl import sign_ed25519_signed_url, verify_ed25519_signed_url
+from fora_sdk.thumbprint import thumbprint
+
+from .origin import (
     MANIFEST_PATH,
     WBA_DIR_PATH,
     WBA_MEDIA_TYPE,
@@ -49,13 +57,6 @@ from harness.origin import (
     wba_file_json,
     wba_jwk,
 )
-
-from fora_sdk.b64 import b64url_nopad
-from fora_sdk.core import sign_offer_jcs
-from fora_sdk.pop import verify_agent_binding
-from fora_sdk.server_verify import verify_request_server
-from fora_sdk.signedurl import sign_ed25519_signed_url, verify_ed25519_signed_url
-from fora_sdk.thumbprint import thumbprint
 
 if TYPE_CHECKING:
     from collections.abc import Callable

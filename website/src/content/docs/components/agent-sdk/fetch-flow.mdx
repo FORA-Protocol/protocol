@@ -416,8 +416,8 @@ Go. Signing with the SDK rather than with a hand-written signature is what makes
 test prove an Exchange would have been accepted, instead of proving the calls did
 not panic.
 
-`sdk/python/tests/exchange_harness.py` is a worked example of exactly that, in under
-300 lines, and it is what executes the Python README's agent example on every run. Its
+`sdk/python/tests/harness/exchange.py` is a worked example of exactly that, and it
+is what executes the Python README's agent example on every run. Its
 directory publishes the key it signs delivery URLs with, and each URL names that key by
 thumbprint in `kid`, as the protocol says.
 

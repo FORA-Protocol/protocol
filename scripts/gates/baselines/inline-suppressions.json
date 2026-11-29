@@ -876,7 +876,7 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/edge-sandbox.ts",
+      "path": "sdk/ts/tests/harness/edge-sandbox.ts",
       "rule": "as-unknown-as",
       "message": "inline suppression",
       "source": "const host = globalThis as unknown as Record<string, unknown>;",

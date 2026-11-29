@@ -31,14 +31,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from exchange_harness import fake_exchange
+from harness.exchange import fake_exchange
 
 from fora_sdk.client import CallError, CallErrorKind
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from exchange_harness import FakeExchange
+    from harness.exchange import FakeExchange
 
 _README = Path(__file__).resolve().parents[1] / "README.md"
 _MARKER = "<!-- fora:agent-example"

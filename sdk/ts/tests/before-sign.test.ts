@@ -14,8 +14,9 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
 import { type ClientOptions, createCatalogClient } from "../client/index.ts";
 import { reason } from "../src/errordetail.ts";
-import { callError, samplePush } from "./harness/client.ts";
-import { agentKeys, signedPeer } from "./signed-peer.ts";
+import { agentKeys, callError, samplePush } from "./harness/client.ts";
+import { rawPublicKey } from "./harness/keys.ts";
+import { signedPeer } from "./harness/signed-peer.ts";
 
 const KEYID = "agent.v1";
 const PUSH_URL = "https://exchange.test/fora.v1.CatalogService/PushResources";
@@ -26,7 +27,8 @@ const CATALOG_REJECTION = (
 if (CATALOG_REJECTION === undefined) throw new Error("corpus has no catalog_rejection row");
 
 async function fixture(answer?: Parameters<typeof signedPeer>[2]) {
-	const { keys, pub } = await agentKeys();
+	const keys = await agentKeys();
+	const pub = await rawPublicKey(keys.publicKey);
 	const peer = signedPeer(KEYID, pub, answer);
 	const client = (opts: ClientOptions = {}) =>
 		createCatalogClient("https://exchange.test", {

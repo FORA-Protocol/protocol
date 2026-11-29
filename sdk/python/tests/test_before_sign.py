@@ -26,7 +26,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from harness.client import FACE_IDS, FACES, Face, Recorder
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
-from signed_peer import SignedPeer, envelope_response
+from harness.signed_peer import SignedPeer, envelope_response
 from test_client import AGENT_SEED, _config, _signed_offer, _verifier
 
 import fora_sdk.sync as sync_client

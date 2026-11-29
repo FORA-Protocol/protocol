@@ -20,11 +20,11 @@ import {
 	type WBAFile,
 } from "../core/identity.ts";
 import type { OutboundInit } from "../core/signing-transport.ts";
-import { type VerifyRequestHeaders, verifyRequestServer } from "../core/verify-request.ts";
 import { createWBAKeyResolver, type FetchLike, WBA_DIRECTORY_MEDIA_TYPE } from "../resolvers/index.ts";
 import { WBA_DIRECTORY_PATH } from "../resolvers/wba.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
 import { thumbprint } from "../src/thumbprint.ts";
+import { serverVerdict } from "./harness/signed-peer.ts";
 
 const DIRECTORY = "https://agent.example";
 const DIRECTORY_URL = `${DIRECTORY}${WBA_DIRECTORY_PATH}`;
@@ -68,20 +68,11 @@ async function verifies(
 		};
 	};
 	const resolver = createWBAKeyResolver({ fetch });
-	const headers: Record<string, string> = {};
-	for (const [k, v] of Object.entries(req.headers)) headers[k.toLowerCase()] = v;
-	const verdict = await verifyRequestServer({
-		method: "POST",
-		url: req.url,
-		body: req.body,
-		headers: headers as VerifyRequestHeaders,
-		resolve: {
-			resolve: async (keyid, directory) => {
-				const key = await resolver.resolve(keyid, directory);
-				return key === undefined ? undefined : new Uint8Array(key);
-			},
+	const verdict = await serverVerdict(req, {
+		resolve: async (keyid, directory) => {
+			const key = await resolver.resolve(keyid, directory);
+			return key === undefined ? undefined : new Uint8Array(key);
 		},
-		now: () => Math.floor(Date.now() / 1000),
 	});
 	return verdict.valid;
 }

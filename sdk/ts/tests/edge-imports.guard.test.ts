@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { bundleSource, FASTLY_GLOBAL_NAMES, WORKERS_CONDITIONS } from "./edge-sandbox.ts";
+import { bundleSource, FASTLY_GLOBAL_NAMES, WORKERS_CONDITIONS } from "./harness/edge-sandbox.ts";
 
 // Structural guard for the edge-safe surface.
 //

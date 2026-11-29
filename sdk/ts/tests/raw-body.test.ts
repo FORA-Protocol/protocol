@@ -16,13 +16,16 @@ import {
 	type ResourceQuery,
 	type UnaryResponse,
 } from "../client/index.ts";
-import { agentKeys, signedPeer } from "./signed-peer.ts";
+import { agentKeys } from "./harness/client.ts";
+import { rawPublicKey } from "./harness/keys.ts";
+import { signedPeer } from "./harness/signed-peer.ts";
 
 const KEYID = "agent.v1";
 const ENDPOINTS = { resolveEndpoint: async (host: string) => `https://${host}` };
 
 async function fixture(answer: () => UnaryResponse, opts: ClientOptions = {}) {
-	const { keys, pub } = await agentKeys();
+	const keys = await agentKeys();
+	const pub = await rawPublicKey(keys.publicKey);
 	const peer = signedPeer(KEYID, pub, answer);
 	const options: ClientOptions = {
 		signer: { privKey: keys.privateKey, keyid: KEYID },

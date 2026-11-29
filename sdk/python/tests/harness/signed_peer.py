@@ -23,9 +23,10 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import httpx
-from harness.client import Answerer
 
 from fora_sdk.server_verify import verify_request_server
+
+from .client import Answerer
 
 if TYPE_CHECKING:
     from collections.abc import Callable

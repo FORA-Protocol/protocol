@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { type AdminClient, createAdminClient, ForaCallError, RawBody, type UnaryRequest } from "../client/index.ts";
-import { agentKeys, signedPeer } from "./signed-peer.ts";
+import { agentKeys } from "./harness/client.ts";
+import { rawPublicKey } from "./harness/keys.ts";
+import { signedPeer } from "./harness/signed-peer.ts";
 
 const PROTO = fileURLToPath(new URL("../../../proto/", import.meta.url));
 
@@ -48,7 +50,8 @@ const CALLS: Record<string, { request: Record<string, unknown>; answer: Record<s
 };
 
 async function fixture() {
-	const { keys, pub } = await agentKeys();
+	const keys = await agentKeys();
+	const pub = await rawPublicKey(keys.publicKey);
 	const peer = signedPeer("operator.v1", pub, (req: UnaryRequest) => {
 		const rpc = req.url.slice(req.url.lastIndexOf("/") + 1);
 		return { status: 200, body: JSON.stringify(CALLS[rpc]?.answer ?? {}) };

@@ -1107,7 +1107,7 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/signed_peer.py",
+      "path": "sdk/python/tests/harness/signed_peer.py",
       "rule": "no-any-return",
       "message": "Returning Any from function declared to return \"str | None\"",
       "source": "return self.request.headers.get(name)",

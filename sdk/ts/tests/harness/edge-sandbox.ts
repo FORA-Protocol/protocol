@@ -13,8 +13,8 @@ import vm from "node:vm";
 const require = createRequire(import.meta.url);
 const esbuild = require("esbuild") as typeof import("esbuild");
 
-/** The absolute path of `p`, relative to this directory: how a probe names its imports. */
-export const here = (p: string): string => fileURLToPath(new URL(p, import.meta.url));
+/** The absolute path of `p`, relative to sdk/ts/tests: how a probe names its imports. */
+export const here = (p: string): string => fileURLToPath(new URL(p, new URL("../", import.meta.url)));
 
 /** The package conditions a Cloudflare Workers build resolves. */
 export const WORKERS_CONDITIONS = ["workerd", "worker", "browser"] as const;

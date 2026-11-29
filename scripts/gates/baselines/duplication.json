@@ -1075,12 +1075,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/identity.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/signed-peer.ts, fragment 86fc8aa1801e146a",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/no-direct-parse.guard.test.ts",
       "rule": "clone",
       "message": "duplicated in sdk/ts/tests/resolvers-io-leaf.guard.test.ts, fragment 20de0825cd977316",

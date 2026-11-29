@@ -1,6 +1,6 @@
 """BrokerClient.execute and the batch form of Client.execute, through the public faces.
 
-The peer is :class:`signed_peer.SignedPeer`: it runs the SDK's own server-side verifier on
+The peer is :class:`harness.signed_peer.SignedPeer`: it runs the SDK's own server-side verifier on
 every request and refuses one that does not verify, so a passing test proves a Broker
 would have authenticated the call, not only that bytes were sent. Behind the verifier it
 answers the combined response a relaying Broker hands back. What the client owns —
@@ -18,7 +18,7 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from harness.client import FACES, Face
-from signed_peer import SignedPeer, envelope_response
+from harness.signed_peer import SignedPeer, envelope_response
 from test_client import AGENT_SEED, REQUESTER, _config
 
 import fora_sdk.sync as sync_client

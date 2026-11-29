@@ -31,7 +31,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from harness.client import FACE_IDS, FACES, Face
 from harness.loopback import loopback_client
 from harness.origin import Origin, register_directory_key
-from signed_peer import SignedPeer
+from harness.signed_peer import SignedPeer
 
 import fora_sdk
 from fora_sdk.b64 import b64url_nopad

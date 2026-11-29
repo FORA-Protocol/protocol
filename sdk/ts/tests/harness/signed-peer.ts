@@ -5,8 +5,13 @@
 // covers the altered bytes, so this peer runs the SDK's own server-side verifier on every
 // request and answers one that fails with the 401 envelope an Exchange sends.
 
-import type { UnaryRequest, UnaryResponse, UnarySend } from "../client/index.ts";
-import { type VerifyRequestHeaders, verifyRequestServer } from "../core/verify-request.ts";
+import type { UnaryRequest, UnaryResponse, UnarySend } from "../../client/index.ts";
+import {
+	type RequestKeyResolver,
+	type VerifyRequestHeaders,
+	type VerifyVerdict,
+	verifyRequestServer,
+} from "../../core/verify-request.ts";
 
 export interface Received {
 	request: UnaryRequest;
@@ -20,11 +25,22 @@ export interface SignedPeer {
 	only(): Received;
 }
 
-/** The fixture agent: a key pair and the keyid it signs under. */
-export async function agentKeys(): Promise<{ keys: CryptoKeyPair; pub: Uint8Array<ArrayBuffer> }> {
-	const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-	const pub = new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey)) as Uint8Array<ArrayBuffer>;
-	return { keys, pub };
+/** The SDK's server-side verdict on a request the client sent: POST, its header names
+ * lowercased, keys from `resolve`, at the wall clock. */
+export async function serverVerdict(
+	req: Pick<UnaryRequest, "url" | "body" | "headers">,
+	resolve: RequestKeyResolver,
+): Promise<VerifyVerdict> {
+	const headers: Record<string, string> = {};
+	for (const [k, v] of Object.entries(req.headers)) headers[k.toLowerCase()] = v;
+	return verifyRequestServer({
+		method: "POST",
+		url: req.url,
+		body: req.body,
+		headers: headers as VerifyRequestHeaders,
+		resolve,
+		now: () => Math.floor(Date.now() / 1000),
+	});
 }
 
 /** A peer that resolves `keyid` to `pub`, verifies, then answers with `answer`. */
@@ -38,16 +54,7 @@ export function signedPeer(
 ): SignedPeer {
 	const seen: Received[] = [];
 	const send: UnarySend = async (req) => {
-		const headers: Record<string, string> = {};
-		for (const [k, v] of Object.entries(req.headers)) headers[k.toLowerCase()] = v;
-		const verdict = await verifyRequestServer({
-			method: "POST",
-			url: req.url,
-			body: req.body,
-			headers: headers as VerifyRequestHeaders,
-			resolve: { resolve: (k) => (k === keyid ? pub : undefined) },
-			now: () => Math.floor(Date.now() / 1000),
-		});
+		const verdict = await serverVerdict(req, { resolve: (k) => (k === keyid ? pub : undefined) });
 		seen.push({ request: req, valid: verdict.valid, body: new TextDecoder().decode(req.body) });
 		if (!verdict.valid) {
 			return {

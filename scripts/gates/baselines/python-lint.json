@@ -826,7 +826,7 @@
       ]
     },
     {
-      "path": "sdk/python/tests/exchange_harness.py",
+      "path": "sdk/python/tests/harness/exchange.py",
       "rule": "C901",
       "message": "`_make_handler` is too complex (N > 10)",
       "source": "def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:",

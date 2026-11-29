@@ -10,12 +10,12 @@
 // is driven to an accepted document, and a refused one, and the check by message name is
 // run too. The context has no global ReadableStream, as the reader's bounds must not
 // need one: an over-cap body and an https-to-http redirect are refused there too. The
-// build and the context come from edge-sandbox.ts, which the Fastly Compute probe shares.
+// build and the context come from harness/edge-sandbox.ts, which the Fastly Compute probe shares.
 
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 
-import { bundleProbe, here, sandbox, WORKERS_CONDITIONS, workersGlobals } from "./edge-sandbox.ts";
+import { bundleProbe, here, sandbox, WORKERS_CONDITIONS, workersGlobals } from "./harness/edge-sandbox.ts";
 
 // The probe a Worker would run: each reader against a fetch answering one document.
 const PROBE = `
