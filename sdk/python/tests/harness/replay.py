@@ -1,10 +1,4 @@
-"""The collaborators a replay injects into the SDK's public faces, and its checks.
-
-The SDK owns no keys and no replay state: a caller passes a key resolver and a replay
-store. These are the ones the suites pass, so a replay observes which keys were asked
-for through the resolver it injected, never through a private function.
-``ed25519_identity`` gives the keyid and public key of a test seed.
-"""
+"""What a replay injects into the SDK's public faces, and the checks it makes."""
 
 from __future__ import annotations
 

@@ -1,23 +1,4 @@
-"""The corpus locations, the corpus reader and the replay helpers of ADR-002.
-
-The parity suites assert sdk/python's `fora_sdk` L1 helpers against the SHARED
-Go-oracle vectors (never against copied app fixtures — Core Invariant). This
-module centralizes the on-disk locations of those shared corpora so every suite
-resolves them the same way, mirroring the sdk/ts sibling's relative-path imports
-(`../../go/helpers/testdata/*.json`, `../../../conformance/corpus/crossfield.json`).
-
-A replay loads its corpus by the corpus file's own path, takes one case per row from
-:func:`cases`, which names the row by its pointer (``<corpus>#<row>``, rule 5), and
-compares the outcome its SDK reports (:func:`outcome_of`, rule 3) with the one
-:func:`expected_outcome` returns for that pointer: the outcome this port's
-expected-failure file records for the row, or else the row's own (rule 6).
-
-The registry, ``sdk/parity/corpora.json``, names each corpus's file, list and row key, and
-this port's expected-failure file; this module reads all of them from it. :func:`cases`
-refuses a row that is not a row of the corpus the registry names, so a replay cannot
-name its rows under another corpus. It imports nothing from ``fora_sdk``, so it never
-masks the module-missing failure a suite is meant to surface.
-"""
+"""The corpus locations and reader, and the replay helpers of ADR-002."""
 
 from __future__ import annotations
 
@@ -53,12 +34,7 @@ CONFORMANCE_CORPUS = REPO_ROOT / "conformance" / "corpus"
 
 
 def load_json(path: pathlib.Path) -> Any:
-    """Read+parse a shared corpus/vector file. Fails the test if it is absent.
-
-    A missing vector file is a legitimate TDD-red signal for the two vectors the
-    Go emitter has not yet produced (sign-request-vectors.json,
-    acceptance-vectors.json); pytest surfaces the FileNotFoundError as a failure.
-    """
+    """Read and parse the JSON file at ``path``."""
     return json.loads(path.read_text())
 
 

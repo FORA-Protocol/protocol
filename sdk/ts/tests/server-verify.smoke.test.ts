@@ -20,10 +20,6 @@ import { foraVerify } from "../hono/middleware.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AGENT_DIRECTORY, agentKeys } from "./harness/keys.ts";
 
-// A trivial WebCrypto Ed25519 keypair helper — the binding's verify primitive is
-// WebCrypto by default (the same primitive the L1 pop/verify helpers use). The
-// smoke does not re-test crypto; it exercises the middleware seam.
-
 describe("sdk/ts Hono server-verify binding (Edge's real consumer)", () => {
 	it("an inbound signed request verifies through the binding and reaches the guarded handler", async () => {
 		const kp = await agentKeys();

@@ -267,20 +267,29 @@ short:
 - Prove that a test passes for the right reason: break the code under test in
   each way the test claims to catch, and watch it fail each time. Reverting the
   fix once is not enough.
-- Put shared test code in the language's harness module. In Python
-  (`sdk/python/tests/harness/`) and TypeScript (`sdk/ts/tests/harness/`) it
-  holds the capturing transport, the recording resolver, the replay store, the
-  loopback origin, the reason matcher, and the corpus helpers: the row
-  pointers, the outcome a replay compares and the expected-failure lookup. In
-  Go, `sdk/go/internal/vectorio` holds what the tests of more than one package
-  share: reading and comparing a corpus, the rows of the signed-URL and
-  proof-of-possession corpora, rendering an outcome, naming a row by its
-  pointer, projecting an error detail's typed reason, deriving a key pair from
-  a hex seed, and building the transaction request the acceptance tests sign.
-  Add to it; never write a second copy in a test file. Import the SDK's own
-  codecs instead of copying them.
+- Put shared test code in the language's harness module:
+  `sdk/python/tests/harness/`, `sdk/ts/tests/harness/` or
+  `sdk/go/internal/vectorio`. Each responsibility has one module, listed in the
+  table below. Add to it; never write a second
+  copy in a test file. Search for the call a helper wraps, not only its name.
+  Import the SDK's own codecs, types and functions instead of copying them.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
+
+| Responsibility | Python `harness/` | TypeScript `harness/` | Go `vectorio` |
+|---|---|---|---|
+| Corpus locations and reader, row pointers, outcomes, expected failures | `corpus.py` | `corpus.ts` | `vectorio.go`, `corpusrows.go` |
+| Acceptance-corpus rows as SDK inputs | `acceptance.py` | `acceptance.ts` | `fixtures.go` |
+| Keys and bytes | `replay.py` | `keys.ts` | `fixtures.go` |
+| Key resolvers, replay store, header bag | `replay.py` | `requests.ts` | |
+| Reason check | `replay.py` | `corpus.ts` | `fixtures.go` |
+| Client faces or sends, agent, config, signed offer | `client.py` | `client.ts` | |
+| Loopback server | `loopback.py` | `loopback.ts` | |
+| Served well-known documents | `origin.py` | `origin.ts` | |
+| Peer that verifies each request | `signed_peer.py` | `signed-peer.ts` | |
+| In-process Exchange | `exchange.py` | | |
+| SSRF environment | `conftest.py` (`ssrf_env`) | `ssrf-env.ts` | |
+| Edge runtime sandbox | | `edge-sandbox.ts` | |
 
 ## Release scripts
 
