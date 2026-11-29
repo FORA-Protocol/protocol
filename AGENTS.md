@@ -211,6 +211,12 @@ runs the same gates on the same commit.
   no-test-switch rule, to be removed from all three at once, Go included. The
   tests that set them today are part of the same violation; no new code or test
   may add another such flag or depend on these two.
+- Trust comes from one explicit parameter per SDK, applied to every leg the SDK
+  builds itself: Go's `RootCAs` fields and `connect.WithRootCAs`, Python's
+  `verify=` and TypeScript's `ca`. Without it each leg uses the runtime's own
+  default store. The SDK's code reads no environment variable for trust and
+  takes no proxy from the environment; the runtime's default store may consult
+  its own standard variables.
 - Report a refusal as a typed error that carries a reason token, in all three
   languages, so a test and a corpus replay can compare the reason.
 - A public symbol added to Go is mapped in `sdk/parity/symbol-map.json` in the
@@ -288,6 +294,14 @@ short:
   store, the loopback origin and the reason matcher. Add to it; never write a
   second copy in a test file. Import the SDK's own codecs instead of copying
   them.
+- A test that needs a live peer is a peer test. `scripts/peer-suites.sh` runs
+  it in a container on a Docker network of public address space, so the peer
+  has an address the SSRF guard passes and the SDK reaches it through its
+  normal guarded path; the test trusts the run's test CA only through the
+  SDK's trust parameter. Select it explicitly (the Go build tag `peernet`, the
+  pytest marker `peer`, a `*.peer.test.ts` file) and serve the peer with the
+  language's peer harness. Never route a dial around the guard's address
+  check to reach a peer.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
 
