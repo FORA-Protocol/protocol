@@ -26,11 +26,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
-_TAG = re.compile(
-    r"v?(?P<core>(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))"
-    r"(?:-(?P<kind>beta|rc)\.(?P<n>0|[1-9][0-9]*))?"
-)
 _PEP440 = {"beta": "b", "rc": "rc"}
+_NUMBER = "(?:0|[1-9][0-9]*)"
+# X.Y.Z, with its major as a group of its own.
+_CORE = rf"(?P<core>(?P<major>{_NUMBER})\.{_NUMBER}\.{_NUMBER})"
+# The tag, or the npm spelling, which is the tag without its v.
+_TAG = re.compile(rf"v?{_CORE}(?:-(?P<kind>{'|'.join(_PEP440)})\.(?P<n>{_NUMBER}))?")
+# The PEP 440 spelling of the same version (1.3.0b1).
+_PEP440_SPELLING = re.compile(rf"{_CORE}(?:(?:{'|'.join(_PEP440.values())}){_NUMBER})?")
 
 
 class Spellings(NamedTuple):
@@ -55,22 +58,13 @@ def parse(tag: str) -> Spellings:
     return Spellings(npm=f"{core}-{kind}.{n}", python=f"{core}{_PEP440[kind]}{n}", prerelease=True)
 
 
-# A release version as any of the spellings above writes it: the tag or npm form
-# (v1.3.0-beta.1, 1.3.0-beta.1) or the PEP 440 form (1.3.0b1). Its first group is the
-# major.
-_ANY_SPELLING = re.compile(
-    r"v?(0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
-    rf"(?:-(?:{'|'.join(_PEP440)})\.(?:0|[1-9][0-9]*)|(?:{'|'.join(_PEP440.values())})(?:0|[1-9][0-9]*))?"
-)
-
-
 def major(version: str) -> int:
     """Return the major of a release version in any spelling this module writes: the tag,
     npm or PEP 440 one."""
-    m = _ANY_SPELLING.fullmatch(version)
+    m = _TAG.fullmatch(version) or _PEP440_SPELLING.fullmatch(version)
     if not m:
         raise ValueError(f"unsupported release version {version!r}")
-    return int(m[1])
+    return int(m["major"])
 
 
 def manifest_version(path: Path) -> str:

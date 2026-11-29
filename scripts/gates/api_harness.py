@@ -19,12 +19,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from typing import TYPE_CHECKING
 
-from api_diff import GOAPI
+from api_diff import GOAPI, SDKS
 from ratchet_harness import GATES, RepoTestCase
 from scope import run
-from toolfiles import declared, words
+from toolfiles import declare, declared, words
 
 if TYPE_CHECKING:
     import subprocess
@@ -58,15 +59,16 @@ class ApiTestCase(RepoTestCase):
         self.manifests()
 
     def manifests(self, version: str = "1.2.1", **sdks: str) -> None:
-        """Write each SDK's release manifest at `version`, or at the version `sdks` names
-        for it (go=, python=, ts=). Go's is the root package.json."""
-        versions = {"go": version, "python": version, "ts": version, **sdks}
-        self.repo.write("package.json", json.dumps({"version": versions["go"]}) + "\n")
-        pyproject = f'[project]\nversion = "{versions["python"]}"\n'
-        self.repo.write("sdk/python/pyproject.toml", pyproject)
-        ts = self.repo.root / "sdk/ts/package.json"
-        manifest = json.loads(ts.read_text()) if ts.exists() else {"name": "sdk", "exports": {}}
-        self.repo.write("sdk/ts/package.json", json.dumps({**manifest, "version": versions["ts"]}))
+        """Write each SDK's release manifest (api_diff.SDKS) at `version`, or at the version
+        `sdks` names for it (go=, python=, ts=), keeping what a JSON one already holds."""
+        for name, sdk in SDKS.items():
+            at = sdks.get(name, version)
+            if sdk.manifest.endswith(".toml"):
+                self.repo.write(sdk.manifest, f'[project]\nversion = "{at}"\n')
+                continue
+            path = self.repo.root / sdk.manifest
+            held = json.loads(path.read_text()) if path.exists() else {}
+            self.repo.write(sdk.manifest, json.dumps({**held, "version": at}) + "\n")
 
     def tag(self, name: str = "v1.2.1") -> None:
         """Commit the tree and tag it `name`."""
@@ -84,6 +86,20 @@ class ApiTestCase(RepoTestCase):
         (baseline,) = declared((GATES / f"gate-{name}.sh").read_text()).baselines
         self.repo.baseline = self.repo.root / baseline
         self.repo.write_entries([])
+
+    def from_checkout(self, *paths: str) -> None:
+        """Copy each of `paths` from this checkout, keeping its mode, and stage it."""
+        for path in paths:
+            target = self.repo.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / path, target)
+            self.repo.git("add", path)
+
+    def gate_tool_files(self, name: str) -> list[str]:
+        """Return the whole files gate-`name`.sh and its helper pass as tool files."""
+        script = f"scripts/gates/gate-{name}.sh"
+        found = declare((ROOT / script).read_text(), script, lambda p: (ROOT / p).read_text())
+        return sorted(t for t in found.tool_files if "#" not in t)
 
     def gate(self, name: str, *args: str, commit: bool = True) -> subprocess.CompletedProcess[str]:
         """Commit the change unless `commit` is False, and run gate-`name`.sh with `args`."""
@@ -112,9 +128,8 @@ class GoTestCase(ApiTestCase):
         super().setUp()
         self.use_gate("api-go")
         self.repo.copy("go-tools.sh", "tool-helper.sh")
-        goapi = [p.relative_to(ROOT).as_posix() for p in (ROOT / GOAPI).iterdir()]
-        for name in ("go.mod", "go.sum", *goapi):
-            self.repo.write(name, (ROOT / name).read_text())
+        goapi = [t for t in self.gate_tool_files("api-go") if t.startswith(f"{GOAPI}/")]
+        self.from_checkout("go.mod", "go.sum", *goapi)
 
     def move_module(self, suffix: str) -> None:
         """Append `suffix` to the module path, with the go command's own edit."""
@@ -196,20 +211,16 @@ class TsTestCase(LinkedToolsTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.use_gate("api-ts")
-        self.repo.copy("api-extractor.mjs", "node-tools.sh", "tool-helper.sh")
-        self.repo.copy("npm_installed.py")
-        for config in ("tsconfig.strict.json", "sdk/ts/tsconfig.json"):
-            self.repo.write(config, (ROOT / config).read_text())
-        for directory in NPM_DIRS:
-            lock = f"{directory}/package-lock.json"
-            self.repo.write(lock, (ROOT / lock).read_text())
-        self.repo.write(
-            "scripts/gates/package.json", (ROOT / "scripts/gates/package.json").read_text()
-        )
+        self.repo.copy("tool-helper.sh", "npm_installed.py")
+        # The gate's tools and configs, and each package directory's lockfile, which the
+        # helper checks the linked node_modules against.
+        self.from_checkout(*self.gate_tool_files("api-ts"))
+        self.from_checkout(*(f"{d}/package-lock.json" for d in NPM_DIRS))
         # The SDK's manifest, whose devDependencies name the gate's tools, with the test's
         # entry points.
-        sdk = json.loads((ROOT / "sdk/ts/package.json").read_text())
-        self.repo.write("sdk/ts/package.json", json.dumps({**sdk, "exports": TS_EXPORTS}))
+        manifest = SDKS["ts"].manifest
+        sdk = json.loads((ROOT / manifest).read_text())
+        self.repo.write(manifest, json.dumps({**sdk, "exports": TS_EXPORTS}))
         self.manifests()
         self.repo.write("gen/ts/package.json", json.dumps({"exports": GEN_EXPORTS}))
         for path, text in GEN_FILES.items():

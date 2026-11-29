@@ -13,8 +13,9 @@ import os
 import re
 import unittest
 
-from api_diff import SDK_TSCONFIG
+from api_diff import GOAPI, SDK_TSCONFIG
 from ratchet_harness import GATES
+from scope import tracked
 from toolfiles import declared, tool_args
 
 # A tsconfig's `extends`: one path, or a list of them.
@@ -76,6 +77,16 @@ class TypeGateToolFilesTest(unittest.TestCase):
                     if "#" not in target:
                         pending.append(target)
         self.assertIn("tsconfig.strict.json", seen)
+
+
+class GoApiGateToolFilesTest(unittest.TestCase):
+    """gate-api-go.sh passes every file of the goapi module, which is the gate's tool."""
+
+    def test_each_tracked_file_of_goapi_is_a_tool_file(self) -> None:
+        tools = declared((GATES / "gate-api-go.sh").read_text()).tool_files
+        module = tracked(f"{GOAPI}/")
+        self.assertTrue(module)
+        self.assertEqual(set(module) - tools, set())
 
 
 class ApiGateToolFilesTest(TypeGateToolFilesTest):

@@ -80,8 +80,7 @@ class TsGateTest(TsTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.plant("old", "ts")
-        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2"))
-        self.update()
+        self.write_wire("")
 
     def test_a_removal_a_rename_and_a_changed_signature_fail_and_an_alias_passes(self) -> None:
         self.tag()
@@ -143,8 +142,7 @@ class TsGateTest(TsTestCase):
         hashurl = self.repo.root / "sdk/ts/src/hashurl.ts"
         self.repo.write("sdk/ts/src/hashurl.ts", hashurl.read_text() + SHARED)
         self.repo.write("sdk/ts/src/thing.ts", THING)
-        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2") + HIDDEN)
-        self.update()
+        self.write_wire(HIDDEN)
         self.ts_gate()
         why = "is named by this entry point's API, and no entry point exports it"
         forgotten = "sdk/ts/api/wire.api.md: [forgotten-export]"
@@ -206,12 +204,10 @@ class TsGateTest(TsTestCase):
 
     def test_the_newest_release_carrying_reports_is_compared(self) -> None:
         self.tag("v1.2.1")
-        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2") + LATER_TS)
-        self.update()
+        self.write_wire(LATER_TS)
         self.tag("v1.3.0")
         self.repo.git("tag", "docs-1")
-        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2"))
-        self.update()
+        self.write_wire("")
         self.ts_gate()
         self.assert_reported(
             "sdk/ts/api/wire.api.md: [removed] `export const Later = 1;` is no longer declared"
@@ -255,9 +251,13 @@ class TsGateTest(TsTestCase):
         self.assertEqual(len(unread), 1, self.proc.stdout)
         self.assertIn("'default'", unread[0])
 
-    def write_wire(self, declarations: str) -> None:
+    def write_wire(self, declarations: str, version: str = "1.2") -> None:
         """Write ./wire with the protocol version and `declarations`, and its report."""
-        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2") + declarations)
+        self.write_ts("wire.ts", WIRE.format(v=version) + declarations)
+
+    def write_ts(self, name: str, text: str) -> None:
+        """Write sdk/ts/src/`name`, and rewrite the reports, as a developer does."""
+        self.repo.write(f"sdk/ts/src/{name}", text)
         self.update()
 
     def wire_report(self) -> str:
@@ -297,8 +297,7 @@ class TsGateTest(TsTestCase):
 
     def write_versions(self, version: str) -> None:
         """Write ./wire with both version constants at `version`, and its report."""
-        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v=version) + VERSIONS.format(v=version))
-        self.update()
+        self.write_wire(VERSIONS.format(v=version), version)
 
     def test_a_removed_entry_point_fails_on_each_of_its_declarations(self) -> None:
         self.tag()
@@ -333,8 +332,7 @@ class TsGateTest(TsTestCase):
         planted = (self.repo.root / "sdk/ts/src/hashurl.ts").read_text()
         start = planted.index("/**\n * Kept for callers")
         end = planted.index("/** Added by the change. */")
-        self.repo.write("sdk/ts/src/hashurl.ts", planted[:start] + planted[end:])
-        self.update()
+        self.write_ts("hashurl.ts", planted[:start] + planted[end:])
         self.ts_gate()
         self.assert_reported(
             f"{HASHURL} `export function plantedDeprecated(a: number): number;` is no longer "

@@ -68,7 +68,6 @@ GOAPI = "scripts/gates/goapi"
 REPORTS = "sdk/ts/api"
 # The SDK's own tsconfig, which the analysis config of the TypeScript gate extends.
 SDK_TSCONFIG = "sdk/ts/tsconfig.json"
-TS_MODULES = "sdk/ts/node_modules"
 
 
 def go(tag: str, _base_ref: str | None, manifest: str) -> tuple[str, int]:
@@ -147,7 +146,7 @@ def extracted(work: Path, manifest: str) -> list[dict[str, Any]]:
     """
     entries = entry_points(manifest)
     dts, analysis = work / "dts", work / "analysis.tsconfig.json"
-    modules = REPO_ROOT / TS_MODULES
+    modules = (REPO_ROOT / manifest).parent / "node_modules"
     shared = {
         "allowJs": False,
         "checkJs": False,
@@ -190,8 +189,15 @@ def extracted(work: Path, manifest: str) -> list[dict[str, Any]]:
     return [{**row, "path": f"{REPORTS}/{row['report']}"} for row in rows]
 
 
+def is_report(path: str) -> bool:
+    """Say whether `path`, from the repository root, is a committed API report."""
+    return path.startswith(f"{REPORTS}/") and path.endswith(".api.md")
+
+
 def committed_reports() -> set[str]:
-    return {p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / REPORTS).rglob("*.api.md")}
+    """Return the API reports in the tree."""
+    paths = (p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / REPORTS).rglob("*"))
+    return {p for p in paths if is_report(p)}
 
 
 # The lines of a report that declare nothing: a comment, an import, and a line that
@@ -264,7 +270,7 @@ def refuse(message: str) -> NoReturn:
 
 def reports_at(commit: str) -> list[str]:
     """Return the paths of the API reports in `commit`, sorted."""
-    return sorted(p for p in history.paths_at(commit, refuse) if p.startswith(f"{REPORTS}/"))
+    return sorted(p for p in history.paths_at(commit, refuse) if is_report(p))
 
 
 def report_base(tag: str, base_ref: str | None) -> str | None:
