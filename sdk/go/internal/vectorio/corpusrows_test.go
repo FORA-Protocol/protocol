@@ -1,4 +1,4 @@
-package corpusrow
+package vectorio
 
 import (
 	"encoding/json"

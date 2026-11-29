@@ -33,7 +33,6 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/gowebpki/jcs"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -43,7 +42,7 @@ import (
 )
 
 // popVector is a row of the pop corpus, which the Go replays in helpers_test read too.
-type popVector = corpusrow.Pop
+type popVector = vectorio.PopRow
 
 // fixedSeed returns a deterministic 32-byte Ed25519 seed: byte i = (b+i) mod 256.
 func fixedSeed(b byte) []byte {
@@ -298,7 +297,7 @@ func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 	}
 	v.Outcome, v.ExpectedAcceptSignature = popOracle(t, v)
 	if (v.Outcome == vectorio.Accepted) != sp.valid {
-		t.Fatalf("%s: the oracle answered %q, want valid=%v", corpusrow.PopPointer(sp.name), v.Outcome, sp.valid)
+		t.Fatalf("%s: the oracle answered %q, want valid=%v", vectorio.PopPointer(sp.name), v.Outcome, sp.valid)
 	}
 	return v
 }
@@ -323,7 +322,7 @@ func popOracle(t *testing.T, v popVector) (string, string) {
 	}
 	var perr *PoPError
 	if !errors.As(err, &perr) {
-		t.Fatalf("%s: not a PoPError: %v", corpusrow.PopPointer(v.Name), err)
+		t.Fatalf("%s: not a PoPError: %v", vectorio.PopPointer(v.Name), err)
 	}
 	return vectorio.Outcome(err, ReasonOf(err)), perr.AcceptSignature
 }
@@ -1751,7 +1750,7 @@ func TestGenerateVectors(t *testing.T) {
 	offerVerifyVectors := buildOfferVerifyVectors(t)
 	wireCanonicalVectors := buildWireCanonicalVectors(t)
 
-	popPath := filepath.Join("testdata", corpusrow.PopFile)
+	popPath := filepath.Join("testdata", vectorio.PopFile)
 	signRequestPath := filepath.Join("testdata", "sign-request-vectors.json")
 	verifyNegPath := filepath.Join("testdata", "verify-request-neg-vectors.json")
 	verifyAcceptPath := filepath.Join("testdata", "verify-request-accept-vectors.json")

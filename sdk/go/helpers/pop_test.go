@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -23,11 +22,11 @@ import (
 // header bytes exactly (Ed25519 is deterministic). Python replays the same file
 // against its own signer, which is what makes the three faces one contract.
 
-type popVector = corpusrow.Pop
+type popVector = vectorio.PopRow
 
 func loadPopVectors(t *testing.T) []popVector {
 	t.Helper()
-	return readCorpusRows[popVector](t, corpusrow.PopFile)
+	return readCorpusRows[popVector](t, vectorio.PopFile)
 }
 
 // readCorpusRows returns the rows of the corpus file testdata/<file>, a bare JSON array

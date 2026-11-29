@@ -1,10 +1,4 @@
-// Package corpusrow declares the rows of signedurl-vectors.json and pop-vectors.json,
-// which the emitters in package helpers and the replays in package helpers_test both
-// read, and names each of the two corpora once: its file and the registry id its row
-// pointers carry.
-package corpusrow
-
-import "github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+package vectorio
 
 // The two corpora: each file under sdk/go/helpers/testdata and its registry id in
 // sdk/parity/corpora.json.
@@ -16,16 +10,16 @@ const (
 )
 
 // SignedURLPointer names the row of signedurl-vectors.json whose name is name.
-func SignedURLPointer(name string) string { return vectorio.Pointer(signedURLID, name) }
+func SignedURLPointer(name string) string { return Pointer(signedURLID, name) }
 
 // PopPointer names the row of pop-vectors.json whose name is name.
-func PopPointer(name string) string { return vectorio.Pointer(popID, name) }
+func PopPointer(name string) string { return Pointer(popID, name) }
 
-// SignedURL is a row of signedurl-vectors.json. The SIGN-parity fields (SignerSeedHex,
+// SignedURLRow is a row of signedurl-vectors.json. The SIGN-parity fields (SignerSeedHex,
 // SourceURL, AgentID, ExpUnix) let a TS/python port re-sign the exact SOURCE under the
 // oracle's seed and reproduce the emitted SignedURL string byte-for-byte; a row no
 // signer produced leaves them empty.
-type SignedURL struct {
+type SignedURLRow struct {
 	Name      string `json:"name"`
 	PubB64URL string `json:"pub_b64url"`
 	KID       string `json:"kid"`
@@ -41,8 +35,8 @@ type SignedURL struct {
 	ExpUnix       int64  `json:"exp_unix"`
 }
 
-// Pop is a row of pop-vectors.json.
-type Pop struct {
+// PopRow is a row of pop-vectors.json.
+type PopRow struct {
 	Name               string `json:"name"`
 	Method             string `json:"method"`
 	URL                string `json:"url"`

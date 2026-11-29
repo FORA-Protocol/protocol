@@ -14,18 +14,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // signedURLVector is a row of the signed-URL corpus, which the Go replays in
 // helpers_test read too.
-type signedURLVector = corpusrow.SignedURL
+type signedURLVector = vectorio.SignedURLRow
 
 // TestGenerateSignedURLVectors renders the signed-URL corpus and requires the committed
 // file to match.
 func TestGenerateSignedURLVectors(t *testing.T) {
-	vectorio.Require(t, filepath.Join("testdata", corpusrow.SignedURLFile), buildSignedURLVectors(t))
+	vectorio.Require(t, filepath.Join("testdata", vectorio.SignedURLFile), buildSignedURLVectors(t))
 }
 
 // buildSignedURLVectors signs a set of URLs with the real signer, adds one URL for
@@ -120,7 +119,7 @@ func signedURLOutcome(t *testing.T, v signedURLVector) string {
 	t.Helper()
 	pubBytes, err := base64.RawURLEncoding.DecodeString(v.PubB64URL)
 	if err != nil {
-		t.Fatalf("%s: decode pub: %v", corpusrow.SignedURLPointer(v.Name), err)
+		t.Fatalf("%s: decode pub: %v", vectorio.SignedURLPointer(v.Name), err)
 	}
 	_, err = VerifyURLEd25519(v.SignedURL, ed25519.PublicKey(pubBytes), time.Unix(v.NowUnix, 0))
 	return vectorio.Outcome(err, ReasonOf(err))

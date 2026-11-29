@@ -273,12 +273,12 @@ short:
   loopback origin, the reason matcher, and the corpus helpers: the row
   pointers, the outcome a replay compares and the expected-failure lookup. In
   Go, `sdk/go/internal/vectorio` holds what the tests of more than one package
-  share: reading and comparing a corpus, rendering an outcome, naming a row by
-  its pointer, projecting an error detail's typed reason, and building the
-  transaction request the acceptance tests sign; `sdk/go/internal/corpusrow`
-  declares the rows of the signed-URL and proof-of-possession corpora. Add to
-  these; never write a second copy in a test file. Import the SDK's own codecs
-  instead of copying them.
+  share: reading and comparing a corpus, the rows of the signed-URL and
+  proof-of-possession corpora, rendering an outcome, naming a row by its
+  pointer, projecting an error detail's typed reason, and building the
+  transaction request the acceptance tests sign. Add to it; never write a
+  second copy in a test file. Import the SDK's own codecs instead of copying
+  them.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
 
