@@ -176,13 +176,13 @@ LINE_FIELDS = 5
 LINE_ROW = "path<TAB>line<TAB>rule<TAB>size<TAB>message"
 
 
-def _whole_or_none(field: str) -> int | None:
-    """Return `field` as a whole number, None for `-`, or refuse anything else."""
-    if field == "-":
+def _whole_or_none(text: str) -> int | None:
+    """Return a field's `text` as a whole number, None for `-`, or refuse anything else."""
+    if text == field(None):
         return None
-    if not field.isdigit():
-        raise ValueError(f"not a whole number or -: {field!r}")
-    return int(field)
+    if not text.isdigit():
+        raise ValueError(f"not a whole number or -: {text!r}")
+    return int(text)
 
 
 def parse_lines(out: str) -> list[Reported]:

@@ -40,7 +40,7 @@ class ScannerTestCase(RepoTestCase):
     def file_rows(self) -> list[tuple[str, str, str, str]]:
         """Return the (path, rule, size, message) rows, each about a whole file."""
         rows = self.scanned()
-        self.assertEqual([at for _, at, *_ in rows], ["-"] * len(rows), "whole-file rows")
+        self.assertEqual([at for _, at, *_ in rows], [field(None)] * len(rows), "whole-file rows")
         return [(path, rule, size, message) for path, _, rule, size, message in rows]
 
     def named_lines(self) -> list[tuple[str, str, str]]:
