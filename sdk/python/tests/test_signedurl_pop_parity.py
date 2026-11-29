@@ -24,12 +24,14 @@ because the byte contract is the signature base, not the primitive.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from conftest import GO_TESTDATA, load_json
 from corpus_harness import cases, expected_outcome, outcome_of, own_result_applies
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from resolvers_harness import verify_signedurl_row
 
-from fora_sdk.b64 import b64url_decode
 from fora_sdk.pop import PopResult, verify_agent_binding
 from fora_sdk.signedurl import verify_ed25519_signed_url
 
@@ -43,21 +45,8 @@ def test_signedurl_vector_file_is_nonempty() -> None:
 
 
 @pytest.mark.parametrize(("pointer", "vector"), cases("signedurl", _SIGNEDURL_VECTORS))
-def test_signedurl_verify_matches_go_oracle(pointer: str, vector: dict[str, object]) -> None:
-    pub = b64url_decode(str(vector["pub_b64url"]))
-    kid = str(vector["kid"])
-
-    # Key resolution is INJECTED (ADR-020 §4): the resolver returns the vector's
-    # public key for the matching kid, None otherwise. `now` is injected so the
-    # L1 verify reads no wall clock.
-    def resolve_key(claimed_kid: str | None) -> bytes | None:
-        return pub if claimed_kid == kid else None
-
-    result = verify_ed25519_signed_url(
-        str(vector["signed_url"]),
-        now=int(vector["now_unix"]),
-        resolve_key=resolve_key,
-    )
+def test_signedurl_verify_matches_go_oracle(pointer: str, vector: dict[str, Any]) -> None:
+    result = verify_signedurl_row(vector, int(vector["now_unix"]))
     want = expected_outcome(pointer, str(vector["outcome"]))
     assert outcome_of(result.valid, result.reason) == want
 

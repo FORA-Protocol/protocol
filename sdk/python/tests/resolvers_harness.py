@@ -3,7 +3,8 @@
 It holds the served-directory origin the resolver integration suites read, and the
 helpers the signing and verify suites share: ``MemoryReplayStore``, the replay store a
 verifier test passes in, which records the TTL of each entry, ``RecordingKeyResolver``,
-the signed-URL key resolver that records each kid it is asked for, and
+the signed-URL key resolver that records each kid it is asked for,
+``verify_signedurl_row``, which verifies a signed-URL corpus row at a clock, and
 ``ed25519_identity``, the keyid and public key of a test seed.
 
 Per the FORA testing doctrine the ported resolver faces are IO-BOUND, so the
@@ -24,8 +25,9 @@ https origin and ``WBAKeyResolver`` always fetches it over https, so a WBA suite
 certificate are in ``resolvers_listener``.
 
 This module imports ONLY the byte-parity-pinned SDK primitives (``thumbprint``,
-``b64url_nopad``, the directory response signer) and never the ``fora_sdk.resolvers``
-faces, so a RED run points at the faces rather than at this fixture.
+``b64url_nopad``, ``b64url_decode``, the directory response signer, the signed-URL
+verifier) and never the ``fora_sdk.resolvers`` faces, so a RED run points at the faces
+rather than at this fixture.
 """
 
 from __future__ import annotations
@@ -34,7 +36,7 @@ import json
 import queue
 import ssl
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
@@ -45,8 +47,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from resolvers_listener import listen, tls_files
 
-from fora_sdk.b64 import b64url_nopad
+from fora_sdk.b64 import b64url_decode, b64url_nopad
 from fora_sdk.directory_signature import sign_directory_response
+from fora_sdk.signedurl import ResolveKey, SignedUrlResult, verify_ed25519_signed_url
 from fora_sdk.thumbprint import thumbprint
 from fora_sdk.wire import WellKnownManifestVersion
 
@@ -174,13 +177,22 @@ class RecordingKeyResolver:
     """A signed-URL key resolver that records each kid it is asked for in ``asked``, then
     returns what ``answer`` returns for it, or raises what ``answer`` raises."""
 
-    def __init__(self, answer: Callable[[str | None], bytes | None]) -> None:
+    def __init__(self, answer: ResolveKey) -> None:
         self.asked: list[str | None] = []
         self._answer = answer
 
     def __call__(self, kid: str | None) -> bytes | None:
         self.asked.append(kid)
         return self._answer(kid)
+
+
+def verify_signedurl_row(row: Mapping[str, Any], now: int) -> SignedUrlResult:
+    """Return ``verify_ed25519_signed_url`` of the row's URL at ``now``, through a
+    ``RecordingKeyResolver`` that answers the row's key for the row's kid."""
+    pub = b64url_decode(str(row["pub_b64url"]))
+    kid = row["kid"]
+    resolver = RecordingKeyResolver(lambda claimed: pub if claimed == kid else None)
+    return verify_ed25519_signed_url(str(row["signed_url"]), now=now, resolve_key=resolver)
 
 
 def rfc3339(instant: datetime) -> str:

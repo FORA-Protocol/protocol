@@ -2,13 +2,15 @@
 // decoding of the Go-emitted vectors' hex and base64url fields too. It holds that
 // decoding, importing a vector's Ed25519 seed as a signing key, a resolver keyed by
 // (directory, keyid) so a signature resolved through the wrong Signature-Agent member
-// finds no key, a signed-URL key resolver that records each kid it is asked for, and,
+// finds no key, a signed-URL key resolver that records each kid it is asked for, the
+// verification of a signed-URL corpus row through it, and,
 // for the signing-transport suites, a throwaway signer, a capturing send, the emitted
 // Signature-Agent spelling and a byte comparison.
 
 import type { OutboundInit } from "../core/signing-transport.ts";
 import type { RequestKeyResolver } from "../core/verify-request.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
+import { type VerifyDeps, type VerifyResult, verifyEd25519SignedUrl } from "../src/verify.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
 
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
@@ -86,7 +88,7 @@ export function directoryResolver(
  * `answer` returns for it, or rejects with what `answer` throws. */
 export function recordingKeyResolver<K>(answer: (kid: string | undefined) => K | undefined): {
 	asked: Array<string | undefined>;
-	resolveKey: (kid: string | undefined) => Promise<K | undefined>;
+	resolveKey: VerifyDeps<K>["resolveKey"];
 } {
 	const asked: Array<string | undefined> = [];
 	return {
@@ -96,6 +98,17 @@ export function recordingKeyResolver<K>(answer: (kid: string | undefined) => K |
 			return answer(kid);
 		},
 	};
+}
+
+/** verifyEd25519SignedUrl of a signed-URL corpus row's URL at `nowMs`, through a
+ * recordingKeyResolver that answers the row's key for the row's kid. */
+export async function verifySignedUrlRow(
+	row: { signed_url: string; pub_b64url: string; kid: string },
+	nowMs: number,
+): Promise<VerifyResult> {
+	const pub = await importVerifyKey(row.pub_b64url);
+	const resolver = recordingKeyResolver((kid) => (kid === row.kid ? pub : undefined));
+	return verifyEd25519SignedUrl(row.signed_url, { now: () => nowMs, resolveKey: resolver.resolveKey });
 }
 
 /** The agent directory most live-signed fixtures sign as. */

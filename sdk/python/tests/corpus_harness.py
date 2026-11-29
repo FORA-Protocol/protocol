@@ -81,19 +81,16 @@ def cases_with_outcome(
     outcome: str,
     entries: Mapping[str, str] | None = None,
 ) -> list[Any]:
-    """Return :func:`cases` for the rows of ``corpus`` whose own ``outcome`` is ``outcome``
-    and that this port's expected-failure ``entries`` do not list. A test that reads a
-    row's other columns takes its rows from here, so a listed row is left out of it as
-    its own result columns are left out of the replay. ``entries`` defaults to this
-    port's expected-failure file."""
-    listed = _expected_failures() if entries is None else entries
-    row_key = _registry()["corpora"][corpus]["row_key"]
-    kept = [
-        row
-        for row in rows
-        if row["outcome"] == outcome and f"{corpus}#{row[row_key]}" not in listed
+    """Return the :func:`cases` of ``rows`` whose ``outcome`` is ``outcome`` and for which
+    :func:`own_result_applies` holds with ``entries``.
+
+    A row this port lists as an expected failure is therefore left out of its sign
+    parity too."""
+    return [
+        case
+        for case in cases(corpus, rows)
+        if case.values[1]["outcome"] == outcome and own_result_applies(case.values[0], entries)
     ]
-    return cases(corpus, kept)
 
 
 def expected_outcome(pointer: str, outcome: str, entries: Mapping[str, str] | None = None) -> str:

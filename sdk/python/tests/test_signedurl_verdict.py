@@ -7,9 +7,8 @@ from typing import Any
 import pytest
 from conftest import GO_TESTDATA, load_json
 from corpus_harness import ACCEPTED, cases_with_outcome, outcome_of
-from resolvers_harness import RecordingKeyResolver
+from resolvers_harness import RecordingKeyResolver, verify_signedurl_row
 
-from fora_sdk.b64 import b64url_decode
 from fora_sdk.signedurl import verify_ed25519_signed_url
 
 _ROWS = load_json(GO_TESTDATA / "signedurl-vectors.json")
@@ -25,7 +24,6 @@ _PAST_EXP = max(int(row["exp_unix"]) for row in _ROWS) + 1
 
 
 def test_the_rows_hold_a_bound_accepted_url_an_expired_url_and_a_signature_mismatch() -> None:
-    # The tests below take their rows from these three selections.
     assert any(p.values[1]["agent_id"] for p in _ACCEPTED_ROWS)
     assert _EXPIRED_ROWS
     assert "refused:signature_mismatch" in {p.values[1]["outcome"] for p in _REFUSED_BEFORE_EXPIRY}
@@ -35,13 +33,7 @@ def test_the_rows_hold_a_bound_accepted_url_an_expired_url_and_a_signature_misma
 def test_a_url_refused_before_expiry_keeps_its_refusal_past_its_exp(
     pointer: str, vector: dict[str, Any]
 ) -> None:
-    pub = b64url_decode(str(vector["pub_b64url"]))
-    kid = vector["kid"]
-    result = verify_ed25519_signed_url(
-        str(vector["signed_url"]),
-        now=_PAST_EXP,
-        resolve_key=lambda claimed: pub if claimed == kid else None,
-    )
+    result = verify_signedurl_row(vector, _PAST_EXP)
     assert outcome_of(result.valid, result.reason) == vector["outcome"], pointer
 
 
@@ -49,10 +41,7 @@ def test_a_url_refused_before_expiry_keeps_its_refusal_past_its_exp(
 def test_an_accepted_url_past_its_exp_is_expired_and_carries_kid_and_agent_id(
     pointer: str, vector: dict[str, Any]
 ) -> None:
-    pub = b64url_decode(str(vector["pub_b64url"]))
-    result = verify_ed25519_signed_url(
-        str(vector["signed_url"]), now=_PAST_EXP, resolve_key=lambda _kid: pub
-    )
+    result = verify_signedurl_row(vector, _PAST_EXP)
     assert (result.reason, result.expired) == ("expired", True), pointer
     assert result.kid == vector["kid"]
     assert result.agent_id == (vector["agent_id"] or None)

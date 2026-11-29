@@ -23,9 +23,8 @@ import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { signInbound } from "../core/sign.ts";
 import { POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
-import { verifyEd25519SignedUrl } from "../src/verify.ts";
 import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./corpus-harness.ts";
-import { importSigningKey, importVerifyKey, importVerifyKeyBytes } from "./wba-fixtures.ts";
+import { importSigningKey, importVerifyKey, importVerifyKeyBytes, verifySignedUrlRow } from "./wba-fixtures.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
 // The TS verify (fed the injected resolveKey that returns the vector's public key) must
@@ -59,11 +58,7 @@ describe("sdk/ts signed-URL verify matches the Go signer vectors", () => {
 
 	for (const { pointer, row: v } of cases("signedurl", vectors)) {
 		it(`${pointer} -> ${expectedOutcome(pointer, v.outcome)}`, async () => {
-			const pub = await importVerifyKey(v.pub_b64url);
-			const res = await verifyEd25519SignedUrl(v.signed_url, {
-				now: () => v.now_unix * 1000,
-				resolveKey: async (kid: string | undefined) => (kid === v.kid ? pub : undefined),
-			});
+			const res = await verifySignedUrlRow(v, v.now_unix * 1000);
 			expect(outcomeOf(res.valid, res.reason)).toBe(expectedOutcome(pointer, v.outcome));
 		});
 	}

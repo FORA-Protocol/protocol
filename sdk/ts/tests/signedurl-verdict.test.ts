@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
 import { ACCEPTED, casesWithOutcome, outcomeOf } from "./corpus-harness.ts";
-import { importVerifyKey, recordingKeyResolver } from "./wba-fixtures.ts";
+import { recordingKeyResolver, verifySignedUrlRow } from "./wba-fixtures.ts";
 
 const accepted = casesWithOutcome("signedurl", signedUrlVectors, ACCEPTED);
 const expired = casesWithOutcome("signedurl", signedUrlVectors, "refused:expired");
@@ -16,7 +16,6 @@ const pastExpMs = (Math.max(...signedUrlVectors.map((v) => v.exp_unix)) + 1) * 1
 
 describe("sdk/ts signed-URL verify: the verdict on corpus URLs under another clock or resolver", () => {
 	it("the rows hold a bound accepted URL, an expired URL and a signature mismatch", () => {
-		// The tests below take their rows from these three selections.
 		expect(accepted.some(({ row }) => row.agent_id !== "")).toBe(true);
 		expect(expired.length).toBeGreaterThan(0);
 		expect(refusedBeforeExpiry.map(({ row }) => row.outcome)).toContain("refused:signature_mismatch");
@@ -24,19 +23,14 @@ describe("sdk/ts signed-URL verify: the verdict on corpus URLs under another clo
 
 	for (const { pointer, row: v } of refusedBeforeExpiry) {
 		it(`a URL refused before expiry keeps its refusal past its exp (URL of ${pointer})`, async () => {
-			const pub = await importVerifyKey(v.pub_b64url);
-			const res = await verifyEd25519SignedUrl(v.signed_url, {
-				now: () => pastExpMs,
-				resolveKey: async (kid: string | undefined) => (kid === v.kid ? pub : undefined),
-			});
+			const res = await verifySignedUrlRow(v, pastExpMs);
 			expect(outcomeOf(res.valid, res.reason)).toBe(v.outcome);
 		});
 	}
 
 	for (const { pointer, row: v } of accepted) {
 		it(`an accepted URL past its exp is expired and carries kid and agentId (URL of ${pointer})`, async () => {
-			const pub = await importVerifyKey(v.pub_b64url);
-			const res = await verifyEd25519SignedUrl(v.signed_url, { now: () => pastExpMs, resolveKey: async () => pub });
+			const res = await verifySignedUrlRow(v, pastExpMs);
 			expect([res.reason, res.expired]).toEqual(["expired", true]);
 			expect(res.kid).toBe(v.kid);
 			expect(res.agentId).toBe(v.agent_id === "" ? undefined : v.agent_id);
