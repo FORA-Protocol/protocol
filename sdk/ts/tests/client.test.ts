@@ -6,13 +6,7 @@
 // obligations live (redirects refused, the body bound), which is a different file's job.
 
 import { describe, expect, it } from "vitest";
-import {
-	createBrokerClient,
-	createClient,
-	ForaCallError,
-	NOT_CANONICAL_WIRE_NAMING,
-	type UnaryRequest,
-} from "../client/index.ts";
+import { createBrokerClient, createClient, NOT_CANONICAL_WIRE_NAMING, type UnaryRequest } from "../client/index.ts";
 import { createVerifier } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
@@ -205,11 +199,10 @@ describe("reading an answer", () => {
 		});
 		const client = createClient("https://exchange.test", { requester: REQUESTER, send });
 
-		const err = await client.discover({ exchange: "exchange.test" }).catch((e: unknown) => e);
+		const err = await callError(client.discover({ exchange: "exchange.test" }));
 
-		expect(err).toBeInstanceOf(ForaCallError);
-		expect((err as ForaCallError).kind).toBe("malformed");
-		expect((err as ForaCallError).reasonOf()).toBe(NOT_CANONICAL_WIRE_NAMING);
+		expect(err.kind).toBe("malformed");
+		expect(err.reasonOf()).toBe(NOT_CANONICAL_WIRE_NAMING);
 	});
 
 	it("turns a Connect error envelope into the typed failure, reason included", async () => {
@@ -233,7 +226,7 @@ describe("reading an answer", () => {
 		);
 		const client = createClient("https://exchange.test", { requester: REQUESTER, send });
 
-		const err = (await client.discover({ exchange: "exchange.test" }).catch((e: unknown) => e)) as ForaCallError;
+		const err = await callError(client.discover({ exchange: "exchange.test" }));
 
 		expect(err.kind).toBe("refused");
 		expect(err.status).toBe(403);
@@ -245,7 +238,7 @@ describe("reading an answer", () => {
 		const { send } = recordingSend({ code: "unavailable", message: "draining" }, 503);
 		const client = createClient("https://exchange.test", { requester: REQUESTER, send });
 
-		const err = (await client.discover({ exchange: "exchange.test" }).catch((e: unknown) => e)) as ForaCallError;
+		const err = await callError(client.discover({ exchange: "exchange.test" }));
 
 		expect(err.kind).toBe("unreachable");
 	});
@@ -254,7 +247,7 @@ describe("reading an answer", () => {
 		const { send } = recordingSend({ code: "unknown" }, 302);
 		const client = createClient("https://exchange.test", { requester: REQUESTER, send });
 
-		const err = (await client.discover({ exchange: "exchange.test" }).catch((e: unknown) => e)) as ForaCallError;
+		const err = await callError(client.discover({ exchange: "exchange.test" }));
 
 		// Unreachable, not refused: this client did not follow the hop, so the call never
 		// reached a server that could decline it — and a redirect body carries nothing to
@@ -462,7 +455,7 @@ describe("the offer-derived leg", () => {
 		});
 
 		for (const exchange of ["", "issuer.test/path", "https://issuer.test"]) {
-			const err = (await client.reportUsage({ exchange }).catch((e: unknown) => e)) as ForaCallError;
+			const err = await callError(client.reportUsage({ exchange }));
 			expect(err.kind).toBe("not_sent");
 		}
 		expect(seen).toHaveLength(0);
@@ -507,7 +500,7 @@ describe("the offer-derived leg", () => {
 			},
 			guardedSend: send,
 		});
-		const err = (await client.reportUsage({ exchange: "issuer.test" }).catch((e: unknown) => e)) as ForaCallError;
+		const err = await callError(client.reportUsage({ exchange: "issuer.test" }));
 		expect(err.kind).toBe("not_sent");
 		// The route flattens the resolver's error into the cause message; the
 		// refusal's wording must survive so an operator can tell it from an outage.

@@ -11,8 +11,8 @@
 //
 // Mirrors sdk/python/tests/test_catalog_recipient_redaction.py.
 import { describe, expect, it } from "vitest";
-import { ForaCallError } from "../client/errors.ts";
 import { createCatalogClient } from "../client/index.ts";
+import { callError } from "./harness/client.ts";
 
 const CREDENTIAL = "s3cr3t";
 const WITH_USERINFO = `publisher:${CREDENTIAL}@exchange.test`;
@@ -33,16 +33,12 @@ function push(exchange: string): Promise<unknown> {
 
 describe("the catalog client's recipient check", () => {
 	it("refuses a recipient carrying userinfo without repeating it", async () => {
-		const err = await push(WITH_USERINFO).then(
-			() => undefined,
-			(e: unknown) => e,
-		);
+		const err = await callError(push(WITH_USERINFO));
 
-		expect(err).toBeInstanceOf(ForaCallError);
-		expect((err as ForaCallError).kind).toBe("not_sent");
+		expect(err.kind).toBe("not_sent");
 		// The whole rendered failure, not just its cause: a credential leaked into any
 		// part of what a caller sees is the leak this test exists to catch.
-		const text = `${String(err)} ${String((err as ForaCallError).cause ?? "")}`;
+		const text = `${String(err)} ${String(err.cause ?? "")}`;
 		expect(text).not.toContain(CREDENTIAL);
 		expect(text).toContain("[redacted]");
 	});
@@ -54,13 +50,9 @@ describe("the catalog client's recipient check", () => {
 		"https://exchange.test",
 		"exchange.test/x",
 	])("refuses %s before signing", async (exchange) => {
-		const err = await push(exchange).then(
-			() => undefined,
-			(e: unknown) => e,
-		);
-		expect(err).toBeInstanceOf(ForaCallError);
-		expect((err as ForaCallError).kind).toBe("not_sent");
-		expect(String((err as ForaCallError).cause)).toContain("is not a bare domain");
+		const err = await callError(push(exchange));
+		expect(err.kind).toBe("not_sent");
+		expect(String(err.cause)).toContain("is not a bare domain");
 	});
 
 	// The other half, or the check above would pass on a predicate that refuses all. A

@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { fetchContent } from "../client/content.ts";
 import { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
+import { callError } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
@@ -54,31 +55,31 @@ describe("the DELIVERY leg's own failures", () => {
 		});
 		const keys = await agentKeys();
 
-		let failure: unknown;
+		// callError fails the test when the dialer's own error escapes a verb that promises
+		// ForaCallError and nothing else.
+		let failure: ForaCallError;
 		try {
-			failure = await withLoopback(
-				() =>
-					fetchContent(`http://127.0.0.1:${port}/x`, {
-						keyPair: keys,
-						signatureAgent: "https://agent.test",
-						dispatcher: new Agent(),
-						timeoutMs: 400,
-						maxBytes: 64 << 20,
-					}).catch((e: unknown) => e),
-				["ALLOW_INSECURE"],
+			failure = await callError(
+				withLoopback(
+					() =>
+						fetchContent(`http://127.0.0.1:${port}/x`, {
+							keyPair: keys,
+							signatureAgent: "https://agent.test",
+							dispatcher: new Agent(),
+							timeoutMs: 400,
+							maxBytes: 64 << 20,
+						}),
+					["ALLOW_INSECURE"],
+				),
 			);
 		} finally {
 			server.closeAllConnections();
 			await new Promise<void>((done) => server.close(() => done()));
 		}
 
-		expect(
-			failure,
-			"the dialer's own error escaped a verb that promises ForaCallError and nothing else",
-		).toBeInstanceOf(ForaCallError);
-		expect((failure as ForaCallError).kind).toBe("unreachable");
+		expect(failure.kind).toBe("unreachable");
 		// The refusal reaches a log, and a delivery URL's query is the credential.
-		expect(String((failure as ForaCallError).cause ?? "")).not.toContain("127.0.0.1");
+		expect(String(failure.cause ?? "")).not.toContain("127.0.0.1");
 	}, 20000);
 });
 
@@ -100,18 +101,19 @@ describe("a redirect on the DELIVERY leg", () => {
 		// process and caches whatever the flag said at first use, so setting it here would
 		// leave every later test in this file dialing unguarded. ALLOW_INSECURE is still
 		// needed — the scheme pre-flight above the dial reads it, not the dispatcher.
-		const failure = (await withLoopback(
-			() =>
-				fetchContent(`http://127.0.0.1:${port}/x`, {
-					keyPair: keys,
-					signatureAgent: "https://agent.test",
-					dispatcher: new Agent(),
-				}).catch((e: unknown) => e),
-			["ALLOW_INSECURE"],
-		)) as ForaCallError;
+		const failure = await callError(
+			withLoopback(
+				() =>
+					fetchContent(`http://127.0.0.1:${port}/x`, {
+						keyPair: keys,
+						signatureAgent: "https://agent.test",
+						dispatcher: new Agent(),
+					}),
+				["ALLOW_INSECURE"],
+			),
+		);
 		server.close();
 
-		expect(failure).toBeInstanceOf(ForaCallError);
 		expect(failure.kind).toBe("unreachable");
 		expect(failure.reason, "a token was promoted out of a redirect body").toBeUndefined();
 	}, 20000);
@@ -131,12 +133,13 @@ describe("a dial the guard refused", () => {
 	it("is unreachable and carries no token, and still does not echo the credential", async () => {
 		const keys = await agentKeys();
 		// Loopback is what the address pin refuses; the scheme gate is satisfied by https.
-		const failure = (await fetchContent("https://localhost/a?token=live-credential-value", {
-			keyPair: keys,
-			signatureAgent: "https://agent.test",
-		}).catch((e: unknown) => e)) as ForaCallError;
+		const failure = await callError(
+			fetchContent("https://localhost/a?token=live-credential-value", {
+				keyPair: keys,
+				signatureAgent: "https://agent.test",
+			}),
+		);
 
-		expect(failure).toBeInstanceOf(ForaCallError);
 		expect(failure.kind).toBe("unreachable");
 		expect(failure.reason, "an SDK verdict was put in the field that carries the peer's token").toBeUndefined();
 		expect(String(failure.cause ?? "")).not.toContain("live-credential-value");

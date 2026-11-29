@@ -47,6 +47,7 @@ import { describe, expect, it } from "vitest";
 import { fetchContent } from "../client/content.ts";
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
+import { callError } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
 import { isolateSsrfEnv, type SsrfFlag, withLoopback } from "./harness/ssrf-env.ts";
 
@@ -151,13 +152,14 @@ async function refuseOnDelivery(base: string, sockets: Sockets, message: string)
 		const keyPair = await agentKeys();
 		const dispatcher = new Agent();
 		for (let i = 0; i < REFUSALS; i++) {
-			const failure = await fetchContent(`${base}/a${i}`, {
-				keyPair,
-				signatureAgent: "https://agent.test",
-				dispatcher,
-				timeoutMs: 5000,
-			}).catch((e: unknown) => e);
-			expect(failure).toBeInstanceOf(Error);
+			await callError(
+				fetchContent(`${base}/a${i}`, {
+					keyPair,
+					signatureAgent: "https://agent.test",
+					dispatcher,
+					timeoutMs: 5000,
+				}),
+			);
 		}
 		await expectReleased(sockets, message);
 		expect(sockets.served()).toBe(REFUSALS);
@@ -211,8 +213,7 @@ describe("a refusal above the read", () => {
 					maxBytes: 1 << 20,
 					op: "discover",
 				};
-				const failure = await send(req).catch((e: unknown) => e);
-				expect(failure).toBeInstanceOf(Error);
+				await callError(send(req));
 			}
 			await expectReleased(sockets, "a refused coding never released its socket");
 			expect(sockets.served()).toBe(REFUSALS);
@@ -235,13 +236,14 @@ describe("a refusal above the read", () => {
 			await withLoopback(async () => {
 				const keyPair = await agentKeys();
 				const dispatcher = new Agent({ connections: 1 });
-				const refused = await fetchContent(`${base}/refuse`, {
-					keyPair,
-					signatureAgent: "https://agent.test",
-					dispatcher,
-					timeoutMs: 5000,
-				}).catch((e: unknown) => e);
-				expect(refused).toBeInstanceOf(Error);
+				await callError(
+					fetchContent(`${base}/refuse`, {
+						keyPair,
+						signatureAgent: "https://agent.test",
+						dispatcher,
+						timeoutMs: 5000,
+					}),
+				);
 
 				const answer = await within(
 					6000,
