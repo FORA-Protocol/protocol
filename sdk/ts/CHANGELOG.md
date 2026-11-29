@@ -46,5 +46,4 @@ API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rul
 - `createWellKnownKeyResolver`'s default transport dials an undici `Agent` instead of
   Node's global `fetch`, which a Node release that supports `NODE_USE_ENV_PROXY` routes
   through `HTTP_PROXY` when that is set. It now takes no proxy from the environment, like
-  every other transport the SDK builds, and follows at most five redirects, the cap the
-  guarded transports apply.
+  every other transport the SDK builds.

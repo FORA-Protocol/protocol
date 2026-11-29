@@ -9,8 +9,9 @@
 // party named takes a guarded one.
 //
 // Every options type here also takes `ca` (TrustOptions): the roots the DEFAULT transport
-// trusts in place of Node's store. An injected `fetch` is the caller's own and is used as
-// given, so `ca` does not reach it.
+// trusts in place of Node's store. Only the roots reach the transport (trustOf), never the
+// rest of a face's options. An injected `fetch` is the caller's own and is used as given,
+// so `ca` does not reach it.
 
 import type {
 	ReadDocumentOptions as BaseReadDocumentOptions,
@@ -34,7 +35,7 @@ import type {
 	WellKnownRequirementsReader,
 } from "./registration-requirements.ts";
 import * as requirements from "./registration-requirements.ts";
-import type { TrustRoots } from "./trust.ts";
+import { type TrustRoots, trustOf } from "./trust.ts";
 import type { WBAKeyResolverOptions as BaseWBAKeyResolverOptions, WBAKeyResolver } from "./wba.ts";
 import * as wba from "./wba.ts";
 import type {
@@ -90,33 +91,33 @@ export type WBAOfferDirectoryFetchOptions = Omit<BaseWBAOfferDirectoryFetchOptio
 
 /** documents.readManifest, the transport defaulted to guardedFetchFromEnv(). */
 export function readManifest(domain: string, opts: ReadDocumentOptions = {}): Promise<Document<WellKnownManifest>> {
-	return documents.readManifest(domain, { ...opts, fetch: opts.fetch ?? guardedFetchFromEnv(opts) });
+	return documents.readManifest(domain, { ...opts, fetch: opts.fetch ?? guardedFetchFromEnv(trustOf(opts)) });
 }
 
 /** documents.readWBADirectory, the transport defaulted to guardedFetchFromEnv(). */
 export function readWBADirectory(urlOrDomain: string, opts: ReadDocumentOptions = {}): Promise<Document<WBAFile>> {
-	return documents.readWBADirectory(urlOrDomain, { ...opts, fetch: opts.fetch ?? guardedFetchFromEnv(opts) });
+	return documents.readWBADirectory(urlOrDomain, { ...opts, fetch: opts.fetch ?? guardedFetchFromEnv(trustOf(opts)) });
 }
 
 /** documents.readRevocationList, the transport defaulted to guardedFetchFromEnv(). */
 export function readRevocationList(url: string, opts: ReadDocumentOptions = {}): Promise<Document<KeyRevocationList>> {
-	return documents.readRevocationList(url, { ...opts, fetch: opts.fetch ?? guardedFetchFromEnv(opts) });
+	return documents.readRevocationList(url, { ...opts, fetch: opts.fetch ?? guardedFetchFromEnv(trustOf(opts)) });
 }
 
 /** documents.readLicenseDocument, the transport defaulted to guardedFetchFromEnv(). */
 export function readLicenseDocument(license: License, opts: ReadDocumentOptions = {}): Promise<LicenseDocument> {
-	return documents.readLicenseDocument(license, { ...opts, fetch: opts.fetch ?? guardedFetchFromEnv(opts) });
+	return documents.readLicenseDocument(license, { ...opts, fetch: opts.fetch ?? guardedFetchFromEnv(trustOf(opts)) });
 }
 
 /** wba.createWBAKeyResolver, the transport defaulted to the SSRF-guarded one. */
 export function createWBAKeyResolver(opts: WBAKeyResolverOptions = {}): WBAKeyResolver {
-	return wba.createWBAKeyResolver({ ...opts, fetch: opts.fetch ?? guardedFetchFor(opts) });
+	return wba.createWBAKeyResolver({ ...opts, fetch: opts.fetch ?? guardedFetchFor(trustOf(opts)) });
 }
 
 /** wellknown.createWellKnownKeyResolver, the transport defaulted to the plain one: the
  * JWKS URL is fixed and operator-chosen. */
 export function createWellKnownKeyResolver(url: string, opts: WellKnownOptions = {}): WellKnownKeyResolver {
-	return wellknown.createWellKnownKeyResolver(url, { ...opts, fetch: opts.fetch ?? defaultFetchFor(opts) });
+	return wellknown.createWellKnownKeyResolver(url, { ...opts, fetch: opts.fetch ?? defaultFetchFor(trustOf(opts)) });
 }
 
 /** wellknown.createWellKnownEndpointResolver, the transport defaulted to
@@ -127,7 +128,10 @@ export function createWellKnownEndpointResolver(opts: EndpointOptions = {}): Wel
 	// Built ONCE per resolver, never per resolve: guardedFetchFromEnv constructs a
 	// dispatcher, so a per-resolve default would trade an unguarded dial for a socket
 	// leak.
-	return wellknown.createWellKnownEndpointResolver({ ...opts, fetch: opts.fetch ?? guardedFetchFromEnv(opts) });
+	return wellknown.createWellKnownEndpointResolver({
+		...opts,
+		fetch: opts.fetch ?? guardedFetchFromEnv(trustOf(opts)),
+	});
 }
 
 /** requirements.createWellKnownRequirementsReader, the transport defaulted to
@@ -138,11 +142,17 @@ export function createWellKnownRequirementsReader(
 	// Built ONCE per reader, never per read: guardedFetchFromEnv constructs a
 	// dispatcher, so a per-read default would trade an unguarded dial for a socket
 	// leak.
-	return requirements.createWellKnownRequirementsReader({ ...opts, fetch: opts.fetch ?? guardedFetchFromEnv(opts) });
+	return requirements.createWellKnownRequirementsReader({
+		...opts,
+		fetch: opts.fetch ?? guardedFetchFromEnv(trustOf(opts)),
+	});
 }
 
 /** offerKeyCache.createWBAOfferDirectoryFetch, the transport defaulted to
  * guardedFetchFromEnv(). */
 export function createWBAOfferDirectoryFetch(opts: WBAOfferDirectoryFetchOptions = {}): OfferDirectoryFetch {
-	return offerKeyCache.createWBAOfferDirectoryFetch({ ...opts, fetch: opts.fetch ?? guardedFetchFromEnv(opts) });
+	return offerKeyCache.createWBAOfferDirectoryFetch({
+		...opts,
+		fetch: opts.fetch ?? guardedFetchFromEnv(trustOf(opts)),
+	});
 }
