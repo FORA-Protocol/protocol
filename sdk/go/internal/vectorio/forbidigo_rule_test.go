@@ -18,13 +18,16 @@ import (
 // The forbidigo rule in .golangci.yml refuses, in the Go SDK's tests and in vectorio.go,
 // the identifiers through which a test could read a switch (ADR-002 rule 7). Its entries
 // hold only a pattern, so forbidigo names the pattern that matched in every report.
-// scripts/gates/test_forbidigo_rule.py runs the pinned golangci-lint over the module
-// planted in testdata/forbidigo-plants.json and requires exactly the fixture's findings,
-// each with the pattern it names. These tests read the rule with a YAML library and hold
-// the two together: every entry names one identifier or one whole package, the patterns
-// the findings name are exactly the entries, so every entry is matched by a planted read
-// the tool itself reported, and no read is reported twice. forbidigo reports a read once
-// for each entry that matches it, so two findings at one read mean two entries overlap.
+// testdata/forbidigo-plants.json plants a module and lists the reads forbidigo reports on
+// it; what scripts/gates/test_forbidigo_rule.py checks with the pinned tool is stated in
+// its docstring. These tests read the rule with a YAML library and hold it to the
+// fixture: every entry holds only a pattern that names one identifier or one whole
+// package, and no pattern repeats; the patterns the findings name are exactly the
+// entries; every planted Go file holds a finding or a negative; and no read, a path,
+// line and column, is listed twice. forbidigo reports a read once for each entry that
+// matches it, so two rows at one read mean two entries overlap. golangci-lint merges
+// reports with the same position, linter and message, so it reports a repeated entry
+// once, and the repeat is refused from the config instead.
 
 // golangciConfig is the part of .golangci.yml that holds the forbidigo rule.
 type golangciConfig struct {
@@ -48,6 +51,7 @@ type plantsFile struct {
 type plantRead struct {
 	Path     string `json:"path"`
 	Line     int    `json:"line"`
+	Column   int    `json:"column"`
 	Reported string `json:"reported"`
 	Pattern  string `json:"pattern"`
 }
@@ -55,6 +59,7 @@ type plantRead struct {
 var (
 	errKeys     = errors.New("want exactly the key pattern")
 	errShape    = errors.New(`want the pattern ^pkg\.Name$ or ^pkg\..+$`)
+	errRepeat   = errors.New("the pattern repeats an earlier entry")
 	entryShapes = []*regexp.Regexp{
 		regexp.MustCompile(`^\^[a-z][a-z0-9]*\\\.[A-Z][A-Za-z0-9]*\$$`),
 		regexp.MustCompile(`^\^[a-z][a-z0-9]*\\\.\.\+\$$`),
@@ -74,6 +79,25 @@ func entryPattern(entry map[string]string) (string, error) {
 	return entry["pattern"], nil
 }
 
+// entryPatterns returns the patterns of the forbid entries, refusing an entry of another
+// shape and a pattern an earlier entry holds.
+func entryPatterns(forbid []map[string]string) ([]string, error) {
+	out := make([]string, 0, len(forbid))
+	var errs []error
+	for i, entry := range forbid {
+		p, err := entryPattern(entry)
+		switch {
+		case err != nil:
+			errs = append(errs, fmt.Errorf("forbid entry %d: %w", i, err))
+		case slices.Contains(out, p):
+			errs = append(errs, fmt.Errorf("forbid entry %d, %s: %w", i, p, errRepeat))
+		default:
+			out = append(out, p)
+		}
+	}
+	return out, errors.Join(errs...)
+}
+
 func forbidPatterns(t *testing.T) []string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".golangci.yml"))
@@ -88,14 +112,9 @@ func forbidPatterns(t *testing.T) []string {
 	if len(forbid) == 0 {
 		t.Fatal(".golangci.yml has no forbidigo forbid entry")
 	}
-	out := make([]string, 0, len(forbid))
-	for i, entry := range forbid {
-		p, err := entryPattern(entry)
-		if err != nil {
-			t.Errorf("forbid entry %d: %v", i, err)
-			continue
-		}
-		out = append(out, p)
+	out, err := entryPatterns(forbid)
+	if err != nil {
+		t.Error(err)
 	}
 	return out
 }
@@ -160,15 +179,15 @@ func TestEveryPlantedGoFileHoldsAFindingOrANegative(t *testing.T) {
 func TestNoPlantedReadIsReportedTwice(t *testing.T) {
 	plants := loadPlants(t)
 	type read struct {
-		path, reported string
-		line           int
+		path         string
+		line, column int
 	}
 	seen := map[read]string{}
 	for _, r := range slices.Concat(plants.Findings, plants.Negatives) {
-		at := read{r.Path, r.Reported, r.Line}
+		at := read{r.Path, r.Line, r.Column}
 		if p, ok := seen[at]; ok {
-			t.Errorf("%s:%d %s is reported for %s and %s: two forbid entries match it",
-				r.Path, r.Line, r.Reported, p, r.Pattern)
+			t.Errorf("%s:%d:%d %s is reported for %s and %s: two forbid entries match it",
+				r.Path, r.Line, r.Column, r.Reported, p, r.Pattern)
 		}
 		seen[at] = r.Pattern
 	}
@@ -191,5 +210,16 @@ func TestAForbidEntryOfAnotherShapeIsRefused(t *testing.T) {
 		if p, err := entryPattern(c.entry); !errors.Is(err, c.want) {
 			t.Errorf("entryPattern(%v) = %q, %v; want the error %v", c.entry, p, err, c.want)
 		}
+	}
+}
+
+func TestARepeatedForbidEntryIsRefused(t *testing.T) {
+	getenv := map[string]string{"pattern": `^os\.Getenv$`}
+	args := map[string]string{"pattern": `^os\.Args$`}
+	if p, err := entryPatterns([]map[string]string{getenv, args, getenv}); !errors.Is(err, errRepeat) {
+		t.Errorf("entryPatterns with a repeated entry = %q, %v; want the error %v", p, err, errRepeat)
+	}
+	if p, err := entryPatterns([]map[string]string{getenv, args}); err != nil {
+		t.Errorf("entryPatterns with distinct entries = %q, %v; want no error", p, err)
 	}
 }

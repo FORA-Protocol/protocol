@@ -8,11 +8,11 @@ golangci-lint is the version scripts/gates/go-tools.sh pins, and that
 golangci-lint config verify, the tool's own schema check, accepts .golangci.yml and
 refuses a key in another letter case. They run the pinned golangci-lint with this
 repository's .golangci.yml over the planted module, reading its JSON report the way the
-go-lint gate does, and require exactly the fixture's findings, each with its pattern.
-Then they run it with the rule's exclusion inverted, so the rule applies everywhere it
-did not, and require exactly the negatives: a negative in a file the linter never reads
-is not reported, and fails. A Go test beside the fixture, forbidigo_rule_test.go,
-requires the patterns the findings name to be exactly the forbid entries.
+go-lint gate does, and require exactly the fixture's findings, each at its line and
+column with its pattern. Then they run it with the rule's exclusion inverted, so the
+rule applies everywhere it did not, and require exactly the negatives: a negative in a
+file the linter never reads is not reported, and fails. What the Go test beside the
+fixture checks is stated in its own header, in forbidigo_rule_test.go.
 
 Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 """
@@ -36,11 +36,14 @@ VERIFY = ["golangci-lint", "config", "verify", "--config"]
 
 
 def expected(reads: list[dict[str, object]]) -> list[tuple[object, ...]]:
-    """Return the fixture's reads as sorted (path, line, reported, pattern) tuples."""
-    return sorted((r["path"], r["line"], r["reported"], r["pattern"]) for r in reads)
+    """Return the fixture's reads as sorted (path, line, column, reported, pattern) tuples."""
+    return sorted((r["path"], r["line"], r["column"], r["reported"], r["pattern"]) for r in reads)
 
 
 class ForbidigoRuleTest(ProcessTestCase):
+    # Print the whole difference of a failed comparison, not only its length.
+    maxDiff = None
+
     def pinned_repo(self) -> GateRepo:
         """Return a throwaway repository, once golangci-lint is the version go-tools.sh pins."""
         repo = GateRepo(self.tempdir())
@@ -50,8 +53,9 @@ class ForbidigoRuleTest(ProcessTestCase):
 
     def assert_reports(self, config: str, want: list[dict[str, object]]) -> None:
         """Run the pinned golangci-lint with `config` over the planted module, and assert
-        that forbidigo reports exactly `want`. The reports are compared as counted lists,
-        not sets, so a read reported twice fails."""
+        that forbidigo reports exactly `want`. The reports and the fixture's reads are
+        compared as counted lists, not sets, so each report needs a read of its own: a
+        read the tool reports twice, under two patterns, needs two."""
         repo = self.pinned_repo()
         repo.write(".golangci.yml", config, stage=False)
         for path, src in PLANTS["files"].items():
@@ -72,10 +76,13 @@ class ForbidigoRuleTest(ProcessTestCase):
             env={"GOLANGCI_LINT_CACHE": str(cache)},
         )
         self.assert_exit(proc, 1)
+        # The gate's parser keeps no column, so the column comes from the issue it read.
+        issues = json.loads(proc.stdout)["Issues"]
         got = []
-        for r in parse_golangci_json(proc.stdout):
+        for r, issue in zip(parse_golangci_json(proc.stdout), issues, strict=True):
             m = REPORT.search(r.message)
-            got.append((r.path, r.line, *(m.groups() if m else (r.message, ""))))
+            column = issue["Pos"]["Column"]
+            got.append((r.path, r.line, column, *(m.groups() if m else (r.message, ""))))
         self.assertEqual(sorted(got), expected(want), proc.stdout + proc.stderr)
 
     def test_config_verify_accepts_the_config_and_refuses_a_capitalized_key(self) -> None:
