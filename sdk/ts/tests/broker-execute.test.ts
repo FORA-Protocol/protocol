@@ -44,7 +44,7 @@ describe("BrokerClient.execute", () => {
 		const a1 = await offerAt("offer-a1", "exchange-a.test");
 		const b1 = await offerAt("offer-b1", "exchange-b.test");
 		const a2 = await offerAt("offer-a2", "exchange-a.test");
-		const { keys, options, seen } = await signingClient(COMBINED);
+		const { agent, options, seen } = await signingClient(COMBINED);
 		const broker = createBrokerClient("https://broker.test", options);
 
 		const resp = await broker.execute([a1.verified, b1.verified, a2.verified], {
@@ -70,7 +70,7 @@ describe("BrokerClient.execute", () => {
 						idempotencyKey: "relay-key",
 					},
 					acceptance.signature as string,
-					keys.publicKey,
+					agent.keyPair.publicKey,
 				),
 			).resolves.toBe(true);
 		}
@@ -90,7 +90,7 @@ describe("BrokerClient.execute", () => {
 					idempotencyKey: "relay-key",
 				},
 				requestAcceptance.signature as string,
-				keys.publicKey,
+				agent.keyPair.publicKey,
 			),
 		).resolves.toBe(true);
 
@@ -226,7 +226,7 @@ describe("Client.execute with several offers", () => {
 	it("buys several offers from one Exchange in one request", async () => {
 		const first = await offerAt("offer-1", "exchange.test");
 		const second = await offerAt("offer-2", "exchange.test");
-		const { keys, options, seen } = await signingClient({ ver: "1.0" });
+		const { agent, options, seen } = await signingClient({ ver: "1.0" });
 		const client = createClient("https://exchange.test", options);
 
 		await client.execute([first.verified, second.verified], { idempotencyKey: "batch-key" });
@@ -247,7 +247,7 @@ describe("Client.execute with several offers", () => {
 					idempotencyKey: "batch-key",
 				},
 				requestAcceptance.signature as string,
-				keys.publicKey,
+				agent.keyPair.publicKey,
 			),
 		).resolves.toBe(true);
 	});

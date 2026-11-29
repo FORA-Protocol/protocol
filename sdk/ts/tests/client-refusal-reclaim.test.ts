@@ -47,8 +47,7 @@ import { describe, expect, it } from "vitest";
 import { fetchContent } from "../client/content.ts";
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
-import { callError } from "./harness/client.ts";
-import { agentKeys } from "./harness/keys.ts";
+import { agentSigner, callError } from "./harness/client.ts";
 import { isolateSsrfEnv, type SsrfFlag, withLoopback } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -149,13 +148,12 @@ async function expectReleased(sockets: Sockets, message: string, prefix = "/"): 
  * refused answer releases its socket. */
 async function refuseOnDelivery(base: string, sockets: Sockets, message: string): Promise<void> {
 	await withLoopback(async () => {
-		const keyPair = await agentKeys();
+		const agent = await agentSigner();
 		const dispatcher = new Agent();
 		for (let i = 0; i < REFUSALS; i++) {
 			await callError(
 				fetchContent(`${base}/a${i}`, {
-					keyPair,
-					signatureAgent: "https://agent.test",
+					...agent,
 					dispatcher,
 					timeoutMs: 5000,
 				}),
@@ -234,21 +232,17 @@ describe("a refusal above the read", () => {
 		);
 		try {
 			await withLoopback(async () => {
-				const keyPair = await agentKeys();
+				const agent = await agentSigner();
 				const dispatcher = new Agent({ connections: 1 });
 				await callError(
 					fetchContent(`${base}/refuse`, {
-						keyPair,
-						signatureAgent: "https://agent.test",
+						...agent,
 						dispatcher,
 						timeoutMs: 5000,
 					}),
 				);
 
-				const answer = await within(
-					6000,
-					fetchContent(`${base}/ok`, { keyPair, signatureAgent: "https://agent.test", dispatcher, timeoutMs: 5000 }),
-				);
+				const answer = await within(6000, fetchContent(`${base}/ok`, { ...agent, dispatcher, timeoutMs: 5000 }));
 				expect(answer, "the refusal wedged the pool: nothing after it can dial").not.toBe(WEDGED);
 				await expectReleased(sockets, "the refused redirect never released its socket", "/refuse");
 				expect(sockets.served("/refuse")).toBe(1);

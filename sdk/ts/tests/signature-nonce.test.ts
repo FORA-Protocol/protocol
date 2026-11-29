@@ -11,7 +11,7 @@ import { appendSignature, signRequest } from "../core/sign-request.ts";
 import { createSigningTransport } from "../core/signing-transport.ts";
 import { type VerifyRequestHeaders, verifyRequestServer } from "../core/verify-request.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
-import { genSigner } from "./harness/keys.ts";
+import { agentSigner } from "./harness/client.ts";
 import { capturingSend, memoryReplayStore } from "./harness/requests.ts";
 
 const URL = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources";
@@ -21,7 +21,7 @@ const EXPIRES = 1_700_000_300;
 const NONCE = /;nonce="([^"]*)"/;
 
 async function fixture() {
-	const { privKey, pub, keyid, signatureAgent } = await genSigner();
+	const { privKey, pub, keyid, signatureAgent } = await agentSigner();
 	const store = memoryReplayStore();
 	const verify = (headers: Record<string, string>) =>
 		verifyRequestServer({

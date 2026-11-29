@@ -19,8 +19,7 @@ import type { Server } from "node:http";
 import { describe, expect, it } from "vitest";
 
 import { SignatureAgentHeader } from "../src/wire.ts";
-import { callError, discoverAt } from "./harness/client.ts";
-import { agentKeys } from "./harness/keys.ts";
+import { AGENT, agentSigner, callError, discoverAt } from "./harness/client.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
@@ -51,20 +50,18 @@ function linesFor(raw: string[], name: string): string[] {
 describe("an empty covered header survives the transport", () => {
 	it("the empty authorization arrives present-and-empty, and every covered name exactly once", async () => {
 		const [server, port, raw] = await recordingServer();
-		const keys = await agentKeys();
+		const agent = await agentSigner();
 
 		try {
 			// No bearer token, so the covered authorization value is empty: the shape that
 			// never left the socket before.
-			await discoverAt(port, {
-				signer: { privKey: keys.privateKey, keyid: "agent.test.v1", signatureAgent: "https://agent.test" },
-			});
+			await discoverAt(port, { signer: agent });
 
 			const received = raw();
 			// PRESENT, and empty — not absent. An adapter that drops an empty value would
 			// leave zero lines here and every signed call would be refused downstream.
 			expect(linesFor(received, "authorization")).toEqual([""]);
-			expect(linesFor(received, SIGNATURE_AGENT_LOWER)).toEqual(['sig1="https://agent.test"']);
+			expect(linesFor(received, SIGNATURE_AGENT_LOWER)).toEqual([`sig1="${AGENT.directory}"`]);
 			// And exactly ONE line per covered name: two lines under one name join with
 			// ", " before the base is rebuilt, which breaks an otherwise valid signature.
 			for (const name of ["authorization", SIGNATURE_AGENT_LOWER, "content-digest", "signature-input", "signature"]) {
@@ -77,9 +74,9 @@ describe("an empty covered header survives the transport", () => {
 
 	it("a signer with no key directory is refused as malformed and nothing leaves the socket", async () => {
 		const [server, port, raw] = await recordingServer();
-		const keys = await agentKeys();
+		const agent = await agentSigner();
 		try {
-			const err = await callError(discoverAt(port, { signer: { privKey: keys.privateKey, keyid: "agent.test.v1" } }));
+			const err = await callError(discoverAt(port, { signer: { privKey: agent.privKey, keyid: agent.keyid } }));
 			expect(err.kind).toBe("malformed");
 			expect(raw()).toEqual([]);
 		} finally {

@@ -35,26 +35,42 @@ from .replay import ed25519_identity
 EXCHANGE_URL = "https://exchange.test"
 #: The requester a client sends as.
 REQUESTER = {"id": "agent-1", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"}
-#: The agent's signing seed, the keyid and directory it signs under, and its public key.
-AGENT_SEED = bytes(range(32))
-AGENT_KEYID = "agent.v1"
-AGENT_DIRECTORY = "https://agent.test"
-AGENT_PUBLIC = ed25519_identity(AGENT_SEED)[1]
 
-#: The seed every test offer is signed with, and the clock its strict verifier reads.
+
+@dataclass(frozen=True)
+class Agent:
+    """An agent's signing seed, the keyid it names, and the directory that publishes its key."""
+
+    seed: bytes
+    keyid: str
+    directory: str
+
+    @property
+    def public(self) -> bytes:
+        """The raw public key of ``seed``."""
+        return ed25519_identity(self.seed)[1]
+
+
+#: The agent the tests sign as.
+AGENT = Agent(seed=bytes(range(32)), keyid="agent.v1", directory="https://agent.test")
+
+#: The seed every test offer is signed with, and the clock an offer verifier reads.
 _OFFER_SEED = bytes([7]) * 32
-_NOW = 1_700_000_000
+OFFER_NOW = 1_700_000_000
+
+
+def agent_signer(directory: str = AGENT.directory) -> SigningTransport:
+    """A signing transport that signs as ``AGENT`` from ``directory``; ``""`` names none."""
+    return SigningTransport(signer_seed=AGENT.seed, keyid=AGENT.keyid, signature_agent=directory)
 
 
 def agent_config(**overrides: Any) -> ClientConfig:
-    """A config for exchange.test that sends as ``REQUESTER`` and signs as the agent;
+    """A config for exchange.test that sends as ``REQUESTER`` and signs as ``AGENT``;
     ``overrides`` replace any of its fields."""
     base: dict[str, Any] = {
         "base_url": EXCHANGE_URL,
         "requester": REQUESTER,
-        "signer": SigningTransport(
-            signer_seed=AGENT_SEED, keyid=AGENT_KEYID, signature_agent=AGENT_DIRECTORY
-        ),
+        "signer": agent_signer(),
     }
     base.update(overrides)
     return ClientConfig(**base)
@@ -72,26 +88,32 @@ def account_config(reqs: Any = None, **overrides: Any) -> ClientConfig:
 
 
 def signed_offer(
-    exchange: str = "exchange.test", offer_id: str = "offer-1", **extra: Any
+    exchange: str = "exchange.test",
+    offer_id: str = "offer-1",
+    *,
+    seed: bytes = _OFFER_SEED,
+    **extra: Any,
 ) -> tuple[dict[str, Any], bytes]:
-    """An offer ``offer_id`` of ``exchange``, with any ``extra`` members inside the
-    signature, and the raw public key that verifies it."""
+    """An offer ``offer_id`` of ``exchange``, signed by ``seed`` with any ``extra`` members
+    inside the signature, and the raw public key that verifies it."""
     offer: dict[str, Any] = {
         "offer_id": offer_id,
         "exchange": exchange,
         "expires_at": "2099-01-01T00:00:00Z",
         **extra,
     }
-    signature, algorithm = sign_offer_jcs(seed=_OFFER_SEED, offer=offer)
-    public = ed25519_identity(_OFFER_SEED)[1]
+    signature, algorithm = sign_offer_jcs(seed=seed, offer=offer)
+    public = ed25519_identity(seed)[1]
     return {**offer, "signature": signature, "signature_algorithm": algorithm}, public
 
 
-def offer_verifier(public: bytes, exchange: str = "exchange.test") -> Verifier:
-    """A strict verifier that resolves ``public`` as ``exchange``'s offer key."""
-    return Verifier(
-        mode=Mode.STRICT, resolver=StaticOfferKeyResolver({exchange: public}), now=lambda: _NOW
-    )
+def offer_verifier(
+    public: bytes | None = None, exchange: str = "exchange.test", mode: Mode = Mode.STRICT
+) -> Verifier:
+    """A verifier in ``mode`` at ``OFFER_NOW`` that resolves ``public``, when given, as
+    ``exchange``'s offer key."""
+    keys = {exchange: public} if public is not None else {}
+    return Verifier(mode=mode, resolver=StaticOfferKeyResolver(keys), now=lambda: OFFER_NOW)
 
 
 def verified_offer(offer: dict[str, Any], public: bytes) -> VerifiedOffer:

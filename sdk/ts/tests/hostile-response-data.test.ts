@@ -17,8 +17,7 @@ import { createVerifier } from "../core/verifier.ts";
 import { fromWireOffer } from "../core/wire-canon.ts";
 import { errorDetailFrom } from "../src/errordetail.ts";
 import { MAX_BODY_DEPTH } from "../src/jsondepth.ts";
-import { callError } from "./harness/client.ts";
-import { agentKeys } from "./harness/keys.ts";
+import { agentSigner, callError } from "./harness/client.ts";
 
 const HOSTILE = { domain: 123, message: ["not", "a", "string"] };
 const GOOD = {
@@ -141,10 +140,8 @@ describe("a deeply nested delivery refusal body", () => {
 			.intercept({ path: "/x", method: "GET" })
 			.reply(403, hostile, { headers: { "content-type": "application/json" } });
 
-		const keys = await agentKeys();
-		const err = await callError(
-			fetchContent("https://edge.test/x", { keyPair: keys, signatureAgent: "https://agent.test", dispatcher: agent }),
-		);
+		const signer = await agentSigner();
+		const err = await callError(fetchContent("https://edge.test/x", { ...signer, dispatcher: agent }));
 
 		// The edge said no, so the class is the SDK's own — and the token, which is the one
 		// part of a refusal the SDK does not own, is absent rather than invented.

@@ -18,11 +18,12 @@
 import { describe, expect, it } from "vitest";
 import { foraVerify } from "../hono/middleware.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
-import { AGENT_DIRECTORY, agentKeys } from "./harness/keys.ts";
+import { AGENT } from "./harness/client.ts";
+import { ed25519Identity } from "./harness/keys.ts";
 
 describe("sdk/ts Hono server-verify binding (Edge's real consumer)", () => {
 	it("an inbound signed request verifies through the binding and reaches the guarded handler", async () => {
-		const kp = await agentKeys();
+		const { keyPair: kp } = await ed25519Identity();
 
 		// The opt-in Hono middleware over sdk/ts/core: verifies the inbound RFC 9421
 		// signature at the HTTP seam and, on success, passes control to next().
@@ -71,7 +72,7 @@ describe("sdk/ts Hono server-verify binding — takes no key resolver", () => {
 	// has no resolver field (one existed once, was never read, and misled a
 	// consumer assessment — these cases keep it from growing back unread).
 	it("a signed request PASSES through foraVerify called without a resolver (resolver is dead code)", async () => {
-		const kp = await agentKeys();
+		const { keyPair: kp } = await ed25519Identity();
 
 		const mw = foraVerify({});
 
@@ -112,7 +113,7 @@ describe("sdk/ts Hono server-verify binding — takes no key resolver", () => {
 
 describe("sdk/ts Hono server-verify binding — Accept-Signature on a fixable refusal", () => {
 	async function denied(edit: (h: Headers) => void): Promise<Response | undefined> {
-		const signed = await signInboundRequest(await agentKeys());
+		const signed = await signInboundRequest((await ed25519Identity()).keyPair);
 		const headers = new Headers(signed.headers);
 		edit(headers);
 		const ctx = {
@@ -137,7 +138,7 @@ describe("sdk/ts Hono server-verify binding — Accept-Signature on a fixable re
 	});
 
 	it("a proof whose Signature-Agent is the bare v1.0.8 value is answered 401 with Accept-Signature", async () => {
-		const res = await denied((h) => h.set("signature-agent", AGENT_DIRECTORY));
+		const res = await denied((h) => h.set("signature-agent", AGENT.directory));
 		expect(res?.status).toBe(401);
 		expect(res?.headers.get("Accept-Signature")).toBe(POP_ACCEPT_SIGNATURE);
 	});
@@ -160,5 +161,5 @@ describe("sdk/ts Hono server-verify binding — Accept-Signature on a fixable re
 // sign-over-Fetch-Request seam.
 async function signInboundRequest(_kp: CryptoKeyPair): Promise<Request> {
 	const { signInbound } = await import("../core/sign.ts");
-	return signInbound(_kp, "https://edge.example/fora.v1/resource", { signatureAgent: AGENT_DIRECTORY });
+	return signInbound(_kp, "https://edge.example/fora.v1/resource", { signatureAgent: AGENT.directory });
 }

@@ -12,8 +12,7 @@ import vectorsFile from "../../go/connect/testdata/refusal-header-vectors.json";
 import { fetchContent } from "../client/content.ts";
 import type { ForaCallError } from "../client/errors.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
-import { callError, discoverAt } from "./harness/client.ts";
-import { agentKeys } from "./harness/keys.ts";
+import { agentSigner, callError, discoverAt } from "./harness/client.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
@@ -53,12 +52,8 @@ async function failure(row: Row): Promise<ForaCallError> {
 	const [server, port] = await serving(row);
 	try {
 		if (row.leg === "rpc") return await callError(discoverAt(port, { strict: row.strict }));
-		const keyPair = await agentKeys();
-		return await callError(
-			withLoopback(() =>
-				fetchContent(`http://127.0.0.1:${port}/doc`, { keyPair, signatureAgent: "https://agent.test" }),
-			),
-		);
+		const agent = await agentSigner();
+		return await callError(withLoopback(() => fetchContent(`http://127.0.0.1:${port}/doc`, agent)));
 	} finally {
 		server.close();
 	}

@@ -35,7 +35,8 @@ import { verifyRequestServer } from "../core/verify-request.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
-import { AGENT_DIRECTORY, agentIdentity, genSigner, importVerifyKey } from "./harness/keys.ts";
+import { AGENT, agentSigner } from "./harness/client.ts";
+import { ed25519Identity, importVerifyKey } from "./harness/keys.ts";
 
 // A "tricky" URL whose WHATWG-normalized form differs from its verbatim bytes:
 // mixed-case host, explicit default :443, and a %20 in the path. If the SDK ever
@@ -62,7 +63,7 @@ class FastlyLikeUrl {
 
 describe("signed-URL verify accepts a Fastly-like URL-like object (verbatim bytes preserved)", () => {
 	it("URL-object input reaches the SAME verdict as the string input", async () => {
-		const { privKey: priv, pub: pubRaw } = await genSigner();
+		const { privKey: priv, pub: pubRaw } = await agentSigner();
 		const pub = await importVerifyKey(pubRaw);
 		const signed = await signEd25519SignedUrl(TRICKY_PREFIX, { kid: "k1", agentId: "", expUnix: NOW_SEC + 300 }, priv);
 		const deps = {
@@ -83,9 +84,9 @@ describe("signed-URL verify accepts a Fastly-like URL-like object (verbatim byte
 
 describe("delivery-proof verify accepts a Fastly-like URL-like object (verbatim @target-uri)", () => {
 	it("URL-object input produces a byte-identical signature base and verdict", async () => {
-		const { keys: kp, agentId } = await agentIdentity();
+		const { keyPair: kp, thumbprint: agentId } = await ed25519Identity();
 		const url = `${TRICKY_PREFIX}?agent_id=${agentId}&exp=${NOW_SEC + 300}`;
-		const headers = (await signInbound(kp, url, { signatureAgent: AGENT_DIRECTORY, now: nowMs, ttlSec: 300 })).headers;
+		const headers = (await signInbound(kp, url, { signatureAgent: AGENT.directory, now: nowMs, ttlSec: 300 })).headers;
 
 		// A capturing primitive records the exact signature-base bytes the verifier
 		// reconstructs, so we can assert byte-identity between the string and object
@@ -135,7 +136,7 @@ describe("delivery-proof verify accepts a Fastly-like URL-like object (verbatim 
 
 describe("signed-URL SIGN accepts a Fastly-like URL-like object (verbatim bytes preserved)", () => {
 	it("URL-object source produces the SAME signed URL as the string source", async () => {
-		const { privKey: priv } = await genSigner();
+		const { privKey: priv } = await agentSigner();
 		const params = { kid: "k1", agentId: "", expUnix: NOW_SEC + 300 };
 		const fromString = await signEd25519SignedUrl(TRICKY_PREFIX, params, priv);
 		// On a revert of the signurl boundary coercion, canonicalUrl's indexOf/slice
@@ -147,7 +148,7 @@ describe("signed-URL SIGN accepts a Fastly-like URL-like object (verbatim bytes 
 
 describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => {
 	it("URL-object url reaches the SAME verdict as the string url (round-trip through signRequest)", async () => {
-		const { privKey: priv, pub: pubRaw } = await genSigner();
+		const { privKey: priv, pub: pubRaw } = await agentSigner();
 		const keyid = "req-key-1";
 		const body = new Uint8Array(0) as Uint8Array<ArrayBuffer>;
 		const url = `${TRICKY_PREFIX}/resource`;
@@ -157,7 +158,7 @@ describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => 
 			url,
 			body,
 			authorization: "",
-			signatureAgent: AGENT_DIRECTORY,
+			signatureAgent: AGENT.directory,
 			keyid,
 			created: NOW_SEC,
 			expires: NOW_SEC + 300,
@@ -194,10 +195,10 @@ describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => 
 
 describe("inbound delivery-proof SIGN accepts a Fastly-like URL-like object", () => {
 	it("URL-object url produces a request that verifies identically to the string url", async () => {
-		const { keys: kp, agentId } = await agentIdentity();
+		const { keyPair: kp, thumbprint: agentId } = await ed25519Identity();
 		const url = `${TRICKY_PREFIX}?agent_id=${agentId}`;
 
-		const opts = { signatureAgent: AGENT_DIRECTORY, now: nowMs, ttlSec: 300 };
+		const opts = { signatureAgent: AGENT.directory, now: nowMs, ttlSec: 300 };
 		const fromString = await signInbound(kp, url, opts);
 		const fromObject = await signInbound(kp, new FastlyLikeUrl(url) as unknown as string, opts);
 

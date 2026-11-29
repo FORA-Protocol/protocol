@@ -24,20 +24,21 @@ import { signInbound } from "../core/sign.ts";
 import { contentDigest, signRequest } from "../core/sign-request.ts";
 import { newNonce } from "../core/signing-transport.ts";
 import { verifyRequestServer } from "../core/verify-request.ts";
+import { encodeBase64Url } from "../src/base64url.ts";
+import { AGENT } from "./harness/client.ts";
 import { namedCases } from "./harness/corpus.ts";
-import { AGENT_DIRECTORY, agentIdentity, b64urlToBytes, hexToBytes } from "./harness/keys.ts";
+import { b64urlToBytes, ed25519Identity, hexToBytes } from "./harness/keys.ts";
 import { directoryResolver } from "./harness/requests.ts";
 
 const URL_ = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources";
 const CREATED = 1_790_812_801;
 const BODY = new TextEncoder().encode('{"q":1}') as Uint8Array<ArrayBuffer>;
 
-/** A fresh Ed25519 key, its public JWK, and its thumbprint keyid. */
+/** A key from a fresh seed, its private JWK for web-bot-auth's signer, and its thumbprint keyid. */
 async function agentKey(): Promise<{ keyPair: CryptoKeyPair; jwk: JsonWebKey; keyid: string }> {
-	const { keys: keyPair, agentId: keyid } = await agentIdentity();
-	// Newer Node stamps alg "Ed25519" on an exported Ed25519 JWK, and web-bot-auth 0.2.0
-	// requires a present alg to be "EdDSA"; the tests need only the key material.
-	const { alg: _alg, ...jwk } = await crypto.subtle.exportKey("jwk", keyPair.privateKey);
+	const seed = crypto.getRandomValues(new Uint8Array(32));
+	const { keyPair, pub, thumbprint: keyid } = await ed25519Identity(seed);
+	const jwk = { kty: "OKP", crv: "Ed25519", x: encodeBase64Url(pub), d: encodeBase64Url(seed) };
 	return { keyPair, jwk, keyid };
 }
 
@@ -63,7 +64,7 @@ describe("web-bot-auth verifies what the TS SDK signs", () => {
 			url: URL_,
 			body: BODY,
 			authorization: "",
-			signatureAgent: AGENT_DIRECTORY,
+			signatureAgent: AGENT.directory,
 			keyid,
 			created: CREATED,
 			expires: CREATED + 300,
@@ -89,7 +90,7 @@ describe("web-bot-auth verifies what the TS SDK signs", () => {
 		const { keyPair, jwk, keyid } = await agentKey();
 		const url = `https://cdn.example/doc?agent_id=${keyid}`;
 		const proof = await signInbound(keyPair, url, {
-			signatureAgent: AGENT_DIRECTORY,
+			signatureAgent: AGENT.directory,
 			nonce: newNonce(),
 			window: () => [CREATED, CREATED + 300],
 		});
@@ -128,7 +129,7 @@ describe("the TS verifier accepts what web-bot-auth signs", () => {
 		const request = new Request(URL_, {
 			method: "POST",
 			body: BODY,
-			headers: { "signature-agent": `sig1="${AGENT_DIRECTORY}"`, "content-digest": digest, authorization: "" },
+			headers: { "signature-agent": `sig1="${AGENT.directory}"`, "content-digest": digest, authorization: "" },
 		});
 		const fields = await sign(request, {
 			signer: await signerFromJWK(jwk),
@@ -144,13 +145,13 @@ describe("the TS verifier accepts what web-bot-auth signs", () => {
 			headers: {
 				"content-digest": digest,
 				authorization: "",
-				"signature-agent": `sig1="${AGENT_DIRECTORY}"`,
+				"signature-agent": `sig1="${AGENT.directory}"`,
 				"signature-input": fields.signatureInput,
 				signature: fields.signature,
 			},
-			resolve: directoryResolver([{ directory: AGENT_DIRECTORY, keyid, pub: b64urlToBytes(jwk.x ?? "") }]),
+			resolve: directoryResolver([{ directory: AGENT.directory, keyid, pub: b64urlToBytes(jwk.x ?? "") }]),
 			now: () => CREATED + 10,
 		});
-		expect(verdict).toEqual({ valid: true, keyid, signatureAgent: AGENT_DIRECTORY });
+		expect(verdict).toEqual({ valid: true, keyid, signatureAgent: AGENT.directory });
 	});
 });

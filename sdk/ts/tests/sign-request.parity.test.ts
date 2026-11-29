@@ -21,7 +21,7 @@ import { utf8Bytes } from "@fora-protocol/sdk-l1/base64url";
 import { describe, expect, it } from "vitest";
 import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.json";
 import { appendSignature, type SignedRequest, signRequest } from "../core/sign-request.ts";
-import { b64urlToBytes, hexToBytes, importSigningKey } from "./harness/keys.ts";
+import { b64urlToBytes, hexToBytes, importSigningKey, importVerifyKey } from "./harness/keys.ts";
 
 type SignRequestVector = {
 	name: string;
@@ -96,9 +96,7 @@ describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", 
 
 		it(`${v.name}: round-trips — the signature verifies over the base under the vector's key`, async () => {
 			const result = await sign(v);
-			const pub = await crypto.subtle.importKey("raw", b64urlToBytes(v.pubkey_b64url), { name: "Ed25519" }, false, [
-				"verify",
-			]);
+			const pub = await importVerifyKey(v.pubkey_b64url);
 			const raw = result.signature.replace(/^sig1=:/, "").replace(/:$/, "");
 			const sig = b64urlToBytes(raw);
 			expect(await crypto.subtle.verify("Ed25519", pub, sig, utf8Bytes(result.signatureBase))).toBe(true);

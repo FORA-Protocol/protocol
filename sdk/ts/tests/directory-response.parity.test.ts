@@ -14,8 +14,7 @@ import directoryVectors from "../../go/helpers/testdata/directory-response-vecto
 import { DirectoryResponseError, signDirectoryResponse, verifyDirectoryResponse } from "../core/directory-response.ts";
 import { ed25519Verify } from "../core/verify-request.ts";
 import { utf8Bytes } from "../src/base64url.ts";
-import { thumbprint } from "../src/thumbprint.ts";
-import { b64urlToBytes, importSigningKey, publicXForSeed } from "./harness/keys.ts";
+import { b64urlToBytes, ed25519Identity } from "./harness/keys.ts";
 
 type DirectoryVector = {
 	name: string;
@@ -46,8 +45,8 @@ function headersOf(v: DirectoryVector): Record<string, string> {
 }
 
 async function signerOf(seedHex: string): Promise<{ privKey: CryptoKey; keyid: string }> {
-	const privKey = await importSigningKey(seedHex);
-	return { privKey, keyid: await thumbprint(b64urlToBytes(await publicXForSeed(seedHex))) };
+	const { keyPair, thumbprint } = await ed25519Identity(seedHex);
+	return { privKey: keyPair.privateKey, keyid: thumbprint };
 }
 
 describe("verifyDirectoryResponse matches the Go oracle", () => {

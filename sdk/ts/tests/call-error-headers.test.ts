@@ -19,8 +19,7 @@ import { acceptSignature } from "../core/wba.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
-import { callError, discoverAt } from "./harness/client.ts";
-import { agentKeys } from "./harness/keys.ts";
+import { agentSigner, callError, discoverAt } from "./harness/client.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
@@ -214,12 +213,8 @@ describe("the RPC leg, over a socket", () => {
 
 describe("the delivery fetch, over a socket", () => {
 	async function fetchFrom(port: number): Promise<ForaCallError> {
-		const keyPair = await agentKeys();
-		return callError(
-			withLoopback(() =>
-				fetchContent(`http://127.0.0.1:${port}/doc`, { keyPair, signatureAgent: "https://agent.test" }),
-			),
-		);
+		const agent = await agentSigner();
+		return callError(withLoopback(() => fetchContent(`http://127.0.0.1:${port}/doc`, agent)));
 	}
 
 	it("a refused proof is asked for again", async () => {

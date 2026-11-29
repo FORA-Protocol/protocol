@@ -15,8 +15,8 @@ import { describe, expect, it } from "vitest";
 
 import { type ClientOptions, createBrokerClient, createClient } from "../client/index.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
-import { offerAt, REQUESTER } from "./harness/client.ts";
-import { agentKeys } from "./harness/keys.ts";
+import { agentOptions, agentSigner, offerAt, REQUESTER } from "./harness/client.ts";
+import { ed25519Identity } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
@@ -31,17 +31,14 @@ async function unverifiableURL(): Promise<string> {
 	return signEd25519SignedUrl(
 		"https://edge.example/content/asset-1",
 		{ kid: "unknown-key", agentId: "someone-else", expUnix: 1 },
-		(await agentKeys()).privateKey,
+		(await ed25519Identity()).keyPair.privateKey,
 	);
 }
 
 async function options(answer: unknown, sent: { count: number }): Promise<ClientOptions> {
-	const keys = await agentKeys();
 	return {
 		requester: REQUESTER,
-		signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-		agentPublicKey: keys.publicKey,
-		signatureAgent: "https://agent.test",
+		...agentOptions(await agentSigner()),
 		send: async () => {
 			sent.count++;
 			return { status: 200, body: JSON.stringify(answer) };

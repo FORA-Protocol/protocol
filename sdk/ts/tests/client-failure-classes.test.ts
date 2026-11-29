@@ -11,8 +11,7 @@ import { describe, expect, it } from "vitest";
 import { fetchContent } from "../client/content.ts";
 import { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
-import { callError } from "./harness/client.ts";
-import { agentKeys } from "./harness/keys.ts";
+import { agentSigner, callError } from "./harness/client.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
@@ -53,7 +52,7 @@ describe("the DELIVERY leg's own failures", () => {
 			// client's own deadline fires.
 			res.write(body.subarray(0, 1024));
 		});
-		const keys = await agentKeys();
+		const agent = await agentSigner();
 
 		// callError fails the test when the dialer's own error escapes a verb that promises
 		// ForaCallError and nothing else.
@@ -63,8 +62,7 @@ describe("the DELIVERY leg's own failures", () => {
 				withLoopback(
 					() =>
 						fetchContent(`http://127.0.0.1:${port}/x`, {
-							keyPair: keys,
-							signatureAgent: "https://agent.test",
+							...agent,
 							dispatcher: new Agent(),
 							timeoutMs: 400,
 							maxBytes: 64 << 20,
@@ -95,7 +93,7 @@ describe("a redirect on the DELIVERY leg", () => {
 			});
 			res.end('{"reason":"moved"}');
 		});
-		const keys = await agentKeys();
+		const agent = await agentSigner();
 
 		// An explicit dispatcher rather than SKIP_SSRF: the shared one is built once per
 		// process and caches whatever the flag said at first use, so setting it here would
@@ -105,8 +103,7 @@ describe("a redirect on the DELIVERY leg", () => {
 			withLoopback(
 				() =>
 					fetchContent(`http://127.0.0.1:${port}/x`, {
-						keyPair: keys,
-						signatureAgent: "https://agent.test",
+						...agent,
 						dispatcher: new Agent(),
 					}),
 				["ALLOW_INSECURE"],
@@ -131,14 +128,9 @@ describe("a dial the guard refused", () => {
 	// rather than better in one — telling them apart means adding a value to the shared
 	// taxonomy, not a token in one language.
 	it("is unreachable and carries no token, and still does not echo the credential", async () => {
-		const keys = await agentKeys();
+		const agent = await agentSigner();
 		// Loopback is what the address pin refuses; the scheme gate is satisfied by https.
-		const failure = await callError(
-			fetchContent("https://localhost/a?token=live-credential-value", {
-				keyPair: keys,
-				signatureAgent: "https://agent.test",
-			}),
-		);
+		const failure = await callError(fetchContent("https://localhost/a?token=live-credential-value", agent));
 
 		expect(failure.kind).toBe("unreachable");
 		expect(failure.reason, "an SDK verdict was put in the field that carries the peer's token").toBeUndefined();

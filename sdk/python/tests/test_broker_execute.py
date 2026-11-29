@@ -14,17 +14,16 @@ import base64
 import json
 from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
 from harness.client import (
-    AGENT_KEYID,
-    AGENT_PUBLIC,
-    AGENT_SEED,
+    AGENT,
     FACE_IDS,
     FACES,
     REQUESTER,
     Face,
     agent_config,
+    agent_signer,
+    offer_verifier,
     signed_offer,
     verified_offer,
 )
@@ -33,29 +32,16 @@ from harness.signed_peer import SignedPeer, envelope_response
 from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.core import (
     Mode,
-    StaticOfferKeyResolver,
-    Verifier,
     verify_offer_acceptance_jcs,
     verify_request_acceptance_jcs,
 )
-from fora_sdk.signing_transport import SigningTransport
 
 if TYPE_CHECKING:
     from fora_sdk.client import ClientConfig
 
-_NOW = 1_700_000_000
-
-
-def _signer(directory: str) -> SigningTransport:
-    return SigningTransport(signer_seed=AGENT_SEED, keyid=AGENT_KEYID, signature_agent=directory)
-
 
 def _broker_config(**overrides: Any) -> ClientConfig:
     return agent_config(**{"base_url": "https://broker.test", **overrides})
-
-
-def _answer(payload: dict[str, Any]) -> Any:
-    return lambda _request: httpx.Response(200, json=payload)
 
 
 _MIXED_ANSWER: dict[str, Any] = {
@@ -99,7 +85,7 @@ def test_a_mixed_batch_is_one_signed_request_and_the_combined_answer_decodes(fac
         verified_offer(*signed_offer("exchange-b.test", "b1")),
         verified_offer(*signed_offer("exchange-a.test", "a2")),
     ]
-    peer = SignedPeer.for_agent(_answer(_MIXED_ANSWER))
+    peer = SignedPeer.answering(_MIXED_ANSWER)
 
     resp = face.run(face.broker(_broker_config(), peer).execute(offers, idempotency_key="k-1"))
 
@@ -113,7 +99,7 @@ def test_a_mixed_batch_is_one_signed_request_and_the_combined_answer_decodes(fac
     assert body["idempotency_key"] == "k-1"
     assert body["requester"] == REQUESTER
     assert [item["offer"]["offer_id"] for item in body["items"]] == ["a1", "b1", "a2"]
-    pub = base64.b64encode(AGENT_PUBLIC).decode()
+    pub = base64.b64encode(AGENT.public).decode()
     for item in body["items"]:
         assert verify_offer_acceptance_jcs(
             pubkey_b64=pub,
@@ -153,7 +139,7 @@ def test_a_mixed_batch_is_one_signed_request_and_the_combined_answer_decodes(fac
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_single_offer_is_the_one_item_purchase(face: Face) -> None:
-    peer = SignedPeer.for_agent(_answer({"ver": "1.0"}))
+    peer = SignedPeer.answering({"ver": "1.0"})
 
     face.run(
         face.broker(_broker_config(), peer).execute(
@@ -169,8 +155,7 @@ def test_a_single_offer_is_the_one_item_purchase(face: Face) -> None:
 
 def _unaddressed() -> Any:
     offer = {"offer_id": "x", "expires_at": "2099-01-01T00:00:00Z", "signature": "ab"}
-    off = Verifier(mode=Mode.OFF, resolver=StaticOfferKeyResolver({}), now=lambda: _NOW)
-    return off.sort([offer]).verified[0]
+    return offer_verifier(mode=Mode.OFF).sort([offer]).verified[0]
 
 
 _LOCAL_REFUSALS: list[tuple[str, dict[str, Any], str, CallErrorKind]] = [
@@ -182,7 +167,7 @@ _LOCAL_REFUSALS: list[tuple[str, dict[str, Any], str, CallErrorKind]] = [
     ),
     (
         "no signature agent",
-        {"signer": SigningTransport(signer_seed=AGENT_SEED, keyid=AGENT_KEYID)},
+        {"signer": agent_signer("")},
         "offers",
         CallErrorKind.MALFORMED,
     ),
@@ -232,7 +217,7 @@ def test_every_precondition_is_refused_before_sending(
 def test_an_explicit_443_and_case_in_the_requester_name_the_same_directory(face: Face) -> None:
     # The requester check is the recipient-identity rule: case-folded, and an explicit
     # :443 the same as no port.
-    peer = SignedPeer.for_agent(_answer({"ver": "1.0"}))
+    peer = SignedPeer.answering({"ver": "1.0"})
     config = _broker_config(requester={**REQUESTER, "domain": "AGENT.test:443"})
 
     face.run(
@@ -251,8 +236,8 @@ def test_an_explicit_443_and_case_in_the_requester_name_the_same_directory(face:
 def test_a_directory_that_is_not_an_origin_is_refused_locally(face: Face, directory: str) -> None:
     # A Signature-Agent member is the ASCII serialization of an https origin, so the
     # signer refuses any other spelling and the call is malformed before it is sent.
-    peer = SignedPeer.for_agent(_answer({"ver": "1.0"}))
-    config = _broker_config(signer=_signer(directory))
+    peer = SignedPeer.answering({"ver": "1.0"})
+    config = _broker_config(signer=agent_signer(directory))
 
     with pytest.raises(CallError) as caught:
         face.run(
@@ -309,7 +294,7 @@ def test_the_brokers_own_refusal_is_a_call_error_with_its_typed_reason(face: Fac
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_client_execute_buys_several_offers_from_one_exchange(face: Face) -> None:
-    peer = SignedPeer.for_agent(_answer({"ver": "1.0"}))
+    peer = SignedPeer.answering({"ver": "1.0"})
     offers = [
         verified_offer(*signed_offer("exchange.test", "o1")),
         verified_offer(*signed_offer("exchange.test", "o2")),

@@ -12,15 +12,12 @@ import { createSigningTransport, type OutboundInit, type SignerSource } from "..
 import { WebBotAuthError } from "../core/wba.ts";
 // Use the EXPORTED header constant (do NOT string-literal "signature-agent").
 import { SignatureAgentHeader } from "../src/wire.ts";
-import { b64urlToBytes, bytesEqual, genSigner as genTestSigner } from "./harness/keys.ts";
+import { AGENT, agentSigner } from "./harness/client.ts";
+import { b64urlToBytes, bytesEqual } from "./harness/keys.ts";
 import { type Captured, capturingSend, SIGNATURE_AGENT_EMITTED } from "./harness/requests.ts";
 
-// The key-directory origin the option-behavior transports sign as.
-const TEST_DIR = "https://agent.example.com";
-
 // The option-behavior legs pin plumbing (window/append/predicate/directory), not
-// byte-parity, so they sign with a generated key under TEST_DIR.
-const genSigner = () => genTestSigner(TEST_DIR);
+// byte-parity, so they sign with a generated key as AGENT.
 
 const BODY = utf8Bytes('{"test":true}');
 
@@ -39,7 +36,7 @@ describe("createSigningTransport window and nonce", () => {
 	it("WithWindow: injects the supplied created/expires into Signature-Input", async () => {
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, {
-			...(await genSigner()),
+			...(await agentSigner()),
 			window: () => [1_700_000_000, 1_700_000_300] as [number, number],
 		});
 
@@ -54,7 +51,7 @@ describe("createSigningTransport window and nonce", () => {
 	it("refuses a window longer than MAX_SIGNATURE_LIFETIME and sends nothing", async () => {
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, {
-			...(await genSigner()),
+			...(await agentSigner()),
 			window: () => [1_700_000_000, 1_700_000_600] as [number, number],
 		});
 		await expect(
@@ -65,7 +62,7 @@ describe("createSigningTransport window and nonce", () => {
 
 	it("each signature carries a fresh 64-byte nonce", async () => {
 		const { send, calls } = capturingSend();
-		const signing = createSigningTransport(send, await genSigner());
+		const signing = createSigningTransport(send, await agentSigner());
 		await signing("https://exchange.example.com/fora.x/Y", { method: "POST", headers: {}, body: BODY });
 		const input = (calls[0] as Captured).init.headers?.["signature-input"] ?? "";
 		const nonce = /;nonce="([^"]*)"/.exec(input)?.[1] ?? "";
@@ -77,7 +74,7 @@ describe("createSigningTransport window and nonce", () => {
 describe("createSigningTransport append path", () => {
 	it("appendOnly on a FRESH request still produces a valid sig1", async () => {
 		const { send, calls } = capturingSend();
-		const signing = createSigningTransport(send, { ...(await genSigner()), appendOnly: true });
+		const signing = createSigningTransport(send, { ...(await agentSigner()), appendOnly: true });
 
 		const sigInput = (await postOnce(signing, calls, "https://exchange.example.com/fora.x/Y"))["signature-input"] ?? "";
 		expect(sigInput).toContain("sig1=");
@@ -87,7 +84,7 @@ describe("createSigningTransport append path", () => {
 	it("a request already carrying a Signature gets a second signature (sig2), never a replacement", async () => {
 		// Prior-detection branch (Go sign(): appendOnly || req has Signature) — even
 		// WITHOUT appendOnly, an incoming Signature selects the append path.
-		const upstream = await genSigner();
+		const upstream = await agentSigner();
 		const sig1 = await signRequest(upstream.privKey, {
 			method: "POST",
 			url: "https://exchange.example.com/fora.x/Y",
@@ -101,7 +98,7 @@ describe("createSigningTransport append path", () => {
 
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, {
-			...(await genSigner()),
+			...(await agentSigner()),
 			signatureAgent: "https://broker.example.com",
 		}); // no appendOnly
 
@@ -121,7 +118,7 @@ describe("createSigningTransport append path", () => {
 		expect(h["signature-input"]).toContain("sig2=");
 		expect(h.signature).toContain("sig1=");
 		expect(h.signature).toContain("sig2=");
-		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${TEST_DIR}", sig2="https://broker.example.com"`);
+		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${AGENT.directory}", sig2="https://broker.example.com"`);
 		// Without coverPrevious the second signature covers only its own request and member.
 		expect(h["signature-input"]?.split("sig2=")[1]).not.toContain('"signature";key=');
 	});
@@ -129,7 +126,7 @@ describe("createSigningTransport append path", () => {
 
 describe("createSigningTransport coverPrevious", () => {
 	it("coverPrevious: an appended signature covers the earlier one completely", async () => {
-		const agent = await genSigner();
+		const agent = await agentSigner();
 		const first = capturingSend();
 		await createSigningTransport(first.send, agent)("https://exchange.example.com/fora.x/Y", {
 			method: "POST",
@@ -140,7 +137,7 @@ describe("createSigningTransport coverPrevious", () => {
 
 		const { send, calls } = capturingSend();
 		const forwarder = createSigningTransport(send, {
-			...(await genSigner()),
+			...(await agentSigner()),
 			signatureAgent: "https://relay.example.com",
 			appendOnly: true,
 			coverPrevious: true,
@@ -158,7 +155,7 @@ describe("createSigningTransport signatureAgent directory", () => {
 	it("signatureAgent: the directory becomes the signature's own covered member", async () => {
 		const dir = "https://broker.example.com";
 		const { send, calls } = capturingSend();
-		const signing = createSigningTransport(send, { ...(await genSigner()), signatureAgent: dir });
+		const signing = createSigningTransport(send, { ...(await agentSigner()), signatureAgent: dir });
 
 		const h = await postOnce(signing, calls, "https://exchange.example.com/fora.x/Y");
 		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${dir}"`);
@@ -168,7 +165,7 @@ describe("createSigningTransport signatureAgent directory", () => {
 
 	it("signatureAgent: an incoming Signature-Agent with no signature is replaced, not kept", async () => {
 		const { send, calls } = capturingSend();
-		const signing = createSigningTransport(send, await genSigner());
+		const signing = createSigningTransport(send, await agentSigner());
 
 		await signing("https://exchange.example.com/fora.x/Y", {
 			method: "POST",
@@ -177,12 +174,12 @@ describe("createSigningTransport signatureAgent directory", () => {
 		});
 
 		const h = (calls[0] as Captured).init.headers ?? {};
-		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${TEST_DIR}"`);
+		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${AGENT.directory}"`);
 		expect(Object.keys(h).filter((k) => k.toLowerCase() === "signature-agent")).toHaveLength(1);
 	});
 
 	it("refuses to sign without a directory, or with one that is not an https origin, and sends nothing", async () => {
-		const { privKey, keyid } = await genSigner();
+		const { privKey, keyid } = await agentSigner();
 		for (const signatureAgent of [undefined, "http://agent.example.com", "https://agent.example.com/keys"]) {
 			const { send, calls } = capturingSend();
 			const signing = createSigningTransport(send, {
@@ -203,7 +200,7 @@ describe("createSigningTransport signatureAgent directory", () => {
 
 describe("createSigningTransport signerSource", () => {
 	it("signerSource: signs as the source's identity, distinct signatures for identical requests in one second", async () => {
-		const { privKey, keyid } = await genSigner();
+		const { privKey, keyid } = await agentSigner();
 		const source: SignerSource = (req) => ({
 			privKey,
 			keyid,
@@ -249,7 +246,7 @@ describe("createSigningTransport sign predicate", () => {
 	it("predicate returning FALSE: request passes through UNSIGNED (not an error)", async () => {
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, {
-			...(await genSigner()),
+			...(await agentSigner()),
 			predicate: () => false,
 		});
 
@@ -266,7 +263,7 @@ describe("createSigningTransport sign predicate", () => {
 	it("predicate returning TRUE: signs even a non-/fora path", async () => {
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, {
-			...(await genSigner()),
+			...(await agentSigner()),
 			predicate: () => true,
 		});
 
@@ -278,7 +275,7 @@ describe("createSigningTransport sign predicate", () => {
 describe("createSigningTransport defaults", () => {
 	it("default (only the identity): signs any bodied request", async () => {
 		const { send, calls } = capturingSend();
-		const signing = createSigningTransport(send, await genSigner());
+		const signing = createSigningTransport(send, await agentSigner());
 
 		const h = await postOnce(signing, calls, "https://exchange.example.com/fora.x/Y");
 		expect(h["signature-input"]).toBeDefined();
@@ -287,7 +284,7 @@ describe("createSigningTransport defaults", () => {
 
 	it("no-body request: passes through UNSIGNED (nothing to bind Content-Digest to)", async () => {
 		const { send, calls } = capturingSend();
-		const signing = createSigningTransport(send, await genSigner());
+		const signing = createSigningTransport(send, await agentSigner());
 
 		await signing("https://exchange.example.com/fora.x/Y", {
 			method: "GET",

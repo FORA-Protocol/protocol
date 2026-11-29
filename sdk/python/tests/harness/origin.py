@@ -9,20 +9,17 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
-from typing import Any
-
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import (
-    Encoding,
-    PublicFormat,
-)
+from typing import TYPE_CHECKING, Any
 
 from fora_sdk.b64 import b64url_nopad
 from fora_sdk.directory_signature import sign_directory_response
-from fora_sdk.thumbprint import thumbprint
+from fora_sdk.identity import generate_key
 from fora_sdk.wire import WellKnownManifestVersion
 
 from .loopback import serve
+
+if TYPE_CHECKING:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 # Well-known paths the origin serves. The WBA directory path is the fixed Web Bot
 # Auth path; the JWKS key doc and the endpoint manifest sit on distinct paths so
@@ -53,7 +50,7 @@ _DIRECTORY_KEYS_LOCK = threading.Lock()
 
 def register_directory_key(priv: Ed25519PrivateKey) -> None:
     """Make ``priv`` sign every served directory that lists its public key."""
-    x = b64url_nopad(priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
+    x = b64url_nopad(priv.public_key().public_bytes_raw())
     with _DIRECTORY_KEYS_LOCK:
         _DIRECTORY_KEYS[x] = priv
 
@@ -98,21 +95,21 @@ def _directory_signature(authority: str, body: bytes, created: int, expires: int
 
 @dataclass
 class TestKey:
-    """A real Ed25519 key: raw 32-byte public key, its base64url ``x``, and its
-    RFC 7638 thumbprint (the WBA keyid), derived through the SDK's own primitive."""
+    """A real Ed25519 key: raw 32-byte public key, its base64url ``x``, its RFC 7638
+    thumbprint (the WBA keyid), and the seed that signs with it."""
 
     raw_pub: bytes
     x: str
     tp: str
+    seed: bytes
 
 
 def make_key() -> TestKey:
-    """Mint a fresh Ed25519 key and derive its SDK thumbprint."""
-    priv = Ed25519PrivateKey.generate()
+    """Mint a fresh Ed25519 key through the SDK's ``generate_key`` and register it."""
+    priv, tp = generate_key()
     register_directory_key(priv)
-    raw = priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    x = b64url_nopad(raw)
-    return TestKey(raw_pub=raw, x=x, tp=thumbprint(raw))
+    raw = priv.public_key().public_bytes_raw()
+    return TestKey(raw_pub=raw, x=b64url_nopad(raw), tp=tp, seed=priv.private_bytes_raw())
 
 
 def rfc3339(instant: datetime) -> str:

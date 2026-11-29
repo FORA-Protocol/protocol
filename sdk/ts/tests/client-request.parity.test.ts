@@ -19,8 +19,15 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/client-request-vectors.json";
 import { createBrokerClient, createCatalogClient, createClient, type UnaryRequest } from "../client/index.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
-import { bodyOf, REQUESTER, recordingSend, samplePush, verifiedOffer } from "./harness/client.ts";
-import { agentKeys } from "./harness/keys.ts";
+import {
+	agentOptions,
+	agentSigner,
+	bodyOf,
+	REQUESTER,
+	recordingSend,
+	samplePush,
+	verifiedOffer,
+} from "./harness/client.ts";
 
 type ClientRequestVector = {
 	name: string;
@@ -42,7 +49,6 @@ const endpointResolver = { resolveEndpoint: async (host: string) => `https://api
 /** Run the verb a vector names and return what went on the wire. */
 async function call(name: string): Promise<UnaryRequest> {
 	const { send, seen } = recordingSend({ ver: "1.0", exchange: "exchange.test" });
-	const keys = await agentKeys();
 	const options = {
 		requester: REQUESTER,
 		// Register reads an Exchange's published requirements before it signs. What
@@ -56,9 +62,7 @@ async function call(name: string): Promise<UnaryRequest> {
 				verdict: "not_published" as const,
 			}),
 		},
-		signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-		signatureAgent: "https://agent.test",
-		agentPublicKey: keys.publicKey,
+		...agentOptions(await agentSigner()),
 		endpointResolver,
 		send,
 		guardedSend: send,
@@ -94,12 +98,11 @@ async function call(name: string): Promise<UnaryRequest> {
 	} else if (name === "resolve") {
 		await createBrokerClient("https://broker.test", options).resolve({});
 	} else if (name.startsWith("broker_execute")) {
-		// The client signs as the directory the requester's domain names, which a Broker
+		// AGENT's directory is the one the requester's domain names, which a Broker
 		// requires and the client checks before sending.
-		await createBrokerClient("https://broker.test", {
-			...options,
-			signatureAgent: "https://agent.test",
-		}).execute([await verifiedOffer()], { idempotencyKey: PINNED });
+		await createBrokerClient("https://broker.test", options).execute([await verifiedOffer()], {
+			idempotencyKey: PINNED,
+		});
 	} else if (name.startsWith("push_resources")) {
 		const push = samplePush();
 		if (name === "push_resources_caller_ver_wins") push.ver = "9.9";

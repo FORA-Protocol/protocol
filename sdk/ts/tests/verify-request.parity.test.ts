@@ -28,7 +28,8 @@ import {
 	type VerifyRequestHeaders,
 	verifyRequestServer,
 } from "../core/verify-request.ts";
-import { AGENT_DIRECTORY, b64urlToBytes, hexToBytes, importSigningKey } from "./harness/keys.ts";
+import { AGENT } from "./harness/client.ts";
+import { b64urlToBytes, hexToBytes, importSigningKey } from "./harness/keys.ts";
 import { directoryResolver, fixedClock, headersFor, keyidResolver, memoryReplayStore } from "./harness/requests.ts";
 
 type SignRequestVector = {
@@ -207,7 +208,7 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 			url: LIVE_URL,
 			body,
 			authorization: "Bearer live-token",
-			signatureAgent: AGENT_DIRECTORY,
+			signatureAgent: AGENT.directory,
 			keyid: "mcp.v1",
 			created,
 			expires,
@@ -225,7 +226,7 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 	it("a request signed live by core/sign-request.ts round-trips through the server face", async () => {
 		const created = 1_700_000_000;
 		const { body, headers } = await liveSigned(created, created + 300);
-		const resolver = directoryResolver([{ directory: AGENT_DIRECTORY, keyid: "mcp.v1", pub: b64urlToBytes(LIVE_PUB) }]);
+		const resolver = directoryResolver([{ directory: AGENT.directory, keyid: "mcp.v1", pub: b64urlToBytes(LIVE_PUB) }]);
 		const verdict = await verifyRequestServer({
 			method: "POST",
 			url: LIVE_URL,
@@ -235,7 +236,7 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 			replayStore: memoryReplayStore(),
 			now: fixedClock(created + 100),
 		});
-		expect(verdict).toEqual({ valid: true, keyid: "mcp.v1", signatureAgent: AGENT_DIRECTORY });
+		expect(verdict).toEqual({ valid: true, keyid: "mcp.v1", signatureAgent: AGENT.directory });
 	});
 
 	it("a key published only in another directory is not found: the resolver is asked for the member's directory", async () => {
@@ -253,7 +254,7 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 			now: fixedClock(created + 100),
 		});
 		expect(verdict).toEqual({ valid: false, reason: "signature" });
-		expect(resolver.calls).toEqual([[AGENT_DIRECTORY, "mcp.v1"]]);
+		expect(resolver.calls).toEqual([[AGENT.directory, "mcp.v1"]]);
 	});
 
 	// The MaxSignatureAge lifetime clamp (mirrors Go enforceCreatedExpires with
@@ -269,7 +270,7 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 				url: LIVE_URL,
 				body,
 				headers,
-				resolve: directoryResolver([{ directory: AGENT_DIRECTORY, keyid: "mcp.v1", pub: b64urlToBytes(LIVE_PUB) }]),
+				resolve: directoryResolver([{ directory: AGENT.directory, keyid: "mcp.v1", pub: b64urlToBytes(LIVE_PUB) }]),
 				replayStore: memoryReplayStore(),
 				now: fixedClock(created + 100),
 				...(maxSignatureAge !== undefined ? { maxSignatureAge } : {}),

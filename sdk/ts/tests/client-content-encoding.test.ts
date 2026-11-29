@@ -19,8 +19,7 @@ import { fetchContent } from "../client/content.ts";
 import type { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
-import { callError } from "./harness/client.ts";
-import { agentKeys } from "./harness/keys.ts";
+import { agentSigner, callError } from "./harness/client.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
@@ -81,12 +80,8 @@ describe("content coding", () => {
 	// The delivery leg builds its own header set, so it is asserted separately.
 	it("the delivery leg asks for identity too", async () => {
 		const [server, port, negotiated] = await serving(Buffer.from("body"), {});
-		const keys = await agentKeys();
-		await withLoopback(() =>
-			fetchContent(`http://127.0.0.1:${port}/x`, { keyPair: keys, signatureAgent: "https://agent.test" }).catch(
-				() => undefined,
-			),
-		);
+		const agent = await agentSigner();
+		await withLoopback(() => fetchContent(`http://127.0.0.1:${port}/x`, agent).catch(() => undefined));
 		expect(negotiated()).toBe("identity");
 		server.close();
 	});
@@ -110,14 +105,8 @@ describe("content coding", () => {
 	it("the delivery leg refuses one too", async () => {
 		const bomb = gzipSync(Buffer.alloc(64 * 1024 * 1024, 0x41));
 		const [server, port] = await serving(bomb, { "content-encoding": "gzip" });
-		const keys = await agentKeys();
-		expectCodingRefused(
-			await callError(
-				withLoopback(() =>
-					fetchContent(`http://127.0.0.1:${port}/x`, { keyPair: keys, signatureAgent: "https://agent.test" }),
-				),
-			),
-		);
+		const agent = await agentSigner();
+		expectCodingRefused(await callError(withLoopback(() => fetchContent(`http://127.0.0.1:${port}/x`, agent))));
 		server.close();
 	});
 

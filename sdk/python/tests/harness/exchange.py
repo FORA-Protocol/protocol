@@ -9,21 +9,16 @@ from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-from fora_sdk.b64 import b64url_nopad
-from fora_sdk.core import sign_offer_jcs
 from fora_sdk.pop import verify_agent_binding
 from fora_sdk.signedurl import sign_ed25519_signed_url, verify_ed25519_signed_url
-from fora_sdk.thumbprint import thumbprint
 
+from .client import signed_offer
 from .loopback import serve
 from .origin import (
     MANIFEST_PATH,
     WBA_DIR_PATH,
     make_key,
     manifest_json,
-    register_directory_key,
     rfc3339,
     send_directory,
     wba_file_json,
@@ -64,33 +59,6 @@ class FakeExchange:
         self._shutdown()
 
 
-def _signed_offer(*, seed: bytes, exchange: str, uri: str) -> dict[str, Any]:
-    """An offer in WIRE form, signed over its CANONICAL form.
-
-    That split is what a real Exchange does, and keeping it here is what makes the
-    offer survive the client's ``from_wire_offer`` inversion: the client verifies the
-    signature over the canonical projection of whatever it received, so signing the
-    canonical form is the only thing that agrees with it.
-    """
-    # `identity.canonical_url` is how an Offer names its resource. Offer has no `uri`
-    # field — that one belongs to OfferGroup, which carries it below — and signing a
-    # field the schema does not define would have this harness prove the example
-    # against a message no Exchange can send.
-    offer: dict[str, Any] = {
-        "offer_id": "offer-1",
-        "exchange": exchange,
-        "identity": {
-            "canonical_url": uri,
-            # Required, and {not_in:[0]} — an Exchange must state mutability
-            # explicitly rather than leave it UNSPECIFIED.
-            "resource_mutability": "RESOURCE_MUTABILITY_STATIC",
-        },
-        "expires_at": rfc3339(datetime.now(UTC) + _SLACK),
-    }
-    signature, algorithm = sign_offer_jcs(seed=seed, offer=offer)
-    return {**offer, "signature": signature, "signature_algorithm": algorithm}
-
-
 class _Exchange:
     """The mutable state one running origin serves."""
 
@@ -103,14 +71,8 @@ class _Exchange:
         content: bytes,
         tamper_offer: bool,
     ) -> None:
-        self.offer_key = Ed25519PrivateKey.generate()
-        register_directory_key(self.offer_key)
-        self.offer_seed = self.offer_key.private_bytes_raw()
-        self.offer_pub = self.offer_key.public_key().public_bytes_raw()
-        self.delivery_key = Ed25519PrivateKey.generate()
-        register_directory_key(self.delivery_key)
-        self.delivery_seed = self.delivery_key.private_bytes_raw()
-        self.delivery_pub = self.delivery_key.public_key().public_bytes_raw()
+        self.offer_key = make_key()
+        self.delivery_key = make_key()
         self.agent_thumbprint = agent_thumbprint
         self.agent_public = agent_public
         self.agent_directory = agent_directory
@@ -147,16 +109,27 @@ class _Exchange:
         return wba_file_json(
             [
                 wba_jwk(key.x, now - 2 * _SLACK, now - _SLACK),
-                wba_jwk(_b64(self.offer_pub), now - _SLACK, now + _SLACK),
+                wba_jwk(self.offer_key.x, now - _SLACK, now + _SLACK),
                 # The delivery-URL key. A URL names it by thumbprint in kid, and a
                 # client verifying a delivery resolves it from this same directory.
-                wba_jwk(_b64(self.delivery_pub), now - _SLACK, now + _SLACK),
+                wba_jwk(self.delivery_key.x, now - _SLACK, now + _SLACK),
             ]
         )
 
     def discover(self, body: dict[str, Any]) -> dict[str, Any]:
         uri = (body.get("uris") or ["https://publisher.example/article"])[0]
-        offer = _signed_offer(seed=self.offer_seed, exchange=self.domain, uri=uri)
+        # The offer goes out in wire form, signed over its canonical form, as a real
+        # Exchange signs it: the client verifies the signature over the canonical
+        # projection of what it received. An Offer names its resource by
+        # `identity.canonical_url` (`uri` belongs to the OfferGroup below), and must state
+        # its mutability explicitly.
+        offer, _ = signed_offer(
+            self.domain,
+            "offer-1",
+            seed=self.offer_key.seed,
+            identity={"canonical_url": uri, "resource_mutability": "RESOURCE_MUTABILITY_STATIC"},
+            expires_at=rfc3339(datetime.now(UTC) + _SLACK),
+        )
         if self.tamper_offer:
             offer["signature"] = _flip_one_nibble(offer["signature"])
         return {
@@ -168,8 +141,8 @@ class _Exchange:
     def execute(self, _body: dict[str, Any]) -> dict[str, Any]:
         signed = sign_ed25519_signed_url(
             self.url + CONTENT_PATH,
-            seed=self.delivery_seed,
-            kid=thumbprint(self.delivery_pub),
+            seed=self.delivery_key.seed,
+            kid=self.delivery_key.tp,
             agent_id=self.agent_thumbprint,
             exp=int(time.time() + _SLACK.total_seconds()),
         )
@@ -186,10 +159,6 @@ class _Exchange:
                 }
             ],
         }
-
-
-def _b64(raw: bytes) -> str:
-    return b64url_nopad(raw)
 
 
 def _flip_one_nibble(signature_hex: str) -> str:
@@ -256,7 +225,7 @@ def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:
             target = f"http://{self.headers['host']}{self.path}"
             now = int(time.time())
             verdict = verify_ed25519_signed_url(
-                target, now=now, resolve_key=lambda _kid: state.delivery_pub
+                target, now=now, resolve_key=lambda _kid: state.delivery_key.raw_pub
             )
             if not verdict.valid or verdict.expired:
                 self._refuse(verdict.reason or "signature_mismatch")

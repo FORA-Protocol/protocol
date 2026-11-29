@@ -1,13 +1,12 @@
-// The fixtures and failure checks the client tests share.
+// The agent the SDK tests sign as, and the fixtures and failure checks the client tests share.
 
 import { type ClientOptions, ForaCallError, type UnaryRequest, type UnarySend } from "@fora-protocol/sdk-l1/client";
 import { createVerifier, type VerifiedOffer } from "@fora-protocol/sdk-l1/core";
 import { signOffer } from "@fora-protocol/sdk-l1/offer-sign";
-import { exportRawPublicKey } from "@fora-protocol/sdk-l1/thumbprint";
 import { expect } from "vitest";
 import { createUnarySend } from "../../client/send.ts";
 import { type UnaryCallOptions, unaryCall } from "../../client/transport.ts";
-import { agentKeys } from "./keys.ts";
+import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
 import { withLoopback } from "./ssrf-env.ts";
 
 /** What `p` rejects with, or undefined when it resolves. */
@@ -82,25 +81,50 @@ export function bodyOf(req: UnaryRequest): Record<string, unknown> {
 /** The requester the client tests sign for. */
 export const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 
-/** A fresh agent key, and the options under which a client signs with it (keyid agent.v1)
- * as REQUESTER from https://agent.test, over a recordingSend that answers `answer`. */
+/** The agent the tests sign as: the keyid it names and the directory that publishes its key. */
+export const AGENT: Readonly<{ keyid: string; directory: string }> = {
+	keyid: "agent.v1",
+	directory: "https://agent.test",
+};
+
+/** A fresh key signing as AGENT, or as AGENT's keyid from `directory`: the identity, and the
+ * signer options a signing transport takes. */
+export interface AgentSigner extends Ed25519Identity {
+	privKey: CryptoKey;
+	keyid: string;
+	signatureAgent: string;
+}
+
+/** A fresh AgentSigner for `directory`, by default AGENT's. */
+export async function agentSigner(directory: string = AGENT.directory): Promise<AgentSigner> {
+	const id = await ed25519Identity();
+	return { ...id, privKey: id.keyPair.privateKey, keyid: AGENT.keyid, signatureAgent: directory };
+}
+
+/** The client options that sign as `agent` and present its public half on a bound fetch. */
+export function agentOptions(
+	agent: AgentSigner,
+): Required<Pick<ClientOptions, "signer" | "signatureAgent" | "agentPublicKey">> {
+	return {
+		signer: { privKey: agent.privKey, keyid: agent.keyid },
+		signatureAgent: agent.signatureAgent,
+		agentPublicKey: agent.keyPair.publicKey,
+	};
+}
+
+/** A fresh agentSigner, and the options under which a client signs as it for REQUESTER
+ * over a recordingSend that answers `answer`. */
 export async function signingClient(
 	answer: unknown = {},
 	status = 200,
 ): Promise<{
-	keys: CryptoKeyPair;
-	options: Required<Pick<ClientOptions, "requester" | "signer" | "signatureAgent" | "send">>;
+	agent: AgentSigner;
+	options: Required<Pick<ClientOptions, "requester" | "signer" | "signatureAgent" | "agentPublicKey" | "send">>;
 	seen: UnaryRequest[];
 }> {
-	const keys = await agentKeys();
+	const agent = await agentSigner();
 	const { send, seen } = recordingSend(answer, status);
-	const options = {
-		requester: REQUESTER,
-		signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-		signatureAgent: "https://agent.test",
-		send,
-	};
-	return { keys, options, seen };
+	return { agent, options: { requester: REQUESTER, ...agentOptions(agent), send }, seen };
 }
 
 /** An offer `id` of `exchange`, signed by a fresh key, and the raw public key that verifies it. */
@@ -108,13 +132,10 @@ export async function signedOffer(
 	id = "offer-1",
 	exchange = "exchange.test",
 ): Promise<{ offer: Record<string, unknown>; publicKey: Uint8Array<ArrayBuffer> }> {
-	const kp = await agentKeys();
+	const { keyPair, pub } = await ed25519Identity();
 	const unsigned: Record<string, unknown> = { offer_id: id, exchange, expires_at: "2099-01-01T00:00:00Z" };
-	const signature = await signOffer(unsigned, kp.privateKey);
-	return {
-		offer: { ...unsigned, signature, signature_algorithm: "EdDSA" },
-		publicKey: await exportRawPublicKey(kp.publicKey),
-	};
+	const signature = await signOffer(unsigned, keyPair.privateKey);
+	return { offer: { ...unsigned, signature, signature_algorithm: "EdDSA" }, publicKey: pub };
 }
 
 /** A strict verifier that resolves every offer's key to `publicKey`, at 2024-01-01. */

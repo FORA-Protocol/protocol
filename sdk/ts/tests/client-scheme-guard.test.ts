@@ -17,8 +17,7 @@ import type { ForaCallError } from "../client/errors.ts";
 import { createClient } from "../client/index.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
-import { callError } from "./harness/client.ts";
-import { agentKeys } from "./harness/keys.ts";
+import { AGENT, agentSigner, callError } from "./harness/client.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
@@ -126,7 +125,7 @@ describe("the guarded RPC leg refuses plaintext", () => {
 });
 
 describe("the delivery leg refuses plaintext", () => {
-	const keyPair = agentKeys();
+	const agent = agentSigner();
 
 	it("refuses before a proof is minted, so custody is never called", async () => {
 		let minted = 0;
@@ -141,19 +140,14 @@ describe("the delivery leg refuses plaintext", () => {
 		await refusalOf(() =>
 			fetchContent("http://edge.test/a?token=live-credential", {
 				keyPair: watched as never,
-				signatureAgent: "https://agent.test",
+				signatureAgent: AGENT.directory,
 			}),
 		);
 		expect(minted, "a proof was minted for a URL that was never dialable").toBe(0);
 	});
 
 	it("and does not echo the credential in its message", async () => {
-		const err = await callError(
-			fetchContent("http://edge.test/a?token=live-credential", {
-				keyPair: (await keyPair) as CryptoKeyPair,
-				signatureAgent: "https://agent.test",
-			}),
-		);
+		const err = await callError(fetchContent("http://edge.test/a?token=live-credential", await agent));
 		expect(String(err.cause ?? "")).not.toContain("live-credential");
 	});
 });

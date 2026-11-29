@@ -16,9 +16,8 @@ import type { UnaryRequest, UnarySend } from "../client/index.ts";
 import { createClient, type ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import { callError } from "./harness/client.ts";
+import { agentOptions, agentSigner, callError } from "./harness/client.ts";
 import { expectRecordedReason } from "./harness/corpus.ts";
-import { agentKeys } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
@@ -122,12 +121,7 @@ describe("the content leg's synthesized detail", () => {
 		});
 		try {
 			return await withLoopback(async () => {
-				const keys = await agentKeys();
-				const client = createClient("https://exchange.test", {
-					signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-					signatureAgent: "https://agent.test",
-					agentPublicKey: keys.publicKey,
-				});
+				const client = createClient("https://exchange.test", agentOptions(await agentSigner()));
 				return await callError(client.fetch(`http://127.0.0.1:${port}/doc`));
 			});
 		} finally {

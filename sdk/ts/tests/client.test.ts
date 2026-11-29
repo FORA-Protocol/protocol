@@ -10,8 +10,18 @@ import { createBrokerClient, createClient, NOT_CANONICAL_WIRE_NAMING, type Unary
 import { createVerifier } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
-import { bodyOf, callError, offerAt, REQUESTER, recordingSend, signedOffer, signingClient } from "./harness/client.ts";
-import { agentIdentity, agentKeys } from "./harness/keys.ts";
+import {
+	AGENT,
+	agentOptions,
+	agentSigner,
+	bodyOf,
+	callError,
+	offerAt,
+	REQUESTER,
+	recordingSend,
+	signedOffer,
+	signingClient,
+} from "./harness/client.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
@@ -260,7 +270,7 @@ describe("reading an answer", () => {
 describe("execute", () => {
 	it("sends the reflected offer and an acceptance that verifies", async () => {
 		const { offer, verified: accepted } = await offerAt();
-		const { keys, options, seen } = await signingClient({ ver: "1.0" });
+		const { agent, options, seen } = await signingClient({ ver: "1.0" });
 		const client = createClient("https://exchange.test", options);
 
 		await client.execute(accepted, { idempotencyKey: "idem-1" });
@@ -282,7 +292,7 @@ describe("execute", () => {
 					idempotencyKey: "idem-1",
 				},
 				acceptance.signature as string,
-				keys.publicKey,
+				agent.keyPair.publicKey,
 			),
 		).resolves.toBe(true);
 		// The request-level acceptance travels beside the per-item one. The wire
@@ -305,7 +315,7 @@ describe("execute", () => {
 					idempotencyKey: "idem-1",
 				},
 				requestAcceptance.signature as string,
-				keys.publicKey,
+				agent.keyPair.publicKey,
 			),
 		).resolves.toBe(true);
 	});
@@ -571,36 +581,26 @@ describe("fetch", () => {
 		});
 	});
 
-	it("refuses a bound fetch without the agent's key directory", async () => {
-		const keys = await agentKeys();
-		const client = createClient("https://exchange.test", {
-			requester: REQUESTER,
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			agentPublicKey: keys.publicKey,
+	const withouts = [
+		["the agent's key directory", "signatureAgent"],
+		["the public half it has to present", "agentPublicKey"],
+	] as const;
+	for (const [missing, option] of withouts) {
+		it(`refuses a bound fetch without ${missing}`, async () => {
+			const { [option]: _, ...signing } = agentOptions(await agentSigner());
+			const client = createClient("https://exchange.test", { requester: REQUESTER, ...signing });
+			await expect(client.fetch("https://edge.test/x")).rejects.toMatchObject({
+				kind: "not_signable",
+			});
 		});
-		await expect(client.fetch("https://edge.test/x")).rejects.toMatchObject({
-			kind: "not_signable",
-		});
-	});
-
-	it("refuses without the public half a bound fetch has to present", async () => {
-		const keys = await agentKeys();
-		const client = createClient("https://exchange.test", {
-			requester: REQUESTER,
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: "https://agent.test",
-		});
-		await expect(client.fetch("https://edge.test/x")).rejects.toMatchObject({
-			kind: "not_signable",
-		});
-	});
+	}
 
 	// The protocol carries ONE agent identity: agent_identity_hash is the thumbprint of
 	// the request-signing key and the delivery URL is bound to it, so a proof minted under
 	// any other key presents an identity the URL was not issued to and the edge refuses
 	// it. This drives a real fetch and reads the key the client actually presented.
 	it("proves possession of the SIGNER's key, not a second one", async () => {
-		const { keys, pub: raw, agentId } = await agentIdentity();
+		const agent = await agentSigner();
 
 		let presented: string | undefined;
 		let proof: Headers | undefined;
@@ -615,12 +615,7 @@ describe("fetch", () => {
 
 		try {
 			await withLoopback(async () => {
-				const client = createClient("https://exchange.test", {
-					requester: REQUESTER,
-					signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-					signatureAgent: "https://agent.test",
-					agentPublicKey: keys.publicKey,
-				});
+				const client = createClient("https://exchange.test", { requester: REQUESTER, ...agentOptions(agent) });
 				await client.fetch(`http://127.0.0.1:${port}/x`);
 			});
 		} finally {
@@ -628,18 +623,18 @@ describe("fetch", () => {
 		}
 
 		expect(presented, "no proof header reached the edge").toBeDefined();
-		expect(presented).toBe(Buffer.from(raw).toString("base64url"));
+		expect(presented).toBe(Buffer.from(agent.pub).toString("base64url"));
 
 		// The proof is a Web Bot Auth signature: it names the agent's directory, carries a
 		// 64-byte nonce, and verifies for the agent the URL is bound to.
-		expect(proof?.get("signature-agent")).toBe('sig1="https://agent.test"');
+		expect(proof?.get("signature-agent")).toBe(`sig1="${AGENT.directory}"`);
 		expect(/;nonce="([^"]*)"/.exec(proof?.get("signature-input") ?? "")?.[1]).toHaveLength(86);
 		const verdict = await verifyAgentBinding({
 			url: target,
 			method: "GET",
 			headers: proof ?? new Headers(),
-			agentId,
+			agentId: agent.thumbprint,
 		});
-		expect(verdict).toEqual({ ok: true, signatureAgent: "https://agent.test" });
+		expect(verdict).toEqual({ ok: true, signatureAgent: AGENT.directory });
 	});
 });

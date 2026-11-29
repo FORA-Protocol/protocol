@@ -20,8 +20,7 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/content-fetch-vectors.json";
 import { fetchContent, mimeTypeOf } from "../client/content.ts";
 import type { CallErrorKind } from "../client/errors.ts";
-import { callError } from "./harness/client.ts";
-import { agentKeys } from "./harness/keys.ts";
+import { agentSigner, callError } from "./harness/client.ts";
 
 type ContentFetchVector = {
 	name: string;
@@ -79,8 +78,7 @@ describe("sdk/ts reads a delivery answer the way the sdk/go oracle does", () => 
 				});
 
 			const call = fetchContent(`${ORIGIN}${PATH}`, {
-				keyPair: await agentKeys(),
-				signatureAgent: "https://agent.test",
+				...(await agentSigner()),
 				dispatcher: agent,
 			});
 
@@ -124,9 +122,7 @@ describe("sdk/ts declines a URL the way the sdk/go oracle declines it", () => {
 
 	for (const v of urlRefusals) {
 		it(`${v.name}: ${v.failure}`, async () => {
-			const err = await callError(
-				fetchContent(v.url, { keyPair: await agentKeys(), signatureAgent: "https://agent.test" }),
-			);
+			const err = await callError(fetchContent(v.url, await agentSigner()));
 
 			expect(err.kind).toBe(FAILURE_KINDS[v.failure]);
 			expect(err.reasonOf()).toBe(v.reason_of);

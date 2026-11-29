@@ -33,7 +33,7 @@ _QUERY = {"exchange": "exchange.test", "uris": ["https://publisher.example/a"]}
 
 
 def _client(face: Face, answer: Any, *, strict: bool, **overrides: Any) -> Any:
-    peer = SignedPeer.for_agent(lambda _r: httpx.Response(200, content=json.dumps(answer).encode()))
+    peer = SignedPeer.answering(answer)
     return face.client(agent_config(strict=strict, **overrides), peer)
 
 

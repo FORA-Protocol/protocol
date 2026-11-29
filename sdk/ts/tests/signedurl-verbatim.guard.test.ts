@@ -22,7 +22,7 @@
 import { describe, expect, it } from "vitest";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
-import { importSigningKey, publicKeyForSeed } from "./harness/keys.ts";
+import { ed25519Identity, importSigningKey } from "./harness/keys.ts";
 
 // TRICKY URLs — mixed-case host, explicit :443, space and percent in the PATH.
 // These are exactly the inputs a `new URL()`-normalizing canonicalizer mangles.
@@ -39,8 +39,7 @@ const EXP_UNIX = 1_700_000_300;
 describe("sdk/ts signed-URL canonicalization is VERBATIM (no host/port/path normalization)", () => {
 	for (const source of TRICKY_SOURCE_URLS) {
 		it(`self-signed tricky URL verifies (verbatim contract): ${source}`, async () => {
-			const priv = await importSigningKey(SEED_HEX);
-			const pub = await publicKeyForSeed(SEED_HEX);
+			const { privateKey: priv, publicKey: pub } = (await ed25519Identity(SEED_HEX)).keyPair;
 
 			const signed = await signEd25519SignedUrl(source, { kid: "ex.v1", agentId: "", expUnix: EXP_UNIX }, priv);
 

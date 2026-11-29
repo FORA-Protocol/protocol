@@ -17,7 +17,7 @@ import json
 import httpx
 import pytest
 from harness.client import (
-    AGENT_PUBLIC,
+    AGENT,
     FACE_IDS,
     FACES,
     REQUESTER,
@@ -32,11 +32,8 @@ from harness.client import (
 
 from fora_sdk.client import NOT_CANONICAL_WIRE_NAMING
 from fora_sdk.client.errors import CallError, CallErrorKind
-from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier
+from fora_sdk.core import Mode
 from fora_sdk.resolvers.errors import ManifestVersionRefusedError, NoEndpointError
-
-_NOW = 1_700_000_000
-
 
 # ---------------------------------------------------------------------------
 # discover
@@ -339,7 +336,7 @@ def test_execute_sends_the_reflected_offer_and_a_verifying_acceptance(face: Face
     # An Exchange checks this, so a request without a verifying acceptance can only ever
     # be refused — asserting it is what makes the verb useful rather than merely sent.
     assert verify_offer_acceptance_jcs(
-        pubkey_b64=base64.b64encode(AGENT_PUBLIC).decode(),
+        pubkey_b64=base64.b64encode(AGENT.public).decode(),
         signature_hex=item["agent_acceptance"]["signature"],
         offer_sig=offer["signature"],
         requester_id=REQUESTER["id"],
@@ -360,7 +357,7 @@ def test_execute_sends_the_reflected_offer_and_a_verifying_acceptance(face: Face
     }
     assert request_acceptance["signature_algorithm"] == "EdDSA"
     assert verify_request_acceptance_jcs(
-        pubkey_b64=base64.b64encode(AGENT_PUBLIC).decode(),
+        pubkey_b64=base64.b64encode(AGENT.public).decode(),
         signature_hex=request_acceptance["signature"],
         items=[(offer["signature"], "exchange.test")],
         requester_id=REQUESTER["id"],
@@ -378,11 +375,7 @@ def test_execute_omits_request_acceptance_when_the_offer_names_no_exchange(face:
     # the unsigned-offer test does, through a verification-off Verifier, with
     # request validation off for the same reason.
     offer, _public = signed_offer(exchange="")
-    surfaced = (
-        Verifier(mode=Mode.OFF, resolver=StaticOfferKeyResolver({}), now=lambda: _NOW)
-        .sort([offer])
-        .verified[0]
-    )
+    surfaced = offer_verifier(mode=Mode.OFF).sort([offer]).verified[0]
     rec = Recorder({"ver": "1.0"})
     client = face.client(agent_config(validation="off"), rec)
 
@@ -427,7 +420,7 @@ def test_execute_refuses_locally_without_a_requester_or_a_seed(face: Face) -> No
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_execute_refuses_an_unsigned_offer_that_verification_off_can_surface(face: Face) -> None:
-    off = Verifier(mode=Mode.OFF, resolver=StaticOfferKeyResolver({}), now=lambda: _NOW)
+    off = offer_verifier(mode=Mode.OFF)
     unsigned = off.sort([{"offer_id": "no-signature"}]).verified[0]
     client = face.client(agent_config(), Recorder({}))
 
@@ -721,7 +714,7 @@ def test_an_untokenlike_edge_reason_falls_back_to_the_failure_class(face: Face) 
 # Mirrors sdk/ts/tests/client.test.ts "proves possession of the SIGNER's key".
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_fetch_proves_possession_of_the_signers_key_not_a_second_one(face: Face) -> None:
-    expected = base64.urlsafe_b64encode(AGENT_PUBLIC).rstrip(b"=").decode()
+    expected = base64.urlsafe_b64encode(AGENT.public).rstrip(b"=").decode()
 
     recorder = Recorder({"https://edge.test/x": (200, "body", {"content-type": "text/plain"})})
     client = face.client(agent_config(), recorder)

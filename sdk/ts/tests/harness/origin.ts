@@ -4,9 +4,9 @@ import { WBAFileSchema } from "../../../../gen/ts/wire/schemas.ts";
 import { signDirectoryResponse } from "../../core/directory-response.ts";
 import { WBA_DIRECTORY_MEDIA_TYPE } from "../../resolvers/documents.ts";
 import type { FetchLike } from "../../resolvers/fetch.ts";
-import { thumbprint } from "../../src/thumbprint.ts";
+import { encodeBase64Url } from "../../src/base64url.ts";
 import { WellKnownManifestVersion } from "../../src/wire.ts";
-import { agentKeys, b64urlToBytes, importSigningKey, publicXForSeed } from "./keys.ts";
+import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
 import { listenLoopback } from "./loopback.ts";
 
 // Well-known paths the origin serves. The WBA directory path is the fixed Web
@@ -19,9 +19,7 @@ export const MANIFEST_PATH = "/.well-known/fora.json";
 export const JWKS_PATH = "/keys.json";
 
 /** A real Ed25519 key: raw 32-byte public key, its base64url `x`, its RFC 7638
- * thumbprint (the WBA keyid), and the private key a served directory is signed with.
- * Produced through the SDK's own thumbprint primitive so lookups match the port
- * byte-for-byte. */
+ * thumbprint (the WBA keyid), and the private key a served directory is signed with. */
 export interface TestKey {
 	rawPub: Uint8Array;
 	x: string;
@@ -33,24 +31,21 @@ export interface TestKey {
 // signed by the keys it lists.
 const registered = new Map<string, TestKey>();
 
-async function register(privKey: CryptoKey, x: string): Promise<TestKey> {
-	const raw = b64urlToBytes(x);
-	const key = { rawPub: raw, x, tp: await thumbprint(raw), privKey };
-	registered.set(x, key);
+function register({ keyPair, pub, thumbprint }: Ed25519Identity): TestKey {
+	const key = { rawPub: pub, x: encodeBase64Url(pub), tp: thumbprint, privKey: keyPair.privateKey };
+	registered.set(key.x, key);
 	return key;
 }
 
-/** Mint a fresh Ed25519 key, derive its SDK thumbprint, and register it. */
+/** Mint a fresh Ed25519 key and register it. */
 export async function makeKey(): Promise<TestKey> {
-	const kp = await agentKeys();
-	const jwk = await crypto.subtle.exportKey("jwk", kp.publicKey);
-	return register(kp.privateKey, jwk.x ?? "");
+	return register(await ed25519Identity());
 }
 
 /** Register the key a 32-byte Ed25519 seed derives, for a directory another oracle
  * minted from a fixed seed. */
 export async function registerSeed(seed: Uint8Array): Promise<TestKey> {
-	return register(await importSigningKey(seed), await publicXForSeed(seed));
+	return register(await ed25519Identity(seed));
 }
 
 // The response-signature window: wide enough to contain every injected test clock.

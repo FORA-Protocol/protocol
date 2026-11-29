@@ -10,7 +10,8 @@
 
 import { describe, expect, it } from "vitest";
 import { signInbound } from "../core/sign.ts";
-import { AGENT_DIRECTORY, agentIdentity, agentKeys } from "./harness/keys.ts";
+import { AGENT } from "./harness/client.ts";
+import { ed25519Identity } from "./harness/keys.ts";
 
 const TARGET = "https://edge.example/fora.v1/resource";
 // A fractional-millisecond now: floor(1_700_000_000_500 / 1000) = 1_700_000_000.
@@ -21,10 +22,10 @@ const EXPECT_EXPIRES = 1_700_000_300;
 
 describe("signInbound signature window survives the Window refactor byte-identically", () => {
 	it("floors created and stamps created/expires verbatim in Signature-Input", async () => {
-		const { keys: kp, agentId } = await agentIdentity();
+		const { keyPair: kp, thumbprint: agentId } = await ed25519Identity();
 
 		const req = await signInbound(kp, TARGET, {
-			signatureAgent: AGENT_DIRECTORY,
+			signatureAgent: AGENT.directory,
 			now: () => NOW_MS,
 			ttlSec: TTL_SEC,
 		});
@@ -32,19 +33,19 @@ describe("signInbound signature window survives the Window refactor byte-identic
 		expect(sigInput).toBe(
 			`sig1=("@method" "@target-uri" "signature-agent";key="sig1");created=${EXPECT_CREATED};expires=${EXPECT_EXPIRES};keyid="${agentId}";alg="ed25519";tag="web-bot-auth"`,
 		);
-		expect(req.headers.get("signature-agent")).toBe(`sig1="${AGENT_DIRECTORY}"`);
+		expect(req.headers.get("signature-agent")).toBe(`sig1="${AGENT.directory}"`);
 	});
 
 	it("refuses a window longer than MAX_SIGNATURE_LIFETIME", async () => {
-		const kp = await agentKeys();
+		const { keyPair: kp } = await ed25519Identity();
 		await expect(
-			signInbound(kp, TARGET, { signatureAgent: AGENT_DIRECTORY, now: () => NOW_MS, ttlSec: 600 }),
+			signInbound(kp, TARGET, { signatureAgent: AGENT.directory, now: () => NOW_MS, ttlSec: 600 }),
 		).rejects.toMatchObject({ reason: "signature_lifetime" });
 	});
 
 	it("is byte-deterministic for a fixed key + fixed now (identical signature)", async () => {
-		const kp = await agentKeys();
-		const opts = { signatureAgent: AGENT_DIRECTORY, now: () => NOW_MS, ttlSec: TTL_SEC };
+		const { keyPair: kp } = await ed25519Identity();
+		const opts = { signatureAgent: AGENT.directory, now: () => NOW_MS, ttlSec: TTL_SEC };
 		const a = await signInbound(kp, TARGET, opts);
 		const b = await signInbound(kp, TARGET, opts);
 		expect(a.headers.get("signature-input")).toBe(b.headers.get("signature-input"));
