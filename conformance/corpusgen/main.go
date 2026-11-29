@@ -334,9 +334,9 @@ func main() {
 // per message-level (cross-field) CEL rule, each pinned to Go protovalidate's
 // verdict. This is kept SEPARATE from cases.json on purpose — cases.json is the
 // FIELD-level corpus the generated Pydantic/Zod clients are tested against today,
-// and those clients do not yet enforce cross-field CEL. The SDK L1 validator (helpers.Validate) is tested
+// and those models cannot express cross-field CEL. The SDK L1 validator (helpers.Validate) is tested
 // against THIS file; the TS and Python L1 validators (sdk/ts/src/crossfield.ts,
-// sdk/python/fora_sdk/crossfield.py) replay it as their oracle, apart from field-level parity.
+// sdk/python/fora_sdk/crossfield.py) replay it as their oracle, beside the field-level parity.
 func writeCrossField(v protovalidate.Validator) {
 	type mutant struct {
 		id   string

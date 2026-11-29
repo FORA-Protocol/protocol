@@ -22,8 +22,9 @@ first. A file that starts with a
 UTF-16 byte order mark is read as UTF-16; any other file with a NUL byte in its
 first 8000 bytes is binary and is not read.
 
-The kinds. Those in KINDS are patterns; adr, unpinned-link, other-release and
-the `internal/` half of service-path depend on what the tree holds:
+The kinds. Those in KINDS are patterns; unpinned-link parses each URL; adr,
+other-release and the `internal/` half of service-path depend on what the tree
+holds:
 
 - tracker-key: an issue key of the project's private tracker (`FORA-` and a
   number, in any letter case, after anything but a letter or a digit), under
@@ -249,7 +250,7 @@ def read_index(paths: list[str]) -> tuple[frozenset[str], frozenset[str]]:
 
 
 def trimmed(url: str) -> str:
-    """Return a URL without the sentence punctuation that can follow it in prose."""
+    """Return a URL without a period or colon that ends the sentence around it."""
     return url.rstrip(".:")
 
 
@@ -275,17 +276,17 @@ def url_ref(url: str) -> str | None:
 
 
 def is_url(run: str) -> bool:
-    """Return whether a run names the repository as a URL, a module source or a coordinate."""
+    """Return whether a run has the shape of a URL: a scheme, a GitHub host or an @."""
     return any(mark in run.lower() for mark in ("://", "github.com/", "@"))
 
 
 def names_repository(run: str) -> bool:
-    """Return whether a run of URL characters names the repository as a URL or a coordinate."""
+    """Return whether a run names the repository as a URL, a module source or a coordinate."""
     return bool(MENTION.search(run)) and is_url(run)
 
 
 def repository_urls(text: str) -> list[str]:
-    """Return the runs of `text` that name the repository as a URL or a coordinate."""
+    """Return the runs of `text` that name the repository: a URL, module source or coordinate."""
     return [m[0] for m in URL_RUN.finditer(text) if names_repository(m[0])]
 
 
