@@ -14,15 +14,32 @@ import { importVerifyKey, recordingKeyResolver } from "./wba-fixtures.ts";
 
 const accepted = casesWithOutcome("signedurl", signedUrlVectors, ACCEPTED);
 const expired = casesWithOutcome("signedurl", signedUrlVectors, "refused:expired");
+const refusedBeforeExpiry = [...new Set(signedUrlVectors.map((v) => v.outcome))]
+	.filter((outcome) => outcome !== ACCEPTED && outcome !== "refused:expired")
+	.sort()
+	.flatMap((outcome) => casesWithOutcome("signedurl", signedUrlVectors, outcome));
 // A clock past the exp of every row, in milliseconds.
 const pastExpMs = (Math.max(...signedUrlVectors.map((v) => v.exp_unix)) + 1) * 1000;
 
 describe("sdk/ts signed-URL verify: the verdict on corpus URLs under another clock or resolver", () => {
-	it("the rows hold a bound accepted URL and an expired URL", () => {
-		// The tests below take their rows from these two selections.
+	it("the rows hold a bound accepted URL, an expired URL and a signature mismatch", () => {
+		// The tests below take their rows from these three selections.
 		expect(accepted.some(({ row }) => row.agent_id !== "")).toBe(true);
 		expect(expired.length).toBeGreaterThan(0);
+		expect(refusedBeforeExpiry.map(({ row }) => row.outcome)).toContain("refused:signature_mismatch");
 	});
+
+	// Expiry is checked last, so a refusal by an earlier check does not become expired.
+	for (const { pointer, row: v } of refusedBeforeExpiry) {
+		it(`a URL refused before expiry keeps its refusal past its exp (URL of ${pointer})`, async () => {
+			const pub = await importVerifyKey(v.pub_b64url);
+			const res = await verifyEd25519SignedUrl(v.signed_url, {
+				now: () => pastExpMs,
+				resolveKey: async (kid: string | undefined) => (kid === v.kid ? pub : undefined),
+			});
+			expect(outcomeOf(res.valid, res.reason)).toBe(v.outcome);
+		});
+	}
 
 	for (const { pointer, row: v } of accepted) {
 		it(`an accepted URL past its exp is expired and carries kid and agentId (URL of ${pointer})`, async () => {

@@ -23,14 +23,35 @@ from fora_sdk.signedurl import verify_ed25519_signed_url
 _ROWS = load_json(GO_TESTDATA / "signedurl-vectors.json")
 _ACCEPTED_ROWS = cases_with_outcome("signedurl", _ROWS, ACCEPTED)
 _EXPIRED_ROWS = cases_with_outcome("signedurl", _ROWS, "refused:expired")
+_REFUSED_BEFORE_EXPIRY = [
+    case
+    for outcome in sorted({str(row["outcome"]) for row in _ROWS} - {ACCEPTED, "refused:expired"})
+    for case in cases_with_outcome("signedurl", _ROWS, outcome)
+]
 # A clock past the exp of every row.
 _PAST_EXP = max(int(row["exp_unix"]) for row in _ROWS) + 1
 
 
-def test_the_rows_hold_a_bound_accepted_url_and_an_expired_url() -> None:
-    # The tests below take their rows from these two selections.
+def test_the_rows_hold_a_bound_accepted_url_an_expired_url_and_a_signature_mismatch() -> None:
+    # The tests below take their rows from these three selections.
     assert any(p.values[1]["agent_id"] for p in _ACCEPTED_ROWS)
     assert _EXPIRED_ROWS
+    assert "refused:signature_mismatch" in {p.values[1]["outcome"] for p in _REFUSED_BEFORE_EXPIRY}
+
+
+@pytest.mark.parametrize(("pointer", "vector"), _REFUSED_BEFORE_EXPIRY)
+def test_a_url_refused_before_expiry_keeps_its_refusal_past_its_exp(
+    pointer: str, vector: dict[str, Any]
+) -> None:
+    # Expiry is checked last, so a refusal by an earlier check does not become expired.
+    pub = b64url_decode(str(vector["pub_b64url"]))
+    kid = vector["kid"]
+    result = verify_ed25519_signed_url(
+        str(vector["signed_url"]),
+        now=_PAST_EXP,
+        resolve_key=lambda claimed: pub if claimed == kid else None,
+    )
+    assert outcome_of(result.valid, result.reason) == vector["outcome"], pointer
 
 
 @pytest.mark.parametrize(("pointer", "vector"), _ACCEPTED_ROWS)
