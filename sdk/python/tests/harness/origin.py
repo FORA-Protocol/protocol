@@ -259,7 +259,7 @@ class Origin:
 
         self._server = serve(_Handler, tls=tls)
         self.host = f"127.0.0.1:{self._server.port}"
-        self.url = f"{'https' if tls else 'http'}://{self.host}"
+        self.url = self._server.url
         #: The https origin a Signature-Agent member names for this origin's directory.
         #: Only an ``Origin(tls=True)`` answers it.
         self.origin = f"https://{self.host}"
@@ -317,8 +317,7 @@ class Origin:
         self._state.content_types[path] = value
 
     def close(self) -> None:
-        self._server.shutdown()
-        self._server.server_close()
+        self._server.stop()
 
 
 class MutableClock:

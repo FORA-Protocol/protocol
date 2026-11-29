@@ -15,12 +15,11 @@
 // Node only. The edge runtimes named in the docs (Workers, Fastly) host the signed-URL
 // edge function, a different surface from the signing client, and cannot be exercised
 // from here.
-import type { Server } from "node:http";
 import { describe, expect, it } from "vitest";
 
 import { SignatureAgentHeader } from "../src/wire.ts";
 import { AGENT, agentSigner, callError, discoverAt } from "./harness/client.ts";
-import { listenLoopback } from "./harness/loopback.ts";
+import { type Loopback, listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -28,14 +27,14 @@ isolateSsrfEnv();
 const SIGNATURE_AGENT_LOWER = SignatureAgentHeader.toLowerCase();
 
 /** Answers `{}` and records the raw name/value pairs exactly as received. */
-async function recordingServer(): Promise<[Server, number, () => string[]]> {
+async function recordingServer(): Promise<Loopback & { raw: () => string[] }> {
 	let raw: string[] = [];
-	const [server, port] = await listenLoopback((req, res) => {
+	const loopback = await listenLoopback((req, res) => {
 		raw = req.rawHeaders;
 		res.writeHead(200, { "content-type": "application/json" });
 		res.end("{}");
 	});
-	return [server, port, () => raw];
+	return { ...loopback, raw: () => raw };
 }
 
 /** rawHeaders is a flat [name, value, name, value, …] list; collect every line under one name. */
@@ -49,13 +48,13 @@ function linesFor(raw: string[], name: string): string[] {
 
 describe("an empty covered header survives the transport", () => {
 	it("the empty authorization arrives present-and-empty, and every covered name exactly once", async () => {
-		const [server, port, raw] = await recordingServer();
+		const { url, raw, stop } = await recordingServer();
 		const agent = await agentSigner();
 
 		try {
 			// No bearer token, so the covered authorization value is empty: the shape that
 			// never left the socket before.
-			await discoverAt(port, { signer: agent });
+			await discoverAt(url, { signer: agent });
 
 			const received = raw();
 			// PRESENT, and empty — not absent. An adapter that drops an empty value would
@@ -68,19 +67,19 @@ describe("an empty covered header survives the transport", () => {
 				expect(linesFor(received, name), `field lines for ${name}`).toHaveLength(1);
 			}
 		} finally {
-			server.close();
+			await stop();
 		}
 	});
 
 	it("a signer with no key directory is refused as malformed and nothing leaves the socket", async () => {
-		const [server, port, raw] = await recordingServer();
+		const { url, raw, stop } = await recordingServer();
 		const agent = await agentSigner();
 		try {
-			const err = await callError(discoverAt(port, { signer: { privKey: agent.privKey, keyid: agent.keyid } }));
+			const err = await callError(discoverAt(url, { signer: { privKey: agent.privKey, keyid: agent.keyid } }));
 			expect(err.kind).toBe("malformed");
 			expect(raw()).toEqual([]);
 		} finally {
-			server.close();
+			await stop();
 		}
 	});
 });

@@ -72,7 +72,7 @@ class CountingOrigin:
                 return
 
         self._server = serve(_Handler, tls=True)
-        self.url = f"https://127.0.0.1:{self._server.port}"
+        self.url = self._server.url
 
     def _record_hit(self) -> None:
         with self._hits_lock:
@@ -86,8 +86,7 @@ class CountingOrigin:
         self._doc = body.encode()
 
     def close(self) -> None:
-        self._server.shutdown()
-        self._server.server_close()
+        self._server.stop()
 
 
 def test_unknown_thumbprint_burst_debounced() -> None:

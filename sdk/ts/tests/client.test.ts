@@ -605,7 +605,7 @@ describe("fetch", () => {
 		let presented: string | undefined;
 		let proof: Headers | undefined;
 		let target = "";
-		const [server, port] = await listenLoopback((req, res) => {
+		const { url, stop } = await listenLoopback((req, res) => {
 			presented = req.headers["x-fora-agent-key"] as string | undefined;
 			proof = new Headers(req.headers as Record<string, string>);
 			target = `http://${req.headers.host}${req.url}`;
@@ -616,10 +616,10 @@ describe("fetch", () => {
 		try {
 			await withLoopback(async () => {
 				const client = createClient("https://exchange.test", { requester: REQUESTER, ...agentOptions(agent) });
-				await client.fetch(`http://127.0.0.1:${port}/x`);
+				await client.fetch(`${url}/x`);
 			});
 		} finally {
-			server.close();
+			await stop();
 		}
 
 		expect(presented, "no proof header reached the edge").toBeDefined();

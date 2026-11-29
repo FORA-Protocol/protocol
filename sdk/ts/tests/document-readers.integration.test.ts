@@ -9,8 +9,6 @@
 // rather than resolving to undefined.
 
 import { createHash } from "node:crypto";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkStrict, StrictViolation } from "../client/index.ts";
 import {
@@ -32,6 +30,7 @@ import {
 import { WellKnownPath } from "../src/wire.ts";
 import { rejection } from "./harness/client.ts";
 import { hexToBytes } from "./harness/keys.ts";
+import { type Loopback, listenLoopback } from "./harness/loopback.ts";
 import { registerSeed, signedDirectoryHeaders } from "./harness/origin.ts";
 import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
 
@@ -61,14 +60,14 @@ interface Served {
 	location?: string;
 }
 
-let server: Server;
+let origin: Loopback;
 let host: string;
 let docs: Map<string, Served>;
 
 beforeEach(async () => {
 	setSsrfFlags();
 	docs = new Map();
-	server = createServer((req, res) => {
+	origin = await listenLoopback((req, res) => {
 		const doc = docs.get((req.url ?? "").split("?")[0] ?? "");
 		if (doc === undefined) {
 			res.writeHead(404).end();
@@ -86,12 +85,11 @@ beforeEach(async () => {
 			res.end(doc.body);
 		});
 	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+	host = `127.0.0.1:${origin.port}`;
 });
 
 afterEach(async () => {
-	await new Promise<void>((resolve) => server.close(() => resolve()));
+	await origin.stop();
 });
 
 const plain = { scheme: "http" };

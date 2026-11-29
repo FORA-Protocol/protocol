@@ -99,7 +99,7 @@ describe("a purchase returns every delivery URL as issued", () => {
 describe("fetch dials the URL as given with the agent's proof", () => {
 	it("sends a CloudFront URL to the edge, proof attached", async () => {
 		const seen: { url?: string | undefined; headers?: IncomingHttpHeaders } = {};
-		const [server, port] = await listenLoopback((req, res) => {
+		const { url, stop } = await listenLoopback((req, res) => {
 			seen.url = req.url;
 			seen.headers = req.headers;
 			res.writeHead(200, { "content-type": "text/plain" });
@@ -108,14 +108,14 @@ describe("fetch dials the URL as given with the agent's proof", () => {
 		try {
 			await withLoopback(async () => {
 				const client = createClient("https://exchange.test", await options({}, { count: 0 }));
-				const content = await client.fetch(`http://127.0.0.1:${port}/content/asset-2${CLOUDFRONT_QUERY}`);
+				const content = await client.fetch(`${url}/content/asset-2${CLOUDFRONT_QUERY}`);
 				expect(new TextDecoder().decode(content.body)).toBe("body");
 				expect(seen.url).toBe(`/content/asset-2${CLOUDFRONT_QUERY}`);
 				expect(seen.headers?.["x-fora-agent-key"]).toBeTruthy();
 				expect(seen.headers?.signature).toBeTruthy();
 			});
 		} finally {
-			server.close();
+			await stop();
 		}
 	});
 });

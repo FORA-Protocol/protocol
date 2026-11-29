@@ -38,7 +38,6 @@
 // connection, a single unreleased socket means nothing afterwards can dial at all.
 
 import { randomBytes } from "node:crypto";
-import { createServer, type Server } from "node:http";
 import type { Socket } from "node:net";
 import { gzipSync } from "node:zlib";
 import { Agent } from "undici";
@@ -48,6 +47,7 @@ import { fetchContent } from "../client/content.ts";
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
 import { agentSigner, callError } from "./harness/client.ts";
+import { type Loopback, listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, type SsrfFlag, withLoopback } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -83,12 +83,12 @@ const RELEASE_DEADLINE_MS = 5000;
  */
 async function serving(
 	handler: (path: string) => { status: number; headers: Record<string, string>; body: Buffer },
-): Promise<[Server, string, Sockets]> {
+): Promise<[Loopback, Sockets]> {
 	// Each socket's close is captured when it connects, so a socket that closes before the
 	// test starts waiting has already settled its promise rather than being missed.
 	const closes = new Map<Socket, Promise<void>>();
 	const served = new Map<Socket, string>();
-	const server = createServer((req, res) => {
+	const loopback = await listenLoopback((req, res) => {
 		const path = String(req.url ?? "/");
 		if (!served.has(req.socket)) served.set(req.socket, path);
 		const answer = handler(path);
@@ -98,16 +98,13 @@ async function serving(
 		});
 		res.end(answer.body);
 	});
-	server.on("connection", (socket) => {
+	loopback.server.on("connection", (socket) => {
 		closes.set(socket, new Promise<void>((done) => socket.once("close", () => done())));
 	});
 	const carrying = (prefix: string) =>
 		[...served].filter(([, path]) => path.startsWith(prefix)).map(([socket]) => socket);
-	await new Promise<void>((done) => server.listen(0, "127.0.0.1", () => done()));
-	const port = (server.address() as { port: number }).port;
 	return [
-		server,
-		`http://127.0.0.1:${port}`,
+		loopback,
 		{
 			served: (prefix = "/") => carrying(prefix).length,
 			released: async (prefix = "/") => {
@@ -132,12 +129,6 @@ async function within<T>(ms: number, call: Promise<T>): Promise<T | typeof WEDGE
 }
 
 const REFUSALS = 6;
-
-/** Close the server and every connection it still holds. */
-async function stop(server: Server): Promise<void> {
-	server.closeAllConnections();
-	await new Promise<void>((done) => server.close(() => done()));
-}
 
 /** Every socket that carried a request under `prefix` closes within the deadline. */
 async function expectReleased(sockets: Sockets, message: string, prefix = "/"): Promise<void> {
@@ -167,7 +158,7 @@ async function refuseOnDelivery(base: string, sockets: Sockets, message: string)
 
 describe("a refusal above the read", () => {
 	it("does not strand the socket behind a refused redirect", async () => {
-		const [server, base, sockets] = await serving(() => ({
+		const [{ url: base, stop }, sockets] = await serving(() => ({
 			status: 302,
 			headers: { location: "https://elsewhere.test/x" },
 			body: BIG,
@@ -175,12 +166,12 @@ describe("a refusal above the read", () => {
 		try {
 			await refuseOnDelivery(base, sockets, "a refused redirect never released its socket");
 		} finally {
-			await stop(server);
+			await stop();
 		}
 	}, 30000);
 
 	it("does not strand the socket behind a refused content coding", async () => {
-		const [server, base, sockets] = await serving(() => ({
+		const [{ url: base, stop }, sockets] = await serving(() => ({
 			status: 200,
 			headers: { "content-encoding": "gzip" },
 			body: BIG_GZIP,
@@ -188,14 +179,14 @@ describe("a refusal above the read", () => {
 		try {
 			await refuseOnDelivery(base, sockets, "a refused coding never released its socket");
 		} finally {
-			await stop(server);
+			await stop();
 		}
 	}, 30000);
 
 	// The RPC leg builds its own dispatcher and takes no seam for one, so this case cannot
 	// bound the pool the way the last case does. The server-side close is the whole signal.
 	it("does not strand the socket behind a refused coding on the RPC leg", async () => {
-		const [server, base, sockets] = await serving(() => ({
+		const [{ url: base, stop }, sockets] = await serving(() => ({
 			status: 200,
 			headers: { "content-encoding": "gzip" },
 			body: BIG_GZIP,
@@ -216,7 +207,7 @@ describe("a refusal above the read", () => {
 			await expectReleased(sockets, "a refused coding never released its socket");
 			expect(sockets.served()).toBe(REFUSALS);
 		} finally {
-			await stop(server);
+			await stop();
 		}
 	}, 30000);
 
@@ -225,7 +216,7 @@ describe("a refusal above the read", () => {
 	// never complete — and the client's own timeout does not break it, because the call
 	// waiting on the pool was never dispatched.
 	it("leaves the connection pool usable, so an ordinary fetch still goes through", async () => {
-		const [server, base, sockets] = await serving((path) =>
+		const [{ url: base, stop }, sockets] = await serving((path) =>
 			path.startsWith("/ok")
 				? { status: 200, headers: { "content-type": "text/plain" }, body: Buffer.from("hi") }
 				: { status: 302, headers: { location: "https://elsewhere.test/x" }, body: BIG },
@@ -249,7 +240,7 @@ describe("a refusal above the read", () => {
 				dispatcher.destroy();
 			}, PLAINTEXT);
 		} finally {
-			await stop(server);
+			await stop();
 		}
 	}, 30000);
 });

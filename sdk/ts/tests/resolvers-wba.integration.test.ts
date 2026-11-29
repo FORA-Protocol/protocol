@@ -14,8 +14,6 @@
 // RED CONTRACT: ../resolvers/index.ts does not exist yet — the file is RED on the
 // missing faces, not on a fixture error.
 
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { appendSignature, signRequest } from "../core/sign-request.ts";
 import { verifyMultisigRequestServer } from "../core/verify-multisig-request.ts";
@@ -34,6 +32,7 @@ import {
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
 import { rejection } from "./harness/client.ts";
+import { listenLoopback } from "./harness/loopback.ts";
 import {
 	ANCHOR_MS,
 	HOUR_MS,
@@ -501,13 +500,12 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 		const target = await startOrigin();
 		origins.push(target);
 		target.setWBA(wbaFileJson([activeJwk(k.x)]));
-		const redirecting = createServer((_req, res) => {
+		const redirecting = await listenLoopback((_req, res) => {
 			res.writeHead(302, { location: `${target.url}${WBA_DIRECTORY_PATH}` });
 			res.end();
 		});
-		await new Promise<void>((resolve) => redirecting.listen(0, "127.0.0.1", resolve));
-		origins.push({ close: () => new Promise<void>((resolve) => redirecting.close(() => resolve())) });
-		const host = `127.0.0.1:${(redirecting.address() as AddressInfo).port}`;
+		origins.push({ close: redirecting.stop });
+		const host = `127.0.0.1:${redirecting.port}`;
 
 		// The global fetch honours redirect: "manual" and answers the 302 itself.
 		const honouring = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });

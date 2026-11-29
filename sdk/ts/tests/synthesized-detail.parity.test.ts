@@ -115,17 +115,17 @@ describe("the content leg's synthesized detail", () => {
 	 * guard and the scheme gate both refuse loopback and plaintext by default, which is
 	 * what the two flags are for. */
 	async function refusedByTheEdge(token: string): Promise<ForaCallError> {
-		const [server, port] = await listenLoopback((_req, res) => {
+		const { url, stop } = await listenLoopback((_req, res) => {
 			res.writeHead(403, { "content-type": "application/json" });
 			res.end(JSON.stringify({ error: "denied", reason: token }));
 		});
 		try {
 			return await withLoopback(async () => {
 				const client = createClient("https://exchange.test", agentOptions(await agentSigner()));
-				return await callError(client.fetch(`http://127.0.0.1:${port}/doc`));
+				return await callError(client.fetch(`${url}/doc`));
 			});
 		} finally {
-			server.close();
+			await stop();
 		}
 	}
 

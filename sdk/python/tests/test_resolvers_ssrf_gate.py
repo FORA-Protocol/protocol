@@ -49,16 +49,10 @@ _SCHEME_REFUSAL = "refusing to dial non-https scheme 'http' (SSRF guard)"
 def _assert_the_sync_client_refuses_loopback_http(refusal: str) -> None:
     """The sync factory client refuses a plain-http GET of a loopback server with
     ``refusal``."""
-    server = serve(_OkHandler)
-    client = resolvers_pkg.guarded_client()
-    try:
+    with serve(_OkHandler) as server, resolvers_pkg.guarded_client() as client:
         with pytest.raises(SsrfError) as excinfo:
-            client.get(f"http://127.0.0.1:{server.port}/")
+            client.get(f"{server.url}/")
         assert str(excinfo.value) == refusal
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
 
 
 def test_guarded_client_blocks_loopback_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -76,21 +70,17 @@ def test_skip_ssrf_reaches_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
     is permitted — proving SKIP_SSRF alone drops the address pin (async face)."""
     monkeypatch.setenv(_ENV_SKIP_SSRF, "true")
     monkeypatch.setenv(_ENV_ALLOW_INSECURE, "true")
-    server = serve(_OkHandler)
 
-    async def _attempt() -> int:
+    async def _attempt(url: str) -> int:
         client = resolvers_pkg.guarded_async_client()
         try:
-            resp = await client.get(f"http://127.0.0.1:{server.port}/")
+            resp = await client.get(url)
             return resp.status_code
         finally:
             await client.aclose()
 
-    try:
-        assert asyncio.run(_attempt()) == 200
-    finally:
-        server.shutdown()
-        server.server_close()
+    with serve(_OkHandler) as server:
+        assert asyncio.run(_attempt(f"{server.url}/")) == 200
 
 
 def test_refuses_http_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -108,14 +98,8 @@ def test_allow_insecure_permits_http(monkeypatch: pytest.MonkeyPatch) -> None:
     alone permits the http scheme."""
     monkeypatch.setenv(_ENV_SKIP_SSRF, "true")
     monkeypatch.setenv(_ENV_ALLOW_INSECURE, "true")
-    server = serve(_OkHandler)
-    client = resolvers_pkg.guarded_client()
-    try:
-        assert client.get(f"http://127.0.0.1:{server.port}/").status_code == 200
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
+    with serve(_OkHandler) as server, resolvers_pkg.guarded_client() as client:
+        assert client.get(f"{server.url}/").status_code == 200
 
 
 def test_proxy_env_does_not_tunnel_past_guard(monkeypatch: pytest.MonkeyPatch) -> None:

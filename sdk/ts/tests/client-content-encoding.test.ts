@@ -12,7 +12,6 @@
 // acceptable — so a client that sent nothing would be handed gzip octets, fail to parse
 // them, and report the peer's fault for something the peer was entitled to do.
 
-import type { Server } from "node:http";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { fetchContent } from "../client/content.ts";
@@ -20,7 +19,7 @@ import type { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
 import { agentSigner, callError } from "./harness/client.ts";
-import { listenLoopback } from "./harness/loopback.ts";
+import { type Loopback, listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -29,14 +28,14 @@ isolateSsrfEnv();
 async function serving(
 	body: Buffer,
 	headers: Record<string, string>,
-): Promise<[Server, number, () => string | undefined]> {
+): Promise<Loopback & { negotiated: () => string | undefined }> {
 	let negotiated: string | undefined;
-	const [server, port] = await listenLoopback((req, res) => {
+	const loopback = await listenLoopback((req, res) => {
 		negotiated = req.headers["accept-encoding"] as string | undefined;
 		res.writeHead(200, { "content-type": "application/json", ...headers });
 		res.end(body);
 	});
-	return [server, port, () => negotiated];
+	return { ...loopback, negotiated: () => negotiated };
 }
 
 function unaryRequest(url: string): UnaryRequest {
@@ -60,12 +59,12 @@ describe("content coding", () => {
 	// Driven through unaryCall, which owns the header set: an injected send is handed the
 	// headers this tier built, so the negotiation reaches the wire either way.
 	it("the client asks for identity rather than sending nothing", async () => {
-		const [server, port, negotiated] = await serving(Buffer.from("{}"), {});
+		const { url, negotiated, stop } = await serving(Buffer.from("{}"), {});
 		await withLoopback(() =>
 			unaryCall({
 				op: "discover",
 				target: {
-					baseURL: `http://127.0.0.1:${port}`,
+					baseURL: url,
 					service: "fora.v1.ExchangeService",
 					method: "DiscoverResources",
 				},
@@ -74,29 +73,27 @@ describe("content coding", () => {
 			}),
 		);
 		expect(negotiated()).toBe("identity");
-		server.close();
+		await stop();
 	});
 
 	// The delivery leg builds its own header set, so it is asserted separately.
 	it("the delivery leg asks for identity too", async () => {
-		const [server, port, negotiated] = await serving(Buffer.from("body"), {});
+		const { url, negotiated, stop } = await serving(Buffer.from("body"), {});
 		const agent = await agentSigner();
-		await withLoopback(() => fetchContent(`http://127.0.0.1:${port}/x`, agent).catch(() => undefined));
+		await withLoopback(() => fetchContent(`${url}/x`, agent).catch(() => undefined));
 		expect(negotiated()).toBe("identity");
-		server.close();
+		await stop();
 	});
 
 	it("a coding the client did not negotiate is refused", async () => {
 		// 200 MiB of gzip: undici would hand this back as raw octets, and no running total
 		// over them would say anything useful about the answer.
 		const bomb = gzipSync(Buffer.alloc(200 * 1024 * 1024, 0x41));
-		const [server, port] = await serving(bomb, { "content-encoding": "gzip" });
+		const { url, stop } = await serving(bomb, { "content-encoding": "gzip" });
 		expectCodingRefused(
-			await callError(
-				withLoopback(() => createUnarySend({ guarded: true })(unaryRequest(`http://127.0.0.1:${port}/x`))),
-			),
+			await callError(withLoopback(() => createUnarySend({ guarded: true })(unaryRequest(`${url}/x`)))),
 		);
-		server.close();
+		await stop();
 	});
 
 	// The DELIVERY leg, which the cases above do not reach. Its refusal path carries the
@@ -104,20 +101,18 @@ describe("content coding", () => {
 	// overshoots furthest, and it was the one with no test at all.
 	it("the delivery leg refuses one too", async () => {
 		const bomb = gzipSync(Buffer.alloc(64 * 1024 * 1024, 0x41));
-		const [server, port] = await serving(bomb, { "content-encoding": "gzip" });
+		const { url, stop } = await serving(bomb, { "content-encoding": "gzip" });
 		const agent = await agentSigner();
-		expectCodingRefused(await callError(withLoopback(() => fetchContent(`http://127.0.0.1:${port}/x`, agent))));
-		server.close();
+		expectCodingRefused(await callError(withLoopback(() => fetchContent(`${url}/x`, agent))));
+		await stop();
 	});
 
 	it("an identity coding, and no coding at all, are both fine", async () => {
 		for (const headers of [{ "content-encoding": "identity" }, {}]) {
-			const [server, port] = await serving(Buffer.from('{"ver":"1.0"}'), headers);
-			const response = await withLoopback(() =>
-				createUnarySend({ guarded: true })(unaryRequest(`http://127.0.0.1:${port}/x`)),
-			);
+			const { url, stop } = await serving(Buffer.from('{"ver":"1.0"}'), headers);
+			const response = await withLoopback(() => createUnarySend({ guarded: true })(unaryRequest(`${url}/x`)));
 			expect(response.status).toBe(200);
-			server.close();
+			await stop();
 		}
 	});
 });

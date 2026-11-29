@@ -71,13 +71,13 @@ export function recordingSend(answer: unknown, status = 200): { send: UnarySend;
 	return { send, seen };
 }
 
-/** A discover call to the loopback server at `port` through the guarded send, run under
+/** A discover call to the loopback server at `base` through the guarded send, run under
  * withLoopback; `opts` adds a signer or the strict envelope check. */
-export function discoverAt(port: number, opts: Pick<UnaryCallOptions, "signer" | "strict"> = {}): Promise<unknown> {
+export function discoverAt(base: string, opts: Pick<UnaryCallOptions, "signer" | "strict"> = {}): Promise<unknown> {
 	return withLoopback(() =>
 		unaryCall({
 			op: "discover",
-			target: { baseURL: `http://127.0.0.1:${port}`, service: "fora.v1.ExchangeService", method: "DiscoverResources" },
+			target: { baseURL: base, service: "fora.v1.ExchangeService", method: "DiscoverResources" },
 			message: {},
 			send: createUnarySend({ guarded: true }),
 			...opts,

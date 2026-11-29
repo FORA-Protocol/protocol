@@ -308,16 +308,12 @@ def fake_exchange(
     # The domain is the origin string: the wire fields take a bare host:port, and the
     # manifest advertises this origin as its own endpoint, port included.
     state.domain = f"127.0.0.1:{server.port}"
-    state.url = f"http://{state.domain}"
-
-    def shutdown() -> None:
-        server.shutdown()
-        server.server_close()
+    state.url = server.url
 
     return FakeExchange(
         domain=state.domain,
         url=state.url,
         content=state.content,
         seen=state.seen,
-        _shutdown=shutdown,
+        _shutdown=server.stop,
     )

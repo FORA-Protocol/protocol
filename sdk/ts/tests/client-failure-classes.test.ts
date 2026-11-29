@@ -36,7 +36,7 @@ describe("the DELIVERY leg's own failures", () => {
 	// package states. Measured before the fix: a bare DOMException.
 	it("classify a mid-body deadline instead of raising the dialer's own error", async () => {
 		const body = randomBytes(8 << 20);
-		const [server, port] = await listenLoopback((_req, res) => {
+		const { url, stop } = await listenLoopback((_req, res) => {
 			res.writeHead(200, {
 				"content-type": "text/plain",
 				"content-length": String(body.length),
@@ -54,7 +54,7 @@ describe("the DELIVERY leg's own failures", () => {
 			failure = await callError(
 				withLoopback(
 					() =>
-						fetchContent(`http://127.0.0.1:${port}/x`, {
+						fetchContent(`${url}/x`, {
 							...agent,
 							dispatcher: new Agent(),
 							timeoutMs: 400,
@@ -64,8 +64,7 @@ describe("the DELIVERY leg's own failures", () => {
 				),
 			);
 		} finally {
-			server.closeAllConnections();
-			await new Promise<void>((done) => server.close(() => done()));
+			await stop();
 		}
 
 		expect(failure.kind).toBe("unreachable");
@@ -79,7 +78,7 @@ describe("a redirect on the DELIVERY leg", () => {
 	// the refusal reader ran first and promoted a token out of the redirect body, so a 302
 	// carrying {"reason":"moved"} surfaced as though the edge had named a typed refusal.
 	it("is unreachable, and no token is promoted out of its body", async () => {
-		const [server, port] = await listenLoopback((_req, res) => {
+		const { url, stop } = await listenLoopback((_req, res) => {
 			res.writeHead(302, {
 				location: "https://elsewhere.test/x",
 				"content-type": "application/json",
@@ -95,14 +94,14 @@ describe("a redirect on the DELIVERY leg", () => {
 		const failure = await callError(
 			withLoopback(
 				() =>
-					fetchContent(`http://127.0.0.1:${port}/x`, {
+					fetchContent(`${url}/x`, {
 						...agent,
 						dispatcher: new Agent(),
 					}),
 				["ALLOW_INSECURE"],
 			),
 		);
-		server.close();
+		await stop();
 
 		expect(failure.kind).toBe("unreachable");
 		expect(failure.reason, "a token was promoted out of a redirect body").toBeUndefined();

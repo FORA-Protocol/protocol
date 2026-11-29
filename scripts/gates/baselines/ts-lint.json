@@ -839,7 +839,7 @@
       "source": "describe(\"createWBAKeyResolver under the Web Bot Auth profile\", () => {",
       "count": 1,
       "sizes": [
-        135
+        134
       ]
     },
     {

@@ -312,7 +312,7 @@ class _GatedJwksOrigin:
                 return
 
         self._server = serve(_Handler)
-        self.url = f"http://127.0.0.1:{self._server.port}"
+        self.url = self._server.url
 
     def _record_hit(self) -> None:
         with self._hits_lock:
@@ -326,8 +326,7 @@ class _GatedJwksOrigin:
         self._doc = body.encode()
 
     def close(self) -> None:
-        self._server.shutdown()
-        self._server.server_close()
+        self._server.stop()
 
 
 def test_wellknown_key_concurrent_refresh_singleflight() -> None:

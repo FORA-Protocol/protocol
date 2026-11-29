@@ -12,8 +12,7 @@
 // at all. A refusal counts only once the read is shown to have reached its transport,
 // because a read that failed before it fetched anything is a DirectoryUnavailable too.
 
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { RequestListener } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readRevocationList } from "../resolvers/edge.ts";
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused } from "../resolvers/errors.ts";
@@ -29,6 +28,7 @@ import {
 import { guardedFetchFromEnv } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
 import { rejection } from "./harness/client.ts";
+import { type Loopback, listenLoopback } from "./harness/loopback.ts";
 import { stalledBody } from "./harness/origin.ts";
 
 /** A fetch answering from `route`, recording every URL and init it was handed. */
@@ -366,21 +366,16 @@ describe("every failure of a document read is a DirectoryUnavailable, its cause 
 });
 
 describe("the Node default transport under the reader's bounds", () => {
-	let server: Server | undefined;
+	let server: Loopback | undefined;
 	afterEach(async () => {
 		vi.unstubAllEnvs();
-		if (server !== undefined) {
-			const s = server;
-			await new Promise<void>((resolve) => s.close(() => resolve()));
-			server = undefined;
-		}
+		await server?.stop();
+		server = undefined;
 	});
 
-	async function listen(handler: Parameters<typeof createServer>[1]): Promise<string> {
-		server = createServer(handler);
-		const s = server;
-		await new Promise<void>((resolve) => s.listen(0, "127.0.0.1", resolve));
-		return `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+	async function listen(handler: RequestListener): Promise<string> {
+		server = await listenLoopback(handler);
+		return server.url;
 	}
 
 	it("refuses an over-cap body and follows a plaintext chain up to the cap", async () => {

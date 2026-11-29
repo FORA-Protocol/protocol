@@ -9,7 +9,6 @@
 // The RPC leg is gated only when guarded. That mirrors Go: the configured home Exchange
 // gets a plain transport, the offer-derived leg gets NewGuardedTransport. The delivery leg
 // is always guarded — its host is always named by another party.
-import type { Server } from "node:http";
 import { describe, expect, it } from "vitest";
 
 import { fetchContent } from "../client/content.ts";
@@ -18,7 +17,7 @@ import { createClient } from "../client/index.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
 import { AGENT, agentSigner, callError } from "./harness/client.ts";
-import { listenLoopback } from "./harness/loopback.ts";
+import { type Loopback, listenLoopback } from "./harness/loopback.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
 
@@ -34,7 +33,7 @@ function unaryRequest(url: string): UnaryRequest {
 	};
 }
 
-function listening(): Promise<[Server, number]> {
+function listening(): Promise<Loopback> {
 	return listenLoopback((_req, res) => {
 		res.writeHead(200, { "content-type": "application/json" });
 		res.end("{}");
@@ -66,7 +65,7 @@ describe("the guarded RPC leg refuses plaintext", () => {
 	});
 
 	it("does not dial http, and nothing reaches the listener", async () => {
-		const [server, port] = await listening();
+		const { server, url, stop } = await listening();
 		let hits = 0;
 		server.on("request", () => {
 			hits += 1;
@@ -74,7 +73,7 @@ describe("the guarded RPC leg refuses plaintext", () => {
 		const failure = await refusalOf(() =>
 			unaryCall({
 				op: "discover",
-				target: target(`http://127.0.0.1:${port}`),
+				target: target(url),
 				message: {},
 				send: createUnarySend({ guarded: true }),
 				guarded: true,
@@ -82,7 +81,7 @@ describe("the guarded RPC leg refuses plaintext", () => {
 		);
 		expect(String(failure.cause ?? "")).toMatch(/scheme/i);
 		expect(hits, "a signed request reached the listener over plaintext").toBe(0);
-		server.close();
+		await stop();
 	});
 
 	it("refuses a scheme that is not http at all", async () => {
@@ -117,10 +116,10 @@ describe("the guarded RPC leg refuses plaintext", () => {
 	});
 
 	it("but the configured home Exchange keeps its plain transport, as in Go", async () => {
-		const [server, port] = await listening();
-		const response = await createUnarySend({ guarded: false })(unaryRequest(`http://127.0.0.1:${port}${RPC_PATH}`));
+		const { url, stop } = await listening();
+		const response = await createUnarySend({ guarded: false })(unaryRequest(`${url}${RPC_PATH}`));
 		expect(response.status).toBe(200);
-		server.close();
+		await stop();
 	});
 });
 

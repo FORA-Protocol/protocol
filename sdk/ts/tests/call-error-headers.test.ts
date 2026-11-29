@@ -9,7 +9,7 @@
 //
 // The constructor owns the rule, so every case below is the same rule seen from a different
 // site that builds the failure. Mirrors sdk/python/tests/test_call_error_headers.py.
-import type { OutgoingHttpHeaders, Server } from "node:http";
+import type { OutgoingHttpHeaders } from "node:http";
 import { describe, expect, it } from "vitest";
 
 import { fetchContent } from "../client/content.ts";
@@ -20,7 +20,7 @@ import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
 import { agentSigner, callError, discoverAt, thrownCallError } from "./harness/client.ts";
-import { listenLoopback } from "./harness/loopback.ts";
+import { type Loopback, listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -159,7 +159,7 @@ describe("every site that builds a failure from an RPC answer", () => {
 // Over a real socket, through the default send
 // ---------------------------------------------------------------------------
 
-function serving(status: number, body: string, headers: OutgoingHttpHeaders): Promise<[Server, number]> {
+function serving(status: number, body: string, headers: OutgoingHttpHeaders): Promise<Loopback> {
 	return listenLoopback((_req, res) => {
 		for (const [name, value] of Object.entries(headers)) {
 			if (value !== undefined) res.setHeader(name, value);
@@ -171,30 +171,30 @@ function serving(status: number, body: string, headers: OutgoingHttpHeaders): Pr
 
 describe("the RPC leg, over a socket", () => {
 	it("a refusal carries its Accept-Signature", async () => {
-		const [server, port] = await serving(401, UNAUTHENTICATED, {
+		const { url, stop } = await serving(401, UNAUTHENTICATED, {
 			"content-type": "application/json",
 			[AcceptSignatureHeader]: acceptSignature(false),
 		});
-		const err = await callError(discoverAt(port));
-		server.close();
+		const err = await callError(discoverAt(url));
+		await stop();
 		expect(err.status).toBe(401);
 		expect(err.headers.get(AcceptSignatureHeader)).toBe(acceptSignature(false));
 	});
 
 	it("a field sent on two lines reads as one joined value", async () => {
-		const [server, port] = await serving(400, JSON.stringify({ code: "invalid_argument", message: "no" }), {
+		const { url, stop } = await serving(400, JSON.stringify({ code: "invalid_argument", message: "no" }), {
 			"content-type": "application/json",
 			"x-probe": [`${PROBE}-first`, `${PROBE}-second`],
 		});
-		const err = await callError(discoverAt(port));
-		server.close();
+		const err = await callError(discoverAt(url));
+		await stop();
 		expect(err.headers.get("X-Probe")).toBe(`${PROBE}-first, ${PROBE}-second`);
 	});
 
 	it("a refusal in a coding it was not asked for keeps its fields", async () => {
-		const [server, port] = await serving(401, "\u001f\u008b", { "content-encoding": "gzip", "x-probe": PROBE });
-		const err = await callError(discoverAt(port));
-		server.close();
+		const { url, stop } = await serving(401, "\u001f\u008b", { "content-encoding": "gzip", "x-probe": PROBE });
+		const err = await callError(discoverAt(url));
+		await stop();
 		expect(err.kind).toBe("malformed");
 		expect(err.status).toBe(401);
 		expect(err.headers.get("x-probe")).toBe(PROBE);
@@ -202,18 +202,18 @@ describe("the RPC leg, over a socket", () => {
 });
 
 describe("the delivery fetch, over a socket", () => {
-	async function fetchFrom(port: number): Promise<ForaCallError> {
+	async function fetchFrom(base: string): Promise<ForaCallError> {
 		const agent = await agentSigner();
-		return callError(withLoopback(() => fetchContent(`http://127.0.0.1:${port}/doc`, agent)));
+		return callError(withLoopback(() => fetchContent(`${base}/doc`, agent)));
 	}
 
 	it("a refused proof is asked for again", async () => {
-		const [server, port] = await serving(401, JSON.stringify({ error: "unauthorized", reason: "pop_sig_invalid" }), {
+		const { url, stop } = await serving(401, JSON.stringify({ error: "unauthorized", reason: "pop_sig_invalid" }), {
 			"content-type": "application/json",
 			[AcceptSignatureHeader]: POP_ACCEPT_SIGNATURE,
 		});
-		const err = await fetchFrom(port);
-		server.close();
+		const err = await fetchFrom(url);
+		await stop();
 		expect(err.status).toBe(401);
 		expect(err.headers.get(AcceptSignatureHeader)).toBe(POP_ACCEPT_SIGNATURE);
 		expectNotRendered(err);
@@ -221,25 +221,25 @@ describe("the delivery fetch, over a socket", () => {
 
 	it("a 403 names where the terms are", async () => {
 		const rules = "https://publisher.test/.well-known/fora.json";
-		const [server, port] = await serving(403, JSON.stringify({ error: "forbidden" }), {
+		const { url, stop } = await serving(403, JSON.stringify({ error: "forbidden" }), {
 			"content-type": "application/json",
 			[ContentRulesHeader]: rules,
 			[ExchangeHeader]: "exchange.test",
 		});
-		const err = await fetchFrom(port);
-		server.close();
+		const err = await fetchFrom(url);
+		await stop();
 		const hint = parseDiscoveryHint(err.status ?? 0, err.headers);
 		expect([hint.contentRules, hint.contentRulesState]).toEqual([rules, "valid"]);
 		expect([hint.exchange, hint.exchangeState]).toEqual(["exchange.test", "valid"]);
 	});
 
 	it("a redirect carries no fields", async () => {
-		const [server, port] = await serving(302, "", {
+		const { url, stop } = await serving(302, "", {
 			location: `https://elsewhere.test/doc?token=${PROBE}`,
 			"x-probe": PROBE,
 		});
-		const err = await fetchFrom(port);
-		server.close();
+		const err = await fetchFrom(url);
+		await stop();
 		expect(err.kind).toBe("unreachable");
 		expect([...err.headers]).toEqual([]);
 	});

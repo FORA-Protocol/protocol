@@ -6,14 +6,13 @@
 // its own answer from a real server, so the fields arrive through undici exactly as they
 // would in production, and the replay checks what ForaCallError.headers carries, the status
 // beside it, and the discovery hint a caller parses from the two.
-import type { Server } from "node:http";
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/refusal-header-vectors.json";
 import { fetchContent } from "../client/content.ts";
 import type { ForaCallError } from "../client/errors.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { agentSigner, callError, discoverAt } from "./harness/client.ts";
-import { listenLoopback } from "./harness/loopback.ts";
+import { type Loopback, listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -34,7 +33,7 @@ interface Row {
 // own field names, so no one Row type overlaps them all; the replay reads rows generically.
 const rows = (vectorsFile as unknown as { refusals: Row[] }).refusals;
 
-function serving(row: Row): Promise<[Server, number]> {
+function serving(row: Row): Promise<Loopback> {
 	return listenLoopback((_req, res) => {
 		// Grouped by name, so a repeated name goes out as separate field lines.
 		const lines = new Map<string, string[]>();
@@ -49,13 +48,13 @@ function serving(row: Row): Promise<[Server, number]> {
 }
 
 async function failure(row: Row): Promise<ForaCallError> {
-	const [server, port] = await serving(row);
+	const { url, stop } = await serving(row);
 	try {
-		if (row.leg === "rpc") return await callError(discoverAt(port, { strict: row.strict }));
+		if (row.leg === "rpc") return await callError(discoverAt(url, { strict: row.strict }));
 		const agent = await agentSigner();
-		return await callError(withLoopback(() => fetchContent(`http://127.0.0.1:${port}/doc`, agent)));
+		return await callError(withLoopback(() => fetchContent(`${url}/doc`, agent)));
 	} finally {
-		server.close();
+		await stop();
 	}
 }
 

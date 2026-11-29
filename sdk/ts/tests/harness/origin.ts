@@ -210,7 +210,7 @@ export async function startOrigin(): Promise<Origin> {
 		manifestStatus: 0,
 		manifestHits: 0,
 	};
-	const [server, port] = await listenLoopback((req, res) => {
+	const { server, port, url, stop } = await listenLoopback((req, res) => {
 		const path = (req.url ?? "").split("?")[0] ?? "";
 		const hit = route(state, path);
 		if (hit === undefined) {
@@ -233,7 +233,6 @@ export async function startOrigin(): Promise<Origin> {
 		connections += 1;
 	});
 	const host = `127.0.0.1:${port}`;
-	const url = `http://${host}`;
 	return {
 		url,
 		host,
@@ -264,7 +263,7 @@ export async function startOrigin(): Promise<Origin> {
 		manifestHits: () => state.manifestHits,
 		connections: () => connections,
 		revocationURL: () => url + REVOCATION_PATH,
-		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+		close: stop,
 	};
 }
 

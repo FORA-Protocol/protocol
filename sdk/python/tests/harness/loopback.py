@@ -104,6 +104,22 @@ class CountingServer(ThreadingHTTPServer):
         """The port the server listens on."""
         return int(self.server_address[1])
 
+    @property
+    def url(self) -> str:
+        """The server's origin: ``https://127.0.0.1:<port>`` when it answers over TLS,
+        ``http://127.0.0.1:<port>`` otherwise."""
+        scheme = "https" if isinstance(self.socket, ssl.SSLSocket) else "http"
+        return f"{scheme}://127.0.0.1:{self.port}"
+
+    def stop(self) -> None:
+        """Stop serving and close the listening socket."""
+        self.shutdown()
+        self.server_close()
+
+    def __exit__(self, *_exc: object) -> None:
+        """Leaving a ``with serve(...)`` block stops the server."""
+        self.stop()
+
     def verify_request(self, _request: object, _client_address: object) -> bool:
         """The socketserver hook called once per accepted connection: count it, keep it."""
         self.connections += 1
@@ -129,7 +145,8 @@ def loopback_client() -> httpx.Client:
 
 def serve(handler: type[BaseHTTPRequestHandler], *, tls: bool = False) -> CountingServer:
     """Start a ``CountingServer`` for ``handler`` on 127.0.0.1 and a free port, on a daemon
-    thread, answering over TLS when ``tls`` is set. The caller shuts it down."""
+    thread, answering over TLS when ``tls`` is set. The caller stops it with ``stop()``,
+    or by leaving a ``with`` block."""
     server = CountingServer(("127.0.0.1", 0), handler)
     if tls:
         _serve_tls(server)
