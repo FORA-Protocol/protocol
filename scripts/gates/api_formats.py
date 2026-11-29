@@ -83,10 +83,11 @@ def parse_api_reports(out: str) -> list[Reported]:
     """Read api_diff.py's TypeScript output: a JSON object per report with its messages,
     and one per report that lost declaration lines.
 
-    Every message about a report is a finding: API Extractor's own, such as a
-    committed report that is missing or differs from the code, and a report no entry
-    point has. So is every declaration line the report had at the last release and
-    no longer has in the same declaration.
+    Every message about a report is a finding: the compiler's, and api_diff.py's own,
+    such as a committed report that is missing or differs from the generated one, a
+    report it cannot read, a forgotten export, and a report no entry point has. So is
+    every declaration line the report had at the last release and no longer has in
+    the same declaration.
     """
     findings = []
     for line in filter(str.strip, out.splitlines()):

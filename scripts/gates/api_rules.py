@@ -79,8 +79,9 @@ def _release_version() -> ModuleType:
 
 
 def parse_version(version: str) -> Spellings:
-    """Return a release version, spelled as a tag, npm or PEP 440 spell it, as
-    scripts/release/version.py reads it; raise ValueError for any other text."""
+    """Return a release version spelled as a tag, or as npm spells it, as
+    scripts/release/version.py reads it; raise ValueError for any other text. major()
+    reads the PEP 440 spelling too."""
     spellings: Spellings = _release_version().parse(version)
     return spellings
 

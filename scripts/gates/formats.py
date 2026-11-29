@@ -14,10 +14,11 @@ api_formats.py, by the name a gate passes as --format.
 Each tool's Format here has a test in its own test_ratchet_<tool>.py that reads a
 real sample of that tool's output, recorded by testdata/record.sh; test_ratchet.py
 covers the `lines` format of this repository's own scanners. The API gates' Formats,
-in api_formats.py, are tested by test_api_compare.py, which runs each SDK's real
-tool against a planted release. A parser refuses output it cannot read with a
-ValueError, so a tool that wrote something else fails its gate instead of reading as
-a run with no findings. The module needs only the Python standard library.
+in api_formats.py, are tested by test_api_compare.py and test_api_compare_ts.py,
+which run each SDK's real tool against a planted release. A parser refuses output it
+cannot read with a ValueError, so a tool that wrote something else fails its gate
+instead of reading as a run with no findings. The module needs only the Python
+standard library.
 """
 
 from __future__ import annotations
