@@ -103,9 +103,10 @@ class GoToolsTest(ScriptTestCase):
         self.assertEqual(modules[0], ".")
         for module in modules:
             self.repo.write(f"{module}/here", module)
-        # Each run appends the module it ran in; the root's run exits 7, the others 1.
+        # Each run appends the module it ran in; the root's run, the first, exits 1 and
+        # the others 7, so the highest code is not the first one.
         ran = self.repo.root / "ran"
-        command = f'cat here >>"{ran}"; [ "$(cat here)" = . ] && exit 7; exit 1'
+        command = f'cat here >>"{ran}"; [ "$(cat here)" = . ] && exit 1; exit 7'
         proc = self.repo.sh("go-tools.sh", "each-module", "sh", "-c", command)
         self.assert_exit(proc, 7)
         self.assertEqual(ran.read_text(), "".join(modules))

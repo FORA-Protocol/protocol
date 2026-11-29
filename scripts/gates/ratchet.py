@@ -305,6 +305,7 @@ def earlier(ref: str, gate: str, fmt: str) -> Earlier | None:
     so that the check never passes without comparing.
     """
     commit = merge_base(ref, fail)
+    sys.stderr.write(f"ratchet: comparing with {ref} at its merge base with HEAD, {commit[:12]}\n")
     left = left_since(lambda rel: git_show(commit, rel), ref, fail)
     changes = changes_since(commit, fail)
     old_gate = gate_at(commit, gate, changes.renames)

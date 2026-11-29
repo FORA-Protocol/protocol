@@ -14,7 +14,6 @@ exist at the commit. The module needs only the Python standard library.
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING, NoReturn
 
 from carry import Changes
@@ -83,7 +82,7 @@ def merge_base(ref: str, fail: Callable[[str], NoReturn]) -> str:
 
     Comparing there, rather than with the tip of `ref`, holds a change to what it
     added: a branch behind `ref` is not failed for an entry that `ref` dropped
-    after the branch left it. The commit is named on stderr.
+    after the branch left it. The caller names the commit on stderr.
     """
     # Both exit 1, with nothing on stdout, for what the messages below say.
     commit = git(fail, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", ok=(0, 1)).strip()
@@ -92,7 +91,6 @@ def merge_base(ref: str, fail: Callable[[str], NoReturn]) -> str:
     base = git(fail, "merge-base", commit, "HEAD", ok=(0, 1)).strip()
     if not base:
         fail(f"--base-ref {ref} has no history in common with HEAD here (fetch the full history)")
-    sys.stderr.write(f"comparing with {ref} at its merge base with HEAD, {base[:12]}\n")
     return base
 
 

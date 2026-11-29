@@ -3,10 +3,10 @@
 # TypeScript SDK API gate: API Extractor over every hand-written entry point of the
 # published package, checking each entry point's report against the one committed
 # under sdk/ts/api, and comparing the committed reports with those of the last release
-# (scripts/gates/api_rules.py), against the shrink-only baseline
+# (scripts/gates/api_rules.py and api_diff.report_base), against the shrink-only baseline
 # scripts/gates/baselines/api-ts.json. A committed report that is missing, differs
-# from the code or belongs to no entry point is a finding, and so is a forgotten
-# export and each line a report had in a declaration at the last release and no
+# from the code, cannot be read as API Extractor's exports, or belongs to no entry
+# point is a finding, and so is a forgotten export and each line a report had in a declaration at the last release and no
 # longer has there; docs/architecture/adr-004-sdk-api-gates.md states what is
 # allowed. A major release is not compared. `python3 scripts/gates/api_diff.py ts
 # --update` rewrites the reports. scripts/gates/api_diff.py runs tsc and API

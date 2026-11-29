@@ -288,12 +288,15 @@ def report_base(tag: str, base_ref: str | None) -> str | None:
             f"{tag} carries no API reports, so the reports are compared with main's: pass "
             "--base-ref with the branch this change goes into"
         )
-    base = history.newest_change(history.merge_base(base_ref, refuse), REPORTS, refuse)
+    main = history.merge_base(base_ref, refuse)
+    base = history.newest_change(main, REPORTS, refuse)
     if base is None:
         sys.stderr.write(
-            f"api_diff: no commit on {base_ref}'s first-parent history changed {REPORTS}, "
-            "so the reports are not compared with a release\n"
+            f"api_diff: no commit changed {REPORTS} on the first-parent history of "
+            f"{main[:12]}, where HEAD left {base_ref}, so the reports are not compared\n"
         )
+    else:
+        sys.stderr.write(f"api_diff: comparing the reports with those of {base[:12]}\n")
     return base
 
 

@@ -22,7 +22,8 @@ symbols in exactly that way.
    because no tool classifies a change of one (decision 3).
    `scripts/gates/api_diff.py` runs each tool. Each tool, and each library the Go
    gate calls, is pinned to an exact version, at least two weeks old when it was
-   pinned:
+   pinned; the Go toolchain is the one CI sets up from the root `go.mod`'s `go`
+   line:
    - Go: `golang.org/x/exp/apidiff`, called as a library by `scripts/gates/goapi`
      on the packages `golang.org/x/tools/go/packages` loads, over every package of
      the module (`github.com/FORA-Protocol/protocol`) but the internal, `main` and
@@ -30,8 +31,9 @@ symbols in exactly that way.
      in `scripts/gates/scope.py` all lists, on either side; its wire is held by
      `buf breaking`, so the method a new RPC adds to a generated Connect interface
      passes. `scripts/gates/goapi` is a Go module of its own: its `go.mod` pins
-     `golang.org/x/exp` (which has no releases, so the pin is a pseudo-version, one
-     commit of that module), `golang.org/x/tools` and `golang.org/x/mod`, so they are
+     `golang.org/x/exp` and `golang.org/x/tools` (each at a pseudo-version, one
+     commit of the module: x/exp has no releases, and x/tools is pinned at the commit
+     x/exp requires) and `golang.org/x/mod`, so they are
      not requirements of the published module, and the go command fetches them when
      the gate builds the command. `scripts/gates/go-tools.sh` lists the two modules
      for the Go gates. The last release is written out of git (`git archive`) and

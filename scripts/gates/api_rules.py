@@ -1,4 +1,5 @@
-"""The release the SDK API gates compare against, and the one change they allow.
+"""The release tag the SDK API gates compare against, and the one change they allow.
+(api_diff.report_base picks the commit whose TypeScript reports stand for that tag.)
 
 The last release is the newest final release tag (vX.Y.Z, as scripts/release/version.py
 reads a tag) merged into HEAD, other than a tag on HEAD itself: on the run of the

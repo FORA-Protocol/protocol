@@ -307,10 +307,13 @@ class TsGateTest(TsTestCase):
         self.repo.write("sdk/ts/package.json", json.dumps(manifest))
         self.update()
         self.ts_gate()
-        self.assertIn(
-            f"{HASHURL} `export function plantedRemoved(): number;` is no longer declared",
-            self.reported(),
-        )
+        # Every top-level declaration of the report at the release, the planted ones and
+        # the members' declarations alike, is reported.
+        at_release = self.repo.git("show", "v1.2.1:sdk/ts/api/hashurl.api.md")
+        heads = [line for line in at_release.splitlines() if line.startswith("export ")]
+        self.assertGreaterEqual(len(heads), 6)
+        for head in heads:
+            self.assertIn(f"{HASHURL} `{head}` is no longer declared", self.reported())
         self.assertTrue(all(line.startswith(HASHURL) for line in self.reported()), self.reported())
 
     def test_a_prerelease_in_the_manifest_is_compared_within_its_major(self) -> None:
