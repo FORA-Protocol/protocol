@@ -124,39 +124,58 @@ def entry_points() -> list[dict[str, str]]:
 
 
 def extracted(mode: str, work: Path) -> list[dict[str, Any]]:
-    """Return the line api-extractor.mjs prints for each entry point of the tree.
+    """Return the line api-extractor.mjs prints for each entry point of the tree, with
+    its report's `path` from the repository root.
 
-    tsc writes the declarations of the entry points, with the tree's own
-    sdk/ts/tsconfig.json and the Node types of sdk/ts/node_modules, and the driver
-    reads them.
+    tsc writes the declarations of the entry points, and the driver reads them, both
+    under one analysis config: the tree's own sdk/ts/tsconfig.json, the Node types
+    of sdk/ts/node_modules, and its packages for the declarations' imports.
     """
     entries = entry_points()
-    dts, config = work / "dts", work / "declarations.tsconfig.json"
-    options = {
-        "noEmit": False,
-        "declaration": True,
-        "emitDeclarationOnly": True,
+    dts, analysis = work / "dts", work / "analysis.tsconfig.json"
+    modules = REPO_ROOT / TS_MODULES
+    shared = {
         "allowJs": False,
         "checkJs": False,
         "types": ["node"],
-        "typeRoots": [str(REPO_ROOT / TS_MODULES / "@types")],
-        "rootDir": str(REPO_ROOT),
-        "outDir": str(dts),
+        "typeRoots": [str(modules / "@types")],
+        "paths": {"*": [str(modules / "*")]},
     }
-    tsconfig = {
-        "extends": str(REPO_ROOT / "sdk/ts/tsconfig.json"),
-        "compilerOptions": options,
-        "include": [],
+    analysis.write_text(
+        json.dumps(
+            {
+                "extends": str(REPO_ROOT / "sdk/ts/tsconfig.json"),
+                "compilerOptions": shared,
+                "include": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    emit = {"noEmit": False, "declaration": True, "emitDeclarationOnly": True}
+    declarations = {
+        "extends": str(analysis),
+        "compilerOptions": {**emit, "rootDir": str(REPO_ROOT), "outDir": str(dts)},
         "files": [str(REPO_ROOT / e["source"]) for e in entries],
     }
-    config.write_text(json.dumps(tsconfig), encoding="utf-8")
-    sys.stderr.write(run([str(REPO_ROOT / TS_MODULES / ".bin/tsc"), "-p", str(config)]).stderr)
-    driver = run(["node", "scripts/gates/api-extractor.mjs", mode, str(dts), json.dumps(entries)])
+    config = work / "declarations.tsconfig.json"
+    config.write_text(json.dumps(declarations), encoding="utf-8")
+    sys.stderr.write(run([str(modules / ".bin/tsc"), "-p", str(config)]).stderr)
+    setup = {
+        "mode": mode,
+        "root": str(REPO_ROOT),
+        "dts": str(dts),
+        "tsconfig": str(analysis),
+        "reports": str(REPO_ROOT / REPORTS),
+        "packageJson": str(REPO_ROOT / "sdk/ts/package.json"),
+        "entries": entries,
+    }
+    driver = run(["node", "scripts/gates/api-extractor.mjs", json.dumps(setup)])
     sys.stderr.write(driver.stderr)
     try:
-        return [json.loads(line) for line in driver.stdout.splitlines() if line]
+        rows = [json.loads(line) for line in driver.stdout.splitlines() if line]
     except ValueError as exc:
         raise ToolError(f"api-extractor.mjs printed a line that is not JSON: {exc}") from exc
+    return [{**row, "path": f"{REPORTS}/{row['report']}"} for row in rows]
 
 
 def committed_reports() -> set[str]:
@@ -219,8 +238,22 @@ def removed(base: str, reports: dict[str, dict[str, Any]]) -> list[dict[str, Any
         new = declared(reports[path]["text"] if path in reports else "")
         if old - new:
             gone, added = sorted((old - new).elements()), sorted((new - old).elements())
-            rows.append({"report": path, "messages": [], "removed": gone, "added": added})
+            entry = reports[path]["entry"] if path in reports else None
+            row = {"report": path, "entry": entry, "messages": [], "removed": gone, "added": added}
+            rows.append(row)
     return rows
+
+
+def stale(message: dict[str, str]) -> dict[str, str]:
+    """Return a message, with a fixed text for API Extractor's report check, whose own
+    text names a temporary file."""
+    if message["id"] != "console-api-report-not-copied":
+        return message
+    text = (
+        f"the committed API report is missing or differs from the code: run "
+        f"`python3 scripts/gates/api_diff.py ts --update` and commit {REPORTS}"
+    )
+    return {**message, "text": text}
 
 
 def forgotten(row: dict[str, Any]) -> list[dict[str, str]]:
@@ -238,9 +271,9 @@ def forgotten(row: dict[str, Any]) -> list[dict[str, str]]:
 
 def ts(tag: str, base_ref: str | None) -> tuple[str, int]:
     with tempfile.TemporaryDirectory() as tmp:
-        reports = {f"{REPORTS}/{row['report']}": row for row in extracted("check", Path(tmp))}
+        reports = {row["path"]: row for row in extracted("check", Path(tmp))}
     rows = [
-        {"report": path, "messages": row["messages"] + forgotten(row)}
+        {"report": path, "messages": [*map(stale, row["messages"]), *forgotten(row)]}
         for path, row in reports.items()
     ]
     orphaned = {"id": "orphaned-report", "text": "no entry point has this report"}
@@ -257,7 +290,7 @@ def update() -> None:
     """Write the report of every entry point of the tree into sdk/ts/api, and remove the rest."""
     with tempfile.TemporaryDirectory() as tmp:
         rows = extracted("write", Path(tmp))
-    written = {f"{REPORTS}/{row['report']}" for row in rows}
+    written = {row["path"] for row in rows}
     for stale in committed_reports() - written:
         (REPO_ROOT / stale).unlink()
     sys.stderr.write(f"api_diff: wrote {len(rows)} API reports into {REPORTS}\n")

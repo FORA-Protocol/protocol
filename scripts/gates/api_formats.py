@@ -93,36 +93,32 @@ def parse_api_reports(out: str) -> list[Reported]:
         if not isinstance(row, dict) or not {"report", "messages"} <= row.keys():
             raise ValueError(f"not a line of api_diff.py ts output: {line[:200]!r}")
         report = row["report"]
-        findings += [Reported(report, m["id"], _message(m)) for m in row["messages"]]
+        findings += [Reported(report, m["id"], m["text"]) for m in row["messages"]]
         added = {
             m["name"]: m["value"]
             for _, a in row.get("added", [])
             if (m := STRING_CONSTANT.match(a))
         }
         for head, gone in row.get("removed", []):
-            findings.append(_removed(report, head, gone, added))
+            findings.append(_removed(report, row.get("entry"), (head, gone), added))
     return findings
 
 
-def _message(message: dict[str, str]) -> str:
-    """Return a message's text; a stale report's names a temporary file, so it gets a fixed one."""
-    if message["id"] == "console-api-report-not-copied":
-        return (
-            "the committed API report is missing or differs from the code: run "
-            "`python3 scripts/gates/api_diff.py ts --update` and commit sdk/ts/api"
-        )
-    return message["text"]
+def _removed(
+    report: str, entry: str | None, declared: tuple[str, str], added: dict[str, str]
+) -> Reported:
+    """Return the finding of a line the report no longer has in its declaration.
 
-
-def _removed(report: str, head: str, line: str, added: dict[str, str]) -> Reported:
-    """Return the finding of a line the report no longer has in the declaration `head`."""
+    `entry` is the entry point whose report it is, when the tree still has it: a
+    string constant whose new value that report declares names a symbol of it.
+    """
+    head, line = declared
     message = f"`{line.strip()}` is no longer declared"
     if head != line:
         message += f" in `{head}`"
     m = STRING_CONSTANT.match(line.strip())
-    if m is None or m["name"] not in added:
+    if entry is None or m is None or m["name"] not in added:
         return Reported(report, "removed", message)
-    entry = "./" + report.removeprefix("sdk/ts/api/").removesuffix(".api.md")
     values = (_literal(m["value"]), _literal(added[m["name"]]))
     return Reported(report, "removed", message, symbol=f"{entry}.{m['name']}", values=values)
 

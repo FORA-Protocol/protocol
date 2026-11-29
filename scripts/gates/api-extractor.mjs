@@ -1,18 +1,17 @@
 // Run API Extractor over the entry points it is given, and print one JSON line per entry
-// point: its export subpath, its source file, its report's path relative to sdk/ts/api,
+// point: its export subpath, its source file, its report's path in the reports folder,
 // the report API Extractor generated, the warnings and errors it reported, and its
 // forgotten exports. scripts/gates/api_diff.py runs it and chooses the entry points.
 //
-// Each entry point's declarations are read from DTS, which mirrors the repository's
-// layout (tsc writes them there). One TypeScript program is built for all of them and
-// shared, so the declarations are parsed once. It is analyzed with the SDK's own
-// sdk/ts/tsconfig.json, and its imports of packages resolve against sdk/ts/node_modules.
-// The report of `./core/sign` is `core/sign.api.md`.
+// Each entry point's declarations are read from the setup's `dts` folder, which mirrors
+// the repository's layout (tsc writes them there). One TypeScript program is built for
+// all of them and shared, so the declarations are parsed once, under the analysis
+// tsconfig api_diff.py writes for tsc and for this driver alike. The report of
+// `./core/sign` is `core/sign.api.md`, under the setup's `reports` folder.
 //
-// check  compares each generated report with the committed one under sdk/ts/api, and
-//        reports each that is missing or differs (API Extractor's own check,
-//        console-api-report-not-copied).
-// write  writes each generated report into sdk/ts/api.
+// check  compares each generated report with the committed one, and reports each that
+//        is missing or differs (API Extractor's own check, console-api-report-not-copied).
+// write  writes each generated report into the reports folder.
 //
 // API Extractor's analysis messages and its documentation messages are all turned off;
 // only the compiler's messages and the report check are reported. A forgotten export is
@@ -24,37 +23,27 @@
 // API Extractor's ae-forgotten-export, a declaration that another entry point exports
 // is not forgotten.
 //
-// Usage:  node scripts/gates/api-extractor.mjs check|write DTS ENTRIES
-//         ENTRIES is a JSON list of {"subpath": "./core", "source": "sdk/ts/core/verifier.ts"}.
+// Usage:  node scripts/gates/api-extractor.mjs SETUP
+//         SETUP is the JSON object the Setup type below describes; each of its entries
+//         is {"subpath": "./core", "source": "sdk/ts/core/verifier.ts"}.
 
 import { mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import { CompilerState, Extractor, ExtractorConfig, ExtractorLogLevel } from "@microsoft/api-extractor";
 
 // The TypeScript API Extractor builds its program with, so its symbols are this module's.
 /** @type {typeof import("typescript")} */
 const ts = createRequire(import.meta.resolve("@microsoft/api-extractor"))("typescript");
 
-const tree = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const modules = join(tree, "sdk/ts/node_modules");
-const reports = join(tree, "sdk/ts/api");
-
-/** @param {string} entry */
-const compilerOptions = (entry) => ({
-	extends: join(tree, "sdk/ts/tsconfig.json"),
-	compilerOptions: {
-		noEmit: true,
-		allowJs: false,
-		checkJs: false,
-		types: ["node"],
-		typeRoots: [join(modules, "@types")],
-		paths: { "*": [join(modules, "*")] },
-	},
-	include: [],
-	files: [entry],
-});
+/**
+ * What api_diff.py passes: the mode, the repository root, the folder of the emitted
+ * declarations, the analysis tsconfig, the reports folder, the manifest whose package
+ * the reports name, and the entry points.
+ *
+ * @typedef {{ mode: string, root: string, dts: string, tsconfig: string, reports: string,
+ *   packageJson: string, entries: { subpath: string, source: string }[] }} Setup
+ */
 
 const silent = { default: { logLevel: ExtractorLogLevel.None, addToApiReportFile: false } };
 
@@ -62,25 +51,28 @@ const silent = { default: { logLevel: ExtractorLogLevel.None, addToApiReportFile
  * One entry point's API Extractor configuration. In write mode its report folder is
  * created; a check never writes into the report folder.
  *
- * @param {{ mode: string, dts: string, temp: string }} dirs
+ * @param {Setup} setup
+ * @param {string} temp the folder API Extractor writes each generated report into
  * @param {{ subpath: string, source: string }} entry
  */
-function configure(dirs, { subpath, source }) {
+function configure(setup, temp, { subpath, source }) {
 	const report = `${subpath.slice(2)}.api.md`;
-	const dts = join(dirs.dts, source.replace(/\.ts$/, ".d.ts"));
-	const folder = dirname(join(reports, report));
-	if (dirs.mode === "write") mkdirSync(folder, { recursive: true });
+	const dts = join(setup.dts, source.replace(/\.ts$/, ".d.ts"));
+	const folder = dirname(join(setup.reports, report));
+	if (setup.mode === "write") mkdirSync(folder, { recursive: true });
 	const config = ExtractorConfig.prepare({
 		configObject: {
-			projectFolder: dirs.dts,
+			projectFolder: setup.dts,
 			newlineKind: "lf",
 			mainEntryPointFilePath: dts,
-			compiler: { overrideTsconfig: compilerOptions(dts) },
+			compiler: {
+				overrideTsconfig: { extends: setup.tsconfig, compilerOptions: { noEmit: true }, files: [dts] },
+			},
 			apiReport: {
 				enabled: true,
 				reportFileName: report.split("/").pop() ?? report,
 				reportFolder: folder,
-				reportTempFolder: dirname(join(dirs.temp, report)),
+				reportTempFolder: dirname(join(temp, report)),
 			},
 			docModel: { enabled: false },
 			dtsRollup: { enabled: false },
@@ -91,8 +83,8 @@ function configure(dirs, { subpath, source }) {
 				compilerMessageReporting: { default: { logLevel: ExtractorLogLevel.Warning } },
 			},
 		},
-		configObjectFullPath: join(dirs.dts, "api-extractor.json"),
-		packageJsonFullPath: join(tree, "sdk/ts/package.json"),
+		configObjectFullPath: join(setup.dts, "api-extractor.json"),
+		packageJsonFullPath: setup.packageJson,
 	});
 	return { subpath, source, report, config };
 }
@@ -165,15 +157,15 @@ function namedBy(symbol, checker) {
 /**
  * Run each entry point and print its JSON line.
  *
- * @param {{ mode: string, dts: string, temp: string }} dirs
- * @param {{ subpath: string, source: string }[]} given
+ * @param {Setup} setup
  */
-function main(dirs, given) {
+function main(setup) {
+	const temp = join(setup.dts, ".api-extractor");
 	// A message names files by absolute path, under temporary directories; the tree's
 	// and the declarations' prefixes are dropped, so a message reads the same every run.
 	/** @param {string} text */
-	const relative = (text) => text.replaceAll(`${dirs.dts}/`, "").replaceAll(`${tree}/`, "");
-	const entries = given.map((entry) => configure(dirs, entry));
+	const relative = (text) => text.replaceAll(`${setup.dts}/`, "").replaceAll(`${setup.root}/`, "");
+	const entries = setup.entries.map((entry) => configure(setup, temp, entry));
 	const first = entries[0];
 	if (first === undefined) throw new Error("no entry point was given");
 	const compilerState = CompilerState.create(first.config, {
@@ -181,28 +173,30 @@ function main(dirs, given) {
 	});
 	const program = /** @type {import("typescript").Program} */ (compilerState.program);
 	const files = entries.map((e) => e.config.mainEntryPointFilePath);
-	const forgotten = forgottenExports(program, dirs.dts, files);
+	const forgotten = forgottenExports(program, setup.dts, files);
 	entries.forEach(({ subpath, source, report, config }, i) => {
 		/** @type {{ id: string, level: string, category: string, text: string }[]} */
 		const messages = [];
 		Extractor.invoke(config, {
 			compilerState,
-			localBuild: dirs.mode === "write",
+			localBuild: setup.mode === "write",
 			messageCallback: (m) => {
 				m.handled = true;
 				if (m.logLevel === ExtractorLogLevel.Warning || m.logLevel === ExtractorLogLevel.Error)
 					messages.push({ id: m.messageId, level: m.logLevel, category: m.category, text: relative(m.text) });
 			},
 		});
-		const text = readFileSync(join(dirs.temp, report), "utf8");
+		const text = readFileSync(join(temp, report), "utf8");
 		const row = { entry: subpath, source, report, text, messages, forgotten: forgotten[i] };
 		process.stdout.write(`${JSON.stringify(row)}\n`);
 	});
 }
 
-const [mode, dts, entries] = process.argv.slice(2);
-if ((mode !== "check" && mode !== "write") || !dts || !entries) {
-	process.stderr.write("usage: node scripts/gates/api-extractor.mjs check|write DTS ENTRIES\n");
+const [given, ...extra] = process.argv.slice(2);
+/** @type {Setup | undefined} */
+const setup = given === undefined || extra.length > 0 ? undefined : JSON.parse(given);
+if (setup === undefined || (setup.mode !== "check" && setup.mode !== "write")) {
+	process.stderr.write("usage: node scripts/gates/api-extractor.mjs SETUP\n");
 	process.exit(2);
 }
-main({ mode, dts, temp: join(dts, ".api-extractor") }, JSON.parse(entries));
+main(setup);
