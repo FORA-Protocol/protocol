@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -147,5 +148,19 @@ func TestReasonOf_IsEmptyForNoRefusal(t *testing.T) {
 		if got := helpers.ReasonOf(err); got != "" {
 			t.Errorf("ReasonOf(%v) = %q, want empty", err, got)
 		}
+	}
+}
+
+// TestReasonOf_ReadsARefusalACallerWrapped requires ReasonOf to find the token of a
+// refusal that a caller wrapped in its own error.
+func TestReasonOf_ReadsARefusalACallerWrapped(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, refused := helpers.VerifyURLEd25519("https://cdn.example/d?kid=k&sig=AAAA", pub, time.Unix(1, 0))
+	wrapped := fmt.Errorf("fetching the document: %w", refused)
+	if got := helpers.ReasonOf(wrapped); got != string(helpers.URLMissingExpiry) {
+		t.Errorf("ReasonOf(wrapped) = %q, want %q", got, helpers.URLMissingExpiry)
 	}
 }

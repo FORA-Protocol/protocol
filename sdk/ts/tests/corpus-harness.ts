@@ -49,6 +49,10 @@ function registeredRows(corpus: CorpusId): Map<string, unknown> {
 	return new Map(rows.map((row) => [String(row[rowKey]), row]));
 }
 
+function pointerOf(corpus: CorpusId, name: string): string {
+	return `${corpus}#${name}`;
+}
+
 /** One case per row of `corpus`: the row and its pointer, read through the registry's
  * row key, so a test's title and its lookup key are one value. Each row must be a row
  * of the corpus the registry names, so rows imported from another file throw here
@@ -61,7 +65,7 @@ export function cases<R extends Record<string, unknown>>(
 	const registered = registeredRows(corpus);
 	return rows.map((row) => {
 		const name = String(row[rowKey]);
-		const pointer = `${corpus}#${name}`;
+		const pointer = pointerOf(corpus, name);
 		if (!isDeepStrictEqual(registered.get(name), row)) {
 			throw new Error(`${pointer} is not a row of the corpus the registry names`);
 		}
@@ -78,7 +82,7 @@ export function namedCases<R extends Record<string, unknown>>(
 ): { pointer: string; row: R }[] {
 	const byPointer = new Map(cases(corpus, rows).map((c) => [c.pointer, c]));
 	return names.map((name) => {
-		const pointer = `${corpus}#${name}`;
+		const pointer = pointerOf(corpus, name);
 		const found = byPointer.get(pointer);
 		if (found === undefined) throw new Error(`${pointer} is not a row of the corpus`);
 		return found;
