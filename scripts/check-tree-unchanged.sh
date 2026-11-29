@@ -6,7 +6,9 @@
 # scripts/ci-local.sh runs the Go tests through it, with -count=1 so that no result
 # comes from the test cache, and a test that leaves a committed file changed, a
 # corpus included, fails the build whatever it writes through. A write the test
-# undoes before it ends leaves nothing to see. An emitter only compares (ADR-002
+# undoes before it ends leaves nothing to see, and neither does a write to a file
+# that matches .gitignore and was staged with git add -f but never committed: the
+# index starts from HEAD, which does not hold it. An emitter only compares (ADR-002
 # rule 7): on a mismatch vectorio leaves the rendering as a .got file, which git
 # ignores, and the test fails on its own.
 #

@@ -136,11 +136,13 @@ its own conventions:
    checks hold this. forbidigo in the Go lint gate refuses, in every test under
    `sdk/go` and in `vectorio.go`, the switch reads its forbid entries in
    `.golangci.yml` name, also under a renamed import or as a function value; a
-   switch read some other way is left to review. `scripts/ci-local.sh` runs the Go
-   tests through `scripts/check-tree-unchanged.sh`, which fails when they leave a
-   file git does not ignore changed, created or removed, so a test that leaves a
-   committed corpus changed fails whatever it writes through. A write the test
-   undoes before it ends is not seen.
+   switch read in other files, or of another shape, is left to review.
+   `scripts/ci-local.sh` runs the Go tests through `scripts/check-tree-unchanged.sh`,
+   which fails when they leave a file git does not ignore changed, created or
+   removed, so a test that leaves a committed corpus changed fails whatever it
+   writes through. A write the test undoes before it ends is not seen, nor one to a
+   file that matches `.gitignore` and was staged with `git add -f` but never
+   committed.
 8. A replay drives the SDK's public API, the same entry point a user calls.
 
 ## Consequences
