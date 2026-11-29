@@ -22,8 +22,8 @@ version: "2"
 # through which a test can read a switch (ADR-002 rule 7: nothing a test reads
 # chooses between comparing and writing); scripts/gates/test_forbidigo_rule.py
 # plants a read of each. With analyze-types it resolves an identifier to its
-# package, so a renamed import or a function value is refused too. Other shapes
-# of a switch are left to review. That the tests leave no committed file changed
+# package, so a renamed import or a function value is refused too. A switch read
+# in other files, or of another shape, is left to review. That the tests leave no committed file changed
 # is a behavior, checked by scripts/check-tree-unchanged.sh around the Go tests,
 # not a list of names here. The exclusion rule below scopes forbidigo to those
 # files.
@@ -89,8 +89,9 @@ linters:
   settings:
     forbidigo:
       analyze-types: true
-      # One entry per identifier, each ^pkg\.Name$ or, for a whole package, ^pkg\..+$:
-      # scripts/gates/test_forbidigo_rule.py reads them and plants a read of each.
+      # One entry per identifier, written - pattern: '<pattern>' with the pattern
+      # ^pkg\.Name$ or, for a whole package, ^pkg\..+$, the one spelling
+      # scripts/gates/test_forbidigo_rule.py reads; it plants a read of each.
       forbid:
         - pattern: '^os\.Getenv$'
           msg: &test-switch "test-switch: nothing a test reads may choose between comparing and writing"

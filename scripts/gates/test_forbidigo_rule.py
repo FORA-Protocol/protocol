@@ -1,15 +1,18 @@
 r"""Tests for the forbidigo rule in .golangci.yml: no Go SDK test reads a switch.
 
 The rule lists one `forbid` entry per identifier, and the test reads those entries
-from .golangci.yml line by line. Every line that is not a comment and mentions
-`pattern` must be exactly `- pattern: '<pattern>'`, so an entry in any other YAML
-spelling (double-quoted, unquoted, with a trailing comment, with `msg` first, or as a
-flow mapping) fails the test instead of passing unread. It accepts the pattern in
-exactly two shapes: `^pkg\.Name$`, one identifier, and `^pkg\..+$`, every identifier
-of a package; it refuses every other pattern, such as a regular-expression
-alternative. Every entry must have a planted read, and every planted read must be
-an entry. The one limit is a key spelled with an escape, such as "patt\x65rn",
-which a line does not show: only deliberately dodging the test gets past it.
+from .golangci.yml line by line. golangci-lint config verify, the pinned tool's own
+schema check, must accept the file, which refuses a key in another letter case such
+as `Pattern`. Every line that is not a comment and mentions `pattern`, in any letter
+case, must be exactly `- pattern: '<pattern>'`, so an entry in any other YAML
+spelling (double-quoted, unquoted, with a trailing comment, with `msg` first, as a
+flow mapping, or with a capitalized key) fails the test instead of passing unread.
+It accepts the pattern in exactly two shapes: `^pkg\.Name$`, one identifier, and
+`^pkg\..+$`, every identifier of a package; it refuses every other pattern, such as
+a regular-expression alternative. Every entry must have a planted read, and every
+planted read must be an entry. The one limit is a key spelled with an escape, such as
+"patt\x65rn", which a line does not show: only deliberately dodging the test gets
+past it.
 
 The test then checks that golangci-lint is the version scripts/gates/go-tools.sh
 pins, and runs it, with this repository's own .golangci.yml, over a throwaway
@@ -99,11 +102,14 @@ def forbidden(config: str) -> list[str]:
     `pkg.` for a whole package. Raise ValueError on a pattern of any other shape."""
     out = []
     for line in config.splitlines():
-        if line.lstrip().startswith("#") or "pattern" not in line:
+        if line.lstrip().startswith("#") or "pattern" not in line.lower():
             continue
         entry = ENTRY.fullmatch(line)
         if entry is None:
-            raise ValueError(f"cannot read {line.strip()!r}: write it as - pattern: '<pattern>'")
+            raise ValueError(
+                f"cannot read {line.strip()!r}: a line that mentions pattern must be a forbid"
+                " entry written as - pattern: '<pattern>'"
+            )
         pat = entry[1]
         if one := ONE.fullmatch(pat):
             out.append(f"{one[1]}.{one[2]}")
@@ -137,6 +143,7 @@ class ForbidigoRuleTest(ProcessTestCase):
             "        - pattern: '^os\\.Getenv$'  # read",
             "        - msg: read\n          pattern: '^os\\.Getenv$'",
             "        - {pattern: '^os\\.Getenv$', msg: read}",
+            "        - Pattern: '^os\\.Getenv$'",
         ):
             valid = "        - pattern: '^os\\.Args$'\n"
             with self.subTest(spelling), self.assertRaisesRegex(ValueError, "cannot read"):
@@ -146,6 +153,13 @@ class ForbidigoRuleTest(ProcessTestCase):
         for pat in (r"^(os|syscall)\.Environ$", r"^os\.Get.*$", r"os\.Getenv", r"^os\.(Getenv)$"):
             with self.subTest(pat), self.assertRaisesRegex(ValueError, "is neither"):
                 forbidden(f"        - pattern: '{pat}'\n")
+
+    def test_the_config_passes_the_linters_own_schema_check(self) -> None:
+        repo = GateRepo(self.tempdir())
+        repo.copy("go-tools.sh", "tool-helper.sh")
+        self.assert_exit(repo.run_command(["bash", "scripts/gates/go-tools.sh", "check"]), 0)
+        verify = ["golangci-lint", "config", "verify", "--config", str(CONFIG)]
+        self.assert_exit(repo.run_command(verify), 0)
 
     def test_every_switch_read_in_a_sdk_test_is_reported_and_nothing_else(self) -> None:
         repo = GateRepo(self.tempdir())
