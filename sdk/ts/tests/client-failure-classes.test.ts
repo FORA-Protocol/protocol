@@ -11,9 +11,9 @@ import { describe, expect, it } from "vitest";
 import { fetchContent } from "../client/content.ts";
 import type { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
-import { agentSigner, callError, thrownCallError } from "./harness/client.ts";
+import { agentSigner, callError, deliveryAt, thrownCallError } from "./harness/client.ts";
 import { listenAnswering, listenLoopback } from "./harness/loopback.ts";
-import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
 
@@ -45,23 +45,13 @@ describe("the DELIVERY leg's own failures", () => {
 			// client's own deadline fires.
 			res.write(body.subarray(0, 1024));
 		});
-		const agent = await agentSigner();
 
 		// callError fails the test when the dialer's own error escapes a verb that promises
 		// ForaCallError and nothing else.
 		let failure: ForaCallError;
 		try {
 			failure = await callError(
-				withLoopback(
-					() =>
-						fetchContent(`${url}/x`, {
-							...agent,
-							dispatcher: new Agent(),
-							timeoutMs: 400,
-							maxBytes: 64 << 20,
-						}),
-					["ALLOW_INSECURE"],
-				),
+				deliveryAt(`${url}/x`, { dispatcher: new Agent(), timeoutMs: 400, maxBytes: 64 << 20 }, ["ALLOW_INSECURE"]),
 			);
 		} finally {
 			await stop();
@@ -82,22 +72,12 @@ describe("a redirect on the DELIVERY leg", () => {
 			location: "https://elsewhere.test/x",
 			"content-type": "application/json",
 		});
-		const agent = await agentSigner();
 
 		// An explicit dispatcher rather than SKIP_SSRF: the shared one is built once per
 		// process and caches whatever the flag said at first use, so setting it here would
 		// leave every later test in this file dialing unguarded. ALLOW_INSECURE is still
 		// needed — the scheme pre-flight above the dial reads it, not the dispatcher.
-		const failure = await callError(
-			withLoopback(
-				() =>
-					fetchContent(`${url}/x`, {
-						...agent,
-						dispatcher: new Agent(),
-					}),
-				["ALLOW_INSECURE"],
-			),
-		);
+		const failure = await callError(deliveryAt(`${url}/x`, { dispatcher: new Agent() }, ["ALLOW_INSECURE"]));
 		await stop();
 
 		expect(failure.kind).toBe("unreachable");

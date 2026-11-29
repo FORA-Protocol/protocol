@@ -14,11 +14,10 @@
 
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { fetchContent } from "../client/content.ts";
 import type { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
-import { type UnaryRequest, unaryCall } from "../client/transport.ts";
-import { agentSigner, callError } from "./harness/client.ts";
+import type { UnaryRequest } from "../client/transport.ts";
+import { callError, deliveryAt, discoverAt } from "./harness/client.ts";
 import { type Loopback, listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
@@ -60,18 +59,7 @@ describe("content coding", () => {
 	// headers this tier built, so the negotiation reaches the wire either way.
 	it("the client asks for identity rather than sending nothing", async () => {
 		const { url, negotiated, stop } = await serving(Buffer.from("{}"), {});
-		await withLoopback(() =>
-			unaryCall({
-				op: "discover",
-				target: {
-					baseURL: url,
-					service: "fora.v1.ExchangeService",
-					method: "DiscoverResources",
-				},
-				message: {},
-				send: createUnarySend({ guarded: true }),
-			}),
-		);
+		await discoverAt(url);
 		expect(negotiated()).toBe("identity");
 		await stop();
 	});
@@ -79,8 +67,7 @@ describe("content coding", () => {
 	// The delivery leg builds its own header set, so it is asserted separately.
 	it("the delivery leg asks for identity too", async () => {
 		const { url, negotiated, stop } = await serving(Buffer.from("body"), {});
-		const agent = await agentSigner();
-		await withLoopback(() => fetchContent(`${url}/x`, agent).catch(() => undefined));
+		await deliveryAt(`${url}/x`).catch(() => undefined);
 		expect(negotiated()).toBe("identity");
 		await stop();
 	});
@@ -102,8 +89,7 @@ describe("content coding", () => {
 	it("the delivery leg refuses one too", async () => {
 		const bomb = gzipSync(Buffer.alloc(64 * 1024 * 1024, 0x41));
 		const { url, stop } = await serving(bomb, { "content-encoding": "gzip" });
-		const agent = await agentSigner();
-		expectCodingRefused(await callError(withLoopback(() => fetchContent(`${url}/x`, agent))));
+		expectCodingRefused(await callError(deliveryAt(`${url}/x`)));
 		await stop();
 	});
 

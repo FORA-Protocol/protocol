@@ -8,12 +8,11 @@
 // beside it, and the discovery hint a caller parses from the two.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/refusal-header-vectors.json";
-import { fetchContent } from "../client/content.ts";
 import type { ForaCallError } from "../client/errors.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
-import { agentSigner, callError, discoverAt } from "./harness/client.ts";
+import { callError, deliveryAt, discoverAt } from "./harness/client.ts";
 import { listenAnswering } from "./harness/loopback.ts";
-import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
 
@@ -40,8 +39,7 @@ async function failure(row: Row): Promise<ForaCallError> {
 	const { url, stop } = await listenAnswering(row.status, row.body, { "content-type": row.content_type, ...lines });
 	try {
 		if (row.leg === "rpc") return await callError(discoverAt(url, { strict: row.strict }));
-		const agent = await agentSigner();
-		return await callError(withLoopback(() => fetchContent(`${url}/doc`, agent)));
+		return await callError(deliveryAt(`${url}/doc`));
 	} finally {
 		await stop();
 	}

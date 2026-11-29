@@ -4,10 +4,11 @@ import { type ClientOptions, ForaCallError, type UnaryRequest, type UnarySend } 
 import { createVerifier, type VerifiedOffer } from "@fora-protocol/sdk-l1/core";
 import { signOffer } from "@fora-protocol/sdk-l1/offer-sign";
 import { expect } from "vitest";
+import { type Content, type ContentFetchOptions, fetchContent } from "../../client/content.ts";
 import { createUnarySend } from "../../client/send.ts";
 import { type UnaryCallOptions, unaryCall } from "../../client/transport.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
-import { withLoopback } from "./ssrf-env.ts";
+import { type SsrfFlag, withLoopback } from "./ssrf-env.ts";
 
 /** What `p` rejects with, or undefined when it resolves. */
 export function rejection(p: Promise<unknown>): Promise<unknown> {
@@ -83,6 +84,17 @@ export function discoverAt(base: string, opts: Pick<UnaryCallOptions, "signer" |
 			...opts,
 		}),
 	);
+}
+
+/** A delivery fetch of `url` as a fresh agentSigner, run under withLoopback with `flags`, both
+ * by default; `opts` adds a dispatcher, a timeout or a byte cap. */
+export async function deliveryAt(
+	url: string,
+	opts: Pick<ContentFetchOptions, "dispatcher" | "timeoutMs" | "maxBytes"> = {},
+	flags?: readonly SsrfFlag[],
+): Promise<Content> {
+	const agent = await agentSigner();
+	return withLoopback(() => fetchContent(url, { ...agent, ...opts }), flags);
 }
 
 /** The JSON body a client sent. */

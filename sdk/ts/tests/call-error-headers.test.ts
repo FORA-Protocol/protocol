@@ -11,16 +11,15 @@
 // site that builds the failure. Mirrors sdk/python/tests/test_call_error_headers.py.
 import { describe, expect, it } from "vitest";
 
-import { fetchContent } from "../client/content.ts";
 import { ForaCallError } from "../client/errors.ts";
 import { answerHeaders, decodeResponse, type UnaryResponse } from "../client/transport.ts";
 import { acceptSignature } from "../core/wba.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
-import { agentSigner, callError, discoverAt, thrownCallError } from "./harness/client.ts";
+import { callError, deliveryAt, discoverAt, thrownCallError } from "./harness/client.ts";
 import { listenAnswering } from "./harness/loopback.ts";
-import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
 
@@ -191,11 +190,6 @@ describe("the RPC leg, over a socket", () => {
 });
 
 describe("the delivery fetch, over a socket", () => {
-	async function fetchFrom(base: string): Promise<ForaCallError> {
-		const agent = await agentSigner();
-		return callError(withLoopback(() => fetchContent(`${base}/doc`, agent)));
-	}
-
 	it("a refused proof is asked for again", async () => {
 		const { url, stop } = await listenAnswering(
 			401,
@@ -205,7 +199,7 @@ describe("the delivery fetch, over a socket", () => {
 				[AcceptSignatureHeader]: POP_ACCEPT_SIGNATURE,
 			},
 		);
-		const err = await fetchFrom(url);
+		const err = await callError(deliveryAt(`${url}/doc`));
 		await stop();
 		expect(err.status).toBe(401);
 		expect(err.headers.get(AcceptSignatureHeader)).toBe(POP_ACCEPT_SIGNATURE);
@@ -219,7 +213,7 @@ describe("the delivery fetch, over a socket", () => {
 			[ContentRulesHeader]: rules,
 			[ExchangeHeader]: "exchange.test",
 		});
-		const err = await fetchFrom(url);
+		const err = await callError(deliveryAt(`${url}/doc`));
 		await stop();
 		const hint = parseDiscoveryHint(err.status ?? 0, err.headers);
 		expect([hint.contentRules, hint.contentRulesState]).toEqual([rules, "valid"]);
@@ -231,7 +225,7 @@ describe("the delivery fetch, over a socket", () => {
 			location: `https://elsewhere.test/doc?token=${PROBE}`,
 			"x-probe": PROBE,
 		});
-		const err = await fetchFrom(url);
+		const err = await callError(deliveryAt(`${url}/doc`));
 		await stop();
 		expect(err.kind).toBe("unreachable");
 		expect([...err.headers]).toEqual([]);
