@@ -51,7 +51,7 @@ class ScannerTestCase(RepoTestCase):
         """
         rows = []
         for path, at, rule, size, message in self.scanned():
-            self.assertEqual((size, message), ("-", self.message))
+            self.assertEqual((size, message), (field(None), self.message))
             text = lines((self.repo.root / path).read_text())[int(at) - 1]
             rows.append((path, rule, text.strip()))
         return rows
