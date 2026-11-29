@@ -1,15 +1,17 @@
 """Tests for the forbidigo rule in .golangci.yml: no Go SDK test reads a switch.
 
-The rule's planted module and the findings forbidigo must report on it are one fixture,
-sdk/go/internal/vectorio/testdata/forbidigo-plants.json. A Go test beside it,
-forbidigo_rule_test.go, reads .golangci.yml with a YAML library and requires a forbid
-entry for every planted read and a planted read for every entry, working out what each
-finding reads from the planted source. These tests check that golangci-lint is the
-version scripts/gates/go-tools.sh pins, that golangci-lint config verify, the tool's
-own schema check, accepts .golangci.yml and
-refuses a key in another letter case, and that the pinned golangci-lint, run with this
-repository's .golangci.yml over the planted module, reports exactly the fixture's
-findings, reading its JSON report the way the go-lint gate does.
+The rule's entries hold only a pattern, so forbidigo names the pattern that matched in
+every report. The planted module, the findings forbidigo must report on it and the
+negatives, reads in files the rule does not apply to, are one fixture,
+sdk/go/internal/vectorio/testdata/forbidigo-plants.json. These tests check that
+golangci-lint is the version scripts/gates/go-tools.sh pins, and that
+golangci-lint config verify, the tool's own schema check, accepts .golangci.yml and
+refuses a key in another letter case. They run the pinned golangci-lint with this
+repository's .golangci.yml over the planted module, reading its JSON report the way the
+go-lint gate does, and require exactly the fixture's findings, each with its pattern;
+then over the negatives copied to paths the rule applies to, and require each of them.
+A Go test beside the fixture, forbidigo_rule_test.go, requires the patterns the
+findings name to be exactly the forbid entries.
 
 Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 """
@@ -29,8 +31,13 @@ CONFIG = REPO_ROOT / ".golangci.yml"
 PLANTS = json.loads(
     (REPO_ROOT / "sdk/go/internal/vectorio/testdata/forbidigo-plants.json").read_text()
 )
-IDENTIFIER = re.compile(r"use of `([^`]+)` forbidden")
+REPORT = re.compile(r"use of `([^`]+)` forbidden by pattern `([^`]+)`")
 VERIFY = ["golangci-lint", "config", "verify", "--config"]
+
+
+def expected(reads: list[dict[str, object]], path: str = "path") -> list[tuple[object, ...]]:
+    """Return the fixture's reads as sorted (path, line, reported, pattern) tuples."""
+    return sorted((r[path], r["line"], r["reported"], r["pattern"]) for r in reads)
 
 
 class ForbidigoRuleTest(ProcessTestCase):
@@ -41,20 +48,13 @@ class ForbidigoRuleTest(ProcessTestCase):
         self.assert_exit(repo.run_command(["bash", "scripts/gates/go-tools.sh", "check"]), 0)
         return repo
 
-    def test_config_verify_accepts_the_config_and_refuses_a_capitalized_key(self) -> None:
-        repo = self.pinned_repo()
-        self.assert_exit(repo.run_command([*VERIFY, str(CONFIG)]), 0)
-        bad = replace_once(
-            CONFIG.read_text(), "- pattern: '^os\\.Args$'", "- Pattern: '^os\\.Args$'"
-        )
-        repo.write("bad.golangci.yml", bad, stage=False)
-        proc = repo.run_command([*VERIFY, "bad.golangci.yml"])
-        self.assert_exit(proc, 3, "additional properties 'Pattern' not allowed")
-
-    def test_every_planted_switch_read_is_reported_and_nothing_else(self) -> None:
+    def lint(self, files: dict[str, str]) -> list[tuple[object, ...]]:
+        """Run the pinned golangci-lint with this repository's .golangci.yml over `files`,
+        and return what forbidigo reports as sorted (path, line, read, pattern) tuples:
+        counted lists, not sets, so a duplicated fixture read fails a comparison."""
         repo = self.pinned_repo()
         shutil.copy(CONFIG, repo.root / ".golangci.yml")
-        for path, src in PLANTS["files"].items():
+        for path, src in files.items():
             repo.write(path, src, stage=False)
         # golangci-lint caches results by package path and content, with the absolute
         # paths of the run that filled the cache; a fresh cache keeps them this run's.
@@ -72,13 +72,29 @@ class ForbidigoRuleTest(ProcessTestCase):
             env={"GOLANGCI_LINT_CACHE": str(cache)},
         )
         self.assert_exit(proc, 1)
-        # Counted lists, not sets: a duplicated fixture finding fails the comparison.
-        got = sorted(
-            (r.path, r.line or 0, m.group(1) if (m := IDENTIFIER.search(r.message)) else r.message)
-            for r in parse_golangci_json(proc.stdout)
+        out = []
+        for r in parse_golangci_json(proc.stdout):
+            m = REPORT.search(r.message)
+            out.append((r.path, r.line, *(m.groups() if m else (r.message, ""))))
+        return sorted(out)
+
+    def test_config_verify_accepts_the_config_and_refuses_a_capitalized_key(self) -> None:
+        repo = self.pinned_repo()
+        self.assert_exit(repo.run_command([*VERIFY, str(CONFIG)]), 0)
+        bad = replace_once(
+            CONFIG.read_text(), "- pattern: '^os\\.Args$'", "- Pattern: '^os\\.Args$'"
         )
-        want = sorted((f["path"], f["line"], f["reported"]) for f in PLANTS["findings"])
-        self.assertEqual(got, want, proc.stdout + proc.stderr)
+        repo.write("bad.golangci.yml", bad, stage=False)
+        proc = repo.run_command([*VERIFY, "bad.golangci.yml"])
+        self.assert_exit(proc, 3, "additional properties 'Pattern' not allowed")
+
+    def test_every_planted_read_is_reported_with_its_pattern_and_nothing_else(self) -> None:
+        self.assertEqual(self.lint(PLANTS["files"]), expected(PLANTS["findings"]))
+
+    def test_every_negative_is_reported_once_it_sits_where_the_rule_applies(self) -> None:
+        files = {"go.mod": PLANTS["files"]["go.mod"]}
+        files |= {n["in_scope"]: PLANTS["files"][n["path"]] for n in PLANTS["negatives"]}
+        self.assertEqual(self.lint(files), expected(PLANTS["negatives"], path="in_scope"))
 
 
 if __name__ == "__main__":

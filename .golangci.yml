@@ -90,29 +90,24 @@ linters:
   settings:
     forbidigo:
       analyze-types: true
-      # One entry per identifier, with only a pattern and a msg, the pattern
-      # ^pkg\.Name$ or, for a whole package, ^pkg\..+$:
-      # sdk/go/internal/vectorio/forbidigo_rule_test.go reads them and requires a
-      # planted read of each (testdata/forbidigo-plants.json there).
+      # A test read of any of these could choose between comparing and writing
+      # (ADR-002 rule 7), so none may appear in the files the exclusion rule below
+      # scopes the linter to. One entry per identifier, holding only its pattern,
+      # ^pkg\.Name$ or, for a whole package, ^pkg\..+$; with no msg, forbidigo
+      # names the pattern that matched in every report.
+      # sdk/go/internal/vectorio/forbidigo_rule_test.go and
+      # scripts/gates/test_forbidigo_rule.py hold every entry to a planted read the
+      # pinned golangci-lint reports (testdata/forbidigo-plants.json there).
       forbid:
         - pattern: '^os\.Getenv$'
-          msg: &test-switch "test-switch: nothing a test reads may choose between comparing and writing"
         - pattern: '^os\.LookupEnv$'
-          msg: *test-switch
         - pattern: '^os\.Environ$'
-          msg: *test-switch
         - pattern: '^os\.ExpandEnv$'
-          msg: *test-switch
         - pattern: '^os\.Args$'
-          msg: *test-switch
         - pattern: '^syscall\.Getenv$'
-          msg: *test-switch
         - pattern: '^flag\..+$'
-          msg: *test-switch
         - pattern: '^testing\.Short$'
-          msg: *test-switch
         - pattern: '^testing\.Verbose$'
-          msg: *test-switch
     cyclop:
       max-complexity: 10
     funlen:

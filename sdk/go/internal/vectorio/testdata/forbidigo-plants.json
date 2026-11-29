@@ -1,5 +1,5 @@
 {
-  "note": "The module scripts/gates/test_forbidigo_rule.py lints with this repository's .golangci.yml, and every finding forbidigo must report on it, named the way forbidigo reports it. sdk/go/internal/vectorio/forbidigo_rule_test.go works out what each finding reads from the planted source at its line, and requires one forbid entry for each read and a read for each forbid entry. A read in a file with no finding is one the rule must not report.",
+  "note": "The module scripts/gates/test_forbidigo_rule.py lints with this repository's .golangci.yml. findings are what forbidigo must report on it, each with the forbid pattern it names as the one that matched. negatives are reads in files the rule does not apply to: at their path the linter must report nothing, and copied to their in_scope path it must report each. sdk/go/internal/vectorio/forbidigo_rule_test.go requires the patterns the findings name to be exactly the forbid entries of .golangci.yml.",
   "files": {
     "go.mod": "module example.test/m\n\ngo 1.26\n",
     "sdk/go/p/gen_p_vectors_test.go": "package p\n\nimport (\n\t\"flag\"\n\t\"os\"\n\txos \"os\"\n\t\"syscall\"\n\t\"testing\"\n)\n\nvar update = flag.Bool(\"update\", false, \"\")\n\nfunc TestGenerateP(t *testing.T) {\n\t_ = os.Getenv(\"A\")\n\t_, _ = xos.LookupEnv(\"B\")\n\tenviron := os.Environ\n\t_ = os.ExpandEnv(\"$C\")\n\t_, _ = syscall.Getenv(\"D\")\n\t_ = flag.CommandLine\n\t_ = len(os.Args)\n\t_ = testing.Short()\n\t_ = testing.Verbose() || *update\n\t_ = environ()\n}\n",
@@ -12,62 +12,90 @@
     {
       "path": "sdk/go/internal/vectorio/vectorio.go",
       "line": 5,
-      "reported": "os.Getenv"
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
     },
     {
       "path": "sdk/go/p/gen_p_vectors_test.go",
       "line": 11,
-      "reported": "flag.Bool"
+      "reported": "flag.Bool",
+      "pattern": "^flag\\..+$"
     },
     {
       "path": "sdk/go/p/gen_p_vectors_test.go",
       "line": 14,
-      "reported": "os.Getenv"
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
     },
     {
       "path": "sdk/go/p/gen_p_vectors_test.go",
       "line": 15,
-      "reported": "xos.LookupEnv"
+      "reported": "xos.LookupEnv",
+      "pattern": "^os\\.LookupEnv$"
     },
     {
       "path": "sdk/go/p/gen_p_vectors_test.go",
       "line": 16,
-      "reported": "os.Environ"
+      "reported": "os.Environ",
+      "pattern": "^os\\.Environ$"
     },
     {
       "path": "sdk/go/p/gen_p_vectors_test.go",
       "line": 17,
-      "reported": "os.ExpandEnv"
+      "reported": "os.ExpandEnv",
+      "pattern": "^os\\.ExpandEnv$"
     },
     {
       "path": "sdk/go/p/gen_p_vectors_test.go",
       "line": 18,
-      "reported": "syscall.Getenv"
+      "reported": "syscall.Getenv",
+      "pattern": "^syscall\\.Getenv$"
     },
     {
       "path": "sdk/go/p/gen_p_vectors_test.go",
       "line": 19,
-      "reported": "flag.CommandLine"
+      "reported": "flag.CommandLine",
+      "pattern": "^flag\\..+$"
     },
     {
       "path": "sdk/go/p/gen_p_vectors_test.go",
       "line": 20,
-      "reported": "os.Args"
+      "reported": "os.Args",
+      "pattern": "^os\\.Args$"
     },
     {
       "path": "sdk/go/p/gen_p_vectors_test.go",
       "line": 21,
-      "reported": "testing.Short"
+      "reported": "testing.Short",
+      "pattern": "^testing\\.Short$"
     },
     {
       "path": "sdk/go/p/gen_p_vectors_test.go",
       "line": 22,
-      "reported": "testing.Verbose"
+      "reported": "testing.Verbose",
+      "pattern": "^testing\\.Verbose$"
     },
     {
       "path": "sdk/go/p/helper_test.go",
       "line": 5,
-      "reported": "os.Getenv"
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
+    }
+  ],
+  "negatives": [
+    {
+      "path": "sdk/go/p/p.go",
+      "in_scope": "sdk/go/negative/p/p_test.go",
+      "line": 5,
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
+    },
+    {
+      "path": "conformance/c_test.go",
+      "in_scope": "sdk/go/negative/conformance/c_test.go",
+      "line": 5,
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
     }
   ]
 }
