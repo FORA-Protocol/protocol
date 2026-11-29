@@ -237,10 +237,13 @@ class GateRepo:
             env={**GIT_ENV, **(env or {})},
         )
 
-    def script(self, name: str, *args: str) -> subprocess.CompletedProcess[str]:
-        """Run the copy of the Python script scripts/gates/`name` from the root."""
+    def script(
+        self, name: str, *args: str, env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        """Run the copy of the Python script scripts/gates/`name` from the root, with `env`
+        added."""
         return self.run_command(
-            [sys.executable, str(self.root / "scripts" / "gates" / name), *args]
+            [sys.executable, str(self.root / "scripts" / "gates" / name), *args], env
         )
 
 
@@ -251,10 +254,12 @@ class RatchetRepo(GateRepo):
         super().__init__(root)
         self.baseline = root / BASELINE
 
-    def plant(self) -> None:
-        """Copy in the planted sources the recorded tool samples point at."""
-        for source in PLANTED.rglob("*.txt"):
-            target = self.root / source.relative_to(PLANTED).with_suffix("")
+    def plant(self, root: Path = PLANTED, pattern: str = "**/*.txt") -> None:
+        """Copy in the planted sources under `root` that match `pattern`, each at its path
+        under `root` without the .txt: by default, those the recorded tool samples
+        point at."""
+        for source in root.glob(pattern):
+            target = self.root / source.relative_to(root).with_suffix("")
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(source, target)
 
@@ -299,18 +304,21 @@ class RatchetRepo(GateRepo):
             f"import sys; sys.stdout.write({out!r}); sys.stderr.write({err!r}); "
             f"sys.exit({tool_exit})"
         )
+        return self.ratchet(command, fmt, *extra, tool=[sys.executable, "-c", code])
+
+    def ratchet(
+        self,
+        command: str,
+        fmt: str,
+        *extra: str,
+        tool: list[str],
+        env: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        """Run ratchet `command` with format `fmt`, the baseline, the arguments `extra`
+        and the tool command `tool`. An empty `command` leaves it out."""
+        options = ["--format", fmt, "--baseline", str(self.baseline), *extra]
         return self.script(
-            "ratchet.py",
-            *([command] if command else []),
-            "--format",
-            fmt,
-            "--baseline",
-            str(self.baseline),
-            *extra,
-            "--",
-            sys.executable,
-            "-c",
-            code,
+            "ratchet.py", *([command] if command else []), *options, "--", *tool, env=env
         )
 
     def gate(self, name: str, *args: str) -> subprocess.CompletedProcess[str]:
@@ -341,13 +349,17 @@ class RatchetRepo(GateRepo):
 
 
 class RepoTestCase(unittest.TestCase):
-    """A test case with a fresh throwaway repository, with the planted sources, in `self.repo`."""
+    """A test case with a fresh throwaway repository in `self.repo`, with the planted
+    sources unless `planted` is False."""
+
+    planted = True
 
     def setUp(self) -> None:
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         self.repo = RatchetRepo(Path(tmp))
-        self.repo.plant()
+        if self.planted:
+            self.repo.plant()
 
     def record(self, fmt: str, out: str, tool_exit: int = 1) -> None:
         """Record a baseline from a tool that prints `out`, and assert that it worked."""

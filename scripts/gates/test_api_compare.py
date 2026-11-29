@@ -1,11 +1,8 @@
 """Tests that run each SDK's API gate with its real tool against a planted release.
 
 Each test builds a throwaway repository, commits a release and tags it, changes the
-tree after it, and runs the comparison the way the gate does. Go runs through
-gate-api-go.sh, which builds goapi with this module's pinned libraries. Python and
-TypeScript run their gate's command through ratchet.py, with the gate's format:
-their gate scripts first check the toolchain against the SDK's lockfiles, which the
-throwaway repository does not hold, so this checkout's installed tools are linked in.
+tree after it, and runs the gate: the Go and TypeScript gate scripts, and for
+Python the format and the command its gate script passes (api_harness.py says why).
 
 Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 """
@@ -15,7 +12,7 @@ from __future__ import annotations
 import sys
 import unittest
 
-from api_harness import GoTestCase, LinkedToolsTestCase, TsTestCase
+from api_harness import GoTestCase, PythonTestCase, TsTestCase
 
 CORE = "package core\n\n// Kept stays.\nfunc Kept() int { return 1 }\n"
 REMOVED = "\n// Removed is removed after the release.\nfunc Removed() int { return 2 }\n"
@@ -47,7 +44,7 @@ class GoGateTest(GoTestCase):
         self.plant("old", "go")
         self.tag()
         self.plant("new", "go")
-        self.gate()
+        self.go_gate()
         self.assert_reported(
             f"{CORE_PKG} PlantedConstToVar: changed from const to var",
             f"{CORE_PKG} PlantedRemoved: removed",
@@ -62,7 +59,7 @@ class GoGateTest(GoTestCase):
         self.repo.write("sdk/go/core/core.go", CORE)
         self.tag()
         self.repo.write("sdk/go/core/core.go", CORE + ADDED)
-        self.assert_passes(self.gate())
+        self.assert_passes(self.go_gate())
 
     def test_a_removed_package_fails(self) -> None:
         self.repo.write("sdk/go/core/core.go", CORE)
@@ -71,7 +68,7 @@ class GoGateTest(GoTestCase):
         )
         self.tag()
         self.repo.git("rm", "-q", "sdk/go/extra/extra.go")
-        self.gate()
+        self.go_gate()
         self.assert_reported("sdk/go/extra: [incompatible] sdk/go/extra: package removed")
 
     def test_internal_main_and_generated_packages_are_not_compared(self) -> None:
@@ -89,13 +86,13 @@ class GoGateTest(GoTestCase):
         self.repo.write("sdk/go/internal/inner/inner.go", "package inner\n")
         self.repo.write("cmd/tool/main.go", "package main\n\nfunc main() {}\n")
         self.repo.write(service, SERVICE.format(methods="\tOne()\n\tTwo()\n"))
-        self.assert_passes(self.gate())
+        self.assert_passes(self.go_gate())
 
     def test_a_package_that_does_not_build_is_refused(self) -> None:
         self.repo.write("sdk/go/core/core.go", CORE)
         self.tag()
         self.repo.write("sdk/go/core/core.go", CORE + "\nfunc Broken() int { return undefined }\n")
-        self.assert_fails(self.gate(), "failed with exit code 3")
+        self.assert_fails(self.go_gate(), "failed with exit code 3")
         self.assertIn("sdk/go/core/core.go:6:28: undefined: undefined", self.proc.stderr)
 
     def test_the_newest_final_release_merged_into_head_is_compared(self) -> None:
@@ -107,7 +104,7 @@ class GoGateTest(GoTestCase):
         self.repo.write("sdk/go/core/core.go", CORE + LATER + ADDED)
         self.tag("v1.4.0-rc.1")
         self.repo.write("sdk/go/core/core.go", CORE + ADDED)
-        self.gate()
+        self.go_gate()
         self.assert_reported(f"{CORE_PKG} Later: removed")
         self.assertIn("against v1.3.0", self.proc.stderr)
 
@@ -117,7 +114,7 @@ class GoGateTest(GoTestCase):
         self.repo.write("sdk/go/core/core.go", CORE)
         self.manifests("1.3.0")
         self.tag("v1.3.0")
-        self.gate(commit=False)
+        self.go_gate(commit=False)
         self.assert_reported(f"{CORE_PKG} Removed: removed")
         self.assertIn("against v1.2.1", self.proc.stderr)
 
@@ -130,13 +127,13 @@ class GoGateTest(GoTestCase):
         self.repo.write(
             "gen/go/fora/v1/fora_version.pb.go", GENERATED_VERSIONS.format(p="1.3", m="1.1")
         )
-        self.assert_passes(self.gate())
+        self.assert_passes(self.go_gate())
         for name in ("ProtocolVersion", "WellKnownManifestVersion"):
             self.assertIn(f"sdk/go/helpers.{name} is a version constant", self.proc.stderr)
         self.repo.write(
             "gen/go/fora/v1/fora_version.pb.go", GENERATED_VERSIONS.format(p="2.0", m="1.1")
         )
-        self.gate()
+        self.go_gate()
         self.assert_reported(
             "sdk/go/helpers: [incompatible] sdk/go/helpers: ProtocolVersion: value changed from "
             '"1.2" to "2.0"'
@@ -148,14 +145,14 @@ class GoGateTest(GoTestCase):
         self.repo.write("sdk/go/core/core.go", CORE)
         self.manifests(go="2.0.0")
         self.move_module("/v2")
-        self.assert_passes(self.gate())
+        self.assert_passes(self.go_gate())
         self.assertIn("package.json is at 2.0.0, a major release after v1.2.1", self.proc.stderr)
 
     def test_a_major_release_on_the_old_module_path_fails(self) -> None:
         self.repo.write("sdk/go/core/core.go", CORE)
         self.tag()
         self.manifests(go="2.0.0")
-        self.gate()
+        self.go_gate()
         self.assert_reported(
             'go.mod: [module-path] go.mod: version "v2.0.0" invalid: should be v0 or v1, not v2'
         )
@@ -165,19 +162,15 @@ class GoGateTest(GoTestCase):
         self.repo.commit("no release yet")
         for tag in ("1.2.1", "v1.3.0-rc.1", "docs-1"):
             self.repo.git("tag", tag)
-        self.assert_fails(self.gate(), "no release tag (vX.Y.Z) is merged into HEAD")
+        self.assert_fails(self.go_gate(), "no release tag (vX.Y.Z) is merged into HEAD")
 
 
-class PythonGateTest(LinkedToolsTestCase):
-    def setUp(self) -> None:
-        super().setUp()
-        self.repo.write("sdk/python/fora_sdk/__init__.py", "")
-
+class PythonGateTest(PythonTestCase):
     def test_a_removal_a_rename_and_a_changed_signature_fail_and_an_alias_passes(self) -> None:
         self.plant("old", "python")
         self.tag()
         self.plant("new", "python")
-        self.ratchet("griffe", "python", self.venv_path())
+        self.python_gate()
         planted = "sdk/python/fora_sdk/zz_api_planted.py: [incompatible]"
         self.assert_reported(
             f"{planted} PlantedClass.dropped: Public object was removed",
@@ -190,7 +183,7 @@ class PythonGateTest(LinkedToolsTestCase):
         self.repo.write("sdk/python/fora_sdk/typed.py", "def f(a: int) -> int:\n    return a\n")
         self.tag()
         self.repo.write("sdk/python/fora_sdk/typed.py", "def f(a: str) -> str:\n    return a\n")
-        self.ratchet("griffe", "python", self.venv_path())
+        self.python_gate()
         self.assert_passes(self.proc)
 
     def test_without_git_the_comparison_is_refused(self) -> None:
@@ -204,12 +197,32 @@ class PythonGateTest(LinkedToolsTestCase):
         self.plant("old", "python")
         self.tag()
         self.plant("new", "python")
-        self.manifests("2.0.0")
-        self.ratchet("griffe", "python", self.venv_path())
+        self.manifests(python="2.0.0")
+        self.python_gate()
         self.assert_passes(self.proc)
         self.assertIn("sdk/python/pyproject.toml is at 2.0.0, a major release", self.proc.stderr)
 
+    def test_the_newest_final_release_merged_into_head_is_compared(self) -> None:
+        self.repo.write("sdk/python/fora_sdk/core.py", PY_CORE)
+        self.tag("v1.2.1")
+        self.repo.write("sdk/python/fora_sdk/core.py", PY_CORE + PY_LATER)
+        self.tag("v1.3.0")
+        self.repo.git("tag", "docs-1")
+        self.repo.write("sdk/python/fora_sdk/core.py", PY_CORE)
+        self.repo.commit("the prerelease")
+        # The newest tag by date, which griffe would pick if the gate named no release.
+        later = {"GIT_COMMITTER_DATE": "2030-01-01T00:00:00Z"}
+        rc = ["git", "tag", "-a", "-m", "rc", "v1.4.0-rc.1"]
+        self.assertEqual(self.repo.run_command(rc, later).returncode, 0)
+        self.python_gate()
+        self.assert_reported(
+            "sdk/python/fora_sdk/core.py: [incompatible] later: Public object was removed"
+        )
+        self.assertIn("against v1.3.0", self.proc.stderr)
 
+
+PY_CORE = "def kept() -> int:\n    return 1\n"
+PY_LATER = "\n\ndef later() -> int:\n    return 2\n"
 HASHURL = "sdk/ts/api/hashurl.api.md: [removed]"
 WIRE = 'export const ProtocolVersion = "{v}";\n'
 LATER_TS = "\n/** Added by the second release. */\nexport const Later = 1;\n"
@@ -242,18 +255,27 @@ class TsGateTest(TsTestCase):
         self.tag()
         self.plant("new", "ts")
         self.update()
-        self.ratchet("api-extractor", "ts")
+        self.ts_gate()
         self.assert_reported(*PLANTED_TS)
 
-    def test_a_committed_report_that_differs_from_the_code_fails(self) -> None:
+    def test_each_hand_written_entry_point_of_both_manifests_has_a_report(self) -> None:
+        reports = self.repo.root / "sdk/ts/api"
+        written = sorted(p.relative_to(reports).as_posix() for p in reports.rglob("*.api.md"))
+        expected = ["extra/kind.api.md", "hashurl.api.md", "wire.api.md", "wire/base.api.md"]
+        self.assertEqual(written, expected)
+
+    def test_a_committed_report_that_differs_from_the_code_or_is_missing_fails(self) -> None:
         self.tag()
-        self.repo.write(
-            "sdk/ts/src/hashurl.ts", "export function only(): number {\n\treturn 1;\n}\n"
-        )
-        self.ratchet("api-extractor", "ts")
-        self.assertIn(
-            "sdk/ts/api/hashurl.api.md: [console-api-report-not-copied] the committed API report",
-            self.proc.stdout,
+        hashurl = self.repo.root / "sdk/ts/src/hashurl.ts"
+        self.repo.write("sdk/ts/src/hashurl.ts", hashurl.read_text() + LATER_TS)
+        self.repo.git("rm", "-q", "sdk/ts/api/wire.api.md")
+        self.ts_gate()
+        stale = "[console-api-report-not-copied] the committed API report is missing or differs"
+        self.assert_reported(
+            f"sdk/ts/api/hashurl.api.md: {stale} from the code: run `python3 "
+            "scripts/gates/api_diff.py ts --update` and commit sdk/ts/api",
+            f"sdk/ts/api/wire.api.md: {stale} from the code: run `python3 "
+            "scripts/gates/api_diff.py ts --update` and commit sdk/ts/api",
         )
 
     def test_a_type_the_api_names_and_no_entry_point_exports_fails(self) -> None:
@@ -262,7 +284,7 @@ class TsGateTest(TsTestCase):
         self.repo.write("sdk/ts/src/hashurl.ts", hashurl.read_text() + SHARED)
         self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2") + HIDDEN)
         self.update()
-        self.ratchet("api-extractor", "ts")
+        self.ts_gate()
         why = "is named by this entry point's API, and no entry point exports it"
         self.assert_reported(
             *(
@@ -274,7 +296,7 @@ class TsGateTest(TsTestCase):
     def test_a_report_no_entry_point_has_fails(self) -> None:
         self.tag()
         self.repo.write("sdk/ts/api/gone.api.md", "## a report\n")
-        self.ratchet("api-extractor", "ts")
+        self.ts_gate()
         self.assert_reported(
             "sdk/ts/api/gone.api.md: [orphaned-report] no entry point has this report"
         )
@@ -287,9 +309,9 @@ class TsGateTest(TsTestCase):
         self.repo.git("checkout", "-q", "-b", "topic")
         self.plant("new", "ts")
         self.update()
-        self.ratchet("api-extractor", "ts")
+        self.ts_gate()
         self.assert_fails(self.proc, "v1.2.1 carries no API reports")
-        self.ratchet("api-extractor", "ts", None, "--base-ref", "main")
+        self.ts_gate("--base-ref", "main")
         self.assert_reported(*PLANTED_TS)
 
     def test_a_merged_side_history_does_not_choose_the_reports_compared_with(self) -> None:
@@ -306,7 +328,7 @@ class TsGateTest(TsTestCase):
         self.repo.commit("the reports, on main")
         self.repo.git("checkout", "-q", "-b", "topic")
         self.repo.git("merge", "-q", "-X", "theirs", "--no-edit", "side")
-        self.ratchet("api-extractor", "ts", None, "--base-ref", "main")
+        self.ts_gate("--base-ref", "main")
         self.assert_reported(*PLANTED_TS)
 
     def test_the_newest_release_carrying_reports_is_compared(self) -> None:
@@ -317,7 +339,7 @@ class TsGateTest(TsTestCase):
         self.repo.git("tag", "docs-1")
         self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2"))
         self.update()
-        self.ratchet("api-extractor", "ts")
+        self.ts_gate()
         self.assert_reported(
             "sdk/ts/api/wire.api.md: [removed] `export const Later = 1;` is no longer declared"
         )
@@ -330,7 +352,7 @@ class TsGateTest(TsTestCase):
         self.repo.commit("the change")
         blob = self.repo.git("rev-parse", "v1.2.1:sdk/ts/api/hashurl.api.md").strip()
         (self.repo.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
-        self.ratchet("api-extractor", "ts")
+        self.ts_gate()
         self.assert_fails(self.proc, "failed with exit code 3")
         refused = "api_diff: git show v1.2.1:sdk/ts/api/hashurl.api.md exited 128"
         self.assertIn(refused, self.proc.stderr)
@@ -345,7 +367,7 @@ class TsGateTest(TsTestCase):
             "sdk/ts/src/wire.ts", WIRE.format(v="1.2") + MOVED.format(a="", b="\tkeyid: string;\n")
         )
         self.update()
-        self.ratchet("api-extractor", "ts")
+        self.ts_gate()
         self.assert_reported(
             "sdk/ts/api/wire.api.md: [removed] `keyid: string;` is no longer declared in "
             "`export interface First {`"
@@ -355,11 +377,11 @@ class TsGateTest(TsTestCase):
         self.tag()
         self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.3"))
         self.update()
-        self.ratchet("api-extractor", "ts")
+        self.ts_gate()
         self.assert_passes(self.proc)
         self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="2.0"))
         self.update()
-        self.ratchet("api-extractor", "ts")
+        self.ts_gate()
         self.assert_reported(
             'sdk/ts/api/wire.api.md: [removed] `export const ProtocolVersion = "1.2";` is no '
             "longer declared"
@@ -369,25 +391,24 @@ class TsGateTest(TsTestCase):
         self.tag()
         self.plant("new", "ts")
         self.update()
-        self.manifests("2.0.0")
-        self.ratchet("api-extractor", "ts")
+        self.manifests(ts="2.0.0")
+        self.ts_gate()
         self.assert_passes(self.proc)
+        self.assertIn("sdk/ts/package.json is at 2.0.0, a major release", self.proc.stderr)
 
     def test_a_removal_beside_baselined_ones_still_fails(self) -> None:
         self.tag()
         self.plant("new", "ts")
         self.update()
+        self.repo.baseline.unlink()
         self.repo.commit("the change")
-        argv = ["python3", "scripts/gates/ratchet.py", "record", "--format", "api-extractor"]
-        argv += ["--baseline", str(self.repo.baseline), "--"]
-        recorded = self.repo.run_command([*argv, "python3", "scripts/gates/api_diff.py", "ts"])
-        self.assert_passes(recorded)
+        self.assert_passes(self.repo.gate("api-ts", "record"))
         planted = (self.repo.root / "sdk/ts/src/hashurl.ts").read_text()
         start = planted.index("/**\n * Kept for callers")
         end = planted.index("/** Added by the change. */")
         self.repo.write("sdk/ts/src/hashurl.ts", planted[:start] + planted[end:])
         self.update()
-        self.ratchet("api-extractor", "ts")
+        self.ts_gate()
         self.assert_reported(
             f"{HASHURL} `export function plantedDeprecated(a: number): number;` is no longer "
             "declared"

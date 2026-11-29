@@ -5,43 +5,48 @@ release manifest to tell a major release. An ApiTestCase's repository holds the
 manifests at the paths the release tooling uses, written here literally, and the
 release tag a test makes. Each test runs the real tool of its SDK.
 
-For Go, the repository is this module: its go.mod and go.sum and the goapi command
-are copied in, so the gate builds goapi with the pinned libraries, from the module
-cache that building it in the tree fills.
+The Go and TypeScript tests run their gate script. For Go, the repository is this
+module: its go.mod and go.sum and the goapi command are copied in, so the gate
+builds goapi with the pinned libraries, from the module cache that building it in
+the tree fills. For TypeScript, the npm lockfiles the gate's helper checks are
+copied in and this checkout's installed packages linked. The Python gate's helper
+checks the SDK's environment against sdk/python/uv.lock, which a repository whose
+manifest the test writes cannot match, so the Python tests run the format and the
+command the gate script passes, read from its words, through ratchet.py.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import shutil
-import tempfile
-from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ratchet_harness import GATES, RatchetRepo, RepoTestCase
-from toolfiles import declared
+from ratchet_harness import GATES, RepoTestCase
+from toolfiles import declared, words
 
 if TYPE_CHECKING:
     import subprocess
 
+ROOT = GATES.parent.parent
 TESTDATA_API = GATES / "testdata" / "api"
 # The Go API gate's command, which a GoTestCase's repository builds as the tree does.
 GOAPI = ("scripts/gates/goapi/main.go", "scripts/gates/goapi/packages.go")
+# The npm package directories node-tools.sh checks, each with its lockfile.
+NPM_DIRS = ("sdk/ts", "gen/ts", "scripts/sdk-types", "website", "scripts/gates")
 
 
 class ApiTestCase(RepoTestCase):
     """A RepoTestCase whose repository has the release manifests and the release tooling."""
 
+    # The other gates' samples are not this repository's API.
+    planted = False
+
     def setUp(self) -> None:
-        # No planted sources: the other gates' samples are not this repository's API.
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = RatchetRepo(Path(tmp) / "repo")
-        release = self.repo.root / "scripts" / "release"
-        release.mkdir(parents=True)
-        shutil.copy(GATES.parent / "release" / "version.py", release / "version.py")
-        self.manifests("1.2.1")
+        super().setUp()
+        self.repo.write(
+            "scripts/release/version.py", (ROOT / "scripts/release/version.py").read_text()
+        )
+        self.manifests()
 
     def manifests(self, version: str = "1.2.1", **sdks: str) -> None:
         """Write each SDK's release manifest at `version`, or at the version `sdks` names
@@ -61,22 +66,22 @@ class ApiTestCase(RepoTestCase):
 
     def plant(self, side: str, sdk: str) -> None:
         """Write the planted sources of `sdk` under testdata/api/`side` at their paths."""
-        for source in (TESTDATA_API / side / "sdk" / sdk).rglob("*.txt"):
-            rel = source.relative_to(TESTDATA_API / side).with_suffix("").as_posix()
-            self.repo.write(rel, source.read_text())
+        self.repo.plant(TESTDATA_API / side, f"sdk/{sdk}/**/*.txt")
 
-    def ratchet(self, fmt: str, sdk: str, env: dict[str, str] | None = None, *args: str) -> None:
-        """Commit the change, and run the API command of `sdk` through ratchet.py, as its gate does.
+    def use_gate(self, name: str) -> None:
+        """Copy in gate-`name`.sh and write its baseline, empty, so both are in the
+        repository's first commit, where a --base-ref run reads them."""
+        self.repo.copy(f"gate-{name}.sh")
+        (baseline,) = declared((GATES / f"gate-{name}.sh").read_text()).baselines
+        self.repo.baseline = self.repo.root / baseline
+        self.repo.write_entries([])
 
-        The baseline is empty unless the test wrote one.
-        """
-        self.repo.commit("the change")
-        if not self.repo.baseline.exists():
-            self.repo.write_entries([])
-        argv = ["python3", "scripts/gates/ratchet.py", "check", "--format", fmt]
-        argv += ["--baseline", str(self.repo.baseline), "--"]
-        argv += ["python3", "scripts/gates/api_diff.py", sdk, *args]
-        self.proc = self.repo.run_command(argv, env)
+    def gate(self, name: str, *args: str, commit: bool = True) -> subprocess.CompletedProcess[str]:
+        """Commit the change unless `commit` is False, and run gate-`name`.sh with `args`."""
+        if commit:
+            self.repo.commit("the change")
+        self.proc = self.repo.gate(name, *args)
+        return self.proc
 
     def reported(self) -> list[str]:
         """Return the finding lines the last run printed, without their leading spaces."""
@@ -91,76 +96,118 @@ class ApiTestCase(RepoTestCase):
 class GoTestCase(ApiTestCase):
     """An ApiTestCase with this module's go.mod and goapi, run through gate-api-go.sh.
 
-    The repository is a copy of this module's go.mod, go.sum and the goapi command,
-    so the gate builds the command with the pinned libraries from the module cache,
-    as it does in the tree, and the planted packages are packages of this module.
+    The planted packages are packages of this module.
     """
 
     def setUp(self) -> None:
         super().setUp()
-        self.repo.copy("gate-api-go.sh", "go-tools.sh", "tool-helper.sh")
-        (baseline,) = declared((GATES / "gate-api-go.sh").read_text()).baselines
-        self.repo.baseline = self.repo.root / baseline
-        self.repo.write_entries([])
-        root = GATES.parent.parent
+        self.use_gate("api-go")
+        self.repo.copy("go-tools.sh", "tool-helper.sh")
         for name in ("go.mod", "go.sum", *GOAPI):
-            self.repo.write(name, (root / name).read_text())
+            self.repo.write(name, (ROOT / name).read_text())
 
     def move_module(self, suffix: str) -> None:
         """Append `suffix` to the module path, with the go command's own edit."""
         module = json.loads(self.repo.run_command(["go", "mod", "edit", "-json"]).stdout)
         moved = module["Module"]["Path"] + suffix
-        self.assertEqual(
-            self.repo.run_command(["go", "mod", "edit", "-module", moved]).returncode, 0
-        )
+        edited = self.repo.run_command(["go", "mod", "edit", "-module", moved])
+        self.assertEqual(edited.returncode, 0, edited.stderr)
 
-    def gate(self, *, commit: bool = True) -> subprocess.CompletedProcess[str]:
+    def go_gate(self, *, commit: bool = True) -> subprocess.CompletedProcess[str]:
         """Commit the change unless `commit` is False, and run gate-api-go.sh."""
-        if commit:
-            self.repo.commit("the change")
-        self.proc = self.repo.gate("api-go")
-        return self.proc
+        return self.gate("api-go", commit=commit)
 
 
 class LinkedToolsTestCase(ApiTestCase):
-    """An ApiTestCase with this checkout's installed Python and npm tools linked in."""
+    """An ApiTestCase with this checkout's installed Python environment and npm packages
+    linked in."""
 
-    LINKED = ("sdk/python/.venv", "sdk/ts/node_modules", "scripts/gates/node_modules")
+    LINKED = ("sdk/python/.venv", *(f"{d}/node_modules" for d in NPM_DIRS))
 
     def setUp(self) -> None:
         super().setUp()
         for linked in self.LINKED:
             target = self.repo.root / linked
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.symlink_to(GATES.parent.parent / linked)
+            target.symlink_to(ROOT / linked)
         ignored = "__pycache__/\n" + "".join(f"/{p}\n" for p in self.LINKED)
         self.repo.write(".gitignore", ignored)
 
-    def venv_path(self) -> dict[str, str]:
-        """Return an environment with this checkout's sdk/python/.venv/bin first on PATH."""
-        bin_dir = GATES.parent.parent / "sdk/python/.venv/bin"
-        return {"PATH": f"{bin_dir}:{os.environ['PATH']}"}
 
-
-# The entry points of a TsTestCase's TypeScript SDK.
-TS_EXPORTS = {"./hashurl": "./src/hashurl.ts", "./wire": "./src/wire.ts"}
-
-
-class TsTestCase(LinkedToolsTestCase):
-    """A LinkedToolsTestCase with a TypeScript SDK of the entry points TS_EXPORTS."""
+class PythonTestCase(LinkedToolsTestCase):
+    """A LinkedToolsTestCase with the fora_sdk package, compared as gate-api-python.sh
+    compares it."""
 
     def setUp(self) -> None:
         super().setUp()
-        self.repo.copy("api-extractor.mjs")
-        root = GATES.parent.parent
+        self.repo.write("sdk/python/fora_sdk/__init__.py", "")
+
+    def python_gate(self) -> subprocess.CompletedProcess[str]:
+        """Commit the change, and run the format and the command gate-api-python.sh passes
+        through ratchet.py, with the SDK's environment first on PATH, as its helper does."""
+        self.repo.commit("the change")
+        text = (GATES / "gate-api-python.sh").read_text()
+        ws = words(text)
+        fmt, command = ws[ws.index("exec") + 4], ws[ws.index("--") + 1 :]
+        (baseline,) = declared(text).baselines
+        self.repo.baseline = self.repo.root / baseline
+        if not self.repo.baseline.exists():
+            self.repo.write_entries([])
+        path = {"PATH": f"{ROOT / 'sdk/python/.venv/bin'}:{os.environ['PATH']}"}
+        self.proc = self.repo.ratchet("check", fmt, tool=command, env=path)
+        return self.proc
+
+
+# The entry points of a TsTestCase's TypeScript SDK, and of its generated types
+# package: a hand-written one, one that scope.GENERATED lists, and two wildcards, one
+# over generated files and one over a hand-written one.
+TS_EXPORTS = {"./hashurl": "./src/hashurl.ts", "./wire": "./src/wire.ts"}
+GEN_EXPORTS = {
+    "./wire/base": "./wire/base.ts",
+    "./wire/schemas": "./wire/schemas.ts",
+    "./vocab/*": "./vocab/*.ts",
+    "./extra/*": "./extra/*.ts",
+}
+GEN_FILES = {
+    "gen/ts/wire/base.ts": "/** Hand-written. */\nexport const base = 1;\n",
+    "gen/ts/wire/schemas.ts": "// Code generated by test. DO NOT EDIT.\nexport const schema = 1;\n",
+    "gen/ts/vocab/units.ts": "// Code generated by test. DO NOT EDIT.\nexport const units = 1;\n",
+    "gen/ts/extra/kind.ts": "/** Hand-written. */\nexport const kind = 1;\n",
+}
+
+
+class TsTestCase(LinkedToolsTestCase):
+    """A LinkedToolsTestCase with a TypeScript SDK of the entry points TS_EXPORTS, and
+    the generated types package of GEN_EXPORTS, run through gate-api-ts.sh."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.use_gate("api-ts")
+        self.repo.copy("api-extractor.mjs", "node-tools.sh", "tool-helper.sh")
+        self.repo.copy("npm_installed.py")
         for config in ("tsconfig.strict.json", "sdk/ts/tsconfig.json"):
-            self.repo.write(config, (root / config).read_text())
-        self.repo.write("gen/ts/package.json", json.dumps({"exports": {}}))
-        manifest = {"name": "sdk", "version": "1.2.1", "exports": TS_EXPORTS}
-        self.repo.write("sdk/ts/package.json", json.dumps(manifest))
+            self.repo.write(config, (ROOT / config).read_text())
+        for directory in NPM_DIRS:
+            lock = f"{directory}/package-lock.json"
+            self.repo.write(lock, (ROOT / lock).read_text())
+        self.repo.write(
+            "scripts/gates/package.json", (ROOT / "scripts/gates/package.json").read_text()
+        )
+        # The SDK's manifest, whose devDependencies name the gate's tools, with the test's
+        # entry points.
+        sdk = json.loads((ROOT / "sdk/ts/package.json").read_text())
+        self.repo.write("sdk/ts/package.json", json.dumps({**sdk, "exports": TS_EXPORTS}))
+        self.manifests()
+        self.repo.write("gen/ts/package.json", json.dumps({"exports": GEN_EXPORTS}))
+        for path, text in GEN_FILES.items():
+            self.repo.write(path, text)
 
     def update(self) -> None:
         """Rewrite sdk/ts/api from the tree, as a developer does, and assert that it worked."""
         proc = self.repo.script("api_diff.py", "ts", "--update")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.repo.git("add", "-A")
+
+    def ts_gate(self, *args: str) -> subprocess.CompletedProcess[str]:
+        """Commit the change, and run gate-api-ts.sh with `args`."""
+        return self.gate("api-ts", *args)
