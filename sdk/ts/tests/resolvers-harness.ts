@@ -3,8 +3,9 @@
 //
 // Per the FORA testing doctrine these resolvers are IO-BOUND, so the suites
 // exercise them against a REAL in-process node:http server on 127.0.0.1:0 — never
-// a mocked fetch. The resolvers use their default global-fetch transport; only
-// the clock (and the poll timer/seams) are injected for determinism. This module
+// a mocked fetch. The suites inject a real fetch that reaches the loopback origin
+// (loopbackFetch, httpsToLoopback below); only the clock (and the poll timer/seams) are
+// injected for determinism. This module
 // stands up that real origin and mints real Ed25519 keys.
 //
 // A key directory is served under the Web Bot Auth profile: its own media type and a

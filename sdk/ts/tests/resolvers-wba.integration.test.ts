@@ -5,7 +5,7 @@
 // in the port: resolve(thumbprint, directory).
 //
 // Every case drives a REAL node:http origin (the shared harness) through the
-// resolver's default global-fetch transport; the clock and the poll-timer seam
+// real fetch the suite injects (resolvers-harness.ts); the clock and the poll-timer seam
 // are injected so no test sleeps. The monotonic guard / as_of clamp /
 // forward-progress cases run via Resolve + TTL-expiry (NO poller), so a
 // poller-only guard would fail them — only Run_PollerAppliesRevocation exercises

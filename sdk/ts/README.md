@@ -109,7 +109,7 @@ with ajv, so that form needs a runtime that allows code generation.
 
 `@fora-protocol/sdk/resolvers` is the Node entry: its readers and resolvers default their
 transport to the SSRF-guarded undici client, except `createWellKnownKeyResolver`, whose JWKS
-URL is fixed and chosen by the operator and which defaults to a plain fetch. An edge runtime (Cloudflare Workers, Fastly
+URL is fixed and chosen by the operator and which defaults to an unguarded undici client. An edge runtime (Cloudflare Workers, Fastly
 Compute, Deno) imports `@fora-protocol/sdk/resolvers/edge` instead. It exports the same
 readers and resolvers, imports nothing Node-only, and has no default transport: each
 call takes `fetch`, the runtime's own fetch or a wrapper around it. The read bounds itself
@@ -128,6 +128,18 @@ Ed25519, such as Fastly Compute; without it, every listed key of a directory rea
 unsigned there. The package is marked free of side effects, so a bundler keeps only what
 a Worker imports: importing one constant from the edge entry carries a few bytes, and a
 reader carries its own message's validator and Zod schema.
+
+Every transport the SDK builds on Node trusts Node's default certificate store, which the
+runtime extends with `NODE_EXTRA_CA_CERTS` when that is set. The `ca` option, one PEM
+certificate or a list of them, replaces that store with the roots it names, on every leg
+the SDK builds: `guardedFetchFromEnv({ ca })` and `ssrfGuard({ ca })`; the Node entry's
+readers and resolvers, which pass it to the transport they default to; and
+`ClientOptions.ca`, which the client applies to its home send, its guarded send, its
+default registration-requirements reader and its delivery fetch. The roots sit under the
+address guard, which still checks every address. A `fetch`, `send`, `guardedSend` or
+reader the caller injects is the caller's own and does not take `ca`. The SDK reads no
+environment variable for its trust and takes no proxy from the environment on any leg:
+each one dials its own undici `Agent`, which reads no proxy variable.
 
 `@fora-protocol/sdk/discovery-hint` reads the edge discovery headers of a 403:
 `parseDiscoveryHint(status, headers)` returns each of `X-Content-Rules` and

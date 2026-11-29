@@ -67,6 +67,28 @@ function ssrfRefusal(host: string): SsrfBlockedError {
 	return new SsrfBlockedError(`SSRF guard: refusing to dial ${host}`);
 }
 
+/** The TLS trust of a transport this SDK builds. The roots sit UNDER the SSRF guard: the
+ * guard still resolves and checks every address, and the roots only decide which server
+ * certificate the pinned dial accepts. */
+export interface TrustOptions {
+	/** The roots a server certificate must chain to, in place of Node's default store.
+	 * Node's `ca` option (tls.createSecureContext) replaces its default roots, the ones
+	 * NODE_EXTRA_CA_CERTS adds included, so a certificate chaining only to Node's store
+	 * is refused. Absent, Node's default store applies, which the runtime may extend with
+	 * NODE_EXTRA_CA_CERTS; the SDK reads no environment variable for it. */
+	ca?: TrustRoots;
+}
+
+/** One PEM certificate or a list of them, the form Node's `tls.connect` takes. */
+export type TrustRoots = string | readonly string[];
+
+/** The TLS settings of a connector built for `trust`: its roots, or none (Node's store). */
+function tlsSettings(trust: TrustOptions): buildConnector.BuildOptions {
+	const { ca } = trust;
+	if (ca === undefined) return {};
+	return { ca: typeof ca === "string" ? ca : [...ca] };
+}
+
 /** An SSRF-guarded undici connector, injectable into any undici Dispatcher.
  *
  * DX: `new Agent({ connect: ssrfGuard() })`. The guard runs at the CONNECTION
@@ -78,8 +100,11 @@ function ssrfRefusal(host: string): SsrfBlockedError {
  * connector, each redirect hop is re-vetted too (consistent with the Go and
  * Python guards); a redirect into a non-http(s) scheme is a WHATWG-fetch network
  * error, so the scheme allowlist is deny-by-default without a redirect handler. */
-export function ssrfGuard(): buildConnector.connector {
-	const base = buildConnector({});
+export function ssrfGuard(): buildConnector.connector;
+/** ssrfGuard, its pinned TLS dial trusting `trust.ca` in place of Node's default roots. */
+export function ssrfGuard(trust: TrustOptions): buildConnector.connector;
+export function ssrfGuard(trust: TrustOptions = {}): buildConnector.connector {
+	const base = buildConnector(tlsSettings(trust));
 	return (opts, cb) => {
 		const originalHostname = opts.hostname;
 		dnsLookup(originalHostname, { all: true })
@@ -109,13 +134,28 @@ export function ssrfGuard(): buildConnector.connector {
 	};
 }
 
-/** The single guarded Dispatcher backing the default guarded transport. The SSRF
- * connector vets + pins every dial (initial and each followed redirect hop); the
- * composed redirect interceptor bounds the chain to the shared MAX_REDIRECTS cap so
- * undici does not inherit its ~20-hop default. Beyond the cap the interceptor stops
- * following and surfaces the 3xx as an ordinary non-2xx (fail-closed at fetchStrict). */
-const guardedBase = new Agent({ connect: ssrfGuard() });
-const guardedAgent = guardedBase.compose(interceptors.redirect({ maxRedirections: MAX_REDIRECTS }));
+/**
+ * dialAgent is the undici Agent every leg this SDK builds dials through, so the address
+ * guard and the trust roots are decided in one place.
+ *
+ * A guarded leg composes the SSRF connector over `trust`'s roots, unless the deployment
+ * set SKIP_SSRF; an unguarded leg, or a guarded one under SKIP_SSRF, connects with
+ * `trust`'s roots alone. An undici Agent takes no proxy from the environment (only
+ * undici's EnvHttpProxyAgent reads HTTP_PROXY and its siblings), so no leg built here is
+ * tunnelled through one.
+ */
+export function dialAgent(guarded: boolean, trust: TrustOptions = {}): Agent {
+	return new Agent({ connect: guarded && !skipSSRF() ? ssrfGuard(trust) : tlsSettings(trust) });
+}
+
+/** A FetchLike over `base`: a read that refuses redirects dials `base`, which follows
+ * none, so the 3xx comes back as the answer; any other read follows redirects up to the
+ * shared MAX_REDIRECTS cap, through the same connector, so every hop is dialled the way
+ * the first was. */
+function transport(base: Agent, allowScheme: (scheme: string) => boolean): FetchLike {
+	const following = base.compose(interceptors.redirect({ maxRedirections: MAX_REDIRECTS }));
+	return (url, init) => requestBounded(url, init?.redirect === "manual" ? base : following, allowScheme, init?.signal);
+}
 
 /** Reads a response body, bounded to MAX_DOC_BYTES. Iterates the body stream
  * (async-iterable in Node) so a hostile origin cannot force an unbounded read, and
@@ -212,9 +252,16 @@ export function undiciHeaderFields(record: Record<string, string | string[] | un
  * the guarded connector (see ssrfGuard): the initial URL's scheme is vetted
  * deny-by-default, every dial (initial + each redirect hop) is address-checked and
  * pinned, the redirect chain is bounded to MAX_REDIRECTS, and undici owns
- * status/redirect/1xx so a non-2xx is an ordinary response, never a crash. */
-export const guardedFetch: FetchLike = (url, init) =>
-	requestBounded(url, init?.redirect === "manual" ? guardedBase : guardedAgent, allowedScheme, init?.signal);
+ * status/redirect/1xx so a non-2xx is an ordinary response, never a crash. One
+ * Agent backs it, shared by every resolver that takes it. */
+export const guardedFetch: FetchLike = transport(new Agent({ connect: ssrfGuard() }), allowedScheme);
+
+/** guardedFetch's transport with `trust`'s roots: guardedFetch itself when `trust` names
+ * none, else a transport of its own, built for the caller and held by it. */
+export function guardedFetchFor(trust: TrustOptions): FetchLike {
+	if (trust.ca === undefined) return guardedFetch;
+	return transport(new Agent({ connect: ssrfGuard(trust) }), allowedScheme);
+}
 
 // ---------------------------------------------------------------------------
 // The ONE env-driven, best-effort guarded fetch factory.
@@ -282,25 +329,21 @@ export function requireScheme(url: string): void {
  * fetch for any third-party-influenceable request. Two orthogonal env flags drive
  * it: SKIP_SSRF toggles the dial-time address guard (default: on), ALLOW_INSECURE
  * toggles the scheme guard (default: https-only). There is no deployment-stack
- * allow-list and no config error. Both paths use a per-factory undici Agent that
- * ignores HTTP(S)_PROXY env, so a proxied CONNECT cannot tunnel a private target
- * past the (guarded) dial guard, and both carry the same request timeout. Returns
- * a FetchLike closing over one dispatcher. */
-export function guardedFetchFromEnv(): FetchLike {
-	// One dispatcher per factory: the SSRF connector (unless SKIP_SSRF) plus the
-	// redirect-cap interceptor, so a proxied CONNECT cannot tunnel past the (guarded)
-	// dial guard and the redirect chain is bounded to the shared MAX_REDIRECTS cap.
-	const base = skipSSRF() ? new Agent() : new Agent({ connect: ssrfGuard() });
-	const dispatcher = base.compose(interceptors.redirect({ maxRedirections: MAX_REDIRECTS }));
-	// A read that refuses redirects dials the base agent, which follows none: the 3xx
-	// comes back as the answer and the read fails on it.
-	return (url, init) =>
-		requestBounded(url, init?.redirect === "manual" ? base : dispatcher, schemeGuardAllows, init?.signal);
+ * allow-list and no config error. Both paths use a per-factory undici Agent, which
+ * takes no proxy from the environment, so a proxied CONNECT cannot tunnel a private
+ * target past the (guarded) dial guard, and both carry the same request timeout.
+ * Returns a FetchLike closing over one dispatcher. */
+export function guardedFetchFromEnv(): FetchLike;
+/** guardedFetchFromEnv, every dial trusting `trust.ca` in place of Node's default roots,
+ * whether or not SKIP_SSRF turned the address guard off. */
+export function guardedFetchFromEnv(trust: TrustOptions): FetchLike;
+export function guardedFetchFromEnv(trust: TrustOptions = {}): FetchLike {
+	return transport(dialAgent(true, trust), schemeGuardAllows);
 }
 
 /** Default transport for a resolver whose URL is a FIXED, operator-chosen address
- * (the well-known JWKS): a plain fetch, NOT SSRF-guarded. An on-prem JWKS may
- * legitimately be private, and the operator rather than an attacker chose it.
+ * (the well-known JWKS): NOT SSRF-guarded. An on-prem JWKS may legitimately be
+ * private, and the operator rather than an attacker chose it.
  *
  * Which default a resolver takes follows its URL's PROVENANCE, and that is the
  * whole rule — the Go oracle states it in the options struct these ports mirror.
@@ -310,16 +353,18 @@ export function guardedFetchFromEnv(): FetchLike {
  * choosing the address is not the party running the process.
  *
  * Do not reach for this transport for a new resolver without first asking where
- * its URL comes from. */
-export const defaultFetch: FetchLike = async (url, init) => {
-	const r = await fetch(url, {
-		...(init?.redirect === "manual" ? { redirect: "manual" as const } : {}),
-		...(init?.signal !== undefined ? { signal: init.signal } : {}),
-	});
-	// Bound the body read even on the unguarded path: a misconfigured / hostile
-	// well-known origin cannot force an unbounded read into the JSON decoder. The
-	// WHATWG Response body is async-iterable in Node, so it reuses readBounded (the
-	// same 1 MiB cap as the guarded transport and the Go/Python well-known paths).
-	const body = await readBounded(r.body as unknown as AsyncIterable<Uint8Array> | null);
-	return boundedResponse(r.status, body, (name) => r.headers.get(name));
-};
+ * its URL comes from.
+ *
+ * It runs on an undici Agent rather than the global fetch, which a Node release that
+ * supports NODE_USE_ENV_PROXY (or --use-env-proxy) routes through the proxy HTTP_PROXY
+ * names when that is set; an Agent takes no proxy from the environment. Like the
+ * guarded transport, it bounds the body to MAX_DOC_BYTES and follows at most
+ * MAX_REDIRECTS redirects. */
+export const defaultFetch: FetchLike = transport(dialAgent(false), allowedScheme);
+
+/** defaultFetch's transport with `trust`'s roots: defaultFetch itself when `trust` names
+ * none, else a transport of its own, built for the caller and held by it. */
+export function defaultFetchFor(trust: TrustOptions): FetchLike {
+	if (trust.ca === undefined) return defaultFetch;
+	return transport(dialAgent(false, trust), allowedScheme);
+}

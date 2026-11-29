@@ -25,9 +25,9 @@
 // that walks away from an unread stream holds the socket open until the peer hangs up,
 // and a peer that never does is the case the guard exists for. See reclaim.
 
-import { Agent, type Dispatcher, request as undiciRequest } from "undici";
+import { type Dispatcher, request as undiciRequest } from "undici";
 
-import { skipSSRF, ssrfGuard } from "../resolvers/http.ts";
+import { dialAgent, type TrustRoots } from "../resolvers/http.ts";
 import { ForaCallError } from "./errors.ts";
 import {
 	answerHeaders,
@@ -46,6 +46,8 @@ export interface SendOptions {
 	 * trusted as far as that configuration is.
 	 */
 	guarded: boolean;
+	/** The roots the dial trusts in place of Node's default store (see TrustOptions). */
+	ca?: TrustRoots;
 }
 
 /**
@@ -57,9 +59,10 @@ export interface SendOptions {
  */
 export function createUnarySend(opts: SendOptions): UnarySend {
 	// The address guard, unless the deployment turned it off — the same SKIP_SSRF switch
-	// Go reads in NewGuardedTransport and Python in guarded_client. The scheme gate below
-	// is separate and is NOT covered by that flag; ALLOW_INSECURE is its own decision.
-	const dispatcher: Dispatcher = opts.guarded && !skipSSRF() ? new Agent({ connect: ssrfGuard() }) : new Agent();
+	// Go reads in NewGuardedTransport and Python in guarded_client. The scheme gate in
+	// unaryCall is separate and is NOT covered by that flag; ALLOW_INSECURE is its own
+	// decision.
+	const dispatcher: Dispatcher = dialAgent(opts.guarded, opts);
 	return async (req: UnaryRequest): Promise<UnaryResponse> => {
 		const response = await undiciRequest(req.url, {
 			method: "POST",

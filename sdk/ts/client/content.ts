@@ -5,12 +5,12 @@
 // on the network rather than by configuration — the exact threat shape the guard exists
 // to contain. The transport-neutral tiers above stay free of any dialing surface.
 
-import { Agent, type Dispatcher, request as undiciRequest } from "undici";
+import { type Agent, type Dispatcher, request as undiciRequest } from "undici";
 
 import { signInbound } from "../core/sign.ts";
 import { newNonce } from "../core/signing-transport.ts";
 import type { Window } from "../core/window.ts";
-import { requireScheme, skipSSRF, ssrfGuard } from "../resolvers/http.ts";
+import { dialAgent, requireScheme } from "../resolvers/http.ts";
 import { retrievalAuthFailureDetail } from "../src/errordetail.ts";
 import { escapePair } from "../src/host-ref.ts";
 import { MAX_BODY_DEPTH, rawNestingDepth } from "../src/jsondepth.ts";
@@ -519,15 +519,14 @@ function dialFailure(op: string, cause: unknown): ForaCallError {
 	});
 }
 
-// The delivery leg's dispatcher, guarded like every host chosen by another party and
-// built once: an Agent holds a connection pool, so one per fetch would discard every
-// kept-alive connection and re-dial for each item of a batch.
+// The delivery leg's dispatcher for a client that names no trust roots, guarded like
+// every host chosen by another party and built once: an Agent holds a connection pool, so
+// one per fetch would discard every kept-alive connection and re-dial for each item of a
+// batch. A client that names roots builds its own, once, in resolve (options.ts). The
+// scheme gate in vetDialable is separate from the dispatcher and applies to both.
 let contentDispatcher: Agent | undefined;
 
 function sharedContentDispatcher(): Agent {
-	// The address guard, unless the deployment turned it off — the same SKIP_SSRF switch
-	// Go reads in NewGuardedTransport and Python in guarded_client. The scheme gate in
-	// vetDialable is separate and is NOT covered by that flag.
-	contentDispatcher ??= skipSSRF() ? new Agent() : new Agent({ connect: ssrfGuard() });
+	contentDispatcher ??= dialAgent(true);
 	return contentDispatcher;
 }

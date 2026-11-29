@@ -20,6 +20,17 @@ API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rul
 
 ### Added
 
+- A trust parameter for every transport the SDK builds on Node: `TrustOptions` and
+  `TrustRoots` (`./resolvers`), the overloads `guardedFetchFromEnv(trust)` and
+  `ssrfGuard(trust)`, a `ca` member on the options of `readManifest`,
+  `readWBADirectory`, `readRevocationList`, `readLicenseDocument`,
+  `createWBAKeyResolver`, `createWellKnownKeyResolver`,
+  `createWellKnownEndpointResolver`, `createWellKnownRequirementsReader` and
+  `createWBAOfferDirectoryFetch`, and `ClientOptions.ca` (`./client`), which the client
+  applies to its home send, its guarded send, its default registration-requirements
+  reader and its delivery fetch. `ca` replaces Node's default certificate store with the
+  roots it names; without it, Node's default store applies as before.
+
 - The hand-written types that public signatures name are exported, each from at
   least one entry point: `ParsedSignature` (`./core/verify-request` and
   `./core/verify-multisig-request`), `Checked`, `ComponentParam`, `CoveredComponent`
@@ -27,3 +38,11 @@ API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rul
   (`./identity`), `CallErrorInit` and `Request` (`./client`), `FetchBodyReader`
   (`./resolvers` and `./resolvers/edge`), `AnyZod` and `ZodDef`
   (`./core/wire-canon`) and `Obj` (`./licenseterm`).
+
+### Changed
+
+- `createWellKnownKeyResolver`'s default transport dials an undici `Agent` instead of
+  Node's global `fetch`, which a Node release that supports `NODE_USE_ENV_PROXY` routes
+  through `HTTP_PROXY` when that is set. It now takes no proxy from the environment, like
+  every other transport the SDK builds, and follows at most five redirects, the cap the
+  guarded transports apply.

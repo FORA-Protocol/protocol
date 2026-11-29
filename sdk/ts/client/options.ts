@@ -5,7 +5,9 @@
 
 import { createVerifier, type Mode, type Verifier } from "../core/verifier.ts";
 import type { Window } from "../core/window.ts";
+import { dialAgent, type TrustOptions, type TrustRoots } from "../resolvers/http.ts";
 import { createWellKnownRequirementsReader, type RegistrationRequirements } from "../resolvers/index.ts";
+import type { ContentFetchOptions } from "./content.ts";
 import type { EndpointResolver } from "./route.ts";
 import { createUnarySend } from "./send.ts";
 import { refuseUnlessStrict } from "./strict.ts";
@@ -152,6 +154,15 @@ export interface ClientOptions {
 	 * Defaults to false: the generated schemas drop unknown fields, which keeps a client
 	 * working against a newer Exchange. */
 	strict?: boolean;
+	/** The roots every leg this client builds trusts for TLS, in place of Node's default
+	 * store: one PEM certificate or a list of them. It applies to the home send, the
+	 * guarded send, the default registration-requirements reader and the delivery fetch,
+	 * each still under its own address guard. A `send`, `guardedSend` or
+	 * `registrationRequirements` the caller injects is the caller's own and does not take
+	 * it. Absent, Node's default store applies, which the runtime may extend with
+	 * NODE_EXTRA_CA_CERTS; the client reads no environment variable for it and takes no
+	 * proxy from the environment on any leg. */
+	ca?: TrustRoots;
 }
 
 /** Tunes a single state-mutating call. */
@@ -180,11 +191,28 @@ export interface Resolved {
 	 * because the default holds a dispatcher, so building it per call would open
 	 * one per registration and close none. */
 	requirements: RegistrationRequirementsReader;
+	/** What the delivery fetch takes from the client's options: its deadline, its bound,
+	 * the correlation id, and, when the client names trust roots, the dispatcher built
+	 * once with the client over them. Without roots the delivery fetch takes the
+	 * process-wide guarded dispatcher. */
+	delivery: Pick<ContentFetchOptions, "timeoutMs" | "maxBytes" | "requestId" | "dispatcher">;
 	signer: CallSigner | undefined;
+}
+
+/** The delivery fetch's settings, resolved once per client (Resolved.delivery). */
+function delivery(opts: ClientOptions, trust: TrustOptions): Resolved["delivery"] {
+	return {
+		...(opts.contentTimeoutMs !== undefined ? { timeoutMs: opts.contentTimeoutMs } : {}),
+		...(opts.maxContentBytes !== undefined ? { maxBytes: opts.maxContentBytes } : {}),
+		...(opts.requestId !== undefined ? { requestId: opts.requestId } : {}),
+		...(trust.ca !== undefined ? { dispatcher: dialAgent(true, trust) } : {}),
+	};
 }
 
 export function resolve(opts: ClientOptions): Resolved {
 	const now = opts.now ?? (() => Date.now());
+	// Only the roots: the client's own options must not reach a face that reads others.
+	const trust: TrustOptions = opts.ca === undefined ? {} : { ca: opts.ca };
 	const verifier = createVerifier(opts.verification ?? "strict", {
 		// Fail-closed by default: with no resolver injected nothing resolves, so every
 		// offer lands in `rejected` with a reason rather than being surfaced unchecked.
@@ -203,9 +231,10 @@ export function resolve(opts: ClientOptions): Resolved {
 	return {
 		opts,
 		verifier,
-		send: opts.send ?? createUnarySend({ guarded: false }),
-		guardedSend: opts.guardedSend ?? createUnarySend({ guarded: true }),
-		requirements: opts.registrationRequirements ?? createWellKnownRequirementsReader(),
+		send: opts.send ?? createUnarySend({ ...trust, guarded: false }),
+		guardedSend: opts.guardedSend ?? createUnarySend({ ...trust, guarded: true }),
+		requirements: opts.registrationRequirements ?? createWellKnownRequirementsReader(trust),
+		delivery: delivery(opts, trust),
 		signer,
 	};
 }
