@@ -17,9 +17,10 @@ import {
 import { createVerifier } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
-import { bodyOf, recordingSend, signedOffer, withLoopback } from "./harness/client.ts";
+import { bodyOf, recordingSend, signedOffer } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
+import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 
@@ -621,6 +622,7 @@ describe("outbound validation", () => {
 });
 
 describe("fetch", () => {
+	isolateSsrfEnv();
 	it("refuses without the signer the delivery URL is bound to", async () => {
 		const client = createClient("https://exchange.test", { requester: REQUESTER });
 		await expect(client.fetch("https://edge.test/x")).rejects.toMatchObject({
@@ -671,8 +673,6 @@ describe("fetch", () => {
 			res.end("body");
 		});
 
-		// Loopback and plaintext: the address pin and the scheme gate both refuse them by
-		// default, which is the point of the two flags.
 		try {
 			await withLoopback(async () => {
 				const client = createClient("https://exchange.test", {

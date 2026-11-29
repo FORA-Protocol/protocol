@@ -20,9 +20,11 @@ import { acceptSignature } from "../core/wba.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
-import { withLoopback } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
+import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
+
+isolateSsrfEnv();
 
 const UNAUTHENTICATED = JSON.stringify({ code: "unauthenticated", message: "the request is not signed" });
 // A value no message carries by accident, so its absence from `message` is evidence.

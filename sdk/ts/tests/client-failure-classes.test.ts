@@ -13,6 +13,9 @@ import { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { agentKeys } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
+import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
+
+isolateSsrfEnv();
 
 describe("a redirect this client refused to follow", () => {
 	// Every leg refuses redirects, so a 3xx reaching the decode means the server did not
@@ -51,8 +54,7 @@ describe("the DELIVERY leg's own failures", () => {
 		});
 		const keys = await agentKeys();
 
-		const saved = process.env.ALLOW_INSECURE;
-		process.env.ALLOW_INSECURE = "true";
+		setSsrfFlags(["ALLOW_INSECURE"]);
 		let failure: unknown;
 		try {
 			failure = await fetchContent(`http://127.0.0.1:${port}/x`, {
@@ -63,8 +65,6 @@ describe("the DELIVERY leg's own failures", () => {
 				maxBytes: 64 << 20,
 			}).catch((e: unknown) => e);
 		} finally {
-			if (saved === undefined) delete process.env.ALLOW_INSECURE;
-			else process.env.ALLOW_INSECURE = saved;
 			server.closeAllConnections();
 			await new Promise<void>((done) => server.close(() => done()));
 		}
@@ -97,15 +97,12 @@ describe("a redirect on the DELIVERY leg", () => {
 		// process and caches whatever the flag said at first use, so setting it here would
 		// leave every later test in this file dialing unguarded. ALLOW_INSECURE is still
 		// needed — the scheme pre-flight above the dial reads it, not the dispatcher.
-		const saved = process.env.ALLOW_INSECURE;
-		process.env.ALLOW_INSECURE = "true";
+		setSsrfFlags(["ALLOW_INSECURE"]);
 		const failure = (await fetchContent(`http://127.0.0.1:${port}/x`, {
 			keyPair: keys,
 			signatureAgent: "https://agent.test",
 			dispatcher: new Agent(),
 		}).catch((e: unknown) => e)) as ForaCallError;
-		if (saved === undefined) delete process.env.ALLOW_INSECURE;
-		else process.env.ALLOW_INSECURE = saved;
 		server.close();
 
 		expect(failure).toBeInstanceOf(ForaCallError);

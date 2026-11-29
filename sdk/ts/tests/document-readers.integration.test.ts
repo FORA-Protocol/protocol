@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { checkStrict, StrictViolation } from "../client/index.ts";
 import {
@@ -32,6 +32,9 @@ import {
 } from "../resolvers/index.ts";
 import { hexToBytes } from "./harness/keys.ts";
 import { registerSeed, signedDirectoryHeaders } from "./harness/origin.ts";
+import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
+
+isolateSsrfEnv();
 
 const MANIFEST_PATH = "/.well-known/fora.json";
 const LICENSE_TEXT = "Licensed for retrieval-augmented answers, attribution required.\n";
@@ -61,12 +64,9 @@ interface Served {
 let server: Server;
 let host: string;
 let docs: Map<string, Served>;
-const savedEnv: Record<string, string | undefined> = {};
 
 beforeEach(async () => {
-	for (const name of ["SKIP_SSRF", "ALLOW_INSECURE"]) savedEnv[name] = process.env[name];
-	process.env.SKIP_SSRF = "true";
-	process.env.ALLOW_INSECURE = "true";
+	setSsrfFlags();
 	docs = new Map();
 	server = createServer((req, res) => {
 		const doc = docs.get((req.url ?? "").split("?")[0] ?? "");
@@ -91,10 +91,6 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-	for (const [name, value] of Object.entries(savedEnv)) {
-		if (value === undefined) delete process.env[name];
-		else process.env[name] = value;
-	}
 	await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
@@ -158,13 +154,13 @@ describe("readManifest", () => {
 	});
 
 	it("dials through the address guard", async () => {
-		delete process.env.SKIP_SSRF;
+		vi.stubEnv("SKIP_SSRF", "");
 		docs.set(MANIFEST_PATH, { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "application/json" });
 		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 
 	it("dials through the scheme guard", async () => {
-		delete process.env.ALLOW_INSECURE;
+		vi.stubEnv("ALLOW_INSECURE", "");
 		docs.set(MANIFEST_PATH, { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "application/json" });
 		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});

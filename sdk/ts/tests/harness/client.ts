@@ -7,22 +7,6 @@ import { exportRawPublicKey } from "@fora-protocol/sdk-l1/thumbprint";
 import { expect } from "vitest";
 import { agentKeys } from "./keys.ts";
 
-/** Run `run` with SKIP_SSRF and ALLOW_INSECURE set, so the client dials a loopback,
- * plaintext target, and restore both after. */
-export async function withLoopback<T>(run: () => Promise<T>): Promise<T> {
-	const saved = [process.env.SKIP_SSRF, process.env.ALLOW_INSECURE];
-	process.env.SKIP_SSRF = "true";
-	process.env.ALLOW_INSECURE = "true";
-	try {
-		return await run();
-	} finally {
-		if (saved[0] === undefined) delete process.env.SKIP_SSRF;
-		else process.env.SKIP_SSRF = saved[0];
-		if (saved[1] === undefined) delete process.env.ALLOW_INSECURE;
-		else process.env.ALLOW_INSECURE = saved[1];
-	}
-}
-
 /** What `p` rejects with, or undefined when it resolves. */
 export function rejection(p: Promise<unknown>): Promise<unknown> {
 	return p.then(

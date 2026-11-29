@@ -991,30 +991,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/client-refusal-reclaim.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 2945561c6688b1c0",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/client-refusal-reclaim.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 3297397870ba3e68",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/client-refusal-reclaim.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment b2c039fec2cc9e11",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/client-refusal-reclaim.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment c304e0d183094a20",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/client.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment 3a2842463fabcb4f",
