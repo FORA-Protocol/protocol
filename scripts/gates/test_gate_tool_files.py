@@ -16,6 +16,7 @@ import unittest
 from api_diff import GOAPI, SDK_TSCONFIG
 from ratchet_harness import GATES
 from scope import tracked
+from scope_coverage import go_files
 from toolfiles import declared, tool_args
 
 # A tsconfig's `extends`: one path, or a list of them.
@@ -87,6 +88,15 @@ class GoApiGateToolFilesTest(unittest.TestCase):
         module = tracked(f"{GOAPI}/")
         self.assertTrue(module)
         self.assertEqual(set(module) - tools, set())
+
+
+class GoLintModulesTest(unittest.TestCase):
+    """The scope gate counts a Go module's files as linted only when the lint gate runs
+    golangci-lint in that module."""
+
+    def test_the_lint_gate_reads_the_goapi_module(self) -> None:
+        linted = go_files()["go-lint"]
+        self.assertTrue(set(tracked(f"{GOAPI}/*.go")) <= linted)
 
 
 class ApiGateToolFilesTest(TypeGateToolFilesTest):

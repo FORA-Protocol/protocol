@@ -50,7 +50,7 @@ from typing import TYPE_CHECKING
 
 import history
 from api_rules import ReleaseError, last_release, major_release, manifest_version
-from scope import REPO_ROOT, ToolError, generated_by, run, tracked
+from scope import REPO_ROOT, ToolError, generated_by, run, tracked_paths
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -77,7 +77,7 @@ def go(tag: str, _base_ref: str | None, manifest: str) -> tuple[str, int]:
         # goapi is a module of its own, built as such, whatever go.work is around.
         run(["go", "-C", GOAPI, "build", "-o", command, "."], env={"GOWORK": "off"})
         argv = [command, "-version", manifest_version(manifest)]
-        paths = tracked("*.go")
+        paths = tracked_paths("*.go")
         if not major_release(manifest, tag):
             release = Path(tmp) / "release"
             archive = Path(tmp) / "release.tar"

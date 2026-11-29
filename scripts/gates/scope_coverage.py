@@ -127,19 +127,20 @@ def go_files() -> dict[str, set[str]]:
     built = "{{.GoFiles}}{{.CgoFiles}}{{.TestGoFiles}}{{.XTestGoFiles}}"
     listing = ["list", "-f", "{{.Dir}}\t" + built + "\t{{.IgnoredGoFiles}}", "./..."]
     modules = run(["scripts/gates/go-tools.sh", "modules"], ok=(0,)).stdout.split()
-    lines = [
-        line
-        for module in modules
-        for line in run(["go", "-C", module, *listing], ok=(0,)).stdout.splitlines()
-    ]
+    # The lint gate reads every module only when its command runs golangci-lint in
+    # each (go-tools.sh each-module); otherwise only the root's `./...`.
+    gate = (REPO_ROOT / "scripts/gates/gate-go-lint.sh").read_text()
+    each = tool_args(gate, "scripts/gates/go-tools.sh")[:1] == ["each-module"]
     linted, formatted = set(), set()
-    for line in lines:
-        directory, names, ignored = line.split("\t")
-        files = {rel(f"{directory}/{n}") for n in re.findall(r"[^\[\] ]+\.go", names)}
-        linted |= files
-        formatted |= files | {
-            rel(f"{directory}/{n}") for n in re.findall(r"[^\[\] ]+\.go", ignored)
-        }
+    for module in modules:
+        listed = run(["go", "-C", module, *listing], ok=(0,)).stdout.splitlines()
+        for directory, names, ignored in (line.split("\t") for line in listed):
+            files = {rel(f"{directory}/{n}") for n in re.findall(r"[^\[\] ]+\.go", names)}
+            if each or module == ".":
+                linted |= files
+            formatted |= files | {
+                rel(f"{directory}/{n}") for n in re.findall(r"[^\[\] ]+\.go", ignored)
+            }
     excluded = golangci_exclusions()
     return {
         "go-lint": {f for f in linted if not any(p.search(f) for p in excluded["linters"])},

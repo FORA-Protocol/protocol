@@ -313,6 +313,15 @@ class TsGateTest(TsTestCase):
         )
         self.assertTrue(all(line.startswith(HASHURL) for line in self.reported()), self.reported())
 
+    def test_a_prerelease_in_the_manifest_is_compared_within_its_major(self) -> None:
+        # RELEASING.md writes a prerelease into sdk/ts/package.json in its npm spelling.
+        self.tag()
+        self.plant("new", "ts")
+        self.update()
+        self.manifests(ts="1.3.0-beta.1")
+        self.ts_gate()
+        self.assert_reported(*PLANTED_TS)
+
     def test_a_major_release_is_not_compared(self) -> None:
         self.tag()
         self.plant("new", "ts")

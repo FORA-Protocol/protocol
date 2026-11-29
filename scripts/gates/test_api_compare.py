@@ -125,6 +125,15 @@ class GoGateTest(GoTestCase):
         self.assert_reported(f"{CORE_PKG} Later: removed")
         self.assertIn("against v1.3.0", self.proc.stderr)
 
+    def test_a_prerelease_in_the_manifest_is_compared_within_its_major(self) -> None:
+        # RELEASING.md writes a prerelease into package.json in its npm spelling.
+        self.repo.write("sdk/go/core/core.go", CORE + REMOVED)
+        self.tag()
+        self.repo.write("sdk/go/core/core.go", CORE)
+        self.manifests(go="1.3.0-beta.1")
+        self.go_gate()
+        self.assert_reported(f"{CORE_PKG} Removed: removed")
+
     def test_a_release_run_compares_with_the_release_before_the_tag_on_head(self) -> None:
         self.repo.write("sdk/go/core/core.go", CORE + REMOVED)
         self.tag()

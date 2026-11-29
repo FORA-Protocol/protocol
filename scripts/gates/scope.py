@@ -178,13 +178,19 @@ def run(
     return proc
 
 
+def tracked_paths(*pathspecs: str) -> list[str]:
+    """Return every tracked path that matches one of git's `pathspecs` (all when none),
+    sorted; raise ToolError when git fails."""
+    proc = run(["git", "ls-files", "-z", "--", *pathspecs])
+    return sorted(p for p in proc.stdout.split("\0") if p)
+
+
 def tracked(*pathspecs: str) -> list[str]:
-    """Return every tracked path that matches one of git's `pathspecs` (all when none), sorted."""
+    """Return what `tracked_paths` returns, or exit with git's failure."""
     try:
-        proc = run(["git", "ls-files", "-z", "--", *pathspecs])
+        return tracked_paths(*pathspecs)
     except ToolError as exc:
         raise SystemExit(f"scope.py: {exc}") from exc
-    return sorted(p for p in proc.stdout.split("\0") if p)
 
 
 def gated_files() -> list[tuple[str, str]]:
