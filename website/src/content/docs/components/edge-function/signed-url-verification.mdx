@@ -88,7 +88,7 @@ Two behaviours here are deliberate and neither is obvious.
 
 **Verification fails closed.** If the key-resolution leg throws — the directory is unreachable, the response is malformed — the edge answers `503 verify_unavailable`. It never falls through to the origin.
 
-**The signature is checked before expiry, in every SDK.** The Go, TypeScript and Python verifiers all verify the signature first, so `expired` means the signature was good and the URL is at or after its `exp`, and a URL that fails both checks is refused as `signature_mismatch`. The shared conformance corpus pins this order in all three, including a URL at exactly its `exp` and one that is both expired and tampered.
+**The signature is checked before expiry, in every SDK.** The Go, TypeScript and Python verifiers all check `exp` last, after the signature, so `expired` means the signature was good and the URL is at or after its `exp`, and an expired URL whose signature does not verify is refused as `signature_mismatch`. In the shared conformance corpus, `signedurl#expired_and_tampered` pins this order in all three, and `signedurl#expired_at_exp` pins the boundary.
 
 Refusals from the URL check:
 

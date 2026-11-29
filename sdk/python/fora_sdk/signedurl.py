@@ -202,9 +202,8 @@ def verify_ed25519_signed_url(
     """Verify a signed URL against the resolved key, then check expiry at ``now``.
 
     ``now`` is unix seconds (injected — no wall clock). The signature is verified
-    before trusting expiry (both are covered by the sig), as the Go and TypeScript
-    verifiers do, so a URL that fails both is refused for its signature. The URL is
-    refused at or after its ``exp``.
+    before trusting expiry (both are covered by the sig). The URL is refused at or
+    after its ``exp``.
     """
     _prefix, _sep, raw_query = raw_url.partition("?")
     params = dict(_parse_query_pairs(raw_query))

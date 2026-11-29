@@ -112,9 +112,7 @@ export async function verifyEd25519SignedUrl<K = CryptoKey>(
 	if (!okSig) {
 		return buildResult({ valid: false, expired: false, kid, reason: "signature_mismatch" });
 	}
-	// Expiry is checked after the signature, as the Go and Python verifiers do, so a
-	// URL that fails both is refused for its signature. The URL is refused at or after
-	// its exp.
+	// Expiry is checked after the signature: the URL is refused at or after its exp.
 	const nowSec = Math.floor((deps.now?.() ?? Date.now()) / 1000);
 	if (nowSec >= Number(exp)) {
 		return buildResult({
