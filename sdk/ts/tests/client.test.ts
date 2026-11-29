@@ -15,36 +15,12 @@ import {
 } from "../client/index.ts";
 import { createVerifier } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
-import { signOffer } from "../src/offer-sign.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
 import { thumbprint } from "../src/thumbprint.ts";
-import { listenLoopback, recordingSend, withLoopback } from "./harness/client.ts";
+import { bodyOf, listenLoopback, recordingSend, signedOffer, withLoopback } from "./harness/client.ts";
+import { agentKeys, rawPublicKey } from "./harness/keys.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
-
-function bodyOf(req: UnaryRequest): Record<string, unknown> {
-	return JSON.parse(new TextDecoder().decode(req.body)) as Record<string, unknown>;
-}
-
-async function agentKeys(): Promise<CryptoKeyPair> {
-	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-}
-
-/** A signed offer plus the raw public key that verifies it. */
-async function signedOffer(exchange = "exchange.test") {
-	const kp = await agentKeys();
-	const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)) as Uint8Array<ArrayBuffer>;
-	const offer: Record<string, unknown> = {
-		offer_id: "offer-1",
-		exchange,
-		expires_at: "2099-01-01T00:00:00Z",
-	};
-	const signature = await signOffer(offer, kp.privateKey);
-	return {
-		offer: { ...offer, signature, signature_algorithm: "EdDSA" } as Record<string, unknown>,
-		publicKey,
-	};
-}
 
 describe("discover", () => {
 	it("addresses the Connect unary path and stamps the envelope it owns", async () => {
@@ -652,7 +628,7 @@ describe("fetch", () => {
 	});
 
 	it("refuses a bound fetch without the agent's key directory", async () => {
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 		const client = createClient("https://exchange.test", {
 			requester: REQUESTER,
 			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
@@ -664,7 +640,7 @@ describe("fetch", () => {
 	});
 
 	it("refuses without the public half a bound fetch has to present", async () => {
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 		const client = createClient("https://exchange.test", {
 			requester: REQUESTER,
 			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
@@ -680,8 +656,8 @@ describe("fetch", () => {
 	// any other key presents an identity the URL was not issued to and the edge refuses
 	// it. This drives a real fetch and reads the key the client actually presented.
 	it("proves possession of the SIGNER's key, not a second one", async () => {
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-		const raw = new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey));
+		const keys = await agentKeys();
+		const raw = await rawPublicKey(keys.publicKey);
 
 		let presented: string | undefined;
 		let proof: Headers | undefined;

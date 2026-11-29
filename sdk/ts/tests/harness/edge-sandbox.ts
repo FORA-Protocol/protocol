@@ -87,11 +87,26 @@ export interface BundleOptions {
 	define?: Record<string, string>;
 	/** Packages left out of the bundle. */
 	external?: string[];
+	/** Minify, as a production build does. */
+	minify?: boolean;
+}
+
+/** One bundle: its text, its size in bytes, and the input files that contribute bytes. */
+export interface Bundle {
+	text: string;
+	bytes: number;
+	inputs: string[];
 }
 
 /** bundleSource bundles `source`, a module whose imports name absolute paths, into one
  * script. */
 export async function bundleSource(source: string, opts: BundleOptions): Promise<string> {
+	return (await bundle(source, opts)).text;
+}
+
+/** bundle bundles `source` as bundleSource does, and also reports its size and the inputs
+ * that contribute to it. */
+export async function bundle(source: string, opts: BundleOptions): Promise<Bundle> {
 	const external = opts.external ?? [];
 	const out = await esbuild.build({
 		stdin: { contents: source, resolveDir: here("."), loader: "ts" },
@@ -106,12 +121,21 @@ export async function bundleSource(source: string, opts: BundleOptions): Promise
 		// bundle that leaves zod out takes no alias.
 		...(external.includes("zod") ? {} : { alias: { zod: here("../node_modules/zod") } }),
 		...(opts.define !== undefined ? { define: opts.define } : {}),
+		minify: opts.minify ?? false,
+		metafile: true,
 		external,
 		logLevel: "silent",
 	});
 	const file = out.outputFiles[0];
-	if (file === undefined) throw new Error("esbuild produced no output");
-	return file.text;
+	const output = Object.values(out.metafile.outputs)[0];
+	if (file === undefined || output === undefined) throw new Error("esbuild produced no output");
+	return {
+		text: file.text,
+		bytes: file.contents.byteLength,
+		inputs: Object.entries(output.inputs)
+			.filter(([, v]) => v.bytesInOutput > 0)
+			.map(([k]) => k),
+	};
 }
 
 /** bundleProbe bundles a probe into one script a context can run, as an esbuild build for

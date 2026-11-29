@@ -22,7 +22,7 @@ import { WBA_DIRECTORY_MEDIA_TYPE } from "../../resolvers/documents.ts";
 import type { FetchLike } from "../../resolvers/fetch.ts";
 import { thumbprint } from "../../src/thumbprint.ts";
 import { WellKnownManifestVersion } from "../../src/wire.ts";
-import { importSigningKey, publicXForSeed } from "./keys.ts";
+import { agentKeys, importSigningKey, publicXForSeed } from "./keys.ts";
 
 // Well-known paths the origin serves. The WBA directory path is the fixed Web
 // Bot Auth path; the JWKS key doc and the endpoint manifest sit on distinct
@@ -58,7 +58,7 @@ async function register(privKey: CryptoKey, x: string): Promise<TestKey> {
 
 /** Mint a fresh Ed25519 key, derive its SDK thumbprint, and register it. */
 export async function makeKey(): Promise<TestKey> {
-	const kp = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+	const kp = await agentKeys();
 	const jwk = await crypto.subtle.exportKey("jwk", kp.publicKey);
 	return register(kp.privateKey, jwk.x ?? "");
 }

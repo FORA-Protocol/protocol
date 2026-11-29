@@ -14,53 +14,26 @@ import type { IncomingHttpHeaders } from "node:http";
 import { describe, expect, it } from "vitest";
 
 import { type ClientOptions, createBrokerClient, createClient } from "../client/index.ts";
-import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
-import { signOffer } from "../src/offer-sign.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
-import { listenLoopback, withLoopback } from "./harness/client.ts";
+import { listenLoopback, offerAt, withLoopback } from "./harness/client.ts";
+import { agentKeys } from "./harness/keys.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 const CLOUDFRONT_QUERY = "?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F";
 /** A CloudFront RSA signed URL: no kid, no agent_id, a signature no Ed25519 check reads. */
 const CLOUDFRONT_URL = `https://d111111abcdef8.cloudfront.net/content/asset-2${CLOUDFRONT_QUERY}`;
 
-async function keyPair(): Promise<CryptoKeyPair> {
-	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-}
-
 /** Signed by a key no directory publishes, bound to another agent, already expired. */
 async function unverifiableURL(): Promise<string> {
 	return signEd25519SignedUrl(
 		"https://edge.example/content/asset-1",
 		{ kid: "unknown-key", agentId: "someone-else", expUnix: 1 },
-		(await keyPair()).privateKey,
+		(await agentKeys()).privateKey,
 	);
 }
 
-async function offerAt(id: string, exchange: string): Promise<VerifiedOffer> {
-	const kp = await keyPair();
-	const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)) as Uint8Array<ArrayBuffer>;
-	const unsigned: Record<string, unknown> = {
-		offer_id: id,
-		exchange,
-		expires_at: "2099-01-01T00:00:00Z",
-	};
-	const offer = {
-		...unsigned,
-		signature: await signOffer(unsigned, kp.privateKey),
-		signature_algorithm: "EdDSA",
-	};
-	const sorted = await createVerifier("strict", {
-		resolve: async () => publicKey,
-		now: () => Date.parse("2024-01-01T00:00:00Z"),
-	}).sort([offer]);
-	const verified = sorted.verified[0];
-	if (verified === undefined) throw new Error("fixture offer did not verify");
-	return verified;
-}
-
 async function options(answer: unknown, sent: { count: number }): Promise<ClientOptions> {
-	const keys = await keyPair();
+	const keys = await agentKeys();
 	return {
 		requester: REQUESTER,
 		signer: { privKey: keys.privateKey, keyid: "agent.v1" },
@@ -87,7 +60,10 @@ describe("a purchase returns every delivery URL as issued", () => {
 		const sent = { count: 0 };
 		const answer = { ver: "1.0", agent_identity_hash: "agent-thumbprint", items: items(urls) };
 		const client = createClient("https://exchange.test", await options(answer, sent));
-		const offers = [await offerAt("offer-0", "exchange.test"), await offerAt("offer-1", "exchange.test")];
+		const offers = [
+			(await offerAt("offer-0", "exchange.test")).verified,
+			(await offerAt("offer-1", "exchange.test")).verified,
+		];
 
 		const result = await client.execute(offers);
 
@@ -108,7 +84,10 @@ describe("a purchase returns every delivery URL as issued", () => {
 			],
 		};
 		const client = createBrokerClient("https://broker.test", await options(answer, sent));
-		const offers = [await offerAt("offer-0", "exchange-a.test"), await offerAt("offer-1", "exchange-b.test")];
+		const offers = [
+			(await offerAt("offer-0", "exchange-a.test")).verified,
+			(await offerAt("offer-1", "exchange-b.test")).verified,
+		];
 
 		const result = await client.execute(offers);
 

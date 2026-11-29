@@ -23,6 +23,7 @@ import { createUnarySend } from "../client/send.ts";
 import { unaryCall } from "../client/transport.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
 import { listenLoopback, withLoopback } from "./harness/client.ts";
+import { agentKeys } from "./harness/keys.ts";
 
 const SIGNATURE_AGENT_LOWER = SignatureAgentHeader.toLowerCase();
 
@@ -49,7 +50,7 @@ function linesFor(raw: string[], name: string): string[] {
 describe("an empty covered header survives the transport", () => {
 	it("the empty authorization arrives present-and-empty, and every covered name exactly once", async () => {
 		const [server, port, raw] = await recordingServer();
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 
 		try {
 			await withLoopback(() =>
@@ -85,7 +86,7 @@ describe("an empty covered header survives the transport", () => {
 
 	it("a signer with no key directory is refused as malformed and nothing leaves the socket", async () => {
 		const [server, port, raw] = await recordingServer();
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 		try {
 			const err = await withLoopback(() =>
 				unaryCall({

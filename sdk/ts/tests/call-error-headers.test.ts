@@ -21,6 +21,7 @@ import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
 import { listenLoopback, withLoopback } from "./harness/client.ts";
+import { agentKeys } from "./harness/keys.ts";
 
 const UNAUTHENTICATED = JSON.stringify({ code: "unauthenticated", message: "the request is not signed" });
 // A value no message carries by accident, so its absence from `message` is evidence.
@@ -230,7 +231,7 @@ describe("the RPC leg, over a socket", () => {
 
 describe("the delivery fetch, over a socket", () => {
 	async function fetchFrom(port: number): Promise<ForaCallError> {
-		const keyPair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keyPair = await agentKeys();
 		return caughtAsync(() =>
 			withLoopback(() =>
 				fetchContent(`http://127.0.0.1:${port}/doc`, { keyPair, signatureAgent: "https://agent.test" }),

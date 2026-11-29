@@ -9,8 +9,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { type AdminClient, createAdminClient, ForaCallError, RawBody, type UnaryRequest } from "../client/index.ts";
-import { agentKeys } from "./harness/client.ts";
-import { rawPublicKey } from "./harness/keys.ts";
+import { agentKeys, rawPublicKey } from "./harness/keys.ts";
 import { signedPeer } from "./harness/signed-peer.ts";
 
 const PROTO = fileURLToPath(new URL("../../../proto/", import.meta.url));

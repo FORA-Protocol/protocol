@@ -17,6 +17,7 @@ import { createVerifier } from "../core/verifier.ts";
 import { fromWireOffer } from "../core/wire-canon.ts";
 import { errorDetailFrom } from "../src/errordetail.ts";
 import { MAX_BODY_DEPTH } from "../src/jsondepth.ts";
+import { agentKeys } from "./harness/keys.ts";
 
 const HOSTILE = { domain: 123, message: ["not", "a", "string"] };
 const GOOD = {
@@ -139,7 +140,7 @@ describe("a deeply nested delivery refusal body", () => {
 			.intercept({ path: "/x", method: "GET" })
 			.reply(403, hostile, { headers: { "content-type": "application/json" } });
 
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 		const err = (await fetchContent("https://edge.test/x", {
 			keyPair: keys,
 			signatureAgent: "https://agent.test",

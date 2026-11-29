@@ -20,6 +20,7 @@ import { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
 import { listenLoopback, withLoopback } from "./harness/client.ts";
+import { agentKeys } from "./harness/keys.ts";
 
 /** Serves what the test asks for, and records what the client negotiated. */
 async function serving(
@@ -70,7 +71,7 @@ describe("content coding", () => {
 	// The delivery leg builds its own header set, so it is asserted separately.
 	it("the delivery leg asks for identity too", async () => {
 		const [server, port, negotiated] = await serving(Buffer.from("body"), {});
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 		await withLoopback(() =>
 			fetchContent(`http://127.0.0.1:${port}/x`, { keyPair: keys, signatureAgent: "https://agent.test" }).catch(
 				() => undefined,
@@ -100,7 +101,7 @@ describe("content coding", () => {
 	it("the delivery leg refuses one too", async () => {
 		const bomb = gzipSync(Buffer.alloc(64 * 1024 * 1024, 0x41));
 		const [server, port] = await serving(bomb, { "content-encoding": "gzip" });
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 		const failure = await withLoopback(() =>
 			fetchContent(`http://127.0.0.1:${port}/x`, { keyPair: keys, signatureAgent: "https://agent.test" }).catch(
 				(e: unknown) => e,

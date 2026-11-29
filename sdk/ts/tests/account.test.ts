@@ -10,11 +10,7 @@ import {
 import { retrievalAuthFailureDetail } from "../src/errordetail.ts";
 import { invalidHost } from "../src/host-ref.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import { recordingSend } from "./harness/client.ts";
-
-function bodyOf(req: UnaryRequest): Record<string, unknown> {
-	return JSON.parse(new TextDecoder().decode(req.body)) as Record<string, unknown>;
-}
+import { bodyOf, recordingSend } from "./harness/client.ts";
 
 const SCHEMA = '{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}';
 

@@ -9,43 +9,11 @@ import { describe, expect, it } from "vitest";
 import { createBrokerClient, createClient, ForaCallError, type UnaryRequest } from "../client/index.ts";
 import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
-import { signOffer } from "../src/offer-sign.ts";
-import { recordingSend } from "./harness/client.ts";
+import { bodyOf, offerAt, recordingSend } from "./harness/client.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 /** The directory the agent signs as; REQUESTER.domain is its host. */
 const AGENT_DIRECTORY = "https://agent.test";
-
-function bodyOf(req: UnaryRequest): Record<string, unknown> {
-	return JSON.parse(new TextDecoder().decode(req.body)) as Record<string, unknown>;
-}
-
-async function keyPair(): Promise<CryptoKeyPair> {
-	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-}
-
-/** An offer issued and signed by `exchange`, verified the way a client verifies it. */
-async function offerAt(
-	id: string,
-	exchange: string,
-): Promise<{ offer: Record<string, unknown>; verified: VerifiedOffer }> {
-	const kp = await keyPair();
-	const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)) as Uint8Array<ArrayBuffer>;
-	const unsigned: Record<string, unknown> = {
-		offer_id: id,
-		exchange,
-		expires_at: "2099-01-01T00:00:00Z",
-	};
-	const signature = await signOffer(unsigned, kp.privateKey);
-	const offer = { ...unsigned, signature, signature_algorithm: "EdDSA" };
-	const sorted = await createVerifier("strict", {
-		resolve: async () => publicKey,
-		now: () => Date.parse("2024-01-01T00:00:00Z"),
-	}).sort([offer]);
-	const verified = sorted.verified[0];
-	if (verified === undefined) throw new Error(`fixture offer did not verify: ${id}`);
-	return { offer, verified };
-}
 
 const COMBINED = {
 	ver: "1.0",
@@ -74,6 +42,10 @@ const COMBINED = {
 		{ amount: "1.25", currency: "EUR" },
 	],
 };
+
+async function keyPair(): Promise<CryptoKeyPair> {
+	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+}
 
 describe("BrokerClient.execute", () => {
 	it("relays a mixed batch as one signed request and decodes the combined answer", async () => {

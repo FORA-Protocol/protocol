@@ -14,8 +14,8 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
 import { type ClientOptions, createCatalogClient } from "../client/index.ts";
 import { reason } from "../src/errordetail.ts";
-import { agentKeys, callError, samplePush } from "./harness/client.ts";
-import { rawPublicKey } from "./harness/keys.ts";
+import { callError, samplePush } from "./harness/client.ts";
+import { agentKeys, rawPublicKey } from "./harness/keys.ts";
 import { signedPeer } from "./harness/signed-peer.ts";
 
 const KEYID = "agent.v1";

@@ -19,7 +19,8 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/client-request-vectors.json";
 import { createBrokerClient, createCatalogClient, createClient, type UnaryRequest } from "../client/index.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
-import { agentKeys, recordingSend, samplePush, verifiedOffer } from "./harness/client.ts";
+import { recordingSend, samplePush, verifiedOffer } from "./harness/client.ts";
+import { agentKeys } from "./harness/keys.ts";
 
 type ClientRequestVector = {
 	name: string;

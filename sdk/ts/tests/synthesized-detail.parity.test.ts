@@ -18,6 +18,7 @@ import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
 import { listenLoopback, withLoopback } from "./harness/client.ts";
 import { expectRecordedReason } from "./harness/corpus.ts";
+import { agentKeys } from "./harness/keys.ts";
 
 interface PrecheckVector {
 	name: string;
@@ -120,7 +121,7 @@ describe("the content leg's synthesized detail", () => {
 		});
 		try {
 			return await withLoopback(async () => {
-				const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+				const keys = await agentKeys();
 				const client = createClient("https://exchange.test", {
 					signer: { privKey: keys.privateKey, keyid: "agent.v1" },
 					signatureAgent: "https://agent.test",

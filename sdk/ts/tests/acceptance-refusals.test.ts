@@ -14,6 +14,7 @@ import {
 	verifyOfferAcceptance,
 	verifyRequestAcceptance,
 } from "../src/acceptance.ts";
+import { agentKeys } from "./harness/keys.ts";
 
 const UNSIGNED = "fora/acceptance: cannot accept an unsigned offer (empty offer signature)";
 const NO_ID = "fora/acceptance: acceptance names an empty requester: requesterId is empty";
@@ -21,10 +22,6 @@ const NO_DOMAIN = "fora/acceptance: acceptance names an empty requester: request
 const NO_ITEMS = "fora/acceptance: request acceptance requires at least one item";
 
 const named = { requesterId: "agent-1", requesterDomain: "agent.example", idempotencyKey: "idem" };
-
-async function keyPair(): Promise<CryptoKeyPair> {
-	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-}
 
 describe("offer acceptance refusals", () => {
 	const cases: [string, AcceptanceInput, string][] = [
@@ -36,7 +33,7 @@ describe("offer acceptance refusals", () => {
 	];
 	for (const [name, input, message] of cases) {
 		it(name, async () => {
-			const keys = await keyPair();
+			const keys = await agentKeys();
 			expect(() => acceptancePayload(input)).toThrow(new Error(message));
 			await expect(signOfferAcceptance(input, keys.privateKey)).rejects.toThrow(new Error(message));
 			expect(await verifyOfferAcceptance(input, "00", keys.publicKey)).toBe(false);
@@ -79,7 +76,7 @@ describe("request acceptance refusals", () => {
 	];
 	for (const [name, input, message] of cases) {
 		it(name, async () => {
-			const keys = await keyPair();
+			const keys = await agentKeys();
 			expect(() => requestAcceptancePayload(input)).toThrow(new Error(message));
 			await expect(signRequestAcceptance(input, keys.privateKey)).rejects.toThrow(new Error(message));
 			expect(await verifyRequestAcceptance(input, "00", keys.publicKey)).toBe(false);

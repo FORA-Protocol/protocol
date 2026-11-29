@@ -47,6 +47,7 @@ import { describe, expect, it } from "vitest";
 import { fetchContent } from "../client/content.ts";
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
+import { agentKeys } from "./harness/keys.ts";
 
 /** Incompressible, and past any read buffer: see the header. */
 const BIG = randomBytes(2 << 20);
@@ -130,10 +131,6 @@ async function withPlaintext<T>(run: () => Promise<T>): Promise<T> {
 		if (saved === undefined) delete process.env.ALLOW_INSECURE;
 		else process.env.ALLOW_INSECURE = saved;
 	}
-}
-
-async function agentKeys(): Promise<CryptoKeyPair> {
-	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 }
 
 /** A sentinel that beats a call which never settles, so a wedge fails rather than hangs. */

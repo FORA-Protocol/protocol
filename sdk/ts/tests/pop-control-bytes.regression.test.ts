@@ -13,13 +13,9 @@
 import { describe, expect, it } from "vitest";
 
 import { signInbound } from "../core/sign.ts";
-import { AGENT_DIRECTORY } from "./harness/keys.ts";
+import { AGENT_DIRECTORY, agentKeys } from "./harness/keys.ts";
 
 const now = () => 1_700_000_000_000;
-
-async function keypair(): Promise<CryptoKeyPair> {
-	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-}
 
 describe("signInbound refuses control bytes in the target URI", () => {
 	const cases: Record<string, string> = {
@@ -31,7 +27,7 @@ describe("signInbound refuses control bytes in the target URI", () => {
 
 	for (const [name, url] of Object.entries(cases)) {
 		it(`refuses a ${name}`, async () => {
-			const kp = await keypair();
+			const kp = await agentKeys();
 			await expect(signInbound(kp, url, { signatureAgent: AGENT_DIRECTORY, now, ttlSec: 300 })).rejects.toThrow(
 				/control byte/,
 			);
@@ -41,7 +37,7 @@ describe("signInbound refuses control bytes in the target URI", () => {
 	// The refusal is narrow: percent-encoded bytes are not control bytes and must
 	// still sign, since the target URI is carried verbatim.
 	it("still signs an ordinary and a percent-encoded URL", async () => {
-		const kp = await keypair();
+		const kp = await agentKeys();
 		for (const url of ["https://cdn.test/a?agent_id=x", "https://cdn.test/a%20b%2Fc"]) {
 			const req = await signInbound(kp, url, { signatureAgent: AGENT_DIRECTORY, now, ttlSec: 300 });
 			expect(req.headers.get("signature-input")).toMatch(/^sig1=/);

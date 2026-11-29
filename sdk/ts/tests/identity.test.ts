@@ -24,6 +24,7 @@ import { createWBAKeyResolver, type FetchLike, WBA_DIRECTORY_MEDIA_TYPE } from "
 import { WBA_DIRECTORY_PATH } from "../resolvers/wba.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
 import { thumbprint } from "../src/thumbprint.ts";
+import { rawPublicKey } from "./harness/keys.ts";
 import { serverVerdict } from "./harness/signed-peer.ts";
 
 const DIRECTORY = "https://agent.example";
@@ -80,7 +81,7 @@ async function verifies(
 describe("identity helpers", () => {
 	it("mint a fresh agent whose signed request a directory-resolving verifier accepts", async () => {
 		const { keyPair, thumbprint: keyid } = await generateKey();
-		const raw = new Uint8Array(await crypto.subtle.exportKey("raw", keyPair.publicKey));
+		const raw = await rawPublicKey(keyPair.publicKey);
 		expect(keyid).toBe(await thumbprint(raw));
 
 		const document = await directoryDocument([keyPair.publicKey]);

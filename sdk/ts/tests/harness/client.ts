@@ -7,6 +7,7 @@ import { ForaCallError, type UnaryRequest, type UnarySend } from "@fora-protocol
 import { createVerifier, type VerifiedOffer } from "@fora-protocol/sdk-l1/core";
 import { signOffer } from "@fora-protocol/sdk-l1/offer-sign";
 import { expect } from "vitest";
+import { agentKeys, rawPublicKey } from "./keys.ts";
 
 /** Start a real server on 127.0.0.1 at a free port; resolves to it and its port. */
 export async function listenLoopback(handler: RequestListener): Promise<[Server, number]> {
@@ -81,30 +82,42 @@ export function recordingSend(answer: unknown, status = 200): { send: UnarySend;
 	return { send, seen };
 }
 
-/** A fresh, extractable Ed25519 key pair. */
-export async function agentKeys(): Promise<CryptoKeyPair> {
-	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+/** The JSON body a client sent. */
+export function bodyOf(req: UnaryRequest): Record<string, unknown> {
+	return JSON.parse(new TextDecoder().decode(req.body)) as Record<string, unknown>;
+}
+
+/** An offer `id` of `exchange`, signed by a fresh key, and the raw public key that verifies it. */
+export async function signedOffer(
+	exchange = "exchange.test",
+	id = "offer-1",
+): Promise<{ offer: Record<string, unknown>; publicKey: Uint8Array<ArrayBuffer> }> {
+	const kp = await agentKeys();
+	const unsigned: Record<string, unknown> = { offer_id: id, exchange, expires_at: "2099-01-01T00:00:00Z" };
+	const signature = await signOffer(unsigned, kp.privateKey);
+	return {
+		offer: { ...unsigned, signature, signature_algorithm: "EdDSA" },
+		publicKey: await rawPublicKey(kp.publicKey),
+	};
+}
+
+/** signedOffer's offer, and the same offer verified by a strict verifier that resolves its key. */
+export async function offerAt(
+	id: string,
+	exchange: string,
+): Promise<{ offer: Record<string, unknown>; verified: VerifiedOffer }> {
+	const { offer, publicKey } = await signedOffer(exchange, id);
+	const sorted = await createVerifier("strict", {
+		resolve: async () => publicKey,
+		now: () => Date.parse("2024-01-01T00:00:00Z"),
+	}).sort([offer]);
+	const verified = sorted.verified[0];
+	if (verified === undefined) throw new Error(`fixture offer ${id} did not verify: ${sorted.rejected[0]?.reason}`);
+	return { offer, verified };
 }
 
 /** An offer of exchange.test, signed by a fresh key and verified by a strict verifier
  * that resolves that key. */
 export async function verifiedOffer(): Promise<VerifiedOffer> {
-	const kp = await agentKeys();
-	const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)) as Uint8Array<ArrayBuffer>;
-	const offer: Record<string, unknown> = {
-		offer_id: "offer-good",
-		exchange: "exchange.test",
-		expires_at: "2099-01-01T00:00:00Z",
-	};
-	const signature = await signOffer(offer, kp.privateKey);
-	const signed = { ...offer, signature, signature_algorithm: "EdDSA" };
-	const sorted = await createVerifier("strict", {
-		resolve: async () => publicKey,
-		now: () => Date.parse("2024-01-01T00:00:00Z"),
-	}).sort([signed]);
-	const first = sorted.verified[0];
-	if (first === undefined) {
-		throw new Error(`fixture offer did not verify: ${sorted.rejected[0]?.reason}`);
-	}
-	return first;
+	return (await offerAt("offer-good", "exchange.test")).verified;
 }

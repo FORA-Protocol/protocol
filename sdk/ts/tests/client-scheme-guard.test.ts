@@ -18,6 +18,7 @@ import { createClient } from "../client/index.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
 import { listenLoopback } from "./harness/client.ts";
+import { agentKeys } from "./harness/keys.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
 
@@ -130,7 +131,7 @@ describe("the guarded RPC leg refuses plaintext", () => {
 });
 
 describe("the delivery leg refuses plaintext", () => {
-	const keyPair = crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+	const keyPair = agentKeys();
 
 	it("refuses before a proof is minted, so custody is never called", async () => {
 		let minted = 0;

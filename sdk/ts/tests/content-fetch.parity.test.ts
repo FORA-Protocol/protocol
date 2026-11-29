@@ -21,7 +21,7 @@ import vectorsFile from "../../go/resolvers/testdata/content-fetch-vectors.json"
 import { fetchContent, mimeTypeOf } from "../client/content.ts";
 import type { CallErrorKind } from "../client/errors.ts";
 import { ForaCallError } from "../client/errors.ts";
-import { agentKeys } from "./harness/client.ts";
+import { agentKeys } from "./harness/keys.ts";
 
 type ContentFetchVector = {
 	name: string;

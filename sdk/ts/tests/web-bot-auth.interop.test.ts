@@ -26,7 +26,7 @@ import { newNonce } from "../core/signing-transport.ts";
 import { verifyRequestServer } from "../core/verify-request.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import { namedCases } from "./harness/corpus.ts";
-import { AGENT_DIRECTORY, b64urlToBytes, hexToBytes } from "./harness/keys.ts";
+import { AGENT_DIRECTORY, agentKeys, b64urlToBytes, hexToBytes, rawPublicKey } from "./harness/keys.ts";
 import { directoryResolver } from "./harness/requests.ts";
 
 const URL_ = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources";
@@ -35,11 +35,11 @@ const BODY = new TextEncoder().encode('{"q":1}') as Uint8Array<ArrayBuffer>;
 
 /** A fresh Ed25519 key, its public JWK, and its thumbprint keyid. */
 async function agentKey(): Promise<{ keyPair: CryptoKeyPair; jwk: JsonWebKey; keyid: string }> {
-	const keyPair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+	const keyPair = await agentKeys();
 	// Newer Node stamps alg "Ed25519" on an exported Ed25519 JWK, and web-bot-auth 0.2.0
 	// requires a present alg to be "EdDSA"; the tests need only the key material.
 	const { alg: _alg, ...jwk } = await crypto.subtle.exportKey("jwk", keyPair.privateKey);
-	const raw = new Uint8Array(await crypto.subtle.exportKey("raw", keyPair.publicKey));
+	const raw = await rawPublicKey(keyPair.publicKey);
 	return { keyPair, jwk, keyid: await thumbprint(raw) };
 }
 

@@ -64,6 +64,11 @@ export async function importVerifyKey(pub: Uint8Array<ArrayBuffer> | string, ext
 	return crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, extractable, ["verify"]);
 }
 
+/** A fresh, extractable Ed25519 key pair. */
+export async function agentKeys(): Promise<CryptoKeyPair> {
+	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+}
+
 /** The raw 32 bytes of an extractable Ed25519 public key. */
 export async function rawPublicKey(publicKey: CryptoKey): Promise<Uint8Array<ArrayBuffer>> {
 	return new Uint8Array(await crypto.subtle.exportKey("raw", publicKey));
@@ -77,8 +82,8 @@ export async function genSigner(signatureAgent: string = AGENT_DIRECTORY): Promi
 	keyid: string;
 	signatureAgent: string;
 }> {
-	const kp = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-	const pub = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+	const kp = await agentKeys();
+	const pub = await rawPublicKey(kp.publicKey);
 	return { privKey: kp.privateKey, pub, keyid: "test-key.v1", signatureAgent };
 }
 

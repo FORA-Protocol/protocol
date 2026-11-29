@@ -981,18 +981,6 @@
     {
       "path": "sdk/ts/tests/broker-execute.test.ts",
       "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/delivery-left-to-edge.test.ts, fragment 6d0f9927ebfa6aad",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/broker-execute.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/delivery-left-to-edge.test.ts, fragment 7308acd66eff9dda",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/broker-execute.test.ts",
-      "rule": "clone",
       "message": "duplicated within this file, fragment 25d093e2663ab05b",
       "count": 1
     },
@@ -1066,12 +1054,6 @@
       "path": "sdk/ts/tests/client.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment 8dbecb5b506ef4dd",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/client.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment a5fd36915b90b02e",
       "count": 1
     },
     {

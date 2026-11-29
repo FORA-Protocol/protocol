@@ -16,8 +16,7 @@ import {
 	type ResourceQuery,
 	type UnaryResponse,
 } from "../client/index.ts";
-import { agentKeys } from "./harness/client.ts";
-import { rawPublicKey } from "./harness/keys.ts";
+import { agentKeys, rawPublicKey } from "./harness/keys.ts";
 import { signedPeer } from "./harness/signed-peer.ts";
 
 const KEYID = "agent.v1";

@@ -15,6 +15,7 @@ import { createUnarySend } from "../client/send.ts";
 import { unaryCall } from "../client/transport.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { listenLoopback, withLoopback } from "./harness/client.ts";
+import { agentKeys } from "./harness/keys.ts";
 
 interface Row {
 	name: string;
@@ -63,7 +64,7 @@ async function failure(row: Row): Promise<ForaCallError> {
 					strict: row.strict,
 				});
 			}
-			const keyPair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+			const keyPair = await agentKeys();
 			return fetchContent(`http://127.0.0.1:${port}/doc`, { keyPair, signatureAgent: "https://agent.test" });
 		}).then(
 			() => undefined,

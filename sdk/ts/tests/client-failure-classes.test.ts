@@ -12,6 +12,7 @@ import { fetchContent } from "../client/content.ts";
 import { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { listenLoopback } from "./harness/client.ts";
+import { agentKeys } from "./harness/keys.ts";
 
 describe("a redirect this client refused to follow", () => {
 	// Every leg refuses redirects, so a 3xx reaching the decode means the server did not
@@ -48,7 +49,7 @@ describe("the DELIVERY leg's own failures", () => {
 			// client's own deadline fires.
 			res.write(body.subarray(0, 1024));
 		});
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 
 		const saved = process.env.ALLOW_INSECURE;
 		process.env.ALLOW_INSECURE = "true";
@@ -90,7 +91,7 @@ describe("a redirect on the DELIVERY leg", () => {
 			});
 			res.end('{"reason":"moved"}');
 		});
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 
 		// An explicit dispatcher rather than SKIP_SSRF: the shared one is built once per
 		// process and caches whatever the flag said at first use, so setting it here would
@@ -125,7 +126,7 @@ describe("a dial the guard refused", () => {
 	// rather than better in one — telling them apart means adding a value to the shared
 	// taxonomy, not a token in one language.
 	it("is unreachable and carries no token, and still does not echo the credential", async () => {
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 		// Loopback is what the address pin refuses; the scheme gate is satisfied by https.
 		const failure = (await fetchContent("https://localhost/a?token=live-credential-value", {
 			keyPair: keys,
