@@ -54,7 +54,7 @@ from fora_sdk._hostref import _invalid_host
 from fora_sdk.b64 import b64url_decode_strict
 from fora_sdk.directory_signature import verify_directory_response
 from fora_sdk.hosts import is_bare_host
-from fora_sdk.resolvers._http import Fetched, fetch_document, guarded_client
+from fora_sdk.resolvers import _fetch, _http
 from fora_sdk.resolvers.errors import (
     DigestMismatchError,
     DirectoryResponseUnsignedError,
@@ -167,7 +167,7 @@ def manifest_url(scheme: str, host: str) -> str:
 # --- the shared reads: one fetch-and-decode per document ------------------------------
 
 
-def decode_manifest(fetched: Fetched) -> tuple[str, Any]:
+def decode_manifest(fetched: _fetch.Fetched) -> tuple[str, Any]:
     """The manifest's text and its decoded JSON value.
 
     Decoded as UTF-8 exactly once, because the registration-requirements reader slices
@@ -183,9 +183,9 @@ def decode_manifest(fetched: Fetched) -> tuple[str, Any]:
         raise DirectoryUnavailableError(f"manifest decode {fetched.url}") from exc
 
 
-def fetch_manifest(http: httpx.Client, url: str) -> tuple[Fetched, str, Any]:
+def fetch_manifest(http: httpx.Client, url: str) -> tuple[_fetch.Fetched, str, Any]:
     """GET a manifest and decode it, leniently: no media type, no strict check."""
-    fetched = fetch_document(http, url)
+    fetched = _fetch.fetch_document(http, url)
     text, doc = decode_manifest(fetched)
     return fetched, text, doc
 
@@ -211,7 +211,7 @@ def fetch_wba_directory(http: httpx.Client, url: str, *, now: int | None = None)
     a wrong media type, a body that is not a valid directory, and a response that cannot
     be checked for signatures.
     """
-    fetched = fetch_document(http, url, follow_redirects=False)
+    fetched = _fetch.fetch_document(http, url, follow_redirects=False)
     if fetched.media_type != WBA_DIRECTORY_MEDIA_TYPE:
         raise DirectoryUnavailableError(
             f"{url} was served as {fetched.media_type!r}, not {WBA_DIRECTORY_MEDIA_TYPE!r}"
@@ -262,7 +262,7 @@ def request_authority(url: str) -> str:
     return f"{host}:{port}"
 
 
-def signed_directory_keys(fetched: Fetched, file: WBAFile, now: int) -> WBAFile:
+def signed_directory_keys(fetched: _fetch.Fetched, file: WBAFile, now: int) -> WBAFile:
     """A copy of ``file`` listing only the keys whose response signature verifies,
     checked against the authority ``fetched`` was fetched from.
 
@@ -291,7 +291,7 @@ def fetch_revocation_list(http: httpx.Client, url: str) -> KeyRevocationList:
     Raises :class:`DirectoryUnavailableError` on any failure; the WBA resolver's
     revocation refresh contains it and keeps the snapshot it holds.
     """
-    return _parse(fetch_document(http, url), _REVOCATION_LIST, KeyRevocationList)
+    return _parse(_fetch.fetch_document(http, url), _REVOCATION_LIST, KeyRevocationList)
 
 
 # --- the checks a public reader applies ----------------------------------------------
@@ -314,7 +314,7 @@ WBA_DIRECTORY = _Kind(_WBA_FILE, WBAFile, WBA_DIRECTORY_MEDIA_TYPE)
 REVOCATION_LIST = _Kind(_REVOCATION_LIST, KeyRevocationList, None)
 
 
-def accept(kind: _Kind, fetched: Fetched) -> Document[Any]:
+def accept(kind: _Kind, fetched: _fetch.Fetched) -> Document[Any]:
     """Check a fetched document as ``kind`` and parse it, or raise.
 
     The checks run in the order the contract reads a document: the media type, when the
@@ -351,7 +351,7 @@ def accept(kind: _Kind, fetched: Fetched) -> Document[Any]:
     )
 
 
-def verify_digest(uri_digest: str, fetched: Fetched) -> LicenseDocument:
+def verify_digest(uri_digest: str, fetched: _fetch.Fetched) -> LicenseDocument:
     """Hash the fetched bytes with ``uri_digest``'s method and compare, or raise.
 
     Pure, and replayed by the license-digest corpus. ``uri_digest`` has passed the
@@ -402,7 +402,7 @@ def read_manifest(
     """
     if not is_bare_host(domain):
         raise _invalid_host(domain, "not a bare host")
-    fetched = _fetch(manifest_url(scheme, domain), http, verify)
+    fetched = _get(manifest_url(scheme, domain), http, verify)
     return accept(MANIFEST, fetched)
 
 
@@ -445,7 +445,7 @@ def read_wba_directory(
         url = wba_directory_url(scheme, url_or_domain)
     else:
         raise _invalid_host(url_or_domain, "neither a URL nor a bare host")
-    fetched = _fetch(url, http, verify, redirects=False)
+    fetched = _get(url, http, verify, redirects=False)
     doc = accept(WBA_DIRECTORY, fetched)
     listed = doc.message.keys or []
     try:
@@ -476,7 +476,7 @@ def read_revocation_list(
     :class:`~fora_sdk.strict.StrictViolationError`. ``http`` and ``verify`` are as for
     :func:`read_manifest`.
     """
-    fetched = _fetch(url, http, verify)
+    fetched = _get(url, http, verify)
     return accept(REVOCATION_LIST, fetched)
 
 
@@ -506,20 +506,20 @@ def read_license_document(
     if not license.uri:
         raise ValueError("license carries no uri: there is no document to read")
     check_strict(_LICENSE, license.model_dump(mode="json", exclude_none=True))
-    fetched = _fetch(license.uri, http, verify)
+    fetched = _get(license.uri, http, verify)
     return verify_digest(license.uri_digest or "", fetched)
 
 
 # --- helpers --------------------------------------------------------------------------
 
 
-def _fetch(
+def _get(
     url: str, http: httpx.Client | None, verify: ssl.SSLContext | None, *, redirects: bool = True
-) -> Fetched:
+) -> _fetch.Fetched:
     """GET ``url`` through the caller's client, left open, or through a guarded one that
     trusts ``verify`` and is closed after the read."""
-    with nullcontext(http) if http is not None else guarded_client(verify=verify) as client:
-        return fetch_document(client, url, follow_redirects=redirects)
+    with nullcontext(http) if http is not None else _http.guarded_client(verify=verify) as client:
+        return _fetch.fetch_document(client, url, follow_redirects=redirects)
 
 
 def _first_error(exc: ValidationError) -> str:
@@ -528,7 +528,7 @@ def _first_error(exc: ValidationError) -> str:
     return f"at {where}: {first['msg']}"
 
 
-def _parse(fetched: Fetched, name: str, model: type[M]) -> M:
+def _parse(fetched: _fetch.Fetched, name: str, model: type[M]) -> M:
     try:
         return model.model_validate_json(fetched.body)
     except ValidationError as exc:

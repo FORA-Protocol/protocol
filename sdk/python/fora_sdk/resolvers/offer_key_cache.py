@@ -228,7 +228,7 @@ def create_wba_offer_directory_fetch(
     blocking tier would be a Python-only public face with no Go or TypeScript
     counterpart, for a seam a thread already crosses correctly. Crossing with a thread
     also keeps the 1 MiB body bound and the overall wall-clock deadline that
-    :func:`~fora_sdk.resolvers._http.fetch_strict` already applies — a hand-written
+    :func:`~fora_sdk.resolvers._fetch.fetch_strict` already applies — a hand-written
     ``await client.get(...)`` has neither.
     """
     client = http if http is not None else guarded_client(verify=verify)

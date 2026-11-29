@@ -36,7 +36,8 @@ from fora_sdk._endpoint_rule import endpoint_refusal
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.b64 import b64url_decode_strict
 from fora_sdk.hosts import is_bare_host
-from fora_sdk.resolvers._http import default_client, fetch_strict, guarded_client
+from fora_sdk.resolvers._fetch import fetch_strict
+from fora_sdk.resolvers._http import default_client, guarded_client
 from fora_sdk.resolvers.documents import fetch_manifest, manifest_url
 from fora_sdk.resolvers.errors import (
     DirectoryUnavailableError,

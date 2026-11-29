@@ -23,7 +23,7 @@ import httpx
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 
-from fora_sdk.resolvers._http import fetch_document
+from fora_sdk.resolvers._fetch import fetch_document
 from fora_sdk.resolvers.errors import (
     DirectoryUnavailableError,
     DocumentNotFoundError,

@@ -18,8 +18,9 @@ import time
 import httpx
 import pytest
 
-from fora_sdk.resolvers import _http, _ssrf
-from fora_sdk.resolvers._http import fetch_strict, guarded_client, ssrf_guard
+from fora_sdk.resolvers import _fetch, _ssrf
+from fora_sdk.resolvers._fetch import fetch_strict
+from fora_sdk.resolvers._http import guarded_client, ssrf_guard
 from fora_sdk.resolvers._ssrf import MAX_REDIRECTS
 from fora_sdk.resolvers.errors import DirectoryUnavailableError
 
@@ -97,7 +98,7 @@ def test_total_wall_clock_budget_bounds_slow_resolution(monkeypatch: pytest.Monk
         return real_getaddrinfo(*args, **kwargs)
 
     monkeypatch.setattr(socket, "getaddrinfo", _slow_getaddrinfo)
-    monkeypatch.setattr(_http, "_TOTAL_FETCH_DEADLINE_S", 0.3)
+    monkeypatch.setattr(_fetch, "_TOTAL_FETCH_DEADLINE_S", 0.3)
     monkeypatch.setenv("ALLOW_INSECURE", "true")  # http scheme; address guard stays ON
 
     client = guarded_client()

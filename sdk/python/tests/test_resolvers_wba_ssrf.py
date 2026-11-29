@@ -21,13 +21,8 @@ import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 
 from fora_sdk.resolvers import _ssrf
-from fora_sdk.resolvers._http import (
-    fetch_soft,
-    fetch_strict,
-    guarded_async_client,
-    guarded_client,
-    ssrf_guard,
-)
+from fora_sdk.resolvers._fetch import fetch_soft, fetch_strict
+from fora_sdk.resolvers._http import guarded_async_client, guarded_client, ssrf_guard
 from fora_sdk.resolvers._ssrf import (
     SsrfError,
     allowed_scheme,
