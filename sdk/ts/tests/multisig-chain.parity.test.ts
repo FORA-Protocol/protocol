@@ -31,7 +31,7 @@ import {
 } from "../core/verify-multisig-request.ts";
 import { readHeader } from "../core/verify-request.ts";
 import { WebBotAuthError } from "../core/wba.ts";
-import { rowNamed } from "./harness/corpus.ts";
+import { namedCases } from "./harness/corpus.ts";
 import { b64urlToBytes, hexToBytes, importSigningKey } from "./harness/keys.ts";
 import {
 	directoryResolver,
@@ -101,7 +101,7 @@ async function signHops(v: MultisigChainVector, authorization: string): Promise<
 
 describe("sdk/ts multi-signature append+verify mirrors the Go oracle", () => {
 	const doc = multisigVectors as { vectors: MultisigChainVector[] };
-	const byName = (n: string): MultisigChainVector => rowNamed(doc.vectors, n);
+	const byName = (n: string): MultisigChainVector => namedCases("multisig-chain", doc.vectors, [n])[0].row;
 
 	it("vector set covers the independent, covering, budget, coverage and directory cases", () => {
 		const names = new Set(doc.vectors.map((v) => v.name));

@@ -36,7 +36,7 @@ import { signRequest } from "../core/sign-request.ts";
 import { createSigningTransport, signOutbound } from "../core/signing-transport.ts";
 // Use the EXPORTED header constant (do NOT string-literal "signature-agent").
 import { SignatureAgentHeader } from "../src/wire.ts";
-import { rowNamed } from "./harness/corpus.ts";
+import { namedCases } from "./harness/corpus.ts";
 import { bytesEqual, hexToBytes, importSigningKey } from "./harness/keys.ts";
 import {
 	type Captured,
@@ -223,9 +223,8 @@ describe("createSigningTransport append path mirrors the Go multi-signature vect
 
 	// The transport refuses to sign without a nonce, so only the vector whose hops were
 	// signed with one is replayed through it.
-	for (const name of ["positive_covering_two_nonce"]) {
-		it(`${name}: the second signer's appendOnly transport reproduces the Go headers`, async () => {
-			const v = rowNamed(doc.vectors, name);
+	for (const { pointer, row: v } of namedCases("multisig-chain", doc.vectors, ["positive_covering_two_nonce"])) {
+		it(`${pointer}: the second signer's appendOnly transport reproduces the Go headers`, async () => {
 			const h1 = v.hops[0] as MultisigHop;
 			const h2 = v.hops[1] as MultisigHop;
 			const body = hexToBytes(v.body_hex);
