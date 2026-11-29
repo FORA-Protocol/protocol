@@ -150,7 +150,7 @@ func popRefusal(reason PoPFailure, accept bool, err error) error {
 	if accept {
 		e.AcceptSignature = PoPAcceptSignature
 	}
-	return refusedFor(string(reason), e)
+	return refusedFor(reason, e)
 }
 
 // presentedAgentKey reads X-FORA-Agent-Key: base64url without padding, 32 bytes.
