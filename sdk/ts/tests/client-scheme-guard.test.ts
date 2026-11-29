@@ -17,8 +17,8 @@ import { ForaCallError } from "../client/errors.ts";
 import { createClient } from "../client/index.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
-import { listenLoopback } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
+import { listenLoopback } from "./harness/loopback.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
 

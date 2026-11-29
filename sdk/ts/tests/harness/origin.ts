@@ -1,28 +1,13 @@
-// Shared served-directory harness for the resolver integration suites
-// (resolvers-wellknown.integration.test.ts + resolvers-wba.integration.test.ts).
-//
-// Per the FORA testing doctrine these resolvers are IO-BOUND, so the suites
-// exercise them against a REAL in-process node:http server on 127.0.0.1:0 — never
-// a mocked fetch. The resolvers use their default global-fetch transport; only
-// the clock (and the poll timer/seams) are injected for determinism. This module
-// stands up that real origin and mints real Ed25519 keys.
-//
-// A key directory is served under the Web Bot Auth profile: its own media type and a
-// response signed by every key it lists, for the authority it was fetched from. Every
-// key this harness mints is registered by its public half, and the origin signs a
-// served directory with the registered keys it lists. A listed key nobody registered
-// is left unsigned, which a resolver treats as absent.
+// A real in-process origin for the resolver suites, and the keys and documents it serves.
 
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { decodeBase64Url } from "@fora-protocol/sdk-l1/base64url";
 import { WBAFileSchema } from "../../../../gen/ts/wire/schemas.ts";
 import { signDirectoryResponse } from "../../core/directory-response.ts";
 import { WBA_DIRECTORY_MEDIA_TYPE } from "../../resolvers/documents.ts";
 import type { FetchLike } from "../../resolvers/fetch.ts";
 import { thumbprint } from "../../src/thumbprint.ts";
 import { WellKnownManifestVersion } from "../../src/wire.ts";
-import { agentKeys, importSigningKey, publicXForSeed } from "./keys.ts";
+import { agentKeys, b64urlToBytes, importSigningKey, publicXForSeed } from "./keys.ts";
+import { listenLoopback } from "./loopback.ts";
 
 // Well-known paths the origin serves. The WBA directory path is the fixed Web
 // Bot Auth path; the JWKS key doc and the endpoint manifest sit on distinct
@@ -49,8 +34,7 @@ export interface TestKey {
 const registered = new Map<string, TestKey>();
 
 async function register(privKey: CryptoKey, x: string): Promise<TestKey> {
-	const raw = decodeBase64Url(x);
-	if (!raw) throw new Error("harness: could not decode JWK x");
+	const raw = b64urlToBytes(x);
 	const key = { rawPub: raw, x, tp: await thumbprint(raw), privKey };
 	registered.set(x, key);
 	return key;
@@ -234,7 +218,7 @@ export async function startOrigin(): Promise<Origin> {
 		manifestStatus: 0,
 		manifestHits: 0,
 	};
-	const server: Server = createServer((req, res) => {
+	const [server, port] = await listenLoopback((req, res) => {
 		const path = (req.url ?? "").split("?")[0] ?? "";
 		const hit = route(state, path);
 		if (hit === undefined) {
@@ -256,9 +240,7 @@ export async function startOrigin(): Promise<Origin> {
 	server.on("connection", () => {
 		connections += 1;
 	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const addr = server.address() as AddressInfo;
-	const host = `127.0.0.1:${addr.port}`;
+	const host = `127.0.0.1:${port}`;
 	const url = `http://${host}`;
 	return {
 		url,

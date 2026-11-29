@@ -19,8 +19,9 @@ import { fetchContent } from "../client/content.ts";
 import { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
-import { listenLoopback, withLoopback } from "./harness/client.ts";
+import { withLoopback } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
+import { listenLoopback } from "./harness/loopback.ts";
 
 /** Serves what the test asks for, and records what the client negotiated. */
 async function serving(

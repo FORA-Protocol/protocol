@@ -1,20 +1,10 @@
-// What a client replay drives the client through: a recording send or a real server on a
-// loopback port, the flags that let the client dial it, the agent's keys and a verified
-// offer to execute, and the failure a call ends in.
+// The fixtures and failure checks the client tests share.
 
-import { createServer, type RequestListener, type Server } from "node:http";
 import { ForaCallError, type UnaryRequest, type UnarySend } from "@fora-protocol/sdk-l1/client";
 import { createVerifier, type VerifiedOffer } from "@fora-protocol/sdk-l1/core";
 import { signOffer } from "@fora-protocol/sdk-l1/offer-sign";
 import { expect } from "vitest";
 import { agentKeys, rawPublicKey } from "./keys.ts";
-
-/** Start a real server on 127.0.0.1 at a free port; resolves to it and its port. */
-export async function listenLoopback(handler: RequestListener): Promise<[Server, number]> {
-	const server = createServer(handler);
-	await new Promise<void>((done) => server.listen(0, "127.0.0.1", () => done()));
-	return [server, (server.address() as { port: number }).port];
-}
 
 /** Run `run` with SKIP_SSRF and ALLOW_INSECURE set, so the client dials a loopback,
  * plaintext target, and restore both after. */

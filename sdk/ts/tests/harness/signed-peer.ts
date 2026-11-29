@@ -1,9 +1,4 @@
-// A peer behind the client's injected send that authenticates every request first.
-//
-// A recording send proves the bytes were sent; it cannot prove a server would have
-// ACCEPTED them. A request altered before it is signed is only useful if the signature
-// covers the altered bytes, so this peer runs the SDK's own server-side verifier on every
-// request and answers one that fails with the 401 envelope an Exchange sends.
+// A peer behind a client's injected send that runs the SDK's server-side verifier on every request.
 
 import type { UnaryRequest, UnaryResponse, UnarySend } from "../../client/index.ts";
 import {
@@ -12,6 +7,7 @@ import {
 	type VerifyVerdict,
 	verifyRequestServer,
 } from "../../core/verify-request.ts";
+import { keyidResolver } from "./requests.ts";
 
 export interface Received {
 	request: UnaryRequest;
@@ -22,6 +18,8 @@ export interface Received {
 export interface SignedPeer {
 	send: UnarySend;
 	seen: Received[];
+	/** Every keyid the peer's resolver was asked for. */
+	keyidsAsked: string[];
 	only(): Received;
 }
 
@@ -43,7 +41,8 @@ export async function serverVerdict(
 	});
 }
 
-/** A peer that resolves `keyid` to `pub`, verifies, then answers with `answer`. */
+/** A peer that resolves `keyid` to `pub`, verifies, then answers with `answer`; a request
+ * that fails verification gets the 401 envelope an Exchange sends. */
 export function signedPeer(
 	keyid: string,
 	pub: Uint8Array<ArrayBuffer>,
@@ -53,8 +52,9 @@ export function signedPeer(
 	}),
 ): SignedPeer {
 	const seen: Received[] = [];
+	const resolver = keyidResolver({ [keyid]: pub });
 	const send: UnarySend = async (req) => {
-		const verdict = await serverVerdict(req, { resolve: (k) => (k === keyid ? pub : undefined) });
+		const verdict = await serverVerdict(req, resolver);
 		seen.push({ request: req, valid: verdict.valid, body: new TextDecoder().decode(req.body) });
 		if (!verdict.valid) {
 			return {
@@ -67,6 +67,7 @@ export function signedPeer(
 	return {
 		send,
 		seen,
+		keyidsAsked: resolver.calls,
 		only() {
 			if (seen.length !== 1) throw new Error(`expected exactly one request, peer saw ${seen.length}`);
 			return seen[0] as Received;

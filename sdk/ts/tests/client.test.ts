@@ -17,8 +17,9 @@ import { createVerifier } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
 import { thumbprint } from "../src/thumbprint.ts";
-import { bodyOf, listenLoopback, recordingSend, signedOffer, withLoopback } from "./harness/client.ts";
+import { bodyOf, recordingSend, signedOffer, withLoopback } from "./harness/client.ts";
 import { agentKeys, rawPublicKey } from "./harness/keys.ts";
+import { listenLoopback } from "./harness/loopback.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 
@@ -687,7 +688,7 @@ describe("fetch", () => {
 		}
 
 		expect(presented, "no proof header reached the edge").toBeDefined();
-		expect(presented).toBe(base64url(raw));
+		expect(presented).toBe(Buffer.from(raw).toString("base64url"));
 
 		// The proof is a Web Bot Auth signature: it names the agent's directory, carries a
 		// 64-byte nonce, and verifies for the agent the URL is bound to.
@@ -702,8 +703,3 @@ describe("fetch", () => {
 		expect(verdict).toEqual({ ok: true, signatureAgent: "https://agent.test" });
 	});
 });
-
-/** Unpadded base64url, the encoding the agent-key header carries. */
-function base64url(bytes: Uint8Array): string {
-	return Buffer.from(bytes).toString("base64url");
-}

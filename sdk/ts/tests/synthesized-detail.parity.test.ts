@@ -16,9 +16,10 @@ import type { UnaryRequest, UnarySend } from "../client/index.ts";
 import { createClient, ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import { listenLoopback, withLoopback } from "./harness/client.ts";
+import { withLoopback } from "./harness/client.ts";
 import { expectRecordedReason } from "./harness/corpus.ts";
 import { agentKeys } from "./harness/keys.ts";
+import { listenLoopback } from "./harness/loopback.ts";
 
 interface PrecheckVector {
 	name: string;

@@ -15,8 +15,9 @@ import { describe, expect, it } from "vitest";
 
 import { type ClientOptions, createBrokerClient, createClient } from "../client/index.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
-import { listenLoopback, offerAt, withLoopback } from "./harness/client.ts";
+import { offerAt, withLoopback } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
+import { listenLoopback } from "./harness/loopback.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 const CLOUDFRONT_QUERY = "?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F";
