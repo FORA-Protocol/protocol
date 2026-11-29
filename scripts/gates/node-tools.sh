@@ -15,6 +15,8 @@
 # lockfile pins.
 #
 # Usage:
+#   scripts/gates/node-tools.sh dirs
+#       Print each npm package directory the gates install and check, one per line.
 #   scripts/gates/node-tools.sh check
 #       Exit 1 and print the install command unless each package directory's
 #       node_modules holds exactly what its lockfile pins.
@@ -57,8 +59,11 @@ check() {
     gate_refuse node-tools.sh "the gates' npm packages do not match their lockfiles"
 }
 
-usage="usage: $0 check|install|ratchet GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
+usage="usage: $0 dirs|check|install|ratchet GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
 case "${1:-}" in
+  dirs)
+    printf '%s\n' "${DIRS[@]}"
+    ;;
   check)
     check
     ;;
