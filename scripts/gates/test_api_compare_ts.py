@@ -10,12 +10,15 @@ Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 
 from __future__ import annotations
 
+import json
 import unittest
 
 from api_harness import TsTestCase
 
 HASHURL = "sdk/ts/api/hashurl.api.md: [removed]"
 WIRE = 'export const ProtocolVersion = "{v}";\n'
+# The manifest version constant beside it; the version test sets both.
+VERSIONS = '\n/** The manifest layout version. */\nexport const WellKnownManifestVersion = "{v}";\n'
 LATER_TS = "\n/** Added by the second release. */\nexport const Later = 1;\n"
 # Two interfaces of one entry point, which a member moves between.
 MOVED = (
@@ -239,18 +242,40 @@ class TsGateTest(TsTestCase):
         )
 
     def test_a_version_constant_may_take_a_new_value_within_its_major(self) -> None:
+        self.write_versions("1.2")
         self.tag()
-        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.3"))
-        self.update()
-        self.ts_gate()
-        self.assert_passes(self.proc)
-        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="2.0"))
-        self.update()
+        self.write_versions("1.3")
+        self.assert_passes(self.ts_gate())
+        for name in ("ProtocolVersion", "WellKnownManifestVersion"):
+            self.assertIn(f"./wire.{name} is a version constant", self.proc.stderr)
+        self.write_versions("2.0")
         self.ts_gate()
         self.assert_reported(
-            'sdk/ts/api/wire.api.md: [removed] `export const ProtocolVersion = "1.2";` is no '
-            "longer declared"
+            *(
+                f'sdk/ts/api/wire.api.md: [removed] `export const {name} = "1.2";` is no longer '
+                "declared"
+                for name in ("ProtocolVersion", "WellKnownManifestVersion")
+            )
         )
+
+    def write_versions(self, version: str) -> None:
+        """Write ./wire with both version constants at `version`, and its report."""
+        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v=version) + VERSIONS.format(v=version))
+        self.update()
+
+    def test_a_removed_entry_point_fails_on_each_of_its_declarations(self) -> None:
+        self.tag()
+        sdk = self.repo.root / "sdk/ts/package.json"
+        manifest = json.loads(sdk.read_text())
+        del manifest["exports"]["./hashurl"]
+        self.repo.write("sdk/ts/package.json", json.dumps(manifest))
+        self.update()
+        self.ts_gate()
+        self.assertIn(
+            f"{HASHURL} `export function plantedRemoved(): number;` is no longer declared",
+            self.reported(),
+        )
+        self.assertTrue(all(line.startswith(HASHURL) for line in self.reported()), self.reported())
 
     def test_a_major_release_is_not_compared(self) -> None:
         self.tag()

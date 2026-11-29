@@ -15,7 +15,9 @@ and gen/python/wire/base.py, are in scope, as is schemas/schemas.go.
 GATES names the gates that read each language. gate-scope.sh asks each gate's
 tool which files it reads, and fails on a hand-written file a gate of its
 language does not read, and on a generated file any gate reads. The scanners in
-this directory read their files through `sources()`.
+this directory read their files through `sources()`. `run` is the one way the gate
+modules start a process: it refuses a command that cannot start or exits with a code
+its caller does not accept.
 
 Usage:  scope.py files [--language L]...   print the hand-written paths, one per line
         scope.py check                     print what is wrong with GENERATED; exit 1 if any

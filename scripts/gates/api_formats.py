@@ -80,7 +80,8 @@ STRING_CONSTANT = re.compile(
 
 
 def parse_api_reports(out: str) -> list[Reported]:
-    """Read api_diff.py's TypeScript output: one JSON object per report under sdk/ts/api.
+    """Read api_diff.py's TypeScript output: a JSON object per report with its messages,
+    and one per report that lost declaration lines.
 
     Every message about a report is a finding: API Extractor's own, such as a
     committed report that is missing or differs from the code, and a report no entry

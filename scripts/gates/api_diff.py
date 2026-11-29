@@ -128,10 +128,10 @@ def entry_points(manifest: str) -> list[dict[str, str]]:
     for root in sdk["config"]["exportMaps"]:
         exports = json.loads((REPO_ROOT / root / "package.json").read_text(encoding="utf-8"))
         for subpath, target in exports["exports"].items():
-            prefix, _, suffix = target.removeprefix("./").partition("*")
-            for path in sorted((REPO_ROOT / root).glob(f"{prefix}*{suffix}" if _ else prefix)):
+            prefix, star, suffix = target.removeprefix("./").partition("*")
+            for path in sorted((REPO_ROOT / root).glob(f"{prefix}*{suffix}" if star else prefix)):
                 source = path.relative_to(REPO_ROOT).as_posix()
-                name = path.name.removesuffix(suffix) if _ else ""
+                name = path.name.removesuffix(suffix) if star else ""
                 if generated_by(source) is None:
                     found.append({"subpath": subpath.replace("*", name), "source": source})
     return found
@@ -274,7 +274,13 @@ def report_base(tag: str, base_ref: str | None) -> str | None:
             f"{tag} carries no API reports, so the reports are compared with main's: pass "
             "--base-ref with the branch this change goes into"
         )
-    return history.newest_change(history.merge_base(base_ref, refuse), REPORTS, refuse)
+    base = history.newest_change(history.merge_base(base_ref, refuse), REPORTS, refuse)
+    if base is None:
+        sys.stderr.write(
+            f"api_diff: no commit on {base_ref}'s first-parent history changed {REPORTS}, "
+            "so the reports are not compared with a release\n"
+        )
+    return base
 
 
 def removed(base: str, reports: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:

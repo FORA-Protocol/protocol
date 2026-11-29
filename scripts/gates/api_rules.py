@@ -93,7 +93,7 @@ def last_release() -> str:
         except ValueError:
             continue
         if tag.startswith("v") and not spellings.prerelease:
-            return str(tag)
+            return tag
     raise ReleaseError(
         "no release tag (vX.Y.Z) is merged into HEAD, so the public API has no release "
         f"to be compared against; fetch the tags: {FETCH_TAGS}"

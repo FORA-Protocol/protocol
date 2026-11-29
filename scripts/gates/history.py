@@ -31,7 +31,8 @@ def git(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def git_show(commit: str, rel: str) -> str | None:
-    """Return the file `rel` as of `commit`, or None if it does not exist there."""
+    """Return the file `rel` as of `commit`, or None if git cannot show it (it does not
+    exist there, or git failed)."""
     proc = git("show", f"{commit}:{rel}")
     return proc.stdout if proc.returncode == 0 else None
 
