@@ -11,6 +11,8 @@
 # whole environment, not only the tools, has to match the lock.
 #
 # Usage:
+#   scripts/gates/python-tools.sh venv
+#       Print the environment the tools run from, sdk/python/.venv.
 #   scripts/gates/python-tools.sh check
 #       Exit 1 and print the install command unless sdk/python/.venv holds exactly
 #       what sdk/python/uv.lock pins for the SDK, its test extra and the gates group.
@@ -58,8 +60,11 @@ check() {
   fi
 }
 
-usage="usage: $0 check|install|ratchet|ratchet-package GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
+usage="usage: $0 venv|check|install|ratchet|ratchet-package GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
 case "${1:-}" in
+  venv)
+    echo "$VENV"
+    ;;
   check)
     check
     ;;
