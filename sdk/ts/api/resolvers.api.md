@@ -53,19 +53,19 @@ export function createCachedOfferKeyResolver(opts: CachedOfferKeyResolverOptions
 export function createStaticKeyResolver(keys?: Record<string, Uint8Array>): StaticKeyResolver;
 
 // @public
-export function createWBAKeyResolver(opts?: WBAKeyResolverOptions): wba.WBAKeyResolver;
+export function createWBAKeyResolver(opts?: WBAKeyResolverOptions): WBAKeyResolver;
 
 // @public
-export function createWBAOfferDirectoryFetch(opts?: WBAOfferDirectoryFetchOptions): offerKeyCache.OfferDirectoryFetch;
+export function createWBAOfferDirectoryFetch(opts?: WBAOfferDirectoryFetchOptions): OfferDirectoryFetch;
 
 // @public
-export function createWellKnownEndpointResolver(opts?: EndpointOptions): wellknown.WellKnownEndpointResolver;
+export function createWellKnownEndpointResolver(opts?: EndpointOptions): WellKnownEndpointResolver;
 
 // @public
-export function createWellKnownKeyResolver(url: string, opts?: WellKnownOptions): wellknown.WellKnownKeyResolver;
+export function createWellKnownKeyResolver(url: string, opts?: WellKnownOptions): WellKnownKeyResolver;
 
 // @public
-export function createWellKnownRequirementsReader(opts?: WellKnownRequirementsOptions): requirements.WellKnownRequirementsReader;
+export function createWellKnownRequirementsReader(opts?: WellKnownRequirementsOptions): WellKnownRequirementsReader;
 
 // @public
 export class DigestMismatch extends ResolverError {
@@ -105,7 +105,7 @@ export class DocumentNotFound extends DirectoryUnavailable {
 }
 
 // @public
-export type EndpointOptions = Omit<wellknown.EndpointOptions, "fetch"> & {
+export type EndpointOptions = Omit<EndpointOptions_2, "fetch"> & {
     fetch?: FetchLike;
 };
 
@@ -236,21 +236,21 @@ export class NoEndpoint extends ResolverError {
 export type OfferDirectoryFetch = (domain: string) => Promise<WBAFile | undefined>;
 
 // @public
-export type ReadDocumentOptions = Omit<documents.ReadDocumentOptions, "fetch"> & {
+export type ReadDocumentOptions = Omit<ReadDocumentOptions_2, "fetch"> & {
     fetch?: FetchLike;
 };
 
 // @public
-export function readLicenseDocument(license: documents.License, opts?: ReadDocumentOptions): Promise<documents.LicenseDocument>;
+export function readLicenseDocument(license: License, opts?: ReadDocumentOptions): Promise<LicenseDocument>;
 
 // @public
-export function readManifest(domain: string, opts?: ReadDocumentOptions): Promise<documents.Document<documents.WellKnownManifest>>;
+export function readManifest(domain: string, opts?: ReadDocumentOptions): Promise<Document_2<WellKnownManifest>>;
 
 // @public
-export function readRevocationList(url: string, opts?: ReadDocumentOptions): Promise<documents.Document<documents.KeyRevocationList>>;
+export function readRevocationList(url: string, opts?: ReadDocumentOptions): Promise<Document_2<KeyRevocationList>>;
 
 // @public
-export function readWBADirectory(urlOrDomain: string, opts?: ReadDocumentOptions): Promise<documents.Document<documents.WBAFile>>;
+export function readWBADirectory(urlOrDomain: string, opts?: ReadDocumentOptions): Promise<Document_2<WBAFile>>;
 
 // @public
 export class RedirectRefused extends DirectoryUnavailable {
@@ -331,12 +331,12 @@ export interface WBAKeyResolver {
 }
 
 // @public
-export type WBAKeyResolverOptions = Omit<wba.WBAKeyResolverOptions, "fetch"> & {
+export type WBAKeyResolverOptions = Omit<WBAKeyResolverOptions_2, "fetch"> & {
     fetch?: FetchLike;
 };
 
 // @public
-export type WBAOfferDirectoryFetchOptions = Omit<offerKeyCache.WBAOfferDirectoryFetchOptions, "fetch"> & {
+export type WBAOfferDirectoryFetchOptions = Omit<WBAOfferDirectoryFetchOptions_2, "fetch"> & {
     fetch?: FetchLike;
 };
 
@@ -356,12 +356,12 @@ export interface WellKnownKeyResolver {
 export type WellKnownManifest = ReturnType<typeof WellKnownManifestSchema.parse>;
 
 // @public
-export type WellKnownOptions = Omit<wellknown.WellKnownOptions, "fetch"> & {
+export type WellKnownOptions = Omit<WellKnownOptions_2, "fetch"> & {
     fetch?: FetchLike;
 };
 
 // @public
-export type WellKnownRequirementsOptions = Omit<requirements.WellKnownRequirementsOptions, "fetch"> & {
+export type WellKnownRequirementsOptions = Omit<WellKnownRequirementsOptions_2, "fetch"> & {
     fetch?: FetchLike;
 };
 

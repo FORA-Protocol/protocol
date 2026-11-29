@@ -136,7 +136,7 @@ def entry_points() -> list[dict[str, str]]:
     return found
 
 
-def extracted(mode: str, work: Path) -> list[dict[str, Any]]:
+def extracted(work: Path) -> list[dict[str, Any]]:
     """Return the line api-extractor.mjs prints for each entry point of the tree, with
     its report's `path` from the repository root.
 
@@ -174,11 +174,9 @@ def extracted(mode: str, work: Path) -> list[dict[str, Any]]:
     config.write_text(json.dumps(declarations), encoding="utf-8")
     sys.stderr.write(run([str(modules / ".bin/tsc"), "-p", str(config)]).stderr)
     setup = {
-        "mode": mode,
         "root": str(REPO_ROOT),
         "dts": str(dts),
         "tsconfig": str(analysis),
-        "reports": str(REPO_ROOT / REPORTS),
         "packageJson": str(REPO_ROOT / "sdk/ts/package.json"),
         "entries": entries,
     }
@@ -257,16 +255,18 @@ def removed(base: str, reports: dict[str, dict[str, Any]]) -> list[dict[str, Any
     return rows
 
 
-def stale(message: dict[str, str]) -> dict[str, str]:
-    """Return a message, with a fixed text for API Extractor's report check, whose own
-    text names a temporary file."""
-    if message["id"] != "console-api-report-not-copied":
-        return message
+def differs(row: dict[str, Any]) -> list[dict[str, str]]:
+    """Return a message when the committed report is missing or is not, byte for byte,
+    the one API Extractor generated: the removal check reads the committed text as
+    API Extractor writes it, and API Extractor's own check ignores whitespace."""
+    committed = REPO_ROOT / row["path"]
+    if committed.is_file() and committed.read_text(encoding="utf-8") == row["text"]:
+        return []
     text = (
         f"the committed API report is missing or differs from the code: run "
         f"`python3 scripts/gates/api_diff.py ts --update` and commit {REPORTS}"
     )
-    return {**message, "text": text}
+    return [{"id": "report-differs", "text": text}]
 
 
 def forgotten(row: dict[str, Any]) -> list[dict[str, str]]:
@@ -284,9 +284,9 @@ def forgotten(row: dict[str, Any]) -> list[dict[str, str]]:
 
 def ts(tag: str, base_ref: str | None) -> tuple[str, int]:
     with tempfile.TemporaryDirectory() as tmp:
-        reports = {row["path"]: row for row in extracted("check", Path(tmp))}
+        reports = {row["path"]: row for row in extracted(Path(tmp))}
     rows = [
-        {"report": path, "messages": [*map(stale, row["messages"]), *forgotten(row)]}
+        {"report": path, "messages": [*row["messages"], *differs(row), *forgotten(row)]}
         for path, row in reports.items()
     ]
     orphaned = {"id": "orphaned-report", "text": "no entry point has this report"}
@@ -307,10 +307,14 @@ def update() -> None:
     """
     sys.stderr.write(run(["scripts/gates/node-tools.sh", "check"]).stderr)
     with tempfile.TemporaryDirectory() as tmp:
-        rows = extracted("write", Path(tmp))
+        rows = extracted(Path(tmp))
+    for row in rows:
+        report = REPO_ROOT / row["path"]
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text(row["text"], encoding="utf-8")
     written = {row["path"] for row in rows}
-    for stale in committed_reports() - written:
-        (REPO_ROOT / stale).unlink()
+    for orphan in committed_reports() - written:
+        (REPO_ROOT / orphan).unlink()
     sys.stderr.write(f"api_diff: wrote {len(rows)} API reports into {REPORTS}\n")
 
 

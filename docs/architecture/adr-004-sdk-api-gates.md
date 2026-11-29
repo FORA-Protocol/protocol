@@ -49,9 +49,10 @@ symbols in exactly that way.
      `sdk/ts/package.json`, and the entries of the map of `gen/ts/package.json`
      that `GENERATED` in `scripts/gates/scope.py` does not list
      (`gen/ts/wire/base.ts` and `gen/ts/wire/names.ts`). Each entry point's API
-     report is committed under `sdk/ts/api`, and API Extractor's own check fails
-     when a report is missing or differs from the code;
-     `python3 scripts/gates/api_diff.py ts --update` rewrites them. A report that
+     report is committed under `sdk/ts/api`, and the gate fails when a committed
+     report is missing or is not, byte for byte, the one API Extractor generates
+     (API Extractor's own check ignores whitespace, which the comparison with the
+     release reads); `python3 scripts/gates/api_diff.py ts --update` rewrites them. A report that
      belongs to no entry point fails too, and so does a forgotten export (decision
      7).
 2. The gate compares the SDK's public API in the tree with the API of the last
@@ -137,15 +138,15 @@ symbols in exactly that way.
 7. A declaration that an entry point's API names, and that no entry point exports,
    is in no report: API Extractor leaves such a forgotten export out. Its members
    would therefore not be compared, so the TypeScript gate fails on each one
-   outside the generated code. `scripts/gates/api-extractor.mjs` finds them in API
-   Extractor's own TypeScript program: from each entry point's exports it follows
-   every type reference, heritage clause and `typeof` query to the declaration the
-   type checker resolves it to, and on from each forgotten one. A declaration that
-   another entry point exports is not forgotten, unlike API Extractor's own
-   ae-forgotten-export message, which reports per entry point. The generated
-   forgotten exports, the Zod schema types, are left out: they and the rest of the
-   generated code are held by `buf breaking` and by the generators' drift checks,
-   not by the API gates.
+   outside the generated code. The forgotten exports are API Extractor's own: its
+   ae-forgotten-export message, turned on for the run and kept out of the reports,
+   with the doc model's forgotten exports written so that it also checks the
+   declarations a forgotten one names. API Extractor reports per entry point, so
+   `scripts/gates/api-extractor.mjs` drops a forgotten export that another entry
+   point exports, matched by source file and name; that is the only rule the gate
+   adds. The generated forgotten exports, the Zod schema types, are left out: they
+   and the rest of the generated code are held by `buf breaking` and by the
+   generators' drift checks, not by the API gates.
 
 ## Consequences
 

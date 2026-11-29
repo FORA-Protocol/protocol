@@ -247,12 +247,28 @@ MOVED = (
 # exports: Middle and the value `limits` directly, Inner and Base through Middle.
 SHARED = "\n/** Exported by ./hashurl. */\nexport interface Shared {\n\tn: number;\n}\n"
 HIDDEN = (
-    'import type { Shared } from "./hashurl.ts";\n\n'
+    'import type { GenType } from "../../../gen/ts/wire/schemas.ts";\n'
+    'import type { Shared } from "./hashurl.ts";\n'
+    'import { makeThing } from "./thing.ts";\n\n'
     "interface Inner {\n\tvalue: number;\n}\n\n"
     "interface Base {\n\tbase: number;\n}\n\n"
     "interface Middle extends Base {\n\tinner: Inner;\n\tshared: Shared;\n}\n\n"
     "/** Names Middle. */\nexport function reveal(m: Middle): Middle {\n\treturn m;\n}\n\n"
-    "const limits = { most: 3 };\n\n/** Names limits. */\nexport type Limits = typeof limits;\n"
+    "const limits = { most: { n: 3 } };\n\n"
+    "/** Names limits. */\nexport type Limits = typeof limits.most;\n\n"
+    '/** Its type is written import("./thing.ts").Hidden. */\nexport const thing = makeThing();\n\n'
+    "/** An exported namespace, whose member is in the report. */\n"
+    "export namespace NS {\n\texport interface Member {\n\t\tm: number;\n\t}\n}\n\n"
+    "/** Names NS.Member. */\nexport function member(m: NS.Member): NS.Member {\n\treturn m;\n}\n\n"
+    "/** Names a generated type. */\n"
+    "export function generated(g: GenType): GenType {\n\treturn g;\n}\n"
+)
+# What ./wire's API names and no entry point exports, in ./wire itself.
+FORGOTTEN_IN_WIRE = ("Base", "Inner", "Middle", "limits")
+# A module that no entry point is, whose exported type ./wire's API names.
+THING = (
+    "/** Exported by no entry point. */\nexport interface Hidden {\n\th: number;\n}\n\n"
+    "/** Returns a Hidden. */\nexport function makeThing(): Hidden {\n\treturn { h: 1 };\n}\n"
 )
 
 
@@ -282,7 +298,7 @@ class TsGateTest(TsTestCase):
         self.repo.write("sdk/ts/src/hashurl.ts", hashurl.read_text() + LATER_TS)
         self.repo.git("rm", "-q", "sdk/ts/api/wire.api.md")
         self.ts_gate()
-        stale = "[console-api-report-not-copied] the committed API report is missing or differs"
+        stale = "[report-differs] the committed API report is missing or differs"
         self.assert_reported(
             f"sdk/ts/api/hashurl.api.md: {stale} from the code: run `python3 "
             "scripts/gates/api_diff.py ts --update` and commit sdk/ts/api",
@@ -290,19 +306,35 @@ class TsGateTest(TsTestCase):
             "scripts/gates/api_diff.py ts --update` and commit sdk/ts/api",
         )
 
+    def test_a_committed_report_that_differs_only_in_whitespace_fails(self) -> None:
+        # API Extractor's own report check ignores whitespace; the comparison with the
+        # release reads the committed lines, so a reflowed one would hide a member.
+        self.tag()
+        report = self.repo.root / "sdk/ts/api/hashurl.api.md"
+        text = report.read_text()
+        joined = text.replace("// (undocumented)\n    dropped", "// (undocumented) dropped", 1)
+        self.assertNotEqual(joined, text)
+        self.repo.write("sdk/ts/api/hashurl.api.md", joined)
+        self.ts_gate()
+        self.assert_reported(
+            "sdk/ts/api/hashurl.api.md: [report-differs] the committed API report is missing or "
+            "differs from the code: run `python3 scripts/gates/api_diff.py ts --update` and "
+            "commit sdk/ts/api"
+        )
+
     def test_a_type_the_api_names_and_no_entry_point_exports_fails(self) -> None:
         self.tag()
         hashurl = self.repo.root / "sdk/ts/src/hashurl.ts"
         self.repo.write("sdk/ts/src/hashurl.ts", hashurl.read_text() + SHARED)
+        self.repo.write("sdk/ts/src/thing.ts", THING)
         self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2") + HIDDEN)
         self.update()
         self.ts_gate()
         why = "is named by this entry point's API, and no entry point exports it"
+        forgotten = "sdk/ts/api/wire.api.md: [forgotten-export]"
         self.assert_reported(
-            *(
-                f"sdk/ts/api/wire.api.md: [forgotten-export] {name} (sdk/ts/src/wire.ts) {why}"
-                for name in ("Base", "Inner", "Middle", "limits")
-            )
+            *(f"{forgotten} {name} (sdk/ts/src/wire.ts) {why}" for name in FORGOTTEN_IN_WIRE),
+            f"{forgotten} Hidden (sdk/ts/src/thing.ts) {why}",
         )
 
     def test_a_report_no_entry_point_has_fails(self) -> None:
