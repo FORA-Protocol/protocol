@@ -35,6 +35,10 @@ run:
   # A cache-cold run compiles the whole dependency graph before a linter starts.
   timeout: 15m
   tests: true
+  # A test file behind the build tag peernet is linted like any other: the tag is
+  # given here, so the linters build it.
+  build-tags:
+    - peernet
 
 severity:
   default: error
