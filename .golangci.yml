@@ -20,13 +20,14 @@ version: "2"
 # helpers and core). forbidigo refuses, in the Go SDK's tests and in
 # sdk/go/internal/vectorio/vectorio.go, the identifiers its forbid entries name,
 # through which a test can read a switch (ADR-002 rule 7: nothing a test reads
-# chooses between comparing and writing); scripts/gates/test_forbidigo_rule.py
-# plants a read of each. With analyze-types it resolves an identifier to its
-# package, so a renamed import or a function value is refused too. A switch read
-# in other files, or of another shape, is left to review. That the tests leave no
-# committed file changed is a behavior, checked by scripts/check-tree-unchanged.sh
-# around the Go tests, not a list of names here. The exclusion rule below scopes
-# forbidigo to those files.
+# chooses between comparing and writing), and
+# sdk/go/internal/vectorio/forbidigo_rule_test.go holds every entry to a planted
+# read. With analyze-types it resolves an identifier to its package, so a renamed
+# import or a function value is refused too. A switch read in other files, or of
+# another shape, is left to review. That the tests leave no committed file changed
+# is a behavior, checked by scripts/check-tree-unchanged.sh around the Go tests,
+# not a list of names here. The exclusion rule below scopes forbidigo to those
+# files.
 #
 # No rule denies a JCS library: the SDK is where JSON
 # canonicalization belongs, and github.com/gowebpki/jcs is the vetted one that
@@ -89,9 +90,10 @@ linters:
   settings:
     forbidigo:
       analyze-types: true
-      # One entry per identifier, written - pattern: '<pattern>' with the pattern
-      # ^pkg\.Name$ or, for a whole package, ^pkg\..+$, the one spelling
-      # scripts/gates/test_forbidigo_rule.py reads; it plants a read of each.
+      # One entry per identifier, with only a pattern and a msg, the pattern
+      # ^pkg\.Name$ or, for a whole package, ^pkg\..+$:
+      # sdk/go/internal/vectorio/forbidigo_rule_test.go reads them and requires a
+      # planted read of each (testdata/forbidigo-plants.json there).
       forbid:
         - pattern: '^os\.Getenv$'
           msg: &test-switch "test-switch: nothing a test reads may choose between comparing and writing"

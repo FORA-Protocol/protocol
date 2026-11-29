@@ -1,0 +1,73 @@
+{
+  "note": "The module scripts/gates/test_forbidigo_rule.py lints with this repository's .golangci.yml, and every finding forbidigo must report on it, named the way forbidigo reports it. sdk/go/internal/vectorio/forbidigo_rule_test.go works out what each finding reads from the planted source at its line, and requires one forbid entry for each read and a read for each forbid entry. A read in a file with no finding is one the rule must not report.",
+  "files": {
+    "go.mod": "module example.test/m\n\ngo 1.26\n",
+    "sdk/go/p/gen_p_vectors_test.go": "package p\n\nimport (\n\t\"flag\"\n\t\"os\"\n\txos \"os\"\n\t\"syscall\"\n\t\"testing\"\n)\n\nvar update = flag.Bool(\"update\", false, \"\") // flag.Bool\n\nfunc TestGenerateP(t *testing.T) {\n\t_ = os.Getenv(\"A\")                // os.Getenv\n\t_, _ = xos.LookupEnv(\"B\")         // xos.LookupEnv\n\tenviron := os.Environ             // os.Environ\n\t_ = os.ExpandEnv(\"$C\")            // os.ExpandEnv\n\t_, _ = syscall.Getenv(\"D\")        // syscall.Getenv\n\t_ = flag.CommandLine              // flag.CommandLine\n\t_ = len(os.Args)                  // os.Args\n\t_ = testing.Short()               // testing.Short\n\t_ = testing.Verbose() || *update  // testing.Verbose\n\t_ = environ()\n}\n",
+    "sdk/go/p/helper_test.go": "package p\n\nimport \"os\"\n\nvar regen = os.Getenv(\"R\") // os.Getenv\n",
+    "sdk/go/internal/vectorio/vectorio.go": "package vectorio\n\nimport \"os\"\n\nvar Regen = os.Getenv(\"R\") // os.Getenv\n",
+    "sdk/go/p/p.go": "package p\n\nimport \"os\"\n\nvar configured = os.Getenv(\"X\") // allowed\n",
+    "conformance/c_test.go": "package conformance\n\nimport \"os\"\n\nvar x = os.Getenv(\"X\") // allowed\n"
+  },
+  "findings": [
+    {
+      "path": "sdk/go/internal/vectorio/vectorio.go",
+      "line": 5,
+      "reported": "os.Getenv"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 11,
+      "reported": "flag.Bool"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 14,
+      "reported": "os.Getenv"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 15,
+      "reported": "xos.LookupEnv"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 16,
+      "reported": "os.Environ"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 17,
+      "reported": "os.ExpandEnv"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 18,
+      "reported": "syscall.Getenv"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 19,
+      "reported": "flag.CommandLine"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 20,
+      "reported": "os.Args"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 21,
+      "reported": "testing.Short"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 22,
+      "reported": "testing.Verbose"
+    },
+    {
+      "path": "sdk/go/p/helper_test.go",
+      "line": 5,
+      "reported": "os.Getenv"
+    }
+  ]
+}
