@@ -113,7 +113,8 @@ func (p *Peer) record(next http.Handler) http.Handler {
 // Serve starts a peer on a free port of the address its name resolves to, serving
 // the handler handler(peer) returns, and closes it when the test ends. Before it
 // serves, it checks that the name resolves to exactly one address and that the SDK's
-// own guard passes it (checkAddress), so a network the guard refuses fails here, naming the address, rather than in every
+// own guard passes it and every other address of its /16 (checkAddress), so a
+// network the guard refuses fails here, naming the address, rather than in every
 // leg's test. Outside the peer network, with no /peer-tls, it fails and says how to
 // run the suite; it never skips.
 func Serve(t TB, handler func(*Peer) http.Handler) *Peer {
@@ -219,13 +220,41 @@ func listen(ctx context.Context, name string) (net.Listener, netip.Addr, error) 
 
 // checkAddress dials host through the dialer the SDK's guarded legs use, which
 // resolves it and refuses a blocked address before connecting; the connection is
-// closed unused, and the server sees it as a handshake that never started.
-func checkAddress(ctx context.Context, host string, _ netip.Addr) error {
+// closed unused, and the server sees it as a handshake that never started. It then
+// puts every address of addr's /16 through that same dialer (blockGuarded), so a
+// change of the SDK's blocked ranges that reaches any address the peer network can
+// hand out fails every run, not only the run whose /24 it happens to cover.
+func checkAddress(ctx context.Context, host string, addr netip.Addr) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	conn, err := resolvers.SSRFGuard(nil).DialContext(ctx, "tcp", host)
 	if err != nil {
 		return fmt.Errorf("dialling it through the SDK's SSRF guard failed: %w", err)
 	}
-	return conn.Close()
+	if err := conn.Close(); err != nil {
+		return err
+	}
+	return blockGuarded(netip.PrefixFrom(addr, 16).Masked())
+}
+
+// blockGuarded reports the first address of block the SDK's guard refuses. It dials
+// each address through the guard under a context that is already cancelled: the
+// guard checks an address literal before it dials, so a refused address returns the
+// guard's refusal and a passed one reaches the dial, which returns the cancellation
+// without opening a connection.
+func blockGuarded(block netip.Prefix) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	dial := resolvers.SSRFGuard(nil).DialContext
+	for a := block.Addr(); block.Contains(a); a = a.Next() {
+		conn, err := dial(ctx, "tcp", net.JoinHostPort(a.String(), "443"))
+		if conn != nil {
+			_ = conn.Close()
+		}
+		if !errors.Is(err, context.Canceled) {
+			return fmt.Errorf("the SDK's SSRF guard refuses %s, in the peer network's block %s: %v; "+
+				"see STACK_BLOCK in scripts/peer-net.sh", a, block, err)
+		}
+	}
+	return nil
 }

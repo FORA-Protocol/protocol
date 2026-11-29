@@ -89,8 +89,23 @@ function leafName(cert: string): string {
 	return name;
 }
 
-/** The one address `name` resolves to, checked through the SDK's own classifier: a peer the
- * guard would refuse cannot stand for one the SDK reaches through its guarded path. */
+/** The address of every host of `address`'s /16 the SDK's classifier refuses, the first one
+ * only: a change of the blocked ranges that reaches any address the peer network can hand
+ * out then fails every run, not only the run whose /24 it happens to cover. */
+function refusedInBlock(address: string): string | undefined {
+	const [a, b] = address.split(".");
+	for (let third = 0; third < 256; third++) {
+		for (let fourth = 0; fourth < 256; fourth++) {
+			const candidate = `${a}.${b}.${third}.${fourth}`;
+			if (blockedAddress(candidate)) return candidate;
+		}
+	}
+	return undefined;
+}
+
+/** The one address `name` resolves to, checked through the SDK's own classifier with every
+ * other address of its /16: a peer the guard would refuse cannot stand for one the SDK
+ * reaches through its guarded path. */
 async function guardedPeerAddress(name: string): Promise<string> {
 	const records = await lookup(name, { all: true }).catch((err: unknown) => {
 		throw new Error(`${name} does not resolve (${String(err)}); run scripts/peer-suites.sh ts`);
@@ -100,9 +115,10 @@ async function guardedPeerAddress(name: string): Promise<string> {
 		const found = records.map((r) => r.address).join(", ");
 		throw new Error(`${name} resolves to [${found}], want the container's one IPv4 address`);
 	}
-	if (blockedAddress(only.address)) {
+	const refused = blockedAddress(only.address) ? only.address : refusedInBlock(only.address);
+	if (refused !== undefined) {
 		throw new Error(
-			`${name} resolves to ${only.address}, which the SDK's SSRF guard blocks (blockedAddress): ` +
+			`${name} resolves to ${only.address}, and the SDK's SSRF guard blocks ${refused} (blockedAddress): ` +
 				"the peer network must use public address space the guard passes; see STACK_BLOCK in scripts/peer-net.sh",
 		);
 	}

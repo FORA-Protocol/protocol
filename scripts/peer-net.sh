@@ -21,11 +21,13 @@
 #
 # The block is allocated, routed public space the suites never need to reach:
 # inside the network, the real hosts of the /24 in use are hidden. 30.0.0.0/8 is
-# announced by AS749 (US DoD Network Information Center). The Python suite checks
-# every address this script and peer-suites.sh can hand out against the SDK's own
-# classifier (sdk/python/tests/test_peer_network_addresses.py), and each peer
-# harness checks its own address through its SDK's guard before it serves, so a
-# change of block, or of the SDK's blocked ranges, fails a test rather than a run.
+# announced by AS749 (US DoD Network Information Center). The Python suite reads
+# the block, --subnet and --ip-range below, and peer-suites.sh's static hosts, and
+# checks every host of every /24 against the Python SDK's classifier
+# (sdk/python/tests/test_peer_network_addresses.py). Before it serves, each peer
+# harness checks its own address through its SDK's guard and every address of its
+# /16 through its SDK's classifier, so a change of block, or of any SDK's blocked
+# ranges, fails every run rather than the run whose /24 it happens to cover.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

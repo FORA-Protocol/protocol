@@ -10,11 +10,11 @@ serves and the name the certificate proves cannot disagree.
 
 ``serve()`` listens on that address, on a free port, with the leaf, and yields a
 :class:`Peer` whose ``url`` is ``https://<name>:<port>``. Before it serves it checks that
-the name resolves to exactly one address and puts that address through the SDK's own
-classifier, ``blocked_address``, which the guarded transports dial through.
-``Peer.trust()`` is the test CA as the SDK's trust parameter takes it, an
-``ssl.SSLContext`` for ``verify=``. Outside the peer network ``serve()`` fails, and says to
-run ``scripts/peer-suites.sh python``.
+the name resolves to exactly one address and puts that address, and every other address
+of its /16, through the SDK's own classifier, ``blocked_address``, which the guarded
+transports dial through. ``Peer.trust()`` is the test CA as the SDK's trust parameter
+takes it, an ``ssl.SSLContext`` for ``verify=``. Outside the peer network ``serve()``
+fails, and says to run ``scripts/peer-suites.sh python``.
 
 ``trust_tests()`` writes the two private-CA cases of a list of legs. A peer test module
 sets ``pytestmark = pytest.mark.peer``; ``sdk/python/pyproject.toml`` deselects the marker
@@ -173,7 +173,10 @@ def _leaf_name() -> str:
 
 
 def _peer_address(name: str) -> str:
-    """The one address ``name`` resolves to, once the SDK's classifier has passed it."""
+    """The one address ``name`` resolves to, once the SDK's classifier has passed it and
+    every other address of its /16: a change of the SDK's blocked ranges that reaches any
+    address the peer network can hand out then fails every run, not only the run whose
+    /24 it happens to cover."""
     try:
         infos = socket.getaddrinfo(name, None, type=socket.SOCK_STREAM)
     except OSError as exc:
@@ -184,11 +187,13 @@ def _peer_address(name: str) -> str:
     ):
         pytest.fail(f"{name} resolves to {addresses}, want the container's one IPv4 address")
     address = addresses[0]
-    if blocked_address(address):
+    block = ipaddress.ip_network(f"{address}/16", strict=False)
+    refused = next((a for a in [ipaddress.ip_address(address), *block] if blocked_address(a)), None)
+    if refused is not None:
         pytest.fail(
-            f"{name} resolves to {address}, and the SDK's guard refuses it "
-            "(fora_sdk.resolvers.blocked_address): the peer network is not public address "
-            "space the guard passes; see STACK_BLOCK in scripts/peer-net.sh"
+            f"{name} resolves to {address}, and the SDK's guard refuses {refused} "
+            f"(fora_sdk.resolvers.blocked_address): the peer network's block {block} is not "
+            "public address space the guard passes; see STACK_BLOCK in scripts/peer-net.sh"
         )
     return address
 
