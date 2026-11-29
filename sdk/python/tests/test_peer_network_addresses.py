@@ -10,6 +10,9 @@ through ``fora_sdk.resolvers.blocked_address``, the classifier the guarded clien
 dial through. A change of block, or a new blocked range in the SDK, then fails here
 instead of turning every peer suite into a refusal.
 
+It also checks that the Python suite's image runs the uv the repository pins once,
+in ``.github/actions/setup-uv``.
+
 Pure file reading: no network, no Docker.
 """
 
@@ -20,7 +23,9 @@ import re
 
 from fora_sdk.resolvers import blocked_address
 
-_SCRIPTS = pathlib.Path(__file__).resolve().parents[3] / "scripts"
+_ROOT = pathlib.Path(__file__).resolve().parents[3]
+_SCRIPTS = _ROOT / "scripts"
+_SETUP_UV = _ROOT / ".github" / "actions" / "setup-uv" / "action.yml"
 
 # The assignment peer-net.sh reads its block from: two octets, a /16.
 _BLOCK_LINE = re.compile(r'^STACK_BLOCK="(?P<block>\d{1,3}\.\d{1,3})"$', re.MULTILINE)
@@ -61,3 +66,14 @@ def test_every_peer_network_address_passes_the_guard() -> None:
         if blocked_address(f"{block}.{third}.{host}")
     ]
     assert not refused, f"the SDK's guard refuses {len(refused)} addresses, first {refused[:3]}"
+
+
+def test_the_python_image_runs_the_pinned_uv() -> None:
+    pinned = re.findall(r"^\s+version: (\S+)$", _SETUP_UV.read_text(), re.MULTILINE)
+    images = re.findall(
+        r'^PYTHON_IMAGE="ghcr\.io/astral-sh/uv:([^-"]+)-',
+        (_SCRIPTS / "peer-suites.sh").read_text(),
+        re.MULTILINE,
+    )
+    assert len(pinned) == 1, "want one uv version in .github/actions/setup-uv"
+    assert images == pinned, f"peer-suites.sh runs uv {images}; setup-uv pins {pinned}"

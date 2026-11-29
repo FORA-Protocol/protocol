@@ -53,7 +53,7 @@ type legCall struct {
 	pool *x509.CertPool
 }
 
-func TestEveryResolverLegTrustsOnlyItsRootCAs(t *testing.T) {
+func TestPeerEveryResolverLegTrustsOnlyItsRootCAs(t *testing.T) {
 	for _, leg := range append(readerLegs(), resolverLegs()...) {
 		t.Run(leg.name, func(t *testing.T) {
 			peer := peernet.Serve(t, http.NotFoundHandler())

@@ -54,7 +54,7 @@ type legCall struct {
 	roots []foraconnect.ClientOption
 }
 
-func TestEveryClientLegTrustsOnlyItsRootCAs(t *testing.T) {
+func TestPeerEveryClientLegTrustsOnlyItsRootCAs(t *testing.T) {
 	for _, leg := range clientLegs() {
 		t.Run(leg.name, func(t *testing.T) {
 			var (
