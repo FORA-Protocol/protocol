@@ -244,11 +244,10 @@ func VerifyURLEd25519(rawURL string, pub ed25519.PublicKey, now time.Time) (Veri
 	if expRaw == "" {
 		return VerifiedURL{}, refusedFor(URLMissingExpiry, ErrURLMissingExpiry)
 	}
-	// ParseUint takes ASCII digits only, the ^\d+$ the ports require; bitSize 63
-	// keeps the value within int64.
+	// ParseUint takes ASCII digits only; bitSize 63 keeps the value within int64.
 	expDigits, err := strconv.ParseUint(expRaw, 10, 63)
 	if err != nil {
-		return VerifiedURL{}, refusedFor(URLBadExpiryEncoding, fmt.Errorf("%w: not an integer", ErrURLMissingExpiry))
+		return VerifiedURL{}, refusedFor(URLBadExpiryEncoding, fmt.Errorf("%w: cannot parse it", ErrURLMissingExpiry))
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
 	if err != nil {

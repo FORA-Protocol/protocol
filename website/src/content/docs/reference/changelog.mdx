@@ -8,21 +8,21 @@ and protocol history, see [`proto/CHANGELOG.md`](https://github.com/FORA-Protoco
 
 ## Unreleased
 
-**Signed-URL and delivery-proof refusals carry their reason token in Go, and the signed-URL
-verifiers agree on two tokens (SDK only; no wire change).** `helpers.RefusalError` is the
-one public Go type that carries a refusal's token: `VerifyURLEd25519` and
-`VerifyAgentBinding` both refuse with it, and `helpers.ReasonOf` reads the token from an
-error chain. The error wraps what the function refused with before, so `errors.Is` still
-matches `ErrURLExpired` and the other sentinels and `errors.As` still finds a `PoPError`, but
-a comparison such as `err == helpers.ErrURLSignatureInvalid`, or a type assertion to
-`*helpers.PoPError`, now fails: use `errors.Is` and `errors.As`. The signed-URL tokens are the new `helpers.URLFailure` constants. An `exp`
-that is not an integer is `bad_exp_encoding` in Go, and now in Python, which said
-`missing_exp`, as TypeScript and the signed-URL verification page already did. Python now
-refuses a `sig` that is not base64url as `bad_sig_encoding`, as Go and TypeScript do, where
-it decoded it leniently and said `signature_mismatch`. The signed-URL, delivery-proof and
-HashURL corpora record each row's result in the `outcome` column, the signed-URL corpus has
-a row for each refusal that comes before the signature check, and every replay compares the
-outcome, so a row refused for another reason fails.
+**Signed-URL and delivery-proof refusals carry their reason token in Go (SDK only; no wire
+change).** `helpers.RefusalError` is the one public Go type that carries a refusal's token:
+`VerifyURLEd25519` and `VerifyAgentBinding` both refuse with it, and `helpers.ReasonOf`
+reads the token from an error chain. The error wraps what the function refused with before,
+so `errors.Is` still matches `ErrURLExpired` and the other sentinels and `errors.As` still
+finds a `PoPError`, but a comparison such as `err == helpers.ErrURLSignatureInvalid`, or a
+type assertion to `*helpers.PoPError`, now fails: use `errors.Is` and `errors.As`. The
+signed-URL tokens are the new `helpers.URLFailure` constants. An `exp` that is not an
+integer is `bad_exp_encoding` in Go, and now in Python, which said `missing_exp`, as
+TypeScript and the signed-URL verification page already did. Python now decodes `sig`
+strictly, so a `sig` that is not unpadded base64url is `bad_sig_encoding`; it used to decode
+it leniently. The signed-URL, delivery-proof and HashURL corpora record each row's result in
+the `outcome` column, the signed-URL corpus has a row for each refusal that comes before the
+signature check, and every replay compares the outcome, so a row refused for another reason
+fails.
 
 **A signature lives exactly its window's TTL, at any request rate, and the Go signing
 transport takes a clock (SDK only; no wire change).** The signers keep `expires` at the

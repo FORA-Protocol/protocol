@@ -2,8 +2,8 @@
   "note": "Every refusal token a conformance corpus row may record, with its meaning. A row records refused:<token>, and all three SDKs report the token through their public API (a refusal error or a verdict), so a replay compares it as it is. A token is added in the change that first records it and removed when no row records it. ADR-002 holds the rules.",
   "reasons": {
     "bad_covered_components": "The signature does not cover the components the profile requires, or covers one the request does not carry, so its signature base cannot be rebuilt.",
-    "bad_exp_encoding": "The signed URL's exp parameter is not an integer.",
-    "bad_sig_encoding": "The signed URL's sig parameter is not valid base64url.",
+    "bad_exp_encoding": "The verifier cannot parse the signed URL's exp parameter.",
+    "bad_sig_encoding": "The verifier cannot decode the signed URL's sig parameter as base64url.",
     "bad_signature_agent": "The request carries no Signature-Agent member the signature names, or one the profile refuses.",
     "bad_tag": "The signature's tag parameter is not web-bot-auth.",
     "expired": "The signed URL's exp time is at or before the verifier's clock: Python and TypeScript refuse a URL at its exp, and Go once its clock is past exp.",
