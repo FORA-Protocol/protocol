@@ -3,9 +3,9 @@ package helpers
 import "errors"
 
 // RefusalError reports why an operation refused, as a token of the shared reason
-// vocabulary (sdk/parity/reasons.json in the protocol repository). It is the one
-// public type that carries the token: VerifyURLEd25519 and VerifyAgentBinding both
-// refuse with a *RefusalError, so errors.As finds it in the chain of either.
+// vocabulary (sdk/parity/reasons.json in the protocol repository). VerifyURLEd25519
+// and VerifyAgentBinding both refuse with a *RefusalError, so errors.As finds it in the
+// chain of either.
 //
 // Err is the error the operation refused with: a sentinel such as ErrURLExpired, or
 // a *PoPError. Unwrap returns it, so errors.Is still matches the sentinel and
@@ -34,8 +34,7 @@ func ReasonOf(err error) string {
 	return ""
 }
 
-// refusedFor wraps err as a refusal for reason, a token of a typed set such as
-// URLFailure or PoPFailure.
-func refusedFor[T ~string](reason T, err error) error {
+// refusedFor wraps err as a refusal for reason, a token of one of the typed sets.
+func refusedFor[T URLFailure | PoPFailure](reason T, err error) error {
 	return &RefusalError{Reason: string(reason), Err: err}
 }
