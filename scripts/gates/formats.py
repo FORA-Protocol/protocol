@@ -16,8 +16,7 @@ sample of that tool's output, recorded by testdata/record.sh; test_ratchet.py co
 `lines` format of this repository's own scanners. test_api_compare*.py run the API
 gates' Formats (api_formats.py) with each SDK's real tool. A parser refuses output it
 cannot read with a ValueError, so a tool that wrote something else fails its gate
-instead of reading as a run with no findings. The module needs only the Python standard
-library.
+instead of reading as a run with no findings. It needs only the Python standard library.
 """
 
 from __future__ import annotations
@@ -220,10 +219,8 @@ GOLANGCI_FORMATTERS = frozenset({"gci", "gofmt", "gofumpt", "goimports", "goline
 
 
 def parse_golangci_json(out: str) -> list[Reported]:
-    """Read `golangci-lint run --output.json.path=stdout`, run once in each Go module: one
-    report per line, each naming its files from the root, where .golangci.yml is."""
-    reports = [line for line in out.splitlines() if line.strip()]
-    if not reports:
+    """Read `golangci-lint run --output.json`, once per Go module: a report per line."""
+    if not (reports := [line for line in out.splitlines() if line.strip()]):
         raise ValueError("golangci-lint printed no report")
     found = []
     for line in reports:
