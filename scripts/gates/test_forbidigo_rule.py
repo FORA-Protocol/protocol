@@ -1,18 +1,16 @@
 r"""Tests for the forbidigo rule in .golangci.yml: no Go SDK test reads a switch.
 
-The rule lists one `forbid` entry per identifier, and the test reads those entries
-from .golangci.yml line by line. golangci-lint config verify, the pinned tool's own
-schema check, must accept the file, which refuses a key in another letter case such
-as `Pattern`. Every line that is not a comment and mentions `pattern`, in any letter
-case, must be exactly `- pattern: '<pattern>'`, so an entry in any other YAML
-spelling (double-quoted, unquoted, with a trailing comment, with `msg` first, as a
-flow mapping, or with a capitalized key) fails the test instead of passing unread.
-It accepts the pattern in exactly two shapes: `^pkg\.Name$`, one identifier, and
-`^pkg\..+$`, every identifier of a package; it refuses every other pattern, such as
-a regular-expression alternative. Every entry must have a planted read, and every
-planted read must be an entry. The one limit is a key spelled with an escape, such as
-"patt\x65rn", which a line does not show: only deliberately dodging the test gets
-past it.
+The rule lists one `forbid` entry per identifier, and the test reads them from
+.golangci.yml. The `forbid:` block may hold only two forms of line, apart from
+comments: an entry, `- pattern: '<pattern>'`, and its message, `msg: <message>`.
+Any other line in it (another YAML spelling, another key such as `pkg`, a merge key,
+an alias, a key written with an escape) fails the test; a line outside the block
+can only become an entry through an alias or a merge key in it, which fail too.
+golangci-lint config verify, the pinned tool's own schema check, must also
+accept the file. The pattern itself must be `^pkg\.Name$`, one identifier, or
+`^pkg\..+$`, every identifier of a package; any other pattern, such as a
+regular-expression alternative, fails. Every entry must have a planted read, and
+every planted read must be an entry.
 
 The test then checks that golangci-lint is the version scripts/gates/go-tools.sh
 pins, and runs it, with this repository's own .golangci.yml, over a throwaway
@@ -93,23 +91,44 @@ def expected() -> set[tuple[str, int, str]]:
 
 
 ENTRY = re.compile(r"\s*- pattern: '([^']*)'")
+MESSAGE = re.compile(r"\s*msg: \S.*")
+BLOCK = re.compile(r"( *)forbid:")
 ONE = re.compile(r"\^([a-z][a-z0-9/]*)\\\.([A-Z][A-Za-z0-9]*)\$")
 PACKAGE = re.compile(r"\^([a-z][a-z0-9/]*)\\\.\.\+\$")
 
 
+def block(config: str) -> list[str]:
+    """Return the lines of the one `forbid:` block of `config`. Raise ValueError when
+    there is not exactly one, or when a line in it is neither an entry nor a message."""
+    lines = config.splitlines()
+    heads = [i for i, line in enumerate(lines) if BLOCK.fullmatch(line)]
+    if len(heads) != 1:
+        raise ValueError(f"want one forbid: block, found {len(heads)}")
+    indent = len(lines[heads[0]]) - len(lines[heads[0]].lstrip())
+    out = []
+    for line in lines[heads[0] + 1 :]:
+        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+            break
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not (ENTRY.fullmatch(line) or MESSAGE.fullmatch(line)):
+            raise ValueError(
+                f"cannot read {line.strip()!r} in the forbid block: it holds only"
+                " - pattern: '<pattern>' and msg: lines"
+            )
+        out.append(line)
+    return out
+
+
 def forbidden(config: str) -> list[str]:
     """Return the identifier each forbid entry of `config` names, `pkg.Name`, or
-    `pkg.` for a whole package. Raise ValueError on a pattern of any other shape."""
+    `pkg.` for a whole package. Raise ValueError on a forbid block the test cannot
+    read or a pattern of any other shape."""
     out = []
-    for line in config.splitlines():
-        if line.lstrip().startswith("#") or "pattern" not in line.lower():
-            continue
+    for line in block(config):
         entry = ENTRY.fullmatch(line)
         if entry is None:
-            raise ValueError(
-                f"cannot read {line.strip()!r}: a line that mentions pattern must be a forbid"
-                " entry written as - pattern: '<pattern>'"
-            )
+            continue
         pat = entry[1]
         if one := ONE.fullmatch(pat):
             out.append(f"{one[1]}.{one[2]}")
@@ -120,6 +139,12 @@ def forbidden(config: str) -> list[str]:
     if not out:
         raise ValueError("no forbid entry found")
     return out
+
+
+def snippet(*lines: str) -> str:
+    """Return a forbid block holding one valid entry and `lines`."""
+    head = "      forbid:\n        - pattern: '^os\\.Args$'\n          msg: m\n"
+    return head + "".join(line + "\n" for line in lines)
 
 
 def names(entry: str, ident: str) -> bool:
@@ -136,35 +161,47 @@ class ForbidigoRuleTest(ProcessTestCase):
         for ident in planted:
             self.assertTrue(any(names(e, ident) for e in entries), f"{ident} is no entry")
 
-    def test_an_entry_in_another_yaml_spelling_is_refused(self) -> None:
-        for spelling in (
+    def pinned_repo(self) -> GateRepo:
+        """Return a throwaway repository, once golangci-lint is the version go-tools.sh pins."""
+        repo = GateRepo(self.tempdir())
+        repo.copy("go-tools.sh", "tool-helper.sh")
+        self.assert_exit(repo.run_command(["bash", "scripts/gates/go-tools.sh", "check"]), 0)
+        return repo
+
+    def test_a_line_the_test_cannot_read_is_refused(self) -> None:
+        for line in (
             '        - pattern: "^os\\.Getenv$"',
             "        - pattern: ^os\\.Getenv$",
             "        - pattern: '^os\\.Getenv$'  # read",
             "        - msg: read\n          pattern: '^os\\.Getenv$'",
             "        - {pattern: '^os\\.Getenv$', msg: read}",
             "        - Pattern: '^os\\.Getenv$'",
+            "        - pkg: '^syscall$'",
+            "          pkg: '^syscall$'",
+            "        - <<: *base",
+            "        - *entry",
+            "        - \"patt\\x65rn\": '^os\\.Getenv$'",
         ):
-            valid = "        - pattern: '^os\\.Args$'\n"
-            with self.subTest(spelling), self.assertRaisesRegex(ValueError, "cannot read"):
-                forbidden(valid + spelling + "\n")
+            with self.subTest(line), self.assertRaisesRegex(ValueError, "cannot read"):
+                forbidden(snippet(line))
 
     def test_a_pattern_of_another_shape_is_refused(self) -> None:
         for pat in (r"^(os|syscall)\.Environ$", r"^os\.Get.*$", r"os\.Getenv", r"^os\.(Getenv)$"):
             with self.subTest(pat), self.assertRaisesRegex(ValueError, "is neither"):
-                forbidden(f"        - pattern: '{pat}'\n")
+                forbidden(snippet(f"        - pattern: '{pat}'"))
 
-    def test_the_config_passes_the_linters_own_schema_check(self) -> None:
-        repo = GateRepo(self.tempdir())
-        repo.copy("go-tools.sh", "tool-helper.sh")
-        self.assert_exit(repo.run_command(["bash", "scripts/gates/go-tools.sh", "check"]), 0)
-        verify = ["golangci-lint", "config", "verify", "--config", str(CONFIG)]
-        self.assert_exit(repo.run_command(verify), 0)
+    def test_the_config_passes_the_linters_own_schema_check_and_a_bad_key_does_not(self) -> None:
+        repo = self.pinned_repo()
+        verify = ["golangci-lint", "config", "verify", "--config"]
+        self.assert_exit(repo.run_command([*verify, str(CONFIG)]), 0)
+        bad = CONFIG.read_text().replace("- pattern: '^os\\.Args$'", "- Pattern: '^os\\.Args$'", 1)
+        self.assertNotEqual(bad, CONFIG.read_text())
+        repo.write("bad.golangci.yml", bad, stage=False)
+        proc = repo.run_command([*verify, "bad.golangci.yml"])
+        self.assertNotEqual(proc.returncode, 0, "config verify accepted a Pattern key")
 
     def test_every_switch_read_in_a_sdk_test_is_reported_and_nothing_else(self) -> None:
-        repo = GateRepo(self.tempdir())
-        repo.copy("go-tools.sh", "tool-helper.sh")
-        self.assert_exit(repo.run_command(["bash", "scripts/gates/go-tools.sh", "check"]), 0)
+        repo = self.pinned_repo()
         shutil.copy(CONFIG, repo.root / ".golangci.yml")
         for path, src in PLANTED.items():
             repo.write(path, src, stage=False)

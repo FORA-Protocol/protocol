@@ -23,10 +23,10 @@ version: "2"
 # chooses between comparing and writing); scripts/gates/test_forbidigo_rule.py
 # plants a read of each. With analyze-types it resolves an identifier to its
 # package, so a renamed import or a function value is refused too. A switch read
-# in other files, or of another shape, is left to review. That the tests leave no committed file changed
-# is a behavior, checked by scripts/check-tree-unchanged.sh around the Go tests,
-# not a list of names here. The exclusion rule below scopes forbidigo to those
-# files.
+# in other files, or of another shape, is left to review. That the tests leave no
+# committed file changed is a behavior, checked by scripts/check-tree-unchanged.sh
+# around the Go tests, not a list of names here. The exclusion rule below scopes
+# forbidigo to those files.
 #
 # No rule denies a JCS library: the SDK is where JSON
 # canonicalization belongs, and github.com/gowebpki/jcs is the vetted one that
