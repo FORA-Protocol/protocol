@@ -1,9 +1,8 @@
 package helpers
 
-// The signed-URL corpus (testdata/signedurl-vectors.json): URLs signed with the real
-// SignURLEd25519 and the outcome the real VerifyURLEd25519 reaches for each at its
-// pinned clock. TestGenerateVectors (gen_vectors_test.go) renders and checks it with
-// the other request-signing corpora.
+// The rows of the signed-URL corpus (testdata/signedurl-vectors.json).
+// TestGenerateVectors (gen_vectors_test.go) renders them and requires the committed
+// file to match.
 
 import (
 	"crypto/ed25519"
