@@ -45,7 +45,7 @@ const ParamsSchema = z.object({
  * SubtleCrypto lacks Ed25519), the canonical message bytes, and the signature
  * bytes, and returns whether the signature verifies. INJECTABLE so a consumer
  * on a runtime without native Ed25519 (Fastly Compute) swaps in @noble/ed25519
- * and reuses this whole envelope (param parse, expiry, reason mapping) instead
+ * and reuses this whole envelope (param parse, reason mapping, expiry) instead
  * of re-hand-rolling it — mirroring how the sign/verify faces already inject
  * key resolution. `K` is inferred from `resolveKey`.
  */
@@ -112,7 +112,7 @@ export async function verifyEd25519SignedUrl<K = CryptoKey>(
 	if (!okSig) {
 		return buildResult({ valid: false, expired: false, kid, reason: "signature_mismatch" });
 	}
-	// Expiry is checked after the signature: the URL is refused at or after its exp.
+	// Expiry is checked last: the URL is refused at or after its exp.
 	const nowSec = Math.floor((deps.now?.() ?? Date.now()) / 1000);
 	if (nowSec >= Number(exp)) {
 		return buildResult({

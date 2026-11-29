@@ -8,19 +8,16 @@ and protocol history, see [`proto/CHANGELOG.md`](https://github.com/FORA-Protoco
 
 ## Unreleased
 
-**Every SDK refuses a signed URL at its `exp`, and checks the signature first (SDK behaviour
-change; no wire change).** The Go verifier accepted a signed URL at exactly its `exp`; it now
-refuses it as `expired`, as the Python and TypeScript verifiers did. The three verifiers now also
-check expiry last, after the signature, so `expired` always means the signature was good, and an
-expired URL is refused by the first earlier check it fails. The Python and TypeScript verifiers
-used to check expiry first. The signed-URL verification page says so: `signedurl#expired_at_exp`
-pins the boundary, and `signedurl#expired_and_tampered` pins the order. In TypeScript the expired
-result now also carries `kid` and `agentId`, as the Python one does. The TypeScript and Python
-verifiers now resolve an expired URL's key before refusing it, so a resolver that throws makes the
-call fail, which the edge answers as `verify_unavailable`, and a `kid` that resolves to no key is
-refused as `signature_mismatch`. Both used to give `expired`, as did an expired URL whose `sig`
-is not base64url (now `bad_sig_encoding`) or, in TypeScript, whose `agent_id` is not
-(now `bad_agent_encoding`).
+**Every SDK refuses a signed URL at its `exp`, and checks expiry last (SDK behaviour change; no
+wire change).** The Go verifier accepted a signed URL at exactly its `exp`; it now refuses it as
+`expired`, as the Python and TypeScript verifiers did. Expiry is now checked last in all three, so
+`expired` means every other check passed; the Python and TypeScript verifiers used to check it
+first. The signed-URL verification page lists the checks in the order they run.
+`signedurl#expired_at_exp` pins the boundary, and `signedurl#expired_and_tampered` pins that the
+signature is checked before expiry. In TypeScript the expired result now also carries `kid` and
+`agentId`, as the Python one does. The TypeScript and Python verifiers now resolve an expired
+URL's key before refusing it, so a resolver that throws makes the call fail, which the edge
+answers as `verify_unavailable`.
 
 **Signed-URL and delivery-proof refusals carry their reason token in Go (SDK only; no wire
 change).** `VerifyURLEd25519` and `VerifyAgentBinding` refuse with the new

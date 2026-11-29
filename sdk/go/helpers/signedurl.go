@@ -215,10 +215,9 @@ func SignURLEd25519(priv ed25519.PrivateKey, keyID, rawURL, agentID string, expi
 	return SignedURL{URL: signed, Expiry: expiry, Hash: HashURL(signed)}, nil
 }
 
-// VerifyURLEd25519 verifies a signed URL against pub, then checks expiry against
-// now: the URL is refused at or after its exp. On success it returns the bound
-// agent_id (if any), kid, and expiry. It verifies the signature before trusting
-// expiry (both are covered by the sig).
+// VerifyURLEd25519 verifies a signed URL against pub at now. Expiry is checked last:
+// the URL is refused at or after its exp. On success it returns the bound agent_id
+// (if any), kid, and expiry.
 //
 // Each check on the URL's parameters and signature refuses with a *RefusalError
 // whose Reason is a URLFailure, wrapping the sentinel. A public key of the wrong

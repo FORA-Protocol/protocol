@@ -199,11 +199,10 @@ def verify_ed25519_signed_url(
     now: int,
     resolve_key: ResolveKey,
 ) -> SignedUrlResult:
-    """Verify a signed URL against the resolved key, then check expiry at ``now``.
+    """Verify a signed URL against the resolved key at ``now``.
 
-    ``now`` is unix seconds (injected — no wall clock). The signature is verified
-    before trusting expiry (both are covered by the sig). The URL is refused at or
-    after its ``exp``.
+    ``now`` is unix seconds (injected — no wall clock). Expiry is checked last: the
+    URL is refused at or after its ``exp``.
     """
     _prefix, _sep, raw_query = raw_url.partition("?")
     params = dict(_parse_query_pairs(raw_query))
