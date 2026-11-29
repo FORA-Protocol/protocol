@@ -417,46 +417,6 @@ func seedThumbprint(t *testing.T, seed []byte) string {
 	return tp
 }
 
-// acceptanceVector mirrors the AcceptanceVector shape the py parity test reads.
-// Seeded 0102..1f20 — the SAME seed the app fixture (testdata/acceptance-vectors.json)
-// uses — so the emitted canonical bytes + signature cross-check byte-for-byte
-// against the app.
-type acceptanceVector struct {
-	Name            string `json:"name"`
-	OfferSig        string `json:"offer_sig"`
-	RequesterID     string `json:"requester_id"`
-	RequesterDomain string `json:"requester_domain"`
-	IdempotencyKey  string `json:"idempotency_key"`
-	// CanonicalJCS is the exact RFC 8785 JCS UTF-8 string the acceptance signature
-	// covers (JCS(protojson(AgentAcceptancePayload))). Replaces the old
-	// proto3-field-tag canonical_bytes_hex — the canonicalization itself changed.
-	CanonicalJCS string `json:"canonical_jcs"`
-	SignatureHex string `json:"signature_hex"`
-	PubkeyB64    string `json:"pubkey_b64"`
-	SeedHex      string `json:"seed_hex"`
-}
-
-// refusedAcceptanceVector is an acceptance whose canonical bytes would name an
-// empty requester. Every SDK must refuse it three ways: the canonical-bytes
-// function refuses to render it, the signer refuses to sign it, and the verifier
-// refuses it. CanonicalJCS and SignatureHex are what a signer WITHOUT that check
-// would produce — the omit-unpopulated render and a raw Ed25519 signature over
-// it — so the verifier's refusal is proven against a signature that does verify
-// over those bytes, not merely against a bad one. Empty names the field left
-// empty.
-type refusedAcceptanceVector struct {
-	Name            string `json:"name"`
-	Empty           string `json:"empty"`
-	OfferSig        string `json:"offer_sig"`
-	RequesterID     string `json:"requester_id"`
-	RequesterDomain string `json:"requester_domain"`
-	IdempotencyKey  string `json:"idempotency_key"`
-	CanonicalJCS    string `json:"canonical_jcs"`
-	SignatureHex    string `json:"signature_hex"`
-	PubkeyB64       string `json:"pubkey_b64"`
-	SeedHex         string `json:"seed_hex"`
-}
-
 // acceptanceSeedHex is the fixed seed shared with the app's committed
 // testdata/acceptance-vectors.json; its raw bytes are the
 // signer seed for every acceptance vector.
@@ -1589,7 +1549,7 @@ func verifySignRequestVector(t *testing.T, v signRequestVector) {
 // them structurally (EmitUnpopulated=false); the Python and TS faces hand-build the
 // object and have to drop empty members themselves, so an omission they miss shows
 // up here as a byte mismatch and nowhere else.
-func buildAcceptanceVectors(t *testing.T) []acceptanceVector {
+func buildAcceptanceVectors(t *testing.T) []vectorio.OfferAcceptanceRow {
 	t.Helper()
 	priv, pub := vectorio.SeedKey(t, acceptanceSeedHex)
 	pubB64 := base64.StdEncoding.EncodeToString(pub)
@@ -1615,7 +1575,7 @@ func buildAcceptanceVectors(t *testing.T) []acceptanceVector {
 		{"empty_idempotency_key", "sig4deadbeef", "agent-4", "agent.example.com", ""},
 	}
 
-	out := make([]acceptanceVector, 0, len(specs))
+	out := make([]vectorio.OfferAcceptanceRow, 0, len(specs))
 	for _, s := range specs {
 		offer := &forav1.Offer{Signature: s.offerSig}
 		requester := &forav1.Requester{Id: s.requesterID, Domain: s.requesterDomain}
@@ -1631,7 +1591,7 @@ func buildAcceptanceVectors(t *testing.T) []acceptanceVector {
 		if err := VerifyOfferAcceptance(offer, requester, s.idempotencyKey, sigHex, pub); err != nil {
 			t.Fatalf("%s: oracle rejected its own acceptance signature: %v", s.name, err)
 		}
-		out = append(out, acceptanceVector{
+		out = append(out, vectorio.OfferAcceptanceRow{
 			Name:            s.name,
 			OfferSig:        s.offerSig,
 			RequesterID:     s.requesterID,
@@ -1651,10 +1611,10 @@ func buildAcceptanceVectors(t *testing.T) []acceptanceVector {
 // all three entry points. The recorded bytes are rendered and signed BELOW the
 // refusal (canonicalsign.Render and a raw Ed25519 signature), so a port can prove
 // its verifier refuses them although the signature over them verifies.
-func buildRefusedAcceptanceVectors(t *testing.T) []refusedAcceptanceVector {
+func buildRefusedAcceptanceVectors(t *testing.T) []vectorio.OfferAcceptanceRow {
 	t.Helper()
 	priv, pub := vectorio.SeedKey(t, acceptanceSeedHex)
-	specs := []refusedAcceptanceVector{
+	specs := []vectorio.OfferAcceptanceRow{
 		{
 			Name: "empty_requester_id", Empty: "requester_id", OfferSig: "sig3deadbeef",
 			RequesterDomain: "agent.example.com", IdempotencyKey: "idem-3",
@@ -1666,8 +1626,7 @@ func buildRefusedAcceptanceVectors(t *testing.T) []refusedAcceptanceVector {
 	}
 	for i := range specs {
 		v := &specs[i]
-		offer := &forav1.Offer{Signature: v.OfferSig}
-		requester := &forav1.Requester{Id: v.RequesterID, Domain: v.RequesterDomain}
+		offer, requester := v.OfferInput()
 		unchecked, err := canonicalsign.Render(&forav1.AgentAcceptancePayload{
 			OfferSig: v.OfferSig, RequesterId: v.RequesterID,
 			RequesterDomain: v.RequesterDomain, IdempotencyKey: v.IdempotencyKey,

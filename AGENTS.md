@@ -279,7 +279,7 @@ short:
 | Responsibility | Python `harness/` | TypeScript `harness/` | Go `vectorio` |
 |---|---|---|---|
 | Corpus locations and reader, row pointers, outcomes, expected failures | `corpus.py` | `corpus.ts` | `vectorio.go`, `corpusrows.go` |
-| Acceptance-corpus rows as SDK inputs | `acceptance.py` | `acceptance.ts` | `fixtures.go` |
+| Acceptance-corpus rows as SDK inputs | `acceptance.py` | `acceptance.ts` | `acceptancerows.go` |
 | Keys and bytes | `replay.py` | `keys.ts` | `fixtures.go` |
 | Key resolvers, replay store, header bag | `replay.py` | `requests.ts` | |
 | Reason check | `replay.py` | `corpus.ts` | `fixtures.go` |
