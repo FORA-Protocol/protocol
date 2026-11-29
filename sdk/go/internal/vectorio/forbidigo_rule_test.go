@@ -25,9 +25,10 @@ import (
 // package, and no pattern repeats; the patterns the findings name are exactly the
 // entries; every planted Go file holds a finding or a negative; and no read, a path,
 // line and column, is listed twice. forbidigo reports a read once for each entry that
-// matches it, so two rows at one read mean two entries overlap. golangci-lint merges
-// reports with the same position, linter and message, so it reports a repeated entry
-// once, and the repeat is refused from the config instead.
+// matches it, so two rows at one read under two patterns mean two entries overlap; two
+// rows under one pattern are one row written twice. golangci-lint merges reports with
+// the same position, linter and message, so it reports a repeated entry once, and the
+// repeat is refused from the config instead.
 
 // golangciConfig is the part of .golangci.yml that holds the forbidigo rule.
 type golangciConfig struct {
@@ -59,7 +60,7 @@ type plantRead struct {
 var (
 	errKeys     = errors.New("want exactly the key pattern")
 	errShape    = errors.New(`want the pattern ^pkg\.Name$ or ^pkg\..+$`)
-	errRepeat   = errors.New("the pattern repeats an earlier entry")
+	errRepeat   = errors.New("want each pattern in one entry only")
 	entryShapes = []*regexp.Regexp{
 		regexp.MustCompile(`^\^[a-z][a-z0-9]*\\\.[A-Z][A-Za-z0-9]*\$$`),
 		regexp.MustCompile(`^\^[a-z][a-z0-9]*\\\.\.\+\$$`),
@@ -74,7 +75,7 @@ func entryPattern(entry map[string]string) (string, error) {
 		return "", fmt.Errorf("forbid entry has the keys %v: %w", keys, errKeys)
 	}
 	if !slices.ContainsFunc(entryShapes, func(re *regexp.Regexp) bool { return re.MatchString(entry["pattern"]) }) {
-		return "", fmt.Errorf("forbid pattern %q: %w", entry["pattern"], errShape)
+		return "", fmt.Errorf("forbid pattern %s: %w", entry["pattern"], errShape)
 	}
 	return entry["pattern"], nil
 }
@@ -185,7 +186,11 @@ func TestNoPlantedReadIsReportedTwice(t *testing.T) {
 	seen := map[read]string{}
 	for _, r := range slices.Concat(plants.Findings, plants.Negatives) {
 		at := read{r.Path, r.Line, r.Column}
-		if p, ok := seen[at]; ok {
+		switch p, ok := seen[at]; {
+		case ok && p == r.Pattern:
+			t.Errorf("%s:%d:%d %s under %s is listed twice in the fixture",
+				r.Path, r.Line, r.Column, r.Reported, p)
+		case ok:
 			t.Errorf("%s:%d:%d %s is reported for %s and %s: two forbid entries match it",
 				r.Path, r.Line, r.Column, r.Reported, p, r.Pattern)
 		}

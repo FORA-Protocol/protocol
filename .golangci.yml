@@ -183,5 +183,6 @@ issues:
   max-same-issues: 0
   # Report every finding on a line, not only the first: the baseline must hold
   # each one, or fixing one would surface another as new. The forbidigo rule's
-  # tests need it too: they see an overlapping entry as a second report of a read.
+  # tests need it too: they see an overlapping entry as a second report of a read,
+  # and their fixture plants a line with two reads that each must be reported.
   uniq-by-line: false

@@ -76,10 +76,12 @@ class ForbidigoRuleTest(ProcessTestCase):
             env={"GOLANGCI_LINT_CACHE": str(cache)},
         )
         self.assert_exit(proc, 1)
-        # The gate's parser keeps no column, so the column comes from the issue it read.
+        reports = parse_golangci_json(proc.stdout)
+        # The gate's parser keeps no column, so the column comes from the issue it read,
+        # once the parser has checked the report.
         issues = json.loads(proc.stdout)["Issues"]
         got = []
-        for r, issue in zip(parse_golangci_json(proc.stdout), issues, strict=True):
+        for r, issue in zip(reports, issues, strict=True):
             m = REPORT.search(r.message)
             column = issue["Pos"]["Column"]
             got.append((r.path, r.line, column, *(m.groups() if m else (r.message, ""))))
