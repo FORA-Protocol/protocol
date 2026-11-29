@@ -6,6 +6,7 @@
 
 import type { OutboundInit } from "../core/signing-transport.ts";
 import type { RequestKeyResolver } from "../core/verify-request.ts";
+import { decodeBase64Url } from "../src/base64url.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
 
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
@@ -16,12 +17,12 @@ export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
 	return out;
 }
 
+/** Decode a vector's base64url field with the SDK's own codec; a field that does not
+ * decode is a broken fixture, so it throws. */
 export function b64urlToBytes(s: string): Uint8Array<ArrayBuffer> {
-	const pad = s.length % 4 === 0 ? "" : "=".repeat(4 - (s.length % 4));
-	const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + pad);
-	const out = new Uint8Array(bin.length);
-	for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-	return out;
+	const bytes = decodeBase64Url(s);
+	if (bytes === undefined) throw new Error(`fixture field is not base64url: ${s}`);
+	return bytes;
 }
 
 // The fixed PKCS8 DER prefix for an Ed25519 private key; the 32-byte seed follows.
@@ -43,8 +44,7 @@ export async function importSigningKey(seedHex: string, extractable = false): Pr
 
 /** Import a standard-base64 raw 32-byte Ed25519 public key as a verify key. */
 export async function importVerifyKey(pubB64: string): Promise<CryptoKey> {
-	const raw = Uint8Array.from(atob(pubB64), (c) => c.charCodeAt(0));
-	return crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, false, ["verify"]);
+	return crypto.subtle.importKey("raw", b64urlToBytes(pubB64), { name: "Ed25519" }, false, ["verify"]);
 }
 
 /** The verify key that matches a 32-byte Ed25519 seed (hex). WebCrypto has no
