@@ -1,17 +1,7 @@
-// Package vectorio holds the byte semantics of a committed conformance corpus.
-//
-// Every emitter renders a corpus the same way and compares it the same way, and the
-// bytes are the contract: a corpus is committed, so an emitter that indented
-// differently or dropped the trailing newline would rewrite the whole file and
-// report the change as drift. Those semantics lived in one package's test files and
-// were re-inlined by the emitter in another, because Go cannot reach a _test.go
-// helper across a package boundary.
-//
-// An emitter only compares, and it does so through Require. When the committed corpus
-// differs from what the emitter renders, Check writes the rendering beside it, as
-// <corpus>.got, and Require reports the mismatch without stopping the test, so one
-// run leaves a .got file beside every stale corpus. scripts/vectors.sh runs the
-// emitters and moves each .got file over its corpus.
+// Package vectorio holds the test code that the Go SDK's tests in more than one package
+// share: reading, rendering and comparing a committed conformance corpus, and the rows
+// and fixtures those tests build on. Its files are not _test.go files, because a test
+// cannot import a _test.go file of another package.
 package vectorio
 
 import (
@@ -113,7 +103,7 @@ func removeGot(path string) error {
 	return nil
 }
 
-// Load decodes the corpus committed at path into v, the way every replay reads one.
+// Load decodes the JSON file at path into v.
 func Load(path string, v any) error {
 	b, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {

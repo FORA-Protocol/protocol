@@ -1,7 +1,7 @@
 package vectorio
 
-// The two corpora: each file under sdk/go/helpers/testdata and its registry id in
-// sdk/parity/corpora.json.
+// The signed-URL and proof-of-possession corpora: each one's file under
+// sdk/go/helpers/testdata and its registry id in sdk/parity/corpora.json.
 const (
 	SignedURLFile = "signedurl-vectors.json"
 	PopFile       = "pop-vectors.json"
