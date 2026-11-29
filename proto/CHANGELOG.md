@@ -20,40 +20,15 @@ Removed, in all three SDKs:
   trusts them.
 - The Python README example no longer reads `FORA_WELLKNOWN_SCHEME`.
 
-Added:
-
-- Go: `connect.WithPeerTransport` and `resolvers.ContentFetchOptions.Transport` replace the
-  guarded transport of the legs that dial a peer another party named, with the https check kept
-  above them by `resolvers.RequireHTTPS`. `resolvers.NewGuardedClient` is the guarded client.
-- TypeScript: `createGuardedFetch` is the guarded fetch factory, and
-  `ClientOptions.contentDispatcher` injects the delivery leg's dispatcher.
-
 Changed:
 
 - TypeScript: the WBA key resolver's default fetch accepted plaintext http; it is now
   https-only, like Go and Python.
 
-Deprecated in 1.x, removed in 2.0:
-
-| SDK | Deprecated | Use instead |
-|---|---|---|
-| Go | `resolvers.NewGuardedClientFromEnv` | `resolvers.NewGuardedClient`; the old name returns the same client |
-| Go | `resolvers.ReadOptions.Scheme` | leave it empty; only `""` and `"https"` are accepted, anything else fails the read with `ErrDirectoryUnavailable` |
-| Go | `resolvers.WellKnownOptions.Scheme` | leave it empty; only `""` and `"https"` are accepted, anything else fails every resolution |
-| Go | the `scheme` and `port` arguments of `resolvers.NewWBADirectoryFetcher` | pass `""` for each; only `""`/`"https"` and `""`/`"443"` are accepted, anything else fails every fetch with `ErrDirectoryUnavailable` |
-| Python | the `scheme=` argument of `read_manifest`, `read_wba_directory`, `WellKnownEndpointResolver` and `WellKnownRequirementsReader` | omit it; passing it warns `DeprecationWarning` whatever its value, only `"https"` is accepted, and anything else raises `DirectoryUnavailableError` |
-| Python | the `scheme=` and `port=` arguments of `create_wba_offer_directory_fetch` | omit them; passing either warns `DeprecationWarning` whatever its value, only `"https"` and `"443"` are accepted, and anything else makes every fetch return `None` |
-| TypeScript | `guardedFetchFromEnv` | `createGuardedFetch`; the old name returns the same fetch |
-| TypeScript | the `scheme` option of `readManifest`, `readWBADirectory`, `createWellKnownEndpointResolver` and `createWellKnownRequirementsReader` | omit it; only `"https"` is accepted |
-| TypeScript | the `scheme` and `port` options of `createWBAOfferDirectoryFetch` | omit them; only `"https"` and port 443 are accepted |
-
-`ReadWBADirectory`, `read_wba_directory` and `readWBADirectory` read the scheme option only to
-build a bare host's URL: given a full URL, each reads it as given and does not read the option,
-though Python still warns that it was passed.
-
-The domain an offer names carries its own port when it needs one, so the deprecated port
-arguments have nothing left to add. The pure URL builders `WBADirectoryURL`,
-`wba_directory_url` and `wbaDirectoryURL` are unchanged.
+Each SDK's changelog lists the symbols this change adds, and the options and names it
+deprecates in 1.x for removal in 2.0: [Go](../sdk/go/CHANGELOG.md),
+[Python](../sdk/python/CHANGELOG.md) and [TypeScript](../sdk/ts/CHANGELOG.md). The pure URL
+builders `WBADirectoryURL`, `wba_directory_url` and `wbaDirectoryURL` are unchanged.
 
 **A signature lives exactly its window's TTL, at any request rate, and the Go signing
 transport takes a clock (SDK only; no wire change).** The signers keep `expires` at the

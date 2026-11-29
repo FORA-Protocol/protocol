@@ -15,8 +15,26 @@ in its section below.
 
 ## Unreleased
 
+### Added
+
+- `connect.WithPeerTransport` and `resolvers.ContentFetchOptions.Transport` replace the
+  guarded transport of the legs that dial a peer another party named, with the https check
+  kept above them by `resolvers.RequireHTTPS`. `resolvers.NewGuardedClient` is the guarded
+  client.
+
 ### Deprecated
 
 - `conformance/docgo/requestflows`: its page and example are retired. The package
   keeps its v1.2.1 API, and `DiscoverResources` answers every call with
   `CodeUnimplemented`; the next major version removes it.
+- `resolvers.NewGuardedClientFromEnv`: use `resolvers.NewGuardedClient`; the old name
+  returns the same client.
+- `resolvers.ReadOptions.Scheme`: leave it empty. Only `""` and `"https"` are accepted, and
+  anything else fails the read with `ErrDirectoryUnavailable`. `ReadWBADirectory` reads it
+  only to build a bare host's URL; given a full URL, it reads the URL as given.
+- `resolvers.WellKnownOptions.Scheme`: leave it empty. Only `""` and `"https"` are
+  accepted, and anything else fails every resolution.
+- The `scheme` and `port` arguments of `resolvers.NewWBADirectoryFetcher`: pass `""` for
+  each. Only `""` or `"https"`, and `""` or `"443"`, are accepted, and anything else fails
+  every fetch with `ErrDirectoryUnavailable`. The domain an offer names carries its own
+  port when it needs one, so a port has nothing left to add.

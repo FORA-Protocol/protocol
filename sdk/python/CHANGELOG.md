@@ -15,3 +15,16 @@ is not compared; list what it breaks under a `### Breaking` heading in its secti
 below. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rule.
 
 ## Unreleased
+
+### Deprecated
+
+- The `scheme=` argument of `read_manifest`, `read_wba_directory`,
+  `WellKnownEndpointResolver` and `WellKnownRequirementsReader`: omit it. Passing it warns
+  `DeprecationWarning` whatever its value, only `"https"` is accepted, and anything else
+  raises `DirectoryUnavailableError`. `read_wba_directory` reads it only to build a bare
+  host's URL; given a full URL, it reads the URL as given, and still warns that the
+  argument was passed.
+- The `scheme=` and `port=` arguments of `create_wba_offer_directory_fetch`: omit them.
+  Passing either warns `DeprecationWarning` whatever its value, only `"https"` and `"443"`
+  are accepted, and anything else makes every fetch return `None`. The domain an offer
+  names carries its own port when it needs one, so a port has nothing left to add.

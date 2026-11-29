@@ -27,3 +27,19 @@ API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rul
   (`./identity`), `CallErrorInit` and `Request` (`./client`), `FetchBodyReader`
   (`./resolvers` and `./resolvers/edge`), `AnyZod` and `ZodDef`
   (`./core/wire-canon`) and `Obj` (`./licenseterm`).
+- `createGuardedFetch` is the guarded fetch factory (`./resolvers`), and
+  `ClientOptions.contentDispatcher` (`./client`) injects the delivery leg's dispatcher.
+
+### Deprecated
+
+- `guardedFetchFromEnv`: use `createGuardedFetch`. The old name reads no environment
+  variable and returns the same fetch.
+- The `scheme` option of `readManifest`, `readWBADirectory`,
+  `createWellKnownEndpointResolver` and `createWellKnownRequirementsReader`: omit it. Only
+  `"https"` is accepted, and any other value makes the reader or resolver throw
+  `DirectoryUnavailable` before anything is dialled. `readWBADirectory` reads it only to
+  build a bare host's URL; given a full URL, it reads the URL as given.
+- The `scheme` and `port` options of `createWBAOfferDirectoryFetch`: omit them. Only
+  `"https"` and port `"443"` are accepted, and any other value makes every fetch answer
+  `undefined` before anything is dialled. The domain an offer names carries its own port
+  when it needs one, so a port has nothing left to add.

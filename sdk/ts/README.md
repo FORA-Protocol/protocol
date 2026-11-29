@@ -117,13 +117,8 @@ test that must reach a private or plaintext peer injects its own transport: a re
 legs that dial a peer another party named, the https check stays above an injected
 transport.
 
-Deprecated in 1.x and removed in 2.0: `guardedFetchFromEnv()`, which reads no environment
-variable and returns `createGuardedFetch()`; the `scheme` option of `readManifest`,
-`readWBADirectory`, `createWellKnownEndpointResolver` and
-`createWellKnownRequirementsReader`; and the `scheme` and `port` options of
-`createWBAOfferDirectoryFetch`. Those options accept only `"https"` and port `"443"`, or
-nothing. Any other value is refused before anything is dialled: the readers and resolvers
-throw `DirectoryUnavailable`, and the offer-directory fetch answers `undefined`.
+The names and options this SDK deprecates in 1.x, for removal in 2.0, are listed in its
+[changelog](https://github.com/FORA-Protocol/protocol/blob/main/sdk/ts/CHANGELOG.md).
 
 An edge runtime (Cloudflare Workers, Fastly
 Compute, Deno) imports `@fora-protocol/sdk/resolvers/edge` instead. It exports the same
