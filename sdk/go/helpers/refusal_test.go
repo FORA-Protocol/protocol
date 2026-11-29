@@ -7,11 +7,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // signedURLSentinels maps each URLFailure to the sentinel its refusal wraps: what
@@ -48,7 +48,7 @@ func refusedSignedURLRows(t *testing.T) []signedURLRow {
 	}
 	var refused []signedURLRow
 	for _, r := range rows {
-		if strings.HasPrefix(r.Outcome, "refused:") {
+		if _, ok := vectorio.Refusal(r.Outcome); ok {
 			refused = append(refused, r)
 		}
 	}
@@ -62,9 +62,10 @@ func refusedSignedURLRows(t *testing.T) []signedURLRow {
 func TestRefusalError_SignedURLRowsKeepTheirSentinel(t *testing.T) {
 	seen := map[helpers.URLFailure]bool{}
 	for _, row := range refusedSignedURLRows(t) {
-		token := helpers.URLFailure(strings.TrimPrefix(row.Outcome, "refused:"))
+		reason, _ := vectorio.Refusal(row.Outcome)
+		token := helpers.URLFailure(reason)
 		seen[token] = true
-		t.Run("signedurl#"+row.Name, func(t *testing.T) { assertSignedURLRefusal(t, row, token) })
+		t.Run(vectorio.Pointer("signedurl", row.Name), func(t *testing.T) { assertSignedURLRefusal(t, row, token) })
 	}
 	for token := range signedURLSentinels {
 		if !seen[token] {

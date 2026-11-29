@@ -6,13 +6,14 @@ The Core Invariant for these two helpers is byte-identical verdicts to the
 sdk/go oracle. Both shared vector files already exist (emitted by the Go golden
 emitter):
 
-  sdk/go/helpers/testdata/signedurl-vectors.json  (SignURLEd25519 output)
+  sdk/go/helpers/testdata/signedurl-vectors.json  (SignURLEd25519 output, and URLs
+                                                  refused before the signature check)
   sdk/go/helpers/testdata/pop-vectors.json        (RFC 9421 GET-PoP output)
 
 This suite asserts sdk/python verify reaches the recorded outcome for each
 vector: ``accepted``, or ``refused:`` and the token its verdict reports.
 
-LOAD-BEARING (why vectors come from the Go signer, never hand-authored):
+LOAD-BEARING (why signed vectors come from the Go signer, never hand-authored):
 SignURLEd25519 emits the URL with a SORTED query (url.Values.Encode()); the
 verifier does NOT re-sort — it only strips `sig` and verifies "GET\n<url>".
 They agree ONLY when the verifier is fed the Go signer's canonically-sorted

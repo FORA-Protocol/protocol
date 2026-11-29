@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -27,6 +28,9 @@ const GotSuffix = ".got"
 
 // Accepted is the corpus outcome of a call that did not refuse.
 const Accepted = "accepted"
+
+// refusedPrefix starts the corpus outcome of a call that refused; the token follows.
+const refusedPrefix = "refused:"
 
 // gotPerm is the mode of a .got file: a local, untracked rendering.
 const gotPerm = 0o600
@@ -49,7 +53,19 @@ func Outcome(err error, reason string) string {
 	if err == nil {
 		return Accepted
 	}
-	return "refused:" + reason
+	return refusedPrefix + reason
+}
+
+// Refusal returns the token of a refused corpus outcome, and false for an outcome that
+// is not a refusal. It is the inverse of Outcome.
+func Refusal(outcome string) (string, bool) {
+	return strings.CutPrefix(outcome, refusedPrefix)
+}
+
+// Pointer names a row in the one pointer format (ADR-002 rule 5): the corpus's registry
+// id, "#", and the row's value of the registry's row key.
+func Pointer(corpus, row string) string {
+	return corpus + "#" + row
 }
 
 // Check compares the corpus committed at path with what v renders to.

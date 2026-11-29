@@ -5,7 +5,8 @@
 // shared testdata"), the implement step adds a Go golden
 // emitter under sdk/go/helpers that signs with the REAL Go signer and writes:
 //
-//   sdk/go/helpers/testdata/signedurl-vectors.json  (SignURLEd25519 output)
+//   sdk/go/helpers/testdata/signedurl-vectors.json  (SignURLEd25519 output, and URLs
+//                                                   refused before the signature check)
 //   sdk/go/helpers/testdata/pop-vectors.json        (Web Bot Auth delivery-proof output)
 //
 // This test asserts sdk/ts verify reaches the recorded outcome for each vector:
@@ -13,7 +14,7 @@
 // outcomes and Accept-Signature values come from the Go verifier
 // (helpers.VerifyAgentBinding), and both are replayed.
 //
-// LOAD-BEARING (why vectors come from the Go signer, never hand-authored):
+// LOAD-BEARING (why signed vectors come from the Go signer, never hand-authored):
 // SignURLEd25519 emits the URL with a SORTED query (url.Values.Encode()); the
 // TS verifier does NOT re-sort — it only strips `sig` and verifies "GET\n<url>".
 // They agree ONLY when the verifier is fed the Go signer's canonically-sorted
@@ -34,9 +35,9 @@ import { cases, expectedOutcome, outcomeOf, ownResultApplies } from "./corpus-ha
 import { b64urlToBytes, importSigningKey } from "./wba-fixtures.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
-// Each vector is produced by SignURLEd25519 signing an unsigned URL; the TS
-// verify (fed the injected resolveKey that returns the vector's public key) must
-// reach the recorded outcome.
+// Each vector is a URL the Go signer produced, or one no signer produced that the
+// verifier refuses before the signature check; the TS verify (fed the injected
+// resolveKey that returns the vector's public key) must reach the recorded outcome.
 type SignedUrlVector = (typeof signedUrlVectors)[number];
 
 // ---- PoP vectors -----------------------------------------------------------
@@ -45,6 +46,16 @@ type SignedUrlVector = (typeof signedUrlVectors)[number];
 // Signature headers, the URL-bound agent_id (== thumbprint of presented key), and the
 // clock. TS verifyAgentBinding must reach the recorded outcome.
 type PopVector = (typeof popVectors)[number];
+
+// The signing key pair of a pop vector: its seed, and its presented public key.
+async function vectorKeyPair(v: PopVector): Promise<CryptoKeyPair> {
+	return {
+		privateKey: await importSigningKey(v.signer_seed_hex),
+		publicKey: await crypto.subtle.importKey("raw", b64urlToBytes(v.presented_key_b64url), { name: "Ed25519" }, true, [
+			"verify",
+		]),
+	};
+}
 
 // The pop rows Go produced through SignAgentBinding unaltered, which signInbound reproduces.
 const RESIGNED = new Set(["valid", "valid_no_nonce", "expired"]);
@@ -126,16 +137,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 		it(`[re-sign] ${pointer}: signInbound reproduces the Go proof`, async () => {
 			const created = Number(/;created=(\d+)/.exec(v.signature_input)?.[1]);
 			const expires = Number(/;expires=(\d+)/.exec(v.signature_input)?.[1]);
-			const keyPair = {
-				privateKey: await importSigningKey(v.signer_seed_hex),
-				publicKey: await crypto.subtle.importKey(
-					"raw",
-					b64urlToBytes(v.presented_key_b64url),
-					{ name: "Ed25519" },
-					true,
-					["verify"],
-				),
-			};
+			const keyPair = await vectorKeyPair(v);
 			const req = await signInbound(keyPair, v.url, {
 				signatureAgent: v.agent_directory,
 				...(v.nonce !== undefined ? { nonce: v.nonce } : {}),
@@ -148,22 +150,14 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 		});
 	}
 
-	it("[re-sign] pop#member_not_https_origin: signInbound refuses a directory that is not an https origin", async () => {
-		const v = vectors.find((x) => x.name === "member_not_https_origin") as PopVector;
-		const keyPair = {
-			privateKey: await importSigningKey(v.signer_seed_hex),
-			publicKey: await crypto.subtle.importKey(
-				"raw",
-				b64urlToBytes(v.presented_key_b64url),
-				{ name: "Ed25519" },
-				true,
-				["verify"],
-			),
-		};
-		await expect(signInbound(keyPair, v.url, { signatureAgent: v.agent_directory })).rejects.toMatchObject({
-			reason: "signature_agent_not_origin",
+	for (const { pointer, row: v } of cases("pop", vectors).filter((c) => c.row.name === "member_not_https_origin")) {
+		it(`[re-sign] ${pointer}: signInbound refuses a directory that is not an https origin`, async () => {
+			const keyPair = await vectorKeyPair(v);
+			await expect(signInbound(keyPair, v.url, { signatureAgent: v.agent_directory })).rejects.toMatchObject({
+				reason: "signature_agent_not_origin",
+			});
 		});
-	});
+	}
 
 	// INJECTED-primitive path: the same vectors verified through a caller-supplied
 	// Ed25519 verify primitive (the Fastly-style non-WebCrypto path). The verdict
