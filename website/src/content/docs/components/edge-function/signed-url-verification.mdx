@@ -90,7 +90,7 @@ Two behaviours here are deliberate and neither is obvious.
 
 **Expiry is checked last, in every SDK.** In the shared conformance corpus, `signedurl#expired_and_tampered` pins that the signature is checked before expiry in all three, and `signedurl#expired_at_exp` pins the boundary.
 
-Refusals from the URL check, in the order the Go, TypeScript and Python verifiers run the checks. A URL is refused for the first check it fails:
+Refusals from the checks all three verifiers run, in the order they run them. A URL is refused for the first check it fails:
 
 | Reason | Meaning |
 |---|---|
@@ -100,6 +100,8 @@ Refusals from the URL check, in the order the Go, TypeScript and Python verifier
 | `bad_sig_encoding` | `sig` is not valid base64url. |
 | `signature_mismatch` | The signature does not verify, or `kid` resolved to no key. |
 | `expired` | The signature verifies, and the verifier's clock is at or after `exp`. |
+
+The TypeScript verifier and the edge also refuse `bad_agent_encoding` when `agent_id` is not base64url.
 
 Refusals from the edge itself: `method_not_bound` (405), `ai_bot` (403), `verify_unavailable` (503), `origin_fetch_failed` (502), and `unknown` (403) when a result carries no reason. Every rejection uses the same JSON body shape, `{error, reason}`, and the `reason` matches the structured log record.
 

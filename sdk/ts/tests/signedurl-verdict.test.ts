@@ -14,7 +14,7 @@ const refusedBeforeExpiry = [...new Set(signedUrlVectors.map((v) => v.outcome))]
 // A clock past the exp of every row, in milliseconds.
 const pastExpMs = (Math.max(...signedUrlVectors.map((v) => v.exp_unix)) + 1) * 1000;
 
-describe("sdk/ts signed-URL verify: the verdict on corpus URLs under another clock or resolver", () => {
+describe("sdk/ts signed-URL verify: the verdict on corpus URLs", () => {
 	it("the rows hold a bound accepted URL, an expired URL and a signature mismatch", () => {
 		expect(accepted.some(({ row }) => row.agent_id !== "")).toBe(true);
 		expect(expired.length).toBeGreaterThan(0);

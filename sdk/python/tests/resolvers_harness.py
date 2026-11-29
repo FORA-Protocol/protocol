@@ -24,10 +24,9 @@ https origin and ``WBAKeyResolver`` always fetches it over https, so a WBA suite
 ``loopback_client()`` trusts, and ``Origin.origin`` is the member. The listener and that
 certificate are in ``resolvers_listener``.
 
-This module imports ONLY the byte-parity-pinned SDK primitives (``thumbprint``,
+This module imports the byte-parity-pinned SDK primitives (``thumbprint``,
 ``b64url_nopad``, ``b64url_decode``, the directory response signer, the signed-URL
-verifier) and never the ``fora_sdk.resolvers`` faces, so a RED run points at the faces
-rather than at this fixture.
+verifier) and never the ``fora_sdk.resolvers`` faces.
 """
 
 from __future__ import annotations

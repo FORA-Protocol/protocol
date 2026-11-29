@@ -5,12 +5,12 @@
 **Every SDK refuses a signed URL at its `exp`, and checks expiry last (SDK behaviour change; no wire
 change).** The Go verifier accepted a signed URL at exactly its `exp`; it now refuses it as
 `expired`, as the Python and TypeScript verifiers did. Expiry is now checked last in all three, so
-`expired` means every other check passed. The signed-URL verification page lists the checks in the
-order they run. `signedurl#expired_at_exp` pins the boundary, and `signedurl#expired_and_tampered`
-pins that the signature is checked before expiry. In TypeScript the expired result now also carries
-`kid` and `agentId`, as the Python one does. The TypeScript and Python verifiers now resolve an
-expired URL's key before refusing it, so a resolver that throws makes the call fail, which the edge
-answers as `verify_unavailable`.
+`expired` means every other check passed. The signed-URL verification page lists the shared checks
+in the order they run. `signedurl#expired_at_exp` pins the boundary, and
+`signedurl#expired_and_tampered` pins that the signature is checked before expiry. In TypeScript the
+expired result now also carries `kid` and `agentId`, as the Python one does. The TypeScript and
+Python verifiers now resolve an expired URL's key before refusing it, so a resolver that throws
+makes the call fail, which the edge answers as `verify_unavailable`.
 
 **Signed-URL and delivery-proof refusals carry their reason token in Go (SDK only; no wire
 change).** `VerifyURLEd25519` and `VerifyAgentBinding` refuse with the new
