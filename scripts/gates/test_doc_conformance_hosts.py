@@ -90,9 +90,13 @@ class ReplacedHostsTest(RepoTestCase):
         self.repo.write("docs/design-history.md", f"{RETIRED} was retired\n")
         self.assertEqual(self.reported(REMOVED), (0, []))
         self.repo.write("docs/f.md", f"see docs/design-history.md; {RETIRED} is back\n")
-        # A host planted beside it is listed under section 5's header, not section 1's.
+        self.assertEqual(self.reported(REMOVED), (1, ["docs/f.md:1"]))
+
+    def test_each_section_lists_only_its_own_lines(self) -> None:
+        self.repo.write("docs/f.md", f"{RETIRED} is back\n")
         self.repo.write("docs/h.md", f"the agent ran on {PRODUCT}\n")
         self.assertEqual(self.reported(REMOVED), (1, ["docs/f.md:1"]))
+        self.assertEqual(self.reported(), (1, ["docs/h.md:1"]))
 
     def test_the_check_passes_without_a_listed_host_and_a_near_miss_is_not_one(self) -> None:
         self.assertEqual(self.reported(), (0, []))
