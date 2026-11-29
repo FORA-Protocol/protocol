@@ -5,7 +5,9 @@ One module decides both, so no leg the SDK builds trusts differently from anothe
 httpx's default, which is certifi's bundle. It replaces the roots and nothing else: a
 value that is not an ``ssl.SSLContext`` (``False`` included) raises ``TypeError``, and a
 context whose ``verify_mode`` is not ``CERT_REQUIRED`` or whose ``check_hostname`` is off
-raises ``ValueError``, so the parameter can never turn verification off.
+raises ``ValueError``, so the parameter can never turn verification off. httpcore sets
+the ALPN protocols on the context it is given, at each connection, so the context should
+be one made for the SDK, not one another client also uses.
 ``trust_env=False``, on the transport and on the client, means the SDK reads no
 environment variable for them: not ``SSL_CERT_FILE`` or ``SSL_CERT_DIR``, and no
 ``HTTP_PROXY``, ``HTTPS_PROXY`` or ``ALL_PROXY``. A client a caller injects is the caller's

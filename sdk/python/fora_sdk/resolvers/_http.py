@@ -158,7 +158,10 @@ def ssrf_guard(*, verify: ssl.SSLContext | None = None) -> httpx.HTTPTransport:
     The guard runs at the connection (dial) seam — where the DNS-rebinding window
     is actually closed — so httpx keeps owning status/redirects/1xx. A blocked
     target raises :class:`~fora_sdk.resolvers._ssrf.SsrfError` (an ``OSError``).
-    ``verify`` replaces the TLS roots, which are certifi's by default.
+    ``verify`` replaces the TLS roots, which are certifi's by default. It must be an
+    ``ssl.SSLContext`` that checks the certificate and the hostname, or it is refused, and
+    it should be made for the SDK: httpcore sets the ALPN protocols on it at each
+    connection, overwriting those another client set.
     """
     transport = tls_transport(verify)
     # httpx.HTTPTransport builds an httpcore ConnectionPool with all the right ssl

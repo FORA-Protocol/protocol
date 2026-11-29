@@ -128,9 +128,9 @@ class _Face:
     that back disarmed the guard on the leg that needed it.
 
     A client the SDK built is closed with it; one a caller injected is theirs to close.
-    ``verify`` replaces the TLS roots (certifi's by default) of every client this one
-    builds: the home leg, the guarded leg (the offer-derived calls and the delivery fetch)
-    and the default requirements reader. None of them reads an environment variable.
+    ``verify`` replaces the TLS roots (certifi's by default) of the home leg, the guarded leg
+    (offer-derived calls, delivery fetch) and the default requirements reader. None reads a
+    trust or proxy variable; the last two still read ``SKIP_SSRF`` and ``ALLOW_INSECURE``.
     """
 
     def __init__(
