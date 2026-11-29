@@ -168,11 +168,11 @@ def longest_word(words: tuple[str, ...]) -> str:
 
 RELEASE = r"v[0-9]+\.[0-9]+\.[0-9]+"
 REFERENCE_IMPLEMENTATION = "reference-implementation"
-# A mention of the repository, and a release tag ending where a tag cannot go on.
+# The repository's owner and name, in any letter case.
 SLUG = r"FORA-Protocol/" + REFERENCE_IMPLEMENTATION
 MENTION = re.compile(SLUG + r"\b", re.IGNORECASE)
 # A URL-like run: no space and none of the characters that bracket or quote a link.
-URL_RUN = re.compile(r"[^\s()\[\]<>\"'`]+")
+URL_RUN = re.compile(r"[^\s()\[\]<>\"'`,;|]+")
 REF_SEGMENTS = ("blob", "tree", "raw")
 # A clone command's options whose argument is the ref, written just before the URL.
 BRANCH_OPTIONS = ("--branch", "-b")
@@ -212,12 +212,8 @@ ADR = re.compile(r"(?<![\w-])" + ADR_WORD + r"([0-9]{3})(?![0-9])")
 ARCHITECTURE = "docs/architecture/"
 ADR_INDEX = ARCHITECTURE + "README.md"
 LOCAL_ADR = re.compile(re.escape(ARCHITECTURE) + r"adr-([0-9]{3})-")
-INDEX_LINK = re.compile(
-    r"https://github\.com/"
-    + SLUG
-    + r"/blob/([^/\s)]+)/docs/architecture/adr-([0-9]{3})-[\w.-]+\.md",
-    re.IGNORECASE,
-)
+# An index link's decision: the adr-NNN file it names under docs/architecture.
+INDEX_ADR = re.compile(r"/docs/architecture/adr-([0-9]{3})-[\w.-]+\.md$", re.IGNORECASE)
 RELEASE_TAG = re.compile(RELEASE)
 SPLIT_WINDOW = 64
 # A comment marker that opens the second line of a split key; it is not part of the key.
@@ -243,8 +239,13 @@ def read_index(paths: list[str]) -> tuple[frozenset[str], frozenset[str]]:
     """Return the decision numbers a reader can open, and the releases the index links."""
     local = {m[1] for p in paths if (m := LOCAL_ADR.match(p))}
     index = text_of(ADR_INDEX) if ADR_INDEX in paths else None
-    pinned = [m for m in INDEX_LINK.finditer(index or "") if RELEASE_TAG.fullmatch(m[1])]
-    return frozenset(local | {m[2] for m in pinned}), frozenset(m[1] for m in pinned)
+    pinned = [
+        (ref, m[1])
+        for url in repository_urls(index or "")
+        if (ref := url_ref(url)) is not None and RELEASE_TAG.fullmatch(ref)
+        if (m := INDEX_ADR.search(urlsplit(url).path))
+    ]
+    return frozenset(local | {n for _, n in pinned}), frozenset(r for r, _ in pinned)
 
 
 def url_ref(url: str) -> str | None:
@@ -253,7 +254,7 @@ def url_ref(url: str) -> str | None:
     The ref is the path segment after blob/, tree/ or raw/, the part after @ in the
     repository's own segment, or a ref= query value.
     """
-    parts = urlsplit(url.removeprefix("git::").rstrip(".,;:"))
+    parts = urlsplit(url.rstrip(".:"))
     segments = [s for s in parts.path.split("/") if s]
     at = next(
         (i for i, s in enumerate(segments) if s.lower().startswith(REFERENCE_IMPLEMENTATION)), None
@@ -262,7 +263,7 @@ def url_ref(url: str) -> str | None:
         if "@" in segments[at]:
             return segments[at].split("@", 1)[1]
         rest = segments[at + 1 :]
-        if rest and rest[0] in REF_SEGMENTS:
+        if rest and rest[0].lower() in REF_SEGMENTS:
             return rest[1] if len(rest) > 1 else None
     query = parse_qs(parts.query).get("ref")
     return query[0] if query else None
@@ -270,7 +271,12 @@ def url_ref(url: str) -> str | None:
 
 def is_url(run: str) -> bool:
     """Return whether a run names the repository as a URL, a module source or a coordinate."""
-    return any(mark in run for mark in ("://", "github.com/", "@")) or run.startswith("git::")
+    return any(mark in run.lower() for mark in ("://", "github.com/", "@"))
+
+
+def repository_urls(text: str) -> list[str]:
+    """Return the runs of `text` that name the repository as a URL or a coordinate."""
+    return [m[0] for m in URL_RUN.finditer(text) if MENTION.search(m[0]) and is_url(m[0])]
 
 
 def release_kinds(form: str, tree: Tree) -> set[str]:
@@ -387,7 +393,7 @@ def references(text: str, tree: Tree) -> list[tuple[str, int]]:
     found = []
     for number, line in enumerate(numbered, start=1):
         following = numbered[number] if number < len(numbered) else ""
-        kinds = kinds_in(line, tree) + split_kinds(line, following)
+        kinds = dict.fromkeys(kinds_in(line, tree) + split_kinds(line, following))
         found += [(kind, number) for kind in kinds]
     return found
 

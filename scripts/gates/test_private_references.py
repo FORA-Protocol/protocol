@@ -136,6 +136,12 @@ class PrivateReferencesTest(ScannerTestCase):
             self.scanned(), [("docs/split.md", "2", "tracker-key", "-", "private reference")]
         )
 
+    def test_a_kind_is_reported_once_per_line(self) -> None:
+        self.repo.write("docs/twice.md", f"see {KEY} and FOR" + "A-\n85 too\n")
+        self.assertEqual(
+            self.scanned(), [("docs/twice.md", "1", "tracker-key", "-", "private reference")]
+        )
+
     def test_a_key_split_across_two_comment_lines_is_found(self) -> None:
         pairs = [
             "// see FOR" + "A-\n// 84 for details",
@@ -235,7 +241,14 @@ class PrivateReferencesTest(ScannerTestCase):
             f"git clone --branch main {url}",
             f"git clone {url}",
             f"see {url}/tree/V1.1.0",
-            f"see {url}/tree/v1.1.0-rc1, {url}/tree/v1.1.0.1 and {url}/tree/v1.1.0x",
+            f"see {url}/tree/v1.1.0-rc1",
+            f"see {url}/tree/v1.1.0.1",
+            f"see {url}/tree/v1.1.0x",
+            f"see {url}/raw/main/README.md",
+            f'coordinate: "{repo}@main",',
+            f'source = "github.com/{repo}//deploy/edge?ref=main"',
+            f"see {url}/blob/v1.1.0/a.md,{url}/blob/main/b.md",
+            f"see GitHub.com/{repo}/blob/main/x",
             # The four forms where a release near the URL is not its ref.
             f"[v1.1.0]({url}/blob/main/x.md)",
             f"[a]({url}/tree/v1.1.0),[b]({url}/blob/main/x)",
@@ -246,6 +259,8 @@ class PrivateReferencesTest(ScannerTestCase):
             f"see [the runbook]({url}/blob/v1.1.0/RUNBOOK.md#3-troubleshooting)",
             f"see {url}/tree/v1.1.0#readme, and it is at {url}/tree/v1.1.0.",
             f'source = "git::{url}.git//deploy/edge?ref=v1.1.0"',
+            f'source = "github.com/{repo}//deploy/edge?ref=v1.1.0"',
+            f"see {url}/raw/v1.1.0/README.md",
             f"git clone --branch v1.1.0 {url} and git clone -b v1.1.0 {url}",
             f'coordinate: "{repo}@v1.1.0",',
             f"the [`{repo}`]({url}/tree/v1.1.0) repository, and {repo} in prose",
@@ -255,7 +270,7 @@ class PrivateReferencesTest(ScannerTestCase):
             self.named_lines(), [("docs/links.md", "unpinned-link", line) for line in unpinned]
         )
 
-    def test_every_mention_cites_the_release_the_index_links(self) -> None:
+    def test_every_url_cites_the_release_the_index_links(self) -> None:
         repo = "https://github.com/FORA-" + "Protocol/reference-implementation"
         index = f"| [the SDK]({repo}/blob/v1.1.0/docs/architecture/adr-020-sdk.md) | SDK |\n"
         self.repo.write("docs/architecture/README.md", index)
