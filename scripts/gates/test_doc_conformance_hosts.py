@@ -8,7 +8,7 @@ copies each file the script reports as required and missing there, so the script
 exits 0 until a test plants a refused line. It writes and stages files, runs the
 script and reads the exit code and the file:line of each line one section
 reports. Every refused sample is assembled from parts, so this file holds none of
-its own: the sections read it too.
+its own: section 5 reads it too.
 
 Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 """
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 import unittest
+from itertools import takewhile
 
 from ratchet_harness import RepoTestCase
 
@@ -53,11 +54,9 @@ class ReplacedHostsTest(RepoTestCase):
         proc = self.repo.run_command(["bash", SCRIPT])
         rows = []
         for block in header.split(proc.stdout)[1:]:
-            rows += [
-                ":".join(line.split(":", 2)[:2])
-                for line in block.splitlines()[1:]
-                if not line.startswith("::")
-            ]
+            # The listed lines run up to the next header, which starts with `::`.
+            listed = takewhile(lambda line: not line.startswith("::"), block.splitlines()[1:])
+            rows += [":".join(line.split(":", 2)[:2]) for line in listed]
         return proc.returncode, sorted(rows)
 
     def test_a_host_comes_back_in_any_file_in_any_case_and_at_a_line_start(self) -> None:
@@ -91,6 +90,8 @@ class ReplacedHostsTest(RepoTestCase):
         self.repo.write("docs/design-history.md", f"{RETIRED} was retired\n")
         self.assertEqual(self.reported(REMOVED), (0, []))
         self.repo.write("docs/f.md", f"see docs/design-history.md; {RETIRED} is back\n")
+        # A host planted beside it is listed under section 5's header, not section 1's.
+        self.repo.write("docs/h.md", f"the agent ran on {PRODUCT}\n")
         self.assertEqual(self.reported(REMOVED), (1, ["docs/f.md:1"]))
 
     def test_the_check_passes_without_a_listed_host_and_a_near_miss_is_not_one(self) -> None:

@@ -205,7 +205,7 @@ runs the same gates on the same commit.
   rewritten. A customer's name has no pattern, so review
   catches it. Examples use a fictional cast on `.example` domains, never a real
   company as an actor, and `scripts/check-doc-conformance.sh` refuses the hosts
-  of the companies that cast replaced.
+  and identifiers of the companies that cast replaced.
 - **Commits** use the subject form `Area: sentence` (for example
   `Go SDK: refuse a Signature-Agent member with parameters`), one change per
   commit.
