@@ -243,7 +243,6 @@ class PrivateReferencesTest(ScannerTestCase):
     def test_only_a_github_file_link_at_a_release_makes_a_decision_citable(self) -> None:
         path = f"{DECISION}0"
         rows = [
-            # A link that ends a sentence, or comes before a colon, still counts.
             ("20", f"See {SLUG_URL}/blob/v1.1.0/{path}20-sdk.md."),
             ("21", f"{SLUG_URL}/blob/v1.1.0/{path}21-sdk.md: the SDK"),
             ("31", f'"{SLUG}@v1.1.0/{path}31-x.md"'),
@@ -282,19 +281,15 @@ class PrivateReferencesTest(ScannerTestCase):
             f"| {SLUG_URL}/blob/v1.1.0/a.md|{SLUG_URL}/blob/main/b.md |",
             f"see GitHub.com/{SLUG}/blob/main/x",
             "see https://github.com/fora-" + "protocol/Reference-Implementation/blob/main/x",
-            # The four forms where a release near the URL is not its ref.
             f"[v1.1.0]({SLUG_URL}/blob/main/x.md)",
             f"[a]({SLUG_URL}/tree/v1.1.0),[b]({SLUG_URL}/blob/main/x)",
             f"SDK v1.1.0 is at {SLUG_URL}/blob/main/x",
             f"see {SLUG_URL}/tree/main#v1.1.0",
-            # A path read as a browser reads it, and the shorthand a package manager reads.
             f"see {SLUG_URL}/blob/v1.1.0/../main/x.go",
             f"see {SLUG_URL}/blob/v1.1.0/%2e%2e/main/x.go",
-            # The github: shorthand is refused whatever its fragment names.
             f"github:{SLUG}#main",
             f"github:{SLUG}#v1.1.0",
             f"pip install git+{SLUG_URL}.git@main",
-            # A suffix other than .git is not read past, so its ref is never read.
             f"see {SLUG_URL}.x@v1.1.0",
         ]
         pinned = [

@@ -58,23 +58,32 @@ holds:
   that sdk/go/internal does not hold, either one with or without a leading
   `./`. A link to a published repository names its host first, so a path that
   follows a `/`, a word character, a dot or a hyphen is not a finding.
-- adr: a decision cited as `ADR-` and three digits that a reader cannot open:
-  docs/architecture holds no file for its number, and the index of the
-  reference implementation's decisions in docs/architecture/README.md does not
-  link its file on github.com at a release tag (a `blob/` link; a coordinate,
-  a `ref=` query or another host does not count).
-- unpinned-link: a URL that names the reference implementation's repository and
-  whose ref is not a release tag (`v` and three numbers, in that letter case).
-  The URL is parsed: its ref is the path segment after `blob/`, `tree/` or
-  `raw/` (in any letter case), a `ref=` query value, or the part after `@`; a
-  clone command's `--branch` or `-b` argument just before the URL counts too.
-  The path is percent-decoded (urllib.parse.unquote) and its `.` and `..`
-  segments resolved (posixpath.normpath) before the ref is read. A URL with no
-  ref at all is unpinned, and so is the `github:` shorthand, whose `#` ref is
-  not read. Link text and the words around a URL do not count, so a release
-  written beside a branch link does not pin it. What an unpinned URL points at
-  moves with every merge there. The repository's name in prose, outside a URL,
-  is a name and is not read.
+- adr: a decision cited as `ADR-` and three digits that a reader cannot open.
+  A reader can open a number when a tracked path is
+  `docs/architecture/adr-NNN-<name>.md` (letters, digits, `_`, `.` and `-` in
+  the name, in that letter case), or when docs/architecture/README.md holds a
+  URL into the reference implementation, as unpinned-link reads one, whose host
+  is github.com, whose path starts with the repository's owner and name, whose
+  ref follows `blob/` written in lower case, is a release tag, and has directly
+  below it a path of that same form.
+- unpinned-link: a URL into the reference implementation whose ref is not a
+  release tag (`v` and three numbers, in that letter case). A URL is a run of
+  characters other than white space, parentheses, brackets, angle brackets,
+  quotes, backticks, commas, semicolons and `|`; the periods and colons at its
+  end are dropped. It is a URL into the reference implementation when it holds
+  `FORA-Protocol/reference-implementation` in any letter case, with no letter,
+  digit, `_` or `-` just before it or just after it, an optional `.git` between
+  the name and what follows, and when it also holds `://`, `github.com/`,
+  `github:` or `@`, in any letter case. Its path is percent-decoded
+  (urllib.parse.unquote) and its `.` and `..` segments resolved
+  (posixpath.normpath), and the ref is read in that path after the name: the
+  part up to the next `/` when an `@` comes directly after the name or its
+  `.git`; otherwise the segment after `blob`, `tree` or `raw` (in any letter
+  case) when that is the next segment; otherwise a `ref=` query value;
+  otherwise, for a URL that follows `--branch` or `-b` and one more run, that
+  run. Anything else, a `#` fragment included, names no ref, and a URL that
+  names no ref is unpinned. Link text and the words around a URL do not count.
+  The repository's name outside a URL is not read.
 - other-release: a URL whose release is not the one the index of the reference
   implementation's decisions links: that index declares the release this
   repository cites, and every URL cites the same one, so a bump that misses a
@@ -175,16 +184,11 @@ def longest_word(words: tuple[str, ...]) -> str:
 
 RELEASE = r"v[0-9]+\.[0-9]+\.[0-9]+"
 REFERENCE_IMPLEMENTATION = "reference-implementation"
-# The repository's owner and name, in any letter case. An owner with more before it
-# (`xFORA-Protocol`) or a name that goes on with a letter, digit or hyphen
-# (`reference-implementation-x`) is another repository. The name may end in `.git`,
-# and an `@ref` may follow it.
+# See unpinned-link above.
 SLUG = "FORA-Protocol/" + REFERENCE_IMPLEMENTATION
 MENTION = re.compile(r"(?<![\w-])" + SLUG + r"(?:\.git)?(?![\w-])", re.IGNORECASE)
-# A URL-like run: no space and none of the characters that bracket or quote a link.
 URL_RUN = re.compile(r"[^\s()\[\]<>\"'`,;|]+")
 REF_SEGMENTS = ("blob", "tree", "raw")
-# A clone command's options whose argument is the ref, written just before the URL.
 BRANCH_OPTIONS = ("--branch", "-b")
 
 
@@ -221,8 +225,7 @@ TRIGGER = re.compile(
 ADR = re.compile(r"(?<![\w-])" + ADR_WORD + r"([0-9]{3})(?![0-9])")
 ARCHITECTURE = "docs/architecture/"
 ADR_INDEX = ARCHITECTURE + "README.md"
-# A decision file, in its own letter case: here as a tracked path, or below the ref of an
-# index link.
+# See adr above.
 ADR_FILE = re.compile(re.escape(ARCHITECTURE) + r"adr-([0-9]{3})-[\w.-]+\.md")
 GITHUB = "github.com"
 RELEASE_TAG = re.compile(RELEASE)
@@ -239,8 +242,7 @@ class Tree(NamedTuple):
 
     # The packages under sdk/go/internal that hold a tracked file.
     internal: frozenset[str]
-    # The decision numbers a reader can open: a file in docs/architecture, or an
-    # index entry that links its file on github.com at a release tag.
+    # The decision numbers a reader can open; see adr above.
     adrs: frozenset[str]
     # The releases the index links; one, when the tree is consistent.
     releases: frozenset[str]
@@ -255,12 +257,7 @@ def read_index(paths: list[str]) -> tuple[frozenset[str], frozenset[str]]:
 
 
 def index_entry(url: str) -> tuple[str, str] | None:
-    """Return the release and decision number an index link opens, or None.
-
-    The link must be a GitHub file view: host github.com, a path that starts with
-    the repository's owner and name, then blob/, a release tag, and directly below
-    it a docs/architecture/adr-NNN file, in the letter case GitHub serves.
-    """
+    """Return the release and decision number an index link opens, or None; see adr above."""
     link = parse_ref(url)
     if link.host != GITHUB or link.before != "/" or link.marker != "blob":
         return None
@@ -271,19 +268,12 @@ def index_entry(url: str) -> tuple[str, str] | None:
 
 
 def trimmed(url: str) -> str:
-    """Return a URL without a period or colon that ends the sentence around it."""
+    """Return `url` without the trailing characters unpinned-link above drops."""
     return url.rstrip(".:")
 
 
 class Ref(NamedTuple):
-    """How a URL into the repository names its ref.
-
-    `host` is the URL's host, None when it has none. `before` is the path before
-    the repository's owner and name ("/" for a link at the root of a host).
-    `marker` says where the ref is: the path segment blob, tree or raw as written,
-    "@", "ref=", or "" when the URL names no ref. `below` holds the path segments
-    after a blob, tree or raw ref.
-    """
+    """Where a URL names its ref, by unpinned-link above, and the parts adr above checks."""
 
     host: str | None
     before: str
@@ -293,7 +283,7 @@ class Ref(NamedTuple):
 
 
 def parse_ref(url: str) -> Ref:
-    """Return how a URL into the repository names its ref, by the unpinned-link rule above."""
+    """Return where a URL names its ref; see unpinned-link above."""
     parts = urlsplit(trimmed(url))
     path = unquote(parts.path)
     path = posixpath.normpath(path) if path else path
@@ -313,17 +303,17 @@ def parse_ref(url: str) -> Ref:
 
 
 def is_url(run: str) -> bool:
-    """Return whether a run has the shape of a URL: a scheme, a GitHub host, `github:` or an @."""
+    """Return whether a run counts as a URL; see unpinned-link above."""
     return any(mark in run.lower() for mark in ("://", GITHUB + "/", "github:", "@"))
 
 
 def names_repository(run: str) -> bool:
-    """Return whether a run names the repository as a URL, a module source or a coordinate."""
+    """Return whether a run is a URL into the reference implementation; see unpinned-link."""
     return bool(MENTION.search(run)) and is_url(run)
 
 
 def repository_urls(text: str) -> list[str]:
-    """Return the runs of `text` that name the repository: a URL, module source or coordinate."""
+    """Return the runs of `text` that are URLs into the reference implementation."""
     return [m[0] for m in URL_RUN.finditer(text) if names_repository(m[0])]
 
 
