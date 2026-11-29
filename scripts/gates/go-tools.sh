@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
-# The Go gates' tool, pinned in one place, and the step the Go gates share.
-# golangci-lint carries its own formatters, so this one pin covers the formatters
-# .golangci.yml enables as well as its linters.
+# The Go lint and format gates' tool, golangci-lint, pinned here, and the steps the
+# Go gates share. golangci-lint carries its own formatters, so this one pin covers the
+# formatters .golangci.yml enables as well as its linters. The Go API gate's tool,
+# scripts/gates/goapi, is pinned by its own go.mod.
 #
 # The repository has two Go modules, listed once, in GO_MODULES below: the
 # published module at the root, and the Go API gate's command (scripts/gates/goapi),
