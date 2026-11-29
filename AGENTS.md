@@ -240,7 +240,7 @@ In short:
   locations anywhere else.
 - Record every row's outcome in its `outcome` column: `accepted`, or
   `refused:<token>` with a token from the vocabulary, `sdk/parity/reasons.json`.
-  Make the replay compare the token the SDK's public error reports, so a row
+  Make the replay compare the token the SDK's public API reports, so a row
   that is refused for a different reason fails.
 - Name a row by its pointer, `<corpus>#<row>`, wherever you reference it.
 - Drive the replay through the SDK's public API, the same entry point a user
@@ -271,11 +271,12 @@ short:
   (`sdk/python/tests/resolvers_harness.py`,
   `sdk/ts/tests/resolvers-harness.ts` and `sdk/ts/tests/wba-fixtures.ts`):
   the signer, the capturing transport, the recording resolver, the replay
-  store, the loopback origin and the reason matcher. A corpus replay takes its
-  row pointers, the outcome it compares and the expected-failure lookup from
-  the language's corpus replay module (`sdk/python/tests/corpus_harness.py`,
-  `sdk/ts/tests/corpus-harness.ts`). Add to these; never write a second copy in
-  a test file. Import the SDK's own codecs instead of copying them.
+  store, the loopback origin and the reason matcher. A Python or TypeScript
+  corpus replay takes its row pointers, the outcome it compares and the
+  expected-failure lookup from the language's corpus harness
+  (`sdk/python/tests/corpus_harness.py`, `sdk/ts/tests/corpus-harness.ts`). Add
+  to these; never write a second copy in a test file. Import the SDK's own
+  codecs instead of copying them.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
 

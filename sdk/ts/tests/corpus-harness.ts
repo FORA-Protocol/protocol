@@ -1,4 +1,4 @@
-// The conformance-corpus replay helpers every TypeScript parity suite shares (ADR-002).
+// The conformance-corpus replay helpers the migrated TypeScript parity suites share (ADR-002).
 //
 // A replay imports its corpus file by the file's own path, takes one case per row from
 // cases(), which names the row by its pointer (<corpus>#<row>, rule 5), and compares

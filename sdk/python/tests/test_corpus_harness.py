@@ -1,8 +1,7 @@
 """The corpus harness decides what a replay asserts; these tests pin those decisions.
 
-A replay passes through ``corpus_harness`` for every row, so a harness that ignored an
-expected-failure entry, or compared a listed row's own result columns, would let every
-replay pass. Each test drives one decision with an entry map it supplies.
+If the harness ignored an expected-failure entry, a replay would assert the row's own
+outcome; if it compared a listed row's own result columns, a correct entry would fail.
 """
 
 from __future__ import annotations

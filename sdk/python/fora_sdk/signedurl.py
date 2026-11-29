@@ -184,7 +184,8 @@ def sign_ed25519_signed_url(
 
 def _exp_refusal(exp_raw: str) -> str | None:
     """Return the token for an ``exp`` parameter the verifier refuses, or None: an
-    absent one is ``missing_exp``, and one that is not ASCII digits ``bad_exp_encoding``."""
+    absent or empty one is ``missing_exp``, and any other that is not ASCII digits
+    ``bad_exp_encoding``."""
     if not exp_raw:
         return "missing_exp"
     if not (exp_raw.isascii() and exp_raw.isdigit()):

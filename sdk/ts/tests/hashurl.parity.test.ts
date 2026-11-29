@@ -4,8 +4,8 @@
 // VERBATIM URL bytes (opaque bytes, no WHATWG renormalization), returning the
 // raw 32-byte digest (the transaction_log.signed_url_hash). The shared vectors
 // at sdk/go/helpers/testdata/hashurl-vectors.json carry {name, url, sha256_hex,
-// outcome}. The
-// TS face is async (crypto.subtle.digest); the vector encodes the digest as hex.
+// outcome}. The TS face is async (crypto.subtle.digest); the vector encodes the
+// digest as hex.
 //
 // These faces now exist; the suite is green and guards cross-language parity.
 import { describe, expect, it } from "vitest";

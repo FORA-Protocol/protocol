@@ -1,9 +1,9 @@
 // sdk/ts signed-URL SIGN byte-parity against the Go oracle.
 //
 // Under the 3-SDKs=3-SDKs decision a TS Exchange must MINT signed delivery URLs,
-// not only verify them. This suite pins the TS sign face byte-identical to the Go oracle (helpers.SignURLEd25519): the emitted URL
-// STRING must equal the Go-emitted `signed_url` for the same source URL, kid,
-// agent_id, exp, and signer seed.
+// not only verify them. This suite pins the TS sign face byte-identical to the Go
+// oracle (helpers.SignURLEd25519): the emitted URL STRING must equal the Go-emitted
+// `signed_url` for the same source URL, kid, agent_id, exp, and signer seed.
 //
 // THE CONTRACT UNDER TEST: the signature covers
 // `GET\n<url>` as OPAQUE URL BYTES. Neither signer nor verifier re-normalizes
@@ -26,9 +26,9 @@ import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { ACCEPTED, cases } from "./corpus-harness.ts";
 import { importSigningKey } from "./wba-fixtures.ts";
 
-// Each vector is produced by SignURLEd25519. For SIGN parity the vector must also
-// carry the SIGNER SEED (so TS can re-sign) and the SOURCE inputs (raw URL, kid,
-// agent_id, exp) so the port reconstructs the exact same signed string.
+// For SIGN parity an accepted vector carries the SIGNER SEED (so TS can re-sign) and the
+// SOURCE inputs (raw URL, kid, agent_id, exp) so the port reconstructs the exact same
+// signed string.
 type SignedUrlVector = (typeof signedUrlVectors)[number];
 
 // The tricky-URL vectors the corpus must carry — the cases that expose the

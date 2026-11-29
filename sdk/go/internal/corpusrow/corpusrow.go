@@ -1,7 +1,6 @@
-// Package corpusrow declares the row of each conformance corpus that both its Go
-// emitter and a Go replay read, so the columns are written once. It imports nothing from
-// the SDK, so the emitters in package helpers and the replays in package helpers_test
-// can both import it.
+// Package corpusrow declares the rows of signedurl-vectors.json and pop-vectors.json,
+// which the emitters in package helpers and the replays in package helpers_test both
+// read. It imports nothing from the SDK, so both packages can import it.
 package corpusrow
 
 // SignedURL is a row of signedurl-vectors.json. The SIGN-parity fields (SignerSeedHex,

@@ -2,10 +2,8 @@ package helpers
 
 import "errors"
 
-// RefusalError reports why an operation refused, as a token of the shared reason
-// vocabulary (sdk/parity/reasons.json in the protocol repository). VerifyURLEd25519
-// and VerifyAgentBinding both refuse with a *RefusalError, so errors.As finds it in the
-// chain of either.
+// RefusalError reports why VerifyURLEd25519 or VerifyAgentBinding refused, as a
+// reason token; errors.As finds it in the chain of either.
 //
 // Err is the error the operation refused with: a sentinel such as ErrURLExpired, or
 // a *PoPError. Unwrap returns it, so errors.Is still matches the sentinel and

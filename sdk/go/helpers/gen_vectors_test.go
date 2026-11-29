@@ -68,7 +68,7 @@ func fixedSeed(b byte) []byte {
 func b64urlNoPad(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 // buildSignedURLVectors signs a set of URLs with the real signer, adds one URL for
-// each check that refuses before the signature is verified, and records the outcome
+// each URLFailure refused before the signature is verified, and records the outcome
 // the real verifier reaches for each against its pinned clock.
 func buildSignedURLVectors(t *testing.T) []signedURLVector {
 	t.Helper()

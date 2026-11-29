@@ -39,8 +39,8 @@ func refusedSignedURLRows(t *testing.T) []corpusrow.SignedURL {
 	return refused
 }
 
-// urlFailureTokens returns the value of every URLFailure constant signedurl.go
-// declares, read from its source, so a constant added there is checked below without
+// urlFailureTokens returns the value of every constant signedurl.go declares with the
+// type URLFailure, read from its source, so a constant added there is checked below without
 // being listed by hand.
 func urlFailureTokens(t *testing.T) []helpers.URLFailure {
 	t.Helper()
@@ -86,8 +86,8 @@ func urlFailureValues(t *testing.T, spec *ast.ValueSpec) []helpers.URLFailure {
 // TestRefusalError_SignedURLRowsKeepTheirSentinel verifies each refused signedurl
 // row and requires what only Go has: a *RefusalError whose Reason is the row's token,
 // the sentinel errors.Is matched before the token existed, and that error's message.
-// It also requires a refused row for every URLFailure constant signedurl.go declares,
-// so a token no row records fails.
+// It also requires a refused row for every constant signedurl.go declares with the type
+// URLFailure, so such a token that no row records fails.
 func TestRefusalError_SignedURLRowsKeepTheirSentinel(t *testing.T) {
 	seen := map[helpers.URLFailure]bool{}
 	for _, row := range refusedSignedURLRows(t) {
