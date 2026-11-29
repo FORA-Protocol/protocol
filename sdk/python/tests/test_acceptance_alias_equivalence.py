@@ -16,7 +16,10 @@ the redirect the implementation will make.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
+from harness.acceptance import offer_input
 from harness.corpus import GO_TESTDATA, load_json
 
 # The OLD top-level symbols — today they point at the proto-binary form and
@@ -43,13 +46,7 @@ def test_sign_offer_acceptance_alias_equals_jcs_core(vector: dict[str, object]) 
     The implement step redirects acceptance.py to delegate to core.
     """
     seed = bytes.fromhex(str(vector["seed_hex"]))
-    kwargs = {
-        "seed": seed,
-        "offer_sig": str(vector["offer_sig"]),
-        "requester_id": str(vector["requester_id"]),
-        "requester_domain": str(vector["requester_domain"]),
-        "idempotency_key": str(vector["idempotency_key"]),
-    }
+    kwargs: dict[str, Any] = {"seed": seed, **offer_input(vector)}
 
     alias_sig, alias_alg = sign_offer_acceptance(**kwargs)
     core_sig, core_alg = sign_offer_acceptance_jcs(**kwargs)
@@ -74,12 +71,7 @@ def test_canonical_acceptance_payload_alias_equals_jcs_payload(
     varint-encoded wire bytes (0x0a …), NOT the UTF-8 JCS bytes the JCS oracle produces.
     The implement step makes canonical_acceptance_payload an alias for jcs_acceptance_payload.
     """
-    kwargs = {
-        "offer_sig": str(vector["offer_sig"]),
-        "requester_id": str(vector["requester_id"]),
-        "requester_domain": str(vector["requester_domain"]),
-        "idempotency_key": str(vector["idempotency_key"]),
-    }
+    kwargs = offer_input(vector)
 
     alias_payload = canonical_acceptance_payload(**kwargs)
     core_payload = jcs_acceptance_payload(**kwargs)
@@ -101,13 +93,7 @@ def test_sign_offer_acceptance_matches_oracle_signature_hex(
     form produces a DIFFERENT hex.  After the redirect, the alias must match.
     """
     seed = bytes.fromhex(str(vector["seed_hex"]))
-    sig_hex, alg = sign_offer_acceptance(
-        seed=seed,
-        offer_sig=str(vector["offer_sig"]),
-        requester_id=str(vector["requester_id"]),
-        requester_domain=str(vector["requester_domain"]),
-        idempotency_key=str(vector["idempotency_key"]),
-    )
+    sig_hex, alg = sign_offer_acceptance(seed=seed, **offer_input(vector))
     assert alg == "EdDSA"
     assert sig_hex == str(vector["signature_hex"]), (
         f"[{vector['name']}] signature_hex mismatch:\n"

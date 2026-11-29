@@ -36,14 +36,19 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from harness.corpus import GO_TESTDATA, load_json, row_named
-from harness.replay import MemoryReplayStore, RecordingResolver, vector_headers
+from harness.replay import (
+    MemoryReplayStore,
+    RecordingResolver,
+    vector_headers,
+    vector_keyid,
+    vector_resolver,
+)
 
 from fora_sdk.b64 import b64url_decode
 
 # RED: ``verify_request_server`` does not exist yet on httpsig (TDD red). It is
 # the framework-agnostic single-sig server-verify entry.
 from fora_sdk.httpsig import sign_request, verify_request_server
-from fora_sdk.keyresolver import StaticKeyResolver
 
 # The positive round-trip consumes the existing sign-request oracle vectors (the
 # same the request SIGNER produces); the negatives consume the Go-emitted
@@ -177,11 +182,7 @@ def test_negative_vector_rejected_with_correct_reason(vector: dict[str, object])
     # NEGATIVE: each Go-emitted single-sig negative rejects (valid=False) with the
     # reason token the connectserver taxonomy assigns, and the guarded handler
     # never runs (fail-closed — a verdict, not an exception, at the SDK boundary).
-    keys: dict[tuple[str | None, str], bytes] = {}
-    resolver_keyid = str(vector.get("resolver_keyid") or vector["keyid"])
-    if vector.get("resolver_pubkey_b64url"):
-        keys[(None, resolver_keyid)] = b64url_decode(str(vector["resolver_pubkey_b64url"]))
-    resolver = RecordingResolver(keys)
+    resolver = vector_resolver(vector)
     store = MemoryReplayStore()
 
     # An "entitlement" column sets an X-Entitlement-Token the base request's covered set
@@ -219,10 +220,7 @@ def test_accept_vector_verifies_and_names_the_directory(vector: dict[str, object
     # and as a Token, no nonce, a nonce of another length, other members beside the
     # signer's. Each verifies, and the key is resolved in the directory the oracle names.
     assert vector["expected_reason"] == ""
-    keyid = str(vector.get("resolver_keyid") or vector["keyid"])
-    resolver = RecordingResolver(
-        {(None, keyid): b64url_decode(str(vector["resolver_pubkey_b64url"]))}
-    )
+    resolver = vector_resolver(vector)
     verdict = verify_request_server(
         method=str(vector["method"]),
         url=str(vector["url"]),
@@ -235,7 +233,7 @@ def test_accept_vector_verifies_and_names_the_directory(vector: dict[str, object
     assert verdict.valid is True, verdict.reason
     assert verdict.accept_signature is None
     assert verdict.signature_agent == str(vector["expected_signature_agent"])
-    assert resolver.calls == [(str(vector["expected_signature_agent"]), keyid)]
+    assert resolver.calls == [(str(vector["expected_signature_agent"]), vector_keyid(vector))]
 
 
 def test_replay_uses_the_injected_store_only() -> None:
@@ -246,10 +244,6 @@ def test_replay_uses_the_injected_store_only() -> None:
     replay = row_named(_NEG_VECTORS, "neg_replay")
     assert replay["expected_reason"] == "replay"
 
-    keys = {}
-    resolver_keyid = str(replay.get("resolver_keyid") or replay["keyid"])
-    if replay.get("resolver_pubkey_b64url"):
-        keys[resolver_keyid] = b64url_decode(str(replay["resolver_pubkey_b64url"]))
     store = MemoryReplayStore()
 
     verify_request_server(
@@ -257,7 +251,7 @@ def test_replay_uses_the_injected_store_only() -> None:
         url=str(replay["url"]),
         body=bytes.fromhex(str(replay["body_hex"])),
         headers=vector_headers(replay),
-        resolver=StaticKeyResolver(keys),
+        resolver=vector_resolver(replay),
         replay_store=store,
         now=int(replay["now"]),
     )

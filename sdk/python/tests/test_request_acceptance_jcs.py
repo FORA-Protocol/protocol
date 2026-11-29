@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from harness.acceptance import request_input
 from harness.corpus import GO_TESTDATA, load_json
 
 from fora_sdk.core import (
@@ -15,13 +16,7 @@ _VECTORS = _DOC["vectors"]
 
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
 def test_request_acceptance_matches_go_oracle(vector: dict[str, object]) -> None:
-    items = [(str(item["offer_sig"]), str(item["exchange"])) for item in vector["items"]]
-    kwargs = {
-        "items": items,
-        "requester_id": str(vector["requester_id"]),
-        "requester_domain": str(vector["requester_domain"]),
-        "idempotency_key": str(vector["idempotency_key"]),
-    }
+    kwargs = request_input(vector)
     assert jcs_request_acceptance_payload(**kwargs).decode() == vector["canonical_jcs"]
     signature, algorithm = sign_request_acceptance_jcs(
         seed=bytes.fromhex(str(vector["seed_hex"])), **kwargs
@@ -37,14 +32,10 @@ def test_request_acceptance_matches_go_oracle(vector: dict[str, object]) -> None
 
 def test_request_acceptance_order_is_signed() -> None:
     vector = _VECTORS[0]
-    items = [(str(item["offer_sig"]), str(item["exchange"])) for item in vector["items"]]
     assert not verify_request_acceptance_jcs(
         pubkey_b64=str(vector["pubkey_b64"]),
         signature_hex=str(vector["signature_hex"]),
-        items=list(reversed(items)),
-        requester_id=str(vector["requester_id"]),
-        requester_domain=str(vector["requester_domain"]),
-        idempotency_key=str(vector["idempotency_key"]),
+        **request_input({**vector, "items": list(reversed(vector["items"]))}),
     )
 
 
@@ -64,12 +55,7 @@ def test_request_acceptance_naming_an_empty_requester_is_refused(
     vector: dict[str, object],
 ) -> None:
     assert vector[str(vector["empty"])] == ""
-    kwargs = {
-        "items": [(str(item["offer_sig"]), str(item["exchange"])) for item in vector["items"]],
-        "requester_id": str(vector["requester_id"]),
-        "requester_domain": str(vector["requester_domain"]),
-        "idempotency_key": str(vector["idempotency_key"]),
-    }
+    kwargs = request_input(vector)
     with pytest.raises(ValueError, match="empty requester"):
         jcs_request_acceptance_payload(**kwargs)
     with pytest.raises(ValueError, match="empty requester"):

@@ -1107,34 +1107,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_acceptance_alias_equivalence.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"sign_offer_acceptance_jcs\" has incompatible type \"**dict[str, Sequence[object]]\"; expected \"bytes\"",
-      "source": "alias_sig, alias_alg = sign_offer_acceptance(**kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_acceptance_alias_equivalence.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"sign_offer_acceptance_jcs\" has incompatible type \"**dict[str, Sequence[object]]\"; expected \"bytes\"",
-      "source": "core_sig, core_alg = sign_offer_acceptance_jcs(**kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_acceptance_alias_equivalence.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"sign_offer_acceptance_jcs\" has incompatible type \"**dict[str, Sequence[object]]\"; expected \"str\"",
-      "source": "alias_sig, alias_alg = sign_offer_acceptance(**kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_acceptance_alias_equivalence.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"sign_offer_acceptance_jcs\" has incompatible type \"**dict[str, Sequence[object]]\"; expected \"str\"",
-      "source": "core_sig, core_alg = sign_offer_acceptance_jcs(**kwargs)",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_account.py",
       "rule": "arg-type",
       "message": "Argument 3 to \"retrieval_auth_failure_detail\" has incompatible type \"str\"; expected \"RetrievalAuthFailureReason\"",
@@ -1293,90 +1265,6 @@
       "rule": "arg-type",
       "message": "Argument 3 to \"fake_exchange\" has incompatible type \"**dict[str, bool]\"; expected \"bytes\"",
       "source": "agent_seed=_SEED, agent_directory=_AGENT_DIRECTORY, **{flag: flag != \"serve_directory\"}",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_request_acceptance_jcs.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"jcs_request_acceptance_payload\" has incompatible type \"**dict[str, Sequence[Sequence[str]]]\"; expected \"list[tuple[str, str]]\"",
-      "source": "assert jcs_request_acceptance_payload(**kwargs).decode() == vector[\"canonical_jcs\"]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_request_acceptance_jcs.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"jcs_request_acceptance_payload\" has incompatible type \"**dict[str, Sequence[Sequence[str]]]\"; expected \"list[tuple[str, str]]\"",
-      "source": "jcs_request_acceptance_payload(**kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_request_acceptance_jcs.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"jcs_request_acceptance_payload\" has incompatible type \"**dict[str, Sequence[Sequence[str]]]\"; expected \"str\"",
-      "source": "assert jcs_request_acceptance_payload(**kwargs).decode() == vector[\"canonical_jcs\"]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_request_acceptance_jcs.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"jcs_request_acceptance_payload\" has incompatible type \"**dict[str, Sequence[Sequence[str]]]\"; expected \"str\"",
-      "source": "jcs_request_acceptance_payload(**kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_request_acceptance_jcs.py",
-      "rule": "arg-type",
-      "message": "Argument 2 to \"sign_request_acceptance_jcs\" has incompatible type \"**dict[str, Sequence[Sequence[str]]]\"; expected \"list[tuple[str, str]]\"",
-      "source": "seed=bytes.fromhex(str(vector[\"seed_hex\"])), **kwargs",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_request_acceptance_jcs.py",
-      "rule": "arg-type",
-      "message": "Argument 2 to \"sign_request_acceptance_jcs\" has incompatible type \"**dict[str, Sequence[Sequence[str]]]\"; expected \"list[tuple[str, str]]\"",
-      "source": "sign_request_acceptance_jcs(seed=bytes.fromhex(str(vector[\"seed_hex\"])), **kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_request_acceptance_jcs.py",
-      "rule": "arg-type",
-      "message": "Argument 2 to \"sign_request_acceptance_jcs\" has incompatible type \"**dict[str, Sequence[Sequence[str]]]\"; expected \"str\"",
-      "source": "seed=bytes.fromhex(str(vector[\"seed_hex\"])), **kwargs",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_request_acceptance_jcs.py",
-      "rule": "arg-type",
-      "message": "Argument 2 to \"sign_request_acceptance_jcs\" has incompatible type \"**dict[str, Sequence[Sequence[str]]]\"; expected \"str\"",
-      "source": "sign_request_acceptance_jcs(seed=bytes.fromhex(str(vector[\"seed_hex\"])), **kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_request_acceptance_jcs.py",
-      "rule": "arg-type",
-      "message": "Argument 3 to \"verify_request_acceptance_jcs\" has incompatible type \"**dict[str, Sequence[Sequence[str]]]\"; expected \"list[tuple[str, str]]\"",
-      "source": "**kwargs,",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_request_acceptance_jcs.py",
-      "rule": "arg-type",
-      "message": "Argument 3 to \"verify_request_acceptance_jcs\" has incompatible type \"**dict[str, Sequence[Sequence[str]]]\"; expected \"str\"",
-      "source": "**kwargs,",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_request_acceptance_jcs.py",
-      "rule": "attr-defined",
-      "message": "\"object\" has no attribute \"__iter__\"; maybe \"__dir__\" or \"__str__\"? (not iterable)",
-      "source": "\"items\": [(str(item[\"offer_sig\"]), str(item[\"exchange\"])) for item in vector[\"items\"]],",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_request_acceptance_jcs.py",
-      "rule": "attr-defined",
-      "message": "\"object\" has no attribute \"__iter__\"; maybe \"__dir__\" or \"__str__\"? (not iterable)",
-      "source": "items = [(str(item[\"offer_sig\"]), str(item[\"exchange\"])) for item in vector[\"items\"]]",
       "count": 1
     },
     {

@@ -32,10 +32,8 @@ prove Go/TS/Python agree on the SAME JCS canonicalization for both signed payloa
 
 from __future__ import annotations
 
-import base64
-
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from harness.acceptance import assert_recorded_signature_verifies, offer_input
 from harness.corpus import GO_TESTDATA, load_json
 
 # RED: the JCS acceptance canonicalizer + sign/verify live in the new core (do NOT
@@ -68,23 +66,14 @@ def test_acceptance_canonical_bytes_are_jcs(vector: dict[str, object]) -> None:
     # The JCS canonical bytes are UTF-8 JSON (RFC 8785), NOT proto3 field tags. The
     # regenerated vectors carry `canonical_jcs` (the exact JCS string); the Python
     # core reproduces it byte-for-byte.
-    payload = jcs_acceptance_payload(
-        offer_sig=str(vector["offer_sig"]),
-        requester_id=str(vector["requester_id"]),
-        requester_domain=str(vector["requester_domain"]),
-        idempotency_key=str(vector["idempotency_key"]),
-    )
+    payload = jcs_acceptance_payload(**offer_input(vector))
     assert payload.decode("utf-8") == str(vector["canonical_jcs"])
 
 
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
 def test_acceptance_sign_matches_regenerated_go_oracle(vector: dict[str, object]) -> None:
     signature_hex, algorithm = sign_offer_acceptance_jcs(
-        seed=bytes.fromhex(_SHARED_SEED_HEX),
-        offer_sig=str(vector["offer_sig"]),
-        requester_id=str(vector["requester_id"]),
-        requester_domain=str(vector["requester_domain"]),
-        idempotency_key=str(vector["idempotency_key"]),
+        seed=bytes.fromhex(_SHARED_SEED_HEX), **offer_input(vector)
     )
     assert algorithm == "EdDSA"
     # The regenerated signature over the JCS bytes — DIFFERENT from the current
@@ -97,10 +86,7 @@ def test_acceptance_verify_accepts_regenerated_signature(vector: dict[str, objec
     ok = verify_offer_acceptance_jcs(
         pubkey_b64=str(vector["pubkey_b64"]),
         signature_hex=str(vector["signature_hex"]),
-        offer_sig=str(vector["offer_sig"]),
-        requester_id=str(vector["requester_id"]),
-        requester_domain=str(vector["requester_domain"]),
-        idempotency_key=str(vector["idempotency_key"]),
+        **offer_input(vector),
     )
     assert ok is True
 
@@ -119,12 +105,7 @@ def test_refused_acceptance_vectors_cover_each_requester_field() -> None:
 
 def _refused_fields(vector: dict[str, object]) -> dict[str, str]:
     assert vector[str(vector["empty"])] == ""
-    return {
-        "offer_sig": str(vector["offer_sig"]),
-        "requester_id": str(vector["requester_id"]),
-        "requester_domain": str(vector["requester_domain"]),
-        "idempotency_key": str(vector["idempotency_key"]),
-    }
+    return offer_input(vector)
 
 
 @pytest.mark.parametrize("vector", _REFUSED, ids=[v["name"] for v in _REFUSED])
@@ -132,9 +113,7 @@ def test_acceptance_naming_an_empty_requester_is_refused(vector: dict[str, objec
     fields = _refused_fields(vector)
     # The recorded signature is genuine over the recorded bytes, so the refusals below
     # are about the empty requester, not about a bad signature.
-    Ed25519PublicKey.from_public_bytes(base64.b64decode(str(vector["pubkey_b64"]))).verify(
-        bytes.fromhex(str(vector["signature_hex"])), str(vector["canonical_jcs"]).encode()
-    )
+    assert_recorded_signature_verifies(vector)
     with pytest.raises(ValueError, match="empty requester"):
         jcs_acceptance_payload(**fields)
     with pytest.raises(ValueError, match="empty requester"):

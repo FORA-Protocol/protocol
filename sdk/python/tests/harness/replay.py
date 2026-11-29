@@ -113,6 +113,21 @@ def vector_headers(vector: Mapping[str, Any], signature_agent: str | None = None
     return headers
 
 
+def vector_keyid(vector: Mapping[str, Any]) -> str:
+    """The keyid a signed-request vector's resolver lists: its ``resolver_keyid``, or else
+    its ``keyid``."""
+    return str(vector.get("resolver_keyid") or vector["keyid"])
+
+
+def vector_resolver(vector: Mapping[str, Any]) -> RecordingResolver:
+    """A ``RecordingResolver`` that finds the vector's ``resolver_pubkey_b64url`` under
+    ``vector_keyid`` in any directory, and finds nothing when the vector carries no key."""
+    if not vector.get("resolver_pubkey_b64url"):
+        return RecordingResolver({})
+    pub = b64url_decode(str(vector["resolver_pubkey_b64url"]))
+    return RecordingResolver({(None, vector_keyid(vector)): pub})
+
+
 def assert_recorded_reason(detail: ErrorDetail, row: Mapping[str, Any]) -> None:
     """Exactly the row's ``reason_field`` member of ``detail`` is populated, and its
     reason is the row's ``reason_enum``."""
