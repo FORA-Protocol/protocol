@@ -93,9 +93,12 @@ symbols in exactly that way.
      implements the interface or omits a new required member. A type API
      Extractor names with a suffix (`Window_2`) carries the suffix in every line
      that names it, so a change of the suffix reads as removed lines. Each line is
-     compared within its declaration, the top-level line starting with `export `
-     that opens it, so a member that moves to another declaration fails; a change
-     to that opening line reads as the removal of each of its lines. Until a release
+     compared within its declaration, by the name the entry point exports it as,
+     so a member that moves to another declaration fails; a declaration API
+     Extractor renamed in the report (`interface Document_2`, exported as
+     `Document`) keeps its own name. The gate fails when the declarations it reads
+     from a report are not the names the type checker lists as the entry point's
+     exports, so a report shape it cannot read is never compared. Until a release
      carries the reports, the newest commit that changed `sdk/ts/api` on main's
      first-parent history stands for the release, read from where HEAD's history
      left `--base-ref`: a branch's own commits, and a history merged into it, cannot

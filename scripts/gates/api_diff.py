@@ -198,23 +198,55 @@ def committed_reports() -> set[str]:
 NOT_DECLARED = re.compile(r"^\s*(?://|import |[})\];,\s]*$)")
 
 
-def declared(report: str) -> Counter[tuple[str, str]]:
-    """Return each declaration line of a report's ```ts block, keyed by its declaration.
+# The first line of a top-level declaration in a report, and the name it declares.
+DECLARATION = re.compile(
+    r"^(?:export )?(?:declare )?(?:abstract )?"
+    r"(?:class|const|enum|function|interface|let|namespace|type|var) ([\w$]+)"
+)
+# API Extractor's export of a declaration it renamed: `export { Window_2 as Window }`.
+RENAMED = re.compile(r"^export \{ ([\w$]+) as ([\w$]+) \}")
+REPORT_BLOCK = re.compile(r"^```ts\n(.*?)^```", re.MULTILINE | re.DOTALL)
 
-    A top-level declaration starts at the line's start with `export `; each line is
-    paired with the one that starts its declaration, so a member that moves to
-    another declaration reads as removed from the first. A line occurring more than
-    once in a declaration is counted.
+
+def declared(report: str) -> Counter[tuple[str, str]]:
+    """Return each declaration line of a report's ```ts block, keyed by the name the entry
+    point exports its declaration as.
+
+    A top-level declaration starts at the start of a line (DECLARATION); API Extractor
+    writes one it renamed (`interface Document_2<T> {`) without `export`, and exports it
+    under its own name on a line of its own. Each line is paired with that name, so a
+    member that moves to another declaration reads as removed from the first, and a
+    line occurring more than once in a declaration is counted. `ts()` checks that the
+    names are those API Extractor exports.
     """
-    block = re.search(r"^```ts\n(.*?)^```", report, re.MULTILINE | re.DOTALL)
+    block = REPORT_BLOCK.search(report)
+    lines = block[1].splitlines() if block else []
+    renamed = {m[1]: m[2] for line in lines if (m := RENAMED.match(line))}
     found: Counter[tuple[str, str]] = Counter()
-    head = ""
-    for line in block[1].splitlines() if block else []:
-        if line.startswith("export "):
-            head = line.rstrip()
-        if not NOT_DECLARED.match(line):
-            found[head, line.rstrip()] += 1
+    name = ""
+    for line in lines:
+        if NOT_DECLARED.match(line):
+            continue
+        if m := DECLARATION.match(line):
+            name = renamed.get(m[1], m[1])
+        elif m := RENAMED.match(line):
+            name = m[2]
+        found[name, line.rstrip()] += 1
     return found
+
+
+def unparsed(row: dict[str, Any]) -> list[dict[str, str]]:
+    """Return a message when the declarations read from a report are not the ones API
+    Extractor says the entry point exports: the comparison would pair lines wrongly."""
+    names = {name for name, _ in declared(row["text"])}
+    exports = set(row["exports"])
+    if names == exports:
+        return []
+    text = (
+        f"the comparison reads declarations API Extractor does not export, "
+        f"{sorted(names - exports)}, and misses some it does, {sorted(exports - names)}"
+    )
+    return [{"id": "report-unparsed", "text": text}]
 
 
 def refuse(message: str) -> NoReturn:
@@ -245,7 +277,10 @@ def removed(base: str, reports: dict[str, dict[str, Any]]) -> list[dict[str, Any
     """Return, for each report at `base`, the declaration lines the tree's report lacks."""
     rows = []
     for path in sorted(p for p in paths_at(base, refuse) if p.startswith(f"{REPORTS}/")):
-        old = declared(run(["git", "show", f"{base}:{path}"]).stdout)
+        at_base = run(["git", "show", f"{base}:{path}"]).stdout
+        if not REPORT_BLOCK.search(at_base):
+            refuse(f"{path} at {base[:12]} holds no API report")
+        old = declared(at_base)
         new = declared(reports[path]["text"] if path in reports else "")
         if old - new:
             gone, added = sorted((old - new).elements()), sorted((new - old).elements())
@@ -286,7 +321,10 @@ def ts(tag: str, base_ref: str | None) -> tuple[str, int]:
     with tempfile.TemporaryDirectory() as tmp:
         reports = {row["path"]: row for row in extracted(Path(tmp))}
     rows = [
-        {"report": path, "messages": [*row["messages"], *differs(row), *forgotten(row)]}
+        {
+            "report": path,
+            "messages": [*row["messages"], *differs(row), *unparsed(row), *forgotten(row)],
+        }
         for path, row in reports.items()
     ]
     orphaned = {"id": "orphaned-report", "text": "no entry point has this report"}

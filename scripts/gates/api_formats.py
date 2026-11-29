@@ -112,10 +112,10 @@ def _removed(
     `entry` is the entry point whose report it is, when the tree still has it: a
     string constant whose new value that report declares names a symbol of it.
     """
-    head, line = declared
+    name, line = declared
     message = f"`{line.strip()}` is no longer declared"
-    if head != line:
-        message += f" in `{head}`"
+    if line[:1].isspace():
+        message += f" in `{name}`"
     m = STRING_CONSTANT.match(line.strip())
     if entry is None or m is None or m["name"] not in added:
         return Reported(report, "removed", message)

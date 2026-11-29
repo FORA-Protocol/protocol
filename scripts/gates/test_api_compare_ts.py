@@ -1,0 +1,291 @@
+"""Tests that run the TypeScript SDK API gate, gate-api-ts.sh, with API Extractor against
+a planted release.
+
+Each test builds a throwaway repository with a TypeScript SDK of two entry points and
+a generated types package (api_harness.TsTestCase), commits a release and tags it,
+changes the tree after it, and runs the gate script.
+
+Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from api_harness import TsTestCase
+
+HASHURL = "sdk/ts/api/hashurl.api.md: [removed]"
+WIRE = 'export const ProtocolVersion = "{v}";\n'
+LATER_TS = "\n/** Added by the second release. */\nexport const Later = 1;\n"
+# Two interfaces of one entry point, which a member moves between.
+MOVED = (
+    "\n/** The first. */\nexport interface First {{\n\tname: string;\n{a}}}\n"
+    "\n/** The second. */\nexport interface Second {{\n\tname: string;\n{b}}}\n"
+)
+# A type ./hashurl exports, and four that ./wire's API names and no entry point
+# exports: Middle and the value `limits` directly, Inner and Base through Middle.
+SHARED = "\n/** Exported by ./hashurl. */\nexport interface Shared {\n\tn: number;\n}\n"
+HIDDEN = (
+    'import type { GenType } from "../../../gen/ts/wire/schemas.ts";\n'
+    'import type { Shared } from "./hashurl.ts";\n'
+    'import { makeThing } from "./thing.ts";\n\n'
+    "interface Inner {\n\tvalue: number;\n}\n\n"
+    "interface Base {\n\tbase: number;\n}\n\n"
+    "interface Middle extends Base {\n\tinner: Inner;\n\tshared: Shared;\n}\n\n"
+    "/** Names Middle. */\nexport function reveal(m: Middle): Middle {\n\treturn m;\n}\n\n"
+    "const limits = { most: { n: 3 } };\n\n"
+    "/** Names limits. */\nexport type Limits = typeof limits.most;\n\n"
+    '/** Its type is written import("./thing.ts").Hidden. */\nexport const thing = makeThing();\n\n'
+    "/** An exported namespace, whose member is in the report. */\n"
+    "export namespace NS {\n\texport interface Member {\n\t\tm: number;\n\t}\n}\n\n"
+    "/** Names NS.Member. */\nexport function member(m: NS.Member): NS.Member {\n\treturn m;\n}\n\n"
+    "/** Names a generated type. */\n"
+    "export function generated(g: GenType): GenType {\n\treturn g;\n}\n"
+)
+# A type named like the global Request, which API Extractor renames in the report, and
+# a type that sorts before it; `method` moves between them.
+METHOD = "\tmethod: string;\n"
+RENAMED_TS = (
+    "{queue}\n/** Named like the Fetch API's Request. */\nexport interface Request {{\n"
+    "\turl: string;\n{method}}}\n"
+)
+QUEUE = "\n/** Sorts before Request. */\nexport interface Queue {{\n\tother: number;\n{method}}}\n"
+# What ./wire's API names and no entry point exports, in ./wire itself.
+FORGOTTEN_IN_WIRE = ("Base", "Inner", "Middle", "limits")
+# A module that no entry point is, whose exported type ./wire's API names.
+THING = (
+    "/** Exported by no entry point. */\nexport interface Hidden {\n\th: number;\n}\n\n"
+    "/** Returns a Hidden. */\nexport function makeThing(): Hidden {\n\treturn { h: 1 };\n}\n"
+)
+
+
+class TsGateTest(TsTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.plant("old", "ts")
+        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2"))
+        self.update()
+
+    def test_a_removal_a_rename_and_a_changed_signature_fail_and_an_alias_passes(self) -> None:
+        self.tag()
+        self.plant("new", "ts")
+        self.update()
+        self.ts_gate()
+        self.assert_reported(*PLANTED_TS)
+
+    def test_each_hand_written_entry_point_of_both_manifests_has_a_report(self) -> None:
+        reports = self.repo.root / "sdk/ts/api"
+        written = sorted(p.relative_to(reports).as_posix() for p in reports.rglob("*.api.md"))
+        expected = ["extra/kind.api.md", "hashurl.api.md", "wire.api.md", "wire/base.api.md"]
+        self.assertEqual(written, expected)
+
+    def test_a_committed_report_that_differs_from_the_code_or_is_missing_fails(self) -> None:
+        self.tag()
+        hashurl = self.repo.root / "sdk/ts/src/hashurl.ts"
+        self.repo.write("sdk/ts/src/hashurl.ts", hashurl.read_text() + LATER_TS)
+        self.repo.git("rm", "-q", "sdk/ts/api/wire.api.md")
+        self.ts_gate()
+        stale = "[report-differs] the committed API report is missing or differs"
+        self.assert_reported(
+            f"sdk/ts/api/hashurl.api.md: {stale} from the code: run `python3 "
+            "scripts/gates/api_diff.py ts --update` and commit sdk/ts/api",
+            f"sdk/ts/api/wire.api.md: {stale} from the code: run `python3 "
+            "scripts/gates/api_diff.py ts --update` and commit sdk/ts/api",
+        )
+
+    def test_a_committed_report_that_differs_only_in_whitespace_fails(self) -> None:
+        # API Extractor's own report check ignores whitespace; the comparison with the
+        # release reads the committed lines, so a reflowed one would hide a member.
+        self.tag()
+        report = self.repo.root / "sdk/ts/api/hashurl.api.md"
+        text = report.read_text()
+        joined = text.replace("// (undocumented)\n    dropped", "// (undocumented) dropped", 1)
+        self.assertNotEqual(joined, text)
+        self.repo.write("sdk/ts/api/hashurl.api.md", joined)
+        self.ts_gate()
+        self.assert_reported(
+            "sdk/ts/api/hashurl.api.md: [report-differs] the committed API report is missing or "
+            "differs from the code: run `python3 scripts/gates/api_diff.py ts --update` and "
+            "commit sdk/ts/api"
+        )
+
+    def test_a_type_the_api_names_and_no_entry_point_exports_fails(self) -> None:
+        self.tag()
+        hashurl = self.repo.root / "sdk/ts/src/hashurl.ts"
+        self.repo.write("sdk/ts/src/hashurl.ts", hashurl.read_text() + SHARED)
+        self.repo.write("sdk/ts/src/thing.ts", THING)
+        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2") + HIDDEN)
+        self.update()
+        self.ts_gate()
+        why = "is named by this entry point's API, and no entry point exports it"
+        forgotten = "sdk/ts/api/wire.api.md: [forgotten-export]"
+        self.assert_reported(
+            *(f"{forgotten} {name} (sdk/ts/src/wire.ts) {why}" for name in FORGOTTEN_IN_WIRE),
+            f"{forgotten} Hidden (sdk/ts/src/thing.ts) {why}",
+        )
+
+    def test_a_report_no_entry_point_has_fails(self) -> None:
+        self.tag()
+        self.repo.write("sdk/ts/api/gone.api.md", "## a report\n")
+        self.ts_gate()
+        self.assert_reported(
+            "sdk/ts/api/gone.api.md: [orphaned-report] no entry point has this report"
+        )
+
+    def test_before_a_release_carries_reports_main_s_newest_reports_stand_for_it(self) -> None:
+        self.repo.git("rm", "-q", "-r", "-f", "sdk/ts/api")
+        self.tag()
+        self.update()
+        self.repo.commit("the reports, on main")
+        self.repo.git("checkout", "-q", "-b", "topic")
+        self.plant("new", "ts")
+        self.update()
+        self.ts_gate()
+        self.assert_fails(self.proc, "v1.2.1 carries no API reports")
+        self.ts_gate("--base-ref", "main")
+        self.assert_reported(*PLANTED_TS)
+
+    def test_a_merged_side_history_does_not_choose_the_reports_compared_with(self) -> None:
+        self.repo.git("rm", "-q", "-r", "-f", "sdk/ts/api")
+        self.tag()
+        self.repo.git("checkout", "-q", "-b", "side")
+        self.plant("new", "ts")
+        self.update()
+        self.repo.commit("a side history whose reports lack what main's have")
+        self.repo.git("checkout", "-q", "main")
+        self.repo.git("checkout", "-q", "side", "--", "sdk/ts/src")
+        self.repo.git("checkout", "-q", "v1.2.1", "--", "sdk/ts/src")
+        self.update()
+        self.repo.commit("the reports, on main")
+        self.repo.git("checkout", "-q", "-b", "topic")
+        self.repo.git("merge", "-q", "-X", "theirs", "--no-edit", "side")
+        self.ts_gate("--base-ref", "main")
+        self.assert_reported(*PLANTED_TS)
+
+    def test_the_newest_release_carrying_reports_is_compared(self) -> None:
+        self.tag("v1.2.1")
+        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2") + LATER_TS)
+        self.update()
+        self.tag("v1.3.0")
+        self.repo.git("tag", "docs-1")
+        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2"))
+        self.update()
+        self.ts_gate()
+        self.assert_reported(
+            "sdk/ts/api/wire.api.md: [removed] `export const Later = 1;` is no longer declared"
+        )
+        self.assertIn("against v1.3.0", self.proc.stderr)
+
+    def test_a_release_report_git_cannot_read_is_refused(self) -> None:
+        self.tag()
+        self.plant("new", "ts")
+        self.update()
+        self.repo.commit("the change")
+        blob = self.repo.git("rev-parse", "v1.2.1:sdk/ts/api/hashurl.api.md").strip()
+        (self.repo.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        self.ts_gate()
+        self.assert_fails(self.proc, "failed with exit code 3")
+        refused = "api_diff: git show v1.2.1:sdk/ts/api/hashurl.api.md exited 128"
+        self.assertIn(refused, self.proc.stderr)
+
+    def test_a_declaration_api_extractor_renames_keeps_its_members(self) -> None:
+        # Request collides with the global, so the report declares `interface Request_2`
+        # without `export` and exports it on a line of its own.
+        self.write_wire(RENAMED_TS.format(queue="", method=METHOD))
+        self.assertIn("export { Request_2 as Request }", self.wire_report())
+        self.tag()
+        self.write_wire(RENAMED_TS.format(queue=QUEUE.format(method=""), method=METHOD))
+        self.assert_passes(self.ts_gate())
+        self.write_wire(RENAMED_TS.format(queue=QUEUE.format(method=METHOD), method=""))
+        self.ts_gate()
+        self.assert_reported(
+            "sdk/ts/api/wire.api.md: [removed] `method: string;` is no longer declared in `Request`"
+        )
+
+    def test_a_report_api_extractor_cannot_be_read_as_fails(self) -> None:
+        # A default export is a declaration form the comparison does not read.
+        self.tag()
+        self.write_wire(
+            "\n/** The default. */\nexport default function d(): number {\n\treturn 1;\n}\n"
+        )
+        self.ts_gate()
+        unread = [line for line in self.reported() if "[report-unparsed]" in line]
+        self.assertEqual(len(unread), 1, self.proc.stdout)
+        self.assertIn("'default'", unread[0])
+
+    def write_wire(self, declarations: str) -> None:
+        """Write ./wire with the protocol version and `declarations`, and its report."""
+        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2") + declarations)
+        self.update()
+
+    def wire_report(self) -> str:
+        return (self.repo.root / "sdk/ts/api/wire.api.md").read_text()
+
+    def test_a_member_moved_to_another_declaration_fails(self) -> None:
+        self.repo.write(
+            "sdk/ts/src/wire.ts", WIRE.format(v="1.2") + MOVED.format(a="\tkeyid: string;\n", b="")
+        )
+        self.update()
+        self.tag()
+        self.repo.write(
+            "sdk/ts/src/wire.ts", WIRE.format(v="1.2") + MOVED.format(a="", b="\tkeyid: string;\n")
+        )
+        self.update()
+        self.ts_gate()
+        self.assert_reported(
+            "sdk/ts/api/wire.api.md: [removed] `keyid: string;` is no longer declared in `First`"
+        )
+
+    def test_a_version_constant_may_take_a_new_value_within_its_major(self) -> None:
+        self.tag()
+        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.3"))
+        self.update()
+        self.ts_gate()
+        self.assert_passes(self.proc)
+        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="2.0"))
+        self.update()
+        self.ts_gate()
+        self.assert_reported(
+            'sdk/ts/api/wire.api.md: [removed] `export const ProtocolVersion = "1.2";` is no '
+            "longer declared"
+        )
+
+    def test_a_major_release_is_not_compared(self) -> None:
+        self.tag()
+        self.plant("new", "ts")
+        self.update()
+        self.manifests(ts="2.0.0")
+        self.ts_gate()
+        self.assert_passes(self.proc)
+        self.assertIn("sdk/ts/package.json is at 2.0.0, a major release", self.proc.stderr)
+
+    def test_a_removal_beside_baselined_ones_still_fails(self) -> None:
+        self.tag()
+        self.plant("new", "ts")
+        self.update()
+        self.repo.baseline.unlink()
+        self.repo.commit("the change")
+        self.assert_passes(self.repo.gate("api-ts", "record"))
+        planted = (self.repo.root / "sdk/ts/src/hashurl.ts").read_text()
+        start = planted.index("/**\n * Kept for callers")
+        end = planted.index("/** Added by the change. */")
+        self.repo.write("sdk/ts/src/hashurl.ts", planted[:start] + planted[end:])
+        self.update()
+        self.ts_gate()
+        self.assert_reported(
+            f"{HASHURL} `export function plantedDeprecated(a: number): number;` is no longer "
+            "declared"
+        )
+
+
+PLANTED_TS = (
+    f"{HASHURL} `dropped(): number;` is no longer declared in `PlantedClass`",
+    f"{HASHURL} `dropped: number;` is no longer declared in `PlantedShape`",
+    f"{HASHURL} `export function plantedRemoved(): number;` is no longer declared",
+    f"{HASHURL} `export function plantedRenamedOld(): number;` is no longer declared",
+    f"{HASHURL} `export function plantedSignature(a: number): number;` is no longer declared",
+)
+
+
+if __name__ == "__main__":
+    unittest.main()

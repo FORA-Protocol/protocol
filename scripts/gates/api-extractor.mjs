@@ -1,7 +1,7 @@
 // Run API Extractor over the entry points it is given, and print one JSON line per entry
 // point: its export subpath, its source file, its report's path relative to the reports
-// folder, the report API Extractor generated, the warnings and errors it reported, and
-// its forgotten exports. scripts/gates/api_diff.py runs it, chooses the entry points,
+// folder, the report API Extractor generated, the warnings and errors it reported, the
+// names it exports, and its forgotten exports. scripts/gates/api_diff.py runs it, chooses the entry points,
 // and compares each generated report with the committed one.
 //
 // Each entry point's declarations are read from the setup's `dts` folder, which mirrors
@@ -127,6 +127,16 @@ function main(setup) {
 	const compilerState = CompilerState.create(first.config, {
 		additionalEntryPoints: entries.map((e) => e.config.mainEntryPointFilePath),
 	});
+	// The names each entry point exports, as the type checker of API Extractor's program
+	// lists them: a declaration API Extractor renamed in its report keeps its own name.
+	const program = /** @type {import("typescript").Program} */ (compilerState.program);
+	const checker = program.getTypeChecker();
+	/** @param {string} file */
+	const exportsOf = (file) => {
+		const source = program.getSourceFile(file);
+		const module = source && checker.getSymbolAtLocation(source);
+		return module ? checker.getExportsOfModule(module).map((s) => s.name) : [];
+	};
 	const exported = new Set();
 	const rows = entries.map(({ subpath, source, report, config }) => {
 		/** @type {{ id: string, level: string, category: string, text: string }[]} */
@@ -147,7 +157,9 @@ function main(setup) {
 		const found = declarations(config.apiJsonFilePath);
 		for (const key of found.exported) exported.add(key);
 		const forgotten = named.map((name) => ({ name, source: found.forgotten.get(name) ?? "" }));
-		return { entry: subpath, source, report, text: readFileSync(join(temp, report), "utf8"), messages, forgotten };
+		const text = readFileSync(join(temp, report), "utf8");
+		const exports = exportsOf(config.mainEntryPointFilePath);
+		return { entry: subpath, source, report, text, messages, exports, forgotten };
 	});
 	for (const row of rows) {
 		row.forgotten = row.forgotten.filter(
