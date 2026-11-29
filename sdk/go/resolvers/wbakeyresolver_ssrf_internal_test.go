@@ -57,6 +57,22 @@ func TestSSRFBlocked_ReservedRanges(t *testing.T) {
 	}
 }
 
+// guardedWBAStatus GETs target through the WBA resolver's default client (no root
+// pool) and returns the final status, closing the body.
+func guardedWBAStatus(t *testing.T, target string) (int, error) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := newGuardedWBAClient(nil).Do(req)
+	if err != nil {
+		return 0, err
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode, nil
+}
+
 // TestGuardedWBAClientBlocksLoopback: the default (caller-injected-none) client
 // must refuse to dial a loopback/private target. The WBA directory host is a
 // caller-supplied Signature-Agent fetched BEFORE the ed25519 check, so an
@@ -68,7 +84,7 @@ func TestGuardedWBAClientBlocksLoopback(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := newGuardedWBAClient().Get(srv.URL) // srv.URL == http://127.0.0.1:<port>
+	_, err := guardedWBAStatus(t, srv.URL) // srv.URL == http://127.0.0.1:<port>
 	if err == nil {
 		t.Fatal("guarded client dialed a loopback target — the SSRF guard did not fire")
 	}
@@ -205,17 +221,16 @@ func TestGuardedClientRedirectDepthCap(t *testing.T) {
 	defer srv.Close()
 
 	// Exactly at the cap: all maxWBARedirects hops followed to the 200 terminal.
-	resp, err := newGuardedWBAClient().Get(srv.URL + "/" + strconv.Itoa(maxWBARedirects))
+	status, err := guardedWBAStatus(t, srv.URL+"/"+strconv.Itoa(maxWBARedirects))
 	if err != nil {
 		t.Fatalf("a chain of %d redirects (at the cap) was refused, want followed: %v", maxWBARedirects, err)
 	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("at-cap chain StatusCode = %d, want 200", resp.StatusCode)
+	if status != http.StatusOK {
+		t.Fatalf("at-cap chain StatusCode = %d, want 200", status)
 	}
 
 	// One hop over the cap: refused.
-	if _, err := newGuardedWBAClient().Get(srv.URL + "/" + strconv.Itoa(maxWBARedirects+1)); err == nil {
+	if _, err := guardedWBAStatus(t, srv.URL+"/"+strconv.Itoa(maxWBARedirects+1)); err == nil {
 		t.Fatalf("a chain of %d redirects (one over the cap) was followed, want refused", maxWBARedirects+1)
 	} else if !strings.Contains(err.Error(), "SSRF guard") {
 		t.Fatalf("over-cap chain refused for the wrong reason (want SSRF guard): %v", err)
@@ -256,13 +271,12 @@ func TestGuardedClientSurfacesNon2xx(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	resp, err := newGuardedWBAClient().Get(srv.URL)
+	status, err := guardedWBAStatus(t, srv.URL)
 	if err != nil {
 		t.Fatalf("non-2xx surfaced as a transport error, want a 404 response: %v", err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("StatusCode = %d, want 404", resp.StatusCode)
+	if status != http.StatusNotFound {
+		t.Fatalf("StatusCode = %d, want 404", status)
 	}
 }
 
@@ -282,13 +296,24 @@ func TestGuardedClientRefusesRedirectScheme(t *testing.T) {
 	// The initial hop is plaintext http on loopback; newGuardedWBAClient allows
 	// http+https so the request reaches the redirect. ftp is denied on EVERY hop
 	// regardless, so this proves redirect scheme re-vetting.
-	_, err := newGuardedWBAClient().Get(srv.URL)
+	_, err := guardedWBAStatus(t, srv.URL)
 	if err == nil {
 		t.Fatal("guarded client followed a redirect into a non-http(s) scheme — CheckRedirect did not fire")
 	}
 	if !strings.Contains(err.Error(), "SSRF guard") {
 		t.Fatalf("redirect refused for the wrong reason (want SSRF guard): %v", err)
 	}
+}
+
+// plaintextOKOrigin starts a plaintext origin on loopback that answers 200, closed
+// when the test ends, and returns its URL.
+func plaintextOKOrigin(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 // TestGuardedWBAClientRefusesPlaintextByDefault pins the scheme half of the
@@ -303,12 +328,9 @@ func TestGuardedClientRefusesRedirectScheme(t *testing.T) {
 // loopback being blocked.
 func TestGuardedWBAClientRefusesPlaintextByDefault(t *testing.T) {
 	allowLoopbackForWiringTest(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
+	origin := plaintextOKOrigin(t)
 
-	if _, err := newGuardedWBAClient().Get(srv.URL); err == nil {
+	if _, err := guardedWBAStatus(t, origin); err == nil {
 		t.Fatal("plaintext http directory fetched in the default posture; want a refusal")
 	}
 }
@@ -320,18 +342,14 @@ func TestGuardedWBAClientRefusesPlaintextByDefault(t *testing.T) {
 func TestGuardedWBAClientAllowsPlaintextWhenOptedIn(t *testing.T) {
 	allowLoopbackForWiringTest(t)
 	t.Setenv(envAllowInsecure, "1")
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
+	origin := plaintextOKOrigin(t)
 
-	resp, err := newGuardedWBAClient().Get(srv.URL)
+	status, err := guardedWBAStatus(t, origin)
 	if err != nil {
 		t.Fatalf("ALLOW_INSECURE set but the fetch was still refused: %v", err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("StatusCode = %d, want 200", resp.StatusCode)
+	if status != http.StatusOK {
+		t.Fatalf("StatusCode = %d, want 200", status)
 	}
 }
 
@@ -344,12 +362,9 @@ func TestGuardedWBAClientAddressGuardIsNotOptOutable(t *testing.T) {
 	t.Setenv(envSkipSSRF, "1")
 	t.Setenv(envAllowInsecure, "1")
 	// No allowLoopbackForWiringTest: the address table stays in force.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
+	origin := plaintextOKOrigin(t)
 
-	if _, err := newGuardedWBAClient().Get(srv.URL); err == nil {
+	if _, err := guardedWBAStatus(t, origin); err == nil {
 		t.Fatal("SKIP_SSRF disabled the address guard on the directory fetch; it must not be opt-outable here")
 	}
 }

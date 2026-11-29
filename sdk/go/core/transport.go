@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
 // signWindow is the freshness TTL stamped on an outbound signature's
@@ -167,15 +168,16 @@ func WithSignPredicate(fn func(*http.Request) bool) SigningOption {
 // Signature headers via the injected Signer, then forwards to base. A request
 // already carrying a Signature header gets an additional signature
 // (helpers.AppendSignature) rather than having its signature replaced. base
-// defaults to http.DefaultTransport when nil. It is exported so an application
-// can compose the SDK sign face onto its own *http.Client (e.g. to wrap it in a
-// tracing or metrics RoundTripper). Options tune transport behavior — the
+// defaults, when nil, to a transport with http.DefaultTransport's settings and no
+// proxy: the SDK honours no proxy variable from the environment. It is exported so
+// an application can compose the SDK sign face onto its own *http.Client (e.g. to
+// wrap it in a tracing or metrics RoundTripper). Options tune transport behavior — the
 // directory (WithSignatureAgent, required unless a source supplies it), a
 // per-request signer source, the freshness window or the clock the default one
 // reads, append mode and coverage of an earlier signature, and the sign predicate.
 func NewSigningTransport(signer helpers.Signer, base http.RoundTripper, opts ...SigningOption) http.RoundTripper {
 	if base == nil {
-		base = http.DefaultTransport
+		base = trust.Transport(nil, nil)
 	}
 	t := &signingTransport{base: base, signer: signer}
 	for _, opt := range opts {

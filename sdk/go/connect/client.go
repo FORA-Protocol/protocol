@@ -78,7 +78,7 @@ func plumbing(cfg clientConfig) (*http.Client, []connectrpc.ClientOption, core.V
 		connectrpc.WithInterceptors(clientInterceptors(cfg)...),
 		connectrpc.WithReadMaxBytes(DefaultMaxRPCReadBytes),
 	}, cfg.connectOpts...)
-	return signedHTTPClient(cfg, cfg.httpClient.Transport),
+	return signedHTTPClient(cfg, cfg.homeTransport()),
 		opts,
 		core.NewVerifier(cfg.mode, cfg.resolveOfferResolver(), time.Now)
 }
@@ -96,7 +96,7 @@ func plumbing(cfg clientConfig) (*http.Client, []connectrpc.ClientOption, core.V
 func NewClient(baseURL string, opts ...ClientOption) *Client {
 	cfg := resolvedConfig(opts...)
 	httpClient, connectOpts, verifier := plumbing(cfg)
-	pooled := offerDerivedClient(cfg, resolvers.NewGuardedTransport(cfg.guardedBase))
+	pooled := offerDerivedClient(cfg, cfg.guardedTransport())
 	return &Client{
 		rpc:      forav1connect.NewExchangeServiceClient(httpClient, baseURL, connectOpts...),
 		verifier: verifier,
@@ -118,6 +118,7 @@ func NewClient(baseURL string, opts ...ClientOption) *Client {
 		requirements: cfg.resolveRequirementsReader(),
 		fetcher: resolvers.NewContentFetcher(resolvers.ContentFetchOptions{
 			BaseTransport: cfg.guardedBase,
+			RootCAs:       cfg.rootCAs,
 			Timeout:       cfg.fetchTimeout,
 			MaxBytes:      cfg.fetchMaxByte,
 			// The same mint the RPC legs read, so WithRequestIDFunc reaches all
@@ -136,9 +137,6 @@ func NewClient(baseURL string, opts ...ClientOption) *Client {
 // the peer chose — which would also move the destination after the endpoint check
 // had run.
 func signedHTTPClient(cfg clientConfig, base http.RoundTripper) *http.Client {
-	if base == nil {
-		base = http.DefaultTransport
-	}
 	signed := *cfg.httpClient
 	transport := core.NewSigningTransport(cfg.signer, base, signingOptions(cfg)...)
 	// The hook sits immediately in front of the signer, so the bytes it returns are

@@ -338,6 +338,18 @@ well-known/JWKS bodies at 1 MiB, and fails closed if **any** resolved address of
 host is reserved. The address/scheme decisions are corpus-locked
 (`resolvers/testdata/ssrf-*-vectors.json`).
 
+**Trust: the system pool, or one root pool you pass.** By default every leg verifies
+the peer's certificate against Go's system pool. Set a pool and it is the only set of
+roots that leg trusts: `RootCAs *x509.CertPool` on `ReadOptions`, `WellKnownOptions`,
+`WBAKeyResolverOptions`, `WBADirectoryFetcherOptions` and `ContentFetchOptions`, and
+`connect.WithRootCAs` on the clients, which applies it to the home leg of every
+client (when `WithHTTPClient` supplies no transport of its own) and to the exchange
+client's offer-derived leg, delivery fetch, and default endpoint resolver and
+registration-requirements reader. A client you inject is your own and keeps its trust. The SDK's own code reads
+no environment variable for trust, and no transport it builds honours a proxy
+variable (`HTTPS_PROXY` and the like); Go's system pool itself consults
+`SSL_CERT_FILE` and `SSL_CERT_DIR` on Unix systems other than macOS.
+
 ## Testing services through the client
 
 The client carries the capabilities a conformance or e2e harness needs to drive

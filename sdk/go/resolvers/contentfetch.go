@@ -2,6 +2,7 @@ package resolvers
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/failure"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
 // The content leg: fetching the bytes a signed delivery URL names, presenting the
@@ -79,6 +81,11 @@ type ContentFetchOptions struct {
 	// deployment-level SKIP_SSRF / ALLOW_INSECURE opt-out, which is one decision
 	// recorded in one place instead of a per-caller copy of it.
 	BaseTransport *http.Transport
+	// RootCAs, when non-nil, is the only set of roots a delivery edge's certificate
+	// chain is verified against, in place of the system pool. It replaces the root
+	// set of BaseTransport's TLSClientConfig, whose other settings are kept. Nil
+	// leaves the root set as BaseTransport has it, the system pool by default.
+	RootCAs *x509.CertPool
 	// Timeout bounds one fetch, proof minting included. Defaults to
 	// DefaultContentTimeout.
 	Timeout time.Duration
@@ -199,7 +206,7 @@ func NewContentFetcher(opts ContentFetchOptions) *ContentFetcher {
 	// The redirect policy is this profile's own, which is why the guarded CLIENT
 	// is not reused: it follows up to five hops, which is right for a public
 	// well-known document and wrong for anything carrying a credential.
-	transport := NewGuardedTransport(opts.BaseTransport)
+	transport := NewGuardedTransport(trust.Transport(opts.BaseTransport, opts.RootCAs))
 	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = DefaultContentTimeout

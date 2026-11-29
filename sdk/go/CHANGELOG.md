@@ -15,6 +15,26 @@ in its section below.
 
 ## Unreleased
 
+### Added
+
+- `RootCAs *x509.CertPool` on `resolvers.ReadOptions`, `resolvers.WellKnownOptions`,
+  `resolvers.WBAKeyResolverOptions`, `resolvers.WBADirectoryFetcherOptions` and
+  `resolvers.ContentFetchOptions`, and `connect.WithRootCAs`: one root pool that
+  replaces the system pool on every leg the SDK builds itself. The connect clients
+  apply it to their home leg (when `WithHTTPClient` supplies no transport), and the
+  exchange client also to its offer-derived leg, delivery fetch, and default
+  endpoint resolver and registration-requirements reader. An injected client keeps
+  its own trust.
+
+### Changed
+
+- No transport the SDK builds takes a proxy from the environment. The fallbacks that
+  were `http.DefaultTransport` or `http.DefaultClient` (the signing transport's nil
+  base, the clients' home leg, `WellKnownKeyResolver`'s default client, and
+  `NewGuardedTransport`'s nil base under `SKIP_SSRF`) are now a transport with
+  `http.DefaultTransport`'s settings and `Proxy` set to nil. The SDK's guarded
+  default clients start from those settings too.
+
 ### Deprecated
 
 - `conformance/docgo/requestflows`: its page and example are retired. The package

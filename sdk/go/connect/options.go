@@ -3,6 +3,7 @@ package connect
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/x509"
 	"net/http"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -37,6 +39,7 @@ type clientConfig struct {
 	endpoints      EndpointResolver
 	requirements   RegistrationRequirementsReader
 	guardedBase    *http.Transport
+	rootCAs        *x509.CertPool
 	connectOpts    []connectrpc.ClientOption
 	fetchTimeout   time.Duration
 	fetchMaxByte   int64
@@ -93,7 +96,8 @@ func WithValidation(v Validation) ClientOption {
 
 // WithHTTPClient injects a custom *http.Client (proxy, mTLS, pooling). The SDK
 // composes its signing RoundTripper onto the client's transport, so a custom
-// transport is preserved as the base.
+// transport is preserved as the base. A client with no Transport of its own gets a
+// fresh one with no proxy, trusting WithRootCAs's pool when one is set.
 func WithHTTPClient(h *http.Client) ClientOption {
 	return func(c *clientConfig) { c.httpClient = h }
 }
@@ -282,16 +286,34 @@ func WithRegistrationRequirements(r RegistrationRequirementsReader) ClientOption
 // reach a private or plaintext endpoint is the deliberate, deployment-level
 // SKIP_SSRF / ALLOW_INSECURE opt-out.
 //
-// One setting is dropped rather than carried: a custom TLS dialer. net/http
-// prefers a transport's own TLS dialer over the pinned one on https, so honouring
-// it would take every signed call around the address check. TLS itself is
-// configured through TLSClientConfig, which is kept.
+// Two settings are dropped rather than carried. A proxy would tunnel the dial past
+// the address check, and the SDK honours none. A custom TLS dialer would too:
+// net/http prefers a transport's own TLS dialer over the pinned one on https, so
+// honouring it would take every signed call around the address check. TLS itself
+// is configured through TLSClientConfig, which is kept; WithRootCAs, when set,
+// replaces its root set.
 //
 // The home Exchange and the Broker are operator-configured origins and are
 // trusted as far as that configuration is, so they dial through WithHTTPClient's
 // transport instead.
 func WithGuardedBaseTransport(base *http.Transport) ClientOption {
 	return func(c *clientConfig) { c.guardedBase = base }
+}
+
+// WithRootCAs makes pool the only set of roots a peer's certificate chain is
+// verified against, in place of the system pool, on every leg a client builds
+// itself: the home leg of NewClient, NewBrokerClient, NewCatalogClient and
+// NewAdminClient when WithHTTPClient supplied no transport of its own, and the
+// exchange client's offer-derived leg, delivery fetch, and default endpoint
+// resolver and registration-requirements reader. A client, resolver or reader the
+// caller injects is the caller's own and keeps its trust. Over
+// WithGuardedBaseTransport, pool replaces only the base's root set.
+//
+// Without it the system pool applies. Neither way does the SDK read an environment
+// variable or honour a proxy variable; Go's system pool itself consults its standard
+// variables (SSL_CERT_FILE, SSL_CERT_DIR) on Unix systems other than macOS.
+func WithRootCAs(pool *x509.CertPool) ClientOption {
+	return func(c *clientConfig) { c.rootCAs = pool }
 }
 
 // WithClientOptions appends raw Connect client options (a codec, a read cap
@@ -339,6 +361,23 @@ func (emptyResolver) Resolve(_ context.Context, keyID string) (ed25519.PublicKey
 	return nil, helpers.ErrUnknownKey
 }
 
+// homeTransport is the base of the home leg every client builds: WithHTTPClient's
+// transport, or, when it supplies none, a fresh transport with no proxy that
+// trusts WithRootCAs's pool when one is set.
+func (c clientConfig) homeTransport() http.RoundTripper {
+	if c.httpClient.Transport != nil {
+		return c.httpClient.Transport
+	}
+	return trust.Transport(nil, c.rootCAs)
+}
+
+// guardedTransport is the base of the offer-derived leg: the SSRF guard over
+// WithGuardedBaseTransport's base, or a fresh one, with no proxy and WithRootCAs's
+// pool as its roots when one is set.
+func (c clientConfig) guardedTransport() http.RoundTripper {
+	return resolvers.NewGuardedTransport(trust.Transport(c.guardedBase, c.rootCAs))
+}
+
 // resolveEndpointResolver returns the resolver an offer-derived call routes
 // through: the injected one, or the SSRF-guarded well-known resolver. The
 // endpoint is always read from the Exchange's own manifest — there is no
@@ -347,7 +386,7 @@ func (c clientConfig) resolveEndpointResolver() EndpointResolver {
 	if c.endpoints != nil {
 		return c.endpoints
 	}
-	return resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{})
+	return resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{RootCAs: c.rootCAs})
 }
 
 // resolveRequirementsReader returns the injected registration-requirements reader
@@ -360,5 +399,5 @@ func (c clientConfig) resolveRequirementsReader() RegistrationRequirementsReader
 	if c.requirements != nil {
 		return c.requirements
 	}
-	return resolvers.NewWellKnownRequirementsReader(resolvers.WellKnownOptions{})
+	return resolvers.NewWellKnownRequirementsReader(resolvers.WellKnownOptions{RootCAs: c.rootCAs})
 }

@@ -889,12 +889,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 1f264407a8ebd594",
-      "count": 1
-    },
-    {
       "path": "sdk/go/resolvers/wbakeyresolver_test.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment 18ee6544e1aec498",
