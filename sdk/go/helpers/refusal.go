@@ -3,38 +3,33 @@ package helpers
 import "errors"
 
 // RefusalError reports why an operation refused, as a token of the shared reason
-// vocabulary (sdk/parity/reasons.json in the protocol repository). Python and
-// TypeScript report the same token for the same refusal, so a conformance corpus
-// records it once and every SDK's replay compares it as it is.
+// vocabulary (sdk/parity/reasons.json in the protocol repository). It is the one
+// public type that carries the token: VerifyURLEd25519 and VerifyAgentBinding both
+// refuse with a *RefusalError, so errors.As finds it in the chain of either.
 //
-// Err is the error the operation refused with. Error and Unwrap pass it through, so
-// errors.Is against a sentinel such as ErrURLExpired, and the message, are what they
-// were before the token was added.
+// Err is the error the operation refused with: a sentinel such as ErrURLExpired, or
+// a *PoPError. Unwrap returns it, so errors.Is still matches the sentinel and
+// errors.As still finds the *PoPError, and Error returns its message unchanged.
 type RefusalError struct {
 	Reason string
 	Err    error
 }
 
-func (e *RefusalError) Error() string { return e.Err.Error() }
+func (e *RefusalError) Error() string {
+	if e.Err == nil {
+		return "helpers: refused: " + e.Reason
+	}
+	return e.Err.Error()
+}
 
 func (e *RefusalError) Unwrap() error { return e.Err }
 
-// RefusalReason returns the reason token.
-func (e *RefusalError) RefusalReason() string { return e.Reason }
-
-// refusal is an error that carries a reason token: a *RefusalError, or a typed
-// refusal such as *PoPError that names its own token.
-type refusal interface {
-	error
-	RefusalReason() string
-}
-
-// ReasonOf returns the reason token of the first refusal in err's chain, or "" when
-// err is nil or carries none.
+// ReasonOf returns the reason token of the first *RefusalError in err's chain, or ""
+// when err is nil or carries none.
 func ReasonOf(err error) string {
-	var r refusal
+	var r *RefusalError
 	if errors.As(err, &r) {
-		return r.RefusalReason()
+		return r.Reason
 	}
 	return ""
 }

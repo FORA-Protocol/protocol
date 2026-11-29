@@ -42,7 +42,7 @@ func signedURLRefusals(t *testing.T) (ed25519.PublicKey, []refusalCase) {
 }
 
 // assertRefusal requires err to carry reason through ReasonOf and a *RefusalError,
-// and to still match sentinel.
+// to still match sentinel, and to keep the message of the error it wraps.
 func assertRefusal(t *testing.T, err error, reason string, sentinel error) {
 	t.Helper()
 	if err == nil {
@@ -57,6 +57,9 @@ func assertRefusal(t *testing.T, err error, reason string, sentinel error) {
 	}
 	if !errors.Is(err, sentinel) {
 		t.Errorf("errors.Is(err, %v) = false, want true", sentinel)
+	}
+	if refusal != nil && refusal.Err != nil && err.Error() != refusal.Err.Error() {
+		t.Errorf("message = %q, want the refused-with error's %q", err.Error(), refusal.Err.Error())
 	}
 }
 
@@ -81,5 +84,17 @@ func TestReasonOf_IsEmptyForNoRefusal(t *testing.T) {
 		if got := helpers.ReasonOf(err); got != "" {
 			t.Errorf("ReasonOf(%v) = %q, want empty", err, got)
 		}
+	}
+}
+
+// TestRefusalError_WithoutAnErrorNamesItsToken requires a RefusalError built with no
+// Err to report its token as its message instead of failing.
+func TestRefusalError_WithoutAnErrorNamesItsToken(t *testing.T) {
+	err := &helpers.RefusalError{Reason: "expired"}
+	if got, want := err.Error(), "helpers: refused: expired"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+	if got := helpers.ReasonOf(err); got != "expired" {
+		t.Errorf("ReasonOf = %q, want expired", got)
 	}
 }

@@ -209,8 +209,10 @@ runs the same gates on the same commit.
   no-test-switch rule, to be removed from all three at once, Go included. The
   tests that set them today are part of the same violation; no new code or test
   may add another such flag or depend on these two.
-- Report a refusal as a typed error that carries a reason token, in all three
-  languages, so a test and a corpus replay can compare the reason.
+- Report a refusal with a reason token, in all three languages, so a test and a
+  corpus replay can compare the reason: through the language's one refusal error
+  type when the function refuses with an error, or in the verdict's `reason` when
+  it returns a verdict (ADR-002 rule 4).
 - A public symbol added to Go is mapped in `sdk/parity/symbol-map.json` in the
   same change, with its Python and TypeScript names or the reason it has none.
 
