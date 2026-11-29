@@ -123,7 +123,7 @@ jobs:
   # against the sdk/go oracle. The signed-URL + PoP vectors are emitted by the Go golden
   # emitters (sdk/go/helpers TestGenerateSignedURLVectors and TestGenerateVectors); this
   # job first asserts the committed vectors are not stale (an emitter only compares), then
-  # runs the TS suites that assert TS verdicts match those Go-signed vectors + the shared
+  # runs the TS suites that assert TS verdicts match those vectors + the shared
   # thumbprint/crossfield corpora.
   sdk-l1:
     runs-on: ubuntu-latest

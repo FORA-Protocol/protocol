@@ -113,8 +113,7 @@ func TestVerifyURL_anExpWithASignIsBadExpEncoding(t *testing.T) {
 
 // TestVerifyURLEd25519_KeepsARefusalBeforeExpiryPastExp verifies each signedurl row
 // refused for something other than expiry again at a clock past every row's exp, and
-// requires the same refusal: expiry is checked last, so an earlier refusal does not
-// become expired.
+// requires the same refusal.
 func TestVerifyURLEd25519_KeepsARefusalBeforeExpiryPastExp(t *testing.T) {
 	var pastExp int64
 	for _, row := range readCorpusRows[corpusrow.SignedURL](t, corpusrow.SignedURLFile) {

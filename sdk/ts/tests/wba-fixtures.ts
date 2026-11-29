@@ -2,8 +2,9 @@
 // decoding of the Go-emitted vectors' hex and base64url fields too. It holds that
 // decoding, importing a vector's Ed25519 seed as a signing key, a resolver keyed by
 // (directory, keyid) so a signature resolved through the wrong Signature-Agent member
-// finds no key, and, for the signing-transport suites, a throwaway signer, a capturing
-// send, the emitted Signature-Agent spelling and a byte comparison.
+// finds no key, a signed-URL key resolver that records each kid it is asked for, and,
+// for the signing-transport suites, a throwaway signer, a capturing send, the emitted
+// Signature-Agent spelling and a byte comparison.
 
 import type { OutboundInit } from "../core/signing-transport.ts";
 import type { RequestKeyResolver } from "../core/verify-request.ts";

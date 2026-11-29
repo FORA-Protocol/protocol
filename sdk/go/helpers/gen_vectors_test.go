@@ -2,12 +2,6 @@ package helpers
 
 // Golden-vector emitter for the cross-language parity corpus (ADR-020 §8).
 //
-// The sdk/ts and sdk/python L1 helpers assert byte-parity against the sdk/go
-// oracle for the RFC 9421 GET-PoP scheme. Rather than hand-author vectors, this
-// emitter signs with the REAL Go signer and requires the committed JSON to match
-// what it renders, exactly as testdata/thumbprint-vectors.json pins the thumbprint
-// scheme.
-//
 // DETERMINISM: every key is derived from a FIXED hardcoded Ed25519 seed and
 // every created/expires/now is a FIXED unix timestamp — never time.Now() or a
 // random source — so re-running the emitter reproduces byte-identical files

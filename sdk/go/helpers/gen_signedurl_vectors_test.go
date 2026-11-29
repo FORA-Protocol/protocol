@@ -94,8 +94,7 @@ func buildSignedURLVectors(t *testing.T) []signedURLVector {
 		// A URL is valid strictly before its exp, so at exp itself it is refused.
 		emit("expired_at_exp", "https://cdn.example/d", "", expUnix),
 		tamperedAt("tampered_path", freshNow),
-		// Expiry is checked last, so an expired URL with a tampered path is refused for its
-		// signature.
+		// The tampered URL at a clock past its exp.
 		tamperedAt("expired_and_tampered", staleNow),
 		unsigned("missing_sig", "https://cdn.example/d?exp=1700000300&kid=ex.v1"),
 		unsigned("missing_exp", "https://cdn.example/d?kid=ex.v1&sig=AAAA"),

@@ -88,9 +88,9 @@ Two behaviours here are deliberate and neither is obvious.
 
 **Verification fails closed.** If the key-resolution leg throws — the directory is unreachable, the response is malformed — the edge answers `503 verify_unavailable`. It never falls through to the origin.
 
-**Expiry is checked last, in every SDK.** So `expired` means every other check passed. In the shared conformance corpus, `signedurl#expired_and_tampered` pins that the signature is checked before expiry in all three, and `signedurl#expired_at_exp` pins the boundary.
+**Expiry is checked last, in every SDK.** In the shared conformance corpus, `signedurl#expired_and_tampered` pins that the signature is checked before expiry in all three, and `signedurl#expired_at_exp` pins the boundary.
 
-Refusals from the URL check, in the order the Go, TypeScript and Python verifiers run the checks. A URL is refused for the first check it fails, and only the TypeScript verifier checks `agent_id`:
+Refusals from the URL check, in the order the Go, TypeScript and Python verifiers run the checks. A URL is refused for the first check it fails:
 
 | Reason | Meaning |
 |---|---|
@@ -98,7 +98,6 @@ Refusals from the URL check, in the order the Go, TypeScript and Python verifier
 | `missing_exp` | No `exp` parameter. |
 | `bad_exp_encoding` | `exp` is not an integer. |
 | `bad_sig_encoding` | `sig` is not valid base64url. |
-| `bad_agent_encoding` | `agent_id` is not valid base64url. |
 | `signature_mismatch` | The signature does not verify, or `kid` resolved to no key. |
 | `expired` | The signature verifies, and the verifier's clock is at or after `exp`. |
 

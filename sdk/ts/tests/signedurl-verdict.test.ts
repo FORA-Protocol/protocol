@@ -1,11 +1,4 @@
-// The TypeScript signed-URL verifier's own verdict, on the URLs of the signed-URL corpus.
-//
-// These tests take a row's URL and key as inputs and verify it under another clock or
-// another resolver than the row's. They check this port's verdict there, not the row's
-// recorded outcome: the replay in signedurl-pop.parity.test.ts does that. The Go verifier
-// takes a key, not a resolver, and returns no verdict fields on a refusal, so no row
-// records what these tests check. Rows come from casesWithOutcome, which leaves out a row
-// this port's expected-failure file lists.
+// The TypeScript signed-URL verifier's verdict on the signed-URL corpus URLs.
 import { describe, expect, it } from "vitest";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
@@ -29,7 +22,6 @@ describe("sdk/ts signed-URL verify: the verdict on corpus URLs under another clo
 		expect(refusedBeforeExpiry.map(({ row }) => row.outcome)).toContain("refused:signature_mismatch");
 	});
 
-	// Expiry is checked last, so a refusal by an earlier check does not become expired.
 	for (const { pointer, row: v } of refusedBeforeExpiry) {
 		it(`a URL refused before expiry keeps its refusal past its exp (URL of ${pointer})`, async () => {
 			const pub = await importVerifyKey(v.pub_b64url);

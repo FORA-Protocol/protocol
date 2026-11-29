@@ -1,12 +1,4 @@
-"""The Python signed-URL verifier's own verdict, on the URLs of the signed-URL corpus.
-
-These tests take a row's URL and key as inputs and verify it under another clock or
-another resolver than the row's. They check this port's verdict there, not the row's
-recorded outcome: the replay in test_signedurl_pop_parity.py does that. The Go verifier
-takes a key, not a resolver, and returns no verdict fields on a refusal, so no row
-records what these tests check. Rows come from ``cases_with_outcome``, which leaves out
-a row this port's expected-failure file lists.
-"""
+"""The Python signed-URL verifier's verdict on the signed-URL corpus URLs."""
 
 from __future__ import annotations
 
@@ -43,7 +35,6 @@ def test_the_rows_hold_a_bound_accepted_url_an_expired_url_and_a_signature_misma
 def test_a_url_refused_before_expiry_keeps_its_refusal_past_its_exp(
     pointer: str, vector: dict[str, Any]
 ) -> None:
-    # Expiry is checked last, so a refusal by an earlier check does not become expired.
     pub = b64url_decode(str(vector["pub_b64url"]))
     kid = vector["kid"]
     result = verify_ed25519_signed_url(

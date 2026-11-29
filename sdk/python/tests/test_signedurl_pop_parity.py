@@ -3,11 +3,7 @@
 Mirrors the sdk/ts sibling sdk/ts/tests/signedurl-pop.parity.test.ts in pytest.
 
 The Core Invariant for these two helpers is byte-identical verdicts to the
-sdk/go oracle. Both shared vector files already exist (emitted by the Go golden
-emitter):
-
-  sdk/go/helpers/testdata/signedurl-vectors.json
-  sdk/go/helpers/testdata/pop-vectors.json        (RFC 9421 GET-PoP output)
+sdk/go oracle.
 
 This suite asserts sdk/python verify reaches the recorded outcome for each
 vector: ``accepted``, or ``refused:`` and the token its verdict reports.
