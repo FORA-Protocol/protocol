@@ -243,9 +243,14 @@ def read_index(paths: list[str]) -> tuple[frozenset[str], frozenset[str]]:
         (ref, m[1])
         for url in repository_urls(index or "")
         if (ref := url_ref(url)) is not None and RELEASE_TAG.fullmatch(ref)
-        if (m := INDEX_ADR.search(urlsplit(url).path))
+        if (m := INDEX_ADR.search(urlsplit(trimmed(url)).path))
     ]
     return frozenset(local | {n for _, n in pinned}), frozenset(r for r, _ in pinned)
+
+
+def trimmed(url: str) -> str:
+    """Return a URL without the sentence punctuation that can follow it in prose."""
+    return url.rstrip(".:")
 
 
 def url_ref(url: str) -> str | None:
@@ -254,7 +259,7 @@ def url_ref(url: str) -> str | None:
     The ref is the path segment after blob/, tree/ or raw/, the part after @ in the
     repository's own segment, or a ref= query value.
     """
-    parts = urlsplit(url.rstrip(".:"))
+    parts = urlsplit(trimmed(url))
     segments = [s for s in parts.path.split("/") if s]
     at = next(
         (i for i, s in enumerate(segments) if s.lower().startswith(REFERENCE_IMPLEMENTATION)), None
@@ -274,9 +279,14 @@ def is_url(run: str) -> bool:
     return any(mark in run.lower() for mark in ("://", "github.com/", "@"))
 
 
+def names_repository(run: str) -> bool:
+    """Return whether a run of URL characters names the repository as a URL or a coordinate."""
+    return bool(MENTION.search(run)) and is_url(run)
+
+
 def repository_urls(text: str) -> list[str]:
     """Return the runs of `text` that name the repository as a URL or a coordinate."""
-    return [m[0] for m in URL_RUN.finditer(text) if MENTION.search(m[0]) and is_url(m[0])]
+    return [m[0] for m in URL_RUN.finditer(text) if names_repository(m[0])]
 
 
 def release_kinds(form: str, tree: Tree) -> set[str]:
@@ -285,7 +295,7 @@ def release_kinds(form: str, tree: Tree) -> set[str]:
     runs = list(URL_RUN.finditer(form))
     for k, run in enumerate(runs):
         text = run[0]
-        if not MENTION.search(text) or not is_url(text):
+        if not names_repository(text):
             continue
         ref = url_ref(text)
         option = runs[k - 2][0] if k > 1 else ""

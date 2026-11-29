@@ -248,6 +248,8 @@ class PrivateReferencesTest(ScannerTestCase):
             f'coordinate: "{repo}@main",',
             f'source = "github.com/{repo}//deploy/edge?ref=main"',
             f"see {url}/blob/v1.1.0/a.md,{url}/blob/main/b.md",
+            f"see {url}/blob/v1.1.0/a.md;{url}/blob/main/b.md",
+            f"| {url}/blob/v1.1.0/a.md|{url}/blob/main/b.md |",
             f"see GitHub.com/{repo}/blob/main/x",
             # The four forms where a release near the URL is not its ref.
             f"[v1.1.0]({url}/blob/main/x.md)",
@@ -274,7 +276,7 @@ class PrivateReferencesTest(ScannerTestCase):
         repo = "https://github.com/FORA-" + "Protocol/reference-implementation"
         index = f"| [the SDK]({repo}/blob/v1.1.0/docs/architecture/adr-020-sdk.md) | SDK |\n"
         self.repo.write("docs/architecture/README.md", index)
-        other = f"see {repo}/tree/v1.2.0/src"
+        other = f"see {repo}/tree/v1.1.0/a,{repo}/tree/v1.2.0/src"
         self.repo.write("docs/links.md", f"see {repo}/tree/v1.1.0/src\n{other}\n")
         self.assertEqual(self.named_lines(), [("docs/links.md", "other-release", other)])
 
