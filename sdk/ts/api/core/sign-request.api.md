@@ -28,38 +28,7 @@ export function contentDigest(body: Uint8Array<ArrayBuffer>): Promise<string>;
 export function coverEarlier(own: readonly CoveredComponent[], prev: ParsedSignature): CoveredComponent[];
 
 // @public
-export interface CoveredComponent {
-    // (undocumented)
-    name: string;
-    // (undocumented)
-    params: readonly ComponentParam[];
-}
-
-// @public
 export const MAX_SIGNATURE_LIFETIME = 300;
-
-// @public
-export interface ParsedSignature {
-    // (undocumented)
-    alg?: string;
-    // (undocumented)
-    covered: CoveredComponent[];
-    // (undocumented)
-    created?: number;
-    // (undocumented)
-    expires?: number;
-    // (undocumented)
-    keyid: string;
-    // (undocumented)
-    label: string;
-    // (undocumented)
-    nonce?: string;
-    // (undocumented)
-    rawInner: string;
-    signature: Uint8Array<ArrayBuffer>;
-    // (undocumented)
-    tag?: string;
-}
 
 // @public
 export interface PriorSignatures {

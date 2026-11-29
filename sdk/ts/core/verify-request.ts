@@ -31,7 +31,14 @@ import {
 } from "./wba.ts";
 
 export type { ParsedSignature } from "./multisig-parse.ts";
-export { acceptSignature, type Checked, type ComponentParam, ENTITLEMENT_COVERED, type Refusal } from "./wba.ts";
+export {
+	acceptSignature,
+	type Checked,
+	type ComponentParam,
+	type CoveredComponent,
+	ENTITLEMENT_COVERED,
+	type Refusal,
+} from "./wba.ts";
 
 /**
  * The classified reject reason (connectserver classify.go RejectReason.String()).

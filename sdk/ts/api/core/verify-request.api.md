@@ -24,6 +24,14 @@ export interface ComponentParam {
     value: string | true;
 }
 
+// @public
+export interface CoveredComponent {
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    params: readonly ComponentParam[];
+}
+
 // @public (undocumented)
 export function ed25519Verify(pub: Uint8Array<ArrayBuffer>, sig: Uint8Array<ArrayBuffer>, message: Uint8Array<ArrayBuffer>): Promise<boolean>;
 

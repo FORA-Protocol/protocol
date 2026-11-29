@@ -32,8 +32,6 @@ import { fetchWBAFile, type WBAFile, wbaDirectoryURL } from "./documents.ts";
 import type { FetchLike } from "./fetch.ts";
 import { activeEd25519KeyWithExpiryScreened } from "./wba.ts";
 
-/** A parsed WBA identity directory — the shape the injected fetch seam returns. */
-
 /** Default per-domain cache TTL (5 min), matching the Go/Python resolver. */
 const DEFAULT_TTL_MS = 300_000;
 
