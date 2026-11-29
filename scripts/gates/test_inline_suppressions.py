@@ -129,7 +129,6 @@ ASTRO_FORMS = [
 class InlineSuppressionsTest(ScannerTestCase):
     scanner = "inline_suppressions.py"
     message = "inline suppression"
-    gate_name = "inline-suppressions"
 
     def assert_forms(self, path: str, forms: list[tuple[str, str]]) -> None:
         self.repo.write(path, "".join(text + "\n" for text, _ in forms))
@@ -258,7 +257,6 @@ class ScannerThroughTheRatchetTest(ScannerTestCase):
     """inline_suppressions.py run by ratchet.py, as its gate runs it."""
 
     scanner = "inline_suppressions.py"
-    gate_name = "inline-suppressions"
 
     def test_a_new_suppression_fails_and_a_number_change_in_one_is_a_new_one(self) -> None:
         self.repo.write("sdk/python/g.py", f"x = f(3 > 2)  {NOQA}\n")

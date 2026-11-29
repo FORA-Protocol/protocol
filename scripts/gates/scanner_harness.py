@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from ratchet_harness import RepoTestCase
 from scope import lines
 
@@ -10,14 +12,13 @@ class ScannerTestCase(RepoTestCase):
     """A test case for one scanner of this directory, named by `scanner`.
 
     `self.repo` is a fresh RatchetRepo holding a copy of the scanner, and `gate`
-    runs a copy of the scanner's gate script, named by `gate_name`.
+    runs a copy of the scanner's gate script, scripts/gates/gate-<name>.sh, whose
+    name is the scanner's with hyphens for underscores.
     """
 
     scanner = ""
     # The message of a row that names a line, for a scanner whose rows all carry one.
     message = ""
-    # The scanner's gate, by the name in scripts/gates/gate-<name>.sh.
-    gate_name = ""
 
     def prepare(self) -> None:
         """Copy the scanner into the repository."""
@@ -54,5 +55,5 @@ class ScannerTestCase(RepoTestCase):
 
     def gate(self, command: str) -> tuple[int, str]:
         """Run the scanner's gate script with `command`; return its exit code and output."""
-        proc = self.repo.gate(self.gate_name, command)
+        proc = self.repo.gate(Path(self.scanner).stem.replace("_", "-"), command)
         return proc.returncode, proc.stdout + proc.stderr

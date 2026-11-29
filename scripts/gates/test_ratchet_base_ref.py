@@ -11,7 +11,8 @@ from __future__ import annotations
 import re
 import unittest
 
-from ratchet_harness import BASELINE, GATE_SCRIPT, RepoTestCase, entry, row
+from ratchet_harness import BASELINE, GATE_SCRIPT, RepoTestCase, entry
+from scope import row
 
 A = row("pkg/a.go", "errcheck", "Error return value is not checked")
 B = row("pkg/b.go", "unused", "func helper is unused")

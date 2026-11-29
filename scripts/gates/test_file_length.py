@@ -38,7 +38,6 @@ def lines(n: int) -> str:
 
 class FileLengthTest(ScannerTestCase):
     scanner = "file_length.py"
-    gate_name = "file-length"
 
     def test_a_file_at_its_limit_passes_and_one_line_more_is_reported(self) -> None:
         for path, limit in FILES:

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import sys
 
-from scope import sources
+from scope import row, sources
 
 # An Astro component takes the TypeScript limit: its frontmatter is TypeScript.
 LIMITS = {"go": 500, "python": 500, "typescript": 400, "javascript": 400, "astro": 400}
@@ -38,7 +38,7 @@ def main() -> int:
         limit = LIMITS[source.language]
         length = line_count(source.text)
         if length > limit:
-            print(f"{source.path}\t-\tfile-length\t{length}\tover the limit of {limit} lines")
+            print(row(source.path, "file-length", f"over the limit of {limit} lines", length))
     return 0
 
 

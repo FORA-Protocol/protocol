@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import unittest
 
-from ratchet_harness import RepoTestCase, entry, row
+from ratchet_harness import RepoTestCase, entry
+from scope import row
 
 GREW = "baselined findings that grew"
 SHRANK = "baselined findings that shrank"

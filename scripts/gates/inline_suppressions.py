@@ -63,7 +63,7 @@ from __future__ import annotations
 import re
 import sys
 
-from scope import lines, sources
+from scope import lines, row, sources
 
 NOT_IN_STRING = r"(?<![\"'`])"
 # A comment in the C family: `//`, `///`, `/*` or `/**`, or the start of a line
@@ -142,7 +142,7 @@ def main() -> int:
     """Print one `path<TAB>line<TAB>kind<TAB>-<TAB>inline suppression` row per suppression."""
     for source in sources("inline-suppressions"):
         for kind, number in suppressions(source.language, source.text):
-            print(f"{source.path}\t{number}\t{kind}\t-\tinline suppression")
+            print(row(source.path, kind, "inline suppression", line=number))
     return 0
 
 

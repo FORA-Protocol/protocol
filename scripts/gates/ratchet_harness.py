@@ -24,7 +24,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scope import lines
+from scope import REPO_ROOT, lines, row
 from toolfiles import declared
 
 GATES = Path(__file__).parent
@@ -60,14 +60,6 @@ BASELINE = "scripts/gates/baselines/gate.json"
 F = "func f() { g() }"
 H = "func h() { k() }"
 A_GO = f"package a\n\n{F}\n{H}\n"
-
-
-def row(
-    path: str, rule: str, message: str, size: int | None = None, *, line: int | None = None
-) -> str:
-    """Return one row of the `lines` format; with no `line`, the finding is about the file."""
-    at = "-" if line is None else line
-    return f"{path}\t{at}\t{rule}\t{'-' if size is None else size}\t{message}"
 
 
 def entry(
@@ -218,8 +210,18 @@ class GateRepo:
 
     def copy(self, *names: str) -> None:
         """Copy more of scripts/gates/ (by name) into the repository, keeping their mode."""
-        for name in names:
-            shutil.copy2(GATES / name, self.root / "scripts" / "gates" / name)
+        self.copy_tree(*(f"scripts/gates/{name}" for name in names), stage=False)
+
+    def copy_tree(self, *paths: str, stage: bool = True) -> None:
+        """Copy `paths` of this repository to the same paths here, keeping their mode.
+
+        The copies are staged unless `stage` is False.
+        """
+        for path in paths:
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO_ROOT / path, self.root / path)
+        if stage and paths:
+            self.git("add", *paths)
 
     def run_command(
         self, argv: list[str], env: dict[str, str] | None = None

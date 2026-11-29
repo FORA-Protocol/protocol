@@ -1,11 +1,11 @@
 """Tests for section 5 of scripts/check-doc-conformance.sh, run through its command line.
 
 Section 5 refuses the hosts of the real companies the example cast replaced, in any
-tracked file. Each test copies the script, and the three files its other sections
-require, into a throwaway git repository, so the script exits 0 there until a test
-plants a host. It writes and stages files, runs the script and reads the exit code
-and the hosts it reports. Every host is assembled from parts, so this file holds
-none of its own: the section reads it too.
+tracked file. Each test copies the script into a throwaway git repository, then
+copies each file the script reports as required and missing there, so the script
+exits 0 until a test plants a host. It writes and stages files, runs the script
+and reads the exit code and the hosts it reports. Every host is assembled from
+parts, so this file holds none of its own: the section reads it too.
 
 Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 """
@@ -13,18 +13,14 @@ Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 from __future__ import annotations
 
 import re
-import shutil
 import unittest
 
 from ratchet_harness import RepoTestCase
-from scope import REPO_ROOT
 
 SCRIPT = "scripts/check-doc-conformance.sh"
-# The files the script's other sections require, so it passes until a test plants a host.
-REQUIRED = (
-    "proto/fora/v1/fora.proto",
-    "website/src/content/docs/components/transaction-log/event-types.mdx",
-    "website/src/content/docs/protocol/authentication.mdx",
+# The script's report of a file its other sections require.
+MISSING = re.compile(
+    r"^::error::check-doc-conformance: required file missing .*: (\S+)$", re.MULTILINE
 )
 REPORT = re.compile(r"^::error::a real company the example cast replaced is back: ", re.MULTILINE)
 ACME = "research.acme" + ".com"
@@ -35,11 +31,11 @@ PRODUCT = "clau" + "de.ai"
 
 class ReplacedHostsTest(RepoTestCase):
     def prepare(self) -> None:
-        """Copy the script and the files its other sections require."""
-        for path in (SCRIPT, *REQUIRED):
-            (self.repo.root / path).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(REPO_ROOT / path, self.repo.root / path)
-        self.repo.git("add", "-A")
+        """Copy the script, then the files it reports as required and missing."""
+        self.repo.copy_tree(SCRIPT)
+        required = MISSING.findall(self.repo.run_command(["bash", SCRIPT]).stdout)
+        self.assertTrue(required, "the script reports no required file")
+        self.repo.copy_tree(*required)
 
     def reported(self) -> tuple[int, list[str]]:
         """Run the docs check; return its exit code and the file:line of each host line."""

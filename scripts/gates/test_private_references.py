@@ -114,7 +114,6 @@ CLEAN = [
 class PrivateReferencesTest(ScannerTestCase):
     scanner = SCANNER
     message = "private reference"
-    gate_name = "private-references"
 
     def prepare(self) -> None:
         """Copy the scanner, and hold one package under sdk/go/internal."""
@@ -359,7 +358,6 @@ class ScannerThroughTheRatchetTest(ScannerTestCase):
     """private_references.py run by ratchet.py, as its gate runs it."""
 
     scanner = SCANNER
-    gate_name = "private-references"
 
     def test_the_empty_baseline_passes_and_a_new_reference_fails(self) -> None:
         self.repo.write("docs/a.md", "clean\n")

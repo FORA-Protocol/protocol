@@ -115,6 +115,14 @@ def lines(text: str) -> list[str]:
     return text.split("\n")
 
 
+def row(
+    path: str, rule: str, message: str, size: int | None = None, *, line: int | None = None
+) -> str:
+    """Return one row of the `lines` format; with no `line`, the finding is about the file."""
+    at = "-" if line is None else line
+    return f"{path}\t{at}\t{rule}\t{'-' if size is None else size}\t{message}"
+
+
 def has_generated_header(text: str) -> bool:
     """Return whether `text` says, in the comments it opens with, that it is generated."""
     header = []

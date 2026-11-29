@@ -95,7 +95,7 @@ import sys
 from typing import NamedTuple
 from urllib.parse import parse_qs, urlsplit
 
-from scope import REPO_ROOT, lines, tracked
+from scope import REPO_ROOT, lines, row, tracked
 
 # Not preceded by a path, a host or a hyphen, so `github.com/org/repo/blob/main/src/...`,
 # `sdk/go/internal/...` and `my-src/...` are not read as bare paths. A leading
@@ -427,21 +427,21 @@ def main() -> int:
     paths = tracked()
     tree = Tree(sdk_internal_packages(paths), *read_index(paths))
     if len(tree.releases) > 1:
-        print(f"{ADR_INDEX}\t-\tother-release\t-\tthe index links more than one release")
+        print(row(ADR_INDEX, "other-release", "the index links more than one release"))
     for path in paths:
         for kind in kinds_in(path, tree):
-            print(f"{path}\t-\t{kind}\t-\tprivate reference in the path")
+            print(row(path, kind, "private reference in the path"))
         target = link_target(path)
         if target is not None:
             # The ratchet reads a named line through the link, so a link's row is about the file.
             for kind in kinds_in(target, tree):
-                print(f"{path}\t-\t{kind}\t-\tprivate reference in the link target")
+                print(row(path, kind, "private reference in the link target"))
             continue
         text = text_of(path)
         if text is None:
             continue
         for kind, number in references(text, tree):
-            print(f"{path}\t{number}\t{kind}\t-\tprivate reference")
+            print(row(path, kind, "private reference", line=number))
     return 0
 
 

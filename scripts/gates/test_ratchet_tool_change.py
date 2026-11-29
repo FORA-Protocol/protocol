@@ -30,8 +30,8 @@ from ratchet_harness import (
     ToolChangeCase,
     entry,
     names_tools,
-    row,
 )
+from scope import row
 
 if TYPE_CHECKING:
     import subprocess

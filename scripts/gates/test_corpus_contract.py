@@ -18,7 +18,8 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from ratchet_harness import RatchetRepo, row
+from ratchet_harness import RatchetRepo
+from scope import row
 
 MODULES = ("corpora.py", "corpus_contract.py", "corpus_replay.py", "corpus_vocabulary.py")
 REGISTRY = "sdk/parity/corpora.json"
