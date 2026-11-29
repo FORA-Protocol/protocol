@@ -125,6 +125,8 @@ CLEAN = [
     f"another owner: https://github.com/x{SLUG}/blob/main/x",
     f"another name: https://github.com/{SLUG}_x/blob/main/x",
     f"x{ADR}777 and {ADR}7770",
+    f"1{ADR}777 and -{ADR}777",
+    f"another owner: https://github.com/1{SLUG}/blob/main/x and https://github.com/-{SLUG}/blob/main/x",
 ]
 
 
@@ -230,12 +232,18 @@ class PrivateReferencesTest(ScannerTestCase):
     def test_a_decision_a_reader_cannot_open_is_found(self) -> None:
         self.repo.write(f"{DECISION}001-gates.md", "# the gates\n")
         self.repo.write(f"{DECISION}002-x.MD", "# another case\n")
+        self.repo.write(f"{DECISION}003-a_b.c-1.md", "# a name with _ . - and a digit\n")
+        self.repo.write("docs/architecture/old/adr-004-x.md", "# below docs/architecture\n")
+        self.repo.write("docs/other.md", f"{index_row('031', 'v1.1.0')}\n")
         unpinned = index_row("013", "main")
         candidate = index_row("777", "v1.1.0-rc1")
         self.repo.write(INDEX, f"{SDK_ROW}\n{unpinned}\n{candidate}\n")
         cited = [
             f"{ADR}001 here",
             f"{ADR}002",
+            f"{ADR}003",
+            f"{ADR}004",
+            f"{ADR}031",
             f"reference-implementation {ADR}020 §8",
             f"{ADR}013",
             f"{ADR}777",
@@ -248,6 +256,8 @@ class PrivateReferencesTest(ScannerTestCase):
                 (INDEX, "unpinned-link", unpinned),
                 (INDEX, "unpinned-link", candidate),
                 ("docs/notes.md", "adr", f"{ADR}002"),
+                ("docs/notes.md", "adr", f"{ADR}004"),
+                ("docs/notes.md", "adr", f"{ADR}031"),
                 ("docs/notes.md", "adr", f"{ADR}013"),
                 ("docs/notes.md", "adr", f"{ADR}777"),
                 ("docs/notes.md", "adr", ADR[:-1] + "\u2011778"),
@@ -288,6 +298,9 @@ class PrivateReferencesTest(ScannerTestCase):
             f"see {SLUG_URL}/tree/v1.1.0.1",
             f"see {SLUG_URL}/tree/v1.1.0x",
             f"see {SLUG_URL}/tree/v1-1-0",
+            f"see https://raw.githubusercontent.com/{SLUG}/main/README.md",
+            f"see {SLUG_URL}/x/blob/v1.1.0/a.md",
+            f"git clone --branch v1.1.0 --depth 1 {SLUG_URL}",
             f"see {SLUG_URL}/raw/main/README.md",
             f'coordinate: "{SLUG}@main",',
             f'source = "github.com/{SLUG}//deploy/edge?ref=main"',
@@ -315,6 +328,7 @@ class PrivateReferencesTest(ScannerTestCase):
             f"see {SLUG_URL}/raw/v1.1.0/README.md",
             f"see {SLUG_URL}/Tree/v1.1.0/src and {SLUG_URL}/tree/v1.1.0: the source",
             f"<{SLUG_URL}/tree/v1.1.0>",
+            f"[{SLUG_URL}/tree/v1.1.0] '{SLUG_URL}/tree/v1.1.0' `{SLUG_URL}/tree/v1.1.0`",
             f"git clone --branch v1.1.0 {SLUG_URL} and git clone -b v1.1.0 {SLUG_URL}",
             f'coordinate: "{SLUG}@v1.1.0",',
             f"pip install git+{SLUG_URL}.git@v1.1.0",
@@ -340,6 +354,8 @@ class PrivateReferencesTest(ScannerTestCase):
             f"{index_row(n, tag)}\n" for n, tag in (("013", "v1.1.0"), ("020", "v1.2.0"))
         )
         self.repo.write(INDEX, index)
+        self.repo.write("docs/links.md", f"see {SLUG_URL}/tree/v1.3.0\n")
+        rows = self.scanned()
         self.assertIn(
             (
                 INDEX,
@@ -348,8 +364,9 @@ class PrivateReferencesTest(ScannerTestCase):
                 field(None),
                 "the index links more than one release",
             ),
-            self.scanned(),
+            rows,
         )
+        self.assertEqual([r for r in rows if r[0] == "docs/links.md"], [])
 
     def test_a_line_close_to_a_reference_is_not_one(self) -> None:
         self.repo.write("docs/clean.md", "".join(line + "\n" for line in CLEAN))

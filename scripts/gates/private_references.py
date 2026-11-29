@@ -63,10 +63,8 @@ holds:
   index, docs/architecture/README.md, opens the reference implementation's file
   for it at a release tag.
 - unpinned-link: a URL into the reference implementation that does not pin a
-  release tag such as `v1.1.0`. A ref is read only from a `blob/`, `tree/` or
-  `raw/` segment, an `@` after the repository's name, a `ref=` query, or a
-  clone command's `--branch` or `-b`. A URL into the reference implementation
-  whose form the scanner does not read as pinned is refused.
+  release tag such as `v1.1.0`. A URL into the reference implementation whose
+  form the scanner does not read as pinned is refused.
 - other-release: a URL into the reference implementation pinned to a release
   other than the one the index's decision links name, when they name one. An
   index whose decision links name more than one release is a finding on the
@@ -170,7 +168,6 @@ def longest_word(words: tuple[str, ...]) -> str:
 
 RELEASE = r"v[0-9]+\.[0-9]+\.[0-9]+"
 REFERENCE_IMPLEMENTATION = "reference-implementation"
-# See unpinned-link above.
 SLUG = "FORA-Protocol/" + REFERENCE_IMPLEMENTATION
 MENTION = re.compile(r"(?<![\w-])" + SLUG + r"(?:\.git)?(?![\w-])", re.IGNORECASE)
 URL_RUN = re.compile(r"[^\s()\[\]<>\"'`,;|]+")
@@ -207,11 +204,9 @@ TRIGGER = re.compile(
     + f"|{INTERNAL_WORD}|{ADR_WORD}|{REFERENCE_IMPLEMENTATION}",
     re.IGNORECASE,
 )
-# See adr above.
 ADR = re.compile(r"(?<![\w-])" + ADR_WORD + r"([0-9]{3})(?![0-9])")
 ARCHITECTURE = "docs/architecture/"
 ADR_INDEX = ARCHITECTURE + "README.md"
-# See adr above.
 ADR_FILE = re.compile(re.escape(ARCHITECTURE) + r"adr-([0-9]{3})-[\w.-]+\.md")
 GITHUB = "github.com"
 RELEASE_TAG = re.compile(RELEASE)
@@ -228,7 +223,7 @@ class Tree(NamedTuple):
 
     # The packages under sdk/go/internal that hold a tracked file.
     internal: frozenset[str]
-    # The decision numbers a reader can open; see adr above.
+    # The decision numbers a reader can open.
     adrs: frozenset[str]
     # The releases the index links; one, when the tree is consistent.
     releases: frozenset[str]
@@ -243,7 +238,7 @@ def read_index(paths: list[str]) -> tuple[frozenset[str], frozenset[str]]:
 
 
 def index_entry(url: str) -> tuple[str, str] | None:
-    """Return the release and decision number an index link opens, or None; see adr above."""
+    """Return the release and decision number an index link opens, or None."""
     link = parse_ref(url)
     if link.host != GITHUB or link.before != "/" or link.marker != "blob":
         return None
@@ -254,12 +249,11 @@ def index_entry(url: str) -> tuple[str, str] | None:
 
 
 def trimmed(url: str) -> str:
-    """Return `url` without its trailing characters; see the kinds above."""
     return url.rstrip(".:")
 
 
 class Ref(NamedTuple):
-    """Where a URL names its ref; see the kinds above."""
+    """Where a URL names its ref."""
 
     host: str | None
     before: str
@@ -269,7 +263,7 @@ class Ref(NamedTuple):
 
 
 def parse_ref(url: str) -> Ref:
-    """Return where a URL names its ref; see unpinned-link above."""
+    """Return where a URL names its ref."""
     parts = urlsplit(trimmed(url))
     path = unquote(parts.path)
     path = posixpath.normpath(path) if path else path
@@ -289,12 +283,12 @@ def parse_ref(url: str) -> Ref:
 
 
 def is_url(run: str) -> bool:
-    """Return whether a run may be a URL; see the kinds above."""
+    """Return whether a run may be a URL."""
     return any(mark in run.lower() for mark in ("://", GITHUB + "/", "github:", "@"))
 
 
 def names_repository(run: str) -> bool:
-    """Return whether a run is a URL into the reference implementation; see the kinds."""
+    """Return whether a run is a URL into the reference implementation."""
     return bool(MENTION.search(run)) and is_url(run)
 
 
