@@ -19,9 +19,8 @@
 #
 # The suites select their peer tests explicitly, so the in-process runs never
 # run them and never skip them: Go by the build tag `peernet`, Python by the
-# pytest marker `peer`, TypeScript by its own vitest config,
-# sdk/ts/vitest.peer.config.ts. Docker is required; without it this script
-# fails.
+# pytest marker `peer`, TypeScript by the mode `peer` of sdk/ts/vitest.config.ts.
+# Docker is required; without it this script fails.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -122,7 +121,7 @@ for suite in "${suites[@]}"; do
             # binaries) is never read or overwritten.
             run_suite ts "$NODE_IMAGE" '
                 npm ci --prefix sdk/ts --no-audit --no-fund --loglevel=error
-                cd sdk/ts && npx vitest run --config vitest.peer.config.ts
+                cd sdk/ts && npx vitest run --mode peer
             ' -v "$CACHE-ts-modules:/src/sdk/ts/node_modules" -v "$CACHE-npm:/root/.npm" \
                 || failed+=(ts)
             ;;
