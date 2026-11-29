@@ -36,8 +36,14 @@ export function setSsrfFlags(flags: readonly SsrfFlag[] = LOOPBACK): void {
 	for (const name of flags) vi.stubEnv(name, "true");
 }
 
-/** setSsrfFlags(flags), then `run`; the flags stay set until the test ends. */
+/** Set `flags`, both by default, for the duration of `run`, and give each its previous
+ * value back when `run` settles. */
 export async function withLoopback<T>(run: () => Promise<T>, flags: readonly SsrfFlag[] = LOOPBACK): Promise<T> {
+	const previous = flags.map((name) => [name, process.env[name]] as const);
 	setSsrfFlags(flags);
-	return await run();
+	try {
+		return await run();
+	} finally {
+		for (const [name, value] of previous) vi.stubEnv(name, value);
+	}
 }

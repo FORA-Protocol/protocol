@@ -13,7 +13,7 @@ import { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { agentKeys } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
-import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
+import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
 
@@ -54,16 +54,19 @@ describe("the DELIVERY leg's own failures", () => {
 		});
 		const keys = await agentKeys();
 
-		setSsrfFlags(["ALLOW_INSECURE"]);
 		let failure: unknown;
 		try {
-			failure = await fetchContent(`http://127.0.0.1:${port}/x`, {
-				keyPair: keys,
-				signatureAgent: "https://agent.test",
-				dispatcher: new Agent(),
-				timeoutMs: 400,
-				maxBytes: 64 << 20,
-			}).catch((e: unknown) => e);
+			failure = await withLoopback(
+				() =>
+					fetchContent(`http://127.0.0.1:${port}/x`, {
+						keyPair: keys,
+						signatureAgent: "https://agent.test",
+						dispatcher: new Agent(),
+						timeoutMs: 400,
+						maxBytes: 64 << 20,
+					}).catch((e: unknown) => e),
+				["ALLOW_INSECURE"],
+			);
 		} finally {
 			server.closeAllConnections();
 			await new Promise<void>((done) => server.close(() => done()));
@@ -97,12 +100,15 @@ describe("a redirect on the DELIVERY leg", () => {
 		// process and caches whatever the flag said at first use, so setting it here would
 		// leave every later test in this file dialing unguarded. ALLOW_INSECURE is still
 		// needed — the scheme pre-flight above the dial reads it, not the dispatcher.
-		setSsrfFlags(["ALLOW_INSECURE"]);
-		const failure = (await fetchContent(`http://127.0.0.1:${port}/x`, {
-			keyPair: keys,
-			signatureAgent: "https://agent.test",
-			dispatcher: new Agent(),
-		}).catch((e: unknown) => e)) as ForaCallError;
+		const failure = (await withLoopback(
+			() =>
+				fetchContent(`http://127.0.0.1:${port}/x`, {
+					keyPair: keys,
+					signatureAgent: "https://agent.test",
+					dispatcher: new Agent(),
+				}).catch((e: unknown) => e),
+			["ALLOW_INSECURE"],
+		)) as ForaCallError;
 		server.close();
 
 		expect(failure).toBeInstanceOf(ForaCallError);
