@@ -432,7 +432,7 @@ func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 	}
 	v.Outcome, v.ExpectedAcceptSignature = popOracle(t, v)
 	if (v.Outcome == vectorio.Accepted) != sp.valid {
-		t.Fatalf("pop vector %s: the oracle answered %q, the case expects valid=%v", sp.name, v.Outcome, sp.valid)
+		t.Fatalf("pop#%s: the oracle answered %q, the case expects valid=%v", sp.name, v.Outcome, sp.valid)
 	}
 	return v
 }
@@ -457,7 +457,7 @@ func popOracle(t *testing.T, v popVector) (string, string) {
 	}
 	var perr *PoPError
 	if !errors.As(err, &perr) {
-		t.Fatalf("pop vector %s: not a PoPError: %v", v.Name, err)
+		t.Fatalf("pop#%s: not a PoPError: %v", v.Name, err)
 	}
 	return vectorio.Outcome(err, ReasonOf(err)), perr.AcceptSignature
 }

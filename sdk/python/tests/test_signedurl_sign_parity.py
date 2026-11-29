@@ -3,26 +3,15 @@
 Mirror of the sdk/ts sibling sdk/ts/tests/signedurl-sign.parity.test.ts.
 
 Under the 3-SDKs=3-SDKs decision a Python Exchange must MINT signed delivery URLs,
-not only verify them. This suite pins the not-yet-existing Python sign face
-byte-identical to the Go oracle (helpers.SignURLEd25519): re-signing a vector's
-SOURCE url under its signer seed MUST reproduce the Go-emitted ``signed_url``
-STRING exactly.
+not only verify them. This suite pins the Python sign face byte-identical to the Go
+oracle (helpers.SignURLEd25519): re-signing a vector's SOURCE url under its signer
+seed MUST reproduce the Go-emitted ``signed_url`` STRING exactly.
 
 THE CONTRACT UNDER TEST: the signature covers
 ``GET\\n<url>`` as OPAQUE URL BYTES. Neither signer nor verifier re-normalizes
 scheme/host/path — the ONLY permitted transform is deterministic query handling
-(add exp/kid/agent_id, remove sig, sort query). Today verify uses
-``urlsplit``/``urlunsplit`` (which can drop/alter host+path bytes); that is the
-divergence this contract eliminates.
-
-RED now for THREE expected reasons, all intended:
-  1. sdk/python/fora_sdk/signedurl.py has no ``sign_ed25519_signed_url`` face yet
-     (import fails → collection error).
-  2. The signed-URL vectors do not yet carry ``signer_seed_hex`` (Go-emitter
-     extension is a later step), so a Python re-sign cannot reproduce the string.
-  3. The TRICKY-URL vectors named below (mixed-case host, explicit :443,
-     space/percent in the PATH) — the cases that expose the normalization
-     divergence — do not exist yet; the implement step emits them.
+(add exp/kid/agent_id, remove sig, sort query). A face that normalizes through
+``urlsplit``/``urlunsplit`` (which can drop or alter host and path bytes) breaks it.
 """
 
 from __future__ import annotations
@@ -32,14 +21,13 @@ from conftest import GO_TESTDATA, load_json
 from corpus_harness import ACCEPTED, cases
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-# RED: sdk/python/fora_sdk/signedurl.py has no sign face yet (TDD red).
 from fora_sdk.signedurl import sign_ed25519_signed_url
 
 _SIGNEDURL_VECTORS = load_json(GO_TESTDATA / "signedurl-vectors.json")
 
-# The tricky-URL vectors the implement step MUST emit — the cases that expose the
-# host-lowercasing / port-stripping / path-escaping divergence. Naming them here
-# keeps the suite RED until they exist and documents the contract they pin.
+# The tricky-URL vectors the corpus must carry — the cases that expose the
+# host-lowercasing / port-stripping / path-escaping divergence. The suite fails when
+# one is missing.
 _REQUIRED_TRICKY_VECTORS = {
     "tricky_mixed_case_host",
     "tricky_explicit_default_port",
@@ -54,8 +42,7 @@ def test_signedurl_vector_file_is_nonempty() -> None:
 
 def test_tricky_url_vectors_that_expose_the_divergence_exist() -> None:
     # Mixed-case host, explicit :443, space/percent in the PATH — the cases a
-    # urlsplit/urlunsplit-normalizing sign face gets WRONG. Their absence is a
-    # legitimate TDD-red signal for the Go-emitter extension.
+    # urlsplit/urlunsplit-normalizing sign face gets WRONG.
     names = {str(v["name"]) for v in _SIGNEDURL_VECTORS}
     assert names >= _REQUIRED_TRICKY_VECTORS
 
