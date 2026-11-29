@@ -58,8 +58,9 @@ holds:
   that sdk/go/internal does not hold, either one with or without a leading
   `./`. A link to a published repository names its host first, so a path that
   follows a `/`, a word character, a dot or a hyphen is not a finding.
-- adr: a decision cited as `ADR-` and three digits that a reader cannot open.
-  A reader can open a number when a tracked path is
+- adr: a decision cited as `ADR-` and three digits, in that letter case, with no
+  letter, digit, `_` or `-` just before it and no digit just after it, that a
+  reader cannot open. A reader can open a number when a tracked path is
   `docs/architecture/adr-NNN-<name>.md` (letters, digits, `_`, `.` and `-` in
   the name, in that letter case), or when docs/architecture/README.md holds a
   URL into the reference implementation, as unpinned-link reads one, whose host
@@ -67,25 +68,26 @@ holds:
   ref follows `blob/` written in lower case, is a release tag, and has directly
   below it a path of that same form.
 - unpinned-link: a URL into the reference implementation whose ref is not a
-  release tag (`v` and three numbers, in that letter case). A URL is a run of
-  characters other than white space, parentheses, brackets, angle brackets,
+  release tag (`v` and three numbers, in that letter case). A run is a stretch
+  of characters other than white space, parentheses, brackets, angle brackets,
   quotes, backticks, commas, semicolons and `|`; the periods and colons at its
-  end are dropped. It is a URL into the reference implementation when it holds
-  `FORA-Protocol/reference-implementation` in any letter case, with no letter,
-  digit, `_` or `-` just before it or just after it, an optional `.git` between
-  the name and what follows, and when it also holds `://`, `github.com/`,
-  `github:` or `@`, in any letter case. Its path is percent-decoded
-  (urllib.parse.unquote) and its `.` and `..` segments resolved
-  (posixpath.normpath), and the ref is read in that path after the name: the
-  part up to the next `/` when an `@` comes directly after the name or its
-  `.git`; otherwise the segment after `blob`, `tree` or `raw` (in any letter
-  case) when that is the next segment; otherwise a `ref=` query value;
-  otherwise, for a URL that follows `--branch` or `-b` and one more run, that
-  run. Anything else, a `#` fragment included, names no ref, and a URL that
-  names no ref is unpinned. Link text and the words around a URL do not count.
-  The repository's name outside a URL is not read.
-- other-release: a URL whose release is not the one the index of the reference
-  implementation's decisions links: that index declares the release this
+  end are dropped. A run is a URL into the reference implementation when it
+  holds `FORA-Protocol/reference-implementation` in any letter case, with no
+  letter, digit, `_` or `-` just before it or just after it, an optional `.git`
+  between the name and what follows, and when it also holds `://`,
+  `github.com/`, `github:` or `@`, in any letter case. Its path is
+  percent-decoded (urllib.parse.unquote) and its `.` and `..` segments resolved
+  (posixpath.normpath). Its ref is, in this order: in that path after the name,
+  the part up to the next `/` when an `@` comes directly after the name or its
+  `.git`, or else the segment after `blob`, `tree` or `raw` (in any letter case)
+  when that is the next segment; else a `ref=` value in its query; else, when
+  the run two runs before it is `--branch` or `-b`, the run just before it.
+  Anything else, a `#` fragment included, names no ref, and a URL that names no
+  ref is unpinned. Link text and the words around a URL do not count. The
+  repository's name outside such a URL is not read.
+- other-release: a URL into the reference implementation whose ref is a release
+  tag other than the one the index of the reference implementation's decisions
+  links, when the index links exactly one: that index declares the release this
   repository cites, and every URL cites the same one, so a bump that misses a
   copy fails. An index that links more than one release is a finding on it.
 
@@ -221,7 +223,7 @@ TRIGGER = re.compile(
     + f"|{INTERNAL_WORD}|{ADR_WORD}|{REFERENCE_IMPLEMENTATION}",
     re.IGNORECASE,
 )
-# A cited decision, in its own letter case, so a file name such as adr-001-x.md is not one.
+# See adr above.
 ADR = re.compile(r"(?<![\w-])" + ADR_WORD + r"([0-9]{3})(?![0-9])")
 ARCHITECTURE = "docs/architecture/"
 ADR_INDEX = ARCHITECTURE + "README.md"
@@ -318,7 +320,7 @@ def repository_urls(text: str) -> list[str]:
 
 
 def release_kinds(form: str, tree: Tree) -> set[str]:
-    """Return unpinned-link and other-release for the URLs into the repository in `form`."""
+    """Return unpinned-link and other-release for the URLs into the reference implementation."""
     found = set()
     runs = list(URL_RUN.finditer(form))
     for k, run in enumerate(runs):
