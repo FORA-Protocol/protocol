@@ -67,8 +67,9 @@ holds:
   and whose ref is not a release tag (`v` and three numbers, in that letter
   case). The URL is parsed: its ref is the path segment after `blob/`, `tree/`
   or `raw/`, a `ref=` query value, or the part after `@`; a clone command's
-  `--branch` or `-b` argument just before the URL counts too. A URL with no ref
-  at all is unpinned. Link text and the words around a URL do not count, so a
+  `--branch` or `-b` argument just before the URL counts too, and the path is
+  read with its `.` and `..` segments resolved. A URL with no ref at all is
+  unpinned. Link text and the words around a URL do not count, so a
   release written beside a branch link does not pin it. What an unpinned URL
   points at moves with every merge there. The repository's name in prose,
   outside a URL, is a name and is not read.
@@ -90,10 +91,11 @@ Usage: private_references.py   (prints the rows; exits 0)
 from __future__ import annotations
 
 import html
+import posixpath
 import re
 import sys
 from typing import NamedTuple
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from formats import row
 from scope import REPO_ROOT, lines, tracked
@@ -173,9 +175,10 @@ RELEASE = r"v[0-9]+\.[0-9]+\.[0-9]+"
 REFERENCE_IMPLEMENTATION = "reference-implementation"
 # The repository's owner and name, in any letter case, as whole path segments: a
 # longer owner (`xFORA-Protocol`) or a longer name (`reference-implementation-x`)
-# is another repository. A `.git` or `@ref` may follow the name.
+# is another repository, and so is a name with another suffix (`.x`). The name may
+# end in `.git`, and an `@ref` may follow it.
 SLUG = "FORA-Protocol/" + REFERENCE_IMPLEMENTATION
-MENTION = re.compile(r"(?<![\w-])" + SLUG + r"(?![\w-])", re.IGNORECASE)
+MENTION = re.compile(r"(?<![\w-])" + SLUG + r"(?:\.git)?(?![\w-]|\.[\w-])", re.IGNORECASE)
 # A URL-like run: no space and none of the characters that bracket or quote a link.
 URL_RUN = re.compile(r"[^\s()\[\]<>\"'`,;|]+")
 REF_SEGMENTS = ("blob", "tree", "raw")
@@ -292,11 +295,15 @@ def parse_ref(url: str) -> Ref:
 
     The ref is the path segment after blob/, tree/ or raw/ (in any letter case),
     the part after @ that follows the repository's name, or a ref= query value.
+    The path is read as a browser reads it: percent-encoding is decoded and `.`
+    and `..` segments are resolved first, so `blob/v1.1.0/../main` names main.
     """
     parts = urlsplit(trimmed(url))
-    m = MENTION.search(parts.path)
-    before = parts.path[: m.start()] if m else ""
-    after = parts.path[m.end() :] if m else ""
+    path = unquote(parts.path)
+    path = posixpath.normpath(path) if path else path
+    m = MENTION.search(path)
+    before = path[: m.start()] if m else ""
+    after = path[m.end() :] if m else ""
     if after.startswith("@"):
         return Ref(parts.hostname, before, "@", after[1:].split("/", 1)[0], [])
     rest = [s for s in after.split("/") if s]
@@ -310,8 +317,8 @@ def parse_ref(url: str) -> Ref:
 
 
 def is_url(run: str) -> bool:
-    """Return whether a run has the shape of a URL: a scheme, a GitHub host or an @."""
-    return any(mark in run.lower() for mark in ("://", GITHUB + "/", "@"))
+    """Return whether a run has the shape of a URL: a scheme, a GitHub host, `github:` or an @."""
+    return any(mark in run.lower() for mark in ("://", GITHUB + "/", "github:", "@"))
 
 
 def names_repository(run: str) -> bool:

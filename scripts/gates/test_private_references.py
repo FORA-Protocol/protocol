@@ -20,10 +20,18 @@ FORMER = "RA" + "MP"
 # The reference implementation's owner and name, as the scanner's SLUG, and its URL on GitHub.
 SLUG = "FORA-" + "Protocol/reference-implementation"
 SLUG_URL = f"https://github.com/{SLUG}"
-# The decisions' index, the prefix of a decision's number, and one index row that cites one.
+# The decisions' index, a decision file's path up to its number, and the prefix of a cited number.
 INDEX = "docs/architecture/README.md"
+DECISION = "docs/architecture/adr-"
 ADR = "AD" + "R-"
-SDK_ROW = f"| [the SDK]({SLUG_URL}/blob/v1.1.0/docs/architecture/adr-020-sdk.md) | SDK |"
+
+
+def index_row(number: str, ref: str) -> str:
+    """Return an index row that links decision `number` at `ref`."""
+    return f"| [{number}]({SLUG_URL}/blob/{ref}/{DECISION}{number}-x.md) | x |"
+
+
+SDK_ROW = index_row("020", "v1.1.0")
 
 # One line per form, with the kind the scanner reports it as.
 FORMS = [
@@ -114,6 +122,7 @@ CLEAN = [
     "x & ~" + "mask/2 and y ~" + "mask/2",
     f"another repository: https://github.com/{SLUG}-examples/blob/main/x",
     f"another owner: https://github.com/x{SLUG}/blob/main/x",
+    f"another suffix: https://github.com/{SLUG}.x/blob/main/x",
 ]
 
 
@@ -209,10 +218,9 @@ class PrivateReferencesTest(ScannerTestCase):
         )
 
     def test_a_decision_a_reader_cannot_open_is_found(self) -> None:
-        ref = f"{SLUG_URL}/blob/"
-        self.repo.write("docs/architecture/adr-001-gates.md", "# the gates\n")
-        unpinned = f"| [the binding]({ref}main/docs/architecture/adr-013-binding.md) | PoP |"
-        candidate = f"| [the release]({ref}v1.1.0-rc1/docs/architecture/adr-777-x.md) | x |"
+        self.repo.write(f"{DECISION}001-gates.md", "# the gates\n")
+        unpinned = index_row("013", "main")
+        candidate = index_row("777", "v1.1.0-rc1")
         self.repo.write(INDEX, f"{SDK_ROW}\n{unpinned}\n{candidate}\n")
         cited = [
             f"{ADR}001 here",
@@ -234,7 +242,7 @@ class PrivateReferencesTest(ScannerTestCase):
         )
 
     def test_only_a_github_file_link_at_a_release_makes_a_decision_citable(self) -> None:
-        path = "docs/architecture/adr-0"
+        path = f"{DECISION}0"
         rows = [
             # A link that ends a sentence, or comes before a colon, still counts.
             ("20", f"See {SLUG_URL}/blob/v1.1.0/{path}20-sdk.md."),
@@ -280,6 +288,11 @@ class PrivateReferencesTest(ScannerTestCase):
             f"[a]({SLUG_URL}/tree/v1.1.0),[b]({SLUG_URL}/blob/main/x)",
             f"SDK v1.1.0 is at {SLUG_URL}/blob/main/x",
             f"see {SLUG_URL}/tree/main#v1.1.0",
+            # A path read as a browser reads it, and the shorthand a package manager reads.
+            f"see {SLUG_URL}/blob/v1.1.0/../main/x.go",
+            f"see {SLUG_URL}/blob/v1.1.0/%2e%2e/main/x.go",
+            f"github:{SLUG}#main",
+            f"pip install git+{SLUG_URL}.git@main",
         ]
         pinned = [
             f"see [the runbook]({SLUG_URL}/blob/v1.1.0/RUNBOOK.md#3-troubleshooting)",
@@ -289,6 +302,7 @@ class PrivateReferencesTest(ScannerTestCase):
             f"see {SLUG_URL}/raw/v1.1.0/README.md",
             f"git clone --branch v1.1.0 {SLUG_URL} and git clone -b v1.1.0 {SLUG_URL}",
             f'coordinate: "{SLUG}@v1.1.0",',
+            f"pip install git+{SLUG_URL}.git@v1.1.0",
             f"the [`{SLUG}`]({SLUG_URL}/tree/v1.1.0) repository, and {SLUG} in prose",
         ]
         self.repo.write("docs/links.md", "".join(f"{line}\n" for line in unpinned + pinned))
@@ -304,8 +318,7 @@ class PrivateReferencesTest(ScannerTestCase):
 
     def test_an_index_that_links_two_releases_is_a_finding(self) -> None:
         index = "".join(
-            f"| [{n}]({SLUG_URL}/blob/{tag}/docs/architecture/adr-0{n}-x.md) | x |\n"
-            for n, tag in (("13", "v1.1.0"), ("20", "v1.2.0"))
+            f"{index_row(n, tag)}\n" for n, tag in (("013", "v1.1.0"), ("020", "v1.2.0"))
         )
         self.repo.write(INDEX, index)
         self.assertIn(

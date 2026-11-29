@@ -4,14 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from formats import parse_lines
+from formats import field, parse_lines
 from ratchet_harness import RepoTestCase
 from scope import lines
-
-
-def dash(number: int | None) -> str:
-    """Return a row field as the scanner printed it: the number, or `-` for none."""
-    return "-" if number is None else str(number)
 
 
 class ScannerTestCase(RepoTestCase):
@@ -38,7 +33,7 @@ class ScannerTestCase(RepoTestCase):
         proc = self.repo.script(self.scanner)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return [
-            (r.path, dash(r.line), r.rule, dash(r.size), r.message)
+            (r.path, field(r.line), r.rule, field(r.size), r.message)
             for r in parse_lines(proc.stdout)
         ]
 

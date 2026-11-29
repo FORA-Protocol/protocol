@@ -1,12 +1,14 @@
 """Tests for section 5 of scripts/check-doc-conformance.sh, and for the history-file
 filter it shares with section 1, run through its command line.
 
-Section 5 refuses the hosts of the real companies the example cast replaced, in any
-tracked file. Each test copies the script into a throwaway git repository, then
+Section 5 refuses the hosts and identifiers of the real companies the example cast
+replaced, in any tracked file; section 1 refuses removed identifiers in the
+documentation. Each test copies the script into a throwaway git repository, then
 copies each file the script reports as required and missing there, so the script
-exits 0 until a test plants a host. It writes and stages files, runs the script
-and reads the exit code and the hosts it reports. Every host is assembled from
-parts, so this file holds none of its own: the section reads it too.
+exits 0 until a test plants a refused line. It writes and stages files, runs the
+script and reads the exit code and the file:line of each line one section
+reports. Every refused sample is assembled from parts, so this file holds none of
+its own: the sections read it too.
 
 Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 """
@@ -23,13 +25,17 @@ SCRIPT = "scripts/check-doc-conformance.sh"
 MISSING = re.compile(
     r"^::error::check-doc-conformance: required file missing .*: (\S+)$", re.MULTILINE
 )
-REPORT = re.compile(r"^::error::a real company the example cast replaced is back: ", re.MULTILINE)
+# The header each section prints above the lines it refuses.
+REPLACED = re.compile(r"^::error::a real company the example cast replaced is back: ", re.MULTILINE)
+REMOVED = re.compile(r"^::error::removed/renamed identifier still present: ", re.MULTILINE)
 ACME = "research.acme" + ".com"
 AP = "ap" + ".org"
 NYT = "nytimes" + ".com"
 PRODUCT = "clau" + "de.ai"
 # A scanner maker's registered DICOM UID root, which the imaging examples once used.
 UID_ROOT = "1.2.840." + "113619"
+# That scanner maker's name.
+MAKER = "GE Medical" + " Systems"
 # An identifier section 1 refuses in the documentation.
 RETIRED = "max_display" + "_words"
 
@@ -42,11 +48,11 @@ class ReplacedHostsTest(RepoTestCase):
         self.assertTrue(required, "the script reports no required file")
         self.repo.copy_files(*required, stage=True)
 
-    def reported(self) -> tuple[int, list[str]]:
-        """Run the docs check; return its exit code and the file:line of each host line."""
+    def reported(self, header: re.Pattern[str] = REPLACED) -> tuple[int, list[str]]:
+        """Run the docs check; return its exit code and each file:line listed under `header`."""
         proc = self.repo.run_command(["bash", SCRIPT])
         rows = []
-        for block in REPORT.split(proc.stdout)[1:]:
+        for block in header.split(proc.stdout)[1:]:
             rows += [
                 ":".join(line.split(":", 2)[:2])
                 for line in block.splitlines()[1:]
@@ -59,11 +65,18 @@ class ReplacedHostsTest(RepoTestCase):
         self.repo.write("website/src/pages/a.astro", f"{AP}/news at the start\n")
         self.repo.write("docs/c.md", f"the agent ran on {PRODUCT}\n")
         self.repo.write("docs/d.md", f"study {UID_ROOT}.2.55\n")
+        self.repo.write("docs/g.md", f"manufacturer: {MAKER.upper()}\n")
         self.assertEqual(
             self.reported(),
             (
                 1,
-                ["docs/c.md:1", "docs/d.md:1", "sdk/go/x_test.go:1", "website/src/pages/a.astro:1"],
+                [
+                    "docs/c.md:1",
+                    "docs/d.md:1",
+                    "docs/g.md:1",
+                    "sdk/go/x_test.go:1",
+                    "website/src/pages/a.astro:1",
+                ],
             ),
         )
 
@@ -76,9 +89,9 @@ class ReplacedHostsTest(RepoTestCase):
         self,
     ) -> None:
         self.repo.write("docs/design-history.md", f"{RETIRED} was retired\n")
-        self.assertEqual(self.reported()[0], 0)
+        self.assertEqual(self.reported(REMOVED), (0, []))
         self.repo.write("docs/f.md", f"see docs/design-history.md; {RETIRED} is back\n")
-        self.assertEqual(self.reported()[0], 1)
+        self.assertEqual(self.reported(REMOVED), (1, ["docs/f.md:1"]))
 
     def test_the_check_passes_without_a_listed_host_and_a_near_miss_is_not_one(self) -> None:
         self.assertEqual(self.reported(), (0, []))

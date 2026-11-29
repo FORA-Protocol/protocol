@@ -205,15 +205,16 @@ def parse_lines(out: str) -> list[Reported]:
     return findings
 
 
+def field(number: int | None) -> str:
+    """Return a line or size field of the `lines` format: the number, or `-` for none."""
+    return "-" if number is None else str(number)
+
+
 def row(
     path: str, rule: str, message: str, size: int | None = None, *, line: int | None = None
 ) -> str:
-    """Return one row of ratchet.py's `lines` format, described above.
-
-    With no `line`, the finding is about the whole file.
-    """
-    at = "-" if line is None else line
-    return f"{path}\t{at}\t{rule}\t{'-' if size is None else size}\t{message}"
+    """Return one row of ratchet.py's `lines` format; with no `line`, it is about the file."""
+    return f"{path}\t{field(line)}\t{rule}\t{field(size)}\t{message}"
 
 
 # golangci-lint's formatters. `golangci-lint run` reports their findings next to
