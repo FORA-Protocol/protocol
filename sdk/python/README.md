@@ -376,7 +376,9 @@ closed if **any** resolved address of a host is reserved.
 
 **TLS trust: one parameter for every leg.** Every client the SDK builds trusts httpx's
 default roots, certifi's bundle, unless it is given `verify=`, an `ssl.SSLContext` whose
-roots replace them. The guarded factories (`guarded_client`, `guarded_async_client`,
+roots replace them. It cannot turn verification off: a value that is not an
+`ssl.SSLContext`, `False` included, raises `TypeError`, and a context that is not
+`CERT_REQUIRED` with `check_hostname` on raises `ValueError`. The guarded factories (`guarded_client`, `guarded_async_client`,
 `ssrf_guard`, `async_ssrf_guard`), the four document readers, `WellKnownKeyResolver`,
 `WellKnownEndpointResolver`, `WellKnownRequirementsReader` and
 `create_wba_offer_directory_fetch` take it. `WBAKeyResolver` takes no `verify`; pass it

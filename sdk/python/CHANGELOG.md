@@ -25,7 +25,10 @@ below. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the r
   `create_wba_offer_directory_fetch`, and the `Client`, `BrokerClient`, `CatalogClient` and
   `AdminClient` of `fora_sdk.client` and `fora_sdk.sync`, which apply it to their home leg,
   their guarded leg and their default registration-requirements reader. `WBAKeyResolver`
-  takes `http=guarded_client(verify=...)`.
+  takes `http=guarded_client(verify=...)`. `verify=` replaces the roots and never turns
+  verification off: a value that is not an `ssl.SSLContext`, `False` included, raises
+  `TypeError`, and a context that is not `CERT_REQUIRED` with `check_hostname` on raises
+  `ValueError`.
 
 ### Changed
 
