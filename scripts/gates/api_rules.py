@@ -17,7 +17,7 @@ sdk/python/pyproject.toml and sdk/ts/package.json.
 
 Within a major version an incompatible change fails, with one exception: a new value,
 with the same major and not empty, of a protocol or manifest version constant
-(VERSION_CONSTANTS). kept() is the one place that exception is decided.
+(SDKS). kept() is the one place that exception is decided.
 
 The module needs only the Python standard library.
 """
@@ -25,9 +25,8 @@ The module needs only the Python standard library.
 from __future__ import annotations
 
 import importlib.util
-import json
 import sys
-import tomllib
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from scope import REPO_ROOT, run
@@ -36,37 +35,43 @@ if TYPE_CHECKING:
     from types import ModuleType
 
     from formats import Reported
+    from version import Spellings
 
 FETCH_TAGS = "git fetch --tags REMOTE (the remote of the FORA-Protocol/protocol repository)"
 
-# Where each SDK's release version is written.
-MANIFESTS = {
-    "go": "package.json",
-    "python": "sdk/python/pyproject.toml",
-    "ts": "sdk/ts/package.json",
-}
 
-# The protocol and manifest version constants, by SDK, spelled as each gate prints
-# them (a Go package by its directory in the module): in Go
-# sdk/go/helpers/constants.go, which re-exports the constants of the generated
-# gen/go/fora/v1, a package the Go gate does not compare; in TypeScript
-# sdk/ts/src/wire.ts.
+@dataclass(frozen=True)
+class Sdk:
+    """What the API gates know of one SDK: the manifest its release version is written
+    in, and its protocol and manifest version constants, each spelled as its gate
+    prints it."""
+
+    manifest: str
+    version_constants: frozenset[str] = field(default_factory=frozenset)
+
+
+# The SDKs. In Go the version constants are in sdk/go/helpers/constants.go, which
+# re-exports those of the generated gen/go/fora/v1, a package the Go gate does not
+# compare; a Go package is named by its directory in the module. In TypeScript they
+# are in sdk/ts/src/wire.ts.
 # ProtocolVersion is the version of the protocol the SDK speaks, stamped on every
 # message's `ver`, and WellKnownManifestVersion is the version of the
 # /.well-known/fora.json layout, whose MAJOR a manifest reader gates on (fora.proto,
 # "Protocol version"). A minor release of the protocol moves either one within its
 # major, and a party reads the value rather than depending on an old one. Any other
 # change to one of them (a removal, a retype, a new major, an empty value) and any
-# change to another constant still fails. Python needs no entry: the pinned griffe
+# change to another constant still fails. Python lists none: the pinned griffe
 # compares no attribute values.
-VERSION_CONSTANTS = {
-    "go": frozenset(
-        {
-            "sdk/go/helpers.ProtocolVersion",
-            "sdk/go/helpers.WellKnownManifestVersion",
-        }
+SDKS = {
+    "go": Sdk(
+        "package.json",
+        frozenset({"sdk/go/helpers.ProtocolVersion", "sdk/go/helpers.WellKnownManifestVersion"}),
     ),
-    "ts": frozenset({"./wire.ProtocolVersion", "./wire.WellKnownManifestVersion"}),
+    "python": Sdk("sdk/python/pyproject.toml"),
+    "ts": Sdk(
+        "sdk/ts/package.json",
+        frozenset({"./wire.ProtocolVersion", "./wire.WellKnownManifestVersion"}),
+    ),
 }
 
 
@@ -85,13 +90,19 @@ def _release_version() -> ModuleType:
     return module
 
 
+def parse_version(version: str) -> Spellings:
+    """Return a release version, spelled as a tag, npm or PEP 440 spell it, as
+    scripts/release/version.py reads it; raise ValueError for any other text."""
+    spellings: Spellings = _release_version().parse(version)
+    return spellings
+
+
 def last_release() -> str:
     """Return the newest final release tag merged into HEAD and not on HEAD, or raise."""
     proc = run(["git", "tag", "--merged", "HEAD", "--no-contains", "HEAD", "--sort=-v:refname"])
-    parse = _release_version().parse
     for tag in proc.stdout.split():
         try:
-            spellings = parse(tag)
+            spellings = parse_version(tag)
         except ValueError:
             continue
         if tag.startswith("v") and not spellings.prerelease:
@@ -103,23 +114,21 @@ def last_release() -> str:
 
 
 def major(version: str) -> int:
-    """Return the major of a version spelled as a tag, npm or PEP 440 spell it."""
-    head = version.removeprefix("v").split(".", 1)[0]
-    if not head.isdigit():
-        raise ReleaseError(f"{version} is not a release version")
-    return int(head)
+    """Return the major of a release version, spelled as a tag, npm or PEP 440 spell it."""
+    try:
+        return parse_version(version).major
+    except ValueError as exc:
+        raise ReleaseError(str(exc)) from exc
 
 
 def manifest_version(sdk: str) -> str:
     """Return the release version in the SDK's manifest in the tree."""
-    path = REPO_ROOT / MANIFESTS[sdk]
+    manifest = SDKS[sdk].manifest
     try:
-        text = path.read_text(encoding="utf-8")
-        if path.suffix == ".toml":
-            return str(tomllib.loads(text)["project"]["version"])
-        return str(json.loads(text)["version"])
+        version: str = _release_version().manifest_version(REPO_ROOT / manifest)
     except (OSError, KeyError, ValueError) as exc:
-        raise ReleaseError(f"cannot read the release version in {MANIFESTS[sdk]}: {exc}") from exc
+        raise ReleaseError(f"cannot read the release version in {manifest}: {exc}") from exc
+    return version
 
 
 def major_release(sdk: str, last: str) -> bool:
@@ -128,18 +137,25 @@ def major_release(sdk: str, last: str) -> bool:
     if major(version) <= major(last):
         return False
     sys.stderr.write(
-        f"api: {MANIFESTS[sdk]} is at {version}, a major release after {last}, "
+        f"api: {SDKS[sdk].manifest} is at {version}, a major release after {last}, "
         "so its API is not compared\n"
     )
     return True
 
 
+def protocol_major(version: str) -> str | None:
+    """Return the major of a protocol or manifest version (MAJOR.MINOR), or None if it
+    has none."""
+    head = version.partition(".")[0]
+    return head if head.isdigit() else None
+
+
 def kept(sdk: str, finding: Reported) -> bool:
     """Return whether an API gate keeps `finding`: all but a version constant's new value."""
-    if finding.symbol not in VERSION_CONSTANTS.get(sdk, frozenset()) or finding.values is None:
+    if finding.symbol not in SDKS[sdk].version_constants or finding.values is None:
         return True
     old, new = finding.values
-    if old and new and old.split(".", 1)[0] == new.split(".", 1)[0]:
+    if protocol_major(old) is not None and protocol_major(old) == protocol_major(new):
         sys.stderr.write(
             f"api: {finding.symbol} is a version constant, so a new value within its major "
             "is allowed\n"

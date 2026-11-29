@@ -18,9 +18,12 @@ pointing at the newest final release; a final release is published as `latest`.
     scripts/release/version.py v1.3.0-beta.1 prerelease  # true
 """
 
+import json
 import re
 import sys
+import tomllib
 from collections.abc import Callable
+from pathlib import Path
 from typing import NamedTuple
 
 _TAG = re.compile(
@@ -39,6 +42,11 @@ class Spellings(NamedTuple):
     def dist_tag(self) -> str:
         return "next" if self.prerelease else "latest"
 
+    @property
+    def major(self) -> int:
+        """The version's major: the number before its first dot."""
+        return int(self.npm.partition(".")[0])
+
 
 def parse(tag: str) -> Spellings:
     m = _TAG.fullmatch(tag)
@@ -50,6 +58,15 @@ def parse(tag: str) -> Spellings:
     if kind is None:
         return Spellings(npm=core, python=core, prerelease=False)
     return Spellings(npm=f"{core}-{kind}.{n}", python=f"{core}{_PEP440[kind]}{n}", prerelease=True)
+
+
+def manifest_version(path: Path) -> str:
+    """Return the release version a manifest holds: `project.version` of a
+    pyproject.toml, `version` of a package.json."""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".toml":
+        return str(tomllib.loads(text)["project"]["version"])
+    return str(json.loads(text)["version"])
 
 
 _FIELDS: dict[str, Callable[[Spellings], str]] = {
