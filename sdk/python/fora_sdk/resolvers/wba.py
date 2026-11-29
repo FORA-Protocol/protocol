@@ -112,7 +112,10 @@ class WBAKeyResolver:
     names. It is fetched with no redirect, must be served as
     ``application/http-message-signatures-directory+json``, and only the keys that
     signed its response are ever handed out: a listed key with no valid response
-    signature resolves as unknown."""
+    signature resolves as unknown.
+
+    It takes no ``verify``. For TLS roots other than certifi's, pass
+    ``http=guarded_client(verify=context)``: the SDK's own guarded client, with those roots."""
 
     def __init__(
         self,
@@ -125,14 +128,11 @@ class WBAKeyResolver:
         require_revocation: bool = False,
         on_poll_armed: Hook | None = None,
         on_poll_cycle: Hook | None = None,
-        # Safe by default: an SSRF-guarded httpx.Client. The directory host is
-        # derived from the caller-supplied Signature-Agent and fetched BEFORE the
-        # ed25519 check, so an unguarded default would be a pre-auth SSRF lever.
-        # ``guarded_client()`` resolves + pins to a checked IP (closing the
-        # DNS-rebinding window) and refuses reserved / non-public targets. A
-        # deployment that must reach a private directory (tests, on-prem) injects
-        # its own httpx.Client here — the escape hatch, mirroring the Go client
-        # injection.
+        # Safe by default: ``guarded_client()``. The directory host comes from the caller's
+        # Signature-Agent and is fetched BEFORE the ed25519 check, so an unguarded default
+        # would be a pre-auth SSRF lever; the guarded client pins each dial to a checked IP
+        # and refuses reserved / non-public targets. A deployment that must reach a private
+        # directory injects its own httpx.Client here, mirroring the Go client injection.
         http: httpx.Client | None = None,
     ) -> None:
         self._ttl = ttl if ttl > timedelta(0) else _DEFAULT_TTL

@@ -21,12 +21,9 @@ any candidate that is a reserved / non-public address (see
 :mod:`fora_sdk.resolvers._ssrf`), and connects PINNED to a checked IP — closing
 the DNS-rebinding window (the peer that is validated is the peer that is dialed,
 with no second lookup a rebinding DNS could steer). TLS ``server_hostname`` stays
-the original name, so cert/SNI validation is unaffected. A redirect into a
-non-http(s) scheme has no httpx transport and is refused
-(``httpx.UnsupportedProtocol``); an http(s) redirect re-pins through the same
-guarded backend. A deployment that must reach a private directory (tests, on-prem)
-injects its own ``httpx.Client`` via the ``http`` seam — the escape hatch,
-mirroring the Go client injection. As in the Go oracle, every request-derived host
+the original name, so cert/SNI validation is unaffected. A redirect into a non-http(s) scheme
+has no httpx transport and is refused (``httpx.UnsupportedProtocol``); an http(s) redirect
+re-pins through the same guarded backend. As in the Go oracle, every request-derived host
 defaults to :func:`guarded_client`; only the well-known key resolver, whose JWKS URL the
 operator fixes, defaults to the plain :func:`default_client`.
 """
@@ -44,6 +41,7 @@ import httpcore
 import httpx
 
 from fora_sdk.resolvers import _ssrf
+from fora_sdk.resolvers._trust import plain_client, tls_async_transport, tls_transport
 from fora_sdk.resolvers.errors import (
     DirectoryUnavailableError,
     DocumentNotFoundError,
@@ -51,6 +49,7 @@ from fora_sdk.resolvers.errors import (
 )
 
 if TYPE_CHECKING:
+    import ssl
     from collections.abc import Iterable
 
 _MAX_DOC_BYTES = 1 << 20  # 1 MiB — well-known documents are small
@@ -167,7 +166,7 @@ def _install_guarded_backend(
         )
 
 
-def ssrf_guard() -> httpx.HTTPTransport:
+def ssrf_guard(*, verify: ssl.SSLContext | None = None) -> httpx.HTTPTransport:
     """An SSRF-guarded httpx transport, injectable into any ``httpx.Client``.
 
     DX::
@@ -177,12 +176,10 @@ def ssrf_guard() -> httpx.HTTPTransport:
     The guard runs at the connection (dial) seam — where the DNS-rebinding window
     is actually closed — so httpx keeps owning status/redirects/1xx. A blocked
     target raises :class:`~fora_sdk.resolvers._ssrf.SsrfError` (an ``OSError``).
+    ``verify`` replaces the TLS roots, which are certifi's by default.
     """
-    transport = httpx.HTTPTransport()
-    # httpx.HTTPTransport builds an httpcore ConnectionPool with all the right ssl
-    # context/limits; we only swap its network backend so every connection dials
-    # through the SSRF check. Set before first use so all connections pick it up.
-    # Fail-closed if the private seam moved — never return an unguarded transport.
+    transport = tls_transport(verify)
+    # Swap only the network backend, before first use; fail closed if the seam moved.
     _install_guarded_backend(transport, _GuardedBackend())
     return transport
 
@@ -214,19 +211,19 @@ class _SchemeGuardTransport(httpx.BaseTransport):
         self._inner.close()
 
 
-def guarded_client(**httpx_kwargs: Any) -> httpx.Client:
+def guarded_client(*, verify: ssl.SSLContext | None = None, **httpx_kwargs: Any) -> httpx.Client:
     """The ONE public sync guarded-client factory — every consumer's sync client
     for any third-party-influenceable fetch. Two orthogonal env flags drive it:
     SKIP_SSRF toggles the dial-time address guard (default: on), ALLOW_INSECURE
     toggles the scheme guard (default: https-only). The guarded path dials through
     a no-proxy transport (``trust_env=False``), so a set HTTP(S)_PROXY cannot
-    tunnel a private target past the dial guard. Extra kwargs pass to
-    ``httpx.Client``."""
+    tunnel a private target past the dial guard. ``verify`` is as for
+    :func:`ssrf_guard`. Extra kwargs pass to ``httpx.Client``."""
     httpx_kwargs.setdefault("follow_redirects", True)
     httpx_kwargs.setdefault("max_redirects", _ssrf.MAX_REDIRECTS)  # shared deny-by-default cap
     httpx_kwargs.setdefault("timeout", _TIMEOUT_S)
     httpx_kwargs.setdefault("trust_env", False)  # no env proxy tunnels past the dial guard
-    inner = httpx.HTTPTransport() if _skip_ssrf() else ssrf_guard()
+    inner = tls_transport(verify) if _skip_ssrf() else ssrf_guard(verify=verify)
     return httpx.Client(
         transport=_SchemeGuardTransport(inner, allow_http=_allow_insecure()), **httpx_kwargs
     )
@@ -278,15 +275,16 @@ class _AsyncGuardedBackend(httpcore.AnyIOBackend):
         return await super().connect_tcp(pinned, port, timeout, local_address, socket_options)
 
 
-def async_ssrf_guard() -> httpx.AsyncHTTPTransport:
+def async_ssrf_guard(*, verify: ssl.SSLContext | None = None) -> httpx.AsyncHTTPTransport:
     """An SSRF-guarded async httpx transport, injectable into any ``httpx.AsyncClient``.
 
     The async twin of :func:`ssrf_guard`: the guard runs at the connection (dial)
     seam — where the DNS-rebinding window is actually closed — so httpx keeps
     owning status/redirects/1xx. A blocked target raises
-    :class:`~fora_sdk.resolvers._ssrf.SsrfError` (an ``OSError``).
+    :class:`~fora_sdk.resolvers._ssrf.SsrfError` (an ``OSError``). ``verify`` is as
+    for :func:`ssrf_guard`.
     """
-    transport = httpx.AsyncHTTPTransport()
+    transport = tls_async_transport(verify)
     # Fail-closed if the private seam moved — never return an unguarded transport.
     _install_guarded_backend(transport, _AsyncGuardedBackend())
     return transport
@@ -308,27 +306,29 @@ class _AsyncSchemeGuardTransport(httpx.AsyncBaseTransport):
         await self._inner.aclose()
 
 
-def guarded_async_client(**httpx_kwargs: Any) -> httpx.AsyncClient:
+def guarded_async_client(
+    *, verify: ssl.SSLContext | None = None, **httpx_kwargs: Any
+) -> httpx.AsyncClient:
     """The ONE public async guarded-client factory — the async twin of
     :func:`guarded_client` for third-party-influenceable fetches (a broker-relayed
     exchange domain, a signed-URL content origin). The same two orthogonal env
     flags drive it: SKIP_SSRF toggles the dial-time address guard (default: on),
     ALLOW_INSECURE toggles the scheme guard (default: https-only). The guarded path
-    dials through a no-proxy transport (``trust_env=False``). Extra keyword
-    arguments pass through to ``httpx.AsyncClient``."""
+    dials through a no-proxy transport (``trust_env=False``); ``verify`` is as for
+    :func:`guarded_client`. Extra keyword arguments pass through to ``httpx.AsyncClient``."""
     httpx_kwargs.setdefault("follow_redirects", True)
     httpx_kwargs.setdefault("max_redirects", _ssrf.MAX_REDIRECTS)  # shared deny-by-default cap
     httpx_kwargs.setdefault("timeout", _TIMEOUT_S)
     httpx_kwargs.setdefault("trust_env", False)  # no env proxy tunnels past the dial guard
-    inner = httpx.AsyncHTTPTransport() if _skip_ssrf() else async_ssrf_guard()
+    inner = tls_async_transport(verify) if _skip_ssrf() else async_ssrf_guard(verify=verify)
     return httpx.AsyncClient(
         transport=_AsyncSchemeGuardTransport(inner, allow_http=_allow_insecure()), **httpx_kwargs
     )
 
 
-def default_client() -> httpx.Client:
+def default_client(*, verify: ssl.SSLContext | None = None) -> httpx.Client:
     """The default for a resolver whose URL is FIXED and operator-chosen: a plain
-    (UNGUARDED) client.
+    (UNGUARDED) client. ``verify`` is as for :func:`ssrf_guard`.
 
     Which default a resolver takes follows its URL's PROVENANCE, and that is the whole
     rule — the Go oracle states it in the options struct these ports mirror. A fixed
@@ -341,8 +341,8 @@ def default_client() -> httpx.Client:
     Do not reach for this client for a new resolver without first asking where its URL
     comes from.
     """
-    return httpx.Client(
-        follow_redirects=True, max_redirects=_ssrf.MAX_REDIRECTS, timeout=_TIMEOUT_S
+    return plain_client(
+        verify, follow_redirects=True, max_redirects=_ssrf.MAX_REDIRECTS, timeout=_TIMEOUT_S
     )
 
 

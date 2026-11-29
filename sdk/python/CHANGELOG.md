@@ -15,3 +15,22 @@ is not compared; list what it breaks under a `### Breaking` heading in its secti
 below. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rule.
 
 ## Unreleased
+
+### Added
+
+- `verify=`, an `ssl.SSLContext` whose roots replace certifi's, on every client the SDK
+  builds: `guarded_client`, `guarded_async_client`, `ssrf_guard`, `async_ssrf_guard`,
+  `read_manifest`, `read_wba_directory`, `read_revocation_list`, `read_license_document`,
+  `WellKnownKeyResolver`, `WellKnownEndpointResolver`, `WellKnownRequirementsReader`,
+  `create_wba_offer_directory_fetch`, and the `Client`, `BrokerClient`, `CatalogClient` and
+  `AdminClient` of `fora_sdk.client` and `fora_sdk.sync`, which apply it to their home leg,
+  their guarded leg and their default registration-requirements reader. `WBAKeyResolver`
+  takes `http=guarded_client(verify=...)`.
+
+### Changed
+
+- No client or transport the SDK builds reads `SSL_CERT_FILE`, `SSL_CERT_DIR` or a proxy
+  variable any more. Before, every guarded transport, and so every guarded client, took
+  its roots from `SSL_CERT_FILE` or `SSL_CERT_DIR` when one was set, and the well-known key
+  resolver's default client also used the proxy variables. A deployment that set
+  `SSL_CERT_FILE` passes `verify=` instead.

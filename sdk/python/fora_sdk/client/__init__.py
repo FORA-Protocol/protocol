@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 import httpx
 
 from fora_sdk.resolvers import _ssrf, guarded_async_client, guarded_client
+from fora_sdk.resolvers._trust import plain_async_client
 from fora_sdk.strict import StrictViolationError, check_strict
 from fora_sdk.window import clock_window
 
@@ -67,6 +68,7 @@ from .errors import NOT_CANONICAL_WIRE_NAMING, CallError, CallErrorKind
 from .route import EndpointResolver, RegistrationRequirementsReader
 
 if TYPE_CHECKING:
+    import ssl
     from collections.abc import Sequence
 
     from wire.models import (
@@ -126,27 +128,31 @@ class _Face:
     that back disarmed the guard on the leg that needed it.
 
     A client the SDK built is closed with it; one a caller injected is theirs to close.
+    ``verify`` replaces the TLS roots (certifi's by default) of every client this one
+    builds: the home leg, the guarded leg (the offer-derived calls and the delivery fetch)
+    and the default requirements reader. None of them reads an environment variable.
     """
 
     def __init__(
         self,
         config: ClientConfig,
-        http: httpx.AsyncClient | None,
-        guarded: httpx.AsyncClient | None = None,
+        *,
+        http: httpx.AsyncClient | None = None,
+        verify: ssl.SSLContext | None = None,
     ) -> None:
         self._owns = http is None
         self._http = (
-            http if http is not None else httpx.AsyncClient(follow_redirects=False, trust_env=False)
+            http if http is not None else plain_async_client(verify, follow_redirects=False)
         )
         # An injected client carries BOTH legs: a caller that replaced the transport
         # replaced it, and quietly routing half the calls somewhere else would make the
         # injection a lie.
         self._guarded = (
-            guarded
-            if guarded is not None
-            else (self._http if not self._owns else guarded_async_client(follow_redirects=False))
+            self._http
+            if not self._owns
+            else guarded_async_client(verify=verify, follow_redirects=False)
         )
-        self._config, self._owned = _with_defaults(config)
+        self._config, self._owned = _with_defaults(config, verify)
         #: The requirements reader's transport when this client built it; kept by name
         #: because a test proves it is closed with the client.
         self._requirements_http = self._owned.requirements
@@ -226,9 +232,6 @@ class Client(_Face):
     ISSUED the offer, resolved per call from that Exchange's own manifest, over a
     separately guarded transport.
     """
-
-    def __init__(self, config: ClientConfig, *, http: httpx.AsyncClient | None = None) -> None:
-        super().__init__(config, http)
 
     async def discover(self, query: RequestMessage) -> DiscoveryResult:
         """Issue DiscoverResources and return one group per requested URI, each carrying
@@ -391,9 +394,6 @@ class BrokerClient(_Face):
     directory ``requester.domain`` is.
     """
 
-    def __init__(self, config: ClientConfig, *, http: httpx.AsyncClient | None = None) -> None:
-        super().__init__(config, http)
-
     async def resolve(self, request: RequestMessage) -> DiscoveryResult:
         """Run discovery through the Broker, which fans out to the Exchanges it knows."""
         plan = _verbs.plan_resolve(self._config, request)
@@ -439,9 +439,6 @@ class CatalogClient(_Face):
     endpoint resolver, the proof window — are inert here rather than errors.
     """
 
-    def __init__(self, config: ClientConfig, *, http: httpx.AsyncClient | None = None) -> None:
-        super().__init__(config, http)
-
     async def push_resources(self, request: RequestMessage) -> PushResourcesResponse:
         """Push or update catalog entries."""
         plan = await asyncio.to_thread(_verbs.plan_push_resources, self._config, request)
@@ -477,9 +474,6 @@ class AdminClient(_Face):
     is configured; the admin plane does not require it. Each verb accepts a generated
     model, a dict or a :class:`RawBody`.
     """
-
-    def __init__(self, config: ClientConfig, *, http: httpx.AsyncClient | None = None) -> None:
-        super().__init__(config, http)
 
     async def set_tenant_fee_rate(self, request: RequestMessage) -> SetTenantFeeRateResponse:
         """Replace a tenant's fee rate (AdminService.SetTenantFeeRate)."""

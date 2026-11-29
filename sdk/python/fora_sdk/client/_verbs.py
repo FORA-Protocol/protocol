@@ -87,6 +87,7 @@ from .route import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from ssl import SSLContext
 
     import httpx
 
@@ -200,14 +201,13 @@ class _Owned:
             self.requirements.close()
 
 
-def _with_defaults(config: ClientConfig) -> tuple[ClientConfig, _Owned]:
-    """Fill in the default requirements reader ONCE, and report the transport that came
-    with it.
+def _with_defaults(config: ClientConfig, verify: SSLContext | None) -> tuple[ClientConfig, _Owned]:
+    """Fill in the default requirements reader ONCE, on a guarded client trusting the
+    client's ``verify``, and report the transport that came with it.
 
-    Both client facades call this from their constructor, which is the tier Go resolves
-    the same defaults at. Per CALL it would build an SSRF-guarded httpx client for every
-    registration and close none of them; per CLIENT it is one pooled transport, with an
-    owner that can close it.
+    Both client facades call this from their constructor, the tier Go resolves the same
+    defaults at. Per CALL it would build an SSRF-guarded client for every registration and
+    close none of them; per CLIENT it is one pooled transport, with an owner to close it.
 
     The caller's config is never mutated — a caller may hold it, reuse it across
     clients, or read it back — so the filled-in default rides on a copy. The second
@@ -216,7 +216,7 @@ def _with_defaults(config: ClientConfig) -> tuple[ClientConfig, _Owned]:
     """
     requirements: httpx.Client | None = None
     if config.registration_requirements is None:
-        requirements = guarded_client()
+        requirements = guarded_client(verify=verify)
         config = replace(
             config, registration_requirements=WellKnownRequirementsReader(http=requirements)
         )
