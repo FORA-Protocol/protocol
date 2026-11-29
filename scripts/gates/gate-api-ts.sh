@@ -13,8 +13,8 @@
 # Extractor; the pinned API Extractor is checked by scripts/gates/node-tools.sh.
 # Until a release carries the reports, the newest commit that changed them on
 # main's first-parent history stands for the release, read from where HEAD left
-# --base-ref, so this gate also passes --base-ref to api_diff.py, and refuses
-# without one.
+# --base-ref, which ratchet.py passes on to api_diff.py (--base-ref-to-tool); without
+# one the comparison is refused.
 #
 # Usage:  scripts/gates/gate-api-ts.sh [--base-ref REF]          check the tree
 #         scripts/gates/gate-api-ts.sh record [--base-ref REF]   shrink the baseline
@@ -25,16 +25,9 @@
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-base=()
-args=("$@")
-for i in "${!args[@]}"; do
-  if [ "${args[$i]}" = --base-ref ]; then
-    base=(--base-ref "${args[$((i + 1))]:-}")
-  fi
-done
 exec scripts/gates/node-tools.sh ratchet "scripts/gates/${0##*/}" api-extractor scripts/gates/baselines/api-ts.json \
-  "$@" --tool-file scripts/gates/api-extractor.mjs --tool-file scripts/gates/api_diff.py \
+  "$@" --base-ref-to-tool --tool-file scripts/gates/api-extractor.mjs --tool-file scripts/gates/api_diff.py \
   --tool-file scripts/gates/api_rules.py --tool-file sdk/ts/tsconfig.json \
   --tool-file tsconfig.strict.json --tool-file sdk/ts/package.json#devDependencies.@types/node \
   --tool-file sdk/ts/package-lock.json#packages.node_modules/@types/node \
-  -- python3 scripts/gates/api_diff.py ts ${base[@]+"${base[@]}"}
+  -- python3 scripts/gates/api_diff.py ts

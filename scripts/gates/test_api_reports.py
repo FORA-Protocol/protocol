@@ -16,14 +16,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from api_diff import committed_reports, declared, extracted
+from api_diff import SDKS, committed_reports, declared, extracted
 from scope import REPO_ROOT
 
 
 class CommittedReportsTest(unittest.TestCase):
     def test_each_committed_report_declares_the_names_its_entry_point_exports(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            rows = extracted(Path(tmp))
+            rows = extracted(Path(tmp), SDKS["ts"].manifest)
         self.assertEqual({row["path"] for row in rows}, committed_reports())
         renamed = []
         for row in rows:

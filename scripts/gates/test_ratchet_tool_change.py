@@ -14,7 +14,6 @@ Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 
 from __future__ import annotations
 
-import shutil
 import unittest
 from typing import TYPE_CHECKING
 
@@ -32,7 +31,6 @@ from ratchet_harness import (
     ToolChangeCase,
     entry,
     names_tools,
-    replace_once,
     row,
 )
 
@@ -203,11 +201,7 @@ class ApiReaderChangeTest(RepoTestCase):
         self.repo.branch_off_main("introduce the gate")
 
     def edit(self, old: str, new: str) -> None:
-        """Replace `old` by `new` in the copy of api_formats.py, and drop its bytecode,
-        which an edit of the same size within the same second would leave current."""
-        text = (self.repo.root / API_FORMATS).read_text()
-        self.repo.write(API_FORMATS, replace_once(text, old, new))
-        shutil.rmtree(self.repo.root / "scripts/gates/__pycache__", ignore_errors=True)
+        self.repo.replace(API_FORMATS, old, new)
 
     def record_base(self) -> subprocess.CompletedProcess[str]:
         argv = ("--base-ref", "main", "--gate", GATE_SCRIPT)

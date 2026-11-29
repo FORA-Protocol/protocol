@@ -219,6 +219,13 @@ class GateRepo:
         self.commit(message)
         self.git("checkout", "-q", "-b", "topic")
 
+    def replace(self, path: str, old: str, new: str) -> None:
+        """Replace `old` by `new` in `path`, which must hold it once, and drop the gate
+        modules' bytecode, which an edit of the same size within the same second would
+        leave current."""
+        self.write(path, replace_once((self.root / path).read_text(), old, new))
+        shutil.rmtree(self.root / "scripts" / "gates" / "__pycache__", ignore_errors=True)
+
     def copy(self, *names: str) -> None:
         """Copy more of scripts/gates/ (by name) into the repository, keeping their mode."""
         for name in names:
@@ -477,4 +484,4 @@ class ToolChangeCase(RepoTestCase):
 
     def edit_formats(self, old: str, new: str) -> None:
         """Replace `old` by `new` in the copy of formats.py, which must hold it once."""
-        self.repo.write(FORMATS, replace_once((self.repo.root / FORMATS).read_text(), old, new))
+        self.repo.replace(FORMATS, old, new)

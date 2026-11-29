@@ -144,6 +144,8 @@ class TsGateTest(TsTestCase):
         self.assert_fails(self.proc, "v1.2.1 carries no API reports")
         self.ts_gate("--base-ref", "main")
         self.assert_reported(*PLANTED_TS)
+        self.ts_gate("--base-ref=main")
+        self.assert_reported(*PLANTED_TS)
 
     def test_a_merged_side_history_does_not_choose_the_reports_compared_with(self) -> None:
         self.repo.git("rm", "-q", "-r", "-f", "sdk/ts/api")
@@ -185,7 +187,7 @@ class TsGateTest(TsTestCase):
         (self.repo.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
         self.ts_gate()
         self.assert_fails(self.proc, "failed with exit code 3")
-        refused = "api_diff: git show v1.2.1:sdk/ts/api/hashurl.api.md exited 128"
+        refused = "api_diff: sdk/ts/api/hashurl.api.md at v1.2.1 cannot be read as an API report"
         self.assertIn(refused, self.proc.stderr)
 
     def test_a_declaration_api_extractor_renames_keeps_its_members(self) -> None:

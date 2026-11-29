@@ -129,7 +129,7 @@ API_FORMATS: dict[str, Format] = {
         parse_goapi,
         ran=frozenset({0}),
         found=frozenset({1}),
-        keep=lambda r: kept("go", r),
+        keep=kept,
         line_refs=False,
     ),
     # api_diff.py exits 1, griffe's own code, when griffe reports a breakage.
@@ -137,14 +137,14 @@ API_FORMATS: dict[str, Format] = {
         parse_griffe,
         ran=frozenset({0}),
         found=frozenset({1}),
-        keep=lambda r: kept("python", r),
+        keep=kept,
         line_refs=False,
     ),
     # api_diff.py exits 0 whatever API Extractor reports.
     "api-extractor": Format(
         parse_api_reports,
         ran=frozenset({0}),
-        keep=lambda r: kept("ts", r),
+        keep=kept,
         line_refs=False,
     ),
 }

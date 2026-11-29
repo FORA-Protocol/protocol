@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 
 from api_diff import GOAPI
 from ratchet_harness import GATES, RepoTestCase
+from scope import run
 from toolfiles import declared, words
 
 if TYPE_CHECKING:
@@ -30,8 +31,17 @@ if TYPE_CHECKING:
 
 ROOT = GATES.parent.parent
 TESTDATA_API = GATES / "testdata" / "api"
-# The npm package directories node-tools.sh checks, each with its lockfile.
-NPM_DIRS = ("sdk/ts", "gen/ts", "scripts/sdk-types", "website", "scripts/gates")
+
+
+def helper_lines(helper: str, command: str) -> list[str]:
+    """Return what this checkout's scripts/gates/`helper` prints for `command`."""
+    return run([str(GATES / helper), command]).stdout.split()
+
+
+# The npm package directories node-tools.sh checks, each with its lockfile, and the
+# environment the Python tools run from.
+NPM_DIRS = helper_lines("node-tools.sh", "dirs")
+(VENV,) = helper_lines("python-tools.sh", "venv")
 
 
 class ApiTestCase(RepoTestCase):
@@ -122,7 +132,7 @@ class LinkedToolsTestCase(ApiTestCase):
     """An ApiTestCase with this checkout's installed Python environment and npm packages
     linked in."""
 
-    LINKED = ("sdk/python/.venv", *(f"{d}/node_modules" for d in NPM_DIRS))
+    LINKED = (VENV, *(f"{d}/node_modules" for d in NPM_DIRS))
 
     def setUp(self) -> None:
         super().setUp()
@@ -153,7 +163,7 @@ class PythonTestCase(LinkedToolsTestCase):
         self.repo.baseline = self.repo.root / baseline
         if not self.repo.baseline.exists():
             self.repo.write_entries([])
-        path = {"PATH": f"{ROOT / 'sdk/python/.venv/bin'}:{os.environ['PATH']}"}
+        path = {"PATH": f"{ROOT / VENV / 'bin'}:{os.environ['PATH']}"}
         self.proc = self.repo.ratchet("check", fmt, tool=command, env=path)
         return self.proc
 

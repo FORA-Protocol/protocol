@@ -39,6 +39,8 @@ Usage:
   ratchet.py [check] --format FMT --baseline FILE [--base-ref REF --gate GATE] [TOOLS] -- CMD...
   ratchet.py record  --format FMT --baseline FILE [--base-ref REF --gate GATE] [TOOLS] -- CMD...
   TOOLS: --tool-file FILE[#PART], once for each file or part that decides what the tool reports.
+  --base-ref-to-tool appends `--base-ref REF` to CMD when --base-ref is given, for a tool
+  that compares with the same ref (the TypeScript API gate's).
 
 The command may also follow the options, and `check` is the default, so a gate
 script passes its own arguments through unchanged: `gate-x.sh record` records and
@@ -81,12 +83,12 @@ needs only the Python standard library.
 from __future__ import annotations
 
 import argparse
+import importlib
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
-from api_formats import API_FORMATS
 from baseline import (
     BaselineError,
     State,
@@ -102,13 +104,11 @@ from baseline import (
 )
 from carry import Carried, Changes, Policy, carry, policy_of
 from exclusions import left_since, with_inherited
-from formats import FORMATS as TOOL_FORMATS
 from formats import Finding, Format, measure, relpath
 from history import changes_since, git_show, merge_base, paths_at
 from scope import REPO_ROOT, ToolError, lines, run
 from toolfiles import (
-    API_FORMATS_FILE,
-    FORMATS_FILE,
+    READER_TABLES,
     Declared,
     declare,
     path_of,
@@ -139,8 +139,13 @@ def readers(tables: Mapping[str, Mapping[str, Format]]) -> dict[str, tuple[str, 
 
 
 # Every tool's reader, by the name a gate passes as --format, with the module that
-# holds it. toolfiles.READER_TABLES names the table of each module.
-READERS = readers({FORMATS_FILE: TOOL_FORMATS, API_FORMATS_FILE: API_FORMATS})
+# holds it: each module toolfiles.READER_TABLES names, and the table it names there.
+READERS = readers(
+    {
+        path: getattr(importlib.import_module(Path(path).stem), table)
+        for path, table in READER_TABLES.items()
+    }
+)
 
 
 def fail(message: str) -> NoReturn:
@@ -349,6 +354,11 @@ def parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument("--base-ref", help="git ref whose baseline this one may not exceed")
     parser.add_argument("--gate", type=Path, help="the gate script; required with --base-ref")
     parser.add_argument(
+        "--base-ref-to-tool",
+        action="store_true",
+        help="also pass --base-ref REF to the tool command, for a tool that compares with it",
+    )
+    parser.add_argument(
         "--tool-file",
         action="append",
         default=[],
@@ -369,6 +379,8 @@ def parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
         refusal = refuse_tool_file(tool, args)
         if refusal:
             parser.error(f"--tool-file {tool} {refusal}")
+    if args.base_ref_to_tool and args.base_ref is not None:
+        cmd = [*cmd, "--base-ref", args.base_ref]
     return args, cmd
 
 

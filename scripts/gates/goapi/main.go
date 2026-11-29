@@ -6,8 +6,10 @@
 // The comparison is golang.org/x/exp/apidiff's, called as a library on the packages
 // golang.org/x/tools/go/packages loads, so each change arrives as apidiff states it:
 // a message about an object, marked compatible or not. Only the incompatible ones
-// are printed. A package compared on one side only is reported as apidiff's
-// ModuleChanges reports it: a removed one is incompatible.
+// are printed. goapi pairs the packages of the two sides itself, by directory, and
+// calls apidiff.Changes on each pair, so that each finding names its package:
+// apidiff.ModuleChanges returns one list for the whole module. A package the release
+// has and the tree does not is reported as removed.
 // Three kinds of package are not compared: an internal one and a main one, which
 // no other module can import, and a directory passed with -skip, which the gate
 // uses for the generated packages, whose wire `buf breaking` holds.

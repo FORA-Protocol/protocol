@@ -44,14 +44,16 @@ import sys
 import tarfile
 import tempfile
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import history
 from api_rules import ReleaseError, last_release, major_release, manifest_version
-from history import paths_at
-from scope import REPO_ROOT, ToolError, generated_by, run
+from scope import REPO_ROOT, ToolError, generated_by, run, tracked
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from typing import Any, NoReturn
 
 # The exit code of a comparison that could not be made: no release tag, or a tool that
@@ -69,19 +71,18 @@ SDK_TSCONFIG = "sdk/ts/tsconfig.json"
 TS_MODULES = "sdk/ts/node_modules"
 
 
-def go(tag: str, _base_ref: str | None) -> tuple[str, int]:
+def go(tag: str, _base_ref: str | None, manifest: str) -> tuple[str, int]:
     """Return goapi's rows and its exit code, 1 when it printed one."""
     with tempfile.TemporaryDirectory() as tmp:
         command = str(Path(tmp) / "goapi")
         # goapi is a module of its own, built as such, whatever go.work is around.
         run(["go", "-C", GOAPI, "build", "-o", command, "."], env={"GOWORK": "off"})
-        argv = [command, "-version", manifest_version("go")]
-        files = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"])
-        paths = files.stdout.split("\0")
-        if not major_release("go", tag):
+        argv = [command, "-version", manifest_version(manifest)]
+        paths = tracked("*.go")
+        if not major_release(manifest, tag):
             release = Path(tmp) / "release"
             archive = Path(tmp) / "release.tar"
-            run(["git", "archive", "--format=tar", "-o", str(archive), tag])
+            history.archive(tag, archive, refuse)
             with tarfile.open(archive) as tar:
                 paths += tar.getnames()
                 tar.extractall(release, filter="data")
@@ -103,9 +104,9 @@ def generated_packages(paths: list[str]) -> set[str]:
     return {directory for directory, all_generated in generated.items() if all_generated}
 
 
-def python(tag: str, _base_ref: str | None) -> tuple[str, int]:
+def python(tag: str, _base_ref: str | None, manifest: str) -> tuple[str, int]:
     """Return griffe's breakages and its exit code; nothing for a major release."""
-    if major_release("python", tag):
+    if major_release(manifest, tag):
         return "", 0
     argv = ["griffe", "check", "fora_sdk", "-s", "sdk/python", "-a", tag, "-f", "oneline"]
     proc = run([*argv, "--no-color"], ok=(0, 1))
@@ -116,14 +117,14 @@ def python(tag: str, _base_ref: str | None) -> tuple[str, int]:
     return "".join(line for line in lines if not GRIFFE_LOG.match(line)), proc.returncode
 
 
-def entry_points() -> list[dict[str, str]]:
+def entry_points(manifest: str) -> list[dict[str, str]]:
     """Return the published package's entry points written by hand: subpath and source.
 
-    The published export map is composed of the maps sdk/ts/package.json lists in
+    The published export map is composed of the maps the SDK's `manifest` lists in
     config.exportMaps, which sdk/ts/scripts/build.mjs reads too.
     """
     found = []
-    sdk = json.loads((REPO_ROOT / "sdk/ts/package.json").read_text(encoding="utf-8"))
+    sdk = json.loads((REPO_ROOT / manifest).read_text(encoding="utf-8"))
     for root in sdk["config"]["exportMaps"]:
         exports = json.loads((REPO_ROOT / root / "package.json").read_text(encoding="utf-8"))
         for subpath, target in exports["exports"].items():
@@ -136,7 +137,7 @@ def entry_points() -> list[dict[str, str]]:
     return found
 
 
-def extracted(work: Path) -> list[dict[str, Any]]:
+def extracted(work: Path, manifest: str) -> list[dict[str, Any]]:
     """Return the line api-extractor.mjs prints for each entry point of the tree, with
     its report's `path` from the repository root.
 
@@ -144,7 +145,7 @@ def extracted(work: Path) -> list[dict[str, Any]]:
     under one analysis config: the tree's own sdk/ts/tsconfig.json, the Node types
     of sdk/ts/node_modules, and its packages for the declarations' imports.
     """
-    entries = entry_points()
+    entries = entry_points(manifest)
     dts, analysis = work / "dts", work / "analysis.tsconfig.json"
     modules = REPO_ROOT / TS_MODULES
     shared = {
@@ -177,7 +178,7 @@ def extracted(work: Path) -> list[dict[str, Any]]:
         "root": str(REPO_ROOT),
         "dts": str(dts),
         "tsconfig": str(analysis),
-        "packageJson": str(REPO_ROOT / "sdk/ts/package.json"),
+        "packageJson": str(REPO_ROOT / manifest),
         "entries": entries,
     }
     driver = run(["node", "scripts/gates/api-extractor.mjs", json.dumps(setup)])
@@ -253,6 +254,11 @@ def refuse(message: str) -> NoReturn:
     raise ToolError(message)
 
 
+def reports_at(commit: str) -> list[str]:
+    """Return the paths of the API reports in `commit`, sorted."""
+    return sorted(p for p in history.paths_at(commit, refuse) if p.startswith(f"{REPORTS}/"))
+
+
 def report_base(tag: str, base_ref: str | None) -> str | None:
     """Return the commit whose committed reports stand for the release `tag`, or None.
 
@@ -261,25 +267,23 @@ def report_base(tag: str, base_ref: str | None) -> str | None:
     HEAD's history left `base_ref`, the gate's --base-ref; None when no such commit
     changed it.
     """
-    if any(p.startswith(f"{REPORTS}/") for p in paths_at(tag, refuse)):
+    if reports_at(tag):
         return tag
     if base_ref is None:
         refuse(
             f"{tag} carries no API reports, so the reports are compared with main's: pass "
             "--base-ref with the branch this change goes into"
         )
-    main = run(["git", "merge-base", base_ref, "HEAD"]).stdout.strip()
-    git = ["git", "log", "--first-parent", "-1", "--format=%H", main, "--", REPORTS]
-    return run(git).stdout.strip() or None
+    return history.newest_change(history.merge_base(base_ref, refuse), REPORTS, refuse)
 
 
 def removed(base: str, reports: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """Return, for each report at `base`, the declaration lines the tree's report lacks."""
     rows = []
-    for path in sorted(p for p in paths_at(base, refuse) if p.startswith(f"{REPORTS}/")):
-        at_base = run(["git", "show", f"{base}:{path}"]).stdout
-        if not REPORT_BLOCK.search(at_base):
-            refuse(f"{path} at {base[:12]} holds no API report")
+    for path in reports_at(base):
+        at_base = history.git_show(base, path)
+        if at_base is None or not REPORT_BLOCK.search(at_base):
+            refuse(f"{path} at {base[:12]} cannot be read as an API report")
         old = declared(at_base)
         new = declared(reports[path]["text"] if path in reports else "")
         if old - new:
@@ -317,9 +321,9 @@ def forgotten(row: dict[str, Any]) -> list[dict[str, str]]:
     ]
 
 
-def ts(tag: str, base_ref: str | None) -> tuple[str, int]:
+def ts(tag: str, base_ref: str | None, manifest: str) -> tuple[str, int]:
     with tempfile.TemporaryDirectory() as tmp:
-        reports = {row["path"]: row for row in extracted(Path(tmp))}
+        reports = {row["path"]: row for row in extracted(Path(tmp), manifest)}
     rows = [
         {
             "report": path,
@@ -331,7 +335,7 @@ def ts(tag: str, base_ref: str | None) -> tuple[str, int]:
     rows += [
         {"report": p, "messages": [orphaned]} for p in sorted(committed_reports() - reports.keys())
     ]
-    base = None if major_release("ts", tag) else report_base(tag, base_ref)
+    base = None if major_release(manifest, tag) else report_base(tag, base_ref)
     if base is not None:
         rows += removed(base, reports)
     return "".join(json.dumps(r) + "\n" for r in rows), 0
@@ -345,7 +349,7 @@ def update() -> None:
     """
     sys.stderr.write(run(["scripts/gates/node-tools.sh", "check"]).stderr)
     with tempfile.TemporaryDirectory() as tmp:
-        rows = extracted(Path(tmp))
+        rows = extracted(Path(tmp), SDKS["ts"].manifest)
     for row in rows:
         report = REPO_ROOT / row["path"]
         report.parent.mkdir(parents=True, exist_ok=True)
@@ -356,7 +360,21 @@ def update() -> None:
     sys.stderr.write(f"api_diff: wrote {len(rows)} API reports into {REPORTS}\n")
 
 
-SDKS = {"go": go, "python": python, "ts": ts}
+@dataclass(frozen=True)
+class Sdk:
+    """One SDK's API gate: its comparison, and the release manifest that holds its
+    version, which the release tooling holds to the tag (check-versions.py). The Go
+    module has no manifest of its own; the repository's package.json holds its version."""
+
+    compare: Callable[[str, str | None, str], tuple[str, int]]
+    manifest: str
+
+
+SDKS = {
+    "go": Sdk(go, "package.json"),
+    "python": Sdk(python, "sdk/python/pyproject.toml"),
+    "ts": Sdk(ts, "sdk/ts/package.json"),
+}
 
 
 USAGE = "usage: api_diff.py go|python|ts [--base-ref REF], or api_diff.py ts --update\n"
@@ -374,7 +392,7 @@ def main(argv: list[str]) -> int:
             return 2
         tag = last_release()
         sys.stderr.write(f"api_diff: comparing the {sdk} SDK's public API against {tag}\n")
-        out, code = SDKS[sdk](tag, base_ref)
+        out, code = SDKS[sdk].compare(tag, base_ref, SDKS[sdk].manifest)
     except (ReleaseError, ToolError) as exc:
         sys.stderr.write(f"api_diff: {exc}\n")
         return REFUSED

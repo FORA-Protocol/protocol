@@ -1,13 +1,15 @@
-"""The gates' reads of the git history: ratchet.py's --base-ref check, and api_diff.py.
+"""The gates' reads of the git history, the one place they run git log, show, merge-base,
+tag and archive: ratchet.py's --base-ref check, api_rules.py and api_diff.py.
 
-The check reads, through these functions, where HEAD's history left the ref
-(`merge_base`), what git sees renamed, copied and changed since that commit
-(`changes_since`), the paths of the files at it (`paths_at`), and a file as it was
-there (`git_show`); api_diff.py reads the paths at a release. Each runs git through
-scope.run. A git failure that leaves nothing to compare goes to the `fail` the
-caller passes, which does not return; `git_show` returns None when git cannot show
-the file, which includes a file that does not exist at the commit. The module needs
-only the Python standard library.
+The --base-ref check reads where HEAD's history left the ref (`merge_base`), what git
+sees renamed, copied and changed since that commit (`changes_since`), the paths of
+the files at it (`paths_at`), and a file as it was there (`git_show`). The API gates
+read the release tags (`release_tags`), a release's files (`archive`, `paths_at`,
+`git_show`) and the newest commit that changed a path on main's first-parent history
+(`newest_change`). Each runs git through scope.run. A git failure that leaves nothing
+to compare goes to the `fail` the caller passes, which does not return; `git_show`
+returns None when git cannot show the file, which includes a file that does not
+exist at the commit. The module needs only the Python standard library.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from scope import run
 if TYPE_CHECKING:
     import subprocess
     from collections.abc import Callable
+    from pathlib import Path
 
 
 def git(*args: str) -> subprocess.CompletedProcess[str]:
@@ -85,5 +88,29 @@ def merge_base(ref: str, fail: Callable[[str], NoReturn]) -> str:
     base = git("merge-base", commit, "HEAD").stdout.strip()
     if not base:
         fail(f"--base-ref {ref} has no history in common with HEAD here (fetch the full history)")
-    sys.stderr.write(f"ratchet: comparing with {ref} at its merge base with HEAD, {base[:12]}\n")
+    sys.stderr.write(f"comparing with {ref} at its merge base with HEAD, {base[:12]}\n")
     return base
+
+
+def newest_change(commit: str, path: str, fail: Callable[[str], NoReturn]) -> str | None:
+    """Return the newest commit on `commit`'s first-parent history that changed `path`, or
+    None if none did."""
+    proc = git("log", "--first-parent", "-1", "--format=%H", commit, "--", path)
+    if proc.returncode != 0:
+        fail(f"git log of {commit[:12]} failed: {proc.stderr.strip()}")
+    return proc.stdout.strip() or None
+
+
+def release_tags(fail: Callable[[str], NoReturn]) -> list[str]:
+    """Return the tags merged into HEAD and not on it, newest version first."""
+    proc = git("tag", "--merged", "HEAD", "--no-contains", "HEAD", "--sort=-v:refname")
+    if proc.returncode != 0:
+        fail(f"git tag failed: {proc.stderr.strip()}")
+    return proc.stdout.split()
+
+
+def archive(commit: str, out: Path, fail: Callable[[str], NoReturn]) -> None:
+    """Write the files of `commit` into the tar file `out`."""
+    proc = git("archive", "--format=tar", "-o", str(out), commit)
+    if proc.returncode != 0:
+        fail(f"git archive of {commit} failed: {proc.stderr.strip()}")
