@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import unittest
 
+from formats import field
 from scanner_harness import ScannerTestCase
 
 SCANNER = "private_references.py"
@@ -149,13 +150,15 @@ class PrivateReferencesTest(ScannerTestCase):
     def test_a_key_split_across_a_line_break_is_found_on_its_first_line(self) -> None:
         self.repo.write("docs/split.md", "intro\nsee FOR" + "A-\n84 for the details\n")
         self.assertEqual(
-            self.scanned(), [("docs/split.md", "2", "tracker-key", "-", "private reference")]
+            self.scanned(),
+            [("docs/split.md", "2", "tracker-key", field(None), "private reference")],
         )
 
     def test_a_kind_is_reported_once_per_line(self) -> None:
         self.repo.write("docs/twice.md", f"see {KEY} and FOR" + "A-\n85 too\n")
         self.assertEqual(
-            self.scanned(), [("docs/twice.md", "1", "tracker-key", "-", "private reference")]
+            self.scanned(),
+            [("docs/twice.md", "1", "tracker-key", field(None), "private reference")],
         )
 
     def test_a_key_split_across_two_comment_lines_is_found(self) -> None:
@@ -199,7 +202,13 @@ class PrivateReferencesTest(ScannerTestCase):
         self.assertEqual(
             self.scanned(),
             [
-                (f"docs/{key}-notes.md", "-", "tracker-key", "-", "private reference in the path")
+                (
+                    f"docs/{key}-notes.md",
+                    field(None),
+                    "tracker-key",
+                    field(None),
+                    "private reference in the path",
+                )
                 for key in sorted((KEY, f"{FORMER}-12"))
             ],
         )
@@ -211,7 +220,7 @@ class PrivateReferencesTest(ScannerTestCase):
         self.assertEqual(
             self.scanned(),
             [
-                (f"docs/wide-{order}.txt", "1", "tracker-key", "-", "private reference")
+                (f"docs/wide-{order}.txt", "1", "tracker-key", field(None), "private reference")
                 for order in ("be", "le")
             ],
         )
@@ -322,9 +331,9 @@ class PrivateReferencesTest(ScannerTestCase):
         self.assertIn(
             (
                 INDEX,
-                "-",
+                field(None),
                 "other-release",
-                "-",
+                field(None),
                 "the index links more than one release",
             ),
             self.scanned(),
@@ -350,14 +359,22 @@ class PrivateReferencesTest(ScannerTestCase):
         # A form feed and a lone carriage return end no line for the ratchet.
         self.repo.write("docs/a.md", f"one\x0ctwo\rthree\nsee {KEY}\n")
         self.assertEqual(
-            self.scanned(), [("docs/a.md", "2", "tracker-key", "-", "private reference")]
+            self.scanned(), [("docs/a.md", "2", "tracker-key", field(None), "private reference")]
         )
 
     def test_a_tracked_link_is_read_as_its_target(self) -> None:
         self.repo.link("docs/notes.md", "/" + "Users/dev/notes.md")
         self.assertEqual(
             self.scanned(),
-            [("docs/notes.md", "-", "local-path", "-", "private reference in the link target")],
+            [
+                (
+                    "docs/notes.md",
+                    field(None),
+                    "local-path",
+                    field(None),
+                    "private reference in the link target",
+                )
+            ],
         )
 
     def test_untracked_and_binary_files_are_not_read(self) -> None:
