@@ -56,16 +56,13 @@ type requestRow struct {
 }
 
 func (r requestRow) request() *forav1.TransactionRequest {
-	req := &forav1.TransactionRequest{
-		Requester:      &forav1.Requester{Id: r.RequesterID, Domain: r.RequesterDomain},
-		IdempotencyKey: r.IdempotencyKey,
-	}
+	offers := make([]*forav1.Offer, 0, len(r.Items))
 	for _, it := range r.Items {
-		req.Items = append(req.Items, &forav1.TransactionItem{
-			Offer: &forav1.Offer{Signature: it.OfferSig, Exchange: it.Exchange},
-		})
+		offers = append(offers, &forav1.Offer{Signature: it.OfferSig, Exchange: it.Exchange})
 	}
-	return req
+	return vectorio.TransactionRequest(
+		&forav1.Requester{Id: r.RequesterID, Domain: r.RequesterDomain}, r.IdempotencyKey, offers...,
+	)
 }
 
 func (r requestRow) payload() *forav1.AgentRequestAcceptancePayload {
@@ -96,21 +93,11 @@ func load[T any](t *testing.T, name string) corpus[T] {
 	return c
 }
 
-func keyOf(t *testing.T, seedHex string) (ed25519.PrivateKey, ed25519.PublicKey) {
-	t.Helper()
-	seed, err := hex.DecodeString(seedHex)
-	if err != nil {
-		t.Fatalf("decode seed: %v", err)
-	}
-	priv := ed25519.NewKeyFromSeed(seed)
-	return priv, priv.Public().(ed25519.PublicKey)
-}
-
 func TestTheRefusedOfferAcceptancesAreReproduced(t *testing.T) {
 	empties := map[string]bool{}
 	for _, row := range load[acceptanceRow](t, "acceptance-vectors.json").Refused {
 		t.Run(row.Name, func(t *testing.T) {
-			priv, pub := keyOf(t, row.SeedHex)
+			priv, pub := vectorio.SeedKey(t, row.SeedHex)
 			offer, requester := row.inputs()
 			canonical, err := helperstest.CanonicalAcceptanceBytesAnyRequester(offer, requester, row.IdempotencyKey)
 			if err != nil {
@@ -167,7 +154,7 @@ func TestTheRefusedRequestAcceptancesAreReproduced(t *testing.T) {
 	empties := map[string]bool{}
 	for _, row := range load[requestRow](t, "request-acceptance-vectors.json").Refused {
 		t.Run(row.Name, func(t *testing.T) {
-			priv, pub := keyOf(t, row.SeedHex)
+			priv, pub := vectorio.SeedKey(t, row.SeedHex)
 			canonical, err := helperstest.CanonicalRequestAcceptanceBytesAnyRequester(row.payload())
 			if err != nil {
 				t.Fatalf("render: %v", err)
@@ -222,7 +209,7 @@ func TestTheRefusedRequestAcceptancesAreReproduced(t *testing.T) {
 // On a requester that is named, the twins are the signers: same bytes, same signature.
 func TestTheTwinsMatchTheSignersOnANamedRequester(t *testing.T) {
 	for _, row := range load[acceptanceRow](t, "acceptance-vectors.json").Vectors {
-		priv, _ := keyOf(t, row.SeedHex)
+		priv, _ := vectorio.SeedKey(t, row.SeedHex)
 		offer, requester := row.inputs()
 		want, wantErr := helpers.SignOfferAcceptance(priv, offer, requester, row.IdempotencyKey)
 		got, err := helperstest.SignOfferAcceptanceAnyRequester(priv, offer, requester, row.IdempotencyKey)
@@ -231,7 +218,7 @@ func TestTheTwinsMatchTheSignersOnANamedRequester(t *testing.T) {
 		}
 	}
 	for _, row := range load[requestRow](t, "request-acceptance-vectors.json").Vectors {
-		priv, _ := keyOf(t, row.SeedHex)
+		priv, _ := vectorio.SeedKey(t, row.SeedHex)
 		want, wantErr := helpers.SignRequestAcceptance(priv, row.request())
 		got, err := helperstest.SignRequestAcceptanceAnyRequester(priv, row.request())
 		if wantErr != nil || err != nil || !proto.Equal(got, want) || got.GetSignature() != row.SignatureHex {
@@ -308,19 +295,19 @@ func TestEveryOtherRefusalIsKept(t *testing.T) {
 		},
 		{
 			"request: short key",
-			func() (func() error, func() error) { return requestSign(priv[:3], req(named, signed)) },
+			func() (func() error, func() error) { return requestSign(priv[:3], req(named, "idem", signed)) },
 			"",
 		},
 		{"request: nil request", func() (func() error, func() error) { return requestSign(priv, nil) }, ""},
-		{"request: no items", func() (func() error, func() error) { return requestSign(priv, req(named)) }, ""},
+		{"request: no items", func() (func() error, func() error) { return requestSign(priv, req(named, "idem")) }, ""},
 		{
 			"request: an unsigned item",
-			func() (func() error, func() error) { return requestSign(priv, req(named, unsigned)) },
+			func() (func() error, func() error) { return requestSign(priv, req(named, "idem", unsigned)) },
 			"",
 		},
 		{
 			"request: no requester id and no items",
-			func() (func() error, func() error) { return requestSign(priv, req(noID)) },
+			func() (func() error, func() error) { return requestSign(priv, req(noID, "idem")) },
 			"helpers: transaction request has no items",
 		},
 	}

@@ -13,6 +13,7 @@
 package conformance
 
 import (
+	"errors"
 	"fmt"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -58,9 +59,13 @@ func ContractPackages() []string {
 	return out
 }
 
-// FindContractMessage resolves a bare message name against ContractPackages(), in
+// ErrUnknownContractMessage is the error UnmarshalContractMessage wraps when no contract
+// package defines the bare name it was given.
+var ErrUnknownContractMessage = errors.New("unknown contract message")
+
+// findContractMessage resolves a bare message name against ContractPackages(), in
 // order. When no package defines it, it returns the first package's lookup error.
-func FindContractMessage(short string) (protoreflect.MessageType, error) {
+func findContractMessage(short string) (protoreflect.MessageType, error) {
 	var firstErr error
 	for _, pkg := range ContractPackages() {
 		mt, err := protoregistry.GlobalTypes.FindMessageByName(protoreflect.FullName(pkg + "." + short))
@@ -75,11 +80,12 @@ func FindContractMessage(short string) (protoreflect.MessageType, error) {
 }
 
 // UnmarshalContractMessage decodes the proto-JSON data as the contract message the bare
-// name short resolves to.
+// name short resolves to. When no contract package defines short, the error wraps
+// ErrUnknownContractMessage.
 func UnmarshalContractMessage(short string, data []byte) (proto.Message, error) {
-	mt, err := FindContractMessage(short)
+	mt, err := findContractMessage(short)
 	if err != nil {
-		return nil, fmt.Errorf("unknown message %s (tried %v): %w", short, ContractPackages(), err)
+		return nil, fmt.Errorf("%w %s (tried %v): %w", ErrUnknownContractMessage, short, ContractPackages(), err)
 	}
 	m := mt.New().Interface()
 	if err := protojson.Unmarshal(data, m); err != nil {

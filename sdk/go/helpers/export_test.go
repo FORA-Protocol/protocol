@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/conformance"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
 )
 
@@ -88,26 +88,20 @@ func CorruptFirstMemberForTest(sig string) string {
 }
 
 // CrossFieldRuleIDsForTest is every message-level CEL id the contract declares, read
-// from the generated descriptor rather than listed here. The license-term emitter
+// from the generated descriptors rather than listed here. The license-term emitter
 // and its replay both classify a violation as cross-field or field-level by this
 // set, so they classify it alike.
 func CrossFieldRuleIDsForTest(t *testing.T) map[string]bool {
 	t.Helper()
 	ids := map[string]bool{}
-	var walk func(protoreflect.MessageDescriptors)
-	walk = func(mds protoreflect.MessageDescriptors) {
-		for i := 0; i < mds.Len(); i++ {
-			md := mds.Get(i)
-			if opts := md.Options(); proto.HasExtension(opts, validate.E_Message) {
-				rules, _ := proto.GetExtension(opts, validate.E_Message).(*validate.MessageRules)
-				for _, c := range rules.GetCel() {
-					ids[c.GetId()] = true
-				}
+	conformance.EachMessage(func(md protoreflect.MessageDescriptor) {
+		if opts := md.Options(); proto.HasExtension(opts, validate.E_Message) {
+			rules, _ := proto.GetExtension(opts, validate.E_Message).(*validate.MessageRules)
+			for _, c := range rules.GetCel() {
+				ids[c.GetId()] = true
 			}
-			walk(md.Messages())
 		}
-	}
-	walk(forav1.File_fora_v1_fora_proto.Messages())
+	})
 	if len(ids) == 0 {
 		t.Fatal("no message-level CEL ids found in the descriptor — every cross-field " +
 			"violation would be classified as field-level")

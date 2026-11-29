@@ -1,17 +1,32 @@
 package vectorio
 
 import (
+	"crypto/ed25519"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 )
 
+// SeedKey is the Ed25519 key pair the hex-encoded seed seedHex derives. It fails tb
+// when seedHex is not hex.
+func SeedKey(tb testing.TB, seedHex string) (ed25519.PrivateKey, ed25519.PublicKey) {
+	tb.Helper()
+	seed, err := hex.DecodeString(seedHex)
+	if err != nil {
+		tb.Fatalf("decode seed %q: %v", seedHex, err)
+	}
+	priv := ed25519.NewKeyFromSeed(seed)
+	return priv, priv.Public().(ed25519.PublicKey)
+}
+
 // TransactionRequest is the request the acceptance tests of more than one package
-// build: requester r, idempotency key "idem", and one item per offer, in order. A nil
+// build: requester r, idempotency key key, and one item per offer, in order. A nil
 // offer is an item that carries no offer.
-func TransactionRequest(r *forav1.Requester, offers ...*forav1.Offer) *forav1.TransactionRequest {
-	req := &forav1.TransactionRequest{Requester: r, IdempotencyKey: "idem"}
+func TransactionRequest(r *forav1.Requester, key string, offers ...*forav1.Offer) *forav1.TransactionRequest {
+	req := &forav1.TransactionRequest{Requester: r, IdempotencyKey: key}
 	for _, o := range offers {
 		req.Items = append(req.Items, &forav1.TransactionItem{Offer: o})
 	}

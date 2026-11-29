@@ -1591,7 +1591,7 @@ func verifySignRequestVector(t *testing.T, v signRequestVector) {
 // up here as a byte mismatch and nowhere else.
 func buildAcceptanceVectors(t *testing.T) []acceptanceVector {
 	t.Helper()
-	priv, pub := acceptanceKey(t)
+	priv, pub := vectorio.SeedKey(t, acceptanceSeedHex)
 	pubB64 := base64.StdEncoding.EncodeToString(pub)
 
 	type spec struct {
@@ -1653,7 +1653,7 @@ func buildAcceptanceVectors(t *testing.T) []acceptanceVector {
 // its verifier refuses them although the signature over them verifies.
 func buildRefusedAcceptanceVectors(t *testing.T) []refusedAcceptanceVector {
 	t.Helper()
-	priv, pub := acceptanceKey(t)
+	priv, pub := vectorio.SeedKey(t, acceptanceSeedHex)
 	specs := []refusedAcceptanceVector{
 		{
 			Name: "empty_requester_id", Empty: "requester_id", OfferSig: "sig3deadbeef",

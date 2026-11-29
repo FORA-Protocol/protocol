@@ -67,22 +67,8 @@ const (
 	msgShortKey     = "helpers: ed25519 private key must be 64 bytes, got 3"
 )
 
-// newKeySigner is a fresh Ed25519 private key and a signer over it, keyid "k".
-func newKeySigner(t *testing.T) (ed25519.PrivateKey, helpers.Signer) {
-	t.Helper()
-	_, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := helpers.NewEd25519Signer("k", priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return priv, signer
-}
-
 func TestOfferAcceptanceRefusals(t *testing.T) {
-	priv, signer := newKeySigner(t)
+	signer, _, priv := mustSigner(t, "k")
 	canonical := func(o *forav1.Offer, r *forav1.Requester) func() error {
 		return func() error { _, err := helpers.CanonicalAcceptanceBytes(o, r, "idem"); return err }
 	}
@@ -128,7 +114,7 @@ func TestOfferAcceptanceRefusals(t *testing.T) {
 }
 
 func TestRequestAcceptanceRefusals(t *testing.T) {
-	priv, signer := newKeySigner(t)
+	signer, _, priv := mustSigner(t, "k")
 	req := vectorio.TransactionRequest
 	payloadOf := func(q *forav1.TransactionRequest) func() error {
 		return func() error { _, err := helpers.RequestAcceptancePayload(q); return err }
@@ -159,35 +145,35 @@ func TestRequestAcceptanceRefusals(t *testing.T) {
 	}
 	assertRefusals(t, []refusal{
 		{"payload: nil request", payloadOf(nil), "helpers: transaction request is nil", nil},
-		{"payload: nil requester", payloadOf(req(nil, signedOffer)), msgRequesterNil, nil},
+		{"payload: nil requester", payloadOf(req(nil, "idem", signedOffer)), msgRequesterNil, nil},
 		{
 			"payload: no requester id",
-			payloadOf(req(noID, signedOffer)),
+			payloadOf(req(noID, "idem", signedOffer)),
 			msgNoID,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
 		{
 			"payload: no requester domain",
-			payloadOf(req(noDomain, signedOffer)),
+			payloadOf(req(noDomain, "idem", signedOffer)),
 			msgNoDomain,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
-		{"payload: no items", payloadOf(req(named)), "helpers: transaction request has no items", nil},
+		{"payload: no items", payloadOf(req(named, "idem")), "helpers: transaction request has no items", nil},
 		{
 			"payload: an empty requester before no items",
-			payloadOf(req(noID)),
+			payloadOf(req(noID, "idem")),
 			msgNoID,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
-		{"payload: an item with no offer", payloadOf(req(named, nil)), "helpers: item 0 offer is nil", nil},
+		{"payload: an item with no offer", payloadOf(req(named, "idem", nil)), "helpers: item 0 offer is nil", nil},
 		{
 			"payload: an unsigned item",
-			payloadOf(req(named, unsignedOffer)),
+			payloadOf(req(named, "idem", unsignedOffer)),
 			"helpers: item 0 offer is unsigned",
 			nil,
 		},
 		{
-			"payload: an item naming no exchange", payloadOf(req(named, &forav1.Offer{Signature: "sig"})),
+			"payload: an item naming no exchange", payloadOf(req(named, "idem", &forav1.Offer{Signature: "sig"})),
 			"helpers: item 0 offer exchange is empty", nil,
 		},
 		{"canonical: nil payload", canonical(nil), "helpers: request-acceptance payload is nil", nil},
@@ -234,26 +220,26 @@ func TestRequestAcceptanceRefusals(t *testing.T) {
 		{"sign: short key before anything", sign(priv[:3], nil), msgShortKey, nil},
 		{
 			"sign: no requester id",
-			sign(priv, req(noID, signedOffer)),
+			sign(priv, req(noID, "idem", signedOffer)),
 			msgNoID,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
-		{"sign: no items", sign(priv, req(named)), "helpers: transaction request has no items", nil},
+		{"sign: no items", sign(priv, req(named, "idem")), "helpers: transaction request has no items", nil},
 		{
 			"sign with: nil signer",
-			signWith(nil, req(named, signedOffer)),
+			signWith(nil, req(named, "idem", signedOffer)),
 			"helpers: request-acceptance signer is nil",
 			nil,
 		},
 		{
 			"sign with: an algorithm other than ed25519",
-			signWith(offAlgSigner{}, req(noID)),
+			signWith(offAlgSigner{}, req(noID, "idem")),
 			`helpers: unsupported alg (ed25519 only): request acceptance requires "ed25519", signer offers "ecdsa-p256-sha256"`,
 			helpers.ErrUnsupportedAlgorithm,
 		},
 		{
 			"sign with: no requester domain",
-			signWith(signer, req(noDomain, signedOffer)),
+			signWith(signer, req(noDomain, "idem", signedOffer)),
 			msgNoDomain,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},

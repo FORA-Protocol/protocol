@@ -27,7 +27,9 @@ func appendReq(t *testing.T, target string, body []byte, auth string) *http.Requ
 	return req
 }
 
-func mustSigner(t *testing.T, keyID string) (helpers.Signer, ed25519.PublicKey) {
+// mustSigner is a signer over a fresh Ed25519 key, under keyID, with the key's public
+// and private halves.
+func mustSigner(t *testing.T, keyID string) (helpers.Signer, ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -37,14 +39,14 @@ func mustSigner(t *testing.T, keyID string) (helpers.Signer, ed25519.PublicKey) 
 	if err != nil {
 		t.Fatalf("signer: %v", err)
 	}
-	return s, pub
+	return s, pub, priv
 }
 
 // TestAppendSignature_EmptyHeaders: appending to a request with no existing
 // signatures behaves exactly like SignRequest (a sig1) — the N=1 hard guard.
 func TestAppendSignature_EmptyHeaders(t *testing.T) {
 	ctx := context.Background()
-	signer, pub := mustSigner(t, "agent.test")
+	signer, pub, _ := mustSigner(t, "agent.test")
 	body := []byte(`{"hello":"world"}`)
 	req := appendReq(t, "https://broker.example/fora.v1.BrokerService/Resolve", body, "Bearer token123")
 
@@ -113,8 +115,8 @@ func TestAppendSignature_ByteIdenticalToSignRequest(t *testing.T) {
 // sig2, and both verify.
 func TestAppendSignature_ExistingSig1(t *testing.T) {
 	ctx := context.Background()
-	agentSigner, agentPub := mustSigner(t, "agent.test")
-	brokerSigner, brokerPub := mustSigner(t, "broker.test")
+	agentSigner, agentPub, _ := mustSigner(t, "agent.test")
+	brokerSigner, brokerPub, _ := mustSigner(t, "broker.test")
 	body := []byte(`{"url":"https://publisher.example/content"}`)
 	req := appendReq(t, "https://broker.example/fora.v1.BrokerService/Resolve", body, "Bearer agent-token")
 
@@ -160,9 +162,9 @@ func TestAppendSignature_ExistingSig1(t *testing.T) {
 // sig3; all three verify in order.
 func TestAppendSignature_TwiceAppends(t *testing.T) {
 	ctx := context.Background()
-	s1, p1 := mustSigner(t, "signer1.test")
-	s2, p2 := mustSigner(t, "signer2.test")
-	s3, p3 := mustSigner(t, "signer3.test")
+	s1, p1, _ := mustSigner(t, "signer1.test")
+	s2, p2, _ := mustSigner(t, "signer2.test")
+	s3, p3, _ := mustSigner(t, "signer3.test")
 	body := []byte(`{"relay":"chain"}`)
 	req := appendReq(t, "https://exchange.example/fora.v1.ExchangeService/CreateOffer", body, "")
 
@@ -214,8 +216,8 @@ func TestAppendSignature_TwiceAppends(t *testing.T) {
 // existing Content-Digest or Authorization headers, and sig1 still verifies.
 func TestAppendSignature_PreservesExistingHeaders(t *testing.T) {
 	ctx := context.Background()
-	s1, p1 := mustSigner(t, "first.test")
-	s2, _ := mustSigner(t, "second.test")
+	s1, p1, _ := mustSigner(t, "first.test")
+	s2, _, _ := mustSigner(t, "second.test")
 	body := []byte(`{"test":"preserve"}`)
 	req := appendReq(t, "https://broker.example/fora.v1.BrokerService/Resolve", body, "Bearer original-token")
 

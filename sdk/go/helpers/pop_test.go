@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"net/http"
 	"path/filepath"
@@ -80,18 +79,10 @@ func popOptions(t *testing.T, v popVector) helpers.PoPOptions {
 // signerFor rebuilds the keypair a vector was produced with.
 func signerFor(t *testing.T, seedHex, keyID string) (helpers.Signer, ed25519.PublicKey) {
 	t.Helper()
-	seed, err := hex.DecodeString(seedHex)
-	if err != nil {
-		t.Fatalf("decode signer seed: %v", err)
-	}
-	priv := ed25519.NewKeyFromSeed(seed)
+	priv, pub := vectorio.SeedKey(t, seedHex)
 	signer, err := helpers.NewEd25519Signer(keyID, priv)
 	if err != nil {
 		t.Fatalf("build signer: %v", err)
-	}
-	pub, ok := priv.Public().(ed25519.PublicKey)
-	if !ok {
-		t.Fatal("signing key has no ed25519 public half")
 	}
 	return signer, pub
 }

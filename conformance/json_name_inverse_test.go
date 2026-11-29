@@ -137,7 +137,7 @@ var errorDetailOpenMapMembers = map[string]bool{"metadata": true}
 // On failure: add the member to _OPEN_MAP_MEMBERS in sdk/python/fora_sdk/errordetail.py
 // and OPEN_MAP_MEMBERS in sdk/ts/src/errordetail.ts, then extend this set.
 func TestErrorDetailHasOneOpenMapMember(t *testing.T) {
-	mt, err := FindContractMessage("ErrorDetail")
+	mt, err := findContractMessage("ErrorDetail")
 	if err != nil {
 		t.Fatalf("resolve ErrorDetail: %v", err)
 	}

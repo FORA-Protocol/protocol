@@ -31,7 +31,7 @@ type requestAcceptanceVector struct {
 }
 
 func TestGenerateRequestAcceptanceVectors(t *testing.T) {
-	priv, pub := acceptanceKey(t)
+	priv, pub := vectorio.SeedKey(t, acceptanceSeedHex)
 	specs := []requestAcceptanceVector{
 		{
 			Name: "mixed_exchange_order",

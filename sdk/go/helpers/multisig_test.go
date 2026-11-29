@@ -51,7 +51,7 @@ type hop struct {
 
 func newHop(t *testing.T, keyID, origin string) hop {
 	t.Helper()
-	signer, pub := mustSigner(t, keyID)
+	signer, pub, _ := mustSigner(t, keyID)
 	return hop{signer: signer, pub: pub, origin: origin}
 }
 
