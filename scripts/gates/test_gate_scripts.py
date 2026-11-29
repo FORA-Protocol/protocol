@@ -137,6 +137,16 @@ class GoToolsTest(ScriptTestCase):
         self.assert_exit(proc, 1, "golangci-lint is not installed")
         self.assertFalse((self.repo.root / "ran.txt").exists())
 
+    def test_the_api_gate_s_ratchet_runs_without_golangci_lint(self) -> None:
+        # No golangci-lint is on PATH: the step reaches ratchet.py, which ratchet's
+        # check refuses before.
+        tool = ["--", "sh", "-c", "exit 0"]
+        proc = self.repo.sh(
+            "go-tools.sh", "ratchet-api", "scripts/gates/gate-x.sh", "lines", "b.json", *tool
+        )
+        self.assertNotIn("golangci-lint is not installed", proc.stderr)
+        self.assertIn("ratchet.py", proc.stderr)
+
     def test_ratchet_without_its_arguments_is_a_usage_error(self) -> None:
         self.repo.stub("golangci-lint", "echo 2.12.2")
         proc = self.repo.sh("go-tools.sh", "ratchet", "scripts/gates/gate-x.sh", "lines")

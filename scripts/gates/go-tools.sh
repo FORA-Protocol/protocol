@@ -27,7 +27,10 @@
 #       FORMAT and BASELINE, and the toolchain's TOOL_FILES. A first ARG of
 #       `record` shrinks the baseline; the other ARGs, such as --base-ref REF and
 #       the gate's own --tool-file FILE, go to ratchet.py.
-#       gate-go-format.sh, gate-go-lint.sh and gate-api-go.sh run this.
+#       gate-go-format.sh and gate-go-lint.sh run this.
+#   scripts/gates/go-tools.sh ratchet-api GATE FORMAT BASELINE [record] [ARG...] -- CMD...
+#       The same without the golangci-lint check: gate-api-go.sh runs goapi, which
+#       the go command builds with the pins of goapi's own go.mod.
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -50,7 +53,7 @@ check() {
   fi
 }
 
-usage="usage: $0 modules|each-module CMD...|check|install|ratchet GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
+usage="usage: $0 modules|each-module CMD...|check|install|ratchet|ratchet-api GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
 case "${1:-}" in
   modules)
     printf '%s\n' "${GO_MODULES[@]}"
@@ -77,6 +80,11 @@ case "${1:-}" in
     check
     GOLANGCI_LINT_CACHE=$(golangci_lint_cache)
     export GOLANGCI_LINT_CACHE
+    shift
+    gate_ratchet "$@"
+    ;;
+  ratchet-api)
+    [ "$#" -ge 4 ] || { echo "$usage" >&2; exit 2; }
     shift
     gate_ratchet "$@"
     ;;

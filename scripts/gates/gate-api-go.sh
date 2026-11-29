@@ -19,7 +19,7 @@
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-exec scripts/gates/go-tools.sh ratchet "scripts/gates/${0##*/}" goapi scripts/gates/baselines/api-go.json \
+exec scripts/gates/go-tools.sh ratchet-api "scripts/gates/${0##*/}" goapi scripts/gates/baselines/api-go.json \
   "$@" --tool-file scripts/gates/goapi/main.go --tool-file scripts/gates/goapi/packages.go \
   --tool-file scripts/gates/goapi/go.mod --tool-file scripts/gates/goapi/go.sum \
   --tool-file scripts/gates/api_diff.py --tool-file scripts/gates/api_rules.py \
