@@ -285,6 +285,7 @@ short:
 | Reason check | `replay.py` | `corpus.ts` | `fixtures.go` |
 | Client faces or sends, agent, config, signed offer, sample requests | `client.py` | `client.ts` | |
 | Loopback server | `loopback.py` | `loopback.ts` | |
+| A fixed answer to every request | `client.py` (`Recorder`) | `loopback.ts` (`listenAnswering`) | |
 | Served well-known documents | `origin.py` | `origin.ts` | |
 | Peer that verifies each request | `signed_peer.py` | `signed-peer.ts` | |
 | In-process Exchange | `exchange.py` | | |

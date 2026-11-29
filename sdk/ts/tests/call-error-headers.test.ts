@@ -9,7 +9,6 @@
 //
 // The constructor owns the rule, so every case below is the same rule seen from a different
 // site that builds the failure. Mirrors sdk/python/tests/test_call_error_headers.py.
-import type { OutgoingHttpHeaders } from "node:http";
 import { describe, expect, it } from "vitest";
 
 import { fetchContent } from "../client/content.ts";
@@ -20,7 +19,7 @@ import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
 import { agentSigner, callError, discoverAt, thrownCallError } from "./harness/client.ts";
-import { type Loopback, listenLoopback } from "./harness/loopback.ts";
+import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -159,19 +158,9 @@ describe("every site that builds a failure from an RPC answer", () => {
 // Over a real socket, through the default send
 // ---------------------------------------------------------------------------
 
-function serving(status: number, body: string, headers: OutgoingHttpHeaders): Promise<Loopback> {
-	return listenLoopback((_req, res) => {
-		for (const [name, value] of Object.entries(headers)) {
-			if (value !== undefined) res.setHeader(name, value);
-		}
-		res.writeHead(status);
-		res.end(body);
-	});
-}
-
 describe("the RPC leg, over a socket", () => {
 	it("a refusal carries its Accept-Signature", async () => {
-		const { url, stop } = await serving(401, UNAUTHENTICATED, {
+		const { url, stop } = await listenAnswering(401, UNAUTHENTICATED, {
 			"content-type": "application/json",
 			[AcceptSignatureHeader]: acceptSignature(false),
 		});
@@ -182,7 +171,7 @@ describe("the RPC leg, over a socket", () => {
 	});
 
 	it("a field sent on two lines reads as one joined value", async () => {
-		const { url, stop } = await serving(400, JSON.stringify({ code: "invalid_argument", message: "no" }), {
+		const { url, stop } = await listenAnswering(400, JSON.stringify({ code: "invalid_argument", message: "no" }), {
 			"content-type": "application/json",
 			"x-probe": [`${PROBE}-first`, `${PROBE}-second`],
 		});
@@ -192,7 +181,7 @@ describe("the RPC leg, over a socket", () => {
 	});
 
 	it("a refusal in a coding it was not asked for keeps its fields", async () => {
-		const { url, stop } = await serving(401, "\u001f\u008b", { "content-encoding": "gzip", "x-probe": PROBE });
+		const { url, stop } = await listenAnswering(401, "\u001f\u008b", { "content-encoding": "gzip", "x-probe": PROBE });
 		const err = await callError(discoverAt(url));
 		await stop();
 		expect(err.kind).toBe("malformed");
@@ -208,10 +197,14 @@ describe("the delivery fetch, over a socket", () => {
 	}
 
 	it("a refused proof is asked for again", async () => {
-		const { url, stop } = await serving(401, JSON.stringify({ error: "unauthorized", reason: "pop_sig_invalid" }), {
-			"content-type": "application/json",
-			[AcceptSignatureHeader]: POP_ACCEPT_SIGNATURE,
-		});
+		const { url, stop } = await listenAnswering(
+			401,
+			JSON.stringify({ error: "unauthorized", reason: "pop_sig_invalid" }),
+			{
+				"content-type": "application/json",
+				[AcceptSignatureHeader]: POP_ACCEPT_SIGNATURE,
+			},
+		);
 		const err = await fetchFrom(url);
 		await stop();
 		expect(err.status).toBe(401);
@@ -221,7 +214,7 @@ describe("the delivery fetch, over a socket", () => {
 
 	it("a 403 names where the terms are", async () => {
 		const rules = "https://publisher.test/.well-known/fora.json";
-		const { url, stop } = await serving(403, JSON.stringify({ error: "forbidden" }), {
+		const { url, stop } = await listenAnswering(403, JSON.stringify({ error: "forbidden" }), {
 			"content-type": "application/json",
 			[ContentRulesHeader]: rules,
 			[ExchangeHeader]: "exchange.test",
@@ -234,7 +227,7 @@ describe("the delivery fetch, over a socket", () => {
 	});
 
 	it("a redirect carries no fields", async () => {
-		const { url, stop } = await serving(302, "", {
+		const { url, stop } = await listenAnswering(302, "", {
 			location: `https://elsewhere.test/doc?token=${PROBE}`,
 			"x-probe": PROBE,
 		});

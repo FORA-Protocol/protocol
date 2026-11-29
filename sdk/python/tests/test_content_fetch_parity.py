@@ -20,9 +20,8 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face, agent_config
+from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config
 from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
 
 from fora_sdk.client.errors import CallError, CallErrorKind
@@ -42,11 +41,10 @@ _FAILURE_KINDS = {
 
 
 def _client(face: Face, vector: dict[str, Any]) -> Any:
-    def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-        headers = {"content-type": vector["content_type"]} if vector["content_type"] else {}
-        return httpx.Response(vector["status"], content=vector["body"].encode(), headers=headers)
-
-    return face.client(agent_config(), httpx.MockTransport(respond))
+    headers = {"content-type": vector["content_type"]} if vector["content_type"] else {}
+    return face.client(
+        agent_config(), Recorder.raw(vector["status"], vector["body"].encode(), headers)
+    )
 
 
 def test_content_fetch_vector_set_nonempty() -> None:

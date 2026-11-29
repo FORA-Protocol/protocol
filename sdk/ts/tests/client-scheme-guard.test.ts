@@ -17,7 +17,7 @@ import { createClient } from "../client/index.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
 import { AGENT, agentSigner, callError } from "./harness/client.ts";
-import { type Loopback, listenLoopback } from "./harness/loopback.ts";
+import { listenAnswering } from "./harness/loopback.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
 
@@ -31,13 +31,6 @@ function unaryRequest(url: string): UnaryRequest {
 		body: new TextEncoder().encode("{}"),
 		maxBytes: 1 << 20,
 	};
-}
-
-function listening(): Promise<Loopback> {
-	return listenLoopback((_req, res) => {
-		res.writeHead(200, { "content-type": "application/json" });
-		res.end("{}");
-	});
 }
 
 /**
@@ -65,7 +58,7 @@ describe("the guarded RPC leg refuses plaintext", () => {
 	});
 
 	it("does not dial http, and nothing reaches the listener", async () => {
-		const { server, url, stop } = await listening();
+		const { server, url, stop } = await listenAnswering(200, "{}", { "content-type": "application/json" });
 		let hits = 0;
 		server.on("request", () => {
 			hits += 1;
@@ -116,7 +109,7 @@ describe("the guarded RPC leg refuses plaintext", () => {
 	});
 
 	it("but the configured home Exchange keeps its plain transport, as in Go", async () => {
-		const { url, stop } = await listening();
+		const { url, stop } = await listenAnswering(200, "{}", { "content-type": "application/json" });
 		const response = await createUnarySend({ guarded: false })(unaryRequest(`${url}${RPC_PATH}`));
 		expect(response.status).toBe(200);
 		await stop();

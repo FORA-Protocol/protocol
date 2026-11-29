@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -144,30 +145,36 @@ class Answerer:
         return httpx.AsyncClient(transport=httpx.MockTransport(self._respond))
 
 
-class Recorder(Answerer):
-    """An httpx transport that records what it was handed and answers a fixed body.
+#: Response header fields: a mapping, or (name, value) pairs in which a name may repeat.
+Fields = Mapping[str, str] | Sequence[tuple[str, str]]
 
-    The body is ``answer`` as JSON; ``Recorder.raw`` answers raw bytes and headers instead.
+
+class Recorder(Answerer):
+    """An httpx transport that records what it was handed and answers one fixed response.
+
+    The body is ``answer`` as JSON, beside ``headers``; ``Recorder.raw`` answers raw bytes
+    instead.
     """
 
-    def __init__(self, answer: Any, status: int = 200) -> None:
+    def __init__(self, answer: Any, status: int = 200, headers: Fields | None = None) -> None:
         self.answer = answer
         self.status = status
+        self.headers: Fields = headers or {}
         self.seen: list[httpx.Request] = []
-        self._raw: tuple[bytes, dict[str, str]] | None = None
+        self._raw: bytes | None = None
 
     @classmethod
-    def raw(cls, status: int, body: bytes = b"", headers: dict[str, str] | None = None) -> Recorder:
+    def raw(cls, status: int, body: bytes = b"", headers: Fields | None = None) -> Recorder:
         """A Recorder that answers ``status`` with exactly ``body`` and ``headers``."""
-        recorder = cls(None, status)
-        recorder._raw = (body, headers or {})
+        recorder = cls(None, status, headers)
+        recorder._raw = body
         return recorder
 
     def _respond(self, request: httpx.Request) -> httpx.Response:
         self.seen.append(request)
         if self._raw is not None:
-            return httpx.Response(self.status, content=self._raw[0], headers=self._raw[1])
-        return httpx.Response(self.status, json=self.answer)
+            return httpx.Response(self.status, content=self._raw, headers=self.headers)
+        return httpx.Response(self.status, json=self.answer, headers=self.headers)
 
     @property
     def urls(self) -> list[str]:
@@ -195,30 +202,15 @@ class Face:
         self.name = name
         self._async = is_async
 
-    def build(
-        self,
-        face_class: str,
-        config: ClientConfig,
-        answer: Answerer | httpx.MockTransport | None = None,
-    ) -> Any:
-        """The ``face_class`` client of this face over ``answer``: an Answerer, or any
-        httpx transport. With no ``answer`` the client builds its own default transport."""
+    def build(self, face_class: str, config: ClientConfig, answer: Answerer | None = None) -> Any:
+        """The ``face_class`` client of this face over ``answer``. With no ``answer`` the
+        client builds its own default transport."""
         cls = CLIENT_CLASSES[face_class][0 if self._async else 1]
         if answer is None:
             return cls(config)
-        if isinstance(answer, httpx.MockTransport):
-            http: Any = (
-                httpx.AsyncClient(transport=answer)
-                if self._async
-                else httpx.Client(transport=answer)
-            )
-        else:
-            http = answer.async_() if self._async else answer.sync()
-        return cls(config, http=http)
+        return cls(config, http=answer.async_() if self._async else answer.sync())
 
-    def client(
-        self, config: ClientConfig, answer: Answerer | httpx.MockTransport | None = None
-    ) -> Any:
+    def client(self, config: ClientConfig, answer: Answerer | None = None) -> Any:
         return self.build("Client", config, answer)
 
     def run(self, call: Any) -> Any:
@@ -299,9 +291,7 @@ class FixedRequirements:
 _DISCOVER_QUERY = {"exchange": "exchange.test", "uris": ["https://site.test/a"]}
 
 
-def discover_fails(
-    face: Face, answer: Answerer | httpx.MockTransport, query: Any = None, **config: Any
-) -> CallError:
+def discover_fails(face: Face, answer: Answerer, query: Any = None, **config: Any) -> CallError:
     """The CallError ``discover`` raises on ``face`` over ``answer``, for a client built
     from ``agent_config(**config)``; fails the test when it does not raise one."""
     client = face.client(agent_config(**config), answer)

@@ -28,3 +28,17 @@ export async function listenLoopback(handler: RequestListener): Promise<Loopback
 		},
 	};
 }
+
+/** Start a loopback server that answers every request with `status`, `headers` and `body`.
+ * A header given as an array goes out as one field line per value. */
+export function listenAnswering(
+	status: number,
+	body: string,
+	headers: Record<string, string | string[]> = {},
+): Promise<Loopback> {
+	return listenLoopback((_req, res) => {
+		for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+		res.writeHead(status);
+		res.end(body);
+	});
+}

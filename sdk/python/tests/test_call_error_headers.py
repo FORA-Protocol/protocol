@@ -204,13 +204,8 @@ def test_decode_still_takes_its_positional_arguments() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _fetch_fails(face: Face, response: httpx.Response) -> CallError:
-    def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-        return response
-
-    transport = httpx.MockTransport(respond)
-    config = agent_config()
-    client: Any = face.client(config, transport)
+def _fetch_fails(face: Face, answer: Recorder) -> CallError:
+    client: Any = face.client(agent_config(), answer)
     with pytest.raises(CallError) as caught:
         face.run(client.fetch("https://edge.test/doc"))
     return caught.value
@@ -220,10 +215,10 @@ def _fetch_fails(face: Face, response: httpx.Response) -> CallError:
 def test_a_refused_proof_is_asked_for_again(face: Face) -> None:
     failure = _fetch_fails(
         face,
-        httpx.Response(
+        Recorder(
+            {"error": "unauthorized", "reason": "pop_sig_invalid"},
             401,
-            json={"error": "unauthorized", "reason": "pop_sig_invalid"},
-            headers={AcceptSignatureHeader: POP_ACCEPT_SIGNATURE},
+            {AcceptSignatureHeader: POP_ACCEPT_SIGNATURE},
         ),
     )
 
@@ -237,10 +232,10 @@ def test_an_edge_403_names_where_the_terms_are(face: Face) -> None:
     rules = "https://publisher.test/.well-known/fora.json"
     failure = _fetch_fails(
         face,
-        httpx.Response(
+        Recorder(
+            {"error": "forbidden"},
             403,
-            json={"error": "forbidden"},
-            headers={ContentRulesHeader: rules, ExchangeHeader: "exchange.test"},
+            {ContentRulesHeader: rules, ExchangeHeader: "exchange.test"},
         ),
     )
 
@@ -253,7 +248,7 @@ def test_an_edge_403_names_where_the_terms_are(face: Face) -> None:
 def test_an_edge_redirect_carries_no_fields(face: Face) -> None:
     failure = _fetch_fails(
         face,
-        httpx.Response(
+        Recorder.raw(
             302,
             headers={"location": f"https://elsewhere.test/doc?token={_PROBE}", "x-probe": _PROBE},
         ),

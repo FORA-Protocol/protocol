@@ -18,7 +18,7 @@ import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
 import { agentOptions, agentSigner, callError } from "./harness/client.ts";
 import { expectRecordedReason } from "./harness/corpus.ts";
-import { listenLoopback } from "./harness/loopback.ts";
+import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -115,9 +115,8 @@ describe("the content leg's synthesized detail", () => {
 	 * guard and the scheme gate both refuse loopback and plaintext by default, which is
 	 * what the two flags are for. */
 	async function refusedByTheEdge(token: string): Promise<ForaCallError> {
-		const { url, stop } = await listenLoopback((_req, res) => {
-			res.writeHead(403, { "content-type": "application/json" });
-			res.end(JSON.stringify({ error: "denied", reason: token }));
+		const { url, stop } = await listenAnswering(403, JSON.stringify({ error: "denied", reason: token }), {
+			"content-type": "application/json",
 		});
 		try {
 			return await withLoopback(async () => {

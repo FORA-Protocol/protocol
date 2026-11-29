@@ -20,9 +20,16 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face, FixedEndpoint, FixedRequirements, agent_config
+from harness.client import (
+    FACE_IDS,
+    FACES,
+    Face,
+    FixedEndpoint,
+    FixedRequirements,
+    Recorder,
+    agent_config,
+)
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
 from harness.replay import assert_recorded_reason
 
@@ -35,10 +42,6 @@ _PRECHECK = _CORPUS["registration_precheck"]
 _EDGE = _CORPUS["edge_refusal"]
 
 _ENDPOINT = "https://exchange.test"
-
-
-def _refuse(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-    raise AssertionError("the pre-check refusal must never reach the wire")
 
 
 def _assert_recorded_detail(err: CallError, vector: dict[str, Any]) -> None:
@@ -67,8 +70,8 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
             RegistrationRequirements(schema=schema, verdict=verdict)
         ),
     )
-    transport = httpx.MockTransport(_refuse)
-    client = face.client(config, transport)
+    exchange = Recorder({})
+    client = face.client(config, exchange)
 
     with pytest.raises(CallError) as caught:
         face.run(
@@ -80,6 +83,7 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
     _assert_recorded_detail(err, vector)
     failure = err.detail.registration_failure  # type: ignore[union-attr]
     assert [f.path or "" for f in failure.field_errors or []] == vector["field_error_paths"]
+    assert exchange.seen == [], "the pre-check refusal reached the wire"
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -87,12 +91,7 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
 def test_the_content_leg_detail_matches_the_oracle(vector: dict[str, Any], face: Face) -> None:
     token = vector["reason_token"]
 
-    def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-        return httpx.Response(403, json={"error": "denied", "reason": token})
-
-    transport = httpx.MockTransport(respond)
-    config = agent_config()
-    client = face.client(config, transport)
+    client = face.client(agent_config(), Recorder({"error": "denied", "reason": token}, 403))
 
     with pytest.raises(CallError) as caught:
         face.run(client.fetch("https://edge.test/doc"))

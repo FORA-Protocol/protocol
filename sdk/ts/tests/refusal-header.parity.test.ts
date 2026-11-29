@@ -12,7 +12,7 @@ import { fetchContent } from "../client/content.ts";
 import type { ForaCallError } from "../client/errors.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { agentSigner, callError, discoverAt } from "./harness/client.ts";
-import { type Loopback, listenLoopback } from "./harness/loopback.ts";
+import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -33,22 +33,11 @@ interface Row {
 // own field names, so no one Row type overlaps them all; the replay reads rows generically.
 const rows = (vectorsFile as unknown as { refusals: Row[] }).refusals;
 
-function serving(row: Row): Promise<Loopback> {
-	return listenLoopback((_req, res) => {
-		// Grouped by name, so a repeated name goes out as separate field lines.
-		const lines = new Map<string, string[]>();
-		for (const [name, value] of row.headers) {
-			lines.set(name, [...(lines.get(name) ?? []), value]);
-		}
-		res.setHeader("content-type", row.content_type);
-		for (const [name, values] of lines) res.setHeader(name, values);
-		res.writeHead(row.status);
-		res.end(row.body);
-	});
-}
-
 async function failure(row: Row): Promise<ForaCallError> {
-	const { url, stop } = await serving(row);
+	// Grouped by name, so a repeated name goes out as separate field lines.
+	const lines: Record<string, string[]> = {};
+	for (const [name, value] of row.headers) lines[name] = [...(lines[name] ?? []), value];
+	const { url, stop } = await listenAnswering(row.status, row.body, { "content-type": row.content_type, ...lines });
 	try {
 		if (row.leg === "rpc") return await callError(discoverAt(url, { strict: row.strict }));
 		const agent = await agentSigner();

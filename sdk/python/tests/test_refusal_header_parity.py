@@ -11,9 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face, agent_config, discover_fails
+from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config, discover_fails
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
 
 from fora_sdk import parse_discovery_hint
@@ -24,23 +23,15 @@ _ROWS: list[dict[str, Any]] = load_json(GO_CONNECT_TESTDATA / "refusal-header-ve
 ]
 
 
-def _serving(row: dict[str, Any]) -> httpx.MockTransport:
-    """An answer of exactly the row's status, content type, body and field lines."""
-
-    def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-        fields = [("content-type", row["content_type"])] + [
-            (name, value) for name, value in row["headers"]
-        ]
-        return httpx.Response(row["status"], headers=fields, content=row["body"].encode())
-
-    return httpx.MockTransport(respond)
-
-
 def _failure(face: Face, row: dict[str, Any]) -> CallError:
-    transport = _serving(row)
+    # An answer of exactly the row's status, content type, body and field lines.
+    fields = [("content-type", row["content_type"])] + [
+        (name, value) for name, value in row["headers"]
+    ]
+    answer = Recorder.raw(row["status"], row["body"].encode(), fields)
     if row["leg"] == "rpc":
-        return discover_fails(face, transport, strict=row["strict"])
-    client = face.client(agent_config(strict=row["strict"]), transport)
+        return discover_fails(face, answer, strict=row["strict"])
+    client = face.client(agent_config(strict=row["strict"]), answer)
     with pytest.raises(CallError) as caught:
         face.run(client.fetch("https://edge.test/doc"))
     return caught.value

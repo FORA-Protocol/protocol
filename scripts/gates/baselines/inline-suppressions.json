@@ -197,25 +197,11 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_call_error_headers.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_client.py",
       "rule": "noqa",
       "message": "inline suppression",
       "source": "def resolve_endpoint(self, host: str) -> str:  # noqa: ARG002",
       "count": 3
-    },
-    {
-      "path": "sdk/python/tests/test_client.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001",
-      "count": 2
     },
     {
       "path": "sdk/python/tests/test_client_bounds.py",
@@ -236,13 +222,6 @@
       "rule": "noqa",
       "message": "inline suppression",
       "source": "def resolve_endpoint(self, host: str) -> str:  # noqa: ARG002 - the test decides",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_content_fetch_parity.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001",
       "count": 1
     },
     {
@@ -463,13 +442,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_refusal_header_parity.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_registration_schema_parity.py",
       "rule": "type-ignore",
       "message": "inline suppression",
@@ -593,20 +565,6 @@
       "rule": "type-ignore",
       "message": "inline suppression",
       "source": "signature_agent=str(vector[\"emitted_headers\"][\"signature-agent\"][0]),  # type: ignore[index]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_synthesized_detail_parity.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "def _refuse(request: httpx.Request) -> httpx.Response:  # noqa: ARG001",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_synthesized_detail_parity.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001",
       "count": 1
     },
     {

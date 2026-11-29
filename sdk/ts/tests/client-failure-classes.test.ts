@@ -12,7 +12,7 @@ import { fetchContent } from "../client/content.ts";
 import type { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { agentSigner, callError, thrownCallError } from "./harness/client.ts";
-import { listenLoopback } from "./harness/loopback.ts";
+import { listenAnswering, listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -78,12 +78,9 @@ describe("a redirect on the DELIVERY leg", () => {
 	// the refusal reader ran first and promoted a token out of the redirect body, so a 302
 	// carrying {"reason":"moved"} surfaced as though the edge had named a typed refusal.
 	it("is unreachable, and no token is promoted out of its body", async () => {
-		const { url, stop } = await listenLoopback((_req, res) => {
-			res.writeHead(302, {
-				location: "https://elsewhere.test/x",
-				"content-type": "application/json",
-			});
-			res.end('{"reason":"moved"}');
+		const { url, stop } = await listenAnswering(302, '{"reason":"moved"}', {
+			location: "https://elsewhere.test/x",
+			"content-type": "application/json",
 		});
 		const agent = await agentSigner();
 

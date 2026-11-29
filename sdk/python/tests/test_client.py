@@ -635,20 +635,14 @@ def test_fetch_refuses_without_the_key_the_url_is_bound_to(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_fetch_presents_the_proof_and_returns_the_bytes(face: Face) -> None:
-    def respond(request: httpx.Request) -> httpx.Response:
-        assert request.headers["x-fora-agent-key"]
-        assert request.headers["signature-input"].startswith("sig1=")
-        return httpx.Response(
-            200,
-            content=b"the bytes",
-            headers={"content-type": "text/plain; charset=utf-8"},
-        )
-
-    transport = httpx.MockTransport(respond)
-    config = agent_config()
-    client = face.client(config, transport)
+    edge = Recorder.raw(200, b"the bytes", {"content-type": "text/plain; charset=utf-8"})
+    client = face.client(agent_config(), edge)
 
     content = face.run(client.fetch("https://edge.test/x?sig=abc"))
+
+    (request,) = edge.seen
+    assert request.headers["x-fora-agent-key"]
+    assert request.headers["signature-input"].startswith("sig1=")
 
     assert content.body == b"the bytes"
     # The charset belongs to whoever decodes the bytes; the content carries the media type.
@@ -658,12 +652,7 @@ def test_fetch_presents_the_proof_and_returns_the_bytes(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_edge_refusal_carries_its_typed_reason(face: Face) -> None:
-    def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-        return httpx.Response(403, json={"error": "denied", "reason": "expired"})
-
-    transport = httpx.MockTransport(respond)
-    config = agent_config()
-    client = face.client(config, transport)
+    client = face.client(agent_config(), Recorder({"error": "denied", "reason": "expired"}, 403))
 
     with pytest.raises(CallError) as excinfo:
         face.run(client.fetch("https://edge.test/x"))
@@ -683,12 +672,8 @@ def test_an_untokenlike_edge_reason_falls_back_to_the_failure_class(face: Face) 
     """The refusal body is written by the host just fetched from, so a value that is not
     token-shaped must not render as though the SDK had said it."""
 
-    def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-        return httpx.Response(403, json={"reason": "Access denied by our WAF. Contact support."})
-
-    transport = httpx.MockTransport(respond)
-    config = agent_config()
-    client = face.client(config, transport)
+    refusal = {"reason": "Access denied by our WAF. Contact support."}
+    client = face.client(agent_config(), Recorder(refusal, 403))
 
     with pytest.raises(CallError) as excinfo:
         face.run(client.fetch("https://edge.test/x"))

@@ -32,7 +32,7 @@ import {
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
 import { rejection } from "./harness/client.ts";
-import { listenLoopback } from "./harness/loopback.ts";
+import { listenAnswering } from "./harness/loopback.ts";
 import {
 	ANCHOR_MS,
 	HOUR_MS,
@@ -500,10 +500,7 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 		const target = await startOrigin();
 		origins.push(target);
 		target.setWBA(wbaFileJson([activeJwk(k.x)]));
-		const redirecting = await listenLoopback((_req, res) => {
-			res.writeHead(302, { location: `${target.url}${WBA_DIRECTORY_PATH}` });
-			res.end();
-		});
+		const redirecting = await listenAnswering(302, "", { location: `${target.url}${WBA_DIRECTORY_PATH}` });
 		origins.push({ close: redirecting.stop });
 		const host = `127.0.0.1:${redirecting.port}`;
 

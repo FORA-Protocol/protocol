@@ -16,9 +16,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face, agent_config
+from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config
 from harness.signed_peer import SignedPeer
 from wire.models import SetTenantFeeRateRequest, TenantFeeRate
 
@@ -145,15 +144,10 @@ def test_a_request_the_service_could_only_refuse_is_not_sent(face: Face) -> None
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_unsigned_admin_call_goes_out_unsigned(face: Face) -> None:
-    seen: list[httpx.Request] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(200, json={"ver": "1.0", "rate": _FEE})
-
+    rec = Recorder({"ver": "1.0", "rate": _FEE})
     config = agent_config(base_url="https://admin.test", signer=None)
-    client = face.build("AdminClient", config, httpx.MockTransport(respond))
+    client = face.build("AdminClient", config, rec)
 
     face.run(client.set_tenant_fee_rate({"rate": _FEE}))
 
-    assert "signature" not in seen[0].headers
+    assert "signature" not in rec.seen[0].headers
