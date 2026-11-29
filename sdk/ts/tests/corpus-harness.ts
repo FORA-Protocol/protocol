@@ -89,6 +89,23 @@ export function namedCases<R extends Record<string, unknown>>(
 	});
 }
 
+/** The cases of the rows of `corpus` whose own `outcome` is `outcome` and that this port's
+ * expected-failure `entries` do not list. A test that reads a row's other columns takes its
+ * rows from here, so a listed row is left out of it as its own result columns are left out
+ * of the replay. `entries` defaults to this port's file. */
+export function casesWithOutcome<R extends Record<string, unknown> & { outcome: string }>(
+	corpus: CorpusId,
+	rows: readonly R[],
+	outcome: string,
+	entries: ExpectedFailures = expectedFailures,
+): { pointer: string; row: R }[] {
+	const rowKey = registry.corpora[corpus].row_key;
+	return cases(
+		corpus,
+		rows.filter((row) => row.outcome === outcome && !entries.has(pointerOf(corpus, String(row[rowKey])))),
+	);
+}
+
 /** The outcome a replay asserts for the row at `pointer`: the outcome the expected-failure
  * `entries` record for it, or else the row's own. So a listed row fails when it starts
  * passing and when it fails differently. `entries` defaults to this port's file. */

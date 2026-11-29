@@ -30,7 +30,7 @@ import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { signInbound } from "../core/sign.ts";
 import { POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
-import { ACCEPTED, cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./corpus-harness.ts";
+import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./corpus-harness.ts";
 import { importSigningKey, importVerifyKey, importVerifyKeyBytes } from "./wba-fixtures.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
@@ -71,60 +71,6 @@ describe("sdk/ts signed-URL verify matches the Go signer vectors", () => {
 				resolveKey: async (kid: string | undefined) => (kid === v.kid ? pub : undefined),
 			});
 			expect(outcomeOf(res.valid, res.reason)).toBe(expectedOutcome(pointer, v.outcome));
-		});
-	}
-
-	const accepted = vectors.filter((v) => v.outcome === ACCEPTED);
-	const expired = vectors.filter((v) => v.outcome === "refused:expired");
-
-	it("the rows hold a bound accepted URL and an expired URL", () => {
-		// The tests below take their rows from these two selections.
-		expect(accepted.some((v) => v.agent_id !== "")).toBe(true);
-		expect(expired.length).toBeGreaterThan(0);
-	});
-
-	// An accepted row verified at its own exp: the signature verifies, so the verdict is
-	// expired and carries the URL's kid and agentId.
-	for (const { pointer, row: v } of cases("signedurl", accepted)) {
-		it(`[at exp] ${pointer}: the expired verdict carries kid and agentId`, async () => {
-			const pub = await importVerifyKey(v.pub_b64url);
-			const res = await verifyEd25519SignedUrl(v.signed_url, {
-				now: () => v.exp_unix * 1000,
-				resolveKey: async () => pub,
-			});
-			expect([res.reason, res.expired]).toEqual(["expired", true]);
-			expect(res.kid).toBe(v.kid);
-			expect(res.agentId).toBe(v.agent_id === "" ? undefined : v.agent_id);
-		});
-	}
-
-	for (const { pointer, row: v } of cases("signedurl", expired)) {
-		it(`[no key] ${pointer}: an expired URL whose kid resolves to no key is a signature_mismatch`, async () => {
-			const asked: (string | undefined)[] = [];
-			const res = await verifyEd25519SignedUrl(v.signed_url, {
-				now: () => v.now_unix * 1000,
-				resolveKey: async (kid: string | undefined) => {
-					asked.push(kid);
-					return undefined;
-				},
-			});
-			expect(asked).toEqual([v.kid]);
-			expect(outcomeOf(res.valid, res.reason)).toBe("refused:signature_mismatch");
-			expect(res.expired).toBe(false);
-		});
-
-		it(`[resolver fails] ${pointer}: the call rejects with the resolver's error`, async () => {
-			const asked: (string | undefined)[] = [];
-			const down = new Error(`resolver down for ${pointer}`);
-			const call = verifyEd25519SignedUrl(v.signed_url, {
-				now: () => v.now_unix * 1000,
-				resolveKey: async (kid: string | undefined): Promise<CryptoKey | undefined> => {
-					asked.push(kid);
-					throw down;
-				},
-			});
-			await expect(call).rejects.toBe(down);
-			expect(asked).toEqual([v.kid]);
 		});
 	}
 });

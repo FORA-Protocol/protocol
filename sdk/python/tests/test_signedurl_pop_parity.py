@@ -28,19 +28,14 @@ because the byte contract is the signature base, not the primitive.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
-
 import pytest
 from conftest import GO_TESTDATA, load_json
-from corpus_harness import ACCEPTED, cases, expected_outcome, outcome_of, own_result_applies
+from corpus_harness import cases, expected_outcome, outcome_of, own_result_applies
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.pop import PopResult, verify_agent_binding
-from fora_sdk.signedurl import ResolveKey, SignedUrlResult, verify_ed25519_signed_url
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
+from fora_sdk.signedurl import verify_ed25519_signed_url
 
 _SIGNEDURL_VECTORS = load_json(GO_TESTDATA / "signedurl-vectors.json")
 _POP_VECTORS = load_json(GO_TESTDATA / "pop-vectors.json")
@@ -81,87 +76,6 @@ def test_signedurl_verify_refuses_an_exp_of_non_ascii_digits(exp: str) -> None:
         resolve_key=lambda _kid: bytes(32),
     )
     assert outcome_of(result.valid, result.reason) == "refused:bad_exp_encoding"
-
-
-def _rows_with_outcome(outcome: str) -> list[dict[str, Any]]:
-    return [v for v in _SIGNEDURL_VECTORS if v["outcome"] == outcome]
-
-
-_ACCEPTED_ROWS = cases("signedurl", _rows_with_outcome(ACCEPTED))
-_EXPIRED_ROWS = cases("signedurl", _rows_with_outcome("refused:expired"))
-
-
-def test_signedurl_rows_hold_a_bound_accepted_url_and_an_expired_url() -> None:
-    # The three tests below take their rows from these two selections.
-    assert any(v["agent_id"] for v in _rows_with_outcome(ACCEPTED))
-    assert _rows_with_outcome("refused:expired")
-
-
-@pytest.mark.parametrize(("pointer", "vector"), _ACCEPTED_ROWS)
-def test_signedurl_verify_expired_verdict_carries_kid_and_agent_id(
-    pointer: str, vector: dict[str, Any]
-) -> None:
-    # An accepted row verified at its own exp: the signature verifies, so the verdict is
-    # expired and carries the URL's kid and agent_id.
-    pub = b64url_decode(str(vector["pub_b64url"]))
-    result = verify_ed25519_signed_url(
-        str(vector["signed_url"]), now=int(vector["exp_unix"]), resolve_key=lambda _kid: pub
-    )
-    assert (result.reason, result.expired) == ("expired", True), pointer
-    assert result.kid == vector["kid"]
-    assert result.agent_id == (vector["agent_id"] or None)
-
-
-class _ResolverDownError(Exception):
-    pass
-
-
-def _resolve_none(_kid: str | None) -> bytes | None:
-    return None
-
-
-def _resolve_down(_kid: str | None) -> bytes | None:
-    raise _ResolverDownError
-
-
-def _verify_recording(
-    vector: dict[str, Any], answer: ResolveKey
-) -> tuple[list[str | None], Callable[[], SignedUrlResult]]:
-    """Return the kids the resolver is asked for, and a call that verifies the row's URL at
-    its clock through a resolver that records each kid and then answers with ``answer``."""
-    asked: list[str | None] = []
-
-    def resolve_key(kid: str | None) -> bytes | None:
-        asked.append(kid)
-        return answer(kid)
-
-    def call() -> SignedUrlResult:
-        return verify_ed25519_signed_url(
-            str(vector["signed_url"]), now=int(vector["now_unix"]), resolve_key=resolve_key
-        )
-
-    return asked, call
-
-
-@pytest.mark.parametrize(("pointer", "vector"), _EXPIRED_ROWS)
-def test_signedurl_verify_refuses_an_expired_url_whose_kid_resolves_to_no_key(
-    pointer: str, vector: dict[str, Any]
-) -> None:
-    asked, call = _verify_recording(vector, _resolve_none)
-    result = call()
-    assert asked == [vector["kid"]], pointer
-    assert outcome_of(result.valid, result.reason) == "refused:signature_mismatch"
-    assert result.expired is False
-
-
-@pytest.mark.parametrize(("pointer", "vector"), _EXPIRED_ROWS)
-def test_signedurl_verify_raises_when_the_resolver_fails_on_an_expired_url(
-    pointer: str, vector: dict[str, Any]
-) -> None:
-    asked, call = _verify_recording(vector, _resolve_down)
-    with pytest.raises(_ResolverDownError):
-        call()
-    assert asked == [vector["kid"]], pointer
 
 
 # ---- RFC 9421 GET-PoP verify ----------------------------------------------

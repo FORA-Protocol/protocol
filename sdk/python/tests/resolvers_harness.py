@@ -2,8 +2,9 @@
 
 It holds the served-directory origin the resolver integration suites read, and the
 helpers the signing and verify suites share: ``MemoryReplayStore``, the replay store a
-verifier test passes in, which records the TTL of each entry, and ``ed25519_identity``,
-the keyid and public key of a test seed.
+verifier test passes in, which records the TTL of each entry, ``RecordingKeyResolver``,
+the signed-URL key resolver that records each kid it is asked for, and
+``ed25519_identity``, the keyid and public key of a test seed.
 
 Per the FORA testing doctrine the ported resolver faces are IO-BOUND, so the
 suites drive them against a REAL in-process ``http.server.ThreadingHTTPServer``
@@ -167,6 +168,19 @@ class MemoryReplayStore:
             return True
         self.seen[nonce] = ttl_seconds
         return False
+
+
+class RecordingKeyResolver:
+    """A signed-URL key resolver that records each kid it is asked for in ``asked``, then
+    returns what ``answer`` returns for it, or raises what ``answer`` raises."""
+
+    def __init__(self, answer: Callable[[str | None], bytes | None]) -> None:
+        self.asked: list[str | None] = []
+        self._answer = answer
+
+    def __call__(self, kid: str | None) -> bytes | None:
+        self.asked.append(kid)
+        return self._answer(kid)
 
 
 def rfc3339(instant: datetime) -> str:

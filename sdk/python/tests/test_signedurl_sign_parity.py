@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import pytest
 from conftest import GO_TESTDATA, load_json
-from corpus_harness import ACCEPTED, cases
+from corpus_harness import ACCEPTED, cases_with_outcome
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from fora_sdk.signedurl import sign_ed25519_signed_url
@@ -45,7 +45,7 @@ def test_tricky_url_vectors_that_expose_the_divergence_exist() -> None:
     assert names >= _REQUIRED_TRICKY_VECTORS
 
 
-_POSITIVE = cases("signedurl", [v for v in _SIGNEDURL_VECTORS if v["outcome"] == ACCEPTED])
+_POSITIVE = cases_with_outcome("signedurl", _SIGNEDURL_VECTORS, ACCEPTED)
 
 
 @pytest.mark.parametrize(("pointer", "vector"), _POSITIVE)

@@ -75,6 +75,27 @@ def cases(corpus: str, rows: Sequence[Mapping[str, Any]]) -> list[Any]:
     return params
 
 
+def cases_with_outcome(
+    corpus: str,
+    rows: Sequence[Mapping[str, Any]],
+    outcome: str,
+    entries: Mapping[str, str] | None = None,
+) -> list[Any]:
+    """Return :func:`cases` for the rows of ``corpus`` whose own ``outcome`` is ``outcome``
+    and that this port's expected-failure ``entries`` do not list. A test that reads a
+    row's other columns takes its rows from here, so a listed row is left out of it as
+    its own result columns are left out of the replay. ``entries`` defaults to this
+    port's expected-failure file."""
+    listed = _expected_failures() if entries is None else entries
+    row_key = _registry()["corpora"][corpus]["row_key"]
+    kept = [
+        row
+        for row in rows
+        if row["outcome"] == outcome and f"{corpus}#{row[row_key]}" not in listed
+    ]
+    return cases(corpus, kept)
+
+
 def expected_outcome(pointer: str, outcome: str, entries: Mapping[str, str] | None = None) -> str:
     """Return the outcome a replay asserts for the row at ``pointer``: the outcome the
     expected-failure ``entries`` record for it, or else the row's own ``outcome``. So a

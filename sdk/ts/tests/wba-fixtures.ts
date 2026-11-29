@@ -81,6 +81,22 @@ export function directoryResolver(
 	};
 }
 
+/** A signed-URL key resolver that records every kid it was asked for, then returns what
+ * `answer` returns for it, or rejects with what `answer` throws. */
+export function recordingKeyResolver<K>(answer: (kid: string | undefined) => K | undefined): {
+	asked: Array<string | undefined>;
+	resolveKey: (kid: string | undefined) => Promise<K | undefined>;
+} {
+	const asked: Array<string | undefined> = [];
+	return {
+		asked,
+		async resolveKey(kid) {
+			asked.push(kid);
+			return answer(kid);
+		},
+	};
+}
+
 /** The agent directory most live-signed fixtures sign as. */
 export const AGENT_DIRECTORY = "https://agent.example";
 
