@@ -47,7 +47,9 @@ type WellKnownOptions struct {
 	// guard; WellKnownEndpointResolver and WellKnownRequirementsReader fetch a
 	// REQUEST-DERIVED or caller-named host, so they default to the SSRF-guarded
 	// client NewGuardedClientFromEnv builds (same threat shape as the WBA directory
-	// fetch). No default client takes a proxy from the environment.
+	// fetch). No default client takes a proxy from the environment. Every default
+	// follows at most five redirects and gives up after ten seconds; the
+	// WellKnownKeyResolver's has no address guard but takes the same bounds.
 	HTTP *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies the
 	// server's certificate chain against, in place of the system pool. It applies to
@@ -74,7 +76,11 @@ type WellKnownOptions struct {
 func NewWellKnownKeyResolver(url string, opts WellKnownOptions) *WellKnownKeyResolver {
 	client := opts.HTTP
 	if client == nil {
-		client = &http.Client{Transport: trust.Transport(nil, opts.RootCAs)}
+		client = &http.Client{
+			Timeout:       defaultWBAHTTPTimeout,
+			Transport:     trust.Transport(nil, opts.RootCAs),
+			CheckRedirect: SSRFCheckRedirect,
+		}
 	}
 	ttl := opts.TTL
 	if ttl <= 0 {

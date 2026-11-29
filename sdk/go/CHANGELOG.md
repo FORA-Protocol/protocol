@@ -38,6 +38,12 @@ in its section below.
   `InsecureSkipVerify`, a root set, a proxy) no longer reaches any leg the SDK builds.
   The SDK's guarded default clients and `NewGuardedTransport(nil)`, on both of its
   paths, start from the same transport.
+- A `Proxy` set on `ContentFetchOptions.BaseTransport`, on
+  `connect.WithGuardedBaseTransport`'s base or on a base passed to
+  `NewGuardedTransport` is no longer honoured on any path, `SKIP_SSRF` included.
+- `WellKnownKeyResolver`'s default client follows at most five redirects and gives up
+  after ten seconds, the bounds the SDK's other default clients apply. It followed
+  ten redirects and had no timeout.
 
 ### Deprecated
 

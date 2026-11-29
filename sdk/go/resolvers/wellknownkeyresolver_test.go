@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -164,5 +166,58 @@ func TestWellKnownKeyResolver_defaultIgnoresTheGlobalTransport(t *testing.T) {
 	r = resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{RootCAs: roots})
 	if got, err := r.Resolve(context.Background(), "ex.v1"); err != nil || !got.Equal(pub) {
 		t.Fatalf("resolve with the origin's certificate as RootCAs = %v, %v; want the key", got, err)
+	}
+}
+
+// The resolver's default client follows the redirect cap the SDK's other default
+// clients apply: a chain of five redirects reaches the key set, and a chain of six
+// is refused for its length.
+func TestWellKnownKeyResolver_defaultCapsRedirects(t *testing.T) {
+	t.Parallel()
+	pub, _, _ := ed25519.GenerateKey(nil)
+	keys := jwksHandler(map[string]ed25519.PublicKey{"ex.v1": pub}, nil)
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// /n redirects to /(n-1); /0 serves the key set.
+		n, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/"))
+		if n <= 0 {
+			keys.ServeHTTP(w, r)
+			return
+		}
+		http.Redirect(w, r, srv.URL+"/"+strconv.Itoa(n-1), http.StatusFound)
+	}))
+	defer srv.Close()
+
+	r := resolvers.NewWellKnownKeyResolver(srv.URL+"/5", resolvers.WellKnownOptions{})
+	if got, err := r.Resolve(context.Background(), "ex.v1"); err != nil || !got.Equal(pub) {
+		t.Fatalf("five redirects: resolve = %v, %v; want the key", got, err)
+	}
+	r = resolvers.NewWellKnownKeyResolver(srv.URL+"/6", resolvers.WellKnownOptions{})
+	if _, err := r.Resolve(context.Background(), "ex.v1"); err == nil ||
+		!strings.Contains(err.Error(), "too many redirects") {
+		t.Fatalf("six redirects: resolve err = %v, want too many redirects", err)
+	}
+}
+
+// The resolver's default client gives up on an origin that never answers after the
+// ten seconds the SDK's other default clients allow, on its own: the caller's
+// context, which allows longer, is still live when the call returns.
+func TestWellKnownKeyResolver_defaultTimesOut(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	start := time.Now()
+	_, err := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{}).Resolve(ctx, "ex.v1")
+	elapsed := time.Since(start)
+	if err == nil || !strings.Contains(err.Error(), "Client.Timeout exceeded") {
+		t.Fatalf("resolve err = %v, want the client's own timeout", err)
+	}
+	if ctx.Err() != nil || elapsed < 10*time.Second {
+		t.Fatalf("returned after %v with the caller's context %v; want the client's ten-second bound", elapsed, ctx.Err())
 	}
 }

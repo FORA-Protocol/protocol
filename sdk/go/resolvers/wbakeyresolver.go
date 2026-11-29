@@ -111,8 +111,8 @@ const (
 	// snapshot under the monotonic guard — the first-poll integrity bug.
 	wbaRevocationAsOfSkew = 300 * time.Second
 
-	// defaultWBAHTTPTimeout bounds the built-in guarded client's directory /
-	// revocation GETs so a slow origin cannot pin the poller or a Resolve call.
+	// defaultWBAHTTPTimeout bounds the default clients of guardedclients.go and the
+	// JWKS default, so a slow origin cannot pin the WBA poller or a Resolve call.
 	defaultWBAHTTPTimeout = 10 * time.Second
 )
 
