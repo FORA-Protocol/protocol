@@ -99,6 +99,12 @@ go build ./... || fail=1
 go vet ./... || fail=1
 go test ./... || fail=1
 
+step "SDK peer suites (Docker)"
+# The tests that need a live peer: each SDK reaches a TLS server on an address its
+# SSRF guard passes for real, on a Docker network of public address space
+# (scripts/peer-suites.sh says how). They fail without Docker; nothing skips them.
+scripts/peer-suites.sh || fail=1
+
 step "doc conformance"
 ./scripts/check-doc-conformance.sh || fail=1
 
