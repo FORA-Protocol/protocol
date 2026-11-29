@@ -3,6 +3,8 @@ package resolvers_test
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -130,5 +132,37 @@ func TestWellKnownKeyResolver_isNotGatedOnAManifestVersion(t *testing.T) {
 				t.Fatalf("resolve = %v, %v; a key document is not gated on a manifest version", got, err)
 			}
 		})
+	}
+}
+
+// The resolver's default client starts from the SDK's own transport, never from
+// http.DefaultTransport. Another package that turns certificate checks off on that
+// global must not turn them off here: the self-signed origin is still refused for
+// its certificate, and is reached only once its certificate is passed as RootCAs.
+// The test changes a process-wide value, so it must not run in parallel.
+func TestWellKnownKeyResolver_defaultIgnoresTheGlobalTransport(t *testing.T) {
+	pub, _, _ := ed25519.GenerateKey(nil)
+	srv := httptest.NewTLSServer(jwksHandler(map[string]ed25519.PublicKey{"ex.v1": pub}, nil))
+	defer srv.Close()
+	global, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		t.Fatalf("http.DefaultTransport is %T, want *http.Transport", http.DefaultTransport)
+	}
+	saved := global.TLSClientConfig
+	global.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	t.Cleanup(func() { global.TLSClientConfig = saved })
+
+	r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{})
+	_, err := r.Resolve(context.Background(), "ex.v1")
+	var unknown x509.UnknownAuthorityError
+	if !errors.As(err, &unknown) {
+		t.Fatalf("resolve err = %v, want the self-signed certificate refused (x509.UnknownAuthorityError)", err)
+	}
+
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
+	r = resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{RootCAs: roots})
+	if got, err := r.Resolve(context.Background(), "ex.v1"); err != nil || !got.Equal(pub) {
+		t.Fatalf("resolve with the origin's certificate as RootCAs = %v, %v; want the key", got, err)
 	}
 }

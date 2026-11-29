@@ -287,11 +287,11 @@ func WithRegistrationRequirements(r RegistrationRequirementsReader) ClientOption
 // SKIP_SSRF / ALLOW_INSECURE opt-out.
 //
 // Two settings are dropped rather than carried. A proxy would tunnel the dial past
-// the address check, and the SDK honours none. A custom TLS dialer would too:
-// net/http prefers a transport's own TLS dialer over the pinned one on https, so
-// honouring it would take every signed call around the address check. TLS itself
-// is configured through TLSClientConfig, which is kept; WithRootCAs, when set,
-// replaces its root set.
+// the address check, and the SDK honours none, under SKIP_SSRF too. A custom TLS
+// dialer would also take the dial past it: net/http prefers a transport's own TLS
+// dialer over the pinned one on https, so honouring it would take every signed
+// call around the address check. TLS itself is configured through
+// TLSClientConfig, which is kept; WithRootCAs, when set, replaces its root set.
 //
 // The home Exchange and the Broker are operator-configured origins and are
 // trusted as far as that configuration is, so they dial through WithHTTPClient's

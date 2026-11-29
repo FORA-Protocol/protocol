@@ -13,7 +13,7 @@ import (
 // directory, the WBA key directory that publishes the key (see
 // helpers.DirectoryDocument). It is the third step of minting an identity, after
 // helpers.GenerateKey and the directory document. A nil base is NewSigningTransport's
-// default: http.DefaultTransport's settings with no proxy.
+// default: the SDK's own fresh transport, with no proxy and the system pool.
 func SigningTransportFor(priv ed25519.PrivateKey, directory string, base http.RoundTripper) (http.RoundTripper, error) {
 	if len(priv) != ed25519.PrivateKeySize {
 		return nil, fmt.Errorf(

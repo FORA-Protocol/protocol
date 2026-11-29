@@ -31,9 +31,13 @@ in its section below.
 - No transport the SDK builds takes a proxy from the environment. The fallbacks that
   were `http.DefaultTransport` or `http.DefaultClient` (the signing transport's nil
   base, the clients' home leg, `WellKnownKeyResolver`'s default client, and
-  `NewGuardedTransport`'s nil base under `SKIP_SSRF`) are now a transport with
-  `http.DefaultTransport`'s settings and `Proxy` set to nil. The SDK's guarded
-  default clients start from those settings too.
+  `NewGuardedTransport`'s nil base under `SKIP_SSRF`) are now the SDK's own
+  transport: `Proxy` is nil, and the dial, connection-pool and timeout values are the
+  ones net/http gives `http.DefaultTransport`, written out in the SDK instead of read
+  from that global. A change another package makes to `http.DefaultTransport` (an
+  `InsecureSkipVerify`, a root set, a proxy) no longer reaches any leg the SDK builds.
+  The SDK's guarded default clients and `NewGuardedTransport(nil)`, on both of its
+  paths, start from the same transport.
 
 ### Deprecated
 

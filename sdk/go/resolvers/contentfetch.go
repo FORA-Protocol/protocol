@@ -71,7 +71,9 @@ type ContentFetchOptions struct {
 	//
 	// A custom TLS dialer on this base is dropped rather than honoured: net/http
 	// would prefer it over the pinned dialer on https and the address check would
-	// never run. Configure TLS through TLSClientConfig, which is kept.
+	// never run. Configure TLS through TLSClientConfig, which is kept. A proxy on
+	// this base is dropped too, on every path, SKIP_SSRF included: it would tunnel
+	// the dial past the address check, and the SDK honours none.
 	//
 	// The redirect policy is likewise a property of this profile rather than a
 	// detail a caller supplies. A caller that could inject a whole client would be

@@ -168,8 +168,9 @@ func WithSignPredicate(fn func(*http.Request) bool) SigningOption {
 // Signature headers via the injected Signer, then forwards to base. A request
 // already carrying a Signature header gets an additional signature
 // (helpers.AppendSignature) rather than having its signature replaced. base
-// defaults, when nil, to a transport with http.DefaultTransport's settings and no
-// proxy: the SDK honours no proxy variable from the environment. It is exported so
+// defaults, when nil, to the SDK's own fresh transport: no proxy, the system pool,
+// and settings the SDK writes out rather than reads from http.DefaultTransport, so
+// a change another package makes to that global does not reach it. It is exported so
 // an application can compose the SDK sign face onto its own *http.Client (e.g. to
 // wrap it in a tracing or metrics RoundTripper). Options tune transport behavior — the
 // directory (WithSignatureAgent, required unless a source supplies it), a

@@ -348,7 +348,9 @@ client's offer-derived leg, delivery fetch, and default endpoint resolver and
 registration-requirements reader. A client you inject is your own and keeps its trust. The SDK's own code reads
 no environment variable for trust, and no transport it builds honours a proxy
 variable (`HTTPS_PROXY` and the like); Go's system pool itself consults
-`SSL_CERT_FILE` and `SSL_CERT_DIR` on Unix systems other than macOS.
+`SSL_CERT_FILE` and `SSL_CERT_DIR` on Unix systems other than macOS. Those transports
+start from settings the SDK writes out, not from `http.DefaultTransport`, so a change
+another package makes to that global does not reach them.
 
 ## Testing services through the client
 
