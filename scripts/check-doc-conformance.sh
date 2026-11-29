@@ -157,6 +157,9 @@ patterns=(
 
 # Files where naming a removed identifier is legitimate (they record history).
 exclude_re='(reference/changelog\.mdx|docs/design-history\.md|proto/CHANGELOG\.md)'
+# Drop the hits in those files from `path:line:text` hit lines, by the path alone:
+# a line elsewhere may name a history file and still carry what a section refuses.
+drop_history() { grep -Ev "^[^:]*${exclude_re}:" || true; }
 
 # Search roots. `proto/fora` is included so the gate also catches stale wire
 # identifiers / orphan comments in the source of truth itself (e.g.
@@ -197,7 +200,7 @@ assert_ere() {
 # --- 1. Denylist: removed/renamed identifiers must not reappear -------------
 for p in "${patterns[@]}"; do
   assert_ere "$p" || { status=1; continue; }
-  hits=$(grep -rEn -- "$p" "${roots[@]}" 2>/dev/null | grep -Ev "$exclude_re" || true)
+  hits=$(grep -rEn -- "$p" "${roots[@]}" 2>/dev/null | drop_history)
   if [ -n "$hits" ]; then
     echo "::error::removed/renamed identifier still present: ${p}"
     echo "$hits"
@@ -227,7 +230,7 @@ vocab=(
 for entry in "${vocab[@]}"; do
   p=${entry%%#*}; canon=${entry#*#}
   assert_ere "$p" || { status=1; continue; }
-  hits=$(grep -rEn -- "$p" "${roots[@]}" 2>/dev/null | grep -Ev "$exclude_re" || true)
+  hits=$(grep -rEn -- "$p" "${roots[@]}" 2>/dev/null | drop_history)
   if [ -n "$hits" ]; then
     echo "::error::non-canonical role vocabulary (prose) — use '${canon}' (Requester/Provider are the standard role terms):"
     echo "$hits"
@@ -244,7 +247,7 @@ done
 # generator's guarantees aren't bypassed by a parenthesised integer in a
 # sentence. Matches an ALL_CAPS constant (optionally back-ticked) directly
 # followed by a "(value N)" annotation.
-num_hits=$(grep -rEn -- '[A-Z][A-Z0-9_]{4,}`?[[:space:]]*\(value[[:space:]]*[0-9]+\)' "${roots[@]}" 2>/dev/null | grep -Ev "$exclude_re" || true)
+num_hits=$(grep -rEn -- '[A-Z][A-Z0-9_]{4,}`?[[:space:]]*\(value[[:space:]]*[0-9]+\)' "${roots[@]}" 2>/dev/null | drop_history)
 if [ -n "$num_hits" ]; then
   echo "::error::enum wire number hand-typed in prose — cite the named constant only, drop the '(value N)':"
   echo "$num_hits"
@@ -261,7 +264,7 @@ fi
 # tables render both values from the descriptor, marked deprecated, without the
 # directive source ever naming them, so the ban does not reach the reference.
 deprecated_roots=(website/src/content docs)
-dep_hits=$(grep -rEn -- 'SCOPE_INSUFFICIENT' "${deprecated_roots[@]}" 2>/dev/null | grep -Ev "$exclude_re" || true)
+dep_hits=$(grep -rEn -- 'SCOPE_INSUFFICIENT' "${deprecated_roots[@]}" 2>/dev/null | drop_history)
 if [ -n "$dep_hits" ]; then
   echo "::error::deprecated, never-sent reason named in the guides — describe the existence-hiding rule (no offers, no absence reason) instead:"
   echo "$dep_hits"
@@ -376,9 +379,7 @@ replaced_hosts=(
 )
 for p in "${replaced_hosts[@]}"; do
   assert_ere "$p" || { status=1; continue; }
-  # Match the history files against the path field of each hit, not its text: a
-  # line elsewhere may name a history file and still carry a replaced host.
-  host_hits=$(git grep -niIE -- "$p" -- . 2>/dev/null | grep -Ev "^[^:]*${exclude_re}:" || true)
+  host_hits=$(git grep -niIE -- "$p" -- . 2>/dev/null | drop_history)
   if [ -n "$host_hits" ]; then
     echo "::error::a real company the example cast replaced is back: $p"
     echo "$host_hits"
