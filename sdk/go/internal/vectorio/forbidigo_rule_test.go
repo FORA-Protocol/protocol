@@ -1,7 +1,6 @@
 package vectorio_test
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,6 +12,8 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // The forbidigo rule in .golangci.yml refuses, in the Go SDK's tests and in vectorio.go,
@@ -122,12 +123,8 @@ func forbidPatterns(t *testing.T) []string {
 
 func loadPlants(t *testing.T) plantsFile {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "forbidigo-plants.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var plants plantsFile
-	if err := json.Unmarshal(raw, &plants); err != nil {
+	if err := vectorio.Load(filepath.Join("testdata", "forbidigo-plants.json"), &plants); err != nil {
 		t.Fatal(err)
 	}
 	if len(plants.Findings) == 0 || len(plants.Negatives) == 0 {
