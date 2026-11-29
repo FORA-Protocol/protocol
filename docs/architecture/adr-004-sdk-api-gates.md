@@ -148,8 +148,10 @@ symbols in exactly that way.
    with the doc model's forgotten exports written so that it also checks the
    declarations a forgotten one names. API Extractor reports per entry point, so
    `scripts/gates/api-extractor.mjs` drops a forgotten export that another entry
-   point exports, matched by source file and name; that is the only rule the gate
-   adds. The generated forgotten exports, the Zod schema types, are left out: they
+   point exports, matched by source file and name: the declaration each export
+   resolves to, under any export name, and the forgotten one under API Extractor's
+   name for it, without the `_N` suffix API Extractor adds to tell two names apart
+   (`Window_2`). That matching is the only rule the gate adds. The generated forgotten exports, the Zod schema types, are left out: they
    and the rest of the generated code are held by `buf breaking` and by the
    generators' drift checks, not by the API gates.
 

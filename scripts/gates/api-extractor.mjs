@@ -17,9 +17,10 @@
 // The doc model is written, with its forgotten exports, only so that API Extractor
 // checks the declarations a forgotten one names too, and so that each forgotten one's
 // source file can be read from it. A forgotten export that another entry point
-// exports, matched by source file and name, is dropped: that is the only rule the
-// driver adds. A name API Extractor gave a suffix to tell it from another (`Window_2`)
-// matches the declaration's own name too.
+// exports is dropped, matched by source file and name: on the exported side the
+// declaration each export resolves to, under its own name whatever name it is exported
+// as; on the forgotten side API Extractor's name, without the `_N` suffix it adds to
+// tell two names apart (`Window_2`). That matching is the only rule the driver adds.
 //
 // Usage:  node scripts/gates/api-extractor.mjs SETUP
 //         SETUP is the JSON object the Setup type below describes; each of its entries
@@ -27,12 +28,15 @@
 
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative as relativeTo } from "node:path";
 import { CompilerState, Extractor, ExtractorConfig, ExtractorLogLevel } from "@microsoft/api-extractor";
 
-// The doc model's reader, the api-extractor-model API Extractor writes the model with.
+// The doc model's reader and the compiler, the ones API Extractor runs with.
+const fromApiExtractor = createRequire(import.meta.resolve("@microsoft/api-extractor"));
 /** @type {typeof import("@microsoft/api-extractor-model")} */
-const model = createRequire(import.meta.resolve("@microsoft/api-extractor"))("@microsoft/api-extractor-model");
+const model = fromApiExtractor("@microsoft/api-extractor-model");
+/** @type {typeof import("typescript")} */
+const ts = fromApiExtractor("typescript");
 
 /**
  * What api_diff.py passes: the repository root, the folder of the emitted
@@ -89,24 +93,22 @@ function configure(setup, temp, { subpath, source }) {
 }
 
 /**
- * An entry point's declarations in its doc model, each keyed `SOURCE#NAME` by its
- * source file (the declaration file's path, ending in .ts) and its name there: those it
- * exports, and, by name, the source file of each forgotten one.
+ * The source file of each forgotten export in an entry point's doc model, by the name
+ * API Extractor gives it: the declaration file's path from the declarations' folder,
+ * ending in .ts.
  *
  * @param {string} json
  */
-function declarations(json) {
-	const exported = new Set();
+function forgottenSources(json) {
 	/** @type {Map<string, string>} */
-	const forgotten = new Map();
+	const found = new Map();
 	const [entryPoint] = new model.ApiModel().loadPackage(json).entryPoints;
 	for (const item of entryPoint?.members ?? []) {
+		if (!model.ApiExportedMixin.isBaseClassOf(item) || item.isExported) continue;
 		const file = item instanceof model.ApiDeclaredItem ? (item.fileUrlPath ?? "") : "";
-		const source = file.replace(/\.d\.ts$/, ".ts");
-		if (model.ApiExportedMixin.isBaseClassOf(item) && !item.isExported) forgotten.set(item.displayName, source);
-		else exported.add(`${source}#${item.displayName}`);
+		found.set(item.displayName, file.replace(/\.d\.ts$/, ".ts"));
 	}
-	return { exported, forgotten };
+	return found;
 }
 
 /**
@@ -127,15 +129,23 @@ function main(setup) {
 	const compilerState = CompilerState.create(first.config, {
 		additionalEntryPoints: entries.map((e) => e.config.mainEntryPointFilePath),
 	});
-	// The names each entry point exports, as the type checker of API Extractor's program
-	// lists them: a declaration API Extractor renamed in its report keeps its own name.
+	// Each entry point's exports, as the type checker of API Extractor's program lists
+	// them: the name it exports each under (a declaration API Extractor renamed in its
+	// report keeps its own name), and the declaration each resolves to, keyed
+	// `SOURCE#NAME` by its source file and its own name there.
 	const program = /** @type {import("typescript").Program} */ (compilerState.program);
 	const checker = program.getTypeChecker();
 	/** @param {string} file */
 	const exportsOf = (file) => {
 		const source = program.getSourceFile(file);
 		const module = source && checker.getSymbolAtLocation(source);
-		return module ? checker.getExportsOfModule(module).map((s) => s.name) : [];
+		return module ? checker.getExportsOfModule(module) : [];
+	};
+	/** @param {import("typescript").Symbol} symbol */
+	const declarationKey = (symbol) => {
+		const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+		const file = target.declarations?.[0]?.getSourceFile().fileName ?? "";
+		return `${relativeTo(setup.dts, file).replace(/\.d\.ts$/, ".ts")}#${target.name}`;
 	};
 	const exported = new Set();
 	const rows = entries.map(({ subpath, source, report, config }) => {
@@ -154,14 +164,17 @@ function main(setup) {
 				else messages.push({ id: m.messageId, level: m.logLevel, category: m.category, text: relative(m.text) });
 			},
 		});
-		const found = declarations(config.apiJsonFilePath);
-		for (const key of found.exported) exported.add(key);
-		const forgotten = named.map((name) => ({ name, source: found.forgotten.get(name) ?? "" }));
+		const sources = forgottenSources(config.apiJsonFilePath);
+		const forgotten = named.map((name) => ({ name, source: sources.get(name) ?? "" }));
 		const text = readFileSync(join(temp, report), "utf8");
-		const exports = exportsOf(config.mainEntryPointFilePath);
-		return { entry: subpath, source, report, text, messages, exports, forgotten };
+		const symbols = exportsOf(config.mainEntryPointFilePath);
+		for (const symbol of symbols) exported.add(declarationKey(symbol));
+		return { entry: subpath, source, report, text, messages, exports: symbols.map((s) => s.name), forgotten };
 	});
 	for (const row of rows) {
+		// A forgotten export's name is API Extractor's: a declaration it renamed carries
+		// the `_N` suffix it added (Window_2), so the declaration's own name is the name
+		// without it.
 		row.forgotten = row.forgotten.filter(
 			(f) => !exported.has(`${f.source}#${f.name}`) && !exported.has(`${f.source}#${f.name.replace(/_\d+$/, "")}`),
 		);

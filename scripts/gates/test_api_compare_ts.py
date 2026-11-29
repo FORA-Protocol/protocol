@@ -57,6 +57,16 @@ RENAMED_TS = (
     "\turl: string;\n{method}}}\n"
 )
 QUEUE = "\n/** Sorts before Request. */\nexport interface Queue {{\n\tother: number;\n{method}}}\n"
+# Two types of a module that is no entry point, and ./wire's API, which names both.
+ELSEWHERE = (
+    "/** Exported as Bar. */\nexport interface Foo {\n\tf: number;\n}\n\n"
+    "/** Named like the Fetch API's Request. */\nexport interface Request {\n\tr: number;\n}\n"
+)
+NAMES_ELSEWHERE = (
+    '\nimport type { Foo, Request } from "./foo.ts";\n\n'
+    "/** Names Foo and Request. */\nexport function both(f: Foo, r: Request): Foo {\n"
+    "\treturn r.r > 0 ? f : f;\n}\n"
+)
 # What ./wire's API names and no entry point exports, in ./wire itself.
 FORGOTTEN_IN_WIRE = ("Base", "Inner", "Middle", "limits")
 # A module that no entry point is, whose exported type ./wire's API names.
@@ -142,6 +152,17 @@ class TsGateTest(TsTestCase):
             *(f"{forgotten} {name} (sdk/ts/src/wire.ts) {why}" for name in FORGOTTEN_IN_WIRE),
             f"{forgotten} Hidden (sdk/ts/src/thing.ts) {why}",
         )
+
+    def test_a_type_another_entry_point_exports_under_any_name_is_not_forgotten(self) -> None:
+        # ./hashurl exports Foo as Bar, and Request, which API Extractor names Request_2
+        # in ./wire because it collides with the global; ./wire's API names both.
+        self.tag()
+        self.repo.write("sdk/ts/src/foo.ts", ELSEWHERE)
+        hashurl = self.repo.root / "sdk/ts/src/hashurl.ts"
+        reexports = 'export type { Foo as Bar, Request } from "./foo.ts";\n'
+        self.repo.write("sdk/ts/src/hashurl.ts", hashurl.read_text() + reexports)
+        self.write_wire(NAMES_ELSEWHERE)
+        self.assert_passes(self.ts_gate())
 
     def test_a_report_no_entry_point_has_fails(self) -> None:
         self.tag()
