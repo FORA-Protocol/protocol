@@ -26,6 +26,9 @@ export function normalizeLicenseTerm(term: Obj): Obj;
 // @public
 export function normalizeResourceEntry(entry: Obj): Obj;
 
+// @public (undocumented)
+export type Obj = Record<string, unknown>;
+
 // @public
 export const RULE_OBLIGATION_OTHER_REQUIRES_DETAIL = "obligation.other.requires_detail";
 

@@ -1,13 +1,12 @@
-"""The readers of the SDK API gates' tools, one Format per tool, as formats.py has for the rest.
+"""The readers of the SDK API gates' output, one Format per gate, as formats.py has for the rest.
 
-An API gate's command is scripts/gates/api_diff.py, which runs the tool against
-the last release and prints the tool's own output. Every finding is one
-incompatible change to a public symbol, and carries that symbol spelled as the
-tool spells it, so a changelog lists it in the same words. A finding has no line:
-it is about a symbol, and an edit elsewhere in the file must not change it. Each
-Format's `keep` is api_rules.kept, which drops the changes api_rules.py allows. The
-readers report what changed and decide nothing. ratchet.py reads
-API_FORMATS by the name a gate passes as --format.
+An API gate's command is scripts/gates/api_diff.py, which prints what the SDK's tool
+reports. Each finding is one incompatible change, or, for Go, a module path that does
+not fit the release's major. A finding has no line: it is about a symbol or a report,
+and an edit elsewhere in a file must not change it. Each Format's `keep` is
+api_rules.kept, which drops a version constant's new value within its major; the
+readers decide nothing. ratchet.py reads API_FORMATS by the name a gate passes as
+--format.
 
 The module needs only the Python standard library.
 """
@@ -16,230 +15,140 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter
 
-from api_diff import PYTHON_SEARCH_PATH, go_module
-from api_rules import kept, value_changed
-from formats import Format, Reported
-
-# `apidiff -m -incompatible` prints one `- OBJECT: CHANGE` line per change, and a
-# removed or added package as `- package IMPORT/PATH: CHANGE`.
-APIDIFF_PACKAGE = re.compile(r"^- package (?P<path>\S+): (?P<change>.+)$")
-APIDIFF_OBJECT = re.compile(r"^- (?P<object>\./\S+): (?P<change>.+)$")
+from api_rules import kept
+from formats import Format, Reported, load_json
 
 
-def package_directory(import_path: str) -> str:
-    """Return the directory of the package `import_path` within the tree's module.
+def parse_goapi(out: str) -> list[Reported]:
+    """Read scripts/gates/goapi's output: one JSON object per finding.
 
-    apidiff prints a removed package by its import path. api_diff.py compares the
-    release by the tree's module path, rewriting it after a major-version move, so
-    that is the tree's path; a package of another module is refused.
-    """
-    prefix = go_module() + "/"
-    if not import_path.startswith(prefix):
-        raise ValueError(f"package {import_path} is not in the module {go_module()}")
-    return import_path.removeprefix(prefix)
-
-
-def parse_apidiff(out: str) -> list[Reported]:
-    """Read `apidiff -m -incompatible OLD NEW`, run from the repository root.
-
-    An object is printed relative to the module root (`./sdk/go/core.Verify`,
-    `./sdk/go/core.(*Client).Do`); that spelling is its symbol, and the finding's
-    path is its package directory. A package is printed by its import path, which
-    is its symbol, and its directory within the module is the finding's path. Any
-    other line, such as the section headings apidiff prints without -incompatible,
-    is refused.
+    A row names the package directory, or go.mod for the module path, the kind of
+    finding, and apidiff's message; a changed string constant also carries its
+    symbol and both values, which `keep` reads.
     """
     findings = []
-    for line in out.splitlines():
-        if not line.strip():
-            continue
-        if m := APIDIFF_PACKAGE.match(line):
-            symbol, path = m["path"], package_directory(m["path"])
-        elif m := APIDIFF_OBJECT.match(line):
-            symbol = m["object"]
-            directory, _, name = symbol.rpartition("/")
-            path = f"{directory}/{name.split('.', 1)[0]}".removeprefix("./")
-        else:
-            raise ValueError(f"not a line of apidiff -incompatible output: {line!r}")
-        message = f"{symbol}: {m['change']}"
-        findings.append(Reported(path, "incompatible", message, symbol=symbol))
+    for line in filter(str.strip, out.splitlines()):
+        row = load_json(line, "goapi")
+        if not isinstance(row, dict):
+            raise ValueError(f"not a line of goapi output: {line[:200]!r}")
+        values = row.get("values")
+        findings.append(
+            Reported(
+                row["path"],
+                row["rule"],
+                f"{row['path']}: {row['message']}",
+                symbol=row.get("symbol"),
+                values=None if values is None else (values[0], values[1]),
+            )
+        )
     return findings
 
 
-# `griffe check -f oneline` prints `FILE:LINE: OBJECT: EXPLANATION` per breakage, where
-# OBJECT is the object's path within its module, with the parameter in parentheses
-# for a parameter's breakage.
+def _literal(value: str) -> str:
+    """Return the string a double-quoted literal holds, or "" for any other literal."""
+    try:
+        text = json.loads(value)
+    except ValueError:
+        return ""
+    return text if isinstance(text, str) else ""
+
+
+# `griffe check -f oneline` prints `FILE:LINE: OBJECT: EXPLANATION` per breakage.
 GRIFFE_LINE = re.compile(r"^(?P<path>[^:\s][^:]*):\d+: (?P<object>[^:\s]+): (?P<why>.+)$")
 
 
 def parse_griffe(out: str) -> list[Reported]:
-    """Read `griffe check -s sdk/python -f oneline`, run from the repository root.
+    """Read `griffe check -f oneline`: one breakage per line, its line number dropped.
 
-    The symbol is the object's dotted path from its package, `fora_sdk.module.name`,
-    built from the file griffe names (relative to the search path sdk/python) and the
-    object; a parameter's breakage keeps the parameter in its message. Griffe's line
-    number is dropped: for a removed object it is 0, and an old line otherwise.
+    For a removed object griffe prints line 0, and for any other an old line, so the
+    number would only move the finding.
     """
     findings = []
     for line in out.splitlines():
         if not line.strip():
             continue
-        m = GRIFFE_LINE.match(line)
-        if m is None or not m["path"].startswith(f"{PYTHON_SEARCH_PATH}/"):
+        if m := GRIFFE_LINE.match(line):
+            findings.append(Reported(m["path"], "incompatible", f"{m['object']}: {m['why']}"))
+        else:
             raise ValueError(f"not a line of griffe check -f oneline output: {line!r}")
-        module = m["path"].removeprefix(f"{PYTHON_SEARCH_PATH}/").removesuffix(".py")
-        module = module.removesuffix("/__init__").replace("/", ".")
-        symbol = f"{module}.{m['object'].split('(', 1)[0]}"
-        message = f"{module}.{m['object']}: {m['why']}"
-        findings.append(Reported(m["path"], "incompatible", message, symbol=symbol))
     return findings
-
-
-# An API Extractor report holds the API as TypeScript declarations in one ```ts block:
-# a top-level declaration per statement, and a member per line inside a class,
-# interface, enum, namespace or object type, indented under it.
-REPORT_BLOCK = re.compile(r"^```ts\n(?P<body>.*?)^```", re.MULTILINE | re.DOTALL)
-TOP_LEVEL = re.compile(
-    r"^(?:export\s+)?(?:declare\s+)?(?:default\s+)?(?:abstract\s+)?(?:async\s+)?"
-    r"(?:function\*?|class|interface|type|const|let|var|enum|namespace|module)\s+(?P<name>[\w$]+)"
-)
-MODIFIER = re.compile(
-    r"^(?:readonly|static|public|protected|private|abstract|override|accessor|get|set|"
-    r"async|declare)\s+"
-)
-MEMBER = re.compile(r"^(?P<name>constructor|new\b|\[[^\]]*\]|\"[^\"]*\"|'[^']*'|[\w$]+|\()")
-REPORT_CHANGED = (
-    "the committed API report is missing or differs from the code: run "
-    "`python3 scripts/gates/api_diff.py ts --update` and commit sdk/ts/api"
-)
-
-
-def declared_name(line: str) -> str:
-    """Return the name a report line declares: a top-level name, or a member's name."""
-    if m := TOP_LEVEL.match(line):
-        return m["name"]
-    while m := MODIFIER.match(line):
-        line = line[m.end() :]
-    m = MEMBER.match(line)
-    if m is None:
-        return line
-    return "()" if m["name"] == "(" else m["name"]
-
-
-def declarations(report: str, entry: str) -> Counter[tuple[str, str]]:
-    """Return each declaration line of `report` with the symbol it declares.
-
-    The symbol is the entry point's subpath and the names of the declarations that
-    enclose the line, joined by dots: `./core.Verifier.sort`. A line that closes a
-    declaration is part of its enclosing declaration only when it carries more
-    than the brace (`} & Other;`). Comments and imports are not declarations.
-    """
-    m = REPORT_BLOCK.search(report)
-    if m is None:
-        raise ValueError(f"the report of {entry} has no ```ts block")
-    found: Counter[tuple[str, str]] = Counter()
-    enclosing: list[str] = []
-    for raw in m["body"].splitlines():
-        line = raw.strip()
-        if not line or line.startswith(("//", "import ")):
-            continue
-        if line.startswith("}"):
-            if line not in ("}", "};"):
-                found[(".".join([entry, *enclosing]), line)] += 1
-            if enclosing:
-                enclosing.pop()
-            continue
-        name = declared_name(line)
-        found[(".".join([entry, *enclosing, name]), line)] += 1
-        if line.endswith("{"):
-            enclosing.append(name)
-    return found
 
 
 # A report declares a constant with a string value as `export const NAME = "VALUE";`.
-STRING_CONSTANT = re.compile(r'^export (?:declare )?const [\w$]+ = (?P<value>"[^"\n]*");$')
+STRING_CONSTANT = re.compile(
+    r'^export (?:declare )?const (?P<name>[\w$]+) = (?P<value>"[^"\n]*");$'
+)
 
 
-def changed_values(
-    gone: Counter[tuple[str, str]], head: Counter[tuple[str, str]]
-) -> dict[tuple[str, str], str]:
-    """Return each string constant whose value changed: its gone declaration, and the new value.
+def parse_api_reports(out: str) -> list[Reported]:
+    """Read api_diff.py's TypeScript output: a JSON object per report with its messages,
+    and one per report that lost declaration lines.
 
-    A declaration that went is a changed value when it is a string constant and the
-    tree declares that symbol as a string constant. The answer is keyed by the exact
-    declaration that went, so another declaration of the same name that went too,
-    such as a type, is still reported as gone.
-    """
-    changed = {}
-    for symbol, decl in gone.elements():
-        before = STRING_CONSTANT.match(decl)
-        after = next((m for s, d in head if s == symbol and (m := STRING_CONSTANT.match(d))), None)
-        if before and after:
-            changed[(symbol, decl)] = after["value"]
-    return changed
-
-
-def parse_api_extractor(out: str) -> list[Reported]:
-    """Read api_diff.py's TypeScript output: one JSON object per entry point.
-
-    Each object names the entry point, its report under sdk/ts/api, API Extractor's
-    warnings and errors about the tree, and the entry point's report at the last
-    release (`base`) and in the tree (`head`), either null when the entry point did
-    not exist. Every message is a finding; a stale or missing committed report is
-    one finding with a fixed message, since API Extractor's names a temporary file.
-    Every declaration line of `base` that is not in `head` is a finding, so a
-    removed, renamed or changed declaration fails, and an added one does not.
+    Every message about a report is a finding: the compiler's, and api_diff.py's own,
+    such as a committed report that is missing or differs from the generated one, a
+    report it cannot read, a forgotten export, and a report no entry point has. So is
+    every declaration line the report had at the last release and no longer has in
+    the same declaration.
     """
     findings = []
-    for line in out.splitlines():
-        if not line.strip():
-            continue
-        row = json.loads(line)
-        if not isinstance(row, dict) or not {"entry", "report", "messages"} <= row.keys():
+    for line in filter(str.strip, out.splitlines()):
+        row = load_json(line, "api_diff.py ts")
+        if not isinstance(row, dict) or not {"report", "messages"} <= row.keys():
             raise ValueError(f"not a line of api_diff.py ts output: {line[:200]!r}")
         report = row["report"]
-        for msg in row["messages"]:
-            text = REPORT_CHANGED if msg["id"] == "console-api-report-not-copied" else msg["text"]
-            findings.append(Reported(report, msg["id"], text))
-        base, head = row.get("base"), row.get("head")
-        if base is None:
-            continue
-        now = declarations(head or "```ts\n```", row["entry"])
-        gone = declarations(base, row["entry"]) - now
-        values = changed_values(gone, now)
-        for symbol, decl in sorted(gone.elements()):
-            message = f"{symbol}: `{decl}` is no longer declared"
-            before = STRING_CONSTANT.match(decl)
-            if before and (symbol, decl) in values:
-                message = value_changed(symbol, before["value"], values[(symbol, decl)])
-            findings.append(Reported(report, "incompatible", message, symbol=symbol))
+        findings += [Reported(report, m["id"], m["text"]) for m in row["messages"]]
+        added = {
+            m["name"]: m["value"]
+            for _, a in row.get("added", [])
+            if (m := STRING_CONSTANT.match(a))
+        }
+        for head, gone in row.get("removed", []):
+            findings.append(_removed(report, row.get("entry"), (head, gone), added))
     return findings
 
 
+def _removed(
+    report: str, entry: str | None, declared: tuple[str, str], added: dict[str, str]
+) -> Reported:
+    """Return the finding of a line the report no longer has in its declaration.
+
+    `entry` is the entry point whose report it is, when the tree still has it: a
+    string constant whose new value that report declares names a symbol of it.
+    """
+    name, line = declared
+    message = f"`{line.strip()}` is no longer declared"
+    if line[:1].isspace():
+        message += f" in `{name}`"
+    m = STRING_CONSTANT.match(line.strip())
+    if entry is None or m is None or m["name"] not in added:
+        return Reported(report, "removed", message)
+    values = (_literal(m["value"]), _literal(added[m["name"]]))
+    return Reported(report, "removed", message, symbol=f"{entry}.{m['name']}", values=values)
+
+
 API_FORMATS: dict[str, Format] = {
-    # apidiff exits 0 whatever it reports, and 1 when it cannot load a package.
-    "apidiff": Format(
-        parse_apidiff,
+    # api_diff.py exits 0 when goapi printed nothing, and 1 when it printed a finding.
+    "goapi": Format(
+        parse_goapi,
         ran=frozenset({0}),
-        keep=lambda r: kept("go", r),
+        found=frozenset({1}),
+        keep=kept,
         line_refs=False,
     ),
-    # griffe check exits 1 when it reports a breakage.
+    # api_diff.py exits 1, griffe's own code, when griffe reports a breakage.
     "griffe": Format(
         parse_griffe,
         ran=frozenset({0}),
         found=frozenset({1}),
-        keep=lambda r: kept("python", r),
+        keep=kept,
         line_refs=False,
     ),
-    # api_diff.py exits 0 whatever API Extractor reports; a message about the tree
-    # names no symbol, and is never allowed.
+    # api_diff.py exits 0 whatever API Extractor reports.
     "api-extractor": Format(
-        parse_api_extractor,
+        parse_api_reports,
         ran=frozenset({0}),
-        keep=lambda r: kept("ts", r),
+        keep=kept,
         line_refs=False,
     ),
 }

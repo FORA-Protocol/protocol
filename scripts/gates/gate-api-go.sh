@@ -1,25 +1,26 @@
 #!/usr/bin/env bash
 #
-# Go SDK API gate: apidiff over every non-internal package under sdk/go, comparing
-# the tree with the last release (the newest vX.Y.Z tag reachable from HEAD), against
-# the shrink-only baseline scripts/gates/baselines/api-go.json. Each incompatible
-# change to an exported symbol (a removal, a rename, a changed signature) is a
-# finding, with two exceptions (scripts/gates/api_rules.py): the release is a major
-# version and sdk/go/CHANGELOG.md lists the symbol under Breaking, or the change is
-# a new value of a protocol or manifest version constant within its major. scripts/gates/api_diff.py runs
-# apidiff; the pinned apidiff is checked by scripts/gates/go-tools.sh. --base-ref
-# reaches only the baseline's own shrink check: the API is always compared with the
-# release.
+# Go API gate: golang.org/x/exp/apidiff over every package of the module but the
+# internal, main and generated ones, comparing the tree with the last release
+# (scripts/gates/api_rules.py), against the shrink-only baseline
+# scripts/gates/baselines/api-go.json. Each incompatible change apidiff reports is a
+# finding, and so is a module path that does not fit the major of the version in
+# the release manifest; docs/architecture/adr-004-sdk-api-gates.md states what is
+# allowed. A major release is not compared. scripts/gates/api_diff.py builds and runs
+# scripts/gates/goapi, a Go module of its own whose go.mod pins its libraries, so
+# they are not requirements of the published module. --base-ref reaches
+# only the baseline's own shrink check: the API is always compared with the release.
 #
 # Usage:  scripts/gates/gate-api-go.sh [--base-ref REF]          check the tree
 #         scripts/gates/gate-api-go.sh record [--base-ref REF]   shrink the baseline
-# A finding names a symbol, not a line, so an edit elsewhere never moves it. Its
-# tool files are the apidiff pin, which go-tools.sh passes, and the scripts passed
-# with --tool-file below, which run apidiff and read its output.
+# A finding names a package, not a line, so an edit elsewhere never moves it. Its
+# tool files are the command and its pins, its reader, which ratchet.py adds, and the
+# scripts that run it, each passed with --tool-file below.
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-exec scripts/gates/go-tools.sh ratchet "scripts/gates/${0##*/}" apidiff scripts/gates/baselines/api-go.json \
-  "$@" --tool-file scripts/gates/api_diff.py --tool-file scripts/gates/api_formats.py \
-  --tool-file scripts/gates/api_rules.py \
+exec scripts/gates/go-tools.sh ratchet-api "scripts/gates/${0##*/}" goapi scripts/gates/baselines/api-go.json \
+  "$@" --tool-file scripts/gates/goapi/main.go --tool-file scripts/gates/goapi/packages.go \
+  --tool-file scripts/gates/goapi/go.mod --tool-file scripts/gates/goapi/go.sum \
+  --tool-file scripts/gates/api_diff.py --tool-file scripts/gates/api_rules.py \
   -- python3 scripts/gates/api_diff.py go

@@ -51,7 +51,7 @@ import { ProtocolVersion } from "../src/wire.ts";
 import { type Content, fetchContent } from "./content.ts";
 import { ForaCallError, malformed, notSent } from "./errors.ts";
 import { type CallOptions, type ClientOptions, call, type Resolved, resolve } from "./options.ts";
-import { RawBody, rawExchange, rawObject } from "./raw.ts";
+import { RawBody, type Request, rawExchange, rawObject } from "./raw.ts";
 import { isInvalidHostRefusal, vetExchangeEndpoint } from "./route.ts";
 import { isRecord, requireRecipient, stampDiscovery, stampEnvelope, stampVer, stringField } from "./stamp.ts";
 import { parseMessage, validateRequest } from "./transport.ts";
@@ -101,10 +101,6 @@ export type GetAccountStatusRequest = z.input<typeof GetAccountStatusRequestSche
 export type PushResourcesRequest = z.input<typeof PushResourcesRequestSchema>;
 export type RemoveResourcesRequest = z.input<typeof RemoveResourcesRequestSchema>;
 export type RefreshCatalogRequest = z.input<typeof RefreshCatalogRequestSchema>;
-
-/** A request a verb accepts: its typed shape, the same object as a plain record, or a
- * RawBody sent as given. */
-type Request<T> = T | Record<string, unknown> | RawBody;
 
 /** The agent-facing Exchange client. */
 export interface Client {
@@ -1172,10 +1168,10 @@ export {
 	DEFAULT_CONTENT_TIMEOUT_MS,
 	DEFAULT_MAX_CONTENT_BYTES,
 } from "./content.ts";
-export type { CallErrorKind } from "./errors.ts";
+export type { CallErrorInit, CallErrorKind } from "./errors.ts";
 export { ForaCallError } from "./errors.ts";
 export type { CallOptions, ClientOptions, RegistrationRequirementsReader } from "./options.ts";
-export { RawBody } from "./raw.ts";
+export { RawBody, type Request } from "./raw.ts";
 export type { EndpointResolver } from "./route.ts";
 export type {
 	BeforeSign,

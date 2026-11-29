@@ -15,6 +15,8 @@
 # lockfile pins.
 #
 # Usage:
+#   scripts/gates/node-tools.sh dirs
+#       Print each npm package directory the gates install and check, one per line.
 #   scripts/gates/node-tools.sh check
 #       Exit 1 and print the install command unless each package directory's
 #       node_modules holds exactly what its lockfile pins.
@@ -35,7 +37,8 @@ DIRS=(sdk/ts gen/ts scripts/sdk-types website scripts/gates)
 # The tool files of the npm toolchain, which gate_ratchet passes for every gate that
 # runs through this script: this script; biome and tsc by their pins in the SDK's
 # manifest and their packages in its lock, with what only they bring (biome's
-# platform binaries); and jscpd's manifest and lock, which pin nothing else. The
+# platform binaries); and the gates' own manifest and lock, which pin jscpd and API
+# Extractor, so a new version of either is a tool change of every npm gate. The
 # rest of the SDK's manifest and lock, such as its own version and its dependencies,
 # is not the tool: an edit to it re-keys nothing.
 TOOL_FILES=(
@@ -56,8 +59,11 @@ check() {
     gate_refuse node-tools.sh "the gates' npm packages do not match their lockfiles"
 }
 
-usage="usage: $0 check|install|ratchet GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
+usage="usage: $0 dirs|check|install|ratchet GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
 case "${1:-}" in
+  dirs)
+    printf '%s\n' "${DIRS[@]}"
+    ;;
   check)
     check
     ;;

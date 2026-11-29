@@ -26,16 +26,12 @@
 // seam, which is a programmer error surfaced at CONSTRUCTION (TypeError), never a
 // per-resolve absence — mirroring Go's PanicsWithoutFetch.
 
-import type { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
 import type { OfferKeyResolver } from "../core/verifier.ts";
 import type { Ed25519Verify } from "../src/pop.ts";
-import { fetchWBAFile, wbaDirectoryURL } from "./documents.ts";
+import { fetchWBAFile, type WBAFile, wbaDirectoryURL } from "./documents.ts";
 import type { FetchLike } from "./fetch.ts";
 import { refuseDirectoryOptions } from "./ssrf.ts";
 import { activeEd25519KeyWithExpiryScreened } from "./wba.ts";
-
-/** A parsed WBA identity directory — the shape the injected fetch seam returns. */
-type WBAFile = ReturnType<typeof WBAFileSchema.parse>;
 
 /** Default per-domain cache TTL (5 min), matching the Go/Python resolver. */
 const DEFAULT_TTL_MS = 300_000;

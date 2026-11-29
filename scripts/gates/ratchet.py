@@ -39,6 +39,8 @@ Usage:
   ratchet.py [check] --format FMT --baseline FILE [--base-ref REF --gate GATE] [TOOLS] -- CMD...
   ratchet.py record  --format FMT --baseline FILE [--base-ref REF --gate GATE] [TOOLS] -- CMD...
   TOOLS: --tool-file FILE[#PART], once for each file or part that decides what the tool reports.
+  --base-ref-to-tool appends `--base-ref REF` to CMD when --base-ref is given, for a tool
+  that compares with the same ref (the TypeScript API gate's).
 
 The command may also follow the options, and `check` is the default, so a gate
 script passes its own arguments through unchanged: `gate-x.sh record` records and
@@ -58,7 +60,8 @@ allows. Stage new files first, so git sees them.
 
 The gate script and the helper it runs pass, with --tool-file, each file, or part
 of one (toolfiles.py), that decides what the tool reports: its version pin, its
-config, its scanner. The reader of the gate's format in formats.py is one too.
+config, its scanner. The reader of the gate's format, in formats.py or
+api_formats.py, is one too.
 The --base-ref commands re-key the baseline when one of the tool files the
 scripts declared at the merge base changed since, and the change edits nothing
 else but baselines, nor a file named in part beyond the part: the findings of
@@ -72,20 +75,20 @@ the same change unlocks nothing.
 This script runs the tool and reads and writes the files; history.py reads the
 git history the --base-ref check compares with, baseline.py holds the baseline
 model and its comparisons, carry.py the rules that carry an entry to where its
-finding went, formats.py the finding model and each tool's reader, and
-toolfiles.py what a gate script declares. The script needs only the Python
-standard library.
+finding went, formats.py the finding model and each tool's reader, api_formats.py
+the API gates' readers, and toolfiles.py what a gate script declares. The script
+needs only the Python standard library.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
-from api_formats import API_FORMATS
 from baseline import (
     BaselineError,
     State,
@@ -101,11 +104,18 @@ from baseline import (
 )
 from carry import Carried, Changes, Policy, carry, policy_of
 from exclusions import left_since, with_inherited
-from formats import FORMATS as TOOL_FORMATS
 from formats import Finding, Format, measure, relpath
 from history import changes_since, git_show, merge_base, paths_at
-from scope import REPO_ROOT, lines, run
-from toolfiles import Declared, declare, path_of, reader_spec, tool_edits, unreadable
+from scope import REPO_ROOT, ToolError, lines, run
+from toolfiles import (
+    READER_TABLES,
+    Declared,
+    declare,
+    path_of,
+    reader_spec,
+    tool_edits,
+    unreadable,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -114,8 +124,28 @@ if TYPE_CHECKING:
 # How many of the edits beyond the tool a tool change's message names.
 LISTED = 5
 
-# Every tool's reader, by the name a gate passes as --format.
-FORMATS = {**TOOL_FORMATS, **API_FORMATS}
+
+def readers(tables: Mapping[str, Mapping[str, Format]]) -> dict[str, tuple[str, Format]]:
+    """Return every reader of `tables` (each reader module's table of formats, by the
+    module's path) by its format's name, with its module; a name in two tables is
+    refused."""
+    found: dict[str, tuple[str, Format]] = {}
+    for module, table in tables.items():
+        for name, fmt in table.items():
+            if name in found:
+                raise ValueError(f"the format {name} is read in {found[name][0]} and {module}")
+            found[name] = (module, fmt)
+    return found
+
+
+# Every tool's reader, by the name a gate passes as --format, with the module that
+# holds it: each module toolfiles.READER_TABLES names, and the table it names there.
+READERS = readers(
+    {
+        path: getattr(importlib.import_module(Path(path).stem), table)
+        for path, table in READER_TABLES.items()
+    }
+)
 
 
 def fail(message: str) -> NoReturn:
@@ -157,7 +187,10 @@ class Sources:
 
 def run_tool(fmt: Format, cmd: list[str]) -> State:
     """Run `cmd` from the repository root, check that it ran, and measure its findings."""
-    proc = run(cmd)
+    try:
+        proc = run(cmd, ok=None)
+    except ToolError as exc:
+        fail(str(exc))
     sys.stderr.write(proc.stderr)
     name, code = cmd[0], proc.returncode
     if code not in fmt.ran | fmt.found:
@@ -272,6 +305,7 @@ def earlier(ref: str, gate: str, fmt: str) -> Earlier | None:
     so that the check never passes without comparing.
     """
     commit = merge_base(ref, fail)
+    sys.stderr.write(f"ratchet: comparing with {ref} at its merge base with HEAD, {commit[:12]}\n")
     left = left_since(lambda rel: git_show(commit, rel), ref, fail)
     changes = changes_since(commit, fail)
     old_gate = gate_at(commit, gate, changes.renames)
@@ -289,7 +323,9 @@ def earlier(ref: str, gate: str, fmt: str) -> Earlier | None:
     old_text = git_show(commit, old)
     if old_text is None:
         fail(f"{gate} {at} names the baseline {old}, which does not exist there")
-    changes = tool_change(ref, commit, changes, named.tool_files | {reader_spec(fmt)})
+    changes = tool_change(
+        ref, commit, changes, named.tool_files | {reader_spec(fmt, READERS[fmt][0])}
+    )
     return Earlier(ref, read_baseline(old_text, f"{old} {at}"), changes, left)
 
 
@@ -314,10 +350,15 @@ def parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
     """Return the options before `--`, and the tool command after it."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("command", nargs="?", default="check", choices=["check", "record"])
-    parser.add_argument("--format", required=True, choices=sorted(FORMATS))
+    parser.add_argument("--format", required=True, choices=sorted(READERS))
     parser.add_argument("--baseline", required=True, type=Path)
     parser.add_argument("--base-ref", help="git ref whose baseline this one may not exceed")
     parser.add_argument("--gate", type=Path, help="the gate script; required with --base-ref")
+    parser.add_argument(
+        "--base-ref-to-tool",
+        action="store_true",
+        help="also pass --base-ref REF to the tool command, for a tool that compares with it",
+    )
     parser.add_argument(
         "--tool-file",
         action="append",
@@ -339,6 +380,8 @@ def parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
         refusal = refuse_tool_file(tool, args)
         if refusal:
             parser.error(f"--tool-file {tool} {refusal}")
+    if args.base_ref_to_tool and args.base_ref is not None:
+        cmd = [*cmd, "--base-ref", args.base_ref]
     return args, cmd
 
 
@@ -420,7 +463,7 @@ def baseline_path(args: argparse.Namespace) -> Path:
 def main(argv: list[str]) -> int:
     """Run the `check` or `record` command; return the process exit code."""
     args, cmd = parse(argv)
-    current = run_tool(FORMATS[args.format], cmd)
+    current = run_tool(READERS[args.format][1], cmd)
     policy = policy_of(args.format)
     path = baseline_path(args)
     rel = relpath(str(path))

@@ -1,17 +1,22 @@
 # Go SDK changelog
 
-The changes to the public API of the Go SDK (the packages under `sdk/go`), by
-release. The protocol's own changes are in
+The changes to the public API of the Go module, by release: the SDK under `sdk/go`
+and the module's other packages that are written by hand. The protocol's own changes are in
 [`proto/CHANGELOG.md`](../../proto/CHANGELOG.md).
 
-The Go SDK's API gate (`scripts/gates/gate-api-go.sh`) reads this file. Within a
-major version the public API only grows: a removed, renamed or changed exported
-symbol fails the gate. To rename a symbol, keep the old name as a deprecated alias
-that calls the new one (`// Deprecated: use NewName.`), and remove it in the next
-major version. A major release may remove or change a symbol: list it under a
-`### Breaking` heading in the first section below, which is headed `Unreleased` or
-with the release's version, spelled in backticks as the gate prints it, for example
-`` `./sdk/go/core.Verifier` ``.
+Within a major version the module's public API only grows: the Go API gate
+(`scripts/gates/gate-api-go.sh`) runs apidiff against the last release, and an
+incompatible change it reports fails. To rename a symbol, keep the old name as a
+deprecated alias that calls the new one (`// Deprecated: use NewName.`), and remove
+it in the next major version, whose module path ends with its major (`/v2`). A
+major release is not compared; list what it breaks under a `### Breaking` heading
+in its section below.
 [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rule.
 
 ## Unreleased
+
+### Deprecated
+
+- `conformance/docgo/requestflows`: its page and example are retired. The package
+  keeps its v1.2.1 API, and `DiscoverResources` answers every call with
+  `CodeUnimplemented`; the next major version removes it.

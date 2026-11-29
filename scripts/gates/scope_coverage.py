@@ -10,13 +10,12 @@ gate runs it, and prints one problem per line:
   own files;
 - an entry of scope.GENERATED that matches no tracked file, a listed file with no
   generated header, and a file with a generated header that GENERATED does not
-  list;
-- a file of an API gate's public surface (scope.SURFACES) that the gate does not
-  read, and a file the gate reads that is outside that surface.
+  list.
 
 How each tool's files are found:
-- go-lint and go-format: golangci-lint reads the packages of `./...`, which
-  `go list` names with every file of each package, minus the paths that the
+- go-lint and go-format: golangci-lint reads the packages of `./...` in each Go
+  module that `go-tools.sh modules` lists, which `go list` names there with every
+  file of each package, minus the paths that the
   `exclusions` of the linters and of the formatters in .golangci.yml remove.
   golangci-lint has no file listing, so this is derived from its config.
 - python-lint: `ruff check --show-files` over the files the Python gates pass,
@@ -39,17 +38,6 @@ How each tool's files are found:
   is not required there.
 - file-length and inline-suppressions: their scanners read scope.sources(), so
   they read exactly the scope by construction and are not asked.
-- api-go: apidiff loads the packages under api_diff.GO_PACKAGES of the module and
-  skips the internal ones, by the rule of its isInternalPackage. `go list` names
-  the files the build selects in each package, which are the files apidiff
-  type-checks. apidiff has no file listing, so this is derived from the same
-  constant api_diff.py builds apidiff's command line from, not observed from
-  apidiff itself: a file apidiff left out of a package it loads would not show.
-- api-python: the module files `griffe dump` reports for the object
-  api_diff.PYTHON_PACKAGE names, found under api_diff.PYTHON_SEARCH_PATH: the
-  constants api_diff.py builds its `griffe check` command line from.
-- api-ts: the entry points api-extractor.mjs reports reading (`source`), run over
-  the tree as the gate runs it.
 
 Usage:  scope_coverage.py   (prints the problems; exits 1 when there is one)
 """
@@ -58,20 +46,12 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 import sys
-import tempfile
 import tomllib
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from api_diff import (
-    PYTHON_PACKAGE,
-    PYTHON_SEARCH_PATH,
-    REPORTS,
-    extracted,
-    go_module,
-    go_packages,
-)
+import scope
 from scope import (
     GATES,
     LANGUAGES,
@@ -81,9 +61,11 @@ from scope import (
     generated_by,
     hand_written,
     read,
-    surface,
 )
 from toolfiles import tool_args
+
+if TYPE_CHECKING:
+    import subprocess
 
 VENV = "sdk/python/.venv/bin"
 NODE = "sdk/ts/node_modules/.bin"
@@ -91,11 +73,11 @@ JSCPD = "scripts/gates/node_modules/.bin/jscpd"
 
 
 def run(argv: list[str], *, ok: tuple[int, ...] = (0, 1)) -> subprocess.CompletedProcess[str]:
-    proc = subprocess.run(argv, cwd=REPO_ROOT, capture_output=True, text=True, check=False)
-    if proc.returncode not in ok:
-        sys.stderr.write(proc.stdout + proc.stderr)
-        raise SystemExit(f"scope_coverage: {' '.join(argv[:3])} exited {proc.returncode}")
-    return proc
+    """Run a tool the way its gate does; exit with the reason when it fails."""
+    try:
+        return scope.run(argv, ok=ok)
+    except scope.ToolError as exc:
+        raise SystemExit(f"scope_coverage: {exc}") from exc
 
 
 def rel(path: str, base: Path = REPO_ROOT) -> str:
@@ -143,17 +125,22 @@ def go_files() -> dict[str, set[str]]:
     constraint leaves out (IgnoredGoFiles) too.
     """
     built = "{{.GoFiles}}{{.CgoFiles}}{{.TestGoFiles}}{{.XTestGoFiles}}"
-    out = run(
-        ["go", "list", "-f", "{{.Dir}}\t" + built + "\t{{.IgnoredGoFiles}}", "./..."], ok=(0,)
-    )
+    listing = ["list", "-f", "{{.Dir}}\t" + built + "\t{{.IgnoredGoFiles}}", "./..."]
+    modules = run(["scripts/gates/go-tools.sh", "modules"], ok=(0,)).stdout.split()
+    # The lint gate reads every module only when its command runs golangci-lint in
+    # each (go-tools.sh each-module); otherwise only the root's `./...`.
+    gate = (REPO_ROOT / "scripts/gates/gate-go-lint.sh").read_text()
+    each = tool_args(gate, "scripts/gates/go-tools.sh")[:1] == ["each-module"]
     linted, formatted = set(), set()
-    for line in out.stdout.splitlines():
-        directory, names, ignored = line.split("\t")
-        files = {rel(f"{directory}/{n}") for n in re.findall(r"[^\[\] ]+\.go", names)}
-        linted |= files
-        formatted |= files | {
-            rel(f"{directory}/{n}") for n in re.findall(r"[^\[\] ]+\.go", ignored)
-        }
+    for module in modules:
+        listed = run(["go", "-C", module, *listing], ok=(0,)).stdout.splitlines()
+        for directory, names, ignored in (line.split("\t") for line in listed):
+            files = {rel(f"{directory}/{n}") for n in re.findall(r"[^\[\] ]+\.go", names)}
+            if each or module == ".":
+                linted |= files
+            formatted |= files | {
+                rel(f"{directory}/{n}") for n in re.findall(r"[^\[\] ]+\.go", ignored)
+            }
     excluded = golangci_exclusions()
     return {
         "go-lint": {f for f in linted if not any(p.search(f) for p in excluded["linters"])},
@@ -215,77 +202,6 @@ def jscpd_files() -> set[str]:
     return short | {rel(source) for f in formats for source in f["sources"]}
 
 
-def is_internal(import_path: str) -> bool:
-    """Return whether apidiff skips the package `import_path` as internal."""
-    return "internal" in import_path.split("/")
-
-
-def api_go_files() -> set[str]:
-    built = "{{.ImportPath}}\t{{.Dir}}\t{{.GoFiles}}{{.CgoFiles}}"
-    out = run(["go", "list", "-f", built, f"{go_packages(go_module())}/..."], ok=(0,)).stdout
-    files = set()
-    for line in out.splitlines():
-        path, directory, names = line.split("\t")
-        if not is_internal(path):
-            files |= {rel(f"{directory}/{n}") for n in re.findall(r"[^\[\] ]+\.go", names)}
-    return files
-
-
-def module_files(node: object) -> set[str]:
-    """Return the `filepath` of every module in a `griffe dump` tree."""
-    if isinstance(node, list):
-        return {f for child in node for f in module_files(child)}
-    if not isinstance(node, dict):
-        return set()
-    found = (
-        {rel(node["filepath"])} if node.get("kind") == "module" and "filepath" in node else set()
-    )
-    return found.union(*(module_files(child) for child in node.values()))
-
-
-def api_python_files() -> set[str]:
-    """Return the module files of the object PYTHON_PACKAGE names in `griffe dump`.
-
-    griffe dump also loads a subpackage's parent packages, so only the tree of the
-    object PYTHON_PACKAGE's dotted path names is counted: the object api_diff.py
-    passes to `griffe check`.
-    """
-    griffe = f"{VENV}/griffe"
-    dump = run([griffe, "dump", PYTHON_PACKAGE, "-s", PYTHON_SEARCH_PATH], ok=(0,)).stdout
-    top, *inner = PYTHON_PACKAGE.split(".")
-    node = json.loads(dump).get(top, {})
-    for name in inner:
-        node = node.get("members", {}).get(name, {})
-    return module_files(node)
-
-
-def api_ts_files() -> set[str]:
-    with tempfile.TemporaryDirectory() as tmp:
-        rows = extracted("check", REPO_ROOT, Path(tmp), REPO_ROOT / REPORTS)
-    return {row["source"] for row in rows}
-
-
-def api_files() -> dict[str, set[str]]:
-    """Return the files each API gate reads as its public surface."""
-    return {"api-go": api_go_files(), "api-python": api_python_files(), "api-ts": api_ts_files()}
-
-
-def surface_problems(read: dict[str, set[str]]) -> list[str]:
-    """Return each file an API gate misses from its surface, or reads outside it."""
-    out = []
-    for gate, files in sorted(read.items()):
-        expected = set(surface(gate))
-        out += [
-            f"{p}: public surface of {gate}, but {gate} does not read it"
-            for p in sorted(expected - files)
-        ]
-        out += [
-            f"{p}: {gate} reads it, but it is not in its public surface"
-            for p in sorted(files - expected)
-        ]
-    return out
-
-
 def gate_files() -> dict[str, set[str]]:
     files = {**go_files(), **python_files()}
     files["ts-format"] = biome_files(["format"])
@@ -319,7 +235,7 @@ def problems(read: dict[str, set[str]]) -> list[str]:
 
 
 def main() -> int:
-    found = check_generated() + problems(gate_files()) + surface_problems(api_files())
+    found = check_generated() + problems(gate_files())
     for line in found:
         print(line)
     return 1 if found else 0

@@ -1,43 +1,50 @@
-"""The git history ratchet.py's --base-ref check compares with.
+"""The gates' reads of the git history, the one place they run git log, show, merge-base,
+tag and archive: ratchet.py's --base-ref check, api_rules.py and api_diff.py.
 
-The check reads, through these functions, where HEAD's history left the ref
-(`merge_base`), what git sees renamed, copied and changed since that commit
-(`changes_since`), the paths of the files at it (`paths_at`), and a file as it was
-there (`git_show`). Each runs git through scope.run. A git failure that leaves
-nothing to compare goes to the `fail` the caller passes, which exits; a file that
-does not exist at the commit is None. The module needs only the Python standard
-library.
+The --base-ref check reads where HEAD's history left the ref (`merge_base`), what git
+sees renamed, copied and changed since that commit (`changes_since`), the paths of
+the files at it (`paths_at`), and a file as it was there (`git_show`). The API gates
+read the release tags (`release_tags`), a release's files (`archive`, `paths_at`,
+`git_show`) and the newest commit that changed a path on main's first-parent history
+(`newest_change`). Each runs git through scope.run. A git failure that leaves nothing
+to compare goes to the `fail` the caller passes, which does not return; `git_show`
+returns None when git cannot show the file, which includes a file that does not
+exist at the commit. The module needs only the Python standard library.
 """
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING, NoReturn
 
 from carry import Changes
-from scope import run
+from scope import ToolError, run
 
 if TYPE_CHECKING:
-    import subprocess
     from collections.abc import Callable
+    from pathlib import Path
 
 
-def git(*args: str) -> subprocess.CompletedProcess[str]:
-    return run(["git", *args])
+def git(fail: Callable[[str], NoReturn], *args: str, ok: tuple[int, ...] = (0,)) -> str:
+    """Return the output of git `args`; a git that cannot start or exits with a code not
+    in `ok` goes to `fail`, with the command and its output."""
+    try:
+        return run(["git", *args], ok=ok).stdout
+    except ToolError as exc:
+        fail(str(exc))
 
 
 def git_show(commit: str, rel: str) -> str | None:
-    """Return the file `rel` as of `commit`, or None if it does not exist there."""
-    proc = git("show", f"{commit}:{rel}")
+    """Return the file `rel` as of `commit`, or None if git cannot show it (it does not
+    exist there, or git failed)."""
+    proc = run(["git", "show", f"{commit}:{rel}"], ok=None)
     return proc.stdout if proc.returncode == 0 else None
 
 
 def paths_at(commit: str, fail: Callable[[str], NoReturn]) -> frozenset[str]:
     """Return the paths of the files in `commit`."""
-    proc = git("ls-tree", "-r", "-z", "--name-only", commit)
-    if proc.returncode != 0:
-        fail(f"git ls-tree of {commit[:12]} failed: {proc.stderr.strip()}")
-    return frozenset(p for p in proc.stdout.split("\0") if p)
+    return frozenset(
+        p for p in git(fail, "ls-tree", "-r", "-z", "--name-only", commit).split("\0") if p
+    )
 
 
 def changes_since(commit: str, fail: Callable[[str], NoReturn]) -> Changes:
@@ -46,10 +53,9 @@ def changes_since(commit: str, fail: Callable[[str], NoReturn]) -> Changes:
     The tree includes uncommitted edits to tracked files; a new file counts once
     it is staged.
     """
-    proc = git("diff", "--name-status", "-z", "-M", "-C", "--no-color", "--no-ext-diff", commit)
-    if proc.returncode != 0:
-        fail(f"git diff against {commit[:12]} failed: {proc.stderr.strip()}")
-    fields = proc.stdout.split("\0")
+    fields = git(
+        fail, "diff", "--name-status", "-z", "-M", "-C", "--no-color", "--no-ext-diff", commit
+    ).split("\0")
     renames: dict[str, str] = {}
     copies: list[tuple[str, str]] = []
     changed: set[str] = set()
@@ -76,13 +82,33 @@ def merge_base(ref: str, fail: Callable[[str], NoReturn]) -> str:
 
     Comparing there, rather than with the tip of `ref`, holds a change to what it
     added: a branch behind `ref` is not failed for an entry that `ref` dropped
-    after the branch left it. The commit is named on stderr.
+    after the branch left it. The caller names the commit on stderr.
     """
-    commit = git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").stdout.strip()
+    # Both exit 1, with nothing on stdout, for what the messages below say.
+    commit = git(fail, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", ok=(0, 1)).strip()
     if not commit:
         fail(f"--base-ref {ref} does not name a commit here (fetch it, or check its spelling)")
-    base = git("merge-base", commit, "HEAD").stdout.strip()
+    base = git(fail, "merge-base", commit, "HEAD", ok=(0, 1)).strip()
     if not base:
         fail(f"--base-ref {ref} has no history in common with HEAD here (fetch the full history)")
-    sys.stderr.write(f"ratchet: comparing with {ref} at its merge base with HEAD, {base[:12]}\n")
     return base
+
+
+def newest_change(commit: str, path: str, fail: Callable[[str], NoReturn]) -> str | None:
+    """Return the newest commit on `commit`'s first-parent history that changed `path`, or
+    None if none did."""
+    return (
+        git(fail, "log", "--first-parent", "-1", "--format=%H", commit, "--", path).strip() or None
+    )
+
+
+def release_tags(fail: Callable[[str], NoReturn]) -> list[str]:
+    """Return the tags merged into HEAD and not on it, newest version first."""
+    return git(
+        fail, "tag", "--merged", "HEAD", "--no-contains", "HEAD", "--sort=-v:refname"
+    ).split()
+
+
+def archive(commit: str, out: Path, fail: Callable[[str], NoReturn]) -> None:
+    """Write the files of `commit` into the tar file `out`."""
+    git(fail, "archive", "--format=tar", "-o", str(out), commit)

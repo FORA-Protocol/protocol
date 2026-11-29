@@ -4,11 +4,33 @@
 
 ```ts
 
+// @public (undocumented)
+export interface AnyZod {
+    // (undocumented)
+    readonly _def: ZodDef;
+}
+
 // @public
 export function fromWireOffer(offerWire: Record<string, unknown>): Record<string, unknown>;
 
 // @public (undocumented)
 export function kindOf(schema: AnyZod): string;
+
+// @public (undocumented)
+export interface ZodDef {
+    // (undocumented)
+    readonly element?: AnyZod;
+    // (undocumented)
+    readonly in?: AnyZod;
+    // (undocumented)
+    readonly innerType?: AnyZod;
+    // (undocumented)
+    readonly schema?: AnyZod;
+    // (undocumented)
+    readonly type?: AnyZod | string;
+    // (undocumented)
+    readonly typeName?: string;
+}
 
 // (No @packageDocumentation comment for this package)
 
