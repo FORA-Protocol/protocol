@@ -42,11 +42,6 @@ class Spellings(NamedTuple):
     def dist_tag(self) -> str:
         return "next" if self.prerelease else "latest"
 
-    @property
-    def major(self) -> int:
-        """The version's major: the number before its first dot."""
-        return int(self.npm.partition(".")[0])
-
 
 def parse(tag: str) -> Spellings:
     m = _TAG.fullmatch(tag)
@@ -58,6 +53,24 @@ def parse(tag: str) -> Spellings:
     if kind is None:
         return Spellings(npm=core, python=core, prerelease=False)
     return Spellings(npm=f"{core}-{kind}.{n}", python=f"{core}{_PEP440[kind]}{n}", prerelease=True)
+
+
+# A release version as any of the spellings above writes it: the tag or npm form
+# (v1.3.0-beta.1, 1.3.0-beta.1) or the PEP 440 form (1.3.0b1). Its first group is the
+# major.
+_ANY_SPELLING = re.compile(
+    r"v?(0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    rf"(?:-(?:{'|'.join(_PEP440)})\.(?:0|[1-9][0-9]*)|(?:{'|'.join(_PEP440.values())})(?:0|[1-9][0-9]*))?"
+)
+
+
+def major(version: str) -> int:
+    """Return the major of a release version in any spelling this module writes: the tag,
+    npm or PEP 440 one."""
+    m = _ANY_SPELLING.fullmatch(version)
+    if not m:
+        raise ValueError(f"unsupported release version {version!r}")
+    return int(m[1])
 
 
 def manifest_version(path: Path) -> str:

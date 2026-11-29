@@ -116,9 +116,10 @@ def last_release() -> str:
 def major(version: str) -> int:
     """Return the major of a release version, spelled as a tag, npm or PEP 440 spell it."""
     try:
-        return parse_version(version).major
+        found: int = _release_version().major(version)
     except ValueError as exc:
         raise ReleaseError(str(exc)) from exc
+    return found
 
 
 def manifest_version(sdk: str) -> str:

@@ -215,6 +215,17 @@ class PythonGateTest(PythonTestCase):
         self.assert_passes(self.proc)
         self.assertIn("sdk/python/pyproject.toml is at 2.0.0, a major release", self.proc.stderr)
 
+    def test_a_prerelease_in_the_manifest_is_compared_within_its_major(self) -> None:
+        # RELEASING.md writes a prerelease into pyproject.toml in its PEP 440 spelling.
+        self.repo.write("sdk/python/fora_sdk/core.py", PY_CORE + PY_LATER)
+        self.tag()
+        self.repo.write("sdk/python/fora_sdk/core.py", PY_CORE)
+        self.manifests(python="1.3.0b1")
+        self.python_gate()
+        self.assert_reported(
+            "sdk/python/fora_sdk/core.py: [incompatible] later: Public object was removed"
+        )
+
     def test_the_newest_final_release_merged_into_head_is_compared(self) -> None:
         self.repo.write("sdk/python/fora_sdk/core.py", PY_CORE)
         self.tag("v1.2.1")
