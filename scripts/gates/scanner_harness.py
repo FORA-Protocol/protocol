@@ -4,8 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from formats import parse_lines
 from ratchet_harness import RepoTestCase
 from scope import lines
+
+
+def dash(number: int | None) -> str:
+    """Return a row field as the scanner printed it: the number, or `-` for none."""
+    return "-" if number is None else str(number)
 
 
 class ScannerTestCase(RepoTestCase):
@@ -25,14 +31,16 @@ class ScannerTestCase(RepoTestCase):
         self.repo.copy(self.scanner)
 
     def scanned(self) -> list[tuple[str, str, str, str, str]]:
-        """Run the scanner from the root; return its (path, line, rule, size, message) rows."""
+        """Run the scanner from the root; return its (path, line, rule, size, message) rows.
+
+        The rows are read by the ratchet's own reader, so a row it would refuse fails here.
+        """
         proc = self.repo.script(self.scanner)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        rows = []
-        for row in proc.stdout.splitlines():
-            path, at, rule, size, message = row.split("\t", 4)
-            rows.append((path, at, rule, size, message))
-        return rows
+        return [
+            (r.path, dash(r.line), r.rule, dash(r.size), r.message)
+            for r in parse_lines(proc.stdout)
+        ]
 
     def file_rows(self) -> list[tuple[str, str, str, str]]:
         """Return the (path, rule, size, message) rows, each about a whole file."""

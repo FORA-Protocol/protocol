@@ -171,9 +171,11 @@ def longest_word(words: tuple[str, ...]) -> str:
 
 RELEASE = r"v[0-9]+\.[0-9]+\.[0-9]+"
 REFERENCE_IMPLEMENTATION = "reference-implementation"
-# The repository's owner and name, in any letter case.
+# The repository's owner and name, in any letter case, as whole path segments: a
+# longer owner (`xFORA-Protocol`) or a longer name (`reference-implementation-x`)
+# is another repository. A `.git` or `@ref` may follow the name.
 SLUG = "FORA-Protocol/" + REFERENCE_IMPLEMENTATION
-MENTION = re.compile(SLUG + r"\b", re.IGNORECASE)
+MENTION = re.compile(r"(?<![\w-])" + SLUG + r"(?![\w-])", re.IGNORECASE)
 # A URL-like run: no space and none of the characters that bracket or quote a link.
 URL_RUN = re.compile(r"[^\s()\[\]<>\"'`,;|]+")
 REF_SEGMENTS = ("blob", "tree", "raw")
@@ -214,10 +216,10 @@ TRIGGER = re.compile(
 ADR = re.compile(r"(?<![\w-])" + ADR_WORD + r"([0-9]{3})(?![0-9])")
 ARCHITECTURE = "docs/architecture/"
 ADR_INDEX = ARCHITECTURE + "README.md"
-LOCAL_ADR = re.compile(re.escape(ARCHITECTURE) + r"adr-([0-9]{3})-")
+# A decision file, in its own letter case: here as a tracked path, or below the ref of an
+# index link.
+ADR_FILE = re.compile(re.escape(ARCHITECTURE) + r"adr-([0-9]{3})-[\w.-]+\.md")
 GITHUB = "github.com"
-# An index link's decision: the path below the ref is a docs/architecture/adr-NNN file.
-INDEX_ADR = re.compile(r"docs/architecture/adr-([0-9]{3})-[\w.-]+\.md", re.IGNORECASE)
 RELEASE_TAG = re.compile(RELEASE)
 SPLIT_WINDOW = 64
 # A comment marker that opens the second line of a split key; it is not part of the key.
@@ -241,7 +243,7 @@ class Tree(NamedTuple):
 
 def read_index(paths: list[str]) -> tuple[frozenset[str], frozenset[str]]:
     """Return the decision numbers a reader can open, and the releases the index links."""
-    local = {m[1] for p in paths if (m := LOCAL_ADR.match(p))}
+    local = {m[1] for p in paths if (m := ADR_FILE.fullmatch(p))}
     index = text_of(ADR_INDEX) if ADR_INDEX in paths else None
     pinned = [entry for url in repository_urls(index or "") if (entry := index_entry(url))]
     return frozenset(local | {n for _, n in pinned}), frozenset(r for r, _ in pinned)
@@ -250,17 +252,17 @@ def read_index(paths: list[str]) -> tuple[frozenset[str], frozenset[str]]:
 def index_entry(url: str) -> tuple[str, str] | None:
     """Return the release and decision number an index link opens, or None.
 
-    The link must be a GitHub file view: host github.com, the path
-    /FORA-Protocol/reference-implementation/blob/, a release tag, then directly a
-    docs/architecture/adr-NNN file.
+    The link must be a GitHub file view: host github.com, a path that starts with
+    the repository's owner and name, then blob/, a release tag, and directly below
+    it a docs/architecture/adr-NNN file, in the letter case GitHub serves.
     """
-    ref = parse_ref(url)
-    if ref.host != GITHUB or ref.view != "blob" or ref.slug.lower() != SLUG.lower():
+    link = parse_ref(url)
+    if link.host != GITHUB or link.before != "/" or link.marker != "blob":
         return None
-    if ref.ref is None or not RELEASE_TAG.fullmatch(ref.ref):
+    if link.ref is None or not RELEASE_TAG.fullmatch(link.ref):
         return None
-    m = INDEX_ADR.fullmatch("/".join(ref.below))
-    return (ref.ref, m[1]) if m else None
+    m = ADR_FILE.fullmatch("/".join(link.below))
+    return (link.ref, m[1]) if m else None
 
 
 def trimmed(url: str) -> str:
@@ -269,41 +271,42 @@ def trimmed(url: str) -> str:
 
 
 class Ref(NamedTuple):
-    """Where a URL into the repository names its ref, and the ref."""
+    """How a URL into the repository names its ref.
+
+    `host` is the URL's host, None when it has none. `before` is the path before
+    the repository's owner and name ("/" for a link at the root of a host).
+    `marker` says where the ref is: the path segment blob, tree or raw as written,
+    "@", "ref=", or "" when the URL names no ref. `below` holds the path segments
+    after a blob, tree or raw ref.
+    """
 
     host: str | None
-    # The owner and name the path gives, as `owner/name`; "" when it gives none.
-    slug: str
-    # blob, tree or raw (in lower case), "@", "ref=", or "" when the URL names no ref.
-    view: str
+    before: str
+    marker: str
     ref: str | None
-    # The path segments below the ref, for a blob/, tree/ or raw/ URL.
     below: list[str]
 
 
 def parse_ref(url: str) -> Ref:
-    """Return where a URL into the repository names its ref, and the ref.
+    """Return how a URL into the repository names its ref.
 
-    The ref is the path segment after blob/, tree/ or raw/, the part after @ in the
-    repository's own segment, or a ref= query value.
+    The ref is the path segment after blob/, tree/ or raw/ (in any letter case),
+    the part after @ that follows the repository's name, or a ref= query value.
     """
     parts = urlsplit(trimmed(url))
-    segments = [s for s in parts.path.split("/") if s]
-    at = next(
-        (i for i, s in enumerate(segments) if s.lower().startswith(REFERENCE_IMPLEMENTATION)), None
-    )
-    slug = f"{segments[at - 1]}/{segments[at].split('@', 1)[0]}" if at else ""
-    if at is not None:
-        if "@" in segments[at]:
-            return Ref(parts.hostname, slug, "@", segments[at].split("@", 1)[1], [])
-        rest = segments[at + 1 :]
-        if rest and rest[0].lower() in REF_SEGMENTS:
-            ref = rest[1] if len(rest) > 1 else None
-            return Ref(parts.hostname, slug, rest[0].lower(), ref, rest[2:])
+    m = MENTION.search(parts.path)
+    before = parts.path[: m.start()] if m else ""
+    after = parts.path[m.end() :] if m else ""
+    if after.startswith("@"):
+        return Ref(parts.hostname, before, "@", after[1:].split("/", 1)[0], [])
+    rest = [s for s in after.split("/") if s]
+    if rest and rest[0].lower() in REF_SEGMENTS:
+        ref = rest[1] if len(rest) > 1 else None
+        return Ref(parts.hostname, before, rest[0], ref, rest[2:])
     query = parse_qs(parts.query).get("ref")
     if query:
-        return Ref(parts.hostname, slug, "ref=", query[0], [])
-    return Ref(parts.hostname, slug, "", None, [])
+        return Ref(parts.hostname, before, "ref=", query[0], [])
+    return Ref(parts.hostname, before, "", None, [])
 
 
 def is_url(run: str) -> bool:

@@ -192,13 +192,23 @@ class GateRepo:
             env=GIT_ENV,
         ).stdout
 
-    def write(self, path: str, text: str, *, stage: bool = True) -> None:
-        """Write `text` to `path` under the root, and stage it unless `stage` is False."""
+    def write(self, path: str, text: str | bytes, *, stage: bool = True) -> None:
+        """Write `text`, or bytes, to `path` under the root; stage it unless `stage` is False."""
         f = self.root / path
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(text)
+        if isinstance(text, bytes):
+            f.write_bytes(text)
+        else:
+            f.write_text(text)
         if stage:
             self.git("add", path)
+
+    def link(self, path: str, target: str) -> None:
+        """Make `path` under the root a symbolic link to `target`, and stage it."""
+        f = self.root / path
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.symlink_to(target)
+        self.git("add", path)
 
     def commit(self, message: str) -> None:
         self.git("add", "-A")

@@ -20,6 +20,10 @@ FORMER = "RA" + "MP"
 # The reference implementation's owner and name, as the scanner's SLUG, and its URL on GitHub.
 SLUG = "FORA-" + "Protocol/reference-implementation"
 SLUG_URL = f"https://github.com/{SLUG}"
+# The decisions' index, the prefix of a decision's number, and one index row that cites one.
+INDEX = "docs/architecture/README.md"
+ADR = "AD" + "R-"
+SDK_ROW = f"| [the SDK]({SLUG_URL}/blob/v1.1.0/docs/architecture/adr-020-sdk.md) | SDK |"
 
 # One line per form, with the kind the scanner reports it as.
 FORMS = [
@@ -108,6 +112,8 @@ CLEAN = [
     "the endpoint /" + "users/me returns the caller",
     '"pointer": "/' + 'root/child/name" and #/' + "root/child/name",
     "x & ~" + "mask/2 and y ~" + "mask/2",
+    f"another repository: https://github.com/{SLUG}-examples/blob/main/x",
+    f"another owner: https://github.com/x{SLUG}/blob/main/x",
 ]
 
 
@@ -191,11 +197,9 @@ class PrivateReferencesTest(ScannerTestCase):
         )
 
     def test_utf16_text_with_a_byte_order_mark_is_read(self) -> None:
-        (self.repo.root / "docs").mkdir()
         for order in ("le", "be"):
-            path = f"docs/wide-{order}.txt"
-            (self.repo.root / path).write_bytes(f"\ufeffsee {KEY}\n".encode(f"utf-16-{order}"))
-            self.repo.git("add", path)
+            text = f"\ufeffsee {KEY}\n".encode(f"utf-16-{order}")
+            self.repo.write(f"docs/wide-{order}.txt", text)
         self.assertEqual(
             self.scanned(),
             [
@@ -209,28 +213,23 @@ class PrivateReferencesTest(ScannerTestCase):
         self.repo.write("docs/architecture/adr-001-gates.md", "# the gates\n")
         unpinned = f"| [the binding]({ref}main/docs/architecture/adr-013-binding.md) | PoP |"
         candidate = f"| [the release]({ref}v1.1.0-rc1/docs/architecture/adr-777-x.md) | x |"
-        self.repo.write(
-            "docs/architecture/README.md",
-            f"| [the SDK]({ref}v1.1.0/docs/architecture/adr-020-sdk.md) | SDK |\n{unpinned}\n"
-            f"{candidate}\n",
-        )
-        adr = "AD" + "R-"
+        self.repo.write(INDEX, f"{SDK_ROW}\n{unpinned}\n{candidate}\n")
         cited = [
-            f"{adr}001 here",
-            f"reference-implementation {adr}020 §8",
-            f"{adr}013",
-            f"{adr}777",
-            "AD" + "R\u2011778",
+            f"{ADR}001 here",
+            f"reference-implementation {ADR}020 §8",
+            f"{ADR}013",
+            f"{ADR}777",
+            ADR[:-1] + "\u2011778",
         ]
         self.repo.write("docs/notes.md", "".join(f"{line}\n" for line in cited))
         self.assertEqual(
             self.named_lines(),
             [
-                ("docs/architecture/README.md", "unpinned-link", unpinned),
-                ("docs/architecture/README.md", "unpinned-link", candidate),
-                ("docs/notes.md", "adr", f"{adr}013"),
-                ("docs/notes.md", "adr", f"{adr}777"),
-                ("docs/notes.md", "adr", "AD" + "R\u2011778"),
+                (INDEX, "unpinned-link", unpinned),
+                (INDEX, "unpinned-link", candidate),
+                ("docs/notes.md", "adr", f"{ADR}013"),
+                ("docs/notes.md", "adr", f"{ADR}777"),
+                ("docs/notes.md", "adr", ADR[:-1] + "\u2011778"),
             ],
         )
 
@@ -248,12 +247,14 @@ class PrivateReferencesTest(ScannerTestCase):
             ("36", f"https://github.com/x{SLUG}/blob/v1.1.0/{path}36-x.md"),
             ("37", f"{SLUG_URL}/blob/v1.1.0/vendor/{path}37-x.md"),
             ("38", f"{SLUG_URL}-fork/blob/v1.1.0/{path}38-x.md"),
+            ("39", f"https://github.com/x/{SLUG}/blob/v1.1.0/{path}39-x.md"),
+            ("40", f"{SLUG_URL}/blob/v1.1.0/DOCS/architecture/adr-040-x.md"),
+            ("41", f"{SLUG_URL}/BLOB/v1.1.0/{path}41-x.md"),
         ]
-        self.repo.write("docs/architecture/README.md", "".join(f"{r}\n" for _, r in rows))
-        adr = "AD" + "R-"
-        self.repo.write("docs/notes.md", "".join(f"{adr}0{n}\n" for n, _ in rows))
+        self.repo.write(INDEX, "".join(f"{r}\n" for _, r in rows))
+        self.repo.write("docs/notes.md", "".join(f"{ADR}0{n}\n" for n, _ in rows))
         self.assertEqual(
-            self.named_lines(), [("docs/notes.md", "adr", f"{adr}0{n}") for n, _ in rows[2:]]
+            self.named_lines(), [("docs/notes.md", "adr", f"{ADR}0{n}") for n, _ in rows[2:]]
         )
 
     def test_each_url_into_the_reference_implementation_must_name_a_release(self) -> None:
@@ -296,8 +297,7 @@ class PrivateReferencesTest(ScannerTestCase):
         )
 
     def test_every_url_cites_the_release_the_index_links(self) -> None:
-        index = f"| [the SDK]({SLUG_URL}/blob/v1.1.0/docs/architecture/adr-020-sdk.md) | SDK |\n"
-        self.repo.write("docs/architecture/README.md", index)
+        self.repo.write(INDEX, f"{SDK_ROW}\n")
         other = f"see {SLUG_URL}/tree/v1.1.0/a,{SLUG_URL}/tree/v1.2.0/src"
         self.repo.write("docs/links.md", f"see {SLUG_URL}/tree/v1.1.0/src\n{other}\n")
         self.assertEqual(self.named_lines(), [("docs/links.md", "other-release", other)])
@@ -307,10 +307,10 @@ class PrivateReferencesTest(ScannerTestCase):
             f"| [{n}]({SLUG_URL}/blob/{tag}/docs/architecture/adr-0{n}-x.md) | x |\n"
             for n, tag in (("13", "v1.1.0"), ("20", "v1.2.0"))
         )
-        self.repo.write("docs/architecture/README.md", index)
+        self.repo.write(INDEX, index)
         self.assertIn(
             (
-                "docs/architecture/README.md",
+                INDEX,
                 "-",
                 "other-release",
                 "-",
@@ -343,9 +343,7 @@ class PrivateReferencesTest(ScannerTestCase):
         )
 
     def test_a_tracked_link_is_read_as_its_target(self) -> None:
-        (self.repo.root / "docs").mkdir()
-        (self.repo.root / "docs/notes.md").symlink_to("/" + "Users/dev/notes.md")
-        self.repo.git("add", "docs/notes.md")
+        self.repo.link("docs/notes.md", "/" + "Users/dev/notes.md")
         self.assertEqual(
             self.scanned(),
             [("docs/notes.md", "-", "local-path", "-", "private reference in the link target")],
@@ -353,8 +351,7 @@ class PrivateReferencesTest(ScannerTestCase):
 
     def test_untracked_and_binary_files_are_not_read(self) -> None:
         self.repo.write("docs/draft.md", f"{KEY}\n", stage=False)
-        (self.repo.root / "logo.png").write_bytes(b"\x89PNG\0" + KEY.encode())
-        self.repo.git("add", "logo.png")
+        self.repo.write("logo.png", b"\x89PNG\0" + KEY.encode())
         self.assertEqual(self.named_lines(), [])
 
 
@@ -377,8 +374,7 @@ class ScannerThroughTheRatchetTest(ScannerTestCase):
     def test_a_link_to_a_home_directory_fails_the_gate_with_its_row(self) -> None:
         self.repo.write("docs/a.md", "clean\n")
         self.assertEqual(self.gate("record")[0], 0)
-        (self.repo.root / "docs/notes.md").symlink_to("/" + "Users/dev/notes.md")
-        self.repo.git("add", "docs/notes.md")
+        self.repo.link("docs/notes.md", "/" + "Users/dev/notes.md")
         code, out = self.gate("check")
         self.assertEqual(code, 1, out)
         self.assertIn("docs/notes.md: [local-path] private reference in the link target", out)
