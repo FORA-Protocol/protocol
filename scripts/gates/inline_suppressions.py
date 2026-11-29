@@ -49,9 +49,12 @@ each written to the grammar of the tool that reads it:
   quotes, so JSCPD_IGNORE finds a marker anywhere on a line, in a string too,
   where jscpd would not honor it; a file that names one builds it from parts.
 
-A comment marker of the other forms that follows a quote character is inside a
-string, such as a generator writing `// @ts-nocheck` into its output, and is not
-counted. A line of a multi-line string cannot be told apart that way, so a
+A comment marker of the other forms right after a quote that opens a string is
+inside the string, such as a generator writing `// @ts-nocheck` into its output,
+and is not counted. The quote opens a string when it is the odd-numbered quote of
+its kind on the line; a marker right after the quote that closes a string is in a
+comment, which the tools read, and is counted. A line of a multi-line string, or
+one with an escaped quote before the marker, cannot be told apart that way, so a
 generator that writes a marker on a line of its own builds it from parts, as
 `${"@ts-"}nocheck`.
 
@@ -65,7 +68,10 @@ import sys
 
 from scope import lines, sources
 
-NOT_IN_STRING = r"(?<![\"'`])"
+QUOTES = "\"'`"
+# Where a comment marker starts, for occurs() to check that a quote right before it
+# does not open a string.
+NOT_IN_STRING = r"(?P<marker>)"
 # A comment in the C family: `//`, `///`, `/*` or `/**`, or the start of a line
 # inside a block comment, after any `*`s or `/`s that open it.
 C_COMMENT = r"(?:" + NOT_IN_STRING + r"/[/*]+|^\s*[/*]*)\s*"
@@ -124,6 +130,26 @@ KINDS: dict[str, tuple[tuple[str, re.Pattern[str]], ...]] = {
 JSCPD_IGNORE = ("jscpd-ignore", re.compile(r"jscpd:ignore-(?:start|end)"))
 
 
+def opens_string(line: str, at: int) -> bool:
+    """Whether the character before `at` in `line` is a quote that opens a string.
+
+    It is when it is the odd-numbered quote of its kind on the line: the quote before
+    the marker opens a string in `x = "#` and closes one in `x = "y"#`.
+    """
+    return at > 0 and line[at - 1] in QUOTES and line.count(line[at - 1], 0, at) % 2 == 1
+
+
+def occurs(pattern: re.Pattern[str], line: str) -> bool:
+    """Whether `pattern` matches `line` at a marker that is not right after an opening quote."""
+    match = pattern.search(line)
+    while match is not None:
+        at = match.start("marker") if "marker" in pattern.groupindex else -1
+        if at < 0 or not opens_string(line, at):
+            return True
+        match = pattern.search(line, match.start() + 1)
+    return False
+
+
 def suppressions(language: str, text: str) -> list[tuple[str, int]]:
     """Return the (kind, 1-based line number) of each suppression in `text`.
 
@@ -133,7 +159,7 @@ def suppressions(language: str, text: str) -> list[tuple[str, int]]:
     found = []
     for number, line in enumerate(lines(text), start=1):
         for kind, pattern in kinds:
-            if pattern.search(line):
+            if occurs(pattern, line):
                 found.append((kind, number))
     return found
 

@@ -225,6 +225,22 @@ class InlineSuppressionsTest(unittest.TestCase):
         self.repo.write("sdk/python/d.py", f"text = '{NOQA}'\n")
         self.assertEqual(self.rows(), [])
 
+    def test_a_comment_directive_right_after_a_closing_quote_is_a_suppression(self) -> None:
+        files = {
+            "sdk/go/n.go": [(f'var s = "a"{NOLINT}', "nolint")],
+            "sdk/python/d.py": [
+                (f'c = "x"{NOQA}', "noqa"),
+                (f"e = ''{TYPE_IGNORE}", "type-ignore"),
+                (f't = "{NOQA}"{NOQA}', "noqa"),
+                (f'h = "{HASH}" {HASH} isort: skip', "isort-skip"),
+            ],
+            "sdk/ts/e.ts": [(f"const a = `b`{TS_IGNORE}", "ts-ignore")],
+        }
+        for path, forms in files.items():
+            self.repo.write(path, "".join(text + "\n" for text, _ in forms))
+        expected = [(path, kind, text) for path, forms in files.items() for text, kind in forms]
+        self.assertEqual(sorted(self.rows()), sorted(expected))
+
     def test_a_marker_a_generator_writes_into_a_template_is_built_from_parts(self) -> None:
         generator = (GATES.parent / "sdk-types" / "gen_strict_validators.mjs").read_text()
         self.assertIn(SLASHES + ' ${"' + TS + '"}nocheck', generator)
