@@ -3,11 +3,10 @@ package helpers
 // Golden-vector emitter for the cross-language parity corpus (ADR-020 §8).
 //
 // The sdk/ts and sdk/python L1 helpers assert byte-parity against the sdk/go
-// oracle for the signed-URL and RFC 9421 GET-PoP schemes. Rather than
-// hand-author vectors (which would silently defeat the "no re-sort on verify"
-// guard — see signedurl.go), this emitter signs with the REAL Go signer and
-// requires the committed JSON to match what it renders, exactly as
-// testdata/thumbprint-vectors.json pins the thumbprint scheme.
+// oracle for the RFC 9421 GET-PoP scheme. Rather than hand-author vectors, this
+// emitter signs with the REAL Go signer and requires the committed JSON to match
+// what it renders, exactly as testdata/thumbprint-vectors.json pins the thumbprint
+// scheme.
 //
 // DETERMINISM: every key is derived from a FIXED hardcoded Ed25519 seed and
 // every created/expires/now is a FIXED unix timestamp — never time.Now() or a
@@ -49,12 +48,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// signedURLVector and popVector are the rows of the signed-URL and pop corpora, which
-// the Go replays in helpers_test read too.
-type (
-	signedURLVector = corpusrow.SignedURL
-	popVector       = corpusrow.Pop
-)
+// popVector is a row of the pop corpus, which the Go replays in helpers_test read too.
+type popVector = corpusrow.Pop
 
 // fixedSeed returns a deterministic 32-byte Ed25519 seed: byte i = (b+i) mod 256.
 func fixedSeed(b byte) []byte {
@@ -1762,12 +1757,11 @@ func readFile(t *testing.T, path string) []byte {
 	return b
 }
 
-// TestGenerateVectors renders the signed-URL, PoP, request-signing, acceptance,
+// TestGenerateVectors renders the PoP, request-signing, acceptance,
 // offer-verify and wire-canonical corpora and requires each committed file to match. A
 // mismatch leaves the rendering beside the corpus as a .got file (vectorio.Check), which
 // scripts/vectors.sh moves into place.
 func TestGenerateVectors(t *testing.T) {
-	signedURLVectors := buildSignedURLVectors(t)
 	popVectors := buildPopVectors(t)
 
 	signRequestVectors := buildSignRequestVectors(t)
@@ -1787,7 +1781,6 @@ func TestGenerateVectors(t *testing.T) {
 	offerVerifyVectors := buildOfferVerifyVectors(t)
 	wireCanonicalVectors := buildWireCanonicalVectors(t)
 
-	signedURLPath := filepath.Join("testdata", corpusrow.SignedURLFile)
 	popPath := filepath.Join("testdata", corpusrow.PopFile)
 	signRequestPath := filepath.Join("testdata", "sign-request-vectors.json")
 	verifyNegPath := filepath.Join("testdata", "verify-request-neg-vectors.json")
@@ -1811,7 +1804,6 @@ func TestGenerateVectors(t *testing.T) {
 	offerVerifyDocValue := offerVerifyDoc{Canonicalization: "jcs", Vectors: offerVerifyVectors}
 	wireCanonicalDoc := map[string]any{"canonicalization": "jcs", "vectors": wireCanonicalVectors}
 
-	vectorio.Require(t, signedURLPath, signedURLVectors)
 	vectorio.Require(t, popPath, popVectors)
 	vectorio.Require(t, signRequestPath, signRequestDoc)
 	vectorio.Require(t, verifyNegPath, verifyNegDoc)

@@ -1,13 +1,15 @@
 package helpers
 
-// The rows of the signed-URL corpus (testdata/signedurl-vectors.json).
-// TestGenerateVectors (gen_vectors_test.go) renders them and requires the committed
-// file to match.
+// Golden-vector emitter for the signed-URL corpus (testdata/signedurl-vectors.json).
+// TestGenerateSignedURLVectors renders its rows and requires the committed file to
+// match; a mismatch leaves the rendering beside the corpus as a .got file
+// (vectorio.Require), which scripts/vectors.sh moves into place.
 
 import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/hex"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,16 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
+
+// signedURLVector is a row of the signed-URL corpus, which the Go replays in
+// helpers_test read too.
+type signedURLVector = corpusrow.SignedURL
+
+// TestGenerateSignedURLVectors renders the signed-URL corpus and requires the committed
+// file to match.
+func TestGenerateSignedURLVectors(t *testing.T) {
+	vectorio.Require(t, filepath.Join("testdata", corpusrow.SignedURLFile), buildSignedURLVectors(t))
+}
 
 // buildSignedURLVectors signs a set of URLs with the real signer, adds one URL for
 // each URLFailure refused before the signature is verified, and records the outcome

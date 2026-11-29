@@ -25,7 +25,7 @@
 // default path, not merely asserted in prose) AND an injected-primitive case.
 import { describe, expect, it } from "vitest";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
-// The vector files are produced by the Go golden emitter (helpers/gen_vectors_test.go).
+// The vector files are produced by the Go golden emitters (helpers/gen_signedurl_vectors_test.go, helpers/gen_vectors_test.go).
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { signInbound } from "../core/sign.ts";
 import { POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
