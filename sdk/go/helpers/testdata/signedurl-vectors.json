@@ -48,6 +48,54 @@
     "exp_unix": 1700000300
   },
   {
+    "name": "missing_sig",
+    "pub_b64url": "7VSln7GsOlEjk1E2KUG4aOhaYOPXskhdgogh3Hppwnk",
+    "kid": "ex.v1",
+    "signed_url": "https://cdn.example/d?exp=1700000300\u0026kid=ex.v1",
+    "now_unix": 1700000100,
+    "outcome": "refused:missing_sig",
+    "signer_seed_hex": "",
+    "source_url": "",
+    "agent_id": "",
+    "exp_unix": 0
+  },
+  {
+    "name": "missing_exp",
+    "pub_b64url": "7VSln7GsOlEjk1E2KUG4aOhaYOPXskhdgogh3Hppwnk",
+    "kid": "ex.v1",
+    "signed_url": "https://cdn.example/d?kid=ex.v1\u0026sig=AAAA",
+    "now_unix": 1700000100,
+    "outcome": "refused:missing_exp",
+    "signer_seed_hex": "",
+    "source_url": "",
+    "agent_id": "",
+    "exp_unix": 0
+  },
+  {
+    "name": "exp_not_an_integer",
+    "pub_b64url": "7VSln7GsOlEjk1E2KUG4aOhaYOPXskhdgogh3Hppwnk",
+    "kid": "ex.v1",
+    "signed_url": "https://cdn.example/d?exp=soon\u0026kid=ex.v1\u0026sig=AAAA",
+    "now_unix": 1700000100,
+    "outcome": "refused:bad_exp_encoding",
+    "signer_seed_hex": "",
+    "source_url": "",
+    "agent_id": "",
+    "exp_unix": 0
+  },
+  {
+    "name": "sig_not_base64url",
+    "pub_b64url": "7VSln7GsOlEjk1E2KUG4aOhaYOPXskhdgogh3Hppwnk",
+    "kid": "ex.v1",
+    "signed_url": "https://cdn.example/d?exp=1700000300\u0026kid=ex.v1\u0026sig=%21%21",
+    "now_unix": 1700000100,
+    "outcome": "refused:bad_sig_encoding",
+    "signer_seed_hex": "",
+    "source_url": "",
+    "agent_id": "",
+    "exp_unix": 0
+  },
+  {
     "name": "tricky_mixed_case_host",
     "pub_b64url": "7VSln7GsOlEjk1E2KUG4aOhaYOPXskhdgogh3Hppwnk",
     "kid": "ex.v1",

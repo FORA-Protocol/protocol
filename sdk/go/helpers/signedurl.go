@@ -56,6 +56,7 @@ type URLFailure string
 const (
 	URLMissingSignature     URLFailure = "missing_sig"
 	URLMissingExpiry        URLFailure = "missing_exp"
+	URLBadExpiryEncoding    URLFailure = "bad_exp_encoding"
 	URLBadSignatureEncoding URLFailure = "bad_sig_encoding"
 	URLSignatureMismatch    URLFailure = "signature_mismatch"
 	URLExpired              URLFailure = "expired"
@@ -239,9 +240,15 @@ func VerifyURLEd25519(rawURL string, pub ed25519.PublicKey, now time.Time) (Veri
 	if sigB64 == "" {
 		return VerifiedURL{}, refusedFor(URLMissingSignature, ErrURLMissingSignature)
 	}
-	expUnix, err := strconv.ParseInt(q[urlExpParam], 10, 64)
-	if err != nil {
+	expRaw := q[urlExpParam]
+	if expRaw == "" {
 		return VerifiedURL{}, refusedFor(URLMissingExpiry, ErrURLMissingExpiry)
+	}
+	// ParseUint takes ASCII digits only, the ^\d+$ the ports require; bitSize 63
+	// keeps the value within int64.
+	expDigits, err := strconv.ParseUint(expRaw, 10, 63)
+	if err != nil {
+		return VerifiedURL{}, refusedFor(URLBadExpiryEncoding, fmt.Errorf("%w: not an integer", ErrURLMissingExpiry))
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
 	if err != nil {
@@ -258,6 +265,7 @@ func VerifyURLEd25519(rawURL string, pub ed25519.PublicKey, now time.Time) (Veri
 		return VerifiedURL{}, refusedFor(URLSignatureMismatch, ErrURLSignatureInvalid)
 	}
 
+	expUnix := int64(expDigits)
 	expiry := time.Unix(expUnix, 0)
 	if expiry.Before(now) {
 		return VerifiedURL{}, refusedFor(URLExpired, fmt.Errorf("%w: exp=%d now=%d", ErrURLExpired, expUnix, now.Unix()))
