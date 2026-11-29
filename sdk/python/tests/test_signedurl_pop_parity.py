@@ -66,6 +66,18 @@ def test_signedurl_verify_matches_go_oracle(pointer: str, vector: dict[str, obje
     assert outcome_of(result.valid, result.reason) == want
 
 
+@pytest.mark.parametrize("exp", ["%D9%A1%D9%A7%D9%A0%D9%A0", "%C2%B2"])
+def test_signedurl_verify_refuses_an_exp_of_non_ascii_digits(exp: str) -> None:
+    # Arabic-Indic digits, and a superscript two, are digits to str.isdigit but not the
+    # ASCII digits exp is written in: the verifier refuses them as bad_exp_encoding.
+    result = verify_ed25519_signed_url(
+        f"https://cdn.example/d?exp={exp}&kid=k&sig=AAAA",
+        now=1,
+        resolve_key=lambda _kid: bytes(32),
+    )
+    assert outcome_of(result.valid, result.reason) == "refused:bad_exp_encoding"
+
+
 # ---- RFC 9421 GET-PoP verify ----------------------------------------------
 def test_pop_vector_file_is_nonempty() -> None:
     assert len(_POP_VECTORS) > 0

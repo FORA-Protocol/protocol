@@ -95,3 +95,16 @@ func TestVerifyURL_wrongKey(t *testing.T) {
 		t.Errorf("err = %v, want ErrURLSignatureInvalid", err)
 	}
 }
+
+// TestVerifyURL_anExpWithASignIsBadExpEncoding refuses an exp written with a sign, "-"
+// or a percent-encoded "+", as bad_exp_encoding, before the signature is checked.
+func TestVerifyURL_anExpWithASignIsBadExpEncoding(t *testing.T) {
+	pub, _, _ := ed25519.GenerateKey(nil)
+	for _, exp := range []string{"-5", "%2B1700000300"} {
+		_, err := helpers.VerifyURLEd25519(
+			"https://cdn.example/d?exp="+exp+"&kid=k&sig=AAAA", pub, time.Unix(1700000100, 0))
+		if got := helpers.ReasonOf(err); got != string(helpers.URLBadExpiryEncoding) {
+			t.Errorf("exp=%s: ReasonOf = %q, want %q (err=%v)", exp, got, helpers.URLBadExpiryEncoding, err)
+		}
+	}
+}
