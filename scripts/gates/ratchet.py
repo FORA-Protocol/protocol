@@ -58,7 +58,8 @@ allows. Stage new files first, so git sees them.
 
 The gate script and the helper it runs pass, with --tool-file, each file, or part
 of one (toolfiles.py), that decides what the tool reports: its version pin, its
-config, its scanner. The reader of the gate's format in formats.py is one too.
+config, its scanner. The reader of the gate's format, in formats.py or
+api_formats.py, is one too.
 The --base-ref commands re-key the baseline when one of the tool files the
 scripts declared at the merge base changed since, and the change edits nothing
 else but baselines, nor a file named in part beyond the part: the findings of
@@ -72,9 +73,9 @@ the same change unlocks nothing.
 This script runs the tool and reads and writes the files; history.py reads the
 git history the --base-ref check compares with, baseline.py holds the baseline
 model and its comparisons, carry.py the rules that carry an entry to where its
-finding went, formats.py the finding model and each tool's reader, and
-toolfiles.py what a gate script declares. The script needs only the Python
-standard library.
+finding went, formats.py the finding model and each tool's reader, api_formats.py
+the API gates' readers, and toolfiles.py what a gate script declares. The script
+needs only the Python standard library.
 """
 
 from __future__ import annotations
@@ -123,8 +124,23 @@ if TYPE_CHECKING:
 # How many of the edits beyond the tool a tool change's message names.
 LISTED = 5
 
-# Every tool's reader, by the name a gate passes as --format.
-FORMATS = {**TOOL_FORMATS, **API_FORMATS}
+
+def readers(tables: Mapping[str, Mapping[str, Format]]) -> dict[str, tuple[str, Format]]:
+    """Return every reader of `tables` (each reader module's table of formats, by the
+    module's path) by its format's name, with its module; a name in two tables is
+    refused."""
+    found: dict[str, tuple[str, Format]] = {}
+    for module, table in tables.items():
+        for name, fmt in table.items():
+            if name in found:
+                raise ValueError(f"the format {name} is read in {found[name][0]} and {module}")
+            found[name] = (module, fmt)
+    return found
+
+
+# Every tool's reader, by the name a gate passes as --format, with the module that
+# holds it. toolfiles.READER_TABLES names the table of each module.
+READERS = readers({FORMATS_FILE: TOOL_FORMATS, API_FORMATS_FILE: API_FORMATS})
 
 
 def fail(message: str) -> NoReturn:
@@ -301,8 +317,9 @@ def earlier(ref: str, gate: str, fmt: str) -> Earlier | None:
     old_text = git_show(commit, old)
     if old_text is None:
         fail(f"{gate} {at} names the baseline {old}, which does not exist there")
-    module = API_FORMATS_FILE if fmt in API_FORMATS else FORMATS_FILE
-    changes = tool_change(ref, commit, changes, named.tool_files | {reader_spec(fmt, module)})
+    changes = tool_change(
+        ref, commit, changes, named.tool_files | {reader_spec(fmt, READERS[fmt][0])}
+    )
     return Earlier(ref, read_baseline(old_text, f"{old} {at}"), changes, left)
 
 
@@ -327,7 +344,7 @@ def parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
     """Return the options before `--`, and the tool command after it."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("command", nargs="?", default="check", choices=["check", "record"])
-    parser.add_argument("--format", required=True, choices=sorted(FORMATS))
+    parser.add_argument("--format", required=True, choices=sorted(READERS))
     parser.add_argument("--baseline", required=True, type=Path)
     parser.add_argument("--base-ref", help="git ref whose baseline this one may not exceed")
     parser.add_argument("--gate", type=Path, help="the gate script; required with --base-ref")
@@ -433,7 +450,7 @@ def baseline_path(args: argparse.Namespace) -> Path:
 def main(argv: list[str]) -> int:
     """Run the `check` or `record` command; return the process exit code."""
     args, cmd = parse(argv)
-    current = run_tool(FORMATS[args.format], cmd)
+    current = run_tool(READERS[args.format][1], cmd)
     policy = policy_of(args.format)
     path = baseline_path(args)
     rel = relpath(str(path))

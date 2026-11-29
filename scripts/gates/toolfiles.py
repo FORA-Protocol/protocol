@@ -19,8 +19,10 @@ tool's report:
   tools bring, and the entries that record the project's pin of it (lockfiles.py);
 - the reader of the gate's format, a tool file of every gate, as
   `scripts/gates/formats.py#FORMAT`, or `scripts/gates/api_formats.py#FORMAT` for an
-  API gate's: the code that reading that format runs, without comments and
-  docstrings, so a comment or another format's reader is not a change to it.
+  API gate's: the code of that module that reading the format runs, without
+  comments and docstrings, so a comment or another format's reader is not a change
+  to it. An API reader's part holds only api_formats.py's code: formats.py's
+  `measure` and `Format`, which it uses, are the ratchet's own code there.
 
 `tool_edits` tells a change's edits to the tool from its other edits. The rest of a
 file named only in part, outside its parts, is not the tool: the rest of a manifest
@@ -192,7 +194,7 @@ def unreadable(spec: str, read: Callable[[str], str | None]) -> str | None:
     return None
 
 
-def reader_spec(fmt: str, module: str = FORMATS_FILE) -> str:
+def reader_spec(fmt: str, module: str) -> str:
     """Return the tool file that stands for the reader of the format `fmt` in `module`."""
     return f"{module}#{fmt}"
 
@@ -314,13 +316,13 @@ def _readers(text: str, fmts: list[str], table: str) -> tuple[dict[str, str | No
     """Return the code that reading each format of `fmts` runs, in the module source
     `text` whose readers are the table `table`, and the rest of the module.
 
-    A format's reader is its entry in the table, formats.py's `measure`, which reads
-    every format's messages, and each top-level definition and import they use,
-    transitively, written out without comments and docstrings; None if the table has no
-    entry for the format. The rest is every other top-level statement, the table without
-    the readers' entries, also without comments and docstrings: a comment changes no
-    tool's report outside its own file, and an edited formats.py keeps the exact entries
-    of its own findings.
+    A format's reader is its entry in the table, the module's `measure` if it has one
+    (formats.py's reads every format's messages), and each top-level definition and
+    import they use, transitively, written out without comments and docstrings; None if
+    the table has no entry for the format. The rest is every other top-level statement,
+    the table without the readers' entries, also without comments and docstrings: a
+    comment changes no tool's report outside its own file, and an edited formats.py
+    keeps the exact entries of its own findings.
     """
     try:
         tree = ast.parse(text)
@@ -368,8 +370,8 @@ def _bound(node: ast.stmt) -> list[str]:
 
 
 def _closure(entry: ast.expr, defs: dict[str, ast.stmt]) -> dict[str, ast.stmt]:
-    """Return the top-level statements reading with `entry` runs, by name: `measure`, which
-    reads the messages of every format, and every statement they use, transitively."""
+    """Return the top-level statements of the module reading with `entry` runs, by name:
+    its `measure`, if it has one, and every statement they use, transitively."""
     used: dict[str, ast.stmt] = {"measure": defs["measure"]} if "measure" in defs else {}
     pending: list[ast.AST] = [entry, *used.values()]
     while pending:
