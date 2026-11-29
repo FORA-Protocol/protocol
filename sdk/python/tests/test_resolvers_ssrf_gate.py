@@ -40,14 +40,22 @@ class _OkHandler(http.server.BaseHTTPRequestHandler):
         return
 
 
-def _assert_the_sync_client_refuses_loopback_http() -> None:
-    """The sync factory client refuses a plain-http GET of a loopback server."""
+#: The address guard's refusal of the loopback host, and the scheme guard's refusal of
+#: plaintext http. Each pillar asserts its own, so a guard refusing for the other's
+#: reason fails it.
+_ADDRESS_REFUSAL = "refusing to dial '127.0.0.1' (SSRF guard)"
+_SCHEME_REFUSAL = "refusing to dial non-https scheme 'http' (SSRF guard)"
+
+
+def _assert_the_sync_client_refuses_loopback_http(refusal: str) -> None:
+    """The sync factory client refuses a plain-http GET of a loopback server with
+    ``refusal``."""
     server = serve(_OkHandler)
     client = resolvers_pkg.guarded_client()
     try:
         with pytest.raises(SsrfError) as excinfo:
             client.get(f"http://127.0.0.1:{server.port}/")
-        assert "SSRF" in str(excinfo.value)
+        assert str(excinfo.value) == refusal
     finally:
         client.close()
         server.shutdown()
@@ -60,7 +68,7 @@ def test_guarded_client_blocks_loopback_by_default(monkeypatch: pytest.MonkeyPat
     scheme is not the refuser — the ADDRESS guard is isolated."""
     monkeypatch.delenv(_ENV_SKIP_SSRF, raising=False)
     monkeypatch.setenv(_ENV_ALLOW_INSECURE, "true")
-    _assert_the_sync_client_refuses_loopback_http()
+    _assert_the_sync_client_refuses_loopback_http(_ADDRESS_REFUSAL)
 
 
 def test_skip_ssrf_reaches_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -92,7 +100,7 @@ def test_refuses_http_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     refuser — proving http is refused on its own, not merely because it is loopback."""
     monkeypatch.setenv(_ENV_SKIP_SSRF, "true")
     monkeypatch.delenv(_ENV_ALLOW_INSECURE, raising=False)
-    _assert_the_sync_client_refuses_loopback_http()
+    _assert_the_sync_client_refuses_loopback_http(_SCHEME_REFUSAL)
 
 
 def test_allow_insecure_permits_http(monkeypatch: pytest.MonkeyPatch) -> None:

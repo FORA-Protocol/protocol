@@ -18,15 +18,13 @@ rather than a divergence.
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 import httpx
 import pytest
-from harness.client import agent_config
+from harness.client import FACE_IDS, FACES, Face, agent_config
 from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
 
-from fora_sdk.client import Client
 from fora_sdk.client.errors import CallError, CallErrorKind
 
 _DOC = load_json(GO_RESOLVERS_TESTDATA / "content-fetch-vectors.json")
@@ -43,23 +41,24 @@ _FAILURE_KINDS = {
 }
 
 
-def _client(vector: dict[str, Any]) -> Client:
+def _client(face: Face, vector: dict[str, Any]) -> Any:
     def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
         headers = {"content-type": vector["content_type"]} if vector["content_type"] else {}
         return httpx.Response(vector["status"], content=vector["body"].encode(), headers=headers)
 
-    return Client(agent_config(), http=httpx.AsyncClient(transport=httpx.MockTransport(respond)))
+    return face.client(agent_config(), httpx.MockTransport(respond))
 
 
 def test_content_fetch_vector_set_nonempty() -> None:
     assert len(_VECTORS) > 0
 
 
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
-def test_fetch_returns_or_refuses_as_go_records(vector: dict[str, Any]) -> None:
-    client = _client(vector)
+def test_fetch_returns_or_refuses_as_go_records(face: Face, vector: dict[str, Any]) -> None:
+    client = _client(face, vector)
     if vector["ok"]:
-        content = asyncio.run(client.fetch("https://edge.test/asset"))
+        content = face.run(client.fetch("https://edge.test/asset"))
         assert content.body == vector["body"].encode()
         # The charset belongs to whoever decodes the bytes; the content carries the media
         # type alone, and a body with no usable header is labelled rather than sniffed.
@@ -67,7 +66,7 @@ def test_fetch_returns_or_refuses_as_go_records(vector: dict[str, Any]) -> None:
         return
 
     with pytest.raises(CallError) as excinfo:
-        asyncio.run(client.fetch("https://edge.test/asset"))
+        face.run(client.fetch("https://edge.test/asset"))
     err = excinfo.value
     assert err.kind is _FAILURE_KINDS[vector["failure"]]
     # The empty token is the SDK declining to repeat what the publisher wrote.
@@ -84,13 +83,14 @@ def test_url_refusal_vector_set_nonempty() -> None:
 # each shipped a different answer here, in both directions — the rule is stated now rather
 # than left to whichever URL parser the language happens to ship, and this is where it is
 # held. No transport is injected: nothing on these paths reaches one.
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _URL_REFUSALS, ids=[v["name"] for v in _URL_REFUSALS])
 def test_a_url_the_leg_will_not_dial_is_classified_the_way_the_oracle_classifies_it(
-    vector: dict[str, Any],
+    face: Face, vector: dict[str, Any]
 ) -> None:
-    client = Client(agent_config())
+    client = face.client(agent_config())
     with pytest.raises(CallError) as excinfo:
-        asyncio.run(client.fetch(vector["url"]))
+        face.run(client.fetch(vector["url"]))
     err = excinfo.value
     assert err.kind is _FAILURE_KINDS[vector["failure"]]
     assert err.reason_of() == vector["reason_of"]

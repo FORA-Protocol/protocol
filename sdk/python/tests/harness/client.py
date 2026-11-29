@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 
 import fora_sdk.sync as sync_client
-from fora_sdk.client import BrokerClient, Client, ClientConfig
+from fora_sdk.client import BrokerClient, CatalogClient, Client, ClientConfig
 from fora_sdk.core import Mode, StaticOfferKeyResolver, VerifiedOffer, Verifier, sign_offer_jcs
 from fora_sdk.resolvers import RegistrationRequirements
 from fora_sdk.signing_transport import SigningTransport
@@ -131,8 +131,13 @@ class Face:
         self.name = name
         self._async = is_async
 
-    def client(self, config: ClientConfig, answer: Answerer | httpx.MockTransport) -> Any:
-        """The client of this face over ``answer``: an Answerer, or any httpx transport."""
+    def client(
+        self, config: ClientConfig, answer: Answerer | httpx.MockTransport | None = None
+    ) -> Any:
+        """The client of this face over ``answer``: an Answerer, or any httpx transport.
+        With no ``answer`` the client builds its own default transport."""
+        if answer is None:
+            return Client(config) if self._async else sync_client.Client(config)
         if self._async:
             return Client(config, http=self._async_http(answer))
         return sync_client.Client(config, http=self._sync_http(answer))
@@ -142,6 +147,12 @@ class Face:
         if self._async:
             return BrokerClient(config, http=self._async_http(answer))
         return sync_client.BrokerClient(config, http=self._sync_http(answer))
+
+    def catalog(self, config: ClientConfig, answer: Answerer | httpx.MockTransport) -> Any:
+        """The Catalog client of this face over ``answer``."""
+        if self._async:
+            return CatalogClient(config, http=self._async_http(answer))
+        return sync_client.CatalogClient(config, http=self._sync_http(answer))
 
     @staticmethod
     def _async_http(answer: Answerer | httpx.MockTransport) -> httpx.AsyncClient:

@@ -964,26 +964,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_client_request_parity.py",
-      "rule": "C901",
-      "message": "`_call` is too complex (N > 10)",
-      "source": "def _call(name: str) -> httpx.Request:",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/python/tests/test_client_request_parity.py",
-      "rule": "PLR0912",
-      "message": "Too many branches (N > 12)",
-      "source": "def _call(name: str) -> httpx.Request:",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
       "path": "sdk/python/tests/test_client_url_refusals.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",

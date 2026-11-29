@@ -19,13 +19,16 @@ rather than an encoding.
 
 from __future__ import annotations
 
-import asyncio
+import copy
 import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.client import (
+    FACE_IDS,
+    FACES,
     ApiSubdomain,
+    Face,
     FixedRequirements,
     Recorder,
     agent_config,
@@ -34,12 +37,14 @@ from harness.client import (
 )
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
 
-from fora_sdk.client import BrokerClient, CatalogClient, Client, ClientConfig
 from fora_sdk.idempotency import validate_idempotency_key
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import httpx
 
+    from fora_sdk.client import ClientConfig
     from fora_sdk.core import VerifiedOffer
 
 _VECTORS = load_json(GO_CONNECT_TESTDATA / "client-request-vectors.json")["vectors"]
@@ -64,83 +69,85 @@ def _verified_offer() -> VerifiedOffer:
     return verified_offer(*signed_offer("exchange.test", "offer-good"))
 
 
-def _call(name: str) -> httpx.Request:
-    """Run the verb a vector names and return what went on the wire."""
-    recorder = Recorder({"ver": "1.0", "exchange": "exchange.test"})
-    http, seen = recorder.async_(), recorder.seen
-    config = _config()
-    if name.startswith("discover"):
-        query: dict[str, Any] = {"exchange": "exchange.test"}
-        if name == "discover_caller_ver_wins":
-            query["ver"] = "9.9"
-        asyncio.run(Client(config, http=http).discover(query))
-    elif name.startswith("report_usage"):
-        report: dict[str, Any] = {"exchange": _ISSUER, "transaction_id": "t-1"}
-        if name == "report_usage_caller_key_wins":
-            report["idempotency_key"] = _PINNED
-        asyncio.run(Client(config, http=http).report_usage(report))
-    elif name.startswith("dispute"):
-        asyncio.run(
-            Client(config, http=http).dispute(
+def _caller_members(name: str, message: dict[str, Any]) -> dict[str, Any]:
+    """``message`` with the member a vector named ``*_caller_ver_wins`` or
+    ``*_caller_key_wins`` has the caller supply."""
+    if name.endswith("_caller_ver_wins"):
+        message["ver"] = "9.9"
+    if name.endswith("_caller_key_wins"):
+        message["idempotency_key"] = _PINNED
+    return message
+
+
+_PUSH: dict[str, Any] = {
+    "exchange": "exchange.test",
+    "tenant_id": "tenant-1",
+    "entries": [
+        {
+            "domain": "publisher.test",
+            "path": "/x",
+            "terms": [
                 {
-                    "exchange": _ISSUER,
-                    "transaction_id": "t-1",
-                    "report_id": "r-1",
-                    "reason": "DISPUTE_REASON_DELIVERY_FAILED",
-                },
-                idempotency_key=_PINNED,
-            )
-        )
-    elif name.startswith("execute"):
-        asyncio.run(Client(config, http=http).execute(_verified_offer(), idempotency_key=_PINNED))
-    elif name.startswith("register"):
-        register: dict[str, Any] = {"exchange": _ISSUER}
-        if name == "register_caller_ver_wins":
-            register["ver"] = "9.9"
-        asyncio.run(Client(config, http=http).register(register))
-    elif name == "get_account_status":
-        asyncio.run(Client(config, http=http).get_account_status({"exchange": _ISSUER}))
-    elif name == "resolve":
-        asyncio.run(BrokerClient(config, http=http).resolve({}))
-    elif name.startswith("broker_execute"):
-        asyncio.run(
-            BrokerClient(config, http=http).execute([_verified_offer()], idempotency_key=_PINNED)
-        )
-    elif name.startswith("push_resources"):
-        push: dict[str, Any] = {
-            "exchange": "exchange.test",
-            "tenant_id": "tenant-1",
-            "entries": [
-                {
-                    "domain": "publisher.test",
-                    "path": "/x",
-                    "terms": [
-                        {
-                            "semantics": "TERM_SEMANTICS_ENUMERATED",
-                            "pricing": {"model": "PRICING_MODEL_FREE", "rate": "0"},
-                        }
-                    ],
+                    "semantics": "TERM_SEMANTICS_ENUMERATED",
+                    "pricing": {"model": "PRICING_MODEL_FREE", "rate": "0"},
                 }
             ],
         }
-        if name == "push_resources_caller_ver_wins":
-            push["ver"] = "9.9"
-        asyncio.run(CatalogClient(config, http=http).push_resources(push))
-    elif name == "remove_resources":
-        asyncio.run(
-            CatalogClient(config, http=http).remove_resources(
-                {"exchange": "exchange.test", "tenant_id": "tenant-1", "paths": ["/x"]}
-            )
-        )
-    elif name == "refresh_catalog":
-        asyncio.run(
-            CatalogClient(config, http=http).refresh_catalog(
-                {"exchange": "exchange.test", "tenant_id": "tenant-1"}
-            )
-        )
-    else:  # pragma: no cover - a vector this replay does not know how to drive
-        pytest.fail(f"no Python driver for vector {name!r}")
-    return seen[0]
+    ],
+}
+_DISPUTE = {
+    "exchange": _ISSUER,
+    "transaction_id": "t-1",
+    "report_id": "r-1",
+    "reason": "DISPUTE_REASON_DELIVERY_FAILED",
+}
+_CATALOG = {"exchange": "exchange.test", "tenant_id": "tenant-1"}
+
+#: How each verb of the corpus is called, from the face, the config, the recorder and
+#: the vector's name.
+_DRIVERS: dict[str, Callable[[Face, ClientConfig, Recorder, str], Any]] = {
+    "discover": lambda face, config, rec, name: face.client(config, rec).discover(
+        _caller_members(name, {"exchange": "exchange.test"})
+    ),
+    "reportUsage": lambda face, config, rec, name: face.client(config, rec).report_usage(
+        _caller_members(name, {"exchange": _ISSUER, "transaction_id": "t-1"})
+    ),
+    "dispute": lambda face, config, rec, _name: face.client(config, rec).dispute(
+        dict(_DISPUTE), idempotency_key=_PINNED
+    ),
+    "register": lambda face, config, rec, name: face.client(config, rec).register(
+        _caller_members(name, {"exchange": _ISSUER})
+    ),
+    "getAccountStatus": lambda face, config, rec, _name: face.client(
+        config, rec
+    ).get_account_status({"exchange": _ISSUER}),
+    "execute": lambda face, config, rec, _name: face.client(config, rec).execute(
+        _verified_offer(), idempotency_key=_PINNED
+    ),
+    "resolve": lambda face, config, rec, _name: face.broker(config, rec).resolve({}),
+    "brokerExecute": lambda face, config, rec, _name: face.broker(config, rec).execute(
+        [_verified_offer()], idempotency_key=_PINNED
+    ),
+    "pushResources": lambda face, config, rec, name: face.catalog(config, rec).push_resources(
+        _caller_members(name, copy.deepcopy(_PUSH))
+    ),
+    "removeResources": lambda face, config, rec, _name: face.catalog(config, rec).remove_resources(
+        {**_CATALOG, "paths": ["/x"]}
+    ),
+    "refreshCatalog": lambda face, config, rec, _name: face.catalog(config, rec).refresh_catalog(
+        dict(_CATALOG)
+    ),
+}
+
+
+def _call(face: Face, vector: dict[str, Any]) -> httpx.Request:
+    """Run the verb a vector names on ``face`` and return what went on the wire."""
+    driver = _DRIVERS.get(vector["verb"])
+    if driver is None:  # pragma: no cover - a vector this replay does not know how to drive
+        pytest.fail(f"no Python driver for vector {vector['name']!r}")
+    recorder = Recorder({"ver": "1.0", "exchange": "exchange.test"})
+    face.run(driver(face, _config(), recorder, vector["name"]))
+    return recorder.seen[0]
 
 
 def test_client_request_vector_set_nonempty() -> None:
@@ -162,11 +169,12 @@ def test_one_verb_addresses_one_rpc() -> None:
     assert not ambiguous, f"a verb addressing more than one RPC: {ambiguous}"
 
 
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
 def test_the_verb_addresses_the_same_rpc_and_stamps_the_same_envelope(
-    vector: dict[str, Any],
+    face: Face, vector: dict[str, Any]
 ) -> None:
-    request = _call(vector["name"])
+    request = _call(face, vector)
     body = json.loads(request.content)
 
     # A different method name reaches a different RPC, or none.
