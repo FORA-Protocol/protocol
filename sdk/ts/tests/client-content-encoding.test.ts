@@ -16,9 +16,10 @@ import type { Server } from "node:http";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { fetchContent } from "../client/content.ts";
-import { ForaCallError } from "../client/errors.ts";
+import type { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
+import { callError } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
@@ -48,6 +49,12 @@ function unaryRequest(url: string): UnaryRequest {
 		signal: new AbortController().signal,
 		maxBytes: 1 << 20,
 	};
+}
+
+/** The refusal of an answer in a coding the client did not ask for. */
+function expectCodingRefused(failure: ForaCallError): void {
+	expect(failure.kind).toBe("malformed");
+	expect(String(failure.cause ?? "")).toContain("content-encoding");
 }
 
 describe("content coding", () => {
@@ -89,12 +96,11 @@ describe("content coding", () => {
 		// over them would say anything useful about the answer.
 		const bomb = gzipSync(Buffer.alloc(200 * 1024 * 1024, 0x41));
 		const [server, port] = await serving(bomb, { "content-encoding": "gzip" });
-		const failure = await withLoopback(() =>
-			createUnarySend({ guarded: true })(unaryRequest(`http://127.0.0.1:${port}/x`)).catch((e: unknown) => e),
+		expectCodingRefused(
+			await callError(
+				withLoopback(() => createUnarySend({ guarded: true })(unaryRequest(`http://127.0.0.1:${port}/x`))),
+			),
 		);
-		expect(failure).toBeInstanceOf(ForaCallError);
-		expect((failure as ForaCallError).kind).toBe("malformed");
-		expect(String((failure as ForaCallError).cause ?? "")).toContain("content-encoding");
 		server.close();
 	});
 
@@ -105,14 +111,13 @@ describe("content coding", () => {
 		const bomb = gzipSync(Buffer.alloc(64 * 1024 * 1024, 0x41));
 		const [server, port] = await serving(bomb, { "content-encoding": "gzip" });
 		const keys = await agentKeys();
-		const failure = await withLoopback(() =>
-			fetchContent(`http://127.0.0.1:${port}/x`, { keyPair: keys, signatureAgent: "https://agent.test" }).catch(
-				(e: unknown) => e,
+		expectCodingRefused(
+			await callError(
+				withLoopback(() =>
+					fetchContent(`http://127.0.0.1:${port}/x`, { keyPair: keys, signatureAgent: "https://agent.test" }),
+				),
 			),
 		);
-		expect(failure).toBeInstanceOf(ForaCallError);
-		expect((failure as ForaCallError).kind).toBe("malformed");
-		expect(String((failure as ForaCallError).cause ?? "")).toContain("content-encoding");
 		server.close();
 	});
 

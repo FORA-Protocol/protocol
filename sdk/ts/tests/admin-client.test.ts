@@ -6,11 +6,10 @@
 // through the injected send against a peer that verifies the signature.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { exportRawPublicKey } from "@fora-protocol/sdk-l1/thumbprint";
 import { describe, expect, it } from "vitest";
-import { type AdminClient, createAdminClient, ForaCallError, RawBody, type UnaryRequest } from "../client/index.ts";
-import { agentKeys } from "./harness/keys.ts";
-import { signedPeer } from "./harness/signed-peer.ts";
+import { type AdminClient, createAdminClient, RawBody, type UnaryRequest } from "../client/index.ts";
+import { callError } from "./harness/client.ts";
+import { agentPeer } from "./harness/signed-peer.ts";
 
 const PROTO = fileURLToPath(new URL("../../../proto/", import.meta.url));
 
@@ -49,17 +48,11 @@ const CALLS: Record<string, { request: Record<string, unknown>; answer: Record<s
 };
 
 async function fixture() {
-	const keys = await agentKeys();
-	const pub = await exportRawPublicKey(keys.publicKey);
-	const peer = signedPeer("operator.v1", pub, (req: UnaryRequest) => {
+	const { peer, signing } = await agentPeer((req: UnaryRequest) => {
 		const rpc = req.url.slice(req.url.lastIndexOf("/") + 1);
 		return { status: 200, body: JSON.stringify(CALLS[rpc]?.answer ?? {}) };
 	});
-	const client = createAdminClient("https://admin.exchange.test", {
-		signer: { privKey: keys.privateKey, keyid: "operator.v1" },
-		signatureAgent: "https://agent.test",
-		send: peer.send,
-	});
+	const client = createAdminClient("https://admin.exchange.test", { ...signing, send: peer.send });
 	return { peer, client };
 }
 
@@ -103,11 +96,8 @@ describe("AdminClient", () => {
 
 	it("refuses a request its generated schema rejects, before signing it", async () => {
 		const { peer, client } = await fixture();
-		const f = await client
-			.setTenantFeeRate({ rate: { tenant_id: "t-1", fee_rate_bps: 10000 } })
-			.catch((e: unknown) => e);
-		expect(f).toBeInstanceOf(ForaCallError);
-		expect((f as ForaCallError).kind).toBe("malformed");
+		const f = await callError(client.setTenantFeeRate({ rate: { tenant_id: "t-1", fee_rate_bps: 10000 } }));
+		expect(f.kind).toBe("malformed");
 		expect(peer.seen).toHaveLength(0);
 	});
 
@@ -136,11 +126,7 @@ describe("AdminClient", () => {
 				}),
 			}),
 		});
-		const f = (await client.confirmDomainVerification(CALLS.ConfirmDomainVerification?.request ?? {}).then(
-			() => undefined,
-			(e: unknown) => e,
-		)) as ForaCallError;
-		expect(f).toBeInstanceOf(ForaCallError);
+		const f = await callError(client.confirmDomainVerification(CALLS.ConfirmDomainVerification?.request ?? {}));
 		expect(f.kind).toBe("refused");
 		expect(f.code).toBe("failed_precondition");
 		expect(f.detail?.domain_verification_failure?.reason).toBe(

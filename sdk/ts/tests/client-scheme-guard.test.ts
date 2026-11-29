@@ -13,10 +13,11 @@ import type { Server } from "node:http";
 import { describe, expect, it } from "vitest";
 
 import { fetchContent } from "../client/content.ts";
-import { ForaCallError } from "../client/errors.ts";
+import type { ForaCallError } from "../client/errors.ts";
 import { createClient } from "../client/index.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
+import { callError } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 
@@ -50,13 +51,7 @@ function listening(): Promise<[Server, number]> {
  * and nothing else; a test for a security refusal has to hold that, not just the wording.
  */
 async function refusalOf(run: () => Promise<unknown>): Promise<ForaCallError> {
-	const caught = await run().then(
-		() => undefined,
-		(e: unknown) => e,
-	);
-	expect(caught, "expected a refusal, got a result").toBeDefined();
-	expect(caught).toBeInstanceOf(ForaCallError);
-	const failure = caught as ForaCallError;
+	const failure = await callError(run());
 	expect(failure.kind).toBe("unreachable");
 	return failure;
 }
@@ -143,20 +138,22 @@ describe("the delivery leg refuses plaintext", () => {
 				return undefined as never;
 			},
 		};
-		const err = await fetchContent("http://edge.test/a?token=live-credential", {
-			keyPair: watched as never,
-			signatureAgent: "https://agent.test",
-		}).catch((e: unknown) => e);
-		expect(err).toBeInstanceOf(ForaCallError);
-		expect((err as ForaCallError).kind).toBe("unreachable");
+		await refusalOf(() =>
+			fetchContent("http://edge.test/a?token=live-credential", {
+				keyPair: watched as never,
+				signatureAgent: "https://agent.test",
+			}),
+		);
 		expect(minted, "a proof was minted for a URL that was never dialable").toBe(0);
 	});
 
 	it("and does not echo the credential in its message", async () => {
-		const err = (await fetchContent("http://edge.test/a?token=live-credential", {
-			keyPair: (await keyPair) as CryptoKeyPair,
-			signatureAgent: "https://agent.test",
-		}).catch((e: unknown) => e)) as ForaCallError;
+		const err = await callError(
+			fetchContent("http://edge.test/a?token=live-credential", {
+				keyPair: (await keyPair) as CryptoKeyPair,
+				signatureAgent: "https://agent.test",
+			}),
+		);
 		expect(String(err.cause ?? "")).not.toContain("live-credential");
 	});
 });

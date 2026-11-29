@@ -8,10 +8,9 @@
 //   - signInbound is byte-deterministic for a fixed key + fixed now (Ed25519);
 //   - a ttl longer than MAX_SIGNATURE_LIFETIME is refused, not signed.
 
-import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint";
 import { describe, expect, it } from "vitest";
 import { signInbound } from "../core/sign.ts";
-import { AGENT_DIRECTORY, agentKeys } from "./harness/keys.ts";
+import { AGENT_DIRECTORY, agentIdentity, agentKeys } from "./harness/keys.ts";
 
 const TARGET = "https://edge.example/fora.v1/resource";
 // A fractional-millisecond now: floor(1_700_000_000_500 / 1000) = 1_700_000_000.
@@ -22,9 +21,7 @@ const EXPECT_EXPIRES = 1_700_000_300;
 
 describe("signInbound signature window survives the Window refactor byte-identically", () => {
 	it("floors created and stamps created/expires verbatim in Signature-Input", async () => {
-		const kp = await agentKeys();
-		const rawPub = await exportRawPublicKey(kp.publicKey);
-		const agentId = await thumbprint(rawPub);
+		const { keys: kp, agentId } = await agentIdentity();
 
 		const req = await signInbound(kp, TARGET, {
 			signatureAgent: AGENT_DIRECTORY,

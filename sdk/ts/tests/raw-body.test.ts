@@ -5,31 +5,25 @@
 // answer is still decoded into the verb's response schema. Driven through the injected
 // send against a peer that verifies the signature, so "signed" means a server accepted it.
 
-import { exportRawPublicKey } from "@fora-protocol/sdk-l1/thumbprint";
 import { describe, expect, it } from "vitest";
 import {
 	type ClientOptions,
 	createBrokerClient,
 	createCatalogClient,
 	createClient,
-	ForaCallError,
 	RawBody,
 	type ResourceQuery,
 	type UnaryResponse,
 } from "../client/index.ts";
-import { agentKeys } from "./harness/keys.ts";
-import { signedPeer } from "./harness/signed-peer.ts";
+import { callError } from "./harness/client.ts";
+import { agentPeer } from "./harness/signed-peer.ts";
 
-const KEYID = "agent.v1";
 const ENDPOINTS = { resolveEndpoint: async (host: string) => `https://${host}` };
 
 async function fixture(answer: () => UnaryResponse, opts: ClientOptions = {}) {
-	const keys = await agentKeys();
-	const pub = await exportRawPublicKey(keys.publicKey);
-	const peer = signedPeer(KEYID, pub, answer);
+	const { peer, signing } = await agentPeer(answer);
 	const options: ClientOptions = {
-		signer: { privKey: keys.privateKey, keyid: KEYID },
-		signatureAgent: "https://agent.test",
+		...signing,
 		send: peer.send,
 		guardedSend: peer.send,
 		endpointResolver: ENDPOINTS,
@@ -47,6 +41,7 @@ describe("RawBody", () => {
 		const { peer, options } = await fixture(ok({ ver: "1.0", exchange: "exchange.test" }));
 		const result = await createClient("https://exchange.test", options).discover(new RawBody(bytes));
 		const received = peer.only();
+		expect(peer.keyidsAsked).toEqual([options.signer?.keyid]);
 		expect(Array.from(received.request.body)).toEqual(Array.from(bytes));
 		expect(received.valid).toBe(true);
 		expect(result.exchange).toBe("exchange.test");
@@ -96,9 +91,8 @@ describe("RawBody", () => {
 		const client = createClient("https://home.test", options);
 		await client.getAccountStatus(new RawBody('{"exchange":"other.test"}'));
 		expect(dialled).toEqual(["other.test"]);
-		const failure = await client.register(new RawBody("{}")).catch((e: unknown) => e);
-		expect(failure).toBeInstanceOf(ForaCallError);
-		expect((failure as ForaCallError).kind).toBe("not_sent");
+		const failure = await callError(client.register(new RawBody("{}")));
+		expect(failure.kind).toBe("not_sent");
 	});
 
 	it("replaces the offers of a purchase", async () => {

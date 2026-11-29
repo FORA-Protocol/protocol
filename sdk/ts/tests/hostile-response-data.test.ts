@@ -17,6 +17,7 @@ import { createVerifier } from "../core/verifier.ts";
 import { fromWireOffer } from "../core/wire-canon.ts";
 import { errorDetailFrom } from "../src/errordetail.ts";
 import { MAX_BODY_DEPTH } from "../src/jsondepth.ts";
+import { callError } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
 
 const HOSTILE = { domain: 123, message: ["not", "a", "string"] };
@@ -141,13 +142,10 @@ describe("a deeply nested delivery refusal body", () => {
 			.reply(403, hostile, { headers: { "content-type": "application/json" } });
 
 		const keys = await agentKeys();
-		const err = (await fetchContent("https://edge.test/x", {
-			keyPair: keys,
-			signatureAgent: "https://agent.test",
-			dispatcher: agent,
-		}).catch((e: unknown) => e)) as ForaCallError;
+		const err = await callError(
+			fetchContent("https://edge.test/x", { keyPair: keys, signatureAgent: "https://agent.test", dispatcher: agent }),
+		);
 
-		expect(err).toBeInstanceOf(ForaCallError);
 		// The edge said no, so the class is the SDK's own — and the token, which is the one
 		// part of a refusal the SDK does not own, is absent rather than invented.
 		expect(err.kind).toBe("refused");

@@ -5,7 +5,6 @@
 // failure taxonomy — not undici. The default dialing seam is exercised where its own
 // obligations live (redirects refused, the body bound), which is a different file's job.
 
-import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint";
 import { describe, expect, it } from "vitest";
 import {
 	createBrokerClient,
@@ -17,12 +16,10 @@ import {
 import { createVerifier } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
-import { bodyOf, recordingSend, signedOffer } from "./harness/client.ts";
-import { agentKeys } from "./harness/keys.ts";
+import { bodyOf, callError, offerAt, REQUESTER, recordingSend, signedOffer, signingClient } from "./harness/client.ts";
+import { agentIdentity, agentKeys } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
-
-const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 
 describe("discover", () => {
 	it("addresses the Connect unary path and stamps the envelope it owns", async () => {
@@ -268,28 +265,10 @@ describe("reading an answer", () => {
 });
 
 describe("execute", () => {
-	async function verifiedOffer(publicKey: Uint8Array<ArrayBuffer>, offer: unknown) {
-		const verifier = createVerifier("strict", {
-			resolve: async () => publicKey,
-			now: () => Date.parse("2024-01-01T00:00:00Z"),
-		});
-		const result = await verifier.sort([offer]);
-		const first = result.verified[0];
-		if (first === undefined) throw new Error(`offer did not verify: ${result.rejected[0]?.reason}`);
-		return first;
-	}
-
 	it("sends the reflected offer and an acceptance that verifies", async () => {
-		const { offer, publicKey } = await signedOffer();
-		const accepted = await verifiedOffer(publicKey, offer);
-		const keys = await agentKeys();
-		const { send, seen } = recordingSend({ ver: "1.0" });
-		const client = createClient("https://exchange.test", {
-			requester: REQUESTER,
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: "https://agent.test",
-			send,
-		});
+		const { offer, verified: accepted } = await offerAt();
+		const { keys, options, seen } = await signingClient({ ver: "1.0" });
+		const client = createClient("https://exchange.test", options);
 
 		await client.execute(accepted, { idempotencyKey: "idem-1" });
 
@@ -345,21 +324,14 @@ describe("execute", () => {
 		// this path is reachable only through verification "off" — surfaced the
 		// same way the unsigned-offer test does, with request validation off
 		// for the same reason.
-		const { offer } = await signedOffer("");
+		const { offer } = await signedOffer("offer-1", "");
 		const verifier = createVerifier("off", {
 			resolve: async () => undefined,
 			now: () => 0,
 		});
 		const surfaced = (await verifier.sort([offer])).verified[0];
-		const keys = await agentKeys();
-		const { send, seen } = recordingSend({ ver: "1.0" });
-		const client = createClient("https://exchange.test", {
-			requester: REQUESTER,
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: "https://agent.test",
-			send,
-			validation: "off",
-		});
+		const { options, seen } = await signingClient({ ver: "1.0" });
+		const client = createClient("https://exchange.test", { ...options, validation: "off" });
 
 		await client.execute(surfaced as NonNullable<typeof surfaced>, {
 			idempotencyKey: "idem-1",
@@ -369,16 +341,9 @@ describe("execute", () => {
 	});
 
 	it("mints a fresh idempotency key when none is pinned", async () => {
-		const { offer, publicKey } = await signedOffer();
-		const accepted = await verifiedOffer(publicKey, offer);
-		const keys = await agentKeys();
-		const { send, seen } = recordingSend({ ver: "1.0" });
-		const client = createClient("https://exchange.test", {
-			requester: REQUESTER,
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: "https://agent.test",
-			send,
-		});
+		const { verified: accepted } = await offerAt();
+		const { options, seen } = await signingClient({ ver: "1.0" });
+		const client = createClient("https://exchange.test", options);
 
 		await client.execute(accepted);
 		await client.execute(accepted);
@@ -392,15 +357,11 @@ describe("execute", () => {
 	});
 
 	it("refuses locally without a requester or a signer", async () => {
-		const { offer, publicKey } = await signedOffer();
-		const accepted = await verifiedOffer(publicKey, offer);
-		const keys = await agentKeys();
+		const { verified: accepted } = await offerAt();
+		const { options } = await signingClient();
 
-		const noRequester = createClient("https://exchange.test", {
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: "https://agent.test",
-			send: recordingSend({}).send,
-		});
+		const { requester: _requester, ...noRequesterOptions } = options;
+		const noRequester = createClient("https://exchange.test", noRequesterOptions);
 		await expect(noRequester.execute(accepted)).rejects.toMatchObject({
 			kind: "malformed",
 		});
@@ -417,18 +378,11 @@ describe("execute", () => {
 	it("refuses locally a requester missing its id or its domain", async () => {
 		// Every acceptance names the requester, and Requester.id and Requester.domain are
 		// both required, so the client refuses before signing or sending anything.
-		const { offer, publicKey } = await signedOffer();
-		const accepted = await verifiedOffer(publicKey, offer);
-		const keys = await agentKeys();
+		const { verified: accepted } = await offerAt();
 		for (const field of ["id", "domain"] as const) {
-			const { send, seen } = recordingSend({});
-			const client = createClient("https://exchange.test", {
-				requester: { ...REQUESTER, [field]: "" },
-				signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-				signatureAgent: "https://agent.test",
-				send,
-			});
-			const err = (await client.execute(accepted).catch((e: unknown) => e)) as ForaCallError;
+			const { options, seen } = await signingClient();
+			const client = createClient("https://exchange.test", { ...options, requester: { ...REQUESTER, [field]: "" } });
+			const err = await callError(client.execute(accepted));
 			expect(err.kind, field).toBe("malformed");
 			expect(String(err.cause), field).toContain(`requester.${field} is empty`);
 			expect(seen, field).toEqual([]);
@@ -441,13 +395,7 @@ describe("execute", () => {
 			now: () => 0,
 		});
 		const unsigned = (await verifier.sort([{ offer_id: "no-signature" }])).verified[0];
-		const keys = await agentKeys();
-		const client = createClient("https://exchange.test", {
-			requester: REQUESTER,
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: "https://agent.test",
-			send: recordingSend({}).send,
-		});
+		const client = createClient("https://exchange.test", (await signingClient()).options);
 
 		await expect(client.execute(unsigned as NonNullable<typeof unsigned>)).rejects.toMatchObject({ kind: "malformed" });
 	});
@@ -659,8 +607,7 @@ describe("fetch", () => {
 	// any other key presents an identity the URL was not issued to and the edge refuses
 	// it. This drives a real fetch and reads the key the client actually presented.
 	it("proves possession of the SIGNER's key, not a second one", async () => {
-		const keys = await agentKeys();
-		const raw = await exportRawPublicKey(keys.publicKey);
+		const { keys, pub: raw, agentId } = await agentIdentity();
 
 		let presented: string | undefined;
 		let proof: Headers | undefined;
@@ -698,7 +645,7 @@ describe("fetch", () => {
 			url: target,
 			method: "GET",
 			headers: proof ?? new Headers(),
-			agentId: await thumbprint(raw),
+			agentId,
 		});
 		expect(verdict).toEqual({ ok: true, signatureAgent: "https://agent.test" });
 	});

@@ -11,16 +11,13 @@
 // proves the signature covers the PATCHED bytes. The refusals are local and nothing is
 // sent for any of them.
 
-import { exportRawPublicKey } from "@fora-protocol/sdk-l1/thumbprint";
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
 import { type ClientOptions, createCatalogClient } from "../client/index.ts";
 import { reason } from "../src/errordetail.ts";
 import { callError, samplePush } from "./harness/client.ts";
-import { agentKeys } from "./harness/keys.ts";
-import { signedPeer } from "./harness/signed-peer.ts";
+import { agentPeer } from "./harness/signed-peer.ts";
 
-const KEYID = "agent.v1";
 const PUSH_URL = "https://exchange.test/fora.v1.CatalogService/PushResources";
 
 const CATALOG_REJECTION = (
@@ -28,17 +25,10 @@ const CATALOG_REJECTION = (
 ).vectors.find((v) => v.name === "catalog_rejection");
 if (CATALOG_REJECTION === undefined) throw new Error("corpus has no catalog_rejection row");
 
-async function fixture(answer?: Parameters<typeof signedPeer>[2]) {
-	const keys = await agentKeys();
-	const pub = await exportRawPublicKey(keys.publicKey);
-	const peer = signedPeer(KEYID, pub, answer);
+async function fixture(answer?: Parameters<typeof agentPeer>[0]) {
+	const { peer, signing } = await agentPeer(answer);
 	const client = (opts: ClientOptions = {}) =>
-		createCatalogClient("https://exchange.test", {
-			signer: { privKey: keys.privateKey, keyid: KEYID },
-			signatureAgent: "https://agent.test",
-			send: peer.send,
-			...opts,
-		});
+		createCatalogClient("https://exchange.test", { ...signing, send: peer.send, ...opts });
 	return { peer, client };
 }
 

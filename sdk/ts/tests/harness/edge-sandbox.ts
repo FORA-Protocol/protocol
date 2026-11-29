@@ -1,10 +1,4 @@
-// The edge entry as an edge runtime runs it: bundled the way that runtime's build bundles
-// it, and run in a Node vm context that holds only the globals that runtime has.
-// edge-no-eval.test.ts runs it as Cloudflare Workers does, where code generation from
-// strings is refused; edge-fastly-globals.test.ts as Fastly Compute's JavaScript runtime,
-// which has no AbortController and no AbortSignal. Each probe imports the modules it drives
-// by absolute path (here) and leaves its entry points on globalThis. The edge-imports guard
-// bundles the edge-safe surface through bundleSource to find the globals it reaches.
+// Bundles edge code as a runtime's build would, and builds a vm context holding the globals that runtime has.
 
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -77,7 +71,7 @@ export const FASTLY_GLOBAL_NAMES: readonly string[] = [
 	"WritableStreamDefaultWriter",
 ];
 
-/** How bundleSource bundles one in-memory module. */
+/** How one in-memory module is bundled. */
 export interface BundleOptions {
 	/** The package conditions the runtime's build resolves. */
 	conditions: readonly string[];

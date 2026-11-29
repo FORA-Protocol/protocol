@@ -14,12 +14,12 @@ import { describe, expect, it } from "vitest";
 
 import { fetchContent } from "../client/content.ts";
 import { ForaCallError } from "../client/errors.ts";
-import { createUnarySend } from "../client/send.ts";
-import { answerHeaders, decodeResponse, type UnaryResponse, unaryCall } from "../client/transport.ts";
+import { answerHeaders, decodeResponse, type UnaryResponse } from "../client/transport.ts";
 import { acceptSignature } from "../core/wba.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
+import { callError, discoverAt } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
@@ -38,15 +38,6 @@ function caught(run: () => unknown): ForaCallError {
 		return err as ForaCallError;
 	}
 	throw new Error("expected a ForaCallError");
-}
-
-async function caughtAsync(run: () => Promise<unknown>): Promise<ForaCallError> {
-	const err = await run().then(
-		() => undefined,
-		(e: unknown) => e,
-	);
-	expect(err).toBeInstanceOf(ForaCallError);
-	return err as ForaCallError;
 }
 
 function expectNotRendered(err: ForaCallError): void {
@@ -189,24 +180,13 @@ function serving(status: number, body: string, headers: OutgoingHttpHeaders): Pr
 	});
 }
 
-function discoverAt(port: number): Promise<unknown> {
-	return withLoopback(() =>
-		unaryCall({
-			op: "discover",
-			target: { baseURL: `http://127.0.0.1:${port}`, service: "fora.v1.ExchangeService", method: "DiscoverResources" },
-			message: {},
-			send: createUnarySend({ guarded: true }),
-		}),
-	);
-}
-
 describe("the RPC leg, over a socket", () => {
 	it("a refusal carries its Accept-Signature", async () => {
 		const [server, port] = await serving(401, UNAUTHENTICATED, {
 			"content-type": "application/json",
 			[AcceptSignatureHeader]: acceptSignature(false),
 		});
-		const err = await caughtAsync(() => discoverAt(port));
+		const err = await callError(discoverAt(port));
 		server.close();
 		expect(err.status).toBe(401);
 		expect(err.headers.get(AcceptSignatureHeader)).toBe(acceptSignature(false));
@@ -217,14 +197,14 @@ describe("the RPC leg, over a socket", () => {
 			"content-type": "application/json",
 			"x-probe": [`${PROBE}-first`, `${PROBE}-second`],
 		});
-		const err = await caughtAsync(() => discoverAt(port));
+		const err = await callError(discoverAt(port));
 		server.close();
 		expect(err.headers.get("X-Probe")).toBe(`${PROBE}-first, ${PROBE}-second`);
 	});
 
 	it("a refusal in a coding it was not asked for keeps its fields", async () => {
 		const [server, port] = await serving(401, "\u001f\u008b", { "content-encoding": "gzip", "x-probe": PROBE });
-		const err = await caughtAsync(() => discoverAt(port));
+		const err = await callError(discoverAt(port));
 		server.close();
 		expect(err.kind).toBe("malformed");
 		expect(err.status).toBe(401);
@@ -235,7 +215,7 @@ describe("the RPC leg, over a socket", () => {
 describe("the delivery fetch, over a socket", () => {
 	async function fetchFrom(port: number): Promise<ForaCallError> {
 		const keyPair = await agentKeys();
-		return caughtAsync(() =>
+		return callError(
 			withLoopback(() =>
 				fetchContent(`http://127.0.0.1:${port}/doc`, { keyPair, signatureAgent: "https://agent.test" }),
 			),

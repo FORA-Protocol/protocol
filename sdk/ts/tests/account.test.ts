@@ -10,7 +10,7 @@ import {
 import { retrievalAuthFailureDetail } from "../src/errordetail.ts";
 import { invalidHost } from "../src/host-ref.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import { bodyOf, recordingSend } from "./harness/client.ts";
+import { bodyOf, callError, recordingSend } from "./harness/client.ts";
 
 const SCHEMA = '{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}';
 
@@ -30,14 +30,16 @@ async function refusedByTheSchema(schemaSource: string, payload: Record<string, 
 	expect(verdict).toBe("accepted");
 	const { send, seen } = recordingSend({ ver: "1.0", billing_ref: "acct-1" });
 
-	const err = await client(send, { termsDigest: undefined, schema, verdict })
-		.register({ exchange: "exchange.test", registration_data: payload })
-		.catch((e: unknown) => e);
+	const err = await callError(
+		client(send, { termsDigest: undefined, schema, verdict }).register({
+			exchange: "exchange.test",
+			registration_data: payload,
+		}),
+	);
 
-	expect(err).toBeInstanceOf(ForaCallError);
-	expect((err as ForaCallError).kind).toBe("malformed");
+	expect(err.kind).toBe("malformed");
 	expect(seen).toHaveLength(0);
-	return err as ForaCallError;
+	return err;
 }
 
 const ENDPOINT = "https://exchange.test";
@@ -118,11 +120,10 @@ describe("register", () => {
 	// field may hold.
 	it("does not count a string payload's characters as members", async () => {
 		const { send, seen } = recordingSend({});
-		const err = await client(send)
-			.register({ exchange: "exchange.test", registration_data: "x".repeat(65) })
-			.catch((e: unknown) => e);
-		expect(err).toBeInstanceOf(ForaCallError);
-		expect((err as ForaCallError).message).not.toContain("too_many_members");
+		const err = await callError(
+			client(send).register({ exchange: "exchange.test", registration_data: "x".repeat(65) }),
+		);
+		expect(err.message).not.toContain("too_many_members");
 		expect(seen).toHaveLength(0);
 	});
 
@@ -148,12 +149,11 @@ describe("register", () => {
 			verdict,
 		};
 
-		const err = await client(send, withSchema)
-			.register({ exchange: "exchange.test", registration_data: { trading_name: "Acme" } })
-			.catch((e: unknown) => e);
-		expect(err).toBeInstanceOf(ForaCallError);
-		expect((err as ForaCallError).kind).toBe("malformed");
-		expect((err as ForaCallError).message).toContain("legal_entity");
+		const err = await callError(
+			client(send, withSchema).register({ exchange: "exchange.test", registration_data: { trading_name: "Acme" } }),
+		);
+		expect(err.kind).toBe("malformed");
+		expect(err.message).toContain("legal_entity");
 		expect(seen).toHaveLength(0);
 
 		// The conforming payload goes through against the same schema.
@@ -227,11 +227,8 @@ describe("register", () => {
 			[new Error("connection reset"), "unreachable"],
 		] as const) {
 			const { send, seen } = recordingSend({});
-			const err = await client(send, () => Promise.reject(thrown))
-				.register({ exchange: "exchange.test" })
-				.catch((e: unknown) => e);
-			expect(err).toBeInstanceOf(ForaCallError);
-			expect((err as ForaCallError).kind).toBe(kind);
+			const err = await callError(client(send, () => Promise.reject(thrown)).register({ exchange: "exchange.test" }));
+			expect(err.kind).toBe(kind);
 			expect(seen).toHaveLength(0);
 		}
 	});
@@ -273,13 +270,10 @@ describe("the peer's own sentence", () => {
 			},
 			412,
 		);
-		const err = await client(send)
-			.register({ exchange: "exchange.test" })
-			.catch((e: unknown) => e);
-		expect(err).toBeInstanceOf(ForaCallError);
-		expect((err as ForaCallError).peerMessage).toBe("terms have moved");
+		const err = await callError(client(send).register({ exchange: "exchange.test" }));
+		expect(err.peerMessage).toBe("terms have moved");
 		// The token stays a token: prose never leaks into the field a caller branches on.
-		expect((err as ForaCallError).reason).not.toContain(" ");
+		expect(err.reason).not.toContain(" ");
 	});
 
 	// The content leg builds a typed detail LOCALLY, out of the edge's refusal token:
@@ -316,12 +310,10 @@ describe("the peer's own sentence", () => {
 
 	it("is empty when the answer carried no typed reason", async () => {
 		const { send } = recordingSend({ code: "unavailable", message: "draining" }, 503);
-		const err = await client(send)
-			.getAccountStatus({ exchange: "exchange.test" })
-			.catch((e: unknown) => e);
-		expect((err as ForaCallError).peerMessage).toBe("");
+		const err = await callError(client(send).getAccountStatus({ exchange: "exchange.test" }));
+		expect(err.peerMessage).toBe("");
 		// The transport's own account is not lost, only kept out of the field that
 		// claims to hold the peer's words.
-		expect((err as ForaCallError).message).toContain("draining");
+		expect(err.message).toContain("draining");
 	});
 });

@@ -13,9 +13,10 @@
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/synthesized-detail-vectors.json";
 import type { UnaryRequest, UnarySend } from "../client/index.ts";
-import { createClient, ForaCallError } from "../client/index.ts";
+import { createClient, type ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
+import { callError } from "./harness/client.ts";
 import { expectRecordedReason } from "./harness/corpus.ts";
 import { agentKeys } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
@@ -99,11 +100,8 @@ describe("the registration pre-check's synthesized detail", () => {
 				},
 			});
 
-			const err = (await client
-				.register({ exchange: "exchange.test", registration_data: v.data })
-				.catch((e: unknown) => e)) as ForaCallError;
+			const err = await callError(client.register({ exchange: "exchange.test", registration_data: v.data }));
 
-			expect(err).toBeInstanceOf(ForaCallError);
 			expect(err.kind).toBe("malformed");
 			expectsRecordedDetail(err, v);
 			const paths = (err.detail?.registration_failure?.field_errors ?? []).map((f) => f.path ?? "");
@@ -130,7 +128,7 @@ describe("the content leg's synthesized detail", () => {
 					signatureAgent: "https://agent.test",
 					agentPublicKey: keys.publicKey,
 				});
-				return (await client.fetch(`http://127.0.0.1:${port}/doc`).catch((e: unknown) => e)) as ForaCallError;
+				return await callError(client.fetch(`http://127.0.0.1:${port}/doc`));
 			});
 		} finally {
 			server.close();
@@ -141,7 +139,6 @@ describe("the content leg's synthesized detail", () => {
 		it(v.name, async () => {
 			const err = await refusedByTheEdge(v.reason_token);
 
-			expect(err).toBeInstanceOf(ForaCallError);
 			// The raw token reaches the caller either way; only the typed reason is at
 			// stake, so a row that records none must still carry the refusal.
 			expect(err.reasonOf()).toBe(v.reason_token);

@@ -10,10 +10,9 @@ import type { Server } from "node:http";
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/refusal-header-vectors.json";
 import { fetchContent } from "../client/content.ts";
-import { ForaCallError } from "../client/errors.ts";
-import { createUnarySend } from "../client/send.ts";
-import { unaryCall } from "../client/transport.ts";
+import type { ForaCallError } from "../client/errors.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
+import { callError, discoverAt } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
@@ -53,28 +52,13 @@ function serving(row: Row): Promise<[Server, number]> {
 async function failure(row: Row): Promise<ForaCallError> {
 	const [server, port] = await serving(row);
 	try {
-		const err = await withLoopback(async () => {
-			if (row.leg === "rpc") {
-				return unaryCall({
-					op: "discover",
-					target: {
-						baseURL: `http://127.0.0.1:${port}`,
-						service: "fora.v1.ExchangeService",
-						method: "DiscoverResources",
-					},
-					message: {},
-					send: createUnarySend({ guarded: true }),
-					strict: row.strict,
-				});
-			}
-			const keyPair = await agentKeys();
-			return fetchContent(`http://127.0.0.1:${port}/doc`, { keyPair, signatureAgent: "https://agent.test" });
-		}).then(
-			() => undefined,
-			(e: unknown) => e,
+		if (row.leg === "rpc") return await callError(discoverAt(port, { strict: row.strict }));
+		const keyPair = await agentKeys();
+		return await callError(
+			withLoopback(() =>
+				fetchContent(`http://127.0.0.1:${port}/doc`, { keyPair, signatureAgent: "https://agent.test" }),
+			),
 		);
-		expect(err).toBeInstanceOf(ForaCallError);
-		return err as ForaCallError;
 	} finally {
 		server.close();
 	}

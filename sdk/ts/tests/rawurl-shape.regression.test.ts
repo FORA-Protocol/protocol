@@ -28,7 +28,6 @@
 // throws (canonicalUrl's string ops on a non-string), and the captured PoP
 // signature base for the object case diverges from the string case.
 
-import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint";
 import { describe, expect, it } from "vitest";
 import { signInbound } from "../core/sign.ts";
 import { signRequest } from "../core/sign-request.ts";
@@ -36,7 +35,7 @@ import { verifyRequestServer } from "../core/verify-request.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
-import { AGENT_DIRECTORY, agentKeys } from "./harness/keys.ts";
+import { AGENT_DIRECTORY, agentIdentity, genSigner, importVerifyKey } from "./harness/keys.ts";
 
 // A "tricky" URL whose WHATWG-normalized form differs from its verbatim bytes:
 // mixed-case host, explicit default :443, and a %20 in the path. If the SDK ever
@@ -61,16 +60,10 @@ class FastlyLikeUrl {
 	}
 }
 
-async function genKeyPair(): Promise<{ priv: CryptoKey; pubRaw: Uint8Array<ArrayBuffer> }> {
-	const kp = await agentKeys();
-	const raw = await exportRawPublicKey(kp.publicKey);
-	return { priv: kp.privateKey, pubRaw: raw as Uint8Array<ArrayBuffer> };
-}
-
 describe("signed-URL verify accepts a Fastly-like URL-like object (verbatim bytes preserved)", () => {
 	it("URL-object input reaches the SAME verdict as the string input", async () => {
-		const { priv, pubRaw } = await genKeyPair();
-		const pub = await crypto.subtle.importKey("raw", pubRaw, { name: "Ed25519" }, false, ["verify"]);
+		const { privKey: priv, pub: pubRaw } = await genSigner();
+		const pub = await importVerifyKey(pubRaw);
 		const signed = await signEd25519SignedUrl(TRICKY_PREFIX, { kid: "k1", agentId: "", expUnix: NOW_SEC + 300 }, priv);
 		const deps = {
 			now: nowMs,
@@ -90,9 +83,7 @@ describe("signed-URL verify accepts a Fastly-like URL-like object (verbatim byte
 
 describe("delivery-proof verify accepts a Fastly-like URL-like object (verbatim @target-uri)", () => {
 	it("URL-object input produces a byte-identical signature base and verdict", async () => {
-		const kp = await agentKeys();
-		const pubRaw = await exportRawPublicKey(kp.publicKey);
-		const agentId = await thumbprint(pubRaw);
+		const { keys: kp, agentId } = await agentIdentity();
 		const url = `${TRICKY_PREFIX}?agent_id=${agentId}&exp=${NOW_SEC + 300}`;
 		const headers = (await signInbound(kp, url, { signatureAgent: AGENT_DIRECTORY, now: nowMs, ttlSec: 300 })).headers;
 
@@ -106,8 +97,7 @@ describe("delivery-proof verify accepts a Fastly-like URL-like object (verbatim 
 			msg: Uint8Array<ArrayBuffer>,
 		): Promise<boolean> => {
 			captured.push(msg);
-			const key = await crypto.subtle.importKey("raw", pub, { name: "Ed25519" }, false, ["verify"]);
-			return crypto.subtle.verify("Ed25519", key, s, msg);
+			return crypto.subtle.verify("Ed25519", await importVerifyKey(pub), s, msg);
 		};
 
 		const base_input = {
@@ -145,7 +135,7 @@ describe("delivery-proof verify accepts a Fastly-like URL-like object (verbatim 
 
 describe("signed-URL SIGN accepts a Fastly-like URL-like object (verbatim bytes preserved)", () => {
 	it("URL-object source produces the SAME signed URL as the string source", async () => {
-		const { priv } = await genKeyPair();
+		const { privKey: priv } = await genSigner();
 		const params = { kid: "k1", agentId: "", expUnix: NOW_SEC + 300 };
 		const fromString = await signEd25519SignedUrl(TRICKY_PREFIX, params, priv);
 		// On a revert of the signurl boundary coercion, canonicalUrl's indexOf/slice
@@ -157,7 +147,7 @@ describe("signed-URL SIGN accepts a Fastly-like URL-like object (verbatim bytes 
 
 describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => {
 	it("URL-object url reaches the SAME verdict as the string url (round-trip through signRequest)", async () => {
-		const { priv, pubRaw } = await genKeyPair();
+		const { privKey: priv, pub: pubRaw } = await genSigner();
 		const keyid = "req-key-1";
 		const body = new Uint8Array(0) as Uint8Array<ArrayBuffer>;
 		const url = `${TRICKY_PREFIX}/resource`;
@@ -204,9 +194,7 @@ describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => 
 
 describe("inbound delivery-proof SIGN accepts a Fastly-like URL-like object", () => {
 	it("URL-object url produces a request that verifies identically to the string url", async () => {
-		const kp = await agentKeys();
-		const pubRaw = await exportRawPublicKey(kp.publicKey);
-		const agentId = await thumbprint(pubRaw);
+		const { keys: kp, agentId } = await agentIdentity();
 		const url = `${TRICKY_PREFIX}?agent_id=${agentId}`;
 
 		const opts = { signatureAgent: AGENT_DIRECTORY, now: nowMs, ttlSec: 300 };

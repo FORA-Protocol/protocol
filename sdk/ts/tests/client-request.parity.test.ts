@@ -19,7 +19,7 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/client-request-vectors.json";
 import { createBrokerClient, createCatalogClient, createClient, type UnaryRequest } from "../client/index.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
-import { recordingSend, samplePush, verifiedOffer } from "./harness/client.ts";
+import { bodyOf, REQUESTER, recordingSend, samplePush, verifiedOffer } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
 
 type ClientRequestVector = {
@@ -33,7 +33,6 @@ type ClientRequestVector = {
 };
 const vectors = (vectorsFile as { vectors: ClientRequestVector[] }).vectors;
 
-const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 const ISSUER = "issuer.test";
 /** The one key the corpus records verbatim; a minted key is fresh per call. */
 const PINNED = "idem-pinned-1";
@@ -132,7 +131,7 @@ describe("sdk/ts addresses the same RPCs and stamps the same envelope as the ora
 	for (const v of vectors) {
 		it(`${v.verb}: ${v.name}`, async () => {
 			const request = await call(v.name);
-			const body = JSON.parse(new TextDecoder().decode(request.body)) as Record<string, unknown>;
+			const body = bodyOf(request);
 
 			// A different method name reaches a different RPC, or none.
 			expect(new URL(request.url).pathname).toBe(v.path);

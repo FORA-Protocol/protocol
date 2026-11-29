@@ -18,13 +18,11 @@
 import type { Server } from "node:http";
 import { describe, expect, it } from "vitest";
 
-import { ForaCallError } from "../client/errors.ts";
-import { createUnarySend } from "../client/send.ts";
-import { unaryCall } from "../client/transport.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
+import { callError, discoverAt } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
-import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
 
@@ -56,21 +54,11 @@ describe("an empty covered header survives the transport", () => {
 		const keys = await agentKeys();
 
 		try {
-			await withLoopback(() =>
-				unaryCall({
-					op: "discover",
-					target: {
-						baseURL: `http://127.0.0.1:${port}`,
-						service: "fora.v1.ExchangeService",
-						method: "DiscoverResources",
-					},
-					message: {},
-					send: createUnarySend({ guarded: true }),
-					// No bearer token, so the covered authorization value is empty: the shape
-					// that never left the socket before.
-					signer: { privKey: keys.privateKey, keyid: "agent.test.v1", signatureAgent: "https://agent.test" },
-				}),
-			);
+			// No bearer token, so the covered authorization value is empty: the shape that
+			// never left the socket before.
+			await discoverAt(port, {
+				signer: { privKey: keys.privateKey, keyid: "agent.test.v1", signatureAgent: "https://agent.test" },
+			});
 
 			const received = raw();
 			// PRESENT, and empty — not absent. An adapter that drops an empty value would
@@ -91,21 +79,8 @@ describe("an empty covered header survives the transport", () => {
 		const [server, port, raw] = await recordingServer();
 		const keys = await agentKeys();
 		try {
-			const err = await withLoopback(() =>
-				unaryCall({
-					op: "discover",
-					target: {
-						baseURL: `http://127.0.0.1:${port}`,
-						service: "fora.v1.ExchangeService",
-						method: "DiscoverResources",
-					},
-					message: {},
-					send: createUnarySend({ guarded: true }),
-					signer: { privKey: keys.privateKey, keyid: "agent.test.v1" },
-				}),
-			).catch((e: unknown) => e);
-			expect(err).toBeInstanceOf(ForaCallError);
-			expect((err as ForaCallError).kind).toBe("malformed");
+			const err = await callError(discoverAt(port, { signer: { privKey: keys.privateKey, keyid: "agent.test.v1" } }));
+			expect(err.kind).toBe("malformed");
 			expect(raw()).toEqual([]);
 		} finally {
 			server.close();

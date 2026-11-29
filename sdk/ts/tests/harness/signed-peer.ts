@@ -1,12 +1,13 @@
 // A peer behind a client's injected send that runs the SDK's server-side verifier on every request.
 
-import type { UnaryRequest, UnaryResponse, UnarySend } from "../../client/index.ts";
+import type { ClientOptions, UnaryRequest, UnaryResponse, UnarySend } from "../../client/index.ts";
 import {
 	type RequestKeyResolver,
 	type VerifyRequestHeaders,
 	type VerifyVerdict,
 	verifyRequestServer,
 } from "../../core/verify-request.ts";
+import { genSigner } from "./keys.ts";
 import { keyidResolver } from "./requests.ts";
 
 export interface Received {
@@ -73,4 +74,13 @@ export function signedPeer(
 			return seen[0] as Received;
 		},
 	};
+}
+
+/** A fresh genSigner key, a signedPeer that verifies it and answers with `answer`, and the
+ * client options that sign as that key. */
+export async function agentPeer(
+	answer?: (req: UnaryRequest) => UnaryResponse,
+): Promise<{ peer: SignedPeer; signing: Required<Pick<ClientOptions, "signer" | "signatureAgent">> }> {
+	const { privKey, pub, keyid, signatureAgent } = await genSigner();
+	return { peer: signedPeer(keyid, pub, answer), signing: { signer: { privKey, keyid }, signatureAgent } };
 }

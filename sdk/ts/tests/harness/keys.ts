@@ -1,7 +1,7 @@
 // The bytes and Ed25519 keys the SDK tests sign and verify with.
 
 import { decodeBase64Url } from "@fora-protocol/sdk-l1/base64url";
-import { exportRawPublicKey } from "@fora-protocol/sdk-l1/thumbprint";
+import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint";
 
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
 	const out = new Uint8Array(hex.length / 2);
@@ -65,7 +65,15 @@ export async function importVerifyKey(pub: Uint8Array<ArrayBuffer> | string, ext
 
 /** A fresh, extractable Ed25519 key pair. */
 export async function agentKeys(): Promise<CryptoKeyPair> {
-	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+	return await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+}
+
+/** A fresh, extractable Ed25519 key pair, its raw public key, and its RFC 7638 thumbprint,
+ * the agent id a signed URL is bound to. */
+export async function agentIdentity(): Promise<{ keys: CryptoKeyPair; pub: Uint8Array<ArrayBuffer>; agentId: string }> {
+	const keys = await agentKeys();
+	const pub = await exportRawPublicKey(keys.publicKey);
+	return { keys, pub, agentId: await thumbprint(pub) };
 }
 
 /** A freshly generated Ed25519 signer for transport tests that pin plumbing, not byte
@@ -76,9 +84,8 @@ export async function genSigner(signatureAgent: string = AGENT_DIRECTORY): Promi
 	keyid: string;
 	signatureAgent: string;
 }> {
-	const kp = await agentKeys();
-	const pub = await exportRawPublicKey(kp.publicKey);
-	return { privKey: kp.privateKey, pub, keyid: "test-key.v1", signatureAgent };
+	const { keys, pub } = await agentIdentity();
+	return { privKey: keys.privateKey, pub, keyid: "test-key.v1", signatureAgent };
 }
 
 /** Whether two byte arrays hold the same bytes; two absent arrays are equal. */

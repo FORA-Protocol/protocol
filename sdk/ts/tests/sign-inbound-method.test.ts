@@ -2,15 +2,13 @@
 // the base as @method, GET when unset, and set on the returned Request. A proof made for
 // one method verifies through verifyAgentBinding for that method only.
 
-import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint";
 import { describe, expect, it } from "vitest";
 import { signInbound } from "../core/sign.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
-import { AGENT_DIRECTORY, agentKeys } from "./harness/keys.ts";
+import { AGENT_DIRECTORY, agentIdentity } from "./harness/keys.ts";
 
 async function agent(): Promise<{ kp: CryptoKeyPair; agentId: string; url: string }> {
-	const kp = await agentKeys();
-	const agentId = await thumbprint(await exportRawPublicKey(kp.publicKey));
+	const { keys: kp, agentId } = await agentIdentity();
 	return { kp, agentId, url: `https://cdn.example/a%2Fb/doc?agent_id=${agentId}` };
 }
 

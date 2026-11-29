@@ -20,7 +20,7 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/content-fetch-vectors.json";
 import { fetchContent, mimeTypeOf } from "../client/content.ts";
 import type { CallErrorKind } from "../client/errors.ts";
-import { ForaCallError } from "../client/errors.ts";
+import { callError } from "./harness/client.ts";
 import { agentKeys } from "./harness/keys.ts";
 
 type ContentFetchVector = {
@@ -94,8 +94,7 @@ describe("sdk/ts reads a delivery answer the way the sdk/go oracle does", () => 
 				return;
 			}
 
-			const err = (await call.catch((e: unknown) => e)) as ForaCallError;
-			expect(err).toBeInstanceOf(ForaCallError);
+			const err = await callError(call);
 			expect(err.kind).toBe(FAILURE_KINDS[v.failure]);
 			// The empty token is the SDK declining to repeat what the publisher wrote.
 			expect(err.reason ?? "").toBe(v.reason);
@@ -125,12 +124,10 @@ describe("sdk/ts declines a URL the way the sdk/go oracle declines it", () => {
 
 	for (const v of urlRefusals) {
 		it(`${v.name}: ${v.failure}`, async () => {
-			const err = (await fetchContent(v.url, {
-				keyPair: await agentKeys(),
-				signatureAgent: "https://agent.test",
-			}).catch((e: unknown) => e)) as ForaCallError;
+			const err = await callError(
+				fetchContent(v.url, { keyPair: await agentKeys(), signatureAgent: "https://agent.test" }),
+			);
 
-			expect(err).toBeInstanceOf(ForaCallError);
 			expect(err.kind).toBe(FAILURE_KINDS[v.failure]);
 			expect(err.reasonOf()).toBe(v.reason_of);
 			// The refusal reaches a log, and a delivery URL's query is a live credential.
