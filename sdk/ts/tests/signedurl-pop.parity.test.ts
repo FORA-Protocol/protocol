@@ -32,7 +32,7 @@ import { signInbound } from "../core/sign.ts";
 import { POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
 import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./corpus-harness.ts";
-import { b64urlToBytes, importSigningKey } from "./wba-fixtures.ts";
+import { importSigningKey, importVerifyKey, importVerifyKeyBytes } from "./wba-fixtures.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
 // Each vector is a URL the Go signer produced, or one no signer produced that the
@@ -51,18 +51,12 @@ type PopVector = (typeof popVectors)[number];
 async function vectorKeyPair(v: PopVector): Promise<CryptoKeyPair> {
 	return {
 		privateKey: await importSigningKey(v.signer_seed_hex),
-		publicKey: await crypto.subtle.importKey("raw", b64urlToBytes(v.presented_key_b64url), { name: "Ed25519" }, true, [
-			"verify",
-		]),
+		publicKey: await importVerifyKey(v.presented_key_b64url, true),
 	};
 }
 
 // The pop rows Go produced through SignAgentBinding unaltered, which signInbound reproduces.
 const RESIGNED = ["valid", "valid_no_nonce", "expired"];
-
-async function importEd25519PublicKey(raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
-	return crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, false, ["verify"]);
-}
 
 describe("sdk/ts signed-URL verify matches the Go signer vectors", () => {
 	const vectors: readonly SignedUrlVector[] = signedUrlVectors;
@@ -73,7 +67,7 @@ describe("sdk/ts signed-URL verify matches the Go signer vectors", () => {
 
 	for (const { pointer, row: v } of cases("signedurl", vectors)) {
 		it(`${pointer} -> ${expectedOutcome(pointer, v.outcome)}`, async () => {
-			const pub = await importEd25519PublicKey(b64urlToBytes(v.pub_b64url));
+			const pub = await importVerifyKey(v.pub_b64url);
 			const res = await verifyEd25519SignedUrl(v.signed_url, {
 				now: () => v.now_unix * 1000,
 				resolveKey: async (kid: string | undefined) => (kid === v.kid ? pub : undefined),
@@ -170,7 +164,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 				sig: Uint8Array<ArrayBuffer>,
 				msg: Uint8Array<ArrayBuffer>,
 			): Promise<boolean> => {
-				const key = await importEd25519PublicKey(pub);
+				const key = await importVerifyKeyBytes(pub);
 				return crypto.subtle.verify("Ed25519", key, sig, msg);
 			};
 			const res = await verifyAgentBinding({

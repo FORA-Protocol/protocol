@@ -42,9 +42,15 @@ export async function importSigningKey(seedHex: string, extractable = false): Pr
 	return crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, extractable, ["sign"]);
 }
 
-/** Import a standard-base64 raw 32-byte Ed25519 public key as a verify key. */
-export async function importVerifyKey(pubB64: string): Promise<CryptoKey> {
-	return crypto.subtle.importKey("raw", b64urlToBytes(pubB64), { name: "Ed25519" }, false, ["verify"]);
+/** Import a raw 32-byte Ed25519 public key as a verify key; extractable when a test hands
+ * it to a signer that exports it. */
+export async function importVerifyKeyBytes(raw: Uint8Array<ArrayBuffer>, extractable = false): Promise<CryptoKey> {
+	return crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, extractable, ["verify"]);
+}
+
+/** Import a base64 (standard or url alphabet) raw 32-byte Ed25519 public key as a verify key. */
+export async function importVerifyKey(pubB64: string, extractable = false): Promise<CryptoKey> {
+	return importVerifyKeyBytes(b64urlToBytes(pubB64), extractable);
 }
 
 /** The verify key that matches a 32-byte Ed25519 seed (hex). WebCrypto has no
