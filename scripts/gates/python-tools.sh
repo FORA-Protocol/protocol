@@ -67,25 +67,20 @@ case "${1:-}" in
     command -v uv >/dev/null 2>&1 || check
     "${SYNC[@]}"
     ;;
-  ratchet)
+  ratchet | ratchet-package)
     [ "$#" -ge 4 ] || { echo "$usage" >&2; exit 2; }
     check
-    # The hand-written Python files, as scripts/gates/scope.py defines them. Read
-    # line by line rather than with mapfile, which the bash 3.2 of macOS lacks.
-    listed=$(python3 scripts/gates/scope.py files --language python)
     files=()
-    while IFS= read -r f; do files+=("$f"); done <<<"$listed"
-    [ -n "$listed" ] || { echo "python-tools.sh: scope.py listed no Python file" >&2; exit 1; }
+    if [ "$1" = ratchet ]; then
+      # The hand-written Python files, as scripts/gates/scope.py defines them. Read
+      # line by line rather than with mapfile, which the bash 3.2 of macOS lacks.
+      listed=$(python3 scripts/gates/scope.py files --language python)
+      while IFS= read -r f; do files+=("$f"); done <<<"$listed"
+      [ -n "$listed" ] || { echo "python-tools.sh: scope.py listed no Python file" >&2; exit 1; }
+    fi
     export PATH="$PWD/$VENV/bin:$PATH"
     shift
-    gate_ratchet "$@" "${files[@]}"
-    ;;
-  ratchet-package)
-    [ "$#" -ge 4 ] || { echo "$usage" >&2; exit 2; }
-    check
-    export PATH="$PWD/$VENV/bin:$PATH"
-    shift
-    gate_ratchet "$@"
+    gate_ratchet "$@" ${files[@]+"${files[@]}"}
     ;;
   *)
     echo "$usage" >&2
