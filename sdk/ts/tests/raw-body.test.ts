@@ -4,8 +4,9 @@
 // run — and the body is still signed, still subject to the pre-signing hook, and its
 // answer is still decoded into the verb's response schema. Driven through the injected
 // send against a peer that verifies the signature, so "signed" means a server accepted it.
-import { describe, expect, it } from "vitest";
 
+import { exportRawPublicKey } from "@fora-protocol/sdk-l1/thumbprint";
+import { describe, expect, it } from "vitest";
 import {
 	type ClientOptions,
 	createBrokerClient,
@@ -16,7 +17,7 @@ import {
 	type ResourceQuery,
 	type UnaryResponse,
 } from "../client/index.ts";
-import { agentKeys, rawPublicKey } from "./harness/keys.ts";
+import { agentKeys } from "./harness/keys.ts";
 import { signedPeer } from "./harness/signed-peer.ts";
 
 const KEYID = "agent.v1";
@@ -24,7 +25,7 @@ const ENDPOINTS = { resolveEndpoint: async (host: string) => `https://${host}` }
 
 async function fixture(answer: () => UnaryResponse, opts: ClientOptions = {}) {
 	const keys = await agentKeys();
-	const pub = await rawPublicKey(keys.publicKey);
+	const pub = await exportRawPublicKey(keys.publicKey);
 	const peer = signedPeer(KEYID, pub, answer);
 	const options: ClientOptions = {
 		signer: { privKey: keys.privateKey, keyid: KEYID },

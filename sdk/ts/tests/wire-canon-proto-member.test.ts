@@ -10,16 +10,17 @@
 // free — while the VerifiedOffer handed to the caller answered attacker-chosen values for
 // any property the real offer did not own. That is the opposite of what this module's
 // header promises: an unknown member is kept verbatim so verification fails CLOSED.
-import { describe, expect, it } from "vitest";
 
+import { exportRawPublicKey } from "@fora-protocol/sdk-l1/thumbprint";
+import { describe, expect, it } from "vitest";
 import { createVerifier } from "../core/verifier.ts";
 import { fromWireOffer } from "../core/wire-canon.ts";
 import { signOffer } from "../src/offer-sign.ts";
-import { agentKeys, rawPublicKey } from "./harness/keys.ts";
+import { agentKeys } from "./harness/keys.ts";
 
 async function signedOffer(): Promise<[string, Uint8Array<ArrayBuffer>]> {
 	const kp = await agentKeys();
-	const pub = await rawPublicKey(kp.publicKey);
+	const pub = await exportRawPublicKey(kp.publicKey);
 	const offer: Record<string, unknown> = {
 		offer_id: "o",
 		exchange: "e.test",

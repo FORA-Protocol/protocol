@@ -6,10 +6,10 @@
 // through the injected send against a peer that verifies the signature.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { exportRawPublicKey } from "@fora-protocol/sdk-l1/thumbprint";
 import { describe, expect, it } from "vitest";
-
 import { type AdminClient, createAdminClient, ForaCallError, RawBody, type UnaryRequest } from "../client/index.ts";
-import { agentKeys, rawPublicKey } from "./harness/keys.ts";
+import { agentKeys } from "./harness/keys.ts";
 import { signedPeer } from "./harness/signed-peer.ts";
 
 const PROTO = fileURLToPath(new URL("../../../proto/", import.meta.url));
@@ -50,7 +50,7 @@ const CALLS: Record<string, { request: Record<string, unknown>; answer: Record<s
 
 async function fixture() {
 	const keys = await agentKeys();
-	const pub = await rawPublicKey(keys.publicKey);
+	const pub = await exportRawPublicKey(keys.publicKey);
 	const peer = signedPeer("operator.v1", pub, (req: UnaryRequest) => {
 		const rpc = req.url.slice(req.url.lastIndexOf("/") + 1);
 		return { status: 200, body: JSON.stringify(CALLS[rpc]?.answer ?? {}) };

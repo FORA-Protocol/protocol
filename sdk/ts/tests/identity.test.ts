@@ -6,6 +6,8 @@
 // through the WBA resolver, in the directory the signature's covered Signature-Agent
 // member names (served here through the resolver's injected fetch, signed by the keys it
 // lists and under the profile's media type).
+
+import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint";
 import { describe, expect, it } from "vitest";
 import { parseWire } from "../../../gen/ts/wire/base.ts";
 import { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
@@ -23,8 +25,6 @@ import type { OutboundInit } from "../core/signing-transport.ts";
 import { createWBAKeyResolver, type FetchLike, WBA_DIRECTORY_MEDIA_TYPE } from "../resolvers/index.ts";
 import { WBA_DIRECTORY_PATH } from "../resolvers/wba.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
-import { thumbprint } from "../src/thumbprint.ts";
-import { rawPublicKey } from "./harness/keys.ts";
 import { serverVerdict } from "./harness/signed-peer.ts";
 
 const DIRECTORY = "https://agent.example";
@@ -81,7 +81,7 @@ async function verifies(
 describe("identity helpers", () => {
 	it("mint a fresh agent whose signed request a directory-resolving verifier accepts", async () => {
 		const { keyPair, thumbprint: keyid } = await generateKey();
-		const raw = await rawPublicKey(keyPair.publicKey);
+		const raw = await exportRawPublicKey(keyPair.publicKey);
 		expect(keyid).toBe(await thumbprint(raw));
 
 		const document = await directoryDocument([keyPair.publicKey]);

@@ -10,12 +10,14 @@
 // verifies the RFC 9421 signature with the SDK's own server-side verifier — which is what
 // proves the signature covers the PATCHED bytes. The refusals are local and nothing is
 // sent for any of them.
+
+import { exportRawPublicKey } from "@fora-protocol/sdk-l1/thumbprint";
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
 import { type ClientOptions, createCatalogClient } from "../client/index.ts";
 import { reason } from "../src/errordetail.ts";
 import { callError, samplePush } from "./harness/client.ts";
-import { agentKeys, rawPublicKey } from "./harness/keys.ts";
+import { agentKeys } from "./harness/keys.ts";
 import { signedPeer } from "./harness/signed-peer.ts";
 
 const KEYID = "agent.v1";
@@ -28,7 +30,7 @@ if (CATALOG_REJECTION === undefined) throw new Error("corpus has no catalog_reje
 
 async function fixture(answer?: Parameters<typeof signedPeer>[2]) {
 	const keys = await agentKeys();
-	const pub = await rawPublicKey(keys.publicKey);
+	const pub = await exportRawPublicKey(keys.publicKey);
 	const peer = signedPeer(KEYID, pub, answer);
 	const client = (opts: ClientOptions = {}) =>
 		createCatalogClient("https://exchange.test", {

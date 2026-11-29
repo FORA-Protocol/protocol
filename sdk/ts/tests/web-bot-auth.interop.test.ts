@@ -15,6 +15,7 @@
 // thumbprint. It also requires a nonce to be 64 bytes in canonical encoding, so the SDK
 // signatures carry the nonce the signing transport and the delivery client mint.
 
+import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint";
 import { describe, expect, it } from "vitest";
 import { sign, verify } from "web-bot-auth";
 import { signerFromJWK, verifierFromJWK } from "web-bot-auth/crypto";
@@ -24,9 +25,8 @@ import { signInbound } from "../core/sign.ts";
 import { contentDigest, signRequest } from "../core/sign-request.ts";
 import { newNonce } from "../core/signing-transport.ts";
 import { verifyRequestServer } from "../core/verify-request.ts";
-import { thumbprint } from "../src/thumbprint.ts";
 import { namedCases } from "./harness/corpus.ts";
-import { AGENT_DIRECTORY, agentKeys, b64urlToBytes, hexToBytes, rawPublicKey } from "./harness/keys.ts";
+import { AGENT_DIRECTORY, agentKeys, b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import { directoryResolver } from "./harness/requests.ts";
 
 const URL_ = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources";
@@ -39,7 +39,7 @@ async function agentKey(): Promise<{ keyPair: CryptoKeyPair; jwk: JsonWebKey; ke
 	// Newer Node stamps alg "Ed25519" on an exported Ed25519 JWK, and web-bot-auth 0.2.0
 	// requires a present alg to be "EdDSA"; the tests need only the key material.
 	const { alg: _alg, ...jwk } = await crypto.subtle.exportKey("jwk", keyPair.privateKey);
-	const raw = await rawPublicKey(keyPair.publicKey);
+	const raw = await exportRawPublicKey(keyPair.publicKey);
 	return { keyPair, jwk, keyid: await thumbprint(raw) };
 }
 

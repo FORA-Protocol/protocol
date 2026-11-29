@@ -4,8 +4,9 @@
 // protocol behaviour — the URL, the envelope, the routing, the verification and the
 // failure taxonomy — not undici. The default dialing seam is exercised where its own
 // obligations live (redirects refused, the body bound), which is a different file's job.
-import { describe, expect, it } from "vitest";
 
+import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint";
+import { describe, expect, it } from "vitest";
 import {
 	createBrokerClient,
 	createClient,
@@ -16,9 +17,8 @@ import {
 import { createVerifier } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
-import { thumbprint } from "../src/thumbprint.ts";
 import { bodyOf, recordingSend, signedOffer, withLoopback } from "./harness/client.ts";
-import { agentKeys, rawPublicKey } from "./harness/keys.ts";
+import { agentKeys } from "./harness/keys.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
@@ -658,7 +658,7 @@ describe("fetch", () => {
 	// it. This drives a real fetch and reads the key the client actually presented.
 	it("proves possession of the SIGNER's key, not a second one", async () => {
 		const keys = await agentKeys();
-		const raw = await rawPublicKey(keys.publicKey);
+		const raw = await exportRawPublicKey(keys.publicKey);
 
 		let presented: string | undefined;
 		let proof: Headers | undefined;

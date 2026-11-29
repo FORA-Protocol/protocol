@@ -3,8 +3,9 @@
 import { ForaCallError, type UnaryRequest, type UnarySend } from "@fora-protocol/sdk-l1/client";
 import { createVerifier, type VerifiedOffer } from "@fora-protocol/sdk-l1/core";
 import { signOffer } from "@fora-protocol/sdk-l1/offer-sign";
+import { exportRawPublicKey } from "@fora-protocol/sdk-l1/thumbprint";
 import { expect } from "vitest";
-import { agentKeys, rawPublicKey } from "./keys.ts";
+import { agentKeys } from "./keys.ts";
 
 /** Run `run` with SKIP_SSRF and ALLOW_INSECURE set, so the client dials a loopback,
  * plaintext target, and restore both after. */
@@ -87,7 +88,7 @@ export async function signedOffer(
 	const signature = await signOffer(unsigned, kp.privateKey);
 	return {
 		offer: { ...unsigned, signature, signature_algorithm: "EdDSA" },
-		publicKey: await rawPublicKey(kp.publicKey),
+		publicKey: await exportRawPublicKey(kp.publicKey),
 	};
 }
 

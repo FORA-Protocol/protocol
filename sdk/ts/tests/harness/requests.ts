@@ -1,9 +1,6 @@
-// The collaborators a request-signature replay injects: key resolvers that record what
-// they were asked for, an in-memory replay store, a fixed clock, the header bag a vector
-// describes, a send that captures what a transport forwards, and the Signature-Agent
-// spelling a signer emits. A signed-URL replay verifies a row through
-// verifySignedUrlRow, whose key resolver records each kid it is asked for.
+// The collaborators and row types the request-signature and signed-URL replays share.
 
+import type { OutboundInit, OutboundSend } from "@fora-protocol/sdk-l1/core/signing-transport";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../../core/verify-request.ts";
 import { type VerifyDeps, type VerifyResult, verifyEd25519SignedUrl } from "../../src/verify.ts";
 import { SignatureAgentHeader } from "../../src/wire.ts";
@@ -117,21 +114,13 @@ export type MultisigChainVector = SignedHeaderColumns & {
 	expected_reason: string;
 };
 
-/** The request a WHATWG-fetch-shaped send is handed. */
-export type SendInit = {
-	method?: string;
-	headers?: Record<string, string>;
-	body?: Uint8Array<ArrayBuffer>;
-};
-export type Captured = { url: string; init: SendInit };
+/** One call a capturing send was handed. */
+export type Captured = { url: string; init: OutboundInit };
 
 /** A send that answers 200 and records every call it was handed. */
-export function capturingSend(): {
-	send: (url: string, init: SendInit) => Promise<{ status: number }>;
-	calls: Captured[];
-} {
+export function capturingSend(): { send: OutboundSend<{ status: number }>; calls: Captured[] } {
 	const calls: Captured[] = [];
-	const send = async (url: string, init: SendInit) => {
+	const send: OutboundSend<{ status: number }> = async (url, init) => {
 		calls.push({ url, init });
 		return { status: 200 };
 	};

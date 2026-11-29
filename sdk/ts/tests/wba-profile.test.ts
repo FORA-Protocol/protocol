@@ -3,6 +3,7 @@
 // signature may carry, the Accept-Signature value, and which refusals a verifier
 // answers with it.
 
+import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint";
 import { describe, expect, it } from "vitest";
 import {
 	acceptSignature,
@@ -19,8 +20,7 @@ import { type VerifyVerdict, verifyRequestServer } from "../core/verify-request.
 import { type CoveredComponent, keyed, plain } from "../core/wba.ts";
 import { encodeBase64Url, stdBase64 } from "../src/base64url.ts";
 import { POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
-import { thumbprint } from "../src/thumbprint.ts";
-import { AGENT_DIRECTORY, agentKeys, b64urlToBytes, importSigningKey, rawPublicKey } from "./harness/keys.ts";
+import { AGENT_DIRECTORY, agentKeys, b64urlToBytes, importSigningKey } from "./harness/keys.ts";
 
 const SEED = "55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374";
 // The public half of SEED, as the sign-request vectors record it.
@@ -251,7 +251,7 @@ async function rawProof(
 	headers: Record<string, string>,
 	label = "sig1",
 ): Promise<{ input: string; signature: string }> {
-	const raw = await rawPublicKey(kp.publicKey);
+	const raw = await exportRawPublicKey(kp.publicKey);
 	const inner = signatureInputInner({
 		covered,
 		keyid: await thumbprint(raw),
@@ -279,7 +279,7 @@ async function proofFor(
 	alter: (h: Headers) => void = () => {},
 ): Promise<Awaited<ReturnType<typeof verifyAgentBinding>>> {
 	const kp = await agentKeys();
-	const raw = await rawPublicKey(kp.publicKey);
+	const raw = await exportRawPublicKey(kp.publicKey);
 	const agentId = await thumbprint(raw);
 	const url = `https://cdn.example/doc?agent_id=${agentId}`;
 	const signed: Record<string, string> = {

@@ -1,8 +1,7 @@
-// Bytes and Ed25519 keys for the corpus replays. The base64 codecs are the SDK's own
-// (@fora-protocol/sdk-l1/base64url); this module holds what the SDK does not export: hex, and the
-// import of a 32-byte Ed25519 seed, which WebCrypto cannot import as "raw".
+// The bytes and Ed25519 keys the SDK tests sign and verify with.
 
 import { decodeBase64Url } from "@fora-protocol/sdk-l1/base64url";
+import { exportRawPublicKey } from "@fora-protocol/sdk-l1/thumbprint";
 
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
 	const out = new Uint8Array(hex.length / 2);
@@ -69,11 +68,6 @@ export async function agentKeys(): Promise<CryptoKeyPair> {
 	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 }
 
-/** The raw 32 bytes of an extractable Ed25519 public key. */
-export async function rawPublicKey(publicKey: CryptoKey): Promise<Uint8Array<ArrayBuffer>> {
-	return new Uint8Array(await crypto.subtle.exportKey("raw", publicKey));
-}
-
 /** A freshly generated Ed25519 signer for transport tests that pin plumbing, not byte
  * parity: any real key works. pub is the raw public key, for a verifier's resolver. */
 export async function genSigner(signatureAgent: string = AGENT_DIRECTORY): Promise<{
@@ -83,7 +77,7 @@ export async function genSigner(signatureAgent: string = AGENT_DIRECTORY): Promi
 	signatureAgent: string;
 }> {
 	const kp = await agentKeys();
-	const pub = await rawPublicKey(kp.publicKey);
+	const pub = await exportRawPublicKey(kp.publicKey);
 	return { privKey: kp.privateKey, pub, keyid: "test-key.v1", signatureAgent };
 }
 
