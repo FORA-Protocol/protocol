@@ -109,9 +109,14 @@ def python(tag: str, _base_ref: str | None) -> tuple[str, int]:
 
 
 def entry_points() -> list[dict[str, str]]:
-    """Return the published package's entry points written by hand: subpath and source."""
+    """Return the published package's entry points written by hand: subpath and source.
+
+    The published export map is composed of the maps sdk/ts/package.json lists in
+    config.exportMaps, which sdk/ts/scripts/build.mjs reads too.
+    """
     found = []
-    for root in ("sdk/ts", "gen/ts"):
+    sdk = json.loads((REPO_ROOT / "sdk/ts/package.json").read_text(encoding="utf-8"))
+    for root in sdk["config"]["exportMaps"]:
         exports = json.loads((REPO_ROOT / root / "package.json").read_text(encoding="utf-8"))
         for subpath, target in exports["exports"].items():
             prefix, _, suffix = target.removeprefix("./").partition("*")
