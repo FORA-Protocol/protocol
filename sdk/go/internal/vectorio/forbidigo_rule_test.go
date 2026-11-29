@@ -21,9 +21,10 @@ import (
 // scripts/gates/test_forbidigo_rule.py runs the pinned golangci-lint over the module
 // planted in testdata/forbidigo-plants.json and requires exactly the fixture's findings,
 // each with the pattern it names. These tests read the rule with a YAML library and hold
-// the two together: every entry is one identifier in one of two shapes, and the patterns
+// the two together: every entry names one identifier or one whole package, the patterns
 // the findings name are exactly the entries, so every entry is matched by a planted read
-// the tool itself reported.
+// the tool itself reported, and no read is reported twice. forbidigo reports a read once
+// for each entry that matches it, so two findings at one read mean two entries overlap.
 
 // golangciConfig is the part of .golangci.yml that holds the forbidigo rule.
 type golangciConfig struct {
@@ -45,8 +46,10 @@ type plantsFile struct {
 
 // plantRead is one read in the planted module and the pattern forbidigo names for it.
 type plantRead struct {
-	Path    string `json:"path"`
-	Pattern string `json:"pattern"`
+	Path     string `json:"path"`
+	Line     int    `json:"line"`
+	Reported string `json:"reported"`
+	Pattern  string `json:"pattern"`
 }
 
 var (
@@ -91,9 +94,6 @@ func forbidPatterns(t *testing.T) []string {
 		if err != nil {
 			t.Errorf("forbid entry %d: %v", i, err)
 			continue
-		}
-		if slices.Contains(out, p) {
-			t.Errorf("forbid entry %d repeats the pattern %s", i, p)
 		}
 		out = append(out, p)
 	}
@@ -154,6 +154,23 @@ func TestEveryPlantedGoFileHoldsAFindingOrANegative(t *testing.T) {
 		if _, ok := plants.Files[r.Path]; !ok {
 			t.Errorf("a read names %s, which the fixture does not plant", r.Path)
 		}
+	}
+}
+
+func TestNoPlantedReadIsReportedTwice(t *testing.T) {
+	plants := loadPlants(t)
+	type read struct {
+		path, reported string
+		line           int
+	}
+	seen := map[read]string{}
+	for _, r := range slices.Concat(plants.Findings, plants.Negatives) {
+		at := read{r.Path, r.Reported, r.Line}
+		if p, ok := seen[at]; ok {
+			t.Errorf("%s:%d %s is reported for %s and %s: two forbid entries match it",
+				r.Path, r.Line, r.Reported, p, r.Pattern)
+		}
+		seen[at] = r.Pattern
 	}
 }
 

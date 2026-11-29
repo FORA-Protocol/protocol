@@ -20,14 +20,13 @@ version: "2"
 # helpers and core). forbidigo refuses, in the Go SDK's tests and in
 # sdk/go/internal/vectorio/vectorio.go, the identifiers its forbid entries name,
 # through which a test can read a switch (ADR-002 rule 7: nothing a test reads
-# chooses between comparing and writing), and
-# sdk/go/internal/vectorio/forbidigo_rule_test.go holds every entry to a planted
-# read. With analyze-types it resolves an identifier to its package, so a renamed
-# import or a function value is refused too. A switch read in other files, or of
-# another shape, is left to review. That the tests leave no committed file changed
-# is a behavior, checked by scripts/check-tree-unchanged.sh around the Go tests,
-# not a list of names here. The exclusion rule below scopes forbidigo to those
-# files.
+# chooses between comparing and writing). The comment on those entries names the
+# tests that hold each one to a planted read. With analyze-types it resolves an
+# identifier to its package, so a renamed import or a function value is refused
+# too. A switch read in other files, or of another shape, is left to review.
+# That the tests leave no committed file changed is a behavior, checked by
+# scripts/check-tree-unchanged.sh around the Go tests, not a list of names here.
+# The exclusion rule below scopes forbidigo to those files.
 #
 # No rule denies a JCS library: the SDK is where JSON
 # canonicalization belongs, and github.com/gowebpki/jcs is the vetted one that
@@ -90,11 +89,13 @@ linters:
   settings:
     forbidigo:
       analyze-types: true
+      # An Example function is test code like any other, so it is checked too.
+      exclude-godoc-examples: false
       # A test read of any of these could choose between comparing and writing
       # (ADR-002 rule 7), so none may appear in the files the exclusion rule below
-      # scopes the linter to. One entry per identifier, holding only its pattern,
-      # ^pkg\.Name$ or, for a whole package, ^pkg\..+$; with no msg, forbidigo
-      # names the pattern that matched in every report.
+      # scopes the linter to. Each entry holds only its pattern, ^pkg\.Name$ for one
+      # identifier or ^pkg\..+$ for a whole package, and no two entries match one
+      # read; with no msg, forbidigo names the pattern that matched in every report.
       # sdk/go/internal/vectorio/forbidigo_rule_test.go and
       # scripts/gates/test_forbidigo_rule.py hold every entry to a planted read the
       # pinned golangci-lint reports (testdata/forbidigo-plants.json there).
