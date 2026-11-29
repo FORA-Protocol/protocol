@@ -35,16 +35,19 @@ def test_a_url_refused_before_expiry_keeps_its_refusal_past_its_exp(
 ) -> None:
     result = verify_signedurl_row(vector, _PAST_EXP)
     assert outcome_of(result.valid, result.reason) == vector["outcome"], pointer
+    assert result.expired is False
 
 
 @pytest.mark.parametrize(("pointer", "vector"), _ACCEPTED_ROWS)
-def test_an_accepted_url_past_its_exp_is_expired_and_carries_kid_and_agent_id(
+def test_an_accepted_url_carries_kid_and_agent_id_at_its_clock_and_past_its_exp(
     pointer: str, vector: dict[str, Any]
 ) -> None:
-    result = verify_signedurl_row(vector, _PAST_EXP)
-    assert (result.reason, result.expired) == ("expired", True), pointer
-    assert result.kid == vector["kid"]
-    assert result.agent_id == (vector["agent_id"] or None)
+    accepted = verify_signedurl_row(vector, int(vector["now_unix"]))
+    expired = verify_signedurl_row(vector, _PAST_EXP)
+    assert (accepted.valid, expired.reason, expired.expired) == (True, "expired", True), pointer
+    for result in (accepted, expired):
+        assert result.kid == vector["kid"]
+        assert result.agent_id == (vector["agent_id"] or None)
 
 
 @pytest.mark.parametrize(("pointer", "vector"), _EXPIRED_ROWS)

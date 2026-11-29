@@ -25,15 +25,19 @@ describe("sdk/ts signed-URL verify: the verdict on corpus URLs under another clo
 		it(`a URL refused before expiry keeps its refusal past its exp (URL of ${pointer})`, async () => {
 			const res = await verifySignedUrlRow(v, pastExpMs);
 			expect(outcomeOf(res.valid, res.reason)).toBe(v.outcome);
+			expect(res.expired).toBe(false);
 		});
 	}
 
 	for (const { pointer, row: v } of accepted) {
-		it(`an accepted URL past its exp is expired and carries kid and agentId (URL of ${pointer})`, async () => {
-			const res = await verifySignedUrlRow(v, pastExpMs);
-			expect([res.reason, res.expired]).toEqual(["expired", true]);
-			expect(res.kid).toBe(v.kid);
-			expect(res.agentId).toBe(v.agent_id === "" ? undefined : v.agent_id);
+		it(`an accepted URL carries kid and agentId at its clock and past its exp (URL of ${pointer})`, async () => {
+			const accepted = await verifySignedUrlRow(v, v.now_unix * 1000);
+			const expired = await verifySignedUrlRow(v, pastExpMs);
+			expect([accepted.valid, expired.reason, expired.expired]).toEqual([true, "expired", true]);
+			for (const res of [accepted, expired]) {
+				expect(res.kid).toBe(v.kid);
+				expect(res.agentId).toBe(v.agent_id === "" ? undefined : v.agent_id);
+			}
 		});
 	}
 
