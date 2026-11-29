@@ -10,13 +10,13 @@ from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 
 from fora_sdk.pop import verify_agent_binding
+from fora_sdk.resolvers import WBA_DIRECTORY_PATH
 from fora_sdk.signedurl import sign_ed25519_signed_url, verify_ed25519_signed_url
+from fora_sdk.wire import WellKnownPath
 
 from .client import signed_offer
 from .loopback import serve
 from .origin import (
-    MANIFEST_PATH,
-    WBA_DIR_PATH,
     make_key,
     manifest_json,
     rfc3339,
@@ -187,13 +187,13 @@ def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             path = self.path.split("?")[0]
-            if path == WBA_DIR_PATH:
+            if path == WBA_DIRECTORY_PATH:
                 if not state.serve_directory:
                     self._send(404, b"", "application/json")
                     return
                 send_directory(self, state.directory().encode())
                 return
-            if path == MANIFEST_PATH:
+            if path == WellKnownPath:
                 self._send(200, manifest_json(endpoint=state.url).encode(), "application/json")
                 return
             if path == CONTENT_PATH:

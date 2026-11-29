@@ -21,9 +21,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from harness.origin import (
     ANCHOR,
     LICENSE_PATH,
-    MANIFEST_PATH,
     REVOCATION_PATH,
-    WBA_DIR_PATH,
     Origin,
     active_jwk,
     make_key,
@@ -39,6 +37,7 @@ from fora_sdk.b64 import b64url_nopad
 from fora_sdk.resolvers import (
     MANIFEST_MEDIA_TYPE,
     WBA_DIRECTORY_MEDIA_TYPE,
+    WBA_DIRECTORY_PATH,
     DigestMismatchError,
     DirectoryResponseUnsignedError,
     DirectoryUnavailableError,
@@ -52,6 +51,7 @@ from fora_sdk.resolvers import (
     read_wba_directory,
 )
 from fora_sdk.resolvers._ssrf import SsrfError
+from fora_sdk.wire import WellKnownPath
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -95,12 +95,12 @@ def test_read_manifest_returns_the_parsed_manifest_and_its_media_type(origin: Or
     assert doc.message.role.value == "ROLE_EXCHANGE"
     assert doc.message.endpoint == "https://" + origin.host + "/rpc"
     assert doc.media_type == MANIFEST_MEDIA_TYPE
-    assert doc.url == origin.url + MANIFEST_PATH
+    assert doc.url == origin.url + WellKnownPath
 
 
 def test_read_manifest_accepts_media_type_parameters(origin: Origin) -> None:
     origin.set_manifest(manifest_json())
-    origin.set_content_type(MANIFEST_PATH, "Application/JSON; charset=utf-8")
+    origin.set_content_type(WellKnownPath, "Application/JSON; charset=utf-8")
     assert read_manifest(origin.host, scheme="http").media_type == MANIFEST_MEDIA_TYPE
 
 
@@ -124,14 +124,14 @@ def test_read_manifest_refuses_a_broken_cross_field_rule(origin: Origin) -> None
 
 def test_read_manifest_refuses_the_wrong_media_type(origin: Origin) -> None:
     origin.set_manifest(manifest_json())
-    origin.set_content_type(MANIFEST_PATH, "text/plain")
+    origin.set_content_type(WellKnownPath, "text/plain")
     with pytest.raises(MediaTypeRefusedError, match="text/plain"):
         read_manifest(origin.host, scheme="http")
 
 
 def test_read_manifest_refuses_a_missing_media_type(origin: Origin) -> None:
     origin.set_manifest(manifest_json())
-    origin.set_content_type(MANIFEST_PATH, None)
+    origin.set_content_type(WellKnownPath, None)
     with pytest.raises(MediaTypeRefusedError, match="no media type"):
         read_manifest(origin.host, scheme="http")
 
@@ -199,14 +199,14 @@ def test_read_manifest_refuses_plaintext_without_the_relax(monkeypatch: pytest.M
 def test_read_wba_directory_by_domain_and_by_url(origin: Origin) -> None:
     key = make_key()
     origin.set_wba(wba_file_json([active_jwk(key.x)], origin.revocation_url()))
-    origin.set_content_type(WBA_DIR_PATH, WBA_DIRECTORY_MEDIA_TYPE)
+    origin.set_content_type(WBA_DIRECTORY_PATH, WBA_DIRECTORY_MEDIA_TYPE)
     by_domain = read_wba_directory(origin.host, scheme="http")
-    by_url = read_wba_directory(origin.url + WBA_DIR_PATH)
+    by_url = read_wba_directory(origin.url + WBA_DIRECTORY_PATH)
     for doc in (by_domain, by_url):
         assert [k.x for k in doc.message.keys or []] == [key.x]
         assert doc.message.revocation_url == origin.revocation_url()
         assert doc.media_type == WBA_DIRECTORY_MEDIA_TYPE
-        assert doc.url == origin.url + WBA_DIR_PATH
+        assert doc.url == origin.url + WBA_DIRECTORY_PATH
 
 
 @pytest.mark.parametrize("served", ["application/json", "application/jwk-set+json", None])
@@ -214,7 +214,7 @@ def test_read_wba_directory_refuses_any_other_media_type(
     origin: Origin, served: str | None
 ) -> None:
     origin.set_wba(wba_file_json([active_jwk(make_key().x)]))
-    origin.set_content_type(WBA_DIR_PATH, served)
+    origin.set_content_type(WBA_DIRECTORY_PATH, served)
     with pytest.raises(MediaTypeRefusedError, match="http-message-signatures-directory"):
         read_wba_directory(origin.host, scheme="http")
 
@@ -236,8 +236,8 @@ def test_read_wba_directory_refuses_a_redirect(origin: Origin, other: Origin) ->
     # hand key lookup to another one, so the reader never follows it. The refusal names
     # the read and its status, never the Location.
     other.set_wba(wba_file_json([active_jwk(make_key().x)]))
-    assert read_wba_directory(other.url + WBA_DIR_PATH).url == other.url + WBA_DIR_PATH
-    origin.set_redirect(WBA_DIR_PATH, other.url + WBA_DIR_PATH)
+    assert read_wba_directory(other.url + WBA_DIRECTORY_PATH).url == other.url + WBA_DIRECTORY_PATH
+    origin.set_redirect(WBA_DIRECTORY_PATH, other.url + WBA_DIRECTORY_PATH)
     with pytest.raises(RedirectRefusedError) as caught:
         read_wba_directory(origin.host, scheme="http")
     assert isinstance(caught.value, DirectoryUnavailableError)
@@ -259,7 +259,7 @@ def test_read_wba_directory_a_location_httpx_cannot_parse(origin: Origin) -> Non
     # before the read sees the status: the read reports an unavailable directory, not a
     # refused redirect. Nothing is fetched from it either way. The TypeScript read sees
     # the status first and reports a refused redirect.
-    origin.set_redirect(WBA_DIR_PATH, "http://[::1")
+    origin.set_redirect(WBA_DIRECTORY_PATH, "http://[::1")
     with pytest.raises(DirectoryUnavailableError) as caught:
         read_wba_directory(origin.host, scheme="http")
     assert not isinstance(caught.value, RedirectRefusedError)
@@ -269,7 +269,7 @@ def test_read_wba_directory_refuses_a_key_carrying_a_kid(origin: Origin) -> None
     jwk = active_jwk(make_key().x)
     jwk["kid"] = "k1"  # the directory identifies keys by thumbprint, never by kid
     origin.set_wba(wba_file_json([jwk]))
-    origin.set_content_type(WBA_DIR_PATH, WBA_DIRECTORY_MEDIA_TYPE)
+    origin.set_content_type(WBA_DIRECTORY_PATH, WBA_DIRECTORY_MEDIA_TYPE)
     with pytest.raises(StrictViolationError, match="kid"):
         read_wba_directory(origin.host, scheme="http")
 

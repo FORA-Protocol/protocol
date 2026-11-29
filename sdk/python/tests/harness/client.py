@@ -229,6 +229,26 @@ FACES = [Face("async", True), Face("sync", False)]
 FACE_IDS = [f.name for f in FACES]
 
 
+def sample_push() -> dict[str, Any]:
+    """A PushResources message listing one free resource."""
+    return {
+        "exchange": "exchange.test",
+        "tenant_id": "tenant-1",
+        "entries": [
+            {
+                "domain": "publisher.test",
+                "path": "/x",
+                "terms": [
+                    {
+                        "semantics": "TERM_SEMANTICS_ENUMERATED",
+                        "pricing": {"model": "PRICING_MODEL_FREE", "rate": "0"},
+                    }
+                ],
+            }
+        ],
+    }
+
+
 def manifest_client(
     endpoint: str | None = None, *, ver: str | None = WellKnownManifestVersion
 ) -> httpx.Client:

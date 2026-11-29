@@ -30,6 +30,7 @@ from harness.client import (
     Recorder,
     agent_config,
     offer_verifier,
+    sample_push,
     signed_offer,
 )
 from harness.corpus import GO_CONNECT_TESTDATA, load_json, row_named
@@ -59,25 +60,6 @@ _CATALOG_REJECTION = row_named(
 )
 
 
-def _push() -> dict[str, Any]:
-    return {
-        "exchange": "exchange.test",
-        "tenant_id": "tenant-1",
-        "entries": [
-            {
-                "domain": "publisher.test",
-                "path": "/x",
-                "terms": [
-                    {
-                        "semantics": "TERM_SEMANTICS_ENUMERATED",
-                        "pricing": {"model": "PRICING_MODEL_FREE", "rate": "0"},
-                    }
-                ],
-            }
-        ],
-    }
-
-
 def _hooked(hook: Any, **overrides: Any) -> ClientConfig:
     return agent_config(before_sign=hook, request_id=lambda: _REQUEST_ID, **overrides)
 
@@ -103,7 +85,7 @@ def _baseline_body(face: Face) -> bytes:
     face.run(
         face.build(
             "CatalogClient", agent_config(request_id=lambda: _REQUEST_ID), peer
-        ).push_resources(_push())
+        ).push_resources(sample_push())
     )
     return peer.only().request.content
 
@@ -122,7 +104,7 @@ def test_the_hook_receives_the_stamped_request_before_any_signature(face: Face) 
         return request
 
     peer = SignedPeer.for_agent()
-    face.run(face.build("CatalogClient", _hooked(hook), peer).push_resources(_push()))
+    face.run(face.build("CatalogClient", _hooked(hook), peer).push_resources(sample_push()))
 
     assert len(handed) == 1
     seen = handed[0]
@@ -144,7 +126,9 @@ def test_the_hook_receives_the_stamped_request_before_any_signature(face: Face) 
 def test_a_hook_returning_its_argument_sends_the_unaltered_request(face: Face) -> None:
     peer = SignedPeer.for_agent()
     face.run(
-        face.build("CatalogClient", _hooked(lambda request: request), peer).push_resources(_push())
+        face.build("CatalogClient", _hooked(lambda request: request), peer).push_resources(
+            sample_push()
+        )
     )
 
     got = peer.only()
@@ -156,7 +140,7 @@ def test_a_hook_returning_its_argument_sends_the_unaltered_request(face: Face) -
 def test_a_patched_body_is_signed_over_the_patched_bytes_with_its_own_length(
     face: Face,
 ) -> None:
-    patched_message = _push()
+    patched_message = sample_push()
     patched_message["entries"][0]["title"] = "added after validation"
     patched = json.dumps(patched_message, separators=(",", ":")).encode()
 
@@ -164,7 +148,9 @@ def test_a_patched_body_is_signed_over_the_patched_bytes_with_its_own_length(
         return _rebuilt(request, content=patched)
 
     peer = SignedPeer.for_agent()
-    response = face.run(face.build("CatalogClient", _hooked(hook), peer).push_resources(_push()))
+    response = face.run(
+        face.build("CatalogClient", _hooked(hook), peer).push_resources(sample_push())
+    )
 
     got = peer.only()
     assert got.request.content == patched
@@ -201,7 +187,7 @@ def test_a_transport_header_set_by_the_hook_never_reaches_the_peer(
         return _rebuilt(request, headers=headers)
 
     peer = SignedPeer.for_agent()
-    face.run(face.build("CatalogClient", _hooked(hook), peer).push_resources(_push()))
+    face.run(face.build("CatalogClient", _hooked(hook), peer).push_resources(sample_push()))
 
     got = peer.only()
     assert got.verdict.valid, got.verdict.reason
@@ -238,7 +224,7 @@ def test_a_patched_request_refused_by_the_peer_surfaces_the_typed_refusal(
 
     peer = SignedPeer.for_agent(refuse_malformed_entries)
     with pytest.raises(CallError) as caught:
-        face.run(face.build("CatalogClient", _hooked(hook), peer).push_resources(_push()))
+        face.run(face.build("CatalogClient", _hooked(hook), peer).push_resources(sample_push()))
 
     assert peer.only().verdict.valid, "the peer must have refused the content, not the signature"
     failure = caught.value
@@ -262,7 +248,7 @@ def test_the_planned_url_compares_the_way_httpx_normalizes_it(face: Face) -> Non
     """
     rec = Recorder({"ver": "1.0"})
     config = _hooked(lambda request: request, base_url="https://exchange.test:443")
-    face.run(face.build("CatalogClient", config, rec).push_resources(_push()))
+    face.run(face.build("CatalogClient", config, rec).push_resources(sample_push()))
 
     assert len(rec.seen) == 1
     assert rec.seen[0].url == httpx.URL(_PUSH_URL)
@@ -279,7 +265,9 @@ def test_without_a_signer_the_hook_may_set_authorization(face: Face) -> None:
         return _rebuilt(request, headers=headers)
 
     rec = Recorder({"ver": "1.0"})
-    face.run(face.build("CatalogClient", _hooked(hook, signer=None), rec).push_resources(_push()))
+    face.run(
+        face.build("CatalogClient", _hooked(hook, signer=None), rec).push_resources(sample_push())
+    )
 
     assert len(rec.seen) == 1
     assert rec.seen[0].headers["authorization"] == "Bearer hook-token"
@@ -326,7 +314,7 @@ def test_discovery_attribution_reads_the_callers_message_not_the_patched_one(
 def _assert_refused_unsent(face: Face, hook: Any) -> CallError:
     peer = SignedPeer.for_agent()
     with pytest.raises(CallError) as caught:
-        face.run(face.build("CatalogClient", _hooked(hook), peer).push_resources(_push()))
+        face.run(face.build("CatalogClient", _hooked(hook), peer).push_resources(sample_push()))
     assert caught.value.kind is CallErrorKind.MALFORMED
     assert caught.value.op == "push resources"
     assert caught.value.status is None

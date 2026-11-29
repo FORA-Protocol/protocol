@@ -2,20 +2,17 @@
 
 import { WBAFileSchema } from "../../../../gen/ts/wire/schemas.ts";
 import { signDirectoryResponse } from "../../core/directory-response.ts";
-import { WBA_DIRECTORY_MEDIA_TYPE } from "../../resolvers/documents.ts";
+import { WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH } from "../../resolvers/documents.ts";
 import type { FetchLike } from "../../resolvers/fetch.ts";
 import { encodeBase64Url } from "../../src/base64url.ts";
-import { WellKnownManifestVersion } from "../../src/wire.ts";
+import { WellKnownManifestVersion, WellKnownPath } from "../../src/wire.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
 import { listenLoopback } from "./loopback.ts";
 
-// Well-known paths the origin serves. The WBA directory path is the fixed Web
-// Bot Auth path; the JWKS key doc and the endpoint manifest sit on distinct
-// paths so the key face (fixed URL) and endpoint face (host-keyed fora.json)
-// never collide.
-export const WBA_DIR_PATH = "/.well-known/http-message-signatures-directory";
+// Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
+// WellKnownPath. The JWKS key doc sits apart from the endpoint manifest so the key
+// face (fixed URL) and endpoint face (host-keyed fora.json) never collide.
 export const REVOCATION_PATH = "/.well-known/fora-key-revocations.json";
-export const MANIFEST_PATH = "/.well-known/fora.json";
 export const JWKS_PATH = "/keys.json";
 
 /** A real Ed25519 key: raw 32-byte public key, its base64url `x`, its RFC 7638
@@ -178,7 +175,7 @@ export interface Origin {
 }
 
 function route(state: OriginState, path: string): { code: number; body: string } | undefined {
-	if (path === WBA_DIR_PATH) {
+	if (path === WBA_DIRECTORY_PATH) {
 		state.wbaHits += 1;
 		if (state.wbaStatus !== 0) return { code: state.wbaStatus, body: "" };
 		if (state.wba === undefined) return { code: 404, body: "" };
@@ -194,7 +191,7 @@ function route(state: OriginState, path: string): { code: number; body: string }
 		if (state.jwks === undefined) return { code: 404, body: "" };
 		return { code: 200, body: state.jwks };
 	}
-	if (path === MANIFEST_PATH) {
+	if (path === WellKnownPath) {
 		state.manifestHits += 1;
 		if (state.manifestStatus !== 0) return { code: state.manifestStatus, body: "" };
 		if (state.manifest === undefined) return { code: 404, body: "" };
@@ -221,7 +218,7 @@ export async function startOrigin(): Promise<Origin> {
 			res.end();
 			return;
 		}
-		if (path !== WBA_DIR_PATH || hit.code !== 200) {
+		if (path !== WBA_DIRECTORY_PATH || hit.code !== 200) {
 			res.writeHead(hit.code, { "content-type": "application/json" });
 			res.end(hit.body);
 			return;

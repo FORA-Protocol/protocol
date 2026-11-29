@@ -14,19 +14,18 @@ from typing import TYPE_CHECKING, Any
 from fora_sdk.b64 import b64url_nopad
 from fora_sdk.directory_signature import sign_directory_response
 from fora_sdk.identity import generate_key
-from fora_sdk.wire import WellKnownManifestVersion
+from fora_sdk.resolvers import WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH
+from fora_sdk.wire import WellKnownManifestVersion, WellKnownPath
 
 from .loopback import serve
 
 if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-# Well-known paths the origin serves. The WBA directory path is the fixed Web Bot
-# Auth path; the JWKS key doc and the endpoint manifest sit on distinct paths so
-# the key face (fixed URL) and endpoint face (host-keyed fora.json) never collide.
-WBA_DIR_PATH = "/.well-known/http-message-signatures-directory"
+# Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
+# WellKnownPath. The JWKS key doc sits apart from the endpoint manifest so the key
+# face (fixed URL) and endpoint face (host-keyed fora.json) never collide.
 REVOCATION_PATH = "/.well-known/fora-key-revocations.json"
-MANIFEST_PATH = "/.well-known/fora.json"
 JWKS_PATH = "/keys.json"
 LICENSE_PATH = "/licensing/terms.txt"
 
@@ -35,9 +34,6 @@ LICENSE_PATH = "/licensing/terms.txt"
 ANCHOR = datetime(2026, 5, 1, 12, 0, 0, tzinfo=UTC)
 HOUR = timedelta(hours=1)
 
-
-#: The media type a key directory is served under (WG-00 §5.5).
-WBA_MEDIA_TYPE = "application/http-message-signatures-directory+json"
 
 # A window wide enough to contain every injected test clock.
 _DIRECTORY_SIGNATURE_CREATED = 1
@@ -59,7 +55,7 @@ def send_directory(
     handler: BaseHTTPRequestHandler,
     body: bytes,
     *,
-    content_type: str | None = WBA_MEDIA_TYPE,
+    content_type: str | None = WBA_DIRECTORY_MEDIA_TYPE,
     window: tuple[int, int] | None = None,
 ) -> None:
     """Answer ``handler``'s request with the key directory ``body``, signed for the
@@ -189,7 +185,7 @@ class _State:
 
 
 def _resolve_route(state: _State, path: str) -> tuple[int, bytes] | None:  # noqa: PLR0911 — flat route table
-    if path == WBA_DIR_PATH:
+    if path == WBA_DIRECTORY_PATH:
         if state.wba_status != 0:
             return state.wba_status, b""
         if state.wba is None:
@@ -206,7 +202,7 @@ def _resolve_route(state: _State, path: str) -> tuple[int, bytes] | None:  # noq
         if state.jwks is None:
             return 404, b""
         return 200, state.jwks.encode()
-    if path == MANIFEST_PATH:
+    if path == WellKnownPath:
         state.manifest_hits += 1
         if state.manifest_status != 0:
             return state.manifest_status, b""
@@ -245,9 +241,11 @@ class Origin:
                     self.end_headers()
                     return
                 code, body = hit
-                default_type = WBA_MEDIA_TYPE if path == WBA_DIR_PATH else "application/json"
+                default_type = (
+                    WBA_DIRECTORY_MEDIA_TYPE if path == WBA_DIRECTORY_PATH else "application/json"
+                )
                 content_type = state.content_types.get(path, default_type)
-                if path == WBA_DIR_PATH and code == 200:
+                if path == WBA_DIRECTORY_PATH and code == 200:
                     send_directory(self, body, content_type=content_type, window=state.wba_window)
                     return
                 self.send_response(code)

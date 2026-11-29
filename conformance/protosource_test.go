@@ -7,9 +7,10 @@ import (
 	"testing"
 )
 
-// contractSource is one contract file's .proto source, split into lines.
+// contractSource is one contract file's .proto source, whole and split into lines.
 type contractSource struct {
 	path  string
+	text  string
 	lines []string
 }
 
@@ -26,7 +27,7 @@ func contractSources(t *testing.T) []contractSource {
 		if err != nil {
 			t.Fatalf("read %s: %v", path, err)
 		}
-		out = append(out, contractSource{path: path, lines: strings.Split(string(b), "\n")})
+		out = append(out, contractSource{path: path, text: string(b), lines: strings.Split(string(b), "\n")})
 	}
 	return out
 }

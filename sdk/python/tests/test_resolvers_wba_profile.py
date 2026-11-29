@@ -19,7 +19,6 @@ from harness.loopback import loopback_client
 from harness.origin import (
     ANCHOR,
     HOUR,
-    WBA_DIR_PATH,
     MutableClock,
     Origin,
     active_jwk,
@@ -30,6 +29,7 @@ from harness.origin import (
 from fora_sdk.b64 import b64url_nopad
 from fora_sdk.httpsig import append_signature, sign_request
 from fora_sdk.resolvers import (
+    WBA_DIRECTORY_PATH,
     DirectoryUnavailableError,
     KeyExpiredError,
     RedirectRefusedError,
@@ -118,7 +118,7 @@ def test_a_directory_served_under_another_media_type_is_unavailable(
 ) -> None:
     _, x, tp = _key(signs=True)
     origin.set_wba(wba_file_json([active_jwk(x)]))
-    origin.set_content_type(WBA_DIR_PATH, served)
+    origin.set_content_type(WBA_DIRECTORY_PATH, served)
     with pytest.raises(DirectoryUnavailableError):
         _resolver().resolve(tp, origin.origin)
 
@@ -130,7 +130,7 @@ def test_a_directory_reached_through_a_redirect_is_unavailable(
     # whatever the client's policy, so the key published at the target is never read.
     _, x, tp = _key(signs=True)
     other.set_wba(wba_file_json([active_jwk(x)]))
-    origin.set_redirect(WBA_DIR_PATH, other.url + WBA_DIR_PATH)
+    origin.set_redirect(WBA_DIRECTORY_PATH, other.url + WBA_DIRECTORY_PATH)
     with pytest.raises(RedirectRefusedError) as caught:
         _resolver().resolve(tp, origin.origin)
     assert isinstance(caught.value, DirectoryUnavailableError)

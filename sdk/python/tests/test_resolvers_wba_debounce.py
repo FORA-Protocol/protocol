@@ -25,7 +25,6 @@ from harness.loopback import loopback_client, serve
 from harness.origin import (
     ANCHOR,
     HOUR,
-    WBA_DIR_PATH,
     MutableClock,
     long_jwk,
     make_key,
@@ -33,7 +32,7 @@ from harness.origin import (
     wba_file_json,
 )
 
-from fora_sdk.resolvers import UnknownKeyError, WBAKeyResolver
+from fora_sdk.resolvers import WBA_DIRECTORY_PATH, UnknownKeyError, WBAKeyResolver
 
 
 class CountingOrigin:
@@ -53,7 +52,7 @@ class CountingOrigin:
 
         class _Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:  # BaseHTTPRequestHandler method contract
-                if self.path.split("?")[0] != WBA_DIR_PATH:
+                if self.path.split("?")[0] != WBA_DIRECTORY_PATH:
                     self.send_response(404)
                     self.end_headers()
                     return

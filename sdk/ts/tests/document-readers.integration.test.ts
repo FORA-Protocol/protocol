@@ -29,6 +29,7 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
+import { WellKnownPath } from "../src/wire.ts";
 import { rejection } from "./harness/client.ts";
 import { hexToBytes } from "./harness/keys.ts";
 import { registerSeed, signedDirectoryHeaders } from "./harness/origin.ts";
@@ -36,7 +37,6 @@ import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
 
-const MANIFEST_PATH = "/.well-known/fora.json";
 const LICENSE_TEXT = "Licensed for retrieval-augmented answers, attribution required.\n";
 // The key of the authentication page's directory example; its seed is the RFC 8032
 // test-1 seed, registered with the harness so a served directory can be signed by it.
@@ -102,7 +102,7 @@ function sha256(text: string): string {
 
 describe("readManifest", () => {
 	it("returns the parsed manifest and its media type", async () => {
-		docs.set(MANIFEST_PATH, {
+		docs.set(WellKnownPath, {
 			body: JSON.stringify({ ver: "1.0", role: "ROLE_EXCHANGE", endpoint: "https://exchange.example/rpc" }),
 			contentType: "application/json; charset=utf-8",
 		});
@@ -110,7 +110,7 @@ describe("readManifest", () => {
 		expect(doc.message.role).toBe("ROLE_EXCHANGE");
 		expect(doc.message.endpoint).toBe("https://exchange.example/rpc");
 		expect(doc.mediaType).toBe(MANIFEST_MEDIA_TYPE);
-		expect(doc.url).toBe(`http://${host}${MANIFEST_PATH}`);
+		expect(doc.url).toBe(`http://${host}${WellKnownPath}`);
 	});
 
 	it.each([
@@ -145,7 +145,7 @@ describe("readManifest", () => {
 			DirectoryUnavailable,
 		],
 	] as [string, Served, new (...args: never[]) => Error][])("refuses %s", async (_name, served, want) => {
-		docs.set(MANIFEST_PATH, served);
+		docs.set(WellKnownPath, served);
 		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(want);
 	});
 
@@ -155,13 +155,13 @@ describe("readManifest", () => {
 
 	it("dials through the address guard", async () => {
 		vi.stubEnv("SKIP_SSRF", "");
-		docs.set(MANIFEST_PATH, { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "application/json" });
+		docs.set(WellKnownPath, { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "application/json" });
 		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 
 	it("dials through the scheme guard", async () => {
 		vi.stubEnv("ALLOW_INSECURE", "");
-		docs.set(MANIFEST_PATH, { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "application/json" });
+		docs.set(WellKnownPath, { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "application/json" });
 		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 });

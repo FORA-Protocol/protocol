@@ -19,7 +19,6 @@ rather than an encoding.
 
 from __future__ import annotations
 
-import copy
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +31,7 @@ from harness.client import (
     FixedRequirements,
     Recorder,
     agent_config,
+    sample_push,
     signed_offer,
     verified_offer,
 )
@@ -79,22 +79,6 @@ def _caller_members(name: str, message: dict[str, Any]) -> dict[str, Any]:
     return message
 
 
-_PUSH: dict[str, Any] = {
-    "exchange": "exchange.test",
-    "tenant_id": "tenant-1",
-    "entries": [
-        {
-            "domain": "publisher.test",
-            "path": "/x",
-            "terms": [
-                {
-                    "semantics": "TERM_SEMANTICS_ENUMERATED",
-                    "pricing": {"model": "PRICING_MODEL_FREE", "rate": "0"},
-                }
-            ],
-        }
-    ],
-}
 _DISPUTE = {
     "exchange": _ISSUER,
     "transaction_id": "t-1",
@@ -130,7 +114,7 @@ _DRIVERS: dict[str, Callable[[Face, ClientConfig, Recorder, str], Any]] = {
     ).execute([_verified_offer()], idempotency_key=_PINNED),
     "pushResources": lambda face, config, rec, name: face.build(
         "CatalogClient", config, rec
-    ).push_resources(_caller_members(name, copy.deepcopy(_PUSH))),
+    ).push_resources(_caller_members(name, sample_push())),
     "removeResources": lambda face, config, rec, _name: face.build(
         "CatalogClient", config, rec
     ).remove_resources({**_CATALOG, "paths": ["/x"]}),

@@ -29,7 +29,6 @@ from harness.loopback import loopback_client
 from harness.origin import (
     ANCHOR,
     HOUR,
-    WBA_DIR_PATH,
     MutableClock,
     Origin,
     make_key,
@@ -38,7 +37,11 @@ from harness.origin import (
 )
 
 from fora_sdk.b64 import b64url_nopad
-from fora_sdk.resolvers import CachedOfferKeyResolver, create_wba_offer_directory_fetch
+from fora_sdk.resolvers import (
+    WBA_DIRECTORY_PATH,
+    CachedOfferKeyResolver,
+    create_wba_offer_directory_fetch,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -100,10 +103,10 @@ def test_resolves_a_served_directory(origin: Origin) -> None:
             "jwk_set_media_type",
             lambda o: (
                 _serve_directory(o),
-                o.set_content_type(WBA_DIR_PATH, "application/jwk-set+json"),
+                o.set_content_type(WBA_DIRECTORY_PATH, "application/jwk-set+json"),
             ),
         ),
-        ("redirected", lambda o: o.set_redirect(WBA_DIR_PATH, o.url + "/elsewhere")),
+        ("redirected", lambda o: o.set_redirect(WBA_DIRECTORY_PATH, o.url + "/elsewhere")),
         (
             "unsigned",
             lambda o: o.set_wba(wba_file_json([wba_jwk(_unregistered_x(), ANCHOR, ANCHOR + HOUR)])),
