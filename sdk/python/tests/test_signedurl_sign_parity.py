@@ -10,8 +10,7 @@ seed MUST reproduce the Go-emitted ``signed_url`` STRING exactly.
 THE CONTRACT UNDER TEST: the signature covers
 ``GET\\n<url>`` as OPAQUE URL BYTES. Neither signer nor verifier re-normalizes
 scheme/host/path — the ONLY permitted transform is deterministic query handling
-(add exp/kid/agent_id, remove sig, sort query). A face that normalizes through
-``urlsplit``/``urlunsplit`` (which can drop or alter host and path bytes) breaks it.
+(add exp/kid/agent_id, remove sig, sort query).
 """
 
 from __future__ import annotations
@@ -41,8 +40,7 @@ def test_signedurl_vector_file_is_nonempty() -> None:
 
 
 def test_tricky_url_vectors_that_expose_the_divergence_exist() -> None:
-    # Mixed-case host, explicit :443, space/percent in the PATH — the cases a
-    # urlsplit/urlunsplit-normalizing sign face gets WRONG.
+    # Mixed-case host, explicit :443, space/percent in the PATH.
     names = {str(v["name"]) for v in _SIGNEDURL_VECTORS}
     assert names >= _REQUIRED_TRICKY_VECTORS
 

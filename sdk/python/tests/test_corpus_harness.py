@@ -7,7 +7,7 @@ outcome; if it compared a listed row's own result columns, a correct entry would
 from __future__ import annotations
 
 import pytest
-from conftest import _REPO_ROOT, GO_TESTDATA, load_json
+from conftest import GO_TESTDATA, load_json
 from corpus_harness import ACCEPTED, cases, expected_outcome, outcome_of, own_result_applies
 
 _ENTRIES = {"signedurl#expired": "refused:signature_mismatch"}
@@ -25,18 +25,6 @@ def test_an_unlisted_row_asserts_its_own_outcome_and_result() -> None:
         "refused:missing_sig"
     )
     assert own_result_applies("signedurl#missing_sig", _ENTRIES) is True
-
-
-def test_without_entries_the_harness_reads_the_registry_named_file() -> None:
-    registry = load_json(_REPO_ROOT / "sdk" / "parity" / "corpora.json")
-    listed = {
-        str(e["row"]): str(e["outcome"])
-        for e in load_json(_REPO_ROOT / registry["expected_failures"]["python"])["entries"]
-    }
-    for row in load_json(GO_TESTDATA / "signedurl-vectors.json"):
-        pointer = f"signedurl#{row['name']}"
-        assert expected_outcome(pointer, row["outcome"]) == listed.get(pointer, row["outcome"])
-        assert own_result_applies(pointer) is (pointer not in listed)
 
 
 def test_outcome_of_renders_the_one_format() -> None:

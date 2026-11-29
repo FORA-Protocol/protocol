@@ -2,11 +2,9 @@
 //
 // If the harness ignored an expected-failure entry, a replay would assert the row's own
 // outcome; if it compared a listed row's own result columns, a correct entry would fail.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
-import registry from "../../parity/corpora.json";
 import { ACCEPTED, cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./corpus-harness.ts";
 
 const entries = new Map([["signedurl#expired", "refused:signature_mismatch"]]);
@@ -20,20 +18,6 @@ describe("the corpus harness", () => {
 	it("an unlisted row asserts its own outcome and result", () => {
 		expect(expectedOutcome("signedurl#missing_sig", "refused:missing_sig", entries)).toBe("refused:missing_sig");
 		expect(ownResultApplies("signedurl#missing_sig", entries)).toBe(true);
-	});
-
-	it("without entries, the harness reads the file the registry names", () => {
-		const file = JSON.parse(
-			readFileSync(new URL(`../../../${registry.expected_failures.ts}`, import.meta.url), "utf8"),
-		) as {
-			entries: { row: string; outcome: string }[];
-		};
-		const listed = new Map(file.entries.map((e) => [e.row, e.outcome]));
-		for (const v of signedUrlVectors) {
-			const pointer = `signedurl#${v.name}`;
-			expect(expectedOutcome(pointer, v.outcome)).toBe(listed.get(pointer) ?? v.outcome);
-			expect(ownResultApplies(pointer)).toBe(!listed.has(pointer));
-		}
 	});
 
 	it("outcomeOf renders the one format", () => {

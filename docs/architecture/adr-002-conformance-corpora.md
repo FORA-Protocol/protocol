@@ -104,13 +104,12 @@ its own conventions:
    three SDKs report the token through their public API, so a replay compares
    tokens directly, with no translation table and no substring match. A function
    that refuses with an error reports the token through one public refusal type,
-   under one name: `helpers.RefusalError` with a `Reason` field in Go,
-   `fora_sdk.RefusalError` with a `reason` attribute in Python, and `RefusalError`
-   with a `reason` property in TypeScript, exported as
-   `@fora-protocol/sdk-l1/refusal`. The refusal wraps the error the function
-   refused with, so `errors.Is` still matches a sentinel and `errors.As` still
-   finds a typed error such as Go's `PoPError`; `helpers.ReasonOf(err)` reads the
-   token from an error chain. A function whose public result is a verdict
+   under one name: `helpers.RefusalError` with a `Reason` field in Go, with a
+   `reason` attribute in Python, and `RefusalError` with a `reason` property in
+   TypeScript. The refusal wraps the error the function refused with, so
+   `errors.Is` still matches a sentinel and `errors.As` still finds a typed error
+   such as Go's `PoPError`; `helpers.ReasonOf(err)` reads the token from an error
+   chain. A function whose public result is a verdict
    reports the token in the verdict's `reason` field instead, as Python's and
    TypeScript's signed-URL and delivery-proof verifiers do. The change that
    migrates a group of corpora adds the refusals its SDK functions need; an
