@@ -63,16 +63,18 @@ holds:
   reference implementation's decisions in docs/architecture/README.md does not
   link its file on github.com at a release tag (a `blob/` link; a coordinate,
   a `ref=` query or another host does not count).
-- unpinned-link: a URL that names the reference implementation's repository
-  and whose ref is not a release tag (`v` and three numbers, in that letter
-  case). The URL is parsed: its ref is the path segment after `blob/`, `tree/`
-  or `raw/`, a `ref=` query value, or the part after `@`; a clone command's
-  `--branch` or `-b` argument just before the URL counts too, and the path is
-  read with its `.` and `..` segments resolved. A URL with no ref at all is
-  unpinned. Link text and the words around a URL do not count, so a
-  release written beside a branch link does not pin it. What an unpinned URL
-  points at moves with every merge there. The repository's name in prose,
-  outside a URL, is a name and is not read.
+- unpinned-link: a URL that names the reference implementation's repository and
+  whose ref is not a release tag (`v` and three numbers, in that letter case).
+  The URL is parsed: its ref is the path segment after `blob/`, `tree/` or
+  `raw/` (in any letter case), a `ref=` query value, or the part after `@`; a
+  clone command's `--branch` or `-b` argument just before the URL counts too.
+  The path is percent-decoded (urllib.parse.unquote) and its `.` and `..`
+  segments resolved (posixpath.normpath) before the ref is read. A URL with no
+  ref at all is unpinned, and so is the `github:` shorthand, whose `#` ref is
+  not read. Link text and the words around a URL do not count, so a release
+  written beside a branch link does not pin it. What an unpinned URL points at
+  moves with every merge there. The repository's name in prose, outside a URL,
+  is a name and is not read.
 - other-release: a URL whose release is not the one the index of the reference
   implementation's decisions links: that index declares the release this
   repository cites, and every URL cites the same one, so a bump that misses a
@@ -173,12 +175,12 @@ def longest_word(words: tuple[str, ...]) -> str:
 
 RELEASE = r"v[0-9]+\.[0-9]+\.[0-9]+"
 REFERENCE_IMPLEMENTATION = "reference-implementation"
-# The repository's owner and name, in any letter case, as whole path segments: a
-# longer owner (`xFORA-Protocol`) or a longer name (`reference-implementation-x`)
-# is another repository, and so is a name with another suffix (`.x`). The name may
-# end in `.git`, and an `@ref` may follow it.
+# The repository's owner and name, in any letter case. An owner with more before it
+# (`xFORA-Protocol`) or a name that goes on with a letter, digit or hyphen
+# (`reference-implementation-x`) is another repository. The name may end in `.git`,
+# and an `@ref` may follow it.
 SLUG = "FORA-Protocol/" + REFERENCE_IMPLEMENTATION
-MENTION = re.compile(r"(?<![\w-])" + SLUG + r"(?:\.git)?(?![\w-]|\.[\w-])", re.IGNORECASE)
+MENTION = re.compile(r"(?<![\w-])" + SLUG + r"(?:\.git)?(?![\w-])", re.IGNORECASE)
 # A URL-like run: no space and none of the characters that bracket or quote a link.
 URL_RUN = re.compile(r"[^\s()\[\]<>\"'`,;|]+")
 REF_SEGMENTS = ("blob", "tree", "raw")
@@ -291,13 +293,7 @@ class Ref(NamedTuple):
 
 
 def parse_ref(url: str) -> Ref:
-    """Return how a URL into the repository names its ref.
-
-    The ref is the path segment after blob/, tree/ or raw/ (in any letter case),
-    the part after @ that follows the repository's name, or a ref= query value.
-    The path is read as a browser reads it: percent-encoding is decoded and `.`
-    and `..` segments are resolved first, so `blob/v1.1.0/../main` names main.
-    """
+    """Return how a URL into the repository names its ref, by the unpinned-link rule above."""
     parts = urlsplit(trimmed(url))
     path = unquote(parts.path)
     path = posixpath.normpath(path) if path else path

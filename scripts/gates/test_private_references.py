@@ -122,7 +122,6 @@ CLEAN = [
     "x & ~" + "mask/2 and y ~" + "mask/2",
     f"another repository: https://github.com/{SLUG}-examples/blob/main/x",
     f"another owner: https://github.com/x{SLUG}/blob/main/x",
-    f"another suffix: https://github.com/{SLUG}.x/blob/main/x",
 ]
 
 
@@ -291,7 +290,9 @@ class PrivateReferencesTest(ScannerTestCase):
             # A path read as a browser reads it, and the shorthand a package manager reads.
             f"see {SLUG_URL}/blob/v1.1.0/../main/x.go",
             f"see {SLUG_URL}/blob/v1.1.0/%2e%2e/main/x.go",
+            # The github: shorthand is refused whatever its fragment names.
             f"github:{SLUG}#main",
+            f"github:{SLUG}#v1.1.0",
             f"pip install git+{SLUG_URL}.git@main",
         ]
         pinned = [
