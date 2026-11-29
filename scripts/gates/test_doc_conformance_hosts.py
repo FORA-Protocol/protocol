@@ -16,9 +16,9 @@ import re
 import shutil
 import unittest
 
-from ratchet_harness import GATES, RepoTestCase
+from ratchet_harness import RepoTestCase
+from scope import REPO_ROOT
 
-REPO = GATES.parents[1]
 SCRIPT = "scripts/check-doc-conformance.sh"
 # The files the script's other sections require, so it passes until a test plants a host.
 REQUIRED = (
@@ -38,7 +38,7 @@ class ReplacedHostsTest(RepoTestCase):
         """Copy the script and the files its other sections require."""
         for path in (SCRIPT, *REQUIRED):
             (self.repo.root / path).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(REPO / path, self.repo.root / path)
+            shutil.copy2(REPO_ROOT / path, self.repo.root / path)
         self.repo.git("add", "-A")
 
     def reported(self) -> tuple[int, list[str]]:
