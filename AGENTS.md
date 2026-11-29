@@ -182,10 +182,9 @@ these that fits:
    rule: a name ban per concern (`depguard` or `forbidigo` in Go, ruff TID251 in
    Python, biome's `noRestrictedImports` or `noRestrictedGlobals` in
    TypeScript), or a structural ban for a call or a composition that a name ban
-   cannot see (ast-grep). None of these rules is configured in this repository
-   today, and ast-grep is not set up. Where such a rule does not fit some paths,
-   exclude them for that rule in the tool's config, as [Gates](#gates) says. A
-   new rule also says in its config why it exists.
+   cannot see (ast-grep). Where such a rule does not fit some paths, exclude
+   them for that rule in the tool's config, as [Gates](#gates) says. A new rule
+   also says in its config why it exists.
 3. **A check written by hand**, only when a change asks for one. It is a check,
    not a refusal. A new check covers every form that the tool whose input it
    reads accepts, taken from that tool's documentation at its pinned version. A
