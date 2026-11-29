@@ -22,11 +22,13 @@ import shutil
 import unittest
 
 from formats import parse_golangci_json
-from ratchet_harness import GATES, GateRepo, ProcessTestCase, replace_once
+from ratchet_harness import GateRepo, ProcessTestCase, replace_once
+from scope import REPO_ROOT
 
-ROOT = GATES.parents[1]
-CONFIG = ROOT / ".golangci.yml"
-PLANTS = json.loads((ROOT / "sdk/go/internal/vectorio/testdata/forbidigo-plants.json").read_text())
+CONFIG = REPO_ROOT / ".golangci.yml"
+PLANTS = json.loads(
+    (REPO_ROOT / "sdk/go/internal/vectorio/testdata/forbidigo-plants.json").read_text()
+)
 IDENTIFIER = re.compile(r"use of `([^`]+)` forbidden")
 VERIFY = ["golangci-lint", "config", "verify", "--config"]
 
