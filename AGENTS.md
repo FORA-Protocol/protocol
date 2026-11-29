@@ -276,21 +276,23 @@ short:
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
 
-| Responsibility | Python `harness/` | TypeScript `harness/` | Go `vectorio` |
+| Responsibility | Python, under `sdk/python/tests/` | TypeScript, under `sdk/ts/tests/` | Go, under `sdk/go/internal/vectorio/` |
 |---|---|---|---|
-| Corpus locations and reader, row pointers, outcomes, expected failures | `corpus.py` | `corpus.ts` | `vectorio.go`, `corpusrows.go` |
-| Acceptance-corpus rows as SDK inputs | `acceptance.py` | `acceptance.ts` | `acceptancerows.go` |
-| Keys and bytes | `replay.py` | `keys.ts` | `fixtures.go` |
-| Key resolvers, replay store, header bag | `replay.py` | `requests.ts` | |
-| Reason check | `replay.py` | `corpus.ts` | `fixtures.go` |
-| Client faces or sends, agent, config, signed offer, sample requests | `client.py` | `client.ts` | |
-| Loopback server | `loopback.py` | `loopback.ts` | |
-| A fixed answer to every request | `client.py` (`Recorder`) | `loopback.ts` (`listenAnswering`) | |
-| Served well-known documents | `origin.py` | `origin.ts` | |
-| Peer that verifies each request | `signed_peer.py` | `signed-peer.ts` | |
-| In-process Exchange | `exchange.py` | | |
-| SSRF environment | `conftest.py` (`ssrf_env`) | `ssrf-env.ts` | |
-| Edge runtime sandbox | | `edge-sandbox.ts` | |
+| Corpus locations and reader, row pointers, outcomes | `harness/corpus.py` | `harness/corpus.ts` | `vectorio.go`, `corpusrows.go` |
+| A port's expected failures | `harness/corpus.py` | `harness/corpus.ts` | |
+| Acceptance-corpus rows as SDK inputs | `harness/acceptance.py` | `harness/acceptance.ts` | `acceptancerows.go` |
+| Keys and bytes | `harness/replay.py` | `harness/keys.ts` | `fixtures.go` |
+| Key resolvers, replay store, header bag | `harness/replay.py` | `harness/requests.ts` | |
+| Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |
+| Client faces, agent, config, signed offer, sample requests | `harness/client.py` | `harness/client.ts` | |
+| A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | |
+| Loopback server | `harness/loopback.py` | `harness/loopback.ts` | |
+| A fixed answer to every request | `harness/client.py` (`Recorder`) | `harness/loopback.ts` (`listenAnswering`) | |
+| Served well-known documents and their keys | `harness/origin.py` | `harness/origin.ts` | |
+| Peer that verifies each request | `harness/signed_peer.py` | `harness/signed-peer.ts` | |
+| In-process Exchange | `harness/exchange.py` | | |
+| SSRF environment | `conftest.py` (`ssrf_env`) | `harness/ssrf-env.ts` | |
+| Edge runtime sandbox | | `harness/edge-sandbox.ts` | |
 
 ## Release scripts
 

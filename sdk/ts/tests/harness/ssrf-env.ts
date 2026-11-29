@@ -29,9 +29,8 @@ export function isolateSsrfEnv(): void {
 	});
 }
 
-/** Set `flags`, both by default, to "true" with vi.stubEnv for the rest of the calling
- * test. Only isolateSsrfEnv's restore undoes them, so a file that calls this calls
- * isolateSsrfEnv. */
+/** Set `flags`, both by default, to "true" with vi.stubEnv. isolateSsrfEnv's restore
+ * undoes them when the test ends. */
 export function setSsrfFlags(flags: readonly SsrfFlag[] = LOOPBACK): void {
 	for (const name of flags) vi.stubEnv(name, "true");
 }
