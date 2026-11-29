@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -27,11 +28,11 @@ func popHeaders(v popVector) http.Header {
 }
 
 // TestVerifyAgentBinding_ReplaysSharedVectors replays every pop vector through the
-// verify face and requires the recorded outcome, read through ReasonOf, and the
-// recorded Accept-Signature.
+// verify face and requires the recorded outcome, read through ReasonOf from the
+// *RefusalError, and the recorded Accept-Signature, read from the *PoPError it wraps.
 func TestVerifyAgentBinding_ReplaysSharedVectors(t *testing.T) {
 	for _, v := range loadPopVectors(t) {
-		t.Run("pop#"+v.Name, func(t *testing.T) {
+		t.Run(corpusrow.PopPointer(v.Name), func(t *testing.T) {
 			got, err := helpers.VerifyAgentBinding(v.Method, v.URL, popHeaders(v), v.AgentID,
 				helpers.PoPVerifyOptions{Now: time.Unix(v.NowUnix, 0)})
 			if outcome := vectorio.Outcome(err, helpers.ReasonOf(err)); outcome != v.Outcome {

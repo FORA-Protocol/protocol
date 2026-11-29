@@ -6,13 +6,13 @@ The Core Invariant for these two helpers is byte-identical verdicts to the
 sdk/go oracle. Both shared vector files already exist (emitted by the Go golden
 emitter):
 
-  sdk/go/helpers/testdata/signedurl-vectors.json  (SignURLEd25519 output)
+  sdk/go/helpers/testdata/signedurl-vectors.json
   sdk/go/helpers/testdata/pop-vectors.json        (RFC 9421 GET-PoP output)
 
 This suite asserts sdk/python verify reaches the recorded outcome for each
 vector: ``accepted``, or ``refused:`` and the token its verdict reports.
 
-LOAD-BEARING (why vectors come from the Go signer, never hand-authored):
+LOAD-BEARING (why signed vectors come from the Go signer, never hand-authored):
 SignURLEd25519 emits the URL with a SORTED query (url.Values.Encode()); the
 verifier does NOT re-sort — it only strips `sig` and verifies "GET\n<url>".
 They agree ONLY when the verifier is fed the Go signer's canonically-sorted
@@ -28,13 +28,12 @@ because the byte contract is the signature base, not the primitive.
 
 from __future__ import annotations
 
-import base64
-
 import pytest
-from conftest import GO_TESTDATA, expected_outcome, load_json, outcome_of
+from conftest import GO_TESTDATA, load_json
+from corpus_harness import cases, expected_outcome, outcome_of, own_result_applies
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-# RED: sdk/python/fora_sdk/{signedurl,pop}.py do not exist yet (TDD red).
+from fora_sdk.b64 import b64url_decode
 from fora_sdk.pop import PopResult, verify_agent_binding
 from fora_sdk.signedurl import verify_ed25519_signed_url
 
@@ -42,23 +41,14 @@ _SIGNEDURL_VECTORS = load_json(GO_TESTDATA / "signedurl-vectors.json")
 _POP_VECTORS = load_json(GO_TESTDATA / "pop-vectors.json")
 
 
-def _b64url_nopad_decode(s: str) -> bytes:
-    pad = "" if len(s) % 4 == 0 else "=" * (4 - len(s) % 4)
-    return base64.urlsafe_b64decode(s + pad)
-
-
 # ---- signed-URL verify -----------------------------------------------------
 def test_signedurl_vector_file_is_nonempty() -> None:
     assert len(_SIGNEDURL_VECTORS) > 0
 
 
-@pytest.mark.parametrize(
-    "vector",
-    _SIGNEDURL_VECTORS,
-    ids=[f"signedurl#{v['name']}" for v in _SIGNEDURL_VECTORS],
-)
-def test_signedurl_verify_matches_go_oracle(vector: dict[str, object]) -> None:
-    pub = _b64url_nopad_decode(str(vector["pub_b64url"]))
+@pytest.mark.parametrize(("pointer", "vector"), cases("signedurl", _SIGNEDURL_VECTORS))
+def test_signedurl_verify_matches_go_oracle(pointer: str, vector: dict[str, object]) -> None:
+    pub = b64url_decode(str(vector["pub_b64url"]))
     kid = str(vector["kid"])
 
     # Key resolution is INJECTED (ADR-020 §4): the resolver returns the vector's
@@ -72,8 +62,20 @@ def test_signedurl_verify_matches_go_oracle(vector: dict[str, object]) -> None:
         now=int(vector["now_unix"]),
         resolve_key=resolve_key,
     )
-    want = expected_outcome(f"signedurl#{vector['name']}", str(vector["outcome"]))
+    want = expected_outcome(pointer, str(vector["outcome"]))
     assert outcome_of(result.valid, result.reason) == want
+
+
+@pytest.mark.parametrize("exp", ["%D9%A1%D9%A7%D9%A0%D9%A0", "%C2%B2"])
+def test_signedurl_verify_refuses_an_exp_of_non_ascii_digits(exp: str) -> None:
+    # Arabic-Indic digits, and a superscript two, are digits to str.isdigit but not the
+    # ASCII digits exp is written in: the verifier refuses them as bad_exp_encoding.
+    result = verify_ed25519_signed_url(
+        f"https://cdn.example/d?exp={exp}&kid=k&sig=AAAA",
+        now=1,
+        resolve_key=lambda _kid: bytes(32),
+    )
+    assert outcome_of(result.valid, result.reason) == "refused:bad_exp_encoding"
 
 
 # ---- RFC 9421 GET-PoP verify ----------------------------------------------
@@ -96,21 +98,21 @@ def _pop_headers(vector: dict[str, object]) -> dict[str, str]:
     return headers
 
 
-def _assert_oracle_verdict(result: PopResult, vector: dict[str, object]) -> None:
+def _assert_oracle_verdict(pointer: str, result: PopResult, vector: dict[str, object]) -> None:
     """The outcome and the Accept-Signature value the Go VerifyAgentBinding reached
-    for this vector."""
-    want = expected_outcome(f"pop#{vector['name']}", str(vector["outcome"]))
+    for this vector. A row this port lists as an expected failure records only its
+    outcome, so its Accept-Signature is not compared."""
+    want = expected_outcome(pointer, str(vector["outcome"]))
     assert outcome_of(result.ok, result.reason) == want
-    expected_accept = vector.get("expected_accept_signature") or None
-    assert result.accept_signature == expected_accept
+    if own_result_applies(pointer):
+        expected_accept = vector.get("expected_accept_signature") or None
+        assert result.accept_signature == expected_accept
 
 
-@pytest.mark.parametrize(
-    "vector",
-    _POP_VECTORS,
-    ids=[f"pop#{v['name']}" for v in _POP_VECTORS],
-)
-def test_pop_verify_default_primitive_matches_go_oracle(vector: dict[str, object]) -> None:
+@pytest.mark.parametrize(("pointer", "vector"), cases("pop", _POP_VECTORS))
+def test_pop_verify_default_primitive_matches_go_oracle(
+    pointer: str, vector: dict[str, object]
+) -> None:
     # DEFAULT-primitive path: verify_agent_binding uses its built-in
     # `cryptography` Ed25519 verify. Observes byte-identical verdict on the
     # default path — no injected primitive.
@@ -121,18 +123,16 @@ def test_pop_verify_default_primitive_matches_go_oracle(vector: dict[str, object
         agent_id=str(vector["agent_id"]),
         now=int(vector["now_unix"]),
     )
-    _assert_oracle_verdict(result, vector)
+    _assert_oracle_verdict(pointer, result, vector)
     # A proof that verifies names the agent's key directory, as its member carries it.
     if result.ok:
         assert result.signature_agent == str(vector["agent_directory"])
 
 
-@pytest.mark.parametrize(
-    "vector",
-    _POP_VECTORS,
-    ids=[f"pop#{v['name']}" for v in _POP_VECTORS],
-)
-def test_pop_verify_injected_primitive_matches_go_oracle(vector: dict[str, object]) -> None:
+@pytest.mark.parametrize(("pointer", "vector"), cases("pop", _POP_VECTORS))
+def test_pop_verify_injected_primitive_matches_go_oracle(
+    pointer: str, vector: dict[str, object]
+) -> None:
     # INJECTED-primitive path: same vectors verified through a caller-supplied
     # Ed25519 verify primitive (the non-default-crypto path). The verdict MUST
     # match the default path — the byte contract is the signature base, not the
@@ -152,7 +152,7 @@ def test_pop_verify_injected_primitive_matches_go_oracle(vector: dict[str, objec
         now=int(vector["now_unix"]),
         verify_ed25519=injected_verify,
     )
-    _assert_oracle_verdict(result, vector)
+    _assert_oracle_verdict(pointer, result, vector)
 
 
 def test_pop_a_covered_component_the_request_cannot_supply_is_refused_with_accept() -> None:

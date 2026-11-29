@@ -21,6 +21,8 @@ import (
 	"net/http"
 	"path/filepath"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 const (
@@ -401,5 +403,5 @@ func TestGenerateDiscoveryHintVectors(t *testing.T) {
 		"reconcile": buildDiscoveryHintReconcileVectors(t),
 	}
 	path := filepath.Join("testdata", "discovery-hint-vectors.json")
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }

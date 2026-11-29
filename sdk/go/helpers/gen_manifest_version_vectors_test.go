@@ -19,6 +19,8 @@ package helpers
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // manifestVersionVector is one CheckWellKnownManifestVersion case: the ver the
@@ -73,5 +75,5 @@ func buildManifestVersionVectors(t *testing.T) []manifestVersionVector {
 func TestGenerateManifestVersionVectors(t *testing.T) {
 	doc := map[string]any{"manifest_version": buildManifestVersionVectors(t)}
 	path := filepath.Join("testdata", "manifest-version-vectors.json")
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }

@@ -1,16 +1,14 @@
-// Shared fixtures for the Web Bot Auth profile suites: decoding the Go-emitted vectors'
-// hex and base64url fields, importing a vector's Ed25519 seed as a signing key, a
-// resolver keyed by (directory, keyid) so a signature resolved through the wrong
-// Signature-Agent member finds no key, the corpus outcome a replay compares with
-// (outcomeOf and expectedOutcome, ADR-002), and, for the signing-transport suites, a
-// throwaway signer, a capturing send, the emitted Signature-Agent spelling and a byte
-// comparison.
+// Shared fixtures for the Web Bot Auth profile suites. Other parity suites use its
+// decoding of the Go-emitted vectors' hex and base64url fields too. It holds that
+// decoding, importing a vector's Ed25519 seed as a signing key, a resolver keyed by
+// (directory, keyid) so a signature resolved through the wrong Signature-Agent member
+// finds no key, and, for the signing-transport suites, a throwaway signer, a capturing
+// send, the emitted Signature-Agent spelling and a byte comparison.
 
-import registry from "../../parity/corpora.json";
 import type { OutboundInit } from "../core/signing-transport.ts";
 import type { RequestKeyResolver } from "../core/verify-request.ts";
+import { decodeBase64Url } from "../src/base64url.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
-import expectedFailuresFile from "./expected-failures.json";
 
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
 	const out = new Uint8Array(hex.length / 2);
@@ -20,12 +18,12 @@ export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
 	return out;
 }
 
+/** Decode a vector's base64url field with the SDK's own codec; a field that does not
+ * decode is a broken fixture, so it throws. */
 export function b64urlToBytes(s: string): Uint8Array<ArrayBuffer> {
-	const pad = s.length % 4 === 0 ? "" : "=".repeat(4 - (s.length % 4));
-	const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + pad);
-	const out = new Uint8Array(bin.length);
-	for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-	return out;
+	const bytes = decodeBase64Url(s);
+	if (bytes === undefined) throw new Error(`fixture field is not base64url: ${s}`);
+	return bytes;
 }
 
 // The fixed PKCS8 DER prefix for an Ed25519 private key; the 32-byte seed follows.
@@ -45,10 +43,15 @@ export async function importSigningKey(seedHex: string, extractable = false): Pr
 	return crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, extractable, ["sign"]);
 }
 
-/** Import a standard-base64 raw 32-byte Ed25519 public key as a verify key. */
-export async function importVerifyKey(pubB64: string): Promise<CryptoKey> {
-	const raw = Uint8Array.from(atob(pubB64), (c) => c.charCodeAt(0));
-	return crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, false, ["verify"]);
+/** Import a raw 32-byte Ed25519 public key as a verify key; extractable when a test hands
+ * it to a signer that exports it. */
+export async function importVerifyKeyBytes(raw: Uint8Array<ArrayBuffer>, extractable = false): Promise<CryptoKey> {
+	return crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, extractable, ["verify"]);
+}
+
+/** Import a base64 (standard or url alphabet) raw 32-byte Ed25519 public key as a verify key. */
+export async function importVerifyKey(pubB64: string, extractable = false): Promise<CryptoKey> {
+	return importVerifyKeyBytes(b64urlToBytes(pubB64), extractable);
 }
 
 /** The verify key that matches a 32-byte Ed25519 seed (hex). WebCrypto has no
@@ -80,35 +83,6 @@ export function directoryResolver(
 
 /** The agent directory most live-signed fixtures sign as. */
 export const AGENT_DIRECTORY = "https://agent.example";
-
-/** The corpus outcome (ADR-002 rule 3) of a call that accepted, or refused for
- * `reason`, the token the SDK reported. A refusal without a token renders as
- * "refused:", which matches no row. */
-export function outcomeOf(accepted: boolean, reason?: string): string {
-	return accepted ? "accepted" : `refused:${reason ?? ""}`;
-}
-
-/** One entry of this port's expected-failure file. */
-interface ExpectedFailure {
-	row: string;
-	outcome: string;
-	why: string;
-}
-
-// The registry names this port's expected-failure file; the import above must be it.
-const EXPECTED_FAILURES_PATH = "sdk/ts/tests/expected-failures.json";
-if (registry.expected_failures.ts !== EXPECTED_FAILURES_PATH) {
-	throw new Error(`the registry names ${registry.expected_failures.ts}, not ${EXPECTED_FAILURES_PATH}`);
-}
-const expectedFailures = new Map((expectedFailuresFile.entries as ExpectedFailure[]).map((e) => [e.row, e.outcome]));
-
-/** The outcome a replay asserts for the row at `pointer` (`<corpus>#<row>`): the
- * outcome this port's expected-failure file records for it, or else the row's own.
- * So a listed row fails when it starts passing and when it fails differently
- * (ADR-002 rule 6). */
-export function expectedOutcome(pointer: string, outcome: string): string {
-	return expectedFailures.get(pointer) ?? outcome;
-}
 
 /** A freshly generated Ed25519 signer for transport tests that pin plumbing, not byte
  * parity: any real key works. pub is the raw public key, for a verifier's resolver. */

@@ -9,10 +9,8 @@ package helpers
 // hand-typed, exactly as gen_util_vectors_test.go derives the scopes and money
 // corpora.
 //
-// Like TestGenerateVectors this test only compares (it asserts the committed file matches a
-// fresh emit) and a mismatch leaves a .got file beside the corpus (vectorio.Check) — the
-// emitter is both generator and drift gate. It is TEST INFRASTRUCTURE, not the code under
-// test.
+// Like TestGenerateVectors this test only compares: a mismatch leaves a .got file beside
+// the stale corpus (vectorio.Require). It is TEST INFRASTRUCTURE, not the code under test.
 
 import (
 	"encoding/json"
@@ -33,6 +31,7 @@ import (
 	"github.com/FORA-Protocol/protocol/gen/go/vocab/functiontokens"
 	"github.com/FORA-Protocol/protocol/gen/go/vocab/geographytokens"
 	"github.com/FORA-Protocol/protocol/gen/go/vocab/usertypes"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
@@ -998,5 +997,5 @@ func TestGenerateLicenseTermVectors(t *testing.T) {
 		"entry":     buildLTEntryVectors(t),
 	}
 	path := filepath.Join("testdata", filepath.Base(licenseTermVectorsPath))
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }

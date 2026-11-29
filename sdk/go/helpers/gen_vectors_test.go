@@ -6,8 +6,8 @@ package helpers
 // oracle for the signed-URL and RFC 9421 GET-PoP schemes. Rather than
 // hand-author vectors (which would silently defeat the "no re-sort on verify"
 // guard — see signedurl.go), this emitter signs with the REAL Go signer and
-// writes the vectors to committed JSON, exactly as testdata/thumbprint-vectors.json
-// pins the thumbprint scheme.
+// requires the committed JSON to match what it renders, exactly as
+// testdata/thumbprint-vectors.json pins the thumbprint scheme.
 //
 // DETERMINISM: every key is derived from a FIXED hardcoded Ed25519 seed and
 // every created/expires/now is a FIXED unix timestamp — never time.Now() or a
@@ -40,6 +40,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/gowebpki/jcs"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -48,34 +49,12 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// popVector mirrors the PopVector shape the TS/py parity tests read.
-type popVector struct {
-	Name               string `json:"name"`
-	Method             string `json:"method"`
-	URL                string `json:"url"`
-	AgentID            string `json:"agent_id"`
-	PresentedKeyB64URL string `json:"presented_key_b64url"`
-	// SignerSeedHex is the raw Ed25519 seed of the key that PRODUCED the
-	// vector's signature, so a sign-face port can re-sign and byte-compare
-	// against the stored Signature (the same self-contained-oracle shape
-	// acceptance-vectors.json uses via seed_hex).
-	SignerSeedHex string `json:"signer_seed_hex"`
-	// AgentDirectory is the https origin the proof names as the agent's key
-	// directory, and Nonce the nonce it signed with ("" for none): the inputs a
-	// sign-face port needs beyond the seed to reproduce the stored bytes.
-	AgentDirectory string `json:"agent_directory"`
-	Nonce          string `json:"nonce,omitempty"`
-	// SignatureAgent is the Signature-Agent header the fetch carries.
-	SignatureAgent string `json:"signature_agent"`
-	SignatureInput string `json:"signature_input"`
-	Signature      string `json:"signature"`
-	NowUnix        int64  `json:"now_unix"`
-	// Outcome is what the REAL Go VerifyAgentBinding answers: "accepted", or
-	// "refused:" and the PoPFailure token. ExpectedAcceptSignature is the
-	// Accept-Signature value the refusal carries ("" for none).
-	Outcome                 string `json:"outcome"`
-	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
-}
+// signedURLVector and popVector are the rows of the signed-URL and pop corpora, which
+// the Go replays in helpers_test read too.
+type (
+	signedURLVector = corpusrow.SignedURL
+	popVector       = corpusrow.Pop
+)
 
 // fixedSeed returns a deterministic 32-byte Ed25519 seed: byte i = (b+i) mod 256.
 func fixedSeed(b byte) []byte {
@@ -87,15 +66,6 @@ func fixedSeed(b byte) []byte {
 }
 
 func b64urlNoPad(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
-
-func replaceFirst(s, old, new string) string {
-	for i := 0; i+len(old) <= len(s); i++ {
-		if s[i:i+len(old)] == old {
-			return s[:i] + new + s[i+len(old):]
-		}
-	}
-	return s
-}
 
 // sigAlg says what a hand-signed vector puts in its alg signature parameter. The
 // zero value is what every shipped signer sends, so a case that does not set it
@@ -339,7 +309,7 @@ func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 	}
 	v.Outcome, v.ExpectedAcceptSignature = popOracle(t, v)
 	if (v.Outcome == vectorio.Accepted) != sp.valid {
-		t.Fatalf("pop vector %s: the oracle answered %q, the case expects valid=%v", sp.name, v.Outcome, sp.valid)
+		t.Fatalf("%s: the oracle answered %q, want valid=%v", corpusrow.PopPointer(sp.name), v.Outcome, sp.valid)
 	}
 	return v
 }
@@ -364,7 +334,7 @@ func popOracle(t *testing.T, v popVector) (string, string) {
 	}
 	var perr *PoPError
 	if !errors.As(err, &perr) {
-		t.Fatalf("pop vector %s: not a PoPError: %v", v.Name, err)
+		t.Fatalf("%s: not a PoPError: %v", corpusrow.PopPointer(v.Name), err)
 	}
 	return vectorio.Outcome(err, ReasonOf(err)), perr.AcceptSignature
 }
@@ -1798,9 +1768,6 @@ func readFile(t *testing.T, path string) []byte {
 // scripts/vectors.sh moves into place.
 func TestGenerateVectors(t *testing.T) {
 	signedURLVectors := buildSignedURLVectors(t)
-	for _, v := range signedURLVectors {
-		verifySignedURLVector(t, v)
-	}
 	popVectors := buildPopVectors(t)
 
 	signRequestVectors := buildSignRequestVectors(t)
@@ -1820,8 +1787,8 @@ func TestGenerateVectors(t *testing.T) {
 	offerVerifyVectors := buildOfferVerifyVectors(t)
 	wireCanonicalVectors := buildWireCanonicalVectors(t)
 
-	signedURLPath := filepath.Join("testdata", "signedurl-vectors.json")
-	popPath := filepath.Join("testdata", "pop-vectors.json")
+	signedURLPath := filepath.Join("testdata", corpusrow.SignedURLFile)
+	popPath := filepath.Join("testdata", corpusrow.PopFile)
 	signRequestPath := filepath.Join("testdata", "sign-request-vectors.json")
 	verifyNegPath := filepath.Join("testdata", "verify-request-neg-vectors.json")
 	verifyAcceptPath := filepath.Join("testdata", "verify-request-accept-vectors.json")
@@ -1844,19 +1811,12 @@ func TestGenerateVectors(t *testing.T) {
 	offerVerifyDocValue := offerVerifyDoc{Canonicalization: "jcs", Vectors: offerVerifyVectors}
 	wireCanonicalDoc := map[string]any{"canonicalization": "jcs", "vectors": wireCanonicalVectors}
 
-	assertMatches(t, signedURLPath, signedURLVectors)
-	assertMatches(t, popPath, popVectors)
-	assertMatches(t, signRequestPath, signRequestDoc)
-	assertMatches(t, verifyNegPath, verifyNegDoc)
-	assertMatches(t, verifyAcceptPath, verifyAcceptDoc)
-	assertMatches(t, acceptancePath, acceptanceDoc)
-	assertMatches(t, offerVerifyPath, offerVerifyDocValue)
-	assertMatches(t, wireCanonicalPath, wireCanonicalDoc)
-}
-
-func assertMatches(t *testing.T, path string, v any) {
-	t.Helper()
-	if err := vectorio.Check(path, v); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, signedURLPath, signedURLVectors)
+	vectorio.Require(t, popPath, popVectors)
+	vectorio.Require(t, signRequestPath, signRequestDoc)
+	vectorio.Require(t, verifyNegPath, verifyNegDoc)
+	vectorio.Require(t, verifyAcceptPath, verifyAcceptDoc)
+	vectorio.Require(t, acceptancePath, acceptanceDoc)
+	vectorio.Require(t, offerVerifyPath, offerVerifyDocValue)
+	vectorio.Require(t, wireCanonicalPath, wireCanonicalDoc)
 }

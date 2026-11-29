@@ -109,7 +109,5 @@ func buildTransportFailureVectors(t *testing.T) []transportFailureVector {
 
 func TestGenerateTransportFailureVectors(t *testing.T) {
 	doc := map[string]any{"transport_failures": buildTransportFailureVectors(t)}
-	if err := vectorio.Check(transportFailureVectorsPath, doc); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, transportFailureVectorsPath, doc)
 }

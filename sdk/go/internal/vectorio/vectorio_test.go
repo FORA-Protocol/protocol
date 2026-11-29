@@ -2,6 +2,7 @@ package vectorio_test
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -76,13 +77,72 @@ func TestCheckFailsOnAMismatchAndWritesTheRenderingBesideTheCorpus(t *testing.T)
 
 func TestCheckFailsOnAMissingCorpusAndWritesTheRendering(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "absent-vectors.json")
-	if err := vectorio.Check(path, sample); err == nil {
-		t.Fatal("Check on a missing corpus = nil, want an error")
+	err := vectorio.Check(path, sample)
+	if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "cannot read "+path) {
+		t.Fatalf("Check on a missing corpus = %v, want the read error for %s", err, path)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("Check created the committed corpus %s", path)
 	}
-	if readFile(t, path+vectorio.GotSuffix) == "" {
-		t.Fatal("Check left no rendering for a missing corpus")
+	want, mErr := vectorio.Marshal(sample)
+	if mErr != nil {
+		t.Fatal(mErr)
+	}
+	if readFile(t, path+vectorio.GotSuffix) != string(want) {
+		t.Fatal("the rendering left for a missing corpus is not the emitter's")
+	}
+}
+
+func TestCheckKeepsTheReadErrorWhenTheRenderingCannotBeWritten(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "no-such-dir", "absent-vectors.json")
+	err := vectorio.Check(path, sample)
+	if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "cannot read "+path) ||
+		!strings.Contains(err.Error(), "writing "+path+vectorio.GotSuffix+" failed") {
+		t.Fatalf("Check = %v, want the read error and the failed write of the rendering", err)
+	}
+}
+
+// recorder is a testing.TB that records Error calls instead of failing the test.
+type recorder struct {
+	testing.TB
+	errs []string
+}
+
+func (r *recorder) Helper() {}
+
+func (r *recorder) Error(args ...any) { r.errs = append(r.errs, fmt.Sprint(args...)) }
+
+func TestRequireReportsEveryStaleCorpusAndGoesOn(t *testing.T) {
+	stale := []string{writeCorpus(t, corpus{Vectors: []string{"old"}}), writeCorpus(t, corpus{})}
+	fresh := writeCorpus(t, sample)
+	r := &recorder{TB: t}
+	for _, path := range append(stale, fresh) {
+		vectorio.Require(r, path, sample)
+	}
+	if len(r.errs) != len(stale) {
+		t.Fatalf("Require reported %d errors, want one per stale corpus (%d): %q", len(r.errs), len(stale), r.errs)
+	}
+	for i, path := range stale {
+		if !strings.Contains(r.errs[i], path+vectorio.GotSuffix) {
+			t.Errorf("error %d = %q, want it to name %s", i, r.errs[i], path+vectorio.GotSuffix)
+		}
+		if _, err := os.Stat(path + vectorio.GotSuffix); err != nil {
+			t.Errorf("no rendering beside the stale corpus %s: %v", path, err)
+		}
+	}
+}
+
+func TestRefusalReadsBackWhatOutcomeRenders(t *testing.T) {
+	if token, ok := vectorio.Refusal(vectorio.Outcome(errors.New("refused"), "expired")); !ok || token != "expired" {
+		t.Errorf("Refusal(Outcome(err, expired)) = %q, %v; want expired, true", token, ok)
+	}
+	if token, ok := vectorio.Refusal(vectorio.Outcome(nil, "")); ok || token != vectorio.Accepted {
+		t.Errorf("Refusal(accepted) = %q, %v; want the outcome back and false", token, ok)
+	}
+}
+
+func TestPointerNamesARowInTheOnePointerFormat(t *testing.T) {
+	if got := vectorio.Pointer("signedurl", "expired"); got != "signedurl#expired" {
+		t.Errorf("Pointer = %q, want signedurl#expired", got)
 	}
 }

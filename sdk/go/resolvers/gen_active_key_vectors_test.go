@@ -565,7 +565,5 @@ func TestGenerateActiveKeyVector(t *testing.T) {
 	corpus := buildActiveKeyCorpus(t)
 	path := filepath.Join("testdata", "active-ed25519-key-vectors.json")
 
-	if err := vectorio.Check(path, corpus); err != nil {
-		t.Fatal(err)
-	}
+	vectorio.Require(t, path, corpus)
 }

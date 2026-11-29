@@ -2,74 +2,141 @@ package helpers_test
 
 import (
 	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// refusalCase is one way VerifyURLEd25519 refuses a URL: the token ReasonOf must
-// read, and the sentinel errors.Is matched before the token existed.
-type refusalCase struct {
-	name, url, reason string
-	now               time.Time
-	sentinel          error
+// signedURLSentinels maps each URLFailure to the sentinel its refusal wraps.
+var signedURLSentinels = map[helpers.URLFailure]error{
+	helpers.URLMissingSignature:     helpers.ErrURLMissingSignature,
+	helpers.URLMissingExpiry:        helpers.ErrURLMissingExpiry,
+	helpers.URLBadExpiryEncoding:    helpers.ErrURLMissingExpiry,
+	helpers.URLBadSignatureEncoding: helpers.ErrURLSignatureInvalid,
+	helpers.URLSignatureMismatch:    helpers.ErrURLSignatureInvalid,
+	helpers.URLExpired:              helpers.ErrURLExpired,
 }
 
-// signedURLRefusals signs one URL and returns it refused each way the verifier can.
-func signedURLRefusals(t *testing.T) (ed25519.PublicKey, []refusalCase) {
+// refusedSignedURLRows returns the corpus rows VerifyURLEd25519 refuses.
+func refusedSignedURLRows(t *testing.T) []corpusrow.SignedURL {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
+	var refused []corpusrow.SignedURL
+	for _, r := range readCorpusRows[corpusrow.SignedURL](t, corpusrow.SignedURLFile) {
+		if _, ok := vectorio.Refusal(r.Outcome); ok {
+			refused = append(refused, r)
+		}
+	}
+	return refused
+}
+
+// urlFailureTokens returns the value of every constant signedurl.go declares with the
+// type URLFailure, read from its source, so a constant added there is checked below without
+// being listed by hand.
+func urlFailureTokens(t *testing.T) []helpers.URLFailure {
+	t.Helper()
+	f, err := parser.ParseFile(token.NewFileSet(), "signedurl.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	expiry := time.Unix(1700000300, 0)
-	su, err := helpers.SignURLEd25519(priv, "k", "https://cdn.example/a?x=1", "", expiry)
-	if err != nil {
-		t.Fatal(err)
+	var tokens []helpers.URLFailure
+	ast.Inspect(f, func(n ast.Node) bool {
+		spec, ok := n.(*ast.ValueSpec)
+		if !ok {
+			return true
+		}
+		if typ, ok := spec.Type.(*ast.Ident); ok && typ.Name == "URLFailure" {
+			tokens = append(tokens, urlFailureValues(t, spec)...)
+		}
+		return false
+	})
+	if len(tokens) == 0 {
+		t.Fatal("signedurl.go declares no URLFailure constant")
 	}
-	return pub, []refusalCase{
-		{"expired", su.URL, "expired", expiry.Add(time.Second), helpers.ErrURLExpired},
-		{"no sig", "https://cdn.example/a?exp=1700000300", "missing_sig", expiry, helpers.ErrURLMissingSignature},
-		{"no exp", "https://cdn.example/a?sig=AAAA", "missing_exp", expiry, helpers.ErrURLMissingExpiry},
-		{
-			"bad base64", "https://cdn.example/a?exp=1700000300&sig=%21%21", "bad_sig_encoding", expiry,
-			helpers.ErrURLSignatureInvalid,
-		},
-		{"wrong sig", su.URL + "&x=2", "signature_mismatch", expiry, helpers.ErrURLSignatureInvalid},
+	return tokens
+}
+
+// urlFailureValues returns the URLFailure values the string literals of spec assign.
+func urlFailureValues(t *testing.T, spec *ast.ValueSpec) []helpers.URLFailure {
+	t.Helper()
+	values := make([]helpers.URLFailure, 0, len(spec.Values))
+	for _, v := range spec.Values {
+		lit, ok := v.(*ast.BasicLit)
+		if !ok {
+			t.Fatalf("a URLFailure constant is not a string literal: %T", v)
+		}
+		value, err := strconv.Unquote(lit.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		values = append(values, helpers.URLFailure(value))
+	}
+	return values
+}
+
+// TestRefusalError_SignedURLRowsKeepTheirSentinel verifies each refused signedurl
+// row and requires what only Go has: a *RefusalError whose Reason is the row's token,
+// the sentinel errors.Is matched before the token existed, and that error's message.
+// It also requires a refused row for every constant signedurl.go declares with the type
+// URLFailure, so such a token that no row records fails.
+func TestRefusalError_SignedURLRowsKeepTheirSentinel(t *testing.T) {
+	seen := map[helpers.URLFailure]bool{}
+	for _, row := range refusedSignedURLRows(t) {
+		reason, _ := vectorio.Refusal(row.Outcome)
+		token := helpers.URLFailure(reason)
+		seen[token] = true
+		t.Run(corpusrow.SignedURLPointer(row.Name), func(t *testing.T) { assertSignedURLRefusal(t, row, token) })
+	}
+	for _, token := range urlFailureTokens(t) {
+		if !seen[token] {
+			t.Errorf("no refused signedurl row records %q", token)
+		}
 	}
 }
 
-// assertRefusal requires err to carry reason through ReasonOf and a *RefusalError,
-// and to still match sentinel.
-func assertRefusal(t *testing.T, err error, reason string, sentinel error) {
+// assertSignedURLRefusal verifies row and requires a *RefusalError for token that
+// still matches the token's sentinel and keeps the wrapped error's message.
+func assertSignedURLRefusal(t *testing.T, row corpusrow.SignedURL, token helpers.URLFailure) {
 	t.Helper()
-	if err == nil {
-		t.Fatal("verify accepted a URL it must refuse")
+	sentinel, ok := signedURLSentinels[token]
+	if !ok {
+		t.Fatalf("row records %q, which has no sentinel in signedURLSentinels", token)
 	}
-	if got := helpers.ReasonOf(err); got != reason {
-		t.Errorf("ReasonOf = %q, want %q (err=%v)", got, reason, err)
+	pub, err := base64.RawURLEncoding.DecodeString(row.PubB64URL)
+	if err != nil {
+		t.Fatal(err)
 	}
+	_, err = helpers.VerifyURLEd25519(row.SignedURL, ed25519.PublicKey(pub), time.Unix(row.NowUnix, 0))
 	var refusal *helpers.RefusalError
-	if !errors.As(err, &refusal) || refusal.Reason != reason {
-		t.Errorf("err = %#v, want a *RefusalError with Reason %q", err, reason)
+	if !errors.As(err, &refusal) || refusal.Reason != string(token) {
+		t.Fatalf("err = %#v, want a *RefusalError with Reason %q", err, token)
 	}
 	if !errors.Is(err, sentinel) {
 		t.Errorf("errors.Is(err, %v) = false, want true", sentinel)
 	}
+	if err.Error() != refusal.Err.Error() {
+		t.Errorf("message = %q, want the refused-with error's %q", err.Error(), refusal.Err.Error())
+	}
 }
 
-// TestReasonOf_ReadsTheTokenAndKeepsTheSentinel refuses a signed URL each way the
-// verifier can, and requires the token ReasonOf reads, the *RefusalError behind it,
-// and the sentinel errors.Is matched before the token existed.
-func TestReasonOf_ReadsTheTokenAndKeepsTheSentinel(t *testing.T) {
-	pub, cases := signedURLRefusals(t)
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			_, err := helpers.VerifyURLEd25519(c.url, pub, c.now)
-			assertRefusal(t, err, c.reason, c.sentinel)
-		})
+// TestRefusalError_WithoutAnErrorNamesItsToken requires a RefusalError built with no
+// Err to report its token as its message instead of failing.
+func TestRefusalError_WithoutAnErrorNamesItsToken(t *testing.T) {
+	err := &helpers.RefusalError{Reason: "expired"}
+	if got, want := err.Error(), "helpers: refused: expired"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+	if got := helpers.ReasonOf(err); got != "expired" {
+		t.Errorf("ReasonOf = %q, want expired", got)
 	}
 }
 
@@ -81,5 +148,19 @@ func TestReasonOf_IsEmptyForNoRefusal(t *testing.T) {
 		if got := helpers.ReasonOf(err); got != "" {
 			t.Errorf("ReasonOf(%v) = %q, want empty", err, got)
 		}
+	}
+}
+
+// TestReasonOf_ReadsARefusalACallerWrapped requires ReasonOf to find the token of a
+// refusal that a caller wrapped in its own error.
+func TestReasonOf_ReadsARefusalACallerWrapped(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, refused := helpers.VerifyURLEd25519("https://cdn.example/d?kid=k&sig=AAAA", pub, time.Unix(1, 0))
+	wrapped := fmt.Errorf("fetching the document: %w", refused)
+	if got := helpers.ReasonOf(wrapped); got != string(helpers.URLMissingExpiry) {
+		t.Errorf("ReasonOf(wrapped) = %q, want %q", got, helpers.URLMissingExpiry)
 	}
 }

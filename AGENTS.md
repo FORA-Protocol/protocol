@@ -209,8 +209,10 @@ runs the same gates on the same commit.
   no-test-switch rule, to be removed from all three at once, Go included. The
   tests that set them today are part of the same violation; no new code or test
   may add another such flag or depend on these two.
-- Report a refusal as a typed error that carries a reason token, in all three
-  languages, so a test and a corpus replay can compare the reason.
+- Report a refusal with a reason token, in all three languages, so a test and a
+  corpus replay can compare the reason: through the language's one refusal error
+  type when the function refuses with an error, or in the verdict's `reason` when
+  it returns a verdict (ADR-002 rule 4).
 - A public symbol added to Go is mapped in `sdk/parity/symbol-map.json` in the
   same change, with its Python and TypeScript names or the reason it has none.
 
@@ -222,19 +224,23 @@ are in
 [ADR-002: Conformance corpora](docs/architecture/adr-002-conformance-corpora.md).
 In short:
 
-- The Go emitter (`gen_*_vectors_test.go`) renders its corpus and only
-  compares: `go test` fails when the committed file differs from the rendering,
-  and leaves the rendering beside the corpus as `<corpus>.got` (gitignored).
-  Never edit a corpus by hand: run `scripts/vectors.sh`, which runs the emitters,
-  moves every `.got` file over its corpus and runs the tests again, and commit
-  the result. No emitter reads the environment or writes a corpus;
-  `sdk/go/internal/vectorio` holds the comparison and a guard test for both.
+- Go renders every corpus: `conformance/corpusgen` writes the validation
+  corpora under `conformance/corpus`, and every other corpus has a Go emitter
+  (`gen_*_test.go`) that only compares: `go test` fails when the committed file
+  differs from the rendering, and leaves the rendering beside the corpus as
+  `<corpus>.got` (gitignored). Never edit a corpus by hand: run
+  `scripts/vectors.sh`, which runs corpusgen and the emitters, moves every `.got`
+  file over its corpus and runs the tests again, and commit the result.
+  `sdk/go/internal/vectorio` holds the comparison. forbidigo refuses, in the Go
+  SDK's tests and in `vectorio.go`, the switch reads its forbid entries in
+  `.golangci.yml` name, and `scripts/check-tree-unchanged.sh` fails the Go tests
+  when they leave the tree changed.
 - List every corpus in the registry, `sdk/parity/corpora.json`, one entry per
   case list. Every gate that enumerates corpora reads it; never list corpus
   locations anywhere else.
 - Record every row's outcome in its `outcome` column: `accepted`, or
   `refused:<token>` with a token from the vocabulary, `sdk/parity/reasons.json`.
-  Make the replay compare the token the SDK's public error reports, so a row
+  Make the replay compare the token the SDK's public API reports, so a row
   that is refused for a different reason fails.
 - Name a row by its pointer, `<corpus>#<row>`, wherever you reference it.
 - Drive the replay through the SDK's public API, the same entry point a user
@@ -265,9 +271,11 @@ short:
   (`sdk/python/tests/resolvers_harness.py`,
   `sdk/ts/tests/resolvers-harness.ts` and `sdk/ts/tests/wba-fixtures.ts`):
   the signer, the capturing transport, the recording resolver, the replay
-  store, the loopback origin and the reason matcher. Add to it; never write a
-  second copy in a test file. Import the SDK's own codecs instead of copying
-  them.
+  store, the loopback origin and the reason matcher. The corpus harness
+  (`sdk/python/tests/corpus_harness.py`, `sdk/ts/tests/corpus-harness.ts`)
+  holds the row pointers, the outcome a replay compares and the
+  expected-failure lookup. Add to these; never write a second copy in a test
+  file. Import the SDK's own codecs instead of copying them.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
 
