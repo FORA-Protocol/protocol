@@ -70,9 +70,10 @@ def cases(corpus: str, rows: Sequence[Mapping[str, Any]]) -> list[Any]:
     params = []
     for row in rows:
         name = str(row[row_key])
+        pointer = f"{corpus}#{name}"
         if registered.get(name) != row:
-            raise ValueError(f"{corpus}#{name} is not a row of the corpus the registry names")
-        params.append(pytest.param(f"{corpus}#{name}", row, id=f"{corpus}#{name}"))
+            raise ValueError(f"{pointer} is not a row of the corpus the registry names")
+        params.append(pytest.param(pointer, row, id=pointer))
     return params
 
 

@@ -109,7 +109,7 @@ func assertSignedURLRefusal(t *testing.T, row corpusrow.SignedURL, token helpers
 	t.Helper()
 	sentinel, ok := signedURLSentinels[token]
 	if !ok {
-		t.Fatalf("row records %q, which is no URLFailure", token)
+		t.Fatalf("row records %q, which has no sentinel in signedURLSentinels", token)
 	}
 	pub, err := base64.RawURLEncoding.DecodeString(row.PubB64URL)
 	if err != nil {

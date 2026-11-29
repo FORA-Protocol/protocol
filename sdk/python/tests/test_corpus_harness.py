@@ -39,6 +39,17 @@ def test_cases_names_each_row_by_its_pointer() -> None:
     assert pointers == [f"signedurl#{row['name']}" for row in rows]
 
 
+def test_cases_refuses_a_row_of_another_corpus_under_a_shared_name() -> None:
+    # pop#expired and signedurl#expired share the name, so only the row's content tells
+    # them apart.
+    pop_expired = [
+        row for row in load_json(GO_TESTDATA / "pop-vectors.json") if row["name"] == "expired"
+    ]
+    assert len(pop_expired) == 1
+    with pytest.raises(ValueError, match="signedurl#expired is not a row"):
+        cases("signedurl", pop_expired)
+
+
 def test_cases_refuses_rows_of_another_corpus() -> None:
     rows = load_json(GO_TESTDATA / "pop-vectors.json")
     with pytest.raises(ValueError, match="is not a row of the corpus the registry names"):

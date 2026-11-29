@@ -40,6 +40,13 @@ describe("the corpus harness", () => {
 		expect(() => namedCases("pop", popVectors, ["no_such_row"])).toThrow("pop#no_such_row is not a row");
 	});
 
+	it("cases refuses a row of another corpus under a shared name", () => {
+		// pop#expired and signedurl#expired share the name, so only the content tells them apart.
+		const popExpired = popVectors.filter((v) => v.name === "expired");
+		expect(popExpired).toHaveLength(1);
+		expect(() => cases("signedurl", popExpired)).toThrow("signedurl#expired is not a row");
+	});
+
 	it("cases refuses rows of another corpus", () => {
 		expect(() => cases("signedurl", popVectors)).toThrow("is not a row of the corpus the registry names");
 	});

@@ -62,10 +62,11 @@ export function cases<R extends Record<string, unknown>>(
 	const registered = registeredRows(corpus);
 	return rows.map((row) => {
 		const name = String(row[rowKey]);
+		const pointer = `${corpus}#${name}`;
 		if (!isDeepStrictEqual(registered.get(name), row)) {
-			throw new Error(`${corpus}#${name} is not a row of the corpus the registry names`);
+			throw new Error(`${pointer} is not a row of the corpus the registry names`);
 		}
-		return { pointer: `${corpus}#${name}`, row };
+		return { pointer, row };
 	});
 }
 
@@ -78,8 +79,9 @@ export function namedCases<R extends Record<string, unknown>>(
 ): { pointer: string; row: R }[] {
 	const byPointer = new Map(cases(corpus, rows).map((c) => [c.pointer, c]));
 	return names.map((name) => {
-		const found = byPointer.get(`${corpus}#${name}`);
-		if (found === undefined) throw new Error(`${corpus}#${name} is not a row of the corpus`);
+		const pointer = `${corpus}#${name}`;
+		const found = byPointer.get(pointer);
+		if (found === undefined) throw new Error(`${pointer} is not a row of the corpus`);
 		return found;
 	});
 }
