@@ -222,8 +222,11 @@ GOLANGCI_FORMATTERS = frozenset({"gci", "gofmt", "gofumpt", "goimports", "goline
 def parse_golangci_json(out: str) -> list[Reported]:
     """Read `golangci-lint run --output.json.path=stdout`, run once in each Go module: one
     report per line, each naming its files from the root, where .golangci.yml is."""
+    reports = [line for line in out.splitlines() if line.strip()]
+    if not reports:
+        raise ValueError("golangci-lint printed no report")
     found = []
-    for line in filter(str.strip, out.splitlines()):
+    for line in reports:
         report = load_json(line, "golangci-lint")
         issues = report.get("Issues", False) if isinstance(report, dict) else False
         if issues is not None and not isinstance(issues, list):

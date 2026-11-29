@@ -17,7 +17,7 @@ import json
 import re
 
 from api_rules import kept
-from formats import Format, Reported
+from formats import Format, Reported, load_json
 
 
 def parse_goapi(out: str) -> list[Reported]:
@@ -29,7 +29,9 @@ def parse_goapi(out: str) -> list[Reported]:
     """
     findings = []
     for line in filter(str.strip, out.splitlines()):
-        row = json.loads(line)
+        row = load_json(line, "goapi")
+        if not isinstance(row, dict):
+            raise ValueError(f"not a line of goapi output: {line[:200]!r}")
         values = row.get("values")
         findings.append(
             Reported(
@@ -91,7 +93,7 @@ def parse_api_reports(out: str) -> list[Reported]:
     """
     findings = []
     for line in filter(str.strip, out.splitlines()):
-        row = json.loads(line)
+        row = load_json(line, "api_diff.py ts")
         if not isinstance(row, dict) or not {"report", "messages"} <= row.keys():
             raise ValueError(f"not a line of api_diff.py ts output: {line[:200]!r}")
         report = row["report"]

@@ -50,6 +50,16 @@ class GolangciLintTest(RepoTestCase):
     def record_sample(self) -> None:
         self.record("golangci-lint", self.repo.sample(RUN))
 
+    def test_no_report_at_all_is_refused(self) -> None:
+        self.repo.write_entries([])
+        proc = self.repo.run_output("check", "golangci-lint", "", tool_exit=0)
+        self.assert_fails(proc, "cannot read the output", "golangci-lint printed no report")
+
+    def test_a_goapi_line_that_is_not_json_is_refused_with_the_tool_s_name(self) -> None:
+        self.repo.write_entries([])
+        proc = self.repo.run_output("check", "goapi", "go: downloading x\n", tool_exit=1)
+        self.assert_fails(proc, "cannot read the output", "not goapi JSON output")
+
     def test_a_report_per_go_module_reads_as_the_one_report_of_them_all(self) -> None:
         issues = self.report["Issues"]
         parts = (issues[: len(issues) // 2], issues[len(issues) // 2 :])
