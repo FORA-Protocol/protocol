@@ -19,23 +19,13 @@ import json
 from typing import Any
 
 import pytest
-from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config
+from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config, discover_fails
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
 
 from fora_sdk.client import CallError, CallErrorKind
 
 _ENVELOPES = load_json(GO_CONNECT_TESTDATA / "connect-error-vectors.json")["vectors"]
 _GATEWAYS = load_json(GO_CONNECT_TESTDATA / "transport-failure-vectors.json")["transport_failures"]
-_QUERY = {"exchange": "exchange.test", "uris": ["https://site.test/a"]}
-
-
-def _discover_fails(
-    face: Face, answer: Recorder, query: dict[str, Any] | None = None, **config: Any
-) -> CallError:
-    client = face.client(agent_config(**config), answer)
-    with pytest.raises(CallError) as caught:
-        face.run(client.discover(dict(_QUERY) if query is None else query))
-    return caught.value
 
 
 # ---------------------------------------------------------------------------
@@ -54,7 +44,7 @@ def test_a_connect_envelope_sets_code_to_its_connect_code(
         {"content-type": "application/json"},
     )
 
-    failure = _discover_fails(face, answer)
+    failure = discover_fails(face, answer)
 
     assert failure.code == vector["code"]
     # ``reason`` is unchanged by the new field: still the peer's token.
@@ -71,7 +61,7 @@ def test_an_answer_not_from_the_service_sets_the_code_its_status_implies(
     the code from the status in each case, and so does this client."""
     answer = Recorder.raw(vector["status"], vector["body"].encode())
 
-    failure = _discover_fails(face, answer)
+    failure = discover_fails(face, answer)
 
     assert failure.code == vector["reason"]
     assert failure.reason == vector["reason"]
@@ -92,7 +82,7 @@ def test_a_refused_redirect_carries_no_code(face: Face, status: int) -> None:
         {"location": "https://elsewhere.test/"},
     )
 
-    failure = _discover_fails(face, answer)
+    failure = discover_fails(face, answer)
 
     assert failure.kind is CallErrorKind.UNREACHABLE
     assert failure.status == status
@@ -101,7 +91,7 @@ def test_a_refused_redirect_carries_no_code(face: Face, status: int) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_2xx_that_is_not_json_carries_no_code(face: Face) -> None:
-    failure = _discover_fails(face, Recorder.raw(200, b"<html>not json</html>"))
+    failure = discover_fails(face, Recorder.raw(200, b"<html>not json</html>"))
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert failure.code is None
@@ -112,7 +102,7 @@ def test_a_request_refused_before_sending_carries_no_code(face: Face) -> None:
     answer = Recorder.raw(200, b"{}")
 
     # No recipient: the generated schema refuses the message before it is signed.
-    failure = _discover_fails(face, answer, query={})
+    failure = discover_fails(face, answer, query={})
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert failure.code is None
@@ -128,7 +118,7 @@ class _FailingSigner:
 def test_a_signature_that_could_not_be_made_carries_no_code(face: Face) -> None:
     answer = Recorder.raw(200, b"{}")
 
-    failure = _discover_fails(face, answer, signer=_FailingSigner())
+    failure = discover_fails(face, answer, signer=_FailingSigner())
 
     assert failure.kind is CallErrorKind.NOT_SIGNABLE
     assert failure.code is None

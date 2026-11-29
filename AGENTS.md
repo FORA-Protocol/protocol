@@ -283,7 +283,7 @@ short:
 | Keys and bytes | `replay.py` | `keys.ts` | `fixtures.go` |
 | Key resolvers, replay store, header bag | `replay.py` | `requests.ts` | |
 | Reason check | `replay.py` | `corpus.ts` | `fixtures.go` |
-| Client faces or sends, agent, config, signed offer | `client.py` | `client.ts` | |
+| Client faces or sends, agent, config, signed offer, sample requests | `client.py` | `client.ts` | |
 | Loopback server | `loopback.py` | `loopback.ts` | |
 | Served well-known documents | `origin.py` | `origin.ts` | |
 | Peer that verifies each request | `signed_peer.py` | `signed-peer.ts` | |

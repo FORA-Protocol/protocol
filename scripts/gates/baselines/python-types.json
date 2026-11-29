@@ -1457,13 +1457,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_typed_inputs.py",
-      "rule": "assignment",
-      "message": "Incompatible types in assignment (expression has type \"fora_sdk.sync._Face\", variable has type \"fora_sdk.client._Face\")",
-      "source": "client = _SYNC[case.face_class](config, http=rec.sync())",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_wire_canon.py",
       "rule": "arg-type",
       "message": "Argument 1 to \"dumps\" has incompatible type \"object\"; expected \"_Value\"",

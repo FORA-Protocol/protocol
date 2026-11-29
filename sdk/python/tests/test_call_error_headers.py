@@ -18,8 +18,7 @@ from typing import Any
 
 import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config
-from test_call_error_code import _discover_fails
+from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config, discover_fails
 from wire.models import ResourceResponse
 
 from fora_sdk import AcceptSignatureHeader, parse_discovery_hint
@@ -94,7 +93,7 @@ def test_an_envelope_refusal_names_what_the_verifier_requires(face: Face) -> Non
         401, _UNAUTHENTICATED, {**_JSON, AcceptSignatureHeader: accept_signature()}
     )
 
-    failure = _discover_fails(face, answer)
+    failure = discover_fails(face, answer)
 
     assert failure.kind is CallErrorKind.REFUSED
     assert failure.status == 401
@@ -104,7 +103,7 @@ def test_an_envelope_refusal_names_what_the_verifier_requires(face: Face) -> Non
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_draining_gateway_says_when_to_come_back(face: Face) -> None:
-    failure = _discover_fails(face, Recorder.raw(503, b"draining", {"retry-after": "86400"}))
+    failure = discover_fails(face, Recorder.raw(503, b"draining", {"retry-after": "86400"}))
 
     assert failure.kind is CallErrorKind.UNREACHABLE
     assert failure.status == 503
@@ -118,7 +117,7 @@ def test_a_strictly_refused_envelope_keeps_its_fields(face: Face) -> None:
     ).encode()
     answer = Recorder.raw(401, envelope, {**_JSON, AcceptSignatureHeader: accept_signature()})
 
-    failure = _discover_fails(face, answer, strict=True)
+    failure = discover_fails(face, answer, strict=True)
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert failure.code == "unauthenticated"
@@ -130,7 +129,7 @@ def test_a_strictly_refused_envelope_keeps_its_fields(face: Face) -> None:
 def test_a_refusal_in_a_coding_it_was_not_asked_for_keeps_its_fields(face: Face) -> None:
     answer = Recorder.raw(401, b"\x1f\x8b", {"content-encoding": "gzip", "x-probe": _PROBE})
 
-    failure = _discover_fails(face, answer)
+    failure = discover_fails(face, answer)
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert failure.status == 401
@@ -141,7 +140,7 @@ def test_a_refusal_in_a_coding_it_was_not_asked_for_keeps_its_fields(face: Face)
 def test_a_refusal_past_the_read_cap_keeps_its_fields(face: Face) -> None:
     answer = Recorder.raw(401, b"x" * 64, {"x-probe": _PROBE})
 
-    failure = _discover_fails(face, answer, max_rpc_read_bytes=8)
+    failure = discover_fails(face, answer, max_rpc_read_bytes=8)
 
     assert failure.kind is CallErrorKind.TOO_LARGE
     assert failure.status == 401
@@ -152,7 +151,7 @@ def test_a_refusal_past_the_read_cap_keeps_its_fields(face: Face) -> None:
 def test_a_refusal_nested_too_deep_keeps_its_fields(face: Face) -> None:
     answer = Recorder.raw(400, b"[" * 40 + b"]" * 40, {**_JSON, "x-probe": _PROBE})
 
-    failure = _discover_fails(face, answer)
+    failure = discover_fails(face, answer)
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert failure.status == 400
@@ -165,7 +164,7 @@ def test_a_refused_redirect_carries_no_fields(face: Face) -> None:
         302, b"", {"location": f"https://elsewhere.test/next?token={_PROBE}", "x-probe": _PROBE}
     )
 
-    failure = _discover_fails(face, answer)
+    failure = discover_fails(face, answer)
 
     assert failure.kind is CallErrorKind.UNREACHABLE
     assert failure.status == 302
@@ -174,7 +173,7 @@ def test_a_refused_redirect_carries_no_fields(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_2xx_that_is_not_json_carries_no_fields(face: Face) -> None:
-    failure = _discover_fails(face, Recorder.raw(200, b"<html></html>", {"x-probe": _PROBE}))
+    failure = discover_fails(face, Recorder.raw(200, b"<html></html>", {"x-probe": _PROBE}))
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert dict(failure.headers) == {}
@@ -184,7 +183,7 @@ def test_a_2xx_that_is_not_json_carries_no_fields(face: Face) -> None:
 def test_a_strictly_refused_success_carries_no_fields(face: Face) -> None:
     body = json.dumps({"ver": "1.0", "bogus": 1}).encode()
 
-    failure = _discover_fails(
+    failure = discover_fails(
         face, Recorder.raw(200, body, {**_JSON, "x-probe": _PROBE}), strict=True
     )
 
