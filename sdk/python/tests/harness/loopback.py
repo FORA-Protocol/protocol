@@ -1,4 +1,5 @@
-"""The loopback servers the suites drive the SDK against, and the client that reaches them."""
+"""The loopback servers the suites drive the SDK against, the client that reaches them, and
+the SSRF guard's refusal of their address."""
 
 from __future__ import annotations
 
@@ -19,6 +20,9 @@ from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption,
 from cryptography.x509.oid import NameOID
 
 _FETCH_TIMEOUT_S = 10.0
+
+#: What the guarded client's address guard says when it refuses to dial 127.0.0.1.
+LOOPBACK_REFUSAL = "refusing to dial '127.0.0.1' (SSRF guard)"
 
 
 @functools.cache

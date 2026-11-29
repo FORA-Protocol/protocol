@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 import pytest
 from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
-from harness.loopback import serve
+from harness.loopback import LOOPBACK_REFUSAL, serve
 
 from fora_sdk.resolvers import _ssrf
 from fora_sdk.resolvers._http import (
@@ -140,47 +140,38 @@ def test_blocked_address_accepts_ipaddress_object() -> None:
 def test_guarded_client_refuses_loopback() -> None:
     """The guarded default transport must refuse a loopback target.
 
-    Port of TestGuardedWBAClientBlocksLoopback: an in-process server listens on
-    127.0.0.1, so a successful GET would prove the guard is absent. The refusal is
-    an ``SsrfError`` (an ``OSError``) raised at the dial seam, mentioning the guard.
+    Port of TestGuardedWBAClientBlocksLoopback. The URL is https, so the scheme guard
+    lets it through and the refusal is the address guard's: an ``SsrfError`` (an
+    ``OSError``) raised at the dial seam.
     """
-    server = serve(_OkHandler)
     client = guarded_client()
     try:
         with pytest.raises(SsrfError) as excinfo:
-            client.get(f"http://127.0.0.1:{server.port}/")
-        assert "SSRF" in str(excinfo.value)
+            client.get("https://127.0.0.1/")
+        assert str(excinfo.value) == LOOPBACK_REFUSAL
     finally:
         client.close()
-        server.shutdown()
-        server.server_close()
 
 
 def test_guarded_async_client_refuses_loopback() -> None:
     """The guarded ASYNC transport must refuse a loopback target at the dial seam.
 
-    Async twin of test_guarded_client_refuses_loopback: an in-process server
-    listens on 127.0.0.1, so a successful GET would prove the guard is absent. The
-    refusal is an ``SsrfError`` raised at the connect seam — the connect-time
+    Async twin of test_guarded_client_refuses_loopback, over https for the same reason.
+    The refusal is an ``SsrfError`` raised at the connect seam — the connect-time
     closure of the DNS-rebinding window the async path previously lacked. Driven
     via ``asyncio.run`` so the suite needs no async-test plugin.
     """
-    server = serve(_OkHandler)
 
     async def _attempt() -> None:
         client = guarded_async_client()
         try:
-            await client.get(f"http://127.0.0.1:{server.port}/")
+            await client.get("https://127.0.0.1/")
         finally:
             await client.aclose()
 
-    try:
-        with pytest.raises(SsrfError) as excinfo:
-            asyncio.run(_attempt())
-        assert "SSRF" in str(excinfo.value)
-    finally:
-        server.shutdown()
-        server.server_close()
+    with pytest.raises(SsrfError) as excinfo:
+        asyncio.run(_attempt())
+    assert str(excinfo.value) == LOOPBACK_REFUSAL
 
 
 def test_guarded_client_refuses_redirect_to_ftp(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -303,15 +294,6 @@ def test_guarded_client_non_2xx_returns_status_not_crash(
         client.close()
         server.shutdown()
         server.server_close()
-
-
-class _OkHandler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self) -> None:  # BaseHTTPRequestHandler contract
-        self.send_response(200)
-        self.end_headers()
-
-    def log_message(self, *_args: object) -> None:  # silence the test server
-        return
 
 
 @pytest.mark.parametrize(

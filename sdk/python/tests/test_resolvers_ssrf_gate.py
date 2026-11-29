@@ -22,7 +22,7 @@ import asyncio
 import http.server
 
 import pytest
-from harness.loopback import serve
+from harness.loopback import LOOPBACK_REFUSAL, serve
 
 import fora_sdk.resolvers as resolvers_pkg
 from fora_sdk.resolvers._ssrf import SsrfError
@@ -40,10 +40,9 @@ class _OkHandler(http.server.BaseHTTPRequestHandler):
         return
 
 
-#: The address guard's refusal of the loopback host, and the scheme guard's refusal of
-#: plaintext http. Each pillar asserts its own, so a guard refusing for the other's
+#: The scheme guard's refusal of plaintext http. Each refusing test asserts the refusal of
+#: the guard it isolates, this or LOOPBACK_REFUSAL, so a guard refusing for the other's
 #: reason fails it.
-_ADDRESS_REFUSAL = "refusing to dial '127.0.0.1' (SSRF guard)"
 _SCHEME_REFUSAL = "refusing to dial non-https scheme 'http' (SSRF guard)"
 
 
@@ -68,7 +67,7 @@ def test_guarded_client_blocks_loopback_by_default(monkeypatch: pytest.MonkeyPat
     scheme is not the refuser — the ADDRESS guard is isolated."""
     monkeypatch.delenv(_ENV_SKIP_SSRF, raising=False)
     monkeypatch.setenv(_ENV_ALLOW_INSECURE, "true")
-    _assert_the_sync_client_refuses_loopback_http(_ADDRESS_REFUSAL)
+    _assert_the_sync_client_refuses_loopback_http(LOOPBACK_REFUSAL)
 
 
 def test_skip_ssrf_reaches_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -129,12 +128,4 @@ def test_proxy_env_does_not_tunnel_past_guard(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv(_ENV_ALLOW_INSECURE, "true")
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
-    server = serve(_OkHandler)
-    client = resolvers_pkg.guarded_client()
-    try:
-        with pytest.raises(SsrfError):
-            client.get(f"http://127.0.0.1:{server.port}/")
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
+    _assert_the_sync_client_refuses_loopback_http(LOOPBACK_REFUSAL)
