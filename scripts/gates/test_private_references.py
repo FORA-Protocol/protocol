@@ -200,9 +200,11 @@ class PrivateReferencesTest(ScannerTestCase):
         ref = "https://github.com/FORA-" + "Protocol/reference-implementation/blob/"
         self.repo.write("docs/architecture/adr-001-gates.md", "# the gates\n")
         unpinned = f"| [the binding]({ref}main/docs/architecture/adr-013-binding.md) | PoP |"
+        candidate = f"| [the release]({ref}v1.1.0-rc1/docs/architecture/adr-777-x.md) | x |"
         self.repo.write(
             "docs/architecture/README.md",
-            f"| [the SDK]({ref}v1.1.0/docs/architecture/adr-020-sdk.md) | SDK |\n{unpinned}\n",
+            f"| [the SDK]({ref}v1.1.0/docs/architecture/adr-020-sdk.md) | SDK |\n{unpinned}\n"
+            f"{candidate}\n",
         )
         adr = "AD" + "R-"
         cited = [
@@ -217,35 +219,36 @@ class PrivateReferencesTest(ScannerTestCase):
             self.named_lines(),
             [
                 ("docs/architecture/README.md", "unpinned-link", unpinned),
+                ("docs/architecture/README.md", "unpinned-link", candidate),
                 ("docs/notes.md", "adr", f"{adr}013"),
                 ("docs/notes.md", "adr", f"{adr}777"),
                 ("docs/notes.md", "adr", "AD" + "R\u2011778"),
             ],
         )
 
-    def test_each_mention_of_the_reference_implementation_must_carry_a_release(self) -> None:
+    def test_each_url_into_the_reference_implementation_must_name_a_release(self) -> None:
         repo = "FORA-" + "Protocol/reference-implementation"
+        url = f"https://github.com/{repo}"
         unpinned = [
-            f"see https://github.com/{repo}/blob/main/src/exchange/RUNBOOK.md",
-            f'source = "git::https://github.com/{repo}.git//deploy/edge?ref=main"',
-            f"git clone --branch main https://github.com/{repo}",
-            f"the {repo} repository",
-            f"see https://github.com/{repo}/tree/V1.1.0",
-            f"[a](https://github.com/{repo}/tree/v1.1.0) and [b]({repo}/blob/main/x)",
-            f"SDK v1.3.0 is the one at https://github.com/{repo}/blob/main/x",
-            f"see https://github.com/{repo}/tree/v1.1.0-rc1",
-            f"see https://github.com/{repo}/tree/v1.1.0.1",
-            f"see https://github.com/{repo}/tree/v1.1.0x",
+            f"see {url}/blob/main/src/exchange/RUNBOOK.md",
+            f'source = "git::{url}.git//deploy/edge?ref=main"',
+            f"git clone --branch main {url}",
+            f"git clone {url}",
+            f"see {url}/tree/V1.1.0",
+            f"see {url}/tree/v1.1.0-rc1, {url}/tree/v1.1.0.1 and {url}/tree/v1.1.0x",
+            # The four forms where a release near the URL is not its ref.
+            f"[v1.1.0]({url}/blob/main/x.md)",
+            f"[a]({url}/tree/v1.1.0),[b]({url}/blob/main/x)",
+            f"SDK v1.1.0 is at {url}/blob/main/x",
+            f"see {url}/tree/main#v1.1.0",
         ]
         pinned = [
-            f"see [the runbook](https://github.com/{repo}/blob/v1.1.0/RUNBOOK.md#3-troubleshooting)",
-            f"see https://github.com/{repo}/tree/v1.1.0#readme",
-            f"it is at https://github.com/{repo}/tree/v1.1.0.",
-            f"[the release](https://github.com/{repo}/tree/v1.1.0)",
-            f'source = "git::https://github.com/{repo}.git//deploy/edge?ref=v1.1.0"',
-            f"git clone --branch v1.1.0 https://github.com/{repo}",
+            f"see [the runbook]({url}/blob/v1.1.0/RUNBOOK.md#3-troubleshooting)",
+            f"see {url}/tree/v1.1.0#readme, and it is at {url}/tree/v1.1.0.",
+            f'source = "git::{url}.git//deploy/edge?ref=v1.1.0"',
+            f"git clone --branch v1.1.0 {url} and git clone -b v1.1.0 {url}",
             f'coordinate: "{repo}@v1.1.0",',
-            "the reference implementation runs the services",
+            f"the [`{repo}`]({url}/tree/v1.1.0) repository, and {repo} in prose",
         ]
         self.repo.write("docs/links.md", "".join(f"{line}\n" for line in unpinned + pinned))
         self.assertEqual(

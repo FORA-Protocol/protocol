@@ -22,8 +22,8 @@ first. A file that starts with a
 UTF-16 byte order mark is read as UTF-16; any other file with a NUL byte in its
 first 8000 bytes is binary and is not read.
 
-The kinds, all but adr in KINDS (adr and the `internal/` half of service-path
-depend on what the tree holds):
+The kinds. Those in KINDS are patterns; adr, unpinned-link, other-release and
+the `internal/` half of service-path depend on what the tree holds:
 
 - tracker-key: an issue key of the project's private tracker (`FORA-` and a
   number, in any letter case, after anything but a letter or a digit), under
@@ -61,18 +61,19 @@ depend on what the tree holds):
   docs/architecture holds no file for its number, and the index of the
   reference implementation's decisions in docs/architecture/README.md does not
   link it at a release tag.
-- unpinned-link: a mention of the reference implementation's repository, its
-  owner and name as any URL, module source or clone command writes them, with
-  no release tag (`v` and three numbers in that letter case, ending at a
-  character that cannot continue a tag) in the mention's own word or the word
-  before it, so a branch link beside a pinned one is still found. What such a
-  mention points at moves with every merge there. Prose that says "the
-  reference implementation" without naming the repository is not read.
-- other-release: a mention whose release is not the one the index of the
-  reference implementation's decisions links: that index declares the release
-  this repository cites, and every mention cites the same one, so a bump that
-  misses a copy fails. An index that links more than one release is a finding
-  on the index.
+- unpinned-link: a URL that names the reference implementation's repository
+  and whose ref is not a release tag (`v` and three numbers, in that letter
+  case). The URL is parsed: its ref is the path segment after `blob/`, `tree/`
+  or `raw/`, a `ref=` query value, or the part after `@`; a clone command's
+  `--branch` or `-b` argument just before the URL counts too. A URL with no ref
+  at all is unpinned. Link text and the words around a URL do not count, so a
+  release written beside a branch link does not pin it. What an unpinned URL
+  points at moves with every merge there. The repository's name in prose,
+  outside a URL, is a name and is not read.
+- other-release: a URL whose release is not the one the index of the reference
+  implementation's decisions links: that index declares the release this
+  repository cites, and every URL cites the same one, so a bump that misses a
+  copy fails. An index that links more than one release is a finding on it.
 
 A pattern that would match its own text spells one character as a class, as in
 `[s]`, so this file reads clean. The tests build every sample from parts.
@@ -90,6 +91,7 @@ import html
 import re
 import sys
 from typing import NamedTuple
+from urllib.parse import parse_qs, urlsplit
 
 from scope import REPO_ROOT, lines, tracked
 
@@ -167,8 +169,13 @@ def longest_word(words: tuple[str, ...]) -> str:
 RELEASE = r"v[0-9]+\.[0-9]+\.[0-9]+"
 REFERENCE_IMPLEMENTATION = "reference-implementation"
 # A mention of the repository, and a release tag ending where a tag cannot go on.
-MENTION = re.compile(r"FORA-Protocol/" + REFERENCE_IMPLEMENTATION + r"\b", re.IGNORECASE)
-PINNED = re.compile(rf"(?<![\w.-]){RELEASE}(?![\w-]|\.\w)|(?<=[=/@]){RELEASE}(?![\w-]|\.\w)")
+SLUG = r"FORA-Protocol/" + REFERENCE_IMPLEMENTATION
+MENTION = re.compile(SLUG + r"\b", re.IGNORECASE)
+# A URL-like run: no space and none of the characters that bracket or quote a link.
+URL_RUN = re.compile(r"[^\s()\[\]<>\"'`]+")
+REF_SEGMENTS = ("blob", "tree", "raw")
+# A clone command's options whose argument is the ref, written just before the URL.
+BRANCH_OPTIONS = ("--branch", "-b")
 
 
 # Each kind: its name, its pattern, and the words one of which every match holds.
@@ -206,9 +213,10 @@ ARCHITECTURE = "docs/architecture/"
 ADR_INDEX = ARCHITECTURE + "README.md"
 LOCAL_ADR = re.compile(re.escape(ARCHITECTURE) + r"adr-([0-9]{3})-")
 INDEX_LINK = re.compile(
-    r"https://github\.com/FORA-Protocol/"
-    + REFERENCE_IMPLEMENTATION
-    + r"/blob/([^/\s)]+)/docs/architecture/adr-([0-9]{3})-[\w.-]+\.md"
+    r"https://github\.com/"
+    + SLUG
+    + r"/blob/([^/\s)]+)/docs/architecture/adr-([0-9]{3})-[\w.-]+\.md",
+    re.IGNORECASE,
 )
 RELEASE_TAG = re.compile(RELEASE)
 SPLIT_WINDOW = 64
@@ -239,21 +247,48 @@ def read_index(paths: list[str]) -> tuple[frozenset[str], frozenset[str]]:
     return frozenset(local | {m[2] for m in pinned}), frozenset(m[1] for m in pinned)
 
 
-def release_kinds(form: str, tree: Tree) -> list[str]:
-    """Return unpinned-link and other-release for the mentions of the repository in `form`.
+def url_ref(url: str) -> str | None:
+    """Return the ref a URL into the repository names, or None when it names none.
 
-    A mention's release is a tag in its own word or the word before it.
+    The ref is the path segment after blob/, tree/ or raw/, the part after @ in the
+    repository's own segment, or a ref= query value.
     """
-    found = []
-    words = [(m.start(), m.end()) for m in re.finditer(r"\S+", form)]
-    for mention in MENTION.finditer(form):
-        at = next(i for i, (start, end) in enumerate(words) if start <= mention.start() < end)
-        near = " ".join(form[s:e] for s, e in words[max(at - 1, 0) : at + 1])
-        tags = {m[0] for m in PINNED.finditer(near)}
-        if not tags:
-            found.append("unpinned-link")
-        elif len(tree.releases) == 1 and not tags & tree.releases:
-            found.append("other-release")
+    parts = urlsplit(url.removeprefix("git::").rstrip(".,;:"))
+    segments = [s for s in parts.path.split("/") if s]
+    at = next(
+        (i for i, s in enumerate(segments) if s.lower().startswith(REFERENCE_IMPLEMENTATION)), None
+    )
+    if at is not None:
+        if "@" in segments[at]:
+            return segments[at].split("@", 1)[1]
+        rest = segments[at + 1 :]
+        if rest and rest[0] in REF_SEGMENTS:
+            return rest[1] if len(rest) > 1 else None
+    query = parse_qs(parts.query).get("ref")
+    return query[0] if query else None
+
+
+def is_url(run: str) -> bool:
+    """Return whether a run names the repository as a URL, a module source or a coordinate."""
+    return any(mark in run for mark in ("://", "github.com/", "@")) or run.startswith("git::")
+
+
+def release_kinds(form: str, tree: Tree) -> set[str]:
+    """Return unpinned-link and other-release for the URLs into the repository in `form`."""
+    found = set()
+    runs = list(URL_RUN.finditer(form))
+    for k, run in enumerate(runs):
+        text = run[0]
+        if not MENTION.search(text) or not is_url(text):
+            continue
+        ref = url_ref(text)
+        option = runs[k - 2][0] if k > 1 else ""
+        if ref is None and option in BRANCH_OPTIONS:
+            ref = runs[k - 1][0]
+        if ref is None or not RELEASE_TAG.fullmatch(ref):
+            found.add("unpinned-link")
+        elif len(tree.releases) == 1 and ref not in tree.releases:
+            found.add("other-release")
     return found
 
 
@@ -316,7 +351,7 @@ def kinds_in(line: str, tree: Tree) -> list[str]:
         found.append("service-path")
     if any(m[1] not in tree.adrs for form in forms for m in ADR.finditer(form)):
         found.append("adr")
-    found += dict.fromkeys(k for form in forms for k in release_kinds(form, tree) if k not in found)
+    found += sorted(set().union(*(release_kinds(form, tree) for form in forms)))
     return found
 
 
