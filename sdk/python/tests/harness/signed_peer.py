@@ -9,9 +9,10 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from fora_sdk.keyresolver import StaticKeyResolver
 from fora_sdk.server_verify import verify_request_server
 
-from .client import Answerer
+from .client import AGENT_KEYID, AGENT_PUBLIC, Answerer
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -80,6 +81,15 @@ class SignedPeer(Answerer):
         if self.answer is not None:
             return self.answer(request)
         return httpx.Response(200, json=DEFAULT_ANSWER)
+
+    @classmethod
+    def for_agent(
+        cls, answer: Callable[[httpx.Request], httpx.Response] | None = None
+    ) -> SignedPeer:
+        """A peer that resolves the agent's keyid to its public key in any directory."""
+        return cls(
+            keys=lambda _directory: StaticKeyResolver({AGENT_KEYID: AGENT_PUBLIC}), answer=answer
+        )
 
     def only(self) -> Received:
         """The single request this peer received; fails the test on any other count."""

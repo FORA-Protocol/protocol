@@ -23,17 +23,15 @@ from typing import Any
 
 import httpx
 import pytest
+from harness.client import agent_config
 from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
 
-from fora_sdk.client import Client, ClientConfig
+from fora_sdk.client import Client
 from fora_sdk.client.errors import CallError, CallErrorKind
-from fora_sdk.signing_transport import SigningTransport
 
 _DOC = load_json(GO_RESOLVERS_TESTDATA / "content-fetch-vectors.json")
 _VECTORS = _DOC["vectors"]
 _URL_REFUSALS = _DOC["url_refusals"]
-
-_AGENT_SEED = bytes(range(32))
 
 #: The Go failure classes this leg produces, and the shared kind each is spelled as.
 _FAILURE_KINDS = {
@@ -50,17 +48,7 @@ def _client(vector: dict[str, Any]) -> Client:
         headers = {"content-type": vector["content_type"]} if vector["content_type"] else {}
         return httpx.Response(vector["status"], content=vector["body"].encode(), headers=headers)
 
-    return Client(
-        ClientConfig(
-            base_url="https://exchange.test",
-            signer=SigningTransport(
-                signer_seed=_AGENT_SEED,
-                keyid="agent.v1",
-                signature_agent="https://agent.test",
-            ),
-        ),
-        http=httpx.AsyncClient(transport=httpx.MockTransport(respond)),
-    )
+    return Client(agent_config(), http=httpx.AsyncClient(transport=httpx.MockTransport(respond)))
 
 
 def test_content_fetch_vector_set_nonempty() -> None:
@@ -100,16 +88,7 @@ def test_url_refusal_vector_set_nonempty() -> None:
 def test_a_url_the_leg_will_not_dial_is_classified_the_way_the_oracle_classifies_it(
     vector: dict[str, Any],
 ) -> None:
-    client = Client(
-        ClientConfig(
-            base_url="https://exchange.test",
-            signer=SigningTransport(
-                signer_seed=_AGENT_SEED,
-                keyid="agent.v1",
-                signature_agent="https://agent.test",
-            ),
-        )
-    )
+    client = Client(agent_config())
     with pytest.raises(CallError) as excinfo:
         asyncio.run(client.fetch(vector["url"]))
     err = excinfo.value

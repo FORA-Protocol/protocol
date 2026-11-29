@@ -22,10 +22,9 @@ from typing import Any
 
 import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face, FixedEndpoint, FixedRequirements
+from harness.client import FACE_IDS, FACES, Face, FixedEndpoint, FixedRequirements, agent_config
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
 from harness.replay import assert_recorded_reason
-from test_client import _config
 
 from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.regschema import compile_registration_schema
@@ -62,7 +61,7 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
 ) -> None:
     schema, verdict = compile_registration_schema(vector["schema"].encode())
     assert verdict == "accepted", "the row's own schema does not compile"
-    config = _config(
+    config = agent_config(
         endpoint_resolver=FixedEndpoint(_ENDPOINT),
         registration_requirements=FixedRequirements(
             RegistrationRequirements(schema=schema, verdict=verdict)
@@ -92,7 +91,7 @@ def test_the_content_leg_detail_matches_the_oracle(vector: dict[str, Any], face:
         return httpx.Response(403, json={"error": "denied", "reason": token})
 
     transport = httpx.MockTransport(respond)
-    config = _config()
+    config = agent_config()
     client = face.client(config, transport)
 
     with pytest.raises(CallError) as caught:

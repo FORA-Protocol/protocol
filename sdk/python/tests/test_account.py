@@ -11,8 +11,15 @@ from typing import Any
 
 import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face, FixedEndpoint, Recorder
-from test_client import _config
+from harness.client import (
+    FACE_IDS,
+    FACES,
+    Face,
+    FixedEndpoint,
+    FixedRequirements,
+    Recorder,
+    agent_config,
+)
 
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.client import CallError, CallErrorKind
@@ -42,26 +49,10 @@ _BOTH_SHAPES_SCHEMA = (
 )
 
 
-class _Requirements:
-    """A reader that answers a fixed set of requirements, or raises."""
-
-    def __init__(self, reqs: RegistrationRequirements | Exception) -> None:
-        self._reqs = reqs
-        self.calls = 0
-
-    def resolve_registration_requirements(self, _exchange: str) -> RegistrationRequirements:
-        self.calls += 1
-        if isinstance(self._reqs, Exception):
-            raise self._reqs
-        return self._reqs
-
-
 def _account_config(reqs: Any = None, **overrides: Any) -> Any:
-    return _config(
+    return agent_config(
         endpoint_resolver=FixedEndpoint(_ENDPOINT),
-        registration_requirements=reqs
-        if reqs is not None
-        else _Requirements(RegistrationRequirements()),
+        registration_requirements=reqs if reqs is not None else FixedRequirements(),
         **overrides,
     )
 
@@ -71,7 +62,7 @@ def _refused_by_the_schema(face: Face, schema_source: bytes, payload: dict[str, 
     arrangement and differ only in what they read off the failure."""
     schema, verdict = compile_registration_schema(schema_source)
     assert verdict == "accepted"
-    reqs = _Requirements(RegistrationRequirements(schema=schema, verdict=verdict))
+    reqs = FixedRequirements(RegistrationRequirements(schema=schema, verdict=verdict))
     rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
 
     with pytest.raises(CallError) as caught:
@@ -106,7 +97,7 @@ def test_register_addresses_the_rpc_and_stamps_ver(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_echoes_the_freshly_fetched_digest(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
-    reqs = _Requirements(RegistrationRequirements(terms_digest=_DIGEST))
+    reqs = FixedRequirements(RegistrationRequirements(terms_digest=_DIGEST))
     request: dict[str, Any] = {"exchange": "exchange.test"}
     face.run(face.client(_account_config(reqs), rec).register(request))
     assert rec.body()["terms_digest"] == _DIGEST
@@ -120,7 +111,7 @@ def test_register_a_caller_supplied_digest_suppresses_the_read(face: Face) -> No
     rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
     # The reader raises if it is consulted at all, which is how this asserts the read
     # does not happen.
-    reqs = _Requirements(AssertionError("the requirements read must not happen"))
+    reqs = FixedRequirements(AssertionError("the requirements read must not happen"))
     mine = "sha256:" + "cd" * 32
     face.run(
         face.client(_account_config(reqs), rec).register(
@@ -133,22 +124,13 @@ def test_register_a_caller_supplied_digest_suppresses_the_read(face: Face) -> No
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_pre_checks_the_published_schema(face: Face) -> None:
-    schema, verdict = compile_registration_schema(_SCHEMA)
-    assert verdict == "accepted"
-    reqs = _Requirements(RegistrationRequirements(schema=schema, verdict=verdict))
-    rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
-
-    with pytest.raises(CallError) as caught:
-        face.run(
-            face.client(_account_config(reqs), rec).register(
-                {"exchange": "exchange.test", "registration_data": {"trading_name": "Acme"}}
-            )
-        )
-    assert caught.value.kind is CallErrorKind.MALFORMED
-    assert "legal_entity" in str(caught.value)
-    assert rec.seen == []
+    failure = _refused_by_the_schema(face, _SCHEMA, {"trading_name": "Acme"})
+    assert "legal_entity" in str(failure)
 
     # The conforming payload goes through against the same schema.
+    schema, verdict = compile_registration_schema(_SCHEMA)
+    reqs = FixedRequirements(RegistrationRequirements(schema=schema, verdict=verdict))
+    rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
     face.run(
         face.client(_account_config(reqs), rec).register(
             {"exchange": "exchange.test", "registration_data": {"legal_entity": "Acme"}}
@@ -197,7 +179,7 @@ def test_register_an_unusable_schema_does_not_block_the_send(face: Face) -> None
     assert schema is None
     assert verdict == "wrong_dialect"
     rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
-    reqs = _Requirements(RegistrationRequirements(schema=schema, verdict=verdict))
+    reqs = FixedRequirements(RegistrationRequirements(schema=schema, verdict=verdict))
     face.run(
         face.client(_account_config(reqs), rec).register(
             {"exchange": "exchange.test", "registration_data": {"anything": "goes"}}
@@ -210,7 +192,7 @@ def test_register_an_unusable_schema_does_not_block_the_send(face: Face) -> None
 def test_register_refuses_an_out_of_bounds_payload_before_the_read(face: Face) -> None:
     """A limit that exists to stop work runs before the work it would stop."""
     rec = Recorder({})
-    reqs = _Requirements(AssertionError("the bound must run before the read"))
+    reqs = FixedRequirements(AssertionError("the bound must run before the read"))
     too_many = {f"m{i}": "v" for i in range(65)}
     with pytest.raises(CallError) as caught:
         face.run(
@@ -246,7 +228,7 @@ def test_register_classifies_a_refused_requirements_read_as_final(face: Face) ->
     ):
         with pytest.raises(CallError) as caught:
             face.run(
-                face.client(_account_config(_Requirements(raised)), rec).register(
+                face.client(_account_config(FixedRequirements(raised)), rec).register(
                     {"exchange": "exchange.test"}
                 )
             )
@@ -495,7 +477,7 @@ def test_reader_measures_the_schema_over_the_served_bytes() -> None:
 def test_client_builds_one_requirements_transport_and_closes_it() -> None:
     from fora_sdk.sync import Client as SyncClient
 
-    cfg = _config(endpoint_resolver=FixedEndpoint(_ENDPOINT))
+    cfg = agent_config(endpoint_resolver=FixedEndpoint(_ENDPOINT))
     assert cfg.registration_requirements is None
     client = SyncClient(
         cfg,
@@ -522,7 +504,7 @@ def test_client_leaves_an_injected_reader_alone() -> None:
     builds nothing and closes nothing — the same rule the two RPC legs follow."""
     from fora_sdk.sync import Client as SyncClient
 
-    injected = _Requirements(RegistrationRequirements())
+    injected = FixedRequirements(RegistrationRequirements())
     client = SyncClient(
         _account_config(injected),
         http=httpx.Client(

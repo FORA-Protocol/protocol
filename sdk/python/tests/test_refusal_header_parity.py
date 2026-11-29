@@ -13,9 +13,8 @@ from typing import Any
 
 import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face
+from harness.client import FACE_IDS, FACES, Face, agent_config
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
-from test_client import _config
 
 from fora_sdk import parse_discovery_hint
 from fora_sdk.client import CallError
@@ -40,7 +39,7 @@ def _serving(row: dict[str, Any]) -> httpx.MockTransport:
 
 def _failure(face: Face, row: dict[str, Any]) -> CallError:
     transport = _serving(row)
-    config = _config(strict=row["strict"])
+    config = agent_config(strict=row["strict"])
     client: Any = face.client(config, transport)
     with pytest.raises(CallError) as caught:
         # Built inside the block: the blocking face runs the call as it is made.

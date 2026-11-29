@@ -1,10 +1,4 @@
-"""The pytest fixtures the Python SDK suites share.
-
-pytest discovers a shared fixture from a conftest.py, so the fixtures live here and the
-rest of the shared test code lives in the ``harness`` package. ``ssrf_env`` clears the
-SSRF environment for one test. This file imports nothing from `fora_sdk`, so it never
-masks the module-missing red the suites are meant to surface.
-"""
+"""The pytest fixtures the Python SDK suites share."""
 
 from __future__ import annotations
 

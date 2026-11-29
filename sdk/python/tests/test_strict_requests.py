@@ -23,10 +23,17 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from harness.client import FACE_IDS, FACES, Face, Recorder
+from harness.client import (
+    FACE_IDS,
+    FACES,
+    REQUESTER,
+    Face,
+    Recorder,
+    agent_config,
+    signed_offer,
+    verified_offer,
+)
 from test_account import _account_config
-from test_client import REQUESTER, _config, _verified
 from test_typed_inputs import _ASYNC, _CASES, _OUTSIDE_THE_CLAUSE, _SYNC, _answer, _Case
 from wire.models import (
     DiscoveryRequest,
@@ -43,7 +50,6 @@ from wire.models import (
 
 import fora_sdk.sync as sync_client
 from fora_sdk.client import AdminClient, CallError, CallErrorKind, ClientConfig, RawBody
-from fora_sdk.core import sign_offer_jcs
 from fora_sdk.resolvers import RegistrationRequirements
 
 if TYPE_CHECKING:
@@ -115,7 +121,7 @@ class _Probe:
         return request
 
     def config(self, **overrides: Any) -> ClientConfig:
-        return _config(
+        return agent_config(
             endpoint_resolver=self,
             registration_requirements=self,
             before_sign=self.before_sign,
@@ -225,8 +231,10 @@ def _call_naming_the_requester(face: Face, verb: str, config: ClientConfig, rec:
         request = DiscoveryRequest.model_construct(query="jazz", uris=_URIS)
         face.run(face.broker(config, rec).resolve(request))
     else:
-        offer, public = _offer()
-        face.run(face.client(config, rec).execute(_verified(public, offer), idempotency_key="i"))
+        offer, public = signed_offer()
+        face.run(
+            face.client(config, rec).execute(verified_offer(offer, public), idempotency_key="i")
+        )
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -239,29 +247,15 @@ def test_an_unknown_member_of_the_configured_requester_is_refused_and_named(
     rec = Recorder(_answer())
     with pytest.raises(CallError) as caught:
         _call_naming_the_requester(
-            face, verb, _config(requester=_MISSPELLED, strict_requests=True), rec
+            face, verb, agent_config(requester=_MISSPELLED, strict_requests=True), rec
         )
     assert caught.value.kind is CallErrorKind.MALFORMED
     assert str(caught.value).endswith(_NAMED)
     assert rec.seen == []
     # With the switch off the model ignores the key, and it goes out on the wire.
     rec = Recorder(_answer())
-    _call_naming_the_requester(face, verb, _config(requester=_MISSPELLED), rec)
+    _call_naming_the_requester(face, verb, agent_config(requester=_MISSPELLED), rec)
     assert rec.body()["requester"]["domian"] == "agent.test"
-
-
-def _offer(**extra: Any) -> tuple[dict[str, Any], bytes]:
-    """A signed offer, with any extra members inside the signature, and its public key."""
-    seed = bytes([7]) * 32
-    offer: dict[str, Any] = {
-        "offer_id": "offer-1",
-        "exchange": "exchange.test",
-        "expires_at": "2099-01-01T00:00:00Z",
-        **extra,
-    }
-    signature, algorithm = sign_offer_jcs(seed=seed, offer=offer)
-    public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
-    return {**offer, "signature": signature, "signature_algorithm": algorithm}, public
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -271,13 +265,15 @@ def test_a_reflected_offer_carrying_a_member_this_sdk_does_not_know_is_refused(
     """A purchase reflects each offer exactly as discovery returned it, so an offer from a
     newer minor version carries its new member into the request. Its signature verifies;
     the switch refuses the message all the same, naming where the member sits."""
-    offer, public = _offer(future_member="x")
-    verified = _verified(public, offer)
+    offer, public = signed_offer(future_member="x")
+    verified = verified_offer(offer, public)
 
     rec = Recorder(_answer())
     with pytest.raises(CallError) as caught:
         face.run(
-            face.client(_config(strict_requests=True), rec).execute(verified, idempotency_key="i")
+            face.client(agent_config(strict_requests=True), rec).execute(
+                verified, idempotency_key="i"
+            )
         )
     assert caught.value.kind is CallErrorKind.MALFORMED
     assert str(caught.value).endswith(
@@ -287,7 +283,7 @@ def test_a_reflected_offer_carrying_a_member_this_sdk_does_not_know_is_refused(
     assert rec.seen == []
     # With the switch off it is reflected as received, which is what a purchase does.
     rec = Recorder(_answer())
-    face.run(face.client(_config(), rec).execute(verified, idempotency_key="i"))
+    face.run(face.client(agent_config(), rec).execute(verified, idempotency_key="i"))
     assert rec.body()["items"][0]["offer"]["future_member"] == "x"
 
 

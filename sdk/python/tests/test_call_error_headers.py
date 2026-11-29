@@ -18,9 +18,8 @@ from typing import Any
 
 import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face, Recorder
+from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config
 from test_call_error_code import _discover_fails
-from test_client import _config
 from wire.models import ResourceResponse
 
 from fora_sdk import AcceptSignatureHeader, parse_discovery_hint
@@ -211,7 +210,7 @@ def _fetch_fails(face: Face, response: httpx.Response) -> CallError:
         return response
 
     transport = httpx.MockTransport(respond)
-    config = _config()
+    config = agent_config()
     client: Any = face.client(config, transport)
     with pytest.raises(CallError) as caught:
         face.run(client.fetch("https://edge.test/doc"))

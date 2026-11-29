@@ -939,13 +939,6 @@
       "path": "sdk/python/tests/test_client.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
-      "source": "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_client.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk.client import _verbs",
       "count": 2
     },
@@ -971,13 +964,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_client.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "import base64",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_client_request_parity.py",
       "rule": "C901",
       "message": "`_call` is too complex (N > 10)",
@@ -986,13 +972,6 @@
       "sizes": [
         16
       ]
-    },
-    {
-      "path": "sdk/python/tests/test_client_request_parity.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey",
-      "count": 1
     },
     {
       "path": "sdk/python/tests/test_client_request_parity.py",

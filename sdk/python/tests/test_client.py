@@ -13,57 +13,29 @@ from __future__ import annotations
 
 import base64
 import json
-from typing import Any
 
 import httpx
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from harness.client import FACE_IDS, FACES, ApiSubdomain, Face, Recorder
+from harness.client import (
+    AGENT_PUBLIC,
+    FACE_IDS,
+    FACES,
+    REQUESTER,
+    ApiSubdomain,
+    Face,
+    Recorder,
+    agent_config,
+    offer_verifier,
+    signed_offer,
+    verified_offer,
+)
 
-from fora_sdk.client import NOT_CANONICAL_WIRE_NAMING, ClientConfig
+from fora_sdk.client import NOT_CANONICAL_WIRE_NAMING
 from fora_sdk.client.errors import CallError, CallErrorKind
-from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier, sign_offer_jcs
+from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier
 from fora_sdk.resolvers.errors import ManifestVersionRefusedError, NoEndpointError
-from fora_sdk.signing_transport import SigningTransport
 
-REQUESTER = {"id": "agent-1", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"}
-AGENT_SEED = bytes(range(32))
 _NOW = 1_700_000_000
-
-
-def _signed_offer(exchange: str = "exchange.test") -> tuple[dict[str, Any], bytes]:
-    """A signed offer plus the raw public key that verifies it."""
-    seed = bytes([7]) * 32
-    offer: dict[str, Any] = {
-        "offer_id": "offer-1",
-        "exchange": exchange,
-        "expires_at": "2099-01-01T00:00:00Z",
-    }
-    signature, algorithm = sign_offer_jcs(seed=seed, offer=offer)
-    public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
-    return {**offer, "signature": signature, "signature_algorithm": algorithm}, public
-
-
-def _config(**overrides: Any) -> ClientConfig:
-    base = {
-        "base_url": "https://exchange.test",
-        "requester": REQUESTER,
-        "signer": SigningTransport(
-            signer_seed=AGENT_SEED,
-            keyid="agent.v1",
-            signature_agent="https://agent.test",
-        ),
-    }
-    base.update(overrides)
-    return ClientConfig(**base)  # type: ignore[arg-type]
-
-
-def _verifier(public: bytes, exchange: str = "exchange.test") -> Verifier:
-    return Verifier(
-        mode=Mode.STRICT,
-        resolver=StaticOfferKeyResolver({exchange: public}),
-        now=lambda: _NOW,
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -74,7 +46,7 @@ def _verifier(public: bytes, exchange: str = "exchange.test") -> Verifier:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_addresses_the_connect_unary_path_and_stamps_the_envelope(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
-    client = face.client(_config(), rec)
+    client = face.client(agent_config(), rec)
 
     face.run(client.discover({"exchange": "exchange.test", "uris": ["https://site.test/a"]}))
 
@@ -97,7 +69,7 @@ def test_a_value_the_caller_set_wins_and_the_caller_message_is_untouched(face: F
     rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
     mine = {"id": "someone-else", "domain": "other.test", "type": "REQUESTER_TYPE_AGENT"}
     query = {"ver": "9.9", "exchange": "exchange.test", "requester": mine}
-    client = face.client(_config(), rec)
+    client = face.client(agent_config(), rec)
 
     face.run(client.discover(query))
 
@@ -109,7 +81,7 @@ def test_a_value_the_caller_set_wins_and_the_caller_message_is_untouched(face: F
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_every_requested_uri_keeps_its_group_and_its_reason(face: Face) -> None:
-    offer, public = _signed_offer()
+    offer, public = signed_offer()
     rec = Recorder(
         {
             "ver": "1.0",
@@ -123,7 +95,7 @@ def test_every_requested_uri_keeps_its_group_and_its_reason(face: Face) -> None:
             ],
         }
     )
-    client = face.client(_config(verifier=_verifier(public)), rec)
+    client = face.client(agent_config(verifier=offer_verifier(public)), rec)
 
     result = face.run(client.discover({"exchange": "exchange.test"}))
 
@@ -137,7 +109,7 @@ def test_every_requested_uri_keeps_its_group_and_its_reason(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_grouped_and_flat_lists_are_alternatives_never_both(face: Face) -> None:
-    offer, public = _signed_offer()
+    offer, public = signed_offer()
     rec = Recorder(
         {
             "ver": "1.0",
@@ -146,7 +118,7 @@ def test_grouped_and_flat_lists_are_alternatives_never_both(face: Face) -> None:
             "offers": [offer],  # the same offer, mirrored
         }
     )
-    client = face.client(_config(verifier=_verifier(public)), rec)
+    client = face.client(agent_config(verifier=offer_verifier(public)), rec)
 
     result = face.run(client.discover({"exchange": "exchange.test"}))
 
@@ -156,18 +128,18 @@ def test_grouped_and_flat_lists_are_alternatives_never_both(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_flat_answer_is_attributed_only_for_a_single_uri_query(face: Face) -> None:
-    offer, public = _signed_offer()
+    offer, public = signed_offer()
     answer = {"ver": "1.0", "exchange": "exchange.test", "offers": [offer]}
 
     single = face.run(
-        face.client(_config(verifier=_verifier(public)), Recorder(answer)).discover(
+        face.client(agent_config(verifier=offer_verifier(public)), Recorder(answer)).discover(
             {"exchange": "exchange.test", "uris": ["https://site.test/a"]}
         )
     )
     assert single.groups[0].uri == "https://site.test/a"
 
     multi = face.run(
-        face.client(_config(verifier=_verifier(public)), Recorder(answer)).discover(
+        face.client(agent_config(verifier=offer_verifier(public)), Recorder(answer)).discover(
             {"exchange": "exchange.test", "uris": ["https://site.test/a", "https://site.test/b"]}
         )
     )
@@ -177,7 +149,7 @@ def test_a_flat_answer_is_attributed_only_for_a_single_uri_query(face: Face) -> 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_offer_whose_key_does_not_resolve_is_rejected_not_dropped(face: Face) -> None:
-    offer, _ = _signed_offer()
+    offer, _ = signed_offer()
     rec = Recorder(
         {
             "ver": "1.0",
@@ -185,7 +157,7 @@ def test_an_offer_whose_key_does_not_resolve_is_rejected_not_dropped(face: Face)
             "offer_groups": [{"uri": "https://site.test/a", "offers": [offer]}],
         }
     )
-    client = face.client(_config(), rec)
+    client = face.client(agent_config(), rec)
 
     result = face.run(client.discover({"exchange": "exchange.test"}))
 
@@ -201,7 +173,7 @@ def test_a_wire_offer_carrying_emitted_zero_values_still_verifies(face: Face) ->
     zero-valued scalars and empty repeateds the signature never covered. Verifying the
     wire object as-is fails every genuine offer.
     """
-    offer, public = _signed_offer()
+    offer, public = signed_offer()
     wire = {**offer, "ext_critical": [], "attestations": [], "previews": []}
     rec = Recorder(
         {
@@ -210,7 +182,7 @@ def test_a_wire_offer_carrying_emitted_zero_values_still_verifies(face: Face) ->
             "offer_groups": [{"uri": "https://site.test/a", "offers": [wire]}],
         }
     )
-    client = face.client(_config(verifier=_verifier(public)), rec)
+    client = face.client(agent_config(verifier=offer_verifier(public)), rec)
 
     result = face.run(client.discover({"exchange": "exchange.test"}))
 
@@ -238,7 +210,7 @@ def test_a_wire_offer_carrying_emitted_zero_values_still_verifies(face: Face) ->
 def test_sign_window_reaches_the_emitted_signature(face: Face) -> None:
     created, expires = 1_700_000_000, 1_700_000_030
     rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
-    client = face.client(_config(sign_window=lambda: (created, expires)), rec)
+    client = face.client(agent_config(sign_window=lambda: (created, expires)), rec)
 
     face.run(client.discover({"exchange": "exchange.test", "uris": ["https://site.test/a"]}))
 
@@ -251,7 +223,7 @@ def test_sign_window_reaches_the_emitted_signature(face: Face) -> None:
 def test_sign_window_defaults_when_unset(face: Face) -> None:
     """So the window is a default and not a requirement."""
     rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
-    client = face.client(_config(), rec)
+    client = face.client(agent_config(), rec)
 
     face.run(client.discover({"exchange": "exchange.test", "uris": ["https://site.test/a"]}))
 
@@ -275,7 +247,7 @@ def test_a_camel_case_body_is_refused_rather_than_parsed_away(face: Face) -> Non
             "offerGroups": [{"uri": "https://site.test/a", "offers": []}],
         }
     )
-    client = face.client(_config(), rec)
+    client = face.client(agent_config(), rec)
 
     with pytest.raises(CallError) as excinfo:
         face.run(client.discover({"exchange": "exchange.test"}))
@@ -305,7 +277,7 @@ def test_a_connect_error_envelope_becomes_the_typed_failure(face: Face) -> None:
         },
         status=403,
     )
-    client = face.client(_config(), rec)
+    client = face.client(agent_config(), rec)
 
     with pytest.raises(CallError) as excinfo:
         face.run(client.discover({"exchange": "exchange.test"}))
@@ -321,7 +293,7 @@ def test_a_connect_error_envelope_becomes_the_typed_failure(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_peer_that_never_reached_a_verdict_is_unreachable(face: Face) -> None:
     rec = Recorder({"code": "unavailable", "message": "draining"}, status=503)
-    client = face.client(_config(), rec)
+    client = face.client(agent_config(), rec)
 
     with pytest.raises(CallError) as excinfo:
         face.run(client.discover({"exchange": "exchange.test"}))
@@ -331,7 +303,7 @@ def test_a_peer_that_never_reached_a_verdict_is_unreachable(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_redirect_is_reported_rather_than_followed(face: Face) -> None:
     rec = Recorder({"code": "unknown"}, status=302)
-    client = face.client(_config(), rec)
+    client = face.client(agent_config(), rec)
 
     with pytest.raises(CallError) as excinfo:
         face.run(client.discover({"exchange": "exchange.test"}))
@@ -349,21 +321,15 @@ def test_a_redirect_is_reported_rather_than_followed(face: Face) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _verified(public: bytes, offer: dict[str, Any]) -> Any:
-    result = _verifier(public).sort([offer])
-    assert result.verified, result.rejected[0].reason if result.rejected else "no offer"
-    return result.verified[0]
-
-
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_execute_sends_the_reflected_offer_and_a_verifying_acceptance(face: Face) -> None:
     from fora_sdk.core import verify_offer_acceptance_jcs
 
-    offer, public = _signed_offer()
+    offer, public = signed_offer()
     rec = Recorder({"ver": "1.0"})
-    client = face.client(_config(), rec)
+    client = face.client(agent_config(), rec)
 
-    face.run(client.execute(_verified(public, offer), idempotency_key="idem-1"))
+    face.run(client.execute(verified_offer(offer, public), idempotency_key="idem-1"))
 
     body = rec.body()
     assert str(rec.seen[0].url).endswith("/fora.v1.ExchangeService/ExecuteTransaction")
@@ -372,9 +338,8 @@ def test_execute_sends_the_reflected_offer_and_a_verifying_acceptance(face: Face
     assert item["offer"] == offer
     # An Exchange checks this, so a request without a verifying acceptance can only ever
     # be refused — asserting it is what makes the verb useful rather than merely sent.
-    agent_public = Ed25519PrivateKey.from_private_bytes(AGENT_SEED).public_key().public_bytes_raw()
     assert verify_offer_acceptance_jcs(
-        pubkey_b64=base64.b64encode(agent_public).decode(),
+        pubkey_b64=base64.b64encode(AGENT_PUBLIC).decode(),
         signature_hex=item["agent_acceptance"]["signature"],
         offer_sig=offer["signature"],
         requester_id=REQUESTER["id"],
@@ -395,7 +360,7 @@ def test_execute_sends_the_reflected_offer_and_a_verifying_acceptance(face: Face
     }
     assert request_acceptance["signature_algorithm"] == "EdDSA"
     assert verify_request_acceptance_jcs(
-        pubkey_b64=base64.b64encode(agent_public).decode(),
+        pubkey_b64=base64.b64encode(AGENT_PUBLIC).decode(),
         signature_hex=request_acceptance["signature"],
         items=[(offer["signature"], "exchange.test")],
         requester_id=REQUESTER["id"],
@@ -412,14 +377,14 @@ def test_execute_omits_request_acceptance_when_the_offer_names_no_exchange(face:
     # only for offers that bypass the strict checks — surfaced here the same way
     # the unsigned-offer test does, through a verification-off Verifier, with
     # request validation off for the same reason.
-    offer, _public = _signed_offer(exchange="")
+    offer, _public = signed_offer(exchange="")
     surfaced = (
         Verifier(mode=Mode.OFF, resolver=StaticOfferKeyResolver({}), now=lambda: _NOW)
         .sort([offer])
         .verified[0]
     )
     rec = Recorder({"ver": "1.0"})
-    client = face.client(_config(validation="off"), rec)
+    client = face.client(agent_config(validation="off"), rec)
 
     face.run(client.execute(surfaced, idempotency_key="idem-1"))
 
@@ -428,10 +393,10 @@ def test_execute_omits_request_acceptance_when_the_offer_names_no_exchange(face:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_execute_mints_a_fresh_idempotency_key_when_none_is_pinned(face: Face) -> None:
-    offer, public = _signed_offer()
+    offer, public = signed_offer()
     rec = Recorder({"ver": "1.0"})
-    client = face.client(_config(), rec)
-    verified = _verified(public, offer)
+    client = face.client(agent_config(), rec)
+    verified = verified_offer(offer, public)
 
     face.run(client.execute(verified))
     face.run(client.execute(verified))
@@ -443,18 +408,18 @@ def test_execute_mints_a_fresh_idempotency_key_when_none_is_pinned(face: Face) -
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_execute_refuses_locally_without_a_requester_or_a_seed(face: Face) -> None:
-    offer, public = _signed_offer()
-    verified = _verified(public, offer)
+    offer, public = signed_offer()
+    verified = verified_offer(offer, public)
     rec = Recorder({})
 
-    no_requester = face.client(_config(requester=None), rec)
+    no_requester = face.client(agent_config(requester=None), rec)
     with pytest.raises(CallError) as first:
         face.run(no_requester.execute(verified))
     assert first.value.kind is CallErrorKind.MALFORMED
 
     # One agent identity: the acceptance is signed with the request signer's own key, so
     # there is no second key to be missing.
-    unsigned = face.client(_config(signer=None), rec)
+    unsigned = face.client(agent_config(signer=None), rec)
     with pytest.raises(CallError) as second:
         face.run(unsigned.execute(verified))
     assert second.value.kind is CallErrorKind.NOT_SIGNABLE
@@ -464,7 +429,7 @@ def test_execute_refuses_locally_without_a_requester_or_a_seed(face: Face) -> No
 def test_execute_refuses_an_unsigned_offer_that_verification_off_can_surface(face: Face) -> None:
     off = Verifier(mode=Mode.OFF, resolver=StaticOfferKeyResolver({}), now=lambda: _NOW)
     unsigned = off.sort([{"offer_id": "no-signature"}]).verified[0]
-    client = face.client(_config(), Recorder({}))
+    client = face.client(agent_config(), Recorder({}))
 
     with pytest.raises(CallError) as excinfo:
         face.run(client.execute(unsigned))
@@ -476,12 +441,12 @@ def test_execute_refuses_an_unsigned_offer_that_verification_off_can_surface(fac
 def test_execute_refuses_a_requester_missing_either_half(face: Face, field: str) -> None:
     # Every acceptance names the requester, and Requester.id and Requester.domain are both
     # required, so the client refuses before signing or sending anything.
-    offer, public = _signed_offer()
+    offer, public = signed_offer()
     rec = Recorder({})
-    client = face.client(_config(requester={**REQUESTER, field: ""}), rec)
+    client = face.client(agent_config(requester={**REQUESTER, field: ""}), rec)
 
     with pytest.raises(CallError) as excinfo:
-        face.run(client.execute(_verified(public, offer)))
+        face.run(client.execute(verified_offer(offer, public)))
     assert excinfo.value.kind is CallErrorKind.MALFORMED
     assert f"requester.{field} is empty" in str(excinfo.value)
     assert rec.seen == []
@@ -495,7 +460,7 @@ def test_execute_refuses_a_requester_missing_either_half(face: Face, field: str)
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_usage_report_goes_to_the_exchange_the_report_names(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "report_id": "r-1"})
-    client = face.client(_config(endpoint_resolver=ApiSubdomain()), rec)
+    client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
 
     face.run(client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"}))
 
@@ -509,7 +474,7 @@ def test_a_usage_report_goes_to_the_exchange_the_report_names(face: Face) -> Non
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_idempotency_key_the_caller_already_set_is_kept(face: Face) -> None:
     rec = Recorder({"ver": "1.0"})
-    client = face.client(_config(endpoint_resolver=ApiSubdomain()), rec)
+    client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
 
     face.run(client.report_usage({"exchange": "issuer.test", "idempotency_key": "mine"}))
 
@@ -521,7 +486,7 @@ def test_an_idempotency_key_the_caller_already_set_is_kept(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_dispute_is_routed_the_same_way(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "dispute_id": "d-1"})
-    client = face.client(_config(endpoint_resolver=ApiSubdomain()), rec)
+    client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
 
     face.run(
         client.dispute(
@@ -541,7 +506,7 @@ def test_a_dispute_is_routed_the_same_way(face: Face) -> None:
 @pytest.mark.parametrize("exchange", ["", "issuer.test/path", "https://issuer.test"])
 def test_only_a_bare_domain_is_resolved_and_nothing_is_sent(face: Face, exchange: str) -> None:
     rec = Recorder({})
-    client = face.client(_config(endpoint_resolver=ApiSubdomain()), rec)
+    client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
 
     with pytest.raises(CallError) as excinfo:
         face.run(client.report_usage({"exchange": exchange}))
@@ -562,7 +527,7 @@ def test_a_resolver_verdict_is_final_and_its_transport_failure_is_not(face: Face
 
     with pytest.raises(CallError) as verdict:
         face.run(
-            face.client(_config(endpoint_resolver=Verdict()), Recorder({})).report_usage(
+            face.client(agent_config(endpoint_resolver=Verdict()), Recorder({})).report_usage(
                 {"exchange": "issuer.test"}
             )
         )
@@ -572,7 +537,7 @@ def test_a_resolver_verdict_is_final_and_its_transport_failure_is_not(face: Face
     # would permanently drop a usage report.
     with pytest.raises(CallError) as flaky:
         face.run(
-            face.client(_config(endpoint_resolver=Flaky()), Recorder({})).report_usage(
+            face.client(agent_config(endpoint_resolver=Flaky()), Recorder({})).report_usage(
                 {"exchange": "issuer.test"}
             )
         )
@@ -595,7 +560,7 @@ def test_an_unrelated_value_error_from_a_resolver_is_not_a_verdict(face: Face) -
 
     with pytest.raises(CallError) as caught:
         face.run(
-            face.client(_config(endpoint_resolver=Unparsed()), Recorder({})).report_usage(
+            face.client(agent_config(endpoint_resolver=Unparsed()), Recorder({})).report_usage(
                 {"exchange": "issuer.test"}
             )
         )
@@ -615,7 +580,7 @@ def test_an_unaccepted_manifest_version_is_not_sent(face: Face) -> None:
     rec = Recorder({})
     with pytest.raises(CallError) as excinfo:
         face.run(
-            face.client(_config(endpoint_resolver=Refusing()), rec).report_usage(
+            face.client(agent_config(endpoint_resolver=Refusing()), rec).report_usage(
                 {"exchange": "issuer.test"}
             )
         )
@@ -631,7 +596,7 @@ def test_an_unaccepted_manifest_version_is_not_sent(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_broker_refuses_locally_with_no_requester(face: Face) -> None:
-    broker = face.broker(_config(requester=None, base_url="https://broker.test"), Recorder({}))
+    broker = face.broker(agent_config(requester=None, base_url="https://broker.test"), Recorder({}))
     with pytest.raises(CallError) as excinfo:
         face.run(broker.resolve({}))
     assert excinfo.value.kind is CallErrorKind.MALFORMED
@@ -640,7 +605,7 @@ def test_the_broker_refuses_locally_with_no_requester(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_whole_call_absence_reason_is_an_answer_not_a_failure(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "absence_reason": "OFFER_ABSENCE_REASON_NOT_IN_CATALOG"})
-    broker = face.broker(_config(base_url="https://broker.test"), rec)
+    broker = face.broker(agent_config(base_url="https://broker.test"), rec)
 
     result = face.run(broker.resolve({"uris": ["https://site.test/a"]}))
 
@@ -654,7 +619,7 @@ def test_a_whole_call_absence_reason_is_an_answer_not_a_failure(face: Face) -> N
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_request_the_server_could_only_reject_is_refused_before_it_is_sent(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
-    client = face.client(_config(), rec)
+    client = face.client(agent_config(), rec)
 
     # ResourceQuery.exchange is required: the contract makes every addressed request name
     # its recipient, so a query without one has exactly one possible answer.
@@ -667,7 +632,7 @@ def test_a_request_the_server_could_only_reject_is_refused_before_it_is_sent(fac
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_validation_off_sends_it_anyway(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
-    client = face.client(_config(validation="off"), rec)
+    client = face.client(agent_config(validation="off"), rec)
 
     face.run(client.discover({}))
 
@@ -678,7 +643,7 @@ def test_validation_off_sends_it_anyway(face: Face) -> None:
 def test_fetch_refuses_without_the_key_the_url_is_bound_to(face: Face) -> None:
     # The delivery URL is bound to the thumbprint of the request-signing key, so the
     # signer IS the key a bound fetch proves possession of.
-    client = face.client(_config(signer=None), Recorder({}))
+    client = face.client(agent_config(signer=None), Recorder({}))
     with pytest.raises(CallError) as excinfo:
         face.run(client.fetch("https://edge.test/x"))
     assert excinfo.value.kind is CallErrorKind.NOT_SIGNABLE
@@ -696,7 +661,7 @@ def test_fetch_presents_the_proof_and_returns_the_bytes(face: Face) -> None:
         )
 
     transport = httpx.MockTransport(respond)
-    config = _config()
+    config = agent_config()
     client = face.client(config, transport)
 
     content = face.run(client.fetch("https://edge.test/x?sig=abc"))
@@ -713,7 +678,7 @@ def test_an_edge_refusal_carries_its_typed_reason(face: Face) -> None:
         return httpx.Response(403, json={"error": "denied", "reason": "expired"})
 
     transport = httpx.MockTransport(respond)
-    config = _config()
+    config = agent_config()
     client = face.client(config, transport)
 
     with pytest.raises(CallError) as excinfo:
@@ -738,7 +703,7 @@ def test_an_untokenlike_edge_reason_falls_back_to_the_failure_class(face: Face) 
         return httpx.Response(403, json={"reason": "Access denied by our WAF. Contact support."})
 
     transport = httpx.MockTransport(respond)
-    config = _config()
+    config = agent_config()
     client = face.client(config, transport)
 
     with pytest.raises(CallError) as excinfo:
@@ -756,20 +721,10 @@ def test_an_untokenlike_edge_reason_falls_back_to_the_failure_class(face: Face) 
 # Mirrors sdk/ts/tests/client.test.ts "proves possession of the SIGNER's key".
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_fetch_proves_possession_of_the_signers_key_not_a_second_one(face: Face) -> None:
-    import base64
-
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    expected = (
-        base64.urlsafe_b64encode(
-            Ed25519PrivateKey.from_private_bytes(AGENT_SEED).public_key().public_bytes_raw()
-        )
-        .rstrip(b"=")
-        .decode()
-    )
+    expected = base64.urlsafe_b64encode(AGENT_PUBLIC).rstrip(b"=").decode()
 
     recorder = Recorder({"https://edge.test/x": (200, "body", {"content-type": "text/plain"})})
-    client = face.client(_config(), recorder)
+    client = face.client(agent_config(), recorder)
     face.run(client.fetch("https://edge.test/x"))
 
     presented = recorder.seen[0].headers.get("x-fora-agent-key")

@@ -19,9 +19,8 @@ import json
 from typing import Any
 
 import pytest
-from harness.client import FACE_IDS, FACES, Face, Recorder
+from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
-from test_client import _config
 
 from fora_sdk.client import CallError, CallErrorKind
 
@@ -33,7 +32,7 @@ _QUERY = {"exchange": "exchange.test", "uris": ["https://site.test/a"]}
 def _discover_fails(
     face: Face, answer: Recorder, query: dict[str, Any] | None = None, **config: Any
 ) -> CallError:
-    client = face.client(_config(**config), answer)
+    client = face.client(agent_config(**config), answer)
     with pytest.raises(CallError) as caught:
         face.run(client.discover(dict(_QUERY) if query is None else query))
     return caught.value
@@ -145,7 +144,7 @@ def test_an_edge_refusal_on_the_content_leg_carries_no_code(face: Face) -> None:
         json.dumps({"error": "denied", "reason": "expired"}).encode(),
         {"content-type": "application/json"},
     )
-    config = _config()
+    config = agent_config()
     client = face.client(config, answer)
 
     with pytest.raises(CallError) as caught:

@@ -1,10 +1,4 @@
-"""The two client faces and the transport that records what a client sent.
-
-Every client suite runs each case on both faces: the async client is the core and the
-sync module is a facade over a blocking httpx client, so a case that passes on one and
-fails on the other is a defect. ``Recorder`` answers a fixed body and keeps every request
-it was handed, so a test reads what went on the wire through the client it injected.
-"""
+"""The client faces, the agent a client signs as, and what a client is configured with."""
 
 from __future__ import annotations
 
@@ -16,10 +10,70 @@ import httpx
 
 import fora_sdk.sync as sync_client
 from fora_sdk.client import BrokerClient, Client, ClientConfig
+from fora_sdk.core import Mode, StaticOfferKeyResolver, VerifiedOffer, Verifier, sign_offer_jcs
 from fora_sdk.resolvers import RegistrationRequirements
+from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.wire import WellKnownManifestVersion
 
 from .origin import manifest_json
+from .replay import ed25519_identity
+
+#: The requester a client sends as.
+REQUESTER = {"id": "agent-1", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"}
+#: The agent's signing seed, the keyid and directory it signs under, and its public key.
+AGENT_SEED = bytes(range(32))
+AGENT_KEYID = "agent.v1"
+AGENT_DIRECTORY = "https://agent.test"
+AGENT_PUBLIC = ed25519_identity(AGENT_SEED)[1]
+
+#: The seed every test offer is signed with, and the clock its strict verifier reads.
+_OFFER_SEED = bytes([7]) * 32
+_NOW = 1_700_000_000
+
+
+def agent_config(**overrides: Any) -> ClientConfig:
+    """A config for exchange.test that sends as ``REQUESTER`` and signs as the agent;
+    ``overrides`` replace any of its fields."""
+    base: dict[str, Any] = {
+        "base_url": "https://exchange.test",
+        "requester": REQUESTER,
+        "signer": SigningTransport(
+            signer_seed=AGENT_SEED, keyid=AGENT_KEYID, signature_agent=AGENT_DIRECTORY
+        ),
+    }
+    base.update(overrides)
+    return ClientConfig(**base)
+
+
+def signed_offer(
+    exchange: str = "exchange.test", offer_id: str = "offer-1", **extra: Any
+) -> tuple[dict[str, Any], bytes]:
+    """An offer ``offer_id`` of ``exchange``, with any ``extra`` members inside the
+    signature, and the raw public key that verifies it."""
+    offer: dict[str, Any] = {
+        "offer_id": offer_id,
+        "exchange": exchange,
+        "expires_at": "2099-01-01T00:00:00Z",
+        **extra,
+    }
+    signature, algorithm = sign_offer_jcs(seed=_OFFER_SEED, offer=offer)
+    public = ed25519_identity(_OFFER_SEED)[1]
+    return {**offer, "signature": signature, "signature_algorithm": algorithm}, public
+
+
+def offer_verifier(public: bytes, exchange: str = "exchange.test") -> Verifier:
+    """A strict verifier that resolves ``public`` as ``exchange``'s offer key."""
+    return Verifier(
+        mode=Mode.STRICT, resolver=StaticOfferKeyResolver({exchange: public}), now=lambda: _NOW
+    )
+
+
+def verified_offer(offer: dict[str, Any], public: bytes) -> VerifiedOffer:
+    """``offer`` as ``offer_verifier`` accepts it under ``public``; fails the test when it
+    does not."""
+    result = offer_verifier(public, offer["exchange"]).sort([offer])
+    assert result.verified, result.rejected[0].reason if result.rejected else "no offer"
+    return result.verified[0]
 
 
 class Answerer:
@@ -83,10 +137,11 @@ class Face:
             return Client(config, http=self._async_http(answer))
         return sync_client.Client(config, http=self._sync_http(answer))
 
-    def broker(self, config: ClientConfig, recorder: Recorder) -> Any:
+    def broker(self, config: ClientConfig, answer: Answerer | httpx.MockTransport) -> Any:
+        """The Broker client of this face over ``answer``."""
         if self._async:
-            return BrokerClient(config, http=recorder.async_())
-        return sync_client.BrokerClient(config, http=recorder.sync())
+            return BrokerClient(config, http=self._async_http(answer))
+        return sync_client.BrokerClient(config, http=self._sync_http(answer))
 
     @staticmethod
     def _async_http(answer: Answerer | httpx.MockTransport) -> httpx.AsyncClient:
