@@ -15,7 +15,8 @@ gate runs it, and prints one problem per line:
 How each tool's files are found:
 - go-lint and go-format: golangci-lint reads the packages of `./...` in each Go
   module that `go-tools.sh modules` lists, which `go list` names there with every
-  file of each package, minus the paths that the
+  file of each package (built under the `run.build-tags` of .golangci.yml, as the
+  linters build it), minus the paths that the
   `exclusions` of the linters and of the formatters in .golangci.yml remove.
   golangci-lint has no file listing, so this is derived from its config.
 - python-lint: `ruff check --show-files` over the files the Python gates pass,
@@ -117,15 +118,48 @@ def golangci_exclusions() -> dict[str, list[re.Pattern[str]]]:
     return found
 
 
+def golangci_build_tags(config: Path = REPO_ROOT / ".golangci.yml") -> list[str]:
+    """Return the `run.build-tags` of a golangci-lint config, the tags its build selects.
+
+    The config is read line by line: a `build-tags:` key under the top-level `run:`
+    section, followed by its list items.
+    """
+    tags: list[str] = []
+    section, inside = "", False
+    for line in config.read_text().splitlines():
+        if re.match(r"^\w", line):
+            section, inside = line.split(":")[0], False
+            continue
+        if section != "run" or re.match(r"^\s*(#|$)", line):
+            continue
+        if re.match(r"^\s+build-tags:\s*$", line):
+            inside = True
+            continue
+        item = re.match(r"""^\s+- ['"]?([^'"\s]+)['"]?\s*$""", line)
+        if inside and item:
+            tags.append(item[1])
+        else:
+            inside = False
+    return tags
+
+
 def go_files() -> dict[str, set[str]]:
     """Return the files the linters and the formatters read.
 
-    The linters type-check packages, so they read the files the build selects.
-    The formatters read every Go file of a package directory, those a build
+    The linters type-check packages, so they read the files the build selects
+    under the build tags .golangci.yml gives them (`run.build-tags`). The
+    formatters read every Go file of a package directory, those a build
     constraint leaves out (IgnoredGoFiles) too.
     """
     built = "{{.GoFiles}}{{.CgoFiles}}{{.TestGoFiles}}{{.XTestGoFiles}}"
-    listing = ["list", "-f", "{{.Dir}}\t" + built + "\t{{.IgnoredGoFiles}}", "./..."]
+    tags = golangci_build_tags()
+    listing = [
+        "list",
+        *(["-tags", ",".join(tags)] if tags else []),
+        "-f",
+        "{{.Dir}}\t" + built + "\t{{.IgnoredGoFiles}}",
+        "./...",
+    ]
     modules = run(["scripts/gates/go-tools.sh", "modules"], ok=(0,)).stdout.split()
     # The lint gate reads every module only when its command runs golangci-lint in
     # each (go-tools.sh each-module); otherwise only the root's `./...`.

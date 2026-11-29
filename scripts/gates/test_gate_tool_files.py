@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import os
 import re
+import tempfile
 import unittest
+from pathlib import Path
 
 from api_diff import GOAPI, SDK_TSCONFIG
 from ratchet_harness import GATES
 from scope import tracked
-from scope_coverage import go_files
+from scope_coverage import go_files, golangci_build_tags
 from toolfiles import declared, tool_args, words
 
 # A tsconfig's `extends`: one path, or a list of them.
@@ -101,6 +103,35 @@ class GoLintModulesTest(unittest.TestCase):
     def test_the_lint_gate_reads_the_goapi_module(self) -> None:
         linted = go_files()["go-lint"]
         self.assertTrue(set(tracked(f"{GOAPI}/*.go")) <= linted)
+
+
+class GolangciBuildTagsTest(unittest.TestCase):
+    """The scope gate lists Go files under the build tags golangci-lint is given."""
+
+    def config(self, text: str) -> Path:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name) / ".golangci.yml"
+        path.write_text(text)
+        return path
+
+    def test_the_tags_under_run_are_read(self) -> None:
+        path = self.config(
+            'version: "2"\nrun:\n  timeout: 15m\n  build-tags:\n    - peernet\n    - "other"\n'
+        )
+        self.assertEqual(golangci_build_tags(path), ["peernet", "other"])
+
+    def test_a_list_elsewhere_is_not_a_tag(self) -> None:
+        path = self.config(
+            "run:\n  tests: true\nlinters:\n  build-tags:\n    - nope\n  enable:\n    - errcheck\n"
+        )
+        self.assertEqual(golangci_build_tags(path), [])
+
+    def test_the_list_ends_at_the_next_key(self) -> None:
+        path = self.config(
+            "run:\n  build-tags:\n    - peernet\n  tests: true\n  other:\n    - nope\n"
+        )
+        self.assertEqual(golangci_build_tags(path), ["peernet"])
 
 
 class ApiGateToolFilesTest(TypeGateToolFilesTest):
