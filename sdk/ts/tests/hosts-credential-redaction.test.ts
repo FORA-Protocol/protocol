@@ -16,11 +16,13 @@
 // and never a message — so this is a behavioural test in each language rather than a
 // vector. The Go sibling is sdk/go/helpers/hosts_redaction_test.go; all three assert
 // the same property in their own words.
+
 import { describe, expect, it } from "vitest";
 import type { FetchLike } from "../resolvers/http.ts";
 import { createWellKnownEndpointResolver } from "../resolvers/index.ts";
 import { hostAnchored, hostOf } from "../src/hosts.ts";
 import { WellKnownManifestVersion } from "../src/wire.ts";
+import { rejection } from "./harness/client.ts";
 
 const SECRET = "s3cr3t";
 
@@ -70,12 +72,9 @@ describe("a refusal never names a credential", () => {
 	for (const ref of credentialRefs) {
 		it(`the endpoint rule keeps ${JSON.stringify(ref)} out of its message`, async () => {
 			const r = createWellKnownEndpointResolver({ fetch: serving(ref) });
-			const message = await r.resolveEndpoint("exchange.example").then(
-				() => undefined,
-				(e: unknown) => String(e),
-			);
-			expect(message).toBeDefined();
-			expect(message).not.toContain(SECRET);
+			const err = await rejection(r.resolveEndpoint("exchange.example"));
+			expect(err).toBeDefined();
+			expect(String(err)).not.toContain(SECRET);
 		});
 
 		// The rule is not the only caller: these are public faces of this SDK.
@@ -93,10 +92,7 @@ describe("a refusal never names a credential", () => {
 		const r = createWellKnownEndpointResolver({
 			fetch: serving(`https://u:${SECRET}@exchange.example/v1`),
 		});
-		const message = await r.resolveEndpoint("exchange.example").then(
-			() => undefined,
-			(e: unknown) => (e as Error).message,
-		);
+		const message = ((await rejection(r.resolveEndpoint("exchange.example"))) as Error).message;
 		expect(message).toBe('host="exchange.example" advertises an endpoint carrying userinfo');
 	});
 
@@ -112,10 +108,7 @@ describe("a refusal never names a credential", () => {
 					throw new Error("refused before the network, so the fetch is never reached");
 				},
 			});
-			const message = await r.resolveEndpoint(host).then(
-				() => undefined,
-				(e: unknown) => (e as Error).message,
-			);
+			const message = ((await rejection(r.resolveEndpoint(host))) as Error).message;
 			expect(message).toBeDefined();
 			expect(message).not.toContain(SECRET);
 			expect(message).toContain("not a bare host");

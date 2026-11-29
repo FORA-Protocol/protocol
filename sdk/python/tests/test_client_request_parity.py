@@ -124,19 +124,19 @@ _DRIVERS: dict[str, Callable[[Face, ClientConfig, Recorder, str], Any]] = {
     "execute": lambda face, config, rec, _name: face.client(config, rec).execute(
         _verified_offer(), idempotency_key=_PINNED
     ),
-    "resolve": lambda face, config, rec, _name: face.broker(config, rec).resolve({}),
-    "brokerExecute": lambda face, config, rec, _name: face.broker(config, rec).execute(
-        [_verified_offer()], idempotency_key=_PINNED
-    ),
-    "pushResources": lambda face, config, rec, name: face.catalog(config, rec).push_resources(
-        _caller_members(name, copy.deepcopy(_PUSH))
-    ),
-    "removeResources": lambda face, config, rec, _name: face.catalog(config, rec).remove_resources(
-        {**_CATALOG, "paths": ["/x"]}
-    ),
-    "refreshCatalog": lambda face, config, rec, _name: face.catalog(config, rec).refresh_catalog(
-        dict(_CATALOG)
-    ),
+    "resolve": lambda face, config, rec, _name: face.build("BrokerClient", config, rec).resolve({}),
+    "brokerExecute": lambda face, config, rec, _name: face.build(
+        "BrokerClient", config, rec
+    ).execute([_verified_offer()], idempotency_key=_PINNED),
+    "pushResources": lambda face, config, rec, name: face.build(
+        "CatalogClient", config, rec
+    ).push_resources(_caller_members(name, copy.deepcopy(_PUSH))),
+    "removeResources": lambda face, config, rec, _name: face.build(
+        "CatalogClient", config, rec
+    ).remove_resources({**_CATALOG, "paths": ["/x"]}),
+    "refreshCatalog": lambda face, config, rec, _name: face.build(
+        "CatalogClient", config, rec
+    ).refresh_catalog(dict(_CATALOG)),
 }
 
 

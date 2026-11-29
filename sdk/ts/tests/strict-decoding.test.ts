@@ -7,9 +7,9 @@
 // answer's Connect envelope and every ErrorDetail in it are checked the same way.
 import { describe, expect, it } from "vitest";
 
-import { type ClientOptions, createClient, ForaCallError } from "../client/index.ts";
+import { type ClientOptions, createClient } from "../client/index.ts";
 import { decodeResponse } from "../client/transport.ts";
-import { callError } from "./harness/client.ts";
+import { callError, thrownCallError } from "./harness/client.ts";
 
 const RESPONSE = { ver: "1.0", exchange: "exchange.test" };
 
@@ -199,23 +199,13 @@ const ENVELOPE_CASES: Array<[string, number, string, boolean]> = [
 	],
 ];
 
-function thrownBy(fn: () => unknown): ForaCallError {
-	try {
-		fn();
-	} catch (e) {
-		expect(e).toBeInstanceOf(ForaCallError);
-		return e as ForaCallError;
-	}
-	throw new Error("the decode did not fail");
-}
-
 describe("strict decoding of an error envelope", () => {
 	for (const [name, status, body, refused] of ENVELOPE_CASES) {
 		it(name, () => {
-			const lenient = thrownBy(() => decodeResponse("discover", { status, body }));
+			const lenient = thrownCallError(() => decodeResponse("discover", { status, body }));
 			expect(lenient.kind).not.toBe("malformed");
 
-			const strict = thrownBy(() => decodeResponse("discover", { status, body }, true));
+			const strict = thrownCallError(() => decodeResponse("discover", { status, body }, true));
 			expect(strict.kind === "malformed", String(strict.cause)).toBe(refused);
 			// The strict read keeps the code the lenient read reports, refused or not.
 			expect(strict.code).toBe(lenient.code);

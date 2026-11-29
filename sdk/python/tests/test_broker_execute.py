@@ -87,7 +87,9 @@ def test_a_mixed_batch_is_one_signed_request_and_the_combined_answer_decodes(fac
     ]
     peer = SignedPeer.answering(_MIXED_ANSWER)
 
-    resp = face.run(face.broker(_broker_config(), peer).execute(offers, idempotency_key="k-1"))
+    resp = face.run(
+        face.build("BrokerClient", _broker_config(), peer).execute(offers, idempotency_key="k-1")
+    )
 
     received = peer.only()
     assert received.verdict.valid
@@ -142,7 +144,7 @@ def test_a_single_offer_is_the_one_item_purchase(face: Face) -> None:
     peer = SignedPeer.answering({"ver": "1.0"})
 
     face.run(
-        face.broker(_broker_config(), peer).execute(
+        face.build("BrokerClient", _broker_config(), peer).execute(
             [verified_offer(*signed_offer("exchange-a.test", "a1"))]
         )
     )
@@ -207,7 +209,7 @@ def test_every_precondition_is_refused_before_sending(
     peer = SignedPeer.for_agent()
 
     with pytest.raises(CallError) as caught:
-        face.run(face.broker(_broker_config(**overrides), peer).execute(offers))
+        face.run(face.build("BrokerClient", _broker_config(**overrides), peer).execute(offers))
 
     assert caught.value.kind is kind
     assert peer.seen == [], "the Broker was contacted; this refusal must be local"
@@ -221,7 +223,9 @@ def test_an_explicit_443_and_case_in_the_requester_name_the_same_directory(face:
     config = _broker_config(requester={**REQUESTER, "domain": "AGENT.test:443"})
 
     face.run(
-        face.broker(config, peer).execute([verified_offer(*signed_offer("exchange-a.test", "a1"))])
+        face.build("BrokerClient", config, peer).execute(
+            [verified_offer(*signed_offer("exchange-a.test", "a1"))]
+        )
     )
 
     assert peer.only().verdict.valid
@@ -241,7 +245,7 @@ def test_a_directory_that_is_not_an_origin_is_refused_locally(face: Face, direct
 
     with pytest.raises(CallError) as caught:
         face.run(
-            face.broker(config, peer).execute(
+            face.build("BrokerClient", config, peer).execute(
                 [verified_offer(*signed_offer("exchange-a.test", "a1"))]
             )
         )
@@ -274,7 +278,7 @@ def test_the_brokers_own_refusal_is_a_call_error_with_its_typed_reason(face: Fac
 
     with pytest.raises(CallError) as caught:
         face.run(
-            face.broker(_broker_config(), peer).execute(
+            face.build("BrokerClient", _broker_config(), peer).execute(
                 [verified_offer(*signed_offer("exchange-a.test", "a1"))]
             )
         )

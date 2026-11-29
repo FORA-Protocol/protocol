@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face, agent_config
+from harness.client import FACE_IDS, FACES, Face, agent_config, discover_fails
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
 
 from fora_sdk import parse_discovery_hint
@@ -22,7 +22,6 @@ from fora_sdk.client import CallError
 _ROWS: list[dict[str, Any]] = load_json(GO_CONNECT_TESTDATA / "refusal-header-vectors.json")[
     "refusals"
 ]
-_QUERY = {"exchange": "exchange.test", "uris": ["https://site.test/a"]}
 
 
 def _serving(row: dict[str, Any]) -> httpx.MockTransport:
@@ -39,15 +38,11 @@ def _serving(row: dict[str, Any]) -> httpx.MockTransport:
 
 def _failure(face: Face, row: dict[str, Any]) -> CallError:
     transport = _serving(row)
-    config = agent_config(strict=row["strict"])
-    client: Any = face.client(config, transport)
+    if row["leg"] == "rpc":
+        return discover_fails(face, transport, strict=row["strict"])
+    client = face.client(agent_config(strict=row["strict"]), transport)
     with pytest.raises(CallError) as caught:
-        # Built inside the block: the blocking face runs the call as it is made.
-        face.run(
-            client.discover(dict(_QUERY))
-            if row["leg"] == "rpc"
-            else client.fetch("https://edge.test/doc")
-        )
+        face.run(client.fetch("https://edge.test/doc"))
     return caught.value
 
 

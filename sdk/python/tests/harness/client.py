@@ -22,7 +22,14 @@ from wire.models import (
 )
 
 import fora_sdk.sync as sync_client
-from fora_sdk.client import BrokerClient, CallError, CatalogClient, Client, ClientConfig
+from fora_sdk.client import (
+    AdminClient,
+    BrokerClient,
+    CallError,
+    CatalogClient,
+    Client,
+    ClientConfig,
+)
 from fora_sdk.core import Mode, StaticOfferKeyResolver, VerifiedOffer, Verifier, sign_offer_jcs
 from fora_sdk.resolvers import RegistrationRequirements
 from fora_sdk.signing_transport import SigningTransport
@@ -172,6 +179,15 @@ class Recorder(Answerer):
         return body
 
 
+#: Each client class by name, as its async class and its sync class.
+CLIENT_CLASSES: dict[str, tuple[Any, Any]] = {
+    "Client": (Client, sync_client.Client),
+    "BrokerClient": (BrokerClient, sync_client.BrokerClient),
+    "CatalogClient": (CatalogClient, sync_client.CatalogClient),
+    "AdminClient": (AdminClient, sync_client.AdminClient),
+}
+
+
 class Face:
     """One client face, driven synchronously so both read the same in a test."""
 
@@ -179,40 +195,31 @@ class Face:
         self.name = name
         self._async = is_async
 
+    def build(
+        self,
+        face_class: str,
+        config: ClientConfig,
+        answer: Answerer | httpx.MockTransport | None = None,
+    ) -> Any:
+        """The ``face_class`` client of this face over ``answer``: an Answerer, or any
+        httpx transport. With no ``answer`` the client builds its own default transport."""
+        cls = CLIENT_CLASSES[face_class][0 if self._async else 1]
+        if answer is None:
+            return cls(config)
+        if isinstance(answer, httpx.MockTransport):
+            http: Any = (
+                httpx.AsyncClient(transport=answer)
+                if self._async
+                else httpx.Client(transport=answer)
+            )
+        else:
+            http = answer.async_() if self._async else answer.sync()
+        return cls(config, http=http)
+
     def client(
         self, config: ClientConfig, answer: Answerer | httpx.MockTransport | None = None
     ) -> Any:
-        """The client of this face over ``answer``: an Answerer, or any httpx transport.
-        With no ``answer`` the client builds its own default transport."""
-        if answer is None:
-            return Client(config) if self._async else sync_client.Client(config)
-        if self._async:
-            return Client(config, http=self._async_http(answer))
-        return sync_client.Client(config, http=self._sync_http(answer))
-
-    def broker(self, config: ClientConfig, answer: Answerer | httpx.MockTransport) -> Any:
-        """The Broker client of this face over ``answer``."""
-        if self._async:
-            return BrokerClient(config, http=self._async_http(answer))
-        return sync_client.BrokerClient(config, http=self._sync_http(answer))
-
-    def catalog(self, config: ClientConfig, answer: Answerer | httpx.MockTransport) -> Any:
-        """The Catalog client of this face over ``answer``."""
-        if self._async:
-            return CatalogClient(config, http=self._async_http(answer))
-        return sync_client.CatalogClient(config, http=self._sync_http(answer))
-
-    @staticmethod
-    def _async_http(answer: Answerer | httpx.MockTransport) -> httpx.AsyncClient:
-        if isinstance(answer, httpx.MockTransport):
-            return httpx.AsyncClient(transport=answer)
-        return answer.async_()
-
-    @staticmethod
-    def _sync_http(answer: Answerer | httpx.MockTransport) -> httpx.Client:
-        if isinstance(answer, httpx.MockTransport):
-            return httpx.Client(transport=answer)
-        return answer.sync()
+        return self.build("Client", config, answer)
 
     def run(self, call: Any) -> Any:
         return asyncio.run(call) if self._async else call
@@ -273,7 +280,7 @@ _DISCOVER_QUERY = {"exchange": "exchange.test", "uris": ["https://site.test/a"]}
 
 
 def discover_fails(
-    face: Face, answer: Recorder, query: dict[str, Any] | None = None, **config: Any
+    face: Face, answer: Answerer | httpx.MockTransport, query: Any = None, **config: Any
 ) -> CallError:
     """The CallError ``discover`` raises on ``face`` over ``answer``, for a client built
     from ``agent_config(**config)``; fails the test when it does not raise one."""
@@ -307,7 +314,8 @@ class VerbCase:
     message: dict[str, Any]
 
 
-_DIGEST = "sha256:" + "ab" * 32
+#: A terms digest of the form an Exchange publishes.
+TERMS_DIGEST = "sha256:" + "ab" * 32
 # A query and a discovery name their requester: the message is required. Its keys are
 # in the order the model renders them, so the dict and the model send the same bytes.
 _MODEL_ORDER_REQUESTER = {"domain": "agent.test", "id": "agent", "type": "REQUESTER_TYPE_AGENT"}
@@ -371,7 +379,7 @@ VERB_CASES = [
         {
             "exchange": "exchange.test",
             "registration_data": {"legal_entity": "Acme"},
-            "terms_digest": _DIGEST,
+            "terms_digest": TERMS_DIGEST,
         },
     ),
     VerbCase(
@@ -408,15 +416,6 @@ VERB_CASES = [
         "refresh_catalog", "CatalogClient", RefreshCatalogRequest, {"exchange": "exchange.test"}
     ),
 ]
-
-
-#: The three client classes by name, on the async face and on the sync face.
-ASYNC_CLASSES = {"Client": Client, "BrokerClient": BrokerClient, "CatalogClient": CatalogClient}
-SYNC_CLASSES = {
-    "Client": sync_client.Client,
-    "BrokerClient": sync_client.BrokerClient,
-    "CatalogClient": sync_client.CatalogClient,
-}
 
 
 def verb_answer() -> dict[str, Any]:

@@ -575,7 +575,7 @@
       "source": "describe(\"sdk/ts reads a Connect error envelope the way the sdk/go oracle does\", () => {",
       "count": 1,
       "sizes": [
-        86
+        83
       ]
     },
     {
@@ -752,7 +752,7 @@
       "source": "describe(\"the registration-requirements reader\", () => {",
       "count": 1,
       "sizes": [
-        100
+        97
       ]
     },
     {
@@ -789,7 +789,7 @@
       "source": "describe(\"the document read ends at its deadline\", () => {",
       "count": 1,
       "sizes": [
-        82
+        74
       ]
     },
     {
@@ -799,7 +799,7 @@
       "source": "describe(\"the document read follows redirects itself\", () => {",
       "count": 1,
       "sizes": [
-        104
+        100
       ]
     },
     {
@@ -809,7 +809,7 @@
       "source": "describe.each(RUNTIMES)(\"on $name\", ({ abort }) => {",
       "count": 1,
       "sizes": [
-        227
+        215
       ]
     },
     {

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import {
 	createWellKnownRequirementsReader,
 	ExchangeNotPermitted,
@@ -8,6 +7,7 @@ import {
 	ManifestVersionRefused,
 } from "../resolvers/index.ts";
 import { WellKnownManifestVersion } from "../src/wire.ts";
+import { rejection } from "./harness/client.ts";
 
 const SCHEMA = `{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}`;
 
@@ -145,10 +145,7 @@ describe("the registration-requirements reader", () => {
 		] as const) {
 			it(`is refused: ${name}`, async () => {
 				const { r } = reader(body);
-				const err = await r
-					.resolveRegistrationRequirements("exchange.test")
-					.then(() => undefined)
-					.catch((e: unknown) => e);
+				const err = await rejection(r.resolveRegistrationRequirements("exchange.test"));
 				expect(err).toBeInstanceOf(ManifestUnusable);
 				// The seams' vocabularies are disjoint, and this is where that is kept true: a
 				// caller classifying against the ENDPOINT contract must not reach a registration

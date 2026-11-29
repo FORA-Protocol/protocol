@@ -29,6 +29,18 @@ export async function callError(p: Promise<unknown>): Promise<ForaCallError> {
 	throw new Error("the call did not fail");
 }
 
+/** The ForaCallError `run` throws; fails the test, under `label` when given, when it
+ * returns or throws anything else. */
+export function thrownCallError(run: () => unknown, label?: string): ForaCallError {
+	try {
+		run();
+	} catch (e) {
+		expect(e, label).toBeInstanceOf(ForaCallError);
+		return e as ForaCallError;
+	}
+	throw new Error(`${label ?? "the call"} did not fail`);
+}
+
 /** A PushResources message listing one free resource. */
 export function samplePush(): Record<string, unknown> {
 	return {

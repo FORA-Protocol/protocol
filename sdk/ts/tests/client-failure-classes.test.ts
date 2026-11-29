@@ -9,9 +9,9 @@ import { randomBytes } from "node:crypto";
 import { Agent } from "undici";
 import { describe, expect, it } from "vitest";
 import { fetchContent } from "../client/content.ts";
-import { ForaCallError } from "../client/errors.ts";
+import type { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
-import { agentSigner, callError } from "./harness/client.ts";
+import { agentSigner, callError, thrownCallError } from "./harness/client.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
@@ -24,14 +24,7 @@ describe("a redirect this client refused to follow", () => {
 	// never sees one, because its transport follows them.
 	for (const status of [301, 302, 303, 307, 308]) {
 		it(`${status} is unreachable, not refused`, () => {
-			let thrown: unknown;
-			try {
-				decodeResponse("discover", { status, body: "" });
-			} catch (e) {
-				thrown = e;
-			}
-			expect(thrown).toBeInstanceOf(ForaCallError);
-			expect((thrown as ForaCallError).kind).toBe("unreachable");
+			expect(thrownCallError(() => decodeResponse("discover", { status, body: "" })).kind).toBe("unreachable");
 		});
 	}
 });

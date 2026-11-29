@@ -12,7 +12,7 @@ import { createSigningTransport, type OutboundInit, type SignerSource } from "..
 import { WebBotAuthError } from "../core/wba.ts";
 // Use the EXPORTED header constant (do NOT string-literal "signature-agent").
 import { SignatureAgentHeader } from "../src/wire.ts";
-import { AGENT, agentSigner } from "./harness/client.ts";
+import { AGENT, agentSigner, rejection } from "./harness/client.ts";
 import { b64urlToBytes, bytesEqual } from "./harness/keys.ts";
 import { type Captured, capturingSend, SIGNATURE_AGENT_EMITTED } from "./harness/requests.ts";
 
@@ -187,11 +187,9 @@ describe("createSigningTransport signatureAgent directory", () => {
 				keyid,
 				...(signatureAgent !== undefined ? { signatureAgent } : {}),
 			});
-			const err = await signing("https://exchange.example.com/fora.x/Y", {
-				method: "POST",
-				headers: {},
-				body: BODY,
-			}).catch((e: unknown) => e);
+			const err = await rejection(
+				signing("https://exchange.example.com/fora.x/Y", { method: "POST", headers: {}, body: BODY }),
+			);
 			expect(err, String(signatureAgent)).toBeInstanceOf(WebBotAuthError);
 			expect(calls).toHaveLength(0);
 		}

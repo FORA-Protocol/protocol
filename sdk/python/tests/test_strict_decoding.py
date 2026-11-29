@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face, FixedEndpoint, agent_config
+from harness.client import FACE_IDS, FACES, Face, FixedEndpoint, agent_config, discover_fails
 from harness.signed_peer import SignedPeer
 from wire.models import ResourceResponse
 
@@ -124,22 +124,17 @@ def test_a_cross_field_rule_on_the_answer_itself_is_enforced(face: Face) -> None
     assert "get_account_status_response.terms_digest_requires_billing_ref" in str(err)
 
 
-def _client_answering(face: Face, status: int, body: bytes, *, strict: bool) -> Any:
-    peer = SignedPeer.for_agent(lambda _r: httpx.Response(status, content=body))
-    return face.client(agent_config(strict=strict), peer)
-
-
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_error_envelope_with_an_unknown_member_is_refused(face: Face) -> None:
     body = json.dumps({"code": "permission_denied", "extra": 1}).encode()
+    peer = SignedPeer.for_agent(lambda _r: httpx.Response(403, content=body))
 
     # The default client reads the peer's refusal and ignores the member.
-    with pytest.raises(CallError) as lenient:
-        face.run(_client_answering(face, 403, body, strict=False).discover(_QUERY))
-    assert lenient.value.kind is CallErrorKind.REFUSED
+    assert discover_fails(face, peer, query=_QUERY, strict=False).kind is CallErrorKind.REFUSED
 
     # The strict client refuses the envelope, and keeps the code the peer answered with.
-    err = _refused(face, lambda: _client_answering(face, 403, body, strict=True).discover(_QUERY))
+    err = discover_fails(face, peer, query=_QUERY, strict=True)
+    assert err.kind is CallErrorKind.MALFORMED
     assert err.code == "permission_denied"
     assert err.status == 403
     assert err.detail is None

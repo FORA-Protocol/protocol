@@ -25,6 +25,7 @@ from harness.client import (
     Face,
     Recorder,
     agent_config,
+    discover_fails,
     offer_verifier,
     signed_offer,
     verified_offer,
@@ -244,13 +245,11 @@ def test_a_camel_case_body_is_refused_rather_than_parsed_away(face: Face) -> Non
             "offerGroups": [{"uri": "https://site.test/a", "offers": []}],
         }
     )
-    client = face.client(agent_config(), rec)
 
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.discover({"exchange": "exchange.test"}))
+    failure = discover_fails(face, rec)
 
-    assert excinfo.value.kind is CallErrorKind.MALFORMED
-    assert excinfo.value.reason_of() == NOT_CANONICAL_WIRE_NAMING
+    assert failure.kind is CallErrorKind.MALFORMED
+    assert failure.reason_of() == NOT_CANONICAL_WIRE_NAMING
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -274,12 +273,9 @@ def test_a_connect_error_envelope_becomes_the_typed_failure(face: Face) -> None:
         },
         status=403,
     )
-    client = face.client(agent_config(), rec)
 
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.discover({"exchange": "exchange.test"}))
+    err = discover_fails(face, rec)
 
-    err = excinfo.value
     assert err.kind is CallErrorKind.REFUSED
     assert err.status == 403
     assert err.reason_of() == "permission_denied"
@@ -290,25 +286,21 @@ def test_a_connect_error_envelope_becomes_the_typed_failure(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_peer_that_never_reached_a_verdict_is_unreachable(face: Face) -> None:
     rec = Recorder({"code": "unavailable", "message": "draining"}, status=503)
-    client = face.client(agent_config(), rec)
 
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.discover({"exchange": "exchange.test"}))
-    assert excinfo.value.kind is CallErrorKind.UNREACHABLE
+    failure = discover_fails(face, rec)
+    assert failure.kind is CallErrorKind.UNREACHABLE
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_redirect_is_reported_rather_than_followed(face: Face) -> None:
     rec = Recorder({"code": "unknown"}, status=302)
-    client = face.client(agent_config(), rec)
 
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.discover({"exchange": "exchange.test"}))
+    failure = discover_fails(face, rec)
     # Unreachable, not refused: this client did not follow the hop, so the call never
     # reached a server that could decline it — and a redirect body carries nothing to read
     # as a verdict, even when it happens to look like a Connect envelope.
-    assert excinfo.value.kind is CallErrorKind.UNREACHABLE
-    assert excinfo.value.status == 302
+    assert failure.kind is CallErrorKind.UNREACHABLE
+    assert failure.status == 302
     # One request: the hop was not taken.
     assert len(rec.seen) == 1
 
@@ -589,7 +581,9 @@ def test_an_unaccepted_manifest_version_is_not_sent(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_broker_refuses_locally_with_no_requester(face: Face) -> None:
-    broker = face.broker(agent_config(requester=None, base_url="https://broker.test"), Recorder({}))
+    broker = face.build(
+        "BrokerClient", agent_config(requester=None, base_url="https://broker.test"), Recorder({})
+    )
     with pytest.raises(CallError) as excinfo:
         face.run(broker.resolve({}))
     assert excinfo.value.kind is CallErrorKind.MALFORMED
@@ -598,7 +592,7 @@ def test_the_broker_refuses_locally_with_no_requester(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_whole_call_absence_reason_is_an_answer_not_a_failure(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "absence_reason": "OFFER_ABSENCE_REASON_NOT_IN_CATALOG"})
-    broker = face.broker(agent_config(base_url="https://broker.test"), rec)
+    broker = face.build("BrokerClient", agent_config(base_url="https://broker.test"), rec)
 
     result = face.run(broker.resolve({"uris": ["https://site.test/a"]}))
 
@@ -612,13 +606,10 @@ def test_a_whole_call_absence_reason_is_an_answer_not_a_failure(face: Face) -> N
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_request_the_server_could_only_reject_is_refused_before_it_is_sent(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
-    client = face.client(agent_config(), rec)
 
     # ResourceQuery.exchange is required: the contract makes every addressed request name
     # its recipient, so a query without one has exactly one possible answer.
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.discover({}))
-    assert excinfo.value.kind is CallErrorKind.MALFORMED
+    assert discover_fails(face, rec, query={}).kind is CallErrorKind.MALFORMED
     assert rec.seen == []
 
 

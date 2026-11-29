@@ -15,6 +15,7 @@ from harness.client import (
     EXCHANGE_URL,
     FACE_IDS,
     FACES,
+    TERMS_DIGEST,
     Face,
     FixedEndpoint,
     FixedRequirements,
@@ -36,7 +37,6 @@ from fora_sdk.resolvers import (
 )
 from fora_sdk.wire import WellKnownManifestVersion
 
-_DIGEST = "sha256:" + "ab" * 32
 _SCHEMA = (
     b'{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}'
 )
@@ -90,10 +90,10 @@ def test_register_addresses_the_rpc_and_stamps_ver(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_echoes_the_freshly_fetched_digest(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
-    reqs = FixedRequirements(RegistrationRequirements(terms_digest=_DIGEST))
+    reqs = FixedRequirements(RegistrationRequirements(terms_digest=TERMS_DIGEST))
     request: dict[str, Any] = {"exchange": "exchange.test"}
     face.run(face.client(account_config(reqs), rec).register(request))
-    assert rec.body()["terms_digest"] == _DIGEST
+    assert rec.body()["terms_digest"] == TERMS_DIGEST
     assert reqs.calls == 1
     # The caller's message crossed a boundary as an argument, not as a buffer to fill.
     assert "terms_digest" not in request
@@ -369,8 +369,8 @@ def _manifest(**extra: Any) -> str:
 
 
 def test_reader_fetches_afresh_on_every_read() -> None:
-    reader, hits = _manifest_reader(_manifest(terms_digest=_DIGEST))
-    assert reader.resolve_registration_requirements("exchange.test").terms_digest == _DIGEST
+    reader, hits = _manifest_reader(_manifest(terms_digest=TERMS_DIGEST))
+    assert reader.resolve_registration_requirements("exchange.test").terms_digest == TERMS_DIGEST
     reader.resolve_registration_requirements("exchange.test")
     assert hits[0] == 2
 

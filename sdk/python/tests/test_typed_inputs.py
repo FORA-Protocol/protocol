@@ -23,11 +23,10 @@ from typing import Any
 
 import pytest
 from harness.client import (
-    ASYNC_CLASSES,
+    CLIENT_CLASSES,
     FACE_IDS,
     FACES,
     NO_MESSAGE_VERBS,
-    SYNC_CLASSES,
     VERB_CASES,
     Face,
     Recorder,
@@ -48,12 +47,7 @@ _CASE_IDS = [f"{c.verb}-{i}" for i, c in enumerate(VERB_CASES)]
 
 
 def _send_into(face: Face, case: VerbCase, message: Any, rec: Recorder) -> None:
-    config = account_config()
-    if face.name == "async":
-        client: Any = ASYNC_CLASSES[case.face_class](config, http=rec.async_())
-    else:
-        client = SYNC_CLASSES[case.face_class](config, http=rec.sync())
-    face.run(getattr(client, case.verb)(message))
+    face.run(getattr(face.build(case.face_class, account_config(), rec), case.verb)(message))
 
 
 def _send(face: Face, case: VerbCase, message: Any) -> Recorder:
@@ -135,14 +129,14 @@ def test_a_model_is_refused_exactly_where_its_dict_is_and_nothing_is_sent(
     assert refusals[0][0] is kind
 
 
-@pytest.mark.parametrize("faces", [ASYNC_CLASSES, SYNC_CLASSES], ids=["async", "sync"])
-def test_every_verb_that_takes_a_request_message_is_covered(faces: dict[str, Any]) -> None:
+@pytest.mark.parametrize("side", [0, 1], ids=["async", "sync"])
+def test_every_verb_that_takes_a_request_message_is_covered(side: int) -> None:
     """A verb added to a client face without a case in VERB_CASES would accept a model
     untested. Every public verb has a case there or is named in NO_MESSAGE_VERBS."""
     public = {
         name
-        for cls in faces.values()
-        for name, member in vars(cls).items()
+        for face_class in {case.face_class for case in VERB_CASES}
+        for name, member in vars(CLIENT_CLASSES[face_class][side]).items()
         if not name.startswith("_") and inspect.isfunction(member)
     }
     covered = {case.verb for case in VERB_CASES}

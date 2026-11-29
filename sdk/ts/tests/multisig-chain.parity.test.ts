@@ -31,6 +31,7 @@ import {
 } from "../core/verify-multisig-request.ts";
 import { readHeader } from "../core/verify-request.ts";
 import { WebBotAuthError } from "../core/wba.ts";
+import { rejection } from "./harness/client.ts";
 import { namedCases } from "./harness/corpus.ts";
 import { b64urlToBytes, hexToBytes, importSigningKey } from "./harness/keys.ts";
 import {
@@ -219,7 +220,7 @@ describe("sdk/ts multi-signature append+verify mirrors the Go oracle", () => {
 				signature: v.signature.split(", sig2=")[0] as string,
 				signatureAgent: '"https://agent.example"',
 			};
-			const err = await appendSignature(await importSigningKey(h.seed_hex), prior, opts).catch((e: unknown) => e);
+			const err = await rejection(appendSignature(await importSigningKey(h.seed_hex), prior, opts));
 			expect(err).toBeInstanceOf(WebBotAuthError);
 			expect((err as WebBotAuthError).reason).toBe("signature_agent_form");
 		});

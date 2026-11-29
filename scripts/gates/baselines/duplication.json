@@ -985,12 +985,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment e38033d79bb770c5",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/resolvers-http-wiring.test.ts",
       "rule": "clone",
       "message": "duplicated in sdk/ts/tests/resolvers-ssrf-gate.test.ts, fragment 3411b28974d25da2",

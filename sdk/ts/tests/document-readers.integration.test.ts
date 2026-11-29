@@ -7,12 +7,11 @@
 // three languages by the document-check and license-digest corpora; this suite proves the
 // readers reach those checks over HTTP, and that each failure rejects with its typed error
 // rather than resolving to undefined.
+
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 import { checkStrict, StrictViolation } from "../client/index.ts";
 import {
 	DigestMismatch,
@@ -30,6 +29,7 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
+import { rejection } from "./harness/client.ts";
 import { hexToBytes } from "./harness/keys.ts";
 import { registerSeed, signedDirectoryHeaders } from "./harness/origin.ts";
 import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
@@ -228,13 +228,13 @@ describe("readWBADirectory", () => {
 			signedBy: "all",
 		});
 		await expect(readWBADirectory(`http://${host}/elsewhere`, plain)).resolves.toBeDefined();
-		const err = await readWBADirectory(host, plain).catch((e: unknown) => e);
+		const err = await rejection(readWBADirectory(host, plain));
 		expect(err).toBeInstanceOf(RedirectRefused);
 		expect(err).toBeInstanceOf(DirectoryUnavailable);
 	});
 
 	it("reports a directory that is not published as a missing document", async () => {
-		const err = await readWBADirectory(host, plain).catch((e: unknown) => e);
+		const err = await rejection(readWBADirectory(host, plain));
 		expect(err).toBeInstanceOf(DocumentNotFound);
 		expect(err).toBeInstanceOf(DirectoryUnavailable);
 	});

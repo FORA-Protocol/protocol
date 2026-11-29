@@ -24,12 +24,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.client import (
-    ASYNC_CLASSES,
+    CLIENT_CLASSES,
     FACE_IDS,
     FACES,
     NO_MESSAGE_VERBS,
     REQUESTER,
-    SYNC_CLASSES,
     VERB_CASES,
     Face,
     Recorder,
@@ -53,8 +52,7 @@ from wire.models import (
     SetTenantFeeRateRequest,
 )
 
-import fora_sdk.sync as sync_client
-from fora_sdk.client import AdminClient, CallError, CallErrorKind, ClientConfig, RawBody
+from fora_sdk.client import CallError, CallErrorKind, ClientConfig, RawBody
 from fora_sdk.resolvers import RegistrationRequirements
 
 if TYPE_CHECKING:
@@ -92,9 +90,6 @@ _ANSWERS = {
     "set_tenant_fee_rate": {"ver": "1.0", "rate": _FEE},
     "set_reporting_policy": {"ver": "1.0", "policy": _POLICY},
 }
-
-_ASYNC_FACES = {**ASYNC_CLASSES, "AdminClient": AdminClient}
-_SYNC_FACES = {**SYNC_CLASSES, "AdminClient": sync_client.AdminClient}
 
 _URIS = ["https://site.test/a"]
 #: The configured requester with a misspelled key, and how the refusal names it.
@@ -134,19 +129,13 @@ class _Probe:
         )
 
 
-def _client(face: Face, face_class: str, config: ClientConfig, rec: Recorder) -> Any:
-    if face.name == "async":
-        return _ASYNC_FACES[face_class](config, http=rec.async_())
-    return _SYNC_FACES[face_class](config, http=rec.sync())
-
-
 def _recorder(verb: str) -> Recorder:
     return Recorder(_ANSWERS.get(verb) or verb_answer())
 
 
 def _send(face: Face, case: VerbCase, message: Any, config: ClientConfig) -> Recorder:
     rec = _recorder(case.verb)
-    face.run(getattr(_client(face, case.face_class, config, rec), case.verb)(message))
+    face.run(getattr(face.build(case.face_class, config, rec), case.verb)(message))
     return rec
 
 
@@ -154,7 +143,7 @@ def _refused(face: Face, case: VerbCase, message: Any, config: ClientConfig) -> 
     """The refusal's text, after checking it is MALFORMED and that nothing was sent."""
     rec = _recorder(case.verb)
     with pytest.raises(CallError) as caught:
-        face.run(getattr(_client(face, case.face_class, config, rec), case.verb)(message))
+        face.run(getattr(face.build(case.face_class, config, rec), case.verb)(message))
     assert caught.value.kind is CallErrorKind.MALFORMED
     assert rec.seen == []
     return str(caught.value)
@@ -236,7 +225,7 @@ def _call_naming_the_requester(face: Face, verb: str, config: ClientConfig, rec:
         face.run(face.client(config, rec).discover(query))
     elif verb == "resolve":
         request = DiscoveryRequest.model_construct(query="jazz", uris=_URIS)
-        face.run(face.broker(config, rec).resolve(request))
+        face.run(face.build("BrokerClient", config, rec).resolve(request))
     else:
         offer, public = signed_offer()
         face.run(
@@ -369,15 +358,15 @@ def test_a_keyword_the_model_does_not_declare_is_dropped_before_the_switch_sees_
     assert "description" not in sent.body()
 
 
-@pytest.mark.parametrize("faces", [_ASYNC_FACES, _SYNC_FACES], ids=["async", "sync"])
-def test_every_verb_that_takes_a_request_message_is_covered(faces: dict[str, Any]) -> None:
+@pytest.mark.parametrize("side", [0, 1], ids=["async", "sync"])
+def test_every_verb_that_takes_a_request_message_is_covered(side: int) -> None:
     """A verb added to a client face without a case in VERB_CASES or _ADMIN_CASES would take
     a plain dict under the switch untested. Every public verb has a case there or is named
     in NO_MESSAGE_VERBS."""
     public = {
         name
-        for cls in faces.values()
-        for name, member in vars(cls).items()
+        for classes in CLIENT_CLASSES.values()
+        for name, member in vars(classes[side]).items()
         if not name.startswith("_") and inspect.isfunction(member)
     }
 

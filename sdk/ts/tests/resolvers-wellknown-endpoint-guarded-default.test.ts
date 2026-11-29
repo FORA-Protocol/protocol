@@ -13,7 +13,9 @@
 // so a test can show the refusal came from the fake's answer and not from a name that does
 // not resolve. It also wraps undici's Agent to count the dispatchers built. Both are
 // libraries the SDK depends on, not the SDK.
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { rejection } from "./harness/client.ts";
 
 const { dnsAnswers, dnsAsked, agents } = vi.hoisted(() => ({
 	dnsAnswers: new Map<string, string>(),
@@ -58,10 +60,7 @@ beforeEach(() => {
  * (a failed read, the only retryable exit) caused by the guarded transport's
  * SsrfBlockedError, so a refusal for any other reason does not pass. */
 async function expectGuardRefusal(resolve: Promise<unknown>): Promise<SsrfBlockedError> {
-	const err = await resolve.then(
-		() => undefined,
-		(e: unknown) => e,
-	);
+	const err = await rejection(resolve);
 	expect(err).toBeInstanceOf(DirectoryUnavailable);
 	const cause = (err as { cause?: unknown }).cause;
 	expect(cause).toBeInstanceOf(SsrfBlockedError);

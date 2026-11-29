@@ -22,8 +22,7 @@ from harness.client import FACE_IDS, FACES, Face, agent_config
 from harness.signed_peer import SignedPeer
 from wire.models import SetTenantFeeRateRequest, TenantFeeRate
 
-import fora_sdk.sync as sync_client
-from fora_sdk.client import AdminClient, CallError, CallErrorKind, ClientConfig
+from fora_sdk.client import CallError, CallErrorKind
 
 _ADMIN_PROTO = (
     Path(__file__).resolve().parents[3] / "proto" / "fora" / "admin" / "v1" / "admin.proto"
@@ -77,12 +76,6 @@ def _admin_rpcs() -> list[str]:
     return re.findall(r"^\s*rpc (\w+)\(", service, flags=re.MULTILINE)
 
 
-def _client(face: Face, config: ClientConfig, peer: SignedPeer) -> Any:
-    if face.name == "async":
-        return AdminClient(config, http=peer.async_())
-    return sync_client.AdminClient(config, http=peer.sync())
-
-
 def test_every_admin_rpc_has_a_call_here() -> None:
     rpcs = _admin_rpcs()
     assert rpcs, "no rpc read from admin.proto; the enumeration is broken"
@@ -96,7 +89,7 @@ def test_every_admin_rpc_has_a_call_here() -> None:
 def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, rpc: str) -> None:
     method, request, answer, path = _CALLS[rpc]
     peer = SignedPeer.answering(answer)
-    client = _client(face, agent_config(base_url="https://admin.test"), peer)
+    client = face.build("AdminClient", agent_config(base_url="https://admin.test"), peer)
 
     result = face.run(getattr(client, method)(request))
 
@@ -111,7 +104,7 @@ def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, rpc: s
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_generated_model_is_accepted(face: Face) -> None:
     peer = SignedPeer.answering({"ver": "1.0", "rate": _FEE})
-    client = _client(face, agent_config(base_url="https://admin.test"), peer)
+    client = face.build("AdminClient", agent_config(base_url="https://admin.test"), peer)
     model = SetTenantFeeRateRequest(rate=TenantFeeRate(**_FEE))
 
     face.run(client.set_tenant_fee_rate(model))
@@ -126,7 +119,7 @@ def test_a_domain_request_with_no_bare_recipient_is_not_sent(
     face: Face, method: str, exchange: str | None
 ) -> None:
     peer = SignedPeer.answering({})
-    client = _client(face, agent_config(base_url="https://admin.test"), peer)
+    client = face.build("AdminClient", agent_config(base_url="https://admin.test"), peer)
     request: dict[str, Any] = {"domain": "publisher.example", "token": "tok-1"}
     if exchange is not None:
         request["exchange"] = exchange
@@ -141,7 +134,7 @@ def test_a_domain_request_with_no_bare_recipient_is_not_sent(
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_request_the_service_could_only_refuse_is_not_sent(face: Face) -> None:
     peer = SignedPeer.answering({})
-    client = _client(face, agent_config(base_url="https://admin.test"), peer)
+    client = face.build("AdminClient", agent_config(base_url="https://admin.test"), peer)
 
     with pytest.raises(CallError) as caught:
         face.run(client.set_reporting_policy({"policy": {"required_fields": ["a", "a"]}}))
@@ -158,13 +151,8 @@ def test_an_unsigned_admin_call_goes_out_unsigned(face: Face) -> None:
         seen.append(request)
         return httpx.Response(200, json={"ver": "1.0", "rate": _FEE})
 
-    transport = httpx.MockTransport(respond)
     config = agent_config(base_url="https://admin.test", signer=None)
-    client = (
-        AdminClient(config, http=httpx.AsyncClient(transport=transport))
-        if face.name == "async"
-        else sync_client.AdminClient(config, http=httpx.Client(transport=transport))
-    )
+    client = face.build("AdminClient", config, httpx.MockTransport(respond))
 
     face.run(client.set_tenant_fee_rate({"rate": _FEE}))
 

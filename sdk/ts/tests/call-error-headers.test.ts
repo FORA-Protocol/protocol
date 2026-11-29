@@ -19,7 +19,7 @@ import { acceptSignature } from "../core/wba.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
-import { agentSigner, callError, discoverAt } from "./harness/client.ts";
+import { agentSigner, callError, discoverAt, thrownCallError } from "./harness/client.ts";
 import { listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
@@ -28,16 +28,6 @@ isolateSsrfEnv();
 const UNAUTHENTICATED = JSON.stringify({ code: "unauthenticated", message: "the request is not signed" });
 // A value no message carries by accident, so its absence from `message` is evidence.
 const PROBE = "probe-6c1f0e";
-
-function caught(run: () => unknown): ForaCallError {
-	try {
-		run();
-	} catch (err) {
-		expect(err).toBeInstanceOf(ForaCallError);
-		return err as ForaCallError;
-	}
-	throw new Error("expected a ForaCallError");
-}
 
 function expectNotRendered(err: ForaCallError): void {
 	for (const [name, value] of err.headers) {
@@ -105,7 +95,7 @@ describe("answerHeaders", () => {
 
 describe("every site that builds a failure from an RPC answer", () => {
 	it("an envelope refusal names what the verifier requires", () => {
-		const err = caught(() =>
+		const err = thrownCallError(() =>
 			decodeResponse("discover", answer(401, UNAUTHENTICATED, { [AcceptSignatureHeader]: acceptSignature(false) })),
 		);
 		expect(err.kind).toBe("refused");
@@ -115,14 +105,14 @@ describe("every site that builds a failure from an RPC answer", () => {
 	});
 
 	it("a draining gateway says when to come back", () => {
-		const err = caught(() => decodeResponse("discover", answer(503, "draining", { "retry-after": "86400" })));
+		const err = thrownCallError(() => decodeResponse("discover", answer(503, "draining", { "retry-after": "86400" })));
 		expect(err.kind).toBe("unreachable");
 		expect(err.headers.get("Retry-After")).toBe("86400");
 	});
 
 	it("a strictly refused envelope keeps its fields", () => {
 		const envelope = JSON.stringify({ code: "unauthenticated", message: "not signed", bogus: true });
-		const err = caught(() =>
+		const err = thrownCallError(() =>
 			decodeResponse("discover", answer(401, envelope, { [AcceptSignatureHeader]: acceptSignature(false) }), true),
 		);
 		expect(err.kind).toBe("malformed");
@@ -132,7 +122,7 @@ describe("every site that builds a failure from an RPC answer", () => {
 	});
 
 	it("a refusal nested too deep keeps its fields", () => {
-		const err = caught(() =>
+		const err = thrownCallError(() =>
 			decodeResponse("discover", answer(400, "[".repeat(40) + "]".repeat(40), { "x-probe": PROBE })),
 		);
 		expect(err.kind).toBe("malformed");
@@ -141,7 +131,7 @@ describe("every site that builds a failure from an RPC answer", () => {
 	});
 
 	it("a refused redirect carries no fields", () => {
-		const err = caught(() =>
+		const err = thrownCallError(() =>
 			decodeResponse(
 				"discover",
 				answer(302, "", { location: `https://elsewhere.test/next?token=${PROBE}`, "x-probe": PROBE }),
@@ -153,13 +143,13 @@ describe("every site that builds a failure from an RPC answer", () => {
 	});
 
 	it("a 2xx that is not JSON carries no fields", () => {
-		const err = caught(() => decodeResponse("discover", answer(200, "<html></html>", { "x-probe": PROBE })));
+		const err = thrownCallError(() => decodeResponse("discover", answer(200, "<html></html>", { "x-probe": PROBE })));
 		expect(err.kind).toBe("malformed");
 		expect([...err.headers]).toEqual([]);
 	});
 
 	it("a send that returns no fields yields a refusal carrying none", () => {
-		const err = caught(() => decodeResponse("discover", { status: 401, body: UNAUTHENTICATED }));
+		const err = thrownCallError(() => decodeResponse("discover", { status: 401, body: UNAUTHENTICATED }));
 		expect(err.status).toBe(401);
 		expect([...err.headers]).toEqual([]);
 	});

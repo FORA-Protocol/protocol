@@ -13,15 +13,13 @@
 //
 // RED CONTRACT: ../resolvers/index.ts does not exist yet — the file is RED on the
 // missing faces, not on a fixture error.
+
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-
 import { afterEach, describe, expect, it } from "vitest";
-
 import { appendSignature, signRequest } from "../core/sign-request.ts";
 import { verifyMultisigRequestServer } from "../core/verify-multisig-request.ts";
 import type { FetchLike } from "../resolvers/http.ts";
-
 // RED: the WBA face and its typed sentinels do not exist yet.
 import {
 	createWBAKeyResolver,
@@ -35,6 +33,7 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
+import { rejection } from "./harness/client.ts";
 import {
 	ANCHOR_MS,
 	HOUR_MS,
@@ -322,7 +321,7 @@ describe("createWBAKeyResolver.resolve", () => {
 
 		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
 		// Directory outage is a thrown halt, never an undefined fall-through.
-		const outage = await r.resolve("any-thumbprint", origin.url).catch((e: unknown) => e);
+		const outage = await rejection(r.resolve("any-thumbprint", origin.url));
 		expect(outage).toBeInstanceOf(DirectoryUnavailable);
 		expect(outage).not.toBeInstanceOf(DocumentNotFound);
 	});
@@ -332,7 +331,7 @@ describe("createWBAKeyResolver.resolve", () => {
 		origin.setWBAStatus(404);
 
 		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
-		const missing = await r.resolve("any-thumbprint", origin.url).catch((e: unknown) => e);
+		const missing = await rejection(r.resolve("any-thumbprint", origin.url));
 		expect(missing).toBeInstanceOf(DocumentNotFound);
 		expect(missing).toBeInstanceOf(DirectoryUnavailable);
 	});

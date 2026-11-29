@@ -14,6 +14,7 @@ import directoryVectors from "../../go/helpers/testdata/directory-response-vecto
 import { DirectoryResponseError, signDirectoryResponse, verifyDirectoryResponse } from "../core/directory-response.ts";
 import { ed25519Verify } from "../core/verify-request.ts";
 import { utf8Bytes } from "../src/base64url.ts";
+import { rejection } from "./harness/client.ts";
 import { b64urlToBytes, ed25519Identity } from "./harness/keys.ts";
 
 type DirectoryVector = {
@@ -91,7 +92,7 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 				},
 			);
 			if (v.expected_error !== "") {
-				const err = await run.catch((e: unknown) => e);
+				const err = await rejection(run);
 				expect(err).toBeInstanceOf(DirectoryResponseError);
 				expect((err as DirectoryResponseError).reason).toBe(v.expected_error);
 				return;
