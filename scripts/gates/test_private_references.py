@@ -294,6 +294,8 @@ class PrivateReferencesTest(ScannerTestCase):
             f"github:{SLUG}#main",
             f"github:{SLUG}#v1.1.0",
             f"pip install git+{SLUG_URL}.git@main",
+            # A suffix other than .git is not read past, so its ref is never read.
+            f"see {SLUG_URL}.x@v1.1.0",
         ]
         pinned = [
             f"see [the runbook]({SLUG_URL}/blob/v1.1.0/RUNBOOK.md#3-troubleshooting)",
