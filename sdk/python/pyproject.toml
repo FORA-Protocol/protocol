@@ -39,6 +39,13 @@ extend = "../../ruff.toml"
 # function in the same module is held to the limits.
 "fora_sdk/resolvers/wba.py" = ["S311"]
 
+# pytest: a test marked `peer` needs a live TLS peer on the network scripts/peer-suites.sh
+# builds, so a plain run deselects it rather than running or skipping it, and peer-suites.sh
+# selects the marker with `-m peer` (a later -m replaces this one).
+[tool.pytest.ini_options]
+markers = ["peer: needs the peer network; run scripts/peer-suites.sh python"]
+addopts = "-m 'not peer'"
+
 # mypy: the repository's mypy.ini (../../mypy.ini) holds fora_sdk, its tests, the
 # hand-written code of gen/python and the scripts to --strict; the types gate runs it.
 
