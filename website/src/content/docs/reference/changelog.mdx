@@ -8,6 +8,13 @@ and protocol history, see [`proto/CHANGELOG.md`](https://github.com/FORA-Protoco
 
 ## Unreleased
 
+**The Go purchase verbs refuse the zero `VerifiedOffer` by name (SDK fix; no wire change).**
+`Client.Execute`, `Client.ExecuteBatch` and `BrokerClient.Execute` refuse a `VerifiedOffer`
+that carries no offer, such as `core.VerifiedOffer{}`, as `CallMalformed` with "item N carries
+no offer", where they gave the reason of a symptom (an unsigned offer, an item issued by `""`,
+an item that names no exchange). The `VerifiedOffer` comment no longer says the compile guard
+refuses every value the verify path did not mint.
+
 **A signature lives exactly its window's TTL, at any request rate, and the Go signing
 transport takes a clock (SDK only; no wire change).** The signers keep `expires` at the
 clock's second plus the TTL and add no cap on top. The one-second bump per request that let

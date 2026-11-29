@@ -34,10 +34,10 @@ var ErrOfferExpired = errors.New("fora: offer expires_at is in the past")
 // (genuine exchange signature, not expired) — OR was surfaced under
 // WithVerification(Off) / RejectedOffer.Unsafe(). Its wrapped field is UNEXPORTED
 // and it has no exported constructor, so an application cannot forge one with a
-// composite literal: the only way to obtain a VerifiedOffer is the SDK verify path
-// or the explicit .Unsafe() escape. That is what makes Client.Execute(ctx,
-// VerifiedOffer) a real COMPILE guard rather than a runtime check a caller can
-// forget (ADR-020 §4, fora-sdk-api.md compile-time guard).
+// composite literal that sets the offer: the only way to obtain a VerifiedOffer
+// that carries an offer is the SDK verify path or the explicit .Unsafe() escape.
+// That is what makes Client.Execute(ctx, VerifiedOffer) a COMPILE guard against a
+// forged offer (ADR-020 §4, fora-sdk-api.md compile-time guard).
 type VerifiedOffer struct {
 	offer *forav1.Offer
 }

@@ -122,14 +122,25 @@ func requireNamedRequester(op string, requester *forav1.Requester) error {
 		helpers.ErrAcceptanceRequesterEmpty, missing))
 }
 
+// requireOffers refuses a VerifiedOffer that carries no offer, such as the zero
+// value. requireOneExchange and requireRoutable run it before they read an offer.
+func requireOffers(op string, offers []core.VerifiedOffer) error {
+	for i, offer := range offers {
+		if offer.Offer() == nil {
+			return malformed(op, fmt.Errorf("item %d carries no offer", i))
+		}
+	}
+	return nil
+}
+
 // requireOneExchange refuses a direct purchase whose offers were issued by more
 // than one Exchange. A direct purchase goes to one Exchange, and that Exchange
 // refuses a request carrying an item addressed to anyone else, so the verdict is
 // already known here. A purchase across Exchanges is what BrokerClient.Execute is
 // for.
 func requireOneExchange(op string, offers []core.VerifiedOffer) error {
-	if len(offers) == 0 {
-		return nil
+	if err := requireOffers(op, offers); err != nil || len(offers) == 0 {
+		return err
 	}
 	first := offers[0].Offer().GetExchange()
 	for i, offer := range offers[1:] {
@@ -147,6 +158,9 @@ func requireOneExchange(op string, offers []core.VerifiedOffer) error {
 // Exchange. A Broker groups the items by each offer's exchange and dials that
 // Exchange, so an offer without one has nowhere to go.
 func requireRoutable(op string, offers []core.VerifiedOffer) error {
+	if err := requireOffers(op, offers); err != nil {
+		return err
+	}
 	for i, offer := range offers {
 		if offer.Offer().GetExchange() == "" {
 			return malformed(op, fmt.Errorf(
