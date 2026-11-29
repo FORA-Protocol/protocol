@@ -85,7 +85,7 @@ def parse_api_reports(out: str) -> list[Reported]:
     Every message about a report is a finding: API Extractor's own, such as a
     committed report that is missing or differs from the code, and a report no entry
     point has. So is every declaration line the report had at the last release and
-    no longer has.
+    no longer has in the same declaration.
     """
     findings = []
     for line in filter(str.strip, out.splitlines()):
@@ -95,10 +95,12 @@ def parse_api_reports(out: str) -> list[Reported]:
         report = row["report"]
         findings += [Reported(report, m["id"], _message(m)) for m in row["messages"]]
         added = {
-            m["name"]: m["value"] for a in row.get("added", []) if (m := STRING_CONSTANT.match(a))
+            m["name"]: m["value"]
+            for _, a in row.get("added", [])
+            if (m := STRING_CONSTANT.match(a))
         }
-        for gone in row.get("removed", []):
-            findings.append(_removed(report, gone, added))
+        for head, gone in row.get("removed", []):
+            findings.append(_removed(report, head, gone, added))
     return findings
 
 
@@ -112,9 +114,11 @@ def _message(message: dict[str, str]) -> str:
     return message["text"]
 
 
-def _removed(report: str, line: str, added: dict[str, str]) -> Reported:
-    """Return the finding of a declaration line the report no longer has."""
+def _removed(report: str, head: str, line: str, added: dict[str, str]) -> Reported:
+    """Return the finding of a line the report no longer has in the declaration `head`."""
     message = f"`{line.strip()}` is no longer declared"
+    if head != line:
+        message += f" in `{head}`"
     m = STRING_CONSTANT.match(line.strip())
     if m is None or m["name"] not in added:
         return Reported(report, "removed", message)

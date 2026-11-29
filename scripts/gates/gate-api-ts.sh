@@ -5,13 +5,16 @@
 # under sdk/ts/api, and comparing the committed reports with those of the last release
 # (scripts/gates/api_rules.py), against the shrink-only baseline
 # scripts/gates/baselines/api-ts.json. A committed report that is missing, differs
-# from the code or belongs to no entry point is a finding, and so is each declaration
-# line a report had at the last release and no longer has;
-# docs/architecture/adr-004-sdk-api-gates.md states what is allowed. A major release
-# is not compared. `python3 scripts/gates/api_diff.py ts --update` rewrites the
-# reports. scripts/gates/api_diff.py runs tsc and API Extractor; the pinned API
-# Extractor is checked by scripts/gates/node-tools.sh. --base-ref reaches only the
-# baseline's own shrink check: the API is always compared with the release.
+# from the code or belongs to no entry point is a finding, and so is a forgotten
+# export and each line a report had in a declaration at the last release and no
+# longer has there; docs/architecture/adr-004-sdk-api-gates.md states what is
+# allowed. A major release is not compared. `python3 scripts/gates/api_diff.py ts
+# --update` rewrites the reports. scripts/gates/api_diff.py runs tsc and API
+# Extractor; the pinned API Extractor is checked by scripts/gates/node-tools.sh.
+# Until a release carries the reports, the newest commit that changed them on
+# main's first-parent history stands for the release, read from where HEAD left
+# --base-ref, so this gate also passes --base-ref to api_diff.py, and refuses
+# without one.
 #
 # Usage:  scripts/gates/gate-api-ts.sh [--base-ref REF]          check the tree
 #         scripts/gates/gate-api-ts.sh record [--base-ref REF]   shrink the baseline
@@ -22,9 +25,16 @@
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+base=()
+args=("$@")
+for i in "${!args[@]}"; do
+  if [ "${args[$i]}" = --base-ref ]; then
+    base=(--base-ref "${args[$((i + 1))]:-}")
+  fi
+done
 exec scripts/gates/node-tools.sh ratchet "scripts/gates/${0##*/}" api-extractor scripts/gates/baselines/api-ts.json \
   "$@" --tool-file scripts/gates/api-extractor.mjs --tool-file scripts/gates/api_diff.py \
   --tool-file scripts/gates/api_rules.py --tool-file sdk/ts/tsconfig.json \
   --tool-file tsconfig.strict.json --tool-file sdk/ts/package.json#devDependencies.@types/node \
   --tool-file sdk/ts/package-lock.json#packages.node_modules/@types/node \
-  -- python3 scripts/gates/api_diff.py ts
+  -- python3 scripts/gates/api_diff.py ts ${base[@]+"${base[@]}"}

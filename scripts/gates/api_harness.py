@@ -65,7 +65,7 @@ class ApiTestCase(RepoTestCase):
             rel = source.relative_to(TESTDATA_API / side).with_suffix("").as_posix()
             self.repo.write(rel, source.read_text())
 
-    def ratchet(self, fmt: str, sdk: str, env: dict[str, str] | None = None) -> None:
+    def ratchet(self, fmt: str, sdk: str, env: dict[str, str] | None = None, *args: str) -> None:
         """Commit the change, and run the API command of `sdk` through ratchet.py, as its gate does.
 
         The baseline is empty unless the test wrote one.
@@ -75,7 +75,7 @@ class ApiTestCase(RepoTestCase):
             self.repo.write_entries([])
         argv = ["python3", "scripts/gates/ratchet.py", "check", "--format", fmt]
         argv += ["--baseline", str(self.repo.baseline), "--"]
-        argv += ["python3", "scripts/gates/api_diff.py", sdk]
+        argv += ["python3", "scripts/gates/api_diff.py", sdk, *args]
         self.proc = self.repo.run_command(argv, env)
 
     def reported(self) -> list[str]:

@@ -53,8 +53,10 @@ symbols in exactly that way.
    installed, so compatibility is measured from it, not from the base of a pull
    request: against the base, a break made across several merges would pass each
    time. On the run of a release, HEAD carries the tag being released, which is
-   compared with the release before it. `--base-ref` reaches only the ratchet's
-   own check that a baseline did not grow. Without such a tag the gate fails and
+   compared with the release before it. For Go and Python, `--base-ref` reaches
+   only the ratchet's own check that a baseline did not grow; the TypeScript gate
+   also reads it, until a release carries the API reports (decision 3). Without
+   such a tag the gate fails and
    says how to fetch the tags; it never compares against anything else. CI's
    checkouts fetch the whole history with its tags.
 3. Within a major version, an incompatible change that the SDK's tool reports
@@ -81,9 +83,15 @@ symbols in exactly that way.
      object type is an addition and passes, although it breaks a caller that
      implements the interface or omits a new required member. A type API
      Extractor names with a suffix (`Window_2`) carries the suffix in every line
-     that names it, so a change of the suffix reads as removed lines. Until a
-     release carries the reports, the reports as first committed stand for the
-     release.
+     that names it, so a change of the suffix reads as removed lines. Each line is
+     compared within its declaration, the top-level line starting with `export `
+     that opens it, so a member that moves to another declaration fails; a change
+     to that opening line reads as the removal of each of its lines. Until a release
+     carries the reports, the newest commit that changed `sdk/ts/api` on main's
+     first-parent history stands for the release, read from where HEAD's history
+     left `--base-ref`: a branch's own commits, and a history merged into it, cannot
+     choose the reports it is compared with. The gate refuses to run without
+     `--base-ref` until then.
 
    A rename passes when the old name stays, with its old signature, as an alias
    that calls the new one and is marked deprecated in the language's own way (Go: a
@@ -115,11 +123,9 @@ symbols in exactly that way.
    any other. The exception is written once, in `api_rules.kept()`; the Python
    gate needs no entry, because its tool compares no values.
 6. A finding names a package, an object or a report line, not a line number, so
-   its identity does not move with edits elsewhere. The Go and Python baselines are
-   empty. The TypeScript baseline holds the report lines that changed when three
-   copies of an exported type were merged into it, which changed no API: their
-   entries stop occurring once a release carries the reports, and recording the
-   baseline then removes them. Every baseline only shrinks.
+   its identity does not move with edits elsewhere. The three baselines are empty,
+   and every baseline only shrinks, so an incompatible change is never baselined:
+   it waits for a major release.
 7. A declaration that an entry point's API names, and that no entry point exports,
    is in no report: API Extractor leaves such a forgotten export out. Its members
    would therefore not be compared, so the TypeScript gate fails on each one

@@ -24,10 +24,13 @@ release cannot be told or a tool cannot run, the script prints why and exits 3
       entry point's report against the one committed under sdk/ts/api, and reports
       each forgotten export the driver finds outside the generated code. Within a
       major, each line of the committed reports at the last release that the tree's
-      reports no longer have is printed too; until a release carries the reports,
-      the reports as first committed stand for it. One JSON line per report.
+      reports no longer have, in the same declaration, is printed too; until a
+      release carries the reports, the newest commit that changed them on main's
+      first-parent history stands for it, from where HEAD left --base-ref, which only
+      the TypeScript gate passes. One JSON line per report and check, and one per
+      report that lost declaration lines.
 
-Usage:  api_diff.py go|python|ts
+Usage:  api_diff.py go|python|ts [--base-ref REF]
         api_diff.py ts --update    rewrite sdk/ts/api from the tree
 """
 
@@ -44,7 +47,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from api_rules import ReleaseError, last_release, major_release, manifest_version
-from history import git_show, paths_at
+from history import paths_at
 from scope import REPO_ROOT, ToolError, generated_by, run
 
 if TYPE_CHECKING:
@@ -61,7 +64,7 @@ REPORTS = "sdk/ts/api"
 TS_MODULES = "sdk/ts/node_modules"
 
 
-def go(tag: str) -> tuple[str, int]:
+def go(tag: str, _base_ref: str | None) -> tuple[str, int]:
     """Return goapi's rows and its exit code, 1 when it printed one."""
     with tempfile.TemporaryDirectory() as tmp:
         command = str(Path(tmp) / "goapi")
@@ -94,7 +97,7 @@ def generated_packages(paths: list[str]) -> set[str]:
     return {directory for directory, all_generated in generated.items() if all_generated}
 
 
-def python(tag: str) -> tuple[str, int]:
+def python(tag: str, _base_ref: str | None) -> tuple[str, int]:
     """Return griffe's breakages and its exit code; nothing for a major release."""
     if major_release("python", tag):
         return "", 0
@@ -165,36 +168,55 @@ def committed_reports() -> set[str]:
 NOT_DECLARED = re.compile(r"^\s*(?://|import |[})\];,\s]*$)")
 
 
-def declared(report: str | None) -> Counter[str]:
-    """Return each declaration line of a report's ```ts block, with its count."""
-    block = re.search(r"^```ts\n(.*?)^```", report or "", re.MULTILINE | re.DOTALL)
-    lines = block[1].splitlines() if block else []
-    return Counter(line.rstrip() for line in lines if not NOT_DECLARED.match(line))
+def declared(report: str) -> Counter[tuple[str, str]]:
+    """Return each declaration line of a report's ```ts block, keyed by its declaration.
+
+    A top-level declaration starts at the line's start with `export `; each line is
+    paired with the one that starts its declaration, so a member that moves to
+    another declaration reads as removed from the first. A line occurring more than
+    once in a declaration is counted.
+    """
+    block = re.search(r"^```ts\n(.*?)^```", report, re.MULTILINE | re.DOTALL)
+    found: Counter[tuple[str, str]] = Counter()
+    head = ""
+    for line in block[1].splitlines() if block else []:
+        if line.startswith("export "):
+            head = line.rstrip()
+        if not NOT_DECLARED.match(line):
+            found[head, line.rstrip()] += 1
+    return found
 
 
 def refuse(message: str) -> NoReturn:
     raise ToolError(message)
 
 
-def report_base(tag: str) -> str | None:
+def report_base(tag: str, base_ref: str | None) -> str | None:
     """Return the commit whose committed reports stand for the release `tag`, or None.
 
-    That is the tag when it carries reports, and otherwise the commit that first
-    added sdk/ts/api.
+    That is the tag when it carries reports. Until a release does, it is the newest
+    commit that changed sdk/ts/api on main's first-parent history, read from where
+    HEAD's history left `base_ref`, the gate's --base-ref; None when no such commit
+    changed it.
     """
     if any(p.startswith(f"{REPORTS}/") for p in paths_at(tag, refuse)):
         return tag
-    git = ["git", "log", "--diff-filter=A", "--format=%H", "--reverse", "--", REPORTS]
-    added = run(git).stdout.split()
-    return added[0] if added else None
+    if base_ref is None:
+        refuse(
+            f"{tag} carries no API reports, so the reports are compared with main's: pass "
+            "--base-ref with the branch this change goes into"
+        )
+    main = run(["git", "merge-base", base_ref, "HEAD"]).stdout.strip()
+    git = ["git", "log", "--first-parent", "-1", "--format=%H", main, "--", REPORTS]
+    return run(git).stdout.strip() or None
 
 
 def removed(base: str, reports: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """Return, for each report at `base`, the declaration lines the tree's report lacks."""
     rows = []
     for path in sorted(p for p in paths_at(base, refuse) if p.startswith(f"{REPORTS}/")):
-        old = declared(git_show(base, path))
-        new = declared(reports[path]["text"] if path in reports else None)
+        old = declared(run(["git", "show", f"{base}:{path}"]).stdout)
+        new = declared(reports[path]["text"] if path in reports else "")
         if old - new:
             gone, added = sorted((old - new).elements()), sorted((new - old).elements())
             rows.append({"report": path, "messages": [], "removed": gone, "added": added})
@@ -214,7 +236,7 @@ def forgotten(row: dict[str, Any]) -> list[dict[str, str]]:
     ]
 
 
-def ts(tag: str) -> tuple[str, int]:
+def ts(tag: str, base_ref: str | None) -> tuple[str, int]:
     with tempfile.TemporaryDirectory() as tmp:
         reports = {f"{REPORTS}/{row['report']}": row for row in extracted("check", Path(tmp))}
     rows = [
@@ -225,7 +247,7 @@ def ts(tag: str) -> tuple[str, int]:
     rows += [
         {"report": p, "messages": [orphaned]} for p in sorted(committed_reports() - reports.keys())
     ]
-    base = None if major_release("ts", tag) else report_base(tag)
+    base = None if major_release("ts", tag) else report_base(tag, base_ref)
     if base is not None:
         rows += removed(base, reports)
     return "".join(json.dumps(r) + "\n" for r in rows), 0
@@ -244,17 +266,22 @@ def update() -> None:
 SDKS = {"go": go, "python": python, "ts": ts}
 
 
+USAGE = "usage: api_diff.py go|python|ts [--base-ref REF], or api_diff.py ts --update\n"
+
+
 def main(argv: list[str]) -> int:
     try:
         if argv == ["ts", "--update"]:
             update()
             return 0
-        if len(argv) != 1 or argv[0] not in SDKS:
-            sys.stderr.write(f"usage: api_diff.py {'|'.join(SDKS)}, or api_diff.py ts --update\n")
+        sdk, *rest = argv or [""]
+        base_ref = rest[1] if rest[:1] == ["--base-ref"] and rest[1:] and not rest[2:] else None
+        if sdk not in SDKS or (rest and base_ref is None):
+            sys.stderr.write(USAGE)
             return 2
         tag = last_release()
-        sys.stderr.write(f"api_diff: comparing the {argv[0]} SDK's public API against {tag}\n")
-        out, code = SDKS[argv[0]](tag)
+        sys.stderr.write(f"api_diff: comparing the {sdk} SDK's public API against {tag}\n")
+        out, code = SDKS[sdk](tag, base_ref)
     except (ReleaseError, ToolError) as exc:
         sys.stderr.write(f"api_diff: {exc}\n")
         return REFUSED

@@ -212,6 +212,12 @@ class PythonGateTest(LinkedToolsTestCase):
 
 HASHURL = "sdk/ts/api/hashurl.api.md: [removed]"
 WIRE = 'export const ProtocolVersion = "{v}";\n'
+LATER_TS = "\n/** Added by the second release. */\nexport const Later = 1;\n"
+# Two interfaces of one entry point, which a member moves between.
+MOVED = (
+    "\n/** The first. */\nexport interface First {{\n\tname: string;\n{a}}}\n"
+    "\n/** The second. */\nexport interface Second {{\n\tname: string;\n{b}}}\n"
+)
 # A type ./hashurl exports, and four that ./wire's API names and no entry point
 # exports: Middle and the value `limits` directly, Inner and Base through Middle.
 SHARED = "\n/** Exported by ./hashurl. */\nexport interface Shared {\n\tn: number;\n}\n"
@@ -273,17 +279,77 @@ class TsGateTest(TsTestCase):
             "sdk/ts/api/gone.api.md: [orphaned-report] no entry point has this report"
         )
 
-    def test_before_a_release_carries_reports_the_first_committed_reports_stand_for_it(
-        self,
-    ) -> None:
+    def test_before_a_release_carries_reports_main_s_newest_reports_stand_for_it(self) -> None:
         self.repo.git("rm", "-q", "-r", "-f", "sdk/ts/api")
         self.tag()
         self.update()
-        self.repo.commit("the reports")
+        self.repo.commit("the reports, on main")
+        self.repo.git("checkout", "-q", "-b", "topic")
         self.plant("new", "ts")
         self.update()
         self.ratchet("api-extractor", "ts")
+        self.assert_fails(self.proc, "v1.2.1 carries no API reports")
+        self.ratchet("api-extractor", "ts", None, "--base-ref", "main")
         self.assert_reported(*PLANTED_TS)
+
+    def test_a_merged_side_history_does_not_choose_the_reports_compared_with(self) -> None:
+        self.repo.git("rm", "-q", "-r", "-f", "sdk/ts/api")
+        self.tag()
+        self.repo.git("checkout", "-q", "-b", "side")
+        self.plant("new", "ts")
+        self.update()
+        self.repo.commit("a side history whose reports lack what main's have")
+        self.repo.git("checkout", "-q", "main")
+        self.repo.git("checkout", "-q", "side", "--", "sdk/ts/src")
+        self.repo.git("checkout", "-q", "v1.2.1", "--", "sdk/ts/src")
+        self.update()
+        self.repo.commit("the reports, on main")
+        self.repo.git("checkout", "-q", "-b", "topic")
+        self.repo.git("merge", "-q", "-X", "theirs", "--no-edit", "side")
+        self.ratchet("api-extractor", "ts", None, "--base-ref", "main")
+        self.assert_reported(*PLANTED_TS)
+
+    def test_the_newest_release_carrying_reports_is_compared(self) -> None:
+        self.tag("v1.2.1")
+        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2") + LATER_TS)
+        self.update()
+        self.tag("v1.3.0")
+        self.repo.git("tag", "docs-1")
+        self.repo.write("sdk/ts/src/wire.ts", WIRE.format(v="1.2"))
+        self.update()
+        self.ratchet("api-extractor", "ts")
+        self.assert_reported(
+            "sdk/ts/api/wire.api.md: [removed] `export const Later = 1;` is no longer declared"
+        )
+        self.assertIn("against v1.3.0", self.proc.stderr)
+
+    def test_a_release_report_git_cannot_read_is_refused(self) -> None:
+        self.tag()
+        self.plant("new", "ts")
+        self.update()
+        self.repo.commit("the change")
+        blob = self.repo.git("rev-parse", "v1.2.1:sdk/ts/api/hashurl.api.md").strip()
+        (self.repo.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        self.ratchet("api-extractor", "ts")
+        self.assert_fails(self.proc, "failed with exit code 3")
+        refused = "api_diff: git show v1.2.1:sdk/ts/api/hashurl.api.md exited 128"
+        self.assertIn(refused, self.proc.stderr)
+
+    def test_a_member_moved_to_another_declaration_fails(self) -> None:
+        self.repo.write(
+            "sdk/ts/src/wire.ts", WIRE.format(v="1.2") + MOVED.format(a="\tkeyid: string;\n", b="")
+        )
+        self.update()
+        self.tag()
+        self.repo.write(
+            "sdk/ts/src/wire.ts", WIRE.format(v="1.2") + MOVED.format(a="", b="\tkeyid: string;\n")
+        )
+        self.update()
+        self.ratchet("api-extractor", "ts")
+        self.assert_reported(
+            "sdk/ts/api/wire.api.md: [removed] `keyid: string;` is no longer declared in "
+            "`export interface First {`"
+        )
 
     def test_a_version_constant_may_take_a_new_value_within_its_major(self) -> None:
         self.tag()
@@ -329,8 +395,8 @@ class TsGateTest(TsTestCase):
 
 
 PLANTED_TS = (
-    f"{HASHURL} `dropped(): number;` is no longer declared",
-    f"{HASHURL} `dropped: number;` is no longer declared",
+    f"{HASHURL} `dropped(): number;` is no longer declared in `export class PlantedClass {{`",
+    f"{HASHURL} `dropped: number;` is no longer declared in `export interface PlantedShape {{`",
     f"{HASHURL} `export function plantedRemoved(): number;` is no longer declared",
     f"{HASHURL} `export function plantedRenamedOld(): number;` is no longer declared",
     f"{HASHURL} `export function plantedSignature(a: number): number;` is no longer declared",
