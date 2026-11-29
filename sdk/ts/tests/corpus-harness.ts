@@ -4,8 +4,7 @@
 // cases(), which names the row by its pointer (<corpus>#<row>, rule 5), and compares
 // the outcome its SDK reports (outcomeOf, rule 3) with the one expectedOutcome()
 // returns for that pointer: the outcome this port's expected-failure file records for
-// the row, or else the row's own (rule 6). A listed row records only an outcome, so
-// the replay checks the row's other result columns only when ownResultApplies().
+// the row, or else the row's own (rule 6).
 //
 // The registry, sdk/parity/corpora.json, names each corpus's file, list and row key, and
 // this port's expected-failure file; this module reads all of them from it. cases()

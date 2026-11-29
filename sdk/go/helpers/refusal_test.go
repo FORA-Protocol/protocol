@@ -16,8 +16,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// signedURLSentinels maps each URLFailure to the sentinel its refusal wraps: what
-// errors.Is matched before the token existed.
+// signedURLSentinels maps each URLFailure to the sentinel its refusal wraps.
 var signedURLSentinels = map[helpers.URLFailure]error{
 	helpers.URLMissingSignature:     helpers.ErrURLMissingSignature,
 	helpers.URLMissingExpiry:        helpers.ErrURLMissingExpiry,

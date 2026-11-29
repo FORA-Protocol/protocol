@@ -5,8 +5,7 @@
 // shared testdata"), the implement step adds a Go golden
 // emitter under sdk/go/helpers that signs with the REAL Go signer and writes:
 //
-//   sdk/go/helpers/testdata/signedurl-vectors.json  (SignURLEd25519 output, and URLs
-//                                                   refused before the signature check)
+//   sdk/go/helpers/testdata/signedurl-vectors.json
 //   sdk/go/helpers/testdata/pop-vectors.json        (Web Bot Auth delivery-proof output)
 //
 // This test asserts sdk/ts verify reaches the recorded outcome for each vector:
@@ -35,9 +34,8 @@ import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from 
 import { importSigningKey, importVerifyKey, importVerifyKeyBytes } from "./wba-fixtures.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
-// Each vector is a URL the Go signer produced, or one no signer produced that the
-// verifier refuses before the signature check; the TS verify (fed the injected
-// resolveKey that returns the vector's public key) must reach the recorded outcome.
+// The TS verify (fed the injected resolveKey that returns the vector's public key) must
+// reach the recorded outcome.
 type SignedUrlVector = (typeof signedUrlVectors)[number];
 
 // ---- PoP vectors -----------------------------------------------------------
@@ -100,7 +98,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 	}
 
 	// The vector's whole verdict: the outcome and the Accept-Signature. A row this port
-	// lists as an expected failure records only its outcome, so nothing else is compared.
+	// lists as an expected failure records only its outcome, so its Accept-Signature is not compared.
 	function expectVerdict(pointer: string, v: PopVector, res: Awaited<ReturnType<typeof verifyAgentBinding>>): void {
 		expect(outcomeOf(res.ok, res.reason)).toBe(expectedOutcome(pointer, v.outcome));
 		if (!ownResultApplies(pointer)) return;

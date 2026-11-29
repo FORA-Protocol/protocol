@@ -62,8 +62,7 @@ describe("sdk/ts signed-URL sign is byte-identical to the Go oracle", () => {
 	});
 
 	// POSITIVE parity: re-sign the vector's SOURCE under its signer seed and assert
-	// the emitted string is byte-identical to the oracle's signed_url. Only genuine
-	// (accepted, non-tampered) vectors carry a reproducible source.
+	// the emitted string is byte-identical to the oracle's signed_url.
 	for (const { pointer, row: v } of accepted) {
 		it(`${pointer}: TS-emitted signed URL equals the Go oracle string`, async () => {
 			const priv = await importSigningKey(v.signer_seed_hex);

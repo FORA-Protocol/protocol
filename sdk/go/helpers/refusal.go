@@ -5,9 +5,8 @@ import "errors"
 // RefusalError reports why VerifyURLEd25519 or VerifyAgentBinding refused, as a
 // reason token; errors.As finds it in the chain of either.
 //
-// Err is the error the operation refused with: a sentinel such as ErrURLExpired, or
-// a *PoPError. Unwrap returns it, so errors.Is still matches the sentinel and
-// errors.As still finds the *PoPError, and Error returns its message unchanged.
+// Err is the error the operation refused with. Unwrap returns it, and Error returns its
+// message unchanged.
 type RefusalError struct {
 	Reason string
 	Err    error

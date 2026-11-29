@@ -90,7 +90,7 @@ type VerifiedAgentBinding struct {
 // rawURL, the URL exactly as the request line carried it, bound to agentID, the
 // signed URL's agent_id. h is the request's headers. Every refusal is a
 // *RefusalError whose Reason is the PoPFailure token, wrapping the *PoPError that
-// names it and carries the Accept-Signature value.
+// names it.
 func VerifyAgentBinding(
 	method, rawURL string,
 	h http.Header,

@@ -1,7 +1,7 @@
 // Package corpusrow declares the rows of signedurl-vectors.json and pop-vectors.json,
 // which the emitters in package helpers and the replays in package helpers_test both
 // read, and names each of the two corpora once: its file and the registry id its row
-// pointers carry. It imports nothing from the SDK, so both packages can import it.
+// pointers carry.
 package corpusrow
 
 import "github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"

@@ -4,9 +4,7 @@ A replay loads its corpus by the corpus file's own path, takes one case per row 
 :func:`cases`, which names the row by its pointer (``<corpus>#<row>``, rule 5), and
 compares the outcome its SDK reports (:func:`outcome_of`, rule 3) with the one
 :func:`expected_outcome` returns for that pointer: the outcome this port's
-expected-failure file records for the row, or else the row's own (rule 6). A listed row
-records only an outcome, so the replay checks the row's other result columns only when
-:func:`own_result_applies`.
+expected-failure file records for the row, or else the row's own (rule 6).
 
 The registry, ``sdk/parity/corpora.json``, names each corpus's file, list and row key, and
 this port's expected-failure file; this module reads all of them from it. :func:`cases`

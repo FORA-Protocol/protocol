@@ -5,17 +5,17 @@
 **Signed-URL and delivery-proof refusals carry their reason token in Go (SDK only; no wire
 change).** `VerifyURLEd25519` and `VerifyAgentBinding` refuse with the new
 `helpers.RefusalError`, which carries the token, and `helpers.ReasonOf` reads it from an
-error chain. A signed-URL refusal wraps its sentinel, so `errors.Is` matches it, and
-`errors.As` still finds a `PoPError`; a comparison such as `err ==
-helpers.ErrURLSignatureInvalid`, or a type assertion to `*helpers.PoPError`, now fails: use
-`errors.Is` and `errors.As`. The signed-URL tokens are the new `helpers.URLFailure`
-constants. Go now refuses an `exp` written with a sign (`+` or `-`) as `bad_exp_encoding`.
-Python now refuses an `exp` of non-ASCII digits as `bad_exp_encoding`, and decodes `sig`
-with its strict base64url decoder. The signed-URL, delivery-proof and HashURL corpora record
-each row's result in the `outcome` column, and their replays compare it. Two rows changed
-what an SDK answers: on `signedurl#exp_not_an_integer` Go and Python answer
-`bad_exp_encoding`, where Python said `missing_exp`, and on `signedurl#sig_not_base64url`
-Python answers `bad_sig_encoding`, where it said `signature_mismatch`.
+error chain. A signed-URL refusal wraps its sentinel, so `errors.Is` matches it; a
+comparison such as `err == helpers.ErrURLSignatureInvalid`, or a type assertion to
+`*helpers.PoPError`, now fails: use `errors.Is` and `errors.As`. The signed-URL tokens are
+the new `helpers.URLFailure` constants. Go now refuses an `exp` written with a sign (`+` or
+`-`) as `bad_exp_encoding`. Python now refuses an `exp` of non-ASCII digits as
+`bad_exp_encoding`, and decodes `sig` with its strict base64url decoder. The signed-URL,
+delivery-proof and HashURL corpora record each row's result in the `outcome` column, and
+their replays compare it. Two rows changed what an SDK answers: on
+`signedurl#exp_not_an_integer` Go and Python answer `bad_exp_encoding`, where Python said
+`missing_exp`, and on `signedurl#sig_not_base64url` Python answers `bad_sig_encoding`, where
+it said `signature_mismatch`.
 
 **A signature lives exactly its window's TTL, at any request rate, and the Go signing
 transport takes a clock (SDK only; no wire change).** The signers keep `expires` at the
