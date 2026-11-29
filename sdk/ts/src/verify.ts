@@ -16,8 +16,8 @@ export interface VerifyResult {
 	kid?: string;
 	/** RFC 7638 thumbprint the URL is bound to (base64url string, the agent_id
 	 * param verbatim) — the same name/representation as Go VerifiedURL.AgentID
-	 * and Python SignedUrlResult.agent_id. Set on a valid or expired result for a
-	 * bound URL; absent on a bearer (unbound) URL and on every other refusal. */
+	 * and Python SignedUrlResult.agent_id. Absent on a bearer (unbound) URL; an
+	 * expired result carries it too. */
 	agentId?: string;
 	reason?: VerifyFailure;
 }
@@ -115,22 +115,16 @@ export async function verifyEd25519SignedUrl<K = CryptoKey>(
 	// Expiry is checked last: the URL is refused at or after its exp.
 	const nowSec = Math.floor((deps.now?.() ?? Date.now()) / 1000);
 	if (nowSec >= Number(exp)) {
-		return buildResult({
-			valid: false,
-			expired: true,
-			kid,
-			reason: "expired",
-			...(agentId !== undefined && { agentId }),
-		});
+		return buildResult({ valid: false, expired: true, kid, agentId, reason: "expired" });
 	}
-	return buildResult({ valid: true, expired: false, kid, ...(agentId !== undefined && { agentId }) });
+	return buildResult({ valid: true, expired: false, kid, agentId });
 }
 
 function buildResult(r: {
 	valid: boolean;
 	expired: boolean;
 	kid: string | undefined;
-	agentId?: string;
+	agentId?: string | undefined;
 	reason?: VerifyFailure;
 }): VerifyResult {
 	const out: VerifyResult = { valid: r.valid, expired: r.expired };
