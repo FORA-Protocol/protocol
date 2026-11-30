@@ -35,8 +35,8 @@ export {
 	mediaTypeEssence,
 } from "./fetch.ts";
 
-/** Bounds one GET of the guarded default transport so a slow origin cannot pin a
- * Resolve call or the poller (Go: defaultWBAHTTPTimeout). A document read also carries
+/** Bounds one GET of the default transports, guarded and plain, so a slow origin cannot
+ * pin a Resolve call or the poller (Go: defaultWBAHTTPTimeout). A document read also carries
  * its own whole-read deadline (fetch.ts), which arrives as the caller's signal. */
 const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
 
@@ -350,8 +350,9 @@ const plainTransport = sharedUnlessRoots((trust) => transport(dialAgent("plain",
  * It runs on an undici Agent rather than the global fetch, which a Node release that
  * supports NODE_USE_ENV_PROXY (or --use-env-proxy) routes through the proxy HTTP_PROXY
  * names when that is set; an Agent takes no proxy from the environment. Like the
- * guarded transport, it bounds the body to MAX_DOC_BYTES and follows at most
- * MAX_REDIRECTS redirects. */
+ * guarded transport, it bounds the body to MAX_DOC_BYTES, follows at most
+ * MAX_REDIRECTS redirects and gives up on a request after DEFAULT_HTTP_TIMEOUT_MS
+ * (10 seconds), inside the whole read's own deadline. */
 export const defaultFetch: FetchLike = plainTransport({})();
 
 /** defaultFetch's transport with `trust`'s roots: defaultFetch itself when `trust` names

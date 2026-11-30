@@ -47,4 +47,7 @@ API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rul
 - `createWellKnownKeyResolver`'s default transport dials an undici `Agent` instead of
   Node's global `fetch`, which a Node release that supports `NODE_USE_ENV_PROXY` routes
   through `HTTP_PROXY` when that is set. It now takes no proxy from the environment, like
-  every other transport the SDK builds.
+  every other transport the SDK builds. Each of its requests now also gives up after ten
+  seconds, the per-request timeout of the guarded transports; before, the 30-second
+  deadline of the whole document read was its only time bound, so a JWKS endpoint that
+  answers in 10 to 30 seconds now fails with `DirectoryUnavailable`.
