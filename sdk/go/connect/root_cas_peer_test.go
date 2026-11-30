@@ -19,11 +19,13 @@ package connect_test
 //   - the default registration-requirements reader: Register;
 //   - the delivery fetch: Fetch.
 //
-// Each leg is driven twice through the client's public verbs. Without WithRootCAs
-// it trusts the system pool, so the TLS handshake fails against the test CA and the
-// peer receives no request. With WithRootCAs holding the test CA it reaches the
-// peer. The peer serves an Exchange manifest naming itself and answers anything
-// else 404; what is asserted is whether the request arrived.
+// Each leg is driven through the client's public verbs by peernet.TrustLegs.
+// Without WithRootCAs it trusts the system pool, so the TLS handshake fails against
+// the test CA and the peer receives no request. With WithRootCAs holding the test CA
+// it reaches the peer. The peer serves an Exchange manifest naming itself and
+// answers anything else 404; what is asserted is whether the request arrived. With
+// WithRootCAs holding no certificate the leg refuses with trust.ErrEmptyPool before
+// any dial.
 
 import (
 	"net/http"

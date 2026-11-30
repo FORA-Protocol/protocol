@@ -20,11 +20,13 @@ package resolvers_test
 //   - SSRFGuard, which takes no pool: a caller gives it roots in its base
 //     transport's TLSClientConfig, which it keeps, so the leg's base carries them.
 //
-// Each leg is driven twice through its face. With no RootCAs it trusts the system
-// pool, so the TLS handshake fails against the test CA and the peer receives no
-// request. With RootCAs holding the test CA it reaches the peer. The peer answers
-// 404, so a face that reached it may still return an error; what is asserted is
-// whether the request arrived.
+// Each leg is driven through its face by peernet.TrustLegs. With no RootCAs it
+// trusts the system pool, so the TLS handshake fails against the test CA and the
+// peer receives no request. With RootCAs holding the test CA it reaches the peer.
+// The peer answers 404, so a face that reached it may still return an error; what is
+// asserted is whether the request arrived. With RootCAs holding no certificate the
+// face refuses with trust.ErrEmptyPool before any dial; the SSRFGuard leg, whose
+// roots sit in its own base, is not driven that way.
 
 import (
 	"crypto/tls"
@@ -123,7 +125,7 @@ func resolverLegs() []leg {
 		{Name: "NewGuardedClientWithRootCAs", Path: "/guarded", Drive: func(c call) error {
 			return getGuarded(c, resolvers.NewGuardedClientWithRootCAs(c.Roots))
 		}},
-		{Name: "SSRFGuard over a base carrying the roots", Path: "/guarded", Drive: func(c call) error {
+		{Name: "SSRFGuard over a base carrying the roots", Path: "/guarded", RootsInOwnBase: true, Drive: func(c call) error {
 			base := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: c.Roots, MinVersion: tls.VersionTLS12}}
 			return getGuarded(c, &http.Client{Transport: resolvers.SSRFGuard(base)})
 		}},

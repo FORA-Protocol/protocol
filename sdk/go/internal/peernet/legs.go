@@ -3,8 +3,11 @@ package peernet
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"net/http"
 	"sync/atomic"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
 // Leg is one leg the SDK builds, as a private-CA test drives it.
@@ -15,6 +18,10 @@ type Leg[T any] struct {
 	Path string
 	// Drive drives the leg through the SDK's public API.
 	Drive func(c Call[T]) error
+	// RootsInOwnBase marks a leg that carries the roots in a base transport the test
+	// builds itself, not through the SDK's trust parameter. The empty-pool rule covers
+	// the parameter only, so TrustLegs drives such a leg in the first two cases alone.
+	RootsInOwnBase bool
 }
 
 // Call is one call of a leg.
@@ -34,12 +41,15 @@ type Runner[T any] interface {
 	Run(name string, f func(T)) bool
 }
 
-// TrustLegs runs the two private-CA cases of each leg, in a subtest named for it,
-// against a fresh peer serving handler(peer). Without the trust parameter the leg's
-// TLS check refuses the test CA, so no request reaches the peer (Peer.Refused). With
-// the parameter set to the test CA, the peer receives a request for the leg's Path
-// (Peer.Reached), whatever the leg then returns. The proxy variables name a listener of the harness's own
-// (watchProxy) throughout, and neither case may connect to it: no leg the SDK builds
+// TrustLegs runs the private-CA cases of each leg, in a subtest named for it, against
+// a fresh peer serving handler(peer). Without the trust parameter the leg's TLS check
+// refuses the test CA, so no request reaches the peer (Peer.Refused). With the
+// parameter set to the test CA, the peer receives a request for the leg's Path
+// (Peer.Reached), whatever the leg then returns. With the parameter set to a pool
+// that holds no certificate, the leg refuses the request with trust.ErrEmptyPool and
+// the peer receives nothing: an empty pool is never read as the system pool. The
+// proxy variables name a listener of the harness's own (watchProxy) throughout, and
+// neither the first nor the second case may connect to it: no leg the SDK builds
 // takes a proxy from the environment.
 func TrustLegs[T Runner[T]](t T, handler func(*Peer) http.Handler, legs []Leg[T]) {
 	t.Helper()
@@ -54,6 +64,17 @@ func TrustLegs[T Runner[T]](t T, handler func(*Peer) http.Handler, legs []Leg[T]
 			peer.Refused(t, err)
 			err = proxy.unused(t, func() error { return leg.Drive(Call[T]{T: t, Peer: peer, Roots: peer.RootCAs}) })
 			peer.Reached(t, leg.Path, err)
+			if leg.RootsInOwnBase {
+				return
+			}
+			before := len(peer.Paths())
+			err = leg.Drive(Call[T]{T: t, Peer: peer, Roots: x509.NewCertPool()})
+			if !errors.Is(err, trust.ErrEmptyPool) {
+				t.Fatalf("peernet: with an empty pool, err = %v, want %v", err, trust.ErrEmptyPool)
+			}
+			if paths := peer.Paths(); len(paths) != before {
+				t.Fatalf("peernet: with an empty pool the peer received %v, want nothing", paths[before:])
+			}
 		})
 	}
 }
@@ -71,7 +92,9 @@ func NotFound(*Peer) http.Handler { return http.NotFoundHandler() }
 // the peer without it.
 func UntrustingBase[T TB](c Call[T]) *http.Transport {
 	var verified atomic.Bool
-	if c.Roots != nil {
+	// An empty pool is refused before any dial, so only a pool that holds a
+	// certificate reaches the handshake where the callback runs.
+	if c.Roots != nil && !c.Roots.Equal(x509.NewCertPool()) {
 		c.T.Cleanup(func() {
 			if !verified.Load() {
 				c.T.Errorf("peernet: the base transport's VerifyConnection never ran, so the leg dropped " +
