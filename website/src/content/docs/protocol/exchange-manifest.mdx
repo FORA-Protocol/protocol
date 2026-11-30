@@ -15,7 +15,7 @@ The manifest answers: "What can this Exchange do, where are its endpoints, and w
 |---|---|
 | Transport | TLS required (HTTPS) |
 | Authentication | None (public endpoint) |
-| Cache-Control | `max-age=3600, must-revalidate` — keys carry their own `not_before`/`not_after`; use the WBA directory's `revocation_url` channel for emergency revocation. A publisher's file has an upper bound for every cache ([Who may issue](/protocol/authentication/#who-may-issue-and-which-scopes-unlock-a-term)) |
+| Cache-Control | `max-age=3600, must-revalidate` — keys carry their own `not_before`/`not_after`; use the WBA directory's `revocation_url` channel for emergency revocation. A publisher's file has an upper bound for every cache in front of it ([Who may issue](/protocol/authentication/#who-may-issue-and-which-scopes-unlock-a-term)) |
 | Content-Type | `application/json` |
 | Generation | Static JSON from config at startup |
 

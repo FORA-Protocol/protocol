@@ -31,15 +31,14 @@ failed poll leaves the last list in force. A directory that names an invalid `re
 a discovery failure. A verifier keeps every key directory for one hour, refetches it once for an
 unknown key ID (at most once every 5 seconds per host), and stops counting a removed key when
 the copy that held it expires. A publisher serves its `fora.json` with a freshness lifetime of
-at most one hour for every cache in front of it (`max-age` and any `s-maxage` of 3600 or less,
-with `must-revalidate`, or `no-store`; RFC 9111 §4.2.1, §4.2.4, §5.2.2.1, §5.2.2.2, §5.2.2.5, §5.2.2.10). The
-Exchange keeps its copy only while it is fresh, counting the `Age` a cache reports, and never
-longer than one hour, reads an expired copy again before use, and keeps no last good list: a
-failed read refuses the push; at discovery and execution an entitlement whose `iss` is not the
-site's publisher is then a discovery failure for that site, and the publisher's own entitlements
-are unaffected. No read of `/.well-known/fora.json` follows a redirect, which replaces the
-five-redirect allowance. The authentication page gains an "Entitlement key directory" section
-and states these rules under Emergency Revocation and Fetching directories.
+at most one hour for every cache in front of it, and the Exchange keeps its copy only while it
+is fresh and never longer than one hour, reads an expired copy again before use, and keeps no
+last good list: a failed read refuses the push; at discovery and execution an entitlement whose
+`iss` is not the site's publisher is then a discovery failure for that site, and the publisher's
+own entitlements are unaffected. No read of `/.well-known/fora.json` follows a redirect, which
+replaces the five-redirect allowance. The authentication page gains an "Entitlement key
+directory" section and states these rules under Emergency Revocation, Fetching directories and
+Who may issue.
 
 **Profile 1.1: one verified entitlement that covers any one of a term's scopes unlocks it (rule
 change; one new field constraint).** The `LicenseTerm.scopes` comment states the change. In 1.0, `Requester.scopes` had to cover all of a term's scopes. In

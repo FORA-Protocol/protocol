@@ -3973,9 +3973,10 @@ message RequestConstraints {
 //
 // Caching contract:
 //   /.well-known/fora.json MAY be cached by consumers and CDNs for routine
-//   periods (minutes to hours), except a publisher's fora.json, which the
-//   paragraph below bounds for every cache; how long a verifier keeps a key
-//   directory is stated below too. The WBAFile.revocation_url body, by contrast,
+//   periods (minutes to hours), except where the paragraph below bounds a
+//   publisher's fora.json: for every cache in front of it, and for the
+//   Exchange's copy. How long a verifier keeps a key directory is stated below
+//   too. The WBAFile.revocation_url body, by contrast,
 //   SHOULD be served with a short or zero freshness lifetime (e.g.
 //   Cache-Control: max-age=60, or no-store) so the 300s consumer poll is not
 //   defeated by an intermediary cache. Emergency-revocation latency is bounded
@@ -4003,21 +4004,27 @@ message RequestConstraints {
 //   A publisher's fora.json (profile 1.1). The publisher serves it with an
 //   explicit freshness lifetime of at most one hour for every cache in front of
 //   it, a CDN included: Cache-Control max-age of 3600 or less, an s-maxage, if
-//   present, of 3600 or less, and must-revalidate, or no-store. A shared cache
-//   then takes its lifetime from s-maxage or max-age, uses no heuristic
-//   lifetime, and serves no stale copy; no-store keeps it from storing one (RFC
-//   9111 §4.2.1, §4.2.2, §4.2.4, §5.2.2.1, §5.2.2.2, §5.2.2.5, §5.2.2.10). The
-//   Exchange reads catalog_contributors from its copy of the file. It keeps a
-//   copy only while the response is fresh, its
-//   freshness lifetime greater than its current age, which counts the Age a
-//   cache reports (RFC 9111 §4.2, §4.2.3), and never longer than one hour, and
-//   it reads an expired copy again before it uses it. A change to
-//   catalog_contributors therefore takes effect within one hour. No last good
-//   list is kept: a failed read refuses the push, and a 404 erases the cached
-//   list for five minutes. At discovery and execution a failed read leaves the
-//   contributor list unknown, so an entitlement whose `iss` is not the site's
-//   publisher is a discovery failure for that site: the gated terms it would
-//   unlock are hidden, and their items are denied
+//   present, of 3600 or less, and must-revalidate, or no-store. A targeted
+//   cache field such as CDN-Cache-Control, which a cache that implements it
+//   reads in place of Cache-Control, carries the same bounds or is absent (RFC
+//   9213 §2.2). A shared cache then takes its lifetime from those directives,
+//   uses no heuristic lifetime, and serves no stale copy; no-store keeps it
+//   from storing one (RFC 9111 §4.2.1, §4.2.2, §4.2.4, §5.2.2.1, §5.2.2.2,
+//   §5.2.2.5, §5.2.2.10). A cache in front of the file that removes Age or
+//   resets Date (RFC 9213 §2.3) is the publisher's to configure so that no copy
+//   it serves is older than one hour. The Exchange reads catalog_contributors
+//   from its copy of the file. It computes the freshness lifetime as a shared
+//   cache does (s-maxage first), keeps a copy only while the response is fresh,
+//   its freshness lifetime greater than its current age, which counts the Age a
+//   cache reports (RFC 9111 §4.2.1, §4.2, §4.2.3), and never longer than one
+//   hour, and it reads an expired copy again before it uses it. A copy that is
+//   already stale when it arrives serves the request that read it and is not
+//   kept. A change to catalog_contributors therefore takes effect within one
+//   hour. No last good list is kept: a failed read refuses the push, and a 404
+//   erases the cached list for five minutes. At discovery and execution a
+//   failed read leaves the contributor list unknown, so an entitlement whose
+//   `iss` is not the site's publisher is a discovery failure for that site: the
+//   gated terms it would unlock are hidden, and their items are denied
 //   DENIAL_REASON_ENTITLEMENT_UNAVAILABLE. The publisher's own entitlements are
 //   unaffected.
 //
