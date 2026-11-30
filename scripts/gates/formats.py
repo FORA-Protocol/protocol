@@ -8,14 +8,15 @@ something, and which values in its messages measure a size; `measure` turns a
 reported message into the message a finding's identity holds, with its size kept
 apart. ratchet.py runs the tool, checks the run against those, adds the text of
 the line each finding points at, and compares the findings against the gate's
-baseline (baseline.py); it reads FORMATS by the name a gate passes as --format.
+baseline (baseline.py); it reads FORMATS, and the API gates' formats in
+api_formats.py, by the name a gate passes as --format.
 
-Each tool's Format has a test in its own test_ratchet_<tool>.py that reads a real
-sample of that tool's output, recorded by testdata/record.sh; test_ratchet.py
-covers the `lines` format of this repository's own scanners. A parser refuses output it
+Each tool's Format here has a test in its own test_ratchet_<tool>.py that reads a real
+sample of that tool's output, recorded by testdata/record.sh; test_ratchet.py covers the
+`lines` format of this repository's own scanners. test_api_compare*.py run the API
+gates' Formats (api_formats.py) with each SDK's real tool. A parser refuses output it
 cannot read with a ValueError, so a tool that wrote something else fails its gate
-instead of reading as a run with no findings. The module needs only the Python
-standard library.
+instead of reading as a run with no findings. It needs only the Python standard library.
 """
 
 from __future__ import annotations
@@ -41,6 +42,10 @@ class Reported:
     `line` is the 1-based line the finding points at, or None for a finding about
     a whole file. `size` is a size the tool states apart from its message (only
     the `lines` format has one); every other size is measured from the message.
+    `symbol` and `values` are set by an API gate's reader (api_formats.py) for a
+    constant whose value changed: the constant, as the gate prints it, and its value
+    before and after the change, which api_rules.kept() reads. They are None for
+    every other finding.
     """
 
     path: str
@@ -48,6 +53,8 @@ class Reported:
     message: str
     line: int | None = None
     size: int | None = None
+    symbol: str | None = None
+    values: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True, order=True)
@@ -88,8 +95,9 @@ class Format:
     `ran` lists the exit codes of a run that worked; any other code is a failed
     run. `found` lists the codes among them that the tool uses to say it reported
     something, so a run that exits with one and holds no finding failed (a crash
-    that exits 1, for one). `keep` drops the findings another gate reports, or
-    that are not about this repository's code. `sizes` are the measured values
+    that exits 1, for one). `keep` drops the findings another gate reports, those
+    that are not about this repository's code, and, for an API gate, a change its
+    rule allows (api_rules.kept). `sizes` are the measured values
     the tool's messages carry, and `unstable` the values that change with
     unrelated edits and measure nothing the gate can hold; both are replaced by
     `N` in the message. `line_refs` replaces the number in a reference to another
@@ -211,20 +219,25 @@ GOLANGCI_FORMATTERS = frozenset({"gci", "gofmt", "gofumpt", "goimports", "goline
 
 
 def parse_golangci_json(out: str) -> list[Reported]:
-    """Read `golangci-lint run --output.json.path=stdout`."""
-    report = load_json(out, "golangci-lint")
-    issues = report.get("Issues", False) if isinstance(report, dict) else False
-    if issues is not None and not isinstance(issues, list):
-        raise ValueError(f"not a golangci-lint report with an Issues list: {out[:200]!r}")
-    return [
-        Reported(
-            relpath(i["Pos"]["Filename"]),
-            i["FromLinter"],
-            i["Text"],
-            line_number(i["Pos"]["Line"]),
-        )
-        for i in issues or []
-    ]
+    """Read `golangci-lint run --output.json.path=stdout` per Go module: one report per line."""
+    if not (reports := [line for line in out.splitlines() if line.strip()]):
+        raise ValueError("golangci-lint printed no report")
+    found = []
+    for line in reports:
+        report = load_json(line, "golangci-lint")
+        issues = report.get("Issues", False) if isinstance(report, dict) else False
+        if issues is not None and not isinstance(issues, list):
+            raise ValueError(f"not a golangci-lint report with an Issues list: {line[:200]!r}")
+        found += [
+            Reported(
+                relpath(i["Pos"]["Filename"]),
+                i["FromLinter"],
+                i["Text"],
+                line_number(i["Pos"]["Line"]),
+            )
+            for i in issues or []
+        ]
+    return found
 
 
 GOLANGCI_FMT_FILE = re.compile(r"^diff (\S+)\.orig (\S+)$")

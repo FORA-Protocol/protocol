@@ -56,7 +56,7 @@ export {
 	RevocationUnevaluated,
 	UnknownKey,
 } from "./errors.ts";
-export type { FetchInit, FetchLike, FetchResponse } from "./fetch.ts";
+export type { FetchBodyReader, FetchInit, FetchLike, FetchResponse } from "./fetch.ts";
 export {
 	type CachedOfferKeyResolver,
 	type CachedOfferKeyResolverOptions,
