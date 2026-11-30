@@ -59,12 +59,11 @@ type VerifierRow = {
 	resolver_keyid: string;
 	resolver_pubkey_b64url: string;
 	now: number;
-	expected_reason: string;
 	expected_accept_signature?: string;
 	expected_signature_agent?: string;
 	expected_key_directory?: string;
 	expected_identity?: string;
-	expected_refusal?: string;
+	outcome: string;
 	supersedes?: string;
 	extra_headers?: Record<string, string>;
 };
@@ -74,11 +73,21 @@ type SignerRow = {
 	configured: string;
 	signature_agent?: string;
 	expected_key_directory?: string;
-	expected_refusal?: string;
+	outcome: string;
 };
 
-const doc = corpus as { draft: string; refusals: Record<string, string>; vectors: VerifierRow[]; signer: SignerRow[] };
-const accept = new Map((acceptVerifyVectors as { vectors: VerifierRow[] }).vectors.map((v) => [v.name, v]));
+const doc = corpus as { draft: string; vectors: VerifierRow[]; signer: SignerRow[] };
+// The -00 accept rows a supersedes pointer names: only the request columns are compared.
+type AcceptRow = Pick<VerifierRow, "name" | "signature_agent" | "signature_input" | "signature">;
+const accept = new Map((acceptVerifyVectors as { vectors: AcceptRow[] }).vectors.map((v) => [v.name, v]));
+
+// refusalOf is the refusal token of a row's outcome, "refused:<token>"; "" when it is
+// accepted.
+function refusalOf(outcome: string): string {
+	if (outcome === "accepted") return "";
+	expect(outcome.startsWith("refused:"), outcome).toBe(true);
+	return outcome.slice("refused:".length);
+}
 
 // The corpus records the names the SDKs use. A WebBotAuthError reason is the token
 // itself; a signatureDirectory refusal kind is the token without its
@@ -106,7 +115,7 @@ async function replayVerifier(v: VerifierRow, observe: Observe): Promise<void> {
 	if (v.supersedes !== undefined) {
 		// The -00 corpus row carries this exact request with the outcome WG-01 reverses.
 		const [corpusName, name = ""] = v.supersedes.split("#");
-		expect(corpusName).toBe("verify-request-accept-vectors");
+		expect(corpusName).toBe("verify-request-accept");
 		const old = accept.get(name);
 		expect([old?.signature_agent, old?.signature_input, old?.signature]).toEqual([
 			v.signature_agent,
@@ -114,7 +123,7 @@ async function replayVerifier(v: VerifierRow, observe: Observe): Promise<void> {
 			v.signature,
 		]);
 	}
-	const refusal = v.expected_refusal ?? "";
+	const refusal = refusalOf(v.outcome);
 	if (refusal === "") {
 		expect(verdict.valid, verdict.reason).toBe(true);
 		expect(verdict.signatureAgent).toBe(origin);
@@ -127,7 +136,9 @@ async function replayVerifier(v: VerifierRow, observe: Observe): Promise<void> {
 		return;
 	}
 	expect(verdict.valid).toBe(false);
-	expect(verdict.reason).toBe(v.expected_reason);
+	// Every refusal in this corpus is a single-signature one, which the server face
+	// reports under the reason "signature"; the typed token comes from the directory rule.
+	expect(verdict.reason).toBe("signature");
 	expect(verdict.acceptSignature).toBe(v.expected_accept_signature);
 	expect(resolver.calls).toEqual([]);
 	// The typed refusal, through the directory rule the verifier applies.
@@ -158,7 +169,7 @@ async function replaySigner(v: SignerRow, observe: Observe): Promise<void> {
 		{ privKey, keyid: "agent.v1", signatureAgent: v.configured, window: () => SIGNER_WINDOW },
 	);
 	const body = new TextEncoder().encode("{}") as Uint8Array<ArrayBuffer>;
-	const refusal = v.expected_refusal ?? "";
+	const refusal = refusalOf(v.outcome);
 	let thrown: unknown;
 	try {
 		await transport(SIGNER_URL, { method: "POST", headers: {}, body });
@@ -199,10 +210,8 @@ async function replaySigner(v: SignerRow, observe: Observe): Promise<void> {
 }
 
 describe("sdk/ts Signature-Agent reader and signer against the WG-01 Go oracle", () => {
-	it("the corpus pins draft -01 and documents every refusal token it uses", () => {
+	it("the corpus pins draft -01", () => {
 		expect(doc.draft).toBe("draft-ietf-webbotauth-httpsig-protocol-01");
-		const used = [...doc.vectors, ...doc.signer].flatMap((r) => (r.expected_refusal ? [r.expected_refusal] : []));
-		for (const token of used) expect(Object.keys(doc.refusals)).toContain(token);
 	});
 
 	it("every pending entry names a corpus row and a face", () => {

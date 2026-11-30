@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,7 +27,7 @@ type wbaSignerRow struct {
 	Configured           string `json:"configured"`
 	SignatureAgent       string `json:"signature_agent"`
 	ExpectedKeyDirectory string `json:"expected_key_directory"`
-	ExpectedRefusal      string `json:"expected_refusal"`
+	Outcome              string `json:"outcome"`
 }
 
 // wbaSignerRefusals binds each signer refusal token to the Go sentinel a caller
@@ -69,15 +70,16 @@ func replayWBASignerRow(
 	tr := core.NewSigningTransport(signer, cap, core.WithSignatureAgent(r.Configured),
 		core.WithWindow(fixedWindow(created, created+60)))
 	err := roundTrip(tr, bodiedRequest(t, "/fora.v1.ExchangeService/DiscoverResources"))
-	if r.ExpectedRefusal == "" {
+	if r.Outcome == "accepted" {
 		if err != nil {
 			t.Fatalf("RoundTrip: %v", err)
 		}
 		assertSentKeyDirectory(t, cap.req, resolver, created, r)
 		return
 	}
-	if want := wbaSignerRefusals[r.ExpectedRefusal]; want == nil || !errors.Is(err, want) {
-		t.Fatalf("RoundTrip error = %v, want refusal %q", err, r.ExpectedRefusal)
+	token, _ := strings.CutPrefix(r.Outcome, "refused:")
+	if want := wbaSignerRefusals[token]; want == nil || !errors.Is(err, want) {
+		t.Fatalf("RoundTrip error = %v, want %q", err, r.Outcome)
 	}
 	if cap.req != nil {
 		t.Error("a refused request reached the base transport")

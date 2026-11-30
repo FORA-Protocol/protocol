@@ -40,20 +40,18 @@ type wbaCorpusRow struct {
 	ResolverKeyID           string            `json:"resolver_keyid"`
 	ResolverPubkeyB64URL    string            `json:"resolver_pubkey_b64url"`
 	Now                     int64             `json:"now"`
-	ExpectedReason          string            `json:"expected_reason"`
 	ExpectedAcceptSignature string            `json:"expected_accept_signature"`
 	ExpectedSignatureAgent  string            `json:"expected_signature_agent"`
 	ExpectedKeyDirectory    string            `json:"expected_key_directory"`
 	ExpectedIdentity        string            `json:"expected_identity"`
-	ExpectedRefusal         string            `json:"expected_refusal"`
+	Outcome                 string            `json:"outcome"`
 	Supersedes              string            `json:"supersedes"`
 	ExtraHeaders            map[string]string `json:"extra_headers"`
 }
 
 type wbaCorpus struct {
-	Draft    string            `json:"draft"`
-	Refusals map[string]string `json:"refusals"`
-	Vectors  []wbaCorpusRow    `json:"vectors"`
+	Draft   string         `json:"draft"`
+	Vectors []wbaCorpusRow `json:"vectors"`
 }
 
 // wbaRefusalErrors binds each cross-language refusal token to the Go sentinel a
@@ -121,11 +119,6 @@ func TestWBASignatureAgentCorpus_Replay(t *testing.T) {
 	if c.Draft != "draft-ietf-webbotauth-httpsig-protocol-01" {
 		t.Fatalf("draft = %q", c.Draft)
 	}
-	for token := range c.Refusals {
-		if wbaRefusalErrors[token] == nil {
-			t.Errorf("the corpus documents refusal %q, which this replay cannot match", token)
-		}
-	}
 	accept := loadAcceptCorpus(t)
 	for _, r := range c.Vectors {
 		t.Run(r.Name, func(t *testing.T) { replayWBARow(t, r, accept) })
@@ -140,14 +133,20 @@ func replayWBARow(t *testing.T, r wbaCorpusRow, accept map[string]wbaCorpusRow) 
 		t.Errorf("signature_input %q does not declare keyid %q", r.SignatureInput, r.KeyID)
 	}
 	vr, resolvedIn, err := verifyWBARow(t, r)
-	if got := rejectReason(err); got != r.ExpectedReason {
-		t.Errorf("reject reason = %q, want %q", got, r.ExpectedReason)
-	}
-	if r.ExpectedRefusal == "" {
+	if r.Outcome == "accepted" {
 		assertWBAAccepted(t, r, vr, err, resolvedIn)
 		return
 	}
-	assertWBARefusal(t, r, err)
+	token, ok := strings.CutPrefix(r.Outcome, "refused:")
+	if !ok {
+		t.Fatalf("outcome %q is neither accepted nor refused:<token>", r.Outcome)
+	}
+	// Every refusal in this corpus is a single-signature one, which a server
+	// reports under the reject reason "signature".
+	if got := rejectReason(err); got != "signature" {
+		t.Errorf("reject reason = %q, want signature", got)
+	}
+	assertWBARefusal(t, r, token, err)
 	if resolvedIn != "" {
 		t.Errorf("a refused signature still resolved a key in %q", resolvedIn)
 	}
@@ -194,18 +193,18 @@ func assertWBAAccepted(t *testing.T, r wbaCorpusRow, vr *helpers.VerifiedRequest
 
 // assertWBARefusal holds a refusal to the recorded token and Accept-Signature. A
 // "form" row must not match any of the more specific Signature-Agent sentinels.
-func assertWBARefusal(t *testing.T, r wbaCorpusRow, err error) {
+func assertWBARefusal(t *testing.T, r wbaCorpusRow, token string, err error) {
 	t.Helper()
-	want := wbaRefusalErrors[r.ExpectedRefusal]
+	want := wbaRefusalErrors[token]
 	if want == nil {
-		t.Fatalf("unknown refusal token %q", r.ExpectedRefusal)
+		t.Fatalf("unknown refusal token %q", token)
 	}
 	if !errors.Is(err, want) {
 		t.Fatalf("err = %v, want %v", err, want)
 	}
-	for token, other := range wbaRefusalErrors {
-		if token != r.ExpectedRefusal && token != wbaFormToken && errors.Is(err, other) {
-			t.Errorf("err = %v also matches %s", err, token)
+	for name, other := range wbaRefusalErrors {
+		if name != token && name != wbaFormToken && errors.Is(err, other) {
+			t.Errorf("err = %v also matches %s", err, name)
 		}
 	}
 	if accept, _ := helpers.AcceptSignatureFor(err); accept != r.ExpectedAcceptSignature {
@@ -214,8 +213,7 @@ func assertWBARefusal(t *testing.T, r wbaCorpusRow, err error) {
 }
 
 // rejectReason is the reject reason token a server answers err with, "" when the
-// request verified: connectserver's public classification, the oracle the corpus
-// records expected_reason from.
+// request verified: connectserver's public classification.
 func rejectReason(err error) string {
 	if err == nil {
 		return ""
@@ -244,13 +242,13 @@ func loadAcceptCorpus(t *testing.T) map[string]wbaCorpusRow {
 }
 
 // assertSupersedes holds a row that supersedes a WG-00 row to the pointer's form,
-// "verify-request-accept-vectors#<row>", and to carrying that row's exact request.
+// "verify-request-accept#<row>", and to carrying that row's exact request.
 func assertSupersedes(t *testing.T, r wbaCorpusRow, accept map[string]wbaCorpusRow) {
 	t.Helper()
 	if r.Supersedes == "" {
 		return
 	}
-	name, ok := strings.CutPrefix(r.Supersedes, "verify-request-accept-vectors#")
+	name, ok := strings.CutPrefix(r.Supersedes, "verify-request-accept#")
 	old, found := accept[name]
 	if !ok || !found {
 		t.Fatalf("supersedes %q names no row of verify-request-accept-vectors", r.Supersedes)

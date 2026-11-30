@@ -46,7 +46,8 @@ import (
 const wbaSignatureAgentVectorsFile = "wba-signature-agent-vectors.json"
 
 // The refusal tokens the corpus records, one per typed refusal the reader answers
-// with. They are the names the Python and TypeScript SDKs already give these
+// with, as each row's outcome "refused:<token>". sdk/parity/reasons.json states what
+// each means. They are the names the Python and TypeScript SDKs already give these
 // refusals (the Python verify reason, the TypeScript WebBotAuthError reason), so a
 // replay compares the port's own name to the token without a translation table.
 const (
@@ -57,22 +58,6 @@ const (
 	wbaRefusalMissingComponent = "missing_component"
 	wbaRefusalRequired         = "signature_agent_required"
 )
-
-// wbaRefusalSentinels documents each token with the Go sentinel it stands for, in
-// the corpus itself, so a port need not read Go to map them.
-var wbaRefusalSentinels = map[string]string{
-	wbaRefusalIgnored: "ErrSignatureAgentIgnored: the covered member carries parameters, " +
-		"which WG-01 §5.2.1 has a verifier ignore, so the signature names no key directory",
-	wbaRefusalNotKeyDirectory: "ErrSignatureAgentNotKeyDirectory: an https origin followed by " +
-		"another path, a query or a fragment",
-	wbaRefusalNotHTTPSOrigin: "ErrSignatureAgentNotOrigin: the scheme is not https, or the authority " +
-		"is not a lowercase ASCII origin without credentials or a default port",
-	wbaRefusalForm: "ErrSignatureAgentForm: any other form the profile refuses, such as a member " +
-		"that is not a String or is absent",
-	wbaRefusalMissingComponent: "MissingComponentError: the signature does not cover Signature-Agent, " +
-		"or the request carries none",
-	wbaRefusalRequired: "ErrSignatureAgentRequired: a signer configured with no value",
-}
 
 // classifyWBARefusal returns the corpus token for a Signature-Agent refusal, "" for
 // none. The specific sentinels are tested before ErrSignatureAgentForm, which
@@ -99,11 +84,25 @@ func classifyWBARefusal(err error) string {
 	}
 }
 
+// wbaOutcome is a row's outcome in the corpus format: "accepted", or
+// "refused:<token>" for a refusal token.
+func wbaOutcome(token string) string {
+	if token == "" {
+		return "accepted"
+	}
+	return "refused:" + token
+}
+
 // wbaSignatureAgentVector is one verifier case. It has the single-signature verify
 // corpora's shape, so a port replays it with the machinery it already has, plus
-// what WG-01 adds: the key directory URL, the identity and the typed refusal.
+// what WG-01 adds: the key directory URL, the identity and the outcome.
 type wbaSignatureAgentVector struct {
 	verifyRequestNegVector
+	// ExpectedReason hides the embedded column of the same name, and is never set:
+	// this corpus states its decision once, in Outcome, so it writes no
+	// expected_reason. A refusal here is always a single-signature one, which a
+	// server reports under the reject reason "signature".
+	ExpectedReason struct{} `json:"expected_reason,omitzero"`
 	// ExpectedKeyDirectory is the key directory URL an accepted signature names
 	// (VerifiedRequest.KeyDirectory), with a bare origin completed to it.
 	// ExpectedSignatureAgent is that directory's origin.
@@ -111,12 +110,10 @@ type wbaSignatureAgentVector struct {
 	// ExpectedIdentity is the host of that URL, port included when there is one:
 	// the identity the signature proves, which Requester.domain must name.
 	ExpectedIdentity string `json:"expected_identity,omitempty"`
-	// ExpectedRefusal is the typed refusal token (see the refusals map), "" for an
-	// accepted request.
-	ExpectedRefusal string `json:"expected_refusal,omitempty"`
+	// Outcome is "accepted", or "refused:<token>" with the typed refusal.
+	Outcome string `json:"outcome"`
 	// Supersedes names the WG-00 corpus row that carries this exact request with
-	// the outcome WG-01 reverses, as "<corpus>#<row>": the corpus name without
-	// .json, the form the pending lists use.
+	// the outcome WG-01 reverses, as "<corpus>#<row>" with the corpus's registry id.
 	Supersedes string `json:"supersedes,omitempty"`
 }
 
@@ -128,14 +125,14 @@ type wbaSignerVector struct {
 	// SignatureAgent is the Signature-Agent header of the signed request.
 	SignatureAgent       string `json:"signature_agent,omitempty"`
 	ExpectedKeyDirectory string `json:"expected_key_directory,omitempty"`
-	ExpectedRefusal      string `json:"expected_refusal,omitempty"`
+	// Outcome is "accepted", or "refused:<token>" when the signer signs nothing.
+	Outcome string `json:"outcome"`
 }
 
 type wbaSignatureAgentDoc struct {
-	Draft    string                    `json:"draft"`
-	Refusals map[string]string         `json:"refusals"`
-	Vectors  []wbaSignatureAgentVector `json:"vectors"`
-	Signer   []wbaSignerVector         `json:"signer"`
+	Draft   string                    `json:"draft"`
+	Vectors []wbaSignatureAgentVector `json:"vectors"`
+	Signer  []wbaSignerVector         `json:"signer"`
 }
 
 // wbaWellKnown is the key directory URL served from negAgent.
@@ -240,11 +237,12 @@ func wbaOracle(t *testing.T, v verifyRequestNegVector) (out wbaSignatureAgentVec
 	sigs, err := VerifyMultisigRequestResolved(context.Background(), req, body, resolver,
 		VerifyOptions{Now: time.Unix(v.Now, 0)})
 	if err != nil {
-		out.ExpectedReason = classifyNegReason(err)
+		out.verifyRequestNegVector.ExpectedReason = classifyNegReason(err)
 		out.ExpectedAcceptSignature, _ = AcceptSignatureFor(err)
-		out.ExpectedRefusal = classifyWBARefusal(err)
+		out.Outcome = wbaOutcome(classifyWBARefusal(err))
 		return out
 	}
+	out.Outcome = wbaOutcome("")
 	identity, err := HostOf(sigs[0].KeyDirectory)
 	if err != nil {
 		t.Fatalf("%s: the key directory %q names no host: %v", v.Name, sigs[0].KeyDirectory, err)
@@ -267,13 +265,15 @@ func buildWBASignatureAgentVectors(t *testing.T) []wbaSignatureAgentVector {
 		v := signWBACase(t, seed, c)
 		assertExtraHeaderSpelling(t, v.Name, v.ExtraHeaders)
 		w := wbaOracle(t, v)
-		if w.ExpectedRefusal != c.refusal {
-			t.Fatalf("%s: the verifier answers refusal %q, the case intends %q", c.name, w.ExpectedRefusal, c.refusal)
+		if w.Outcome != wbaOutcome(c.refusal) {
+			t.Fatalf("%s: the verifier answers %q, the case intends %q", c.name, w.Outcome, wbaOutcome(c.refusal))
 		}
 		// The shared replay shape must agree: a port that replays this row with
 		// its single-signature verify machinery reaches the same outcome.
 		reason, accept, dir := oracleNegOutcome(t, v)
-		if reason != w.ExpectedReason || accept != w.ExpectedAcceptSignature || dir != w.ExpectedSignatureAgent {
+		recorded := w.verifyRequestNegVector
+		if reason != recorded.ExpectedReason || accept != recorded.ExpectedAcceptSignature ||
+			dir != recorded.ExpectedSignatureAgent {
 			t.Fatalf("%s: the replay oracle (%q, %q, %q) and the -01 oracle disagree", c.name, reason, accept, dir)
 		}
 		if c.refusal != "" && accept == "" {
@@ -313,9 +313,9 @@ func buildWBASignerVectors(t *testing.T) []wbaSignerVector {
 		}
 		opts := SignOptions{Created: negCreated, Expires: negExpires, SignatureAgent: c.configured}
 		err = SignRequest(context.Background(), req, negBody, signer, opts)
-		v := wbaSignerVector{Name: c.name, Configured: c.configured, ExpectedRefusal: classifyWBARefusal(err)}
-		if v.ExpectedRefusal != c.refusal {
-			t.Fatalf("signer %s: refusal %q, the case intends %q", c.name, v.ExpectedRefusal, c.refusal)
+		v := wbaSignerVector{Name: c.name, Configured: c.configured, Outcome: wbaOutcome(classifyWBARefusal(err))}
+		if v.Outcome != wbaOutcome(c.refusal) {
+			t.Fatalf("signer %s: %q, the case intends %q", c.name, v.Outcome, wbaOutcome(c.refusal))
 		}
 		if err == nil {
 			v.SignatureAgent = req.Header.Get(SignatureAgentHeader)
@@ -339,10 +339,9 @@ func buildWBASignerVectors(t *testing.T) []wbaSignerVector {
 // its own drift gate.
 func TestGenerateWBASignatureAgentVectors(t *testing.T) {
 	doc := wbaSignatureAgentDoc{
-		Draft:    "draft-ietf-webbotauth-httpsig-protocol-01",
-		Refusals: wbaRefusalSentinels,
-		Vectors:  buildWBASignatureAgentVectors(t),
-		Signer:   buildWBASignerVectors(t),
+		Draft:   "draft-ietf-webbotauth-httpsig-protocol-01",
+		Vectors: buildWBASignatureAgentVectors(t),
+		Signer:  buildWBASignerVectors(t),
 	}
 	path := filepath.Join("testdata", wbaSignatureAgentVectorsFile)
 	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {

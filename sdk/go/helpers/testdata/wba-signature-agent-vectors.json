@@ -1,13 +1,5 @@
 {
   "draft": "draft-ietf-webbotauth-httpsig-protocol-01",
-  "refusals": {
-    "missing_component": "MissingComponentError: the signature does not cover Signature-Agent, or the request carries none",
-    "signature_agent_form": "ErrSignatureAgentForm: any other form the profile refuses, such as a member that is not a String or is absent",
-    "signature_agent_ignored": "ErrSignatureAgentIgnored: the covered member carries parameters, which WG-01 §5.2.1 has a verifier ignore, so the signature names no key directory",
-    "signature_agent_not_key_directory": "ErrSignatureAgentNotKeyDirectory: an https origin followed by another path, a query or a fragment",
-    "signature_agent_not_origin": "ErrSignatureAgentNotOrigin: the scheme is not https, or the authority is not a lowercase ASCII origin without credentials or a default port",
-    "signature_agent_required": "ErrSignatureAgentRequired: a signer configured with no value"
-  },
   "vectors": [
     {
       "name": "well_known_url",
@@ -23,10 +15,10 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "",
       "expected_signature_agent": "https://agent.example",
       "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory",
-      "expected_identity": "agent.example"
+      "expected_identity": "agent.example",
+      "outcome": "accepted"
     },
     {
       "name": "bare_origin_completed",
@@ -42,10 +34,10 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "",
       "expected_signature_agent": "https://agent.example",
       "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory",
-      "expected_identity": "agent.example"
+      "expected_identity": "agent.example",
+      "outcome": "accepted"
     },
     {
       "name": "well_known_url_with_port",
@@ -61,10 +53,10 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "",
       "expected_signature_agent": "https://relay.example:8443",
       "expected_key_directory": "https://relay.example:8443/.well-known/http-message-signatures-directory",
-      "expected_identity": "relay.example:8443"
+      "expected_identity": "relay.example:8443",
+      "outcome": "accepted"
     },
     {
       "name": "bare_origin_with_port_completed",
@@ -80,10 +72,10 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "",
       "expected_signature_agent": "https://relay.example:8443",
       "expected_key_directory": "https://relay.example:8443/.well-known/http-message-signatures-directory",
-      "expected_identity": "relay.example:8443"
+      "expected_identity": "relay.example:8443",
+      "outcome": "accepted"
     },
     {
       "name": "legacy_string_well_known_url",
@@ -99,10 +91,10 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "",
       "expected_signature_agent": "https://agent.example",
       "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory",
-      "expected_identity": "agent.example"
+      "expected_identity": "agent.example",
+      "outcome": "accepted"
     },
     {
       "name": "legacy_string_bare_origin_completed",
@@ -118,10 +110,10 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "",
       "expected_signature_agent": "https://agent.example",
       "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory",
-      "expected_identity": "agent.example"
+      "expected_identity": "agent.example",
+      "outcome": "accepted"
     },
     {
       "name": "member_key_differs_from_label",
@@ -137,10 +129,10 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "",
       "expected_signature_agent": "https://agent.example",
       "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory",
-      "expected_identity": "agent.example"
+      "expected_identity": "agent.example",
+      "outcome": "accepted"
     },
     {
       "name": "repeated_field_lines_member_on_first",
@@ -156,13 +148,13 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "",
       "expected_signature_agent": "https://agent.example",
       "extra_headers": {
         "Signature-Agent": "other=\"https://other.example/.well-known/http-message-signatures-directory\""
       },
       "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory",
-      "expected_identity": "agent.example"
+      "expected_identity": "agent.example",
+      "outcome": "accepted"
     },
     {
       "name": "repeated_field_lines_member_on_second",
@@ -178,13 +170,13 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "",
       "expected_signature_agent": "https://agent.example",
       "extra_headers": {
         "Signature-Agent": "sig1=\"https://agent.example/.well-known/http-message-signatures-directory\""
       },
       "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory",
-      "expected_identity": "agent.example"
+      "expected_identity": "agent.example",
+      "outcome": "accepted"
     },
     {
       "name": "escaped_quote_in_another_member",
@@ -200,10 +192,10 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "",
       "expected_signature_agent": "https://agent.example",
       "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory",
-      "expected_identity": "agent.example"
+      "expected_identity": "agent.example",
+      "outcome": "accepted"
     },
     {
       "name": "ignored_member_beside_the_signers",
@@ -219,10 +211,10 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "",
       "expected_signature_agent": "https://agent.example",
       "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory",
-      "expected_identity": "agent.example"
+      "expected_identity": "agent.example",
+      "outcome": "accepted"
     },
     {
       "name": "member_with_parameter",
@@ -238,9 +230,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_ignored"
+      "outcome": "refused:signature_agent_ignored"
     },
     {
       "name": "member_type_directory_string",
@@ -256,10 +247,9 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_ignored",
-      "supersedes": "verify-request-accept-vectors#accept_member_type_directory"
+      "outcome": "refused:signature_agent_ignored",
+      "supersedes": "verify-request-accept#accept_member_type_directory"
     },
     {
       "name": "member_type_directory_token",
@@ -275,10 +265,9 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_ignored",
-      "supersedes": "verify-request-accept-vectors#accept_member_type_directory_token"
+      "outcome": "refused:signature_agent_ignored",
+      "supersedes": "verify-request-accept#accept_member_type_directory_token"
     },
     {
       "name": "member_with_other_parameter",
@@ -294,9 +283,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_ignored"
+      "outcome": "refused:signature_agent_ignored"
     },
     {
       "name": "member_type_other",
@@ -312,9 +300,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_ignored"
+      "outcome": "refused:signature_agent_ignored"
     },
     {
       "name": "member_not_a_string_with_parameter",
@@ -330,9 +317,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_ignored"
+      "outcome": "refused:signature_agent_ignored"
     },
     {
       "name": "legacy_string_with_parameter",
@@ -348,9 +334,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_ignored"
+      "outcome": "refused:signature_agent_ignored"
     },
     {
       "name": "repeated_field_lines_member_with_parameter",
@@ -366,12 +351,11 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
       "extra_headers": {
         "Signature-Agent": "sig1=\"https://agent.example/.well-known/http-message-signatures-directory\";type=directory"
       },
-      "expected_refusal": "signature_agent_ignored"
+      "outcome": "refused:signature_agent_ignored"
     },
     {
       "name": "other_path",
@@ -387,9 +371,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_not_key_directory"
+      "outcome": "refused:signature_agent_not_key_directory"
     },
     {
       "name": "origin_with_trailing_slash",
@@ -405,9 +388,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_not_key_directory"
+      "outcome": "refused:signature_agent_not_key_directory"
     },
     {
       "name": "well_known_path_with_trailing_slash",
@@ -423,9 +405,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_not_key_directory"
+      "outcome": "refused:signature_agent_not_key_directory"
     },
     {
       "name": "well_known_path_in_another_case",
@@ -441,9 +422,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_not_key_directory"
+      "outcome": "refused:signature_agent_not_key_directory"
     },
     {
       "name": "query",
@@ -459,9 +439,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_not_key_directory"
+      "outcome": "refused:signature_agent_not_key_directory"
     },
     {
       "name": "bare_origin_with_query",
@@ -477,9 +456,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_not_key_directory"
+      "outcome": "refused:signature_agent_not_key_directory"
     },
     {
       "name": "fragment",
@@ -495,9 +473,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_not_key_directory"
+      "outcome": "refused:signature_agent_not_key_directory"
     },
     {
       "name": "escaped_quote_in_the_covered_value",
@@ -513,9 +490,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_not_key_directory"
+      "outcome": "refused:signature_agent_not_key_directory"
     },
     {
       "name": "http_well_known_url",
@@ -531,9 +507,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_not_origin"
+      "outcome": "refused:signature_agent_not_origin"
     },
     {
       "name": "http_bare_origin",
@@ -549,9 +524,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_not_origin"
+      "outcome": "refused:signature_agent_not_origin"
     },
     {
       "name": "credentials",
@@ -567,9 +541,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_not_origin"
+      "outcome": "refused:signature_agent_not_origin"
     },
     {
       "name": "uppercase_host",
@@ -585,9 +558,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_not_origin"
+      "outcome": "refused:signature_agent_not_origin"
     },
     {
       "name": "member_not_a_string",
@@ -603,9 +575,8 @@
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
-      "expected_reason": "signature",
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "expected_refusal": "signature_agent_form"
+      "outcome": "refused:signature_agent_form"
     }
   ],
   "signer": [
@@ -613,54 +584,57 @@
       "name": "origin_completed",
       "configured": "https://agent.example",
       "signature_agent": "sig1=\"https://agent.example/.well-known/http-message-signatures-directory\"",
-      "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory"
+      "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory",
+      "outcome": "accepted"
     },
     {
       "name": "well_known_url_as_given",
       "configured": "https://agent.example/.well-known/http-message-signatures-directory",
       "signature_agent": "sig1=\"https://agent.example/.well-known/http-message-signatures-directory\"",
-      "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory"
+      "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory",
+      "outcome": "accepted"
     },
     {
       "name": "origin_with_port_completed",
       "configured": "https://relay.example:8443",
       "signature_agent": "sig1=\"https://relay.example:8443/.well-known/http-message-signatures-directory\"",
-      "expected_key_directory": "https://relay.example:8443/.well-known/http-message-signatures-directory"
+      "expected_key_directory": "https://relay.example:8443/.well-known/http-message-signatures-directory",
+      "outcome": "accepted"
     },
     {
       "name": "no_value",
       "configured": "",
-      "expected_refusal": "signature_agent_required"
+      "outcome": "refused:signature_agent_required"
     },
     {
       "name": "http_origin",
       "configured": "http://agent.example",
-      "expected_refusal": "signature_agent_not_origin"
+      "outcome": "refused:signature_agent_not_origin"
     },
     {
       "name": "bare_host",
       "configured": "agent.example",
-      "expected_refusal": "signature_agent_not_origin"
+      "outcome": "refused:signature_agent_not_origin"
     },
     {
       "name": "http_well_known_url",
       "configured": "http://agent.example/.well-known/http-message-signatures-directory",
-      "expected_refusal": "signature_agent_not_origin"
+      "outcome": "refused:signature_agent_not_origin"
     },
     {
       "name": "other_path",
       "configured": "https://agent.example/jwks.json",
-      "expected_refusal": "signature_agent_not_key_directory"
+      "outcome": "refused:signature_agent_not_key_directory"
     },
     {
       "name": "query",
       "configured": "https://agent.example/.well-known/http-message-signatures-directory?v=1",
-      "expected_refusal": "signature_agent_not_key_directory"
+      "outcome": "refused:signature_agent_not_key_directory"
     },
     {
       "name": "fragment",
       "configured": "https://agent.example#k",
-      "expected_refusal": "signature_agent_not_key_directory"
+      "outcome": "refused:signature_agent_not_key_directory"
     }
   ]
 }

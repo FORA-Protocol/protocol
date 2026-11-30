@@ -1,4 +1,10 @@
 {
   "note": "Every refusal token a conformance corpus row may record, with its meaning. A row records refused:<token>, and all three SDKs report the token through their public errors, so a replay compares it as it is. A token is added in the change that first records it and removed when no row records it. ADR-002 holds the rules.",
-  "reasons": {}
+  "reasons": {
+    "signature_agent_form": "The covered Signature-Agent member has a form the Web Bot Auth profile refuses, such as a value that is not a String, or no member under the covered key.",
+    "signature_agent_ignored": "The covered Signature-Agent member carries parameters, which draft-ietf-webbotauth-httpsig-protocol-01 section 5.2.1 has a verifier ignore, so the signature names no key directory.",
+    "signature_agent_not_key_directory": "The Signature-Agent value is an https origin followed by a path other than /.well-known/http-message-signatures-directory, a query or a fragment.",
+    "signature_agent_not_origin": "The Signature-Agent value's scheme is not https, or its authority is not a lowercase ASCII origin without credentials or a default port.",
+    "signature_agent_required": "A signer was configured with no Signature-Agent value, so it signs nothing."
+  }
 }

@@ -25,9 +25,11 @@ carries any is refused with `ErrSignatureAgentIgnored`. All three refusals answe
 stays `REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID`. `VerifiedRequest` and
 `VerifiedAgentBinding` gain `KeyDirectory`, the URL; `SignatureAgent` stays its origin, whose
 host is the signer's identity. The new corpus `wba-signature-agent-vectors.json` records, for
-each wire value, the key directory URL and identity or the typed refusal (named as the Python and
-TypeScript SDKs name it), and what a signer configured with a value sends. Go replays every
-column; the Python and TypeScript suites replay every row. `pop-vectors.json` gains the same
+each wire value, the key directory URL and identity, and what a signer configured with a value
+sends. Each row's `outcome` is `accepted` or `refused:<token>`, with the typed refusal named as the
+Python and TypeScript SDKs name it; the tokens are in `sdk/parity/reasons.json`, and both case
+lists are registered in `sdk/parity/corpora.json`. Go replays every column; the Python and
+TypeScript suites replay every row. `pop-vectors.json` gains the same
 member cases for a delivery proof and an `expected_key_directory` column,
 `active-ed25519-key-vectors.json` gains keys whose JWK `alg` is `EdDSA`, `ed25519` and absent,
 and `multisig-chain-vectors.json` gains `expected_accept_signature`. The signing corpora

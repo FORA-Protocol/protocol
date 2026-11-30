@@ -49,7 +49,7 @@ from fora_sdk.signing_transport import SigningTransport
 
 _CORPUS = "wba-signature-agent-vectors"
 
-_DOC = load_json(GO_TESTDATA / f"{_CORPUS}.json")
+_DOC = load_json(GO_TESTDATA / "wba-signature-agent-vectors.json")
 _VECTORS: list[dict[str, Any]] = _DOC["vectors"]
 _SIGNER: list[dict[str, Any]] = _DOC["signer"]
 _ACCEPT = {
@@ -62,6 +62,15 @@ def _error_class(token: str) -> str:
     ``signature_agent_required`` as ``SignatureAgentRequiredError``. The corpus records
     the names the SDKs use, so no table maps them."""
     return "".join(word.capitalize() for word in token.split("_")) + "Error"
+
+
+def _refusal(row: dict[str, Any]) -> str:
+    """The refusal token of a row's outcome, ``refused:<token>``; "" when it is accepted."""
+    outcome = str(row["outcome"])
+    if outcome == "accepted":
+        return ""
+    assert outcome.startswith("refused:"), outcome
+    return outcome.removeprefix("refused:")
 
 
 def _params(kind: str, face: str, rows: list[dict[str, Any]]) -> list[object]:
@@ -107,8 +116,6 @@ def test_every_pending_entry_is_registered_by_a_test() -> None:
 
 def test_the_corpus_pins_draft_01() -> None:
     assert _DOC["draft"] == "draft-ietf-webbotauth-httpsig-protocol-01"
-    used = {str(r["expected_refusal"]) for r in _VECTORS + _SIGNER if r.get("expected_refusal")}
-    assert used <= set(_DOC["refusals"])
 
 
 @pytest.mark.parametrize("row", _params("vectors", "verify", _VECTORS))
@@ -129,14 +136,14 @@ def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
     if row.get("supersedes"):
         # The -00 corpus row carries this exact request with the outcome WG-01 reverses.
         corpus, name = str(row["supersedes"]).split("#", 1)
-        assert corpus == "verify-request-accept-vectors"
+        assert corpus == "verify-request-accept"
         old = _ACCEPT[name]
         assert (old["signature_agent"], old["signature_input"], old["signature"]) == (
             row["signature_agent"],
             row["signature_input"],
             row["signature"],
         )
-    refusal = str(row.get("expected_refusal") or "")
+    refusal = _refusal(row)
     if refusal == "":
         assert verdict.valid is True, verdict.reason
         assert verdict.signature_agent == row["expected_signature_agent"]
@@ -148,7 +155,9 @@ def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
         assert wba_directory_url("https", identity) == row["expected_key_directory"]
         return
     assert verdict.valid is False
-    assert verdict.reason == row["expected_reason"]
+    # Every refusal in this corpus is a single-signature one, which the server face
+    # reports under the reason "signature"; the typed token comes from verify_request.
+    assert verdict.reason == "signature"
     assert verdict.accept_signature == (row.get("expected_accept_signature") or None)
     assert resolver.calls == []
     # The typed refusal, through the primitive face.
@@ -180,7 +189,7 @@ def test_signer_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
         now=lambda: 1_700_000_000.0,
         signature_agent=str(row["configured"]),
     )
-    refusal = str(row.get("expected_refusal") or "")
+    refusal = _refusal(row)
     try:
         signed = transport.sign_outbound(
             method="POST", url=_SIGNER_URL, body=b"{}", authorization=""

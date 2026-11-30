@@ -12,7 +12,7 @@
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 200 symbols at cross-language parity · 29 documented divergences · 255 Go-idiomatic exclusions · 51 conformance corpora, each tri-replayed.
+**At a glance:** 200 symbols at cross-language parity · 29 documented divergences · 255 Go-idiomatic exclusions · 52 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -598,6 +598,7 @@ Go emits each corpus the registry `sdk/parity/corpora.json` lists; Python and TS
 | `sdk/go/helpers/testdata/verify-request-accept-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/verify-request-neg-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/wba-appendix-e-vectors.json` | ✅ | ✅ | ✅ |
+| `sdk/go/helpers/testdata/wba-signature-agent-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/wire-canonical-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/wire-constants-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/wire-names-vectors.json` | ✅ | ✅ | ✅ |

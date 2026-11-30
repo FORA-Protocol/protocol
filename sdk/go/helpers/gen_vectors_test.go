@@ -1349,9 +1349,9 @@ func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 	return out
 }
 
-// acceptCorpus is the corpus name a supersedes pointer names, in the
-// "<corpus>#<row>" form the pending lists use.
-const acceptCorpus = "verify-request-accept-vectors"
+// acceptCorpus is the registry id of verify-request-accept-vectors.json (sdk/parity/corpora.json),
+// the corpus part of a supersedes pointer, "<corpus>#<row>".
+const acceptCorpus = "verify-request-accept"
 
 // supersededAcceptRows names the rows of verify-request-accept-vectors.json whose
 // expectation WG-01 reverses. It is derived from the supersedes pointers in
@@ -1388,9 +1388,9 @@ func assertSupersededByWBA01(t *testing.T, v verifyRequestNegVector, wba01 []wba
 			t.Fatalf("%s: WG-01 row %s does not carry the same request", v.Name, w.Name)
 		}
 		reason, accept, dir := oracleNegOutcome(t, v)
-		if reason != w.ExpectedReason || accept != w.ExpectedAcceptSignature || dir != "" {
+		if reason != w.verifyRequestNegVector.ExpectedReason || accept != w.ExpectedAcceptSignature || dir != "" {
 			t.Fatalf("%s: oracle (%q, %q, %q), WG-01 row %s records (%q, %q)", v.Name, reason, accept, dir,
-				w.Name, w.ExpectedReason, w.ExpectedAcceptSignature)
+				w.Name, w.verifyRequestNegVector.ExpectedReason, w.ExpectedAcceptSignature)
 		}
 		return
 	}
