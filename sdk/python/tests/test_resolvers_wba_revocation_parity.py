@@ -28,18 +28,16 @@ from datetime import datetime
 from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
 from harness.loopback import loopback_client
 from harness.origin import (
     MutableClock,
     Origin,
-    register_directory_key,
+    make_key,
     revocation_json,
     wba_file_json,
 )
 
-from fora_sdk.b64 import b64url_nopad
 from fora_sdk.resolvers import UnknownKeyError, WBAKeyResolver
 
 _VECTOR = load_json(GO_RESOLVERS_TESTDATA / "revocation-membership-vectors.json")
@@ -65,11 +63,9 @@ def _directory_keys(directory: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _register_the_emitters_key() -> None:
-    priv = Ed25519PrivateKey.from_private_bytes(b"present.v1".ljust(32, b"\0"))
-    x = b64url_nopad(priv.public_key().public_bytes_raw())
+    key = make_key(b"present.v1".ljust(32, b"\0"))
     listed = [k["x"] for d in _VECTOR["directories"] for k in d["directory_keys"]]
-    assert listed == [x]
-    register_directory_key(priv)
+    assert listed == [key.x]
 
 
 def _reference(origins: dict[str, Origin], case: dict[str, Any]) -> str:

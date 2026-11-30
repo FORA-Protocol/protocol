@@ -33,9 +33,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from harness.corpus import GO_TESTDATA, load_json, row_named
+from harness.origin import make_key
 from harness.replay import (
     MemoryReplayStore,
     RecordingResolver,
@@ -135,11 +134,7 @@ def test_oracle_signed_request_verifies_through_server_face(vector: dict[str, ob
 def test_live_signed_request_roundtrips_through_server_face() -> None:
     # A request signed live by the request SIGNER verifies through the server face.
     seed = bytes.fromhex("55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374")
-    pub = (
-        Ed25519PrivateKey.from_private_bytes(seed)
-        .public_key()
-        .public_bytes(Encoding.Raw, PublicFormat.Raw)
-    )
+    pub = make_key(seed, register=False).raw_pub
     created, expires = 1_700_000_000, 1_700_000_300
     body = b'{"uri":"https://cdn.example/live"}'
 
@@ -264,11 +259,7 @@ def _live_signed_call(*, max_signature_age: int, window: int = 300) -> object:
     # through the single-sig server face under the given max_signature_age clamp.
     # Returns the verdict. Backs the lifetime-clamp parity tests.
     seed = bytes.fromhex("55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374")
-    pub = (
-        Ed25519PrivateKey.from_private_bytes(seed)
-        .public_key()
-        .public_bytes(Encoding.Raw, PublicFormat.Raw)
-    )
+    pub = make_key(seed, register=False).raw_pub
     created = 1_700_000_000
     expires = created + window
     body = b'{"uri":"https://cdn.example/clamp"}'

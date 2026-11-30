@@ -1232,20 +1232,6 @@
       "path": "sdk/python/tests/test_signrequest_parity.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
-      "source": "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_signrequest_parity.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_signrequest_parity.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk.signing_transport import SigningTransport",
       "count": 1
     },
@@ -1272,13 +1258,6 @@
       "sizes": [
         105
       ]
-    },
-    {
-      "path": "sdk/python/tests/test_wire_names_parity.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey",
-      "count": 1
     },
     {
       "path": "sdk/python/tests/test_wire_names_parity.py",

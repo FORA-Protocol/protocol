@@ -9,18 +9,18 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from fora_sdk.b64 import b64url_nopad
 from fora_sdk.directory_signature import sign_directory_response
 from fora_sdk.identity import generate_key
 from fora_sdk.resolvers import WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH
+from fora_sdk.thumbprint import thumbprint
 from fora_sdk.wire import WellKnownManifestVersion, WellKnownPath
 
 from .loopback import serve
-
-if TYPE_CHECKING:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 # Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
 # WellKnownPath. The JWKS key doc sits apart from the endpoint manifest so the key
@@ -39,16 +39,9 @@ HOUR = timedelta(hours=1)
 _DIRECTORY_SIGNATURE_CREATED = 1
 _DIRECTORY_SIGNATURE_EXPIRES = 1 << 40
 
-# base64url public key -> the private key that signs a directory listing it.
-_DIRECTORY_KEYS: dict[str, Ed25519PrivateKey] = {}
+# base64url public key -> the seed that signs a directory listing it.
+_DIRECTORY_KEYS: dict[str, bytes] = {}
 _DIRECTORY_KEYS_LOCK = threading.Lock()
-
-
-def register_directory_key(priv: Ed25519PrivateKey) -> None:
-    """Make ``priv`` sign every served directory that lists its public key."""
-    x = b64url_nopad(priv.public_key().public_bytes_raw())
-    with _DIRECTORY_KEYS_LOCK:
-        _DIRECTORY_KEYS[x] = priv
 
 
 def send_directory(
@@ -82,14 +75,13 @@ def _directory_signature(authority: str, body: bytes, created: int, expires: int
     except (ValueError, AttributeError, TypeError):
         return {}
     with _DIRECTORY_KEYS_LOCK:
-        privs = [_DIRECTORY_KEYS[x] for x in listed if isinstance(x, str) and x in _DIRECTORY_KEYS]
-    if not privs:
+        seeds = [_DIRECTORY_KEYS[x] for x in listed if isinstance(x, str) and x in _DIRECTORY_KEYS]
+    if not seeds:
         return {}
-    seeds = [p.private_bytes_raw() for p in privs]
     return sign_directory_response(authority, body, seeds, created, expires).headers()
 
 
-@dataclass
+@dataclass(frozen=True)
 class TestKey:
     """A real Ed25519 key: raw 32-byte public key, its base64url ``x``, its RFC 7638
     thumbprint (the WBA keyid), and the seed that signs with it."""
@@ -100,12 +92,18 @@ class TestKey:
     seed: bytes
 
 
-def make_key() -> TestKey:
-    """Mint a fresh Ed25519 key through the SDK's ``generate_key`` and register it."""
-    priv, tp = generate_key()
-    register_directory_key(priv)
-    raw = priv.public_key().public_bytes_raw()
-    return TestKey(raw_pub=raw, x=b64url_nopad(raw), tp=tp, seed=priv.private_bytes_raw())
+def make_key(seed: bytes | None = None, *, register: bool = True) -> TestKey:
+    """The Ed25519 key a 32-byte ``seed`` derives, or a fresh one from the SDK's
+    ``generate_key``; it signs every served directory that lists it unless ``register``
+    is false."""
+    if seed is None:
+        seed = generate_key()[0].private_bytes_raw()
+    raw = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
+    key = TestKey(raw_pub=raw, x=b64url_nopad(raw), tp=thumbprint(raw), seed=seed)
+    if register:
+        with _DIRECTORY_KEYS_LOCK:
+            _DIRECTORY_KEYS[key.x] = seed
+    return key
 
 
 def rfc3339(instant: datetime) -> str:

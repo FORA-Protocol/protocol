@@ -13,7 +13,8 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
-from harness.replay import MemoryReplayStore, ed25519_identity
+from harness.origin import make_key
+from harness.replay import MemoryReplayStore
 
 from fora_sdk.httpsig import VerifiedRequest, sign_request, verify_request_server
 from fora_sdk.keyresolver import StaticKeyResolver
@@ -23,7 +24,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 _SEED = bytes(range(1, 33))
-_KEYID, _PUB = ed25519_identity(_SEED)
+_KEY = make_key(_SEED, register=False)
+_KEYID, _PUB = _KEY.tp, _KEY.raw_pub
 _DIRECTORY = "https://agent.example"
 _URL = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"ver":"1"}'

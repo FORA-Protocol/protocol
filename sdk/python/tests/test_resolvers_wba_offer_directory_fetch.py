@@ -24,7 +24,6 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from harness.loopback import loopback_client
 from harness.origin import (
     ANCHOR,
@@ -36,7 +35,6 @@ from harness.origin import (
     wba_jwk,
 )
 
-from fora_sdk.b64 import b64url_nopad
 from fora_sdk.resolvers import (
     WBA_DIRECTORY_PATH,
     CachedOfferKeyResolver,
@@ -65,7 +63,7 @@ def _serve_directory(o: Origin) -> str:
 
 def _unregistered_x() -> str:
     """A key no test registered with the harness signer, so nothing signs for it."""
-    return b64url_nopad(Ed25519PrivateKey.generate().public_key().public_bytes_raw())
+    return make_key(register=False).x
 
 
 def _run(o: Origin, **kwargs: Any) -> Any:

@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 from harness.corpus import GO_TESTDATA, load_json
+from harness.origin import make_key
 
 from fora_sdk._wire_names import snake_from_json_name
 from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier
@@ -84,14 +85,11 @@ def test_a_value_only_a_lenient_decoder_would_accept_does_not_verify() -> None:
     space inserted decodes to the identical bytes there and is refused by the strict check.
     That is the mutation this test exists to fail.
     """
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
     from fora_sdk.core import sign_offer_acceptance_jcs, verify_offer_acceptance_jcs
 
     seed = bytes(range(32))
-    public = base64.b64encode(
-        Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
-    ).decode()
+    public = base64.b64encode(make_key(seed, register=False).raw_pub).decode()
     fields = {
         "offer_sig": "abcd",
         "requester_id": "agent-1",

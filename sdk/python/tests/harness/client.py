@@ -37,8 +37,7 @@ from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.wire import WellKnownManifestVersion
 
 from .loopback import CountingServer, serve_responder
-from .origin import manifest_json
-from .replay import ed25519_identity
+from .origin import make_key, manifest_json
 
 #: The Exchange a client is configured for.
 EXCHANGE_URL = "https://exchange.test"
@@ -57,7 +56,7 @@ class Agent:
     @property
     def public(self) -> bytes:
         """The raw public key of ``seed``."""
-        return ed25519_identity(self.seed)[1]
+        return make_key(self.seed, register=False).raw_pub
 
 
 #: The agent the tests sign as.
@@ -112,7 +111,7 @@ def signed_offer(
         **extra,
     }
     signature, algorithm = sign_offer_jcs(seed=seed, offer=offer)
-    public = ed25519_identity(seed)[1]
+    public = make_key(seed, register=False).raw_pub
     return {**offer, "signature": signature, "signature_algorithm": algorithm}, public
 
 

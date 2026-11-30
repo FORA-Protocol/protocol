@@ -17,7 +17,6 @@ import json
 from typing import TYPE_CHECKING
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from harness.origin import (
     ANCHOR,
     LICENSE_PATH,
@@ -33,7 +32,6 @@ from harness.origin import (
 from wire.models import License
 
 from fora_sdk import StrictViolationError, check_strict
-from fora_sdk.b64 import b64url_nopad
 from fora_sdk.resolvers import (
     MANIFEST_MEDIA_TYPE,
     WBA_DIRECTORY_MEDIA_TYPE,
@@ -225,8 +223,8 @@ def test_read_wba_directory_refuses_a_key_that_did_not_sign_the_response(
     # One listed key signed, the other was minted outside the harness and did not: the
     # public reader requires every listed key to have signed.
     signed = make_key()
-    unsigned = Ed25519PrivateKey.generate().public_key().public_bytes_raw()
-    origin.set_wba(wba_file_json([active_jwk(signed.x), active_jwk(b64url_nopad(unsigned))]))
+    unsigned = make_key(register=False)
+    origin.set_wba(wba_file_json([active_jwk(signed.x), active_jwk(unsigned.x)]))
     with pytest.raises(DirectoryResponseUnsignedError, match="1 of 2"):
         read_wba_directory(origin.host, scheme="http")
 

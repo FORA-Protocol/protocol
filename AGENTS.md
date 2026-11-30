@@ -281,7 +281,7 @@ short:
 | Corpus locations and reader, row pointers, outcomes | `harness/corpus.py` | `harness/corpus.ts` | `vectorio.go`, `corpusrows.go` |
 | A port's expected failures | `harness/corpus.py` | `harness/corpus.ts` | |
 | Acceptance-corpus rows as SDK inputs | `harness/acceptance.py` | `harness/acceptance.ts` | `acceptancerows.go` |
-| Keys and bytes | `harness/replay.py` | `harness/keys.ts` | `fixtures.go` |
+| Keys and bytes | `harness/origin.py` (`make_key`) | `harness/keys.ts` | `fixtures.go` |
 | Key resolvers, replay store, header bag | `harness/replay.py` | `harness/requests.ts` | |
 | Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |
 | Client faces, agent, config, signed offer, sample requests | `harness/client.py` | `harness/client.ts` | |

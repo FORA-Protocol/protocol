@@ -18,8 +18,8 @@ import json
 from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from harness.corpus import GO_TESTDATA, cases, load_json, row_named
+from harness.origin import make_key
 
 import fora_sdk
 from fora_sdk._sigbase import parse_all_signatures
@@ -166,8 +166,7 @@ def test_sign_directory_response_refuses_what_it_cannot_sign(
 
 
 def test_a_signature_by_a_key_the_body_does_not_list_verifies_nothing() -> None:
-    lister = Ed25519PrivateKey.generate()
-    stranger = Ed25519PrivateKey.generate()
-    signed = sign_directory_response("agent.example", b"{}", [stranger.private_bytes_raw()], 1, 9)
-    listed = [lister.public_key().public_bytes_raw()]
+    lister, stranger = make_key(register=False), make_key(register=False)
+    signed = sign_directory_response("agent.example", b"{}", [stranger.seed], 1, 9)
+    listed = [lister.raw_pub]
     assert verify_directory_response("agent.example", signed.headers(), b"{}", listed, 5) == set()

@@ -16,7 +16,6 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from harness.client import (
     FACE_IDS,
     FACES,
@@ -26,6 +25,7 @@ from harness.client import (
     signed_offer,
     verified_offer,
 )
+from harness.origin import make_key
 
 from fora_sdk.pop import AGENT_KEY_HEADER
 from fora_sdk.signedurl import sign_ed25519_signed_url
@@ -34,7 +34,7 @@ from fora_sdk.signedurl import sign_ed25519_signed_url
 #: long expired. The edge would refuse it; the client hands it back regardless.
 _UNVERIFIABLE = sign_ed25519_signed_url(
     "https://edge.example/content/asset-1",
-    seed=Ed25519PrivateKey.generate().private_bytes_raw(),
+    seed=make_key(register=False).seed,
     kid="unknown-key",
     agent_id="someone-else",
     exp=1,

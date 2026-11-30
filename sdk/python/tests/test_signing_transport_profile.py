@@ -10,7 +10,7 @@ wrong member finds no key.
 from __future__ import annotations
 
 import pytest
-from harness.replay import ed25519_identity
+from harness.origin import make_key
 
 from fora_sdk.httpsig import sign_request
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
@@ -34,8 +34,8 @@ class _Directories:
     def __init__(self, *published: tuple[str, bytes]) -> None:
         self._keys: dict[tuple[str, str], bytes] = {}
         for directory, seed in published:
-            keyid, pub = ed25519_identity(seed)
-            self._keys[(directory, keyid)] = pub
+            key = make_key(seed, register=False)
+            self._keys[(directory, key.tp)] = key.raw_pub
 
     def resolve(self, keyid: str | None, directory: str) -> bytes | None:
         return self._keys.get((directory, str(keyid)))
@@ -55,10 +55,9 @@ def _verify(headers: dict[str, str], *published: tuple[str, bytes]) -> MultisigV
 def _transport(
     seed: bytes, directory: str, *, append_only: bool = False, cover_previous: bool = False
 ) -> SigningTransport:
-    keyid, _ = ed25519_identity(seed)
     return SigningTransport(
         signer_seed=seed,
-        keyid=keyid,
+        keyid=make_key(seed, register=False).tp,
         signature_agent=directory,
         window=lambda: (_CREATED, _EXPIRES),
         append_only=append_only,
@@ -81,8 +80,7 @@ def test_a_signer_source_names_the_signer_per_request() -> None:
 
     def source(request: OutboundRequest) -> tuple[bytes, str, str]:
         asked.append(request)
-        keyid, _ = ed25519_identity(_AGENT_SEED)
-        return _AGENT_SEED, keyid, _AGENT_DIR
+        return _AGENT_SEED, make_key(_AGENT_SEED, register=False).tp, _AGENT_DIR
 
     transport = SigningTransport(signer_source=source, window=lambda: (_CREATED, _EXPIRES))
     first, second = _send(transport), _send(transport)
@@ -125,7 +123,7 @@ def test_append_only_signs_a_fresh_request_as_sig1() -> None:
     transport = _transport(_AGENT_SEED, _AGENT_DIR, append_only=True)
     transport._nonce = lambda: nonce
     headers = _send(transport)
-    keyid, _ = ed25519_identity(_AGENT_SEED)
+    keyid = make_key(_AGENT_SEED, register=False).tp
     fresh = sign_request(
         method="POST", url=_URL, body=_BODY, authorization="", signer_seed=_AGENT_SEED,
         keyid=keyid, created=_CREATED, expires=_EXPIRES, signature_agent=_AGENT_DIR,
@@ -177,7 +175,7 @@ def test_cover_previous_covers_the_earlier_signature_completely() -> None:
 
 
 def test_a_window_longer_than_five_minutes_signs_nothing() -> None:
-    keyid, _ = ed25519_identity(_AGENT_SEED)
+    keyid = make_key(_AGENT_SEED, register=False).tp
     transport = SigningTransport(
         signer_seed=_AGENT_SEED,
         keyid=keyid,

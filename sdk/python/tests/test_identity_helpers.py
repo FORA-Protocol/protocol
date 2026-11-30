@@ -30,7 +30,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from harness.client import FACE_IDS, FACES, Face
 from harness.loopback import loopback_client
-from harness.origin import Origin, register_directory_key
+from harness.origin import Origin, make_key
 from harness.signed_peer import SignedPeer
 
 import fora_sdk
@@ -90,7 +90,7 @@ def _exchange_peer() -> SignedPeer:
 def _minted() -> tuple[Ed25519PrivateKey, str]:
     """A fresh identity whose key signs the served directory that lists it."""
     key, keyid = fora_sdk.generate_key()
-    register_directory_key(key)
+    make_key(key.private_bytes_raw())
     return key, keyid
 
 

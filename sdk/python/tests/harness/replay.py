@@ -4,12 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.errordetail import REASON_FIELDS, reason
 from fora_sdk.signedurl import ResolveKey, SignedUrlResult, verify_ed25519_signed_url
-from fora_sdk.thumbprint import thumbprint
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -73,12 +70,6 @@ def verify_signedurl_row(row: Mapping[str, Any], now: int) -> SignedUrlResult:
     kid = row["kid"]
     resolver = RecordingKeyResolver(lambda claimed: pub if claimed == kid else None)
     return verify_ed25519_signed_url(str(row["signed_url"]), now=now, resolve_key=resolver)
-
-
-def ed25519_identity(seed: bytes) -> tuple[str, bytes]:
-    """The RFC 7638 thumbprint keyid and the raw public key of a 32-byte Ed25519 seed."""
-    pub = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
-    return thumbprint(pub), pub
 
 
 def vector_headers(vector: Mapping[str, Any], signature_agent: str | None = None) -> dict[str, str]:

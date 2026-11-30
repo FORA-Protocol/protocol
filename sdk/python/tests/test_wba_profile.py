@@ -12,7 +12,7 @@ the pure verifier returns for each profile refusal.
 from __future__ import annotations
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from harness.origin import make_key
 
 from fora_sdk import (
     MAX_SIGNATURE_LIFETIME,
@@ -28,7 +28,7 @@ from fora_sdk import (
 from fora_sdk.httpsig import SignedRequest, sign_request, verify_request
 
 _SEED = bytes(range(1, 33))
-_PUB = Ed25519PrivateKey.from_private_bytes(_SEED).public_key().public_bytes_raw()
+_PUB = make_key(_SEED, register=False).raw_pub
 _URL = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"ver":"1.0"}'
 _CREATED = 1_700_000_000

@@ -24,7 +24,6 @@ from .origin import (
     wba_file_json,
     wba_jwk,
 )
-from .replay import ed25519_identity
 from .signed_peer import server_verdict, unauthenticated
 
 if TYPE_CHECKING:
@@ -294,10 +293,10 @@ def fake_exchange(
     DIFFERENT reasons: one is an offer whose signature does not check out, the other an
     exchange whose key never resolved.
     """
-    agent_thumbprint, agent_public = ed25519_identity(agent_seed)
+    agent = make_key(agent_seed, register=False)
     state = _Exchange(
-        agent_thumbprint=agent_thumbprint,
-        agent_public=agent_public,
+        agent_thumbprint=agent.tp,
+        agent_public=agent.raw_pub,
         agent_directory=agent_directory,
         content=content,
         tamper_offer=tamper_offer,

@@ -34,13 +34,13 @@ from __future__ import annotations
 import time
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from harness.client import signed_offer
+from harness.origin import make_key
 
 from fora_sdk.core import (
     Mode,
     StaticOfferKeyResolver,
     Verifier,
-    canonical_offer_payload,
 )
 
 # ---------------------------------------------------------------------------
@@ -64,24 +64,12 @@ _EXCHANGE = "test.example.com"
 # NOT a security concern (this is test data, never production data).
 # ---------------------------------------------------------------------------
 _SEED = bytes.fromhex("a3471b00efaeebacb2a09de40b619e2c4f683fa728065ba943802b2bf6e2e866")
-_PRIV = Ed25519PrivateKey.from_private_bytes(_SEED)
-_PUB_RAW: bytes = _PRIV.public_key().public_bytes_raw()
+_PUB_RAW = make_key(_SEED, register=False).raw_pub
 
 
 def _make_offer(expires_at: str) -> dict[str, object]:
-    """Build and sign a minimal offer with the given ``expires_at`` string.
-
-    The offer is signed over its canonical JCS payload (signature and
-    signature_algorithm fields absent during signing — mirror of the Go oracle).
-    """
-    offer_body: dict[str, object] = {
-        "exchange": _EXCHANGE,
-        "offer_id": "test-expiry-tz-offer",
-        "expires_at": expires_at,
-    }
-    payload = canonical_offer_payload(offer_body)
-    sig_hex = _PRIV.sign(payload).hex()
-    return {**offer_body, "signature": sig_hex, "signature_algorithm": "EdDSA"}
+    """A minimal offer with the given ``expires_at`` string, signed by the module key."""
+    return signed_offer(_EXCHANGE, "test-expiry-tz-offer", seed=_SEED, expires_at=expires_at)[0]
 
 
 def _make_verifier() -> Verifier:

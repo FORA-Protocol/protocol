@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 from harness.corpus import GO_CORE_TESTDATA, load_json
-from harness.replay import ed25519_identity
+from harness.origin import make_key
 
 from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.wba import MAX_SIGNATURE_LIFETIME, SignatureLifetimeError
@@ -26,7 +26,7 @@ _CORPUS: dict[str, Any] = load_json(GO_CORE_TESTDATA / "signing-window-vectors.j
 _VECTORS: list[dict[str, Any]] = _CORPUS["vectors"]
 
 _SEED = bytes(range(1, 33))
-_KEYID, _ = ed25519_identity(_SEED)
+_KEYID = make_key(_SEED, register=False).tp
 _DIR = "https://agent.example"
 _URL = "https://exchange.example/fora.exchange.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"test":true}'

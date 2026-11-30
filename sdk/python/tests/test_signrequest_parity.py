@@ -22,6 +22,7 @@ import pathlib
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from harness.corpus import GO_TESTDATA, load_json
+from harness.origin import make_key
 
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import append_signature, sign_request, verify_request
@@ -145,14 +146,7 @@ def test_sign_request_roundtrips_through_verify(vector: dict[str, object]) -> No
 
     # Sanity: the recorded pubkey matches the recorded seed (guards a mis-authored
     # vector without reaching past the public surface).
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
-    derived = (
-        Ed25519PrivateKey.from_private_bytes(bytes.fromhex(str(vector["signer_seed_hex"])))
-        .public_key()
-        .public_bytes(Encoding.Raw, PublicFormat.Raw)
-    )
+    derived = make_key(bytes.fromhex(str(vector["signer_seed_hex"])), register=False).raw_pub
     assert derived == pub
     Ed25519PublicKey.from_public_bytes(pub)  # well-formed key
 
