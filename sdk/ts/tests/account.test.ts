@@ -77,7 +77,7 @@ function client(send: UnarySend, reqs: RegistrationRequirements | (() => Promise
 }
 
 describe("register", () => {
-	it("addresses the RPC, stamps ver and keeps the caller's recipient", async () => {
+	it("addresses the RPC and keeps the caller's recipient", async () => {
 		const { send, seen } = recordingSend({ ver: "1.0", billing_ref: "acct-1", active: true });
 		const resp = await client(send).register({
 			exchange: "exchange.test",

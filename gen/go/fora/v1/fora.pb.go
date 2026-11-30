@@ -901,10 +901,8 @@ func (ResourceMutability) EnumDescriptor() ([]byte, []int) {
 // Logged as enum values, not strings. Enables automated processing
 // of denial patterns across the ecosystem.
 //
-// No value reveals a gated offer. At execution the Exchange re-runs the
-// entitlement checks against the term the signed offer carries, and a failed
-// entitlement denies its items with an ENTITLEMENT_* reason (see
-// LicenseTerm.scopes and Delegation).
+// No value reveals a gated offer. The entitlement family below states when an
+// ENTITLEMENT_* reason applies.
 type DenialReason int32
 
 const (
@@ -924,7 +922,7 @@ const (
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	DenialReason_DENIAL_REASON_RESTRICTION_NOT_SATISFIED DenialReason = 5
 	DenialReason_DENIAL_REASON_REPORTING_OVERDUE         DenialReason = 6 // Requester has >20% overdue reports (MAY threshold)
-	DenialReason_DENIAL_REASON_OFFER_EXPIRED             DenialReason = 7 // the offer's own expires_at has passed; a gated offer expires with its covering entitlement, so an entitlement that expires between discovery and purchase takes its offer with it
+	DenialReason_DENIAL_REASON_OFFER_EXPIRED             DenialReason = 7 // the offer's own expires_at has passed (a gated offer's bound is on LicenseTerm.scopes)
 	// A signature this item depends on does not verify, or does not cover what
 	// arrived: the offer's Exchange signature (Offer.signature), the item's
 	// AgentAcceptance, or the agent's AgentRequestAcceptance over the request's
@@ -936,13 +934,10 @@ const (
 	// this reason, in the body, exactly as for the AgentRequestAcceptance: the item
 	// is denied and the whole request is not refused.
 	DenialReason_DENIAL_REASON_SIGNATURE_INVALID DenialReason = 8
-	DenialReason_DENIAL_REASON_QUOTA_EXCEEDED    DenialReason = 9 // an allowance or a term's own quota is exhausted for this window; sent once quota counting ships, not by a launch Exchange
+	DenialReason_DENIAL_REASON_QUOTA_EXCEEDED    DenialReason = 9 // a term's own quota is exhausted for this window; a 1.1 Exchange does not count fora_quotas allowances, so an allowance never produces it
 	// On a gated item (profile 1.1): the request carries no delegation, its
-	// delegation carries no presentation, or the presentation or a link fails a
-	// check (format, recipient, links, or the agent's key, signature and window).
-	// A delegation over the size limit is refused for the whole request as
-	// INVALID_ARGUMENT, before any item; at discovery a failed presentation hides
-	// the gated terms and reports nothing.
+	// delegation carries no presentation, or the Exchange ignores the delegation
+	// because the presentation or a link fails a check (see Delegation).
 	DenialReason_DENIAL_REASON_DELEGATION_INVALID DenialReason = 10
 	// DEPRECATED, never sent. An Exchange MUST NOT send this value. A gated item
 	// with no covering entitlement is denied with an ENTITLEMENT_* reason, and a
@@ -955,14 +950,14 @@ const (
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	DenialReason_DENIAL_REASON_SCOPE_INSUFFICIENT DenialReason = 11
 	// Entitlement family (profile 1.1) — a gated item that has no covering
-	// entitlement (see LicenseTerm.scopes). The reason names why: the failure of
-	// an entitlement whose scopes cover the term, or ENTITLEMENT_INVALID when no
-	// packed entitlement's scopes cover it. Finer-grained than DELEGATION_INVALID,
+	// entitlement (see LicenseTerm.scopes). The reason names the failure of an
+	// entitlement whose scopes cover the term, or is ENTITLEMENT_INVALID when none
+	// does. Finer-grained than DELEGATION_INVALID,
 	// which covers the presentation itself. Only the items without a covering
 	// entitlement are denied, and the other items proceed. When several reasons
 	// apply, any one of them conforms.
 	DenialReason_DENIAL_REASON_ENTITLEMENT_MISSING     DenialReason = 12 // the presentation packs no entitlement
-	DenialReason_DENIAL_REASON_ENTITLEMENT_MALFORMED   DenialReason = 13 // the entitlement fails Format: token type, header rules, required claims, scope limits, lifetime, or duplicate members
+	DenialReason_DENIAL_REASON_ENTITLEMENT_MALFORMED   DenialReason = 13 // the entitlement fails Format (see the check table of the authentication page)
 	DenialReason_DENIAL_REASON_ENTITLEMENT_EXPIRED     DenialReason = 14 // the entitlement's exp plus the 60-second leeway has passed
 	DenialReason_DENIAL_REASON_ENTITLEMENT_WRONG_BUYER DenialReason = 15 // the entitlement's sub does not equal the presentation's iss
 	// DEPRECATED in profile 1.1, never sent, and removed in 2.0: 1.1 keeps no
@@ -972,8 +967,7 @@ const (
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	DenialReason_DENIAL_REASON_SUBSCRIPTION_LAPSED DenialReason = 16
 	// DEPRECATED in profile 1.1, never sent, and removed in 2.0: 1.1 keeps no
-	// buyer-side grant at the Exchange. Scopes the entitlement does not cover are
-	// DENIAL_REASON_ENTITLEMENT_INVALID.
+	// buyer-side grant at the Exchange (see DENIAL_REASON_ENTITLEMENT_INVALID).
 	//
 	// Deprecated: Marked as deprecated in fora/v1/fora.proto.
 	DenialReason_DENIAL_REASON_ENTITLEMENT_NOT_GRANTED DenialReason = 17
@@ -2819,9 +2813,9 @@ func (x *RateLimitInfo) GetWindow() *durationpb.Duration {
 //
 // DEPRECATED in profile 1.1, and removed in 2.0: it belongs to the 1.0
 // subscription model, keyed by subscription_id. In 1.1 an entitlement states
-// its allowance in its fora_quotas claim, and quota counting, which comes
-// after launch, returns EntitlementQuotaInfo instead. A launch Exchange
-// returns neither.
+// its allowance in its fora_quotas claim; a 1.1 Exchange accepts the claim,
+// does not count it, and returns neither this message nor EntitlementQuotaInfo,
+// the message a later profile adds with quota counting.
 //
 // Analogous to RateLimitInfo (which signals API request rate limits), this
 // signals subscription consumption quotas. Enables agents to throttle
@@ -2977,8 +2971,7 @@ type Offer struct {
 	// own reporting policy.
 	Reporting *ReportingObligation `protobuf:"bytes,5,opt,name=reporting,proto3,oneof" json:"reporting,omitempty"`
 	// When this offer expires (ISO 8601). An offer for a gated term expires no
-	// later than the end of its covering entitlement (see LicenseTerm.scopes), so
-	// an offer never crosses from one paid period into the next.
+	// later than the end of its covering entitlement (see LicenseTerm.scopes).
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3,oneof" json:"expires_at,omitempty"`
 	// Resource identity for cross-exchange deduplication.
 	// Enables Brokers to recognize the same resource offered by
@@ -4306,11 +4299,13 @@ type LicenseTerm struct {
 	// scope such as "premium" is valid.
 	//
 	// The covering entitlement of a term is the first entitlement, in
-	// presentation order, that passes every entitlement check (format, issuer,
+	// presentation order, that passes every entitlement check (format,
 	// signature, holder and period; see the check table of the authentication
-	// page) and whose scopes cover any of the term's scopes. An offer and a
-	// result carry its period, and an offer expires no later than its `exp`,
-	// which never passes its fora_period_end or its key's not_after.
+	// page), whose `iss` passes the issuer rule above for this term's site, and
+	// whose scopes cover any of the term's scopes. An offer and a result carry
+	// its period. An entitlement ends at the earliest of its `exp`, its
+	// fora_period_end and its signing key's not_after, and a gated offer expires
+	// no later than the end of its covering entitlement.
 	//
 	// Scope spelling is a convention the protocol does not enforce: sites that
 	// share an issuer spell their scopes apart, such as "news:premium" and
@@ -4764,9 +4759,8 @@ type Requester struct {
 	//   - Broker-led discovery. A ResourceQuery a Broker originated carries no agent
 	//     signature, so nothing on that leg authenticates this field: it is the
 	//     Broker's statement, under the Broker's own signature, of whom it
-	//     queries for. The agent's presentation authenticates it for entitlements:
-	//     a presentation counts only when its `iss` equals this field and its key
-	//     is listed in the directory this field names (see Delegation).
+	//     queries for. The agent's presentation authenticates it for entitlements
+	//     (see Delegation.presentation).
 	Domain string `protobuf:"bytes,2,opt,name=domain,proto3" json:"domain,omitempty"`
 	// What kind of entity is making this request.
 	Type RequesterType `protobuf:"varint,3,opt,name=type,proto3,enum=fora.v1.RequesterType" json:"type,omitempty"`
@@ -4780,13 +4774,11 @@ type Requester struct {
 	// covered all of its scopes. The field carries no `deprecated` option: with
 	// it, the Go lint gate reports the SDK helper that still sets the field.
 	Scopes []string `protobuf:"bytes,6,rep,name=scopes,proto3" json:"scopes,omitempty"`
-	// Optional delegation. In profile 1.1 it carries the agent's presentation of
-	// its entitlements, which a Broker forwards unchanged in each query and
-	// purchase it signs, and the links a Broker adds when it hands the query to
-	// another Broker (see Delegation). ResourceQuery and TransactionRequest carry
-	// the same delegation: one presentation for the request. A request with no
-	// delegation, or a delegation with no presentation, gets public terms as
-	// usual and no gated term.
+	// Optional delegation: in profile 1.1, the agent's presentation of its
+	// entitlements and any Broker links (see Delegation). ResourceQuery and
+	// TransactionRequest carry the same delegation: one presentation for the
+	// request. A request with no delegation gets public terms only, as one with
+	// an empty presentation does (see Delegation.presentation).
 	Delegation *Delegation `protobuf:"bytes,7,opt,name=delegation,proto3,oneof" json:"delegation,omitempty"`
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
@@ -4906,9 +4898,9 @@ func (x *Requester) GetExtCritical() []string {
 // or the last link) names in `aud` the caller of the request (see "The caller
 // of a request" in the file header), or names this Exchange when the agent
 // itself is the caller. Every `aud` is one string. A failed presentation or
-// link makes the Exchange ignore the delegation: at discovery it hides the
-// gated terms and changes nothing else in the answer, and at execution it
-// denies the gated items with DENIAL_REASON_DELEGATION_INVALID.
+// link makes the Exchange ignore the delegation: at discovery the gated terms
+// are hidden under the existence-hiding rule (see LicenseTerm.scopes), and at
+// execution the gated items are denied with DENIAL_REASON_DELEGATION_INVALID.
 //
 // Size. The whole serialized delegation, `ext` included, is at most 32768
 // bytes, the token limit of profile 1.0 applied to the whole message. The
@@ -4972,10 +4964,11 @@ type Delegation struct {
 	Issuer *string `protobuf:"bytes,11,opt,name=issuer,proto3,oneof" json:"issuer,omitempty"`
 	// The agent's presentation: one fora-presentation+jwt in compact
 	// serialization, signed with a key that the agent's WBA directory (the one
-	// Requester.domain names) lists. It packs the agent's entitlements, each
-	// intact, in its `fora_ent` claim, and names one recipient in `aud`: the
-	// Exchange on a direct call, or the Broker that relays. A Broker forwards it
-	// unchanged. Empty: no presentation, so the request gets public terms only.
+	// Requester.domain names) lists, and whose `iss` equals Requester.domain. It
+	// packs the agent's entitlements, each intact, in its `fora_ent` claim, and
+	// names one recipient in `aud`: the Exchange on a direct call, or the Broker
+	// that relays. A Broker forwards it unchanged in each query and purchase it
+	// signs. Empty: no presentation, so the request gets public terms only.
 	Presentation string `protobuf:"bytes,12,opt,name=presentation,proto3" json:"presentation,omitempty"`
 	// The Broker-to-Broker links, in order: each a fora-link+jwt in compact
 	// serialization, signed with the WBA key of the Broker that hands the query
@@ -7990,13 +7983,14 @@ func (x *RequestConstraints) GetMaxHops() int32 {
 //
 // The RFC 9421 keyid is the RFC 7638 JWK Thumbprint, computed locally by the
 // verifier. A `kid` that could differ from the thumbprint was a drift surface
-// and was removed in 1.0; profile 1.1 brings it back only as a member whose
-// value the thumbprint fixes, so it cannot drift.
+// and was removed in 1.0. Profile 1.1 brings it back only where its value must
+// equal the thumbprint (an entitlement key directory), and a WBA verifier
+// ignores it, so it cannot drift.
 type JsonWebKey struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The key's RFC 7638 thumbprint (RFC 7517 §4.5). In an entitlement key
 	// directory it is REQUIRED, and a key whose `kid` is absent or is not its
-	// thumbprint is never valid (see EntitlementKeyDirectory). In a WBA directory
+	// thumbprint is never valid. In a WBA directory
 	// it is absent, and a verifier that finds one ignores it.
 	Kid *string `protobuf:"bytes,1,opt,name=kid,proto3,oneof" json:"kid,omitempty"`
 	// Key type. FORA v1.0: MUST be "OKP".
@@ -8461,8 +8455,8 @@ type WellKnownManifest struct {
 	//
 	// Links (new in profile 1.1). The same number also bounds the Broker links in
 	// Delegation.links, counted separately from the signatures. Over the link
-	// limit, the Exchange ignores the delegation: it hides the gated terms and
-	// refuses nothing.
+	// limit, the Exchange ignores the delegation (see Delegation) and refuses
+	// nothing.
 	MaxIntermediaryHops *int32 `protobuf:"varint,28,opt,name=max_intermediary_hops,json=maxIntermediaryHops,proto3,oneof" json:"max_intermediary_hops,omitempty"`
 	// Exchange-only. How to open an account here — see AccountRegistration, which
 	// owns the contract. Absent: registration_data is accepted uninspected,
@@ -8490,13 +8484,11 @@ type WellKnownManifest struct {
 	TermsDigest *string `protobuf:"bytes,31,opt,name=terms_digest,json=termsDigest,proto3,oneof" json:"terms_digest,omitempty"`
 	// Publisher-only, optional (profile 1.1). The one URL where agents subscribe
 	// and renew: the EntitlementService endpoint of an issuer for this site. It is
-	// https, on the origin of an authorized issuer of this site (the publisher, or
-	// a host this manifest lists in catalog_contributors; see
-	// LicenseTerm.scopes). A site with no entitlements names none. It is
+	// https, on the origin of an authorized issuer of this site (see the issuer
+	// rule on LicenseTerm.scopes). A site with no entitlements names none. It is
 	// discovery only. Agents ignore an endpoint on any other host, and that host
-	// gains no right to issue. The Exchange never matches against it: who may
-	// issue is decided by `domain` and catalog_contributors alone (see
-	// LicenseTerm.scopes). A missing endpoint removes only discovery: the
+	// gains no right to issue; the Exchange never matches against it. A missing
+	// endpoint removes only discovery: the
 	// publisher and its listed contributors can still issue, and their
 	// entitlements count when an agent gets one another way.
 	EntitlementEndpoint *string `protobuf:"bytes,32,opt,name=entitlement_endpoint,json=entitlementEndpoint,proto3,oneof" json:"entitlement_endpoint,omitempty"`
@@ -8790,17 +8782,15 @@ type WBAFile struct {
 	// cadence (±10% jitter) and replace their local revoked set with the response.
 	// The list revokes keys of this directory only: a consumer checks a
 	// signature against the list of the directory that published its key, and
-	// never applies this list to another party's key. The list is fetched with no
-	// redirect (see "Redirects" under Well-Known Discovery).
+	// never applies this list to another party's key.
 	//
 	// Same origin (new in profile 1.1). The URL is `https://`, then the host
 	// that serves this directory, then a path, and nothing else: userinfo, a
 	// port, a query, a fragment, or another host makes it invalid. Origins are
 	// compared as parsed scheme, host and port, never as string prefixes, so the
 	// list is always on port 443, and a directory served on another port names no
-	// valid revocation_url. A directory that names an invalid revocation_url, or
-	// one whose list answers with a redirect, is a discovery failure: none of its
-	// keys verifies anything. A consumer MUST NOT
+	// valid revocation_url. A directory that names an invalid revocation_url is a
+	// discovery failure: none of its keys verifies anything. A consumer MUST NOT
 	// poll a revocation_url anywhere else: a directory is fetched from whichever
 	// host a signature names, before that signature is checked, so a list on
 	// another host would let any party aim every verifier's poller at a host of
@@ -8811,7 +8801,9 @@ type WBAFile struct {
 	// never derives it.
 	//
 	// Reading the list (new in profile 1.1). A key of a directory that names a
-	// revocation_url counts only after the consumer has read that list once. A
+	// revocation_url counts only after the consumer has read that list once: a
+	// first read that fails (a redirect included, see "Redirects" under
+	// Well-Known Discovery) is a discovery failure for the directory. A later
 	// poll that fails leaves the last list read in force. A consumer re-checks a
 	// cached verification against the current list at every use. Revoking a key
 	// means listing its thumbprint; removing it from the directory is not
@@ -8934,33 +8926,23 @@ func (x *KeyRevocationList) GetRevoked() []string {
 
 // EntitlementKeyDirectory — an issuer's entitlement keys (profile 1.1).
 //
-// Each issuer (see the issuer rule on LicenseTerm.scopes) serves the keys it
-// signs entitlements with at the fixed
-// path /.well-known/fora-entitlement-keys on its own origin, https://{iss},
-// where {iss} is the entitlement's `iss`. It reuses the fetch rules of the WBA
-// directory: https only, status 200 only, and no redirect. It differs from the
-// WBA directory in four ways: its media type is application/jwk-set+json, its
-// response is not signed, each key carries a `kid` that is its RFC 7638
-// thumbprint, and it must name a revocation_url.
+// Each issuer serves the keys it signs entitlements with at the fixed path
+// /.well-known/fora-entitlement-keys on its own origin, https://{iss}, where
+// {iss} is the entitlement's `iss`. Its keys are JsonWebKey entries, each with
+// the `kid` that JsonWebKey.kid requires here, and it differs from a WBA
+// directory in these ways: its media type is application/jwk-set+json, its
+// response is not signed, it must name a revocation_url, and a key with a
+// private key member such as `d` is never valid. The revocation list it names
+// follows WBAFile.revocation_url, and one list may serve both of an issuer's
+// directories, because thumbprints are unique. It is fetched under "Redirects"
+// and kept under the "Caching contract" (both under Well-Known Discovery), and
+// only for an `iss` that passes the issuer rule (see LicenseTerm.scopes).
 //
-// Each key is a JsonWebKey that carries its `kid`. A key is never valid when it
-// has no `kid`, a `kid` that is not its thumbprint, or a private key member such
-// as `d`. A key used outside its not_before and not_after is invalid, and a
-// verifier checks the bounds itself.
-// An entitlement that outlives its signing key expires at the key's not_after.
-// The revocation list it names is a KeyRevocationList, under the rules of
-// WBAFile.revocation_url, and one list may serve both of an issuer's
-// directories, because thumbprints are unique.
-//
-// The Exchange fetches an entitlement key directory only for an `iss` that the
-// site authorizes, and keeps and refetches it under the key-directory rules of
-// the "Caching contract" under Well-Known Discovery. Each of these is a
-// discovery failure for that issuer
-// only, and leaves the other issuers' entitlements unaffected: a status other
-// than 200, a redirect, a timeout, a media type other than
-// application/jwk-set+json, a missing revocation_url, a revocation_url on
-// another origin or behind a redirect, and a revocation list that cannot be
-// read the first time. The protocol sets no size limit on a directory; each
+// A discovery failure for one issuer leaves the other issuers' entitlements
+// unaffected. Besides the failures "Redirects" and WBAFile.revocation_url
+// state, these are discovery failures: a status other than 200, a timeout, a
+// media type other than application/jwk-set+json, and a missing
+// revocation_url. The protocol sets no size limit on a directory; each
 // verifier configures the largest body it fetches.
 type EntitlementKeyDirectory struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -10697,9 +10679,8 @@ func (x *GetAccountStatusResponse) GetExtCritical() []string {
 	return nil
 }
 
-// IssueEntitlementsRequest — the agent asks for its entitlements. It carries no
-// field identifying the caller and names no scopes: the issuer returns what its
-// system of record grants the agent that the request signature identifies.
+// IssueEntitlementsRequest — the agent asks for its entitlements (see
+// EntitlementService).
 type IssueEntitlementsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// FORA protocol version — "1.1". Stamped by the sender from a single
@@ -10712,6 +10693,9 @@ type IssueEntitlementsRequest struct {
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
 	// Critical extension keys (COSE crit pattern, RFC 9052).
+	// Lists keys within ext that the consumer MUST understand.
+	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
+	// Empty (default) → all ext keys are safe to ignore.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -10797,6 +10781,9 @@ type IssueEntitlementsResponse struct {
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
 	// Critical extension keys (COSE crit pattern, RFC 9052).
+	// Lists keys within ext that the consumer MUST understand.
+	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
+	// Empty (default) → all ext keys are safe to ignore.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -10999,9 +10986,8 @@ func (x *Enrollment) GetUserCode() string {
 	return ""
 }
 
-// GetSubscriptionStatusRequest — the agent asks for its subscriptions. Signed
-// by the agent like IssueEntitlementsRequest, and carries no field identifying
-// the caller.
+// GetSubscriptionStatusRequest — the agent asks for its subscriptions (see
+// EntitlementService).
 type GetSubscriptionStatusRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// FORA protocol version — "1.1". Stamped by the sender from a single
@@ -11013,6 +10999,9 @@ type GetSubscriptionStatusRequest struct {
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
 	// Critical extension keys (COSE crit pattern, RFC 9052).
+	// Lists keys within ext that the consumer MUST understand.
+	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
+	// Empty (default) → all ext keys are safe to ignore.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -11076,8 +11065,8 @@ func (x *GetSubscriptionStatusRequest) GetExtCritical() []string {
 	return nil
 }
 
-// GetSubscriptionStatusResponse — the agent's subscriptions at this issuer. An
-// agent the issuer does not know gets an empty list.
+// GetSubscriptionStatusResponse — the agent's subscriptions at this issuer
+// (see EntitlementService).
 type GetSubscriptionStatusResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// FORA protocol version — "1.1". Stamped by the sender from a single
@@ -11087,6 +11076,9 @@ type GetSubscriptionStatusResponse struct {
 	// Extension point
 	Ext *structpb.Struct `protobuf:"bytes,15,opt,name=ext,proto3" json:"ext,omitempty"`
 	// Critical extension keys (COSE crit pattern, RFC 9052).
+	// Lists keys within ext that the consumer MUST understand.
+	// Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.
+	// Empty (default) → all ext keys are safe to ignore.
 	ExtCritical   []string `protobuf:"bytes,90,rep,name=ext_critical,json=extCritical,proto3" json:"ext_critical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

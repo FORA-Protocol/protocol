@@ -1,13 +1,13 @@
 ---
 title: "Proto: FORA v1"
-description: "FORA v1.0 protobuf reference -- ExchangeService, CatalogService, and all message types"
+description: "FORA v1 protobuf reference -- ExchangeService, CatalogService, and all message types"
 ---
 
 
 Source: [`proto/fora/v1/fora.proto`](https://github.com/FORA-Protocol/protocol/blob/main/proto/fora/v1/fora.proto)
 
 :::note[Envelope and correlation]
-Every RPC request/response carries `ver` (field 1, FORA protocol version). Its value is `"1.1"`, and senders MUST stamp it from a single constant rather than a literal: the value is written once, as the `(fora.v1.protocol_version)` option of `fora.proto`, buf generates it for every language, and the SDK re-exports it as `ProtocolVersion`, so a protocol bump is a single edit. On receive `ver` is **advisory**: it is not an authenticity or authorization control and MUST NOT be used as one, a receiver is not required to check it, and one that does check it MAY reject an unrecognised **major** version but MUST NOT reject an unrecognised **minor** version. Version negotiation, where it is needed, happens out of band — an Exchange publishes `WellKnownManifest.protocol_versions_supported` and a Broker filters on it before sending — which is why the in-band field need not be a rejection gate. It carries no protovalidate rule. `WellKnownManifest.ver` is a separate namespace: it versions the `/.well-known/fora.json` document's layout, is written once as the `(fora.v1.well_known_manifest_version)` option and stamped from `WellKnownManifestVersion`, the constant generated from it, rather than from `ProtocolVersion`, and is gated by consumers on its major version — a recognised major is accepted whatever the minor, and an unrecognised major, a malformed value or an absent `ver` is refused. The coupling runs one way: a manifest layout change bumps both numbers, a protocol change that leaves the manifest untouched bumps only the envelope's. The external-contract messages (domain verification, catalog push) also carry `ext` (field 15) and `ext_critical` (field 90, COSE `crit`, RFC 9052).
+Every RPC request/response carries `ver` (field 1, FORA protocol version). Senders MUST stamp it from a single constant rather than a literal: the value is written once, as the `(fora.v1.protocol_version)` option of `fora.proto`, buf generates it for every language, and the SDK re-exports it as `ProtocolVersion`, so a protocol bump edits the generated code and the SDKs through that one option. On receive `ver` is **advisory**: it is not an authenticity or authorization control and MUST NOT be used as one, a receiver is not required to check it, and one that does check it MAY reject an unrecognised **major** version but MUST NOT reject an unrecognised **minor** version. Version negotiation, where it is needed, happens out of band — an Exchange publishes `WellKnownManifest.protocol_versions_supported` and a Broker filters on it before sending — which is why the in-band field need not be a rejection gate. It carries no protovalidate rule. `WellKnownManifest.ver` is a separate namespace: it versions the `/.well-known/fora.json` document's layout, is written once as the `(fora.v1.well_known_manifest_version)` option and stamped from `WellKnownManifestVersion`, the constant generated from it, rather than from `ProtocolVersion`, and is gated by consumers on its major version — a recognised major is accepted whatever the minor, and an unrecognised major, a malformed value or an absent `ver` is refused. The coupling runs one way: a manifest layout change bumps both numbers, a protocol change that leaves the manifest untouched bumps only the envelope's. The external-contract messages (domain verification, catalog push) also carry `ext` (field 15) and `ext_critical` (field 90, COSE `crit`, RFC 9052).
 
 Request correlation is **not** carried in the proto body. It rides on the `X-Request-ID` HTTP header, and cross-system tracing uses W3C Trace Context (`traceparent` / `tracestate`). The former `request_id` fields have been removed from every message.
 :::
@@ -52,7 +52,7 @@ The Broker entry point. It has two methods.
 
 ### EntitlementService
 
-Served by an entitlement issuer (profile 1.1), at the URL the publisher names in `WellKnownManifest.entitlement_endpoint`. The agent's RFC 9421 request signature is its identity, and neither request names scopes. `IssueEntitlements` answers OK with a `status`: `ISSUED` with the entitlements, `ENROLLMENT_REQUIRED` with an enrollment block, or `PENDING`, after which the agent asks again at `renew_after`. `GetSubscriptionStatus` mints nothing and returns the agent's subscriptions at this issuer; an agent the issuer does not know gets OK with an empty list. Refusals use the Connect codes `permission_denied`, `unavailable` with `Retry-After`, `unauthenticated` and `resource_exhausted`. See [Issuing entitlements](/protocol/authentication/#issuing-entitlements).
+Served by an entitlement issuer (profile 1.1), at the URL the publisher names in `WellKnownManifest.entitlement_endpoint`. See [Issuing entitlements](/protocol/authentication/#issuing-entitlements).
 
 ::proto-service{name=EntitlementService}
 
@@ -417,7 +417,7 @@ The pure WBA directory, served at `/.well-known/http-message-signatures-director
 
 ### JsonWebKey
 
-Inline RFC 7517 JWK. FORA v1.0 supports Ed25519 only. Time bounds are RFC3339 strings; the validity window is half-open `[not_before, not_after)`. Keys carry no `kid` label — a key is identified by its RFC 7638 thumbprint (the RFC 9421 `keyid`).
+Inline RFC 7517 JWK, Ed25519 only. Time bounds are RFC3339 strings; the validity window is half-open `[not_before, not_after)`. A key is identified by its RFC 7638 thumbprint (the RFC 9421 `keyid`); `kid` carries that thumbprint in an entitlement key directory and is absent from a WBA directory.
 
 ::proto-message{name=JsonWebKey}
 
@@ -429,7 +429,7 @@ Body served at `WBAFile.revocation_url`. Snapshot semantics: `revoked` is the co
 
 ### EntitlementKeyDirectory
 
-An issuer's entitlement keys (profile 1.1), served at `https://{iss}/.well-known/fora-entitlement-keys` (`Content-Type: application/jwk-set+json`), unsigned, with no redirect. Unlike a WBA directory, each key carries a `kid` and the directory must name a `revocation_url`. See [Entitlement key directory](/protocol/authentication/#entitlement-key-directory).
+An issuer's entitlement keys (profile 1.1), served at `https://{iss}/.well-known/fora-entitlement-keys`. See [Entitlement key directory](/protocol/authentication/#entitlement-key-directory).
 
 ::proto-message{name=EntitlementKeyDirectory}
 

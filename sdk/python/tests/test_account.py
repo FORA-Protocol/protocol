@@ -90,7 +90,7 @@ def _refused_by_the_schema(face: Face, schema_source: bytes, payload: dict[str, 
 
 
 @pytest.mark.parametrize("face", FACES, ids=_IDS)
-def test_register_addresses_the_rpc_and_stamps_ver(face: Face) -> None:
+def test_register_addresses_the_rpc(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "billing_ref": "acct-1", "active": True})
     client = face.client(_account_config(), rec)
     resp = face.run(

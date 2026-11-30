@@ -54,8 +54,9 @@ not blocked at that Exchange. The comment also states the scope limits (64 per t
 entitlement, 255 characters per scope); the 255-character limit on a term's scope is new in 1.1
 and enforced on the field, and an entitlement over a limit fails Format. It states the
 scope-spelling convention, and the covering
-entitlement: the first in presentation order that passes every entitlement check and covers the
-term. One hiding rule is new in 1.1: a URI with no term
+entitlement: the first in presentation order that passes every entitlement check, whose issuer
+the site authorizes, and that covers the term; an entitlement ends at the earliest of its `exp`,
+its period end and its key's `not_after`. One hiding rule is new in 1.1: a URI with no term
 visible to the requester is answered with `OFFER_ABSENCE_REASON_NOT_IN_CATALOG`, exactly like an
 unknown URI, where 1.0 answered it with no absence reason. The authentication page's Scope-Based
 Access section and the reference page state the new rules.
@@ -78,8 +79,9 @@ entries, each with an issuer `reference`, scopes, the current `EntitlementPeriod
 `SubscriptionStatus` (`ACTIVE`, `PENDING`, `PAST_DUE`, `ENDING`, `ENDED`), and optional
 `renews_at`, `ends_at` and `manage_uri`. Both requests name their recipient in `issuer`, under
 the Request recipient rule. Refusals use the Connect codes `permission_denied`, `unavailable`,
-`unauthenticated` (with `request_auth_failure`, as on every signed RPC) and `resource_exhausted`,
-except that an unknown agent gets an empty subscription list.
+`unauthenticated` (with `request_auth_failure`, as on every signed RPC), `resource_exhausted` and
+`invalid_argument` (a mis-addressed request, a broken field rule or an unknown critical
+extension), except that an unknown agent gets an empty subscription list.
 
 **Profile 1.1: offers and results carry the covering entitlement's period and the end of the
 rights, and the 1.0 subscription fields are deprecated (additive wire change).** `Offer` gains

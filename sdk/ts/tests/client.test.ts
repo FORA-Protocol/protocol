@@ -58,7 +58,7 @@ async function signedOffer(exchange = "exchange.test") {
 }
 
 describe("discover", () => {
-	it("addresses the Connect unary path and stamps the envelope it owns", async () => {
+	it("addresses the Connect unary path and stamps the requester", async () => {
 		const { send, seen } = recordingSend({ ver: "1.0", exchange: "exchange.test" });
 		const client = createClient("https://exchange.test/", {
 			requester: REQUESTER,

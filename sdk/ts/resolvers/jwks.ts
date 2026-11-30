@@ -1,8 +1,8 @@
 // Ad-hoc JWKS decode for the well-known KEY document. The publisher's
 // fora.json key set is the kid-carrying RFC 7517 subset
 // `{"keys":[{"kid","kty":"OKP","crv":"Ed25519","x":"<base64url>"}]}` — NOT the
-// gen JsonWebKey/WellKnownManifest schemas, which carry no `kid` and no JWK-set
-// (decoding through them would resolve ZERO keys). The gen schemas are reserved
+// gen JsonWebKey/WellKnownManifest schemas, which carry no JWK-set wrapper for
+// this document (decoding through them would resolve ZERO keys). The gen schemas are reserved
 // for the WBA path (thumbprint-keyed, needs no kid). base64url `x` decode reuses
 // the byte-parity-pinned primitive.
 //

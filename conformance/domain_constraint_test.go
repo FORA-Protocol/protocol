@@ -15,10 +15,9 @@ import (
 )
 
 // The shared recipient-host constraint, quoted from the proto. Every field that
-// carries a domain — the `exchange` field on each addressed request,
-// Offer.exchange, TransactionDenial.exchange, ResourceResponse.exchange,
-// Requester.domain, AuthorizedExchange.domain and the RequestConstraints lists —
-// is expected to use THIS pattern, not a private variant.
+// carries a domain — each request's recipient field (see "Request recipient" in
+// fora.proto) and the other domain fields the membership check below reads from
+// the descriptor — is expected to use THIS pattern, not a private variant.
 const sharedDomainPattern = `^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$`
 
 // malformedDomains are the shapes the constraint exists to refuse. A scheme or a

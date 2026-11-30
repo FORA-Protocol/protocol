@@ -72,7 +72,7 @@ async function refusal(p: Promise<unknown>): Promise<ForaCallError> {
 }
 
 describe("beforeSign", () => {
-	it("is handed the stamped request, before it is signed", async () => {
+	it("is handed the request before it is signed", async () => {
 		const { peer, client } = await fixture();
 		let seen: Request | undefined;
 		await client({

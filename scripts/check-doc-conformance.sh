@@ -282,16 +282,19 @@ fi
 # only have searched the directive source, not the rendered values.)
 
 # Delegation-claim registry guard. Apart from the JWT-only claims below,
-# registered claims are named `fora_<field>` for a Delegation proto field (the
-# deprecated profile 1.0 mirrors). Derive claim names from the authentication page
-# and require each remaining claim to map to a real field, so typos and orphaned
-# mirror claims fail the build. The profile 1.1 claims are JWT-only, and their
-# strict claim lists close the set: fora_ent (presentation), fora_prev (link), and
-# fora_quotas, fora_period_start and fora_period_end (entitlement).
-# Scope the field lookup to the Delegation message body only — grepping the whole
-# proto would falsely accept e.g. `fora_offer_id` (offer_id exists on
-# TransactionItem, not Delegation).
-deleg_block=$(awk '/^message Delegation \{/,/^\}/' "$proto_fora")
+# registered claims are named `fora_<field>` for a deprecated Delegation proto
+# field (the profile 1.0 mirrors). Derive claim names from the authentication page
+# and require each remaining claim to map to such a field, so typos and orphaned
+# mirror claims fail the build. The profile 1.1 claims, in the case arm below, are
+# JWT-only, and their strict claim lists close the set.
+# Scope the field lookup to the deprecated fields of the Delegation message only:
+# grepping the whole proto would falsely accept e.g. `fora_offer_id` (offer_id
+# exists on TransactionItem, not Delegation), and the 1.1 fields `presentation`
+# and `links` have no claim. Each declaration is joined onto one line first, so a
+# field whose options wrap is still read whole.
+deleg_block=$(awk '/^message Delegation \{/,/^\}/' "$proto_fora" \
+  | awk '/^[[:space:]]*\/\//{next} {decl = decl $0} /;/{print decl; decl = ""}' \
+  | grep 'deprecated = true' || true)
 claim_n=0
 while read -r claim; do
   [ -z "$claim" ] && continue
@@ -312,7 +315,7 @@ while read -r claim; do
     continue
   fi
   if ! grep -qE "[[:space:]]${field}[[:space:]]*=" <<<"$deleg_block"; then
-    echo "::error::registered delegation claim '${claim}' has no matching '${field}' field on the Delegation proto message"
+    echo "::error::registered delegation claim '${claim}' has no matching deprecated '${field}' field on the Delegation proto message"
     status=1
   fi
 done < <(grep -oE 'fora_[a-z][a-z_]*' "$auth" | sort -u)

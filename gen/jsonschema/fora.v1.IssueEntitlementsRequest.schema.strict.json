@@ -2,14 +2,14 @@
   "$id": "fora.v1.IssueEntitlementsRequest.schema.strict.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "IssueEntitlementsRequest — the agent asks for its entitlements. It carries no\n field identifying the caller and names no scopes: the issuer returns what its\n system of record grants the agent that the request signature identifies.",
+  "description": "IssueEntitlementsRequest — the agent asks for its entitlements (see\n EntitlementService).",
   "properties": {
     "ext": {
       "description": "Extension point",
       "type": "object"
     },
     "ext_critical": {
-      "description": "Critical extension keys (COSE crit pattern, RFC 9052).",
+      "description": "Critical extension keys (COSE crit pattern, RFC 9052).\n Lists keys within ext that the consumer MUST understand.\n Unknown keys in this list → reject with UNKNOWN_CRITICAL_EXTENSION.\n Empty (default) → all ext keys are safe to ignore.",
       "items": {
         "type": "string"
       },
