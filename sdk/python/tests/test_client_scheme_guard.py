@@ -21,31 +21,19 @@ address.
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 from typing import Any
 
-import httpx
 import pytest
+from harness.client import FACE_IDS, FACES, Face, FixedEndpoint, Recorder, verb_answer
 
 from fora_sdk import sync as blocking
-from fora_sdk.client import Client as AsyncClient
 from fora_sdk.client import ClientConfig
 from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.signing_transport import SigningTransport
 
 _SEED = bytes(range(32))
 _REQUESTER = {"id": "agent-1", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"}
-
-
-class _Answering:
-    """An endpoint resolver that points the offer-derived leg wherever a test says."""
-
-    def __init__(self, endpoint: str) -> None:
-        self._endpoint = endpoint
-
-    def resolve_endpoint(self, host: str) -> str:  # noqa: ARG002 - the test decides
-        return self._endpoint
 
 
 def _config(**overrides: Any) -> ClientConfig:
@@ -63,7 +51,7 @@ def _config(**overrides: Any) -> ClientConfig:
 
 
 def _report(endpoint: str) -> CallError:
-    client = blocking.Client(_config(endpoint_resolver=_Answering(endpoint)))
+    client = blocking.Client(_config(endpoint_resolver=FixedEndpoint(endpoint)))
     with client, pytest.raises(CallError) as caught:
         client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"})
     return caught.value
@@ -95,82 +83,35 @@ def test_the_delivery_leg_refuses_plaintext() -> None:
 # _SchemeGuardTransport is where the policy lives, and an injected client replaces it —
 # deliberately, since an injected client carries both legs. Measured before this: a signed
 # usage report reached http://issuer.test with the signature header attached.
-class _Recording:
-    """An injected client with no scheme policy of its own — the documented `http=` seam."""
-
-    def __init__(self) -> None:
-        self.url: str | None = None
-
-    def _respond(self, request: httpx.Request) -> httpx.Response:
-        self.url = str(request.url)
-        return httpx.Response(200, json={"ver": "1.0", "report_id": "r"})
-
-    def client(self) -> httpx.Client:
-        return httpx.Client(transport=httpx.MockTransport(self._respond))
-
-    def async_client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(transport=httpx.MockTransport(self._respond))
-
-
-class _Face:
-    """One client face, driven synchronously so both read the same in a test.
-
-    The pre-flight is written twice — once in the async client, once in the blocking facade
-    over it — so a test that drives only one of them gates only half of it. Mutating either
-    async site used to leave the whole suite green, and the async client is the documented
-    core; the facade is the wrapper. Parametrizing is what keeps the pair from drifting
-    again, rather than a second set of tests somebody has to remember to add to.
-    """
-
-    def __init__(self, name: str, is_async: bool) -> None:
-        self.name = name
-        self.is_async = is_async
-
-    def injected(self, config: ClientConfig, recorder: _Recording) -> Any:
-        if self.is_async:
-            return AsyncClient(config, http=recorder.async_client())
-        return blocking.Client(config, http=recorder.client())
-
-    def run(self, call: Any) -> Any:
-        # The blocking face has already raised by the time this is entered — the call is
-        # evaluated as the argument — and the async face raises out of asyncio.run. Both
-        # land inside the caller's pytest.raises either way.
-        return asyncio.run(call) if self.is_async else call
-
-
-_FACES = [_Face("async", True), _Face("sync", False)]
-_FACE_IDS = [f.name for f in _FACES]
-
-
 class _Plaintext:
     def resolve_endpoint(self, host: str) -> str:
         return f"http://{host}"
 
 
-@pytest.mark.parametrize("face", _FACES, ids=_FACE_IDS)
-def test_an_injected_client_cannot_carry_a_signed_report_over_plaintext(face: _Face) -> None:
-    recorder = _Recording()
-    client = face.injected(_config(endpoint_resolver=_Plaintext()), recorder)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_an_injected_client_cannot_carry_a_signed_report_over_plaintext(face: Face) -> None:
+    recorder = Recorder(verb_answer())
+    client = face.client(_config(endpoint_resolver=_Plaintext()), recorder)
     with pytest.raises(CallError) as caught:
         face.run(client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"}))
     assert caught.value.kind is CallErrorKind.UNREACHABLE
-    assert recorder.url is None, "the injected client was reached over plaintext"
+    assert recorder.seen == [], "the injected client was reached over plaintext"
 
 
-@pytest.mark.parametrize("face", _FACES, ids=_FACE_IDS)
-def test_an_injected_client_cannot_carry_a_delivery_proof_over_plaintext(face: _Face) -> None:
-    recorder = _Recording()
-    client = face.injected(_config(), recorder)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_an_injected_client_cannot_carry_a_delivery_proof_over_plaintext(face: Face) -> None:
+    recorder = Recorder(verb_answer())
+    client = face.client(_config(), recorder)
     with pytest.raises(CallError) as caught:
         face.run(client.fetch("http://edge.test/a?token=live-credential"))
     assert caught.value.kind is CallErrorKind.UNREACHABLE
-    assert recorder.url is None
+    assert recorder.seen == []
     # The refusal reaches a log; a delivery URL's query is the credential.
     assert "live-credential" not in str(caught.value)
 
 
-@pytest.mark.parametrize("face", _FACES, ids=_FACE_IDS)
-def test_but_the_home_exchange_keeps_its_latitude(face: _Face) -> None:
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_but_the_home_exchange_keeps_its_latitude(face: Face) -> None:
     # The operator configured that address. Same split as TypeScript's unaryCall and Go's
     # NewGuardedTransport: only the legs whose host another party named are gated.
     #
@@ -178,9 +119,9 @@ def test_but_the_home_exchange_keeps_its_latitude(face: _Face) -> None:
     # both faces for the same reason the two above do: dropping the guarded-leg condition in
     # the async client alone would otherwise refuse an address the operator chose and
     # nothing would say so.
-    recorder = _Recording()
-    client = face.injected(_config(base_url="http://exchange.test"), recorder)
+    recorder = Recorder(verb_answer())
+    client = face.client(_config(base_url="http://exchange.test"), recorder)
     with contextlib.suppress(CallError):
         face.run(client.discover({"exchange": "exchange.test"}))
-    assert recorder.url is not None, "the home leg was refused before it dialed"
-    assert recorder.url.startswith("http://exchange.test")
+    assert recorder.seen, "the home leg was refused before it dialed"
+    assert recorder.urls[-1].startswith("http://exchange.test")

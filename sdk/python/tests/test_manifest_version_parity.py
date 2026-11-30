@@ -81,10 +81,7 @@ def test_resolver_refuses_with_the_version_verdict(vector: dict[str, Any]) -> No
 def test_version_gate_precedes_the_endpoint_gate() -> None:
     """A wrong-version manifest that ALSO advertises nothing reports the version."""
 
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, text=manifest_json(None, ver="2.0"))
-
-    r = _resolver(httpx.Client(transport=httpx.MockTransport(handler)))
+    r = _resolver(manifest_client(None, ver="2.0"))
     with pytest.raises(ManifestVersionRefusedError):
         r.resolve_endpoint(_HOST)
 

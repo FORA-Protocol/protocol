@@ -20,9 +20,8 @@ the same property in their own words.
 
 from __future__ import annotations
 
-import httpx
 import pytest
-from harness.client import manifest_client
+from harness.client import Recorder, manifest_client
 
 from fora_sdk.hosts import host_anchored, host_of
 from fora_sdk.resolvers import EndpointRefusedError, WellKnownEndpointResolver
@@ -101,15 +100,13 @@ def test_a_well_formed_credential_still_gets_the_rules_own_message() -> None:
     [f"user:{_SECRET}@exchange.example", f"u:{_SECRET}@exchange.example:8443"],
 )
 def test_a_credential_in_the_serving_host_is_not_echoed(host: str) -> None:
-    def unreachable(_request: httpx.Request) -> httpx.Response:  # pragma: no cover
-        msg = "refused before the network, so the transport is never reached"
-        raise AssertionError(msg)
-
-    r = WellKnownEndpointResolver(http=httpx.Client(transport=httpx.MockTransport(unreachable)))
+    rec = Recorder({})
+    r = WellKnownEndpointResolver(http=rec.sync())
     with pytest.raises(ValueError) as caught:
         r.resolve_endpoint(host)
     assert _SECRET not in str(caught.value)
     assert "not a bare host" in str(caught.value)
+    assert rec.seen == [], "refused before the network, so the transport is never reached"
 
 
 def test_an_at_sign_outside_the_authority_is_not_redacted() -> None:

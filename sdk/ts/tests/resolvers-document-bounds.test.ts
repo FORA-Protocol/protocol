@@ -12,7 +12,6 @@
 // at all. A refusal counts only once the read is shown to have reached its transport,
 // because a read that failed before it fetched anything is a DirectoryUnavailable too.
 
-import type { RequestListener } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readRevocationList } from "../resolvers/edge.ts";
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused } from "../resolvers/errors.ts";
@@ -28,7 +27,7 @@ import {
 import { guardedFetchFromEnv } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
 import { rejection } from "./harness/client.ts";
-import { type Loopback, listenLoopback } from "./harness/loopback.ts";
+import { listenAnswering, listenRedirectChain } from "./harness/loopback.ts";
 import { stalledBody } from "./harness/origin.ts";
 
 /** A fetch answering from `route`, recording every URL and init it was handed. */
@@ -366,42 +365,26 @@ describe("every failure of a document read is a DirectoryUnavailable, its cause 
 });
 
 describe("the Node default transport under the reader's bounds", () => {
-	let server: Loopback | undefined;
-	afterEach(async () => {
+	afterEach(() => {
 		vi.unstubAllEnvs();
-		await server?.stop();
-		server = undefined;
 	});
-
-	async function listen(handler: RequestListener): Promise<string> {
-		server = await listenLoopback(handler);
-		return server.url;
-	}
 
 	it("refuses an over-cap body and follows a plaintext chain up to the cap", async () => {
 		// A loopback origin over plaintext is what the two deployment flags admit.
 		vi.stubEnv("SKIP_SSRF", "true");
 		vi.stubEnv("ALLOW_INSECURE", "true");
-		const base = await listen((req, res) => {
-			const path = req.url ?? "/";
-			if (path === "/big") {
-				res.writeHead(200, { "content-type": "application/json" });
-				res.end(Buffer.alloc(MAX_DOC_BYTES + 1));
-				return;
-			}
-			const n = Number.parseInt(path.slice(1), 10) || 0;
-			if (n > 0) {
-				res.writeHead(302, { location: `/${n - 1}` });
-				res.end();
-				return;
-			}
-			res.writeHead(200, { "content-type": "application/json" });
-			res.end("{}");
-		});
+		const chain = await listenRedirectChain();
+		const big = await listenAnswering(200, Buffer.alloc(MAX_DOC_BYTES + 1), { "content-type": "application/json" });
 		const transport = guardedFetchFromEnv();
-
-		await expect(fetchDocument(transport, `${base}/big`)).rejects.toBeInstanceOf(DirectoryUnavailable);
-		expect((await fetchDocument(transport, `${base}/${MAX_REDIRECTS}`)).body.byteLength).toBe(2);
-		await expect(fetchDocument(transport, `${base}/${MAX_REDIRECTS + 1}`)).rejects.toBeInstanceOf(DirectoryUnavailable);
+		try {
+			await expect(fetchDocument(transport, `${big.url}/big`)).rejects.toBeInstanceOf(DirectoryUnavailable);
+			expect((await fetchDocument(transport, `${chain.url}/${MAX_REDIRECTS}`)).body.byteLength).toBe(2);
+			await expect(fetchDocument(transport, `${chain.url}/${MAX_REDIRECTS + 1}`)).rejects.toBeInstanceOf(
+				DirectoryUnavailable,
+			);
+		} finally {
+			await chain.stop();
+			await big.stop();
+		}
 	});
 });

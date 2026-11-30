@@ -7,7 +7,7 @@ import type { FetchLike } from "../../resolvers/fetch.ts";
 import { encodeBase64Url } from "../../src/base64url.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../../src/wire.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
-import { listenLoopback } from "./loopback.ts";
+import { fetchAnswering, listenLoopback } from "./loopback.ts";
 
 // Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
 // WellKnownPath. The JWKS key doc sits apart from the endpoint manifest so the key
@@ -124,14 +124,24 @@ export function jwksEntry(kid: string, x: string): Record<string, unknown> {
 	return { kid, kty: "OKP", crv: "Ed25519", x };
 }
 
-/** Serialize a WellKnownManifest projection ({ver, role, endpoint}); omit
- * endpoint to model a valid-but-inert manifest, and pass `ver: null` to omit the
- * version member and model a manifest with no version at all. */
-export function manifestJson(endpoint?: string, ver: string | null = WellKnownManifestVersion): string {
+/** Serialize a WellKnownManifest projection ({ver, role, endpoint}) with `extra` members
+ * over it; omit endpoint to model a valid-but-inert manifest, and pass `ver: null` to omit
+ * the version member and model a manifest with no version at all. */
+export function manifestJson(
+	endpoint?: string,
+	ver: string | null = WellKnownManifestVersion,
+	extra: Record<string, unknown> = {},
+): string {
 	const doc: Record<string, unknown> = { role: "ROLE_EXCHANGE" };
 	if (ver !== null) doc.ver = ver;
 	if (endpoint !== undefined) doc.endpoint = endpoint;
-	return JSON.stringify(doc);
+	return JSON.stringify({ ...doc, ...extra });
+}
+
+/** A fetch that answers every request with the manifest manifestJson renders for `endpoint`
+ * and `ver`. */
+export function manifestFetch(endpoint?: string, ver: string | null = WellKnownManifestVersion): FetchLike {
+	return fetchAnswering(200, manifestJson(endpoint, ver), { "content-type": "application/json" }).fetch;
 }
 
 interface OriginState {
@@ -210,7 +220,7 @@ export async function startOrigin(): Promise<Origin> {
 		manifestStatus: 0,
 		manifestHits: 0,
 	};
-	const { server, port, url, stop } = await listenLoopback((req, res) => {
+	const { server, host, url, stop } = await listenLoopback((req, res) => {
 		const path = (req.url ?? "").split("?")[0] ?? "";
 		const hit = route(state, path);
 		if (hit === undefined) {
@@ -232,7 +242,6 @@ export async function startOrigin(): Promise<Origin> {
 	server.on("connection", () => {
 		connections += 1;
 	});
-	const host = `127.0.0.1:${port}`;
 	return {
 		url,
 		host,

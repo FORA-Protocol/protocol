@@ -8,37 +8,24 @@ import {
 } from "../resolvers/index.ts";
 import { WellKnownManifestVersion } from "../src/wire.ts";
 import { rejection } from "./harness/client.ts";
+import { fetchAnswering } from "./harness/loopback.ts";
+import { manifestJson } from "./harness/origin.ts";
 
 const SCHEMA = `{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}`;
 
-/** serve builds a fetch that answers one manifest body and counts calls. */
-function serve(body: string): { fetch: typeof fetch; hits: () => number } {
-	let hits = 0;
-	const fetchFn = (async () => {
-		hits++;
-		return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
-	}) as unknown as typeof fetch;
-	return { fetch: fetchFn, hits: () => hits };
-}
-
 function manifest(extra: Record<string, unknown> = {}, role: unknown = "ROLE_EXCHANGE"): string {
-	return JSON.stringify({
-		ver: WellKnownManifestVersion,
-		role,
-		endpoint: "https://exchange.test",
-		...extra,
-	});
+	return manifestJson("https://exchange.test", undefined, { ...extra, role });
 }
 
 const reader = (body: string, allow?: (d: string) => boolean) => {
-	const s = serve(body);
+	const { fetch, seen } = fetchAnswering(200, body, { "content-type": "application/json" });
 	return {
 		r: createWellKnownRequirementsReader({
-			fetch: s.fetch,
+			fetch,
 			scheme: "http",
 			...(allow !== undefined ? { allow } : {}),
 		}),
-		hits: s.hits,
+		hits: () => seen.length,
 	};
 };
 

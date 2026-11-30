@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { type AdminClient, createAdminClient, RawBody, type UnaryRequest } from "../client/index.ts";
-import { callError } from "./harness/client.ts";
+import { callError, jsonAnswer, recordingSend } from "./harness/client.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
 const PROTO = fileURLToPath(new URL("../../../proto/", import.meta.url));
@@ -50,7 +50,7 @@ const CALLS: Record<string, { request: Record<string, unknown>; answer: Record<s
 async function fixture() {
 	const { peer, signing } = await agentPeer((req: UnaryRequest) => {
 		const rpc = req.url.slice(req.url.lastIndexOf("/") + 1);
-		return { status: 200, body: JSON.stringify(CALLS[rpc]?.answer ?? {}) };
+		return jsonAnswer(CALLS[rpc]?.answer ?? {});
 	});
 	const client = createAdminClient("https://admin.exchange.test", { ...signing, send: peer.send });
 	return { peer, client };
@@ -109,9 +109,8 @@ describe("AdminClient", () => {
 
 	it("surfaces the Exchange's refusal as a typed failure", async () => {
 		const client = createAdminClient("https://admin.exchange.test", {
-			send: async () => ({
-				status: 412,
-				body: JSON.stringify({
+			send: recordingSend(
+				{
 					code: "failed_precondition",
 					message: "challenge not found",
 					details: [
@@ -123,8 +122,9 @@ describe("AdminClient", () => {
 							},
 						},
 					],
-				}),
-			}),
+				},
+				412,
+			).send,
 		});
 		const f = await callError(client.confirmDomainVerification(CALLS.ConfirmDomainVerification?.request ?? {}));
 		expect(f.kind).toBe("refused");

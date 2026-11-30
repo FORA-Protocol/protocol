@@ -151,16 +151,17 @@ def jwks_key_doc_json(entries: list[dict[str, Any]]) -> str:
 
 
 def manifest_json(
-    endpoint: str | None = None, *, ver: str | None = WellKnownManifestVersion
+    endpoint: str | None = None, *, ver: str | None = WellKnownManifestVersion, **extra: Any
 ) -> str:
-    """Serialize a WellKnownManifest projection ({ver, role, endpoint}); omit
-    endpoint to model a valid-but-inert manifest, and pass ``ver=None`` to omit
-    the version member and model a manifest with no version at all."""
+    """Serialize a WellKnownManifest projection ({ver, role, endpoint}) with ``extra``
+    members over it; omit endpoint to model a valid-but-inert manifest, and pass
+    ``ver=None`` to omit the version member and model a manifest with no version at all."""
     doc: dict[str, Any] = {"role": "ROLE_EXCHANGE"}
     if ver is not None:
         doc["ver"] = ver
     if endpoint is not None:
         doc["endpoint"] = endpoint
+    doc.update(extra)
     return json.dumps(doc)
 
 
@@ -258,7 +259,7 @@ class Origin:
                 return
 
         self._server = serve(_Handler, tls=tls)
-        self.host = f"127.0.0.1:{self._server.port}"
+        self.host = self._server.host
         self.url = self._server.url
         #: The https origin a Signature-Agent member names for this origin's directory.
         #: Only an ``Origin(tls=True)`` answers it.

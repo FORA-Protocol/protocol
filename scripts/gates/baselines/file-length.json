@@ -298,15 +298,6 @@
       ]
     },
     {
-      "path": "sdk/python/tests/test_account.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        509
-      ]
-    },
-    {
       "path": "sdk/python/tests/test_api_surface_parity.py",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
@@ -447,7 +438,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        640
+        635
       ]
     },
     {
@@ -460,21 +451,12 @@
       ]
     },
     {
-      "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        407
-      ]
-    },
-    {
       "path": "sdk/ts/tests/resolvers-wba.integration.test.ts",
       "rule": "file-length",
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        623
+        610
       ]
     },
     {

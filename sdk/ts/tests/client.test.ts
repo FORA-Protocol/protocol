@@ -22,7 +22,7 @@ import {
 	signedOffer,
 	signingClient,
 } from "./harness/client.ts";
-import { listenLoopback } from "./harness/loopback.ts";
+import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 describe("discover", () => {
@@ -602,16 +602,7 @@ describe("fetch", () => {
 	it("proves possession of the SIGNER's key, not a second one", async () => {
 		const agent = await agentSigner();
 
-		let presented: string | undefined;
-		let proof: Headers | undefined;
-		let target = "";
-		const { url, stop } = await listenLoopback((req, res) => {
-			presented = req.headers["x-fora-agent-key"] as string | undefined;
-			proof = new Headers(req.headers as Record<string, string>);
-			target = `http://${req.headers.host}${req.url}`;
-			res.writeHead(200, { "content-type": "text/plain" });
-			res.end("body");
-		});
+		const { url, seen, stop } = await listenAnswering(200, "body", { "content-type": "text/plain" });
 
 		try {
 			await withLoopback(async () => {
@@ -622,6 +613,10 @@ describe("fetch", () => {
 			await stop();
 		}
 
+		const req = seen.at(-1);
+		const presented = req?.headers["x-fora-agent-key"];
+		const proof = req === undefined ? undefined : new Headers(req.headers as Record<string, string>);
+		const target = `http://${req?.headers.host}${req?.url}`;
 		expect(presented, "no proof header reached the edge").toBeDefined();
 		expect(presented).toBe(Buffer.from(agent.pub).toString("base64url"));
 

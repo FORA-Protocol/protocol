@@ -286,8 +286,8 @@ short:
 | Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |
 | Client faces, agent, config, signed offer, sample requests | `harness/client.py` | `harness/client.ts` | |
 | A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | |
-| Loopback server | `harness/loopback.py` | `harness/loopback.ts` | |
-| A fixed answer to every request | `harness/client.py` (`Recorder`) | `harness/loopback.ts` (`listenAnswering`) | |
+| Loopback server: its start, host, URL and stop | `harness/loopback.py` | `harness/loopback.ts` | |
+| A fixed answer to every request, recording each one, for a resolver's transport or on a loopback server | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`fetchAnswering`, `listenAnswering`) | |
 | Served well-known documents and their keys | `harness/origin.py` | `harness/origin.ts` | |
 | Peer that verifies each request | `harness/signed_peer.py` | `harness/signed-peer.ts` | |
 | In-process Exchange | `harness/exchange.py` | | |

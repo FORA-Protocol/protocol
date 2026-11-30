@@ -15,7 +15,7 @@ import {
 	type ResourceQuery,
 	type UnaryResponse,
 } from "../client/index.ts";
-import { callError } from "./harness/client.ts";
+import { callError, jsonAnswer } from "./harness/client.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
 const ENDPOINTS = { resolveEndpoint: async (host: string) => `https://${host}` };
@@ -32,13 +32,11 @@ async function fixture(answer: () => UnaryResponse, opts: ClientOptions = {}) {
 	return { peer, options };
 }
 
-const ok = (body: unknown) => () => ({ status: 200, body: JSON.stringify(body) });
-
 describe("RawBody", () => {
 	it("sends bytes verbatim, signed, and decodes the answer", async () => {
 		// Not canonical JSON and missing everything the client would stamp.
 		const bytes = new TextEncoder().encode('{ "uris" : ["https://site.test/a"] }');
-		const { peer, options } = await fixture(ok({ ver: "1.0", exchange: "exchange.test" }));
+		const { peer, options } = await fixture(() => jsonAnswer({ ver: "1.0", exchange: "exchange.test" }));
 		const result = await createClient("https://exchange.test", options).discover(new RawBody(bytes));
 		const received = peer.only();
 		expect(peer.keyidsAsked).toEqual([options.signer?.keyid]);
@@ -48,7 +46,7 @@ describe("RawBody", () => {
 	});
 
 	it("sends a string as its UTF-8 bytes and any other value as one JSON serialization", async () => {
-		const { peer, options } = await fixture(ok({}));
+		const { peer, options } = await fixture(() => jsonAnswer({}));
 		const catalog = createCatalogClient("https://exchange.test", options);
 		await catalog.pushResources(new RawBody("not json at all"));
 		await catalog.removeResources(new RawBody({ resources: [{ domain: "publisher.test", path: "/x" }] }));
@@ -59,7 +57,7 @@ describe("RawBody", () => {
 	});
 
 	it("skips the validation and the local refusals a built request gets", async () => {
-		const { peer, options } = await fixture(ok({ ver: "1.0" }));
+		const { peer, options } = await fixture(() => jsonAnswer({ ver: "1.0" }));
 		const client = createCatalogClient("https://exchange.test", options);
 		// No exchange: built, this is refused as not_sent before anything is signed.
 		await expect(client.refreshCatalog({ tenant_id: "t" })).rejects.toMatchObject({ kind: "not_sent" });
@@ -69,7 +67,7 @@ describe("RawBody", () => {
 	});
 
 	it("does not stamp ver, idempotency_key or requester", async () => {
-		const { peer, options } = await fixture(ok({ ver: "1.0", report_id: "r-1" }), {
+		const { peer, options } = await fixture(() => jsonAnswer({ ver: "1.0", report_id: "r-1" }), {
 			requester: { id: "agent-1", domain: "agent.test" },
 		});
 		const client = createClient("https://exchange.test", options);
@@ -80,7 +78,7 @@ describe("RawBody", () => {
 
 	it("still routes a manifest-addressed verb by the body's exchange", async () => {
 		const dialled: string[] = [];
-		const { options } = await fixture(ok({ ver: "1.0" }), {
+		const { options } = await fixture(() => jsonAnswer({ ver: "1.0" }), {
 			endpointResolver: {
 				resolveEndpoint: async (host) => {
 					dialled.push(host);
@@ -100,7 +98,7 @@ describe("RawBody", () => {
 			ver: "1.0",
 			items: [{ offer_id: "o-1", transaction_id: "tx-1", retrieval_endpoint: "https://edge.test/x" }],
 		};
-		const { peer, options } = await fixture(ok(answer), {
+		const { peer, options } = await fixture(() => jsonAnswer(answer), {
 			requester: { id: "agent-1", domain: "agent.test" },
 		});
 		const result = await createClient("https://exchange.test", options).execute(new RawBody({ items: [] }));
@@ -111,7 +109,7 @@ describe("RawBody", () => {
 	});
 
 	it("passes through the pre-signing hook", async () => {
-		const { peer, options } = await fixture(ok({}), {
+		const { peer, options } = await fixture(() => jsonAnswer({}), {
 			beforeSign: async (req) =>
 				new Request(req.url, { method: "POST", headers: req.headers, body: `${await req.text()} ` }),
 		});
@@ -121,7 +119,7 @@ describe("RawBody", () => {
 	});
 
 	it("is decoded under strict decoding like any answer", async () => {
-		const { options } = await fixture(ok({ ver: "1.0", surprise: 1 }), { strict: true });
+		const { options } = await fixture(() => jsonAnswer({ ver: "1.0", surprise: 1 }), { strict: true });
 		await expect(
 			createCatalogClient("https://exchange.test", options).pushResources(new RawBody("{}")),
 		).rejects.toMatchObject({ kind: "malformed" });
@@ -130,7 +128,7 @@ describe("RawBody", () => {
 
 describe("typed request inputs", () => {
 	it("accept the generated request type as well as a plain record", async () => {
-		const { peer, options } = await fixture(ok({ ver: "1.0", exchange: "exchange.test" }));
+		const { peer, options } = await fixture(() => jsonAnswer({ ver: "1.0", exchange: "exchange.test" }));
 		const client = createClient("https://exchange.test", options);
 		const requester = { id: "agent", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" } as const;
 		const typed: ResourceQuery = { exchange: "exchange.test", requester, uris: ["https://site.test/a"] };

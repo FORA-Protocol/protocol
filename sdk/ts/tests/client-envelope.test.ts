@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import { rpcURL } from "../client/transport.ts";
+import { recordingSend } from "./harness/client.ts";
 
 describe("the RPC path is joined onto the base, not concatenated", () => {
 	const target = { service: "fora.v1.ExchangeService", method: "DiscoverResources" };
@@ -42,12 +43,8 @@ describe("an empty pinned idempotency key is no key", () => {
 	// (`!= ""`) and Python (`or`) both fall through to the next source.
 	it("falls through to a minted one", async () => {
 		const { createClient } = await import("../client/index.ts");
-		const seen: Array<Record<string, unknown>> = [];
 		// report usage is the offer-derived leg, so it dials through guardedSend.
-		const send = async (req: { body: Uint8Array }) => {
-			seen.push(JSON.parse(new TextDecoder().decode(req.body)) as Record<string, unknown>);
-			return { status: 200, body: JSON.stringify({ ver: "1.0", report_id: "r" }) };
-		};
+		const { send, seen } = recordingSend({ ver: "1.0", report_id: "r" });
 		const client = createClient("https://exchange.test", {
 			requester: { id: "a", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" },
 			send,
@@ -55,7 +52,8 @@ describe("an empty pinned idempotency key is no key", () => {
 			endpointResolver: { resolveEndpoint: async (h: string) => `https://${h}` },
 		});
 		await client.reportUsage({ exchange: "exchange.test", transaction_id: "t-1" }, { idempotencyKey: "" });
-		const key = seen[0]?.idempotency_key;
+		const sent = JSON.parse(new TextDecoder().decode(seen[0]?.body)) as Record<string, unknown>;
+		const key = sent.idempotency_key;
 		expect(typeof key).toBe("string");
 		expect(key).not.toBe("");
 	});

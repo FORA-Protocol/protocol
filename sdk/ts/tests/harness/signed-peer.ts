@@ -7,7 +7,7 @@ import {
 	type VerifyVerdict,
 	verifyRequestServer,
 } from "../../core/verify-request.ts";
-import { agentOptions, agentSigner } from "./client.ts";
+import { agentOptions, agentSigner, jsonAnswer } from "./client.ts";
 import { keyidResolver } from "./requests.ts";
 
 export interface Received {
@@ -47,10 +47,7 @@ export async function serverVerdict(
 export function signedPeer(
 	keyid: string,
 	pub: Uint8Array<ArrayBuffer>,
-	answer: (req: UnaryRequest) => UnaryResponse = () => ({
-		status: 200,
-		body: JSON.stringify({ ver: "1.0", exchange: "exchange.test" }),
-	}),
+	answer: (req: UnaryRequest) => UnaryResponse = () => jsonAnswer({ ver: "1.0", exchange: "exchange.test" }),
 ): SignedPeer {
 	const seen: Received[] = [];
 	const resolver = keyidResolver({ [keyid]: pub });

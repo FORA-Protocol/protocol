@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import httpx
 import pytest
 from harness.client import (
     EXCHANGE_URL,
@@ -22,7 +21,9 @@ from harness.client import (
     Recorder,
     account_config,
     agent_config,
+    manifest_answer,
 )
+from harness.origin import manifest_json
 
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.client import CallError, CallErrorKind
@@ -345,34 +346,20 @@ def test_peer_message_carries_the_typed_reason_and_nothing_else(face: Face) -> N
 # ---------------------------------------------------------------------------
 
 
-def _manifest_reader(body: str) -> tuple[WellKnownRequirementsReader, list[int]]:
-    hits = [0]
-
-    def respond(_request: httpx.Request) -> httpx.Response:
-        hits[0] += 1
-        return httpx.Response(
-            200, content=body.encode(), headers={"content-type": "application/json"}
-        )
-
-    http = httpx.Client(transport=httpx.MockTransport(respond))
-    return WellKnownRequirementsReader(scheme="http", http=http), hits
+def _manifest_reader(body: str) -> tuple[WellKnownRequirementsReader, Recorder]:
+    rec = manifest_answer(body)
+    return WellKnownRequirementsReader(scheme="http", http=rec.sync()), rec
 
 
 def _manifest(**extra: Any) -> str:
-    doc: dict[str, Any] = {
-        "ver": WellKnownManifestVersion,
-        "role": "ROLE_EXCHANGE",
-        "endpoint": EXCHANGE_URL,
-    }
-    doc.update(extra)
-    return json.dumps(doc)
+    return manifest_json(EXCHANGE_URL, **extra)
 
 
 def test_reader_fetches_afresh_on_every_read() -> None:
-    reader, hits = _manifest_reader(_manifest(terms_digest=TERMS_DIGEST))
+    reader, rec = _manifest_reader(_manifest(terms_digest=TERMS_DIGEST))
     assert reader.resolve_registration_requirements("exchange.test").terms_digest == TERMS_DIGEST
     reader.resolve_registration_requirements("exchange.test")
-    assert hits[0] == 2
+    assert len(rec.seen) == 2
 
 
 def test_reader_refuses_a_manifest_that_is_not_an_exchange() -> None:
@@ -424,21 +411,18 @@ def test_reader_refuses_a_document_version_it_cannot_classify(name: str, body: s
 
 
 def test_reader_refuses_before_dialling() -> None:
-    reader, hits = _manifest_reader(_manifest())
+    reader, rec = _manifest_reader(_manifest())
     with pytest.raises(ValueError):
         reader.resolve_registration_requirements("exchange.test/path")
-    assert hits[0] == 0
+    assert rec.seen == []
 
-    def respond(_request: httpx.Request) -> httpx.Response:  # pragma: no cover - never called
-        raise AssertionError("the allow overlay must run before the fetch")
-
+    blocked_rec = manifest_answer(_manifest())
     blocked = WellKnownRequirementsReader(
-        scheme="http",
-        http=httpx.Client(transport=httpx.MockTransport(respond)),
-        allow=lambda _d: False,
+        scheme="http", http=blocked_rec.sync(), allow=lambda _d: False
     )
     with pytest.raises(ExchangeNotPermittedError):
         blocked.resolve_registration_requirements("exchange.test")
+    assert blocked_rec.seen == [], "the allow overlay must run before the fetch"
 
 
 def test_reader_measures_the_schema_over_the_served_bytes() -> None:
@@ -472,11 +456,7 @@ def test_client_builds_one_requirements_transport_and_closes_it() -> None:
     assert cfg.registration_requirements is None
     client = SyncClient(
         cfg,
-        http=httpx.Client(
-            transport=httpx.MockTransport(
-                lambda _r: httpx.Response(200, json={"ver": "1.0", "billing_ref": "acct-1"})
-            )
-        ),
+        http=Recorder({"ver": "1.0", "billing_ref": "acct-1"}).sync(),
     )
     try:
         # Filled in once, on a COPY: a caller may hold its config and reuse it.
@@ -498,9 +478,7 @@ def test_client_leaves_an_injected_reader_alone() -> None:
     injected = FixedRequirements(RegistrationRequirements())
     client = SyncClient(
         account_config(injected),
-        http=httpx.Client(
-            transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"ver": "1.0"}))
-        ),
+        http=Recorder({"ver": "1.0"}).sync(),
     )
     try:
         assert client._requirements_http is None

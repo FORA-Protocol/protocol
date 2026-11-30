@@ -32,7 +32,7 @@ import {
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
 import { rejection } from "./harness/client.ts";
-import { listenAnswering } from "./harness/loopback.ts";
+import { fetchAnswering, listenAnswering } from "./harness/loopback.ts";
 import {
 	ANCHOR_MS,
 	HOUR_MS,
@@ -502,25 +502,16 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 		target.setWBA(wbaFileJson([activeJwk(k.x)]));
 		const redirecting = await listenAnswering(302, "", { location: `${target.url}${WBA_DIRECTORY_PATH}` });
 		origins.push({ close: redirecting.stop });
-		const host = `127.0.0.1:${redirecting.port}`;
+		const { host } = redirecting;
 
 		// The global fetch honours redirect: "manual" and answers the 302 itself.
 		const honouring = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
 		await expect(honouring.resolve(k.tp, host)).rejects.toBeInstanceOf(RedirectRefused);
 
-		// A transport that follows anyway is caught by the response it reports. It reaches
-		// the loopback origin as httpsToLoopback does, and then ignores the "manual" it is
-		// asked for, so the read meets a response marked redirected.
-		const following: FetchLike = async (url) => {
-			const resp = await globalThis.fetch(url.replace(/^https:\/\/127\.0\.0\.1:/, "http://127.0.0.1:"));
-			return {
-				status: resp.status,
-				redirected: resp.redirected,
-				text: () => resp.text(),
-				headers: resp.headers,
-				arrayBuffer: () => resp.arrayBuffer(),
-			};
-		};
+		// A transport that follows anyway is caught by the response it reports. It is
+		// httpsToLoopback without the "manual" it is asked for, so the read meets a response
+		// marked redirected.
+		const following: FetchLike = (url) => httpsToLoopback(url);
 		const ignoring = createWBAKeyResolver({ fetch: following, now: () => ANCHOR_MS });
 		await expect(ignoring.resolve(k.tp, host)).rejects.toBeInstanceOf(RedirectRefused);
 	});
@@ -598,11 +589,7 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 // downgraded, and no option fetches it in plaintext.
 describe("createWBAKeyResolver requests a directory over https", () => {
 	async function requested(directory: string, opts: Record<string, unknown> = {}): Promise<string[]> {
-		const seen: string[] = [];
-		const fetch: FetchLike = async (url) => {
-			seen.push(url);
-			return { status: 404, text: async () => "" };
-		};
+		const { fetch, seen } = fetchAnswering(404);
 		const r = createWBAKeyResolver({ ...opts, fetch });
 		await r.resolve("some-thumbprint", directory).catch(() => undefined);
 		return [...new Set(seen)];

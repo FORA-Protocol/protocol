@@ -19,25 +19,16 @@ the async face so the suite needs no async-test plugin.
 from __future__ import annotations
 
 import asyncio
-import http.server
 
 import pytest
-from harness.loopback import LOOPBACK_REFUSAL, serve
+from harness.client import Recorder
+from harness.loopback import LOOPBACK_REFUSAL
 
 import fora_sdk.resolvers as resolvers_pkg
 from fora_sdk.resolvers._ssrf import SsrfError
 
 _ENV_SKIP_SSRF = "SKIP_SSRF"
 _ENV_ALLOW_INSECURE = "ALLOW_INSECURE"
-
-
-class _OkHandler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self) -> None:  # BaseHTTPRequestHandler contract
-        self.send_response(200)
-        self.end_headers()
-
-    def log_message(self, *_args: object) -> None:  # silence the test server
-        return
 
 
 #: The scheme guard's refusal of plaintext http. Each refusing test asserts the refusal of
@@ -49,7 +40,7 @@ _SCHEME_REFUSAL = "refusing to dial non-https scheme 'http' (SSRF guard)"
 def _assert_the_sync_client_refuses_loopback_http(refusal: str) -> None:
     """The sync factory client refuses a plain-http GET of a loopback server with
     ``refusal``."""
-    with serve(_OkHandler) as server, resolvers_pkg.guarded_client() as client:
+    with Recorder.raw(200).serve() as server, resolvers_pkg.guarded_client() as client:
         with pytest.raises(SsrfError) as excinfo:
             client.get(f"{server.url}/")
         assert str(excinfo.value) == refusal
@@ -79,7 +70,7 @@ def test_skip_ssrf_reaches_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
         finally:
             await client.aclose()
 
-    with serve(_OkHandler) as server:
+    with Recorder.raw(200).serve() as server:
         assert asyncio.run(_attempt(f"{server.url}/")) == 200
 
 
@@ -98,7 +89,7 @@ def test_allow_insecure_permits_http(monkeypatch: pytest.MonkeyPatch) -> None:
     alone permits the http scheme."""
     monkeypatch.setenv(_ENV_SKIP_SSRF, "true")
     monkeypatch.setenv(_ENV_ALLOW_INSECURE, "true")
-    with serve(_OkHandler) as server, resolvers_pkg.guarded_client() as client:
+    with Recorder.raw(200).serve() as server, resolvers_pkg.guarded_client() as client:
         assert client.get(f"{server.url}/").status_code == 200
 
 

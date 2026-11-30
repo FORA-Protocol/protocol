@@ -10,14 +10,13 @@
 //
 // The purchase verbs run through the injected send, as the other execute tests do; fetch
 // dials a real loopback server.
-import type { IncomingHttpHeaders } from "node:http";
 import { describe, expect, it } from "vitest";
 
-import { type ClientOptions, createBrokerClient, createClient } from "../client/index.ts";
+import { createBrokerClient, createClient } from "../client/index.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
-import { agentOptions, agentSigner, offerAt, REQUESTER } from "./harness/client.ts";
+import { offerAt, signingClient } from "./harness/client.ts";
 import { ed25519Identity } from "./harness/keys.ts";
-import { listenLoopback } from "./harness/loopback.ts";
+import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -35,17 +34,6 @@ async function unverifiableURL(): Promise<string> {
 	);
 }
 
-async function options(answer: unknown, sent: { count: number }): Promise<ClientOptions> {
-	return {
-		requester: REQUESTER,
-		...agentOptions(await agentSigner()),
-		send: async () => {
-			sent.count++;
-			return { status: 200, body: JSON.stringify(answer) };
-		},
-	};
-}
-
 function items(urls: string[]) {
 	return urls.map((url, i) => ({
 		offer_id: `offer-${i}`,
@@ -57,9 +45,9 @@ function items(urls: string[]) {
 describe("a purchase returns every delivery URL as issued", () => {
 	it("Client.execute", async () => {
 		const urls = [await unverifiableURL(), CLOUDFRONT_URL];
-		const sent = { count: 0 };
 		const answer = { ver: "1.0", agent_identity_hash: "agent-thumbprint", items: items(urls) };
-		const client = createClient("https://exchange.test", await options(answer, sent));
+		const { options, seen } = await signingClient(answer);
+		const client = createClient("https://exchange.test", options);
 		const offers = [
 			(await offerAt("offer-0", "exchange.test")).verified,
 			(await offerAt("offer-1", "exchange.test")).verified,
@@ -69,12 +57,11 @@ describe("a purchase returns every delivery URL as issued", () => {
 
 		expect(result.items?.map((i) => i.retrieval_endpoint)).toEqual(urls);
 		// One round trip, the purchase: no key directory is read.
-		expect(sent.count).toBe(1);
+		expect(seen).toHaveLength(1);
 	});
 
 	it("BrokerClient.execute", async () => {
 		const urls = [await unverifiableURL(), CLOUDFRONT_URL];
-		const sent = { count: 0 };
 		const answer = {
 			ver: "1.0",
 			items: items(urls),
@@ -83,7 +70,8 @@ describe("a purchase returns every delivery URL as issued", () => {
 				{ exchange: "exchange-b.test", offer_ids: ["offer-1"] },
 			],
 		};
-		const client = createBrokerClient("https://broker.test", await options(answer, sent));
+		const { options, seen } = await signingClient(answer);
+		const client = createBrokerClient("https://broker.test", options);
 		const offers = [
 			(await offerAt("offer-0", "exchange-a.test")).verified,
 			(await offerAt("offer-1", "exchange-b.test")).verified,
@@ -92,27 +80,21 @@ describe("a purchase returns every delivery URL as issued", () => {
 		const result = await client.execute(offers);
 
 		expect(result.items?.map((i) => i.retrieval_endpoint)).toEqual(urls);
-		expect(sent.count).toBe(1);
+		expect(seen).toHaveLength(1);
 	});
 });
 
 describe("fetch dials the URL as given with the agent's proof", () => {
 	it("sends a CloudFront URL to the edge, proof attached", async () => {
-		const seen: { url?: string | undefined; headers?: IncomingHttpHeaders } = {};
-		const { url, stop } = await listenLoopback((req, res) => {
-			seen.url = req.url;
-			seen.headers = req.headers;
-			res.writeHead(200, { "content-type": "text/plain" });
-			res.end("body");
-		});
+		const { url, seen, stop } = await listenAnswering(200, "body", { "content-type": "text/plain" });
 		try {
 			await withLoopback(async () => {
-				const client = createClient("https://exchange.test", await options({}, { count: 0 }));
+				const client = createClient("https://exchange.test", (await signingClient()).options);
 				const content = await client.fetch(`${url}/content/asset-2${CLOUDFRONT_QUERY}`);
 				expect(new TextDecoder().decode(content.body)).toBe("body");
-				expect(seen.url).toBe(`/content/asset-2${CLOUDFRONT_QUERY}`);
-				expect(seen.headers?.["x-fora-agent-key"]).toBeTruthy();
-				expect(seen.headers?.signature).toBeTruthy();
+				expect(seen.at(-1)?.url).toBe(`/content/asset-2${CLOUDFRONT_QUERY}`);
+				expect(seen.at(-1)?.headers["x-fora-agent-key"]).toBeTruthy();
+				expect(seen.at(-1)?.headers.signature).toBeTruthy();
 			});
 		} finally {
 			await stop();

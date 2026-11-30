@@ -18,11 +18,11 @@
 // the same property in their own words.
 
 import { describe, expect, it } from "vitest";
-import type { FetchLike } from "../resolvers/http.ts";
 import { createWellKnownEndpointResolver } from "../resolvers/index.ts";
 import { hostAnchored, hostOf } from "../src/hosts.ts";
-import { WellKnownManifestVersion } from "../src/wire.ts";
 import { rejection } from "./harness/client.ts";
+import { fetchAnswering } from "./harness/loopback.ts";
+import { manifestFetch } from "./harness/origin.ts";
 
 const SECRET = "s3cr3t";
 
@@ -51,13 +51,6 @@ const credentialRefs = [
 	`1https://u:${SECRET}@a.example/`,
 ];
 
-const serving =
-	(endpoint: string): FetchLike =>
-	async () => ({
-		status: 200,
-		text: async () => JSON.stringify({ ver: WellKnownManifestVersion, role: "ROLE_EXCHANGE", endpoint }),
-	});
-
 /** The message of whatever `call` throws, or undefined when it does not. */
 function refusalOf(call: () => unknown): string | undefined {
 	try {
@@ -71,7 +64,7 @@ function refusalOf(call: () => unknown): string | undefined {
 describe("a refusal never names a credential", () => {
 	for (const ref of credentialRefs) {
 		it(`the endpoint rule keeps ${JSON.stringify(ref)} out of its message`, async () => {
-			const r = createWellKnownEndpointResolver({ fetch: serving(ref) });
+			const r = createWellKnownEndpointResolver({ fetch: manifestFetch(ref) });
 			const err = await rejection(r.resolveEndpoint("exchange.example"));
 			expect(err).toBeDefined();
 			expect(String(err)).not.toContain(SECRET);
@@ -90,7 +83,7 @@ describe("a refusal never names a credential", () => {
 	// parse-failure path was quietly bypassing.
 	it("a well-formed credential still gets the rule's own message", async () => {
 		const r = createWellKnownEndpointResolver({
-			fetch: serving(`https://u:${SECRET}@exchange.example/v1`),
+			fetch: manifestFetch(`https://u:${SECRET}@exchange.example/v1`),
 		});
 		const message = ((await rejection(r.resolveEndpoint("exchange.example"))) as Error).message;
 		expect(message).toBe('host="exchange.example" advertises an endpoint carrying userinfo');
@@ -103,15 +96,13 @@ describe("a refusal never names a credential", () => {
 	// network-supplied in the real flow — it is the exchange domain an offer named.
 	for (const host of [`user:${SECRET}@exchange.example`, `u:${SECRET}@exchange.example:8443`]) {
 		it(`keeps a credential in the serving host ${JSON.stringify(host)} out of the refusal`, async () => {
-			const r = createWellKnownEndpointResolver({
-				fetch: async () => {
-					throw new Error("refused before the network, so the fetch is never reached");
-				},
-			});
+			const answer = fetchAnswering(200);
+			const r = createWellKnownEndpointResolver({ fetch: answer.fetch });
 			const message = ((await rejection(r.resolveEndpoint(host))) as Error).message;
 			expect(message).toBeDefined();
 			expect(message).not.toContain(SECRET);
 			expect(message).toContain("not a bare host");
+			expect(answer.seen, "refused before the network, so the fetch is never reached").toEqual([]);
 		});
 	}
 

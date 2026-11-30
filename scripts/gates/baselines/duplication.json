@@ -865,21 +865,9 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_client_url_refusals.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/tests/test_hostile_response_data.py, fragment b62ce43662abc24b",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_document_readers.py",
       "rule": "clone",
       "message": "duplicated within this file, fragment 6ce048e74b49e50e",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_hostile_response_data.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 70d30c645379aad9",
       "count": 1
     },
     {
@@ -982,12 +970,6 @@
       "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment 8d7fba784d44d3cb",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-http-wiring.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/resolvers-ssrf-gate.test.ts, fragment 3411b28974d25da2",
       "count": 1
     },
     {

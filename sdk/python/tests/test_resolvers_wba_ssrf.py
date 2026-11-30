@@ -12,13 +12,13 @@ and (2) that the guarded default transport refuses a loopback target.
 from __future__ import annotations
 
 import asyncio
-import http.server
 from typing import Any
 
 import httpx
 import pytest
+from harness.client import Recorder
 from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
-from harness.loopback import LOOPBACK_REFUSAL, serve
+from harness.loopback import LOOPBACK_REFUSAL
 
 from fora_sdk.resolvers import _ssrf
 from fora_sdk.resolvers._http import (
@@ -185,22 +185,13 @@ def test_guarded_client_refuses_redirect_to_ftp(monkeypatch: pytest.MonkeyPatch)
     """
     monkeypatch.setattr(_ssrf, "blocked_address", lambda _ip: False)
 
-    class _RedirectHandler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            self.send_response(302)
-            self.send_header("Location", "ftp://ftp.example.com/secret")
-            self.end_headers()
-
-        def log_message(self, *_a: object) -> None:
-            return
-
     # The scheme+address re-vetting on each redirect hop is a property of the
     # guard-ALWAYS transport (ssrf_guard), not the env-gated public factory (which
     # is https-only in secure mode and would refuse this plaintext-http initial
     # hop). Exercise the transport primitive directly so the http-loopback wiring
     # this test asserts is reachable.
     with (
-        serve(_RedirectHandler) as server,
+        Recorder.raw(302, headers={"location": "ftp://ftp.example.com/secret"}).serve() as server,
         httpx.Client(transport=ssrf_guard(), follow_redirects=True) as client,
     ):
         url = f"{server.url}/"
@@ -225,24 +216,15 @@ def test_guarded_client_refuses_redirect_to_internal_address(
     """
     monkeypatch.setattr(_ssrf, "blocked_address", lambda ip: str(ip).startswith("169.254"))
 
-    class _RedirectHandler(http.server.BaseHTTPRequestHandler):
-        location = "http://169.254.169.254/latest/meta-data/"
-
-        def do_GET(self) -> None:
-            self.send_response(302)
-            self.send_header("Location", self.location)
-            self.end_headers()
-
-        def log_message(self, *_a: object) -> None:
-            return
-
     # Redirect-hop ADDRESS re-vetting is a property of the guard-ALWAYS transport
     # (ssrf_guard re-dials every hop through the pinning backend), not the env-gated
     # public factory (https-only in secure mode would refuse this http initial hop
     # for scheme, never reaching the redirect). Exercise the transport directly so
     # the refusal provably comes from re-checking the 169.254 REDIRECT target.
     with (
-        serve(_RedirectHandler) as server,
+        Recorder.raw(
+            302, headers={"location": "http://169.254.169.254/latest/meta-data/"}
+        ).serve() as server,
         httpx.Client(transport=ssrf_guard(), follow_redirects=True) as client,
     ):
         with pytest.raises(SsrfError) as excinfo:
@@ -263,19 +245,11 @@ def test_guarded_client_non_2xx_returns_status_not_crash(
     """
     monkeypatch.setattr(_ssrf, "blocked_address", lambda _ip: False)
 
-    class _NotFoundHandler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            self.send_response(404)
-            self.end_headers()
-
-        def log_message(self, *_a: object) -> None:
-            return
-
     # Non-2xx surfacing is a property of the guard-ALWAYS transport (ssrf_guard);
     # the env-gated public factory is https-only in secure mode and would refuse
     # this plaintext-http loopback hop for scheme. Exercise the transport directly.
     with (
-        serve(_NotFoundHandler) as server,
+        Recorder.raw(404).serve() as server,
         httpx.Client(transport=ssrf_guard(), follow_redirects=True) as client,
     ):
         url = f"{server.url}/"

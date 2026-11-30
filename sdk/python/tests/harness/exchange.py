@@ -307,7 +307,7 @@ def fake_exchange(
     server = serve(_make_handler(state))
     # The domain is the origin string: the wire fields take a bare host:port, and the
     # manifest advertises this origin as its own endpoint, port included.
-    state.domain = f"127.0.0.1:{server.port}"
+    state.domain = server.host
     state.url = server.url
 
     return FakeExchange(

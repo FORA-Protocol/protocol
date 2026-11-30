@@ -19,13 +19,13 @@ import asyncio
 import contextlib
 import gzip
 import http.server
-import socketserver
-import threading
 import time
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from harness.client import Recorder
+from harness.loopback import serve
 
 from fora_sdk import sync as blocking
 from fora_sdk.client import BrokerClient, Client, ClientConfig
@@ -69,46 +69,24 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         return
 
 
-class _GzipAnyway(_Handler):
+@pytest.fixture
+def gzipped() -> Recorder:
     """Answers gzip whatever the client negotiated — a peer breaking its own answer."""
-
-    def _respond(self) -> None:
-        type(self).seen_accept_encoding = self.headers.get("accept-encoding")
-        self.send_response(200)
-        self.send_header("content-type", "application/json")
-        self.send_header("content-encoding", "gzip")
-        self.send_header("content-length", str(len(_GZIPPED)))
-        self.end_headers()
-        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-            self.wfile.write(_GZIPPED)
-
-    do_GET = _respond  # noqa: N815 - the name BaseHTTPRequestHandler dispatches on
-    do_POST = _respond  # noqa: N815
+    headers = {"content-type": "application/json", "content-encoding": "gzip"}
+    return Recorder.raw(200, _GZIPPED, headers)
 
 
 @pytest.fixture
-def gzipping_server() -> Iterator[str]:
-    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _GzipAnyway)
-    server.daemon_threads = True
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        server.server_close()
+def gzipping_server(gzipped: Recorder) -> Iterator[str]:
+    with gzipped.serve() as server:
+        yield server.url
 
 
 @pytest.fixture
 def oversized_server() -> Iterator[str]:
     _Handler.seen_accept_encoding = None
-    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _Handler)
-    server.daemon_threads = True
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        server.server_close()
+    with serve(_Handler) as server:
+        yield server.url
 
 
 def _config(base_url: str) -> ClientConfig:
@@ -282,11 +260,10 @@ def test_the_async_delivery_leg_refuses_it_too(gzipping_server: str) -> None:
 
 
 @pytest.mark.usefixtures("plaintext_allowed")
-def test_the_delivery_leg_negotiates_identity(gzipping_server: str) -> None:
+def test_the_delivery_leg_negotiates_identity(gzipping_server: str, gzipped: Recorder) -> None:
     with (
         blocking.Client(_config("https://exchange.test")) as client,
         contextlib.suppress(CallError),
     ):
         client.fetch(f"{gzipping_server}/x")
-    # The subclass records it, so read it there — _Handler's own attribute stays unset.
-    assert _GzipAnyway.seen_accept_encoding == "identity"
+    assert gzipped.seen[-1].headers["accept-encoding"] == "identity"

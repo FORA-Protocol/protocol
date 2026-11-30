@@ -12,30 +12,24 @@
 // acceptable — so a client that sent nothing would be handed gzip octets, fail to parse
 // them, and report the peer's fault for something the peer was entitled to do.
 
+import type { IncomingMessage } from "node:http";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import type { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
+import { ContentTypeJSON } from "../src/wire.ts";
 import { callError, deliveryAt, discoverAt } from "./harness/client.ts";
-import { type Loopback, listenLoopback } from "./harness/loopback.ts";
+import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
 
-/** Serves what the test asks for, and records what the client negotiated. */
-async function serving(
-	body: Buffer,
-	headers: Record<string, string>,
-): Promise<Loopback & { negotiated: () => string | undefined }> {
-	let negotiated: string | undefined;
-	const loopback = await listenLoopback((req, res) => {
-		negotiated = req.headers["accept-encoding"] as string | undefined;
-		res.writeHead(200, { "content-type": "application/json", ...headers });
-		res.end(body);
-	});
-	return { ...loopback, negotiated: () => negotiated };
-}
+/** The answer's Content-Type. */
+const JSON_TYPE = { "content-type": ContentTypeJSON };
+
+/** What the client negotiated on the last request `seen` holds. */
+const negotiated = (seen: IncomingMessage[]): string | string[] | undefined => seen.at(-1)?.headers["accept-encoding"];
 
 function unaryRequest(url: string): UnaryRequest {
 	return {
@@ -58,17 +52,17 @@ describe("content coding", () => {
 	// Driven through unaryCall, which owns the header set: an injected send is handed the
 	// headers this tier built, so the negotiation reaches the wire either way.
 	it("the client asks for identity rather than sending nothing", async () => {
-		const { url, negotiated, stop } = await serving(Buffer.from("{}"), {});
+		const { url, seen, stop } = await listenAnswering(200, "{}", JSON_TYPE);
 		await discoverAt(url);
-		expect(negotiated()).toBe("identity");
+		expect(negotiated(seen)).toBe("identity");
 		await stop();
 	});
 
 	// The delivery leg builds its own header set, so it is asserted separately.
 	it("the delivery leg asks for identity too", async () => {
-		const { url, negotiated, stop } = await serving(Buffer.from("body"), {});
+		const { url, seen, stop } = await listenAnswering(200, "body", JSON_TYPE);
 		await deliveryAt(`${url}/x`).catch(() => undefined);
-		expect(negotiated()).toBe("identity");
+		expect(negotiated(seen)).toBe("identity");
 		await stop();
 	});
 
@@ -76,7 +70,7 @@ describe("content coding", () => {
 		// 200 MiB of gzip: undici would hand this back as raw octets, and no running total
 		// over them would say anything useful about the answer.
 		const bomb = gzipSync(Buffer.alloc(200 * 1024 * 1024, 0x41));
-		const { url, stop } = await serving(bomb, { "content-encoding": "gzip" });
+		const { url, stop } = await listenAnswering(200, bomb, { ...JSON_TYPE, "content-encoding": "gzip" });
 		expectCodingRefused(
 			await callError(withLoopback(() => createUnarySend({ guarded: true })(unaryRequest(`${url}/x`)))),
 		);
@@ -88,14 +82,14 @@ describe("content coding", () => {
 	// overshoots furthest, and it was the one with no test at all.
 	it("the delivery leg refuses one too", async () => {
 		const bomb = gzipSync(Buffer.alloc(64 * 1024 * 1024, 0x41));
-		const { url, stop } = await serving(bomb, { "content-encoding": "gzip" });
+		const { url, stop } = await listenAnswering(200, bomb, { ...JSON_TYPE, "content-encoding": "gzip" });
 		expectCodingRefused(await callError(deliveryAt(`${url}/x`)));
 		await stop();
 	});
 
 	it("an identity coding, and no coding at all, are both fine", async () => {
 		for (const headers of [{ "content-encoding": "identity" }, {}]) {
-			const { url, stop } = await serving(Buffer.from('{"ver":"1.0"}'), headers);
+			const { url, stop } = await listenAnswering(200, '{"ver":"1.0"}', { ...JSON_TYPE, ...headers });
 			const response = await withLoopback(() => createUnarySend({ guarded: true })(unaryRequest(`${url}/x`)));
 			expect(response.status).toBe(200);
 			await stop();

@@ -36,6 +36,7 @@ from fora_sdk.resolvers import RegistrationRequirements
 from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.wire import WellKnownManifestVersion
 
+from .loopback import CountingServer, serve_responder
 from .origin import manifest_json
 from .replay import ed25519_identity
 
@@ -133,7 +134,8 @@ def verified_offer(offer: dict[str, Any], public: bytes) -> VerifiedOffer:
 
 
 class Answerer:
-    """An httpx transport answered by ``_respond``, as a client of either face."""
+    """Requests answered by ``_respond``: in process, as a client of either face, or on a
+    loopback server."""
 
     def _respond(self, request: httpx.Request) -> httpx.Response:
         raise NotImplementedError
@@ -144,13 +146,17 @@ class Answerer:
     def async_(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self._respond))
 
+    def serve(self, *, tls: bool = False) -> CountingServer:
+        """This answerer on a loopback server, started and stopped as ``loopback.serve``'s."""
+        return serve_responder(self._respond, tls=tls)
+
 
 #: Response header fields: a mapping, or (name, value) pairs in which a name may repeat.
 Fields = Mapping[str, str] | Sequence[tuple[str, str]]
 
 
 class Recorder(Answerer):
-    """An httpx transport that records what it was handed and answers one fixed response.
+    """Answers one fixed response to every request, and records each request.
 
     The body is ``answer`` as JSON, beside ``headers``; ``Recorder.raw`` answers raw bytes
     instead.
@@ -241,13 +247,17 @@ def sample_push() -> dict[str, Any]:
     }
 
 
+def manifest_answer(body: str) -> Recorder:
+    """A Recorder that answers every request with the manifest document ``body``."""
+    return Recorder.raw(200, body.encode(), {"content-type": "application/json"})
+
+
 def manifest_client(
     endpoint: str | None = None, *, ver: str | None = WellKnownManifestVersion
 ) -> httpx.Client:
     """A client whose every request is answered with the manifest ``manifest_json``
     renders for ``endpoint`` and ``ver``."""
-    body = manifest_json(endpoint, ver=ver).encode()
-    return Recorder.raw(200, body, {"content-type": "application/json"}).sync()
+    return manifest_answer(manifest_json(endpoint, ver=ver)).sync()
 
 
 class FixedEndpoint:

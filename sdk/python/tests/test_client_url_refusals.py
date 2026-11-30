@@ -18,6 +18,7 @@ Neither message may echo the URL: its query IS a live credential.
 from __future__ import annotations
 
 import pytest
+from harness.client import Recorder, agent_config
 
 from fora_sdk.client.content import vet_signed_url
 from fora_sdk.client.errors import CallError, CallErrorKind
@@ -52,29 +53,16 @@ def test_an_unusable_url_is_refused_without_echoing_it(name: str, url: str) -> N
 # carrying {"reason":"moved"} surfaced as though the edge had named a typed refusal.
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
 def test_a_delivery_redirect_is_unreachable_and_promotes_no_token(status: int) -> None:
-    import httpx
-
     from fora_sdk import sync as blocking
-    from fora_sdk.client import ClientConfig
-    from fora_sdk.signing_transport import SigningTransport
 
-    def respond(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            status,
-            headers={"location": "https://elsewhere.test/x", "content-type": "application/json"},
-            json={"reason": "moved"},
-        )
-
-    config = ClientConfig(
-        base_url="https://exchange.test",
-        requester={"id": "a", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"},
-        signer=SigningTransport(
-            signer_seed=bytes(range(32)),
-            keyid="agent.v1",
-            signature_agent="https://agent.test",
-        ),
+    moved = Recorder(
+        {"reason": "moved"},
+        status,
+        {"location": "https://elsewhere.test/x", "content-type": "application/json"},
     )
-    client = blocking.Client(config, http=httpx.Client(transport=httpx.MockTransport(respond)))
+
+    config = agent_config()
+    client = blocking.Client(config, http=moved.sync())
     with client, pytest.raises(CallError) as caught:
         client.fetch("https://edge.test/x")
     assert caught.value.kind is CallErrorKind.UNREACHABLE

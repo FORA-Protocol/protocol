@@ -1,8 +1,8 @@
-"""The loopback servers the suites drive the SDK against, the client that reaches them, and
-the SSRF guard's refusal of their address."""
+"""The loopback servers the suites drive the SDK against."""
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import ipaddress
 import ssl
@@ -11,6 +11,7 @@ import threading
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import httpx
 from cryptography import x509
@@ -18,6 +19,9 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
 from cryptography.x509.oid import NameOID
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _FETCH_TIMEOUT_S = 10.0
 
@@ -100,16 +104,16 @@ class CountingServer(ThreadingHTTPServer):
     connections = 0
 
     @property
-    def port(self) -> int:
-        """The port the server listens on."""
-        return int(self.server_address[1])
+    def host(self) -> str:
+        """The server's authority, ``127.0.0.1:<port>``."""
+        return f"127.0.0.1:{self.server_address[1]}"
 
     @property
     def url(self) -> str:
-        """The server's origin: ``https://127.0.0.1:<port>`` when it answers over TLS,
-        ``http://127.0.0.1:<port>`` otherwise."""
+        """The server's origin: ``https://<host>`` when it answers over TLS,
+        ``http://<host>`` otherwise."""
         scheme = "https" if isinstance(self.socket, ssl.SSLSocket) else "http"
-        return f"{scheme}://127.0.0.1:{self.port}"
+        return f"{scheme}://{self.host}"
 
     def stop(self) -> None:
         """Stop serving and close the listening socket."""
@@ -152,3 +156,68 @@ def serve(handler: type[BaseHTTPRequestHandler], *, tls: bool = False) -> Counti
         _serve_tls(server)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
+
+
+def serve_redirect_chain() -> CountingServer:
+    """Start a server, as ``serve`` does, whose ``/<n>`` answers a 302 to ``/<n-1>`` and
+    whose ``/0``, or any path that is not a number, answers 200 with ``{}``."""
+
+    class _Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            step = self.path.lstrip("/")
+            n = int(step) if step.isdigit() else 0
+            if n > 0:
+                self.send_response(302)
+                self.send_header("location", f"/{n - 1}")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *_args: object) -> None:
+            return
+
+    return serve(_Handler)
+
+
+def serve_responder(
+    respond: Callable[[httpx.Request], httpx.Response], *, tls: bool = False
+) -> CountingServer:
+    """Start a server, as ``serve`` does, that hands each request to ``respond`` as an
+    ``httpx.Request`` and sends back the ``httpx.Response`` it returns, body as given."""
+
+    class _Handler(BaseHTTPRequestHandler):
+        server: CountingServer
+
+        def _answer(self) -> None:
+            length = int(self.headers.get("content-length") or 0)
+            request = httpx.Request(
+                self.command,
+                self.server.url + self.path,
+                headers=list(self.headers.items()),
+                content=self.rfile.read(length),
+            )
+            response = respond(request)
+            self.send_response(response.status_code)
+            for name, value in response.headers.multi_items():
+                self.send_header(name, value)
+            self.end_headers()
+            stream = response.stream
+            assert isinstance(stream, httpx.SyncByteStream)
+            # A client that stops reading at its cap closes the connection mid-body.
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                self.wfile.write(b"".join(stream))
+
+        def do_GET(self) -> None:
+            self._answer()
+
+        def do_POST(self) -> None:
+            self._answer()
+
+        def log_message(self, *_args: object) -> None:
+            return
+
+    return serve(_Handler, tls=tls)

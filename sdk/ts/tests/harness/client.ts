@@ -1,6 +1,12 @@
 // The agent the SDK tests sign as, and the fixtures and failure checks the client tests share.
 
-import { type ClientOptions, ForaCallError, type UnaryRequest, type UnarySend } from "@fora-protocol/sdk-l1/client";
+import {
+	type ClientOptions,
+	ForaCallError,
+	type UnaryRequest,
+	type UnaryResponse,
+	type UnarySend,
+} from "@fora-protocol/sdk-l1/client";
 import { createVerifier, type VerifiedOffer } from "@fora-protocol/sdk-l1/core";
 import { signOffer } from "@fora-protocol/sdk-l1/offer-sign";
 import { expect } from "vitest";
@@ -62,12 +68,17 @@ export function samplePush(): Record<string, unknown> {
 	};
 }
 
+/** A send's answer carrying `answer` as JSON, with `status`. */
+export function jsonAnswer(answer: unknown, status = 200): UnaryResponse {
+	return { status, body: JSON.stringify(answer) };
+}
+
 /** A send that records every request it is handed and answers `answer` as JSON. */
 export function recordingSend(answer: unknown, status = 200): { send: UnarySend; seen: UnaryRequest[] } {
 	const seen: UnaryRequest[] = [];
 	const send: UnarySend = async (req) => {
 		seen.push(req);
-		return { status, body: JSON.stringify(answer) };
+		return jsonAnswer(answer, status);
 	};
 	return { send, seen };
 }

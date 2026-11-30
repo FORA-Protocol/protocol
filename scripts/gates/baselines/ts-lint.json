@@ -505,7 +505,7 @@
       "source": "describe(\"beforeSign\", () => {",
       "count": 1,
       "sizes": [
-        99
+        95
       ]
     },
     {
@@ -813,16 +813,6 @@
       ]
     },
     {
-      "path": "sdk/ts/tests/resolvers-http-wiring.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"guardedFetch transport wiring\", () => {",
-      "count": 1,
-      "sizes": [
-        70
-      ]
-    },
-    {
       "path": "sdk/ts/tests/resolvers-offer-key-cache.integration.test.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
@@ -839,7 +829,7 @@
       "source": "describe(\"createWBAKeyResolver under the Web Bot Auth profile\", () => {",
       "count": 1,
       "sizes": [
-        132
+        125
       ]
     },
     {
@@ -859,7 +849,7 @@
       "source": "describe(\"createWellKnownEndpointResolver\", () => {",
       "count": 1,
       "sizes": [
-        165
+        163
       ]
     },
     {
@@ -906,7 +896,7 @@
       "source": "describe(\"strict decoding\", () => {",
       "count": 1,
       "sizes": [
-        69
+        67
       ]
     },
     {

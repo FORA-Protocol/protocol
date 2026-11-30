@@ -18,28 +18,19 @@
 // check, the decode and the vet, and nothing else.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/endpoint-vet-vectors.json";
-import type { FetchLike } from "../resolvers/http.ts";
 import { createWellKnownEndpointResolver, EndpointRefused } from "../resolvers/index.ts";
 import { isBareHost } from "../src/hosts.ts";
-import { WellKnownManifestVersion } from "../src/wire.ts";
 import { rejection } from "./harness/client.ts";
+import { manifestFetch } from "./harness/origin.ts";
 
 type EndpointVetVector = { name: string; host: string; endpoint: string; refused: boolean };
 type EndpointVetVectorsFile = { endpoint_vet: EndpointVetVector[] };
 
 const doc = vectorsFile as EndpointVetVectorsFile;
 
-/** A manifest server that always answers with the endpoint under test. */
-function servingManifest(endpoint: string): FetchLike {
-	return async () => ({
-		status: 200,
-		text: async () => JSON.stringify({ ver: WellKnownManifestVersion, role: "ROLE_EXCHANGE", endpoint }),
-	});
-}
-
 /** Resolve the vector's host against a manifest that advertises its endpoint. */
 function resolveServing(v: EndpointVetVector): Promise<string> {
-	return createWellKnownEndpointResolver({ fetch: servingManifest(v.endpoint) }).resolveEndpoint(v.host);
+	return createWellKnownEndpointResolver({ fetch: manifestFetch(v.endpoint) }).resolveEndpoint(v.host);
 }
 
 const refused = doc.endpoint_vet.filter((v) => v.refused);

@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
 import { type ClientOptions, createCatalogClient } from "../client/index.ts";
 import { reason } from "../src/errordetail.ts";
-import { callError, samplePush } from "./harness/client.ts";
+import { callError, jsonAnswer, recordingSend, samplePush } from "./harness/client.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
 const PUSH_URL = "https://exchange.test/fora.v1.CatalogService/PushResources";
@@ -56,10 +56,7 @@ describe("beforeSign", () => {
 	});
 
 	it("signs the patched bytes, and a malformed patch comes back as the typed refusal", async () => {
-		const { peer, client } = await fixture(() => ({
-			status: CATALOG_REJECTION.http_status,
-			body: JSON.stringify(CATALOG_REJECTION.envelope),
-		}));
+		const { peer, client } = await fixture(() => jsonAnswer(CATALOG_REJECTION.envelope, CATALOG_REJECTION.http_status));
 		// A valid push, made malformed after validation: the recipient is removed, which the
 		// client itself would have refused to send.
 		const failure = await callError(
@@ -149,15 +146,12 @@ describe("beforeSign", () => {
 	});
 
 	it("runs without a signer, and the patched body is what goes out", async () => {
-		const sent: string[] = [];
+		const { send, seen } = recordingSend({});
 		const client = createCatalogClient("https://exchange.test", {
-			send: async (req) => {
-				sent.push(new TextDecoder().decode(req.body));
-				return { status: 200, body: "{}" };
-			},
+			send,
 			beforeSign: (req) => withBody(req, '{"patched":true}'),
 		});
 		await client.pushResources(samplePush());
-		expect(sent).toEqual(['{"patched":true}']);
+		expect(seen.map((req) => new TextDecoder().decode(req.body))).toEqual(['{"patched":true}']);
 	});
 });

@@ -26,8 +26,8 @@ from datetime import timedelta
 from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
+from harness.client import Recorder
 from harness.loopback import loopback_client, serve
 from harness.origin import (
     ANCHOR,
@@ -57,6 +57,8 @@ from fora_sdk.resolvers import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    import httpx
 
 
 @pytest.fixture
@@ -453,22 +455,14 @@ def test_a_host_that_is_not_bare_never_reaches_the_network(loopback: httpx.Clien
 # overlay first, or built the URL and dialled, would satisfy every other case here.
 def test_a_host_that_is_not_bare_is_refused_before_the_overlay_and_the_network() -> None:
     asked: list[str] = []
-    fetched: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        fetched.append(str(request.url))
-        return httpx.Response(200, json={"endpoint": "http://a.example/v1"})
+    rec = Recorder({"endpoint": "http://a.example/v1"})
 
     def allow(host: str) -> bool:
         asked.append(host)
         return True
 
-    r = WellKnownEndpointResolver(
-        scheme="http",
-        allow=allow,
-        http=httpx.Client(transport=httpx.MockTransport(handler)),
-    )
+    r = WellKnownEndpointResolver(scheme="http", allow=allow, http=rec.sync())
     with pytest.raises(ValueError, match="not a usable host"):
         r.resolve_endpoint("a.example/.well-known/evil.json")
     assert asked == []
-    assert fetched == []
+    assert rec.seen == []

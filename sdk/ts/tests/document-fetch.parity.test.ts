@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/document-fetch-vectors.json";
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused, UnknownKey } from "../resolvers/errors.ts";
 import { type FetchLike, fetchDocument } from "../resolvers/fetch.ts";
+import { fetchAnswering } from "./harness/loopback.ts";
 
 type DocumentFetchVector = {
 	name: string;
@@ -27,11 +28,10 @@ const vectors = (vectorsFile as { vectors: DocumentFetchVector[] }).vectors;
 
 const URL_READ = "https://publisher.example/.well-known/http-message-signatures-directory";
 
-// answering serves the vector's answer to every request: its status, and its Location
-// when it carries one. A 3xx and a 304 carry no body.
+/** A fetch that answers the vector's status to every request, with its Location when it
+ * carries one. */
 function answering(v: DocumentFetchVector): FetchLike {
-	return async () =>
-		new Response(null, { status: v.status, headers: v.location !== "" ? { location: v.location } : {} });
+	return fetchAnswering(v.status, "", v.location !== "" ? { location: v.location } : {}).fetch;
 }
 
 async function read(v: DocumentFetchVector): Promise<unknown> {

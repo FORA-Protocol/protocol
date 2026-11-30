@@ -85,7 +85,7 @@ beforeEach(async () => {
 			res.end(doc.body);
 		});
 	});
-	host = `127.0.0.1:${origin.port}`;
+	host = origin.host;
 });
 
 afterEach(async () => {

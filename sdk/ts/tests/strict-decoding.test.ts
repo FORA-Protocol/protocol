@@ -9,14 +9,15 @@ import { describe, expect, it } from "vitest";
 
 import { type ClientOptions, createClient } from "../client/index.ts";
 import { decodeResponse } from "../client/transport.ts";
-import { callError, thrownCallError } from "./harness/client.ts";
+import { callError, recordingSend, thrownCallError } from "./harness/client.ts";
 
 const RESPONSE = { ver: "1.0", exchange: "exchange.test" };
 
 function client(answer: unknown, opts: ClientOptions = {}) {
+	const { send } = recordingSend(answer);
 	return createClient("https://exchange.test", {
-		send: async () => ({ status: 200, body: JSON.stringify(answer) }),
-		guardedSend: async () => ({ status: 200, body: JSON.stringify(answer) }),
+		send,
+		guardedSend: send,
 		endpointResolver: { resolveEndpoint: async (host) => `https://${host}` },
 		...opts,
 	});
@@ -96,10 +97,7 @@ describe("strict decoding", () => {
 		const answering = (strict: boolean) =>
 			createClient("https://exchange.test", {
 				strict,
-				send: async () => ({
-					status: 403,
-					body: JSON.stringify({ code: "permission_denied", message: "no", unknown_member: 1 }),
-				}),
+				send: recordingSend({ code: "permission_denied", message: "no", unknown_member: 1 }, 403).send,
 			}).discover(QUERY);
 
 		// The default client reads the peer's refusal and ignores the member.

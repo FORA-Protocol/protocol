@@ -287,12 +287,7 @@ def test_discovery_attribution_reads_the_callers_message_not_the_patched_one(
         message["uris"] = ["https://site.test/rewritten"]
         return _rebuilt(request, content=json.dumps(message).encode())
 
-    def flat_offers(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200, json={"ver": "1.0", "exchange": "exchange.test", "offers": [offer]}
-        )
-
-    peer = SignedPeer.for_agent(flat_offers)
+    peer = SignedPeer.answering({"ver": "1.0", "exchange": "exchange.test", "offers": [offer]})
     client = face.client(_hooked(hook, verifier=offer_verifier(public)), peer)
     result = face.run(
         client.discover({"exchange": "exchange.test", "uris": ["https://site.test/asked"]})

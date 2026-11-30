@@ -23,6 +23,7 @@ import {
 	ManifestVersionRefused,
 	NoEndpoint,
 } from "../resolvers/index.ts";
+import { fetchAnswering } from "./harness/loopback.ts";
 import {
 	ANCHOR_MS,
 	HOUR_MS,
@@ -358,20 +359,17 @@ describe("createWellKnownEndpointResolver", () => {
 	// overlay first, or built the URL and dialled, would satisfy every other case here.
 	it("refuses a host that is not bare before the overlay and before the network", async () => {
 		const asked: string[] = [];
-		let fetches = 0;
+		const answer = fetchAnswering(200, JSON.stringify({ endpoint: "http://a.example/v1" }));
 		const r = createWellKnownEndpointResolver({
 			scheme: "http",
 			allow: (id) => {
 				asked.push(id);
 				return true;
 			},
-			fetch: async () => {
-				fetches += 1;
-				return { status: 200, text: async () => JSON.stringify({ endpoint: "http://a.example/v1" }) };
-			},
+			fetch: answer.fetch,
 		});
 		await expect(r.resolveEndpoint("a.example/.well-known/evil.json")).rejects.toThrow(/not a usable host/);
 		expect(asked).toEqual([]);
-		expect(fetches).toBe(0);
+		expect(answer.seen).toEqual([]);
 	});
 });
