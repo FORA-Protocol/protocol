@@ -42,8 +42,14 @@ export async function serverVerdict(
 	});
 }
 
+/** The 401 envelope an Exchange answers a request that did not verify with: `reason`, or
+ * "signature" when it names none, as its message, and `members` beside it. */
+export function unauthenticated(reason?: string, members: Record<string, unknown> = {}): Record<string, unknown> {
+	return { code: "unauthenticated", message: reason || "signature", ...members };
+}
+
 /** A peer that resolves `keyid` to `pub`, verifies, then answers with `answer`; a request
- * that fails verification gets the 401 envelope an Exchange sends. */
+ * that fails verification gets the unauthenticated envelope with the verdict's reason. */
 export function signedPeer(
 	keyid: string,
 	pub: Uint8Array<ArrayBuffer>,
@@ -54,7 +60,7 @@ export function signedPeer(
 	const send: UnarySend = async (req) => {
 		const verdict = await serverVerdict(req, resolver);
 		seen.push({ request: req, valid: verdict.valid, body: new TextDecoder().decode(req.body) });
-		if (!verdict.valid) return jsonAnswer({ code: "unauthenticated", message: verdict.reason ?? "signature" }, 401);
+		if (!verdict.valid) return jsonAnswer(unauthenticated(verdict.reason), 401);
 		return answer(req);
 	};
 	return {

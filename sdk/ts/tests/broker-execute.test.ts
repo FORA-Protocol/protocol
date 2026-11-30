@@ -24,6 +24,7 @@ import {
 	signingFace,
 	unverifiedOffer,
 } from "./harness/client.ts";
+import { unauthenticated } from "./harness/signed-peer.ts";
 
 const COMBINED = {
 	ver: ProtocolVersion,
@@ -205,9 +206,7 @@ describe("BrokerClient.execute", () => {
 		const { client: broker } = await signingFace(
 			createBrokerClient,
 			BROKER_URL,
-			{
-				code: "unauthenticated",
-				message: "requester mismatch",
+			unauthenticated("requester mismatch", {
 				details: [
 					{
 						type: "fora.v1.ErrorDetail",
@@ -219,7 +218,7 @@ describe("BrokerClient.execute", () => {
 						},
 					},
 				],
-			},
+			}),
 			401,
 		);
 

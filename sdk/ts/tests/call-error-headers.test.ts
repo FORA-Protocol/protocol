@@ -19,11 +19,12 @@ import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
 import { callError, deliveryAt, discoverAt, EXCHANGE_HOST, thrownCallError } from "./harness/client.ts";
 import { listenAnswering } from "./harness/loopback.ts";
+import { unauthenticated } from "./harness/signed-peer.ts";
 import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
 
-const UNAUTHENTICATED = JSON.stringify({ code: "unauthenticated", message: "the request is not signed" });
+const UNAUTHENTICATED = JSON.stringify(unauthenticated("the request is not signed"));
 // A value no message carries by accident, so its absence from `message` is evidence.
 const PROBE = "probe-6c1f0e";
 
@@ -109,7 +110,7 @@ describe("every site that builds a failure from an RPC answer", () => {
 	});
 
 	it("a strictly refused envelope keeps its fields", () => {
-		const envelope = JSON.stringify({ code: "unauthenticated", message: "not signed", bogus: true });
+		const envelope = JSON.stringify(unauthenticated("not signed", { bogus: true }));
 		const err = thrownCallError(() =>
 			decodeResponse("discover", answer(401, envelope, { [AcceptSignatureHeader]: acceptSignature(false) }), true),
 		);
