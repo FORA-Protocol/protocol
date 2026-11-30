@@ -1280,8 +1280,7 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 // other Web Bot Auth signers send them: the legacy String Signature-Agent on a
 // single-signature request, a member key that differs from the label, no nonce, a
 // foreign parameter order, and no alg. Same shape as the negative corpus, with
-// expected_reason "". The two type=directory rows are WG-00 expectations that
-// WG-01 reverses (supersededAcceptRows).
+// expected_reason "".
 func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 	t.Helper()
 	seed := fixedSeed(0x77)
@@ -1306,8 +1305,6 @@ func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 		mk("accept_member_key_differs_from_label", signNegByHand(t, seed, `agent="`+negAgent+`"`, func(p *sigParams) {
 			p.Covered = append(plainComponents(requiredCoveredComponents...), signatureAgentComponent("agent"))
 		})),
-		mk("accept_member_type_directory", signNegByHand(t, seed, member+`;type="directory"`, func(*sigParams) {})),
-		mk("accept_member_type_directory_token", signNegByHand(t, seed, member+`;type=directory`, func(*sigParams) {})),
 		mk("accept_no_nonce", signNegByHand(t, seed, member, func(p *sigParams) { p.Nonce = "" })),
 		mk(
 			"accept_other_members_beside",
@@ -1319,14 +1316,7 @@ func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 		),
 		mk("accept_no_alg", signNegByHandAlg(t, seed, member, algOmitted)),
 	}
-	superseded := supersededAcceptRows()
 	for i := range out {
-		if superseded[out[i].Name] {
-			// Kept as the Python and TypeScript replays read it; see
-			// supersededAcceptRows for the outcome the Go verifier is held to.
-			out[i].ExpectedSignatureAgent = negAgent
-			continue
-		}
 		reason, accept, dir := oracleNegOutcome(t, out[i])
 		if reason != "" || accept != "" {
 			t.Fatalf("accept vector %s: the oracle refused it: %q", out[i].Name, reason)
@@ -1334,91 +1324,6 @@ func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 		out[i].ExpectedSignatureAgent = dir
 	}
 	return out
-}
-
-// acceptCorpus is the registry id of verify-request-accept-vectors.json (sdk/parity/corpora.json),
-// the corpus part of a supersedes pointer, "<corpus>#<row>".
-const acceptCorpus = "verify-request-accept"
-
-// supersededAcceptRows names the rows of verify-request-accept-vectors.json whose
-// expectation WG-01 reverses. It is derived from the supersedes pointers in
-// wbaCases(), the one place each pairing is written: WG-00 had a verifier follow a
-// member whose type parameter is directory; WG-01 §5.2.1 has it ignore any member
-// that carries a parameter, so the signature names no directory and is refused.
-//
-// The rows stay in the -00 corpus with their -00 expectation, byte for byte,
-// because the Python and TypeScript verifiers still replay that corpus and still
-// implement -00. They are the one place a committed expectation is not taken from
-// the Go oracle. TestGenerateVectors holds the Go verifier to the WG-01 row instead
-// (assertSupersededByWBA01), and the rows leave this corpus when the two ports
-// read the WG-01 one.
-func supersededAcceptRows() map[string]bool {
-	out := map[string]bool{}
-	for _, c := range wbaCases() {
-		if row, ok := strings.CutPrefix(c.supersedes, acceptCorpus+"#"); ok {
-			out[row] = true
-		}
-	}
-	return out
-}
-
-// assertSupersededByWBA01 requires the WG-01 corpus to carry v's exact request
-// under the row whose supersedes pointer names v, and the Go verifier to reach that
-// row's outcome on it.
-func assertSupersededByWBA01(t *testing.T, v verifyRequestNegVector, wba01 []wbaSignatureAgentVector) {
-	t.Helper()
-	for _, w := range wba01 {
-		if w.Supersedes != acceptCorpus+"#"+v.Name {
-			continue
-		}
-		if w.SignatureAgent != v.SignatureAgent || w.SignatureInput != v.SignatureInput || w.Signature != v.Signature {
-			t.Fatalf("%s: WG-01 row %s does not carry the same request", v.Name, w.Name)
-		}
-		reason, accept, dir := oracleNegOutcome(t, v)
-		if reason != w.verifyRequestNegVector.ExpectedReason || accept != w.ExpectedAcceptSignature || dir != "" {
-			t.Fatalf("%s: oracle (%q, %q, %q), WG-01 row %s records (%q, %q)", v.Name, reason, accept, dir,
-				w.Name, w.verifyRequestNegVector.ExpectedReason, w.ExpectedAcceptSignature)
-		}
-		return
-	}
-	t.Fatalf("%s: no WG-01 row supersedes it", v.Name)
-}
-
-// verifyAcceptVectorOutcomes holds each accept row to the Go verifier: a row WG-01
-// reverses to the WG-01 corpus row that supersedes it, every other row to its own
-// recorded outcome.
-func verifyAcceptVectorOutcomes(t *testing.T, accept []verifyRequestNegVector) {
-	t.Helper()
-	wba01 := buildWBASignatureAgentVectors(t)
-	assertSupersedesNameAcceptRows(t, accept)
-	superseded := supersededAcceptRows()
-	for _, v := range accept {
-		if superseded[v.Name] {
-			assertSupersededByWBA01(t, v, wba01)
-			continue
-		}
-		verifyNegVectorOutcome(t, v)
-	}
-}
-
-// assertSupersedesNameAcceptRows refuses a supersedes pointer that names no row
-// of the accept corpus, or another corpus: such a pointer pairs nothing, and the
-// Python and TypeScript replays would look it up and find nothing.
-func assertSupersedesNameAcceptRows(t *testing.T, accept []verifyRequestNegVector) {
-	t.Helper()
-	names := map[string]bool{}
-	for _, v := range accept {
-		names[v.Name] = true
-	}
-	for _, c := range wbaCases() {
-		if c.supersedes == "" {
-			continue
-		}
-		row, ok := strings.CutPrefix(c.supersedes, acceptCorpus+"#")
-		if !ok || !names[row] {
-			t.Fatalf("%s: supersedes %q names no row of %s", c.name, c.supersedes, acceptCorpus)
-		}
-	}
 }
 
 // baseVectorHeaderNames are the field names a replay writes into its header bag from
@@ -1748,7 +1653,9 @@ func TestGenerateVectors(t *testing.T) {
 		verifyNegVectorOutcome(t, v)
 	}
 	verifyRequestAcceptVectors := buildVerifyRequestAcceptVectors(t)
-	verifyAcceptVectorOutcomes(t, verifyRequestAcceptVectors)
+	for _, v := range verifyRequestAcceptVectors {
+		verifyNegVectorOutcome(t, v)
+	}
 	acceptanceVectors := buildAcceptanceVectors(t)
 	refusedAcceptanceVectors := buildRefusedAcceptanceVectors(t)
 	offerVerifyVectors := buildOfferVerifyVectors(t)

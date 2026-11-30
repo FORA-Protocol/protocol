@@ -105,9 +105,6 @@ type wbaSignatureAgentVector struct {
 	ExpectedIdentity string `json:"expected_identity,omitempty"`
 	// Outcome is "accepted", or "refused:<token>" with the typed refusal.
 	Outcome string `json:"outcome"`
-	// Supersedes names the WG-00 corpus row that carries this exact request with
-	// the outcome WG-01 reverses, as "<corpus>#<row>" with the corpus's registry id.
-	Supersedes string `json:"supersedes,omitempty"`
 }
 
 // wbaSignerVector is one signer case: the value a signer is configured with, and
@@ -138,10 +135,9 @@ type wbaCase struct {
 	lines []string
 	// sdk signs with the SDK signer, configured with lines[0]'s member value;
 	// otherwise the case is signed by hand with the production parameters.
-	sdk        string
-	edit       func(*sigParams)
-	refusal    string
-	supersedes string
+	sdk     string
+	edit    func(*sigParams)
+	refusal string
 }
 
 // legacyCovered covers Signature-Agent as plain "signature-agent", the legacy
@@ -227,9 +223,6 @@ func wbaOracle(t *testing.T, v verifyRequestNegVector) (out wbaSignatureAgentVec
 	out.verifyRequestNegVector = v
 	sigs, err := verifyNegRequest(t, v, resolverPubOf(t, v))
 	if err != nil {
-		// Hidden from the corpus by the ExpectedReason column above; the supersede
-		// check compares a -00 accept row against it.
-		out.verifyRequestNegVector.ExpectedReason = classifyNegReason(err)
 		out.ExpectedAcceptSignature, _ = AcceptSignatureFor(err)
 		out.Outcome = vectorio.Outcome(classifyWBARefusal(err))
 		return out
@@ -263,7 +256,6 @@ func buildWBASignatureAgentVectors(t *testing.T) []wbaSignatureAgentVector {
 		if c.refusal != "" && w.ExpectedAcceptSignature == "" {
 			t.Fatalf("%s: a Signature-Agent refusal must carry Accept-Signature", c.name)
 		}
-		w.Supersedes = c.supersedes
 		out = append(out, w)
 	}
 	return out

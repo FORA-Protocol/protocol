@@ -248,8 +248,7 @@
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "outcome": "refused:signature_agent_ignored",
-      "supersedes": "verify-request-accept#accept_member_type_directory"
+      "outcome": "refused:signature_agent_ignored"
     },
     {
       "name": "member_type_directory_token",
@@ -266,8 +265,7 @@
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "outcome": "refused:signature_agent_ignored",
-      "supersedes": "verify-request-accept#accept_member_type_directory_token"
+      "outcome": "refused:signature_agent_ignored"
     },
     {
       "name": "member_with_other_parameter",

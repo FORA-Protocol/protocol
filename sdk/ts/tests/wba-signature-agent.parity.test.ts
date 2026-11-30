@@ -19,7 +19,6 @@ import { describe, expect, it } from "vitest";
 import multisigVectors from "../../go/helpers/testdata/multisig-chain-vectors.json";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.json";
-import acceptVerifyVectors from "../../go/helpers/testdata/verify-request-accept-vectors.json";
 import corpus from "../../go/helpers/testdata/wba-signature-agent-vectors.json";
 import { parseSignatureHeaders } from "../core/multisig-parse.ts";
 import { createSigningTransport } from "../core/signing-transport.ts";
@@ -67,7 +66,6 @@ type VerifierRow = {
 	expected_key_directory?: string;
 	expected_identity?: string;
 	outcome: string;
-	supersedes?: string;
 	extra_headers?: Record<string, string>;
 };
 
@@ -80,9 +78,6 @@ type SignerRow = {
 };
 
 const doc = corpus as { draft: string; vectors: VerifierRow[]; signer: SignerRow[] };
-// The -00 accept rows a supersedes pointer names: only the request columns are compared.
-type AcceptRow = Pick<VerifierRow, "name" | "signature_agent" | "signature_input" | "signature">;
-const accept = new Map((acceptVerifyVectors as { vectors: AcceptRow[] }).vectors.map((v) => [v.name, v]));
 
 // The corpus records the names the SDKs use. A WebBotAuthError reason is the token
 // itself; a signatureDirectory refusal kind is the token without its
@@ -107,17 +102,6 @@ async function replayVerifier(v: VerifierRow, observe: Observe): Promise<void> {
 		now: () => v.now,
 	});
 	observe(verifyOutcome(verdict.valid, verdict.reason, verdict.acceptSignature));
-	if (v.supersedes !== undefined) {
-		// The -00 corpus row carries this exact request with the outcome WG-01 reverses.
-		const [corpusName, name = ""] = v.supersedes.split("#");
-		expect(corpusName).toBe("verify-request-accept");
-		const old = accept.get(name);
-		expect([old?.signature_agent, old?.signature_input, old?.signature]).toEqual([
-			v.signature_agent,
-			v.signature_input,
-			v.signature,
-		]);
-	}
 	const refusal = rowRefusal(v.outcome);
 	if (refusal === "") {
 		expect(verdict.valid, verdict.reason).toBe(true);

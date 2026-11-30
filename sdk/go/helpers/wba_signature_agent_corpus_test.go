@@ -4,8 +4,7 @@ package helpers_test
 // faces, the way the Python and TypeScript ports will: every row's request is
 // rebuilt from its columns alone, verified, and held to every column the corpus
 // records: the key directory URL, origin and identity of an accepted row; the
-// typed refusal, reject reason and Accept-Signature of a refused one; and, for a
-// row that supersedes a WG-00 row, the byte identity of the two requests.
+// typed refusal, reject reason and Accept-Signature of a refused one.
 
 import (
 	"context"
@@ -36,7 +35,6 @@ type wbaCorpusRow struct {
 	ExpectedKeyDirectory    string `json:"expected_key_directory"`
 	ExpectedIdentity        string `json:"expected_identity"`
 	Outcome                 string `json:"outcome"`
-	Supersedes              string `json:"supersedes"`
 }
 
 type wbaCorpus struct {
@@ -80,16 +78,14 @@ func TestWBASignatureAgentCorpus_Replay(t *testing.T) {
 	if c.Draft != "draft-ietf-webbotauth-httpsig-protocol-01" {
 		t.Fatalf("draft = %q", c.Draft)
 	}
-	accept := loadAcceptCorpus(t)
 	for _, r := range c.Vectors {
-		t.Run(r.Name, func(t *testing.T) { replayWBARow(t, r, accept) })
+		t.Run(r.Name, func(t *testing.T) { replayWBARow(t, r) })
 	}
 }
 
 // replayWBARow holds one row to every column the corpus records for it.
-func replayWBARow(t *testing.T, r wbaCorpusRow, accept map[string]wbaCorpusRow) {
+func replayWBARow(t *testing.T, r wbaCorpusRow) {
 	t.Helper()
-	assertSupersedes(t, r, accept)
 	if !strings.Contains(r.SignatureInput, `;keyid="`+r.KeyID+`"`) {
 		t.Errorf("signature_input %q does not declare keyid %q", r.SignatureInput, r.KeyID)
 	}
@@ -180,42 +176,4 @@ func rejectReason(err error) string {
 		return ""
 	}
 	return connectserver.ClassifyReject(err).String()
-}
-
-// loadAcceptCorpus indexes verify-request-accept-vectors.json by row name.
-func loadAcceptCorpus(t *testing.T) map[string]wbaCorpusRow {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "verify-request-accept-vectors.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		Vectors []wbaCorpusRow `json:"vectors"`
-	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
-	}
-	out := make(map[string]wbaCorpusRow, len(doc.Vectors))
-	for _, v := range doc.Vectors {
-		out[v.Name] = v
-	}
-	return out
-}
-
-// assertSupersedes holds a row that supersedes a WG-00 row to the pointer's form,
-// "verify-request-accept#<row>", and to carrying that row's exact request.
-func assertSupersedes(t *testing.T, r wbaCorpusRow, accept map[string]wbaCorpusRow) {
-	t.Helper()
-	if r.Supersedes == "" {
-		return
-	}
-	name, ok := strings.CutPrefix(r.Supersedes, "verify-request-accept#")
-	old, found := accept[name]
-	if !ok || !found {
-		t.Fatalf("supersedes %q names no row of verify-request-accept-vectors", r.Supersedes)
-	}
-	if old.SignatureAgent != r.SignatureAgent || old.SignatureInput != r.SignatureInput ||
-		old.Signature != r.Signature {
-		t.Errorf("supersedes %s, which carries another request", r.Supersedes)
-	}
 }

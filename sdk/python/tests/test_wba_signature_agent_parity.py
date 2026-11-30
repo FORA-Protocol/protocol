@@ -51,9 +51,6 @@ _CORPUS = "wba-signature-agent-vectors"
 _DOC = load_json(GO_TESTDATA / "wba-signature-agent-vectors.json")
 _VECTORS: list[dict[str, Any]] = _DOC["vectors"]
 _SIGNER: list[dict[str, Any]] = _DOC["signer"]
-_ACCEPT = {
-    v["name"]: v for v in load_json(GO_TESTDATA / "verify-request-accept-vectors.json")["vectors"]
-}
 
 
 def _error_class(token: str) -> str:
@@ -123,16 +120,6 @@ def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
         now=int(row["now"]),
     )
     wba01.observe(verify_outcome(verdict.valid, verdict.reason, verdict.accept_signature))
-    if row.get("supersedes"):
-        # The -00 corpus row carries this exact request with the outcome WG-01 reverses.
-        corpus, name = str(row["supersedes"]).split("#", 1)
-        assert corpus == "verify-request-accept"
-        old = _ACCEPT[name]
-        assert (old["signature_agent"], old["signature_input"], old["signature"]) == (
-            row["signature_agent"],
-            row["signature_input"],
-            row["signature"],
-        )
     refusal = row_refusal(row)
     if refusal == "":
         assert verdict.valid is True, verdict.reason

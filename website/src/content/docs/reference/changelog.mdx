@@ -42,11 +42,11 @@ or an Authorization change are emitted in both member forms, and one covering pa
 bare-origin form, so the Python and TypeScript readers reach those checks, the entitlement check
 and the max-age clamp today while the URL-form rows wait for their move to WG-01. Each of the Python and TypeScript suites lists, in one
 place, the rows its WG-00 readers and signers do not meet yet, with the outcome each produces
-today: a listed test must fail with that outcome and no other. The verifier corpora
-(`verify-request-accept-vectors.json`, `verify-request-neg-vectors.json`) are unchanged. The two
-`verify-request-accept-vectors.json` rows that accept a `type=directory` member keep their WG-00
-expectation until the Python and TypeScript readers move to WG-01; the Go verifier is held to the
-new corpus's rows for the same requests. The `fora.proto` comments pin WG-01, say
+today: a listed test must fail with that outcome and no other. `verify-request-neg-vectors.json`
+is unchanged. The two `verify-request-accept-vectors.json` rows that accepted a `type=directory`
+member are removed: WG-01 refuses those requests, `wba-signature-agent-vectors.json` records them
+as `refused:signature_agent_ignored`, and each port's list holds the outcome its reader produces
+today. The `fora.proto` comments pin WG-01, say
 `Requester.domain` is the host of the key directory URL the covered member names, and say a
 verifier does not read a key's JWK `alg`, so a directory that writes `ed25519` still verifies.
 The authentication page states the WG-01 profile, its departures, and the limitation of

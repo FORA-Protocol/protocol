@@ -77,15 +77,14 @@ func wbaIgnoredCases() []wbaCase {
 			refusal: wbaRefusalIgnored,
 		},
 		{
-			name:       "member_type_directory_string",
-			lines:      []string{wbaMember(negAgent) + `;type="directory"`},
-			edit:       noEdit,
-			refusal:    wbaRefusalIgnored,
-			supersedes: acceptCorpus + "#accept_member_type_directory",
+			name:    "member_type_directory_string",
+			lines:   []string{wbaMember(negAgent) + `;type="directory"`},
+			edit:    noEdit,
+			refusal: wbaRefusalIgnored,
 		},
 		{
 			name: "member_type_directory_token", lines: []string{wbaMember(negAgent) + `;type=directory`}, edit: noEdit,
-			refusal: wbaRefusalIgnored, supersedes: acceptCorpus + "#accept_member_type_directory_token",
+			refusal: wbaRefusalIgnored,
 		},
 		{
 			name:    "member_with_other_parameter",
