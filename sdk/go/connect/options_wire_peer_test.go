@@ -16,6 +16,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 )
 
 // A supplied body cap is what the fetch enforces. Asserted through the refusal a
@@ -23,7 +24,7 @@ import (
 // so a test cannot pass by reading back what it just set.
 func TestPeerWithMaxContentBytes_BoundsTheFetchedBody(t *testing.T) {
 	body := strings.Repeat("x", 512)
-	content := edgePeer(t, func(w http.ResponseWriter, _ *http.Request) {
+	content := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(body))
 	})
 
@@ -51,7 +52,7 @@ func TestPeerWithMaxContentBytes_BoundsTheFetchedBody(t *testing.T) {
 // test would time out rather than fail.
 func TestPeerWithContentTimeout_BoundsTheFetch(t *testing.T) {
 	release := make(chan struct{})
-	content := edgePeer(t, func(w http.ResponseWriter, r *http.Request) {
+	content := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-release:
 		case <-r.Context().Done():

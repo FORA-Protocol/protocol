@@ -117,11 +117,7 @@ func TestDiscover_KeepsPerURIGroupsAndReasons(t *testing.T) {
 			RestrictionFilters: []forav1.RestrictionKind{forav1.RestrictionKind_RESTRICTION_KIND_GEOGRAPHY},
 		},
 	}})
-	client := foraconnect.NewClient(
-		srv.URL,
-		agentOptions(sig.signer,
-			foraconnect.WithOfferKey(offers.exchangePub),
-		)...)
+	client := discoverClient(srv.URL, sig, offers.exchangePub)
 
 	res := discover(t, client)
 	if len(res.Groups) != 3 {
@@ -156,11 +152,7 @@ func TestDiscover_GroupsWinOverTheFlatMirrorWithoutDoubleCounting(t *testing.T) 
 		groups: []*forav1.OfferGroup{{Uri: "https://site.test/a", Offers: []*forav1.Offer{offers.good}}},
 		flat:   []*forav1.Offer{offers.good}, // the same offer, mirrored
 	})
-	client := foraconnect.NewClient(
-		srv.URL,
-		agentOptions(sig.signer,
-			foraconnect.WithOfferKey(offers.exchangePub),
-		)...)
+	client := discoverClient(srv.URL, sig, offers.exchangePub)
 
 	res := discover(t, client)
 	if n := len(res.Verified()); n != 1 {
@@ -178,11 +170,7 @@ func TestDiscover_FlatFallback(t *testing.T) {
 	sig := newSigningFixture(t)
 	offers := newOfferFixture(t)
 	srv := serveExchange(t, sig, &groupExchange{flat: []*forav1.Offer{offers.good}})
-	client := foraconnect.NewClient(
-		srv.URL,
-		agentOptions(sig.signer,
-			foraconnect.WithOfferKey(offers.exchangePub),
-		)...)
+	client := discoverClient(srv.URL, sig, offers.exchangePub)
 
 	single, err := client.Discover(context.Background(),
 		&forav1.ResourceQuery{Uris: []string{"https://site.test/a"}})

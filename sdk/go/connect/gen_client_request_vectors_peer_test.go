@@ -117,7 +117,7 @@ type capturedRequest struct {
 // trusts it through WithRootCAs, on its home leg too.
 func recordingOrigin(t *testing.T, seen *capturedRequest) *peernet.Peer {
 	t.Helper()
-	return edgePeer(t, func(w http.ResponseWriter, r *http.Request) {
+	return peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
 		seen.path = r.URL.Path
 		seen.body = map[string]any{}
 		_ = json.NewDecoder(r.Body).Decode(&seen.body)

@@ -34,12 +34,20 @@ func homeClient(sig signingFixture, extra ...foraconnect.ClientOption) *foraconn
 	return foraconnect.NewClient("https://home.invalid", agentOptions(sig.signer, extra...)...)
 }
 
-// buyerClient is a client for the Exchange at url that signs as the fixture, names the
-// test requester and verifies offers against offerKey: the client a Discover then
+// discoverClient is a client for the Exchange at url that signs as the fixture and
+// verifies offers against offerKey, with extra options appended: the client a Discover
+// is made with.
+func discoverClient(
+	url string, sig signingFixture, offerKey ed25519.PublicKey, extra ...foraconnect.ClientOption,
+) *foraconnect.Client {
+	return foraconnect.NewClient(url,
+		agentOptions(sig.signer, append([]foraconnect.ClientOption{foraconnect.WithOfferKey(offerKey)}, extra...)...)...)
+}
+
+// buyerClient is discoverClient naming the test requester: the client a Discover then
 // Execute is made with.
 func buyerClient(url string, sig signingFixture, offerKey ed25519.PublicKey) *foraconnect.Client {
-	return foraconnect.NewClient(url, agentOptions(sig.signer,
-		foraconnect.WithRequester(testRequester()), foraconnect.WithOfferKey(offerKey))...)
+	return discoverClient(url, sig, offerKey, foraconnect.WithRequester(testRequester()))
 }
 
 // pushFails pushes validPush through a catalog client at url that signs as the fixture,

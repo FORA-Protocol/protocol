@@ -49,6 +49,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -167,7 +168,7 @@ func buildEdgeRefusalVectors(t *testing.T) []edgeRefusalVector {
 // and returns the client's typed failure.
 func refusedByTheEdge(t *testing.T, token string) *foraconnect.CallError {
 	t.Helper()
-	edge := edgePeer(t, func(w http.ResponseWriter, _ *http.Request) {
+	edge := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = fmt.Fprintf(w, `{"reason":%q}`, token)
 	})

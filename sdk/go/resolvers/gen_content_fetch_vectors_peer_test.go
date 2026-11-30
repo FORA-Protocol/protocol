@@ -193,19 +193,17 @@ func buildURLRefusalVectors(t *testing.T) []urlRefusalVector {
 // status, body and contentType, or with no Content-Type at all when contentType is empty.
 func answeringEdge(t *testing.T, status int, body, contentType string) *peernet.Peer {
 	t.Helper()
-	return peernet.Serve(t, func(*peernet.Peer) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			if contentType != "" {
-				w.Header().Set("Content-Type", contentType)
-			} else {
-				// Suppressed rather than merely unset: net/http sniffs a type from the
-				// first bytes when the handler names none, which would make the
-				// no-header case record a header after all.
-				w.Header()["Content-Type"] = nil
-			}
-			w.WriteHeader(status)
-			_, _ = w.Write([]byte(body))
-		})
+	return peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
+		if contentType != "" {
+			w.Header().Set("Content-Type", contentType)
+		} else {
+			// Suppressed rather than merely unset: net/http sniffs a type from the
+			// first bytes when the handler names none, which would make the
+			// no-header case record a header after all.
+			w.Header()["Content-Type"] = nil
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
 	})
 }
 

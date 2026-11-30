@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
 import pytest
 from client_harness import (
     FACE_IDS,
@@ -98,19 +97,13 @@ def test_the_broker_purchase_hands_back_every_url_as_issued(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("url", [_UNVERIFIABLE, _CLOUDFRONT], ids=["ed25519", "cloudfront"])
 def test_fetch_dials_the_url_as_given_with_the_agent_proof(face: Face, url: str) -> None:
-    seen: list[httpx.Request] = []
-
-    def edge(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(200, content=b"bytes", headers={"content-type": "text/plain"})
-
-    transport = Recorder(respond=edge)
+    transport = Recorder.raw(200, b"bytes", {"content-type": "text/plain"})
     client: Any = face.client(client_config(), transport)
 
     content = face.run(client.fetch(url))
 
     assert content.body == b"bytes"
-    (request,) = seen
+    (request,) = transport.seen
     assert str(request.url) == url
     # The proof of possession goes out whatever the URL looks like; the edge decides.
     assert request.headers[AGENT_KEY_HEADER]

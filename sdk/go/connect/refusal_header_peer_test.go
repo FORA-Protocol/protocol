@@ -19,9 +19,7 @@ import (
 // https only, through the SSRF guard, so its edge is a peer on the peer network.
 func refusalEdge(t *testing.T, status int, contentType, body string, lines ...fieldLine) *peernet.Peer {
 	t.Helper()
-	return peernet.Serve(t, func(*peernet.Peer) http.Handler {
-		return refusalHandler(status, contentType, body, lines...)
-	})
+	return peernet.Answering(t, refusalHandler(status, contentType, body, lines...).ServeHTTP)
 }
 
 // TestPeerTheOfferDerivedLegCarriesARefusalsHeaderFields covers the leg a usage report

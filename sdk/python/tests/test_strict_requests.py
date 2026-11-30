@@ -30,9 +30,9 @@ from client_harness import (
     Face,
     account_config,
     client_config,
+    signed_offer,
     verified_offer,
 )
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from recorder import Recorder
 from typed_input_cases import (
     ASYNC_CLASSES,
@@ -57,7 +57,6 @@ from wire.models import (
 
 import fora_sdk.sync as sync_client
 from fora_sdk.client import AdminClient, CallError, CallErrorKind, ClientConfig, RawBody
-from fora_sdk.core import sign_offer_jcs
 from fora_sdk.resolvers import RegistrationRequirements
 
 if TYPE_CHECKING:
@@ -233,7 +232,7 @@ def _call_naming_the_requester(face: Face, verb: str, config: ClientConfig, rec:
         request = DiscoveryRequest.model_construct(query="jazz", uris=_URIS)
         face.run(face.broker(config, rec).resolve(request))
     else:
-        offer, public = _offer()
+        offer, public = signed_offer()
         face.run(
             face.client(config, rec).execute(verified_offer(public, offer), idempotency_key="i")
         )
@@ -260,20 +259,6 @@ def test_an_unknown_member_of_the_configured_requester_is_refused_and_named(
     assert rec.body()["requester"]["domian"] == "agent.test"
 
 
-def _offer(**extra: Any) -> tuple[dict[str, Any], bytes]:
-    """A signed offer, with any extra members inside the signature, and its public key."""
-    seed = bytes([7]) * 32
-    offer: dict[str, Any] = {
-        "offer_id": "offer-1",
-        "exchange": "exchange.test",
-        "expires_at": "2099-01-01T00:00:00Z",
-        **extra,
-    }
-    signature, algorithm = sign_offer_jcs(seed=seed, offer=offer)
-    public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
-    return {**offer, "signature": signature, "signature_algorithm": algorithm}, public
-
-
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_reflected_offer_carrying_a_member_this_sdk_does_not_know_is_refused(
     face: Face,
@@ -281,7 +266,7 @@ def test_a_reflected_offer_carrying_a_member_this_sdk_does_not_know_is_refused(
     """A purchase reflects each offer exactly as discovery returned it, so an offer from a
     newer minor version carries its new member into the request. Its signature verifies;
     the switch refuses the message all the same, naming where the member sits."""
-    offer, public = _offer(future_member="x")
+    offer, public = signed_offer(future_member="x")
     verified = verified_offer(public, offer)
 
     rec = Recorder(verb_answer())

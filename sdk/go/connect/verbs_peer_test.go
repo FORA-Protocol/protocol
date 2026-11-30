@@ -17,6 +17,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 )
 
 func TestPeerReportUsage_RoutesThroughTheIssuingExchangesOwnManifest(t *testing.T) {
@@ -95,7 +96,7 @@ func TestPeerFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {
 	sig := newSigningFixture(t)
 
 	var sawProof atomic.Bool
-	content := edgePeer(t, func(w http.ResponseWriter, r *http.Request) {
+	content := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(helpers.AgentKeyHeader) != "" && r.Header.Get("Signature") != "" {
 			sawProof.Store(true)
 		}
@@ -170,7 +171,9 @@ func TestPeerFetch_CorrelatesEvenWithNoMintConfigured(t *testing.T) {
 // same host by the rule under test. A refusal must be driven by a genuinely different
 // NAME, which is also the production shape.
 func TestPeerReportUsage_RefusesAnEndpointOnAnotherHostWithoutSending(t *testing.T) {
-	peer := manifestNaming(t, "http://evil.invalid/v1")
+	var hits atomic.Int64
+	advertised := func() string { return "http://evil.invalid/v1" }
+	peer := peernet.Answering(t, selfAdvertising(advertised, http.NotFoundHandler(), nil, &hits).ServeHTTP)
 	_, err := signingClient(peer, newSigningFixture(t)).
 		ReportUsage(context.Background(), &forav1.UsageReport{Exchange: peer.Host, TransactionId: "txn-1"})
 	var cerr *foraconnect.CallError

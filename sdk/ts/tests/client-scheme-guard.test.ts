@@ -19,6 +19,7 @@ import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { listenLoopback } from "./loopback-harness.ts";
+import { recordingSend } from "./recorders.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
 
@@ -136,17 +137,14 @@ describe("the guarded RPC leg refuses plaintext", () => {
 // used as given.
 describe("the guarded RPC leg over https", () => {
 	it("dials an https endpoint through the injected send", async () => {
-		let dialed = "";
+		const { send, seen } = recordingSend({ ver: "1.0", report_id: "r" });
 		const client = createClient("https://exchange.test", {
 			requester: { id: "a", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" },
 			endpointResolver: { resolveEndpoint: async (h: string) => `https://${h}` },
-			guardedSend: async (req) => {
-				dialed = req.url;
-				return { status: 200, body: JSON.stringify({ ver: "1.0", report_id: "r" }) };
-			},
+			guardedSend: send,
 		});
 		await client.reportUsage({ exchange: "issuer.test", transaction_id: "t-1" });
-		expect(dialed).toBe("https://issuer.test/fora.v1.ExchangeService/ReportUsage");
+		expect(seen.map((req) => req.url)).toEqual(["https://issuer.test/fora.v1.ExchangeService/ReportUsage"]);
 	});
 });
 

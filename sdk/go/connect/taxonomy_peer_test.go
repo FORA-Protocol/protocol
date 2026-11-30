@@ -45,7 +45,7 @@ func TestPeerReportUsage_TransientResolveFailureIsUnreachable(t *testing.T) {
 // and returns the CallError the report must end in.
 func reportToManifest(t *testing.T, manifest string) (*foraconnect.CallError, error) {
 	t.Helper()
-	peer := edgePeer(t, func(w http.ResponseWriter, _ *http.Request) {
+	peer := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(manifest))
 	})
 	err := reportUsageAt(context.Background(), t, peer, peer.Host)
@@ -185,7 +185,7 @@ func TestPeerCallError_CarriesThePeersSentence(t *testing.T) {
 	// answer was decoded", and the only one where the two differ.
 	t.Run("a detail this SDK synthesized leaves it empty", func(t *testing.T) {
 		sig := newSigningFixture(t)
-		edge := edgePeer(t, func(w http.ResponseWriter, _ *http.Request) {
+		edge := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"reason":"pop_expired"}`))
 		})

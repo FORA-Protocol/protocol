@@ -96,15 +96,9 @@ func edgeFetcher(edge *peernet.Peer, opts resolvers.ContentFetchOptions) *resolv
 	return resolvers.NewContentFetcher(opts)
 }
 
-// edgeServing is a delivery edge that answers every request with h.
-func edgeServing(t *testing.T, h http.HandlerFunc) *peernet.Peer {
-	t.Helper()
-	return peernet.Serve(t, func(*peernet.Peer) http.Handler { return h })
-}
-
 func TestPeerContentFetcher_PresentsAVerifiableProof(t *testing.T) {
 	signer := newPopSigner(t)
-	srv := edgeServing(t, func(w http.ResponseWriter, r *http.Request) {
+	srv := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
 		verifyProofLikeTheEdge(t, r)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte("<html>licensed</html>"))
@@ -135,7 +129,7 @@ func TestPeerContentFetcher_MIMEFallback(t *testing.T) {
 	for header, want := range tests {
 		t.Run("content-type "+header, func(t *testing.T) {
 			signer := newPopSigner(t)
-			srv := edgeServing(t, func(w http.ResponseWriter, _ *http.Request) {
+			srv := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
 				if header != "" {
 					w.Header().Set("Content-Type", header)
 				} else {
@@ -164,12 +158,12 @@ func TestPeerContentFetcher_MIMEFallback(t *testing.T) {
 // agent's key to whatever host the first hop named.
 func TestPeerContentFetcher_RefusesRedirectsAndNeverContactsTheTarget(t *testing.T) {
 	var targetHits atomic.Int64
-	target := edgeServing(t, func(w http.ResponseWriter, _ *http.Request) {
+	target := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
 		targetHits.Add(1)
 		_, _ = w.Write([]byte("attacker content"))
 	})
 
-	origin := edgeServing(t, func(w http.ResponseWriter, r *http.Request) {
+	origin := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target.URL+"/stolen", http.StatusFound)
 	})
 
@@ -190,7 +184,7 @@ func TestPeerContentFetcher_RefusesRedirectsAndNeverContactsTheTarget(t *testing
 // An oversized body is DETECTED, not truncated: content that looks whole but is
 // not is worse than a refusal, because it has been paid for.
 func TestPeerContentFetcher_OversizedBodyIsDetectedNotTruncated(t *testing.T) {
-	srv := edgeServing(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(make([]byte, 64))
 	})
 
@@ -204,7 +198,7 @@ func TestPeerContentFetcher_OversizedBodyIsDetectedNotTruncated(t *testing.T) {
 
 // A body exactly at the cap is served, so the boundary is inclusive.
 func TestPeerContentFetcher_BodyAtTheCapIsServed(t *testing.T) {
-	srv := edgeServing(t, func(w http.ResponseWriter, _ *http.Request) {
+	srv := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(make([]byte, 16))
 	})
 
@@ -222,7 +216,7 @@ func TestPeerContentFetcher_BodyAtTheCapIsServed(t *testing.T) {
 // error the fetch must end in.
 func refusedFetch(t *testing.T, h http.HandlerFunc) *resolvers.FetchError {
 	t.Helper()
-	srv := edgeServing(t, h)
+	srv := peernet.Answering(t, h)
 	_, err := edgeFetcher(srv, resolvers.ContentFetchOptions{}).
 		Fetch(context.Background(), srv.URL+"/doc", newPopSigner(t))
 	var ferr *resolvers.FetchError
@@ -316,7 +310,7 @@ func assertCarriedAcceptSignature(t *testing.T, ferr *resolvers.FetchError, carr
 // kid, exp and agent_id in its query.
 func TestPeerContentFetcher_ErrorsCarryNoCredential(t *testing.T) {
 	target := peernet.Serve(t, peernet.NotFound)
-	origin := edgeServing(t, func(w http.ResponseWriter, r *http.Request) {
+	origin := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target.URL+"/stolen?sig=REDIRECTSECRET", http.StatusFound)
 	})
 
@@ -342,7 +336,7 @@ func TestPeerContentFetcher_ErrorsCarryNoCredential(t *testing.T) {
 func TestPeerContentFetcher_StampsTheCorrelationHeader(t *testing.T) {
 	signer := newPopSigner(t)
 	var got string
-	srv := edgeServing(t, func(w http.ResponseWriter, r *http.Request) {
+	srv := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Get(helpers.RequestIDHeader)
 		_, _ = w.Write([]byte("ok"))
 	})
@@ -364,7 +358,7 @@ func TestPeerContentFetcher_StampsTheCorrelationHeader(t *testing.T) {
 func TestPeerContentFetcher_SendsNoCorrelationHeaderWithoutAMint(t *testing.T) {
 	signer := newPopSigner(t)
 	present := true
-	srv := edgeServing(t, func(w http.ResponseWriter, r *http.Request) {
+	srv := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
 		_, present = r.Header[http.CanonicalHeaderKey(helpers.RequestIDHeader)]
 		_, _ = w.Write([]byte("ok"))
 	})

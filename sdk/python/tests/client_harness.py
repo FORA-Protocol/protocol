@@ -176,12 +176,16 @@ def broker_config(**overrides: Any) -> ClientConfig:
     return client_config(**{"base_url": "https://broker.test", **overrides})
 
 
-def _signed_by(seed: bytes, offer_id: str, exchange: str) -> tuple[dict[str, Any], bytes]:
-    """An offer signed with the key ``seed`` derives, plus that key's raw public half."""
+def _signed_by(
+    seed: bytes, offer_id: str, exchange: str, **extra: Any
+) -> tuple[dict[str, Any], bytes]:
+    """An offer signed with the key ``seed`` derives, with any ``extra`` members inside the
+    signature, plus that key's raw public half."""
     offer: dict[str, Any] = {
         "offer_id": offer_id,
         "exchange": exchange,
         "expires_at": "2099-01-01T00:00:00Z",
+        **extra,
     }
     signature, algorithm = sign_offer_jcs(seed=seed, offer=offer)
     public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
@@ -189,10 +193,11 @@ def _signed_by(seed: bytes, offer_id: str, exchange: str) -> tuple[dict[str, Any
 
 
 def signed_offer(
-    exchange: str = "exchange.test", offer_id: str = "offer-1"
+    exchange: str = "exchange.test", offer_id: str = "offer-1", **extra: Any
 ) -> tuple[dict[str, Any], bytes]:
-    """A signed offer plus the raw public key that verifies it."""
-    return _signed_by(bytes([7]) * 32, offer_id, exchange)
+    """A signed offer, with any ``extra`` members inside the signature, plus the raw public
+    key that verifies it."""
+    return _signed_by(bytes([7]) * 32, offer_id, exchange, **extra)
 
 
 def offer_verifier(public: bytes, exchange: str = "exchange.test") -> Verifier:

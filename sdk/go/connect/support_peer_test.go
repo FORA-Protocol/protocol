@@ -108,35 +108,16 @@ func fetchClient(peer *peernet.Peer, sig signingFixture, extra ...foraconnect.Cl
 	return agentClient(sig, append([]foraconnect.ClientOption{trusting(peer)}, extra...)...)
 }
 
-// edgePeer is a delivery edge that answers every request with h.
-func edgePeer(t *testing.T, h http.HandlerFunc) *peernet.Peer {
-	t.Helper()
-	return peernet.Serve(t, func(*peernet.Peer) http.Handler { return h })
-}
-
 // headerEdge is a delivery edge that serves body and records the value of the named
 // request header on each fetch.
 func headerEdge(t *testing.T, header, body string) (*peernet.Peer, *string) {
 	t.Helper()
 	var got string
-	edge := edgePeer(t, func(w http.ResponseWriter, r *http.Request) {
+	edge := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Get(header)
 		_, _ = w.Write([]byte(body))
 	})
 	return edge, &got
-}
-
-// manifestNaming serves a manifest advertising endpoint, whoever it names, and answers
-// anything else 404.
-func manifestNaming(t *testing.T, endpoint string) *peernet.Peer {
-	t.Helper()
-	return edgePeer(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != helpers.WellKnownPath {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"ver": helpers.WellKnownManifestVersion, "endpoint": endpoint})
-	})
 }
 
 // selfAdvertising serves an Exchange's well-known manifest naming origin() as its

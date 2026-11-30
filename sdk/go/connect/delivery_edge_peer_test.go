@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 )
 
 // Fetch dials whatever URL it is given, with the agent's proof of possession: the
@@ -17,7 +18,7 @@ import (
 func TestPeerFetch_DialsTheURLAsGivenWithTheAgentProof(t *testing.T) {
 	sig := newSigningFixture(t)
 	var seen *http.Request
-	edge := edgePeer(t, func(w http.ResponseWriter, r *http.Request) {
+	edge := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
 		seen = r
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write([]byte("licensed bytes"))

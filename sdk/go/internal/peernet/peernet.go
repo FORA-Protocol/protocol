@@ -112,6 +112,12 @@ func (p *Peer) record(next http.Handler) http.Handler {
 	})
 }
 
+// Answering is Serve for a peer that answers every request with h.
+func Answering(t TB, h http.HandlerFunc) *Peer {
+	t.Helper()
+	return Serve(t, func(*Peer) http.Handler { return h })
+}
+
 // Serve starts a peer on a free port of the address its name resolves to, serving
 // the handler handler(peer) returns, and closes it when the test ends. Before it
 // serves, it checks that the name resolves to exactly one address and that the SDK's

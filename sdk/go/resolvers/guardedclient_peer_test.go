@@ -111,10 +111,8 @@ func TestPeerGuardedClientRefusesARedirectIntoEachReservedAddress(t *testing.T) 
 	for i, row := range rows {
 		targets["/to/"+strconv.Itoa(i)] = reservedURL(row.Addr, "443") + "latest/"
 	}
-	peer := peernet.Serve(t, func(*peernet.Peer) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, targets[r.URL.Path], http.StatusFound)
-		})
+	peer := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, targets[r.URL.Path], http.StatusFound)
 	})
 	client := resolvers.NewGuardedClientWithRootCAs(peer.RootCAs)
 	want := make([]string, 0, len(rows))
@@ -160,9 +158,7 @@ func TestPeerGuardedClientSurfacesNon2xx(t *testing.T) {
 // resolvers-guarded-redirects.peer.test.ts). The redirect target is never contacted.
 func TestPeerGuardedClientRefusesRedirectScheme(t *testing.T) {
 	for _, target := range []string{"ftp://ftp.internal.example/secret", "http://plain.internal.example/secret"} {
-		peer := peernet.Serve(t, func(*peernet.Peer) http.Handler {
-			return http.RedirectHandler(target, http.StatusFound)
-		})
+		peer := peernet.Answering(t, http.RedirectHandler(target, http.StatusFound).ServeHTTP)
 		_, err := statusAt(t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs), peer.URL)
 		if err == nil {
 			t.Fatalf("guarded client followed a redirect to %s — CheckRedirect did not fire", target)
