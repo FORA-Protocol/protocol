@@ -14,6 +14,7 @@ import { dialAgent, requireScheme } from "../resolvers/http.ts";
 import { sharedUnlessRoots, type TrustOptions } from "../resolvers/trust.ts";
 import { escapePair } from "../src/host-ref.ts";
 import { AGENT_KEY_HEADER } from "../src/pop.ts";
+import { RefusalError, refusalReason } from "../src/refusal.ts";
 import { RequestIDHeader, SignatureAgentHeader } from "../src/wire.ts";
 import { edgeRefusal } from "./edge-refusal.ts";
 import { ForaCallError } from "./errors.ts";
@@ -378,10 +379,17 @@ function headerValue(headers: Record<string, string | string[] | undefined>, nam
 //
 // It returns a fresh Error rather than wrapping, which is the point: attaching the original
 // as a `cause` would put the URL straight back into anything that walks the chain. So the
-// CLASS has to be read off the original before it is discarded — see dialFailure.
+// CLASS has to be read off the original before it is discarded — see dialFailure. The one
+// thing carried over is the SDK's own refusal token (refusalReason): a guard refusal keeps
+// it as a fresh RefusalError with the same redacted message, so a caller still reads
+// scheme_refused or address_refused from the failure.
 function redact(cause: unknown): Error {
-	const message = cause instanceof Error ? cause.message : String(cause);
-	return new Error(message.replace(/\bhttps?:\/\/\S+/gi, "<url redacted>"));
+	const message = (cause instanceof Error ? cause.message : String(cause)).replace(
+		/\bhttps?:\/\/\S+/gi,
+		"<url redacted>",
+	);
+	const reason = refusalReason(cause);
+	return reason === "" ? new Error(message) : new Error(message, { cause: new RefusalError(reason, message) });
 }
 
 // dialFailure is what a refusal of the DIAL answers, redacted.

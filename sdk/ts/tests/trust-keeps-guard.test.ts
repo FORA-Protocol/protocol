@@ -19,7 +19,7 @@ import { describe, expect, it } from "vitest";
 import type { TrustRoots } from "../resolvers/index.ts";
 import { type Origin, startOrigin } from "./loopback-origin.ts";
 import { settle, type Target } from "./peernet.ts";
-import { refusedByGuard } from "./resolvers-harness.ts";
+import { refusedForAddress } from "./resolvers-harness.ts";
 import { isolateSsrfEnv } from "./ssrf-env.ts";
 import { TRUST_LEGS } from "./trust-legs.ts";
 
@@ -71,7 +71,9 @@ describe("a leg with `ca` set to a well-formed root", () => {
 			} else {
 				expect(outcome.ok, "the leg answered a loopback target").toBe(false);
 				if (!outcome.ok)
-					expect(refusedByGuard(outcome.error), `not the guard's refusal: ${String(outcome.error)}`).toBe(true);
+					expect(refusedForAddress(outcome.error), `not the address check's refusal: ${String(outcome.error)}`).toBe(
+						true,
+					);
 			}
 			expect(connections, "the leg dialled the loopback target").toBe(0);
 		});

@@ -17,6 +17,7 @@ import { ForaCallError } from "../client/errors.ts";
 import { createClient } from "../client/index.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { listenLoopback } from "./loopback-harness.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
@@ -46,7 +47,8 @@ async function listening(): Promise<[Server, number]> {
  * back for the caller-specific checks.
  *
  * `.rejects.toThrow(/scheme/i)` is satisfied by any Error, which is how a refusal that had
- * stopped being a ForaCallError passed this file unchanged. Every verb throws ForaCallError
+ * stopped being a ForaCallError passed this file unchanged, so each case also reads the
+ * refusal's token rather than its wording. Every verb throws ForaCallError
  * and nothing else; a test for a security refusal has to hold that, not just the wording.
  */
 async function refusalOf(run: () => Promise<unknown>): Promise<ForaCallError> {
@@ -86,7 +88,7 @@ describe("the guarded RPC leg refuses plaintext", () => {
 				guarded: true,
 			}),
 		);
-		expect(String(failure.cause ?? "")).toMatch(/scheme/i);
+		expect(refusalReason(failure)).toBe("scheme_refused");
 		expect(hits, "a signed request reached the listener over plaintext").toBe(0);
 		server.close();
 	});
@@ -101,7 +103,7 @@ describe("the guarded RPC leg refuses plaintext", () => {
 				guarded: true,
 			}),
 		);
-		expect(String(failure.cause ?? "")).toMatch(/scheme/i);
+		expect(refusalReason(failure)).toBe("scheme_refused");
 	});
 
 	// The finding this arrangement closes: guardedSend is a documented option, and while
@@ -118,7 +120,7 @@ describe("the guarded RPC leg refuses plaintext", () => {
 			},
 		});
 		const failure = await refusalOf(() => client.reportUsage({ exchange: "issuer.test", transaction_id: "t-1" }));
-		expect(String(failure.cause ?? "")).toMatch(/scheme/i);
+		expect(refusalReason(failure)).toBe("scheme_refused");
 		expect(dialed, "the injected send was reached over plaintext").toBe("");
 	});
 
@@ -180,7 +182,7 @@ describe("the delivery leg refuses plaintext", () => {
 			agentPublicKey: keys.publicKey,
 		});
 		const failure = await refusalOf(() => client.fetch("http://edge.test/a?token=live-credential"));
-		expect(String(failure.cause ?? "")).toMatch(/scheme/i);
+		expect(refusalReason(failure)).toBe("scheme_refused");
 	});
 
 	it("and does not echo the credential in its message", async () => {
