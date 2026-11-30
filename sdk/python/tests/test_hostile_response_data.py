@@ -22,7 +22,16 @@ import json
 from typing import Any
 
 import pytest
-from harness.client import OFFER_NOW, Recorder, agent_config, call_fails
+from harness.client import (
+    FACE_IDS,
+    FACES,
+    OFFER_NOW,
+    Face,
+    Recorder,
+    agent_config,
+    call_fails,
+    fetch_fails,
+)
 
 from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.core import Mode, OfferKeyResolver, Verifier
@@ -188,9 +197,8 @@ def test_a_body_deep_enough_to_exhaust_the_parser_is_still_typed(status: int) ->
 # about the nesting, and how much nesting a parser survives is a property of the release
 # rather than a verdict. Measured: this raised RecursionError out of Client.fetch on one
 # supported interpreter and decoded fine on the next.
-def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token() -> None:
-    from fora_sdk import sync as blocking
-
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token(face: Face) -> None:
     # A WELL-FORMED refusal carrying a token the SDK would otherwise repeat, with the
     # nesting beside it. That is what separates the guard from the absence of one: drop the
     # guard and this body still parses on a release whose limit it does not reach, and the
@@ -199,9 +207,7 @@ def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token() -> None
     hostile = ('{"reason":"url_expired","x":' + "[" * depth + "]" * depth + "}").encode()
     assert len(hostile) < 4 << 10, "the point is that the size cap does not bound the nesting"
 
-    config = agent_config()
-    client = blocking.Client(config, http=Recorder.raw(403, hostile).sync())
-    caught = call_fails(lambda: client.fetch("https://edge.test/x"))
+    caught = fetch_fails(face, Recorder.raw(403, hostile))
     # The edge said no, so the class is the SDK's own — and the token, which is the one part
     # of a refusal the SDK does not own, is absent rather than invented.
     assert caught.kind is CallErrorKind.REFUSED

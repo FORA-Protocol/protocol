@@ -12,34 +12,44 @@ signed and sent a request the recipient could only refuse.
 Mirrors sdk/ts/tests/catalog-recipient-redaction.test.ts.
 """
 
-import asyncio
+from typing import Any
 
 import pytest
-from harness.client import EXCHANGE_HOST, EXCHANGE_URL, EXCHANGE_WITH_PATH, Recorder, call_fails
+from harness.client import (
+    EXCHANGE_HOST,
+    EXCHANGE_URL,
+    EXCHANGE_WITH_PATH,
+    FACE_IDS,
+    FACES,
+    Face,
+    Recorder,
+    agent_config,
+    call_fails,
+)
 from harness.verbs import sample_push, verb_answer
-
-from fora_sdk.client import CatalogClient, ClientConfig
 
 CREDENTIAL = "s3cr3t"
 WITH_USERINFO = f"publisher:{CREDENTIAL}@{EXCHANGE_HOST}"
 
 
-def _push(exchange: str, rec: Recorder) -> None:
-    client = CatalogClient(ClientConfig(base_url=EXCHANGE_URL), http=rec.async_())
-    asyncio.run(client.push_resources({**sample_push(), "exchange": exchange}))
+def _push(face: Face, exchange: str, rec: Recorder) -> Any:
+    """The push of a resource to ``exchange`` on ``face``, through ``rec``."""
+    client = face.build("CatalogClient", agent_config(), rec)
+    return client.push_resources({**sample_push(), "exchange": exchange})
 
 
-def _refusal(exchange: str) -> str:
+def _refusal(face: Face, exchange: str) -> str:
     """The CallError a push to ``exchange`` ends in, as text; fails the test when the
     push sends anything."""
     rec = Recorder(verb_answer())
-    err = call_fails(lambda: _push(exchange, rec))
+    err = call_fails(lambda: _push(face, exchange, rec), face)
     assert rec.seen == [], "the request was sent before it was refused"
     return str(err)
 
 
-def test_recipient_refusal_redacts_a_credential() -> None:
-    text = _refusal(WITH_USERINFO)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_recipient_refusal_redacts_a_credential(face: Face) -> None:
+    text = _refusal(face, WITH_USERINFO)
 
     assert CREDENTIAL not in text, f"the refusal repeats the credential: {text}"
     assert "[redacted]" in text, f"the refusal does not name the redaction: {text}"
@@ -49,16 +59,18 @@ def test_recipient_refusal_redacts_a_credential() -> None:
     "exchange",
     [f"_x.{EXCHANGE_HOST}", f"{EXCHANGE_HOST}.", "[::1]:443", EXCHANGE_URL, EXCHANGE_WITH_PATH],
 )
-def test_a_recipient_the_wire_refuses_is_refused_before_signing(exchange: str) -> None:
-    assert "is not a bare domain" in _refusal(exchange)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_a_recipient_the_wire_refuses_is_refused_before_signing(face: Face, exchange: str) -> None:
+    assert "is not a bare domain" in _refusal(face, exchange)
 
 
 @pytest.mark.parametrize("exchange", [EXCHANGE_HOST, f"{EXCHANGE_HOST}:8443", "edge"])
-def test_a_conformant_recipient_is_not_refused(exchange: str) -> None:
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_a_conformant_recipient_is_not_refused(face: Face, exchange: str) -> None:
     """The other half, or the check above would pass on a predicate that refuses all.
 
     A port is part of a bare domain and a single-label host is one.
     """
     rec = Recorder(verb_answer())
-    _push(exchange, rec)
-    assert len(rec.seen) == 1
+    face.run(_push(face, exchange, rec))
+    rec.only()

@@ -13,17 +13,20 @@ resolver reads ``doc.get("ver")`` and gets ``None``, which is the path the
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
-from harness.client import EXCHANGE_HOST, EXCHANGE_URL, manifest_client
+from harness.client import EXCHANGE_HOST, EXCHANGE_URL, Recorder, manifest_client
 from harness.corpus import GO_TESTDATA, load_json
 from harness.origin import manifest_json
 
 from fora_sdk.resolvers import ManifestVersionRefusedError, WellKnownEndpointResolver
 from fora_sdk.wire import WellKnownManifestVersion, manifest_version_refusal
+
+if TYPE_CHECKING:
+    import httpx
 
 _VECTORS = load_json(GO_TESTDATA / "manifest-version-vectors.json")["manifest_version"]
 _ACCEPTED = [v for v in _VECTORS if v["accepted"]]
@@ -87,17 +90,11 @@ def test_version_gate_precedes_the_endpoint_gate() -> None:
 
 def test_a_refusal_is_not_cached() -> None:
     """Once the origin serves an acceptable document the next resolve succeeds."""
-    served: list[str] = ["2.0"]
-    hits = 0
+    origin = Recorder(json.loads(manifest_json(_ENDPOINT, ver="2.0")))
 
-    def handler(_request: httpx.Request) -> httpx.Response:
-        nonlocal hits
-        hits += 1
-        return httpx.Response(200, text=manifest_json(_ENDPOINT, ver=served[0]))
-
-    r = _resolver(httpx.Client(transport=httpx.MockTransport(handler)))
+    r = _resolver(origin.sync())
     with pytest.raises(ManifestVersionRefusedError):
         r.resolve_endpoint(EXCHANGE_HOST)
-    served[0] = WellKnownManifestVersion
+    origin.answer = json.loads(manifest_json(_ENDPOINT))
     assert r.resolve_endpoint(EXCHANGE_HOST) == _ENDPOINT
-    assert hits == 2
+    assert len(origin.seen) == 2

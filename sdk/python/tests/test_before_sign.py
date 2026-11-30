@@ -32,6 +32,7 @@ from harness.client import (
     Recorder,
     agent_config,
     call_fails,
+    discover_query,
     offer_verifier,
     signed_offer,
 )
@@ -255,8 +256,7 @@ def test_the_planned_url_compares_the_way_httpx_normalizes_it(face: Face) -> Non
     config = _hooked(lambda request: request, base_url=f"{EXCHANGE_URL}:443")
     face.run(face.build("CatalogClient", config, rec).push_resources(sample_push()))
 
-    assert len(rec.seen) == 1
-    assert rec.seen[0].url == httpx.URL(_PUSH_URL)
+    assert rec.only().url == httpx.URL(_PUSH_URL)
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -274,9 +274,9 @@ def test_without_a_signer_the_hook_may_set_authorization(face: Face) -> None:
         face.build("CatalogClient", _hooked(hook, signer=None), rec).push_resources(sample_push())
     )
 
-    assert len(rec.seen) == 1
-    assert rec.seen[0].headers["authorization"] == "Bearer hook-token"
-    assert "signature" not in rec.seen[0].headers
+    sent = rec.only()
+    assert sent.headers["authorization"] == "Bearer hook-token"
+    assert "signature" not in sent.headers
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -294,15 +294,14 @@ def test_discovery_attribution_reads_the_callers_message_not_the_patched_one(
 
     peer = SignedPeer.answering({**verb_answer(), "offers": [offer]})
     client = face.client(_hooked(hook, verifier=offer_verifier(public)), peer)
-    result = face.run(
-        client.discover({"exchange": EXCHANGE_HOST, "uris": ["https://site.test/asked"]})
-    )
+    query = discover_query()
+    result = face.run(client.discover(query))
 
     got = peer.only()
     assert got.verdict.valid, got.verdict.reason
     assert json.loads(got.request.content)["uris"] == ["https://site.test/rewritten"]
     assert got.request.url == httpx.URL(_DISCOVER_URL)
-    assert [g.uri for g in result.groups] == ["https://site.test/asked"]
+    assert [g.uri for g in result.groups] == query["uris"]
     assert len(result.groups[0].result.verified) == 1
 
 

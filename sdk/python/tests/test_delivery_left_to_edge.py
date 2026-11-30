@@ -71,7 +71,7 @@ def test_execute_hands_back_every_url_as_issued(face: Face) -> None:
 
     assert [i.retrieval_endpoint for i in result.items] == [_UNVERIFIABLE, _CLOUDFRONT]
     # One request: the purchase. No key directory is read.
-    assert len(rec.seen) == 1
+    rec.only()
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -93,7 +93,7 @@ def test_the_broker_purchase_hands_back_every_url_as_issued(face: Face) -> None:
     result = face.run(broker.execute(offers))
 
     assert [i.retrieval_endpoint for i in result.items] == [_UNVERIFIABLE, _CLOUDFRONT]
-    assert len(rec.seen) == 1
+    rec.only()
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)

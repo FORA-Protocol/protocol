@@ -25,12 +25,17 @@ import httpx
 import pytest
 from harness.client import (
     EXCHANGE_HOST,
+    FACE_IDS,
+    FACES,
     Answerer,
+    Face,
     Recorder,
     agent_config,
     agent_signer,
     broker_config,
     call_fails,
+    discover_fails,
+    fetch_fails,
 )
 
 from fora_sdk import sync as blocking
@@ -46,7 +51,7 @@ _EXPANDED = b"A" * (32 << 20)
 _GZIPPED = gzip.compress(_EXPANDED)
 
 
-class _Oversized(Answerer):
+class _Oversized(Answerer[httpx.Request]):
     """Answers every request with an oversized body, gzipped if the client accepted it, and
     records each request."""
 
@@ -85,19 +90,9 @@ def oversized_server(oversized: _Oversized) -> Iterator[str]:
         yield server.url
 
 
-def test_the_async_rpc_leg_refuses_an_oversized_answer(oversized_server: str) -> None:
-    async def run() -> object:
-        client = Client(agent_config(base_url=oversized_server))
-        async with client:
-            return await client.discover({"exchange": EXCHANGE_HOST})
-
-    assert call_fails(lambda: asyncio.run(run())).kind is CallErrorKind.TOO_LARGE
-
-
-def test_the_blocking_rpc_leg_refuses_an_oversized_answer(oversized_server: str) -> None:
-    client = blocking.Client(agent_config(base_url=oversized_server))
-    with client:
-        caught = call_fails(lambda: client.discover({"exchange": EXCHANGE_HOST}))
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_the_rpc_leg_refuses_an_oversized_answer(face: Face, oversized_server: str) -> None:
+    caught = discover_fails(face, None, base_url=oversized_server)
     assert caught.kind is CallErrorKind.TOO_LARGE
 
 
@@ -117,27 +112,17 @@ def test_the_client_negotiates_identity(oversized_server: str, oversized: _Overs
     assert oversized.seen[-1].headers["accept-encoding"] == "identity"
 
 
-def test_a_coding_the_client_did_not_negotiate_is_refused(gzipping_server: str) -> None:
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_a_coding_the_client_did_not_negotiate_is_refused(face: Face, gzipping_server: str) -> None:
     """The peer answers ``identity`` with gzip anyway — the case a running total cannot hold.
 
     Refused as MALFORMED rather than TOO_LARGE, and refused BEFORE the body is read: the
     decoder expands a whole raw read at once, so by the time a decoded chunk could be
     counted the memory is already spent.
     """
-    client = blocking.Client(agent_config(base_url=gzipping_server))
-    with client:
-        caught = call_fails(lambda: client.discover({"exchange": EXCHANGE_HOST}))
+    caught = discover_fails(face, None, base_url=gzipping_server)
     assert caught.kind is CallErrorKind.MALFORMED
     assert "content-encoding" in str(caught)
-
-
-def test_the_async_face_refuses_it_too(gzipping_server: str) -> None:
-    async def run() -> object:
-        client = Client(agent_config(base_url=gzipping_server))
-        async with client:
-            return await client.discover({"exchange": EXCHANGE_HOST})
-
-    assert call_fails(lambda: asyncio.run(run())).kind is CallErrorKind.MALFORMED
 
 
 def test_an_injected_client_is_not_closed_by_the_sdk(oversized_server: str) -> None:
@@ -172,7 +157,8 @@ def test_the_broker_client_is_a_context_manager() -> None:
     assert asyncio.run(run()) is True
 
 
-def test_the_delivery_deadline_covers_proof_minting() -> None:
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_the_delivery_deadline_covers_proof_minting(face: Face) -> None:
     """The budget bounds the whole fetch, not the round trip after signing finished.
 
     Minting may call out to a custody backend bounded only by that backend's own client, so
@@ -189,10 +175,7 @@ def test_the_delivery_deadline_covers_proof_minting() -> None:
             time.sleep(0.3)
             return super().sign_agent_binding(url=url, window=window)
 
-    config = agent_config(signer=agent_signer(cls=_SlowSigner), content_timeout_sec=0.05)
-    client = blocking.Client(config)
-    with client:
-        caught = call_fails(lambda: client.fetch("https://edge.test/x"))
+    caught = fetch_fails(face, None, signer=agent_signer(cls=_SlowSigner), content_timeout_sec=0.05)
     assert caught.kind is CallErrorKind.NOT_SIGNABLE
     assert "budget" in str(caught)
 
@@ -212,22 +195,13 @@ def plaintext_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("plaintext_allowed")
-def test_the_delivery_leg_refuses_a_coding_it_did_not_negotiate(gzipping_server: str) -> None:
-    client = blocking.Client(agent_config())
-    with client:
-        caught = call_fails(lambda: client.fetch(f"{gzipping_server}/x"))
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_the_delivery_leg_refuses_a_coding_it_did_not_negotiate(
+    face: Face, gzipping_server: str
+) -> None:
+    caught = fetch_fails(face, None, f"{gzipping_server}/x")
     assert caught.kind is CallErrorKind.MALFORMED
     assert "content-encoding" in str(caught)
-
-
-@pytest.mark.usefixtures("plaintext_allowed")
-def test_the_async_delivery_leg_refuses_it_too(gzipping_server: str) -> None:
-    async def run() -> object:
-        client = Client(agent_config())
-        async with client:
-            return await client.fetch(f"{gzipping_server}/x")
-
-    assert call_fails(lambda: asyncio.run(run())).kind is CallErrorKind.MALFORMED
 
 
 @pytest.mark.usefixtures("plaintext_allowed")

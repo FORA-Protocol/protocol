@@ -88,13 +88,12 @@ class VerbCase:
         return rec
 
 
-def public_verbs(side: int) -> set[str]:
-    """The public verbs of every class in ``CLIENT_CLASSES``, on its async (0) or sync (1)
-    face."""
+def public_verbs(face: Face) -> set[str]:
+    """The public verbs of ``face``'s class of each client in ``CLIENT_CLASSES``."""
     return {
         name
-        for classes in CLIENT_CLASSES.values()
-        for name, member in vars(classes[side]).items()
+        for face_class in CLIENT_CLASSES
+        for name, member in vars(face.client_class(face_class)).items()
         if not name.startswith("_") and inspect.isfunction(member)
     }
 

@@ -132,7 +132,7 @@ def test_register_pre_checks_the_published_schema(face: Face) -> None:
             {"exchange": EXCHANGE_HOST, "registration_data": {"legal_entity": "Acme"}}
         )
     )
-    assert len(rec.seen) == 1
+    rec.only()
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -181,7 +181,7 @@ def test_register_an_unusable_schema_does_not_block_the_send(face: Face) -> None
             {"exchange": EXCHANGE_HOST, "registration_data": {"anything": "goes"}}
         )
     )
-    assert len(rec.seen) == 1
+    rec.only()
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)

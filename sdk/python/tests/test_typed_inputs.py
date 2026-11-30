@@ -42,10 +42,8 @@ def test_the_model_and_the_equivalent_dict_send_the_same_bytes(face: Face, case:
 
     from_model = case.send(face, account_config(), model)
 
-    assert len(from_dict.seen) == 1
-    assert len(from_model.seen) == 1
-    assert from_model.seen[0].url == from_dict.seen[0].url
-    assert from_model.seen[0].content == from_dict.seen[0].content
+    assert from_model.only().url == from_dict.only().url
+    assert from_model.only().content == from_dict.only().content
     # The caller's model crossed a boundary as an argument, not as a buffer to stamp.
     assert model == before
     assert model.model_fields_set == before.model_fields_set
@@ -105,12 +103,12 @@ def test_a_model_is_refused_exactly_where_its_dict_is_and_nothing_is_sent(
     assert refusals[0][0] is kind
 
 
-@pytest.mark.parametrize("side", [0, 1], ids=["async", "sync"])
-def test_every_verb_that_takes_a_request_message_is_covered(side: int) -> None:
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_every_verb_that_takes_a_request_message_is_covered(face: Face) -> None:
     """A verb added to a client face without a case in VERB_CASES would accept a model
     untested. Every public verb of every client class the SDK exports has a case there or
     is named in NO_MESSAGE_VERBS."""
     covered = {case.verb for case in VERB_CASES}
 
-    assert covered | set(NO_MESSAGE_VERBS) == public_verbs(side)
+    assert covered | set(NO_MESSAGE_VERBS) == public_verbs(face)
     assert covered.isdisjoint(NO_MESSAGE_VERBS)

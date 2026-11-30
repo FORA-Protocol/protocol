@@ -36,15 +36,14 @@ from harness.client import (
     account_config,
     agent_config,
     call_fails,
+    discover_query,
     signed_offer,
     verified_offer,
 )
 from harness.verbs import (
-    NO_MESSAGE_VERBS,
     VERB_CASE_IDS,
     VERB_CASES,
     VerbCase,
-    public_verbs,
     verb_answer,
 )
 from wire.models import (
@@ -62,7 +61,6 @@ if TYPE_CHECKING:
     import httpx
     from pydantic import BaseModel
 
-_URIS = ["https://site.test/a"]
 _Message = TypeVar("_Message", bound="BaseModel")
 #: The configured requester with a misspelled key, and how the refusal names it.
 _MISSPELLED = {**REQUESTER, "domian": REQUESTER["domain"]}
@@ -130,7 +128,7 @@ def test_a_plain_dict_is_refused_before_anything_is_resolved_signed_or_sent(
     # The same dict with the switch off is signed and sent, so the probe's silence above
     # is the refusal's doing.
     control = _Probe()
-    assert len(case.send(face, control.config(), dict(case.message)).seen) == 1
+    case.send(face, control.config(), dict(case.message)).only()
     assert control.signed
 
 
@@ -158,9 +156,8 @@ def test_the_model_sends_the_same_bytes_with_the_switch_on_as_off(
     on = case.send(face, account_config(strict_requests=True), model)
     off = case.send(face, account_config(), model)
 
-    assert len(on.seen) == len(off.seen) == 1
-    assert on.seen[0].url == off.seen[0].url
-    assert on.seen[0].content == off.seen[0].content
+    assert on.only().url == off.only().url
+    assert on.only().content == off.only().content
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -183,7 +180,7 @@ def _naming_no_requester(message: _Message) -> _Message:
 
 def _query_naming_no_requester() -> ResourceQuery:
     return _naming_no_requester(
-        ResourceQuery(exchange=EXCHANGE_HOST, uris=_URIS, requester=REQUESTER)
+        ResourceQuery(exchange=EXCHANGE_HOST, uris=discover_query()["uris"], requester=REQUESTER)
     )
 
 
@@ -193,7 +190,7 @@ def _call_naming_the_requester(face: Face, verb: str, config: ClientConfig, rec:
     if verb == "discover":
         face.run(face.client(config, rec).discover(_query_naming_no_requester()))
     elif verb == "resolve":
-        request = DiscoveryRequest(query="jazz", uris=_URIS, requester=REQUESTER)
+        request = DiscoveryRequest(query="jazz", uris=discover_query()["uris"], requester=REQUESTER)
         face.run(face.build("BrokerClient", config, rec).resolve(_naming_no_requester(request)))
     else:
         offer, public = signed_offer()
@@ -325,11 +322,3 @@ def test_a_keyword_the_model_does_not_declare_is_dropped_before_the_switch_sees_
 
     assert "descripton" not in sent.body()
     assert "description" not in sent.body()
-
-
-@pytest.mark.parametrize("side", [0, 1], ids=["async", "sync"])
-def test_every_verb_that_takes_a_request_message_is_covered(side: int) -> None:
-    """A verb added to a client face without a case in VERB_CASES would take a plain dict
-    under the switch untested. Every public verb of every client class the SDK exports has a
-    case there or is named in NO_MESSAGE_VERBS."""
-    assert {case.verb for case in VERB_CASES} | set(NO_MESSAGE_VERBS) == public_verbs(side)

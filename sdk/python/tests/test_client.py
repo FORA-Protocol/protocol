@@ -32,6 +32,7 @@ from harness.client import (
     broker_config,
     call_fails,
     discover_fails,
+    discover_query,
     fetch_fails,
     offer_verifier,
     signed_offer,
@@ -54,11 +55,9 @@ from fora_sdk.wire import ProtocolVersion
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_addresses_the_connect_unary_path_and_stamps_the_envelope(face: Face) -> None:
     rec = Recorder(verb_answer())
-    client = face.client(agent_config(), rec)
+    face.run(face.client(agent_config(), rec).discover(discover_query()))
 
-    face.run(client.discover({"exchange": EXCHANGE_HOST, "uris": ["https://site.test/a"]}))
-
-    request = rec.seen[0]
+    request = rec.only()
     assert str(request.url) == f"{EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources"
     assert request.headers["content-type"] == "application/json"
     assert request.headers["connect-protocol-version"] == "1"
@@ -139,8 +138,8 @@ def test_a_flat_answer_is_attributed_only_for_a_single_uri_query(face: Face) -> 
 
     client = face.client(agent_config(verifier=offer_verifier(public)), Recorder(answer))
 
-    single = face.run(client.discover({"exchange": EXCHANGE_HOST, "uris": ["https://site.test/a"]}))
-    assert single.groups[0].uri == "https://site.test/a"
+    single = face.run(client.discover(discover_query()))
+    assert single.groups[0].uri == discover_query()["uris"][0]
 
     multi = face.run(
         client.discover(
@@ -214,7 +213,7 @@ def test_sign_window_reaches_the_emitted_signature(face: Face) -> None:
     rec = Recorder(verb_answer())
     client = face.client(agent_config(sign_window=lambda: (created, expires)), rec)
 
-    face.run(client.discover({"exchange": EXCHANGE_HOST, "uris": ["https://site.test/a"]}))
+    face.run(client.discover(discover_query()))
 
     emitted = rec.seen[0].headers["signature-input"]
     assert f"created={created}" in emitted, emitted
@@ -227,7 +226,7 @@ def test_sign_window_defaults_when_unset(face: Face) -> None:
     rec = Recorder(verb_answer())
     client = face.client(agent_config(), rec)
 
-    face.run(client.discover({"exchange": EXCHANGE_HOST, "uris": ["https://site.test/a"]}))
+    face.run(client.discover(discover_query()))
 
     emitted = rec.seen[0].headers["signature-input"]
     assert "created=" in emitted and "expires=" in emitted, emitted
@@ -305,7 +304,7 @@ def test_a_redirect_is_reported_rather_than_followed(face: Face) -> None:
     assert failure.kind is CallErrorKind.UNREACHABLE
     assert failure.status == 302
     # One request: the hop was not taken.
-    assert len(rec.seen) == 1
+    rec.only()
 
 
 # ---------------------------------------------------------------------------
@@ -617,7 +616,7 @@ def test_validation_off_sends_it_anyway(face: Face) -> None:
 
     face.run(client.discover({}))
 
-    assert len(rec.seen) == 1
+    rec.only()
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)

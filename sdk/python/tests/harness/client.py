@@ -6,7 +6,7 @@ import asyncio
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Generic, TypeVar
 from urllib.parse import urlsplit
 
 import httpx
@@ -147,9 +147,15 @@ def verified_offer(offer: dict[str, Any], public: bytes) -> VerifiedOffer:
     return result.verified[0]
 
 
-class Answerer:
+#: What an answerer records of each request it answers.
+Seen = TypeVar("Seen")
+
+
+class Answerer(Generic[Seen]):
     """Requests answered by ``_respond``: in process, as a client of either face, or on a
-    loopback server."""
+    loopback server. ``seen`` holds what it recorded of each request, in order."""
+
+    seen: list[Seen]
 
     def _respond(self, request: httpx.Request) -> httpx.Response:
         raise NotImplementedError
@@ -164,12 +170,18 @@ class Answerer:
         """This answerer on a loopback server, started and stopped as ``loopback.serve``'s."""
         return serve_responder(self._respond, tls=tls)
 
+    def only(self) -> Seen:
+        """What this answerer recorded of the single request it received; fails the test
+        on any other count."""
+        assert len(self.seen) == 1, f"expected exactly one request, saw {len(self.seen)}"
+        return self.seen[0]
+
 
 #: Response header fields: a mapping, or (name, value) pairs in which a name may repeat.
 Fields = Mapping[str, str] | Sequence[tuple[str, str]]
 
 
-class Recorder(Answerer):
+class Recorder(Answerer[httpx.Request]):
     """Answers one fixed response to every request, and records each request.
 
     The body is ``answer`` as JSON, beside ``headers``; ``Recorder.raw`` answers raw bytes
@@ -221,15 +233,21 @@ class Face:
         self.name = name
         self._async = is_async
 
-    def build(self, face_class: str, config: ClientConfig, answer: Answerer | None = None) -> Any:
+    def client_class(self, face_class: str) -> Any:
+        """This face's class of the client ``face_class``."""
+        return CLIENT_CLASSES[face_class][0 if self._async else 1]
+
+    def build(
+        self, face_class: str, config: ClientConfig, answer: Answerer[Any] | None = None
+    ) -> Any:
         """The ``face_class`` client of this face over ``answer``. With no ``answer`` the
         client builds its own default transport."""
-        cls = CLIENT_CLASSES[face_class][0 if self._async else 1]
+        cls = self.client_class(face_class)
         if answer is None:
             return cls(config)
         return cls(config, http=answer.async_() if self._async else answer.sync())
 
-    def client(self, config: ClientConfig, answer: Answerer | None = None) -> Any:
+    def client(self, config: ClientConfig, answer: Answerer[Any] | None = None) -> Any:
         return self.build("Client", config, answer)
 
     def run(self, call: Any) -> Any:
@@ -303,21 +321,23 @@ def call_fails(call: Callable[[], object], face: Face | None = None) -> CallErro
     return caught.value
 
 
-#: The query discover_fails sends when it is given none.
-_DISCOVER_QUERY = {"exchange": EXCHANGE_HOST, "uris": ["https://site.test/a"]}
+def discover_query() -> dict[str, Any]:
+    """A query to ``EXCHANGE_HOST`` about one URI."""
+    return {"exchange": EXCHANGE_HOST, "uris": ["https://site.test/a"]}
 
 
-def discover_fails(face: Face, answer: Answerer, query: object = None, **config: Any) -> CallError:
-    """The CallError ``discover`` raises on ``face`` over ``answer``, for a client built
-    from ``agent_config(**config)``; fails the test when it does not raise one."""
+def discover_fails(
+    face: Face, answer: Answerer[Any] | None, query: object = None, **config: Any
+) -> CallError:
+    """The CallError ``discover`` of ``query``, by default ``discover_query()``, raises on
+    ``face`` over ``answer``, for a client built from ``agent_config(**config)``; fails the
+    test when it does not raise one."""
     client = face.client(agent_config(**config), answer)
-    return call_fails(
-        lambda: client.discover(dict(_DISCOVER_QUERY) if query is None else query), face
-    )
+    return call_fails(lambda: client.discover(discover_query() if query is None else query), face)
 
 
 def fetch_fails(
-    face: Face, answer: Answerer | None, url: str = "https://edge.test/doc", **config: Any
+    face: Face, answer: Answerer[Any] | None, url: str = "https://edge.test/doc", **config: Any
 ) -> CallError:
     """The CallError a delivery ``fetch`` of ``url`` raises on ``face`` over ``answer``, for
     a client built from ``agent_config(**config)``; fails the test when it does not raise one."""

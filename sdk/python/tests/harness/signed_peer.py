@@ -53,7 +53,7 @@ class Received:
 
 
 @dataclass
-class SignedPeer(Answerer):
+class SignedPeer(Answerer[Received]):
     """An httpx MockTransport peer that verifies the RFC 9421 signature first.
 
     ``keys`` maps the received Signature-Agent value to the resolver the verifier uses.
@@ -92,11 +92,6 @@ class SignedPeer(Answerer):
     def answering(cls, body: Any, status: int = 200) -> SignedPeer:
         """A ``for_agent`` peer that answers ``body`` as JSON with ``status``."""
         return cls.for_agent(lambda _request: envelope_response(status, body))
-
-    def only(self) -> Received:
-        """The single request this peer received; fails the test on any other count."""
-        assert len(self.seen) == 1, f"expected exactly one request, peer saw {len(self.seen)}"
-        return self.seen[0]
 
 
 def envelope_response(status: int, envelope: object) -> httpx.Response:

@@ -950,13 +950,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_client_url_refusals.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "from fora_sdk import sync as blocking",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_crossfield_parity.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
@@ -989,7 +982,7 @@
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk import sync as blocking",
-      "count": 2
+      "count": 1
     },
     {
       "path": "sdk/python/tests/test_hostile_response_data.py",
