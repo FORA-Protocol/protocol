@@ -1,7 +1,7 @@
 // Package vectorio holds the test code that the Go SDK's tests in more than one package
 // share: reading, rendering and comparing a committed conformance corpus, and the rows
-// and fixtures those tests build on. Its files are not _test.go files, because a test
-// cannot import a _test.go file of another package.
+// and fixtures those tests build on. The shared code is in non-test files, because a
+// test cannot import a _test.go file of another package.
 package vectorio
 
 import (

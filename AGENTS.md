@@ -269,9 +269,8 @@ short:
   fix once is not enough.
 - Put shared test code in the language's harness module:
   `sdk/python/tests/harness/`, `sdk/ts/tests/harness/` or
-  `sdk/go/internal/vectorio`. Each responsibility has one module, listed in the
-  table below. Add to it; never write a second
-  copy in a test file. Search for the call a helper wraps, not only its name.
+  `sdk/go/internal/vectorio`. The table below lists where it holds what. Add
+  to it; never write a second copy in a test file. Search for the call a helper wraps, not only its name.
   Import the SDK's own codecs, types and functions instead of copying them.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
@@ -286,7 +285,7 @@ short:
 | Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |
 | Client faces, agent, config, signed offer, the test Exchange's host and URL | `harness/client.py` | `harness/client.ts` | `fixtures.go` (the agent, the Exchange's host and URL) |
 | A client over a send that records, on its configured leg and its routed one | `harness/client.py` (`Face.client` over a `Recorder`) | `harness/client.ts` (`recordingFace` for any client face, `withoutRequester`, `recordingClient`, `signingClient`) | |
-| Sample requests and answers, one case per client verb | `harness/verbs.py` | `harness/client.ts` (`samplePush`) | |
+| Sample requests and answers for the client verbs | `harness/verbs.py` | `harness/client.ts` (`samplePush`) | |
 | The failure a call ends in | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`) | `harness/client.ts` (`rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`) | |
 | A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | |
 | Loopback server: its start, host, URL and stop | `harness/loopback.py` | `harness/loopback.ts` | |

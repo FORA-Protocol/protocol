@@ -1,4 +1,4 @@
-"""The client faces and classes, the agent they sign as, their config, and a request per verb."""
+"""What a client test builds its client from and drives it with."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-// The agent the SDK tests sign as, and the fixtures and failure checks the client tests share.
+// What a client test builds its client from and drives it with.
 
 import {
 	type ClientOptions,

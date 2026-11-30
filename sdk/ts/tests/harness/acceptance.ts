@@ -1,5 +1,4 @@
-// The rows of acceptance-vectors.json and request-acceptance-vectors.json, as the inputs
-// the SDK's acceptance faces take.
+// The acceptance-corpus rows as the inputs the SDK's acceptance faces take.
 
 import { utf8Bytes } from "@fora-protocol/sdk-l1/base64url";
 import { expect } from "vitest";

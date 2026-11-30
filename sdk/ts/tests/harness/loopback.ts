@@ -1,4 +1,4 @@
-// Real HTTP servers on a free 127.0.0.1 port, and fixed answers in process or on such a server.
+// Loopback servers and fixed answers.
 
 import { createServer, type IncomingMessage, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
