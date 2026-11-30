@@ -187,7 +187,5 @@ func clientFailureServing(t *testing.T, v connectErrorVector, opts ...foraconnec
 	t.Helper()
 	srv := servingEnvelope(t, v)
 
-	_, derr := foraconnect.NewClient(srv.URL, opts...).Discover(
-		context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
-	return callErrorFrom(t, derr)
+	return callErrorFrom(t, discoverError(context.Background(), srv.URL, opts...))
 }

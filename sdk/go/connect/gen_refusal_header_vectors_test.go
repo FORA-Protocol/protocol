@@ -31,7 +31,6 @@ import (
 	"strings"
 	"testing"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -179,9 +178,7 @@ func refusalHeaderFailure(t *testing.T, v refusalHeaderVector) *foraconnect.Call
 		if v.Strict {
 			opts = append(opts, foraconnect.WithStrictDecoding())
 		}
-		_, err := foraconnect.NewClient(srv.URL, opts...).
-			Discover(ctx, &forav1.ResourceQuery{Exchange: "exchange.test"})
-		return callErrorFrom(t, err)
+		return callErrorFrom(t, discoverError(ctx, srv.URL, opts...))
 	case "content":
 		_, err := signedContentClient(t).Fetch(ctx, srv.URL+"/doc?agent_id=tp")
 		return callErrorFrom(t, err)

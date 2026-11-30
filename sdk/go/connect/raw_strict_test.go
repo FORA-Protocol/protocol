@@ -226,8 +226,7 @@ func TestCallErrorCode_NoAnswerCarriesNoCode(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL
 	srv.Close()
-	_, err := foraconnect.NewClient(url).
-		Discover(context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
+	err := discoverError(context.Background(), url)
 	wantCallError(t, err, foraconnect.CallUnreachable)
 	cerr := callErrorFrom(t, err)
 	if cerr.Code != 0 {

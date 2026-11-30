@@ -174,10 +174,8 @@ func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
 	if err == nil {
 		t.Fatal("a signed report to an endpoint carrying credentials must be refused")
 	}
-	cerr := callErrorFrom(t, err)
-	if cerr.Kind != foraconnect.CallNotSent {
-		t.Errorf("kind = %v, want CallNotSent — nothing left the process", cerr.Kind)
-	}
+	// CallNotSent: nothing left the process.
+	wantCallError(t, err, foraconnect.CallNotSent)
 	if !strings.Contains(err.Error(), "userinfo") {
 		t.Errorf("error = %v, want it to name the credential as the reason", err)
 	}

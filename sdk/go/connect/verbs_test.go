@@ -509,10 +509,8 @@ func TestBrokerResolve_RefusesARequesterlessRequestLocally(t *testing.T) {
 	_, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
 
-	cerr := callErrorFrom(t, err)
-	if cerr.Kind != foraconnect.CallMalformed {
-		t.Errorf("kind = %v, want CallMalformed — the request is unsendable, not refused", cerr.Kind)
-	}
+	// CallMalformed: the request is unsendable, not refused.
+	wantCallError(t, err, foraconnect.CallMalformed)
 	if !strings.Contains(err.Error(), "WithRequester") {
 		t.Errorf("the refusal must name the remedy, got %q", err)
 	}

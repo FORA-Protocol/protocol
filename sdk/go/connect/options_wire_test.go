@@ -94,10 +94,7 @@ func TestWithMaxContentBytes_BoundsTheFetchedBody(t *testing.T) {
 	client := foraconnect.NewClient("http://home.invalid", opts...)
 
 	_, err := client.Fetch(context.Background(), content.URL+"/doc")
-	cerr := callErrorFrom(t, err)
-	if cerr.Kind != foraconnect.CallTooLarge {
-		t.Errorf("kind = %v, want CallTooLarge under a 16-byte cap", cerr.Kind)
-	}
+	wantCallError(t, err, foraconnect.CallTooLarge) // under a 16-byte cap
 
 	// The same body under the default cap succeeds, so the refusal above is the
 	// supplied bound rather than something else about the response.

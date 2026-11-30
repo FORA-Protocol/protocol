@@ -93,9 +93,10 @@ func TestBeforeSign_APatchedRequestEarnsATypedRefusal(t *testing.T) {
 	)
 
 	_, err := client.PushResources(context.Background(), validPush())
+	wantCallError(t, err, foraconnect.CallRefused)
 	cerr := callErrorFrom(t, err)
-	if cerr.Kind != foraconnect.CallRefused || cerr.Code != connectrpc.CodeInvalidArgument {
-		t.Fatalf("kind = %v, code = %v; want the peer's invalid_argument refusal", cerr.Kind, cerr.Code)
+	if cerr.Code != connectrpc.CodeInvalidArgument {
+		t.Fatalf("code = %v; want the peer's invalid_argument refusal", cerr.Code)
 	}
 	detail, ok := foraconnect.ErrorDetailFrom(err)
 	if !ok || detail.GetCatalogRejection().GetReason() !=

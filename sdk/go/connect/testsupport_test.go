@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	foraadminv1 "github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1"
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
@@ -158,6 +159,51 @@ func callErrorFrom(t *testing.T, err error) *foraconnect.CallError {
 		t.Fatalf("error = %v, want a CallError", err)
 	}
 	return cerr
+}
+
+// onEachRPCFace calls the server that answers r on each RPC face of the client, a
+// discover, a raw body, the Broker, the catalog and the operator plane, each in a
+// parallel subtest, and hands check the error the call ended in.
+func onEachRPCFace(t *testing.T, r refusal, check func(t *testing.T, err error)) {
+	t.Helper()
+	ctx := context.Background()
+	faces := []struct {
+		name string
+		call func(baseURL string) error
+	}{
+		{"discover", func(baseURL string) error { return discoverError(ctx, baseURL) }},
+		{"a raw body", func(baseURL string) error {
+			_, err := foraconnect.NewClient(baseURL).Discover(ctx, nil, foraconnect.WithRawBody([]byte{}))
+			return err
+		}},
+		{"the Broker", func(baseURL string) error {
+			_, err := foraconnect.NewBrokerClient(baseURL, foraconnect.WithRequester(testRequester())).
+				Resolve(ctx, &forav1.DiscoveryRequest{})
+			return err
+		}},
+		{"the catalog", func(baseURL string) error {
+			_, err := foraconnect.NewCatalogClient(baseURL).
+				PushResources(ctx, &forav1.PushResourcesRequest{Exchange: "exchange.test"})
+			return err
+		}},
+		{"the operator plane", func(baseURL string) error {
+			_, err := foraconnect.NewAdminClient(baseURL).SetTenantFeeRate(ctx, &foraadminv1.SetTenantFeeRateRequest{})
+			return err
+		}},
+	}
+	for _, face := range faces {
+		t.Run(face.name, func(t *testing.T) {
+			t.Parallel()
+			check(t, face.call(r.serve(t).URL))
+		})
+	}
+}
+
+// discoverError is the error a discover of exchange.test ends in, on a client of
+// baseURL built with opts.
+func discoverError(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
+	_, err := foraconnect.NewClient(baseURL, opts...).Discover(ctx, &forav1.ResourceQuery{Exchange: "exchange.test"})
+	return err
 }
 
 // wantCallError fails the test unless err is a CallError of kind want.

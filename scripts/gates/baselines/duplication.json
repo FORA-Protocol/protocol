@@ -301,24 +301,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/connect/redirect_redaction_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/connect/refusal_header_test.go, fragment 452489349a0a03d8",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/refusal_header_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 3bff79224f620485",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/refusal_header_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment e96d0cf30926698b",
-      "count": 1
-    },
-    {
       "path": "sdk/go/connect/taxonomy_test.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment 771201ca54ffe8f4",

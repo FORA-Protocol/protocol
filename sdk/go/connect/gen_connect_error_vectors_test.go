@@ -76,7 +76,6 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
-	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -472,8 +471,7 @@ func captureEnvelope(t *testing.T, c errorCase) (int, any, string) {
 	// restate `expect.message` on every row and assert nothing; captured, it records
 	// what a caller actually reads — including on the row where the envelope carries a
 	// message and the client reports none.
-	_, derr := foraconnect.NewClient(srv.URL).Discover(
-		context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
+	derr := discoverError(context.Background(), srv.URL)
 	return resp.StatusCode, envelope, callErrorFrom(t, derr).PeerMessage
 }
 
