@@ -27,6 +27,8 @@ import {
 } from "./verify-request.ts";
 import { acceptSignatureFor, componentParam, coversComponent, keyed, type Refusal } from "./wba.ts";
 
+export type { ParsedSignature } from "./multisig-parse.ts";
+
 /**
  * The classified multisig reject reason (mirrors the Go taxonomy): "hop_budget" (more
  * signatures than maxSignatures; the protocol answers it with resource_exhausted, HTTP

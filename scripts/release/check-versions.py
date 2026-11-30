@@ -16,12 +16,11 @@ either.
     scripts/release/check-versions.py 1.3.0-beta.1
 """
 
-import json
 import pathlib
 import sys
 import tomllib
 
-from version import parse
+from version import manifest_version, parse
 
 root = pathlib.Path(__file__).resolve().parents[2]
 try:
@@ -31,21 +30,16 @@ except ValueError as e:
     sys.exit(1)
 
 
-def toml_version(p: str) -> str:
-    return tomllib.loads((root / p).read_text())["project"]["version"]
-
-
-def json_version(p: str) -> str:
-    return json.loads((root / p).read_text())["version"]
-
-
 # manifest -> (found, expected)
 found = {
-    "gen/python/pyproject.toml": (toml_version("gen/python/pyproject.toml"), want.python),
-    "sdk/python/pyproject.toml": (toml_version("sdk/python/pyproject.toml"), want.python),
-    "gen/ts/package.json": (json_version("gen/ts/package.json"), want.npm),
-    "sdk/ts/package.json": (json_version("sdk/ts/package.json"), want.npm),
-    "package.json": (json_version("package.json"), want.npm),
+    p: (manifest_version(root / p), want.python if p.endswith(".toml") else want.npm)
+    for p in (
+        "gen/python/pyproject.toml",
+        "sdk/python/pyproject.toml",
+        "gen/ts/package.json",
+        "sdk/ts/package.json",
+        "package.json",
+    )
 }
 pin = "fora-protocol=="
 deps = tomllib.loads((root / "sdk/python/pyproject.toml").read_text())["project"]["dependencies"]
