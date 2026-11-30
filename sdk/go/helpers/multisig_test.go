@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 func mustDecodeHex(t *testing.T, s string) []byte {
@@ -108,7 +109,7 @@ func TestMultisig_independentSignaturesEachResolveInTheirOwnDirectory(t *testing
 
 	if got := req.Header.Get(
 		helpers.SignatureAgentHeader,
-	); got != `sig1="`+tAgent+wellKnownPath+`", sig2="`+tBroker+wellKnownPath+`"` {
+	); got != `sig1="`+tAgent+wbadir.Path+`", sig2="`+tBroker+wbadir.Path+`"` {
 		t.Errorf("Signature-Agent = %q", got)
 	}
 	if strings.Contains(req.Header.Get("Signature-Input"), `"signature";key=`) {

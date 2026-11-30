@@ -75,15 +75,15 @@ const WBADirectoryPath = wbadir.Path
 // port-join / IPv6 bracketing is the caller's concern, e.g. net.JoinHostPort at
 // NewWBADirectoryFetcher), there is no env read, and no scheme-in-host detection.
 // It is the cross-language oracle for the wba-url-vectors.json parity corpus that
-// sdk/python wba_directory_url and sdk/ts wbaDirectoryURL replay; the base-carrying
-// fetch path (fetchWBAFile) keeps appending the shared WBADirectoryPath const
-// directly, so it is deliberately left untouched to preserve the single
-// fetch+decode path and avoid a double-append.
+// sdk/python wba_directory_url and sdk/ts wbaDirectoryURL replay. It joins the
+// origin and the path through wbadir.URL, the builder the helpers' KeyDirectory
+// uses; the base-carrying fetch path (fetchWBAFile) appends WBADirectoryPath to its
+// base directly.
 func WBADirectoryURL(scheme, host string) string {
 	if scheme == "" {
 		scheme = "https"
 	}
-	return scheme + "://" + host + WBADirectoryPath
+	return wbadir.URL(scheme + "://" + host)
 }
 
 // Defaults mirror the platform reference implementation: the directory itself

@@ -235,8 +235,9 @@ func readKeyDirectory(value string) (string, error) {
 	}
 }
 
-// keyDirectoryURL is the URL of the key directory served from origin.
-func keyDirectoryURL(origin string) string { return origin + wbadir.Path }
+// keyDirectoryURL is the URL of the key directory served from origin, built by the
+// one builder the resolvers use too.
+func keyDirectoryURL(origin string) string { return wbadir.URL(origin) }
 
 // signatureAgentMember renders one Signature-Agent dictionary member for label.
 // value has passed readKeyDirectory, so it carries no character a String would

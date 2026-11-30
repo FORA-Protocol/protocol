@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
@@ -153,7 +154,7 @@ func assertAcceptSignature(t *testing.T, resp probeResponse, wantAccept bool) {
 }
 
 // wellKnownAgent is the key directory URL a WG-01 signer names.
-const wellKnownAgent = "https://agent.example/.well-known/http-message-signatures-directory"
+var wellKnownAgent = wbadir.URL("https://agent.example")
 
 // rewriteAgent signs with sign and then replaces the Signature-Agent field.
 func rewriteAgent(sign func(*http.Request) error, value string) func(*http.Request) error {
