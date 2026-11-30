@@ -22,7 +22,6 @@ from client_harness import (
     AGENT_SEED,
     FACE_IDS,
     FACES,
-    NOW,
     REQUESTER,
     Face,
     agent_keys,
@@ -30,14 +29,12 @@ from client_harness import (
     broker_config,
     client_config,
     exchange_offer,
+    unchecked_offer,
 )
 from signed_peer import SignedPeer, envelope_response
 
 from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.core import (
-    Mode,
-    StaticOfferKeyResolver,
-    Verifier,
     verify_offer_acceptance_jcs,
     verify_request_acceptance_jcs,
 )
@@ -155,8 +152,7 @@ def test_a_single_offer_is_the_one_item_purchase(face: Face) -> None:
 
 def _unaddressed() -> Any:
     offer = {"offer_id": "x", "expires_at": "2099-01-01T00:00:00Z", "signature": "ab"}
-    off = Verifier(mode=Mode.OFF, resolver=StaticOfferKeyResolver({}), now=lambda: NOW)
-    return off.sort([offer]).verified[0]
+    return unchecked_offer(offer)
 
 
 _LOCAL_REFUSALS: list[tuple[str, dict[str, Any], str, CallErrorKind]] = [

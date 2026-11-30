@@ -19,7 +19,8 @@ from typing import Any
 import httpx
 import pytest
 from conftest import GO_TESTDATA, load_json
-from resolvers_harness import manifest_json
+from recorder import Recorder
+from resolvers_harness import manifest_json, manifest_recorder
 
 from fora_sdk.resolvers import ManifestVersionRefusedError, WellKnownEndpointResolver
 from fora_sdk.wire import WellKnownManifestVersion, manifest_version_refusal
@@ -40,12 +41,7 @@ def _ver_of(vector: dict[str, Any]) -> str | None:
 
 def _serving(vector: dict[str, Any]) -> httpx.Client:
     """A manifest server that answers with the vector's ver and a usable endpoint."""
-    body = manifest_json(_ENDPOINT, ver=_ver_of(vector))
-
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, text=body)
-
-    return httpx.Client(transport=httpx.MockTransport(handler))
+    return manifest_recorder(_ENDPOINT, ver=_ver_of(vector)).sync()
 
 
 def _resolver(client: httpx.Client) -> WellKnownEndpointResolver:
@@ -85,10 +81,7 @@ def test_resolver_refuses_with_the_version_verdict(vector: dict[str, Any]) -> No
 def test_version_gate_precedes_the_endpoint_gate() -> None:
     """A wrong-version manifest that ALSO advertises nothing reports the version."""
 
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, text=manifest_json(None, ver="2.0"))
-
-    r = _resolver(httpx.Client(transport=httpx.MockTransport(handler)))
+    r = _resolver(manifest_recorder(None, ver="2.0").sync())
     with pytest.raises(ManifestVersionRefusedError):
         r.resolve_endpoint(_HOST)
 
@@ -96,16 +89,12 @@ def test_version_gate_precedes_the_endpoint_gate() -> None:
 def test_a_refusal_is_not_cached() -> None:
     """Once the origin serves an acceptable document the next resolve succeeds."""
     served: list[str] = ["2.0"]
-    hits = 0
-
-    def handler(_request: httpx.Request) -> httpx.Response:
-        nonlocal hits
-        hits += 1
-        return httpx.Response(200, text=manifest_json(_ENDPOINT, ver=served[0]))
-
-    r = _resolver(httpx.Client(transport=httpx.MockTransport(handler)))
+    rec = Recorder(
+        respond=lambda _request: httpx.Response(200, text=manifest_json(_ENDPOINT, ver=served[0]))
+    )
+    r = _resolver(rec.sync())
     with pytest.raises(ManifestVersionRefusedError):
         r.resolve_endpoint(_HOST)
     served[0] = WellKnownManifestVersion
     assert r.resolve_endpoint(_HOST) == _ENDPOINT
-    assert hits == 2
+    assert len(rec.seen) == 2

@@ -35,11 +35,10 @@ from client_harness import (
 )
 from recorder import Recorder
 from typed_input_cases import (
-    ASYNC_CLASSES,
     CASES,
     OUTSIDE_THE_CLAUSE,
-    SYNC_CLASSES,
     Case,
+    send,
     verb_answer,
 )
 from wire.models import (
@@ -55,8 +54,7 @@ from wire.models import (
     SetTenantFeeRateRequest,
 )
 
-import fora_sdk.sync as sync_client
-from fora_sdk.client import AdminClient, CallError, CallErrorKind, ClientConfig, RawBody
+from fora_sdk.client import CallError, CallErrorKind, ClientConfig, RawBody
 from fora_sdk.resolvers import RegistrationRequirements
 
 if TYPE_CHECKING:
@@ -94,9 +92,6 @@ _ANSWERS = {
     "set_tenant_fee_rate": {"ver": "1.0", "rate": _FEE},
     "set_reporting_policy": {"ver": "1.0", "policy": _POLICY},
 }
-
-_ASYNC_FACES = {**ASYNC_CLASSES, "AdminClient": AdminClient}
-_SYNC_FACES = {**SYNC_CLASSES, "AdminClient": sync_client.AdminClient}
 
 _URIS = ["https://site.test/a"]
 #: The configured requester with a misspelled key, and how the refusal names it.
@@ -142,7 +137,7 @@ def _recorder(verb: str) -> Recorder:
 
 def _send(face: Face, case: Case, message: Any, config: ClientConfig) -> Recorder:
     rec = _recorder(case.verb)
-    face.run(getattr(face.make(case.face_class, config, rec), case.verb)(message))
+    send(face, case, message, config, rec)
     return rec
 
 
@@ -150,7 +145,7 @@ def _refused(face: Face, case: Case, message: Any, config: ClientConfig) -> str:
     """The refusal's text, after checking it is MALFORMED and that nothing was sent."""
     rec = _recorder(case.verb)
     with pytest.raises(CallError) as caught:
-        face.run(getattr(face.make(case.face_class, config, rec), case.verb)(message))
+        send(face, case, message, config, rec)
     assert caught.value.kind is CallErrorKind.MALFORMED
     assert rec.seen == []
     return str(caught.value)
@@ -363,13 +358,13 @@ def test_a_keyword_the_model_does_not_declare_is_dropped_before_the_switch_sees_
     assert "description" not in sent.body()
 
 
-@pytest.mark.parametrize("faces", [_ASYNC_FACES, _SYNC_FACES], ids=["async", "sync"])
-def test_every_verb_that_takes_a_request_message_is_covered(faces: dict[str, Any]) -> None:
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_every_verb_that_takes_a_request_message_is_covered(face: Face) -> None:
     """A verb added to a client face without a case here would take a plain dict under the
     switch untested. Every public verb is covered above or named as taking no message."""
     public = {
         name
-        for cls in faces.values()
+        for cls in face.classes().values()
         for name, member in vars(cls).items()
         if not name.startswith("_") and inspect.isfunction(member)
     }

@@ -99,11 +99,8 @@ class _State:
         self.paths: list[str] = []
 
 
-def not_found(handler: BaseHTTPRequestHandler) -> None:
-    """The peer's default answer: an empty 404."""
-    handler.send_response(404)
-    handler.send_header("Content-Length", "0")
-    handler.end_headers()
+#: The peer's default answer: an empty 404.
+not_found = by_path(lambda _path: (404, {}))
 
 
 def _handler(

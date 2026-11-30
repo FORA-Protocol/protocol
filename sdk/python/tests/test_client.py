@@ -20,12 +20,13 @@ from client_harness import (
     AGENT_SEED,
     FACE_IDS,
     FACES,
-    NOW,
     REQUESTER,
     Face,
+    HostEndpoint,
     client_config,
     offer_verifier,
     signed_offer,
+    unchecked_offer,
     verified_offer,
 )
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -33,7 +34,6 @@ from recorder import Recorder
 
 from fora_sdk.client import NOT_CANONICAL_WIRE_NAMING
 from fora_sdk.client.errors import CallError, CallErrorKind
-from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier
 from fora_sdk.resolvers.errors import ManifestVersionRefusedError, NoEndpointError
 
 # ---------------------------------------------------------------------------
@@ -377,11 +377,7 @@ def test_execute_omits_request_acceptance_when_the_offer_names_no_exchange(face:
     # the unsigned-offer test does, through a verification-off Verifier, with
     # request validation off for the same reason.
     offer, _public = signed_offer(exchange="")
-    surfaced = (
-        Verifier(mode=Mode.OFF, resolver=StaticOfferKeyResolver({}), now=lambda: NOW)
-        .sort([offer])
-        .verified[0]
-    )
+    surfaced = unchecked_offer(offer)
     rec = Recorder({"ver": "1.0"})
     client = face.client(client_config(validation="off"), rec)
 
@@ -426,8 +422,7 @@ def test_execute_refuses_locally_without_a_requester_or_a_seed(face: Face) -> No
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_execute_refuses_an_unsigned_offer_that_verification_off_can_surface(face: Face) -> None:
-    off = Verifier(mode=Mode.OFF, resolver=StaticOfferKeyResolver({}), now=lambda: NOW)
-    unsigned = off.sort([{"offer_id": "no-signature"}]).verified[0]
+    unsigned = unchecked_offer({"offer_id": "no-signature"})
     client = face.client(client_config(), Recorder({}))
 
     with pytest.raises(CallError) as excinfo:
@@ -456,15 +451,10 @@ def test_execute_refuses_a_requester_missing_either_half(face: Face, field: str)
 # ---------------------------------------------------------------------------
 
 
-class _Resolver:
-    def resolve_endpoint(self, host: str) -> str:
-        return f"https://api.{host}"
-
-
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_usage_report_goes_to_the_exchange_the_report_names(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "report_id": "r-1"})
-    client = face.client(client_config(endpoint_resolver=_Resolver()), rec)
+    client = face.client(client_config(endpoint_resolver=HostEndpoint("https://api.{host}")), rec)
 
     face.run(client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"}))
 
@@ -478,7 +468,7 @@ def test_a_usage_report_goes_to_the_exchange_the_report_names(face: Face) -> Non
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_idempotency_key_the_caller_already_set_is_kept(face: Face) -> None:
     rec = Recorder({"ver": "1.0"})
-    client = face.client(client_config(endpoint_resolver=_Resolver()), rec)
+    client = face.client(client_config(endpoint_resolver=HostEndpoint("https://api.{host}")), rec)
 
     face.run(client.report_usage({"exchange": "issuer.test", "idempotency_key": "mine"}))
 
@@ -490,7 +480,7 @@ def test_an_idempotency_key_the_caller_already_set_is_kept(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_dispute_is_routed_the_same_way(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "dispute_id": "d-1"})
-    client = face.client(client_config(endpoint_resolver=_Resolver()), rec)
+    client = face.client(client_config(endpoint_resolver=HostEndpoint("https://api.{host}")), rec)
 
     face.run(
         client.dispute(
@@ -510,7 +500,7 @@ def test_a_dispute_is_routed_the_same_way(face: Face) -> None:
 @pytest.mark.parametrize("exchange", ["", "issuer.test/path", "https://issuer.test"])
 def test_only_a_bare_domain_is_resolved_and_nothing_is_sent(face: Face, exchange: str) -> None:
     rec = Recorder({})
-    client = face.client(client_config(endpoint_resolver=_Resolver()), rec)
+    client = face.client(client_config(endpoint_resolver=HostEndpoint("https://api.{host}")), rec)
 
     with pytest.raises(CallError) as excinfo:
         face.run(client.report_usage({"exchange": exchange}))

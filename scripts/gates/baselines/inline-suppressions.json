@@ -239,38 +239,10 @@
       "count": 2
     },
     {
-      "path": "sdk/python/tests/test_client_injected_resolver_parity.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "def resolve_endpoint(self, host: str) -> str:  # noqa: ARG002 - the vector decides",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_content_fetch_parity.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_core_offer_verify_parity.py",
       "rule": "type-ignore",
       "message": "inline suppression",
       "source": "now_unix = int(vector[\"now_unix\"])  # type: ignore[call-overload]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_document_fetch_parity.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_hostile_response_data.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001",
       "count": 1
     },
     {

@@ -53,7 +53,7 @@ class HttpSource(Protocol):
 
 
 #: Each client class, by the name a test asks for, on the async face and the sync one.
-_CLASSES: dict[str, tuple[Any, Any]] = {
+CLASSES: dict[str, tuple[Any, Any]] = {
     "Client": (Client, sync_client.Client),
     "BrokerClient": (BrokerClient, sync_client.BrokerClient),
     "CatalogClient": (CatalogClient, sync_client.CatalogClient),
@@ -72,10 +72,12 @@ class Face:
         """This face's client of the class named ``kind`` (``Client``, ``BrokerClient``,
         ``CatalogClient`` or ``AdminClient``), configured by ``config``, sending through
         ``http``."""
-        async_cls, sync_cls = _CLASSES[kind]
-        if self.is_async:
-            return async_cls(config, http=http.async_())
-        return sync_cls(config, http=http.sync())
+        cls = self.classes()[kind]
+        return cls(config, http=http.async_() if self.is_async else http.sync())
+
+    def classes(self) -> dict[str, Any]:
+        """This face's client class of each name in :data:`CLASSES`."""
+        return {kind: pair[0 if self.is_async else 1] for kind, pair in CLASSES.items()}
 
     def client(self, config: ClientConfig, http: HttpSource) -> Any:
         return self.make("Client", config, http)
@@ -215,6 +217,13 @@ def verified_offer(public: bytes, offer: dict[str, Any]) -> Any:
     result = offer_verifier(public, offer["exchange"]).sort([offer])
     assert result.verified, result.rejected[0].reason if result.rejected else "no offer"
     return result.verified[0]
+
+
+def unchecked_offer(offer: dict[str, Any]) -> Any:
+    """``offer`` as a verifier with verification off (``Mode.OFF``) surfaces it, checking
+    nothing: the way an offer that bypassed the strict checks reaches a client."""
+    off = Verifier(mode=Mode.OFF, resolver=StaticOfferKeyResolver({}), now=lambda: NOW)
+    return off.sort([offer]).verified[0]
 
 
 def exchange_offer(offer_id: str, exchange: str) -> Any:

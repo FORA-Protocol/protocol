@@ -41,6 +41,7 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from recorder import Recorder
 from resolvers_listener import serve
 
 from fora_sdk.b64 import b64url_nopad
@@ -203,6 +204,15 @@ def manifest_json(
     if endpoint is not None:
         doc["endpoint"] = endpoint
     return json.dumps(doc)
+
+
+def manifest_recorder(
+    endpoint: str | None = None, *, ver: str | None = WellKnownManifestVersion
+) -> Recorder:
+    """A recorder that answers every request with :func:`manifest_json` of ``endpoint`` and
+    ``ver``."""
+    body = manifest_json(endpoint, ver=ver).encode()
+    return Recorder.raw(200, body, {"content-type": "application/json"})
 
 
 @dataclass

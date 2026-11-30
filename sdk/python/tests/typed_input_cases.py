@@ -9,7 +9,7 @@ typed-inputs suite so neither test file imports the other.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from wire.models import (
     DiscoveryRequest,
@@ -23,8 +23,11 @@ from wire.models import (
     UsageReport,
 )
 
-import fora_sdk.sync as sync_client
-from fora_sdk.client import BrokerClient, CatalogClient, Client
+if TYPE_CHECKING:
+    from client_harness import Face
+    from recorder import Recorder
+
+    from fora_sdk.client import ClientConfig
 
 #: The verbs that take a VerifiedOffer or a URL instead of a request message.
 OUTSIDE_THE_CLAUSE = {
@@ -143,12 +146,17 @@ CASES = [
 ]
 CASE_IDS = [f"{c.verb}-{i}" for i, c in enumerate(CASES)]
 
-ASYNC_CLASSES = {"Client": Client, "BrokerClient": BrokerClient, "CatalogClient": CatalogClient}
-SYNC_CLASSES = {
-    "Client": sync_client.Client,
-    "BrokerClient": sync_client.BrokerClient,
-    "CatalogClient": sync_client.CatalogClient,
-}
+
+def typed_classes(face: Face) -> dict[str, Any]:
+    """``face``'s client classes these cases cover: every class but the admin client's.
+    The strict-requests suite adds the admin client, with cases of its own."""
+    return {kind: cls for kind, cls in face.classes().items() if kind != "AdminClient"}
+
+
+def send(face: Face, case: Case, message: Any, config: ClientConfig, rec: Recorder) -> None:
+    """Send ``message`` through ``case``'s verb, on ``face``'s client of the case's class,
+    configured by ``config`` and sending through ``rec``."""
+    face.run(getattr(face.make(case.face_class, config, rec), case.verb)(message))
 
 
 def verb_answer() -> dict[str, Any]:

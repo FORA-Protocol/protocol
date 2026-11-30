@@ -17,11 +17,11 @@ Location the server chose.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
+from recorder import Recorder
 
 from fora_sdk.resolvers._fetch import fetch_document
 from fora_sdk.resolvers.errors import (
@@ -31,17 +31,17 @@ from fora_sdk.resolvers.errors import (
     UnknownKeyError,
 )
 
+if TYPE_CHECKING:
+    import httpx
+
 _DOC = load_json(GO_RESOLVERS_TESTDATA / "document-fetch-vectors.json")
 _VECTORS: list[dict[str, Any]] = _DOC["vectors"]
 _URL = "https://publisher.example/.well-known/http-message-signatures-directory"
 
 
 def _answering(vector: dict[str, Any]) -> httpx.Client:
-    def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-        headers = {"location": vector["location"]} if vector["location"] else {}
-        return httpx.Response(vector["status"], headers=headers)
-
-    return httpx.Client(transport=httpx.MockTransport(respond))
+    headers = {"location": vector["location"]} if vector["location"] else {}
+    return Recorder.raw(vector["status"], headers=headers).sync()
 
 
 def _read(vector: dict[str, Any]) -> DirectoryUnavailableError | None:

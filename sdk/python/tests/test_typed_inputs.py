@@ -25,12 +25,12 @@ import pytest
 from client_harness import FACE_IDS, FACES, Face, account_config
 from recorder import Recorder
 from typed_input_cases import (
-    ASYNC_CLASSES,
     CASE_IDS,
     CASES,
     OUTSIDE_THE_CLAUSE,
-    SYNC_CLASSES,
     Case,
+    send,
+    typed_classes,
     verb_answer,
 )
 from wire.models import (
@@ -43,15 +43,9 @@ import fora_sdk
 from fora_sdk.client import CallError, CallErrorKind
 
 
-def _send_into(face: Face, case: Case, message: Any, rec: Recorder) -> None:
-    config = account_config()
-    client = face.make(case.face_class, config, rec)
-    face.run(getattr(client, case.verb)(message))
-
-
 def _send(face: Face, case: Case, message: Any) -> Recorder:
     rec = Recorder(verb_answer())
-    _send_into(face, case, message, rec)
+    send(face, case, message, account_config(), rec)
     return rec
 
 
@@ -120,7 +114,7 @@ def test_a_model_is_refused_exactly_where_its_dict_is_and_nothing_is_sent(
     for message in (dict(case.message), case.model.model_construct(**case.message)):
         rec = Recorder(verb_answer())
         with pytest.raises(CallError) as caught:
-            _send_into(face, case, message, rec)
+            send(face, case, message, account_config(), rec)
         assert rec.seen == []
         refusals.append((caught.value.kind, caught.value.op))
 
@@ -128,13 +122,13 @@ def test_a_model_is_refused_exactly_where_its_dict_is_and_nothing_is_sent(
     assert refusals[0][0] is kind
 
 
-@pytest.mark.parametrize("faces", [ASYNC_CLASSES, SYNC_CLASSES], ids=["async", "sync"])
-def test_every_verb_that_takes_a_request_message_is_covered(faces: dict[str, Any]) -> None:
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_every_verb_that_takes_a_request_message_is_covered(face: Face) -> None:
     """A verb added to a client face without a case here would accept a model untested.
     Every public verb is either covered above or named as outside the clause."""
     public = {
         name
-        for cls in faces.values()
+        for cls in typed_classes(face).values()
         for name, member in vars(cls).items()
         if not name.startswith("_") and inspect.isfunction(member)
     }
