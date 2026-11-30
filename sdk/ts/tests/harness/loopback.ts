@@ -5,6 +5,9 @@ import type { AddressInfo } from "node:net";
 
 import type { FetchLike } from "../../resolvers/fetch.ts";
 
+/** What the guarded fetch's address guard says when it refuses to dial 127.0.0.1. */
+export const LOOPBACK_REFUSAL = "SSRF guard: refusing to dial 127.0.0.1";
+
 /** A started loopback server. */
 export interface Loopback {
 	server: Server;

@@ -973,18 +973,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/resolvers-ssrf-gate.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 0f7fc151518c8232",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-ssrf-gate.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 33c03fcc82de98d4",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/resolvers-wba.integration.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment 537b4b97045b5007",

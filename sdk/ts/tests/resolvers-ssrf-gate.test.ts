@@ -11,19 +11,20 @@
 // permissive value to isolate the dimension under test. These are the TypeScript
 // mirror of the four Go reference pillars, 1:1.
 //
-// Real-dial ONLY — an in-process 127.0.0.1 server (node:http createServer),
-// mirroring resolvers-http-wiring.test.ts.
-
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+// Real-dial ONLY — an in-process 127.0.0.1 server, mirroring resolvers-http-wiring.test.ts.
+// Each refusing case asserts the refusal of the guard it isolates, so a guard refusing
+// for the other's reason fails it.
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
+import { LOOPBACK_REFUSAL, listenAnswering } from "./harness/loopback.ts";
 
 const ENV_SKIP_SSRF = "SKIP_SSRF";
 const ENV_ALLOW_INSECURE = "ALLOW_INSECURE";
 const TOUCHED = [ENV_SKIP_SSRF, ENV_ALLOW_INSECURE, "HTTP_PROXY", "HTTPS_PROXY"];
+/** The scheme guard's refusal of plaintext http. */
+const SCHEME_REFUSAL = "SSRF guard: refusing disallowed scheme http:";
 
 let saved: Record<string, string | undefined>;
 
@@ -42,21 +43,18 @@ afterEach(() => {
 	}
 });
 
-async function listen(server: Server): Promise<string> {
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const { port } = server.address() as AddressInfo;
-	return `http://127.0.0.1:${port}/`;
-}
-
-async function close(server: Server): Promise<void> {
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-}
-
-function okServer(): Server {
-	return createServer((_req, res) => {
-		res.writeHead(200);
-		res.end("ok");
-	});
+/** A fresh guarded fetch of a loopback server that answers 200: the status it reached, or
+ * the SsrfBlockedError it was refused with. */
+async function dialLoopback(): Promise<number | SsrfBlockedError> {
+	const server = await listenAnswering(200, "ok");
+	try {
+		return (await guardedFetchFromEnv()(`${server.url}/`)).status;
+	} catch (err) {
+		expect(err).toBeInstanceOf(SsrfBlockedError);
+		return err as SsrfBlockedError;
+	} finally {
+		await server.stop();
+	}
 }
 
 describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () => {
@@ -64,43 +62,21 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 		// Pillar 1: address guard on (SKIP_SSRF unset); ALLOW_INSECURE set so the http
 		// scheme is not the refuser — the ADDRESS guard is isolated.
 		process.env[ENV_ALLOW_INSECURE] = "true";
-		const server = okServer();
-		const url = await listen(server);
-		try {
-			const fetchFn = guardedFetchFromEnv();
-			await expect(fetchFn(url)).rejects.toBeInstanceOf(SsrfBlockedError);
-		} finally {
-			await close(server);
-		}
+		expect(await dialLoopback()).toMatchObject({ message: LOOPBACK_REFUSAL });
 	});
 
 	it("SKIP_SSRF reaches loopback", async () => {
 		// Pillar 2: SKIP_SSRF drops the address guard; ALLOW_INSECURE permits http.
 		process.env[ENV_SKIP_SSRF] = "true";
 		process.env[ENV_ALLOW_INSECURE] = "true";
-		const server = okServer();
-		const url = await listen(server);
-		try {
-			const resp = await guardedFetchFromEnv()(url);
-			expect(resp.status).toBe(200);
-		} finally {
-			await close(server);
-		}
+		expect(await dialLoopback()).toBe(200);
 	});
 
 	it("refuses http by default", async () => {
 		// Pillar 3: ALLOW_INSECURE unset → https-only refuses http for scheme;
 		// SKIP_SSRF set so the address guard cannot be the refuser.
 		process.env[ENV_SKIP_SSRF] = "true";
-		const server = okServer();
-		const url = await listen(server); // http://127.0.0.1:<port>/
-		try {
-			const fetchFn = guardedFetchFromEnv();
-			await expect(fetchFn(url)).rejects.toBeInstanceOf(SsrfBlockedError);
-			await expect(fetchFn(url)).rejects.toThrow(/scheme|https/i);
-		} finally {
-			await close(server);
-		}
+		expect(await dialLoopback()).toMatchObject({ message: SCHEME_REFUSAL });
 	});
 
 	it("ALLOW_INSECURE permits http", async () => {
@@ -108,14 +84,7 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 		// address guard is out of the way.
 		process.env[ENV_SKIP_SSRF] = "true";
 		process.env[ENV_ALLOW_INSECURE] = "true";
-		const server = okServer();
-		const url = await listen(server);
-		try {
-			const resp = await guardedFetchFromEnv()(url);
-			expect(resp.status).toBe(200);
-		} finally {
-			await close(server);
-		}
+		expect(await dialLoopback()).toBe(200);
 	});
 
 	it("a set HTTP(S)_PROXY does not tunnel a loopback target past the guard", async () => {
@@ -125,13 +94,6 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 		process.env[ENV_ALLOW_INSECURE] = "true";
 		process.env.HTTP_PROXY = "http://127.0.0.1:9";
 		process.env.HTTPS_PROXY = "http://127.0.0.1:9";
-		const server = okServer();
-		const url = await listen(server);
-		try {
-			const fetchFn = guardedFetchFromEnv();
-			await expect(fetchFn(url)).rejects.toBeInstanceOf(SsrfBlockedError);
-		} finally {
-			await close(server);
-		}
+		expect(await dialLoopback()).toMatchObject({ message: LOOPBACK_REFUSAL });
 	});
 });
