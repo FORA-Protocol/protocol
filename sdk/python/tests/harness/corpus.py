@@ -34,8 +34,8 @@ CONFORMANCE_CORPUS = REPO_ROOT / "conformance" / "corpus"
 
 
 def load_json(path: pathlib.Path) -> Any:
-    """Read and parse the JSON file at ``path``."""
-    return json.loads(path.read_text())
+    """Read and parse the UTF-8 JSON file at ``path``."""
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 #: The outcome of a call that did not refuse.
@@ -125,11 +125,11 @@ def own_result_applies(pointer: str, entries: Mapping[str, str] | None = None) -
 
 
 def row_named(rows: Sequence[Mapping[str, Any]], name: str) -> Any:
-    """Return the row whose ``name`` is ``name``; fail the test when no row has it."""
-    for row in rows:
-        if row["name"] == name:
-            return row
-    raise AssertionError(f"missing vector {name}")
+    """Return the row whose ``name`` is ``name``; fail the test unless exactly one row
+    has it."""
+    found = [row for row in rows if row["name"] == name]
+    assert len(found) == 1, f"{len(found)} vectors named {name}"
+    return found[0]
 
 
 def missing_labels(rows: Sequence[Mapping[str, Any]], required: Iterable[str]) -> list[str]:

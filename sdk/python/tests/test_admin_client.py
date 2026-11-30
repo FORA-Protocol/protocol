@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 
 import pytest
 from harness.client import ADMIN_URL, EXCHANGE_URL, FACE_IDS, FACES, Face, agent_config, call_fails
+from harness.corpus import REPO_ROOT
 from harness.signed_peer import SignedPeer
 from harness.verbs import VERB_CASES
 from wire.models import SetTenantFeeRateRequest, TenantFeeRate
@@ -24,9 +24,7 @@ from wire.models import SetTenantFeeRateRequest, TenantFeeRate
 from fora_sdk.client import CallErrorKind
 from fora_sdk.wire import ProtocolVersion
 
-_ADMIN_PROTO = (
-    Path(__file__).resolve().parents[3] / "proto" / "fora" / "admin" / "v1" / "admin.proto"
-)
+_ADMIN_PROTO = REPO_ROOT / "proto" / "fora" / "admin" / "v1" / "admin.proto"
 
 #: The admin client's cases in the shared table, by verb.
 _CASES = {case.verb: case for case in VERB_CASES if case.face_class == "AdminClient"}

@@ -16,6 +16,7 @@ from harness.corpus import (
     load_json,
     outcome_of,
     own_result_applies,
+    row_named,
 )
 
 _ENTRIES = {"signedurl#expired": "refused:signature_mismatch"}
@@ -58,10 +59,7 @@ def test_cases_with_outcome_keeps_the_unlisted_rows_with_that_outcome() -> None:
 def test_cases_refuses_a_row_of_another_corpus_under_a_shared_name() -> None:
     # pop#expired and signedurl#expired share the name, so only the row's content tells
     # them apart.
-    pop_expired = [
-        row for row in load_json(GO_TESTDATA / "pop-vectors.json") if row["name"] == "expired"
-    ]
-    assert len(pop_expired) == 1
+    pop_expired = [row_named(load_json(GO_TESTDATA / "pop-vectors.json"), "expired")]
     signedurl_names = {row["name"] for row in load_json(GO_TESTDATA / "signedurl-vectors.json")}
     assert "expired" in signedurl_names
     with pytest.raises(ValueError, match="signedurl#expired is not a row"):

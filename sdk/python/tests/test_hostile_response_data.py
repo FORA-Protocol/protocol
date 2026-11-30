@@ -35,6 +35,7 @@ from harness.client import (
     fetch_fails,
     offer_verifier,
 )
+from harness.corpus import CONFORMANCE_CORPUS, load_json
 from harness.verbs import verb_answer
 
 from fora_sdk.client.errors import CallErrorKind
@@ -223,14 +224,11 @@ def test_the_depth_bound_admits_every_real_message() -> None:
     The deepest instance in the whole conformance corpus is 5 containers; the bound is 32,
     the number the protocol already sets for a stranger's JSON.
     """
-    import pathlib
-
     from fora_sdk._jsondepth import _MAX_BODY_DEPTH, _raw_nesting_depth
 
-    corpus = pathlib.Path(__file__).resolve().parents[3] / "conformance" / "corpus" / "cases.json"
     deepest = max(
         _raw_nesting_depth(json.dumps(case["json"]).encode())
-        for case in json.loads(corpus.read_text())
+        for case in load_json(CONFORMANCE_CORPUS / "cases.json")
     )
     assert deepest < _MAX_BODY_DEPTH, (
         f"the deepest contract instance nests {deepest} and the bound is {_MAX_BODY_DEPTH}"

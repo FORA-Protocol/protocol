@@ -1170,20 +1170,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_parity_matrix_client_parity.py",
-      "rule": "no-any-return",
-      "message": "Returning Any from function declared to return \"dict[str, Any]\"",
-      "source": "return json.loads(_MAP.read_text(encoding=\"utf-8\"))[\"go_exclusions\"]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_parity_matrix_client_parity.py",
-      "rule": "no-any-return",
-      "message": "Returning Any from function declared to return \"dict[str, Any]\"",
-      "source": "return json.loads(_MAP.read_text(encoding=\"utf-8\"))[\"symbols\"]",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_raw_mode.py",
       "rule": "index",
       "message": "Value of type \"list[TransactionResultItem] | None\" is not indexable",
@@ -1342,20 +1328,6 @@
       "rule": "union-attr",
       "message": "Item \"None\" of \"RegistrationFailure | Any | None\" has no attribute \"field_errors\"",
       "source": "assert [f.path or \"\" for f in failure.field_errors or []] == vector[\"field_error_paths\"]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_ts_package_exports.py",
-      "rule": "no-any-return",
-      "message": "Returning Any from function declared to return \"dict[str, Any]\"",
-      "source": "return json.loads(path.read_text(encoding=\"utf-8\"))",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_ts_package_exports.py",
-      "rule": "no-any-return",
-      "message": "Returning Any from function declared to return \"dict[str, str]\"",
-      "source": "return json.loads(path.read_text(encoding=\"utf-8\"))[\"exports\"]",
       "count": 1
     },
     {

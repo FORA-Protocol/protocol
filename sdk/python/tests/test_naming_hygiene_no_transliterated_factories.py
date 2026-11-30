@@ -12,13 +12,12 @@ guard inspects.
 from __future__ import annotations
 
 import re
-from pathlib import Path
+
+from harness.corpus import REPO_ROOT
 
 import fora_sdk
 
-# tests/ -> sdk/python -> sdk -> <repo>
-_REPO = Path(__file__).resolve().parents[3]
-_TS = _REPO / "sdk" / "ts"
+_TS = REPO_ROOT / "sdk" / "ts"
 
 # The old TS public names the sweep must eliminate (object factories + one PascalCase
 # + the idempotency value generator). Each is a public export; none may survive.

@@ -48,10 +48,10 @@ import json
 import re
 import shutil
 import subprocess
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from harness.corpus import REPO_ROOT, load_json
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -60,11 +60,10 @@ if TYPE_CHECKING:
 ParityMap = dict[str, Any]
 Entry = dict[str, Any]
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-_SDK_GO = _REPO_ROOT / "sdk" / "go"
-_SDK_TS = _REPO_ROOT / "sdk" / "ts"
-_MAP_PATH = _REPO_ROOT / "sdk" / "parity" / "symbol-map.json"
-_MATRIX = _REPO_ROOT / "docs" / "sdk-parity-matrix.md"
+_SDK_GO = REPO_ROOT / "sdk" / "go"
+_SDK_TS = REPO_ROOT / "sdk" / "ts"
+_MAP_PATH = REPO_ROOT / "sdk" / "parity" / "symbol-map.json"
+_MATRIX = REPO_ROOT / "docs" / "sdk-parity-matrix.md"
 
 _GO_PACKAGES = (
     "helpers",
@@ -223,7 +222,7 @@ def enumerate_go() -> dict[str, str]:
     for pkg in _GO_PACKAGES:
         proc = subprocess.run(  # noqa: S603 — fixed argv, resolved `go` binary, repo-local package path
             [go_bin, "doc", "-all", f"./sdk/go/{pkg}"],
-            cwd=_REPO_ROOT,
+            cwd=REPO_ROOT,
             capture_output=True,
             text=True,
             check=True,
@@ -318,7 +317,7 @@ def enumerate_ts() -> set[str]:
 # Pure check helpers (shared by the live gate and its guard-the-guard meta-tests)
 # --------------------------------------------------------------------------- #
 def _load_map() -> ParityMap:
-    loaded: ParityMap = json.loads(_MAP_PATH.read_text(encoding="utf-8"))
+    loaded: ParityMap = load_json(_MAP_PATH)
     return loaded
 
 

@@ -21,16 +21,13 @@ left in the matrix claiming otherwise.
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
 from typing import Any
 
 import pytest
+from harness.corpus import REPO_ROOT, load_json
 
-# tests/ -> sdk/python -> sdk -> repo root.
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-_MATRIX = _REPO_ROOT / "docs" / "sdk-parity-matrix.md"
-_MAP = _REPO_ROOT / "sdk" / "parity" / "symbol-map.json"
+_MATRIX = REPO_ROOT / "docs" / "sdk-parity-matrix.md"
+_MAP = REPO_ROOT / "sdk" / "parity" / "symbol-map.json"
 
 #: The client symbols that must carry a face in BOTH languages. Not the whole client
 #: surface — the API-surface gate owns completeness — but the ones whose absence WAS the
@@ -48,12 +45,14 @@ _MUST_BE_MAPPED = (
 
 @pytest.fixture(scope="module")
 def symbols() -> dict[str, Any]:
-    return json.loads(_MAP.read_text(encoding="utf-8"))["symbols"]
+    symbols: dict[str, Any] = load_json(_MAP)["symbols"]
+    return symbols
 
 
 @pytest.fixture(scope="module")
 def exclusions() -> dict[str, Any]:
-    return json.loads(_MAP.read_text(encoding="utf-8"))["go_exclusions"]
+    exclusions: dict[str, Any] = load_json(_MAP)["go_exclusions"]
+    return exclusions
 
 
 def test_the_client_carries_a_face_in_both_languages(symbols: dict[str, Any]) -> None:

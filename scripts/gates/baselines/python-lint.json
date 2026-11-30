@@ -1013,13 +1013,6 @@
       "count": 3
     },
     {
-      "path": "sdk/python/tests/test_hostile_response_data.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "import pathlib",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_library_adoption_guard.py",
       "rule": "PERF401",
       "message": "Use `list.extend` to create a transformed list",
