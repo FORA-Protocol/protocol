@@ -75,10 +75,6 @@
     "status": {
       "anyOf": [
         {
-          "pattern": "^SUBSCRIPTION_STATUS_UNSPECIFIED$",
-          "type": "string"
-        },
-        {
           "enum": [
             "SUBSCRIPTION_STATUS_ACTIVE",
             "SUBSCRIPTION_STATUS_PENDING",
@@ -89,15 +85,17 @@
           "type": "string"
         },
         {
-          "maximum": 2147483647,
-          "minimum": -2147483648,
+          "maximum": 5,
+          "minimum": 1,
           "type": "integer"
         }
       ],
-      "default": 0,
       "title": "Subscription Status"
     }
   },
+  "required": [
+    "status"
+  ],
   "title": "Subscription",
   "type": "object"
 }

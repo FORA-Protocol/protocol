@@ -2041,8 +2041,11 @@ message LicenseTerm {
   // "music:premium", because one grant of a shared spelling unlocks the term
   // on every site that lists that issuer.
   //
-  // Limits: at most 64 scopes per term (the rule below), at most 64 scopes in
-  // one entitlement, and at most 255 characters in one scope.
+  // Limits: at most 64 scopes per term and at most 255 characters in one scope
+  // (the rule below; a push that breaks either is refused as INVALID_ARGUMENT),
+  // and at most 64 scopes, each at most 255 characters, in one entitlement (an
+  // entitlement over either limit fails Format and is skipped). The 255-character
+  // limit on a term's scope is new in 1.1.
   //
   // The hiding rule. Any failure (an ignored delegation, a skipped entitlement,
   // a scope no entitlement covers) hides the affected gated terms as if they did
@@ -2052,7 +2055,10 @@ message LicenseTerm {
   // 1.1). No reason code, absence reason or error reveals a gated offer. At
   // execution the Exchange re-runs the entitlement checks against the term the
   // signed offer carries, and that term's scopes, until the offer expires.
-  repeated string scopes = 7 [(buf.validate.field).repeated.max_items = 64];
+  repeated string scopes = 7 [(buf.validate.field).repeated = {
+    max_items: 64,
+    items: {string: {max_len: 255}}
+  }];
 
   // Informational human-readable name for this sub-part (sub-part terms).
   optional string part_label = 8;
@@ -2515,7 +2521,7 @@ message Delegation {
   // intact, in its `fora_ent` claim, and names one recipient in `aud`: the
   // Exchange on a direct call, or the Broker that relays. A Broker forwards it
   // unchanged. Empty: no presentation, so the request gets public terms only.
-  string presentation = 12 [(buf.validate.field).string.max_bytes = 32768];
+  string presentation = 12;
 
   // The Broker-to-Broker links, in order: each a fora-link+jwt in compact
   // serialization, signed with the WBA key of the Broker that hands the query
@@ -5594,7 +5600,7 @@ message IssueEntitlementsRequest {
 
 // IssuanceStatus — what an OK IssueEntitlementsResponse carries.
 enum IssuanceStatus {
-  ISSUANCE_STATUS_UNSPECIFIED = 0;  // unset — never sent
+  ISSUANCE_STATUS_UNSPECIFIED = 0;  // unset — rejected at ingest
   // The response carries the agent's entitlements.
   ISSUANCE_STATUS_ISSUED = 1;
   // The agent must enroll first: the response carries an Enrollment block,
@@ -5607,18 +5613,12 @@ enum IssuanceStatus {
 
 // IssueEntitlementsResponse — the issuer's answer.
 message IssueEntitlementsResponse {
-  option (buf.validate.message).cel = {
-    id: "issue_entitlements_response.status_specified"
-    message: "status must be set"
-    expression: "this.status != fora.v1.IssuanceStatus.ISSUANCE_STATUS_UNSPECIFIED"
-  };
-
   // FORA protocol version — "1.1". Stamped by the sender from a single
   // constant; advisory on receive. See "Protocol version" in the file header.
   string ver = 1;
 
   // What this answer carries.
-  IssuanceStatus status = 2;
+  IssuanceStatus status = 2 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
 
   // ISSUED only: each a fora-entitlement+jwt in compact serialization, whose
   // `sub` is the calling agent's host. The agent verifies each one on receipt,
@@ -5703,7 +5703,7 @@ message GetSubscriptionStatusResponse {
 
 // SubscriptionStatus — the state of one subscription at its issuer.
 enum SubscriptionStatus {
-  SUBSCRIPTION_STATUS_UNSPECIFIED = 0;  // unset — never sent
+  SUBSCRIPTION_STATUS_UNSPECIFIED = 0;  // unset — rejected at ingest
   // Paid and current.
   SUBSCRIPTION_STATUS_ACTIVE = 1;
   // Enrollment or payment not finished yet.
@@ -5718,12 +5718,6 @@ enum SubscriptionStatus {
 
 // Subscription — one of the agent's subscriptions at an issuer.
 message Subscription {
-  option (buf.validate.message).cel = {
-    id: "subscription.status_specified"
-    message: "status must be set"
-    expression: "this.status != fora.v1.SubscriptionStatus.SUBSCRIPTION_STATUS_UNSPECIFIED"
-  };
-
   // The issuer's own opaque reference for the subscription.
   string reference = 1;
 
@@ -5736,7 +5730,7 @@ message Subscription {
   // The current paid period.
   EntitlementPeriod period = 4;
 
-  SubscriptionStatus status = 5;
+  SubscriptionStatus status = 5 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
 
   // When the subscription renews, if it does.
   optional google.protobuf.Timestamp renews_at = 6;

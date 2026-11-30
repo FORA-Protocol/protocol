@@ -1612,7 +1612,7 @@ func (ResolutionType) EnumDescriptor() ([]byte, []int) {
 type IssuanceStatus int32
 
 const (
-	IssuanceStatus_ISSUANCE_STATUS_UNSPECIFIED IssuanceStatus = 0 // unset — never sent
+	IssuanceStatus_ISSUANCE_STATUS_UNSPECIFIED IssuanceStatus = 0 // unset — rejected at ingest
 	// The response carries the agent's entitlements.
 	IssuanceStatus_ISSUANCE_STATUS_ISSUED IssuanceStatus = 1
 	// The agent must enroll first: the response carries an Enrollment block,
@@ -1670,7 +1670,7 @@ func (IssuanceStatus) EnumDescriptor() ([]byte, []int) {
 type SubscriptionStatus int32
 
 const (
-	SubscriptionStatus_SUBSCRIPTION_STATUS_UNSPECIFIED SubscriptionStatus = 0 // unset — never sent
+	SubscriptionStatus_SUBSCRIPTION_STATUS_UNSPECIFIED SubscriptionStatus = 0 // unset — rejected at ingest
 	// Paid and current.
 	SubscriptionStatus_SUBSCRIPTION_STATUS_ACTIVE SubscriptionStatus = 1
 	// Enrollment or payment not finished yet.
@@ -4307,8 +4307,11 @@ type LicenseTerm struct {
 	// "music:premium", because one grant of a shared spelling unlocks the term
 	// on every site that lists that issuer.
 	//
-	// Limits: at most 64 scopes per term (the rule below), at most 64 scopes in
-	// one entitlement, and at most 255 characters in one scope.
+	// Limits: at most 64 scopes per term and at most 255 characters in one scope
+	// (the rule below; a push that breaks either is refused as INVALID_ARGUMENT),
+	// and at most 64 scopes, each at most 255 characters, in one entitlement (an
+	// entitlement over either limit fails Format and is skipped). The 255-character
+	// limit on a term's scope is new in 1.1.
 	//
 	// The hiding rule. Any failure (an ignored delegation, a skipped entitlement,
 	// a scope no entitlement covers) hides the affected gated terms as if they did
@@ -12352,15 +12355,15 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x0e_scope_licenseB\t\n" +
 	"\a_detailB\f\n" +
 	"\n" +
-	"_reporting\"\xd9\t\n" +
+	"_reporting\"\xe0\t\n" +
 	"\vLicenseTerm\x12/\n" +
 	"\alicense\x18\x01 \x01(\v2\x10.fora.v1.LicenseH\x00R\alicense\x88\x01\x01\x12>\n" +
 	"\tsemantics\x18\x02 \x01(\x0e2\x16.fora.v1.TermSemanticsB\b\xbaH\x05\x82\x01\x02 \x00R\tsemantics\x12B\n" +
 	"\frestrictions\x18\x03 \x03(\v2\x14.fora.v1.RestrictionB\b\xbaH\x05\x92\x01\x02\x10\bR\frestrictions\x120\n" +
 	"\x06quotas\x18\x04 \x03(\v2\x0e.fora.v1.QuotaB\b\xbaH\x05\x92\x01\x02\x10@R\x06quotas\x12?\n" +
 	"\vobligations\x18\x05 \x03(\v2\x13.fora.v1.ObligationB\b\xbaH\x05\x92\x01\x02\x10@R\vobligations\x12/\n" +
-	"\apricing\x18\x06 \x01(\v2\x10.fora.v1.PricingH\x01R\apricing\x88\x01\x01\x12 \n" +
-	"\x06scopes\x18\a \x03(\tB\b\xbaH\x05\x92\x01\x02\x10@R\x06scopes\x12\"\n" +
+	"\apricing\x18\x06 \x01(\v2\x10.fora.v1.PricingH\x01R\apricing\x88\x01\x01\x12'\n" +
+	"\x06scopes\x18\a \x03(\tB\x0f\xbaH\f\x92\x01\t\x10@\"\x05r\x03\x18\xff\x01R\x06scopes\x12\"\n" +
 	"\n" +
 	"part_label\x18\b \x01(\tH\x02R\tpartLabel\x88\x01\x01:\x83\x06\xbaH\xff\x05\x1a\xe2\x01\n" +
 	"(license_term.reference_only.requires_uri\x12>REFERENCE_ONLY terms must carry a license with a non-empty uri\x1avthis.semantics != fora.v1.TermSemantics.TERM_SEMANTICS_REFERENCE_ONLY || (has(this.license) && this.license.uri != '')\x1a\xc9\x01\n" +
@@ -12414,7 +12417,7 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
 	"\fext_critical\x18Z \x03(\tR\vextCriticalB\a\n" +
 	"\x05_nameB\r\n" +
-	"\v_delegation\"\xe3\x05\n" +
+	"\v_delegation\"\xd8\x05\n" +
 	"\n" +
 	"Delegation\x12-\n" +
 	"\x10principal_domain\x18\x01 \x01(\tB\x02\x18\x01R\x0fprincipalDomain\x12%\n" +
@@ -12429,8 +12432,8 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x05token\x18\x06 \x01(\fB\v\xbaH\x06z\x04\x18\x80\x80\x02\x18\x01R\x05token\x12%\n" +
 	"\ftoken_format\x18\a \x01(\tB\x02\x18\x01R\vtokenFormat\x12.\n" +
 	"\x0erevocation_uri\x18\b \x01(\tB\x02\x18\x01H\x03R\rrevocationUri\x88\x01\x01\x12\x1f\n" +
-	"\x06issuer\x18\v \x01(\tB\x02\x18\x01H\x04R\x06issuer\x88\x01\x01\x12-\n" +
-	"\fpresentation\x18\f \x01(\tB\t\xbaH\x06r\x04(\x80\x80\x02R\fpresentation\x12\x14\n" +
+	"\x06issuer\x18\v \x01(\tB\x02\x18\x01H\x04R\x06issuer\x88\x01\x01\x12\"\n" +
+	"\fpresentation\x18\f \x01(\tR\fpresentation\x12\x14\n" +
 	"\x05links\x18\r \x03(\tR\x05links\x12)\n" +
 	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
 	"\fext_critical\x18Z \x03(\tR\vextCriticalB\x12\n" +
@@ -12910,10 +12913,11 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x03ver\x18\x01 \x01(\tR\x03ver\x12\xd3\x01\n" +
 	"\x06issuer\x18\x02 \x01(\tB\xba\x01\xbaH\xb6\x01r\xb3\x01\x18\x84\x022\xad\x01^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$R\x06issuer\x12)\n" +
 	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
-	"\fext_critical\x18Z \x03(\tR\vextCritical\"\x9d\x04\n" +
+	"\fext_critical\x18Z \x03(\tR\vextCritical\"\x9a\x03\n" +
 	"\x19IssueEntitlementsResponse\x12\x10\n" +
-	"\x03ver\x18\x01 \x01(\tR\x03ver\x12/\n" +
-	"\x06status\x18\x02 \x01(\x0e2\x17.fora.v1.IssuanceStatusR\x06status\x12\"\n" +
+	"\x03ver\x18\x01 \x01(\tR\x03ver\x12;\n" +
+	"\x06status\x18\x02 \x01(\x0e2\x17.fora.v1.IssuanceStatusB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x06status\x12\"\n" +
 	"\fentitlements\x18\x03 \x03(\tR\fentitlements\x12;\n" +
 	"\vrenew_after\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"renewAfter\x126\n" +
@@ -12922,8 +12926,7 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"enrollment\x18\x06 \x01(\v2\x13.fora.v1.EnrollmentH\x00R\n" +
 	"enrollment\x88\x01\x01\x12)\n" +
 	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
-	"\fext_critical\x18Z \x03(\tR\vextCritical:\x8c\x01\xbaH\x88\x01\x1a\x85\x01\n" +
-	",issue_entitlements_response.status_specified\x12\x12status must be set\x1aAthis.status != fora.v1.IssuanceStatus.ISSUANCE_STATUS_UNSPECIFIEDB\r\n" +
+	"\fext_critical\x18Z \x03(\tR\vextCriticalB\r\n" +
 	"\v_enrollment\"8\n" +
 	"\n" +
 	"ScopeLabel\x12\x14\n" +
@@ -12943,18 +12946,18 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x03ver\x18\x01 \x01(\tR\x03ver\x12;\n" +
 	"\rsubscriptions\x18\x02 \x03(\v2\x15.fora.v1.SubscriptionR\rsubscriptions\x12)\n" +
 	"\x03ext\x18\x0f \x01(\v2\x17.google.protobuf.StructR\x03ext\x12!\n" +
-	"\fext_critical\x18Z \x03(\tR\vextCritical\"\xb1\x04\n" +
+	"\fext_critical\x18Z \x03(\tR\vextCritical\"\xb6\x03\n" +
 	"\fSubscription\x12\x1c\n" +
 	"\treference\x18\x01 \x01(\tR\treference\x12\x16\n" +
 	"\x06scopes\x18\x02 \x03(\tR\x06scopes\x126\n" +
 	"\fscope_labels\x18\x03 \x03(\v2\x13.fora.v1.ScopeLabelR\vscopeLabels\x122\n" +
-	"\x06period\x18\x04 \x01(\v2\x1a.fora.v1.EntitlementPeriodR\x06period\x123\n" +
-	"\x06status\x18\x05 \x01(\x0e2\x1b.fora.v1.SubscriptionStatusR\x06status\x12<\n" +
+	"\x06period\x18\x04 \x01(\v2\x1a.fora.v1.EntitlementPeriodR\x06period\x12?\n" +
+	"\x06status\x18\x05 \x01(\x0e2\x1b.fora.v1.SubscriptionStatusB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x06status\x12<\n" +
 	"\trenews_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\brenewsAt\x88\x01\x01\x128\n" +
 	"\aends_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampH\x01R\x06endsAt\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"manage_uri\x18\b \x01(\tH\x02R\tmanageUri\x88\x01\x01:\x84\x01\xbaH\x80\x01\x1a~\n" +
-	"\x1dsubscription.status_specified\x12\x12status must be set\x1aIthis.status != fora.v1.SubscriptionStatus.SUBSCRIPTION_STATUS_UNSPECIFIEDB\f\n" +
+	"manage_uri\x18\b \x01(\tH\x02R\tmanageUri\x88\x01\x01B\f\n" +
 	"\n" +
 	"_renews_atB\n" +
 	"\n" +

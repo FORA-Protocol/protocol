@@ -74,10 +74,6 @@
     "status": {
       "anyOf": [
         {
-          "pattern": "^ISSUANCE_STATUS_UNSPECIFIED$",
-          "type": "string"
-        },
-        {
           "enum": [
             "ISSUANCE_STATUS_ISSUED",
             "ISSUANCE_STATUS_ENROLLMENT_REQUIRED",
@@ -86,12 +82,11 @@
           "type": "string"
         },
         {
-          "maximum": 2147483647,
-          "minimum": -2147483648,
+          "maximum": 3,
+          "minimum": 1,
           "type": "integer"
         }
       ],
-      "default": 0,
       "description": "What this answer carries.",
       "title": "Issuance Status"
     },
@@ -101,6 +96,9 @@
       "type": "string"
     }
   },
+  "required": [
+    "status"
+  ],
   "title": "Issue Entitlements Response",
   "type": "object"
 }

@@ -4290,6 +4290,38 @@
     }
   },
   {
+    "id": "IssueEntitlementsResponse/status/not_in",
+    "message": "IssueEntitlementsResponse",
+    "valid": false,
+    "rules": [
+      "enum.not_in"
+    ],
+    "json": {
+      "renew_after": "2026-01-02T03:04:05Z"
+    }
+  },
+  {
+    "id": "IssueEntitlementsResponse/status/undefined",
+    "message": "IssueEntitlementsResponse",
+    "valid": false,
+    "rules": [
+      "enum.defined_only"
+    ],
+    "json": {
+      "renew_after": "2026-01-02T03:04:05Z",
+      "status": 4
+    }
+  },
+  {
+    "id": "IssueEntitlementsResponse/valid",
+    "message": "IssueEntitlementsResponse",
+    "valid": true,
+    "json": {
+      "renew_after": "2026-01-02T03:04:05Z",
+      "status": "ISSUANCE_STATUS_ISSUED"
+    }
+  },
+  {
     "id": "License/uri_digest/empty_ok",
     "message": "License",
     "valid": true,
@@ -5100,6 +5132,24 @@
             "ai-input"
           ]
         }
+      ],
+      "semantics": "TERM_SEMANTICS_ENUMERATED"
+    }
+  },
+  {
+    "id": "LicenseTerm/scopes/item_too_long",
+    "message": "LicenseTerm",
+    "valid": false,
+    "rules": [
+      "string.max_len"
+    ],
+    "json": {
+      "pricing": {
+        "model": "PRICING_MODEL_FREE",
+        "rate": "0"
+      },
+      "scopes": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
       ],
       "semantics": "TERM_SEMANTICS_ENUMERATED"
     }
@@ -22258,6 +22308,41 @@
       "rate": {
         "tenant_id": "tenant-seed"
       }
+    }
+  },
+  {
+    "id": "Subscription/status/not_in",
+    "message": "Subscription",
+    "valid": false,
+    "rules": [
+      "enum.not_in"
+    ],
+    "json": {
+      "ends_at": "2026-01-02T03:04:05Z",
+      "renews_at": "2026-01-02T03:04:05Z"
+    }
+  },
+  {
+    "id": "Subscription/status/undefined",
+    "message": "Subscription",
+    "valid": false,
+    "rules": [
+      "enum.defined_only"
+    ],
+    "json": {
+      "ends_at": "2026-01-02T03:04:05Z",
+      "renews_at": "2026-01-02T03:04:05Z",
+      "status": 6
+    }
+  },
+  {
+    "id": "Subscription/valid",
+    "message": "Subscription",
+    "valid": true,
+    "json": {
+      "ends_at": "2026-01-02T03:04:05Z",
+      "renews_at": "2026-01-02T03:04:05Z",
+      "status": "SUBSCRIPTION_STATUS_ACTIVE"
     }
   },
   {

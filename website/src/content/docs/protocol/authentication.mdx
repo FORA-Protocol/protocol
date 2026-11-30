@@ -292,7 +292,7 @@ The following table lists what must hold before the Exchange uses an entitlement
 | Size | The whole serialized delegation, `ext` included, is within 32768 bytes. | `INVALID_ARGUMENT` for the whole request |
 | Relevance | At least one candidate term is gated: it lists one or more scopes. | Not a failure: with no gated term, the Exchange checks nothing else |
 | Format: presentation and links | Token types, header rules, strict claim lists and lifetimes hold for the presentation and each link, and none has duplicate members. The presentation packs at most `max_packed_entitlements` entitlements, none twice. | The delegation is ignored |
-| Format: entitlement | The entitlement's token type, header rules, required claims and lifetime hold, and it has no duplicate members. | That entitlement is skipped |
+| Format: entitlement | The entitlement's token type, header rules, required claims and lifetime hold, it has no duplicate members, and its `scope` holds at most 64 scopes of at most 255 characters each. | That entitlement is skipped |
 | Recipient | The last JWT in the chain, the presentation or the last link, names in `aud` the caller of the request, or this Exchange when the agent is the caller ([Addressing](#addressing)). | The delegation is ignored |
 | Links | Each link verifies against its Broker's WBA directory. Its `iss` equals the previous JWT's `aud`, its `fora_prev` matches, its `iat` is no earlier and its `exp` no later, and no signer repeats. The links number at most `max_intermediary_hops`. | The delegation is ignored |
 | Agent | The presentation's `iss` equals `Requester.domain`, its key is listed in that host's WBA directory, and its signature and window hold. | The delegation is ignored |
