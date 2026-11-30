@@ -485,7 +485,7 @@
       "source": "describe(\"register\", () => {",
       "count": 1,
       "sizes": [
-        144
+        142
       ]
     },
     {

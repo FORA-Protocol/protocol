@@ -11,14 +11,13 @@ import { MockAgent } from "undici";
 import { describe, expect, it } from "vitest";
 import { ResourceResponseSchema } from "../../../gen/ts/wire/schemas.ts";
 import { fetchContent } from "../client/content.ts";
-import { ForaCallError } from "../client/errors.ts";
 import { decodeResponse, parseMessage } from "../client/transport.ts";
 import { createVerifier } from "../core/verifier.ts";
 import { fromWireOffer } from "../core/wire-canon.ts";
 import { errorDetailFrom } from "../src/errordetail.ts";
 import { MAX_BODY_DEPTH } from "../src/jsondepth.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { agentSigner, callError } from "./harness/client.ts";
+import { agentSigner, callError, thrownCallError } from "./harness/client.ts";
 
 const HOSTILE = { domain: 123, message: ["not", "a", "string"] };
 const GOOD = {
@@ -115,8 +114,7 @@ describe("a response body deeper than the bound", () => {
 					status,
 					body: responseNesting(MAX_BODY_DEPTH + 1),
 				});
-			expect(read).toThrow(ForaCallError);
-			expect(read).toThrow(`deeper than ${MAX_BODY_DEPTH} containers`);
+			expect(thrownCallError(read).message).toContain(`deeper than ${MAX_BODY_DEPTH} containers`);
 		});
 	}
 });

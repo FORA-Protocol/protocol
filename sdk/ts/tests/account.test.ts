@@ -125,9 +125,7 @@ describe("register", () => {
 		const tooMany: Record<string, unknown> = {};
 		for (let i = 0; i <= 64; i++) tooMany[`m${i}`] = "v";
 		const { client, routed } = accountClient({});
-		await expect(client.register({ exchange: EXCHANGE_HOST, registration_data: tooMany })).rejects.toBeInstanceOf(
-			ForaCallError,
-		);
+		await callError(client.register({ exchange: EXCHANGE_HOST, registration_data: tooMany }));
 		expect(routed).toHaveLength(0);
 	});
 
@@ -147,7 +145,7 @@ describe("register", () => {
 	it("refuses an unaddressed request before signing", async () => {
 		const { client, routed } = accountClient({});
 		for (const exchange of ["", EXCHANGE_URL, EXCHANGE_WITH_PATH]) {
-			await expect(client.register({ exchange })).rejects.toBeInstanceOf(ForaCallError);
+			await callError(client.register({ exchange }));
 		}
 		expect(routed).toHaveLength(0);
 	});
@@ -263,7 +261,7 @@ describe("getAccountStatus", () => {
 
 	it("refuses an unaddressed request before signing", async () => {
 		const { client, routed } = accountClient({});
-		await expect(client.getAccountStatus({ exchange: "" })).rejects.toBeInstanceOf(ForaCallError);
+		await callError(client.getAccountStatus({ exchange: "" }));
 		expect(routed).toHaveLength(0);
 	});
 });
