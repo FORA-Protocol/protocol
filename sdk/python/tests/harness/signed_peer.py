@@ -11,19 +11,15 @@ import httpx
 
 from fora_sdk.keyresolver import StaticKeyResolver
 from fora_sdk.server_verify import verify_request_server
-from fora_sdk.wire import ProtocolVersion
 
 from .client import AGENT, Answerer
+from .verbs import verb_answer
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from fora_sdk.httpsig import VerifiedRequest
     from fora_sdk.keyresolver import KeyResolver
-
-#: What a peer answers a verified request with when the test supplies no answer of its
-#: own. Both ResourceResponse and every catalog response validate against it.
-DEFAULT_ANSWER: dict[str, Any] = {"ver": ProtocolVersion, "exchange": "exchange.test"}
 
 
 def server_verdict(
@@ -63,7 +59,7 @@ class SignedPeer(Answerer):
 
     ``keys`` maps the received Signature-Agent value to the resolver the verifier uses.
     ``answer`` builds the response for a request that verified; it defaults to a 200
-    carrying :data:`DEFAULT_ANSWER`.
+    carrying ``verb_answer()``.
     """
 
     keys: Callable[[str], KeyResolver]
@@ -78,10 +74,10 @@ class SignedPeer(Answerer):
         )
         self.seen.append(Received(request=request, verdict=verdict))
         if not verdict.valid:
-            return httpx.Response(401, json=unauthenticated(verdict))
+            return envelope_response(401, unauthenticated(verdict))
         if self.answer is not None:
             return self.answer(request)
-        return httpx.Response(200, json=DEFAULT_ANSWER)
+        return envelope_response(200, verb_answer())
 
     @classmethod
     def for_agent(
@@ -96,7 +92,7 @@ class SignedPeer(Answerer):
     @classmethod
     def answering(cls, body: Any, status: int = 200) -> SignedPeer:
         """A ``for_agent`` peer that answers ``body`` as JSON with ``status``."""
-        return cls.for_agent(lambda _request: httpx.Response(status, json=body))
+        return cls.for_agent(lambda _request: envelope_response(status, body))
 
     def only(self) -> Received:
         """The single request this peer received; fails the test on any other count."""
@@ -104,8 +100,9 @@ class SignedPeer(Answerer):
         return self.seen[0]
 
 
-def envelope_response(status: int, envelope: dict[str, Any]) -> httpx.Response:
-    """A Connect error answer carrying ``envelope`` verbatim."""
+def envelope_response(status: int, envelope: object) -> httpx.Response:
+    """An answer of ``status`` carrying ``envelope``, a Connect error envelope or any other
+    JSON body, verbatim."""
     return httpx.Response(
         status, content=json.dumps(envelope).encode(), headers={"content-type": "application/json"}
     )

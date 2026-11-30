@@ -19,8 +19,7 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/client-request-vectors.json";
 import { createBrokerClient, createCatalogClient, createClient, type UnaryRequest } from "../client/index.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
-import { ProtocolVersion } from "../src/wire.ts";
-import { bodyOf, EXCHANGE_URL, samplePush, signingClient, verifiedOffer } from "./harness/client.ts";
+import { bodyOf, EXCHANGE_URL, samplePush, signingClient, VERB_ANSWER, verifiedOffer } from "./harness/client.ts";
 
 type ClientRequestVector = {
 	name: string;
@@ -41,7 +40,7 @@ const endpointResolver = { resolveEndpoint: async (host: string) => `https://api
 
 /** Run the verb a vector names and return what went on the wire. */
 async function call(name: string): Promise<UnaryRequest> {
-	const { options: signing, seen } = await signingClient({ ver: ProtocolVersion, exchange: "exchange.test" });
+	const { options: signing, seen } = await signingClient(VERB_ANSWER);
 	const options = {
 		...signing,
 		// Register reads an Exchange's published requirements before it signs. What

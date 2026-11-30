@@ -28,7 +28,7 @@ import {
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../src/wire.ts";
-import { rejection, thrown } from "./harness/client.ts";
+import { rejection, TERMS_DIGEST, thrown } from "./harness/client.ts";
 import { hexToBytes } from "./harness/keys.ts";
 import { type Loopback, listenLoopback } from "./harness/loopback.ts";
 import { registerSeed, signedDirectoryHeaders, wbaJwk } from "./harness/origin.ts";
@@ -116,7 +116,7 @@ describe("readManifest", () => {
 		[
 			"a broken cross-field rule",
 			{
-				body: `{"ver":"1.0","role":"ROLE_EXCHANGE","terms_digest":"sha256:${"0".repeat(64)}"}`,
+				body: `{"ver":"1.0","role":"ROLE_EXCHANGE","terms_digest":"${TERMS_DIGEST}"}`,
 				contentType: "application/json",
 			},
 			StrictViolation,

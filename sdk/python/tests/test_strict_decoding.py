@@ -17,7 +17,6 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
 from harness.client import (
     EXCHANGE_URL,
@@ -30,6 +29,7 @@ from harness.client import (
     discover_fails,
 )
 from harness.signed_peer import SignedPeer
+from harness.verbs import TERMS_DIGEST, verb_answer
 from wire.models import ResourceResponse
 
 from fora_sdk.client import CallError, CallErrorKind
@@ -55,7 +55,7 @@ def _refused(face: Face, call: Callable[[], Any]) -> CallError:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_unknown_top_level_field_is_refused(face: Face) -> None:
-    answer = {"ver": ProtocolVersion, "exchange": "exchange.test", "surprise": 1}
+    answer = {**verb_answer(), "surprise": 1}
 
     # The default client accepts it: a newer minor version may add a field.
     face.run(_client(face, answer, strict=False).discover(_QUERY))
@@ -80,8 +80,7 @@ def test_an_unknown_field_deep_in_the_answer_is_refused(face: Face) -> None:
 def test_a_null_message_field_is_an_absent_one(face: Face) -> None:
     # A FORA server emits unpopulated fields, so an unset message arrives as null.
     answer = {
-        "ver": ProtocolVersion,
-        "exchange": "exchange.test",
+        **verb_answer(),
         "rate_limit": None,
         "offer_groups": [],
         "offers": [],
@@ -111,7 +110,7 @@ def test_a_cross_field_rule_on_a_nested_message_is_enforced(face: Face) -> None:
         "exchange": "exchange.test",
         "pricing": {"model": "PRICING_MODEL_PER_UNIT", "rate": "1", "currency": "USD"},
     }
-    answer = {"ver": ProtocolVersion, "exchange": "exchange.test", "offers": [offer]}
+    answer = {**verb_answer(), "offers": [offer]}
     face.run(_client(face, answer, strict=False).discover(_QUERY))
 
     err = _refused(face, lambda: _client(face, answer, strict=True).discover(_QUERY))
@@ -120,7 +119,7 @@ def test_a_cross_field_rule_on_a_nested_message_is_enforced(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_cross_field_rule_on_the_answer_itself_is_enforced(face: Face) -> None:
-    answer = {"ver": ProtocolVersion, "terms_digest": "sha256:" + "0" * 64}
+    answer = {"ver": ProtocolVersion, "terms_digest": TERMS_DIGEST}
 
     request = {"exchange": "exchange.test"}
     lenient = _client(face, answer, strict=False, endpoint_resolver=FixedEndpoint(EXCHANGE_URL))
@@ -133,8 +132,7 @@ def test_a_cross_field_rule_on_the_answer_itself_is_enforced(face: Face) -> None
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_error_envelope_with_an_unknown_member_is_refused(face: Face) -> None:
-    body = json.dumps({"code": "permission_denied", "extra": 1}).encode()
-    peer = SignedPeer.for_agent(lambda _r: httpx.Response(403, content=body))
+    peer = SignedPeer.answering({"code": "permission_denied", "extra": 1}, 403)
 
     # The default client reads the peer's refusal and ignores the member.
     assert discover_fails(face, peer, query=_QUERY, strict=False).kind is CallErrorKind.REFUSED

@@ -17,8 +17,6 @@ package connect_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"testing"
@@ -121,13 +119,7 @@ func servingEnvelope(t *testing.T, v connectErrorVector) *httptest.Server {
 	if err != nil {
 		t.Fatalf("re-encode envelope: %v", err)
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", helpers.ContentTypeJSON)
-		w.WriteHeader(v.HTTPStatus)
-		_, _ = w.Write(body)
-	}))
-	t.Cleanup(srv.Close)
-	return srv
+	return refusalAnswer(t, v.HTTPStatus, helpers.ContentTypeJSON, string(body))
 }
 
 // callServing serves the vector's recorded envelope verbatim and calls it with a real
@@ -197,9 +189,5 @@ func clientFailureServing(t *testing.T, v connectErrorVector, opts ...foraconnec
 
 	_, derr := foraconnect.NewClient(srv.URL, opts...).Discover(
 		context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
-	var callErr *foraconnect.CallError
-	if !errors.As(derr, &callErr) {
-		t.Fatalf("the client did not report a typed failure: %v", derr)
-	}
-	return callErr
+	return callErrorFrom(t, derr)
 }

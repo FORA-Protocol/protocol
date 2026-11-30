@@ -36,7 +36,7 @@ from harness.client import (
 )
 from harness.corpus import GO_CONNECT_TESTDATA, load_json, row_named
 from harness.signed_peer import SignedPeer, envelope_response
-from harness.verbs import sample_push
+from harness.verbs import sample_push, verb_answer
 
 from fora_sdk.client import CallError, CallErrorKind, ClientConfig
 from fora_sdk.errordetail import reason
@@ -291,9 +291,7 @@ def test_discovery_attribution_reads_the_callers_message_not_the_patched_one(
         message["uris"] = ["https://site.test/rewritten"]
         return _rebuilt(request, content=json.dumps(message).encode())
 
-    peer = SignedPeer.answering(
-        {"ver": ProtocolVersion, "exchange": "exchange.test", "offers": [offer]}
-    )
+    peer = SignedPeer.answering({**verb_answer(), "offers": [offer]})
     client = face.client(_hooked(hook, verifier=offer_verifier(public)), peer)
     result = face.run(
         client.discover({"exchange": "exchange.test", "uris": ["https://site.test/asked"]})

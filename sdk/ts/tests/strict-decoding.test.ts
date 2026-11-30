@@ -10,9 +10,16 @@ import { describe, expect, it } from "vitest";
 import { type ClientOptions, createClient } from "../client/index.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { callError, discoverFails, EXCHANGE_URL, REQUESTER, recordingSend, thrownCallError } from "./harness/client.ts";
-
-const RESPONSE = { ver: ProtocolVersion, exchange: "exchange.test" };
+import {
+	callError,
+	discoverFails,
+	EXCHANGE_URL,
+	REQUESTER,
+	recordingSend,
+	TERMS_DIGEST,
+	thrownCallError,
+	VERB_ANSWER,
+} from "./harness/client.ts";
 
 function client(answer: unknown, opts: ClientOptions = {}) {
 	const { send } = recordingSend(answer);
@@ -34,12 +41,12 @@ const QUERY = {
 
 describe("strict decoding", () => {
 	it("accepts a well-formed answer", async () => {
-		const result = await client(RESPONSE, { strict: true }).discover(QUERY);
+		const result = await client(VERB_ANSWER, { strict: true }).discover(QUERY);
 		expect(result.exchange).toBe("exchange.test");
 	});
 
 	it("refuses an unknown field at the top level", async () => {
-		const answer = { ...RESPONSE, surprise: true };
+		const answer = { ...VERB_ANSWER, surprise: true };
 		// The default stays forward-compatible: the field is dropped.
 		await expect(client(answer).discover(QUERY)).resolves.toBeDefined();
 		const f = await callError(client(answer, { strict: true }).discover(QUERY));
@@ -49,7 +56,7 @@ describe("strict decoding", () => {
 
 	it("refuses an unknown field nested in a message", async () => {
 		const answer = {
-			...RESPONSE,
+			...VERB_ANSWER,
 			offers: [{ exchange: "exchange.test", offer_id: "o-1", surprise: 1 }],
 		};
 		const f = await callError(client(answer, { strict: true }).discover(QUERY));
@@ -68,7 +75,7 @@ describe("strict decoding", () => {
 	it("applies the cross-field rules to the answer itself", async () => {
 		// terms_digest set with no billing_ref breaks
 		// get_account_status_response.terms_digest_requires_billing_ref.
-		const answer = { ver: ProtocolVersion, terms_digest: `sha256:${"a".repeat(64)}` };
+		const answer = { ver: ProtocolVersion, terms_digest: TERMS_DIGEST };
 		const opts = { strict: true } as const;
 		const f = await callError(client(answer, opts).getAccountStatus({ exchange: "exchange.test" }));
 		expect(f.kind).toBe("malformed");
@@ -77,7 +84,7 @@ describe("strict decoding", () => {
 
 	it("applies the cross-field rules to a nested message", async () => {
 		const answer = {
-			...RESPONSE,
+			...VERB_ANSWER,
 			offers: [{ exchange: "exchange.test", pricing: { model: "PRICING_MODEL_FREE", rate: "5" } }],
 		};
 		const f = await callError(client(answer, { strict: true }).discover(QUERY));
@@ -87,7 +94,7 @@ describe("strict decoding", () => {
 
 	it("reads a null member of a message as absent, and leaves an ext open", async () => {
 		const answer = {
-			...RESPONSE,
+			...VERB_ANSWER,
 			rate_limit: null,
 			ext: { anything: { goes: null } },
 		};

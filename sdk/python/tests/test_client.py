@@ -36,6 +36,7 @@ from harness.client import (
     signed_offer,
     verified_offer,
 )
+from harness.verbs import verb_answer
 
 from fora_sdk.client import NOT_CANONICAL_WIRE_NAMING
 from fora_sdk.client.errors import CallErrorKind
@@ -51,7 +52,7 @@ from fora_sdk.wire import ProtocolVersion
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_addresses_the_connect_unary_path_and_stamps_the_envelope(face: Face) -> None:
-    rec = Recorder({"ver": ProtocolVersion, "exchange": "exchange.test"})
+    rec = Recorder(verb_answer())
     client = face.client(agent_config(), rec)
 
     face.run(client.discover({"exchange": "exchange.test", "uris": ["https://site.test/a"]}))
@@ -72,7 +73,7 @@ def test_addresses_the_connect_unary_path_and_stamps_the_envelope(face: Face) ->
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_value_the_caller_set_wins_and_the_caller_message_is_untouched(face: Face) -> None:
-    rec = Recorder({"ver": ProtocolVersion, "exchange": "exchange.test"})
+    rec = Recorder(verb_answer())
     mine = {"id": "someone-else", "domain": "other.test", "type": "REQUESTER_TYPE_AGENT"}
     query = {"ver": "9.9", "exchange": "exchange.test", "requester": mine}
     client = face.client(agent_config(), rec)
@@ -90,8 +91,7 @@ def test_every_requested_uri_keeps_its_group_and_its_reason(face: Face) -> None:
     offer, public = signed_offer()
     rec = Recorder(
         {
-            "ver": ProtocolVersion,
-            "exchange": "exchange.test",
+            **verb_answer(),
             "offer_groups": [
                 {"uri": "https://site.test/a", "offers": [offer]},
                 {
@@ -118,8 +118,7 @@ def test_grouped_and_flat_lists_are_alternatives_never_both(face: Face) -> None:
     offer, public = signed_offer()
     rec = Recorder(
         {
-            "ver": ProtocolVersion,
-            "exchange": "exchange.test",
+            **verb_answer(),
             "offer_groups": [{"uri": "https://site.test/a", "offers": [offer]}],
             "offers": [offer],  # the same offer, mirrored
         }
@@ -135,7 +134,7 @@ def test_grouped_and_flat_lists_are_alternatives_never_both(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_flat_answer_is_attributed_only_for_a_single_uri_query(face: Face) -> None:
     offer, public = signed_offer()
-    answer = {"ver": ProtocolVersion, "exchange": "exchange.test", "offers": [offer]}
+    answer = {**verb_answer(), "offers": [offer]}
 
     single = face.run(
         face.client(agent_config(verifier=offer_verifier(public)), Recorder(answer)).discover(
@@ -158,8 +157,7 @@ def test_an_offer_whose_key_does_not_resolve_is_rejected_not_dropped(face: Face)
     offer, _ = signed_offer()
     rec = Recorder(
         {
-            "ver": ProtocolVersion,
-            "exchange": "exchange.test",
+            **verb_answer(),
             "offer_groups": [{"uri": "https://site.test/a", "offers": [offer]}],
         }
     )
@@ -183,8 +181,7 @@ def test_a_wire_offer_carrying_emitted_zero_values_still_verifies(face: Face) ->
     wire = {**offer, "ext_critical": [], "attestations": [], "previews": []}
     rec = Recorder(
         {
-            "ver": ProtocolVersion,
-            "exchange": "exchange.test",
+            **verb_answer(),
             "offer_groups": [{"uri": "https://site.test/a", "offers": [wire]}],
         }
     )
@@ -215,7 +212,7 @@ def test_a_wire_offer_carrying_emitted_zero_values_still_verifies(face: Face) ->
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_sign_window_reaches_the_emitted_signature(face: Face) -> None:
     created, expires = 1_700_000_000, 1_700_000_030
-    rec = Recorder({"ver": ProtocolVersion, "exchange": "exchange.test"})
+    rec = Recorder(verb_answer())
     client = face.client(agent_config(sign_window=lambda: (created, expires)), rec)
 
     face.run(client.discover({"exchange": "exchange.test", "uris": ["https://site.test/a"]}))
@@ -228,7 +225,7 @@ def test_sign_window_reaches_the_emitted_signature(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_sign_window_defaults_when_unset(face: Face) -> None:
     """So the window is a default and not a requirement."""
-    rec = Recorder({"ver": ProtocolVersion, "exchange": "exchange.test"})
+    rec = Recorder(verb_answer())
     client = face.client(agent_config(), rec)
 
     face.run(client.discover({"exchange": "exchange.test", "uris": ["https://site.test/a"]}))
@@ -248,8 +245,7 @@ def test_a_camel_case_body_is_refused_rather_than_parsed_away(face: Face) -> Non
     # model would ignore offerGroups and answer an empty, successful result.
     rec = Recorder(
         {
-            "ver": ProtocolVersion,
-            "exchange": "exchange.test",
+            **verb_answer(),
             "offerGroups": [{"uri": "https://site.test/a", "offers": []}],
         }
     )
@@ -607,7 +603,7 @@ def test_a_whole_call_absence_reason_is_an_answer_not_a_failure(face: Face) -> N
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_request_the_server_could_only_reject_is_refused_before_it_is_sent(face: Face) -> None:
-    rec = Recorder({"ver": ProtocolVersion, "exchange": "exchange.test"})
+    rec = Recorder(verb_answer())
 
     # ResourceQuery.exchange is required: the contract makes every addressed request name
     # its recipient, so a query without one has exactly one possible answer.
@@ -617,7 +613,7 @@ def test_a_request_the_server_could_only_reject_is_refused_before_it_is_sent(fac
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_validation_off_sends_it_anyway(face: Face) -> None:
-    rec = Recorder({"ver": ProtocolVersion, "exchange": "exchange.test"})
+    rec = Recorder(verb_answer())
     client = face.client(agent_config(validation="off"), rec)
 
     face.run(client.discover({}))
@@ -704,9 +700,7 @@ def _rate_limit_of(rate_limit: dict[str, Any]) -> dict[str, Any]:
     plan = _verbs.Plan(
         op="discover", url="u", body=b"", headers={}, timeout=1.0, max_bytes=1 << 20, sent={}
     )
-    body = json.dumps(
-        {"ver": ProtocolVersion, "exchange": "exchange.test", "rate_limit": rate_limit}
-    )
+    body = json.dumps({**verb_answer(), "rate_limit": rate_limit})
     result = _verbs.finish_discover(
         _verbs.ClientConfig(base_url="https://e.test"), plan, Answer(200, body)
     )

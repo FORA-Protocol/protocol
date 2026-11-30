@@ -1366,13 +1366,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_strict_decoding.py",
-      "rule": "var-annotated",
-      "message": "Need type annotation for \"answer\"",
-      "source": "answer = {",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_strict_requests.py",
       "rule": "call-arg",
       "message": "Missing named argument \"requester\" for \"model_construct\" of \"DiscoveryRequest\"",

@@ -30,7 +30,7 @@ from harness.client import (
     signed_offer,
     verified_offer,
 )
-from harness.signed_peer import SignedPeer, envelope_response
+from harness.signed_peer import SignedPeer
 
 from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.core import (
@@ -255,25 +255,22 @@ def test_a_directory_that_is_not_an_origin_is_refused_locally(face: Face, direct
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_brokers_own_refusal_is_a_call_error_with_its_typed_reason(face: Face) -> None:
-    refused = envelope_response(
-        401,
-        {
-            "code": "unauthenticated",
-            "message": "requester mismatch",
-            "details": [
-                {
-                    "type": "fora.v1.ErrorDetail",
-                    "debug": {
-                        "domain": "fora.v1.BrokerService",
-                        "requestAuthFailure": {
-                            "reason": "REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID"
-                        },
+    refused = {
+        "code": "unauthenticated",
+        "message": "requester mismatch",
+        "details": [
+            {
+                "type": "fora.v1.ErrorDetail",
+                "debug": {
+                    "domain": "fora.v1.BrokerService",
+                    "requestAuthFailure": {
+                        "reason": "REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID"
                     },
-                }
-            ],
-        },
-    )
-    peer = SignedPeer.for_agent(lambda _request: refused)
+                },
+            }
+        ],
+    }
+    peer = SignedPeer.answering(refused, 401)
 
     caught = call_fails(
         lambda: face.build("BrokerClient", broker_config(), peer).execute(

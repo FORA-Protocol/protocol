@@ -24,6 +24,7 @@ import {
 	recordingSend,
 	signedOffer,
 	signingClient,
+	VERB_ANSWER,
 } from "./harness/client.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
@@ -32,14 +33,14 @@ import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
  * discovery of exchange.test carrying `members`; each offer's key resolves to `publicKey`
  * when one is given. */
 function discoveryClient(members: Record<string, unknown>, publicKey?: Uint8Array<ArrayBuffer>) {
-	const { send } = recordingSend({ ver: ProtocolVersion, exchange: "exchange.test", ...members });
+	const { send } = recordingSend({ ...VERB_ANSWER, ...members });
 	const keys = publicKey === undefined ? {} : { resolveOfferKey: async () => publicKey };
 	return createClient(EXCHANGE_URL, { requester: REQUESTER, send, ...keys });
 }
 
 describe("discover", () => {
 	it("addresses the Connect unary path and stamps the envelope it owns", async () => {
-		const { send, seen } = recordingSend({ ver: ProtocolVersion, exchange: "exchange.test" });
+		const { send, seen } = recordingSend(VERB_ANSWER);
 		const client = createClient(`${EXCHANGE_URL}/`, {
 			requester: REQUESTER,
 			send,
@@ -59,7 +60,7 @@ describe("discover", () => {
 	});
 
 	it("leaves a value the caller set alone, and does not mutate the caller's message", async () => {
-		const { send, seen } = recordingSend({ ver: ProtocolVersion, exchange: "exchange.test" });
+		const { send, seen } = recordingSend(VERB_ANSWER);
 		const mine = {
 			id: "someone-else",
 			domain: "other.test",
@@ -91,8 +92,7 @@ describe("discover", () => {
 	// the one both ports take from the wire.
 	it("reports the decoded rate limit, and the peer's own spelling of reset_at", async () => {
 		const { send } = recordingSend({
-			ver: ProtocolVersion,
-			exchange: "exchange.test",
+			...VERB_ANSWER,
 			rate_limit: {
 				// proto3 JSON lets an int32 travel as a string, so this needs no hostile peer.
 				limit: "300",
@@ -114,7 +114,7 @@ describe("discover", () => {
 	});
 
 	it("reports no rate limit when the responder sent none", async () => {
-		const { send } = recordingSend({ ver: ProtocolVersion, exchange: "exchange.test" });
+		const { send } = recordingSend(VERB_ANSWER);
 		const client = createClient(EXCHANGE_URL, { requester: REQUESTER, send });
 
 		expect((await client.discover({ exchange: "exchange.test" })).rateLimit).toBeUndefined();
@@ -193,8 +193,7 @@ describe("reading an answer", () => {
 		// What a stock connect-go server serves: no snake_case codec registered. The
 		// generated schema would strip offerGroups and answer an empty, successful result.
 		const err = await discoverFails({
-			ver: ProtocolVersion,
-			exchange: "exchange.test",
+			...VERB_ANSWER,
 			offerGroups: [{ uri: "https://site.test/a", offers: [] }],
 		});
 
@@ -527,7 +526,7 @@ describe("the broker face", () => {
 
 describe("outbound validation", () => {
 	it("refuses a request the server could only reject, before signing or sending it", async () => {
-		const { send, seen } = recordingSend({ ver: ProtocolVersion, exchange: "exchange.test" });
+		const { send, seen } = recordingSend(VERB_ANSWER);
 		const client = createClient(EXCHANGE_URL, { requester: REQUESTER, send });
 
 		// ResourceQuery.exchange is required: the contract makes every addressed request
@@ -537,7 +536,7 @@ describe("outbound validation", () => {
 	});
 
 	it("sends it anyway when the caller turns validation off", async () => {
-		const { send, seen } = recordingSend({ ver: ProtocolVersion, exchange: "exchange.test" });
+		const { send, seen } = recordingSend(VERB_ANSWER);
 		const client = createClient(EXCHANGE_URL, {
 			requester: REQUESTER,
 			validation: "off",

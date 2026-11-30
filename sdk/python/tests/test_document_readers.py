@@ -29,6 +29,7 @@ from harness.origin import (
     rfc3339,
     wba_file_json,
 )
+from harness.verbs import TERMS_DIGEST
 from wire.models import License
 
 from fora_sdk import StrictViolationError, check_strict
@@ -114,7 +115,7 @@ def test_read_manifest_refuses_an_unknown_member(origin: Origin) -> None:
 
 def test_read_manifest_refuses_a_broken_cross_field_rule(origin: Origin) -> None:
     doc = json.loads(manifest_json())
-    doc["terms_digest"] = "sha256:" + "0" * 64  # a digest with no terms_uri
+    doc["terms_digest"] = TERMS_DIGEST  # a digest with no terms_uri
     origin.set_manifest(json.dumps(doc))
     with pytest.raises(StrictViolationError, match="cross-field"):
         read_manifest(origin.host, scheme="http")

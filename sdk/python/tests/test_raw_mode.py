@@ -14,9 +14,8 @@ over exactly those bytes".
 
 from __future__ import annotations
 
-import json
+from typing import TYPE_CHECKING
 
-import httpx
 import pytest
 from harness.client import (
     EXCHANGE_URL,
@@ -38,6 +37,9 @@ from fora_sdk.client import (
 from fora_sdk.httpsig import content_digest
 from fora_sdk.wire import ProtocolVersion
 
+if TYPE_CHECKING:
+    import httpx
+
 
 class _Resolver:
     """Resolves every Exchange to one origin, as an Exchange's own manifest would."""
@@ -54,7 +56,7 @@ _MALFORMED = b'{ "exchange": "exchange.test", "uris": "not-a-list", "surprise": 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_raw_bytes_are_sent_and_signed_unchanged(face: Face) -> None:
-    peer = SignedPeer.answering({"ver": ProtocolVersion, "exchange": "exchange.test"})
+    peer = SignedPeer.for_agent()
     client = face.build("Client", agent_config(), peer)
 
     face.run(client.discover(RawBody(_MALFORMED)))
@@ -69,7 +71,7 @@ def test_raw_bytes_are_sent_and_signed_unchanged(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_json_value_is_serialized_once_and_nothing_is_filled_in(face: Face) -> None:
-    peer = SignedPeer.answering({"ver": ProtocolVersion, "exchange": "exchange.test"})
+    peer = SignedPeer.for_agent()
     # A requester is configured, and still not stamped: raw mode fills in nothing.
     client = face.build("Client", agent_config(), peer)
 
@@ -179,11 +181,7 @@ def test_before_sign_still_runs_on_a_raw_body(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_answer_to_a_raw_call_is_decoded_as_usual(face: Face) -> None:
     # A refusal comes back typed; a malformed success answer is refused as malformed.
-    peer = SignedPeer.for_agent(
-        lambda _r: httpx.Response(
-            400, content=json.dumps({"code": "invalid_argument", "message": "bad"}).encode()
-        )
-    )
+    peer = SignedPeer.answering({"code": "invalid_argument", "message": "bad"}, 400)
     refused = discover_fails(face, peer, query=RawBody(b"{}"))
     assert refused.kind is CallErrorKind.REFUSED
     assert refused.code == "invalid_argument"

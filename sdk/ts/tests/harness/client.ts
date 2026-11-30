@@ -14,6 +14,7 @@ import { expect } from "vitest";
 import { type Content, type ContentFetchOptions, fetchContent } from "../../client/content.ts";
 import { createUnarySend } from "../../client/send.ts";
 import { type UnaryCallOptions, unaryCall } from "../../client/transport.ts";
+import { ProtocolVersion } from "../../src/wire.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
 import { type SsrfFlag, withLoopback } from "./ssrf-env.ts";
 
@@ -74,6 +75,9 @@ export function discoverFails(answer: unknown, status = 200, options: ClientOpti
 	const client = createClient(EXCHANGE_URL, { requester: REQUESTER, send, ...options });
 	return callError(client.discover({ exchange: "exchange.test" }));
 }
+
+/** A discovery answer from exchange.test, which each verb's default (not strict) read accepts. */
+export const VERB_ANSWER = { ver: ProtocolVersion, exchange: "exchange.test" } as const;
 
 /** A terms digest of the form an Exchange publishes. */
 export const TERMS_DIGEST = `sha256:${"ab".repeat(32)}`;

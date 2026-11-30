@@ -16,7 +16,7 @@ import {
 	type UnaryResponse,
 } from "../client/index.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { callError, EXCHANGE_URL, jsonAnswer, REQUESTER } from "./harness/client.ts";
+import { callError, EXCHANGE_URL, jsonAnswer, REQUESTER, VERB_ANSWER } from "./harness/client.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
 const ENDPOINTS = { resolveEndpoint: async (host: string) => `https://${host}` };
@@ -37,7 +37,7 @@ describe("RawBody", () => {
 	it("sends bytes verbatim, signed, and decodes the answer", async () => {
 		// Not canonical JSON and missing everything the client would stamp.
 		const bytes = new TextEncoder().encode('{ "uris" : ["https://site.test/a"] }');
-		const { peer, options } = await fixture(() => jsonAnswer({ ver: ProtocolVersion, exchange: "exchange.test" }));
+		const { peer, options } = await fixture(() => jsonAnswer(VERB_ANSWER));
 		const result = await createClient(EXCHANGE_URL, options).discover(new RawBody(bytes));
 		const received = peer.only();
 		expect(peer.keyidsAsked).toEqual([options.signer?.keyid]);
@@ -129,7 +129,7 @@ describe("RawBody", () => {
 
 describe("typed request inputs", () => {
 	it("accept the generated request type as well as a plain record", async () => {
-		const { peer, options } = await fixture(() => jsonAnswer({ ver: ProtocolVersion, exchange: "exchange.test" }));
+		const { peer, options } = await fixture(() => jsonAnswer(VERB_ANSWER));
 		const client = createClient(EXCHANGE_URL, options);
 		const typed: ResourceQuery = { exchange: "exchange.test", requester: REQUESTER, uris: ["https://site.test/a"] };
 		const loose: Record<string, unknown> = {
