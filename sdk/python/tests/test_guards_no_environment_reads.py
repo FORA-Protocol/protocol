@@ -1,13 +1,10 @@
 """Structural guard: the Python SDK's library code reads no environment variable.
 
-An SDK that reads an environment variable lets whoever controls the process environment
-change what the library does, and the variables this repository inherited (SKIP_SSRF and
-ALLOW_INSECURE) did exactly that to the SSRF guard. AGENTS.md forbids any switch a test
-could use to relax a check; a caller that needs different behavior passes its own client.
-
-The rule is AGENTS.md's, under "SDK code", the same in all three SDKs. The Go and
-TypeScript SDKs hold it with their own parsers (``sdk/go/internal/envguard`` and
-``sdk/ts/tests/no-environment-reads.guard.test.ts``).
+The rule and its reason are AGENTS.md's, under "SDK code": the SDK's library code names no
+environment reader. The Go and TypeScript SDKs hold it with their own parsers
+(``sdk/go/internal/envguard`` and ``sdk/ts/tests/no-environment-reads.guard.test.ts``).
+Every source file under the SDK's root is read except a path the exemption table names with
+its reason, and an exemption that matches no file fails the guard.
 
 In Python the SDK's root is the package directory ``fora_sdk`` (the suite lives outside
 it), the files are read with :mod:`ast`, and the set (``_READERS``) is the members of

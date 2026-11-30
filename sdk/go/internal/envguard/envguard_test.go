@@ -1,16 +1,12 @@
 // Package envguard holds the structural guard that keeps the Go SDK from reading the
 // environment.
 //
-// An SDK that reads an environment variable lets whoever controls the process
-// environment change what the library does, and the variables this repository
-// inherited (SKIP_SSRF and ALLOW_INSECURE) did exactly that to the SSRF guard. AGENTS.md
-// forbids any switch a test could use to relax a check; a caller that needs different
-// behavior passes its own client, resolver, clock or key.
-//
-// The rule is AGENTS.md's, under "SDK code", the same in all three SDKs. The Python and
-// TypeScript SDKs hold it with their own parsers
-// (sdk/python/tests/test_guards_no_environment_reads.py and
-// sdk/ts/tests/no-environment-reads.guard.test.ts).
+// The rule and its reason are AGENTS.md's, under "SDK code": the SDK's library code
+// names no environment reader. The Python and TypeScript SDKs hold it with their own
+// parsers (sdk/python/tests/test_guards_no_environment_reads.py and
+// sdk/ts/tests/no-environment-reads.guard.test.ts). Every Go file the go tool reads is
+// read (sdk/go/internal/guardscan walks them) except a path the exemption table names
+// with its reason, and an exemption that matches no file fails the guard.
 //
 // In Go the SDK's root is sdk/go, the files are read with go/parser, and the set
 // (envReaders) is the functions of os and syscall (and of golang.org/x/sys) that read

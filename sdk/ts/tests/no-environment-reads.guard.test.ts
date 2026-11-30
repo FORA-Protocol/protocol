@@ -1,14 +1,10 @@
 // Structural guard: the TypeScript SDK's library code reads no environment variable.
 //
-// An SDK that reads an environment variable lets whoever controls the process environment
-// change what the library does, and the variables this repository inherited (SKIP_SSRF and
-// ALLOW_INSECURE) did exactly that to the SSRF guard. AGENTS.md forbids any switch a test
-// could use to relax a check; a caller that needs different behavior injects its own
-// transport.
-//
-// The rule is AGENTS.md's, under "SDK code", the same in all three SDKs. The Go and
-// Python SDKs hold it with their own parsers (sdk/go/internal/envguard and
-// sdk/python/tests/test_guards_no_environment_reads.py).
+// The rule and its reason are AGENTS.md's, under "SDK code": the SDK's library code names no
+// environment reader. The Go and Python SDKs hold it with their own parsers
+// (sdk/go/internal/envguard and sdk/python/tests/test_guards_no_environment_reads.py).
+// Every source file under the SDK's root is read except a path the exemption table names
+// with its reason, and an exemption that matches no file fails the guard.
 //
 // In TypeScript the SDK's root is sdk/ts, every file with a TypeScript or JavaScript
 // extension (.ts, .tsx, .mts, .cts, .js, .jsx, .mjs, .cjs) is read with the TypeScript
