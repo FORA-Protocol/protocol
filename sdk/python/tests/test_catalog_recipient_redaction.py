@@ -15,64 +15,50 @@ Mirrors sdk/ts/tests/catalog-recipient-redaction.test.ts.
 import asyncio
 
 import pytest
-from harness.client import call_fails
+from harness.client import EXCHANGE_HOST, EXCHANGE_URL, EXCHANGE_WITH_PATH, Recorder, call_fails
+from harness.verbs import sample_push, verb_answer
 
 from fora_sdk.client import CatalogClient, ClientConfig
 
 CREDENTIAL = "s3cr3t"
-WITH_USERINFO = f"publisher:{CREDENTIAL}@exchange.test"
+WITH_USERINFO = f"publisher:{CREDENTIAL}@{EXCHANGE_HOST}"
 
 
-class _NeverSends:
-    """The request must be refused before anything is sent.
-
-    Modelled on the two members the client actually reaches — ``is_closed``, which it
-    checks first, and ``stream``, which is its only send path. A double that stubs
-    neither fails with an AttributeError on the way in, which looks like a refusal but
-    is not one: it can never distinguish "refused before sending" from "sent".
-    """
-
-    is_closed = False
-
-    def stream(self, *args: object, **kwargs: object) -> None:
-        raise AssertionError("the request must be refused before it is sent")
+def _push(exchange: str, rec: Recorder) -> None:
+    client = CatalogClient(ClientConfig(base_url=EXCHANGE_URL), http=rec.async_())
+    asyncio.run(client.push_resources({**sample_push(), "exchange": exchange}))
 
 
-def _push(exchange: str) -> None:
-    client = CatalogClient(ClientConfig(base_url="https://exchange.test"), http=_NeverSends())
-    asyncio.run(
-        client.push_resources(
-            {
-                "exchange": exchange,
-                "tenant_id": "t",
-                "entries": [{"domain": "publisher.test", "path": "/x"}],
-            }
-        )
-    )
+def _refusal(exchange: str) -> str:
+    """The CallError a push to ``exchange`` ends in, as text; fails the test when the
+    push sends anything."""
+    rec = Recorder(verb_answer())
+    err = call_fails(lambda: _push(exchange, rec))
+    assert rec.seen == [], "the request was sent before it was refused"
+    return str(err)
 
 
 def test_recipient_refusal_redacts_a_credential() -> None:
-    err = call_fails(lambda: _push(WITH_USERINFO))
+    text = _refusal(WITH_USERINFO)
 
-    text = str(err)
     assert CREDENTIAL not in text, f"the refusal repeats the credential: {text}"
     assert "[redacted]" in text, f"the refusal does not name the redaction: {text}"
 
 
 @pytest.mark.parametrize(
     "exchange",
-    ["_x.exchange.test", "exchange.test.", "[::1]:443", "https://exchange.test", "exchange.test/x"],
+    [f"_x.{EXCHANGE_HOST}", f"{EXCHANGE_HOST}.", "[::1]:443", EXCHANGE_URL, EXCHANGE_WITH_PATH],
 )
 def test_a_recipient_the_wire_refuses_is_refused_before_signing(exchange: str) -> None:
-    assert "is not a bare domain" in str(call_fails(lambda: _push(exchange)))
+    assert "is not a bare domain" in _refusal(exchange)
 
 
-@pytest.mark.parametrize("exchange", ["exchange.test", "exchange.test:8443", "edge"])
+@pytest.mark.parametrize("exchange", [EXCHANGE_HOST, f"{EXCHANGE_HOST}:8443", "edge"])
 def test_a_conformant_recipient_is_not_refused(exchange: str) -> None:
     """The other half, or the check above would pass on a predicate that refuses all.
 
-    A port is part of a bare domain and a single-label host is one. The send itself is
-    what the double refuses, so reaching it is the assertion.
+    A port is part of a bare domain and a single-label host is one.
     """
-    with pytest.raises(AssertionError, match="must be refused before it is sent"):
-        _push(exchange)
+    rec = Recorder(verb_answer())
+    _push(exchange, rec)
+    assert len(rec.seen) == 1

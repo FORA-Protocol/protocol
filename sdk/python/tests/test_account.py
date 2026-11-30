@@ -12,7 +12,9 @@ from typing import Any
 
 import pytest
 from harness.client import (
+    EXCHANGE_HOST,
     EXCHANGE_URL,
+    EXCHANGE_WITH_PATH,
     FACE_IDS,
     FACES,
     Face,
@@ -63,7 +65,7 @@ def _refused_by_the_schema(face: Face, schema_source: bytes, payload: dict[str, 
 
     caught = call_fails(
         lambda: face.client(account_config(reqs), rec).register(
-            {"exchange": "exchange.test", "registration_data": payload}
+            {"exchange": EXCHANGE_HOST, "registration_data": payload}
         ),
         face,
     )
@@ -77,15 +79,13 @@ def test_register_addresses_the_rpc_and_stamps_ver(face: Face) -> None:
     rec = Recorder({"ver": ProtocolVersion, "billing_ref": "acct-1", "active": True})
     client = face.client(account_config(), rec)
     resp = face.run(
-        client.register(
-            {"exchange": "exchange.test", "registration_data": {"legal_entity": "Acme"}}
-        )
+        client.register({"exchange": EXCHANGE_HOST, "registration_data": {"legal_entity": "Acme"}})
     )
     assert resp.billing_ref == "acct-1"
     assert rec.seen[0].url.path == "/fora.v1.ExchangeService/Register"
     body = rec.body()
     assert body["ver"] == "1.0"
-    assert body["exchange"] == "exchange.test"
+    assert body["exchange"] == EXCHANGE_HOST
     # No idempotency key is minted: the message carries none.
     assert "idempotency_key" not in body
 
@@ -94,7 +94,7 @@ def test_register_addresses_the_rpc_and_stamps_ver(face: Face) -> None:
 def test_register_echoes_the_freshly_fetched_digest(face: Face) -> None:
     rec = Recorder({"ver": ProtocolVersion, "billing_ref": "acct-1"})
     reqs = FixedRequirements(RegistrationRequirements(terms_digest=TERMS_DIGEST))
-    request: dict[str, Any] = {"exchange": "exchange.test"}
+    request: dict[str, Any] = {"exchange": EXCHANGE_HOST}
     face.run(face.client(account_config(reqs), rec).register(request))
     assert rec.body()["terms_digest"] == TERMS_DIGEST
     assert reqs.calls == 1
@@ -111,7 +111,7 @@ def test_register_a_caller_supplied_digest_suppresses_the_read(face: Face) -> No
     mine = "sha256:" + "cd" * 32
     face.run(
         face.client(account_config(reqs), rec).register(
-            {"exchange": "exchange.test", "terms_digest": mine}
+            {"exchange": EXCHANGE_HOST, "terms_digest": mine}
         )
     )
     assert rec.body()["terms_digest"] == mine
@@ -129,7 +129,7 @@ def test_register_pre_checks_the_published_schema(face: Face) -> None:
     rec = Recorder({"ver": ProtocolVersion, "billing_ref": "acct-1"})
     face.run(
         face.client(account_config(reqs), rec).register(
-            {"exchange": "exchange.test", "registration_data": {"legal_entity": "Acme"}}
+            {"exchange": EXCHANGE_HOST, "registration_data": {"legal_entity": "Acme"}}
         )
     )
     assert len(rec.seen) == 1
@@ -178,7 +178,7 @@ def test_register_an_unusable_schema_does_not_block_the_send(face: Face) -> None
     reqs = FixedRequirements(RegistrationRequirements(schema=schema, verdict=verdict))
     face.run(
         face.client(account_config(reqs), rec).register(
-            {"exchange": "exchange.test", "registration_data": {"anything": "goes"}}
+            {"exchange": EXCHANGE_HOST, "registration_data": {"anything": "goes"}}
         )
     )
     assert len(rec.seen) == 1
@@ -192,7 +192,7 @@ def test_register_refuses_an_out_of_bounds_payload_before_the_read(face: Face) -
     too_many = {f"m{i}": "v" for i in range(65)}
     caught = call_fails(
         lambda: face.client(account_config(reqs), rec).register(
-            {"exchange": "exchange.test", "registration_data": too_many}
+            {"exchange": EXCHANGE_HOST, "registration_data": too_many}
         ),
         face,
     )
@@ -214,7 +214,7 @@ def test_register_classifies_a_refused_requirements_read_as_final(face: Face) ->
         # Reachable only through an INJECTED reader with its own host rule — the verb's
         # own recipient check runs this one first. Retryable would be wrong: a value that
         # is not a host will not become one on a later attempt.
-        (_invalid_host("exchange.test/path", "not a bare domain"), CallErrorKind.NOT_SENT),
+        (_invalid_host(EXCHANGE_WITH_PATH, "not a bare domain"), CallErrorKind.NOT_SENT),
         (RuntimeError("connection reset"), CallErrorKind.UNREACHABLE),
         # A ValueError that is NOT the invalid-host refusal. json.JSONDecodeError
         # subclasses ValueError, so catching the bare type would call a document an
@@ -223,7 +223,7 @@ def test_register_classifies_a_refused_requirements_read_as_final(face: Face) ->
         (ValueError("expecting value: line 1 column 1"), CallErrorKind.UNREACHABLE),
     ):
         client = face.client(account_config(FixedRequirements(raised)), rec)
-        caught = call_fails(partial(client.register, {"exchange": "exchange.test"}), face)
+        caught = call_fails(partial(client.register, {"exchange": EXCHANGE_HOST}), face)
         assert caught.kind is kind, raised
     assert rec.seen == []
 
@@ -232,7 +232,7 @@ def test_register_classifies_a_refused_requirements_read_as_final(face: Face) ->
 def test_get_account_status_reads_an_accountless_answer_as_normal(face: Face) -> None:
     rec = Recorder({"ver": ProtocolVersion, "billing_ref": "", "active": False})
     resp = face.run(
-        face.client(account_config(), rec).get_account_status({"exchange": "exchange.test"})
+        face.client(account_config(), rec).get_account_status({"exchange": EXCHANGE_HOST})
     )
     assert resp.billing_ref == ""
     assert resp.active is False
@@ -244,7 +244,7 @@ def test_get_account_status_reads_an_accountless_answer_as_normal(face: Face) ->
 def test_account_verbs_refuse_an_unaddressed_request(face: Face) -> None:
     rec = Recorder({})
     client = face.client(account_config(), rec)
-    for exchange in ("", "https://exchange.test", "exchange.test/path", "ex_change.test"):
+    for exchange in ("", EXCHANGE_URL, EXCHANGE_WITH_PATH, "ex_change.test"):
         for call in (
             lambda e=exchange: client.register({"exchange": e}),
             lambda e=exchange: client.get_account_status({"exchange": e}),
@@ -259,9 +259,9 @@ def test_account_verbs_refuse_an_unaddressed_request(face: Face) -> None:
 def test_account_verbs_caller_ver_wins(face: Face) -> None:
     rec = Recorder({"ver": ProtocolVersion, "billing_ref": "acct-1"})
     client = face.client(account_config(), rec)
-    face.run(client.register({"exchange": "exchange.test", "ver": "9.9"}))
+    face.run(client.register({"exchange": EXCHANGE_HOST, "ver": "9.9"}))
     assert rec.body(0)["ver"] == "9.9"
-    face.run(client.get_account_status({"exchange": "exchange.test", "ver": "9.9"}))
+    face.run(client.get_account_status({"exchange": EXCHANGE_HOST, "ver": "9.9"}))
     assert rec.body(1)["ver"] == "9.9"
 
 
@@ -325,7 +325,7 @@ def test_peer_message_carries_the_typed_reason_and_nothing_else(face: Face) -> N
         412,
     )
     caught = call_fails(
-        lambda: face.client(account_config(), typed).register({"exchange": "exchange.test"}), face
+        lambda: face.client(account_config(), typed).register({"exchange": EXCHANGE_HOST}), face
     )
     assert caught.peer_message == "terms have moved"
     # The token stays a token: prose never leaks into the field a caller branches on.
@@ -334,7 +334,7 @@ def test_peer_message_carries_the_typed_reason_and_nothing_else(face: Face) -> N
     untyped = Recorder({"code": "unavailable", "message": "draining"}, 503)
     caught = call_fails(
         lambda: face.client(account_config(), untyped).get_account_status(
-            {"exchange": "exchange.test"}
+            {"exchange": EXCHANGE_HOST}
         ),
         face,
     )
@@ -357,8 +357,8 @@ def _manifest(**extra: Any) -> str:
 
 def test_reader_fetches_afresh_on_every_read() -> None:
     reader, rec = _manifest_reader(_manifest(terms_digest=TERMS_DIGEST))
-    assert reader.resolve_registration_requirements("exchange.test").terms_digest == TERMS_DIGEST
-    reader.resolve_registration_requirements("exchange.test")
+    assert reader.resolve_registration_requirements(EXCHANGE_HOST).terms_digest == TERMS_DIGEST
+    reader.resolve_registration_requirements(EXCHANGE_HOST)
     assert len(rec.seen) == 2
 
 
@@ -371,7 +371,7 @@ def test_reader_refuses_a_manifest_that_is_not_an_exchange() -> None:
     ):
         reader, _ = _manifest_reader(body)
         with pytest.raises(ManifestNotExchangeError):
-            reader.resolve_registration_requirements("exchange.test")
+            reader.resolve_registration_requirements(EXCHANGE_HOST)
 
 
 def test_reader_accepts_the_role_as_a_number() -> None:
@@ -379,13 +379,13 @@ def test_reader_accepts_the_role_as_a_number() -> None:
     that way is the same manifest. Go and TypeScript both pin this; Python did not, and
     deleting the numeric arm left the whole suite green."""
     reader, _ = _manifest_reader(_manifest(role=2))
-    assert reader.resolve_registration_requirements("exchange.test") is not None
+    assert reader.resolve_registration_requirements(EXCHANGE_HOST) is not None
 
 
 @pytest.mark.parametrize(
     ("name", "body"),
     [
-        ("absent", '{"role":"ROLE_EXCHANGE","endpoint":"https://exchange.test"}'),
+        ("absent", manifest_json(EXCHANGE_URL, ver=None)),
         ("unrecognised major", '{"ver":"2.0","role":"ROLE_EXCHANGE"}'),
         ("not MAJOR.MINOR", '{"ver":"v1","role":"ROLE_EXCHANGE"}'),
         ("not a string", '{"ver":1,"role":"ROLE_EXCHANGE"}'),
@@ -403,7 +403,7 @@ def test_reader_refuses_a_document_version_it_cannot_classify(name: str, body: s
     bytes were a final refusal in one language and a retry-forever in the other two."""
     reader, _ = _manifest_reader(body)
     with pytest.raises(ManifestUnusableError) as caught:
-        reader.resolve_registration_requirements("exchange.test")
+        reader.resolve_registration_requirements(EXCHANGE_HOST)
     # The seams' vocabularies are disjoint, and this is where that is kept true: a caller
     # classifying against the ENDPOINT contract must not reach a registration verdict
     # through its sentinel.
@@ -413,7 +413,7 @@ def test_reader_refuses_a_document_version_it_cannot_classify(name: str, body: s
 def test_reader_refuses_before_dialling() -> None:
     reader, rec = _manifest_reader(_manifest())
     with pytest.raises(ValueError):
-        reader.resolve_registration_requirements("exchange.test/path")
+        reader.resolve_registration_requirements(EXCHANGE_WITH_PATH)
     assert rec.seen == []
 
     blocked_rec = manifest_answer(_manifest())
@@ -421,7 +421,7 @@ def test_reader_refuses_before_dialling() -> None:
         scheme="http", http=blocked_rec.sync(), allow=lambda _d: False
     )
     with pytest.raises(ExchangeNotPermittedError):
-        blocked.resolve_registration_requirements("exchange.test")
+        blocked.resolve_registration_requirements(EXCHANGE_HOST)
     assert blocked_rec.seen == [], "the allow overlay must run before the fetch"
 
 
@@ -435,7 +435,7 @@ def test_reader_measures_the_schema_over_the_served_bytes() -> None:
         '"account_registration":{"data_schema":' + padded + "}}"
     )
     reader, _ = _manifest_reader(body)
-    got = reader.resolve_registration_requirements("exchange.test")
+    got = reader.resolve_registration_requirements(EXCHANGE_HOST)
     assert got.verdict == "too_large"
     assert got.schema is None
 

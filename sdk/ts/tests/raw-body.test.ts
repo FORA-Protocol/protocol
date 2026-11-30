@@ -16,7 +16,16 @@ import {
 	type UnaryResponse,
 } from "../client/index.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { callError, EXCHANGE_URL, jsonAnswer, REQUESTER, VERB_ANSWER } from "./harness/client.ts";
+import {
+	BROKER_URL,
+	callError,
+	EXCHANGE_HOST,
+	EXCHANGE_URL,
+	HOME_URL,
+	jsonAnswer,
+	REQUESTER,
+	VERB_ANSWER,
+} from "./harness/client.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
 const ENDPOINTS = { resolveEndpoint: async (host: string) => `https://${host}` };
@@ -43,7 +52,7 @@ describe("RawBody", () => {
 		expect(peer.keyidsAsked).toEqual([options.signer?.keyid]);
 		expect(Array.from(received.request.body)).toEqual(Array.from(bytes));
 		expect(received.valid).toBe(true);
-		expect(result.exchange).toBe("exchange.test");
+		expect(result.exchange).toBe(EXCHANGE_HOST);
 	});
 
 	it("sends a string as its UTF-8 bytes and any other value as one JSON serialization", async () => {
@@ -72,8 +81,8 @@ describe("RawBody", () => {
 			requester: REQUESTER,
 		});
 		const client = createClient(EXCHANGE_URL, options);
-		const answer = await client.reportUsage(new RawBody({ exchange: "exchange.test" }));
-		expect(JSON.parse(peer.only().body)).toEqual({ exchange: "exchange.test" });
+		const answer = await client.reportUsage(new RawBody({ exchange: EXCHANGE_HOST }));
+		expect(JSON.parse(peer.only().body)).toEqual({ exchange: EXCHANGE_HOST });
 		expect(answer.report_id).toBe("r-1");
 	});
 
@@ -87,7 +96,7 @@ describe("RawBody", () => {
 				},
 			},
 		});
-		const client = createClient("https://home.test", options);
+		const client = createClient(HOME_URL, options);
 		await client.getAccountStatus(new RawBody('{"exchange":"other.test"}'));
 		expect(dialled).toEqual(["other.test"]);
 		const failure = await callError(client.register(new RawBody("{}")));
@@ -105,7 +114,7 @@ describe("RawBody", () => {
 		const result = await createClient(EXCHANGE_URL, options).execute(new RawBody({ items: [] }));
 		expect(peer.only().body).toBe('{"items":[]}');
 		expect(result.items?.[0]?.transaction_id).toBe("tx-1");
-		const broker = await createBrokerClient("https://broker.test", options).execute(new RawBody("{}"));
+		const broker = await createBrokerClient(BROKER_URL, options).execute(new RawBody("{}"));
 		expect(broker.ver).toBe("1.0");
 	});
 
@@ -131,9 +140,9 @@ describe("typed request inputs", () => {
 	it("accept the generated request type as well as a plain record", async () => {
 		const { peer, options } = await fixture(() => jsonAnswer(VERB_ANSWER));
 		const client = createClient(EXCHANGE_URL, options);
-		const typed: ResourceQuery = { exchange: "exchange.test", requester: REQUESTER, uris: ["https://site.test/a"] };
+		const typed: ResourceQuery = { exchange: EXCHANGE_HOST, requester: REQUESTER, uris: ["https://site.test/a"] };
 		const loose: Record<string, unknown> = {
-			exchange: "exchange.test",
+			exchange: EXCHANGE_HOST,
 			requester: REQUESTER,
 			uris: ["https://site.test/a"],
 		};

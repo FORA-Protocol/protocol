@@ -23,8 +23,16 @@ from fora_sdk.wire import WellKnownManifestVersion
 from .loopback import CountingServer, serve_responder
 from .origin import TestKey, make_key, manifest_json
 
-#: The Exchange a client is configured for.
-EXCHANGE_URL = "https://exchange.test"
+#: The Exchange a client is configured for: its host, and its URL.
+EXCHANGE_HOST = "exchange.test"
+EXCHANGE_URL = f"https://{EXCHANGE_HOST}"
+#: ``EXCHANGE_HOST`` with a path: not a bare host, so an exchange field refuses it.
+EXCHANGE_WITH_PATH = f"{EXCHANGE_HOST}/path"
+#: Two other Exchanges, for a request that a broker splits across Exchanges.
+EXCHANGE_A = "exchange-a.test"
+EXCHANGE_B = "exchange-b.test"
+#: The Exchange's admin endpoint an AdminClient is configured for.
+ADMIN_URL = f"https://admin.{EXCHANGE_HOST}"
 #: The Broker a BrokerClient is configured for.
 BROKER_URL = "https://broker.test"
 
@@ -69,7 +77,7 @@ def agent_signer(
 
 
 def agent_config(**overrides: Any) -> ClientConfig:
-    """A config for exchange.test that sends as ``REQUESTER`` and signs as ``AGENT``;
+    """A config for ``EXCHANGE_URL`` that sends as ``REQUESTER`` and signs as ``AGENT``;
     ``overrides`` replace any of its fields."""
     base: dict[str, Any] = {
         "base_url": EXCHANGE_URL,
@@ -97,7 +105,7 @@ def account_config(reqs: Any = None, **overrides: Any) -> ClientConfig:
 
 
 def signed_offer(
-    exchange: str = "exchange.test",
+    exchange: str = EXCHANGE_HOST,
     offer_id: str = "offer-1",
     *,
     seed: bytes = _OFFER_SEED,
@@ -117,7 +125,7 @@ def signed_offer(
 
 
 def offer_verifier(
-    public: bytes | None = None, exchange: str = "exchange.test", mode: Mode = Mode.STRICT
+    public: bytes | None = None, exchange: str = EXCHANGE_HOST, mode: Mode = Mode.STRICT
 ) -> Verifier:
     """A verifier in ``mode`` at ``OFFER_NOW`` that resolves ``public``, when given, as
     ``exchange``'s offer key."""
@@ -288,7 +296,7 @@ def call_fails(call: Callable[[], object], face: Face | None = None) -> CallErro
 
 
 #: The query discover_fails sends when it is given none.
-_DISCOVER_QUERY = {"exchange": "exchange.test", "uris": ["https://site.test/a"]}
+_DISCOVER_QUERY = {"exchange": EXCHANGE_HOST, "uris": ["https://site.test/a"]}
 
 
 def discover_fails(face: Face, answer: Answerer, query: object = None, **config: Any) -> CallError:

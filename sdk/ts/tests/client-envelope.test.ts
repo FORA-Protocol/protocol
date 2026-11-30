@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { rpcURL } from "../client/transport.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { EXCHANGE_URL, REQUESTER, recordingSend } from "./harness/client.ts";
+import { EXCHANGE_HOST, EXCHANGE_URL, REQUESTER, recordingSend } from "./harness/client.ts";
 
 describe("the RPC path is joined onto the base, not concatenated", () => {
 	const target = { service: "fora.v1.ExchangeService", method: "DiscoverResources" };
@@ -52,7 +52,7 @@ describe("an empty pinned idempotency key is no key", () => {
 			guardedSend: send,
 			endpointResolver: { resolveEndpoint: async (h: string) => `https://${h}` },
 		});
-		await client.reportUsage({ exchange: "exchange.test", transaction_id: "t-1" }, { idempotencyKey: "" });
+		await client.reportUsage({ exchange: EXCHANGE_HOST, transaction_id: "t-1" }, { idempotencyKey: "" });
 		const sent = JSON.parse(new TextDecoder().decode(seen[0]?.body)) as Record<string, unknown>;
 		const key = sent.idempotency_key;
 		expect(typeof key).toBe("string");

@@ -16,7 +16,7 @@ import re
 from pathlib import Path
 
 import pytest
-from harness.client import FACE_IDS, FACES, Face, agent_config, call_fails
+from harness.client import ADMIN_URL, EXCHANGE_URL, FACE_IDS, FACES, Face, agent_config, call_fails
 from harness.signed_peer import SignedPeer
 from harness.verbs import VERB_CASES
 from wire.models import SetTenantFeeRateRequest, TenantFeeRate
@@ -70,7 +70,7 @@ def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, rpc: s
     method, path = _CALLS[rpc]
     case = _CASES[method]
     peer = SignedPeer.answering(case.reply)
-    client = face.build("AdminClient", agent_config(base_url="https://admin.test"), peer)
+    client = face.build("AdminClient", agent_config(base_url=ADMIN_URL), peer)
 
     result = face.run(getattr(client, method)(case.message))
 
@@ -86,7 +86,7 @@ def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, rpc: s
 def test_a_generated_model_is_accepted(face: Face) -> None:
     case = _CASES["set_tenant_fee_rate"]
     peer = SignedPeer.answering(case.reply)
-    client = face.build("AdminClient", agent_config(base_url="https://admin.test"), peer)
+    client = face.build("AdminClient", agent_config(base_url=ADMIN_URL), peer)
     model = SetTenantFeeRateRequest(rate=TenantFeeRate(**case.message["rate"]))
 
     face.run(client.set_tenant_fee_rate(model))
@@ -96,12 +96,12 @@ def test_a_generated_model_is_accepted(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("method", ["request_domain_verification", "confirm_domain_verification"])
-@pytest.mark.parametrize("exchange", [None, "https://exchange.test"])
+@pytest.mark.parametrize("exchange", [None, EXCHANGE_URL])
 def test_a_domain_request_with_no_bare_recipient_is_not_sent(
     face: Face, method: str, exchange: str | None
 ) -> None:
     peer = SignedPeer.answering({})
-    client = face.build("AdminClient", agent_config(base_url="https://admin.test"), peer)
+    client = face.build("AdminClient", agent_config(base_url=ADMIN_URL), peer)
     request = {k: v for k, v in _CASES[method].message.items() if k != "exchange"}
     if exchange is not None:
         request["exchange"] = exchange
@@ -115,7 +115,7 @@ def test_a_domain_request_with_no_bare_recipient_is_not_sent(
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_request_the_service_could_only_refuse_is_not_sent(face: Face) -> None:
     peer = SignedPeer.answering({})
-    client = face.build("AdminClient", agent_config(base_url="https://admin.test"), peer)
+    client = face.build("AdminClient", agent_config(base_url=ADMIN_URL), peer)
 
     caught = call_fails(
         lambda: client.set_reporting_policy({"policy": {"required_fields": ["a", "a"]}}), face
@@ -129,7 +129,7 @@ def test_a_request_the_service_could_only_refuse_is_not_sent(face: Face) -> None
 def test_an_unsigned_admin_call_goes_out_unsigned(face: Face) -> None:
     case = _CASES["set_tenant_fee_rate"]
     rec = case.recorder()
-    config = agent_config(base_url="https://admin.test", signer=None)
+    config = agent_config(base_url=ADMIN_URL, signer=None)
     client = face.build("AdminClient", config, rec)
 
     face.run(client.set_tenant_fee_rate(case.message))

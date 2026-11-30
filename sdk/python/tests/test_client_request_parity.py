@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.client import (
+    EXCHANGE_HOST,
     FACE_IDS,
     FACES,
     ApiSubdomain,
@@ -66,7 +67,7 @@ def _config() -> ClientConfig:
 
 
 def _verified_offer() -> VerifiedOffer:
-    return verified_offer(*signed_offer("exchange.test", "offer-good"))
+    return verified_offer(*signed_offer(EXCHANGE_HOST, "offer-good"))
 
 
 def _caller_members(name: str, message: dict[str, Any]) -> dict[str, Any]:
@@ -85,13 +86,13 @@ _DISPUTE = {
     "report_id": "r-1",
     "reason": "DISPUTE_REASON_DELIVERY_FAILED",
 }
-_CATALOG = {"exchange": "exchange.test", "tenant_id": "tenant-1"}
+_CATALOG = {"exchange": EXCHANGE_HOST, "tenant_id": "tenant-1"}
 
 #: How each verb of the corpus is called, from the face, the config, the recorder and
 #: the vector's name.
 _DRIVERS: dict[str, Callable[[Face, ClientConfig, Recorder, str], Any]] = {
     "discover": lambda face, config, rec, name: face.client(config, rec).discover(
-        _caller_members(name, {"exchange": "exchange.test"})
+        _caller_members(name, {"exchange": EXCHANGE_HOST})
     ),
     "reportUsage": lambda face, config, rec, name: face.client(config, rec).report_usage(
         _caller_members(name, {"exchange": _ISSUER, "transaction_id": "t-1"})

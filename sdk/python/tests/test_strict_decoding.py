@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.client import (
+    EXCHANGE_HOST,
     EXCHANGE_URL,
     FACE_IDS,
     FACES,
@@ -39,7 +40,7 @@ from fora_sdk.wire import ProtocolVersion
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-_QUERY = {"exchange": "exchange.test", "uris": ["https://publisher.example/a"]}
+_QUERY = {"exchange": EXCHANGE_HOST, "uris": ["https://publisher.example/a"]}
 
 
 def _client(face: Face, answer: Any, *, strict: bool, **overrides: Any) -> Any:
@@ -87,7 +88,7 @@ def test_a_null_message_field_is_an_absent_one(face: Face) -> None:
         "ext": {"vendor": None},
     }
     result = face.run(_client(face, answer, strict=True).discover(_QUERY))
-    assert result.exchange == "exchange.test"
+    assert result.exchange == EXCHANGE_HOST
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -107,7 +108,7 @@ def test_a_cross_field_rule_on_a_nested_message_is_enforced(face: Face) -> None:
     # Pricing.per_unit.requires_unit, on an offer two levels down.
     offer = {
         "offer_id": "o-1",
-        "exchange": "exchange.test",
+        "exchange": EXCHANGE_HOST,
         "pricing": {"model": "PRICING_MODEL_PER_UNIT", "rate": "1", "currency": "USD"},
     }
     answer = {**verb_answer(), "offers": [offer]}
@@ -121,7 +122,7 @@ def test_a_cross_field_rule_on_a_nested_message_is_enforced(face: Face) -> None:
 def test_a_cross_field_rule_on_the_answer_itself_is_enforced(face: Face) -> None:
     answer = {"ver": ProtocolVersion, "terms_digest": TERMS_DIGEST}
 
-    request = {"exchange": "exchange.test"}
+    request = {"exchange": EXCHANGE_HOST}
     lenient = _client(face, answer, strict=False, endpoint_resolver=FixedEndpoint(EXCHANGE_URL))
     face.run(lenient.get_account_status(request))
 

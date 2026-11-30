@@ -24,7 +24,7 @@ from wire.models import (
 
 from fora_sdk.wire import ProtocolVersion
 
-from .client import CLIENT_CLASSES, REQUESTER, Face, Recorder
+from .client import CLIENT_CLASSES, EXCHANGE_HOST, REQUESTER, Face, Recorder
 
 if TYPE_CHECKING:
     from fora_sdk.client import ClientConfig
@@ -45,7 +45,7 @@ def sample_push() -> dict[str, Any]:
                 ],
             }
         ],
-        "exchange": "exchange.test",
+        "exchange": EXCHANGE_HOST,
         "tenant_id": "tenant-1",
     }
 
@@ -110,7 +110,7 @@ _POLICY = {
 }
 #: The token an Exchange issues for a domain, and the request that asks it to verify one.
 _ISSUED = "tok-1"
-_DOMAIN = {"domain": "publisher.example", "exchange": "exchange.test"}
+_DOMAIN = {"domain": "publisher.example", "exchange": EXCHANGE_HOST}
 #: One case per client verb that takes a request message.
 VERB_CASES = [
     VerbCase(
@@ -118,7 +118,7 @@ VERB_CASES = [
         "Client",
         ResourceQuery,
         {
-            "exchange": "exchange.test",
+            "exchange": EXCHANGE_HOST,
             "requester": REQUESTER,
             "uris": ["https://site.test/a"],
         },
@@ -128,7 +128,7 @@ VERB_CASES = [
         "Client",
         ResourceQuery,
         {
-            "exchange": "exchange.test",
+            "exchange": EXCHANGE_HOST,
             "requester": REQUESTER,
             "uris": ["https://site.test/a"],
             "ver": "9.9",
@@ -146,7 +146,7 @@ VERB_CASES = [
         UsageReport,
         {
             "billing_id": "bill-1",
-            "exchange": "exchange.test",
+            "exchange": EXCHANGE_HOST,
             "idempotency_key": "idem-1",
             "transaction_id": "t-1",
         },
@@ -157,7 +157,7 @@ VERB_CASES = [
         DisputeRequest,
         {
             "description": "never arrived",
-            "exchange": "exchange.test",
+            "exchange": EXCHANGE_HOST,
             "idempotency_key": "idem-2",
             "reason": "DISPUTE_REASON_DELIVERY_FAILED",
             "report_id": "r-1",
@@ -169,23 +169,21 @@ VERB_CASES = [
         "Client",
         RegisterRequest,
         {
-            "exchange": "exchange.test",
+            "exchange": EXCHANGE_HOST,
             "registration_data": {"legal_entity": "Acme"},
             "terms_digest": TERMS_DIGEST,
         },
     ),
-    VerbCase(
-        "get_account_status", "Client", GetAccountStatusRequest, {"exchange": "exchange.test"}
-    ),
+    VerbCase("get_account_status", "Client", GetAccountStatusRequest, {"exchange": EXCHANGE_HOST}),
     VerbCase("push_resources", "CatalogClient", PushResourcesRequest, sample_push()),
     VerbCase(
         "remove_resources",
         "CatalogClient",
         RemoveResourcesRequest,
-        {"exchange": "exchange.test", "paths": ["/x"]},
+        {"exchange": EXCHANGE_HOST, "paths": ["/x"]},
     ),
     VerbCase(
-        "refresh_catalog", "CatalogClient", RefreshCatalogRequest, {"exchange": "exchange.test"}
+        "refresh_catalog", "CatalogClient", RefreshCatalogRequest, {"exchange": EXCHANGE_HOST}
     ),
     VerbCase(
         "set_tenant_fee_rate",
@@ -225,6 +223,6 @@ VERB_CASE_IDS = [f"{c.verb}-{i}" for i, c in enumerate(VERB_CASES)]
 
 
 def verb_answer() -> dict[str, Any]:
-    """A discovery answer from exchange.test, which each verb's default (not strict) read
+    """A discovery answer from ``EXCHANGE_HOST``, which each verb's default (not strict) read
     accepts."""
-    return {"ver": ProtocolVersion, "exchange": "exchange.test"}
+    return {"ver": ProtocolVersion, "exchange": EXCHANGE_HOST}

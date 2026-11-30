@@ -18,6 +18,22 @@ import { ProtocolVersion } from "../../src/wire.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
 import { type SsrfFlag, withLoopback } from "./ssrf-env.ts";
 
+/** The Exchange a client is configured for: its host, and its URL. */
+export const EXCHANGE_HOST = "exchange.test";
+export const EXCHANGE_URL = `https://${EXCHANGE_HOST}`;
+/** EXCHANGE_HOST with a path: not a bare host, so an exchange field refuses it. */
+export const EXCHANGE_WITH_PATH = `${EXCHANGE_HOST}/path`;
+/** The Exchange a client is configured for when its verb routes by the request's own
+ * exchange, so that the request does not go to it. */
+export const HOME_URL = "https://home.test";
+/** The Exchange's admin endpoint an AdminClient is configured for. */
+export const ADMIN_URL = `https://admin.${EXCHANGE_HOST}`;
+/** The Broker a broker client is configured for. */
+export const BROKER_URL = "https://broker.test";
+/** Two other Exchanges, for a request that a broker splits across Exchanges. */
+export const EXCHANGE_A = "exchange-a.test";
+export const EXCHANGE_B = "exchange-b.test";
+
 /** A class a caught failure is checked against. */
 type ErrorClass<E> = abstract new (...args: never[]) => E;
 
@@ -67,17 +83,17 @@ export function thrownCallError(run: () => unknown, label?: string): ForaCallErr
 	return thrown(run, ForaCallError, label);
 }
 
-/** The ForaCallError a discover of exchange.test ends in, on a client of EXCHANGE_URL that
+/** The ForaCallError a discover of EXCHANGE_HOST ends in, on a client of EXCHANGE_URL that
  * sends as REQUESTER and whose every call is answered with `answer` as JSON with `status`;
  * `options` add to or replace the client's. */
 export function discoverFails(answer: unknown, status = 200, options: ClientOptions = {}): Promise<ForaCallError> {
 	const { send } = recordingSend(answer, status);
 	const client = createClient(EXCHANGE_URL, { requester: REQUESTER, send, ...options });
-	return callError(client.discover({ exchange: "exchange.test" }));
+	return callError(client.discover({ exchange: EXCHANGE_HOST }));
 }
 
-/** A discovery answer from exchange.test, which each verb's default (not strict) read accepts. */
-export const VERB_ANSWER = { ver: ProtocolVersion, exchange: "exchange.test" } as const;
+/** A discovery answer from EXCHANGE_HOST, which each verb's default (not strict) read accepts. */
+export const VERB_ANSWER = { ver: ProtocolVersion, exchange: EXCHANGE_HOST } as const;
 
 /** A terms digest of the form an Exchange publishes. */
 export const TERMS_DIGEST = `sha256:${"ab".repeat(32)}`;
@@ -85,7 +101,7 @@ export const TERMS_DIGEST = `sha256:${"ab".repeat(32)}`;
 /** A PushResources message listing one free resource. */
 export function samplePush(): Record<string, unknown> {
 	return {
-		exchange: "exchange.test",
+		exchange: EXCHANGE_HOST,
 		tenant_id: "tenant-1",
 		entries: [
 			{
@@ -147,9 +163,6 @@ export function bodyOf(req: UnaryRequest): Record<string, unknown> {
 	return JSON.parse(new TextDecoder().decode(req.body)) as Record<string, unknown>;
 }
 
-/** The Exchange a client is configured for. */
-export const EXCHANGE_URL = "https://exchange.test";
-
 /** The agent the tests sign as: the keyid it names and the directory that publishes its key. */
 export const AGENT: Readonly<{ keyid: string; directory: string }> = {
 	keyid: "agent.v1",
@@ -206,7 +219,7 @@ export async function signingClient(
 /** An offer `id` of `exchange`, signed by a fresh key, and the raw public key that verifies it. */
 export async function signedOffer(
 	id = "offer-1",
-	exchange = "exchange.test",
+	exchange = EXCHANGE_HOST,
 ): Promise<{ offer: Record<string, unknown>; publicKey: Uint8Array<ArrayBuffer> }> {
 	const { keyPair, pub } = await ed25519Identity();
 	const unsigned: Record<string, unknown> = { offer_id: id, exchange, expires_at: "2099-01-01T00:00:00Z" };
@@ -222,7 +235,7 @@ export function strictVerifier(publicKey: Uint8Array<ArrayBuffer>) {
 /** signedOffer's offer, and the same offer as strictVerifier verifies it. */
 export async function offerAt(
 	id = "offer-1",
-	exchange = "exchange.test",
+	exchange = EXCHANGE_HOST,
 ): Promise<{ offer: Record<string, unknown>; verified: VerifiedOffer }> {
 	const { offer, publicKey } = await signedOffer(id, exchange);
 	const sorted = await strictVerifier(publicKey).sort([offer]);
@@ -231,7 +244,7 @@ export async function offerAt(
 	return { offer, verified };
 }
 
-/** An offer of exchange.test, signed by a fresh key and verified by strictVerifier. */
+/** An offer of EXCHANGE_HOST, signed by a fresh key and verified by strictVerifier. */
 export async function verifiedOffer(): Promise<VerifiedOffer> {
-	return (await offerAt("offer-good", "exchange.test")).verified;
+	return (await offerAt("offer-good", EXCHANGE_HOST)).verified;
 }

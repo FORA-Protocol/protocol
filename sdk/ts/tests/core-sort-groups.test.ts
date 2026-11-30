@@ -12,6 +12,7 @@
 // means.
 import { describe, expect, it } from "vitest";
 import { createVerifier, type DiscoveryResult, type Mode, rejectedOffers, verifiedOffers } from "../core/verifier.ts";
+import { EXCHANGE_HOST } from "./harness/client.ts";
 
 const NOW = 1_700_000_000_000;
 
@@ -55,7 +56,7 @@ describe("sdk/ts Verifier.sortGroups keeps the per-URI answer", () => {
 	it("group offers run through the same fail-closed Verifier", async () => {
 		const groups = await verifier("strict").sortGroups([
 			group("https://site.test/a", {
-				offers: [{ exchange: "exchange.test", signature: "00" }],
+				offers: [{ exchange: EXCHANGE_HOST, signature: "00" }],
 			}),
 		]);
 		expect(groups[0]?.result.verified).toEqual([]);
@@ -87,7 +88,7 @@ describe("sdk/ts Verifier.sortGroups keeps the per-URI answer", () => {
 				}),
 				group("https://site.test/c", { offers: [{ offer_id: "two" }] }),
 			]),
-			exchange: "exchange.test",
+			exchange: EXCHANGE_HOST,
 		};
 
 		expect(verifiedOffers(result).map((v) => (v.offer as { offer_id: string }).offer_id)).toEqual(["one", "two"]);

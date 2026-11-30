@@ -10,7 +10,18 @@ import { createBrokerClient, createClient, type UnaryRequest } from "../client/i
 import { createVerifier, OFFER_SIGNATURE_ALGORITHM, type VerifiedOffer } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { bodyOf, callError, EXCHANGE_URL, offerAt, REQUESTER, signingClient } from "./harness/client.ts";
+import {
+	BROKER_URL,
+	bodyOf,
+	callError,
+	EXCHANGE_A,
+	EXCHANGE_B,
+	EXCHANGE_HOST,
+	EXCHANGE_URL,
+	offerAt,
+	REQUESTER,
+	signingClient,
+} from "./harness/client.ts";
 
 const COMBINED = {
 	ver: ProtocolVersion,
@@ -19,7 +30,7 @@ const COMBINED = {
 		{
 			offer_id: "offer-b1",
 			refusal: {
-				party: "exchange-b.test",
+				party: EXCHANGE_B,
 				code: "permission_denied",
 				detail: {
 					domain: "fora.v1.ExchangeService",
@@ -31,8 +42,8 @@ const COMBINED = {
 		{ offer_id: "offer-a2", transaction_id: "tx-a2", cost: { amount: "1.25", currency: "EUR" } },
 	],
 	exchanges: [
-		{ exchange: "exchange-a.test", offer_ids: ["offer-a1", "offer-a2"], agent_identity_hash: "thumb" },
-		{ exchange: "exchange-b.test", offer_ids: ["offer-b1"] },
+		{ exchange: EXCHANGE_A, offer_ids: ["offer-a1", "offer-a2"], agent_identity_hash: "thumb" },
+		{ exchange: EXCHANGE_B, offer_ids: ["offer-b1"] },
 	],
 	totals: [
 		{ amount: "1.25", currency: "USD" },
@@ -42,17 +53,17 @@ const COMBINED = {
 
 describe("BrokerClient.execute", () => {
 	it("relays a mixed batch as one signed request and decodes the combined answer", async () => {
-		const a1 = await offerAt("offer-a1", "exchange-a.test");
-		const b1 = await offerAt("offer-b1", "exchange-b.test");
-		const a2 = await offerAt("offer-a2", "exchange-a.test");
+		const a1 = await offerAt("offer-a1", EXCHANGE_A);
+		const b1 = await offerAt("offer-b1", EXCHANGE_B);
+		const a2 = await offerAt("offer-a2", EXCHANGE_A);
 		const { agent, options, seen } = await signingClient(COMBINED);
-		const broker = createBrokerClient("https://broker.test", options);
+		const broker = createBrokerClient(BROKER_URL, options);
 
 		const resp = await broker.execute([a1.verified, b1.verified, a2.verified], {
 			idempotencyKey: "relay-key",
 		});
 
-		expect(seen[0]?.url).toBe("https://broker.test/fora.v1.BrokerService/ExecuteTransaction");
+		expect(seen[0]?.url).toBe(`${BROKER_URL}/fora.v1.BrokerService/ExecuteTransaction`);
 		const body = bodyOf(seen[0] as UnaryRequest);
 		expect(body.ver).toBe("1.0");
 		expect(body.idempotency_key).toBe("relay-key");
@@ -97,7 +108,7 @@ describe("BrokerClient.execute", () => {
 
 		// The refused group rides in the body, the other Exchange's results unchanged. The
 		// refusing party is the Exchange the refused item's offer names.
-		expect(resp.items?.[1]?.refusal?.party).toBe("exchange-b.test");
+		expect(resp.items?.[1]?.refusal?.party).toBe(EXCHANGE_B);
 		expect(resp.items?.[1]?.refusal?.code).toBe("permission_denied");
 		expect(resp.items?.[1]?.refusal?.detail?.transaction_denial?.reason).toBe("DENIAL_REASON_ACCOUNT_NOT_REGISTERED");
 		expect(resp.items?.[0]?.transaction_id).toBe("tx-a1");
@@ -108,9 +119,9 @@ describe("BrokerClient.execute", () => {
 	});
 
 	it("sends a single offer as the degenerate one-item purchase", async () => {
-		const one = await offerAt("offer-one", "exchange-a.test");
+		const one = await offerAt("offer-one", EXCHANGE_A);
 		const { options, seen } = await signingClient({ ver: ProtocolVersion });
-		const broker = createBrokerClient("https://broker.test", options);
+		const broker = createBrokerClient(BROKER_URL, options);
 
 		await broker.execute([one.verified]);
 
@@ -121,7 +132,7 @@ describe("BrokerClient.execute", () => {
 	});
 
 	it("refuses locally, before anything is sent", async () => {
-		const good = [(await offerAt("offer-a", "exchange-a.test")).verified];
+		const good = [(await offerAt("offer-a", EXCHANGE_A)).verified];
 		const unaddressed = (
 			await createVerifier("off", { resolve: async () => undefined, now: () => 0 }).sort([
 				{ offer_id: "x", signature: "ab", signature_algorithm: OFFER_SIGNATURE_ALGORITHM },
@@ -158,16 +169,16 @@ describe("BrokerClient.execute", () => {
 			["offer names no exchange", { requester: REQUESTER, signer, signatureAgent, send }, unaddressed, "malformed"],
 		];
 		for (const [name, options, offers, kind] of cases) {
-			const err = await callError(createBrokerClient("https://broker.test", options).execute(offers));
+			const err = await callError(createBrokerClient(BROKER_URL, options).execute(offers));
 			expect(err.kind, name).toBe(kind);
 		}
 		expect(seen).toEqual([]);
 	});
 
 	it("treats an explicit :443 and a different case as the same signing directory", async () => {
-		const one = await offerAt("offer-one", "exchange-a.test");
+		const one = await offerAt("offer-one", EXCHANGE_A);
 		const { options, seen } = await signingClient({ ver: ProtocolVersion });
-		const broker = createBrokerClient("https://broker.test", {
+		const broker = createBrokerClient(BROKER_URL, {
 			...options,
 			requester: { ...REQUESTER, domain: `${REQUESTER.domain.toUpperCase()}:443` },
 		});
@@ -176,16 +187,16 @@ describe("BrokerClient.execute", () => {
 	});
 
 	it("refuses an answer that names the refusing party under the pre-rename exchange field", async () => {
-		const a1 = await offerAt("offer-a1", "exchange-a.test");
-		const b1 = await offerAt("offer-b1", "exchange-b.test");
-		const a2 = await offerAt("offer-a2", "exchange-a.test");
+		const a1 = await offerAt("offer-a1", EXCHANGE_A);
+		const b1 = await offerAt("offer-b1", EXCHANGE_B);
+		const a2 = await offerAt("offer-a2", EXCHANGE_A);
 		const items = COMBINED.items.map((it) =>
 			"refusal" in it && it.refusal !== undefined
 				? { ...it, refusal: { exchange: it.refusal.party, code: it.refusal.code, detail: it.refusal.detail } }
 				: it,
 		);
 		const { options } = await signingClient({ ...COMBINED, items });
-		const broker = createBrokerClient("https://broker.test", options);
+		const broker = createBrokerClient(BROKER_URL, options);
 
 		const err = await callError(
 			broker.execute([a1.verified, b1.verified, a2.verified], { idempotencyKey: "relay-key" }),
@@ -195,7 +206,7 @@ describe("BrokerClient.execute", () => {
 	});
 
 	it("surfaces the Broker's own refusal as a typed failure", async () => {
-		const one = await offerAt("offer-one", "exchange-a.test");
+		const one = await offerAt("offer-one", EXCHANGE_A);
 		const { options } = await signingClient(
 			{
 				code: "unauthenticated",
@@ -214,7 +225,7 @@ describe("BrokerClient.execute", () => {
 			},
 			401,
 		);
-		const broker = createBrokerClient("https://broker.test", options);
+		const broker = createBrokerClient(BROKER_URL, options);
 
 		const err = await callError(broker.execute([one.verified]));
 
@@ -225,8 +236,8 @@ describe("BrokerClient.execute", () => {
 
 describe("Client.execute with several offers", () => {
 	it("buys several offers from one Exchange in one request", async () => {
-		const first = await offerAt("offer-1", "exchange.test");
-		const second = await offerAt("offer-2", "exchange.test");
+		const first = await offerAt("offer-1", EXCHANGE_HOST);
+		const second = await offerAt("offer-2", EXCHANGE_HOST);
 		const { agent, options, seen } = await signingClient({ ver: ProtocolVersion });
 		const client = createClient(EXCHANGE_URL, options);
 
@@ -241,7 +252,7 @@ describe("Client.execute with several offers", () => {
 				{
 					items: [first.offer, second.offer].map((o) => ({
 						offerSig: o.signature as string,
-						exchange: "exchange.test",
+						exchange: EXCHANGE_HOST,
 					})),
 					requesterId: REQUESTER.id,
 					requesterDomain: REQUESTER.domain,
@@ -254,8 +265,8 @@ describe("Client.execute with several offers", () => {
 	});
 
 	it("refuses offers from more than one Exchange before sending", async () => {
-		const first = await offerAt("offer-1", "exchange.test");
-		const other = await offerAt("offer-2", "exchange-b.test");
+		const first = await offerAt("offer-1", EXCHANGE_HOST);
+		const other = await offerAt("offer-2", EXCHANGE_B);
 		const { options, seen } = await signingClient({ ver: ProtocolVersion });
 		const client = createClient(EXCHANGE_URL, options);
 

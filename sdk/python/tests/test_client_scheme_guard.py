@@ -24,7 +24,16 @@ from __future__ import annotations
 import contextlib
 
 import pytest
-from harness.client import FACE_IDS, FACES, Face, FixedEndpoint, Recorder, agent_config, call_fails
+from harness.client import (
+    EXCHANGE_HOST,
+    FACE_IDS,
+    FACES,
+    Face,
+    FixedEndpoint,
+    Recorder,
+    agent_config,
+    call_fails,
+)
 from harness.verbs import verb_answer
 
 from fora_sdk import sync as blocking
@@ -101,9 +110,10 @@ def test_but_the_home_exchange_keeps_its_latitude(face: Face) -> None:
     # both faces for the same reason the two above do: dropping the guarded-leg condition in
     # the async client alone would otherwise refuse an address the operator chose and
     # nothing would say so.
+    plain = f"http://{EXCHANGE_HOST}"
     recorder = Recorder(verb_answer())
-    client = face.client(agent_config(base_url="http://exchange.test"), recorder)
+    client = face.client(agent_config(base_url=plain), recorder)
     with contextlib.suppress(CallError):
-        face.run(client.discover({"exchange": "exchange.test"}))
+        face.run(client.discover({"exchange": EXCHANGE_HOST}))
     assert recorder.seen, "the home leg was refused before it dialed"
-    assert recorder.urls[-1].startswith("http://exchange.test")
+    assert recorder.urls[-1].startswith(plain)

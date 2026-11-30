@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.client import (
+    EXCHANGE_HOST,
     EXCHANGE_URL,
     FACE_IDS,
     FACES,
@@ -110,7 +111,7 @@ def _refused(face: Face, case: VerbCase, message: Any, config: ClientConfig) -> 
 def _another(model: type[BaseModel]) -> BaseModel:
     """A valid model of some other request message than ``model``."""
     other = RefreshCatalogRequest if model is GetAccountStatusRequest else GetAccountStatusRequest
-    return other(exchange="exchange.test")
+    return other(exchange=EXCHANGE_HOST)
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -257,7 +258,7 @@ def test_a_cross_field_rule_the_model_does_not_check_is_refused(face: Face) -> N
                     "terms": [{"semantics": "TERM_SEMANTICS_ENUMERATED"}],
                 }
             ],
-            "exchange": "exchange.test",
+            "exchange": EXCHANGE_HOST,
             "tenant_id": "tenant-1",
         }
     )
@@ -304,7 +305,7 @@ def test_a_keyword_the_model_does_not_declare_is_dropped_before_the_switch_sees_
     case = VerbCase("dispute", "Client", DisputeRequest, {})
     misspelled: dict[str, Any] = {
         "descripton": "never arrived",
-        "exchange": "exchange.test",
+        "exchange": EXCHANGE_HOST,
         "idempotency_key": "idem-2",
         "reason": "DISPUTE_REASON_DELIVERY_FAILED",
         "report_id": "r-1",

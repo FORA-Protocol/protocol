@@ -1121,13 +1121,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_catalog_recipient_redaction.py",
-      "rule": "arg-type",
-      "message": "Argument \"http\" to \"CatalogClient\" has incompatible type \"_NeverSends\"; expected \"AsyncClient | None\"",
-      "source": "client = CatalogClient(ClientConfig(base_url=\"https://exchange.test\"), http=_NeverSends())",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_client.py",
       "rule": "union-attr",
       "message": "Item \"None\" of \"RetrievalAuthFailure | None\" has no attribute \"reason\"",

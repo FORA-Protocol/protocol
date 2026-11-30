@@ -17,7 +17,7 @@ import { acceptSignature } from "../core/wba.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
-import { callError, deliveryAt, discoverAt, thrownCallError } from "./harness/client.ts";
+import { callError, deliveryAt, discoverAt, EXCHANGE_HOST, thrownCallError } from "./harness/client.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
@@ -211,13 +211,13 @@ describe("the delivery fetch, over a socket", () => {
 		const { url, stop } = await listenAnswering(403, JSON.stringify({ error: "forbidden" }), {
 			"content-type": "application/json",
 			[ContentRulesHeader]: rules,
-			[ExchangeHeader]: "exchange.test",
+			[ExchangeHeader]: EXCHANGE_HOST,
 		});
 		const err = await callError(deliveryAt(`${url}/doc`));
 		await stop();
 		const hint = parseDiscoveryHint(err.status ?? 0, err.headers);
 		expect([hint.contentRules, hint.contentRulesState]).toEqual([rules, "valid"]);
-		expect([hint.exchange, hint.exchangeState]).toEqual(["exchange.test", "valid"]);
+		expect([hint.exchange, hint.exchangeState]).toEqual([EXCHANGE_HOST, "valid"]);
 	});
 
 	it("a redirect carries no fields", async () => {

@@ -24,7 +24,14 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from harness.client import Recorder, agent_config, agent_signer, broker_config, call_fails
+from harness.client import (
+    EXCHANGE_HOST,
+    Recorder,
+    agent_config,
+    agent_signer,
+    broker_config,
+    call_fails,
+)
 from harness.loopback import serve
 
 from fora_sdk import sync as blocking
@@ -90,7 +97,7 @@ def test_the_async_rpc_leg_refuses_an_oversized_answer(oversized_server: str) ->
     async def run() -> object:
         client = Client(agent_config(base_url=oversized_server))
         async with client:
-            return await client.discover({"exchange": "exchange.test"})
+            return await client.discover({"exchange": EXCHANGE_HOST})
 
     assert call_fails(lambda: asyncio.run(run())).kind is CallErrorKind.TOO_LARGE
 
@@ -98,7 +105,7 @@ def test_the_async_rpc_leg_refuses_an_oversized_answer(oversized_server: str) ->
 def test_the_blocking_rpc_leg_refuses_an_oversized_answer(oversized_server: str) -> None:
     client = blocking.Client(agent_config(base_url=oversized_server))
     with client:
-        caught = call_fails(lambda: client.discover({"exchange": "exchange.test"}))
+        caught = call_fails(lambda: client.discover({"exchange": EXCHANGE_HOST}))
     assert caught.kind is CallErrorKind.TOO_LARGE
 
 
@@ -114,7 +121,7 @@ def test_the_client_negotiates_identity(oversized_server: str) -> None:
     # invited to send 200 KB that becomes 200 MB inside the client.
     client = blocking.Client(agent_config(base_url=oversized_server))
     with client:
-        call_fails(lambda: client.discover({"exchange": "exchange.test"}))
+        call_fails(lambda: client.discover({"exchange": EXCHANGE_HOST}))
     assert _Handler.seen_accept_encoding == "identity"
 
 
@@ -127,7 +134,7 @@ def test_a_coding_the_client_did_not_negotiate_is_refused(gzipping_server: str) 
     """
     client = blocking.Client(agent_config(base_url=gzipping_server))
     with client:
-        caught = call_fails(lambda: client.discover({"exchange": "exchange.test"}))
+        caught = call_fails(lambda: client.discover({"exchange": EXCHANGE_HOST}))
     assert caught.kind is CallErrorKind.MALFORMED
     assert "content-encoding" in str(caught)
 
@@ -136,7 +143,7 @@ def test_the_async_face_refuses_it_too(gzipping_server: str) -> None:
     async def run() -> object:
         client = Client(agent_config(base_url=gzipping_server))
         async with client:
-            return await client.discover({"exchange": "exchange.test"})
+            return await client.discover({"exchange": EXCHANGE_HOST})
 
     assert call_fails(lambda: asyncio.run(run())).kind is CallErrorKind.MALFORMED
 

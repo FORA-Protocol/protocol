@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 import pytest
 from harness.client import (
+    EXCHANGE_HOST,
     EXCHANGE_URL,
     FACE_IDS,
     FACES,
@@ -195,7 +196,7 @@ def test_a_transport_header_set_by_the_hook_never_reaches_the_peer(
     got = peer.only()
     assert got.verdict.valid, got.verdict.reason
     assert got.request.url == httpx.URL(_PUSH_URL)
-    assert got.header("host") == "exchange.test"
+    assert got.header("host") == EXCHANGE_HOST
     assert got.request.content == _baseline_body(face)
     assert got.header("content-length") == str(len(got.request.content))
 
@@ -294,7 +295,7 @@ def test_discovery_attribution_reads_the_callers_message_not_the_patched_one(
     peer = SignedPeer.answering({**verb_answer(), "offers": [offer]})
     client = face.client(_hooked(hook, verifier=offer_verifier(public)), peer)
     result = face.run(
-        client.discover({"exchange": "exchange.test", "uris": ["https://site.test/asked"]})
+        client.discover({"exchange": EXCHANGE_HOST, "uris": ["https://site.test/asked"]})
     )
 
     got = peer.only()
@@ -339,7 +340,7 @@ def test_a_hook_that_sets_a_signer_header_is_refused(face: Face, name: str) -> N
     [
         f"{EXCHANGE_URL}/fora.v1.CatalogService/RemoveResources",
         "https://elsewhere.test/fora.v1.CatalogService/PushResources",
-        "http://exchange.test/fora.v1.CatalogService/PushResources",
+        f"http://{EXCHANGE_HOST}/fora.v1.CatalogService/PushResources",
         f"{EXCHANGE_URL}:8443/fora.v1.CatalogService/PushResources",
         _PUSH_URL + "?extra=1",
     ],

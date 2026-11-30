@@ -16,7 +16,15 @@ import { createBrokerClient, createClient } from "../client/index.ts";
 import { AGENT_KEY_HEADER } from "../src/pop.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { EXCHANGE_URL, offerAt, signingClient } from "./harness/client.ts";
+import {
+	BROKER_URL,
+	EXCHANGE_A,
+	EXCHANGE_B,
+	EXCHANGE_HOST,
+	EXCHANGE_URL,
+	offerAt,
+	signingClient,
+} from "./harness/client.ts";
 import { ed25519Identity } from "./harness/keys.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
@@ -51,8 +59,8 @@ describe("a purchase returns every delivery URL as issued", () => {
 		const { options, seen } = await signingClient(answer);
 		const client = createClient(EXCHANGE_URL, options);
 		const offers = [
-			(await offerAt("offer-0", "exchange.test")).verified,
-			(await offerAt("offer-1", "exchange.test")).verified,
+			(await offerAt("offer-0", EXCHANGE_HOST)).verified,
+			(await offerAt("offer-1", EXCHANGE_HOST)).verified,
 		];
 
 		const result = await client.execute(offers);
@@ -68,16 +76,13 @@ describe("a purchase returns every delivery URL as issued", () => {
 			ver: ProtocolVersion,
 			items: items(urls),
 			exchanges: [
-				{ exchange: "exchange-a.test", offer_ids: ["offer-0"] },
-				{ exchange: "exchange-b.test", offer_ids: ["offer-1"] },
+				{ exchange: EXCHANGE_A, offer_ids: ["offer-0"] },
+				{ exchange: EXCHANGE_B, offer_ids: ["offer-1"] },
 			],
 		};
 		const { options, seen } = await signingClient(answer);
-		const client = createBrokerClient("https://broker.test", options);
-		const offers = [
-			(await offerAt("offer-0", "exchange-a.test")).verified,
-			(await offerAt("offer-1", "exchange-b.test")).verified,
-		];
+		const client = createBrokerClient(BROKER_URL, options);
+		const offers = [(await offerAt("offer-0", EXCHANGE_A)).verified, (await offerAt("offer-1", EXCHANGE_B)).verified];
 
 		const result = await client.execute(offers);
 

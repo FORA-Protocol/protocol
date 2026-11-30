@@ -19,7 +19,16 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/client-request-vectors.json";
 import { createBrokerClient, createCatalogClient, createClient, type UnaryRequest } from "../client/index.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
-import { bodyOf, EXCHANGE_URL, samplePush, signingClient, VERB_ANSWER, verifiedOffer } from "./harness/client.ts";
+import {
+	BROKER_URL,
+	bodyOf,
+	EXCHANGE_HOST,
+	EXCHANGE_URL,
+	samplePush,
+	signingClient,
+	VERB_ANSWER,
+	verifiedOffer,
+} from "./harness/client.ts";
 
 type ClientRequestVector = {
 	name: string;
@@ -60,7 +69,7 @@ async function call(name: string): Promise<UnaryRequest> {
 	const client = createClient(EXCHANGE_URL, options);
 
 	if (name.startsWith("discover")) {
-		const query: Record<string, unknown> = { exchange: "exchange.test" };
+		const query: Record<string, unknown> = { exchange: EXCHANGE_HOST };
 		if (name === "discover_caller_ver_wins") query.ver = "9.9";
 		await client.discover(query);
 	} else if (name.startsWith("report_usage")) {
@@ -86,9 +95,9 @@ async function call(name: string): Promise<UnaryRequest> {
 	} else if (name === "get_account_status") {
 		await client.getAccountStatus({ exchange: ISSUER });
 	} else if (name === "resolve") {
-		await createBrokerClient("https://broker.test", options).resolve({});
+		await createBrokerClient(BROKER_URL, options).resolve({});
 	} else if (name.startsWith("broker_execute")) {
-		await createBrokerClient("https://broker.test", options).execute([await verifiedOffer()], {
+		await createBrokerClient(BROKER_URL, options).execute([await verifiedOffer()], {
 			idempotencyKey: PINNED,
 		});
 	} else if (name.startsWith("push_resources")) {
@@ -97,13 +106,13 @@ async function call(name: string): Promise<UnaryRequest> {
 		await createCatalogClient(EXCHANGE_URL, options).pushResources(push);
 	} else if (name === "remove_resources") {
 		await createCatalogClient(EXCHANGE_URL, options).removeResources({
-			exchange: "exchange.test",
+			exchange: EXCHANGE_HOST,
 			tenant_id: "tenant-1",
 			paths: ["/x"],
 		});
 	} else if (name === "refresh_catalog") {
 		await createCatalogClient(EXCHANGE_URL, options).refreshCatalog({
-			exchange: "exchange.test",
+			exchange: EXCHANGE_HOST,
 			tenant_id: "tenant-1",
 		});
 	} else {

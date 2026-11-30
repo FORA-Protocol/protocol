@@ -485,7 +485,7 @@
       "source": "describe(\"register\", () => {",
       "count": 1,
       "sizes": [
-        146
+        144
       ]
     },
     {
@@ -752,7 +752,7 @@
       "source": "describe(\"the registration-requirements reader\", () => {",
       "count": 1,
       "sizes": [
-        96
+        94
       ]
     },
     {

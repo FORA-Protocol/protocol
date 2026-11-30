@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { type AdminClient, createAdminClient, RawBody, type UnaryRequest } from "../client/index.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { callError, jsonAnswer, recordingSend } from "./harness/client.ts";
+import { ADMIN_URL, callError, EXCHANGE_HOST, EXCHANGE_URL, jsonAnswer, recordingSend } from "./harness/client.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
 const PROTO = fileURLToPath(new URL("../../../proto/", import.meta.url));
@@ -39,7 +39,7 @@ const CALLS: Record<string, { request: Record<string, unknown>; answer: Record<s
 		answer: { ver: ProtocolVersion, policy: { tenant_id: "t-1", required_fields: ["tokens"], window_seconds: 3600 } },
 	},
 	RequestDomainVerification: {
-		request: { exchange: "exchange.test", domain: "publisher.test" },
+		request: { exchange: EXCHANGE_HOST, domain: "publisher.test" },
 		answer: {
 			ver: ProtocolVersion,
 			token: "tok",
@@ -47,7 +47,7 @@ const CALLS: Record<string, { request: Record<string, unknown>; answer: Record<s
 		},
 	},
 	ConfirmDomainVerification: {
-		request: { exchange: "exchange.test", domain: "publisher.test", token: "tok" },
+		request: { exchange: EXCHANGE_HOST, domain: "publisher.test", token: "tok" },
 		answer: { ver: ProtocolVersion, key_id: "k-1" },
 	},
 };
@@ -57,7 +57,7 @@ async function fixture() {
 		const rpc = req.url.slice(req.url.lastIndexOf("/") + 1);
 		return jsonAnswer(CALLS[rpc]?.answer ?? {});
 	});
-	const client = createAdminClient("https://admin.exchange.test", { ...signing, send: peer.send });
+	const client = createAdminClient(ADMIN_URL, { ...signing, send: peer.send });
 	return { peer, client };
 }
 
@@ -80,7 +80,7 @@ describe("AdminClient", () => {
 				expect(typeof verb, `AdminClient has no ${verbOf(rpc)}`).toBe("function");
 				const answer = await (verb as (r: unknown) => Promise<unknown>)(call.request);
 				const received = peer.only();
-				expect(received.request.url).toBe(`https://admin.exchange.test/${service}/${rpc}`);
+				expect(received.request.url).toBe(`${ADMIN_URL}/${service}/${rpc}`);
 				expect(received.valid).toBe(true);
 				expect(JSON.parse(received.body)).toEqual({ ver: ProtocolVersion, ...call.request });
 				expect(answer).toMatchObject(call.answer);
@@ -94,7 +94,7 @@ describe("AdminClient", () => {
 			kind: "not_sent",
 		});
 		await expect(
-			client.confirmDomainVerification({ exchange: "https://exchange.test", domain: "p", token: "t" }),
+			client.confirmDomainVerification({ exchange: EXCHANGE_URL, domain: "p", token: "t" }),
 		).rejects.toMatchObject({ kind: "not_sent" });
 		expect(peer.seen).toHaveLength(0);
 	});
@@ -113,7 +113,7 @@ describe("AdminClient", () => {
 	});
 
 	it("surfaces the Exchange's refusal as a typed failure", async () => {
-		const client = createAdminClient("https://admin.exchange.test", {
+		const client = createAdminClient(ADMIN_URL, {
 			send: recordingSend(
 				{
 					code: "failed_precondition",

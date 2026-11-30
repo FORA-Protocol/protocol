@@ -12,10 +12,10 @@
 // Mirrors sdk/python/tests/test_catalog_recipient_redaction.py.
 import { describe, expect, it } from "vitest";
 import { createCatalogClient } from "../client/index.ts";
-import { callError, EXCHANGE_URL } from "./harness/client.ts";
+import { callError, EXCHANGE_HOST, EXCHANGE_URL, EXCHANGE_WITH_PATH } from "./harness/client.ts";
 
 const CREDENTIAL = "s3cr3t";
-const WITH_USERINFO = `publisher:${CREDENTIAL}@exchange.test`;
+const WITH_USERINFO = `publisher:${CREDENTIAL}@${EXCHANGE_HOST}`;
 const NEVER_SENT = "the request must be refused before it is sent";
 
 function push(exchange: string): Promise<unknown> {
@@ -44,11 +44,11 @@ describe("the catalog client's recipient check", () => {
 	});
 
 	it.each([
-		"_x.exchange.test",
-		"exchange.test.",
+		`_x.${EXCHANGE_HOST}`,
+		`${EXCHANGE_HOST}.`,
 		"[::1]:443",
-		"https://exchange.test",
-		"exchange.test/x",
+		EXCHANGE_URL,
+		EXCHANGE_WITH_PATH,
 	])("refuses %s before signing", async (exchange) => {
 		const err = await callError(push(exchange));
 		expect(err.kind).toBe("not_sent");
@@ -58,7 +58,7 @@ describe("the catalog client's recipient check", () => {
 	// The other half, or the check above would pass on a predicate that refuses all. A
 	// port is part of a bare domain and a single-label host is one. The send itself is
 	// what the double refuses, so reaching it is the assertion.
-	it.each(["exchange.test", "exchange.test:8443", "edge"])("does not refuse %s", async (exchange) => {
+	it.each([EXCHANGE_HOST, `${EXCHANGE_HOST}:8443`, "edge"])("does not refuse %s", async (exchange) => {
 		await expect(push(exchange)).rejects.toThrow(NEVER_SENT);
 	});
 });

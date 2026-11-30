@@ -18,6 +18,7 @@ import json
 import httpx
 import pytest
 from harness.client import (
+    EXCHANGE_HOST,
     FACE_IDS,
     FACES,
     Face,
@@ -236,13 +237,13 @@ def test_an_edge_403_names_where_the_terms_are(face: Face) -> None:
         Recorder(
             {"error": "forbidden"},
             403,
-            {ContentRulesHeader: rules, ExchangeHeader: "exchange.test"},
+            {ContentRulesHeader: rules, ExchangeHeader: EXCHANGE_HOST},
         ),
     )
 
     hint = parse_discovery_hint(failure.status or 0, failure.headers)
     assert (hint.content_rules, hint.content_rules_state) == (rules, "valid")
-    assert (hint.exchange, hint.exchange_state) == ("exchange.test", "valid")
+    assert (hint.exchange, hint.exchange_state) == (EXCHANGE_HOST, "valid")
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)

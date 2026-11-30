@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
 import { type ClientOptions, createCatalogClient } from "../client/index.ts";
 import { reason } from "../src/errordetail.ts";
-import { callError, EXCHANGE_URL, jsonAnswer, recordingSend, samplePush } from "./harness/client.ts";
+import { callError, EXCHANGE_HOST, EXCHANGE_URL, jsonAnswer, recordingSend, samplePush } from "./harness/client.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
 const PUSH_URL = `${EXCHANGE_URL}/fora.v1.CatalogService/PushResources`;
@@ -87,7 +87,7 @@ describe("beforeSign", () => {
 			beforeSign: (req) => {
 				const headers = new Headers(req.headers);
 				headers.set("content-length", "3");
-				return new Request(req.url, { method: "POST", headers, body: '{"exchange":"exchange.test"}' });
+				return new Request(req.url, { method: "POST", headers, body: JSON.stringify({ exchange: EXCHANGE_HOST }) });
 			},
 		}).pushResources(samplePush());
 		const names = Object.keys(peer.only().request.headers).map((n) => n.toLowerCase());

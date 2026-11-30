@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from harness.client import EXCHANGE_HOST
+
 from fora_sdk.core import (
     DiscoveryResult,
     Mode,
@@ -75,7 +77,7 @@ def test_a_responder_that_stated_no_reason_says_nothing_rather_than_unspecified(
 
 def test_group_offers_run_through_the_same_fail_closed_verifier() -> None:
     groups = _verifier(Mode.STRICT).sort_groups(
-        [_group("https://site.test/a", offers=[{"exchange": "exchange.test", "signature": "00"}])],
+        [_group("https://site.test/a", offers=[{"exchange": EXCHANGE_HOST, "signature": "00"}])],
     )
     assert groups[0].result.verified == [], "an unresolvable key must not verify"
     assert len(groups[0].result.rejected) == 1
@@ -106,7 +108,7 @@ def test_flatteners_span_groups_and_ignore_the_ones_that_carry_nothing() -> None
                 _group("https://site.test/c", offers=[{"offer_id": "two"}]),
             ],
         ),
-        exchange="exchange.test",
+        exchange=EXCHANGE_HOST,
     )
 
     assert [v.offer["offer_id"] for v in result.verified()] == ["one", "two"]

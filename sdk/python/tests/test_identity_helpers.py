@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from harness.client import EXCHANGE_URL, FACE_IDS, FACES, Face, call_fails
+from harness.client import EXCHANGE_HOST, EXCHANGE_URL, FACE_IDS, FACES, Face, call_fails
 from harness.loopback import loopback_client
 from harness.origin import Origin, make_key
 from harness.signed_peer import SignedPeer
@@ -101,7 +101,7 @@ def _discover_as(face: Face, signer: SigningTransport, peer: SignedPeer) -> None
     domain = urllib.parse.urlsplit(signer.signature_agent).netloc
     requester = {"id": "agent", "domain": domain, "type": "REQUESTER_TYPE_AGENT"}
     face.run(
-        face.client(config, peer).discover({"exchange": "exchange.test", "requester": requester})
+        face.client(config, peer).discover({"exchange": EXCHANGE_HOST, "requester": requester})
     )
 
 

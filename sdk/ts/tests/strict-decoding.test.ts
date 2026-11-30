@@ -13,6 +13,7 @@ import { ProtocolVersion } from "../src/wire.ts";
 import {
 	callError,
 	discoverFails,
+	EXCHANGE_HOST,
 	EXCHANGE_URL,
 	REQUESTER,
 	recordingSend,
@@ -34,7 +35,7 @@ function client(answer: unknown, opts: ClientOptions = {}) {
 // A query names its requester: the message is required, and the client validates
 // what it sends before sending it.
 const QUERY = {
-	exchange: "exchange.test",
+	exchange: EXCHANGE_HOST,
 	requester: REQUESTER,
 	uris: ["https://site.test/a"],
 };
@@ -42,7 +43,7 @@ const QUERY = {
 describe("strict decoding", () => {
 	it("accepts a well-formed answer", async () => {
 		const result = await client(VERB_ANSWER, { strict: true }).discover(QUERY);
-		expect(result.exchange).toBe("exchange.test");
+		expect(result.exchange).toBe(EXCHANGE_HOST);
 	});
 
 	it("refuses an unknown field at the top level", async () => {
@@ -57,7 +58,7 @@ describe("strict decoding", () => {
 	it("refuses an unknown field nested in a message", async () => {
 		const answer = {
 			...VERB_ANSWER,
-			offers: [{ exchange: "exchange.test", offer_id: "o-1", surprise: 1 }],
+			offers: [{ exchange: EXCHANGE_HOST, offer_id: "o-1", surprise: 1 }],
 		};
 		const f = await callError(client(answer, { strict: true }).discover(QUERY));
 		expect(f.kind).toBe("malformed");
@@ -67,7 +68,7 @@ describe("strict decoding", () => {
 	it("refuses a camelCase spelling, which is an unknown field", async () => {
 		const answer = { ver: ProtocolVersion, reportId: "r-1" };
 		const f = await callError(
-			client(answer, { strict: true }).reportUsage({ exchange: "exchange.test", transaction_id: "t" }),
+			client(answer, { strict: true }).reportUsage({ exchange: EXCHANGE_HOST, transaction_id: "t" }),
 		);
 		expect(f.kind).toBe("malformed");
 	});
@@ -77,7 +78,7 @@ describe("strict decoding", () => {
 		// get_account_status_response.terms_digest_requires_billing_ref.
 		const answer = { ver: ProtocolVersion, terms_digest: TERMS_DIGEST };
 		const opts = { strict: true } as const;
-		const f = await callError(client(answer, opts).getAccountStatus({ exchange: "exchange.test" }));
+		const f = await callError(client(answer, opts).getAccountStatus({ exchange: EXCHANGE_HOST }));
 		expect(f.kind).toBe("malformed");
 		expect(f.message).toContain("get_account_status_response.terms_digest_requires_billing_ref");
 	});
@@ -85,7 +86,7 @@ describe("strict decoding", () => {
 	it("applies the cross-field rules to a nested message", async () => {
 		const answer = {
 			...VERB_ANSWER,
-			offers: [{ exchange: "exchange.test", pricing: { model: "PRICING_MODEL_FREE", rate: "5" } }],
+			offers: [{ exchange: EXCHANGE_HOST, pricing: { model: "PRICING_MODEL_FREE", rate: "5" } }],
 		};
 		const f = await callError(client(answer, { strict: true }).discover(QUERY));
 		expect(f.message).toContain("pricing.free.zero_rate");

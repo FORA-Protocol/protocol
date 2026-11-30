@@ -11,7 +11,16 @@ import { retrievalAuthFailureDetail } from "../src/errordetail.ts";
 import { invalidHost } from "../src/host-ref.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { bodyOf, callError, EXCHANGE_URL, recordingSend, TERMS_DIGEST } from "./harness/client.ts";
+import {
+	bodyOf,
+	callError,
+	EXCHANGE_HOST,
+	EXCHANGE_URL,
+	EXCHANGE_WITH_PATH,
+	HOME_URL,
+	recordingSend,
+	TERMS_DIGEST,
+} from "./harness/client.ts";
 
 const SCHEMA = '{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}';
 
@@ -33,7 +42,7 @@ async function refusedByTheSchema(schemaSource: string, payload: Record<string, 
 
 	const err = await callError(
 		client(send, { termsDigest: undefined, schema, verdict }).register({
-			exchange: "exchange.test",
+			exchange: EXCHANGE_HOST,
 			registration_data: payload,
 		}),
 	);
@@ -52,7 +61,7 @@ const publishesNothing: RegistrationRequirements = {
 };
 
 function client(send: UnarySend, reqs: RegistrationRequirements | (() => Promise<never>) = publishesNothing) {
-	return createClient("https://home.invalid", {
+	return createClient(HOME_URL, {
 		endpointResolver,
 		send,
 		guardedSend: send,
@@ -69,7 +78,7 @@ describe("register", () => {
 	it("addresses the RPC, stamps ver and keeps the caller's recipient", async () => {
 		const { send, seen } = recordingSend({ ver: ProtocolVersion, billing_ref: "acct-1", active: true });
 		const resp = await client(send).register({
-			exchange: "exchange.test",
+			exchange: EXCHANGE_HOST,
 			registration_data: { legal_entity: "Acme" },
 		});
 		expect(resp.billing_ref).toBe("acct-1");
@@ -77,7 +86,7 @@ describe("register", () => {
 		expect(req.url).toBe(`${EXCHANGE_URL}/fora.v1.ExchangeService/Register`);
 		const body = bodyOf(req);
 		expect(body.ver).toBe("1.0");
-		expect(body.exchange).toBe("exchange.test");
+		expect(body.exchange).toBe(EXCHANGE_HOST);
 		// No idempotency key is minted: the message carries none.
 		expect(body.idempotency_key).toBeUndefined();
 	});
@@ -85,7 +94,7 @@ describe("register", () => {
 	it("echoes the freshly fetched terms digest", async () => {
 		const { send, seen } = recordingSend({ ver: ProtocolVersion, billing_ref: "acct-1" });
 		await client(send, { ...publishesNothing, termsDigest: TERMS_DIGEST }).register({
-			exchange: "exchange.test",
+			exchange: EXCHANGE_HOST,
 		});
 		expect(bodyOf(seen[0] as UnaryRequest).terms_digest).toBe(TERMS_DIGEST);
 	});
@@ -97,7 +106,7 @@ describe("register", () => {
 		// caller managing its own requirements suppresses the read.
 		await client(send, async () => {
 			throw new Error("the requirements read must not happen");
-		}).register({ exchange: "exchange.test", terms_digest: mine });
+		}).register({ exchange: EXCHANGE_HOST, terms_digest: mine });
 		expect(bodyOf(seen[0] as UnaryRequest).terms_digest).toBe(mine);
 	});
 
@@ -105,9 +114,9 @@ describe("register", () => {
 		const tooMany: Record<string, unknown> = {};
 		for (let i = 0; i <= 64; i++) tooMany[`m${i}`] = "v";
 		const { send, seen } = recordingSend({});
-		await expect(
-			client(send).register({ exchange: "exchange.test", registration_data: tooMany }),
-		).rejects.toBeInstanceOf(ForaCallError);
+		await expect(client(send).register({ exchange: EXCHANGE_HOST, registration_data: tooMany })).rejects.toBeInstanceOf(
+			ForaCallError,
+		);
 		expect(seen).toHaveLength(0);
 	});
 
@@ -119,16 +128,14 @@ describe("register", () => {
 	// field may hold.
 	it("does not count a string payload's characters as members", async () => {
 		const { send, seen } = recordingSend({});
-		const err = await callError(
-			client(send).register({ exchange: "exchange.test", registration_data: "x".repeat(65) }),
-		);
+		const err = await callError(client(send).register({ exchange: EXCHANGE_HOST, registration_data: "x".repeat(65) }));
 		expect(err.message).not.toContain("too_many_members");
 		expect(seen).toHaveLength(0);
 	});
 
 	it("refuses an unaddressed request before signing", async () => {
 		const { send, seen } = recordingSend({});
-		for (const exchange of ["", "https://exchange.test", "exchange.test/path"]) {
+		for (const exchange of ["", EXCHANGE_URL, EXCHANGE_WITH_PATH]) {
 			await expect(client(send).register({ exchange })).rejects.toBeInstanceOf(ForaCallError);
 		}
 		expect(seen).toHaveLength(0);
@@ -149,7 +156,7 @@ describe("register", () => {
 		};
 
 		const err = await callError(
-			client(send, withSchema).register({ exchange: "exchange.test", registration_data: { trading_name: "Acme" } }),
+			client(send, withSchema).register({ exchange: EXCHANGE_HOST, registration_data: { trading_name: "Acme" } }),
 		);
 		expect(err.kind).toBe("malformed");
 		expect(err.message).toContain("legal_entity");
@@ -157,7 +164,7 @@ describe("register", () => {
 
 		// The conforming payload goes through against the same schema.
 		await client(send, withSchema).register({
-			exchange: "exchange.test",
+			exchange: EXCHANGE_HOST,
 			registration_data: { legal_entity: "Acme" },
 		});
 		expect(seen).toHaveLength(1);
@@ -202,7 +209,7 @@ describe("register", () => {
 		const { send, seen } = recordingSend({ ver: ProtocolVersion, billing_ref: "acct-1" });
 
 		await client(send, { termsDigest: undefined, schema, verdict }).register({
-			exchange: "exchange.test",
+			exchange: EXCHANGE_HOST,
 			registration_data: { anything: "goes" },
 		});
 		expect(seen).toHaveLength(1);
@@ -214,7 +221,7 @@ describe("register", () => {
 	it("classifies a refused requirements read as final and a transport failure as retryable", async () => {
 		for (const [thrown, kind] of [
 			[new ExchangeNotPermitted("blocked"), "not_sent"],
-			[new ManifestNotExchange("host=exchange.test"), "not_sent"],
+			[new ManifestNotExchange(`host=${EXCHANGE_HOST}`), "not_sent"],
 			// The SDK's own reader never throws this one: it reads an off-spec member as
 			// absent and treats an undecodable document as a transport failure. A stricter
 			// INJECTED reader throws it, and the document arrives unusable again next time.
@@ -222,11 +229,11 @@ describe("register", () => {
 			// Reachable only through an INJECTED reader with its own host rule — the verb's
 			// own recipient check runs this one first. Retryable would be wrong: a value that
 			// is not a host will not become one on a later attempt.
-			[invalidHost("exchange.test/path", "not a bare domain"), "not_sent"],
+			[invalidHost(EXCHANGE_WITH_PATH, "not a bare domain"), "not_sent"],
 			[new Error("connection reset"), "unreachable"],
 		] as const) {
 			const { send, seen } = recordingSend({});
-			const err = await callError(client(send, () => Promise.reject(thrown)).register({ exchange: "exchange.test" }));
+			const err = await callError(client(send, () => Promise.reject(thrown)).register({ exchange: EXCHANGE_HOST }));
 			expect(err.kind).toBe(kind);
 			expect(seen).toHaveLength(0);
 		}
@@ -236,7 +243,7 @@ describe("register", () => {
 describe("getAccountStatus", () => {
 	it("addresses the RPC and reads an accountless answer as a normal one", async () => {
 		const { send, seen } = recordingSend({ ver: ProtocolVersion, billing_ref: "", active: false });
-		const resp = await client(send).getAccountStatus({ exchange: "exchange.test" });
+		const resp = await client(send).getAccountStatus({ exchange: EXCHANGE_HOST });
 		expect(resp.billing_ref).toBe("");
 		expect(resp.active).toBe(false);
 		expect((seen[0] as UnaryRequest).url).toBe(`${EXCHANGE_URL}/fora.v1.ExchangeService/GetAccountStatus`);
@@ -269,7 +276,7 @@ describe("the peer's own sentence", () => {
 			},
 			412,
 		);
-		const err = await callError(client(send).register({ exchange: "exchange.test" }));
+		const err = await callError(client(send).register({ exchange: EXCHANGE_HOST }));
 		expect(err.peerMessage).toBe("terms have moved");
 		// The token stays a token: prose never leaks into the field a caller branches on.
 		expect(err.reason).not.toContain(" ");
@@ -309,7 +316,7 @@ describe("the peer's own sentence", () => {
 
 	it("is empty when the answer carried no typed reason", async () => {
 		const { send } = recordingSend({ code: "unavailable", message: "draining" }, 503);
-		const err = await callError(client(send).getAccountStatus({ exchange: "exchange.test" }));
+		const err = await callError(client(send).getAccountStatus({ exchange: EXCHANGE_HOST }));
 		expect(err.peerMessage).toBe("");
 		// The transport's own account is not lost, only kept out of the field that
 		// claims to hold the peer's words.

@@ -17,6 +17,8 @@ from typing import Any
 
 import pytest
 from harness.client import (
+    EXCHANGE_A,
+    EXCHANGE_B,
     FACE_IDS,
     FACES,
     Face,
@@ -77,15 +79,15 @@ def test_the_broker_purchase_hands_back_every_url_as_issued(face: Face) -> None:
     answer = {
         **_answer(_UNVERIFIABLE, _CLOUDFRONT),
         "exchanges": [
-            {"exchange": "exchange-a.test", "offer_ids": ["offer-0"]},
-            {"exchange": "exchange-b.test", "offer_ids": ["offer-1"]},
+            {"exchange": EXCHANGE_A, "offer_ids": ["offer-0"]},
+            {"exchange": EXCHANGE_B, "offer_ids": ["offer-1"]},
         ],
     }
     rec = Recorder(answer)
     broker = face.build("BrokerClient", broker_config(), rec)
     offers = [
-        verified_offer(*signed_offer("exchange-a.test", "offer-0")),
-        verified_offer(*signed_offer("exchange-b.test", "offer-1")),
+        verified_offer(*signed_offer(EXCHANGE_A, "offer-0")),
+        verified_offer(*signed_offer(EXCHANGE_B, "offer-1")),
     ]
 
     result = face.run(broker.execute(offers))

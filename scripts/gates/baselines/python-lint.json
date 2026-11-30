@@ -922,20 +922,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_catalog_recipient_redaction.py",
-      "rule": "ARG002",
-      "message": "Unused method argument: `args`",
-      "source": "def stream(self, *args: object, **kwargs: object) -> None:",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_catalog_recipient_redaction.py",
-      "rule": "ARG002",
-      "message": "Unused method argument: `kwargs`",
-      "source": "def stream(self, *args: object, **kwargs: object) -> None:",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_client.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",

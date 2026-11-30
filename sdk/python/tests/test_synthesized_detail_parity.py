@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 from harness.client import (
+    EXCHANGE_HOST,
     EXCHANGE_URL,
     FACE_IDS,
     FACES,
@@ -75,7 +76,7 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
     client = face.client(config, exchange)
 
     caught = call_fails(
-        lambda: client.register({"exchange": "exchange.test", "registration_data": vector["data"]}),
+        lambda: client.register({"exchange": EXCHANGE_HOST, "registration_data": vector["data"]}),
         face,
     )
 

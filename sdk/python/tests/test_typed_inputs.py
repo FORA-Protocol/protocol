@@ -21,7 +21,7 @@ import copy
 from functools import partial
 
 import pytest
-from harness.client import FACE_IDS, FACES, Face, account_config, call_fails
+from harness.client import EXCHANGE_HOST, FACE_IDS, FACES, Face, account_config, call_fails
 from harness.verbs import NO_MESSAGE_VERBS, VERB_CASE_IDS, VERB_CASES, VerbCase, public_verbs
 from wire.models import (
     GetAccountStatusRequest,
@@ -62,8 +62,8 @@ def test_to_wire_leaves_declared_defaults_off_the_wire() -> None:
     """A model built with only ``exchange`` set renders only ``exchange``. Its declared
     defaults (``ver`` is ``""``, the extension members are ``None``) stay off the wire,
     so the SDK still stamps ``ver`` the way it does for a dict."""
-    assert fora_sdk.to_wire(GetAccountStatusRequest(exchange="exchange.test")) == {
-        "exchange": "exchange.test"
+    assert fora_sdk.to_wire(GetAccountStatusRequest(exchange=EXCHANGE_HOST)) == {
+        "exchange": EXCHANGE_HOST
     }
 
 

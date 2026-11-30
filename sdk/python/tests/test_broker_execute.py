@@ -18,6 +18,9 @@ import pytest
 from harness.client import (
     AGENT,
     BROKER_URL,
+    EXCHANGE_A,
+    EXCHANGE_B,
+    EXCHANGE_HOST,
     FACE_IDS,
     FACES,
     REQUESTER,
@@ -51,7 +54,7 @@ _MIXED_ANSWER: dict[str, Any] = {
         {
             "offer_id": "b1",
             "refusal": {
-                "party": "exchange-b.test",
+                "party": EXCHANGE_B,
                 "code": "permission_denied",
                 "detail": {
                     "domain": "fora.v1.ExchangeService",
@@ -67,8 +70,8 @@ _MIXED_ANSWER: dict[str, Any] = {
         },
     ],
     "exchanges": [
-        {"exchange": "exchange-a.test", "offer_ids": ["a1", "a2"], "agent_identity_hash": "h"},
-        {"exchange": "exchange-b.test", "offer_ids": ["b1"]},
+        {"exchange": EXCHANGE_A, "offer_ids": ["a1", "a2"], "agent_identity_hash": "h"},
+        {"exchange": EXCHANGE_B, "offer_ids": ["b1"]},
     ],
     "totals": [{"amount": "1.25", "currency": "USD"}, {"amount": "1.25", "currency": "EUR"}],
 }
@@ -77,9 +80,9 @@ _MIXED_ANSWER: dict[str, Any] = {
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_mixed_batch_is_one_signed_request_and_the_combined_answer_decodes(face: Face) -> None:
     offers = [
-        verified_offer(*signed_offer("exchange-a.test", "a1")),
-        verified_offer(*signed_offer("exchange-b.test", "b1")),
-        verified_offer(*signed_offer("exchange-a.test", "a2")),
+        verified_offer(*signed_offer(EXCHANGE_A, "a1")),
+        verified_offer(*signed_offer(EXCHANGE_B, "b1")),
+        verified_offer(*signed_offer(EXCHANGE_A, "a2")),
     ]
     peer = SignedPeer.answering(_MIXED_ANSWER)
 
@@ -125,12 +128,12 @@ def test_a_mixed_batch_is_one_signed_request_and_the_combined_answer_decodes(fac
     refusal = items[1].refusal
     assert refusal is not None
     assert refusal.code == "permission_denied"
-    assert refusal.party == "exchange-b.test"
+    assert refusal.party == EXCHANGE_B
     assert refusal.detail.transaction_denial.reason.value == "DENIAL_REASON_ACCOUNT_NOT_REGISTERED"
     assert items[2].transaction_id == "tx-a2"
     # Per-currency totals stay apart: never summed across currencies.
     assert [(c.currency, c.amount) for c in resp.totals] == [("USD", "1.25"), ("EUR", "1.25")]
-    assert [o.exchange for o in resp.exchanges] == ["exchange-a.test", "exchange-b.test"]
+    assert [o.exchange for o in resp.exchanges] == [EXCHANGE_A, EXCHANGE_B]
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -139,7 +142,7 @@ def test_a_single_offer_is_the_one_item_purchase(face: Face) -> None:
 
     face.run(
         face.build("BrokerClient", broker_config(), peer).execute(
-            [verified_offer(*signed_offer("exchange-a.test", "a1"))]
+            [verified_offer(*signed_offer(EXCHANGE_A, "a1"))]
         )
     )
 
@@ -196,7 +199,7 @@ def test_every_precondition_is_refused_before_sending(
 ) -> None:
     del name
     offers = {
-        "offers": [verified_offer(*signed_offer("exchange-a.test", "a1"))],
+        "offers": [verified_offer(*signed_offer(EXCHANGE_A, "a1"))],
         "none": [],
         "unaddressed": [_unaddressed()],
     }[which]
@@ -219,7 +222,7 @@ def test_an_explicit_443_and_case_in_the_requester_name_the_same_directory(face:
 
     face.run(
         face.build("BrokerClient", config, peer).execute(
-            [verified_offer(*signed_offer("exchange-a.test", "a1"))]
+            [verified_offer(*signed_offer(EXCHANGE_A, "a1"))]
         )
     )
 
@@ -244,7 +247,7 @@ def test_a_directory_that_is_not_an_origin_is_refused_locally(face: Face, direct
 
     caught = call_fails(
         lambda: face.build("BrokerClient", config, peer).execute(
-            [verified_offer(*signed_offer("exchange-a.test", "a1"))]
+            [verified_offer(*signed_offer(EXCHANGE_A, "a1"))]
         ),
         face,
     )
@@ -274,7 +277,7 @@ def test_the_brokers_own_refusal_is_a_call_error_with_its_typed_reason(face: Fac
 
     caught = call_fails(
         lambda: face.build("BrokerClient", broker_config(), peer).execute(
-            [verified_offer(*signed_offer("exchange-a.test", "a1"))]
+            [verified_offer(*signed_offer(EXCHANGE_A, "a1"))]
         ),
         face,
     )
@@ -296,8 +299,8 @@ def test_the_brokers_own_refusal_is_a_call_error_with_its_typed_reason(face: Fac
 def test_client_execute_buys_several_offers_from_one_exchange(face: Face) -> None:
     peer = SignedPeer.answering({"ver": ProtocolVersion})
     offers = [
-        verified_offer(*signed_offer("exchange.test", "o1")),
-        verified_offer(*signed_offer("exchange.test", "o2")),
+        verified_offer(*signed_offer(EXCHANGE_HOST, "o1")),
+        verified_offer(*signed_offer(EXCHANGE_HOST, "o2")),
     ]
 
     face.run(face.client(agent_config(), peer).execute(offers, idempotency_key="k-2"))
@@ -313,8 +316,8 @@ def test_client_execute_buys_several_offers_from_one_exchange(face: Face) -> Non
 def test_client_execute_refuses_offers_from_several_exchanges(face: Face) -> None:
     peer = SignedPeer.for_agent()
     offers = [
-        verified_offer(*signed_offer("exchange.test", "o1")),
-        verified_offer(*signed_offer("exchange-b.test", "o2")),
+        verified_offer(*signed_offer(EXCHANGE_HOST, "o1")),
+        verified_offer(*signed_offer(EXCHANGE_B, "o2")),
     ]
 
     caught = call_fails(lambda: face.client(agent_config(), peer).execute(offers), face)

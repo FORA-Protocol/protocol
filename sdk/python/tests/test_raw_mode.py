@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from harness.client import (
+    EXCHANGE_HOST,
     EXCHANGE_URL,
     FACE_IDS,
     FACES,
@@ -45,13 +46,13 @@ class _Resolver:
     """Resolves every Exchange to one origin, as an Exchange's own manifest would."""
 
     def resolve_endpoint(self, exchange: str) -> str:
-        assert exchange == "exchange.test"
+        assert exchange == EXCHANGE_HOST
         return EXCHANGE_URL
 
 
 #: Bytes the SDK would never send: no ver, a field of the wrong type, an unknown member,
 #: and whitespace the SDK's own serializer never writes.
-_MALFORMED = b'{ "exchange": "exchange.test", "uris": "not-a-list", "surprise": true }'
+_MALFORMED = f'{{ "exchange": "{EXCHANGE_HOST}", "uris": "not-a-list", "surprise": true }}'.encode()
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -75,9 +76,9 @@ def test_a_json_value_is_serialized_once_and_nothing_is_filled_in(face: Face) ->
     # A requester is configured, and still not stamped: raw mode fills in nothing.
     client = face.build("Client", agent_config(), peer)
 
-    face.run(client.discover(RawBody({"exchange": "exchange.test"})))
+    face.run(client.discover(RawBody({"exchange": EXCHANGE_HOST})))
 
-    assert peer.only().request.content == b'{"exchange":"exchange.test"}'
+    assert peer.only().request.content == f'{{"exchange":"{EXCHANGE_HOST}"}}'.encode()
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -85,9 +86,11 @@ def test_a_string_is_sent_as_its_utf8_bytes(face: Face) -> None:
     peer = SignedPeer.answering({"ver": ProtocolVersion})
     client = face.build("CatalogClient", agent_config(), peer)
 
-    face.run(client.push_resources(RawBody('{"exchange":"exchange.test","note":"é"}')))
+    text = f'{{"exchange":"{EXCHANGE_HOST}","note":"é"}}'
 
-    assert peer.only().request.content == '{"exchange":"exchange.test","note":"é"}'.encode()
+    face.run(client.push_resources(RawBody(text)))
+
+    assert peer.only().request.content == text.encode()
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -139,7 +142,7 @@ def test_the_broker_purchase_takes_a_raw_body(face: Face) -> None:
 def test_a_routed_verb_still_reads_its_destination_from_the_body(face: Face) -> None:
     peer = SignedPeer.answering({"ver": ProtocolVersion, "report_id": "r-1"})
     client = face.build("Client", agent_config(endpoint_resolver=_Resolver()), peer)
-    body = b'{"exchange":"exchange.test","transaction_id":7}'
+    body = f'{{"exchange":"{EXCHANGE_HOST}","transaction_id":7}}'.encode()
 
     face.run(client.report_usage(RawBody(body)))
 

@@ -16,7 +16,7 @@ import type { UnaryRequest, UnarySend } from "../client/index.ts";
 import { createClient, type ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import { agentOptions, agentSigner, callError, EXCHANGE_URL } from "./harness/client.ts";
+import { agentOptions, agentSigner, callError, EXCHANGE_HOST, EXCHANGE_URL, HOME_URL } from "./harness/client.ts";
 import { expectRecordedReason } from "./harness/corpus.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
@@ -88,7 +88,7 @@ describe("the registration pre-check's synthesized detail", () => {
 				schema,
 				verdict,
 			};
-			const client = createClient("https://home.invalid", {
+			const client = createClient(HOME_URL, {
 				endpointResolver: { resolveEndpoint: async () => EXCHANGE_URL },
 				send: noSend(),
 				guardedSend: noSend(),
@@ -97,7 +97,7 @@ describe("the registration pre-check's synthesized detail", () => {
 				},
 			});
 
-			const err = await callError(client.register({ exchange: "exchange.test", registration_data: v.data }));
+			const err = await callError(client.register({ exchange: EXCHANGE_HOST, registration_data: v.data }));
 
 			expect(err.kind).toBe("malformed");
 			expectsRecordedDetail(err, v);
