@@ -6,7 +6,7 @@
 // sending, and how it decodes the Broker's combined answer — not undici.
 import { describe, expect, it } from "vitest";
 
-import { createBrokerClient, createClient, type UnaryRequest } from "../client/index.ts";
+import { createBrokerClient, type UnaryRequest } from "../client/index.ts";
 import { createVerifier, OFFER_SIGNATURE_ALGORITHM, type VerifiedOffer } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { ProtocolVersion } from "../src/wire.ts";
@@ -238,8 +238,7 @@ describe("Client.execute with several offers", () => {
 	it("buys several offers from one Exchange in one request", async () => {
 		const first = await offerAt("offer-1", EXCHANGE_HOST);
 		const second = await offerAt("offer-2", EXCHANGE_HOST);
-		const { agent, options, seen } = await signingClient({ ver: ProtocolVersion });
-		const client = createClient(EXCHANGE_URL, options);
+		const { agent, client, seen } = await signingClient({ ver: ProtocolVersion });
 
 		await client.execute([first.verified, second.verified], { idempotencyKey: "batch-key" });
 
@@ -267,8 +266,7 @@ describe("Client.execute with several offers", () => {
 	it("refuses offers from more than one Exchange before sending", async () => {
 		const first = await offerAt("offer-1", EXCHANGE_HOST);
 		const other = await offerAt("offer-2", EXCHANGE_B);
-		const { options, seen } = await signingClient({ ver: ProtocolVersion });
-		const client = createClient(EXCHANGE_URL, options);
+		const { client, seen } = await signingClient({ ver: ProtocolVersion });
 
 		await expect(client.execute([first.verified, other.verified])).rejects.toMatchObject({
 			kind: "malformed",

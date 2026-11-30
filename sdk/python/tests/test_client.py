@@ -20,6 +20,7 @@ import pytest
 from harness.client import (
     AGENT,
     BROKER_URL,
+    EXCHANGE_HOST,
     EXCHANGE_URL,
     FACE_IDS,
     FACES,
@@ -55,7 +56,7 @@ def test_addresses_the_connect_unary_path_and_stamps_the_envelope(face: Face) ->
     rec = Recorder(verb_answer())
     client = face.client(agent_config(), rec)
 
-    face.run(client.discover({"exchange": "exchange.test", "uris": ["https://site.test/a"]}))
+    face.run(client.discover({"exchange": EXCHANGE_HOST, "uris": ["https://site.test/a"]}))
 
     request = rec.seen[0]
     assert str(request.url) == f"{EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources"
@@ -68,14 +69,14 @@ def test_addresses_the_connect_unary_path_and_stamps_the_envelope(face: Face) ->
     assert body["requester"] == REQUESTER
     # The recipient is the caller's to state. A value the transport filled in from the
     # address it was already dialling would restate the dial target, not check it.
-    assert body["exchange"] == "exchange.test"
+    assert body["exchange"] == EXCHANGE_HOST
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_value_the_caller_set_wins_and_the_caller_message_is_untouched(face: Face) -> None:
     rec = Recorder(verb_answer())
     mine = {"id": "someone-else", "domain": "other.test", "type": "REQUESTER_TYPE_AGENT"}
-    query = {"ver": "9.9", "exchange": "exchange.test", "requester": mine}
+    query = {"ver": "9.9", "exchange": EXCHANGE_HOST, "requester": mine}
     client = face.client(agent_config(), rec)
 
     face.run(client.discover(query))
@@ -83,7 +84,7 @@ def test_a_value_the_caller_set_wins_and_the_caller_message_is_untouched(face: F
     body = rec.body()
     assert body["ver"] == "9.9"
     assert body["requester"] == mine
-    assert query == {"ver": "9.9", "exchange": "exchange.test", "requester": mine}
+    assert query == {"ver": "9.9", "exchange": EXCHANGE_HOST, "requester": mine}
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -103,14 +104,14 @@ def test_every_requested_uri_keeps_its_group_and_its_reason(face: Face) -> None:
     )
     client = face.client(agent_config(verifier=offer_verifier(public)), rec)
 
-    result = face.run(client.discover({"exchange": "exchange.test"}))
+    result = face.run(client.discover({"exchange": EXCHANGE_HOST}))
 
     assert len(result.groups) == 2
     assert len(result.groups[0].result.verified) == 1
     # The reason is an ANSWER: the agent can tell "retry later" from "give up" only because
     # the reason survived.
     assert result.groups[1].absence_reason == "OFFER_ABSENCE_REASON_TEMPORARILY_UNAVAILABLE"
-    assert result.exchange == "exchange.test"
+    assert result.exchange == EXCHANGE_HOST
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -125,7 +126,7 @@ def test_grouped_and_flat_lists_are_alternatives_never_both(face: Face) -> None:
     )
     client = face.client(agent_config(verifier=offer_verifier(public)), rec)
 
-    result = face.run(client.discover({"exchange": "exchange.test"}))
+    result = face.run(client.discover({"exchange": EXCHANGE_HOST}))
 
     assert len(result.groups) == 1
     assert len(result.verified()) == 1
@@ -136,16 +137,14 @@ def test_a_flat_answer_is_attributed_only_for_a_single_uri_query(face: Face) -> 
     offer, public = signed_offer()
     answer = {**verb_answer(), "offers": [offer]}
 
-    single = face.run(
-        face.client(agent_config(verifier=offer_verifier(public)), Recorder(answer)).discover(
-            {"exchange": "exchange.test", "uris": ["https://site.test/a"]}
-        )
-    )
+    client = face.client(agent_config(verifier=offer_verifier(public)), Recorder(answer))
+
+    single = face.run(client.discover({"exchange": EXCHANGE_HOST, "uris": ["https://site.test/a"]}))
     assert single.groups[0].uri == "https://site.test/a"
 
     multi = face.run(
-        face.client(agent_config(verifier=offer_verifier(public)), Recorder(answer)).discover(
-            {"exchange": "exchange.test", "uris": ["https://site.test/a", "https://site.test/b"]}
+        client.discover(
+            {"exchange": EXCHANGE_HOST, "uris": ["https://site.test/a", "https://site.test/b"]}
         )
     )
     # The SDK does not invent an attribution the wire never made.
@@ -163,7 +162,7 @@ def test_an_offer_whose_key_does_not_resolve_is_rejected_not_dropped(face: Face)
     )
     client = face.client(agent_config(), rec)
 
-    result = face.run(client.discover({"exchange": "exchange.test"}))
+    result = face.run(client.discover({"exchange": EXCHANGE_HOST}))
 
     assert result.groups[0].result.verified == []
     assert len(result.groups[0].result.rejected) == 1
@@ -187,7 +186,7 @@ def test_a_wire_offer_carrying_emitted_zero_values_still_verifies(face: Face) ->
     )
     client = face.client(agent_config(verifier=offer_verifier(public)), rec)
 
-    result = face.run(client.discover({"exchange": "exchange.test"}))
+    result = face.run(client.discover({"exchange": EXCHANGE_HOST}))
 
     assert len(result.groups[0].result.verified) == 1, (
         result.groups[0].result.rejected[0].reason if result.groups[0].result.rejected else ""
@@ -215,7 +214,7 @@ def test_sign_window_reaches_the_emitted_signature(face: Face) -> None:
     rec = Recorder(verb_answer())
     client = face.client(agent_config(sign_window=lambda: (created, expires)), rec)
 
-    face.run(client.discover({"exchange": "exchange.test", "uris": ["https://site.test/a"]}))
+    face.run(client.discover({"exchange": EXCHANGE_HOST, "uris": ["https://site.test/a"]}))
 
     emitted = rec.seen[0].headers["signature-input"]
     assert f"created={created}" in emitted, emitted
@@ -228,7 +227,7 @@ def test_sign_window_defaults_when_unset(face: Face) -> None:
     rec = Recorder(verb_answer())
     client = face.client(agent_config(), rec)
 
-    face.run(client.discover({"exchange": "exchange.test", "uris": ["https://site.test/a"]}))
+    face.run(client.discover({"exchange": EXCHANGE_HOST, "uris": ["https://site.test/a"]}))
 
     emitted = rec.seen[0].headers["signature-input"]
     assert "created=" in emitted and "expires=" in emitted, emitted
@@ -346,7 +345,7 @@ def test_execute_sends_the_reflected_offer_and_a_verifying_acceptance(face: Face
 
     request_acceptance = body["agent_request_acceptance"]
     assert request_acceptance["payload"] == {
-        "items": [{"offer_sig": offer["signature"], "exchange": "exchange.test"}],
+        "items": [{"offer_sig": offer["signature"], "exchange": EXCHANGE_HOST}],
         "requester_id": REQUESTER["id"],
         "requester_domain": REQUESTER["domain"],
         "idempotency_key": "idem-1",
@@ -355,7 +354,7 @@ def test_execute_sends_the_reflected_offer_and_a_verifying_acceptance(face: Face
     assert verify_request_acceptance_jcs(
         pubkey_b64=base64.b64encode(AGENT.key.raw_pub).decode(),
         signature_hex=request_acceptance["signature"],
-        items=[(offer["signature"], "exchange.test")],
+        items=[(offer["signature"], EXCHANGE_HOST)],
         requester_id=REQUESTER["id"],
         requester_domain=REQUESTER["domain"],
         idempotency_key="idem-1",

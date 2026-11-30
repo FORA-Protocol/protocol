@@ -15,12 +15,16 @@ import {
 	AGENT,
 	agentOptions,
 	agentSigner,
+	BROKER_URL,
 	bodyOf,
 	callError,
 	discoverFails,
+	EXCHANGE_HOST,
 	EXCHANGE_URL,
+	HOME_URL,
 	offerAt,
 	REQUESTER,
+	recordingClient,
 	recordingSend,
 	signedOffer,
 	signingClient,
@@ -30,23 +34,18 @@ import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 /** A client of EXCHANGE_URL, sending as REQUESTER, whose every call is answered with a
- * discovery of exchange.test carrying `members`; each offer's key resolves to `publicKey`
+ * discovery of EXCHANGE_HOST carrying `members`; each offer's key resolves to `publicKey`
  * when one is given. */
 function discoveryClient(members: Record<string, unknown>, publicKey?: Uint8Array<ArrayBuffer>) {
-	const { send } = recordingSend({ ...VERB_ANSWER, ...members });
 	const keys = publicKey === undefined ? {} : { resolveOfferKey: async () => publicKey };
-	return createClient(EXCHANGE_URL, { requester: REQUESTER, send, ...keys });
+	return recordingClient({ ...VERB_ANSWER, ...members }, 200, keys).client;
 }
 
 describe("discover", () => {
 	it("addresses the Connect unary path and stamps the envelope it owns", async () => {
-		const { send, seen } = recordingSend(VERB_ANSWER);
-		const client = createClient(`${EXCHANGE_URL}/`, {
-			requester: REQUESTER,
-			send,
-		});
+		const { client, seen } = recordingClient(VERB_ANSWER, 200, {}, `${EXCHANGE_URL}/`);
 
-		await client.discover({ exchange: "exchange.test", uris: ["https://site.test/a"] });
+		await client.discover({ exchange: EXCHANGE_HOST, uris: ["https://site.test/a"] });
 
 		expect(seen[0]?.url).toBe(`${EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources`);
 		expect(seen[0]?.headers["content-type"]).toBe("application/json");
@@ -56,11 +55,11 @@ describe("discover", () => {
 		expect(body.requester).toEqual(REQUESTER);
 		// The recipient is the caller's to state. A value the transport filled in from
 		// the address it was already dialling would restate the dial target, not check it.
-		expect(body.exchange).toBe("exchange.test");
+		expect(body.exchange).toBe(EXCHANGE_HOST);
 	});
 
 	it("leaves a value the caller set alone, and does not mutate the caller's message", async () => {
-		const { send, seen } = recordingSend(VERB_ANSWER);
+		const { client, seen } = recordingClient(VERB_ANSWER);
 		const mine = {
 			id: "someone-else",
 			domain: "other.test",
@@ -68,10 +67,9 @@ describe("discover", () => {
 		};
 		const query: Record<string, unknown> = {
 			ver: "9.9",
-			exchange: "exchange.test",
+			exchange: EXCHANGE_HOST,
 			requester: mine,
 		};
-		const client = createClient(EXCHANGE_URL, { requester: REQUESTER, send });
 
 		await client.discover(query);
 
@@ -80,7 +78,7 @@ describe("discover", () => {
 		expect(body.requester).toEqual(mine);
 		expect(query).toEqual({
 			ver: "9.9",
-			exchange: "exchange.test",
+			exchange: EXCHANGE_HOST,
 			requester: mine,
 		});
 	});
@@ -91,7 +89,7 @@ describe("discover", () => {
 	// the exception, because it is the one the Python parse cannot return unchanged and so
 	// the one both ports take from the wire.
 	it("reports the decoded rate limit, and the peer's own spelling of reset_at", async () => {
-		const { send } = recordingSend({
+		const { client } = recordingClient({
 			...VERB_ANSWER,
 			rate_limit: {
 				// proto3 JSON lets an int32 travel as a string, so this needs no hostile peer.
@@ -101,9 +99,8 @@ describe("discover", () => {
 				vendor_extra: "x",
 			},
 		});
-		const client = createClient(EXCHANGE_URL, { requester: REQUESTER, send });
 
-		const result = await client.discover({ exchange: "exchange.test" });
+		const result = await client.discover({ exchange: EXCHANGE_HOST });
 
 		expect(result.rateLimit).toBeDefined();
 		expect(result.rateLimit?.limit, "a string-spelled int32 reached the caller").toBe(300);
@@ -114,10 +111,9 @@ describe("discover", () => {
 	});
 
 	it("reports no rate limit when the responder sent none", async () => {
-		const { send } = recordingSend(VERB_ANSWER);
-		const client = createClient(EXCHANGE_URL, { requester: REQUESTER, send });
+		const { client } = recordingClient(VERB_ANSWER);
 
-		expect((await client.discover({ exchange: "exchange.test" })).rateLimit).toBeUndefined();
+		expect((await client.discover({ exchange: EXCHANGE_HOST })).rateLimit).toBeUndefined();
 	});
 
 	it("keeps every requested URI's group and its typed reason", async () => {
@@ -135,12 +131,12 @@ describe("discover", () => {
 			publicKey,
 		);
 
-		const result = await client.discover({ exchange: "exchange.test" });
+		const result = await client.discover({ exchange: EXCHANGE_HOST });
 
 		expect(result.groups).toHaveLength(2);
 		expect(result.groups[0]?.result.verified).toHaveLength(1);
 		expect(result.groups[1]?.absenceReason).toBe("OFFER_ABSENCE_REASON_TEMPORARILY_UNAVAILABLE");
-		expect(result.exchange).toBe("exchange.test");
+		expect(result.exchange).toBe(EXCHANGE_HOST);
 	});
 
 	it("reads the grouped and flat lists as alternatives, never both", async () => {
@@ -153,7 +149,7 @@ describe("discover", () => {
 			publicKey,
 		);
 
-		const result = await client.discover({ exchange: "exchange.test" });
+		const result = await client.discover({ exchange: EXCHANGE_HOST });
 
 		expect(result.groups).toHaveLength(1);
 		expect(result.groups[0]?.result.verified).toHaveLength(1);
@@ -164,13 +160,13 @@ describe("discover", () => {
 		const make = () => discoveryClient({ offers: [offer] }, publicKey);
 
 		const single = await make().discover({
-			exchange: "exchange.test",
+			exchange: EXCHANGE_HOST,
 			uris: ["https://site.test/a"],
 		});
 		expect(single.groups[0]?.uri).toBe("https://site.test/a");
 
 		const multi = await make().discover({
-			exchange: "exchange.test",
+			exchange: EXCHANGE_HOST,
 			uris: ["https://site.test/a", "https://site.test/b"],
 		});
 		// The SDK does not invent an attribution the wire never made.
@@ -181,7 +177,7 @@ describe("discover", () => {
 		const { offer } = await signedOffer();
 		const client = discoveryClient({ offer_groups: [{ uri: "https://site.test/a", offers: [offer] }] });
 
-		const result = await client.discover({ exchange: "exchange.test" });
+		const result = await client.discover({ exchange: EXCHANGE_HOST });
 
 		expect(result.groups[0]?.result.verified).toEqual([]);
 		expect(result.groups[0]?.result.rejected).toHaveLength(1);
@@ -247,8 +243,7 @@ describe("reading an answer", () => {
 describe("execute", () => {
 	it("sends the reflected offer and an acceptance that verifies", async () => {
 		const { offer, verified: accepted } = await offerAt();
-		const { agent, options, seen } = await signingClient({ ver: ProtocolVersion });
-		const client = createClient(EXCHANGE_URL, options);
+		const { agent, client, seen } = await signingClient({ ver: ProtocolVersion });
 
 		await client.execute(accepted, { idempotencyKey: "idem-1" });
 
@@ -277,7 +272,7 @@ describe("execute", () => {
 		// verify the way a receiving Exchange would check it.
 		const requestAcceptance = body.agent_request_acceptance as Record<string, unknown>;
 		expect(requestAcceptance.payload).toEqual({
-			items: [{ offer_sig: offer.signature, exchange: "exchange.test" }],
+			items: [{ offer_sig: offer.signature, exchange: EXCHANGE_HOST }],
 			requester_id: REQUESTER.id,
 			requester_domain: REQUESTER.domain,
 			idempotency_key: "idem-1",
@@ -286,7 +281,7 @@ describe("execute", () => {
 		await expect(
 			verifyRequestAcceptance(
 				{
-					items: [{ offerSig: offer.signature as string, exchange: "exchange.test" }],
+					items: [{ offerSig: offer.signature as string, exchange: EXCHANGE_HOST }],
 					requesterId: REQUESTER.id,
 					requesterDomain: REQUESTER.domain,
 					idempotencyKey: "idem-1",
@@ -310,8 +305,7 @@ describe("execute", () => {
 			now: () => 0,
 		});
 		const surfaced = (await verifier.sort([offer])).verified[0];
-		const { options, seen } = await signingClient({ ver: ProtocolVersion });
-		const client = createClient(EXCHANGE_URL, { ...options, validation: "off" });
+		const { client, seen } = await signingClient({ ver: ProtocolVersion }, 200, { validation: "off" });
 
 		await client.execute(surfaced as NonNullable<typeof surfaced>, {
 			idempotencyKey: "idem-1",
@@ -322,8 +316,7 @@ describe("execute", () => {
 
 	it("mints a fresh idempotency key when none is pinned", async () => {
 		const { verified: accepted } = await offerAt();
-		const { options, seen } = await signingClient({ ver: ProtocolVersion });
-		const client = createClient(EXCHANGE_URL, options);
+		const { client, seen } = await signingClient({ ver: ProtocolVersion });
 
 		await client.execute(accepted);
 		await client.execute(accepted);
@@ -346,10 +339,7 @@ describe("execute", () => {
 			kind: "malformed",
 		});
 
-		const noSigner = createClient(EXCHANGE_URL, {
-			requester: REQUESTER,
-			send: recordingSend({}).send,
-		});
+		const noSigner = recordingClient().client;
 		await expect(noSigner.execute(accepted)).rejects.toMatchObject({
 			kind: "not_signable",
 		});
@@ -360,8 +350,7 @@ describe("execute", () => {
 		// both required, so the client refuses before signing or sending anything.
 		const { verified: accepted } = await offerAt();
 		for (const field of ["id", "domain"] as const) {
-			const { options, seen } = await signingClient();
-			const client = createClient(EXCHANGE_URL, { ...options, requester: { ...REQUESTER, [field]: "" } });
+			const { client, seen } = await signingClient({}, 200, { requester: { ...REQUESTER, [field]: "" } });
 			const err = await callError(client.execute(accepted));
 			expect(err.kind, field).toBe("malformed");
 			expect(String(err.cause), field).toContain(`requester.${field} is empty`);
@@ -375,7 +364,7 @@ describe("execute", () => {
 			now: () => 0,
 		});
 		const unsigned = (await verifier.sort([{ offer_id: "no-signature" }])).verified[0];
-		const client = createClient(EXCHANGE_URL, (await signingClient()).options);
+		const { client } = await signingClient();
 
 		await expect(client.execute(unsigned as NonNullable<typeof unsigned>)).rejects.toMatchObject({ kind: "malformed" });
 	});
@@ -388,7 +377,7 @@ describe("the offer-derived leg", () => {
 
 	it("routes a usage report to the Exchange the report itself names", async () => {
 		const { send, seen } = recordingSend({ ver: ProtocolVersion, report_id: "r-1" });
-		const client = createClient("https://home.test", {
+		const client = createClient(HOME_URL, {
 			requester: REQUESTER,
 			endpointResolver: resolver,
 			guardedSend: send,
@@ -405,7 +394,7 @@ describe("the offer-derived leg", () => {
 
 	it("keeps an idempotency key the caller already put on the message", async () => {
 		const { send, seen } = recordingSend({ ver: ProtocolVersion });
-		const client = createClient("https://home.test", {
+		const client = createClient(HOME_URL, {
 			endpointResolver: resolver,
 			guardedSend: send,
 		});
@@ -419,7 +408,7 @@ describe("the offer-derived leg", () => {
 
 	it("routes a dispute the same way", async () => {
 		const { send, seen } = recordingSend({ ver: ProtocolVersion, dispute_id: "d-1" });
-		const client = createClient("https://home.test", {
+		const client = createClient(HOME_URL, {
 			endpointResolver: resolver,
 			guardedSend: send,
 		});
@@ -436,7 +425,7 @@ describe("the offer-derived leg", () => {
 
 	it("refuses to resolve anything but a bare domain, before anything is sent", async () => {
 		const { send, seen } = recordingSend({});
-		const client = createClient("https://home.test", {
+		const client = createClient(HOME_URL, {
 			endpointResolver: resolver,
 			guardedSend: send,
 		});
@@ -449,7 +438,7 @@ describe("the offer-derived leg", () => {
 	});
 
 	it("tells a resolver's verdict from its transport failure", async () => {
-		const verdictClient = createClient("https://home.test", {
+		const verdictClient = createClient(HOME_URL, {
 			endpointResolver: {
 				resolveEndpoint: async () => {
 					const { NoEndpoint } = await import("../resolvers/errors.ts");
@@ -460,7 +449,7 @@ describe("the offer-derived leg", () => {
 		});
 		await expect(verdictClient.reportUsage({ exchange: "issuer.test" })).rejects.toMatchObject({ kind: "not_sent" });
 
-		const flakyClient = createClient("https://home.test", {
+		const flakyClient = createClient(HOME_URL, {
 			endpointResolver: {
 				resolveEndpoint: async () => {
 					throw new Error("dial tcp: connection refused");
@@ -479,7 +468,7 @@ describe("the offer-derived leg", () => {
 		// Mirrors the Go taxonomy test for the same refusal.
 		const { ManifestVersionRefused } = await import("../resolvers/errors.ts");
 		const { send, seen } = recordingSend({});
-		const client = createClient("https://home.test", {
+		const client = createClient(HOME_URL, {
 			endpointResolver: {
 				resolveEndpoint: async () => {
 					throw new ManifestVersionRefused('ver "2.0" has major 2, accept major 1');
@@ -498,25 +487,22 @@ describe("the offer-derived leg", () => {
 
 describe("the broker face", () => {
 	it("refuses locally when no requester is configured", async () => {
-		const client = createBrokerClient("https://broker.test", {
+		const client = createBrokerClient(BROKER_URL, {
 			send: recordingSend({}).send,
 		});
 		await expect(client.resolve({})).rejects.toMatchObject({ kind: "malformed" });
 	});
 
 	it("carries the whole-call absence reason as an answer, not a failure", async () => {
-		const { send, seen } = recordingSend({
+		const { options, seen } = recordingClient({
 			ver: ProtocolVersion,
 			absence_reason: "OFFER_ABSENCE_REASON_NOT_IN_CATALOG",
 		});
-		const client = createBrokerClient("https://broker.test", {
-			requester: REQUESTER,
-			send,
-		});
+		const client = createBrokerClient(BROKER_URL, options);
 
 		const result = await client.resolve({ uris: ["https://site.test/a"] });
 
-		expect(seen[0]?.url).toBe("https://broker.test/fora.v1.BrokerService/Resolve");
+		expect(seen[0]?.url).toBe(`${BROKER_URL}/fora.v1.BrokerService/Resolve`);
 		expect(result.absenceReason).toBe("OFFER_ABSENCE_REASON_NOT_IN_CATALOG");
 		expect(result.groups).toEqual([]);
 		// A DiscoveryResponse names no single Exchange; each offer carries its own.
@@ -526,8 +512,7 @@ describe("the broker face", () => {
 
 describe("outbound validation", () => {
 	it("refuses a request the server could only reject, before signing or sending it", async () => {
-		const { send, seen } = recordingSend(VERB_ANSWER);
-		const client = createClient(EXCHANGE_URL, { requester: REQUESTER, send });
+		const { client, seen } = recordingClient(VERB_ANSWER);
 
 		// ResourceQuery.exchange is required: the contract makes every addressed request
 		// name its recipient, so a query without one has exactly one possible answer.
@@ -536,12 +521,7 @@ describe("outbound validation", () => {
 	});
 
 	it("sends it anyway when the caller turns validation off", async () => {
-		const { send, seen } = recordingSend(VERB_ANSWER);
-		const client = createClient(EXCHANGE_URL, {
-			requester: REQUESTER,
-			validation: "off",
-			send,
-		});
+		const { client, seen } = recordingClient(VERB_ANSWER, 200, { validation: "off" });
 
 		await client.discover({});
 

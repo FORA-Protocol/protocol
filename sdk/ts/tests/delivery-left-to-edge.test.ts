@@ -12,19 +12,11 @@
 // dials a real loopback server.
 import { describe, expect, it } from "vitest";
 
-import { createBrokerClient, createClient } from "../client/index.ts";
+import { createBrokerClient } from "../client/index.ts";
 import { AGENT_KEY_HEADER } from "../src/pop.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import {
-	BROKER_URL,
-	EXCHANGE_A,
-	EXCHANGE_B,
-	EXCHANGE_HOST,
-	EXCHANGE_URL,
-	offerAt,
-	signingClient,
-} from "./harness/client.ts";
+import { BROKER_URL, EXCHANGE_A, EXCHANGE_B, EXCHANGE_HOST, offerAt, signingClient } from "./harness/client.ts";
 import { ed25519Identity } from "./harness/keys.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
@@ -56,8 +48,7 @@ describe("a purchase returns every delivery URL as issued", () => {
 	it("Client.execute", async () => {
 		const urls = [await unverifiableURL(), CLOUDFRONT_URL];
 		const answer = { ver: ProtocolVersion, agent_identity_hash: "agent-thumbprint", items: items(urls) };
-		const { options, seen } = await signingClient(answer);
-		const client = createClient(EXCHANGE_URL, options);
+		const { client, seen } = await signingClient(answer);
 		const offers = [
 			(await offerAt("offer-0", EXCHANGE_HOST)).verified,
 			(await offerAt("offer-1", EXCHANGE_HOST)).verified,
@@ -96,7 +87,7 @@ describe("fetch dials the URL as given with the agent's proof", () => {
 		const { url, seen, stop } = await listenAnswering(200, "body", { "content-type": "text/plain" });
 		try {
 			await withLoopback(async () => {
-				const client = createClient(EXCHANGE_URL, (await signingClient()).options);
+				const { client } = await signingClient();
 				const content = await client.fetch(`${url}/content/asset-2${CLOUDFRONT_QUERY}`);
 				expect(new TextDecoder().decode(content.body)).toBe("body");
 				expect(seen.at(-1)?.url).toBe(`/content/asset-2${CLOUDFRONT_QUERY}`);

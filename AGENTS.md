@@ -284,7 +284,8 @@ short:
 | Keys and bytes | `harness/origin.py` (`make_key`) | `harness/keys.ts` | `fixtures.go` (`SeedKey`, `FreshSigner`) |
 | Key resolvers, replay store, header bag | `harness/replay.py` | `harness/requests.ts` | |
 | Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |
-| Client faces, agent, config, signed offer | `harness/client.py` | `harness/client.ts` | `fixtures.go` (the agent) |
+| Client faces, agent, config, signed offer, the test Exchange's host and URL | `harness/client.py` | `harness/client.ts` | `fixtures.go` (the agent) |
+| A client over a send that records | `harness/client.py` (`Face.client` over a `Recorder`) | `harness/client.ts` (`recordingClient`, `signingClient`) | |
 | Sample requests and answers, one case per client verb | `harness/verbs.py` | `harness/client.ts` (`samplePush`) | |
 | The failure a call ends in | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`) | `harness/client.ts` (`rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`) | |
 | A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | |

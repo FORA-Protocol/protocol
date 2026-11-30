@@ -87,9 +87,7 @@ export function thrownCallError(run: () => unknown, label?: string): ForaCallErr
  * sends as REQUESTER and whose every call is answered with `answer` as JSON with `status`;
  * `options` add to or replace the client's. */
 export function discoverFails(answer: unknown, status = 200, options: ClientOptions = {}): Promise<ForaCallError> {
-	const { send } = recordingSend(answer, status);
-	const client = createClient(EXCHANGE_URL, { requester: REQUESTER, send, ...options });
-	return callError(client.discover({ exchange: EXCHANGE_HOST }));
+	return callError(recordingClient(answer, status, options).client.discover({ exchange: EXCHANGE_HOST }));
 }
 
 /** A discovery answer from EXCHANGE_HOST, which each verb's default (not strict) read accepts. */
@@ -201,19 +199,28 @@ export function agentOptions(
 	};
 }
 
-/** A fresh agentSigner, and the options under which a client signs as it for REQUESTER
- * over a recordingSend that answers `answer`. */
-export async function signingClient(
+/** A client of `base` that sends as REQUESTER over a recordingSend answering `answer` as JSON
+ * with `status`, the options it is built from, and what it sent; `options` add to or replace
+ * the client's. */
+export function recordingClient<O extends ClientOptions = Record<never, never>>(
 	answer: unknown = {},
 	status = 200,
-): Promise<{
-	agent: AgentSigner;
-	options: Required<Pick<ClientOptions, "requester" | "signer" | "signatureAgent" | "agentPublicKey" | "send">>;
-	seen: UnaryRequest[];
-}> {
-	const agent = await agentSigner();
+	options: O = {} as O,
+	base = EXCHANGE_URL,
+) {
 	const { send, seen } = recordingSend(answer, status);
-	return { agent, options: { requester: REQUESTER, ...agentOptions(agent), send }, seen };
+	const all = { requester: REQUESTER, send, ...options };
+	return { client: createClient(base, all), options: all, seen };
+}
+
+/** recordingClient, signing as a fresh agentSigner; `options` add to or replace the client's. */
+export async function signingClient<O extends ClientOptions = Record<never, never>>(
+	answer: unknown = {},
+	status = 200,
+	options: O = {} as O,
+) {
+	const agent = await agentSigner();
+	return { agent, ...recordingClient(answer, status, { ...agentOptions(agent), ...options }) };
 }
 
 /** An offer `id` of `exchange`, signed by a fresh key, and the raw public key that verifies it. */
