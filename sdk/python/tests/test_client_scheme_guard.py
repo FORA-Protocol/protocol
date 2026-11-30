@@ -22,36 +22,24 @@ address.
 from __future__ import annotations
 
 import contextlib
-from typing import Any
 
 import pytest
-from harness.client import FACE_IDS, FACES, Face, FixedEndpoint, Recorder, verb_answer
+from harness.client import (
+    FACE_IDS,
+    FACES,
+    Face,
+    FixedEndpoint,
+    Recorder,
+    agent_config,
+    verb_answer,
+)
 
 from fora_sdk import sync as blocking
-from fora_sdk.client import ClientConfig
 from fora_sdk.client.errors import CallError, CallErrorKind
-from fora_sdk.signing_transport import SigningTransport
-
-_SEED = bytes(range(32))
-_REQUESTER = {"id": "agent-1", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"}
-
-
-def _config(**overrides: Any) -> ClientConfig:
-    base: dict[str, Any] = {
-        "base_url": "https://exchange.test",
-        "requester": _REQUESTER,
-        "signer": SigningTransport(
-            signer_seed=_SEED,
-            keyid="agent.v1",
-            signature_agent="https://agent.test",
-        ),
-    }
-    base.update(overrides)
-    return ClientConfig(**base)
 
 
 def _report(endpoint: str) -> CallError:
-    client = blocking.Client(_config(endpoint_resolver=FixedEndpoint(endpoint)))
+    client = blocking.Client(agent_config(endpoint_resolver=FixedEndpoint(endpoint)))
     with client, pytest.raises(CallError) as caught:
         client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"})
     return caught.value
@@ -71,7 +59,7 @@ def test_the_offer_derived_leg_refuses_a_private_address() -> None:
 
 
 def test_the_delivery_leg_refuses_plaintext() -> None:
-    client = blocking.Client(_config())
+    client = blocking.Client(agent_config())
     with client, pytest.raises(CallError) as caught:
         client.fetch("http://edge.test/a?token=live-credential")
     assert caught.value.kind is CallErrorKind.UNREACHABLE
@@ -91,7 +79,7 @@ class _Plaintext:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_injected_client_cannot_carry_a_signed_report_over_plaintext(face: Face) -> None:
     recorder = Recorder(verb_answer())
-    client = face.client(_config(endpoint_resolver=_Plaintext()), recorder)
+    client = face.client(agent_config(endpoint_resolver=_Plaintext()), recorder)
     with pytest.raises(CallError) as caught:
         face.run(client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"}))
     assert caught.value.kind is CallErrorKind.UNREACHABLE
@@ -101,7 +89,7 @@ def test_an_injected_client_cannot_carry_a_signed_report_over_plaintext(face: Fa
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_injected_client_cannot_carry_a_delivery_proof_over_plaintext(face: Face) -> None:
     recorder = Recorder(verb_answer())
-    client = face.client(_config(), recorder)
+    client = face.client(agent_config(), recorder)
     with pytest.raises(CallError) as caught:
         face.run(client.fetch("http://edge.test/a?token=live-credential"))
     assert caught.value.kind is CallErrorKind.UNREACHABLE
@@ -120,7 +108,7 @@ def test_but_the_home_exchange_keeps_its_latitude(face: Face) -> None:
     # the async client alone would otherwise refuse an address the operator chose and
     # nothing would say so.
     recorder = Recorder(verb_answer())
-    client = face.client(_config(base_url="http://exchange.test"), recorder)
+    client = face.client(agent_config(base_url="http://exchange.test"), recorder)
     with contextlib.suppress(CallError):
         face.run(client.discover({"exchange": "exchange.test"}))
     assert recorder.seen, "the home leg was refused before it dialed"

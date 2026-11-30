@@ -101,7 +101,7 @@ def test_a_mixed_batch_is_one_signed_request_and_the_combined_answer_decodes(fac
     assert body["idempotency_key"] == "k-1"
     assert body["requester"] == REQUESTER
     assert [item["offer"]["offer_id"] for item in body["items"]] == ["a1", "b1", "a2"]
-    pub = base64.b64encode(AGENT.public).decode()
+    pub = base64.b64encode(AGENT.key.raw_pub).decode()
     for item in body["items"]:
         assert verify_offer_acceptance_jcs(
             pubkey_b64=pub,
@@ -220,7 +220,7 @@ def test_an_explicit_443_and_case_in_the_requester_name_the_same_directory(face:
     # The requester check is the recipient-identity rule: case-folded, and an explicit
     # :443 the same as no port.
     peer = SignedPeer.answering({"ver": "1.0"})
-    config = _broker_config(requester={**REQUESTER, "domain": "AGENT.test:443"})
+    config = _broker_config(requester={**REQUESTER, "domain": f"{REQUESTER['domain'].upper()}:443"})
 
     face.run(
         face.build("BrokerClient", config, peer).execute(
@@ -234,7 +234,11 @@ def test_an_explicit_443_and_case_in_the_requester_name_the_same_directory(face:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize(
     "directory",
-    ["https://AGENT.test", "https://agent.test:443", "https://agent.test/.well-known/x"],
+    [
+        AGENT.directory.replace("agent", "AGENT"),
+        f"{AGENT.directory}:443",
+        f"{AGENT.directory}/.well-known/x",
+    ],
     ids=["uppercase", "default_port", "path"],
 )
 def test_a_directory_that_is_not_an_origin_is_refused_locally(face: Face, directory: str) -> None:

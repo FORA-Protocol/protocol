@@ -93,7 +93,7 @@ _ANSWERS = {
 
 _URIS = ["https://site.test/a"]
 #: The configured requester with a misspelled key, and how the refusal names it.
-_MISSPELLED = {**REQUESTER, "domian": "agent.test"}
+_MISSPELLED = {**REQUESTER, "domian": REQUESTER["domain"]}
 _NAMED = (
     "strict_requests refused the request at /requester: "
     "Additional properties are not allowed ('domian' was unexpected)"
@@ -251,7 +251,7 @@ def test_an_unknown_member_of_the_configured_requester_is_refused_and_named(
     # With the switch off the model ignores the key, and it goes out on the wire.
     rec = Recorder(verb_answer())
     _call_naming_the_requester(face, verb, agent_config(requester=_MISSPELLED), rec)
-    assert rec.body()["requester"]["domian"] == "agent.test"
+    assert rec.body()["requester"]["domian"] == REQUESTER["domain"]
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)

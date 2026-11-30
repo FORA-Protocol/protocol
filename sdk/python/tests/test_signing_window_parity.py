@@ -12,22 +12,21 @@ only ``now``, which builds its own window with the default TTL.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from harness.client import agent_signer
 from harness.corpus import GO_CORE_TESTDATA, load_json
-from harness.origin import make_key
 
-from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.wba import MAX_SIGNATURE_LIFETIME, SignatureLifetimeError
 from fora_sdk.window import clock_window, monotonic_window
+
+if TYPE_CHECKING:
+    from fora_sdk.signing_transport import SigningTransport
 
 _CORPUS: dict[str, Any] = load_json(GO_CORE_TESTDATA / "signing-window-vectors.json")
 _VECTORS: list[dict[str, Any]] = _CORPUS["vectors"]
 
-_SEED = bytes(range(1, 33))
-_KEYID = make_key(_SEED, register=False).tp
-_DIR = "https://agent.example"
 _URL = "https://exchange.example/fora.exchange.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"test":true}'
 _CREATED_EXPIRES = re.compile(r";created=(\d+);expires=(\d+)")
@@ -57,7 +56,7 @@ def _transport(vector: dict[str, Any], clock: _Clock) -> SigningTransport:
         kwargs["now"] = clock
     else:
         pytest.fail(f"unknown window kind {kind!r}")
-    return SigningTransport(signer_seed=_SEED, keyid=_KEYID, signature_agent=_DIR, **kwargs)
+    return agent_signer(**kwargs)
 
 
 def test_the_corpus_limit_is_this_sdks_limit() -> None:

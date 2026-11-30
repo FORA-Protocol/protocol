@@ -1261,13 +1261,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_readme_agent_example.py",
-      "rule": "arg-type",
-      "message": "Argument 3 to \"fake_exchange\" has incompatible type \"**dict[str, bool]\"; expected \"bytes\"",
-      "source": "agent_seed=_SEED, agent_directory=_AGENT_DIRECTORY, **{flag: flag != \"serve_directory\"}",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
       "rule": "arg-type",
       "message": "Argument 1 has incompatible type \"*tuple[object, ...]\"; expected \"bytes | str | None\"",

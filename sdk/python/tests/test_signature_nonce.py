@@ -13,20 +13,17 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
-from harness.origin import make_key
+from harness.client import AGENT, agent_signer
 from harness.replay import MemoryReplayStore
 
 from fora_sdk.httpsig import VerifiedRequest, sign_request, verify_request_server
 from fora_sdk.keyresolver import StaticKeyResolver
-from fora_sdk.signing_transport import SigningTransport
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-_SEED = bytes(range(1, 33))
-_KEY = make_key(_SEED, register=False)
-_KEYID, _PUB = _KEY.tp, _KEY.raw_pub
-_DIRECTORY = "https://agent.example"
+    from fora_sdk.signing_transport import SigningTransport
+
 _URL = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"ver":"1"}'
 _CREATED, _EXPIRES = 1_700_000_000, 1_700_000_300
@@ -40,12 +37,7 @@ _NONCE = re.compile(r';nonce="([^"]*)"')
 def _transport() -> SigningTransport:
     # A fixed window: created/expires are identical on every signature, the
     # collision condition.
-    return SigningTransport(
-        signer_seed=_SEED,
-        keyid=_KEYID,
-        signature_agent=_DIRECTORY,
-        window=lambda: (_CREATED, _EXPIRES),
-    )
+    return agent_signer(window=lambda: (_CREATED, _EXPIRES))
 
 
 def _sign(transport: SigningTransport | None = None) -> dict[str, str]:
@@ -56,7 +48,7 @@ def _sign(transport: SigningTransport | None = None) -> dict[str, str]:
 class _Server:
     def __init__(self) -> None:
         self.store = MemoryReplayStore()
-        self.resolver = StaticKeyResolver({_KEYID: _PUB})
+        self.resolver = StaticKeyResolver({AGENT.keyid: AGENT.key.raw_pub})
 
     def verify(self, headers: dict[str, str]) -> VerifiedRequest:
         return verify_request_server(
@@ -129,11 +121,11 @@ def test_a_signature_without_nonce_is_accepted() -> None:
         url=_URL,
         body=_BODY,
         authorization="",
-        signer_seed=_SEED,
-        keyid=_KEYID,
+        signer_seed=AGENT.seed,
+        keyid=AGENT.keyid,
         created=_CREATED,
         expires=_EXPIRES,
-        signature_agent=_DIRECTORY,
+        signature_agent=AGENT.directory,
     )
     assert "nonce" not in signed.signature_input
     headers = {
@@ -174,10 +166,10 @@ def test_helper_rejects_nonce_outside_base64url(nonce: str) -> None:
             url=_URL,
             body=_BODY,
             authorization="",
-            signer_seed=_SEED,
-            keyid=_KEYID,
+            signer_seed=AGENT.seed,
+            keyid=AGENT.keyid,
             created=_CREATED,
             expires=_EXPIRES,
-            signature_agent=_DIRECTORY,
+            signature_agent=AGENT.directory,
             nonce=nonce,
         )

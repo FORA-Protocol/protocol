@@ -12,7 +12,7 @@ the pure verifier returns for each profile refusal.
 from __future__ import annotations
 
 import pytest
-from harness.origin import make_key
+from harness.client import AGENT
 
 from fora_sdk import (
     MAX_SIGNATURE_LIFETIME,
@@ -25,14 +25,11 @@ from fora_sdk import (
     accept_signature,
     check_https_origin,
 )
-from fora_sdk.httpsig import SignedRequest, sign_request, verify_request
+from fora_sdk.httpsig import SignedRequest, VerifiedRequest, sign_request, verify_request
 
-_SEED = bytes(range(1, 33))
-_PUB = make_key(_SEED, register=False).raw_pub
 _URL = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"ver":"1.0"}'
 _CREATED = 1_700_000_000
-_DIRECTORY = "https://agent.example"
 
 
 # --- check_https_origin -------------------------------------------------------------
@@ -91,11 +88,11 @@ def _sign(**overrides: object) -> SignedRequest:
         "url": _URL,
         "body": _BODY,
         "authorization": "",
-        "signer_seed": _SEED,
-        "keyid": "agent.v1",
+        "signer_seed": AGENT.seed,
+        "keyid": AGENT.keyid,
         "created": _CREATED,
         "expires": _CREATED + MAX_SIGNATURE_LIFETIME,
-        "signature_agent": _DIRECTORY,
+        "signature_agent": AGENT.directory,
     }
     kwargs.update(overrides)
     return sign_request(**kwargs)  # type: ignore[arg-type]
@@ -145,11 +142,11 @@ def test_every_sign_side_refusal_is_a_profile_error_and_a_value_error() -> None:
 
 def test_sign_request_emits_the_profile() -> None:
     signed = _sign(nonce="abc", label="agent")
-    assert signed.signature_agent == 'agent="https://agent.example"'
+    assert signed.signature_agent == f'agent="{AGENT.directory}"'
     assert signed.signature_input == (
         'agent=("@method" "@target-uri" "content-digest" "authorization" '
         f'"signature-agent";key="agent");created={_CREATED};'
-        f'expires={_CREATED + MAX_SIGNATURE_LIFETIME};keyid="agent.v1";alg="ed25519";'
+        f'expires={_CREATED + MAX_SIGNATURE_LIFETIME};keyid="{AGENT.keyid}";alg="ed25519";'
         'nonce="abc";tag="web-bot-auth"'
     )
     assert signed.signature.startswith("agent=:")
@@ -177,7 +174,7 @@ def test_accept_signature_value() -> None:
 # --- the pure verifier --------------------------------------------------------------
 
 
-def _verify(signed: SignedRequest, **overrides: str) -> object:
+def _verify(signed: SignedRequest, **overrides: str) -> VerifiedRequest:
     fields = {
         "signature_input": signed.signature_input,
         "signature": signed.signature,
@@ -187,15 +184,15 @@ def _verify(signed: SignedRequest, **overrides: str) -> object:
     }
     fields.update(overrides)
     return verify_request(
-        method="POST", url=_URL, body=_BODY, pubkey=_PUB, now=_CREATED + 10, **fields
+        method="POST", url=_URL, body=_BODY, pubkey=AGENT.key.raw_pub, now=_CREATED + 10, **fields
     )
 
 
 def test_verify_request_reports_the_directory_the_member_names() -> None:
     verdict = _verify(_sign())
-    assert verdict.valid is True  # type: ignore[attr-defined]
-    assert verdict.signature_agent == _DIRECTORY  # type: ignore[attr-defined]
-    assert verdict.accept_signature is None  # type: ignore[attr-defined]
+    assert verdict.valid is True
+    assert verdict.signature_agent == AGENT.directory
+    assert verdict.accept_signature is None
 
 
 @pytest.mark.parametrize(
@@ -215,9 +212,9 @@ def test_verify_request_refusals_of_the_form_carry_accept_signature(
 ) -> None:
     signed = _sign()
     verdict = _verify(signed, signature_input=edit(signed.signature_input))  # type: ignore[operator]
-    assert verdict.valid is False  # type: ignore[attr-defined]
-    assert verdict.reason == reason  # type: ignore[attr-defined]
-    assert (verdict.accept_signature == accept_signature(False)) is answers_with_accept_signature  # type: ignore[attr-defined]
+    assert verdict.valid is False
+    assert verdict.reason == reason
+    assert (verdict.accept_signature == accept_signature(False)) is answers_with_accept_signature
 
 
 @pytest.mark.parametrize(
@@ -235,15 +232,15 @@ def test_verify_request_refuses_a_signature_agent_the_profile_does_not_accept(
     signature_agent: str, reason: str, accept: bool
 ) -> None:
     verdict = _verify(_sign(), signature_agent=signature_agent)
-    assert verdict.valid is False  # type: ignore[attr-defined]
-    assert verdict.reason == reason  # type: ignore[attr-defined]
-    assert (verdict.accept_signature is not None) is accept  # type: ignore[attr-defined]
+    assert verdict.valid is False
+    assert verdict.reason == reason
+    assert (verdict.accept_signature is not None) is accept
 
 
 def test_verify_request_a_repointed_member_breaks_the_signature() -> None:
     # The member is covered: pointing it at another origin is a bad signature, not a
     # form error, so nothing is answered with Accept-Signature.
     verdict = _verify(_sign(), signature_agent='sig1="https://evil.example"')
-    assert verdict.valid is False  # type: ignore[attr-defined]
-    assert verdict.reason == "signature_verify"  # type: ignore[attr-defined]
-    assert verdict.accept_signature is None  # type: ignore[attr-defined]
+    assert verdict.valid is False
+    assert verdict.reason == "signature_verify"
+    assert verdict.accept_signature is None

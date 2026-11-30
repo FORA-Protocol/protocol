@@ -18,6 +18,7 @@ of a returned offer), the outermost surface such a client adopts.
 
 from __future__ import annotations
 
+from harness.client import agent_signer
 from harness.origin import make_key
 
 # RED: sdk/python/fora_sdk/core does not exist yet (TDD red).
@@ -28,7 +29,6 @@ from fora_sdk.core import (
 )
 
 # RED (also): the opt-in httpx client binding does not exist yet.
-from fora_sdk.signing_transport import SigningTransport
 
 
 def test_client_signs_outbound_request_via_core_sign_seam() -> None:
@@ -36,12 +36,7 @@ def test_client_signs_outbound_request_via_core_sign_seam() -> None:
     # and signs it via the core over the EXACT body bytes (Content-Digest). The
     # smoke asserts the transport emits a signed request carrying the RFC 9421
     # Signature-Input / Signature headers — the seam MCP adopts.
-    signer_seed = bytes(range(1, 33))
-    transport = SigningTransport(
-        signer_seed=signer_seed,
-        keyid="agent.test.v1",
-        signature_agent="https://agent.test",
-    )
+    transport = agent_signer()
 
     signed = transport.sign_outbound(
         method="POST",

@@ -17,10 +17,8 @@ changes the window, the assertions below fail.
 
 from __future__ import annotations
 
-from fora_sdk.signing_transport import SigningTransport
+from harness.client import agent_signer
 
-_SEED = bytes(range(1, 33))
-_KEYID = "agent.test.v1"
 _URL = "https://broker.example/fora.v1/Discover"
 _BODY = b'{"query":"x"}'
 # A fractional-second now: int(1_700_000_000.987) == 1_700_000_000.
@@ -31,13 +29,7 @@ _EXPECT_EXPIRES = 1_700_000_300
 
 
 def _sign() -> dict[str, str]:
-    transport = SigningTransport(
-        signer_seed=_SEED,
-        keyid=_KEYID,
-        now=lambda: _NOW,
-        ttl_sec=_TTL,
-        signature_agent="https://agent.example",
-    )
+    transport = agent_signer(now=lambda: _NOW, ttl_sec=_TTL)
     # The nonce is random per signature; pin it so the bytes are comparable.
     transport._nonce = lambda: "AAECAwQFBgcICQoLDA0ODw"
     return transport.sign_outbound(method="POST", url=_URL, body=_BODY, authorization="").headers

@@ -88,7 +88,8 @@ class SignedPeer(Answerer):
     ) -> SignedPeer:
         """A peer that resolves ``AGENT``'s keyid to its public key in any directory."""
         return cls(
-            keys=lambda _directory: StaticKeyResolver({AGENT.keyid: AGENT.public}), answer=answer
+            keys=lambda _directory: StaticKeyResolver({AGENT.keyid: AGENT.key.raw_pub}),
+            answer=answer,
         )
 
     @classmethod

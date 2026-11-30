@@ -7,6 +7,7 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -37,12 +38,10 @@ from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.wire import WellKnownManifestVersion
 
 from .loopback import CountingServer, serve_responder
-from .origin import make_key, manifest_json
+from .origin import TestKey, make_key, manifest_json
 
 #: The Exchange a client is configured for.
 EXCHANGE_URL = "https://exchange.test"
-#: The requester a client sends as.
-REQUESTER = {"id": "agent-1", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"}
 
 
 @dataclass(frozen=True)
@@ -54,22 +53,33 @@ class Agent:
     directory: str
 
     @property
-    def public(self) -> bytes:
-        """The raw public key of ``seed``."""
-        return make_key(self.seed, register=False).raw_pub
+    def key(self) -> TestKey:
+        """The key ``seed`` derives: its raw public key and thumbprint."""
+        return make_key(self.seed, register=False)
 
 
 #: The agent the tests sign as.
 AGENT = Agent(seed=bytes(range(32)), keyid="agent.v1", directory="https://agent.test")
+#: The requester a client sends as: the agent, named by its directory's host.
+REQUESTER = {
+    "id": "agent-1",
+    "domain": urlsplit(AGENT.directory).netloc,
+    "type": "REQUESTER_TYPE_AGENT",
+}
 
 #: The seed every test offer is signed with, and the clock an offer verifier reads.
 _OFFER_SEED = bytes([7]) * 32
 OFFER_NOW = 1_700_000_000
 
 
-def agent_signer(directory: str = AGENT.directory) -> SigningTransport:
-    """A signing transport that signs as ``AGENT`` from ``directory``; ``""`` names none."""
-    return SigningTransport(signer_seed=AGENT.seed, keyid=AGENT.keyid, signature_agent=directory)
+def agent_signer(
+    directory: str = AGENT.directory, cls: type[SigningTransport] = SigningTransport, **options: Any
+) -> SigningTransport:
+    """A ``cls`` transport that signs as ``AGENT`` from ``directory`` (``""`` names none),
+    built with ``options`` beside; a ``keyid`` option replaces ``AGENT.keyid``."""
+    return cls(
+        **{"signer_seed": AGENT.seed, "keyid": AGENT.keyid, "signature_agent": directory, **options}
+    )
 
 
 def agent_config(**overrides: Any) -> ClientConfig:
@@ -337,7 +347,7 @@ class VerbCase:
 TERMS_DIGEST = "sha256:" + "ab" * 32
 # A query and a discovery name their requester: the message is required. Its keys are
 # in the order the model renders them, so the dict and the model send the same bytes.
-_MODEL_ORDER_REQUESTER = {"domain": "agent.test", "id": "agent", "type": "REQUESTER_TYPE_AGENT"}
+_MODEL_ORDER_REQUESTER = {k: REQUESTER[k] for k in ("domain", "id", "type")}
 #: One case per verb of the three client classes that takes a request message.
 VERB_CASES = [
     VerbCase(

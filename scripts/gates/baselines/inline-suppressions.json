@@ -613,62 +613,6 @@
       "path": "sdk/python/tests/test_wba_profile.py",
       "rule": "type-ignore",
       "message": "inline suppression",
-      "source": "assert (verdict.accept_signature == accept_signature(False)) is answers_with_accept_signature  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert (verdict.accept_signature is not None) is accept  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.accept_signature is None  # type: ignore[attr-defined]",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.reason == \"signature_verify\"  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.reason == reason  # type: ignore[attr-defined]",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.signature_agent == _DIRECTORY  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.valid is False  # type: ignore[attr-defined]",
-      "count": 3
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.valid is True  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
       "source": "return sign_request(**kwargs)  # type: ignore[arg-type]",
       "count": 1
     },

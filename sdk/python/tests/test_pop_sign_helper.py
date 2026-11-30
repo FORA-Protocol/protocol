@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from harness.client import AGENT
 from harness.corpus import GO_TESTDATA, load_json, row_named
 
 from fora_sdk.pop import (
@@ -26,7 +27,6 @@ from fora_sdk.wba import (
 )
 
 _POP_VECTORS = load_json(GO_TESTDATA / "pop-vectors.json")
-_DIRECTORY = "https://agent.example"
 
 
 def _seed_of(v: dict[str, object]) -> bytes:
@@ -160,10 +160,9 @@ def test_sign_agent_binding_refuses_control_bytes_in_the_url(url: str) -> None:
     stop describing the request a verifier reconstructs. Mirrors the Go signer's
     refusal (helpers.SignAgentBinding / ErrInvalidPoPInput).
     """
-    seed = bytes(range(32))
     with pytest.raises(ValueError, match="control byte"):
         sign_agent_binding(
-            url=url, signer_seed=seed, created=1, expires=2, signature_agent=_DIRECTORY
+            url=url, signer_seed=AGENT.seed, created=1, expires=2, signature_agent=AGENT.directory
         )
 
 
@@ -188,12 +187,11 @@ def test_sign_agent_binding_refuses_what_no_profile_proof_carries(
 
 def test_sign_agent_binding_still_signs_an_ordinary_url() -> None:
     """The refusals are narrow: a normal URL, and a percent-encoded one, still sign."""
-    seed = bytes(range(32))
     for url in ("https://cdn.test/a?agent_id=x", "https://cdn.test/a%20b%2Fc"):
         binding = sign_agent_binding(
-            url=url, signer_seed=seed, created=1, expires=2, signature_agent=_DIRECTORY
+            url=url, signer_seed=AGENT.seed, created=1, expires=2, signature_agent=AGENT.directory
         )
         assert binding.agent_key
         assert binding.signature_input.startswith("sig1=")
         assert binding.signature.startswith("sig1=:")
-        assert binding.signature_agent == f'sig1="{_DIRECTORY}"'
+        assert binding.signature_agent == f'sig1="{AGENT.directory}"'

@@ -10,6 +10,7 @@ wrong member finds no key.
 from __future__ import annotations
 
 import pytest
+from harness.client import AGENT, agent_signer
 from harness.origin import make_key
 
 from fora_sdk.httpsig import sign_request
@@ -22,9 +23,7 @@ _URL = "https://exchange.example/fora.v1.ExchangeService/ExecuteTransaction"
 _BODY = b'{"idempotency_key":"idem-1"}'
 _CREATED = 1_700_000_000
 _EXPIRES = _CREATED + 300
-_AGENT_SEED = bytes(range(1, 33))
 _BROKER_SEED = bytes(range(2, 34))
-_AGENT_DIR = "https://agent.example"
 _BROKER_DIR = "https://broker.example"
 
 
@@ -80,7 +79,7 @@ def test_a_signer_source_names_the_signer_per_request() -> None:
 
     def source(request: OutboundRequest) -> tuple[bytes, str, str]:
         asked.append(request)
-        return _AGENT_SEED, make_key(_AGENT_SEED, register=False).tp, _AGENT_DIR
+        return AGENT.seed, AGENT.key.tp, AGENT.directory
 
     transport = SigningTransport(signer_source=source, window=lambda: (_CREATED, _EXPIRES))
     first, second = _send(transport), _send(transport)
@@ -89,9 +88,9 @@ def test_a_signer_source_names_the_signer_per_request() -> None:
     # both verifying in the source's directory.
     assert first["signature"] != second["signature"]
     for headers in (first, second):
-        verdict = _verify(headers, (_AGENT_DIR, _AGENT_SEED))
+        verdict = _verify(headers, (AGENT.directory, AGENT.seed))
         assert verdict.valid is True, verdict.reason
-        assert verdict.directories == (_AGENT_DIR,)
+        assert verdict.directories == (AGENT.directory,)
     assert [(r.method, r.url, r.body) for r in asked] == [("POST", _URL, _BODY)] * 2
 
 
@@ -105,14 +104,14 @@ def test_a_failing_signer_source_signs_nothing() -> None:
 
 
 def test_a_signer_source_naming_no_origin_signs_nothing() -> None:
-    transport = SigningTransport(signer_source=lambda _r: (_AGENT_SEED, "k", "agent.example"))
+    transport = SigningTransport(signer_source=lambda _r: (AGENT.seed, "k", "agent.example"))
     with pytest.raises(SignatureAgentNotOriginError):
         _send(transport)
 
 
 def test_a_transport_needs_a_key_or_a_source() -> None:
     with pytest.raises(ValueError, match="signer_seed or a signer_source"):
-        SigningTransport(keyid="k", signature_agent=_AGENT_DIR)
+        SigningTransport(keyid="k", signature_agent=AGENT.directory)
 
 
 # --- append mode and coverage of an earlier signature ----------------------------------
@@ -120,13 +119,13 @@ def test_a_transport_needs_a_key_or_a_source() -> None:
 
 def test_append_only_signs_a_fresh_request_as_sig1() -> None:
     nonce = "AAECAwQF"
-    transport = _transport(_AGENT_SEED, _AGENT_DIR, append_only=True)
+    transport = _transport(AGENT.seed, AGENT.directory, append_only=True)
     transport._nonce = lambda: nonce
     headers = _send(transport)
-    keyid = make_key(_AGENT_SEED, register=False).tp
+    keyid = AGENT.key.tp
     fresh = sign_request(
-        method="POST", url=_URL, body=_BODY, authorization="", signer_seed=_AGENT_SEED,
-        keyid=keyid, created=_CREATED, expires=_EXPIRES, signature_agent=_AGENT_DIR,
+        method="POST", url=_URL, body=_BODY, authorization="", signer_seed=AGENT.seed,
+        keyid=keyid, created=_CREATED, expires=_EXPIRES, signature_agent=AGENT.directory,
         nonce=nonce,
     )  # fmt: skip
     assert headers["signature-input"] == fresh.signature_input
@@ -135,21 +134,21 @@ def test_append_only_signs_a_fresh_request_as_sig1() -> None:
 
 @pytest.mark.parametrize("append_only", [False, True])
 def test_a_signed_request_gets_a_second_signature_beside_the_first(append_only: bool) -> None:
-    agent = _send(_transport(_AGENT_SEED, _AGENT_DIR))
+    agent = _send(_transport(AGENT.seed, AGENT.directory))
     relayed = _send(_transport(_BROKER_SEED, _BROKER_DIR, append_only=append_only), agent)
 
     assert relayed["signature-input"].startswith(agent["signature-input"] + ", sig2=(")
     assert relayed["signature"].startswith(agent["signature"] + ", sig2=:")
-    assert relayed["signature-agent"] == f'sig1="{_AGENT_DIR}", sig2="{_BROKER_DIR}"'
+    assert relayed["signature-agent"] == f'sig1="{AGENT.directory}", sig2="{_BROKER_DIR}"'
     # Independent: the second signature covers only its own request and member.
     assert '"signature";key="sig1"' not in relayed["signature-input"]
-    verdict = _verify(relayed, (_AGENT_DIR, _AGENT_SEED), (_BROKER_DIR, _BROKER_SEED))
+    verdict = _verify(relayed, (AGENT.directory, AGENT.seed), (_BROKER_DIR, _BROKER_SEED))
     assert verdict.valid is True, verdict.reason
-    assert verdict.directories == (_AGENT_DIR, _BROKER_DIR)
+    assert verdict.directories == (AGENT.directory, _BROKER_DIR)
 
 
 def test_cover_previous_covers_the_earlier_signature_completely() -> None:
-    agent = _send(_transport(_AGENT_SEED, _AGENT_DIR))
+    agent = _send(_transport(AGENT.seed, AGENT.directory))
     forwarded = _send(_transport(_BROKER_SEED, _BROKER_DIR, cover_previous=True), agent)
 
     sig2 = forwarded["signature-input"].split(", sig2=")[1]
@@ -159,15 +158,15 @@ def test_cover_previous_covers_the_earlier_signature_completely() -> None:
         '"signature-input";key="sig1"',
     ):
         assert component in sig2
-    verdict = _verify(forwarded, (_AGENT_DIR, _AGENT_SEED), (_BROKER_DIR, _BROKER_SEED))
+    verdict = _verify(forwarded, (AGENT.directory, AGENT.seed), (_BROKER_DIR, _BROKER_SEED))
     assert verdict.valid is True, verdict.reason
 
     # Covered, so the earlier signature can no longer be swapped out from under it.
     tampered = dict(forwarded)
     tampered["signature"] = forwarded["signature"].replace(
-        agent["signature"], _send(_transport(_AGENT_SEED, _AGENT_DIR))["signature"]
+        agent["signature"], _send(_transport(AGENT.seed, AGENT.directory))["signature"]
     )
-    verdict = _verify(tampered, (_AGENT_DIR, _AGENT_SEED), (_BROKER_DIR, _BROKER_SEED))
+    verdict = _verify(tampered, (AGENT.directory, AGENT.seed), (_BROKER_DIR, _BROKER_SEED))
     assert verdict.valid is False
 
 
@@ -175,14 +174,7 @@ def test_cover_previous_covers_the_earlier_signature_completely() -> None:
 
 
 def test_a_window_longer_than_five_minutes_signs_nothing() -> None:
-    keyid = make_key(_AGENT_SEED, register=False).tp
-    transport = SigningTransport(
-        signer_seed=_AGENT_SEED,
-        keyid=keyid,
-        signature_agent=_AGENT_DIR,
-        now=lambda: float(_CREATED),
-        ttl_sec=600,
-    )
+    transport = agent_signer(keyid=AGENT.key.tp, now=lambda: float(_CREATED), ttl_sec=600)
     with pytest.raises(SignatureLifetimeError):
         _send(transport)
 
