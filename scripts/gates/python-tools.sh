@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 #
-# The Python gates' tools, and the step the three Python gates (gate-python-format.sh,
-# gate-python-lint.sh and gate-python-types.sh) share.
+# The Python gates' tools, and the step the Python gates (gate-python-format.sh,
+# gate-python-lint.sh, gate-python-types.sh and gate-api-python.sh) share.
 #
-# The tools are ruff and mypy. Their versions are pinned in one place, the `gates`
+# The tools are ruff, mypy and griffe, which the Python SDK API gate
+# (gate-api-python.sh) runs. Their versions are pinned in one place, the `gates`
 # dependency group of sdk/python/pyproject.toml, and locked in sdk/python/uv.lock.
 # They are installed into the SDK's own environment, sdk/python/.venv, because mypy
 # reads the types of the SDK's dependencies from the environment it runs in; so the
-# whole environment, not only the two tools, has to match the lock.
+# whole environment, not only the tools, has to match the lock.
 #
 # Usage:
+#   scripts/gates/python-tools.sh venv
+#       Print the environment the tools run from, sdk/python/.venv.
 #   scripts/gates/python-tools.sh check
 #       Exit 1 and print the install command unless sdk/python/.venv holds exactly
 #       what sdk/python/uv.lock pins for the SDK, its test extra and the gates group.
@@ -22,6 +25,9 @@
 #       first on PATH and the hand-written Python files appended to CMD. A first ARG
 #       of `record` shrinks the baseline; the other ARGs, such as --base-ref REF and
 #       the gate's own --tool-file FILE, go to ratchet.py.
+#   scripts/gates/python-tools.sh ratchet-package GATE FORMAT BASELINE [record] [ARG...] -- CMD...
+#       The same, with no file list appended: for a gate whose tool reads a package,
+#       as griffe does for the Python SDK API gate.
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -29,8 +35,10 @@ source scripts/gates/tool-helper.sh
 
 VENV=sdk/python/.venv
 # The tool files of the Python toolchain, which gate_ratchet passes for every Python
-# gate: this script, and the gates group's pins in the SDK's manifest and the tools'
-# packages in its lock, with the dependencies only they bring. The rest of the
+# gate: this script, the gates group's pins in the SDK's manifest, and the packages
+# of ruff and mypy (with the protobuf stubs mypy reads) in its lock, with the
+# dependencies only they bring. griffe's package is passed by gate-api-python.sh,
+# the one gate that runs it. The rest of the
 # manifest and the lock, such as the SDK's own version and its dependencies, is not
 # the tool: an edit to it re-keys nothing.
 TOOL_FILES=(
@@ -54,8 +62,11 @@ check() {
   fi
 }
 
-usage="usage: $0 check|install|ratchet GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
+usage="usage: $0 venv|check|install|ratchet|ratchet-package GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
 case "${1:-}" in
+  venv)
+    echo "$VENV"
+    ;;
   check)
     check
     ;;
@@ -63,18 +74,20 @@ case "${1:-}" in
     command -v uv >/dev/null 2>&1 || check
     "${SYNC[@]}"
     ;;
-  ratchet)
+  ratchet | ratchet-package)
     [ "$#" -ge 4 ] || { echo "$usage" >&2; exit 2; }
     check
-    # The hand-written Python files, as scripts/gates/scope.py defines them. Read
-    # line by line rather than with mapfile, which the bash 3.2 of macOS lacks.
-    listed=$(python3 scripts/gates/scope.py files --language python)
     files=()
-    while IFS= read -r f; do files+=("$f"); done <<<"$listed"
-    [ -n "$listed" ] || { echo "python-tools.sh: scope.py listed no Python file" >&2; exit 1; }
+    if [ "$1" = ratchet ]; then
+      # The hand-written Python files, as scripts/gates/scope.py defines them. Read
+      # line by line rather than with mapfile, which the bash 3.2 of macOS lacks.
+      listed=$(python3 scripts/gates/scope.py files --language python)
+      while IFS= read -r f; do files+=("$f"); done <<<"$listed"
+      [ -n "$listed" ] || { echo "python-tools.sh: scope.py listed no Python file" >&2; exit 1; }
+    fi
     export PATH="$PWD/$VENV/bin:$PATH"
     shift
-    gate_ratchet "$@" "${files[@]}"
+    gate_ratchet "$@" ${files[@]+"${files[@]}"}
     ;;
   *)
     echo "$usage" >&2

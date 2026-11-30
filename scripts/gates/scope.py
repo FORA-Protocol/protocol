@@ -15,7 +15,9 @@ and gen/python/wire/base.py, are in scope, as is schemas/schemas.go.
 GATES names the gates that read each language. gate-scope.sh asks each gate's
 tool which files it reads, and fails on a hand-written file a gate of its
 language does not read, and on a generated file any gate reads. The scanners in
-this directory read their files through `sources()`.
+this directory read their files through `sources()`. `run` is the one way the gate
+modules start a process: it refuses a command that cannot start or exits with a code
+its caller does not accept.
 
 Usage:  scope.py files [--language L]...   print the hand-written paths, one per line
         scope.py check                     print what is wrong with GENERATED; exit 1 if any
@@ -24,6 +26,7 @@ Usage:  scope.py files [--language L]...   print the hand-written paths, one per
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -32,7 +35,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Collection, Iterator, Mapping
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -148,16 +151,46 @@ def read(path: str) -> str:
     return (REPO_ROOT / path).read_text(encoding="utf-8", errors="replace")
 
 
+class ToolError(Exception):
+    """A command could not start, or exited with a code its caller does not accept."""
+
+
+def run(
+    argv: list[str], ok: Collection[int] | None = (0,), env: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run `argv` in the repository root, capturing its text output, with `env` added to
+    the environment.
+
+    Raise ToolError when it cannot start, or when its exit code is not in `ok`. With
+    `ok` None, any exit code is returned, for the caller to read.
+    """
+    environ = {**os.environ, **(env or {})}
+    try:
+        proc = subprocess.run(
+            argv, cwd=REPO_ROOT, capture_output=True, text=True, check=False, env=environ
+        )
+    except OSError as exc:
+        raise ToolError(f"cannot run {argv[0]}: {exc}") from exc
+    if ok is not None and proc.returncode not in ok:
+        raise ToolError(
+            f"{' '.join(argv[:3])} exited {proc.returncode}:\n{proc.stdout}{proc.stderr}"
+        )
+    return proc
+
+
+def tracked_paths(*pathspecs: str) -> list[str]:
+    """Return every tracked path that matches one of git's `pathspecs` (all when none),
+    sorted; raise ToolError when git fails."""
+    proc = run(["git", "ls-files", "-z", "--", *pathspecs])
+    return sorted(p for p in proc.stdout.split("\0") if p)
+
+
 def tracked(*pathspecs: str) -> list[str]:
-    """Return every tracked path that matches one of git's `pathspecs` (all when none), sorted."""
-    out = subprocess.run(
-        ["git", "ls-files", "-z", "--", *pathspecs],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    return sorted(p for p in out.split("\0") if p)
+    """Return what `tracked_paths` returns, or exit with git's failure."""
+    try:
+        return tracked_paths(*pathspecs)
+    except ToolError as exc:
+        raise SystemExit(f"scope.py: {exc}") from exc
 
 
 def gated_files() -> list[tuple[str, str]]:

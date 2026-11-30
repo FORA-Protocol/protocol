@@ -267,20 +267,6 @@
       "count": 1
     },
     {
-      "path": "scripts/release/check-versions.py",
-      "rule": "no-any-return",
-      "message": "Returning Any from function declared to return \"str\"",
-      "source": "return json.loads((root / p).read_text())[\"version\"]",
-      "count": 1
-    },
-    {
-      "path": "scripts/release/check-versions.py",
-      "rule": "no-any-return",
-      "message": "Returning Any from function declared to return \"str\"",
-      "source": "return tomllib.loads((root / p).read_text())[\"project\"][\"version\"]",
-      "count": 1
-    },
-    {
       "path": "scripts/sdk-types/gen_jsonschema.py",
       "rule": "no-untyped-call",
       "message": "Call to untyped function \"assert_no_string_bypass\" in typed context",

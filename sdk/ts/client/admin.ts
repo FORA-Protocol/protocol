@@ -25,7 +25,7 @@ import {
 	SetTenantFeeRateResponseSchema,
 } from "../../../gen/ts/wire/schemas.ts";
 import { type ClientOptions, call, type Resolved, resolve } from "./options.ts";
-import { RawBody } from "./raw.ts";
+import { RawBody, type Request } from "./raw.ts";
 import { requireRecipient, stampVer, stringField } from "./stamp.ts";
 import { parseMessage, validateRequest } from "./transport.ts";
 
@@ -40,8 +40,6 @@ export type DomainVerificationRequest = z.input<typeof DomainVerificationRequest
 export type DomainVerificationChallenge = z.infer<typeof DomainVerificationChallengeSchema>;
 export type DomainVerificationConfirmation = z.input<typeof DomainVerificationConfirmationSchema>;
 export type DomainVerificationResult = z.infer<typeof DomainVerificationResultSchema>;
-
-type Request<T> = T | Record<string, unknown> | RawBody;
 
 /** The operator-facing client. */
 export interface AdminClient {
