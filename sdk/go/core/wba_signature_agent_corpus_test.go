@@ -127,6 +127,9 @@ func assertSentKeyDirectory(
 	r wbaSignerRow,
 ) {
 	t.Helper()
+	if sent == nil {
+		t.Fatal("the transport sent nothing")
+	}
 	if got := sent.Header.Get(helpers.SignatureAgentHeader); got != r.SignatureAgent {
 		t.Fatalf("Signature-Agent = %q, want %q", got, r.SignatureAgent)
 	}

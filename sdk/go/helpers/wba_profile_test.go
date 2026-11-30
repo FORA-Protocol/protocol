@@ -174,9 +174,9 @@ func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {
 }
 
 // TestSignRequest_refusesWhatNoProfileSignatureCarries: every Web Bot Auth
-// signature names a key directory and lives at most five minutes, and its label
-// is a structured-field key. The values a signer refuses as naming no key
-// directory are the signer rows of wba-signature-agent-vectors.json.
+// signature lives at most five minutes, and its label is a structured-field key.
+// The Signature-Agent values a signer refuses are the signer rows of
+// wba-signature-agent-vectors.json, which the emitter takes from SignRequest.
 func TestSignRequest_refusesWhatNoProfileSignatureCarries(t *testing.T) {
 	signer, _ := mustSigner(t, "agent.v1")
 	ok := helpers.SignOptions{Created: tCreated, Expires: tExpires, SignatureAgent: tAgent}
@@ -185,9 +185,6 @@ func TestSignRequest_refusesWhatNoProfileSignatureCarries(t *testing.T) {
 		edit func(*helpers.SignOptions)
 		want error
 	}{
-		{"no Signature-Agent", func(o *helpers.SignOptions) { o.SignatureAgent = "" }, helpers.ErrSignatureAgentRequired},
-		{"plaintext origin", func(o *helpers.SignOptions) { o.SignatureAgent = "http://agent.example" }, helpers.ErrSignatureAgentNotOrigin},
-		{"bare host", func(o *helpers.SignOptions) { o.SignatureAgent = "agent.example" }, helpers.ErrSignatureAgentNotOrigin},
 		{"six-minute window", func(o *helpers.SignOptions) { o.Expires = o.Created + 360 }, helpers.ErrSignatureLifetime},
 		{"empty window", func(o *helpers.SignOptions) { o.Expires = o.Created }, helpers.ErrSignatureLifetime},
 		{"no created", func(o *helpers.SignOptions) { o.Created = 0 }, helpers.ErrSignatureLifetime},

@@ -1,20 +1,22 @@
 package connect_test
 
 // A Signature-Agent value the signer refuses is a malformed call. The client
-// refuses it locally with the signer's own sentinel and sends nothing; without the
-// signingRefused entry for that sentinel, connect-go would report the call as a
-// peer that never answered.
+// refuses it locally and sends nothing; without the signingRefused entry for the
+// signer's sentinel, connect-go would report the call as a peer that never answered.
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // requireMalformed requires err to be a call the client refused as malformed
@@ -28,23 +30,17 @@ func requireMalformed(t *testing.T, err error) *foraconnect.CallError {
 	return cerr
 }
 
+// TestWithSignatureAgent_ARefusedValueIsMalformedAndNothingIsSent drives every
+// value the signer rows of wba-signature-agent-vectors.json refuse through the
+// client: each is CallMalformed, and the server receives nothing. The corpus is the
+// one list of signer cases; core's corpus replay holds each refusal to its token.
 func TestWithSignatureAgent_ARefusedValueIsMalformedAndNothingIsSent(t *testing.T) {
-	const wellKnown = "https://agent.test/.well-known/http-message-signatures-directory"
-	for _, tc := range []struct {
-		name, value string
-		want        error
-	}{
-		{"no value", "", helpers.ErrSignatureAgentRequired},
-		{"an http origin", "http://agent.test", helpers.ErrSignatureAgentNotOrigin},
-		{
-			"the well-known URL over http", "http://agent.test/.well-known/http-message-signatures-directory",
-			helpers.ErrSignatureAgentNotOrigin,
-		},
-		{"a key set at another path", "https://agent.test/jwks.json", helpers.ErrSignatureAgentNotKeyDirectory},
-		{"the well-known URL with a query", wellKnown + "?v=1", helpers.ErrSignatureAgentNotKeyDirectory},
-		{"the well-known URL with a fragment", wellKnown + "#k", helpers.ErrSignatureAgentNotKeyDirectory},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	refused := refusedSignerValues(t)
+	if len(refused) == 0 {
+		t.Fatal("the corpus has no refused signer row")
+	}
+	for name, value := range refused {
+		t.Run(name, func(t *testing.T) {
 			var hits atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				hits.Add(1)
@@ -53,16 +49,44 @@ func TestWithSignatureAgent_ARefusedValueIsMalformedAndNothingIsSent(t *testing.
 			t.Cleanup(srv.Close)
 			sig := newSigningFixture(t)
 			client := foraconnect.NewCatalogClient(srv.URL,
-				foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(tc.value))
+				foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(value))
 
 			_, err := client.PushResources(context.Background(), validPush())
 			_ = requireMalformed(t, err)
-			if !errors.Is(err, tc.want) {
-				t.Errorf("error = %v, want it to wrap %v", err, tc.want)
-			}
 			if n := hits.Load(); n != 0 {
 				t.Errorf("the server received %d request(s)", n)
 			}
 		})
 	}
+}
+
+// refusedSignerValues maps each refused signer row of the Signature-Agent corpus to
+// the value the signer was configured with.
+func refusedSignerValues(t *testing.T) map[string]string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "helpers", "testdata", "wba-signature-agent-vectors.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Signer []struct {
+			Name       string `json:"name"`
+			Configured string `json:"configured"`
+			Outcome    string `json:"outcome"`
+		} `json:"signer"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, r := range doc.Signer {
+		token, err := vectorio.RefusalOf(r.Outcome)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token != "" {
+			out[r.Name] = r.Configured
+		}
+	}
+	return out
 }

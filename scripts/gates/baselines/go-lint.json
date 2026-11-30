@@ -2627,13 +2627,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/core/transport_signature_agent_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := tr.RoundTrip(req); err != nil {",
-      "count": 1
-    },
-    {
       "path": "sdk/go/examples/agent/agent.go",
       "rule": "gosec",
       "message": "G115: integer overflow conversion int -> int32",
@@ -4552,26 +4545,6 @@
       "count": 1,
       "sizes": [
         327
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/wba_profile_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "{\"bare host\", func(o *helpers.SignOptions) { o.SignatureAgent = \"agent.example\" }, helpers.ErrSignatureAgentNotOrigin},",
-      "count": 1,
-      "sizes": [
-        121
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/wba_profile_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "{\"plaintext origin\", func(o *helpers.SignOptions) { o.SignatureAgent = \"http://agent.example\" }, helpers.ErrSignatureAgentNotOrigin},",
-      "count": 1,
-      "sizes": [
-        135
       ]
     },
     {
