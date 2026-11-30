@@ -222,6 +222,23 @@ func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
 	}
 }
 
+// A plaintext endpoint is refused before anything is dialed, by the https check of the
+// guarded leg itself: a report carries a signature, and no option puts a transport in
+// place of that leg, so nothing a caller supplies can carry it over plaintext. The
+// endpoint is anchored to the domain, so only the scheme check can refuse it.
+func TestReportUsage_RefusesAPlaintextEndpointBeforeDialing(t *testing.T) {
+	client := homeClient(newSigningFixture(t),
+		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "http://exchange.test"}))
+
+	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
+		Exchange:      "exchange.test",
+		TransactionId: "txn-1",
+	})
+	if err == nil || !strings.Contains(err.Error(), "scheme") {
+		t.Fatalf("error = %v, want the https check of the guarded leg to refuse the plaintext endpoint", err)
+	}
+}
+
 // The accessors a caller is told to branch on, exercised directly: they are the
 // public face of the type and were entirely uncovered.
 func TestCallError_Accessors(t *testing.T) {
