@@ -1,11 +1,13 @@
 package resolvers
 
-// Internal test: the SSRF guard on the built-in WBA HTTP client lives on an
-// unexported constructor, so it is exercised from inside the package.
+// Internal test: the address classifier, ssrfBlocked, is unexported, so its range table
+// is pinned from inside the package. The default-client cases beside it drive the public
+// faces.
 
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +15,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
 // TestSSRFBlocked_ReservedRanges pins the reserved/non-public classification,
@@ -56,36 +60,27 @@ func TestSSRFBlocked_ReservedRanges(t *testing.T) {
 	}
 }
 
-// TestGuardedWBAClientBlocksLoopback: the default (caller-injected-none) client
-// must refuse to dial a loopback/private target. The WBA directory host is a
-// caller-supplied Signature-Agent fetched BEFORE the ed25519 check, so an
-// unguarded default is a pre-auth SSRF lever. httptest servers listen on
-// 127.0.0.1, so a successful GET here would prove the guard is absent.
-func TestGuardedWBAClientBlocksLoopback(t *testing.T) {
+// TestNewWBAKeyResolverDefaultsToGuardedClient: constructing without opts.HTTP installs
+// the SSRF-guarded client, and Resolve fetches through it. The WBA directory host is a
+// caller-supplied Signature-Agent fetched BEFORE the ed25519 check, so an unguarded
+// default is a pre-auth SSRF lever. The httptest server listens on 127.0.0.1, so Resolve
+// must fail with the guard's address refusal. A default without the guard fails too, but
+// on the handshake with the httptest certificate, which the reason assertion tells apart;
+// http.DefaultClient would be such a default.
+func TestNewWBAKeyResolverDefaultsToGuardedClient(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
 
-	_, err := statusOf(NewWBAKeyResolver(WBAKeyResolverOptions{}).http, srv.URL) // https://127.0.0.1:<port>
-	if err == nil {
-		t.Fatal("guarded client dialed a loopback target — the SSRF guard did not fire")
-	}
-	if !strings.Contains(err.Error(), "SSRF guard") {
-		t.Fatalf("dial failed for the wrong reason (want SSRF guard): %v", err)
-	}
-}
-
-// TestNewWBAKeyResolverDefaultsToGuardedClient: constructing without opts.HTTP
-// installs the guarded client (not http.DefaultClient), so the SSRF default is
-// on unless the caller opts out by injecting their own client.
-func TestNewWBAKeyResolverDefaultsToGuardedClient(t *testing.T) {
 	r := NewWBAKeyResolver(WBAKeyResolverOptions{})
-	if r.http == http.DefaultClient {
-		t.Fatal("WBAKeyResolver fell back to http.DefaultClient — the SSRF guard is bypassed by default")
+	_, err := r.Resolve(helpers.WithSignatureAgent(t.Context(), srv.URL), "kid")
+	if err == nil {
+		t.Fatal("the default WBA key resolver resolved a key from a loopback target — the SSRF guard did not fire")
 	}
-	if r.http == nil {
-		t.Fatal("WBAKeyResolver has no HTTP client")
+	if want := fmt.Sprintf("refusing to dial %q (SSRF guard)", u.Hostname()); !strings.Contains(err.Error(), want) {
+		t.Fatalf("Resolve failed for the wrong reason (want %s): %v", want, err)
 	}
 }
 
@@ -151,18 +146,4 @@ func TestSSRFGuardNilsCustomTLSDialers(t *testing.T) {
 	} else if !strings.Contains(err.Error(), "SSRF guard") {
 		t.Fatalf("dial refused for the wrong reason (want SSRF guard): %v", err)
 	}
-}
-
-// statusOf GETs url through client and returns the answer's status, closing its body.
-func statusOf(client *http.Client, url string) (int, error) {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, http.NoBody)
-	if err != nil {
-		return 0, err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	_ = resp.Body.Close()
-	return resp.StatusCode, nil
 }

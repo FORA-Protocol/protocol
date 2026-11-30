@@ -129,25 +129,32 @@ def test_unreachable_origin_is_contained_as_none(origin: Origin) -> None:
     assert _run(origin) is None
 
 
-def test_default_client_is_guarded(origin: Origin, monkeypatch: pytest.MonkeyPatch) -> None:
-    """With no injected client the fetch refuses a loopback target on ADDRESS alone.
+def test_default_client_is_guarded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With no injected client the fetch refuses a loopback target before it dials.
 
     This is the assertion that the SSRF-guarded default was not quietly swapped for a
     plain one: the exchange domain arrives inside an offer, so the party choosing this
     address is not the party running the process.
 
-    The directory URL is https, so the scheme gate cannot be the refuser and the address
-    guard is the only thing that can. ``test_resolves_a_served_directory`` reads the same
-    origin through an injected client, which shows the refusal here came from the guard
-    and not from a fetch broken some other way. The proxy variables are cleared, so a
-    developer's proxy cannot be what fails the dial.
+    The origin listens in plaintext, so it counts a connection as soon as it accepts
+    one, before any TLS handshake. The guard refuses the address before the dial, so
+    the count stays 0. A default without the address guard dials the origin, its https
+    handshake then fails against the plaintext listener and the fetch still returns
+    None, but the count is 1. The directory URL is https, so the scheme check cannot be
+    what refuses it. The proxy variables are cleared, so a developer's proxy cannot be
+    what the client dials instead.
     """
     for name in ("HTTP_PROXY", "HTTPS_PROXY"):
         monkeypatch.delenv(name, raising=False)
 
-    _serve_directory(origin)
-    fetch = create_wba_offer_directory_fetch()
-    assert asyncio.run(fetch(origin.host)) is None
+    plaintext = Origin()
+    try:
+        _serve_directory(plaintext)
+        fetch = create_wba_offer_directory_fetch()
+        assert asyncio.run(fetch(plaintext.host)) is None
+        assert plaintext.connections() == 0, "the guarded default dialled a loopback origin"
+    finally:
+        plaintext.close()
 
 
 @pytest.mark.parametrize(
