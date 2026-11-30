@@ -1016,31 +1016,31 @@
       "count": 1
     },
     {
-      "path": "sdk/python/fora_sdk/client/_verbs.py",
-      "rule": "arg-type",
-      "message": "Argument \"resolver\" to \"Verifier\" has incompatible type \"_NullOfferKeyResolver\"; expected \"OfferKeyResolver\"",
-      "source": "_NULL_VERIFIER = Verifier(mode=Mode.STRICT, resolver=_NullOfferKeyResolver(), now=lambda: 0)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/client/_verbs.py",
+      "path": "sdk/python/fora_sdk/client/_catalog.py",
       "rule": "no-any-return",
       "message": "Returning Any from function declared to return \"PushResourcesResponse\"",
       "source": "return decode_answer(plan, answer, PushResourcesResponse)",
       "count": 1
     },
     {
-      "path": "sdk/python/fora_sdk/client/_verbs.py",
+      "path": "sdk/python/fora_sdk/client/_catalog.py",
       "rule": "no-any-return",
       "message": "Returning Any from function declared to return \"RefreshCatalogResponse\"",
       "source": "return decode_answer(plan, answer, RefreshCatalogResponse)",
       "count": 1
     },
     {
-      "path": "sdk/python/fora_sdk/client/_verbs.py",
+      "path": "sdk/python/fora_sdk/client/_catalog.py",
       "rule": "no-any-return",
       "message": "Returning Any from function declared to return \"RemoveResourcesResponse\"",
       "source": "return decode_answer(plan, answer, RemoveResourcesResponse)",
+      "count": 1
+    },
+    {
+      "path": "sdk/python/fora_sdk/client/_verbs.py",
+      "rule": "arg-type",
+      "message": "Argument \"resolver\" to \"Verifier\" has incompatible type \"_NullOfferKeyResolver\"; expected \"OfferKeyResolver\"",
+      "source": "_NULL_VERIFIER = Verifier(mode=Mode.STRICT, resolver=_NullOfferKeyResolver(), now=lambda: 0)",
       "count": 1
     },
     {

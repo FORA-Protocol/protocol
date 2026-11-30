@@ -34,7 +34,7 @@ from fora_sdk.resolvers._trust import plain_async_client
 from fora_sdk.strict import StrictViolationError, check_strict
 from fora_sdk.window import clock_window
 
-from . import _admin, _verbs
+from . import _admin, _catalog, _verbs
 from ._call import (
     DEFAULT_CALL_TIMEOUT_SEC,
     DEFAULT_MAX_RPC_READ_BYTES,
@@ -441,21 +441,21 @@ class CatalogClient(_Face):
 
     async def push_resources(self, request: RequestMessage) -> PushResourcesResponse:
         """Push or update catalog entries."""
-        plan = await asyncio.to_thread(_verbs.plan_push_resources, self._config, request)
+        plan = await asyncio.to_thread(_catalog.plan_push_resources, self._config, request)
         answer = await self._send(plan)
-        return _verbs.finish_push_resources(plan, answer)
+        return _catalog.finish_push_resources(plan, answer)
 
     async def remove_resources(self, request: RequestMessage) -> RemoveResourcesResponse:
         """Remove the catalog entries the request's paths name."""
-        plan = await asyncio.to_thread(_verbs.plan_remove_resources, self._config, request)
+        plan = await asyncio.to_thread(_catalog.plan_remove_resources, self._config, request)
         answer = await self._send(plan)
-        return _verbs.finish_remove_resources(plan, answer)
+        return _catalog.finish_remove_resources(plan, answer)
 
     async def refresh_catalog(self, request: RequestMessage) -> RefreshCatalogResponse:
         """Ask the Exchange to refresh the tenant's catalog from its configured sources."""
-        plan = await asyncio.to_thread(_verbs.plan_refresh_catalog, self._config, request)
+        plan = await asyncio.to_thread(_catalog.plan_refresh_catalog, self._config, request)
         answer = await self._send(plan)
-        return _verbs.finish_refresh_catalog(plan, answer)
+        return _catalog.finish_refresh_catalog(plan, answer)
 
 
 class AdminClient(_Face):

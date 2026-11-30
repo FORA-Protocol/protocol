@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from fora_sdk.client import _admin, _fetch_inputs, _verbs
+from fora_sdk.client import _admin, _catalog, _fetch_inputs, _verbs
 from fora_sdk.client._call import Answer, as_call_error
 from fora_sdk.client._read import (
     IDENTITY_ENCODING,
@@ -268,19 +268,19 @@ class CatalogClient(_Face):
     """The blocking Catalog client. See :class:`fora_sdk.client.CatalogClient`."""
 
     def push_resources(self, request: RequestMessage) -> PushResourcesResponse:
-        plan = _verbs.plan_push_resources(self._config, request)
+        plan = _catalog.plan_push_resources(self._config, request)
         answer = self._send(plan)
-        return _verbs.finish_push_resources(plan, answer)
+        return _catalog.finish_push_resources(plan, answer)
 
     def remove_resources(self, request: RequestMessage) -> RemoveResourcesResponse:
-        plan = _verbs.plan_remove_resources(self._config, request)
+        plan = _catalog.plan_remove_resources(self._config, request)
         answer = self._send(plan)
-        return _verbs.finish_remove_resources(plan, answer)
+        return _catalog.finish_remove_resources(plan, answer)
 
     def refresh_catalog(self, request: RequestMessage) -> RefreshCatalogResponse:
-        plan = _verbs.plan_refresh_catalog(self._config, request)
+        plan = _catalog.plan_refresh_catalog(self._config, request)
         answer = self._send(plan)
-        return _verbs.finish_refresh_catalog(plan, answer)
+        return _catalog.finish_refresh_catalog(plan, answer)
 
 
 class AdminClient(_Face):
