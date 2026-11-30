@@ -17,6 +17,7 @@ import ssl
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from wire.models import License
 
 import fora_sdk.client
 import fora_sdk.sync
@@ -29,6 +30,7 @@ from fora_sdk.resolvers import (
     create_wba_offer_directory_fetch,
     guarded_async_client,
     guarded_client,
+    read_license_document,
     read_manifest,
     read_revocation_list,
     read_wba_directory,
@@ -67,6 +69,9 @@ ENTRY_POINTS: dict[str, Callable[[Any], Any]] = {
     "read_manifest": lambda v: read_manifest("publisher.test", verify=v),
     "read_wba_directory": lambda v: read_wba_directory("publisher.test", verify=v),
     "read_revocation_list": lambda v: read_revocation_list("https://publisher.test/r", verify=v),
+    "read_license_document": lambda v: read_license_document(
+        License(uri="https://publisher.test/l", uri_digest="sha256:" + "0" * 64), verify=v
+    ),
     **_client_faces(),
 }
 
