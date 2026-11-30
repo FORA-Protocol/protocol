@@ -173,13 +173,6 @@ func AppendSignature(ctx context.Context, req *http.Request, body []byte, signer
 	if err != nil {
 		return err
 	}
-	return appendChecked(ctx, req, body, signer, opts)
-}
-
-// appendChecked is AppendSignature after its options are checked: opts.Label is
-// the new signature's label, and opts.SignatureAgent is written into its member
-// exactly as given.
-func appendChecked(ctx context.Context, req *http.Request, body []byte, signer Signer, opts SignOptions) error {
 	label := opts.Label
 	if usedLabels(req.Header)[label] {
 		return fmt.Errorf("%w: %q is already in use on the request", ErrSignatureLabel, label)
@@ -187,28 +180,43 @@ func appendChecked(ctx context.Context, req *http.Request, body []byte, signer S
 	if _, err := signatureAgentDictionary(req.Header); err != nil {
 		return err
 	}
-	var prev *sigParams
-	if opts.CoverPrevious && joinedHeader(req.Header, "Signature-Input") != "" {
-		all, _, err := parseAllSignatures(req.Header)
-		if err != nil {
-			return fmt.Errorf("helpers: cover previous signature: %w", err)
-		}
-		prev = &all[len(all)-1]
+	prev, hasPrev, err := signatureToCover(req.Header, opts.CoverPrevious)
+	if err != nil {
+		return fmt.Errorf("helpers: cover previous signature: %w", err)
 	}
 	if req.Header.Get("Content-Digest") == "" {
 		req.Header.Set("Content-Digest", ContentDigest(body))
 	}
 	bindAuthorization(req)
-	member := signatureAgentMember(label, opts.SignatureAgent)
-	if existing := joinedHeader(req.Header, SignatureAgentHeader); existing != "" {
-		member = existing + ", " + member
-	}
-	req.Header.Set(SignatureAgentHeader, member)
+	addSignatureAgentMember(req.Header, signatureAgentMember(label, opts.SignatureAgent))
 	params := requestSigParams(req, label, signer, opts)
-	if prev != nil {
-		params.Covered = coverEarlier(params.Covered, *prev)
+	if hasPrev {
+		params.Covered = coverEarlier(params.Covered, prev)
 	}
 	return signWithParams(ctx, req, params, signer, sigWriteAppend)
+}
+
+// signatureToCover returns the last signature the request carries when cover is set
+// (SignOptions.CoverPrevious), and false when cover is not set or the request
+// carries none.
+func signatureToCover(h http.Header, cover bool) (sigParams, bool, error) {
+	if !cover || joinedHeader(h, "Signature-Input") == "" {
+		return sigParams{}, false, nil
+	}
+	all, _, err := parseAllSignatures(h)
+	if err != nil {
+		return sigParams{}, false, err
+	}
+	return all[len(all)-1], true, nil
+}
+
+// addSignatureAgentMember appends a rendered member beside the members the request
+// already carries.
+func addSignatureAgentMember(h http.Header, member string) {
+	if existing := joinedHeader(h, SignatureAgentHeader); existing != "" {
+		member = existing + ", " + member
+	}
+	h.Set(SignatureAgentHeader, member)
 }
 
 // checkSignOptions refuses what no conformant signature can carry: a missing

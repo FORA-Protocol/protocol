@@ -240,8 +240,8 @@ func readKeyDirectory(value string) (string, error) {
 func keyDirectoryURL(origin string) string { return wbadir.URL(origin) }
 
 // signatureAgentMember renders one Signature-Agent dictionary member for label.
-// value has passed readKeyDirectory, so it carries no character a String would
-// have to escape.
+// The signers pass a value that has passed readKeyDirectory, so it carries no
+// character a String would have to escape.
 func signatureAgentMember(label, value string) string {
 	return label + `="` + value + `"`
 }

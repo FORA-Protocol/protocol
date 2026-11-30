@@ -3551,13 +3551,6 @@
       "path": "sdk/go/helpers/gen_vectors_test.go",
       "rule": "noctx",
       "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, err := http.NewRequest(negMethod, negURL, nil)",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/helpers/gen_vectors_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
       "source": "req, err := http.NewRequest(s.method, s.url, nil)",
       "count": 1
     },

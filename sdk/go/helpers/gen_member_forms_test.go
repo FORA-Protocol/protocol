@@ -1,33 +1,41 @@
 package helpers
 
-// The two Signature-Agent member forms the emitters sign in: the well-known key
-// directory URL the Go signers send, and the bare origin SDK v1.2 and earlier sent,
-// which every FORA verifier still completes to that URL; and the refused
-// multi-signature chains emitted in each form.
+// The two Signature-Agent member forms the multisig emitter signs its chains in: the
+// well-known key directory URL the Go signers send, and the bare origin SDK v1.2 and
+// earlier sent, which every FORA verifier still completes to that URL; and the
+// refused chains emitted in each form. The shipped signers complete an origin, so a
+// hop in the origin form is signed by hand, through sigParams, like every other form
+// the shipped signer does not make.
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"testing"
 )
 
-// signInOriginForm appends a production signature whose Signature-Agent member is
-// opts.SignatureAgent written as given, sig<N>="https://<host>": the bare-origin form
-// SDK v1.2 and earlier sent, which every FORA verifier still accepts and completes to
-// the well-known key directory URL. The L1 signers complete an origin, so this is the
-// one way the emitters make that form: AppendSignature after its option checks.
-func signInOriginForm(req *http.Request, body []byte, signer Signer, opts SignOptions) error {
-	if opts.Label == "" {
-		opts.Label = nextFreeLabel(req.Header)
+// signHopInOriginForm appends h's signature by hand, with the covered set and
+// parameters AppendSignature would use, and its member written as the bare origin
+// sig<N>="https://<host>".
+func signHopInOriginForm(t *testing.T, req *http.Request, body []byte, h hopSpec) multisigHop {
+	t.Helper()
+	if req.Header.Get("Content-Digest") == "" {
+		req.Header.Set("Content-Digest", ContentDigest(body))
 	}
-	return appendChecked(context.Background(), req, body, signer, opts)
+	bindAuthorization(req)
+	label := nextFreeLabel(req.Header)
+	covered := coveredFor(req, label)
+	if prev, ok, err := signatureToCover(req.Header, h.cover); err != nil {
+		t.Fatalf("cover previous: %v", err)
+	} else if ok {
+		covered = coverEarlier(covered, prev)
+	}
+	return signHopByHand(t, req, h, label, covered, signatureAgentMember(label, h.directory))
 }
 
 // inOriginForm makes h sign its member as its bare origin, sig<N>="https://<host>",
 // the form SDK v1.2 and earlier sent and every FORA verifier completes to the
 // well-known key directory URL. The SDK signer now writes the URL, so such a hop is
-// signed through signInOriginForm. A negative row signed this way is refused for the
+// signed through signHopInOriginForm. A negative row signed this way is refused for the
 // check it tests by a reader of either form, so the Python and TypeScript replays
 // reach that check before their readers move to WG-01.
 func (h hopSpec) inOriginForm() hopSpec {

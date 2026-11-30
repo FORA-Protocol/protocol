@@ -203,7 +203,8 @@ func signWBACaseWithSDK(t *testing.T, seed []byte, c wbaCase) negRequest {
 }
 
 // signWBACaseByHand signs the fixed verify request with the production parameters
-// over c's field lines as written, c.edit applied: the forms the signer refuses.
+// over c's field lines as written, c.edit applied: the forms the shipped signer does
+// not make, the bare origin it now completes among them.
 func signWBACaseByHand(t *testing.T, seed []byte, c wbaCase) negRequest {
 	t.Helper()
 	req, signer, p := negHandBase(t, seed, c.lines[0])

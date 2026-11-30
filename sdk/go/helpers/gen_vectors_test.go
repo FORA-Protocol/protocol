@@ -983,22 +983,13 @@ func signNegBase(t *testing.T, seed []byte) negRequest {
 // The base is the production signature in every parameter, but its member names
 // the bare origin, sig1="https://agent.example": the form SDK v1.2 and earlier
 // sent, which every FORA verifier still accepts and completes to the well-known
-// key directory URL, signed through signInOriginForm. That keeps these verifier
+// key directory URL, signed by hand (negHandBaseWith). That keeps these verifier
 // corpora byte-identical for the Python and TypeScript replays;
 // wba-signature-agent-vectors.json carries the URL form.
 func signNegBaseWith(t *testing.T, seed []byte, authorization string) negRequest {
 	t.Helper()
-	req, err := http.NewRequest(negMethod, negURL, nil)
-	if err != nil {
-		t.Fatalf("neg base: new request: %v", err)
-	}
-	req.Header.Set("Authorization", authorization)
-	signer, err := NewEd25519SignerFromSeed(negKeyID, seed)
-	if err != nil {
-		t.Fatalf("neg base: signer: %v", err)
-	}
-	opts := SignOptions{Created: negCreated, Expires: negExpires, SignatureAgent: negAgent}
-	if err := signInOriginForm(req, negBody, signer, opts); err != nil {
+	req, signer, p := negHandBaseWith(t, seed, authorization, signatureAgentMember("sig1", negAgent))
+	if err := signWithParams(context.Background(), req, p, signer, sigWriteSet); err != nil {
 		t.Fatalf("neg base: sign: %v", err)
 	}
 	return negFrom(req, authorization)
@@ -1053,11 +1044,17 @@ func signNegByHandAlg(t *testing.T, seed []byte, agentHeader string, a sigAlg) n
 // vector starts from, under the Signature-Agent header agentHeader.
 func negHandBase(t *testing.T, seed []byte, agentHeader string) (*http.Request, Signer, sigParams) {
 	t.Helper()
-	req, err := http.NewRequest(negMethod, negURL, nil)
+	return negHandBaseWith(t, seed, "", agentHeader)
+}
+
+// negHandBaseWith is negHandBase over an explicit Authorization value.
+func negHandBaseWith(t *testing.T, seed []byte, authorization, agentHeader string) (*http.Request, Signer, sigParams) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), negMethod, negURL, nil)
 	if err != nil {
 		t.Fatalf("neg by hand: new request: %v", err)
 	}
-	req.Header.Set("Authorization", "")
+	req.Header.Set("Authorization", authorization)
 	req.Header.Set("Content-Digest", ContentDigest(negBody))
 	req.Header.Set(SignatureAgentHeader, agentHeader)
 	signer, err := NewEd25519SignerFromSeed(negKeyID, seed)

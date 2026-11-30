@@ -146,11 +146,16 @@ func msRequest(t *testing.T, authorizationLines []string) *http.Request {
 }
 
 // signHopsOn signs req with each hop: hop[0] via the REAL SignRequest and each
-// later hop via the REAL AppendSignature, with its CoverPrevious option.
+// later hop via the REAL AppendSignature, with its CoverPrevious option, and a hop in
+// the origin form by hand (signHopInOriginForm).
 func signHopsOn(t *testing.T, req *http.Request, body []byte, hops []hopSpec) []multisigHop {
 	t.Helper()
 	out := make([]multisigHop, 0, len(hops))
 	for i, h := range hops {
+		if h.originForm {
+			out = append(out, signHopInOriginForm(t, req, body, h))
+			continue
+		}
 		signer, err := NewEd25519SignerFromSeed(h.keyID(t), fixedSeed(h.seedByte))
 		if err != nil {
 			t.Fatalf("hop %d signer: %v", i, err)
@@ -158,12 +163,9 @@ func signHopsOn(t *testing.T, req *http.Request, body []byte, hops []hopSpec) []
 		opts := SignOptions{
 			Created: msCreated, Expires: msExpires, Nonce: h.nonce, SignatureAgent: h.directory, CoverPrevious: h.cover,
 		}
-		switch {
-		case h.originForm:
-			err = signInOriginForm(req, body, signer, opts)
-		case i == 0:
+		if i == 0 {
 			err = SignRequest(context.Background(), req, body, signer, opts)
-		default:
+		} else {
 			err = AppendSignature(context.Background(), req, body, signer, opts)
 		}
 		if err != nil {
@@ -191,11 +193,7 @@ func signHopByHand(
 		t.Fatal(err)
 	}
 	if memberHeader != "" {
-		existing := joinedHeader(req.Header, SignatureAgentHeader)
-		if existing != "" {
-			memberHeader = existing + ", " + memberHeader
-		}
-		req.Header.Set(SignatureAgentHeader, memberHeader)
+		addSignatureAgentMember(req.Header, memberHeader)
 	}
 	p := sigParams{
 		Label: label, Covered: covered, KeyID: h.keyID(t), Alg: AlgEd25519,
