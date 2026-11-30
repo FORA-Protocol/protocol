@@ -5191,6 +5191,26 @@
       "count": 1
     },
     {
+      "path": "sdk/go/resolvers/directorykeys.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function signedDirectoryKeys is N, max is 10",
+      "source": "func signedDirectoryKeys(f fetchedDocument, file *forav1.WBAFile, now time.Time) (*forav1.WBAFile, error) {",
+      "count": 1,
+      "sizes": [
+        11
+      ]
+    },
+    {
+      "path": "sdk/go/resolvers/directorykeys.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `signedDirectoryKeys` is high (> 10)",
+      "source": "func signedDirectoryKeys(f fetchedDocument, file *forav1.WBAFile, now time.Time) (*forav1.WBAFile, error) {",
+      "count": 1,
+      "sizes": [
+        11
+      ]
+    },
+    {
       "path": "sdk/go/resolvers/document_fetch_corpus_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestDocumentFetchCorpusReplay is N, max is 10",
@@ -5232,30 +5252,10 @@
     },
     {
       "path": "sdk/go/resolvers/documents.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function signedDirectoryKeys is N, max is 10",
-      "source": "func signedDirectoryKeys(f fetchedDocument, file *forav1.WBAFile, now time.Time) (*forav1.WBAFile, error) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/documents.go",
       "rule": "errorlint",
       "message": "non-wrapping format verb for fmt.Errorf. Use `%w` to format errors",
       "source": "return nil, fmt.Errorf(\"resolvers: %w: %s: %v\", helpers.ErrStrictViolation, kind.message, err)",
       "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/documents.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `signedDirectoryKeys` is high (> 10)",
-      "source": "func signedDirectoryKeys(f fetchedDocument, file *forav1.WBAFile, now time.Time) (*forav1.WBAFile, error) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
     },
     {
       "path": "sdk/go/resolvers/documents_test.go",

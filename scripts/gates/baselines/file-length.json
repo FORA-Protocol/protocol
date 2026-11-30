@@ -172,15 +172,6 @@
       ]
     },
     {
-      "path": "sdk/go/resolvers/documents.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        514
-      ]
-    },
-    {
       "path": "sdk/go/resolvers/documents_test.go",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
