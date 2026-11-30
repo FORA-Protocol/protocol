@@ -50,11 +50,14 @@ Added:
 
 - A typed refusal in each SDK, which carries a refusal's reason token from the shared
   vocabulary (`sdk/parity/reasons.json`): Go's `helpers.RefusalError`, which wraps the
-  error refused with, and `helpers.ReasonOf`, which reads the token from an error chain;
-  Python's `fora_sdk.RefusalError`, with the token in `reason`, and `fora_sdk.reason_of`,
-  which reads it from an exception's `__cause__` chain; and TypeScript's `RefusalError`,
-  with the token in `reason`, and `reasonOf`, which reads it from an error's `cause` chain
-  (`./refusal`). The guarded clients' scheme check, for a request and for every redirect
+  error refused with, and `helpers.RefusalReason`, which reads the token from an error
+  chain; Python's `fora_sdk.RefusalError`, with the token in `reason`, and
+  `fora_sdk.refusal_reason`, which reads it from an exception's `__cause__` chain; and
+  TypeScript's `RefusalError`, with the token in `reason`, and `refusalReason`, which reads
+  it from an error's `cause` chain (`./refusal`). The client errors' `ReasonOf()`,
+  `reason_of()` and `reasonOf()` methods answer as before, the peer's token or the failure
+  class, so a refusal the SDK made itself reads as its class there and as its token
+  through the new function. The guarded clients' scheme check, for a request and for every redirect
   hop, and the deprecated scheme options report `scheme_refused`; in TypeScript the
   refusal is a `SsrfBlockedError` whose cause is the `RefusalError`, and in Python the
   deprecated `scheme=` arguments raise their error from it. Go's deprecated port argument

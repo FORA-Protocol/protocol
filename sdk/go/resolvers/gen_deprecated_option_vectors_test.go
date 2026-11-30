@@ -9,7 +9,7 @@ package resolvers_test
 // no value of them reaches a plaintext peer. A row names a face, the option, the
 // value and the target the face is called with, and records the option check's
 // verdict in outcome: "refused:<token>" with the token the face's error carries
-// (helpers.ReasonOf), or "accepted" when the face went on to request dials. What the
+// (helpers.RefusalReason), or "accepted" when the face went on to request dials. What the
 // recording client answers that request is no part of the row. allow "none" builds a
 // well-known face whose allow overlay rejects every host, which shows the option is
 // checked first; an empty allow builds it with no overlay.
@@ -148,7 +148,7 @@ func exerciseOption(ctx context.Context, r optionRow, client *http.Client) error
 // optionOutcome renders the option check's verdict: the token of a refusal, or
 // accepted when the face reported none.
 func optionOutcome(err error) string {
-	if reason := helpers.ReasonOf(err); reason != "" {
+	if reason := helpers.RefusalReason(err); reason != "" {
 		return "refused:" + reason
 	}
 	return "accepted"

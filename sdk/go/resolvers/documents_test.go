@@ -159,7 +159,7 @@ func TestReadManifestDialsThroughTheGuards(t *testing.T) {
 	t.Run("scheme guard", func(t *testing.T) {
 		url := "http://" + hostOf(t, srv) + resolvers.WBADirectoryPath
 		_, err := resolvers.ReadWBADirectory(context.Background(), url, resolvers.ReadOptions{})
-		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || helpers.ReasonOf(err) != "scheme_refused" {
+		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || helpers.RefusalReason(err) != "scheme_refused" {
 			t.Fatalf("plaintext read through the guarded client: %v", err)
 		}
 	})

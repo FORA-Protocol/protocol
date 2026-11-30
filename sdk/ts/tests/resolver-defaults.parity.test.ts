@@ -37,7 +37,7 @@ import {
 	readRevocationList,
 	readWBADirectory,
 } from "../resolvers/index.ts";
-import { reasonOf } from "../src/refusal.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { startOrigin } from "./loopback-origin.ts";
 import { loopbackFetch } from "./resolvers-harness.ts";
 import { isolateSsrfEnv } from "./ssrf-env.ts";
@@ -100,11 +100,11 @@ async function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
 }
 
 /** Which check refused, by the Go oracle's classifyRefusal rule: the scheme check by its
- * token (reasonOf), and the address guard, whose refusal carries no token, by the messages
+ * token (refusalReason), and the address guard, whose refusal carries no token, by the messages
  * of the rejection and its cause chain, as Go reads a wrapped error. */
 function classify(err: unknown): string {
 	if (err === undefined) return "no error";
-	if (reasonOf(err) === "scheme_refused") return "refused_scheme";
+	if (refusalReason(err) === "scheme_refused") return "refused_scheme";
 	const messages: string[] = [];
 	for (let cur: unknown = err; cur !== undefined && cur !== null; cur = (cur as { cause?: unknown }).cause) {
 		messages.push(cur instanceof Error ? cur.message : String(cur));

@@ -198,7 +198,7 @@ func classifyRefusal(err error) string {
 	switch {
 	case err == nil:
 		return "no error"
-	case helpers.ReasonOf(err) == "scheme_refused":
+	case helpers.RefusalReason(err) == "scheme_refused":
 		return outcomeRefusedScheme
 	case strings.Contains(err.Error(), "refusing to dial") && strings.Contains(err.Error(), "SSRF guard"):
 		return outcomeRefusedAddress

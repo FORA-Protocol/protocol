@@ -5,15 +5,15 @@
 ```ts
 
 // @public
-export function reasonOf(err: unknown): string;
-
-// @public
 export class RefusalError extends Error {
     constructor(reason: string, message: string, options?: {
         cause?: unknown;
     });
     readonly reason: string;
 }
+
+// @public
+export function refusalReason(err: unknown): string;
 
 // (No @packageDocumentation comment for this package)
 

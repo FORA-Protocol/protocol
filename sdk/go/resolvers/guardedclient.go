@@ -47,7 +47,7 @@ func NewGuardedClientFromEnv() *http.Client {
 }
 
 // The reason tokens of the refusals the deprecated options and the scheme check
-// report (sdk/parity/reasons.json); helpers.ReasonOf reads them from an error chain.
+// report (sdk/parity/reasons.json); helpers.RefusalReason reads them from an error chain.
 const (
 	reasonSchemeRefused = "scheme_refused"
 	reasonPortRefused   = "port_refused"

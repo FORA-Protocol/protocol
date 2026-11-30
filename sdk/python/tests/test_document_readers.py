@@ -35,7 +35,7 @@ from resolvers_harness import (
 from tls_loopback import loopback_client
 from wire.models import License
 
-from fora_sdk import StrictViolationError, check_strict, reason_of
+from fora_sdk import StrictViolationError, check_strict, refusal_reason
 from fora_sdk.b64 import b64url_nopad
 from fora_sdk.resolvers import (
     MANIFEST_MEDIA_TYPE,
@@ -176,7 +176,7 @@ def test_read_wba_directory_refuses_a_plaintext_url(origin: Origin) -> None:
     """The default client refuses an http URL for its scheme, whatever its address."""
     with pytest.raises(DirectoryUnavailableError) as caught:
         read_wba_directory("http://" + origin.host + WBA_DIR_PATH)
-    assert reason_of(caught.value) == "scheme_refused"
+    assert refusal_reason(caught.value) == "scheme_refused"
 
 
 # --- WBA directory ----------------------------------------------------------------------

@@ -873,15 +873,15 @@
       "python": "reason",
       "ts": "reason"
     },
-    "helpers.ReasonOf": {
-      "allowlist_reason": null,
-      "python": "reason_of",
-      "ts": "reasonOf"
-    },
     "helpers.RefusalError": {
       "allowlist_reason": null,
       "python": "RefusalError",
       "ts": "RefusalError"
+    },
+    "helpers.RefusalReason": {
+      "allowlist_reason": null,
+      "python": "refusal_reason",
+      "ts": "refusalReason"
     },
     "helpers.RegistrationDataVerdict": {
       "allowlist_reason": null,

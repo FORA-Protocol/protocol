@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import addressVectorsFile from "../../go/resolvers/testdata/ssrf-address-vectors.json";
 import { createGuardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { reasonOf } from "../src/refusal.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { type Peer, type PeerAnswer, settle, startPeer } from "./peernet.ts";
 
 /** A peer whose answer to each path may name the peer itself. */
@@ -92,7 +92,7 @@ describe("createGuardedFetch follows redirects through the document read's step"
 		if (!outcome.ok) {
 			expect(outcome.error).toBeInstanceOf(SsrfBlockedError);
 			expect((outcome.error as Error).message).toBe(`SSRF guard: refusing to dial disallowed scheme ${scheme}`);
-			expect(reasonOf(outcome.error)).toBe("scheme_refused");
+			expect(refusalReason(outcome.error)).toBe("scheme_refused");
 		}
 		expect(peer.paths(), "only the redirecting hop reached the peer").toEqual(["/start"]);
 	});

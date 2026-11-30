@@ -99,9 +99,9 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `PoPAcceptSignature` | `POP_ACCEPT_SIGNATURE` | `POP_ACCEPT_SIGNATURE` |
 | `ProtocolVersion` | `ProtocolVersion` | `ProtocolVersion` |
 | `Reason` | `reason` | `reason` |
-| `ReasonOf` | `reason_of` | `reasonOf` |
 | `ReconcileDiscoveryHint` | `reconcile_discovery_hint` | `reconcileDiscoveryHint` |
 | `RefusalError` | `RefusalError` | `RefusalError` |
+| `RefusalReason` | `refusal_reason` | `refusalReason` |
 | `RegistrationDataVerdict` | `RegistrationDataVerdict` | `RegistrationDataVerdict` |
 | `RegistrationFailureDetail` | `registration_failure_detail` | `registrationFailureDetail` |
 | `RegistrationSchema` | `RegistrationSchema` | `RegistrationSchema` |

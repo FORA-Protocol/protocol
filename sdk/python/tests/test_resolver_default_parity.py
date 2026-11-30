@@ -35,7 +35,7 @@ from resolvers_harness import Origin
 from tls_loopback import loopback_client
 from wire.models import License
 
-from fora_sdk import reason_of
+from fora_sdk import refusal_reason
 from fora_sdk.resolvers import (
     WBAKeyResolver,
     WellKnownEndpointResolver,
@@ -106,13 +106,13 @@ def _exercise(face: str, scheme: str, host: str, http: httpx.Client | None) -> N
 
 def _classify(exc: BaseException | None) -> str:
     """Which check refused, by the Go oracle's ``classifyRefusal`` rule: the scheme check
-    by its token (:func:`fora_sdk.reason_of`), and the address guard, whose refusal
+    by its token (:func:`fora_sdk.refusal_reason`), and the address guard, whose refusal
     carries no token, by the messages of the exception and its ``__cause__`` chain, as Go
     reads a wrapped error. Both Python refusals say "refusing to dial", so the token is
     checked first."""
     if exc is None:
         return "no error"
-    if reason_of(exc) == "scheme_refused":
+    if refusal_reason(exc) == "scheme_refused":
         return "refused_scheme"
     messages: list[str] = []
     cur: BaseException | None = exc

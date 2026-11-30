@@ -168,7 +168,7 @@ func clampOfferKeyExpiry(now time.Time, ttl time.Duration, notAfter time.Time) t
 // scheme and port are deprecated: scheme accepts only "" and "https", in any letter
 // case, and port only "" and "443". Any other value makes every fetch fail with
 // ErrDirectoryUnavailable before anything is dialed, wrapping a refusal whose token
-// (helpers.ReasonOf) is scheme_refused or port_refused. Both are removed in 2.0; pass
+// (helpers.RefusalReason) is scheme_refused or port_refused. Both are removed in 2.0; pass
 // "" for each.
 //
 // Any failure wraps ErrDirectoryUnavailable. A 404 also wraps ErrDocumentNotFound,

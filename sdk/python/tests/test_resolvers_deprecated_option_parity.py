@@ -4,7 +4,7 @@ and ``port`` arguments is accepted or refused with.
 The Go oracle (``sdk/go/resolvers/gen_deprecated_option_vectors_test.go``) emits every row
 by driving its own face through a recording client. This replay drives the same face
 through this SDK's public API with the harness's ``Recorder``, and compares the
-token :func:`fora_sdk.reason_of` reads from the face's error with the row's outcome, the
+token :func:`fora_sdk.refusal_reason` reads from the face's error with the row's outcome, the
 URL the face requested with ``dials``, and, for the two client rows, the
 :class:`~fora_sdk.client.errors.CallError` kind with ``call_kind``.
 
@@ -22,7 +22,7 @@ import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 from recorder import Recorder
 
-from fora_sdk import reason_of
+from fora_sdk import refusal_reason
 from fora_sdk import sync as blocking
 from fora_sdk.client import ClientConfig
 from fora_sdk.client.errors import CallError
@@ -120,7 +120,7 @@ def test_deprecated_option_matches_the_oracle(vector: dict[str, Any]) -> None:
         if vector["outcome"] != "accepted":
             assert result is None
         return
-    reason = reason_of(exc)
+    reason = refusal_reason(exc)
     got = f"refused:{reason}" if reason else "accepted"
     assert got == vector["outcome"], f"error: {exc!r}"
     if vector["call_kind"]:

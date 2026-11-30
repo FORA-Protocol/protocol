@@ -9,32 +9,29 @@ import "errors"
 //
 // Err is the error the operation refused with. Error and Unwrap pass it through, so
 // errors.Is against a sentinel, and the message, are what they would be without the
-// token.
+// token. A RefusalError with no Err reads as its token.
 type RefusalError struct {
 	Reason string
 	Err    error
 }
 
-func (e *RefusalError) Error() string { return e.Err.Error() }
+func (e *RefusalError) Error() string {
+	if e.Err == nil {
+		return e.Reason
+	}
+	return e.Err.Error()
+}
 
 func (e *RefusalError) Unwrap() error { return e.Err }
 
-// RefusalReason returns the reason token.
-func (e *RefusalError) RefusalReason() string { return e.Reason }
-
-// refusal is an error that carries a reason token: a *RefusalError, or a typed
-// refusal that names its own token.
-type refusal interface {
-	error
-	RefusalReason() string
-}
-
-// ReasonOf returns the reason token of the first refusal in err's chain, or "" when
-// err is nil or carries none.
-func ReasonOf(err error) string {
-	var r refusal
+// RefusalReason returns the reason token of the first *RefusalError in err's chain, or
+// "" when err is nil or carries none. It reads only the SDK's own refusal tokens; a
+// client error's ReasonOf method answers in its own vocabulary, the peer's token or the
+// failure class, and does not consult this one.
+func RefusalReason(err error) string {
+	var r *RefusalError
 	if errors.As(err, &r) {
-		return r.RefusalReason()
+		return r.Reason
 	}
 	return ""
 }

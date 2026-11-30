@@ -70,7 +70,7 @@ type WellKnownOptions struct {
 	// letter case, are accepted; any other value fails every resolution before
 	// anything is dialed, with ErrNoEndpoint from the endpoint resolver and
 	// ErrExchangeNotPermitted from the reader, each wrapping the scheme refusal
-	// (helpers.ReasonOf reports scheme_refused). A caller that must reach a private or
+	// (helpers.RefusalReason reports scheme_refused). A caller that must reach a private or
 	// plaintext Exchange injects HTTP instead.
 	// Unused by WellKnownKeyResolver, which is constructed with a full URL.
 	//

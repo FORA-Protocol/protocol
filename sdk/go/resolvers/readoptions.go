@@ -23,7 +23,7 @@ type ReadOptions struct {
 	RootCAs *x509.CertPool
 	// Scheme is the scheme of a URL a reader builds from a domain. Only "" and
 	// "https", in any letter case, are accepted; any other value fails the read with
-	// ErrDirectoryUnavailable, wrapping the scheme refusal (helpers.ReasonOf reports
+	// ErrDirectoryUnavailable, wrapping the scheme refusal (helpers.RefusalReason reports
 	// scheme_refused), before anything is dialed.
 	//
 	// Deprecated: a URL a reader builds is always https, so leave Scheme empty.

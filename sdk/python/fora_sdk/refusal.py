@@ -23,10 +23,14 @@ class RefusalError(Exception):
         self.reason = reason
 
 
-def reason_of(exc: BaseException | None) -> str:
+def refusal_reason(exc: BaseException | None) -> str:
     """Return the reason token of the first :class:`RefusalError` in ``exc``'s cause chain
     (``exc`` itself, then each ``__cause__``), or ``""`` when there is none. Port of the Go
-    oracle's ``helpers.ReasonOf``."""
+    oracle's ``helpers.RefusalReason``.
+
+    It reads only the SDK's own refusal tokens; a client error's ``reason_of()`` method
+    answers in its own vocabulary, the peer's token or the failure class, and does not
+    consult this one."""
     cur = exc
     while cur is not None:
         if isinstance(cur, RefusalError):

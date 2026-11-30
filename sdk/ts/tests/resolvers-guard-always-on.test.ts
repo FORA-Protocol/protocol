@@ -14,7 +14,7 @@ import addressVectorsFile from "../../go/resolvers/testdata/ssrf-address-vectors
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { createGuardedFetch, guardedFetch, guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
 import { createWBAKeyResolver } from "../resolvers/index.ts";
-import { reasonOf } from "../src/refusal.ts";
+import { refusalReason } from "../src/refusal.ts";
 import expectedFailures from "./expected-failures.json";
 import { startOrigin } from "./loopback-origin.ts";
 
@@ -41,7 +41,7 @@ const PARSE_REFUSAL = /^SSRF guard: unparseable url /;
  * the row's registry pointer when it was refused as unparseable. */
 function expectReservedRefusal(row: (typeof reservedRows)[number], outcome: unknown): string | undefined {
 	expect(outcome, row.name).toBeInstanceOf(SsrfBlockedError);
-	expect(reasonOf(outcome), row.name).toBe("");
+	expect(refusalReason(outcome), row.name).toBe("");
 	const message = (outcome as Error).message;
 	if (PARSE_REFUSAL.test(message)) return `${ADDRESS_CORPUS}#${row.name}`;
 	expect(message, row.name).toMatch(ADDRESS_REFUSAL);
@@ -81,7 +81,7 @@ describe("the guarded fetch, with the retired switches set", () => {
 					if (pointer !== undefined) parseRefused.add(pointer);
 				}
 				expect(parseRefused).toEqual(PARSE_REFUSED);
-				expect(reasonOf(await get(`${origin.url}/`)), origin.url).toBe("scheme_refused");
+				expect(refusalReason(await get(`${origin.url}/`)), origin.url).toBe("scheme_refused");
 			}
 			expect(origin.connections(), "a refused target is never dialed").toBe(0);
 		} finally {
@@ -121,7 +121,7 @@ describe("the guarded fetch, with the retired switches set", () => {
 				.resolve("tp", `http://127.0.0.1:${port}`)
 				.catch((e: unknown) => e);
 			expect(err).toBeInstanceOf(DirectoryUnavailable);
-			expect(reasonOf(err)).toBe("scheme_refused");
+			expect(refusalReason(err)).toBe("scheme_refused");
 			expect(origin.connections(), "a refused directory is never dialed").toBe(0);
 		} finally {
 			await origin.close();

@@ -21,7 +21,7 @@ from conftest import GO_RESOLVERS_TESTDATA, load_json
 from dns_answers import answer_dns
 from resolvers_harness import Origin
 
-from fora_sdk import reason_of
+from fora_sdk import refusal_reason
 from fora_sdk.resolvers import SsrfError, guarded_async_client, guarded_client
 
 if TYPE_CHECKING:
@@ -66,12 +66,12 @@ def _assert_address_refusal(exc: BaseException, addr: str) -> None:
     assert isinstance(exc, SsrfError), f"{addr}: refused for another reason: {exc!r}"
     named = f"refusing to dial {_url_host(addr)!r}"
     assert named in str(exc), f"{addr}: not the address check: {exc}"
-    assert reason_of(exc) == "", f"{addr}: the address check carries no token, got {exc!r}"
+    assert refusal_reason(exc) == "", f"{addr}: the address check carries no token, got {exc!r}"
 
 
 def _assert_scheme_refusal(exc: BaseException) -> None:
     """``exc`` is the scheme check's refusal, by its token."""
-    assert reason_of(exc) == "scheme_refused", f"not the scheme check: {exc!r}"
+    assert refusal_reason(exc) == "scheme_refused", f"not the scheme check: {exc!r}"
 
 
 def test_the_sync_client_relaxes_nothing(listener: Origin) -> None:

@@ -184,8 +184,9 @@ func (e *FetchError) Error() string {
 // sentinel through errors.Is after the failure has been classified here.
 func (e *FetchError) Unwrap() error { return e.Err }
 
-// ReasonOf returns the most specific machine-readable reason available: the
-// edge's own token when it sent one, otherwise the failure class.
+// ReasonOf returns the edge's own token when it sent one, otherwise the failure
+// class. It reads only those two; helpers.RefusalReason reads the token of a refusal
+// the SDK made itself from the error chain.
 func (e *FetchError) ReasonOf() string { return failure.ReasonOr(e.Reason, e.Failure.String()) }
 
 // ContentFetcher fetches licensed content from a signed delivery URL. Build it

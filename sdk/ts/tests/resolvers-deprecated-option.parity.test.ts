@@ -4,7 +4,7 @@
 // The Go oracle (sdk/go/resolvers/gen_deprecated_option_vectors_test.go) emits every row
 // by driving its own face through a recording client. This replay drives the same face
 // through the resolvers and client entries with the harness's recordingFetch, and compares
-// the token reasonOf reads from the face's error with the row's outcome, the URL the face
+// the token refusalReason reads from the face's error with the row's outcome, the URL the face
 // requested with `dials`, and, for the two client rows, the ForaCallError kind with
 // `call_kind`.
 //
@@ -22,7 +22,7 @@ import {
 	readManifest,
 	readWBADirectory,
 } from "../resolvers/index.ts";
-import { reasonOf } from "../src/refusal.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { recordingFetch, urlsOf } from "./recorders.ts";
 
 interface DeprecatedOptionVector {
@@ -85,7 +85,7 @@ async function run(v: DeprecatedOptionVector): Promise<{ result: unknown; err: u
 /** The option check's verdict as a row records it: the token of the refusal in the error's
  * cause chain, or accepted when there is none. */
 function outcomeOf(err: unknown): string {
-	const reason = reasonOf(err);
+	const reason = refusalReason(err);
 	return reason === "" ? "accepted" : `refused:${reason}`;
 }
 

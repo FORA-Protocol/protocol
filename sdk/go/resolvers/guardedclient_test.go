@@ -89,7 +89,7 @@ func refusedForAddress(t *testing.T, client *http.Client, url, host string) {
 	if want := fmt.Sprintf("refusing to dial %q (SSRF guard)", host); !strings.Contains(err.Error(), want) {
 		t.Fatalf("GET %s: refusal = %v, want the address check's %s", url, err, want)
 	}
-	if reason := helpers.ReasonOf(err); reason != "" {
+	if reason := helpers.RefusalReason(err); reason != "" {
 		t.Fatalf("GET %s: refusal carries the reason %q; the address check carries none", url, reason)
 	}
 }
@@ -97,7 +97,7 @@ func refusedForAddress(t *testing.T, client *http.Client, url, host string) {
 // refusedForScheme asserts that GET url is refused by the scheme check, by its token.
 func refusedForScheme(t *testing.T, client *http.Client, url string) {
 	t.Helper()
-	if reason := helpers.ReasonOf(get(t, client, url)); reason != "scheme_refused" {
+	if reason := helpers.RefusalReason(get(t, client, url)); reason != "scheme_refused" {
 		t.Fatalf("GET %s: refusal reason = %q, want scheme_refused", url, reason)
 	}
 }
