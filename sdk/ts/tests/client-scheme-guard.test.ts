@@ -18,6 +18,7 @@ import { createClient } from "../client/index.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
 import { refusalReason } from "../src/refusal.ts";
+import { agentKeys } from "./agent-keys.ts";
 import { listenLoopback } from "./loopback-harness.ts";
 import { recordingSend } from "./recorders.ts";
 
@@ -149,7 +150,7 @@ describe("the guarded RPC leg over https", () => {
 });
 
 describe("the delivery leg refuses plaintext", () => {
-	const keyPair = crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+	const keyPair = agentKeys();
 
 	it("refuses before a proof is minted, so custody is never called", async () => {
 		let minted = 0;

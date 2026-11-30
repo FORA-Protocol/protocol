@@ -505,17 +505,7 @@
       "source": "describe(\"BrokerClient.execute\", () => {",
       "count": 1,
       "sizes": [
-        185
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/broker-execute.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "it(\"relays a mixed batch as one signed request and decodes the combined answer\", async () => {",
-      "count": 1,
-      "sizes": [
-        61
+        155
       ]
     },
     {

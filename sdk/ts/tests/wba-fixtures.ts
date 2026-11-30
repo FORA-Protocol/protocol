@@ -6,6 +6,7 @@
 
 import type { RequestKeyResolver } from "../core/verify-request.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
+import { agentKeys } from "./agent-keys.ts";
 
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
 	const out = new Uint8Array(hex.length / 2);
@@ -84,7 +85,7 @@ export async function genSigner(signatureAgent: string = AGENT_DIRECTORY): Promi
 	keyid: string;
 	signatureAgent: string;
 }> {
-	const kp = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+	const kp = await agentKeys();
 	const pub = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
 	return { privKey: kp.privateKey, pub, keyid: "test-key.v1", signatureAgent };
 }

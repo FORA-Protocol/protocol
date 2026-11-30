@@ -20,6 +20,7 @@ import { describe, expect, it } from "vitest";
 
 import { ForaCallError } from "../client/errors.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
+import { agentKeys } from "./agent-keys.ts";
 import { discoverAt } from "./call-errors.ts";
 import { listenLoopback } from "./loopback-harness.ts";
 
@@ -49,7 +50,7 @@ function linesFor(raw: string[], name: string): string[] {
 describe("an empty covered header survives the transport", () => {
 	it("the empty authorization arrives present-and-empty, and every covered name exactly once", async () => {
 		const [server, port, raw] = await recordingServer();
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 
 		try {
 			// The configured leg's default send, which dials the loopback listener as given.
@@ -76,7 +77,7 @@ describe("an empty covered header survives the transport", () => {
 
 	it("a signer with no key directory is refused as malformed and nothing leaves the socket", async () => {
 		const [server, port, raw] = await recordingServer();
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 		try {
 			const err = await discoverAt(port, { signer: { privKey: keys.privateKey, keyid: "agent.test.v1" } }).catch(
 				(e: unknown) => e,

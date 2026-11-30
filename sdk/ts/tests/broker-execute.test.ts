@@ -6,10 +6,17 @@
 // sending, and how it decodes the Broker's combined answer — not undici.
 import { describe, expect, it } from "vitest";
 
-import { createBrokerClient, createClient, ForaCallError, type UnaryRequest } from "../client/index.ts";
+import {
+	type ClientOptions,
+	createBrokerClient,
+	createClient,
+	ForaCallError,
+	type UnaryRequest,
+} from "../client/index.ts";
 import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
-import { signOffer } from "../src/offer-sign.ts";
+import { agentKeys } from "./agent-keys.ts";
+import { offerAt } from "./offers.ts";
 import { recordingSend } from "./recorders.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
@@ -20,31 +27,24 @@ function bodyOf(req: UnaryRequest): Record<string, unknown> {
 	return JSON.parse(new TextDecoder().decode(req.body)) as Record<string, unknown>;
 }
 
-async function keyPair(): Promise<CryptoKeyPair> {
-	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+/** A client `make` builds for `baseURL` (a Broker client or an Exchange client), signing as
+ * the fixture agent under a fresh key pair, as `requester`, whose send records each request
+ * and answers `answer` with `status`; and the key pair. */
+async function agentSigned<C>(
+	make: (baseURL: string, options: ClientOptions) => C,
+	baseURL: string,
+	answer: unknown,
+	{ requester = REQUESTER, status = 200 } = {},
+): Promise<{ client: C; seen: UnaryRequest[]; keys: CryptoKeyPair }> {
+	const keys = await agentKeys();
+	const { send, seen } = recordingSend(answer, status);
+	const signer = { privKey: keys.privateKey, keyid: "agent.v1" };
+	return { client: make(baseURL, { requester, signer, signatureAgent: AGENT_DIRECTORY, send }), seen, keys };
 }
 
-/** An offer issued and signed by `exchange`, verified the way a client verifies it. */
-async function offerAt(
-	id: string,
-	exchange: string,
-): Promise<{ offer: Record<string, unknown>; verified: VerifiedOffer }> {
-	const kp = await keyPair();
-	const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)) as Uint8Array<ArrayBuffer>;
-	const unsigned: Record<string, unknown> = {
-		offer_id: id,
-		exchange,
-		expires_at: "2099-01-01T00:00:00Z",
-	};
-	const signature = await signOffer(unsigned, kp.privateKey);
-	const offer = { ...unsigned, signature, signature_algorithm: "EdDSA" };
-	const sorted = await createVerifier("strict", {
-		resolve: async () => publicKey,
-		now: () => Date.parse("2024-01-01T00:00:00Z"),
-	}).sort([offer]);
-	const verified = sorted.verified[0];
-	if (verified === undefined) throw new Error(`fixture offer did not verify: ${id}`);
-	return { offer, verified };
+/** A Broker client of the fixture agent (see agentSigned). */
+function agentBroker(answer: unknown, options: { requester?: typeof REQUESTER; status?: number } = {}) {
+	return agentSigned(createBrokerClient, "https://broker.test", answer, options);
 }
 
 const COMBINED = {
@@ -80,14 +80,7 @@ describe("BrokerClient.execute", () => {
 		const a1 = await offerAt("offer-a1", "exchange-a.test");
 		const b1 = await offerAt("offer-b1", "exchange-b.test");
 		const a2 = await offerAt("offer-a2", "exchange-a.test");
-		const keys = await keyPair();
-		const { send, seen } = recordingSend(COMBINED);
-		const broker = createBrokerClient("https://broker.test", {
-			requester: REQUESTER,
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: AGENT_DIRECTORY,
-			send,
-		});
+		const { client: broker, seen, keys } = await agentBroker(COMBINED);
 
 		const resp = await broker.execute([a1.verified, b1.verified, a2.verified], {
 			idempotencyKey: "relay-key",
@@ -150,14 +143,7 @@ describe("BrokerClient.execute", () => {
 
 	it("sends a single offer as the degenerate one-item purchase", async () => {
 		const one = await offerAt("offer-one", "exchange-a.test");
-		const keys = await keyPair();
-		const { send, seen } = recordingSend({ ver: "1.0" });
-		const broker = createBrokerClient("https://broker.test", {
-			requester: REQUESTER,
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: AGENT_DIRECTORY,
-			send,
-		});
+		const { client: broker, seen } = await agentBroker({ ver: "1.0" });
 
 		await broker.execute([one.verified]);
 
@@ -174,7 +160,7 @@ describe("BrokerClient.execute", () => {
 				{ offer_id: "x", signature: "ab", signature_algorithm: "EdDSA" },
 			])
 		).verified;
-		const keys = await keyPair();
+		const keys = await agentKeys();
 		const signer = { privKey: keys.privateKey, keyid: "agent.v1" };
 		const { send, seen } = recordingSend({ ver: "1.0" });
 
@@ -219,14 +205,10 @@ describe("BrokerClient.execute", () => {
 
 	it("treats an explicit :443 and a different case as the same signing directory", async () => {
 		const one = await offerAt("offer-one", "exchange-a.test");
-		const keys = await keyPair();
-		const { send, seen } = recordingSend({ ver: "1.0" });
-		const broker = createBrokerClient("https://broker.test", {
-			requester: { ...REQUESTER, domain: "Agent.Test:443" },
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: AGENT_DIRECTORY,
-			send,
-		});
+		const { client: broker, seen } = await agentBroker(
+			{ ver: "1.0" },
+			{ requester: { ...REQUESTER, domain: "Agent.Test:443" } },
+		);
 		await broker.execute([one.verified]);
 		expect(seen.length).toBe(1);
 	});
@@ -235,19 +217,12 @@ describe("BrokerClient.execute", () => {
 		const a1 = await offerAt("offer-a1", "exchange-a.test");
 		const b1 = await offerAt("offer-b1", "exchange-b.test");
 		const a2 = await offerAt("offer-a2", "exchange-a.test");
-		const keys = await keyPair();
 		const items = COMBINED.items.map((it) =>
 			"refusal" in it && it.refusal !== undefined
 				? { ...it, refusal: { exchange: it.refusal.party, code: it.refusal.code, detail: it.refusal.detail } }
 				: it,
 		);
-		const { send } = recordingSend({ ...COMBINED, items });
-		const broker = createBrokerClient("https://broker.test", {
-			requester: REQUESTER,
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: AGENT_DIRECTORY,
-			send,
-		});
+		const { client: broker } = await agentBroker({ ...COMBINED, items });
 
 		const err = (await broker
 			.execute([a1.verified, b1.verified, a2.verified], { idempotencyKey: "relay-key" })
@@ -259,8 +234,7 @@ describe("BrokerClient.execute", () => {
 
 	it("surfaces the Broker's own refusal as a typed failure", async () => {
 		const one = await offerAt("offer-one", "exchange-a.test");
-		const keys = await keyPair();
-		const { send } = recordingSend(
+		const { client: broker } = await agentBroker(
 			{
 				code: "unauthenticated",
 				message: "requester mismatch",
@@ -276,14 +250,8 @@ describe("BrokerClient.execute", () => {
 					},
 				],
 			},
-			401,
+			{ status: 401 },
 		);
-		const broker = createBrokerClient("https://broker.test", {
-			requester: REQUESTER,
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: AGENT_DIRECTORY,
-			send,
-		});
 
 		const err = (await broker.execute([one.verified]).catch((e: unknown) => e)) as ForaCallError;
 
@@ -296,14 +264,7 @@ describe("Client.execute with several offers", () => {
 	it("buys several offers from one Exchange in one request", async () => {
 		const first = await offerAt("offer-1", "exchange.test");
 		const second = await offerAt("offer-2", "exchange.test");
-		const keys = await keyPair();
-		const { send, seen } = recordingSend({ ver: "1.0" });
-		const client = createClient("https://exchange.test", {
-			requester: REQUESTER,
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: "https://agent.test",
-			send,
-		});
+		const { client, seen, keys } = await agentSigned(createClient, "https://exchange.test", { ver: "1.0" });
 
 		await client.execute([first.verified, second.verified], { idempotencyKey: "batch-key" });
 
@@ -331,14 +292,7 @@ describe("Client.execute with several offers", () => {
 	it("refuses offers from more than one Exchange before sending", async () => {
 		const first = await offerAt("offer-1", "exchange.test");
 		const other = await offerAt("offer-2", "exchange-b.test");
-		const keys = await keyPair();
-		const { send, seen } = recordingSend({ ver: "1.0" });
-		const client = createClient("https://exchange.test", {
-			requester: REQUESTER,
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: "https://agent.test",
-			send,
-		});
+		const { client, seen } = await agentSigned(createClient, "https://exchange.test", { ver: "1.0" });
 
 		await expect(client.execute([first.verified, other.verified])).rejects.toMatchObject({
 			kind: "malformed",

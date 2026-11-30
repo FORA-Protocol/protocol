@@ -20,6 +20,7 @@ import { type CoveredComponent, keyed, plain } from "../core/wba.ts";
 import { encodeBase64Url, stdBase64 } from "../src/base64url.ts";
 import { POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { thumbprint } from "../src/thumbprint.ts";
+import { agentKeysWithRaw } from "./agent-keys.ts";
 import { AGENT_DIRECTORY, b64urlToBytes, importSigningKey } from "./wba-fixtures.ts";
 
 const SEED = "55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374";
@@ -278,8 +279,7 @@ async function proofFor(
 	covered: CoveredComponent[],
 	alter: (h: Headers) => void = () => {},
 ): Promise<Awaited<ReturnType<typeof verifyAgentBinding>>> {
-	const kp = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-	const raw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+	const { keys: kp, pub: raw } = await agentKeysWithRaw();
 	const agentId = await thumbprint(raw);
 	const url = `https://cdn.example/doc?agent_id=${agentId}`;
 	const signed: Record<string, string> = {

@@ -648,7 +648,7 @@ describe("fetch", () => {
 	});
 
 	it("refuses a bound fetch without the agent's key directory", async () => {
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 		const client = createClient("https://exchange.test", {
 			requester: REQUESTER,
 			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
@@ -660,7 +660,7 @@ describe("fetch", () => {
 	});
 
 	it("refuses without the public half a bound fetch has to present", async () => {
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 		const client = createClient("https://exchange.test", {
 			requester: REQUESTER,
 			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
