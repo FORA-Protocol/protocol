@@ -109,7 +109,7 @@ func TestPeerGuardedClientRefusesARedirectIntoEachReservedAddress(t *testing.T) 
 	rows := reservedRows(t)
 	targets := make(map[string]string, len(rows))
 	for i, row := range rows {
-		targets["/to/"+strconv.Itoa(i)] = reservedURL(row.Addr, "443") + "latest/"
+		targets["/to/"+strconv.Itoa(i)] = resolvers.ReservedURL(row.Addr, "443") + "latest/"
 	}
 	peer := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, targets[r.URL.Path], http.StatusFound)
@@ -120,7 +120,7 @@ func TestPeerGuardedClientRefusesARedirectIntoEachReservedAddress(t *testing.T) 
 		path := "/to/" + strconv.Itoa(i)
 		want = append(want, path)
 		_, err := statusAt(t, client, peer.URL+path)
-		if got := "refused:" + helpers.RefusalReason(err); got != row.Outcome {
+		if got := resolvers.OutcomeOf(err); got != row.Outcome {
 			t.Errorf("a redirect into %s (%s) was answered %v (%s), want %s",
 				row.Addr, targets[path], err, got, row.Outcome)
 		}

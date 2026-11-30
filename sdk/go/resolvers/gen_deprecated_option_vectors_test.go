@@ -38,7 +38,6 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -122,15 +121,6 @@ func exerciseOption(ctx context.Context, r optionRow, client *http.Client) error
 	return face(ctx, r.target, o)
 }
 
-// optionOutcome renders the option check's verdict: the token of a refusal, or
-// accepted when the face reported none.
-func optionOutcome(err error) string {
-	if reason := helpers.RefusalReason(err); reason != "" {
-		return "refused:" + reason
-	}
-	return "accepted"
-}
-
 // callKind is the connect client's classification of err, or "" for a face that is
 // not the client.
 func callKind(err error) string {
@@ -204,7 +194,7 @@ func buildDeprecatedOptionVectors(t *testing.T) []deprecatedOptionVector {
 		urls := rec.URLs()
 		v := deprecatedOptionVector{
 			Name: optionRowName(r), Face: r.face, Option: r.option, Value: r.value, Target: r.target,
-			Allow: r.allow, CallKind: callKind(err), Outcome: optionOutcome(err),
+			Allow: r.allow, CallKind: callKind(err), Outcome: resolvers.OutcomeOf(err),
 		}
 		switch {
 		case v.Outcome != "accepted" && len(urls) != 0:

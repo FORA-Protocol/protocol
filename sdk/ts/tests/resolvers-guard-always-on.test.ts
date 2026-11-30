@@ -28,7 +28,7 @@ import { createWBAKeyResolver } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { type DnsAnswer, dnsAnswers, dnsAsked, resetDns } from "./dns-answers.ts";
 import { startOrigin } from "./loopback-origin.ts";
-import { expectReservedRefusal, RESERVED_ROWS, urlHost } from "./resolvers-harness.ts";
+import { expectReservedRefusal, outcomeOf, RESERVED_ROWS, urlHost } from "./resolvers-harness.ts";
 
 /** The environment variables that used to relax the guard. */
 const RETIRED_SWITCHES = ["SKIP_SSRF", "ALLOW_INSECURE"];
@@ -132,7 +132,7 @@ describe("the guarded fetch, on a resolver's answer", () => {
 			const fetchFn = createGuardedFetch();
 			for (const { row, name } of answered) {
 				const outcome = await settle(fetchFn, `https://${name}:${origin.port}/`);
-				expect(`refused:${refusalReason(outcome)}`, `${row.name} (${row.addr})`).toBe(row.outcome);
+				expect(outcomeOf(outcome), `${row.name} (${row.addr})`).toBe(row.outcome);
 			}
 			// Each name was asked, so each refusal is of its answer.
 			expect(dnsAsked).toEqual(answered.map(({ name }) => name));

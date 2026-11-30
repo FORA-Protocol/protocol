@@ -23,10 +23,10 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
+from corpus_outcome import outcome_of
 from recorder import Recorder
 from resolver_faces import HOST_FACES
 
-from fora_sdk import refusal_reason
 from fora_sdk import sync as blocking
 from fora_sdk.client import ClientConfig
 from fora_sdk.client.errors import CallError
@@ -111,9 +111,7 @@ def test_deprecated_option_matches_the_oracle(vector: dict[str, Any]) -> None:
         if vector["outcome"] != "accepted":
             assert result is None
         return
-    reason = refusal_reason(exc)
-    got = f"refused:{reason}" if reason else "accepted"
-    assert got == vector["outcome"], f"error: {exc!r}"
+    assert outcome_of(exc) == vector["outcome"], f"error: {exc!r}"
     assert not _has_guard_refusal(exc), f"error: {exc!r}"
     if vector["call_kind"]:
         assert isinstance(exc, CallError)

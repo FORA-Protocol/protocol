@@ -23,9 +23,9 @@ import {
 	createWellKnownRequirementsReader,
 	SsrfBlockedError,
 } from "../resolvers/index.ts";
-import { refusalReason } from "../src/refusal.ts";
 import { recordingFetch, urlsOf } from "./recorders.ts";
 import { type FaceOptions, HOST_FACES } from "./resolver-faces.ts";
+import { outcomeOf } from "./resolvers-harness.ts";
 
 interface DeprecatedOptionVector {
 	name: string;
@@ -80,13 +80,6 @@ async function run(v: DeprecatedOptionVector): Promise<{ result: unknown; err: u
 	} catch (err) {
 		return { result: undefined, err, dialled: urlsOf(calls) };
 	}
-}
-
-/** The option check's verdict as a row records it: the token of the refusal in the error's
- * cause chain, or accepted when there is none. */
-function outcomeOf(err: unknown): string {
-	const reason = refusalReason(err);
-	return reason === "" ? "accepted" : `refused:${reason}`;
 }
 
 /** Report whether an SsrfBlockedError, a guard refusal, is in `err`'s cause chain. */

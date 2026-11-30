@@ -293,13 +293,20 @@ export const RESERVED_ROWS: readonly ReservedRow[] = addressVectorsFile.vectors
 	.filter((v) => v.outcome !== "accepted")
 	.map((v) => ({ ...v, expected: EXPECTED_ADDRESS_OUTCOMES.get(`ssrf-address#${v.name}`) }));
 
+/** `err` in the one outcome format of a corpus row (ADR-002): "accepted" when its cause
+ * chain carries no refusal token, or "refused:<token>" with the token refusalReason reads. */
+export function outcomeOf(err: unknown): string {
+	const reason = refusalReason(err);
+	return reason === "" ? "accepted" : `refused:${reason}`;
+}
+
 /** Assert that `outcome` refused the reserved `row` with the outcome its row records, or
  * the one the expected-failure file lists for it, by the token it carries. The file lists
  * the zoned literals, which the WHATWG URL parser refuses, so a URL or a redirect's
  * Location that carries one is refused as malformed and the address check never sees the
  * zone. */
 export function expectReservedRefusal(row: ReservedRow, outcome: unknown): void {
-	expect(`refused:${refusalReason(outcome)}`, row.name).toBe(row.expected ?? row.outcome);
+	expect(outcomeOf(outcome), row.name).toBe(row.expected ?? row.outcome);
 }
 
 /** `addr` as the host of a URL: an IPv6 literal is bracketed, and a zone in it is written

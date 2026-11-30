@@ -63,7 +63,7 @@ func driveWBADirectoryFetch(t *testing.T, label, domain, port string) wbaJoinVec
 	t.Helper()
 	rec := &recorder.Transport{Answer: emptyDirectory}
 	_, err := resolvers.NewWBADirectoryFetcher(&http.Client{Transport: rec}, "", port)(context.Background(), domain)
-	v := wbaJoinVector{Label: label, Domain: domain, Port: port, Outcome: optionOutcome(err)}
+	v := wbaJoinVector{Label: label, Domain: domain, Port: port, Outcome: resolvers.OutcomeOf(err)}
 	urls := rec.URLs()
 	switch {
 	case len(urls) > 1:

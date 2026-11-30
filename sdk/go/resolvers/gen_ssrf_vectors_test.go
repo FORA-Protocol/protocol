@@ -20,17 +20,12 @@ package resolvers
 // here, alongside the transport that applies it.
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
 // ssrfAddressVector is one adversarial address-classification case: the input
@@ -40,24 +35,6 @@ type ssrfAddressVector struct {
 	Name    string `json:"name"`
 	Addr    string `json:"addr"`
 	Outcome string `json:"outcome"`
-}
-
-// guardedClientOutcome sends a GET for addr through NewGuardedClient and returns the
-// outcome it refuses with. The URL is built from the parsed address by netip, so an
-// IPv6 literal is bracketed and its zone kept; the refusal comes before any dial.
-func guardedClientOutcome(t *testing.T, addr netip.Addr) string {
-	t.Helper()
-	target := &url.URL{Scheme: "https", Host: netip.AddrPortFrom(addr, 443).String(), Path: "/"}
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, target.String(), http.NoBody)
-	if err != nil {
-		t.Fatalf("build the request for %s: %v", addr, err)
-	}
-	resp, err := NewGuardedClient().Do(req)
-	if err == nil {
-		_ = resp.Body.Close()
-		t.Fatalf("the guarded client fetched %s, which the classifier refuses", addr)
-	}
-	return "refused:" + helpers.RefusalReason(err)
 }
 
 // ssrfAddressIntent is the outcome a row is meant to have: the address check's
@@ -120,9 +97,10 @@ func buildSSRFAddressVectors(t *testing.T) []ssrfAddressVector {
 		if got := ssrfBlocked(a); got != c.blocked {
 			t.Fatalf("ssrf policy drift: %s (%s) ssrfBlocked=%v want %v", c.name, c.addr, got, c.blocked)
 		}
+		// The guarded client refuses a literal address before any dial.
 		outcome := "accepted"
 		if c.blocked {
-			outcome = guardedClientOutcome(t, a)
+			outcome = outcomeOf(guardedGet(t, NewGuardedClient(), reservedURL(c.addr, "443")))
 		}
 		if want := ssrfAddressIntent(c.blocked); outcome != want {
 			t.Fatalf("ssrf guard drift: %s (%s) the guarded client answers %s, want %s", c.name, c.addr, outcome, want)

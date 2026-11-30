@@ -18,7 +18,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
@@ -59,38 +58,12 @@ func reservedRows(t *testing.T) []reservedRow {
 	return out
 }
 
-// reservedURL is the https URL of addr on port. An IPv6 literal is bracketed, and a
-// zone in it is written the RFC 6874 way, its "%" escaped as "%25".
-func reservedURL(addr, port string) string {
-	if strings.Contains(addr, ":") {
-		addr = "[" + strings.ReplaceAll(addr, "%", "%25") + "]"
-	}
-	return "https://" + addr + ":" + port + "/"
-}
-
-// get sends GET url through client and returns the error it fails with.
-func get(t *testing.T, client *http.Client, url string) error {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
-	if err != nil {
-		t.Fatalf("build request for %s: %v", url, err)
-	}
-	resp, err := client.Do(req)
-	if err == nil {
-		_ = resp.Body.Close()
-		t.Fatalf("GET %s succeeded; the guard must refuse it", url)
-	}
-	return err
-}
-
 // refusedWith asserts that GET url is refused with outcome, "refused:<token>", by the
 // token the refusal carries.
 func refusedWith(t *testing.T, client *http.Client, url, outcome string) {
 	t.Helper()
-	err := get(t, client, url)
-	if got := "refused:" + helpers.RefusalReason(err); got != outcome {
+	err := resolvers.GuardedGet(t, client, url)
+	if got := resolvers.OutcomeOf(err); got != outcome {
 		t.Fatalf("GET %s: refused as %s (%v), want %s", url, got, err, outcome)
 	}
 }
@@ -104,7 +77,7 @@ func TestGuardedClient_TheRetiredSwitchesRelaxNothing(t *testing.T) {
 	// The deprecated name returns the same client, so it is held to the same refusals.
 	for _, client := range []*http.Client{resolvers.NewGuardedClient(), resolvers.NewGuardedClientFromEnv()} {
 		for _, row := range reservedRows(t) {
-			refusedWith(t, client, reservedURL(row.Addr, port), row.Outcome)
+			refusedWith(t, client, resolvers.ReservedURL(row.Addr, port), row.Outcome)
 		}
 		// A plaintext URL for an address the address check also refuses: only the
 		// token tells the two checks apart.
@@ -130,7 +103,7 @@ func TestGuardedClientRefusesEveryAnswerAlike(t *testing.T) {
 	const placeholder = "HOST"
 	var messages []string
 	for _, host := range []string{"localhost", "no-answer.invalid"} {
-		err := get(t, client, "https://"+host+":"+origin.Port()+"/")
+		err := resolvers.GuardedGet(t, client, "https://"+host+":"+origin.Port()+"/")
 		if got := helpers.RefusalReason(err); got != "address_refused" {
 			t.Errorf("GET %s: refused as %q (%v), want address_refused", host, got, err)
 		}
