@@ -16,7 +16,9 @@ package resolvers_test
 //   - ContentFetchOptions: NewContentFetcher, also over a BaseTransport whose own
 //     root set trusts nothing, so RootCAs must replace that root set and keep the
 //     base's other TLS settings (peernet.UntrustingBase);
-//   - NewGuardedClientWithRootCAs: the guarded client.
+//   - NewGuardedClientWithRootCAs: the guarded client;
+//   - SSRFGuard, which takes no pool: a caller gives it roots in its base
+//     transport's TLSClientConfig, which it keeps, so the leg's base carries them.
 //
 // Each leg is driven twice through its face. With no RootCAs it trusts the system
 // pool, so the TLS handshake fails against the test CA and the peer receives no
@@ -25,6 +27,7 @@ package resolvers_test
 // whether the request arrived.
 
 import (
+	"crypto/tls"
 	"net"
 	"net/http"
 	"strings"
@@ -118,15 +121,24 @@ func resolverLegs() []leg {
 			return err
 		}},
 		{Name: "NewGuardedClientWithRootCAs", Path: "/guarded", Drive: func(c call) error {
-			req, err := http.NewRequestWithContext(c.T.Context(), http.MethodGet, c.Peer.URL+"/guarded", nil)
-			if err != nil {
-				c.T.Fatal(err)
-			}
-			resp, err := resolvers.NewGuardedClientWithRootCAs(c.Roots).Do(req)
-			if err != nil {
-				return err
-			}
-			return resp.Body.Close()
+			return getGuarded(c, resolvers.NewGuardedClientWithRootCAs(c.Roots))
+		}},
+		{Name: "SSRFGuard over a base carrying the roots", Path: "/guarded", Drive: func(c call) error {
+			base := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: c.Roots, MinVersion: tls.VersionTLS12}}
+			return getGuarded(c, &http.Client{Transport: resolvers.SSRFGuard(base)})
 		}},
 	}
+}
+
+// getGuarded sends a GET for the peer's /guarded with client.
+func getGuarded(c call, client *http.Client) error {
+	req, err := http.NewRequestWithContext(c.T.Context(), http.MethodGet, c.Peer.URL+"/guarded", nil)
+	if err != nil {
+		c.T.Fatal(err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
 }
