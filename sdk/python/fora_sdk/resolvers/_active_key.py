@@ -13,7 +13,7 @@ import logging
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from fora_sdk.resolvers.documents import (
+from fora_sdk.resolvers._directory_keys import (
     jwk_ed25519_public_key as _public_key_of_safe,
 )
 from fora_sdk.thumbprint import thumbprint

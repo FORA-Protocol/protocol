@@ -42,19 +42,17 @@ import hashlib
 import hmac
 import json
 import time
-import urllib.parse
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from pydantic import BaseModel, ValidationError
-from wire.models import JsonWebKey, KeyRevocationList, License, WBAFile, WellKnownManifest
+from wire.models import KeyRevocationList, License, WBAFile, WellKnownManifest
 
 from fora_sdk._hostref import _invalid_host
-from fora_sdk.b64 import b64url_decode_strict
-from fora_sdk.directory_signature import verify_directory_response
 from fora_sdk.hosts import is_bare_host
 from fora_sdk.resolvers import _fetch, _http
+from fora_sdk.resolvers._directory_keys import signed_directory_keys
 from fora_sdk.resolvers.errors import (
     DigestMismatchError,
     DirectoryResponseUnsignedError,
@@ -63,7 +61,6 @@ from fora_sdk.resolvers.errors import (
     MediaTypeRefusedError,
 )
 from fora_sdk.strict import StrictViolationError, check_strict
-from fora_sdk.thumbprint import thumbprint
 from fora_sdk.wire import WellKnownPath, manifest_version_refusal
 
 if TYPE_CHECKING:
@@ -96,8 +93,6 @@ _MANIFEST = "fora.v1.WellKnownManifest"
 _WBA_FILE = "fora.v1.WBAFile"
 _REVOCATION_LIST = "fora.v1.KeyRevocationList"
 _LICENSE = "fora.v1.License"
-
-_ED25519_PUBLIC_KEY_BYTES = 32
 
 #: The digest methods ``License.uri_digest`` admits, and the hash each one names.
 _DIGEST_METHODS = frozenset({"sha256", "sha384", "sha512"})
@@ -221,68 +216,6 @@ def fetch_wba_directory(http: httpx.Client, url: str, *, now: int | None = None)
         return signed_directory_keys(fetched, file, int(time.time()) if now is None else now)
     except ValueError as exc:
         raise DirectoryUnavailableError(f"{url}: {exc}") from exc
-
-
-def jwk_ed25519_public_key(key: JsonWebKey) -> bytes | None:
-    """The raw Ed25519 public key a directory entry carries, or None when it is not one.
-
-    ``kty``/``crv`` are matched CASE-INSENSITIVELY — a deliberate lenient SDK convention
-    (RFC 7517/8037 specify the exact-case "OKP" / "Ed25519"); the three SDKs accept any
-    case identically so a case-varying directory resolves the SAME key. ``x`` is
-    UNPADDED base64url (RFC 8037); padding and the standard alphabet are refused, as Go's
-    ``base64.RawURLEncoding`` refuses them.
-    """
-    if (key.kty or "").upper() != "OKP" or (key.crv or "").lower() != "ed25519":
-        return None
-    try:
-        raw = b64url_decode_strict(key.x or "")
-    except ValueError:
-        return None
-    if len(raw) != _ED25519_PUBLIC_KEY_BYTES:
-        return None
-    return raw
-
-
-def request_authority(url: str) -> str:
-    """The RFC 9421 ``@authority`` of a fetch of ``url``: the host, lowercased, with the
-    port only when it is not the scheme's default, an IPv6 literal in brackets."""
-    parts = urllib.parse.urlsplit(url)
-    host = (parts.hostname or "").lower()
-    if host == "":
-        raise ValueError(f"cannot derive the authority of {url!r}")
-    try:
-        port = parts.port
-    except ValueError as exc:
-        raise ValueError(f"cannot derive the authority of {url!r}") from exc
-    if ":" in host:
-        host = f"[{host}]"
-    default = {"https": 443, "http": 80}.get(parts.scheme)
-    if port is None or port == default:
-        return host
-    return f"{host}:{port}"
-
-
-def signed_directory_keys(fetched: _fetch.Fetched, file: WBAFile, now: int) -> WBAFile:
-    """A copy of ``file`` listing only the keys whose response signature verifies,
-    checked against the authority ``fetched`` was fetched from.
-
-    A key that is not an Ed25519 key cannot sign and is dropped with the rest. A
-    directory listing no key has nothing to sign and is returned as it is. Raises
-    ``ValueError`` for a response listing keys that cannot be checked at all: a
-    Content-Digest that does not match the body, or no response signature.
-    """
-    keys = file.keys or []
-    if not keys:
-        return file
-    authority = request_authority(fetched.url)
-    pubs = [pub for pub in (jwk_ed25519_public_key(k) for k in keys) if pub is not None]
-    verified = verify_directory_response(authority, fetched.headers, fetched.body, pubs, now)
-    kept = [
-        k
-        for k in keys
-        if (pub := jwk_ed25519_public_key(k)) is not None and thumbprint(pub) in verified
-    ]
-    return file.model_copy(update={"keys": kept})
 
 
 def fetch_revocation_list(http: httpx.Client, url: str) -> KeyRevocationList:

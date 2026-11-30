@@ -271,15 +271,6 @@
       ]
     },
     {
-      "path": "sdk/python/fora_sdk/resolvers/documents.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        535
-      ]
-    },
-    {
       "path": "sdk/python/tests/test_account.py",
       "rule": "file-length",
       "message": "over the limit of 500 lines",

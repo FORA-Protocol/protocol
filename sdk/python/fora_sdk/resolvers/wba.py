@@ -34,14 +34,14 @@ from fora_sdk.resolvers._active_key import (
     active_ed25519_key_with_expiry,
     active_ed25519_key_with_expiry_screened,
 )
+from fora_sdk.resolvers._directory_keys import (
+    jwk_ed25519_public_key as _public_key_of_safe,
+)
 from fora_sdk.resolvers._http import guarded_client
 from fora_sdk.resolvers.documents import (
     WBA_DIRECTORY_PATH,
     fetch_revocation_list,
     fetch_wba_directory,
-)
-from fora_sdk.resolvers.documents import (
-    jwk_ed25519_public_key as _public_key_of_safe,
 )
 from fora_sdk.resolvers.errors import (
     DirectoryUnavailableError,
