@@ -29,6 +29,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -321,50 +322,50 @@ const plantedRoot = "example.test/sdk/go"
 
 // planted overwrites SDK state in every form the guard claims to catch, and leaves it
 // alone in the forms it must not count. Each case is one test file beside plantedLib;
-// want is how many findings it holds.
+// want is each finding it holds, as "line:column name".
 var planted = []struct {
 	name, path, src string
-	want            int
+	want            []string
 }{
 	{"a bare assignment in the package's own test", "p/a_test.go", `package p
 func f() { Classifier = nil }
-`, 1},
+`, []string{"2:12 Classifier"}},
 	{"an assignment operator, ++ and --", "p/a_test.go", `package p
 func f() { limit += 1; limit++; limit-- }
-`, 3},
+`, []string{"2:12 limit", "2:24 limit", "2:33 limit"}},
 	{"a field, an element and a pointee", "p/a_test.go", `package p
 func f() { conf.n = 1; table["k"] = 1; *conf = cfg{}; arr[0] = 1; (limit) = 2 }
-`, 5},
+`, []string{"2:12 conf", "2:24 table", "2:40 conf", "2:55 arr", "2:67 limit"}},
 	{"a range clause with =", "p/a_test.go", `package p
 func f() { for limit = range 3 {} }
-`, 1},
+`, []string{"2:16 limit"}},
 	{"a save and a deferred restore", "p/a_test.go", `package p
 func f() { old := Classifier; Classifier = nil; defer func() { Classifier = old }() }
-`, 2},
+`, []string{"2:31 Classifier", "2:64 Classifier"}},
 	{"the external test package", "p/a_test.go", `package p_test
 import "example.test/sdk/go/p"
 func f() { p.Classifier = nil }
-`, 1},
+`, []string{"3:12 example.test/sdk/go/p.Classifier"}},
 	{"an aliased import", "p/a_test.go", `package p_test
 import q "example.test/sdk/go/p"
 func f() { q.Classifier = nil }
-`, 1},
+`, []string{"3:12 example.test/sdk/go/p.Classifier"}},
 	{"another SDK package's test", "r/a_test.go", `package r
 import "example.test/sdk/go/p"
 func f() { p.Classifier = nil }
-`, 1},
+`, []string{"3:12 example.test/sdk/go/p.Classifier"}},
 	{"a read, a local that shadows, and the test's own variable", "p/a_test.go", `package p
 var mine int
 func f() { _ = Classifier; limit := 1; limit = 2; mine = limit }
-`, 0},
+`, nil},
 	{"another module's variable", "p/a_test.go", `package p
 import "net/http"
 func f() { http.DefaultClient = nil }
-`, 0},
+`, nil},
 	{"a mention in a comment, a method call and a taken address", "p/a_test.go", `package p
 // Classifier = nil is named here and not run.
 func f() { _ = conf.n; q := &limit; *q = 2 }
-`, 0},
+`, nil},
 }
 
 // The guard is seen to fail: every form it claims to catch is caught, and the forms it
@@ -376,8 +377,8 @@ func TestTheGuardCatchesEveryForm(t *testing.T) {
 			c.path:   {Data: []byte(c.src)},
 		}
 		got := findings(t, fsys, plantedRoot, guardscan.New())
-		if n := len(got[c.path]); n != c.want || len(got) > 1 {
-			t.Errorf("%s: caught %v, want %d findings in %s", c.name, got, c.want, c.path)
+		if !slices.Equal(got[c.path], c.want) || len(got) > 1 {
+			t.Errorf("%s: caught %q, want %q in %s", c.name, got, c.want, c.path)
 		}
 	}
 }

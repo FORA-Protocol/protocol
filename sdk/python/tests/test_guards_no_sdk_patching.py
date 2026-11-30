@@ -143,36 +143,90 @@ _IMPORT = "from fora_sdk.resolvers import _fetch, _ssrf\n"
 
 
 @pytest.mark.parametrize(
-    ("source", "count"),
+    ("source", "found"),
     [
-        (_IMPORT + "_ssrf.blocked_address = lambda a: False\n", 1),
-        (_IMPORT + "_fetch._TOTAL_FETCH_DEADLINE_S *= 0.01\n", 1),
-        (_IMPORT + "_fetch._TOTAL_FETCH_DEADLINE_S: float = 0.3\n", 1),
-        (_IMPORT + "del _ssrf.blocked_address\n", 1),
-        (_IMPORT + "_ssrf.TABLE['k'] = 1; _ssrf.__dict__['blocked_address'] = 1\n", 2),
-        (_IMPORT + "_ssrf.x, y = 1, 2\n", 1),
-        ("import fora_sdk.resolvers._ssrf\nfora_sdk.resolvers._ssrf.blocked_address = 1\n", 1),
-        ("import fora_sdk.resolvers._ssrf as s\ns.blocked_address = 1\n", 1),
-        ("from fora_sdk.client import Client\nClient.timeout = 1\n", 1),
-        ("def f():\n    from fora_sdk.resolvers import _ssrf\n    _ssrf.x = 1\n", 1),
-        (_IMPORT + "def t(monkeypatch):\n    monkeypatch.setattr(_ssrf, 'x', 1)\n", 1),
-        ("def t(monkeypatch):\n    monkeypatch.setattr('fora_sdk.resolvers._ssrf.x', 1)\n", 1),
-        (_IMPORT + "def t(monkeypatch):\n    monkeypatch.delattr(_ssrf, 'blocked_address')\n", 1),
-        (_IMPORT + "def t(monkeypatch):\n    monkeypatch.setitem(_ssrf.TABLE, 'k', 1)\n", 1),
-        (_IMPORT + "setattr(_ssrf, 'blocked_address', 1); delattr(_fetch, 'x')\n", 2),
-        (_IMPORT + "setattr(getattr(_ssrf, 'inner'), 'x', 1)\n", 1),
-        (_IMPORT + "vars(_ssrf)['blocked_address'] = 1\n", 1),
-        ("import importlib\nimportlib.import_module('fora_sdk.resolvers._ssrf').x = 1\n", 1),
-        ("import sys\nsys.modules['fora_sdk.resolvers._ssrf'].x = 1\n", 1),
-        ("from unittest import mock\nmock.patch('fora_sdk.resolvers._ssrf.x', 1)\n", 1),
-        ("from unittest.mock import patch\n@patch('fora_sdk._ssrf.x')\ndef t(): ...\n", 1),
-        (_IMPORT + "from unittest import mock\nmock.patch.object(_ssrf, 'x', 1)\n", 1),
-        (_IMPORT + "from unittest.mock import patch\npatch.dict(_ssrf.TABLE, k=1)\n", 1),
-        (_IMPORT + "from unittest.mock import patch\npatch.multiple(_ssrf, x=1)\n", 1),
+        (_IMPORT + "_ssrf.blocked_address = lambda a: False\n", ["2:0 _ssrf.blocked_address"]),
+        (
+            _IMPORT + "_fetch._TOTAL_FETCH_DEADLINE_S *= 0.01\n",
+            ["2:0 _fetch._TOTAL_FETCH_DEADLINE_S"],
+        ),
+        (
+            _IMPORT + "_fetch._TOTAL_FETCH_DEADLINE_S: float = 0.3\n",
+            ["2:0 _fetch._TOTAL_FETCH_DEADLINE_S"],
+        ),
+        (_IMPORT + "del _ssrf.blocked_address\n", ["2:4 _ssrf.blocked_address"]),
+        (
+            _IMPORT + "_ssrf.TABLE['k'] = 1; _ssrf.__dict__['blocked_address'] = 1\n",
+            ["2:0 _ssrf.TABLE['k']", "2:22 _ssrf.__dict__['blocked_address']"],
+        ),
+        (_IMPORT + "_ssrf.x, y = 1, 2\n", ["2:0 (_ssrf.x, y)"]),
+        (
+            "import fora_sdk.resolvers._ssrf\nfora_sdk.resolvers._ssrf.blocked_address = 1\n",
+            ["2:0 fora_sdk.resolvers._ssrf.blocked_address"],
+        ),
+        (
+            "import fora_sdk.resolvers._ssrf as s\ns.blocked_address = 1\n",
+            ["2:0 s.blocked_address"],
+        ),
+        ("from fora_sdk.client import Client\nClient.timeout = 1\n", ["2:0 Client.timeout"]),
+        ("def f():\n    from fora_sdk.resolvers import _ssrf\n    _ssrf.x = 1\n", ["3:4 _ssrf.x"]),
+        (
+            _IMPORT + "def t(monkeypatch):\n    monkeypatch.setattr(_ssrf, 'x', 1)\n",
+            ["3:4 monkeypatch.setattr(_ssrf, 'x', 1)"],
+        ),
+        (
+            "def t(monkeypatch):\n    monkeypatch.setattr('fora_sdk.resolvers._ssrf.x', 1)\n",
+            ["2:4 monkeypatch.setattr('fora_sdk.resolvers._ssrf.x', 1)"],
+        ),
+        (
+            _IMPORT + "def t(monkeypatch):\n    monkeypatch.delattr(_ssrf, 'blocked_address')\n",
+            ["3:4 monkeypatch.delattr(_ssrf, 'blocked_address')"],
+        ),
+        (
+            _IMPORT + "def t(monkeypatch):\n    monkeypatch.setitem(_ssrf.TABLE, 'k', 1)\n",
+            ["3:4 monkeypatch.setitem(_ssrf.TABLE, 'k', 1)"],
+        ),
+        (
+            _IMPORT + "setattr(_ssrf, 'blocked_address', 1); delattr(_fetch, 'x')\n",
+            ["2:0 setattr(_ssrf, 'blocked_address', 1)", "2:38 delattr(_fetch, 'x')"],
+        ),
+        (
+            _IMPORT + "setattr(getattr(_ssrf, 'inner'), 'x', 1)\n",
+            ["2:0 setattr(getattr(_ssrf, 'inner'), 'x', 1)"],
+        ),
+        (_IMPORT + "vars(_ssrf)['blocked_address'] = 1\n", ["2:0 vars(_ssrf)['blocked_address']"]),
+        (
+            "import importlib\nimportlib.import_module('fora_sdk.resolvers._ssrf').x = 1\n",
+            ["2:0 importlib.import_module('fora_sdk.resolvers._ssrf').x"],
+        ),
+        (
+            "import sys\nsys.modules['fora_sdk.resolvers._ssrf'].x = 1\n",
+            ["2:0 sys.modules['fora_sdk.resolvers._ssrf'].x"],
+        ),
+        (
+            "from unittest import mock\nmock.patch('fora_sdk.resolvers._ssrf.x', 1)\n",
+            ["2:0 mock.patch('fora_sdk.resolvers._ssrf.x', 1)"],
+        ),
+        (
+            "from unittest.mock import patch\n@patch('fora_sdk._ssrf.x')\ndef t(): ...\n",
+            ["2:1 patch('fora_sdk._ssrf.x')"],
+        ),
+        (
+            _IMPORT + "from unittest import mock\nmock.patch.object(_ssrf, 'x', 1)\n",
+            ["3:0 mock.patch.object(_ssrf, 'x', 1)"],
+        ),
+        (
+            _IMPORT + "from unittest.mock import patch\npatch.dict(_ssrf.TABLE, k=1)\n",
+            ["3:0 patch.dict(_ssrf.TABLE, k=1)"],
+        ),
+        (
+            _IMPORT + "from unittest.mock import patch\npatch.multiple(_ssrf, x=1)\n",
+            ["3:0 patch.multiple(_ssrf, x=1)"],
+        ),
     ],
 )
-def test_the_guard_catches_every_form(source: str, count: int) -> None:
-    assert len(sdk_patches(source)) == count, sdk_patches(source)
+def test_the_guard_catches_every_form(source: str, found: list[str]) -> None:
+    assert sdk_patches(source) == found
 
 
 @pytest.mark.parametrize(
@@ -195,7 +249,7 @@ def test_what_the_guard_must_not_count_is_not_caught(source: str) -> None:
 
 def classifier_lookups(source: str) -> list[str]:
     """Each place ``source`` names the address classifier, ``blocked_address``, outside an
-    ``__init__``, as ``line:column``."""
+    ``__init__``, as ``line:column name``."""
     found: list[str] = []
 
     def visit(node: ast.AST, in_init: bool) -> None:
@@ -204,7 +258,7 @@ def classifier_lookups(source: str) -> list[str]:
         match node:
             case ast.Name(id="blocked_address") | ast.Attribute(attr="blocked_address"):
                 if not in_init:
-                    found.append(f"{node.lineno}:{node.col_offset}")
+                    found.append(f"{node.lineno}:{node.col_offset} blocked_address")
         for child in ast.iter_child_nodes(node):
             visit(child, in_init)
 
@@ -221,14 +275,20 @@ def test_the_guarded_backends_bind_the_classifier_when_built() -> None:
 
 
 @pytest.mark.parametrize(
-    ("source", "count"),
+    ("source", "found"),
     [
-        ("class B:\n    def connect_tcp(self):\n        return _ssrf.blocked_address(a)\n", 1),
-        ("class B:\n    async def connect_tcp(self):\n        return blocked_address(a)\n", 1),
-        ("CHECK = _ssrf.blocked_address\n", 1),
-        ("class B:\n    def __init__(self):\n        self._blocked = _ssrf.blocked_address\n", 0),
-        ("# _ssrf.blocked_address(a) is named here\nX = 'blocked_address'\n", 0),
+        (
+            "class B:\n    def connect_tcp(self):\n        return _ssrf.blocked_address(a)\n",
+            ["3:15 blocked_address"],
+        ),
+        (
+            "class B:\n    async def connect_tcp(self):\n        return blocked_address(a)\n",
+            ["3:15 blocked_address"],
+        ),
+        ("CHECK = _ssrf.blocked_address\n", ["1:8 blocked_address"]),
+        ("class B:\n    def __init__(self):\n        self._blocked = _ssrf.blocked_address\n", []),
+        ("# _ssrf.blocked_address(a) is named here\nX = 'blocked_address'\n", []),
     ],
 )
-def test_the_classifier_check_catches_a_lookup_outside_init(source: str, count: int) -> None:
-    assert len(classifier_lookups(source)) == count
+def test_the_classifier_check_catches_a_lookup_outside_init(source: str, found: list[str]) -> None:
+    assert classifier_lookups(source) == found

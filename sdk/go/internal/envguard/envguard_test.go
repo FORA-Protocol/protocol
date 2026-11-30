@@ -23,6 +23,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -97,10 +98,10 @@ func TestNoGoSDKLibraryCodeReadsTheEnvironment(t *testing.T) {
 }
 
 // planted names an environment reader in every form the guard claims to catch. Each
-// case is one file; want is how many names it holds.
+// case is one file; want is each finding it holds, as "line:column name".
 var planted = []struct {
 	name, src string
-	want      int
+	want      []string
 }{
 	{"each reader, qualified", `package p
 import ("os"; "syscall")
@@ -108,48 +109,52 @@ var a, b, c, d = os.Getenv("X"), os.Environ, os.ExpandEnv, syscall.Environ
 var e = func() { _, _ = os.LookupEnv("X"); _, _ = syscall.Getenv("X"); os.Clearenv() }
 var f = func() { _ = os.Setenv("X", ""); _ = os.Unsetenv("X") }
 var g, h, i, j = os.UserHomeDir, os.UserCacheDir, os.UserConfigDir, os.TempDir
-`, 13},
+`, []string{
+		"3:21 Getenv", "3:37 Environ", "3:49 ExpandEnv", "3:68 Environ",
+		"4:28 LookupEnv", "4:59 Getenv", "4:75 Clearenv", "5:25 Setenv", "5:49 Unsetenv",
+		"6:21 UserHomeDir", "6:37 UserCacheDir", "6:54 UserConfigDir", "6:72 TempDir",
+	}},
 	{"an aliased import", `package p
 import e "os"
 var a = e.Getenv("X")
-`, 1},
+`, []string{"3:11 Getenv"}},
 	{"a dot import", `package p
 import . "os"
 var a = Getenv("X")
-`, 1},
+`, []string{"3:9 Getenv"}},
 	{"another package's reader", `package p
 import "golang.org/x/sys/unix"
 var a, _ = unix.Getenv("X")
-`, 1},
+`, []string{"3:17 Getenv"}},
 	{"a reader held in a variable", `package p
 import "os"
 var read = os.LookupEnv
-`, 1},
+`, []string{"3:15 LookupEnv"}},
 	{"a reflective lookup by name", `package p
 import "reflect"
 var m = reflect.ValueOf(nil).MethodByName("Getenv")
-`, 1},
+`, []string{`3:43 "Getenv"`}},
 	{"an unrelated name that matches", `package p
 type cfg struct{}
 func (cfg) Environ() []string { return nil }
-`, 1},
+`, []string{"3:12 Environ"}},
 	{"a mention in a comment, or in a longer string", `package p
 import "os"
 // os.Getenv is named here and not called.
 var a = "os.Getenv(\"X\") // #"
 var b = os.Args
-`, 0},
+`, nil},
 	{"a name assembled at run time", `package p
 var a = "Get" + "env"
-`, 0},
+`, nil},
 }
 
 // The guard is seen to fail: every form it claims to catch is caught, and a mention
 // in a comment or a longer string is not.
 func TestTheGuardCatchesEveryForm(t *testing.T) {
 	for _, c := range planted {
-		if got := readers(t, "planted.go", []byte(c.src)); len(got) != c.want {
-			t.Errorf("%s: caught %v, want %d names", c.name, got, c.want)
+		if got := readers(t, "planted.go", []byte(c.src)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: caught %q, want %q", c.name, got, c.want)
 		}
 	}
 }

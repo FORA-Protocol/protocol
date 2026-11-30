@@ -199,28 +199,56 @@ describe("no SDK test replaces or overwrites the SDK's own modules", () => {
 const http = 'import * as http from "../resolvers/http.ts";\n';
 const ssrf = 'import { blockedAddress, LIMITS } from "../resolvers/ssrf.ts";\n';
 
-/** Every form the guard claims to catch, with how many findings each source holds. */
-const CAUGHT: ReadonlyArray<readonly [string, number]> = [
-	['vi.mock("../resolvers/ssrf.ts");', 1],
-	['vi.mock("../resolvers/ssrf.ts", async (orig) => ({ ...(await orig()) }));', 1],
-	['vi.doMock("../client/index.ts");', 1],
-	["vi.mock(`../resolvers/ssrf.ts`);", 1],
-	['vi.mock(import("../resolvers/ssrf.ts"));', 1],
-	['vi.mock("../src/verify.ts"); vi.mock("../core/sign.ts"); vi.mock("../index.ts");', 3],
-	['vi.mock("../../../gen/ts/fora/v1/fora_pb.ts");', 1],
-	['vi.mock("@fora-protocol/sdk-l1/verify");', 1],
-	['import { vi as v } from "vitest";\nv.mock("../resolvers/ssrf.ts");', 1],
-	[`${http}vi.spyOn(http, "createGuardedFetch");`, 1],
-	[`${ssrf}vi.spyOn(LIMITS, "max");`, 1],
-	[`${http}vi.spyOn(http.inner as any, "x");`, 1],
-	['const m = await import("../resolvers/ssrf.ts");\nvi.spyOn(m, "blockedAddress");', 1],
-	['vi.spyOn(await import("../resolvers/ssrf.ts"), "blockedAddress");', 1],
-	[`${ssrf}LIMITS.max = 0; LIMITS["min"] = 0; (LIMITS as any).x = 1;`, 3],
-	[`${ssrf}LIMITS.max += 1; LIMITS.max++; --LIMITS.max; LIMITS.max ??= 1;`, 4],
-	[`${ssrf}delete (LIMITS as any).max;`, 1],
-	[`${http}Object.defineProperty(http, "x", { value: 1 }); Object.assign(http, {});`, 2],
-	[`${http}Reflect.set(http, "x", 1); Reflect.deleteProperty(http, "x");`, 2],
-	[`${http}Object.defineProperties(http, {}); Reflect.defineProperty(http, "x", {});`, 2],
+/** Every form the guard claims to catch, with each finding the source holds, as
+ * "line:column code". */
+const CAUGHT: ReadonlyArray<readonly [string, readonly string[]]> = [
+	['vi.mock("../resolvers/ssrf.ts");', ['1:1 vi.mock("../resolvers/ssrf.ts")']],
+	[
+		'vi.mock("../resolvers/ssrf.ts", async (orig) => ({ ...(await orig()) }));',
+		['1:1 vi.mock("../resolvers/ssrf.ts", async (orig) => ({ ...(await orig()) }))'],
+	],
+	['vi.doMock("../client/index.ts");', ['1:1 vi.doMock("../client/index.ts")']],
+	["vi.mock(`../resolvers/ssrf.ts`);", ["1:1 vi.mock(`../resolvers/ssrf.ts`)"]],
+	['vi.mock(import("../resolvers/ssrf.ts"));', ['1:1 vi.mock(import("../resolvers/ssrf.ts"))']],
+	[
+		'vi.mock("../src/verify.ts"); vi.mock("../core/sign.ts"); vi.mock("../index.ts");',
+		['1:1 vi.mock("../src/verify.ts")', '1:30 vi.mock("../core/sign.ts")', '1:58 vi.mock("../index.ts")'],
+	],
+	['vi.mock("../../../gen/ts/fora/v1/fora_pb.ts");', ['1:1 vi.mock("../../../gen/ts/fora/v1/fora_pb.ts")']],
+	['vi.mock("@fora-protocol/sdk-l1/verify");', ['1:1 vi.mock("@fora-protocol/sdk-l1/verify")']],
+	['import { vi as v } from "vitest";\nv.mock("../resolvers/ssrf.ts");', ['2:1 v.mock("../resolvers/ssrf.ts")']],
+	[`${http}vi.spyOn(http, "createGuardedFetch");`, ['2:1 vi.spyOn(http, "createGuardedFetch")']],
+	[`${ssrf}vi.spyOn(LIMITS, "max");`, ['2:1 vi.spyOn(LIMITS, "max")']],
+	[`${http}vi.spyOn(http.inner as any, "x");`, ['2:1 vi.spyOn(http.inner as any, "x")']],
+	[
+		'const m = await import("../resolvers/ssrf.ts");\nvi.spyOn(m, "blockedAddress");',
+		['2:1 vi.spyOn(m, "blockedAddress")'],
+	],
+	[
+		'vi.spyOn(await import("../resolvers/ssrf.ts"), "blockedAddress");',
+		['1:1 vi.spyOn(await import("../resolvers/ssrf.ts"), "blockedAddress")'],
+	],
+	[
+		`${ssrf}LIMITS.max = 0; LIMITS["min"] = 0; (LIMITS as any).x = 1;`,
+		["2:1 LIMITS.max = 0", '2:17 LIMITS["min"] = 0', "2:36 (LIMITS as any).x = 1"],
+	],
+	[
+		`${ssrf}LIMITS.max += 1; LIMITS.max++; --LIMITS.max; LIMITS.max ??= 1;`,
+		["2:1 LIMITS.max += 1", "2:18 LIMITS.max++", "2:32 --LIMITS.max", "2:46 LIMITS.max ??= 1"],
+	],
+	[`${ssrf}delete (LIMITS as any).max;`, ["2:1 delete (LIMITS as any).max"]],
+	[
+		`${http}Object.defineProperty(http, "x", { value: 1 }); Object.assign(http, {});`,
+		['2:1 Object.defineProperty(http, "x", { value: 1 })', "2:49 Object.assign(http, {})"],
+	],
+	[
+		`${http}Reflect.set(http, "x", 1); Reflect.deleteProperty(http, "x");`,
+		['2:1 Reflect.set(http, "x", 1)', '2:28 Reflect.deleteProperty(http, "x")'],
+	],
+	[
+		`${http}Object.defineProperties(http, {}); Reflect.defineProperty(http, "x", {});`,
+		["2:1 Object.defineProperties(http, {})", '2:36 Reflect.defineProperty(http, "x", {})'],
+	],
 ];
 
 /** Forms the guard must not count: mentions, other modules, reads and local copies. */
@@ -236,8 +264,8 @@ const NOT_COUNTED: readonly string[] = [
 ];
 
 describe("the SDK-patching guard is seen to fail", () => {
-	it.each(CAUGHT)("catches %s", (source, count) => {
-		expect(sdkPatches(source)).toHaveLength(count);
+	it.each(CAUGHT)("catches %s", (source, found) => {
+		expect(sdkPatches(source)).toEqual(found);
 	});
 
 	it.each(NOT_COUNTED)("does not count %s", (source) => {
