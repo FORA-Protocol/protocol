@@ -1,9 +1,10 @@
 # TypeScript SDK changelog
 
-The changes to the public API of the TypeScript SDK (the entry points of
-`sdk/ts/package.json`, and the hand-written ones of `gen/ts/package.json`, published
-together as `@fora-protocol/sdk`), by release. The
-protocol's own changes are in [`proto/CHANGELOG.md`](../../proto/CHANGELOG.md).
+What each major release of the TypeScript SDK breaks in its public API (the entry
+points of `sdk/ts/package.json`, and the hand-written ones of `gen/ts/package.json`,
+published together as `@fora-protocol/sdk`), for that release's reviewers. Every other
+change to it is in [`proto/CHANGELOG.md`](../../proto/CHANGELOG.md), as one entry for
+all the SDKs it touches.
 
 Within a major version the public API only grows: the TypeScript API gate
 (`scripts/gates/gate-api-ts.sh`) fails when a line that an entry point's API report
@@ -14,16 +15,7 @@ remove it in the next major version. A major release is not compared; list what 
 breaks under a `### Breaking` heading in its section below. The API report of each
 entry point is committed under `sdk/ts/api`;
 `python3 scripts/gates/api_diff.py ts --update` rewrites them after a change to the
-API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rule.
+API or its doc comments.
+[ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rule.
 
 ## Unreleased
-
-### Added
-
-- The hand-written types that public signatures name are exported, each from at
-  least one entry point: `ParsedSignature` (`./core/verify-request` and
-  `./core/verify-multisig-request`), `Checked`, `ComponentParam`, `CoveredComponent`
-  and `Refusal` (`./core/verify-request`), `VerifyDirectoryResponseOptions`
-  (`./identity`), `CallErrorInit` and `Request` (`./client`), `FetchBodyReader`
-  (`./resolvers` and `./resolvers/edge`), `AnyZod` and `ZodDef`
-  (`./core/wire-canon`) and `Obj` (`./licenseterm`).

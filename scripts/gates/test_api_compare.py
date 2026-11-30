@@ -220,7 +220,7 @@ class PythonGateTest(PythonTestCase):
             f"{planted} planted_signature(b): Parameter was added as required",
         )
 
-    def test_griffe_compares_no_annotations_so_a_type_only_change_passes(self) -> None:
+    def test_griffe_compares_no_annotation_with_another_so_a_type_only_change_passes(self) -> None:
         self.repo.write("sdk/python/fora_sdk/typed.py", "def f(a: int) -> int:\n    return a\n")
         self.tag()
         self.repo.write("sdk/python/fora_sdk/typed.py", "def f(a: str) -> str:\n    return a\n")

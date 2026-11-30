@@ -26,10 +26,9 @@ release cannot be told or a tool cannot run, the script prints why and exits 3
       each forgotten export the driver finds outside the generated code. Within a
       major, each line of the committed reports at the last release that the tree's
       reports no longer have, in the same declaration, is printed too; until a
-      release carries the reports, the newest commit that changed them on main's
-      first-parent history stands for it, from where HEAD left --base-ref, which only
-      the TypeScript gate passes. One JSON line per report and check, and one per
-      report that lost declaration lines.
+      release carries the reports, those of the commit `report_base` reads from
+      --base-ref, which only the TypeScript gate passes, stand for the release's. One
+      JSON line per report and check, and one per report that lost declaration lines.
 
 Usage:  api_diff.py go|python|ts [--base-ref REF]
         api_diff.py ts --update    rewrite sdk/ts/api from the tree
@@ -276,25 +275,28 @@ def reports_at(commit: str) -> list[str]:
 def report_base(tag: str, base_ref: str | None) -> str | None:
     """Return the commit whose committed reports stand for the release `tag`, or None.
 
-    That is the tag when it carries reports. Until a release does, it is the newest
-    commit that changed sdk/ts/api on main's first-parent history, read from where
-    HEAD's history left `base_ref`, the gate's --base-ref; None when no such commit
-    changed it.
+    That is the tag when it carries reports. Until a release does, it is the commit
+    where HEAD's history left `base_ref`, the gate's --base-ref. When that is HEAD
+    itself, as on the run of a release tagged on main, its reports are HEAD's own, so
+    the first commit that changed sdk/ts/api on `base_ref`'s first-parent history
+    stands for the release instead. None when there are no such reports.
     """
     if reports_at(tag):
         return tag
     if base_ref is None:
         refuse(
-            f"{tag} carries no API reports, so the reports are compared with main's: pass "
-            "--base-ref with the branch this change goes into"
+            f"{tag} carries no API reports, so the reports are compared with those of the "
+            "branch this change goes into: pass it as --base-ref"
         )
-    main = history.merge_base(base_ref, refuse)
-    base = history.newest_change(main, REPORTS, refuse)
+    left = history.merge_base(base_ref, refuse)
+    if left == history.head(refuse):
+        base = history.first_change(base_ref, REPORTS, refuse)
+        why = f"no commit on the first-parent history of {base_ref} changed {REPORTS}"
+    else:
+        base = left if reports_at(left) else None
+        why = f"{left[:12]}, where HEAD left {base_ref}, carries no API reports"
     if base is None:
-        sys.stderr.write(
-            f"api_diff: no commit changed {REPORTS} on the first-parent history of "
-            f"{main[:12]}, where HEAD left {base_ref}, so the reports are not compared\n"
-        )
+        sys.stderr.write(f"api_diff: {why}, so the reports are not compared\n")
     else:
         sys.stderr.write(f"api_diff: comparing the reports with those of {base[:12]}\n")
     return base
