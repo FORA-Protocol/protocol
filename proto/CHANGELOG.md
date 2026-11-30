@@ -10,7 +10,8 @@ a Broker appends when it hands the query to another Broker. The 1.0 delegation-c
 11) are deprecated: a 1.1 verifier ignores them, and 2.0 removes them. The whole serialized
 delegation is at most 32768 bytes, checked before parsing. Two rules are new in 1.1: the caller
 of a request with several signatures is the outermost signer, the one no other signature covers,
-and every host comparison in the protocol uses the Request recipient rule. A Broker forwards the
+and every comparison that decides whether two hosts name the same party uses the Request
+recipient rule. A Broker forwards the
 presentation unchanged in each query and purchase it signs. The authentication page's new
 "Subscription entitlements" section states the token types, header rules, the strict claim lists
 of the presentation and the link, the entitlement claims, the recipient rule and the Broker's
@@ -25,7 +26,8 @@ rules).** A new message, `EntitlementKeyDirectory`, is the body each issuer serv
 `revocation_url`. Four fetch rules are new in 1.1 and bind WBA directories too: a
 revocation list sits on its directory's origin, where 1.0 also admitted a subdomain of its host;
 it is fetched with no redirect; a key counts only after its list has been read once; and a
-failed poll leaves the last list in force. No read of `/.well-known/fora.json` follows a
+failed poll leaves the last list in force. A directory that names an invalid `revocation_url`
+is a discovery failure. No read of `/.well-known/fora.json` follows a
 redirect, which replaces the five-redirect allowance. The authentication page gains an
 "Entitlement key directory" section and states these rules under Emergency Revocation and
 Fetching directories.
@@ -33,15 +35,17 @@ Fetching directories.
 **Profile 1.1: one verified entitlement that covers any one of a term's scopes unlocks it (rule
 change; one new field constraint).** The `LicenseTerm.scopes` comment states the change. In 1.0, `Requester.scopes` had to cover all of a term's scopes. In
 1.1, a verified entitlement must cover any one of them, and only entitlements satisfy the rule:
-`Requester.scopes` is deprecated, grants nothing, and is ignored. It is deprecated in its comment
-only, with no `deprecated` option, so the SDK helpers that set it keep compiling; 2.0 removes it.
+`Requester.scopes` is deprecated, grants nothing, and is ignored. It carries no `deprecated`
+option, because with it the Go lint gate reports the SDK helper that still sets the field; 2.0
+removes it. The scope-matching rule moves from its comment to the `LicenseTerm.scopes` comment.
 An entitlement counts for a term only when its `iss` is the term's publisher or a host the
 publisher's `fora.json` lists in `catalog_contributors`, under the push authorization check, and
 not blocked at that Exchange. The comment also states the scope limits (64 per term, 64 per
 entitlement, 255 characters per scope); the 255-character limit on a term's scope is new in 1.1
 and enforced on the field, and an entitlement over a limit fails Format. It states the
 scope-spelling convention, and the covering
-entitlement: the first in presentation order. One hiding rule is new in 1.1: a URI with no term
+entitlement: the first in presentation order that passes every entitlement check and covers the
+term. One hiding rule is new in 1.1: a URI with no term
 visible to the requester is answered with `OFFER_ABSENCE_REASON_NOT_IN_CATALOG`, exactly like an
 unknown URI, where 1.0 answered it with no absence reason. The authentication page's Scope-Based
 Access section and the reference page state the new rules.
@@ -64,15 +68,15 @@ entries, each with an issuer `reference`, scopes, the current `EntitlementPeriod
 `SubscriptionStatus` (`ACTIVE`, `PENDING`, `PAST_DUE`, `ENDING`, `ENDED`), and optional
 `renews_at`, `ends_at` and `manage_uri`. Both requests name their recipient in `issuer`, under
 the Request recipient rule. Refusals use the Connect codes `permission_denied`, `unavailable`,
-`unauthenticated` and `resource_exhausted`, except that an unknown agent gets an empty
-subscription list.
+`unauthenticated` (with `request_auth_failure`, as on every signed RPC) and `resource_exhausted`,
+except that an unknown agent gets an empty subscription list.
 
 **Profile 1.1: offers and results carry the covering entitlement's period and the end of the
 rights, and the 1.0 subscription fields are deprecated (additive wire change).** `Offer` gains
 `entitlement_period` (field 20), and `TransactionResultItem` gains `entitlement_period` (field 15)
-and `license_ends_at` (field 16), which the term's pricing model decides: a `PRICING_MODEL_FLAT`
-term lasts its `license_duration_months`, or forever; any other gated term ends at the period's
-end, or earlier with its own duration. A gated offer expires no later than its covering
+and `license_ends_at` (field 16): every term lasts its `license_duration_months` from the purchase,
+or forever, and a gated term that is not `PRICING_MODEL_FLAT`, bought under an entitlement with a
+period, ends at that period's end when it comes first. A gated offer expires no later than its covering
 entitlement. `DenialReason` gains `DENIAL_REASON_ENTITLEMENT_INVALID` (21) and
 `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE` (22); the reused reasons 12 to 15 and
 `DELEGATION_INVALID` get their 1.1 meanings, and `SUBSCRIPTION_LAPSED` and

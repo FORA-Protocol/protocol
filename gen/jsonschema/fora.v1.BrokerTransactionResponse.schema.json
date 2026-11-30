@@ -133,7 +133,7 @@
       "type": "object"
     },
     "fora.v1.EntitlementPeriod": {
-      "description": "EntitlementPeriod — a paid period, from an entitlement's fora_period_start\n (inclusive) to its fora_period_end (exclusive). Unset when the covering\n entitlement carries no period.",
+      "description": "EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive. On\n an offer or a result it is the covering entitlement's fora_period_start and\n fora_period_end; on a Subscription, the period the issuer reports.",
       "properties": {
         "end": {
           "format": "date-time",
@@ -613,7 +613,7 @@
         },
         "entitlement_period": {
           "$ref": "#/$defs/fora.v1.EntitlementPeriod",
-          "description": "Profile 1.1. The paid period of the covering entitlement, the one named in\n the evidence. Unset when that entitlement carries no period, and on an item\n bought under a public term."
+          "description": "Profile 1.1. The paid period of the covering entitlement (see\n LicenseTerm.scopes). Unset when that entitlement carries no period, and on\n an item bought under a public term."
         },
         "expires_at": {
           "description": "When retrieval_endpoint expires.",
@@ -621,7 +621,7 @@
           "type": "string"
         },
         "license_ends_at": {
-          "description": "Profile 1.1. When the rights this purchase grants end; absent when they\n never end. The term's pricing model decides it. A PRICING_MODEL_FLAT term\n grants rights for its Pricing.license_duration_months, or forever when it\n sets none. Rights from any other gated term end at the covering\n entitlement's fora_period_end, or earlier if the term's own duration ends\n first. Rights from an entitlement without a period end with the term's own\n duration. The result states the end, so the agent never works it out.",
+          "description": "Profile 1.1. When the rights this purchase grants end; absent when they\n never end. Every term grants rights for its Pricing.license_duration_months\n from the purchase, or forever when it sets none. One exception: rights from\n a gated term whose pricing model is not PRICING_MODEL_FLAT, bought under a\n covering entitlement that carries a period, end at that entitlement's\n fora_period_end when it comes first. The result states the end, so the\n agent never works it out.",
           "format": "date-time",
           "type": "string"
         },

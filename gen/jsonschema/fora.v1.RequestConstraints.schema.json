@@ -76,7 +76,7 @@
       "type": "string"
     },
     "max_hops": {
-      "description": "DEPRECATED in profile 1.1, and removed in 2.0. The hops the agent would\n allow its discovery to travel. No party enforced it. In 1.1 Broker links\n count against the Exchange's WellKnownManifest.max_intermediary_hops, the\n bound on the signatures on a request (see Delegation).",
+      "description": "DEPRECATED in profile 1.1, and removed in 2.0. The hops the agent would\n allow its discovery to travel. No party enforced it; in 1.1\n WellKnownManifest.max_intermediary_hops bounds the Broker links.",
       "maximum": 2147483647,
       "minimum": -2147483648,
       "type": "integer"

@@ -169,7 +169,7 @@ An entitlement has no `aud`. Any Exchange that hosts a site that authorizes its 
 - A missing required claim, or a claim of the wrong type, is a format failure of that entitlement. The Exchange skips it, and the other entitlements still count.
 - The only `fora_*` claims an entitlement may carry are `fora_quotas`, `fora_period_start` and `fora_period_end`. Any other `fora_*` claim, or `status`, `act` or `may_act`, makes the entitlement invalid.
 - A verifier ignores every other claim, `aud` included, so an entitlement that carries `aud` stays valid and no audience check applies to it. An issuer may add its own claims, such as `plan`.
-- An entitlement holds at most 64 scopes, and a scope is at most 255 characters. The 32768-byte limit on the whole delegation also caps the total.
+- The `scope` claim is held to the [scope limits](#who-may-issue-and-which-scopes-unlock-a-term).
 
 ### Presentation claims
 
@@ -184,7 +184,7 @@ An entitlement has no `aud`. Any Exchange that hosts a site that authorizes its 
 
 The list is strict. A presentation carries all six claims and no other: `nbf`, `sub`, `scope`, `fora_quotas` and the period claims are not used in a presentation, and any extra claim makes it invalid. The bounds on `iat` and on `exp - iat` are compared exactly, without leeway; the 60-second leeway applies to `exp` against the clock.
 
-Each entitlement in `fora_ent` keeps its exact bytes, so it verifies against its own issuer's keys, and the agent's one signature seals the set: nobody downstream can add, drop or swap an entitlement. A presentation packs at most the recipient's `max_packed_entitlements` entitlements, 5 when the recipient publishes none, and never one entitlement twice. Which entitlements to pack is the agent's decision, up to that cap; the profile does not say which. An empty `fora_ent` unlocks nothing and is not an error.
+Each entitlement in `fora_ent` keeps its exact bytes, so it verifies against its own issuer's keys, and the agent's one signature seals the set: nobody downstream can add, drop or swap an entitlement. A presentation packs at most the recipient's cap ([Manifest fields](#manifest-fields)), and never one entitlement twice. An empty `fora_ent` unlocks nothing and is not an error.
 
 ### Link claims
 
@@ -200,17 +200,7 @@ The list is strict: a link carries these five claims and no other, `jti` include
 
 ### The delegation
 
-`Requester.delegation` carries the `Delegation` message. Profile 1.1 adds two fields to it:
-
-```proto
-message Delegation {
-  // Fields 1 to 11, the 1.0 delegation chain, stay, deprecated; 1.1 verifiers ignore them.
-  string presentation = 12;
-  repeated string links = 13;
-  google.protobuf.Struct ext = 15;
-  repeated string ext_critical = 90;
-}
-```
+`Requester.delegation` carries the `Delegation` message ([reference](/reference/proto-fora/#delegation)). Profile 1.1 adds two fields to it, `presentation` (12) and `links` (13). Fields 1 to 11, the 1.0 delegation chain, stay, deprecated, and 1.1 verifiers ignore them.
 
 - Every JWT travels as one protobuf `string` that holds the compact JWT. The string is ASCII, so binary protobuf and proto-JSON carry the same bytes.
 - The whole serialized delegation, `ext` included, is at most **32768 bytes**, the 1.0 token limit applied to the whole message. The Exchange checks the size before it parses anything, and refuses a larger delegation with `INVALID_ARGUMENT` for the whole request.
@@ -223,24 +213,28 @@ message Delegation {
 Profile 1.1 adds two fields to `/.well-known/fora.json`, so both version numbers move to 1.1:
 
 - **`entitlement_endpoint`** (publisher, optional): the one URL where agents subscribe and renew, served by an issuer for the site ([Issuing entitlements](#issuing-entitlements)). It is on the publisher's own origin or on a host that the publisher lists in `catalog_contributors`. A site with no entitlements names none. The field is discovery only: agents ignore an endpoint on any other host, and that host gains no right to issue. The Exchange never matches against it. A missing endpoint removes only discovery; the publisher and its listed contributors can still issue, and their entitlements count when an agent gets one another way, such as from a human.
-- **`max_packed_entitlements`** (Exchange): the most entitlements this Exchange accepts in one presentation, 5 when absent. Every party configures its own cap. The Exchange publishes its cap, agents read it, and agents and Brokers never pack above the recipient's cap.
+- **`max_packed_entitlements`** (Exchange): the most entitlements this Exchange accepts in one presentation, 5 when absent. Every party configures its own cap. The Exchange publishes its cap, agents read it, and agents and Brokers never pack above the recipient's cap. Which entitlements to pack is the agent's decision, up to that cap; the profile does not say which.
 
 ### Issuing entitlements
 
 An issuer serves `EntitlementService` at `entitlement_endpoint`, on its own origin. The agent signs each request with its RFC 9421 request signature, and that signature is the identity: there is no password or bearer token. Neither request names scopes.
 
-- **`IssueEntitlements`** returns the entitlements the issuer's system of record grants the agent that the signature identifies. Success is OK with a `status`: `ISSUED` with the entitlements, `ENROLLMENT_REQUIRED` with an enrollment block, or `PENDING`. `PENDING` means there is nothing to issue yet, such as an unfinished enrollment or payment, and the agent asks again at `renew_after`. The response also carries `renew_after` and optional human-readable scope labels. The enrollment block carries `enroll_uri` and `user_code`, and an agent refuses an `enroll_uri` off the endpoint's origin.
-- **`GetSubscriptionStatus`** mints nothing. It returns the agent's subscriptions at this issuer, each with an opaque issuer `reference`, its scopes and optional labels, the current period's start and end, and a `status`: `ACTIVE`, `PENDING`, `PAST_DUE`, `ENDING` (cancelled, active until the period ends) or `ENDED`. Optional fields are `renews_at`, `ends_at`, and a `manage_uri` on the endpoint's origin, for the human.
-- **Refusals** are errors with standard Connect codes: `permission_denied` (not entitled), `unavailable` with `Retry-After` (an outage), `unauthenticated` (a bad signature) and `resource_exhausted` (back off). `GetSubscriptionStatus` refuses the same way, except that an agent the issuer does not know gets OK with an empty list, never `permission_denied`.
+- **`IssueEntitlements`** returns the entitlements the issuer's system of record grants the agent that the signature identifies. Success is OK with a `status`, below. The response also carries `renew_after` and optional human-readable scope labels. The enrollment block carries `enroll_uri` and `user_code`, and an agent refuses an `enroll_uri` off the endpoint's origin.
+- **`GetSubscriptionStatus`** mints nothing. It returns the agent's subscriptions at this issuer, each with an opaque issuer `reference`, its scopes and optional labels, the current period's start and end, and a `status`, below. Optional fields are `renews_at`, `ends_at`, and a `manage_uri` on the endpoint's origin, for the human.
+- **Refusals** are errors with standard Connect codes: `permission_denied` (not entitled), `unavailable` with `Retry-After` (an outage), `unauthenticated` (a bad signature) and `resource_exhausted` (back off). The `unauthenticated` refusal carries `request_auth_failure`, as on every signed RPC; the others carry no typed reason. `GetSubscriptionStatus` refuses the same way, except that an agent the issuer does not know gets OK with an empty list, never `permission_denied`.
+
+::proto-enum{name=IssuanceStatus numbers full}
+
+::proto-enum{name=SubscriptionStatus numbers full}
 
 An agent verifies each entitlement it receives, including that its `iss` is the publisher or listed in the publisher's `catalog_contributors`, before it packs it.
 
 ### Addressing
 
-The presentation names its one consumer in `aud`. On a direct call, `aud` names the Exchange. Through a Broker, `aud` names the Broker, which forwards the presentation unchanged in each query and purchase that it signs. The Exchange accepts a presentation in two cases:
+The presentation names its one consumer in `aud`. On a direct call, `aud` names the Exchange. Through a Broker, `aud` names the Broker, which forwards the presentation unchanged in each query and purchase that it signs. The **recipient rule** applies to the last JWT of the chain: the presentation, or the last link when there are [links](#broker-to-broker-links). The Exchange accepts the presentation in two cases:
 
-- `aud` names the Exchange, and the agent itself is the caller of the request; or
-- `aud` names the caller of the request.
+- that JWT's `aud` names the Exchange, and the agent itself is the caller of the request; or
+- that JWT's `aud` names the caller of the request.
 
 **The caller is the outermost signer (new in 1.1).** On a request with one signature, the caller is its signer. On a request that carries several, for example one that a relay forwarded and signed again, the caller is the party whose signature no other signature on the request covers. A request on which more than one signature is left uncovered names no caller, so a presentation on it counts for no one.
 
@@ -248,21 +242,21 @@ This rule makes a presentation useless to anyone but its named recipient. Exchan
 
 #### The one host comparison rule
 
-Every host comparison in the protocol and in every implementation uses one rule, the proto's Request recipient rule, which the `exchange` field of a request already follows. It covers an entitlement's `iss` against the publisher and its `catalog_contributors`, a presentation's `iss` against `Requester.domain`, and each `aud` against a signer.
+Every comparison that decides whether two hosts name the same party, in the protocol and in every implementation, uses one rule: the proto's Request recipient rule, which the recipient field of a request (`exchange`, or `issuer` on `EntitlementService`) already follows. It decides whether an entitlement's `iss` is the publisher or one of its `catalog_contributors`, whether a presentation's `iss` is `Requester.domain`, and whether each `aud` names a signer. Where a party can be reached is a different question: the manifest's `endpoint` rule answers it, and admits a subdomain.
 
 1. Validate each host **as sent**: a bare host with an optional port `1-65535`, ASCII only, and no trailing dot. An internationalized name is therefore valid only as an A-label.
 2. Then lowercase it, and count an absent port as `:443`.
 3. Compare the two values **exactly**. A subdomain is a different party.
 
-Any other comparison is a bug. For example, `PayWall.Example` and `paywall.example:443` both match `paywall.example`; `paywall.example:8443` does not, and `paywall.example.` with a trailing dot is an invalid host.
+Any other identity comparison is a bug. For example, `PayWall.Example` and `paywall.example:443` both match `paywall.example`; `paywall.example:8443` does not, and `paywall.example.` with a trailing dot is an invalid host.
 
 #### Broker to Broker: links
 
 A Broker may hand a query to another Broker, for example one that reaches Exchanges the first cannot. The second Broker then calls the Exchange, but the presentation names the first. The first Broker therefore adds a link that names the second. The links travel in `links`, in order, beside the presentation.
 
-The Exchange applies the recipient rule to the **last** JWT in the chain, the presentation or the last link: its `aud` names the caller, or this Exchange when the agent is the caller. Each inner JWT's `aud` names the signer of the next link. No Broker signs two links in one chain.
+The [recipient rule](#addressing) applies to the last link. Each inner JWT's `aud` names the signer of the next link. No Broker signs two links in one chain.
 
-**Each link counts against `max_intermediary_hops` (new in 1.1).** The Exchange's published `WellKnownManifest.max_intermediary_hops`, which also bounds the signatures on a request, bounds the links. When the Exchange publishes none, its own default policy sets the bound. Over the link limit, the Exchange ignores the delegation: it hides the gated terms and refuses nothing. A request that carries more signatures than the limit is still refused with `resource_exhausted`, and every signature counts.
+**The links count against `max_intermediary_hops` (new in 1.1).** The Exchange's published `WellKnownManifest.max_intermediary_hops`, which also bounds the signatures on a request, bounds the links, counted separately from the signatures. When the Exchange publishes none, its own default policy sets the bound. Over the link limit, the Exchange ignores the delegation: it hides the gated terms and refuses nothing. A request that carries more signatures than the limit is still refused with `resource_exhausted`, and every signature counts.
 
 A direct call, or a route through one Broker, carries no link: the request signature already proves who called. This profile states the link and the checks on it. Until a Broker supports links, every request a Broker receives is direct, and a Broker-to-Broker route fails safe: its gated offers stay hidden.
 
@@ -293,8 +287,8 @@ The following table lists what must hold before the Exchange uses an entitlement
 | Relevance | At least one candidate term is gated: it lists one or more scopes. | Not a failure: with no gated term, the Exchange checks nothing else |
 | Format: presentation and links | Token types, header rules, strict claim lists and lifetimes hold for the presentation and each link, and none has duplicate members. The presentation packs at most `max_packed_entitlements` entitlements, none twice. | The delegation is ignored |
 | Format: entitlement | The entitlement's token type, header rules, required claims and lifetime hold, it has no duplicate members, and its `scope` holds at most 64 scopes of at most 255 characters each. | That entitlement is skipped |
-| Recipient | The last JWT in the chain, the presentation or the last link, names in `aud` the caller of the request, or this Exchange when the agent is the caller ([Addressing](#addressing)). | The delegation is ignored |
-| Links | Each link verifies against its Broker's WBA directory. Its `iss` equals the previous JWT's `aud`, its `fora_prev` matches, its `iat` is no earlier and its `exp` no later, and no signer repeats. The links number at most `max_intermediary_hops`. | The delegation is ignored |
+| Recipient | The [recipient rule](#addressing) holds for the last JWT in the chain. | The delegation is ignored |
+| Links | Each link verifies against its Broker's WBA directory. Its `iss` equals the previous JWT's `aud`, its `fora_prev` matches, its `iat` is no earlier and its `exp` no later, and no signer repeats. The links are within [the link limit](#broker-to-broker-links). | The delegation is ignored |
 | Agent | The presentation's `iss` equals `Requester.domain`, its key is listed in that host's WBA directory, and its signature and window hold. | The delegation is ignored |
 | Issuer | The entitlement's `iss` is the publisher of a gated term relevant to the request, or a host that the publisher's `fora.json` lists in `catalog_contributors`, and the operator has not blocked it ([Who may issue](#who-may-issue-and-which-scopes-unlock-a-term)). | That entitlement is skipped, without a key fetch |
 | Entitlement signature | It verifies against the issuer's [entitlement key directory](#entitlement-key-directory), with the key inside its `not_before` and `not_after` and not revoked. | That entitlement is skipped |
@@ -310,22 +304,22 @@ An ignored delegation or a skipped entitlement hides the gated terms it would ha
 
 **Offers and results.** An offer for a gated term carries the covering entitlement's period in `Offer.entitlement_period` and an `expires_at` no later than the entitlement's `exp`. Each transaction result item carries the covering entitlement's period in `entitlement_period`, and in `license_ends_at` the end of the rights the purchase grants, absent when they never end. When the covering entitlement has no period, `entitlement_period` stays unset.
 
-**The end of the rights** follows the term's pricing model. A `PRICING_MODEL_FLAT` term grants rights for its `Pricing.license_duration_months`, or forever when it sets none. Rights from any other gated term end at the period's end, or earlier if the term's own duration ends first. Rights from an entitlement without a period end with the term's own duration.
+**The end of the rights.** Every term grants rights for its `Pricing.license_duration_months` from the purchase, or forever when it sets none. One exception: rights from a gated term whose pricing model is not `PRICING_MODEL_FLAT`, bought under a covering entitlement that carries a period, end at that period's end when it comes first.
 
 **Quotas.** `fora_quotas` is an array of allowance entries. Each entry uses the canonical proto-JSON mapping of a license term's `Quota`: a metric, a limit and a window. An entry's optional scope follows the [scope-matching rule](#scope-matching). The entitlement needs no further canonicalization, because its signature covers its exact bytes. A launch Exchange accepts `fora_quotas`, does not enforce it, and returns no `EntitlementQuotaInfo`; that message arrives with quota counting.
 
 ### Denial reasons at execution
 
-At execution, a failed presentation denies the items with `DENIAL_REASON_DELEGATION_INVALID`. A failed entitlement denies its own items with an `ENTITLEMENT_*` reason, and the other items proceed. When several reasons apply, any one of them conforms.
+At execution, a failed presentation denies the gated items with `DENIAL_REASON_DELEGATION_INVALID`. A gated item with no [covering entitlement](#scope-based-access) is denied with an `ENTITLEMENT_*` reason that names why: the failure of an entitlement whose scopes cover the term, or `ENTITLEMENT_INVALID` when no packed entitlement's scopes cover it. The other items proceed. When several reasons apply, any one of them conforms.
 
 | Reason | When |
 |---|---|
 | `DENIAL_REASON_DELEGATION_INVALID` | No delegation, no presentation, or a presentation or link that fails a check |
 | `DENIAL_REASON_ENTITLEMENT_MISSING` | The presentation packs no entitlement |
-| `DENIAL_REASON_ENTITLEMENT_MALFORMED` | The covering entitlement fails Format |
+| `DENIAL_REASON_ENTITLEMENT_MALFORMED` | The entitlement fails Format |
 | `DENIAL_REASON_ENTITLEMENT_EXPIRED` | The entitlement's `exp` plus 60 seconds has passed |
-| `DENIAL_REASON_ENTITLEMENT_WRONG_BUYER` | The entitlement's `sub` does not match `Requester.domain` |
-| `DENIAL_REASON_ENTITLEMENT_INVALID` | A bad signature, an unknown or revoked key, a wrong or blocked issuer, a time outside the period, or scopes not covered |
+| `DENIAL_REASON_ENTITLEMENT_WRONG_BUYER` | The entitlement's `sub` does not equal the presentation's `iss` |
+| `DENIAL_REASON_ENTITLEMENT_INVALID` | A bad signature, an unknown or revoked key, a wrong or blocked issuer, or a time outside the period; or no packed entitlement's scopes cover the term |
 | `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE` | The issuer's key directory or revocation list cannot be read, so the agent retries |
 | `DENIAL_REASON_OFFER_EXPIRED` | The offer's own `expires_at` has passed. An entitlement that expires between discovery and purchase takes its offer with it |
 
@@ -335,8 +329,7 @@ Profile 1.1 deprecates `DENIAL_REASON_SUBSCRIPTION_LAPSED` and `DENIAL_REASON_EN
 
 Profile 1.1 is additive, except for the rule change in the `LicenseTerm.scopes` comment ([Scope-Based Access](#scope-based-access)).
 
-- **Adds:** `Delegation.presentation` and `Delegation.links`; `EntitlementService` with `IssueEntitlements` and `GetSubscriptionStatus`; `EntitlementPeriod`, `Offer.entitlement_period`, `TransactionResultItem.entitlement_period` and `TransactionResultItem.license_ends_at`; `EntitlementKeyDirectory` and `EntitlementKey`; `WellKnownManifest.entitlement_endpoint` and `max_packed_entitlements`; `DENIAL_REASON_ENTITLEMENT_INVALID` and `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE`. It adds no `LicenseTerm` field.
-- **Deprecates**, for removal in 2.0: `Offer.subscription_id` and `TransactionResultItem.subscription_id`, `subscription_unit_value`, `SubscriptionQuotaInfo` and the fields that carry it, `Requester.scopes`, the `Delegation` fields 1 to 11, `RequestConstraints.max_hops`, `DENIAL_REASON_SUBSCRIPTION_LAPSED`, `DENIAL_REASON_ENTITLEMENT_NOT_GRANTED`, and the `LicenseTerm.scopes` sentence that defined a subscription term as a free term with `subscription:` scopes.
+- **Adds and deprecates** the fields, messages and values the [changelog](/reference/changelog/) lists. It adds no `LicenseTerm` field.
 - **Introduces these rules:**
   - The caller of a request with several signatures is the outermost signer ([Addressing](#addressing)).
   - Each Broker link counts against `max_intermediary_hops` ([Broker to Broker: links](#broker-to-broker-links)).
@@ -346,6 +339,7 @@ Profile 1.1 is additive, except for the rule change in the `LicenseTerm.scopes` 
   - The entitlement key directory requires `revocation_url`.
   - A key, WBA keys included, counts only after its revocation list is read once ([Emergency Revocation](#emergency-revocation)).
   - A URI with no visible term is answered `NOT_IN_CATALOG`, like an unknown URI ([Existence hiding](#existence-hiding)).
+  - A term's scope is at most 255 characters ([Who may issue](#who-may-issue-and-which-scopes-unlock-a-term)).
 
 ## Delegation
 
@@ -603,7 +597,7 @@ Scopes decide which terms a requester sees. Three fields carry them:
 - An entitlement's `scope` claim lists the scopes an issuer granted, and each may use wildcards ([Subscription entitlements](#subscription-entitlements)).
 - `Requester.scopes` is **deprecated in profile 1.1**. It grants nothing, and the Exchange ignores it; the delegation carries the scopes. 2.0 removes it.
 
-A gated term is visible when at least one verified entitlement covers **any one** of its scopes. The scopes are alternatives, never combined with AND, so tiers are listed on the term: a term that either of two tiers unlocks lists both tiers' scopes, such as `news:basic` and `news:premium`. The covering entitlement is the first entitlement in presentation order whose scopes cover any of the term's scopes; the Exchange takes the period and the end of the rights from it and names it in the evidence.
+A gated term is visible when at least one verified entitlement covers **any one** of its scopes. The scopes are alternatives, never combined with AND, so tiers are listed on the term: a term that either of two tiers unlocks lists both tiers' scopes, such as `news:basic` and `news:premium`. The **covering entitlement** is the first entitlement in presentation order that passes every entitlement check ([What the Exchange checks](#what-the-exchange-checks)) and whose scopes cover any of the term's scopes. The Exchange takes the period and the end of the rights from it.
 
 **Changed in profile 1.1.** In 1.0, `Requester.scopes` had to cover **all** of a term's scopes. In 1.1, a verified entitlement must cover any one of them, and only entitlements satisfy the rule. Every scoped term is therefore entitlement-gated, including a scope such as `dist:US` that an agent used to state for itself; the publisher or a listed contributor issues those scopes. The 1.0 statement that "a subscription term is `Pricing{model:FREE}` with `subscription:...` scopes" is deprecated: a gated term carries its own pricing like any other term.
 
@@ -630,7 +624,7 @@ In the example below, `news.example` and `music.example` both list `paywall.exam
 
 **Scope spelling is a convention.** The protocol reserves no scope prefix, and a bare scope such as `premium` is valid. Sites that share an issuer spell their scopes apart, such as `news:premium` and `music:premium`: if both sites spelled their tier `s:premium`, one grant of `s:premium` from their shared issuer would unlock the `s:premium` terms on both. The protocol does not enforce the convention.
 
-**Limits.** A term lists at most 64 scopes, an entitlement grants at most 64, and one scope is at most 255 characters. The 32768-byte limit on the whole delegation also caps the total.
+**Limits.** A term lists at most 64 scopes, an entitlement grants at most 64, and one scope is at most 255 characters. A push over a term's limit is refused as `INVALID_ARGUMENT`, and an entitlement over its limit fails Format and is skipped. The 32768-byte limit on the whole delegation also caps the total.
 
 ### Scope Format
 
@@ -686,7 +680,7 @@ A requester never learns that a gated term exists unless an entitlement covers i
 
 - **Any failure hides.** An ignored delegation, a skipped entitlement or a scope that no entitlement covers hides the affected gated terms as if they did not exist, and changes nothing else in the answer.
 - **A URI with no visible term (new in profile 1.1)** is answered with `OFFER_ABSENCE_REASON_NOT_IN_CATALOG`, exactly like a URI the Exchange does not know, whatever hid its terms. Any change to absence reasons keeps those two answers identical. Profile 1.0 answered such a URI with no absence reason, which told it apart from an unknown one.
-- **At purchase,** the Exchange re-runs the entitlement checks against the term the signed offer carries, and that term's scopes, until the offer expires. A failed entitlement denies its items with an `ENTITLEMENT_*` reason, and no reason reveals a gated offer.
+- **At purchase,** the Exchange re-runs the entitlement checks against the term the signed offer carries, and that term's scopes, until the offer expires. A gated item with no covering entitlement is denied with an `ENTITLEMENT_*` reason, and no reason reveals a gated offer.
 
 No `OfferAbsenceReason` or `DenialReason` value reports a hidden term. The two values that once reported a scope shortfall are deprecated and never sent, and a receiver treats them as unknown.
 
@@ -720,7 +714,7 @@ The Exchange:
 1. Counts the signatures on the request before it verifies any, every signature counted whether or not it covers another, and refuses a request carrying more than its `WellKnownManifest.max_intermediary_hops` with the Connect code `resource_exhausted` (HTTP 429) and no typed reason. `RequestConstraints.max_hops` never reaches an Exchange: it rides only on the agent's `DiscoveryRequest` to the Broker, and no party enforces it in this version
 2. Reads each labeled signature and its `keyid` from `Signature` / `Signature-Input`
 3. Resolves each signature's `keyid` (an RFC 7638 thumbprint) in the key directory that **its own** covered `Signature-Agent` member names, at `{origin}/.well-known/http-message-signatures-directory`. A verifier MUST NOT attribute a signature to a member that signature does not cover (WG-00 §5.2.2). A signature that covers an earlier one also covers that signature's member, so it covers several; it is attributed to the member keyed to its own label (WG-00 §5.2.1), and a signature covering several members none of which is keyed to its label is refused
-4. Verifies each signature independently against its own covered components and its own key, and authenticates the caller as the party that signed the request: the agent on a direct call, the Broker on a request the Broker sent. Where a party forwarded unchanged and covered an earlier signature, it also confirms that coverage, and the caller is the outermost signer, the one no other signature covers (new in profile 1.1; see [Addressing](#addressing))
+4. Verifies each signature independently against its own covered components and its own key, and authenticates the caller as the party that signed the request: the agent on a direct call, the Broker on a request the Broker sent. Where a party forwarded unchanged and covered an earlier signature, it also confirms that coverage, and the caller is the outermost signer ([Addressing](#addressing))
 5. On an execute request, verifies each item's `AgentAcceptance` against the agent's registered key, as above
 
 Verifying a signature proves which party sent the request. Whether that party may act for another requester is the Exchange's own admission policy, for example the Brokers registered with it: a request whose `requester.domain` names a directory other than the signer's is processed only from a Broker the Exchange admits, and is otherwise refused as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID` (see [Direct and relayed requests](#direct-and-relayed-requests)).
@@ -744,7 +738,7 @@ Both acceptances name the requester: their canonical bytes carry a non-empty `re
 
 The Exchange verifies each `agent_acceptance` against an Ed25519 key currently valid in the WBA directory `requester.domain` names. It resolves the `agent_request_acceptance` verification key from the requester the signed payload names: the payload's `requester_domain` must equal the request's `requester.domain`, and the signature is accepted only if it verifies against an Ed25519 key currently valid in that domain's WBA directory (`{requester_domain}/.well-known/http-message-signatures-directory`). The envelope carries no `keyid`, so the verifier tries the currently-valid Ed25519 keys of that directory — rotation overlap keeps that set small. When the requester itself signed the arriving request, the request-signing key the Exchange already resolved is that key, and no second fetch is needed. A signature that verifies against a key the requester's domain publishes is what makes the claimed requester identity an authenticated one, the same anchoring every other directory lookup uses.
 
-On a re-packaged request the Broker is the caller, so the agent's presentation counts only when its `aud` names that Broker ([Addressing](#addressing)). The presentation proves which agent holds the entitlements, and the acceptances prove that the agent buys these items; a Broker never becomes the holder of an entitlement. The Broker authenticates as itself, while the body's detached signatures carry the agent's identity and authorization.
+On a re-packaged request the Broker is the caller, and the [recipient rule](#addressing) decides whether the agent's presentation counts. The presentation proves which agent holds the entitlements, and the acceptances prove that the agent buys these items; a Broker never becomes the holder of an entitlement. The Broker authenticates as itself, while the body's detached signatures carry the agent's identity and authorization.
 
 Before re-packaging, the Broker checks that `requester.domain` equals the agent's verified signing directory, the origin the agent's covered `Signature-Agent` member names. Every Exchange resolves the acceptance keys from `requester.domain`, so a mismatch could only be refused downstream. The Broker refuses it first, as `unauthenticated` with `request_auth_failure` `SIGNATURE_INVALID`: the signature verifies, but not for the requester the body claims.
 
@@ -1234,7 +1228,7 @@ Enforcement is operational, not protocol-guaranteed: a consumer that grants acce
 
 When a WBA directory sets `revocation_url`, consumers poll it on a 300s cadence (±10% jitter) and replace their local revoked set with the response — a `KeyRevocationList` (thumbprint-only snapshot: `as_of` + `revoked[]`). A revoked thumbprint stays revoked; reject any signature whose key thumbprint is in the set. When `revocation_url` is unset, consumers rely on routine rotation and `not_after` expiry.
 
-**Same origin (new in profile 1.1).** Every revocation list, a WBA directory's included, sits on the same origin as its directory and is fetched with no redirect. A `revocation_url` is `https://`, then the directory's host, then a path, and nothing else: userinfo, a port, a query, a fragment, or another host makes it invalid. Verifiers compare origins as parsed scheme, host and port, and never as string prefixes, so the list is always on port `443`, and a directory served on another port names no valid `revocation_url`. Profile 1.0 also admitted a subdomain of the directory's host; 1.1 does not. A consumer **MUST NOT** poll a `revocation_url` anywhere else: a directory is fetched from whichever origin a signature's covered `Signature-Agent` member names, before that signature is checked, so a list on another host would let any party aim every verifier's poller wherever it liked.
+**Same origin (new in profile 1.1).** Every revocation list, a WBA directory's included, sits on the same origin as its directory. A `revocation_url` is `https://`, then the directory's host, then a path, and nothing else: userinfo, a port, a query, a fragment, or another host makes it invalid. Verifiers compare origins as parsed scheme, host and port, and never as string prefixes, so the list is always on port `443`, and a directory served on another port names no valid `revocation_url`. A directory that names an invalid `revocation_url`, or one whose list answers with a redirect, is a discovery failure: none of its keys verifies anything. Profile 1.0 also admitted a subdomain of the directory's host; 1.1 does not. A consumer **MUST NOT** poll a `revocation_url` anywhere else: a directory is fetched from whichever origin a signature's covered `Signature-Agent` member names, before that signature is checked, so a list on another host would let any party aim every verifier's poller wherever it liked.
 
 **Reading the list (new in profile 1.1).** These rules hold for every directory that names a `revocation_url`, agent and Broker WBA directories included:
 

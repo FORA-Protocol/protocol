@@ -56,8 +56,7 @@ func ApplyScopes(r *forav1.Requester, scopes ...string) {
 }
 
 // ScopeCovers reports whether one granted scope covers one required scope under
-// the protocol's scope-matching rule (the rule stated on Requester.scopes, which
-// LicenseTerm.scopes and delegation attenuation share):
+// the protocol's scope-matching rule (the rule stated on LicenseTerm.scopes):
 //
 //   - both scopes are split on ":" into segments;
 //   - each granted segment must equal the required segment at the same position
