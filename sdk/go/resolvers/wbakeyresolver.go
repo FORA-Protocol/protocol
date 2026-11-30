@@ -76,9 +76,8 @@ const WBADirectoryPath = wbadir.Path
 // NewWBADirectoryFetcher), there is no env read, and no scheme-in-host detection.
 // It is the cross-language oracle for the wba-url-vectors.json parity corpus that
 // sdk/python wba_directory_url and sdk/ts wbaDirectoryURL replay. It joins the
-// origin and the path through wbadir.URL, the builder the helpers' KeyDirectory
-// uses; the base-carrying fetch path (fetchWBAFile) appends WBADirectoryPath to its
-// base directly.
+// origin and the path through wbadir.URL, the builder the directory fetches and the
+// helpers' KeyDirectory use too.
 func WBADirectoryURL(scheme, host string) string {
 	if scheme == "" {
 		scheme = "https"
@@ -822,7 +821,7 @@ func (r *WBAKeyResolver) syncRefresh(ctx context.Context, base, host string) (*f
 // status, or decode failure wraps ErrDirectoryUnavailable — see the sentinel
 // contract: a directory outage must stay distinguishable from an unknown key.
 func (r *WBAKeyResolver) fetchDirectory(ctx context.Context, base string) (*forav1.WBAFile, error) {
-	return fetchWBAFile(ctx, r.http, base, r.now())
+	return fetchWBAFile(ctx, r.http, wbadir.URL(base), r.now())
 }
 
 func (r *WBAKeyResolver) isRevoked(host, thumbprint string) bool {

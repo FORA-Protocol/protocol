@@ -364,7 +364,7 @@ func TestVerifyRequestResolved_resolvesInTheMemberDirectory(t *testing.T) {
 	signer, pub := mustSigner(t, "agent.v1")
 	body := []byte("x")
 	req := profileRequest(t, body,
-		`other="https://other.example/.well-known/http-message-signatures-directory", sig1="`+tWellKnown+`"`)
+		`other="`+wbadir.URL("https://other.example")+`", sig1="`+tWellKnown+`"`)
 	rawSign(t, req, signer, nil)
 
 	var captured string

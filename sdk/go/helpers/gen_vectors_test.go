@@ -928,13 +928,7 @@ func negRow(name string, r negRequest, pubB64 string, now int64) verifyRequestRo
 }
 
 // wire is the wire columns of the signed request r.
-func (r negRequest) wire() vectorWire {
-	return vectorWire{
-		Method: r.method, URL: r.url, BodyHex: hex.EncodeToString(r.body), Authorization: r.authorization,
-		SignatureAgent: r.signatureAgent, ContentDigest: r.contentDigest, SignatureInput: r.sigInput,
-		Signature: r.sig,
-	}
-}
+func (r negRequest) wire() vectorWire { return signedWire(r.req, r.body) }
 
 // negRequest is one signed request the negative emitter mutates into a reject case.
 type negRequest struct {

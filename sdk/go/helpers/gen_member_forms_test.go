@@ -8,6 +8,7 @@ package helpers
 // the shipped signer does not make.
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -22,14 +23,24 @@ func signHopInOriginForm(t *testing.T, req *http.Request, body []byte, h hopSpec
 		req.Header.Set("Content-Digest", ContentDigest(body))
 	}
 	bindAuthorization(req)
-	label := nextFreeLabel(req.Header)
-	covered := coveredFor(req, label)
-	if prev, ok, err := signatureToCover(req.Header, h.cover); err != nil {
-		t.Fatalf("cover previous: %v", err)
-	} else if ok {
-		covered = coverEarlier(covered, prev)
+	signer, err := NewEd25519SignerFromSeed(h.keyID(t), fixedSeed(h.seedByte))
+	if err != nil {
+		t.Fatal(err)
 	}
-	return signHopByHand(t, req, h, label, covered, signatureAgentMember(label, h.directory))
+	prev, hasPrev, err := signatureToCover(req.Header, h.cover)
+	if err != nil {
+		t.Fatalf("cover previous: %v", err)
+	}
+	label := nextFreeLabel(req.Header)
+	addSignatureAgentMember(req.Header, signatureAgentMember(label, h.directory))
+	p := requestSigParams(req, label, signer, SignOptions{Created: msCreated, Expires: msExpires, Nonce: h.nonce})
+	if hasPrev {
+		p.Covered = coverEarlier(p.Covered, prev)
+	}
+	if err := signWithParams(context.Background(), req, p, signer, sigWriteAppend); err != nil {
+		t.Fatalf("sign %s by hand: %v", label, err)
+	}
+	return h.record(t)
 }
 
 // inOriginForm makes h sign its member as its bare origin, sig<N>="https://<host>",

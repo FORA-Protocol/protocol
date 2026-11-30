@@ -31,7 +31,7 @@ func wbaAcceptedCases() []wbaCase {
 		{
 			name:  "well_known_url_with_port",
 			lines: []string{wbaMember(wbadir.URL("https://relay.example:8443"))},
-			edit:  noEdit,
+			sdk:   wbadir.URL("https://relay.example:8443"),
 		},
 		{
 			name:  "bare_origin_with_port_completed",

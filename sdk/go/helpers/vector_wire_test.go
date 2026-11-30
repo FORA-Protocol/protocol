@@ -47,6 +47,19 @@ type vectorWire struct {
 	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
 }
 
+// signedWire is the wire columns of the signed request req with body: its first
+// Authorization line and its signature headers.
+func signedWire(req *http.Request, body []byte) vectorWire {
+	return vectorWire{
+		Method: req.Method, URL: req.URL.String(), BodyHex: hex.EncodeToString(body),
+		Authorization:  req.Header.Values("Authorization")[0],
+		SignatureAgent: req.Header.Get(SignatureAgentHeader),
+		ContentDigest:  req.Header.Get("Content-Digest"),
+		SignatureInput: req.Header.Get("Signature-Input"),
+		Signature:      req.Header.Get("Signature"),
+	}
+}
+
 // request rebuilds the request w describes, exactly as a replay does, and returns
 // its body too. name labels a failure.
 func (w vectorWire) request(t *testing.T, name string) (*http.Request, []byte) {

@@ -169,7 +169,7 @@ func rewriteAgent(sign func(*http.Request) error, value string) func(*http.Reque
 // sig1="https://agent.example", the form SDK v1.2 and earlier sent and agents still
 // send. helpers.SignRequest completes an origin to the well-known URL, so the test
 // injects this Signer, a collaborator the public API takes: it signs the production
-// base with that one member line set back to the origin, and the test sends the
+// base with that one member line set back to the origin, and rewriteAgent sends the
 // member the same way.
 type originFormSigner struct{ helpers.Signer }
 
@@ -192,23 +192,11 @@ func TestVerify_ReachesTheOriginWithTheKeyDirectory(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
 	p := newRejectProbe(t, f)
-	// Each signature carries its own nonce, or the second would be refused as a
-	// replay of the first.
-	sign := func(signer helpers.Signer, member, nonce string) func(*http.Request) error {
-		return func(req *http.Request) error {
-			opts := helpers.SignOptions{Created: p.now, Expires: p.now + 60, SignatureAgent: wellKnownAgent, Nonce: nonce}
-			if err := helpers.SignRequest(context.Background(), req, p.body, signer, opts); err != nil {
-				return err
-			}
-			req.Header.Set(helpers.SignatureAgentHeader, member)
-			return nil
-		}
-	}
-	for form, signFn := range map[string]func(*http.Request) error{
-		"well-known URL": sign(f.signer, `sig1="`+wellKnownAgent+`"`, "n0"),
-		"bare origin":    sign(originFormSigner{f.signer}, `sig1="https://agent.example"`, "n1"),
+	for form, sign := range map[string]func(*http.Request) error{
+		"well-known URL": p.signAs(f.signer),
+		"bare origin":    rewriteAgent(p.signAs(originFormSigner{f.signer}), `sig1="https://agent.example"`),
 	} {
-		if resp := p.post(t, signFn); resp.status != http.StatusOK {
+		if resp := p.post(t, sign); resp.status != http.StatusOK {
 			t.Errorf("%s: status = %d, want 200", form, resp.status)
 		}
 	}

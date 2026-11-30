@@ -16,5 +16,6 @@ package wbadir
 const Path = "/.well-known/http-message-signatures-directory"
 
 // URL is the key directory URL served from origin, a scheme and authority with no
-// trailing slash: the URL a signer names and a verifier reports as KeyDirectory.
+// trailing slash: the URL a signer names, a verifier reports as KeyDirectory, and a
+// resolver fetches.
 func URL(origin string) string { return origin + Path }

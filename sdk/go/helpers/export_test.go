@@ -63,13 +63,13 @@ func SignRawForTest(req *http.Request, signer Signer, raw RawSignature, appendMo
 // labelled label on req.
 func FORACovered(req *http.Request, label string) []CoveredComponent { return coveredFor(req, label) }
 
-// VectorWire is the request a verify vector's wire columns describe, for the
-// external replays of the package's corpora. Declared in a _test.go file, so it
-// never reaches the API-parity gate.
-type VectorWire = vectorWire
+// WBASignatureAgentRow is one verifier row of wba-signature-agent-vectors.json, the
+// type its emitter writes, for the external replay. Declared in a _test.go file, so
+// it never reaches the API-parity gate.
+type WBASignatureAgentRow = wbaSignatureAgentVector
 
-// VectorRequestForTest rebuilds the request w describes, as the emitters do.
-func VectorRequestForTest(t *testing.T, name string, w VectorWire) (*http.Request, []byte) {
+// WBARowRequestForTest rebuilds the request r describes, as the emitters do.
+func WBARowRequestForTest(t *testing.T, r WBASignatureAgentRow) (*http.Request, []byte) {
 	t.Helper()
-	return w.request(t, name)
+	return r.request(t, r.Name)
 }

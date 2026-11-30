@@ -20,25 +20,12 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbacorpus"
 )
 
-type wbaCorpusRow struct {
-	helpers.VectorWire
-	Name                    string `json:"name"`
-	KeyID                   string `json:"keyid"`
-	ResolverKeyID           string `json:"resolver_keyid"`
-	ResolverPubkeyB64URL    string `json:"resolver_pubkey_b64url"`
-	Now                     int64  `json:"now"`
-	ExpectedAcceptSignature string `json:"expected_accept_signature"`
-	ExpectedSignatureAgent  string `json:"expected_signature_agent"`
-	ExpectedKeyDirectory    string `json:"expected_key_directory"`
-	ExpectedIdentity        string `json:"expected_identity"`
-	Outcome                 string `json:"outcome"`
-}
-
 type wbaCorpus struct {
-	Draft   string         `json:"draft"`
-	Vectors []wbaCorpusRow `json:"vectors"`
+	Draft   string                         `json:"draft"`
+	Vectors []helpers.WBASignatureAgentRow `json:"vectors"`
 }
 
 // wbaRefusalErrors binds each cross-language refusal token to the Go sentinel a
@@ -58,7 +45,7 @@ const wbaFormToken = "signature_agent_form"
 
 func loadWBACorpus(t *testing.T) wbaCorpus {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "wba-signature-agent-vectors.json"))
+	raw, err := os.ReadFile(filepath.Join("testdata", wbacorpus.File))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +70,7 @@ func TestWBASignatureAgentCorpus_Replay(t *testing.T) {
 }
 
 // replayWBARow holds one row to every column the corpus records for it.
-func replayWBARow(t *testing.T, r wbaCorpusRow) {
+func replayWBARow(t *testing.T, r helpers.WBASignatureAgentRow) {
 	t.Helper()
 	if !strings.Contains(r.SignatureInput, `;keyid="`+r.KeyID+`"`) {
 		t.Errorf("signature_input %q does not declare keyid %q", r.SignatureInput, r.KeyID)
@@ -105,7 +92,10 @@ func replayWBARow(t *testing.T, r wbaCorpusRow) {
 
 // verifyWBARow verifies a row's request through VerifyRequestResolved with a
 // resolver that records the directory origin it was handed.
-func verifyWBARow(t *testing.T, r wbaCorpusRow) (vr *helpers.VerifiedRequest, resolvedIn string, err error) {
+func verifyWBARow(
+	t *testing.T,
+	r helpers.WBASignatureAgentRow,
+) (vr *helpers.VerifiedRequest, resolvedIn string, err error) {
 	t.Helper()
 	pub, err := base64.RawURLEncoding.DecodeString(r.ResolverPubkeyB64URL)
 	if err != nil {
@@ -115,7 +105,7 @@ func verifyWBARow(t *testing.T, r wbaCorpusRow) (vr *helpers.VerifiedRequest, re
 		delegate:  helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{r.ResolverKeyID: pub}),
 		onResolve: func(ctx context.Context, _ string) { resolvedIn = helpers.SignatureAgentFromContext(ctx) },
 	}
-	req, body := helpers.VectorRequestForTest(t, r.Name, r.VectorWire)
+	req, body := helpers.WBARowRequestForTest(t, r)
 	vr, err = helpers.VerifyRequestResolved(context.Background(), req, body, spy,
 		helpers.VerifyOptions{Now: time.Unix(r.Now, 0)})
 	return vr, resolvedIn, err
@@ -123,7 +113,13 @@ func verifyWBARow(t *testing.T, r wbaCorpusRow) (vr *helpers.VerifiedRequest, re
 
 // assertWBAAccepted holds an accepted row to its key directory URL, origin and
 // identity, and to the origin the resolver was handed.
-func assertWBAAccepted(t *testing.T, r wbaCorpusRow, vr *helpers.VerifiedRequest, err error, resolvedIn string) {
+func assertWBAAccepted(
+	t *testing.T,
+	r helpers.WBASignatureAgentRow,
+	vr *helpers.VerifiedRequest,
+	err error,
+	resolvedIn string,
+) {
 	t.Helper()
 	if err != nil {
 		t.Fatalf("VerifyRequestResolved: %v", err)
@@ -144,7 +140,7 @@ func assertWBAAccepted(t *testing.T, r wbaCorpusRow, vr *helpers.VerifiedRequest
 
 // assertWBARefusal holds a refusal to the recorded token and Accept-Signature. A
 // "form" row must not match any of the more specific Signature-Agent sentinels.
-func assertWBARefusal(t *testing.T, r wbaCorpusRow, token string, err error) {
+func assertWBARefusal(t *testing.T, r helpers.WBASignatureAgentRow, token string, err error) {
 	t.Helper()
 	want := wbaRefusalErrors[token]
 	if want == nil {

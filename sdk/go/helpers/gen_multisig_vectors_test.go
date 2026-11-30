@@ -189,16 +189,9 @@ func signHopByHand(
 // mkMultisigVector templates a vector from a signed request's wire bytes.
 func mkMultisigVector(name string, req *http.Request, hops []multisigHop, body []byte, maxSig int) multisigChainVector {
 	return multisigChainVector{
-		Name: name,
-		vectorWire: vectorWire{
-			Method: msMethod, URL: msURL, BodyHex: hex.EncodeToString(body),
-			Authorization:  req.Header.Values("Authorization")[0],
-			SignatureAgent: req.Header.Get(SignatureAgentHeader),
-			ContentDigest:  req.Header.Get("Content-Digest"),
-			SignatureInput: req.Header.Get("Signature-Input"),
-			Signature:      req.Header.Get("Signature"),
-		},
-		Created: msCreated, Expires: msExpires, Hops: hops, MaxSignatures: maxSig,
+		Name:       name,
+		vectorWire: signedWire(req, body),
+		Created:    msCreated, Expires: msExpires, Hops: hops, MaxSignatures: maxSig,
 	}
 }
 

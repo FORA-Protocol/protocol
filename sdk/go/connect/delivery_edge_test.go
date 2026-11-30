@@ -24,6 +24,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // cloudFrontURL is a CloudFront RSA signed URL: no kid, no agent_id, and a
@@ -170,7 +171,7 @@ func TestFetch_DialsTheURLAsGivenWithTheAgentProof(t *testing.T) {
 	}
 	// The proof names the agent's key directory in the WG-01 form: the
 	// configured origin completed to its well-known URL.
-	want := `sig1="https://agent.test/.well-known/http-message-signatures-directory"`
+	want := `sig1="` + wbadir.URL("https://agent.test") + `"`
 	if got := seen.Header.Get(helpers.SignatureAgentHeader); got != want {
 		t.Errorf("proof Signature-Agent = %q, want %q", got, want)
 	}

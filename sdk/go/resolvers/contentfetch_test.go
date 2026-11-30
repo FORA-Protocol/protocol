@@ -97,7 +97,7 @@ func verifyProofLikeTheEdge(t *testing.T, r *http.Request) {
 		return
 	}
 	// The proof is a Web Bot Auth signature: its covered Signature-Agent member names the agent's directory.
-	directory := "https://agent.example" + resolvers.WBADirectoryPath
+	directory := resolvers.WBADirectoryURL("https", "agent.example")
 	if got := r.Header.Get(helpers.SignatureAgentHeader); got != `sig1="`+directory+`"` {
 		t.Errorf("Signature-Agent = %q, want the agent's member", got)
 	}

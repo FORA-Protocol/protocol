@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // The agent-binding sign face: a Web Bot Auth signature plus @method and
@@ -279,7 +280,7 @@ func TestSignAgentBinding_RefusesBadPreconditions(t *testing.T) {
 		},
 		{
 			"the well-known URL with a query", signer, pub,
-			withAgent(ok, "https://agent.example/.well-known/http-message-signatures-directory?v=1"),
+			withAgent(ok, wbadir.URL("https://agent.example")+"?v=1"),
 			helpers.ErrSignatureAgentNotKeyDirectory,
 		},
 		{
