@@ -23,6 +23,12 @@ from fora_sdk.refusal import RefusalError
 
 #: The reason token of :class:`SchemeRefusedError` (``sdk/parity/reasons.json``).
 SCHEME_REFUSED = "scheme_refused"
+#: The reason token of :class:`AddressRefusedError` (``sdk/parity/reasons.json``).
+ADDRESS_REFUSED = "address_refused"
+#: The reason token of :func:`malformed_url` (``sdk/parity/reasons.json``).
+MALFORMED_URL = "malformed_url"
+#: The reason token of a refused deprecated ``port`` argument (``sdk/parity/reasons.json``).
+PORT_REFUSED = "port_refused"
 
 
 class SsrfError(OSError):
@@ -47,6 +53,15 @@ class SchemeRefusedError(SsrfError, RefusalError):
     def __init__(self, scheme: str) -> None:
         SsrfError.__init__(self, f"refusing to dial non-https scheme {scheme!r} (SSRF guard)")
         self.reason = SCHEME_REFUSED
+
+
+def malformed_url(exc: Exception) -> RefusalError:
+    """The one refusal of a URL that does not form a request (its authority is not one
+    httpx accepts), token ``malformed_url``, caused by the parser's ``exc``. Nothing is
+    dialled. Port of the Go oracle's ``malformedURL``."""
+    refusal = RefusalError(MALFORMED_URL, f"the URL does not form a request: {exc}")
+    refusal.__cause__ = exc
+    return refusal
 
 
 def require_https(scheme: str) -> None:
@@ -76,15 +91,27 @@ def redirect_chain_refused(hops: int) -> bool:
     return hops > MAX_REDIRECTS
 
 
-def refusal(host: str) -> SsrfError:
+class AddressRefusedError(SsrfError, RefusalError):
+    """The one refusal of the dial-time address check, token ``address_refused``.
+
+    An :class:`SsrfError` too, so a fetch handles it as it handles every guard refusal.
+    Port of the Go oracle's ``addressRefusal``.
+    """
+
+    def __init__(self, host: str) -> None:
+        SsrfError.__init__(self, f"refusing to dial {host!r} (SSRF guard)")
+        self.reason = ADDRESS_REFUSED
+
+
+def refusal(host: str) -> AddressRefusedError:
     """Build the GENERIC dial-refusal error the guard raises for EVERY refuse
     reason — an unresolvable host, an empty resolution, or a resolved-reserved
-    address all yield the SAME message. It names only the caller-supplied host
-    (already known to the caller), never the resolved IP, and does not distinguish
-    an NXDOMAIN from a resolved-private answer, so it cannot serve as a pre-auth
-    DNS oracle against internal networks. Identical wording across the three SDKs.
+    address all yield the SAME message and the same token, ``address_refused``. It
+    names only the caller-supplied host (already known to the caller), never the
+    resolved IP, and does not distinguish an NXDOMAIN from a resolved-private answer,
+    so it cannot serve as a pre-auth DNS oracle against internal networks.
     """
-    return SsrfError(f"refusing to dial {host!r} (SSRF guard)")
+    return AddressRefusedError(host)
 
 
 # The reserved / non-public address set the WBA SSRF guard rejects. Mirrors the

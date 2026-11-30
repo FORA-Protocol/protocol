@@ -38,15 +38,17 @@ _REDIRECT_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-redirect-vectors.jso
 _HOSTSET_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-hostset-vectors.json")["vectors"]
 
 
-@pytest.mark.parametrize("vec", _ADDRESS_VECTORS, ids=lambda v: v["name"])
+# The accepted rows: public addresses, which a guarded client would dial, so they are
+# replayed at the classifier. The refused rows are replayed through the guarded clients,
+# by their token (test_resolvers_guard_always_on.py).
+_ACCEPTED_ADDRESSES = [v for v in _ADDRESS_VECTORS if v["outcome"] == "accepted"]
+
+
+@pytest.mark.parametrize("vec", _ACCEPTED_ADDRESSES, ids=lambda v: v["name"])
 def test_address_corpus_parity(vec: dict[str, Any]) -> None:
-    """blocked_address must agree with the Go oracle on EVERY address vector: a row
-    refused:reserved_address is blocked, an accepted one is not."""
-    assert _ADDRESS_VECTORS, "address corpus must be non-empty"
-    blocked = vec["outcome"] != "accepted"
-    assert blocked_address(vec["addr"]) is blocked, (
-        f"{vec['name']} ({vec['addr']}): the row is {vec['outcome']}, so blocked={blocked}"
-    )
+    """blocked_address passes every address the Go oracle accepts."""
+    assert _ACCEPTED_ADDRESSES, "address corpus has no accepted row"
+    assert blocked_address(vec["addr"]) is False, f"{vec['name']} ({vec['addr']}) is accepted"
 
 
 @pytest.mark.parametrize("vec", _SCHEME_VECTORS, ids=lambda v: v["name"])

@@ -3,7 +3,7 @@
 // and the follower of the Node transports (http.ts) both take every answer through it,
 // and differ only in the error a refusal raises. Edge-safe, like the read.
 
-import { allowedScheme, MAX_REDIRECTS, redirectChainRefused } from "./ssrf.ts";
+import { allowedScheme, MAX_REDIRECTS, redirectChainRefused, type SsrfBlockedError, schemeRefusal } from "./ssrf.ts";
 
 /** The statuses followed as a redirect: 301, 302, 303, 307 and 308, whose Location names
  * where the resource now is (RFC 9110, section 15.4). A 300's Location is only the
@@ -13,15 +13,16 @@ const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]
 
 /** What one answer of a chain comes to: the answer itself, a hop to `next`, or a refusal
  * of the chain. A refusal's `reason` is a phrase the caller completes with the URL it was
- * asked for; `scheme` is set when the hop is refused for the scheme it names, so a caller
- * that types its scheme refusal can raise that one. */
+ * asked for; `refusal` is set when the hop is refused for the scheme it names: the scheme
+ * refusal (schemeRefusal), which carries the token scheme_refused, so every caller
+ * reports that one. */
 export type RedirectStep =
 	| { kind: "answer" }
 	| { kind: "follow"; next: URL }
-	| { kind: "refuse"; reason: string; scheme?: string };
+	| { kind: "refuse"; reason: string; refusal?: SsrfBlockedError };
 
 function refuse(reason: string, scheme?: string): RedirectStep {
-	return scheme === undefined ? { kind: "refuse", reason } : { kind: "refuse", reason, scheme };
+	return scheme === undefined ? { kind: "refuse", reason } : { kind: "refuse", reason, refusal: schemeRefusal(scheme) };
 }
 
 /**

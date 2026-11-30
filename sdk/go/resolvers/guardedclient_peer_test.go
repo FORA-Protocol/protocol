@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -132,8 +133,9 @@ func TestPeerGuardedClientRefusesRedirectScheme(t *testing.T) {
 		if err == nil {
 			t.Fatalf("guarded client followed a redirect to %s — CheckRedirect did not fire", target)
 		}
-		if !strings.Contains(err.Error(), "refusing redirect") {
-			t.Fatalf("redirect to %s refused for the wrong reason (want the redirect scheme check): %v", target, err)
+		if reason := helpers.RefusalReason(err); reason != "scheme_refused" {
+			t.Fatalf("redirect to %s refused with %q (%v), want the redirect scheme check's scheme_refused",
+				target, reason, err)
 		}
 	}
 }

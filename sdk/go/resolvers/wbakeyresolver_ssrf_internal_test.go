@@ -7,13 +7,11 @@ package resolvers
 import (
 	"context"
 	"crypto/tls"
-	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -79,8 +77,9 @@ func TestNewWBAKeyResolverDefaultsToGuardedClient(t *testing.T) {
 	if err == nil {
 		t.Fatal("the default WBA key resolver resolved a key from a loopback target — the SSRF guard did not fire")
 	}
-	if want := fmt.Sprintf("refusing to dial %q (SSRF guard)", listener.IP); !strings.Contains(err.Error(), want) {
-		t.Fatalf("Resolve failed for the wrong reason (want %s): %v", want, err)
+	if reason := helpers.RefusalReason(err); reason != reasonAddressRefused {
+		t.Fatalf("Resolve of %s failed with %q (%v), want the address check's %s",
+			listener.IP, reason, err, reasonAddressRefused)
 	}
 }
 
@@ -98,8 +97,8 @@ func TestNewWellKnownEndpointResolverDefaultsToGuardedClient(t *testing.T) {
 	r := NewWellKnownEndpointResolver(WellKnownOptions{})
 	if _, err := r.ResolveEndpoint(t.Context(), u.Host); err == nil {
 		t.Fatal("endpoint resolver default reached a loopback target — it did not install the SSRF-guarded client")
-	} else if !strings.Contains(err.Error(), "SSRF guard") {
-		t.Fatalf("endpoint resolver refused for the wrong reason (want SSRF guard): %v", err)
+	} else if reason := helpers.RefusalReason(err); reason != reasonAddressRefused {
+		t.Fatalf("endpoint resolver refused with %q (%v), want the address check's %s", reason, err, reasonAddressRefused)
 	}
 }
 
@@ -143,7 +142,7 @@ func TestSSRFGuardNilsCustomTLSDialers(t *testing.T) {
 		t.Fatal(
 			"guarded client over a base with a custom TLS dialer reached a loopback target — the dial guard was bypassed",
 		)
-	} else if !strings.Contains(err.Error(), "SSRF guard") {
-		t.Fatalf("dial refused for the wrong reason (want SSRF guard): %v", err)
+	} else if reason := helpers.RefusalReason(err); reason != reasonAddressRefused {
+		t.Fatalf("dial refused with %q (%v), want the address check's %s", reason, err, reasonAddressRefused)
 	}
 }

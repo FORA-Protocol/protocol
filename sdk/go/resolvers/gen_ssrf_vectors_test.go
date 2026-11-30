@@ -3,9 +3,16 @@ package resolvers
 // SSRF-face golden-vector emitter. The shared adversarial address + scheme
 // corpora ARE the security policy: the Go classifier (ssrfBlocked / allowedScheme)
 // self-checks against the intended verdicts here at generation, and the TS/Python
-// transports consume the exact same JSON and assert their classifier agrees — so
-// a per-language gap (a missed prefix, an unstripped IPv6 zone, a permitted bad
-// scheme) fails the parity suite instead of shipping as a single-language bypass.
+// transports consume the exact same JSON — so a per-language gap (a missed prefix, an
+// unstripped IPv6 zone, a permitted bad scheme) fails the parity suite instead of
+// shipping as a single-language bypass.
+//
+// An address row's outcome is the guarded client's own: a row the classifier refuses
+// is sent through NewGuardedClient, which refuses a literal address before any dial,
+// and the row records the token its error carries. Each SDK replays those rows through
+// its guarded client and compares that token. A row the classifier accepts is a public
+// address, which a guarded client would dial, so it is recorded and replayed at the
+// classifier.
 //
 // Verification no-op by default (asserts the committed files match a fresh emit);
 // (re)writes them under FORA_UPDATE_VECTORS=1. This is TEST INFRASTRUCTURE. It
@@ -13,27 +20,51 @@ package resolvers
 // here, alongside the transport that applies it.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
 // ssrfAddressVector is one adversarial address-classification case: the input
-// address (as it might arrive resolved) and whether the SSRF guard MUST refuse it,
-// in the one corpus format: "accepted", or "refused:reserved_address".
+// address (as it might arrive resolved) and what the SSRF guard does with it, in the
+// one corpus format: "accepted", or "refused:<token>" with the guarded client's token.
 type ssrfAddressVector struct {
 	Name    string `json:"name"`
 	Addr    string `json:"addr"`
 	Outcome string `json:"outcome"`
 }
 
-// ssrfAddressOutcome is the outcome a row records for the guard's verdict on it.
-func ssrfAddressOutcome(blocked bool) string {
+// guardedClientOutcome sends a GET for addr through NewGuardedClient and returns the
+// outcome it refuses with. The URL is built from the parsed address by netip, so an
+// IPv6 literal is bracketed and its zone kept; the refusal comes before any dial.
+func guardedClientOutcome(t *testing.T, addr netip.Addr) string {
+	t.Helper()
+	target := &url.URL{Scheme: "https", Host: netip.AddrPortFrom(addr, 443).String(), Path: "/"}
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, target.String(), http.NoBody)
+	if err != nil {
+		t.Fatalf("build the request for %s: %v", addr, err)
+	}
+	resp, err := NewGuardedClient().Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+		t.Fatalf("the guarded client fetched %s, which the classifier refuses", addr)
+	}
+	return "refused:" + helpers.RefusalReason(err)
+}
+
+// ssrfAddressIntent is the outcome a row is meant to have: the address check's
+// refusal for a reserved address, and nothing refused for a public one.
+func ssrfAddressIntent(blocked bool) string {
 	if blocked {
-		return "refused:reserved_address"
+		return "refused:" + reasonAddressRefused
 	}
 	return "accepted"
 }
@@ -89,7 +120,14 @@ func buildSSRFAddressVectors(t *testing.T) []ssrfAddressVector {
 		if got := ssrfBlocked(a); got != c.blocked {
 			t.Fatalf("ssrf policy drift: %s (%s) ssrfBlocked=%v want %v", c.name, c.addr, got, c.blocked)
 		}
-		out = append(out, ssrfAddressVector{Name: c.name, Addr: c.addr, Outcome: ssrfAddressOutcome(c.blocked)})
+		outcome := "accepted"
+		if c.blocked {
+			outcome = guardedClientOutcome(t, a)
+		}
+		if want := ssrfAddressIntent(c.blocked); outcome != want {
+			t.Fatalf("ssrf guard drift: %s (%s) the guarded client answers %s, want %s", c.name, c.addr, outcome, want)
+		}
+		out = append(out, ssrfAddressVector{Name: c.name, Addr: c.addr, Outcome: outcome})
 	}
 	return out
 }

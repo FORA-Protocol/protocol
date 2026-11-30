@@ -364,7 +364,8 @@ func fetchDocumentNoRedirect(ctx context.Context, client *http.Client, url strin
 // non-200 status, and a body past maxWellKnownDocBytes, which is refused rather
 // than truncated. A truncated document that happens to decode is worse than a
 // refusal, and a truncated license document would be reported as a digest
-// mismatch it is not. A 404 also wraps ErrDocumentNotFound.
+// mismatch it is not. A 404 also wraps ErrDocumentNotFound, and a URL that does not
+// form a request the malformed_url refusal (helpers.RefusalReason).
 //
 // It is the one GET every document read shares: the public readers, the three
 // well-known faces through fetchWellKnownDoc, and the WBA directory and revocation
@@ -381,7 +382,7 @@ func getDocument(ctx context.Context, client *http.Client, url string, refuseRed
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return fetchedDocument{}, fmt.Errorf("%w: request: %w", ErrDirectoryUnavailable, err)
+		return fetchedDocument{}, fmt.Errorf("%w: request: %w", ErrDirectoryUnavailable, malformedURL(err))
 	}
 	resp, err := client.Do(req)
 	if err != nil {

@@ -2,15 +2,16 @@ package resolvers_test
 
 // The guarded client has no switch. SKIP_SSRF and ALLOW_INSECURE once turned its
 // two checks off for a whole process; they are set here to prove nothing reads them
-// any more. Every reserved address of the shared address corpus is refused by the
-// address check, and a plaintext URL by the scheme check, each asserted by its own
-// reason, and a loopback origin standing in for the target records that no connection
-// was made. Nothing here needs a network: a refusal for the wrong reason fails offline.
+// any more. Every refused row of the shared address corpus is refused with the token
+// the row records, and a plaintext URL with scheme_refused, and a loopback origin
+// standing in for the target records that no connection was made. This is the Go
+// replay of the corpus's refused rows through the guarded client; its accepted rows are
+// public addresses, which a guarded client would dial, so they stay at the classifier.
+// Nothing here needs a network: a refusal for the wrong reason fails offline.
 
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -27,26 +28,29 @@ import (
 // retiredSwitches are the environment variables that used to relax the guard.
 var retiredSwitches = []string{"SKIP_SSRF", "ALLOW_INSECURE"}
 
-// reservedAddresses returns every refused row of the shared address corpus.
-func reservedAddresses(t *testing.T) []string {
+// reservedRow is one refused row of the shared address corpus.
+type reservedRow struct {
+	Addr    string `json:"addr"`
+	Outcome string `json:"outcome"`
+}
+
+// reservedRows returns every refused row of the shared address corpus.
+func reservedRows(t *testing.T) []reservedRow {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("testdata", "ssrf-address-vectors.json"))
 	if err != nil {
 		t.Fatalf("read the address corpus: %v", err)
 	}
 	var doc struct {
-		Vectors []struct {
-			Addr    string `json:"addr"`
-			Outcome string `json:"outcome"`
-		} `json:"vectors"`
+		Vectors []reservedRow `json:"vectors"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("parse the address corpus: %v", err)
 	}
-	var out []string
+	var out []reservedRow
 	for _, v := range doc.Vectors {
 		if v.Outcome != "accepted" {
-			out = append(out, v.Addr)
+			out = append(out, v)
 		}
 	}
 	if len(out) == 0 {
@@ -81,24 +85,13 @@ func get(t *testing.T, client *http.Client, url string) error {
 	return err
 }
 
-// refusedForAddress asserts that GET url is refused by the address check: the refusal
-// names host, the target as the URL wrote it, and carries no scheme token.
-func refusedForAddress(t *testing.T, client *http.Client, url, host string) {
+// refusedWith asserts that GET url is refused with outcome, "refused:<token>", by the
+// token the refusal carries.
+func refusedWith(t *testing.T, client *http.Client, url, outcome string) {
 	t.Helper()
 	err := get(t, client, url)
-	if want := fmt.Sprintf("refusing to dial %q (SSRF guard)", host); !strings.Contains(err.Error(), want) {
-		t.Fatalf("GET %s: refusal = %v, want the address check's %s", url, err, want)
-	}
-	if reason := helpers.RefusalReason(err); reason != "" {
-		t.Fatalf("GET %s: refusal carries the reason %q; the address check carries none", url, reason)
-	}
-}
-
-// refusedForScheme asserts that GET url is refused by the scheme check, by its token.
-func refusedForScheme(t *testing.T, client *http.Client, url string) {
-	t.Helper()
-	if reason := helpers.RefusalReason(get(t, client, url)); reason != "scheme_refused" {
-		t.Fatalf("GET %s: refusal reason = %q, want scheme_refused", url, reason)
+	if got := "refused:" + helpers.RefusalReason(err); got != outcome {
+		t.Fatalf("GET %s: refused as %s (%v), want %s", url, got, err, outcome)
 	}
 }
 
@@ -110,12 +103,12 @@ func TestGuardedClient_TheRetiredSwitchesRelaxNothing(t *testing.T) {
 	port := origin.Port()
 	// The deprecated name returns the same client, so it is held to the same refusals.
 	for _, client := range []*http.Client{resolvers.NewGuardedClient(), resolvers.NewGuardedClientFromEnv()} {
-		for _, addr := range reservedAddresses(t) {
-			refusedForAddress(t, client, reservedURL(addr, port), addr)
+		for _, row := range reservedRows(t) {
+			refusedWith(t, client, reservedURL(row.Addr, port), row.Outcome)
 		}
 		// A plaintext URL for an address the address check also refuses: only the
-		// scheme token tells the two checks apart.
-		refusedForScheme(t, client, origin.URL+"/")
+		// token tells the two checks apart.
+		refusedWith(t, client, origin.URL+"/", "refused:scheme_refused")
 	}
 
 	if n := origin.Accepted(); n != 0 {

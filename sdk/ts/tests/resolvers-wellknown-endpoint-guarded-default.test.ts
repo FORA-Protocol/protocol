@@ -44,6 +44,7 @@ vi.mock("undici", async (importOriginal) => {
 });
 
 import { createWellKnownEndpointResolver, DirectoryUnavailable, SsrfBlockedError } from "../resolvers/index.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { startOrigin } from "./loopback-origin.ts";
 import { recordingFetch, urlsOf } from "./recorders.ts";
 import { httpsToLoopback, manifestJson } from "./resolvers-harness.ts";
@@ -83,6 +84,7 @@ describe("createWellKnownEndpointResolver default transport", () => {
 			dnsAnswers.set("exchange.example", address);
 			const r = createWellKnownEndpointResolver();
 			const refusal = await expectGuardRefusal(r.resolveEndpoint("exchange.example"));
+			expect(refusalReason(refusal)).toBe("address_refused");
 			// The generic refusal: it names the host, never the address it resolved to.
 			expect(refusal.message).toBe("SSRF guard: refusing to dial exchange.example");
 			// The guard asked the fake, so the refusal is of its reserved answer; a name that

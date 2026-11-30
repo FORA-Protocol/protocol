@@ -1,9 +1,9 @@
 {
-  "note": "Every refusal token a conformance corpus row may record, with its meaning. A row records refused:<token>, and all three SDKs report the token through their public errors, so a replay compares it as it is. A token is added in the change that first records it and removed when no row records it. ADR-002 holds the rules.",
+  "note": "Every refusal token a conformance corpus row may record, with its meaning. A row records refused:<token>, and each token is the one a typed refusal carries in all three SDKs (Go helpers.RefusalError, Python and TypeScript RefusalError), so a replay compares the token the SDK's public error reports as it is. One face hides every failure behind its contract: the Python and TypeScript offer-directory fetch answers None or undefined, so its refused rows are replayed there as nothing dialled, and Go's replay compares the token. A token is added in the change that first records it and removed when no row records it. ADR-002 holds the rules.",
   "reasons": {
     "port_refused": "A deprecated port option names a port other than https's default, 443; refused before anything is dialled.",
     "scheme_refused": "A URL, a redirect target or a deprecated scheme option names a scheme other than https; refused before anything is dialled.",
     "malformed_url": "The URL built from the inputs does not form a request: its authority is not one a URL parser accepts, so nothing is dialled.",
-    "reserved_address": "The address is in a reserved range the SSRF guard refuses to dial (private, loopback, link-local, multicast, documentation and the rest), including one embedded in an IPv6 literal or carrying a zone."
+    "address_refused": "The SSRF guard's address check refuses the target: its host does not resolve, resolves to no address, or resolves to (or is) an address in a reserved range (private, loopback, link-local, multicast, documentation and the rest, including one embedded in an IPv6 literal or carrying a zone). One token for all of these, like the one generic message, so neither tells which; nothing is dialled."
   }
 }

@@ -29,7 +29,9 @@ from typing import TYPE_CHECKING
 from wire.models import WBAFile
 
 from fora_sdk._deprecation import deprecated_arguments
+from fora_sdk.refusal import RefusalError
 from fora_sdk.resolvers._http import guarded_client
+from fora_sdk.resolvers._ssrf import PORT_REFUSED
 from fora_sdk.resolvers._urls import refuse_scheme_option, wba_directory_url
 from fora_sdk.resolvers.documents import fetch_wba_directory
 from fora_sdk.resolvers.errors import DirectoryUnavailableError
@@ -154,34 +156,21 @@ class CachedOfferKeyResolver:
 
 
 _DEFAULT_PORTS = ("", "443")
-"""The values of the deprecated ``port`` argument that name https's default: the only
-ones :func:`create_wba_offer_directory_fetch` accepts, and the ones
-:func:`_join_host_port` does not join onto the domain."""
+"""The values of the deprecated ``port`` argument :func:`create_wba_offer_directory_fetch`
+accepts: empty and ``"443"``, https's default."""
 
 
-def _join_host_port(host: str, port: str) -> str:
-    """Join ``host`` and ``port`` into the authority the directory URL is built on.
-
-    Port of the Go oracle ``joinDirectoryHost``
-    (``sdk/go/resolvers/cachedofferkeyresolver.go``), and held to it by the
-    tri-language ``wba-join-vectors.json`` corpus that
-    ``tests/test_resolvers_wba_join_parity.py`` replays.
-
-    An empty port and ``"443"``, https's default, leave the host alone: the domain an
-    offer names carries its own port when it needs one, so joining the default onto
-    ``exchange.example:8443`` would build an authority httpx refuses. Any other port
-    is joined by ``net.JoinHostPort``'s rule: a host containing a colon is wrapped in
-    brackets, with no check for what the host already carries, giving
-    ``[[::1]]:8443`` for a bracketed literal and ``[exchange.example:8443]:9000`` for
-    a domain with a port. :func:`create_wba_offer_directory_fetch` refuses those
-    ports before it joins, because its port argument is deprecated and accepts only
-    the default, so the joined form is recorded in the corpus but never dialled.
-    """
-    if port in _DEFAULT_PORTS:
-        return host
-    if ":" in host:
-        return f"[{host}]:{port}"
-    return f"{host}:{port}"
+def _refuse_directory_options(scheme: str, port: str) -> None:
+    """Refuse :func:`create_wba_offer_directory_fetch`'s deprecated arguments: a scheme
+    other than https (:func:`refuse_scheme_option`, token ``scheme_refused``), or a port
+    other than https's default, raised as :class:`DirectoryUnavailableError` from the
+    refusal whose token is ``port_refused``. Port of the Go oracle's
+    ``refuseDirectoryOptions``. The domain an offer names carries its own port when it
+    needs one."""
+    refuse_scheme_option(scheme)
+    if port not in _DEFAULT_PORTS:
+        message = f"the port argument {port!r} is refused; the domain carries its own port"
+        raise DirectoryUnavailableError(message) from RefusalError(PORT_REFUSED, message)
 
 
 @deprecated_arguments("scheme", "port")
@@ -217,7 +206,7 @@ def create_wba_offer_directory_fetch(
     whatever its value; ``scheme`` accepts only ``"https"`` and
     ``port`` only ``"443"``, and any other value then makes every fetch return None
     before anything is dialled. The domain an offer names
-    carries its own port when it needs one.
+    carries its own port when it needs one, and the URL is built from it as it is.
 
     ``now`` is the clock the directory's response signatures are judged against, read on
     every fetch; ``None`` is the wall clock. Pass the clock the
@@ -240,16 +229,16 @@ def create_wba_offer_directory_fetch(
     """
     client = http if http is not None else guarded_client(verify=verify)
 
-    refused = port not in _DEFAULT_PORTS
     try:
-        refuse_scheme_option(scheme)
+        _refuse_directory_options(scheme, port)
+        refused = False
     except DirectoryUnavailableError:
         refused = True
 
     async def fetch(domain: str) -> WBAFile | None:
         if refused:
             return None
-        url = wba_directory_url("https", _join_host_port(domain, port))
+        url = wba_directory_url("https", domain)
         try:
             at = None if now is None else int(now().timestamp())
             return await asyncio.to_thread(fetch_wba_directory, client, url, now=at)

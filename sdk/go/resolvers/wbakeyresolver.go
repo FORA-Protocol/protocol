@@ -290,12 +290,12 @@ func guardedDialContext(ctx context.Context, network, address string) (net.Conn,
 }
 
 // ssrfResolveChecked resolves host and returns its candidate addresses ONLY if
-// every one is public; otherwise it returns a GENERIC refusal. A bare IP literal
-// is checked directly (no lookup). The error deliberately neither echoes the
+// every one is public; otherwise it returns the GENERIC addressRefusal. A bare IP
+// literal is checked directly (no lookup). The error deliberately neither echoes the
 // resolved address nor distinguishes an unresolvable host from a resolved-reserved
 // one, so it cannot serve as a pre-auth DNS oracle against internal networks.
 func ssrfResolveChecked(ctx context.Context, host string) ([]netip.Addr, error) {
-	refuse := fmt.Errorf("resolvers: refusing to dial %q (SSRF guard)", host)
+	refuse := addressRefusal(host)
 	if addr, perr := netip.ParseAddr(host); perr == nil {
 		if ssrfBlocked(addr) {
 			return nil, refuse

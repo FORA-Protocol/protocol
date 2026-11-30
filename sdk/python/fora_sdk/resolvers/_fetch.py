@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 
+from fora_sdk.resolvers import _ssrf
 from fora_sdk.resolvers.errors import (
     DirectoryUnavailableError,
     DocumentNotFoundError,
@@ -156,7 +157,9 @@ def fetch_document(client: httpx.Client, url: str, *, follow_redirects: bool = T
     as an outage, never a valid empty doc.
 
     ``httpx.InvalidURL`` and ``ValueError`` are folded in HERE, at the one place every
-    caller passes through, rather than by each caller. ``url`` is built from a domain
+    caller passes through, rather than by each caller. A URL httpx cannot parse into a
+    request raises DirectoryUnavailableError from the ``malformed_url`` refusal, before
+    anything is dialled. ``url`` is built from a domain
     that arrives off an UNVERIFIED offer, and two wire-valid domains make httpx raise
     something that is neither an ``HTTPError`` nor an ``OSError``: a malformed ``xn--``
     A-label makes ``URL.host`` raise ``idna.IDNAError`` while building the request, and
@@ -171,6 +174,10 @@ def fetch_document(client: httpx.Client, url: str, *, follow_redirects: bool = T
     the Location. A Location httpx cannot parse fails inside the client before the
     status is seen, and is a plain DirectoryUnavailableError.
     """
+    try:
+        httpx.Request("GET", url)
+    except (httpx.InvalidURL, ValueError) as exc:
+        raise DirectoryUnavailableError(f"fetch {url}") from _ssrf.malformed_url(exc)
     try:
         answer = _get_bounded(client, url, follow_redirects=follow_redirects)
     except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:

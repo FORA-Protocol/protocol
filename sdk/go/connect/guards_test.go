@@ -14,6 +14,8 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 )
 
 // The transport guarantees the offer-derived leg claims, driven end to end.
@@ -60,8 +62,8 @@ func TestReportUsage_GuardRefusesAPrivateEndpoint(t *testing.T) {
 	if !errors.As(err, &cerr) {
 		t.Fatalf("error = %v, want a CallError", err)
 	}
-	if !strings.Contains(err.Error(), "SSRF guard") {
-		t.Errorf("error = %v, want the dial-time address guard to be the refusal", err)
+	if reason := helpers.RefusalReason(err); reason != "address_refused" {
+		t.Errorf("error = %v (%q), want the dial-time address guard's address_refused", err, reason)
 	}
 }
 
@@ -109,8 +111,8 @@ func TestReportUsage_GuardSurvivesACallerSuppliedTransport(t *testing.T) {
 				Exchange:      "localhost:1",
 				TransactionId: "txn-1",
 			})
-			if err == nil || !strings.Contains(err.Error(), "SSRF guard") {
-				t.Fatalf("error = %v, want the guard still installed under the injected transport", err)
+			if reason := helpers.RefusalReason(err); reason != "address_refused" {
+				t.Fatalf("error = %v (%q), want the guard still installed under the injected transport", err, reason)
 			}
 		})
 	}
@@ -142,8 +144,8 @@ func TestFetch_GuardSurvivesACallerSuppliedTLSDialer(t *testing.T) {
 	if err == nil {
 		t.Fatal("a bound fetch reached a loopback delivery host — the dial guard was bypassed")
 	}
-	if !strings.Contains(err.Error(), "SSRF guard") {
-		t.Errorf("error = %v, want the dial-time address guard to be the refusal", err)
+	if reason := helpers.RefusalReason(err); reason != "address_refused" {
+		t.Errorf("error = %v (%q), want the dial-time address guard's address_refused", err, reason)
 	}
 }
 
@@ -224,17 +226,32 @@ func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
 // A plaintext endpoint is refused before anything is dialed, by the https check of the
 // guarded leg itself: a report carries a signature, and no option puts a transport in
 // place of that leg, so nothing a caller supplies can carry it over plaintext. The
-// endpoint is anchored to the domain, so only the scheme check can refuse it.
+// endpoint is a loopback origin anchored to the domain, which counts the connections it
+// accepts, so the test sees that nothing was dialed; the refusal carries the scheme
+// check's token, and the client reports the leg unreachable.
 func TestReportUsage_RefusesAPlaintextEndpointBeforeDialing(t *testing.T) {
+	origin := recorder.StartOrigin(t)
+	host := strings.TrimPrefix(origin.URL, "http://")
 	client := homeClient(newSigningFixture(t),
-		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "http://exchange.test"}))
+		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: origin.URL}))
 
 	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange:      "exchange.test",
+		Exchange:      host,
 		TransactionId: "txn-1",
 	})
-	if err == nil || !strings.Contains(err.Error(), "scheme") {
-		t.Fatalf("error = %v, want the https check of the guarded leg to refuse the plaintext endpoint", err)
+	var cerr *foraconnect.CallError
+	if !errors.As(err, &cerr) {
+		t.Fatalf("error = %v, want a CallError", err)
+	}
+	if reason := helpers.RefusalReason(err); reason != "scheme_refused" {
+		t.Fatalf("error = %v (%q), want the https check of the guarded leg to refuse the plaintext endpoint",
+			err, reason)
+	}
+	if cerr.Kind != foraconnect.CallUnreachable {
+		t.Errorf("kind = %s, want unreachable", cerr.Kind)
+	}
+	if n := origin.Accepted(); n != 0 {
+		t.Errorf("the plaintext endpoint accepted %d connections; the refusal comes before any dial", n)
 	}
 }
 

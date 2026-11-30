@@ -192,15 +192,16 @@ func exerciseFace(ctx context.Context, face, scheme, host string, client *http.C
 	return fmt.Errorf("unknown face %q", face)
 }
 
-// classifyRefusal names which check refused, from the error a face returned: the
-// scheme check by its token, the address guard by its message, which carries no token.
+// classifyRefusal names which check refused, from the token of the error a face
+// returned: scheme_refused is the scheme check and address_refused the address check.
 func classifyRefusal(err error) string {
-	switch {
-	case err == nil:
+	if err == nil {
 		return "no error"
-	case helpers.RefusalReason(err) == "scheme_refused":
+	}
+	switch helpers.RefusalReason(err) {
+	case reasonSchemeRefused:
 		return outcomeRefusedScheme
-	case strings.Contains(err.Error(), "refusing to dial") && strings.Contains(err.Error(), "SSRF guard"):
+	case reasonAddressRefused:
 		return outcomeRefusedAddress
 	}
 	return "other: " + err.Error()

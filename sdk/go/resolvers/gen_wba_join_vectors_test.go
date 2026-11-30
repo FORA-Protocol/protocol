@@ -1,56 +1,51 @@
-package resolvers
+package resolvers_test
 
-// Golden-vector emitter for the cross-language fetcher-level HOST+PORT JOIN parity
-// corpus. sdk/python `_join_host_port` and sdk/ts `joinDirectoryHost` REPLAY this
-// corpus and MUST reproduce the sdk/go `joinDirectoryHost` oracle's answer for
-// EVERY vector.
+// Golden-vector emitter for the cross-language fetcher-level host+port corpus:
+// which URL the offer-directory fetch dials for a domain and a deprecated port, or
+// which refusal it answers with. sdk/python `create_wba_offer_directory_fetch` and
+// sdk/ts `createWBAOfferDirectoryFetch` REPLAY this corpus.
 //
 // This is the seam wba-url-vectors.json deliberately does not cover. That corpus
-// pins the PURE builder, which takes an ALREADY-JOINED host; the join that produces
-// that host lives in each language's directory fetcher and was hand-written three
-// times, with the three copies disagreeing on a bracketed IPv6 host. Go is the
-// oracle here as everywhere else, so this corpus is what holds the other two to it.
+// pins the PURE builder, which takes the host as it is; this one pins what the fetcher
+// builds its URL from. The three fetchers once joined a port onto the domain by three
+// different rules; the port argument is deprecated now and accepts only https's
+// default, so a fetcher dials the domain an offer names as it is, its own port
+// included, and refuses every other port before anything is dialled.
 //
-// COVERAGE (the seam the three languages must agree on): (a) empty-port — the
-// domain passes through untouched so the scheme default applies; (b) default-port —
-// "443", https's default, is not joined either; (c) domain-with-port-default-port —
-// so a domain that carries its own port keeps it; (d) plain-domain — an ordinary
-// domain with another port; (e) bare-ipv6 — an unbracketed IPv6 literal gains
-// brackets before the port; (f) bracketed-ipv6 — an ALREADY-bracketed literal is
-// bracketed AGAIN, because that is what net.JoinHostPort does; (g) domain-with-port
-// — a domain that already carries a port is treated as a colon-bearing host and
-// bracketed; (h) empty-port-bare-ipv6 — an empty port wins over the colon rule, so
-// the literal is left unbracketed.
+// Each row's outcome and expected_host are what NewWBADirectoryFetcher did: the emitter
+// drives it through a recording transport, records the token helpers.RefusalReason reads
+// from its error (or "accepted"), and the host of the URL it dialled ("" when it dialled
+// nothing). It fails when that differs from the intent table below.
 //
-// Each row records its outcome the way NewWBADirectoryFetcher decides it. The port
-// argument is deprecated and accepts only https's default, so (d) to (g) are
-// refused:port_refused before anything is joined or dialed; their expected_host is
-// the join the oracle would build, kept so the three joins stay one. (h) joins to an
-// authority that does not form a URL, so it is refused:malformed_url. The rest are
-// accepted, and the fetch dials the expected_host. The replays compare this column
-// and restate no rule of their own.
+// COVERAGE: (a) empty-port, (b) default-port ("443", https's default) and
+// (c) domain-with-port-default-port: the domain is dialled as it is, its own port
+// included; (d) plain-domain, (e) bare-ipv6, (f) bracketed-ipv6 and (g) domain-with-port:
+// a port other than the default is refused:port_refused, whatever the domain;
+// (h) empty-port-bare-ipv6: the bare literal ::1 does not form a URL, so the fetch is
+// refused:malformed_url.
 //
 // DETERMINISM: the inputs are fixed literals, so re-running reproduces
 // byte-identical output. Default `go test` asserts the committed file matches a
-// fresh emit; FORA_UPDATE_VECTORS=1 rewrites it (same drift-gate shape as
-// gen_wba_url_vectors_test.go).
+// fresh emit; FORA_UPDATE_VECTORS=1 rewrites it.
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
-	"os"
+	"net/url"
 	"path/filepath"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// wbaJoinVector is one join input pair, the oracle's joined authority, and the
-// fetcher's outcome for it.
+// wbaJoinVector is one domain and port, the host the fetch dialled, and the fetch's
+// outcome.
 type wbaJoinVector struct {
 	Label        string `json:"label"`
 	Domain       string `json:"domain"`
 	Port         string `json:"port"`
-	ExpectedHost string `json:"expected_host"` // emitted by the Go joinDirectoryHost
+	ExpectedHost string `json:"expected_host"` // the host the Go fetch dialled; "" when it dialled nothing
 	// Outcome is the fetcher's decision, in the one corpus format: "accepted" (the
 	// fetch dials https://expected_host), or "refused:<token>" with the token from
 	// sdk/parity/reasons.json, and then nothing is dialed.
@@ -62,86 +57,64 @@ type wbaJoinCorpus struct {
 	Vectors []wbaJoinVector `json:"vectors"`
 }
 
-// wbaJoinOutcome decides a row the way NewWBADirectoryFetcher does: its deprecated
-// port argument is refused first, then the URL it builds must form a request
-// (http.NewRequestWithContext, which the fetch uses; never sent here).
-func wbaJoinOutcome(port, host string) string {
-	if refuseDirectoryOptions("", port) != nil {
-		return "refused:port_refused"
+// driveWBADirectoryFetch runs NewWBADirectoryFetcher for domain and port through a
+// recording transport, and returns the row it produced.
+func driveWBADirectoryFetch(t *testing.T, label, domain, port string) wbaJoinVector {
+	t.Helper()
+	rec := &recorder.Transport{Answer: emptyDirectory}
+	_, err := resolvers.NewWBADirectoryFetcher(&http.Client{Transport: rec}, "", port)(context.Background(), domain)
+	v := wbaJoinVector{Label: label, Domain: domain, Port: port, Outcome: optionOutcome(err)}
+	urls := rec.URLs()
+	switch {
+	case len(urls) > 1:
+		t.Fatalf("%s: the fetch dialled %v, at most one request was expected", label, urls)
+	case len(urls) == 1:
+		u, perr := url.Parse(urls[0])
+		if perr != nil {
+			t.Fatalf("%s: parse the dialled URL %q: %v", label, urls[0], perr)
+		}
+		v.ExpectedHost = u.Host
 	}
-	if _, err := http.NewRequestWithContext(
-		context.Background(), http.MethodGet, WBADirectoryURL("https", host), nil,
-	); err != nil {
-		return "refused:malformed_url"
+	if v.Outcome == "accepted" && err != nil {
+		t.Fatalf("%s: the fetch failed with no refusal token: %v", label, err)
 	}
-	return "accepted"
+	return v
 }
 
-func buildWBAJoinCorpus() wbaJoinCorpus {
-	build := func(label, domain, port string) wbaJoinVector {
-		host := joinDirectoryHost(domain, port)
-		return wbaJoinVector{
-			Label:        label,
-			Domain:       domain,
-			Port:         port,
-			ExpectedHost: host,
-			Outcome:      wbaJoinOutcome(port, host),
+func buildWBAJoinCorpus(t *testing.T) wbaJoinCorpus {
+	t.Helper()
+	rows := []struct{ label, domain, port, want string }{
+		{"empty-port", "exchange.example", "", "accepted"},
+		{"default-port", "exchange.example", "443", "accepted"},
+		{"domain-with-port-default-port", "exchange.example:8443", "443", "accepted"},
+		{"plain-domain", "exchange.example", "8443", "refused:port_refused"},
+		{"bare-ipv6", "::1", "8443", "refused:port_refused"},
+		{"bracketed-ipv6", "[::1]", "8443", "refused:port_refused"},
+		{"domain-with-port", "exchange.example:8443", "9000", "refused:port_refused"},
+		{"empty-port-bare-ipv6", "::1", "", "refused:malformed_url"},
+	}
+	vectors := make([]wbaJoinVector, 0, len(rows))
+	for _, r := range rows {
+		v := driveWBADirectoryFetch(t, r.label, r.domain, r.port)
+		if v.Outcome != r.want {
+			t.Fatalf("%s: the fetch answered %s, want %s", r.label, v.Outcome, r.want)
 		}
+		vectors = append(vectors, v)
 	}
 	return wbaJoinCorpus{
-		Note: "fetcher-level host+port join, produced by the sdk/go joinDirectoryHost oracle " +
-			"(an empty port and 443 pass the domain through, any other port is joined by " +
-			"net.JoinHostPort); go/py/ts all replay it and must match every row. outcome is the " +
-			"fetcher's decision: accepted rows dial https://expected_host; the port argument is " +
-			"deprecated and accepts only https's default, so a row naming another port is " +
-			"refused:port_refused before anything is dialled",
-		Vectors: []wbaJoinVector{
-			build("empty-port", "exchange.example", ""),
-			build("default-port", "exchange.example", "443"),
-			build("domain-with-port-default-port", "exchange.example:8443", "443"),
-			build("plain-domain", "exchange.example", "8443"),
-			build("bare-ipv6", "::1", "8443"),
-			build("bracketed-ipv6", "[::1]", "8443"),
-			build("domain-with-port", "exchange.example:8443", "9000"),
-			build("empty-port-bare-ipv6", "::1", ""),
-		},
+		Note: "fetcher-level host+port corpus, produced by driving the sdk/go NewWBADirectoryFetcher " +
+			"through a recording transport; go/py/ts all replay it and must match every row. outcome is " +
+			"the fetcher's decision: accepted rows dial https://expected_host, the domain as the offer " +
+			"names it; the port argument is deprecated and accepts only https's default, so a row naming " +
+			"another port is refused:port_refused, and a domain that does not form a URL is " +
+			"refused:malformed_url; a refused row dials nothing and its expected_host is empty",
+		Vectors: vectors,
 	}
 }
 
-// TestGenerateWBAJoinVector emits the host+port join golden vector. Default run
-// asserts the committed file is byte-identical to a fresh emit;
-// FORA_UPDATE_VECTORS=1 rewrites it.
+// TestGenerateWBAJoinVector emits the host+port corpus. Default run asserts the
+// committed file is byte-identical to a fresh emit; FORA_UPDATE_VECTORS=1 rewrites it.
 func TestGenerateWBAJoinVector(t *testing.T) {
 	t.Parallel()
-	corpus := buildWBAJoinCorpus()
-	path := filepath.Join("testdata", "wba-join-vectors.json")
-
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		writeWBAJoinVector(t, path, corpus)
-		return
-	}
-	want, err := json.MarshalIndent(corpus, "", "  ")
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	want = append(want, '\n')
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	if string(got) != string(want) {
-		t.Fatalf("%s is stale; re-run with FORA_UPDATE_VECTORS=1 to regenerate", path)
-	}
-}
-
-func writeWBAJoinVector(t *testing.T, path string, corpus wbaJoinCorpus) {
-	t.Helper()
-	b, err := json.MarshalIndent(corpus, "", "  ")
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	b = append(b, '\n')
-	if err := os.WriteFile(path, b, 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
+	resolvers.EmitOrCheck(t, filepath.Join("testdata", "wba-join-vectors.json"), buildWBAJoinCorpus(t))
 }

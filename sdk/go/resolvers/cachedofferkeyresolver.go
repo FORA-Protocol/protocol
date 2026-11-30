@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 	"crypto/x509"
 	"fmt"
-	"net"
 	"net/http"
 	"time"
 
@@ -171,8 +170,9 @@ func clampOfferKeyExpiry(now time.Time, ttl time.Duration, notAfter time.Time) t
 // (helpers.RefusalReason) is scheme_refused or port_refused. Both are removed in 2.0; pass
 // "" for each.
 //
-// Any failure wraps ErrDirectoryUnavailable. A 404 also wraps ErrDocumentNotFound,
-// a redirect ErrRedirectRefused, the wrong media type ErrMediaTypeRefused, and a
+// Any failure wraps ErrDirectoryUnavailable. A domain that does not form a URL also
+// wraps the malformed_url refusal, a 404 ErrDocumentNotFound, a redirect
+// ErrRedirectRefused, the wrong media type ErrMediaTypeRefused, and a
 // response whose signatures cannot be checked helpers.ErrDirectoryResponseUnsigned
 // (with helpers.ErrDigestMismatch when its Content-Digest does not match). A body
 // that does not decode is ErrDirectoryUnavailable alone. A response no listed key
@@ -202,7 +202,7 @@ func NewWBADirectoryFetcher(
 		if refused != nil {
 			return nil, refused
 		}
-		return fetchWBAFile(ctx, client, "https://"+joinDirectoryHost(domain, port), now())
+		return fetchWBAFile(ctx, client, "https://"+domain, now())
 	}
 }
 
@@ -237,30 +237,8 @@ type WBADirectoryFetcherOptions struct {
 	RootCAs *x509.CertPool
 }
 
-// joinDirectoryHost joins an exchange domain and a configured port into the
-// authority the directory URL is built on. It is the ORACLE for the fetcher-level
-// port join: sdk/python and sdk/ts replay wba-join-vectors.json (emitted by running
-// this function and the fetcher's refusals) and must reproduce it for every row, so
-// the three SDKs cannot answer a different URL for the same exchange.
-//
-// An empty port and "443", https's default, leave the domain alone: the domain an
-// offer names carries its own port when it needs one, so joining the default onto
-// "exchange.example:8443" would build an authority no transport accepts. Any other
-// port is joined by net.JoinHostPort, which brackets ANY host containing a colon,
-// giving [[::1]]:8443 for a bracketed literal and [exchange.example:8443]:9000 for
-// a domain with a port. NewWBADirectoryFetcher refuses those ports before it joins,
-// because its port argument is deprecated and accepts only the default, so the
-// joined form is recorded in the corpus but never dialed.
-func joinDirectoryHost(domain, port string) string {
-	if isDefaultPort(port) {
-		return domain
-	}
-	return net.JoinHostPort(domain, port)
-}
-
 // isDefaultPort reports whether the deprecated port argument names https's default:
-// empty or "443". It is the only port the fetcher accepts, and the one it does not
-// join onto the domain.
+// empty or "443". It is the only port the fetcher accepts.
 func isDefaultPort(port string) bool {
 	return port == "" || port == "443"
 }

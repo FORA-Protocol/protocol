@@ -18,6 +18,7 @@ import peernet
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 
+from fora_sdk import refusal_reason
 from fora_sdk.resolvers import SsrfError, guarded_async_client, guarded_client
 
 if TYPE_CHECKING:
@@ -33,11 +34,16 @@ pytestmark = pytest.mark.peer
 
 # Every reserved row of the shared corpus, as the host of a URL: an IPv6 literal is
 # bracketed, and a zone in it is written the RFC 6874 way.
-_RESERVED = {
-    v["name"]: ("[" + v["addr"].replace("%", "%25") + "]" if ":" in v["addr"] else v["addr"])
+_ROWS = [
+    v
     for v in load_json(GO_RESOLVERS_TESTDATA / "ssrf-address-vectors.json")["vectors"]
     if v["outcome"] != "accepted"
+]
+_RESERVED = {
+    v["name"]: ("[" + v["addr"].replace("%", "%25") + "]" if ":" in v["addr"] else v["addr"])
+    for v in _ROWS
 }
+_OUTCOMES = {v["name"]: v["outcome"] for v in _ROWS}
 
 #: The per-request timeout: a hop that went around the guard would wait on the network,
 #: and this ends it as a timeout, never as the guard's refusal.
@@ -70,9 +76,9 @@ def test_a_redirect_into_each_reserved_address_is_refused_at_the_dial(get: Get) 
     assert _RESERVED, "the address corpus has no reserved row"
     with peernet.serve(peernet.by_path(_to_reserved)) as peer:
         for name in _RESERVED:
-            # The address refusal names the host; the scheme refusal names a scheme.
-            with pytest.raises(SsrfError, match=r"^refusing to dial '"):
+            with pytest.raises(SsrfError) as caught:
                 get(peer.trust(), f"{peer.url}/to/{name}")
+            assert f"refused:{refusal_reason(caught.value)}" == _OUTCOMES[name], name
 
         assert peer.paths() == [f"/to/{name}" for name in _RESERVED]
 
@@ -86,8 +92,9 @@ def test_a_redirect_to_plaintext_http_is_refused_before_a_dial(get: Get) -> None
         peernet.by_path(lambda _path: (302, {"Location": f"http://{host[0]}/0"}))
     ) as peer:
         host.append(peer.host)
-        with pytest.raises(SsrfError, match=r"^refusing to dial non-https scheme 'http'"):
+        with pytest.raises(SsrfError) as caught:
             get(peer.trust(), f"{peer.url}/plain")
+        assert refusal_reason(caught.value) == "scheme_refused"
 
         assert peer.paths() == ["/plain"]
         assert peer.accepted() == 1, "the plaintext target was dialled"

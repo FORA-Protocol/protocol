@@ -105,24 +105,16 @@ def _exercise(face: str, scheme: str, host: str, http: httpx.Client | None) -> N
 
 
 def _classify(exc: BaseException | None) -> str:
-    """Which check refused, by the Go oracle's ``classifyRefusal`` rule: the scheme check
-    by its token (:func:`fora_sdk.refusal_reason`), and the address guard, whose refusal
-    carries no token, by the messages of the exception and its ``__cause__`` chain, as Go
-    reads a wrapped error. Both Python refusals say "refusing to dial", so the token is
-    checked first."""
+    """Which check refused, by the Go oracle's ``classifyRefusal`` rule: the token
+    :func:`fora_sdk.refusal_reason` reads, ``scheme_refused`` for the scheme check and
+    ``address_refused`` for the address check."""
     if exc is None:
         return "no error"
-    if refusal_reason(exc) == "scheme_refused":
-        return "refused_scheme"
-    messages: list[str] = []
-    cur: BaseException | None = exc
-    while cur is not None:
-        messages.append(str(cur))
-        cur = cur.__cause__
-    text = ": ".join(messages)
-    if "refusing to dial" in text and "SSRF guard" in text:
-        return "refused_address"
-    return f"other: {text}"
+    return _CHECKS.get(refusal_reason(exc), f"other: {exc!r}")
+
+
+#: The resolver-default corpus's name for the check each token reports.
+_CHECKS = {"scheme_refused": "refused_scheme", "address_refused": "refused_address"}
 
 
 def _run(vector: dict[str, Any], host: str) -> BaseException | None:

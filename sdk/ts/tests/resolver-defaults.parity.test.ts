@@ -99,19 +99,17 @@ async function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
 	}
 }
 
-/** Which check refused, by the Go oracle's classifyRefusal rule: the scheme check by its
- * token (refusalReason), and the address guard, whose refusal carries no token, by the messages
- * of the rejection and its cause chain, as Go reads a wrapped error. */
+/** The resolver-default corpus's name for the check each token reports. */
+const CHECKS: ReadonlyMap<string, string> = new Map([
+	["scheme_refused", "refused_scheme"],
+	["address_refused", "refused_address"],
+]);
+
+/** Which check refused, by the Go oracle's classifyRefusal rule: the token refusalReason
+ * reads, scheme_refused for the scheme check and address_refused for the address check. */
 function classify(err: unknown): string {
 	if (err === undefined) return "no error";
-	if (refusalReason(err) === "scheme_refused") return "refused_scheme";
-	const messages: string[] = [];
-	for (let cur: unknown = err; cur !== undefined && cur !== null; cur = (cur as { cause?: unknown }).cause) {
-		messages.push(cur instanceof Error ? cur.message : String(cur));
-	}
-	const text = messages.join(": ");
-	if (text.includes("refusing to dial") && text.includes("SSRF guard")) return "refused_address";
-	return `other: ${text}`;
+	return CHECKS.get(refusalReason(err)) ?? `other: ${String(err)}`;
 }
 
 /** The outcome of a row whose target is the loopback origin: "reached" when a connection

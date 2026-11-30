@@ -21,7 +21,15 @@ import { Agent, buildConnector, type Dispatcher, request as undiciRequest } from
 
 import { type FetchLike, type FetchResponse, MAX_DOC_BYTES } from "./fetch.ts";
 import { redirectStep } from "./redirect.ts";
-import { allowedScheme, blockedAddress, SsrfBlockedError, schemeGuardAllows, schemeRefusal } from "./ssrf.ts";
+import {
+	addressRefusal,
+	allowedScheme,
+	blockedAddress,
+	malformedURLRefusal,
+	SsrfBlockedError,
+	schemeGuardAllows,
+	schemeRefusal,
+} from "./ssrf.ts";
 import { sharedUnlessRoots, type TrustOptions, tlsSettings } from "./trust.ts";
 
 // The transport contract and the document GET are edge-safe and live in fetch.ts, and
@@ -54,16 +62,6 @@ function requestSignal(caller: AbortSignal | undefined): AbortSignal {
 	return caller === undefined ? timeout : AbortSignal.any([caller, timeout]);
 }
 
-/** The GENERIC dial-refusal the guard raises for EVERY refuse reason — an
- * unresolvable host, an empty resolution, or a resolved-reserved address all yield
- * the SAME message. It names only the caller-supplied host (already known to the
- * caller), never the resolved IP, and does not distinguish an NXDOMAIN from a
- * resolved-private answer, so it cannot serve as a pre-auth DNS oracle against
- * internal networks. Identical wording across the three SDKs. */
-function ssrfRefusal(host: string): SsrfBlockedError {
-	return new SsrfBlockedError(`SSRF guard: refusing to dial ${host}`);
-}
-
 /** An SSRF-guarded undici connector, injectable into any undici Dispatcher.
  *
  * DX: `new Agent({ connect: ssrfGuard() })`. The guard runs at the CONNECTION
@@ -88,7 +86,7 @@ export function ssrfGuard(trust: TrustOptions = {}): buildConnector.connector {
 				// outright, so a rebinding/round-robin trick cannot land a later connect on
 				// the reserved member). Every refuse path raises the SAME generic error.
 				if (records.length === 0 || records.some(({ address }) => blockedAddress(address))) {
-					cb(ssrfRefusal(originalHostname), null);
+					cb(addressRefusal(originalHostname), null);
 					return;
 				}
 				// Every address passed; pin to the first (all public) checked IP literal
@@ -103,7 +101,7 @@ export function ssrfGuard(trust: TrustOptions = {}): buildConnector.connector {
 				);
 			})
 			.catch(() => {
-				cb(ssrfRefusal(originalHostname), null);
+				cb(addressRefusal(originalHostname), null);
 			});
 	};
 }
@@ -185,17 +183,7 @@ async function requestBounded(
 	allowScheme: (scheme: string) => boolean,
 	signal: AbortSignal,
 ): Promise<FetchResponse> {
-	let parsed: URL;
-	try {
-		parsed = new URL(url);
-	} catch (err) {
-		throw new SsrfBlockedError(`SSRF guard: unparseable url ${url}: ${String(err)}`);
-	}
-	// Gate the scheme BEFORE any dial. URL.protocol carries a trailing colon ("https:").
-	const scheme = parsed.protocol.replace(/:$/, "");
-	if (!allowScheme(scheme)) {
-		throw schemeRefusal(scheme);
-	}
+	gateScheme(url, allowScheme);
 	let resp: Awaited<ReturnType<typeof undiciRequest>>;
 	try {
 		resp = await undiciRequest(url, { dispatcher, signal });
@@ -242,18 +230,26 @@ export function undiciHeaderFields(record: Record<string, string | string[] | un
  *
  * Raising SsrfBlockedError rather than a typed client failure is deliberate: the client
  * tier already classifies an unrecognised dial failure the way Go classifies this one,
- * which reaches it through the RoundTripper for the same reason.
+ * which reaches it through the RoundTripper for the same reason. Its cause is the
+ * RefusalError that carries the token, scheme_refused or malformed_url.
  */
 export function requireScheme(url: string): void {
+	gateScheme(url, schemeGuardAllows);
+}
+
+/** The scheme gate every dial of this module passes, before the dial: a URL that does not
+ * parse is refused with malformed_url, and one whose scheme `allowScheme` refuses with the
+ * scheme refusal. Neither message carries the URL, whose query may be a credential. */
+function gateScheme(url: string, allowScheme: (scheme: string) => boolean): void {
 	let parsed: URL;
 	try {
 		parsed = new URL(url);
 	} catch (err) {
-		throw new SsrfBlockedError(`SSRF guard: unparseable url: ${String(err)}`);
+		throw malformedURLRefusal(String(err));
 	}
 	// URL.protocol carries a trailing colon ("https:").
 	const scheme = parsed.protocol.replace(/:$/, "");
-	if (!schemeGuardAllows(scheme)) {
+	if (!allowScheme(scheme)) {
 		throw schemeRefusal(scheme);
 	}
 }
@@ -275,9 +271,7 @@ async function followRedirects(hop: (url: string) => Promise<FetchResponse>, url
 		const step = redirectStep(new URL(target), resp.status, resp.headers?.get("location"), followed);
 		if (step.kind === "answer") return resp;
 		if (step.kind === "refuse") {
-			throw step.scheme === undefined
-				? new SsrfBlockedError(`SSRF guard: refusing ${step.reason} for ${url}`)
-				: schemeRefusal(step.scheme);
+			throw step.refusal ?? new SsrfBlockedError(`SSRF guard: refusing ${step.reason} for ${url}`);
 		}
 		target = step.next.href;
 	}

@@ -31,6 +31,7 @@ import {
 } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { closeLoopback, listenLoopback } from "./loopback-harness.ts";
+import { recordingFetch } from "./recorders.ts";
 import { httpsToLoopback, registerSeed, signedDirectoryHeaders } from "./resolvers-harness.ts";
 import { hexToBytes } from "./wba-fixtures.ts";
 
@@ -152,7 +153,16 @@ describe("readManifest", () => {
 		docs.set(MANIFEST_PATH, { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "application/json" });
 		const err = await readManifest(host).catch((e: unknown) => e);
 		expect(err).toBeInstanceOf(DirectoryUnavailable);
-		expect(String((err as Error).cause)).toMatch(/refusing to dial/);
+		expect(refusalReason(err)).toBe("address_refused");
+	});
+
+	// The read follows its redirects itself, through the same step as the Node transports,
+	// so a step down to plaintext http is the scheme refusal and carries its token.
+	it("refuses a redirect to plaintext http with the scheme refusal", async () => {
+		docs.set(MANIFEST_PATH, { body: "", status: 302, location: `http://${host}/elsewhere` });
+		const err = await readManifest(host, plain).catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(DirectoryUnavailable);
+		expect(refusalReason(err)).toBe("scheme_refused");
 	});
 
 	it("dials through the scheme guard", async () => {
@@ -166,6 +176,18 @@ describe("readManifest", () => {
 describe("readWBADirectory", () => {
 	beforeEach(async () => {
 		await registerSeed(hexToBytes(JWK_SEED));
+	});
+
+	// A full URL is read as given, so one that does not form a request is refused with
+	// malformed_url before anything is dialled.
+	it("refuses a URL that does not form a request with malformed_url", async () => {
+		const recorder = recordingFetch();
+		const err = await readWBADirectory(`https://::1${WBA_DIRECTORY_PATH}`, { fetch: recorder.fetch }).catch(
+			(e: unknown) => e,
+		);
+		expect(err).toBeInstanceOf(DirectoryUnavailable);
+		expect(refusalReason(err)).toBe("malformed_url");
+		expect(recorder.calls).toEqual([]);
 	});
 
 	it("reads by domain and by URL", async () => {

@@ -4,8 +4,10 @@
 //
 //   sdk/go/resolvers/testdata/ssrf-address-vectors.json  {vectors:[{name,addr,outcome}]}
 //     hostile/benign resolved addresses (zoned IPv6, v4-mapped, NAT64, 6to4,
-//     IPv4-compatible, CGNAT, TEST-NETs) and whether blockedAddress MUST refuse
-//     each (refused:reserved_address) or pass it (accepted).
+//     IPv4-compatible, CGNAT, TEST-NETs) and the guard's outcome for each. The
+//     accepted rows are public addresses, which a guarded fetch would dial, so they
+//     are replayed here at blockedAddress; the refused rows are replayed through the
+//     guarded fetch by their token (resolvers-guard-always-on.test.ts).
 //   sdk/go/resolvers/testdata/ssrf-scheme-vectors.json   {vectors:[{name,scheme,allowed}]}
 //     deny-by-default scheme allowlist — only http/https may be dialed.
 //
@@ -33,14 +35,15 @@ const schemeVectors = (schemeVectorsFile as SchemeVectorsFile).vectors;
 const redirectVectors = (redirectVectorsFile as RedirectVectorsFile).vectors;
 const hostsetVectors = (hostsetVectorsFile as HostsetVectorsFile).vectors;
 
-describe("blockedAddress matches the sdk/go ssrf-address-vectors oracle", () => {
-	it("address vector set is non-empty (guard against vacuous parity)", () => {
-		expect(addressVectors.length).toBeGreaterThan(0);
+describe("blockedAddress passes every address the sdk/go ssrf-address-vectors oracle accepts", () => {
+	const accepted = addressVectors.filter((v) => v.outcome === "accepted");
+	it("the corpus has an accepted row (guard against vacuous parity)", () => {
+		expect(accepted.length).toBeGreaterThan(0);
 	});
 
-	for (const v of addressVectors) {
-		it(`${v.name} (${v.addr}) is ${v.outcome}`, () => {
-			expect(blockedAddress(v.addr)).toBe(v.outcome !== "accepted");
+	for (const v of accepted) {
+		it(`${v.name} (${v.addr}) is accepted`, () => {
+			expect(blockedAddress(v.addr)).toBe(false);
 		});
 	}
 });

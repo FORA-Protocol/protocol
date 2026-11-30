@@ -2,11 +2,13 @@
 
 ``SKIP_SSRF`` and ``ALLOW_INSECURE`` once turned the two checks off for a whole process;
 they are set here to prove nothing reads them any more. Through the public
-``guarded_client`` and ``guarded_async_client``, every reserved address of the shared
-address corpus is refused by the address check and a plaintext URL by the scheme check,
-each asserted by its own reason, and a loopback origin standing in for the target records
-that no connection was made. Nothing here needs a network: a refusal for the wrong reason
-fails offline.
+``guarded_client`` and ``guarded_async_client``, every refused row of the shared address
+corpus is refused with the token the row records and a plaintext URL with
+``scheme_refused``, and a loopback origin standing in for the target records that no
+connection was made. This is the replay of the corpus's refused rows through the guarded
+clients; its accepted rows are public addresses, which a guarded client would dial, so
+they are replayed at the classifier (``test_resolvers_wba_ssrf.py``). Nothing here needs a
+network: a refusal for the wrong reason fails offline.
 """
 
 from __future__ import annotations
@@ -30,12 +32,13 @@ if TYPE_CHECKING:
 #: The environment variables that used to relax the guard.
 RETIRED_SWITCHES = ("SKIP_SSRF", "ALLOW_INSECURE")
 
-# Every reserved row of the shared corpus.
-_RESERVED = [
-    v["addr"]
+# Every refused row of the shared corpus.
+_ROWS = [
+    v
     for v in load_json(GO_RESOLVERS_TESTDATA / "ssrf-address-vectors.json")["vectors"]
     if v["outcome"] != "accepted"
 ]
+_RESERVED = [v["addr"] for v in _ROWS]
 
 
 @pytest.fixture
@@ -60,18 +63,9 @@ def _reserved_url(addr: str, port: int) -> str:
     return f"https://{host}:{port}/"
 
 
-def _assert_address_refusal(exc: BaseException, addr: str) -> None:
-    """``exc`` is the address check's refusal: it names the target as the URL wrote it,
-    and carries no token."""
-    assert isinstance(exc, SsrfError), f"{addr}: refused for another reason: {exc!r}"
-    named = f"refusing to dial {_url_host(addr)!r}"
-    assert named in str(exc), f"{addr}: not the address check: {exc}"
-    assert refusal_reason(exc) == "", f"{addr}: the address check carries no token, got {exc!r}"
-
-
-def _assert_scheme_refusal(exc: BaseException) -> None:
-    """``exc`` is the scheme check's refusal, by its token."""
-    assert refusal_reason(exc) == "scheme_refused", f"not the scheme check: {exc!r}"
+def _assert_refused(exc: BaseException, outcome: str) -> None:
+    """``exc`` is the refusal ``outcome`` (``refused:<token>``) names, by its token."""
+    assert f"refused:{refusal_reason(exc)}" == outcome, f"want {outcome}, got {exc!r}"
 
 
 def test_the_sync_client_relaxes_nothing(listener: Origin) -> None:
@@ -80,13 +74,13 @@ def test_the_sync_client_relaxes_nothing(listener: Origin) -> None:
     tells the two checks apart, and no case needs a network."""
     assert _RESERVED, "the address corpus has no reserved row"
     with guarded_client(timeout=2.0) as client:
-        for addr in _RESERVED:
+        for row in _ROWS:
             with pytest.raises(SsrfError) as caught:
-                client.get(_reserved_url(addr, listener.port))
-            _assert_address_refusal(caught.value, addr)
+                client.get(_reserved_url(row["addr"], listener.port))
+            _assert_refused(caught.value, row["outcome"])
         with pytest.raises(SsrfError) as caught:
             client.get(f"{listener.url}/")
-        _assert_scheme_refusal(caught.value)
+        _assert_refused(caught.value, "refused:scheme_refused")
     assert listener.connections() == 0, "a refused target is never dialed"
 
 
@@ -95,13 +89,13 @@ def test_the_async_client_relaxes_nothing(listener: Origin) -> None:
 
     async def run() -> None:
         async with guarded_async_client(timeout=2.0) as client:
-            for addr in _RESERVED:
+            for row in _ROWS:
                 with pytest.raises(SsrfError) as caught:
-                    await client.get(_reserved_url(addr, listener.port))
-                _assert_address_refusal(caught.value, addr)
+                    await client.get(_reserved_url(row["addr"], listener.port))
+                _assert_refused(caught.value, row["outcome"])
             with pytest.raises(SsrfError) as caught:
                 await client.get(f"{listener.url}/")
-            _assert_scheme_refusal(caught.value)
+            _assert_refused(caught.value, "refused:scheme_refused")
 
     asyncio.run(run())
     assert listener.connections() == 0, "a refused target is never dialed"
@@ -126,13 +120,15 @@ def test_every_reserved_row_as_a_resolver_answer_is_refused(
     async def run_async() -> None:
         async with guarded_async_client(timeout=2.0) as client:
             for name in names:
-                with pytest.raises(SsrfError, match=re.escape(f"refusing to dial '{name}'")):
+                with pytest.raises(SsrfError) as caught:
                     await client.get(f"https://{name}:{listener.port}/")
+                _assert_refused(caught.value, "refused:address_refused")
 
     with guarded_client(timeout=2.0) as client:
         for name in names:
-            with pytest.raises(SsrfError, match=re.escape(f"refusing to dial '{name}'")):
+            with pytest.raises(SsrfError) as caught:
                 client.get(f"https://{name}:{listener.port}/")
+            _assert_refused(caught.value, "refused:address_refused")
     asyncio.run(run_async())
     # Each name was asked once by the sync client, then once by the async one.
     assert asked == names + names

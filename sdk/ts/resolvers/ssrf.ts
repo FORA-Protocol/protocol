@@ -1,5 +1,8 @@
 // The SSRF address guard for the fetching resolvers' DEFAULT transport. Ports
-// sdk/go/helpers/wbakeyresolver.go (ssrfBlockedPrefixes / ssrfBlocked) 1:1.
+// sdk/go/helpers/wbakeyresolver.go (ssrfBlockedPrefixes / ssrfBlocked) 1:1. It also
+// holds the guard's refusals (guardRefusal and the scheme, address and malformed-URL
+// refusals built with it) and refuseSchemeOption, the refusal of a deprecated scheme
+// option that every face calls.
 //
 // A WBA/well-known resolver fetches a directory from a caller-supplied
 // Signature-Agent host BEFORE the ed25519 signature check, so an unguarded
@@ -45,16 +48,37 @@ export function schemeGuardAllows(scheme: string): boolean {
 	return scheme.toLowerCase() === "https";
 }
 
+/** A guard refusal: an SsrfBlockedError whose cause is the RefusalError carrying `reason`,
+ * so refusalReason reads the token from it. The one shape every guard refusal takes. */
+export function guardRefusal(reason: string, message: string): SsrfBlockedError {
+	const refusal = new SsrfBlockedError(message);
+	refusal.cause = new RefusalError(reason, message);
+	return refusal;
+}
+
 /** The one refusal of a scheme other than https (`scheme` without its colon): the
  * guarded fetch's scheme check throws it for a request and for every redirect hop, and
  * refuseSchemeOption carries it as the cause of a face's refusal, so each reports the
  * token scheme_refused through the RefusalError in its cause chain. Mirrors Go's
  * schemeRefusal. */
 export function schemeRefusal(scheme: string): SsrfBlockedError {
-	const message = `SSRF guard: refusing to dial disallowed scheme ${scheme}`;
-	const refusal = new SsrfBlockedError(message);
-	refusal.cause = new RefusalError("scheme_refused", message);
-	return refusal;
+	return guardRefusal("scheme_refused", `SSRF guard: refusing to dial disallowed scheme ${scheme}`);
+}
+
+/** The one refusal of a URL that does not parse, so does not form a request, token
+ * malformed_url. `detail` is the parser's complaint; neither carries the URL, whose query
+ * may be a credential. Mirrors Go's malformedURL. */
+export function malformedURLRefusal(detail: string): SsrfBlockedError {
+	return guardRefusal("malformed_url", `SSRF guard: unparseable url: ${detail}`);
+}
+
+/** The one refusal of the dial-time address check, token address_refused. It is the same
+ * error for every reason the check refuses (a host that does not resolve, an empty answer,
+ * a reserved address), and it names only the host the caller supplied, so neither the
+ * token nor the message can serve as a DNS oracle against internal networks. Mirrors Go's
+ * addressRefusal. */
+export function addressRefusal(host: string): SsrfBlockedError {
+	return guardRefusal("address_refused", `SSRF guard: refusing to dial ${host}`);
 }
 
 /** The class of the error a face refuses a deprecated option with. */
@@ -74,24 +98,6 @@ export function refuseSchemeOption(
 	if (scheme === undefined || scheme === "" || schemeGuardAllows(scheme)) return;
 	const cause = schemeRefusal(scheme);
 	throw new refusal(`${op}: ${cause.message}`, { cause });
-}
-
-/** Report whether the offer-directory fetch's deprecated `port` option names https's
- * default: unset, empty or "443". It is the only port the fetch accepts, and the one
- * it does not join onto the domain. */
-export function isDefaultPort(port: string | undefined): boolean {
-	return port === undefined || port === "" || port === "443";
-}
-
-/** Refuse the offer-directory fetch's deprecated `scheme` and `port` options: a scheme
- * that is not https, or a port that is not https's default. The domain an offer names
- * carries its own port when it needs one. The fetch answers undefined for either, so no
- * token reaches its caller. */
-export function refuseDirectoryOptions(scheme: string | undefined, port: string | undefined): void {
-	const op = "WBA directory";
-	refuseSchemeOption(scheme, op);
-	if (isDefaultPort(port)) return;
-	throw new DirectoryUnavailable(`${op}: refusing the port option ${port}; the domain carries its own port`);
 }
 
 /** The shared redirect-depth cap. Deny-by-default and IDENTICAL across the three

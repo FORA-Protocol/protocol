@@ -17,7 +17,7 @@
 
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused } from "./errors.ts";
 import { redirectStep } from "./redirect.ts";
-import { allowedScheme } from "./ssrf.ts";
+import { allowedScheme, malformedURLRefusal } from "./ssrf.ts";
 
 /** The most bytes one document read accepts. A body past it is refused, never truncated:
  * a truncated document that happens to decode is worse than a refusal. Go's
@@ -160,7 +160,7 @@ export async function fetchDocument(
 			const step = redirectStep(current, resp.status, resp.headers?.get("location"), followed);
 			if (step.kind === "refuse") {
 				discardBody(resp);
-				throw new DirectoryUnavailable(`${step.reason} for ${url}`);
+				throw new DirectoryUnavailable(`${step.reason} for ${url}`, { cause: step.refusal });
 			}
 			if (step.kind === "follow") {
 				discardBody(resp);
@@ -276,8 +276,8 @@ function documentURL(url: string): URL {
 	let parsed: URL;
 	try {
 		parsed = new URL(url);
-	} catch {
-		throw new DirectoryUnavailable(`not an absolute URL: ${url}`);
+	} catch (err) {
+		throw new DirectoryUnavailable(`not an absolute URL: ${url}`, { cause: malformedURLRefusal(String(err)) });
 	}
 	if (!allowedScheme(parsed.protocol.replace(/:$/, ""))) {
 		throw new DirectoryUnavailable(`a ${parsed.protocol} URL is not fetched: ${url}`);

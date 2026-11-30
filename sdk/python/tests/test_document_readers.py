@@ -179,6 +179,19 @@ def test_read_wba_directory_refuses_a_plaintext_url(origin: Origin) -> None:
     assert refusal_reason(caught.value) == "scheme_refused"
 
 
+@pytest.mark.parametrize(
+    "url",
+    ["https://::1/.well-known/x", "https://xn--abc-.example/.well-known/x"],
+    ids=["an unbracketed IPv6 literal", "an A-label the IDNA codec refuses"],
+)
+def test_read_wba_directory_refuses_a_url_that_does_not_form_a_request(url: str) -> None:
+    """A full URL is read as given, so one that does not form a request is refused with
+    ``malformed_url`` before anything is dialled."""
+    with pytest.raises(DirectoryUnavailableError) as caught:
+        read_wba_directory(url, http=loopback_client())
+    assert refusal_reason(caught.value) == "malformed_url"
+
+
 # --- WBA directory ----------------------------------------------------------------------
 
 

@@ -131,16 +131,20 @@ describe("createGuardedFetch re-checks the address of every hop", () => {
 	// guarded dispatcher as the first.
 	it("refuses a redirect into each reserved address of the corpus at the dial", async () => {
 		expect(reservedRows.length, "the corpus has no reserved row").toBeGreaterThan(0);
-		const byPath = new Map(reservedRows.map((row) => [`/to/${row.name}`, hostOf(row.addr)]));
-		const peer = await peerAnswering((path) => redirect(`https://${byPath.get(path) ?? "unknown.invalid"}/latest/`));
+		const byPath = new Map(reservedRows.map((row) => [`/to/${row.name}`, row]));
+		const peer = await peerAnswering((path) => {
+			const row = byPath.get(path);
+			return redirect(`https://${row === undefined ? "unknown.invalid" : hostOf(row.addr)}/latest/`);
+		});
 		const fetchFn = createGuardedFetch({ ca: peer.ca });
-		for (const [path, host] of byPath) {
+		for (const [path, row] of byPath) {
+			const host = hostOf(row.addr);
 			// A hop that went around the guard would wait on the network; the signal ends it.
 			const outcome = await settle(() => fetchFn(`${peer.url}${path}`, { signal: AbortSignal.timeout(5000) }));
 			expect(outcome.ok, `${path} was followed into ${host}`).toBe(false);
 			if (!outcome.ok) {
 				expect(outcome.error, path).toBeInstanceOf(SsrfBlockedError);
-				expect((outcome.error as Error).message, path).toMatch(/^SSRF guard: refusing to dial /);
+				expect(`refused:${refusalReason(outcome.error)}`, path).toBe(row.outcome);
 				expect((outcome.error as Error).message, path).toContain(
 					new URL(`https://${host}/`).hostname.replace(/^\[|\]$/g, ""),
 				);

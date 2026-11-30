@@ -46,16 +46,38 @@ func NewGuardedClientFromEnv() *http.Client {
 	return NewGuardedClient()
 }
 
-// The reason tokens of the refusals the deprecated options and the scheme check
-// report (sdk/parity/reasons.json); helpers.RefusalReason reads them from an error chain.
+// The reason tokens of the refusals the guard's two checks, the request build and the
+// deprecated options report (sdk/parity/reasons.json); helpers.RefusalReason reads them
+// from an error chain.
 const (
-	reasonSchemeRefused = "scheme_refused"
-	reasonPortRefused   = "port_refused"
+	reasonAddressRefused = "address_refused"
+	reasonSchemeRefused  = "scheme_refused"
+	reasonPortRefused    = "port_refused"
+	reasonMalformedURL   = "malformed_url"
 )
 
-// schemeRefusal is the one refusal of a scheme other than https. The scheme check
-// returns it for a request and for a redirect target, and refuseSchemeOption for a
-// deprecated scheme option, so every one of them reports the token scheme_refused.
+// malformedURL is the one refusal of a URL that does not form a request (its authority
+// is not one the URL parser accepts), token malformed_url. err is the parser's error;
+// nothing is dialed.
+func malformedURL(err error) error {
+	return &helpers.RefusalError{Reason: reasonMalformedURL, Err: err}
+}
+
+// addressRefusal is the one refusal of the dial-time address check, token
+// address_refused. It is the same error for every reason the check refuses (a host that
+// does not resolve, an empty answer, a reserved address), and it names only the host
+// the caller supplied, so neither the token nor the message can serve as a DNS oracle
+// against internal networks.
+func addressRefusal(host string) error {
+	return &helpers.RefusalError{
+		Reason: reasonAddressRefused,
+		Err:    fmt.Errorf("resolvers: refusing to dial %q (SSRF guard)", host),
+	}
+}
+
+// schemeRefusal is the refusal of a scheme other than https by the scheme check, for a
+// request and for a redirect target. It and refuseSchemeOption's refusal of a deprecated
+// scheme option report the same token, scheme_refused.
 func schemeRefusal(scheme string) error {
 	return &helpers.RefusalError{
 		Reason: reasonSchemeRefused,

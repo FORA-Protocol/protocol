@@ -57,11 +57,17 @@ Added:
   it from an error's `cause` chain (`./refusal`). The client errors' `ReasonOf()`,
   `reason_of()` and `reasonOf()` methods answer as before, the peer's token or the failure
   class, so a refusal the SDK made itself reads as its class there and as its token
-  through the new function. The guarded clients' scheme check, for a request and for every redirect
-  hop, and the deprecated scheme options report `scheme_refused`; in TypeScript the
-  refusal is a `SsrfBlockedError` whose cause is the `RefusalError`, and in Python the
-  deprecated `scheme=` arguments raise their error from it. Go's deprecated port argument
-  of `NewWBADirectoryFetcher` reports `port_refused`.
+  through the new function. The guarded clients' address check reports
+  `address_refused`, one token for a host that does not resolve, an empty answer and a
+  reserved address alike, as its message is one. Their scheme check, for a request and
+  for every redirect hop, and the deprecated scheme options report `scheme_refused`. A
+  document read whose URL does not form a request reports `malformed_url`. The deprecated
+  port argument of the offer-directory fetch reports `port_refused`; only Go's
+  `NewWBADirectoryFetcher` hands it to its caller, because the Python and TypeScript
+  fetches answer `None` and `undefined` for every failure. In TypeScript the guard's
+  refusals are `SsrfBlockedError`s, and every refusal is the `RefusalError` in the
+  thrown error's `cause` chain; in Python the address and scheme refusals are `SsrfError`s
+  that are also `RefusalError`s, and a face's own error is raised from the refusal.
 - Go: `resolvers.NewGuardedClient`, the guarded client.
 - TypeScript: `createGuardedFetch`, the guarded fetch factory (`./resolvers`), with the
   overload `createGuardedFetch(trust)`.

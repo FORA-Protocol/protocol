@@ -28,9 +28,11 @@
 
 import type { OfferKeyResolver } from "../core/verifier.ts";
 import type { Ed25519Verify } from "../src/pop.ts";
+import { RefusalError } from "../src/refusal.ts";
 import { fetchWBAFile, type WBAFile, wbaDirectoryURL } from "./documents.ts";
+import { DirectoryUnavailable } from "./errors.ts";
 import type { FetchLike } from "./fetch.ts";
-import { isDefaultPort, refuseDirectoryOptions } from "./ssrf.ts";
+import { refuseSchemeOption } from "./ssrf.ts";
 import { activeEd25519KeyWithExpiryScreened } from "./wba.ts";
 
 /** Default per-domain cache TTL (5 min), matching the Go/Python resolver. */
@@ -174,28 +176,17 @@ export function createCachedOfferKeyResolver(opts: CachedOfferKeyResolverOptions
 	return new CachedOfferKeyResolverImpl(opts);
 }
 
-/**
- * joinDirectoryHost joins an exchange domain and a configured port into the
- * authority the directory URL is built on.
- *
- * Port of the Go oracle `joinDirectoryHost`
- * (sdk/go/resolvers/cachedofferkeyresolver.go), held to it by the tri-language
- * wba-join-vectors.json corpus that resolvers-wba-join.parity.test.ts replays.
- *
- * An empty port and "443", https's default, leave the domain alone: the domain an
- * offer names carries its own port when it needs one, so joining the default onto
- * `exchange.example:8443` would build an authority no URL parser accepts. Any other
- * port is joined by Go's `net.JoinHostPort` rule: a host containing a colon is
- * wrapped in brackets, with no check for what the host already carries, giving
- * `[[::1]]:8443` for a bracketed literal and `[exchange.example:8443]:9000` for a
- * domain with a port. createWBAOfferDirectoryFetch refuses those ports before it
- * joins, because its port option is deprecated and accepts only the default, so the
- * joined form is recorded in the corpus but never dialled.
- */
-function joinDirectoryHost(domain: string, port: string): string {
-	if (isDefaultPort(port)) return domain;
-	if (domain.includes(":")) return `[${domain}]:${port}`;
-	return `${domain}:${port}`;
+/** Refuse the offer-directory fetch's deprecated `scheme` and `port` options: a scheme
+ * that is not https (refuseSchemeOption, token scheme_refused), or a port other than
+ * https's default, unset, empty or "443" (token port_refused). The domain an offer names
+ * carries its own port when it needs one. The fetch answers undefined for either, so no
+ * token reaches its caller. Mirrors Go's refuseDirectoryOptions. */
+function refuseDirectoryOptions(scheme: string | undefined, port: string | undefined): void {
+	const op = "WBA directory";
+	refuseSchemeOption(scheme, op);
+	if (port === undefined || port === "" || port === "443") return;
+	const message = `${op}: refusing the port option ${port}; the domain carries its own port`;
+	throw new DirectoryUnavailable(message, { cause: new RefusalError("port_refused", message) });
 }
 
 /** Wires a {@link createWBAOfferDirectoryFetch}. */
@@ -237,11 +228,10 @@ export interface WBAOfferDirectoryFetchOptions {
  */
 export function createWBAOfferDirectoryFetch(opts: WBAOfferDirectoryFetchOptions): OfferDirectoryFetch {
 	const fetchFn = opts.fetch;
-	const port = opts.port ?? "";
 	return async (domain: string) => {
 		try {
 			refuseDirectoryOptions(opts.scheme, opts.port);
-			return await fetchWBAFile(fetchFn, wbaDirectoryURL("", joinDirectoryHost(domain, port)), {
+			return await fetchWBAFile(fetchFn, wbaDirectoryURL("", domain), {
 				now: opts.now?.(),
 				verifyEd25519: opts.verifyEd25519,
 			});

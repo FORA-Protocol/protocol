@@ -4,12 +4,12 @@
     {
       "row": "ssrf-address#link_local_v6_zoned",
       "outcome": "refused:malformed_url",
-      "why": "The WHATWG URL parser accepts no IPv6 zone, so the guarded fetch (createGuardedFetch) refuses a URL that carries one as unparseable before its address check runs, and never sees the zone. The address predicate (blockedAddress) still meets the row. sdk/ts/tests/resolvers-guard-always-on.test.ts asserts this outcome."
+      "why": "The WHATWG URL parser accepts no IPv6 zone, so the guarded fetch (createGuardedFetch) refuses a URL that carries one as malformed, with the token malformed_url, before its address check runs, and never sees the zone. sdk/ts/tests/resolvers-guard-always-on.test.ts asserts this outcome by the token."
     },
     {
       "row": "ssrf-address#ula_imds_zoned",
       "outcome": "refused:malformed_url",
-      "why": "The WHATWG URL parser accepts no IPv6 zone, so the guarded fetch (createGuardedFetch) refuses a URL that carries one as unparseable before its address check runs, and never sees the zone. The address predicate (blockedAddress) still meets the row. sdk/ts/tests/resolvers-guard-always-on.test.ts asserts this outcome."
+      "why": "The WHATWG URL parser accepts no IPv6 zone, so the guarded fetch (createGuardedFetch) refuses a URL that carries one as malformed, with the token malformed_url, before its address check runs, and never sees the zone. sdk/ts/tests/resolvers-guard-always-on.test.ts asserts this outcome by the token."
     }
   ]
 }
