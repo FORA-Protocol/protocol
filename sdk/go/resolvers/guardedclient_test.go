@@ -67,8 +67,9 @@ func TestGuardedClientRefusesEveryAnswerAlike(t *testing.T) {
 	origin := recorder.StartOrigin(t)
 	client := resolvers.NewGuardedClient()
 	const placeholder = "HOST"
-	var messages []string
-	for _, host := range []string{"localhost", "no-answer.invalid"} {
+	hosts := []string{"localhost", "no-answer.invalid"}
+	messages := make([]string, 0, len(hosts))
+	for _, host := range hosts {
 		err := resolvers.GuardedGet(t, client, "https://"+host+":"+origin.Port()+"/")
 		if got := helpers.RefusalReason(err); got != "address_refused" {
 			t.Errorf("GET %s: refused as %q (%v), want address_refused", host, got, err)
