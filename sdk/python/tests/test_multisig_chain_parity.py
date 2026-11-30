@@ -33,6 +33,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from harness.client import AGENT
 from harness.corpus import GO_TESTDATA, cases, load_json, row_named
 from harness.replay import RecordingResolver, vector_headers
 
@@ -214,7 +215,7 @@ def test_append_to_unsigned_request_equals_sign_request_n1() -> None:
         assert appended.signature_agent == signed.signature_agent
 
 
-def _first_hop(v: dict[str, object]) -> dict[str, object]:
+def _first_hop(v: dict[str, object]) -> dict[str, Any]:
     h1 = v["hops"][0]  # type: ignore[index]
     return {
         "method": str(v["method"]),
@@ -232,13 +233,13 @@ def test_append_takes_the_first_label_no_signature_or_member_uses() -> None:
     # The label is the first sigN not used by Signature-Input, Signature, or a
     # Signature-Agent member: a member "sig2" already present pushes the new one to sig3.
     common = _first_hop(row_named(_VECTORS, "positive_covering_two"))
-    first = sign_request(signature_agent="https://agent.example", **common)  # type: ignore[arg-type]
+    first = sign_request(signature_agent=AGENT.directory, **common)
     appended = append_signature(
         signature_agent="https://broker.example",
         prev_signature_input=first.signature_input,
         prev_signature=first.signature,
         prev_signature_agent=first.signature_agent + ', sig2="https://other.example"',
-        **common,  # type: ignore[arg-type]
+        **common,
     )
     assert appended.signature_input.split(", ")[-1].startswith("sig3=(")
     assert appended.signature_agent.endswith('sig3="https://broker.example"')
@@ -246,7 +247,7 @@ def test_append_takes_the_first_label_no_signature_or_member_uses() -> None:
 
 def test_append_refuses_a_label_already_in_use() -> None:
     common = _first_hop(row_named(_VECTORS, "positive_covering_two"))
-    first = sign_request(signature_agent="https://agent.example", **common)  # type: ignore[arg-type]
+    first = sign_request(signature_agent=AGENT.directory, **common)
     with pytest.raises(SignatureLabelError):
         append_signature(
             signature_agent="https://broker.example",
@@ -254,7 +255,7 @@ def test_append_refuses_a_label_already_in_use() -> None:
             prev_signature=first.signature,
             prev_signature_agent=first.signature_agent,
             label="sig1",
-            **common,  # type: ignore[arg-type]
+            **common,
         )
 
 
@@ -269,7 +270,7 @@ def test_append_refuses_a_signature_agent_that_is_not_a_dictionary(legacy: str) 
             prev_signature_input='sig1=("@method");keyid="k";alg="ed25519"',
             prev_signature="sig1=:AA==:",
             prev_signature_agent=legacy,
-            **common,  # type: ignore[arg-type]
+            **common,
         )
 
 

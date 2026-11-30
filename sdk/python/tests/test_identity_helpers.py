@@ -28,14 +28,24 @@ from typing import TYPE_CHECKING
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from harness.client import EXCHANGE_HOST, EXCHANGE_URL, FACE_IDS, FACES, Face, call_fails
+from harness.client import (
+    AGENT,
+    EXCHANGE_HOST,
+    EXCHANGE_URL,
+    FACE_IDS,
+    FACES,
+    REQUESTER,
+    Face,
+    agent_config,
+    call_fails,
+)
 from harness.loopback import loopback_client
 from harness.origin import Origin, make_key
 from harness.signed_peer import SignedPeer
 
 import fora_sdk
 from fora_sdk.b64 import b64url_nopad
-from fora_sdk.client import CallErrorKind, ClientConfig
+from fora_sdk.client import CallErrorKind
 from fora_sdk.resolvers import (
     DirectoryUnavailableError,
     ResolverError,
@@ -95,14 +105,11 @@ def _minted() -> tuple[Ed25519PrivateKey, str]:
 
 
 def _discover_as(face: Face, signer: SigningTransport, peer: SignedPeer) -> None:
-    config = ClientConfig(base_url=EXCHANGE_URL, signer=signer)
-    # A query names its requester; on a direct request that is the host of the
-    # directory the request is signed as.
+    # On a direct request the requester is the host of the directory the request is
+    # signed as.
     domain = urllib.parse.urlsplit(signer.signature_agent).netloc
-    requester = {"id": "agent", "domain": domain, "type": "REQUESTER_TYPE_AGENT"}
-    face.run(
-        face.client(config, peer).discover({"exchange": EXCHANGE_HOST, "requester": requester})
-    )
+    config = agent_config(signer=signer, requester={**REQUESTER, "domain": domain})
+    face.run(face.client(config, peer).discover({"exchange": EXCHANGE_HOST}))
 
 
 # ---------------------------------------------------------------------------
@@ -199,15 +206,14 @@ def test_a_listed_key_that_did_not_sign_the_directory_does_not_resolve(origin: O
 
 def test_signing_transport_for_signs_as_the_identity() -> None:
     key, keyid = fora_sdk.generate_key()
-    directory = "https://agent.example"
 
-    transport = fora_sdk.signing_transport_for(key, directory)
+    transport = fora_sdk.signing_transport_for(key, AGENT.directory)
 
     assert isinstance(transport, SigningTransport)
     signed = transport.sign_outbound(
         method="POST", url=f"{EXCHANGE_URL}/x", body=b"{}", authorization=""
     )
-    assert signed.headers["signature-agent"] == f'sig1="{directory}"'
+    assert signed.headers["signature-agent"] == f'sig1="{AGENT.directory}"'
     assert f'keyid="{keyid}"' in signed.headers["signature-input"]
 
 

@@ -25,6 +25,7 @@ from harness.origin import (
     make_key,
     wba_file_json,
 )
+from harness.replay import vector_headers
 
 from fora_sdk.httpsig import append_signature, sign_request
 from fora_sdk.resolvers import (
@@ -145,13 +146,7 @@ def test_each_signature_resolves_in_its_own_directory(origin: Origin, other: Ori
         prev_signature_agent=first.signature_agent,
         **common,  # type: ignore[arg-type]
     )  # fmt: skip
-    headers = {
-        "content-digest": second.content_digest,
-        "signature-input": second.signature_input,
-        "signature": second.signature,
-        "authorization": "",
-        "signature-agent": second.signature_agent,
-    }
+    headers = vector_headers(second)
 
     def verify(signature_agent: str) -> object:
         return verify_multisig_request_server(

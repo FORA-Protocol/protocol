@@ -263,13 +263,6 @@
       "path": "sdk/python/tests/test_multisig_chain_parity.py",
       "rule": "type-ignore",
       "message": "inline suppression",
-      "source": "**common,  # type: ignore[arg-type]",
-      "count": 3
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
       "source": "created=int(v[\"created\"]),  # type: ignore[call-overload]",
       "count": 1
     },
@@ -279,13 +272,6 @@
       "message": "inline suppression",
       "source": "expires=int(v[\"expires\"]),  # type: ignore[call-overload]",
       "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "first = sign_request(signature_agent=\"https://agent.example\", **common)  # type: ignore[arg-type]",
-      "count": 2
     },
     {
       "path": "sdk/python/tests/test_multisig_chain_parity.py",
@@ -557,13 +543,6 @@
       "path": "sdk/python/tests/test_verifyrequest_server_parity.py",
       "rule": "type-ignore",
       "message": "inline suppression",
-      "source": "assert verdict.reason == \"signature\"  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_verifyrequest_server_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
       "source": "assert verdict.reason == str(vector[\"expected_reason\"])  # type: ignore[attr-defined]",
       "count": 1
     },
@@ -572,14 +551,7 @@
       "rule": "type-ignore",
       "message": "inline suppression",
       "source": "assert verdict.valid is False  # type: ignore[attr-defined]",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_verifyrequest_server_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.valid is True  # type: ignore[attr-defined]",
-      "count": 3
+      "count": 1
     },
     {
       "path": "sdk/python/tests/test_verifyrequest_server_parity.py",

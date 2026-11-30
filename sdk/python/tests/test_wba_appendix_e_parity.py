@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 from harness.acceptance import ed25519_verifies
 from harness.corpus import GO_TESTDATA, load_json
+from harness.replay import vector_headers
 
 from fora_sdk._sigbase import alg_accepted, build_signature_base, parse_all_signatures
 from fora_sdk.b64 import b64url_decode_strict
@@ -38,13 +39,6 @@ _DIRECTORIES: list[dict[str, Any]] = load_json(GO_TESTDATA / "directory-response
 _NO_KEY = bytes(32)
 
 
-def _headers(v: dict[str, Any]) -> dict[str, str]:
-    headers = {"signature-input": v["signature_input"], "signature": v["signature"]}
-    if "signature_agent" in v:
-        headers["signature-agent"] = v["signature_agent"]
-    return headers
-
-
 def _pubkey(v: dict[str, Any]) -> bytes:
     return b64url_decode_strict(v["pubkey_b64url"]) if "pubkey_b64url" in v else _NO_KEY
 
@@ -58,7 +52,7 @@ def test_the_corpora_carry_every_appendix_e_vector_and_the_f3_file() -> None:
 
 @pytest.mark.parametrize("v", _REQUESTS, ids=[v["name"] for v in _REQUESTS])
 def test_request_vector_base_and_signature(v: dict[str, Any]) -> None:
-    headers = _headers(v)
+    headers = vector_headers(v)
     all_params, sig_map = parse_all_signatures(headers)
     p = all_params[0]
     base = build_signature_base(v["method"], v["url"], headers, p)

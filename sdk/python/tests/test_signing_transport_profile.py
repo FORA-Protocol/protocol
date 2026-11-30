@@ -9,9 +9,12 @@ wrong member finds no key.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 from harness.client import AGENT, EXCHANGE_URL, agent_signer
 from harness.origin import make_key
+from harness.replay import RecordingResolver
 
 from fora_sdk.httpsig import sign_request
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
@@ -19,45 +22,43 @@ from fora_sdk.signing_transport import OutboundRequest, SigningTransport
 from fora_sdk.wba import SignatureAgentNotOriginError, SignatureLifetimeError
 from fora_sdk.window import monotonic_window
 
+if TYPE_CHECKING:
+    from harness.origin import TestKey
+
 _URL = f"{EXCHANGE_URL}/fora.v1.ExchangeService/ExecuteTransaction"
 _BODY = b'{"idempotency_key":"idem-1"}'
 _CREATED = 1_700_000_000
 _EXPIRES = _CREATED + 300
-_BROKER_SEED = bytes(range(2, 34))
+#: The second signer, a Broker: its key, and the directory that publishes it.
+_BROKER = make_key(bytes(range(2, 34)), register=False)
 _BROKER_DIR = "https://broker.example"
 
 
-class _Directories:
-    """A KeyResolver that answers only for the directory each key is published in."""
-
-    def __init__(self, *published: tuple[str, bytes]) -> None:
-        self._keys: dict[tuple[str, str], bytes] = {}
-        for directory, seed in published:
-            key = make_key(seed, register=False)
-            self._keys[(directory, key.tp)] = key.raw_pub
-
-    def resolve(self, keyid: str | None, directory: str) -> bytes | None:
-        return self._keys.get((directory, str(keyid)))
-
-
-def _verify(headers: dict[str, str], *published: tuple[str, bytes]) -> MultisigVerdict:
+def _verify(headers: dict[str, str], *published: tuple[str, TestKey]) -> MultisigVerdict:
+    """The peer's verdict, its keys each found only in the directory that publishes it."""
     return verify_multisig_request_server(
         method="POST",
         url=_URL,
         body=_BODY,
         headers=headers,
-        resolver=_Directories(*published),
+        resolver=RecordingResolver({(d, key.tp): key.raw_pub for d, key in published}),
         now=_CREATED + 10,
     )
 
 
 def _transport(
-    seed: bytes, directory: str, *, append_only: bool = False, cover_previous: bool = False
+    key: TestKey = AGENT.key,
+    directory: str = AGENT.directory,
+    *,
+    append_only: bool = False,
+    cover_previous: bool = False,
 ) -> SigningTransport:
-    return SigningTransport(
-        signer_seed=seed,
-        keyid=make_key(seed, register=False).tp,
-        signature_agent=directory,
+    """A transport that signs with ``key`` under its thumbprint from ``directory``, in the
+    fixed window."""
+    return agent_signer(
+        directory,
+        signer_seed=key.seed,
+        keyid=key.tp,
         window=lambda: (_CREATED, _EXPIRES),
         append_only=append_only,
         cover_previous=cover_previous,
@@ -88,7 +89,7 @@ def test_a_signer_source_names_the_signer_per_request() -> None:
     # both verifying in the source's directory.
     assert first["signature"] != second["signature"]
     for headers in (first, second):
-        verdict = _verify(headers, (AGENT.directory, AGENT.seed))
+        verdict = _verify(headers, (AGENT.directory, AGENT.key))
         assert verdict.valid is True, verdict.reason
         assert verdict.directories == (AGENT.directory,)
     assert [(r.method, r.url, r.body) for r in asked] == [("POST", _URL, _BODY)] * 2
@@ -111,7 +112,7 @@ def test_a_signer_source_naming_no_origin_signs_nothing() -> None:
 
 def test_a_transport_needs_a_key_or_a_source() -> None:
     with pytest.raises(ValueError, match="signer_seed or a signer_source"):
-        SigningTransport(keyid="k", signature_agent=AGENT.directory)
+        agent_signer(signer_seed=None)
 
 
 # --- append mode and coverage of an earlier signature ----------------------------------
@@ -119,7 +120,7 @@ def test_a_transport_needs_a_key_or_a_source() -> None:
 
 def test_append_only_signs_a_fresh_request_as_sig1() -> None:
     nonce = "AAECAwQF"
-    transport = _transport(AGENT.seed, AGENT.directory, append_only=True)
+    transport = _transport(append_only=True)
     transport._nonce = lambda: nonce
     headers = _send(transport)
     keyid = AGENT.key.tp
@@ -134,22 +135,22 @@ def test_append_only_signs_a_fresh_request_as_sig1() -> None:
 
 @pytest.mark.parametrize("append_only", [False, True])
 def test_a_signed_request_gets_a_second_signature_beside_the_first(append_only: bool) -> None:
-    agent = _send(_transport(AGENT.seed, AGENT.directory))
-    relayed = _send(_transport(_BROKER_SEED, _BROKER_DIR, append_only=append_only), agent)
+    agent = _send(_transport())
+    relayed = _send(_transport(_BROKER, _BROKER_DIR, append_only=append_only), agent)
 
     assert relayed["signature-input"].startswith(agent["signature-input"] + ", sig2=(")
     assert relayed["signature"].startswith(agent["signature"] + ", sig2=:")
     assert relayed["signature-agent"] == f'sig1="{AGENT.directory}", sig2="{_BROKER_DIR}"'
     # Independent: the second signature covers only its own request and member.
     assert '"signature";key="sig1"' not in relayed["signature-input"]
-    verdict = _verify(relayed, (AGENT.directory, AGENT.seed), (_BROKER_DIR, _BROKER_SEED))
+    verdict = _verify(relayed, (AGENT.directory, AGENT.key), (_BROKER_DIR, _BROKER))
     assert verdict.valid is True, verdict.reason
     assert verdict.directories == (AGENT.directory, _BROKER_DIR)
 
 
 def test_cover_previous_covers_the_earlier_signature_completely() -> None:
-    agent = _send(_transport(AGENT.seed, AGENT.directory))
-    forwarded = _send(_transport(_BROKER_SEED, _BROKER_DIR, cover_previous=True), agent)
+    agent = _send(_transport())
+    forwarded = _send(_transport(_BROKER, _BROKER_DIR, cover_previous=True), agent)
 
     sig2 = forwarded["signature-input"].split(", sig2=")[1]
     for component in (
@@ -158,15 +159,15 @@ def test_cover_previous_covers_the_earlier_signature_completely() -> None:
         '"signature-input";key="sig1"',
     ):
         assert component in sig2
-    verdict = _verify(forwarded, (AGENT.directory, AGENT.seed), (_BROKER_DIR, _BROKER_SEED))
+    verdict = _verify(forwarded, (AGENT.directory, AGENT.key), (_BROKER_DIR, _BROKER))
     assert verdict.valid is True, verdict.reason
 
     # Covered, so the earlier signature can no longer be swapped out from under it.
     tampered = dict(forwarded)
     tampered["signature"] = forwarded["signature"].replace(
-        agent["signature"], _send(_transport(AGENT.seed, AGENT.directory))["signature"]
+        agent["signature"], _send(_transport())["signature"]
     )
-    verdict = _verify(tampered, (AGENT.directory, AGENT.seed), (_BROKER_DIR, _BROKER_SEED))
+    verdict = _verify(tampered, (AGENT.directory, AGENT.key), (_BROKER_DIR, _BROKER))
     assert verdict.valid is False
 
 

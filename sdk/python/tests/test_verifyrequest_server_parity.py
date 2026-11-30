@@ -33,9 +33,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.client import BROKER_URL
+from harness.client import AGENT, BROKER_URL
 from harness.corpus import GO_TESTDATA, load_json, row_named
-from harness.origin import make_key
 from harness.replay import (
     MemoryReplayStore,
     RecordingResolver,
@@ -48,7 +47,7 @@ from fora_sdk.b64 import b64url_decode
 
 # RED: ``verify_request_server`` does not exist yet on httpsig (TDD red). It is
 # the framework-agnostic single-sig server-verify entry.
-from fora_sdk.httpsig import sign_request, verify_request_server
+from fora_sdk.httpsig import VerifiedRequest, sign_request, verify_request_server
 
 # The positive round-trip consumes the existing sign-request oracle vectors (the
 # same the request SIGNER produces); the negatives consume the Go-emitted
@@ -136,43 +135,11 @@ def test_oracle_signed_request_verifies_through_server_face(vector: dict[str, ob
 
 def test_live_signed_request_roundtrips_through_server_face() -> None:
     # A request signed live by the request SIGNER verifies through the server face.
-    seed = bytes.fromhex("55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374")
-    pub = make_key(seed, register=False).raw_pub
-    created, expires = 1_700_000_000, 1_700_000_300
-    body = b'{"uri":"https://cdn.example/live"}'
-
-    signed = sign_request(
-        method="POST",
-        url=_LIVE_URL,
-        body=body,
-        authorization="Bearer live-token",
-        signer_seed=seed,
-        keyid="mcp.v1",
-        created=created,
-        expires=expires,
-        signature_agent="https://agent.example",
-    )
-
-    resolver = RecordingResolver({(None, "mcp.v1"): pub})
-    verdict = verify_request_server(
-        method="POST",
-        url=_LIVE_URL,
-        body=body,
-        headers={
-            "content-digest": signed.content_digest,
-            "signature-input": signed.signature_input,
-            "signature": signed.signature,
-            "authorization": "Bearer live-token",
-            "signature-agent": signed.signature_agent,
-        },
-        resolver=resolver,
-        replay_store=MemoryReplayStore(),
-        now=created + 100,
-    )
+    verdict, resolver = _live_signed_call()
 
     assert verdict.valid is True
-    assert verdict.signature_agent == "https://agent.example"
-    assert resolver.calls == [("https://agent.example", "mcp.v1")]
+    assert verdict.signature_agent == AGENT.directory
+    assert resolver.calls == [(AGENT.directory, AGENT.keyid)]
 
 
 @pytest.mark.parametrize("vector", _NEG_VECTORS, ids=[v["name"] for v in _NEG_VECTORS])
@@ -257,66 +224,61 @@ def test_replay_uses_the_injected_store_only() -> None:
     assert len(store.seen) == 1
 
 
-def _live_signed_call(*, max_signature_age: int, window: int = 300) -> object:
-    # Sign a request live over a `window`-second declared lifetime and verify it
+def _live_signed_call(
+    *, max_signature_age: int = 0, window: int = 300
+) -> tuple[VerifiedRequest, RecordingResolver]:
+    # Sign a request live as AGENT over a `window`-second declared lifetime and verify it
     # through the single-sig server face under the given max_signature_age clamp.
-    # Returns the verdict. Backs the lifetime-clamp parity tests.
-    seed = bytes.fromhex("55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374")
-    pub = make_key(seed, register=False).raw_pub
+    # Returns the verdict and the resolver the face read the key through.
     created = 1_700_000_000
-    expires = created + window
-    body = b'{"uri":"https://cdn.example/clamp"}'
+    body = b'{"uri":"https://cdn.example/live"}'
     signed = sign_request(
         method="POST",
         url=_LIVE_URL,
         body=body,
-        authorization="Bearer clamp-token",
-        signer_seed=seed,
-        keyid="mcp.v1",
+        authorization="Bearer live-token",
+        signer_seed=AGENT.seed,
+        keyid=AGENT.keyid,
         created=created,
-        expires=expires,
-        signature_agent="https://agent.example",
+        expires=created + window,
+        signature_agent=AGENT.directory,
     )
-    return verify_request_server(
+    resolver = RecordingResolver({(None, AGENT.keyid): AGENT.key.raw_pub})
+    verdict = verify_request_server(
         method="POST",
         url=_LIVE_URL,
         body=body,
-        headers={
-            "content-digest": signed.content_digest,
-            "signature-input": signed.signature_input,
-            "signature": signed.signature,
-            "authorization": "Bearer clamp-token",
-            "signature-agent": signed.signature_agent,
-        },
-        resolver=RecordingResolver({(None, "mcp.v1"): pub}),
+        headers=vector_headers(signed),
+        resolver=resolver,
         replay_store=MemoryReplayStore(),
         now=created + 100,
         max_signature_age=max_signature_age,
     )
+    return verdict, resolver
 
 
 def test_single_sig_within_max_age_bound_verifies() -> None:
     # Lifetime clamp — WITHIN the bound: a 300s window under a 400s clamp verifies.
-    verdict = _live_signed_call(max_signature_age=400)
-    assert verdict.valid is True  # type: ignore[attr-defined]
+    verdict, _ = _live_signed_call(max_signature_age=400)
+    assert verdict.valid is True
 
 
 def test_single_sig_equal_to_max_age_bound_verifies() -> None:
     # Lifetime clamp — EQUAL to the bound (inclusive): 300s window under a 300s clamp
     # verifies (mirrors Go's `> maxAge` reject — equality passes).
-    verdict = _live_signed_call(max_signature_age=300)
-    assert verdict.valid is True  # type: ignore[attr-defined]
+    verdict, _ = _live_signed_call(max_signature_age=300)
+    assert verdict.valid is True
 
 
 def test_single_sig_exceeding_max_age_bound_is_rejected() -> None:
     # Lifetime clamp — EXCEEDING the bound: 300s window under a 200s clamp rejects with
     # reason "signature" (mirrors Go ErrSignatureLifetimeTooLong).
-    verdict = _live_signed_call(max_signature_age=200)
-    assert verdict.valid is False  # type: ignore[attr-defined]
-    assert verdict.reason == "signature"  # type: ignore[attr-defined]
+    verdict, _ = _live_signed_call(max_signature_age=200)
+    assert verdict.valid is False
+    assert verdict.reason == "signature"
 
 
 def test_single_sig_unbounded_max_age_default_verifies() -> None:
     # Lifetime clamp — UNBOUNDED default (0 / omitted): the 300s window is admitted.
-    verdict = _live_signed_call(max_signature_age=0)
-    assert verdict.valid is True  # type: ignore[attr-defined]
+    verdict, _ = _live_signed_call(max_signature_age=0)
+    assert verdict.valid is True

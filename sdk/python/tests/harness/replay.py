@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.errordetail import REASON_FIELDS, reason
+from fora_sdk.httpsig import SignedRequest
 from fora_sdk.signedurl import ResolveKey, SignedUrlResult, verify_ed25519_signed_url
 
 if TYPE_CHECKING:
@@ -72,28 +74,37 @@ def verify_signedurl_row(row: Mapping[str, Any], now: int) -> SignedUrlResult:
     return verify_ed25519_signed_url(str(row["signed_url"]), now=now, resolve_key=resolver)
 
 
-def vector_headers(vector: Mapping[str, Any], signature_agent: str | None = None) -> dict[str, str]:
-    """The header bag a signed-request vector describes.
+#: Each base header of a signed message, and the vector column it is read from.
+_BASE_HEADERS = {
+    "content-digest": "content_digest",
+    "signature-input": "signature_input",
+    "signature": "signature",
+    "authorization": "authorization",
+    "signature-agent": "signature_agent",
+}
 
-    The base five come from the vector's columns, with ``signature_agent`` in place of
-    its ``signature_agent`` column when given. An ``entitlement`` column adds an
+
+def vector_headers(
+    vector: Mapping[str, Any] | SignedRequest, signature_agent: str | None = None
+) -> dict[str, str]:
+    """The header bag a signed-message vector, or a ``SignedRequest``, describes.
+
+    A base header is present when the vector has its column, with ``signature_agent`` in
+    place of the ``signature_agent`` column when given. An ``entitlement`` column adds an
     X-Entitlement-Token header. ``omit_headers`` then drops names, so the face sees a
     covered name with no field line rather than an empty one, and ``extra_headers`` adds
     field lines spelled in another case, after the base ones, so the join order matches
     the order the oracle added them.
     """
-    headers = {
-        "content-digest": str(vector["content_digest"]),
-        "signature-input": str(vector["signature_input"]),
-        "signature": str(vector["signature"]),
-        "authorization": str(vector["authorization"]),
-        "signature-agent": signature_agent or str(vector["signature_agent"]),
-    }
-    if vector.get("entitlement"):
-        headers["X-Entitlement-Token"] = str(vector["entitlement"])
-    for name in vector.get("omit_headers") or []:
+    columns = asdict(vector) if isinstance(vector, SignedRequest) else vector
+    headers = {name: str(columns[col]) for name, col in _BASE_HEADERS.items() if col in columns}
+    if signature_agent:
+        headers["signature-agent"] = signature_agent
+    if columns.get("entitlement"):
+        headers["X-Entitlement-Token"] = str(columns["entitlement"])
+    for name in columns.get("omit_headers") or []:
         headers.pop(str(name).lower(), None)
-    for name, value in (vector.get("extra_headers") or {}).items():
+    for name, value in (columns.get("extra_headers") or {}).items():
         headers[str(name)] = str(value)
     return headers
 

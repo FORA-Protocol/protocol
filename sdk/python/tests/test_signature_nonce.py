@@ -14,10 +14,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 from harness.client import AGENT, EXCHANGE_URL, agent_signer
-from harness.replay import MemoryReplayStore
+from harness.replay import MemoryReplayStore, vector_headers
 
 from fora_sdk.httpsig import VerifiedRequest, sign_request, verify_request_server
-from fora_sdk.keyresolver import StaticKeyResolver
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -48,7 +47,7 @@ def _sign(transport: SigningTransport | None = None) -> dict[str, str]:
 class _Server:
     def __init__(self) -> None:
         self.store = MemoryReplayStore()
-        self.resolver = StaticKeyResolver({AGENT.keyid: AGENT.key.raw_pub})
+        self.resolver = AGENT.resolver()
 
     def verify(self, headers: dict[str, str]) -> VerifiedRequest:
         return verify_request_server(
@@ -128,14 +127,7 @@ def test_a_signature_without_nonce_is_accepted() -> None:
         signature_agent=AGENT.directory,
     )
     assert "nonce" not in signed.signature_input
-    headers = {
-        "content-digest": signed.content_digest,
-        "signature-input": signed.signature_input,
-        "signature": signed.signature,
-        "authorization": "",
-        "signature-agent": signed.signature_agent,
-    }
-    assert _Server().verify(headers).valid is True
+    assert _Server().verify(vector_headers(signed)).valid is True
 
 
 def test_rng_failure_raises_and_signs_nothing() -> None:

@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 from harness.corpus import GO_TESTDATA, cases, load_json, row_named
 from harness.origin import make_key
+from harness.replay import vector_headers
 
 import fora_sdk
 from fora_sdk._sigbase import parse_all_signatures
@@ -53,14 +54,6 @@ _ERRORS: dict[str, type[Exception]] = {
 }
 
 
-def _headers(v: dict[str, Any]) -> dict[str, str]:
-    headers = {"content-digest": v["content_digest"]}
-    if v.get("signature_input"):
-        headers["signature-input"] = v["signature_input"]
-        headers["signature"] = v["signature"]
-    return headers
-
-
 def test_the_corpus_covers_every_case() -> None:
     names = {v["name"] for v in _VECTORS}
     assert (
@@ -85,13 +78,13 @@ def test_the_corpus_covers_every_case() -> None:
 @pytest.mark.parametrize(("pointer", "v"), cases("directory-response", _VECTORS))
 def test_verify_directory_response_matches_the_oracle(pointer: str, v: dict[str, Any]) -> None:
     if "expected_base" in v:
-        first = parse_all_signatures(_headers(v))[0][0]
+        first = parse_all_signatures(vector_headers(v))[0][0]
         assert _base_for(v["authority"], v["content_digest"], first) == v["expected_base"]
     keys = [b64url_decode_strict(k) for k in v["keys"]]
 
     def verify() -> set[str]:
         return verify_directory_response(
-            v["authority"], _headers(v), v["body"].encode(), keys, v["now"]
+            v["authority"], vector_headers(v), v["body"].encode(), keys, v["now"]
         )
 
     if v["expected_error"]:
@@ -122,10 +115,10 @@ def test_a_response_signed_for_one_authority_does_not_verify_under_another() -> 
     v = row_named(_VECTORS, "doc_directory_example")
     keys = [b64url_decode_strict(k) for k in v["keys"]]
     assert verify_directory_response(
-        v["authority"], _headers(v), v["body"].encode(), keys, v["now"]
+        v["authority"], vector_headers(v), v["body"].encode(), keys, v["now"]
     )
     assert not verify_directory_response(
-        "other.example", _headers(v), v["body"].encode(), keys, v["now"]
+        "other.example", vector_headers(v), v["body"].encode(), keys, v["now"]
     )
 
 

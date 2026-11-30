@@ -16,6 +16,7 @@ import fora_sdk.client as async_client
 import fora_sdk.sync as sync_client
 from fora_sdk.client import CallError, ClientConfig
 from fora_sdk.core import Mode, StaticOfferKeyResolver, VerifiedOffer, Verifier, sign_offer_jcs
+from fora_sdk.keyresolver import StaticKeyResolver
 from fora_sdk.resolvers import RegistrationRequirements
 from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.wire import WellKnownManifestVersion
@@ -49,6 +50,11 @@ class Agent:
     def key(self) -> TestKey:
         """The key ``seed`` derives: its raw public key and thumbprint."""
         return make_key(self.seed, register=False)
+
+    def resolver(self) -> StaticKeyResolver:
+        """A key resolver that finds this agent's public key under ``keyid``, in any
+        directory."""
+        return StaticKeyResolver({self.keyid: self.key.raw_pub})
 
 
 #: The agent the tests sign as.

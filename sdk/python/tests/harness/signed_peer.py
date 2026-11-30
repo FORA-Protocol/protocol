@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from fora_sdk.keyresolver import StaticKeyResolver
 from fora_sdk.server_verify import verify_request_server
 
 from .client import AGENT, Answerer
@@ -85,7 +84,7 @@ class SignedPeer(Answerer):
     ) -> SignedPeer:
         """A peer that resolves ``AGENT``'s keyid to its public key in any directory."""
         return cls(
-            keys=lambda _directory: StaticKeyResolver({AGENT.keyid: AGENT.key.raw_pub}),
+            keys=lambda _directory: AGENT.resolver(),
             answer=answer,
         )
 

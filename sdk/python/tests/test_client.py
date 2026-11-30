@@ -700,9 +700,7 @@ def _rate_limit_of(rate_limit: dict[str, Any]) -> dict[str, Any]:
         op="discover", url="u", body=b"", headers={}, timeout=1.0, max_bytes=1 << 20, sent={}
     )
     body = json.dumps({**verb_answer(), "rate_limit": rate_limit})
-    result = _verbs.finish_discover(
-        _verbs.ClientConfig(base_url="https://e.test"), plan, Answer(200, body)
-    )
+    result = _verbs.finish_discover(agent_config(), plan, Answer(200, body))
     assert result.rate_limit is not None
     return dict(result.rate_limit)
 
