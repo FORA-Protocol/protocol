@@ -305,7 +305,7 @@ func verifyOne(t *testing.T, offers offerFixture) core.VerifiedOffer {
 	t.Helper()
 	sorted := core.NewVerifier(
 		core.Strict,
-		helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{"exchange.test": offers.exchangePub}),
+		helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{vectorio.ExchangeHost: offers.exchangePub}),
 		time.Now,
 	).Sort(context.Background(), []*forav1.Offer{offers.good})
 	if len(sorted.Verified) != 1 {

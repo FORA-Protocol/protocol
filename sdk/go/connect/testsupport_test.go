@@ -183,7 +183,7 @@ func onEachRPCFace(t *testing.T, r refusal, check func(t *testing.T, err error))
 		}},
 		{"the catalog", func(baseURL string) error {
 			_, err := foraconnect.NewCatalogClient(baseURL).
-				PushResources(ctx, &forav1.PushResourcesRequest{Exchange: "exchange.test"})
+				PushResources(ctx, &forav1.PushResourcesRequest{Exchange: vectorio.ExchangeHost})
 			return err
 		}},
 		{"the operator plane", func(baseURL string) error {
@@ -199,10 +199,10 @@ func onEachRPCFace(t *testing.T, r refusal, check func(t *testing.T, err error))
 	}
 }
 
-// discoverError is the error a discover of exchange.test ends in, on a client of
+// discoverError is the error a discover of the test Exchange ends in, on a client of
 // baseURL built with opts.
 func discoverError(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
-	_, err := foraconnect.NewClient(baseURL, opts...).Discover(ctx, &forav1.ResourceQuery{Exchange: "exchange.test"})
+	_, err := foraconnect.NewClient(baseURL, opts...).Discover(ctx, &forav1.ResourceQuery{Exchange: vectorio.ExchangeHost})
 	return err
 }
 

@@ -313,8 +313,8 @@ func TestExecuteBatch_OneExchangeOnly(t *testing.T) {
 	)
 
 	same := []core.VerifiedOffer{
-		signedOfferAt(t, "offer-1", "exchange.test", "USD"),
-		signedOfferAt(t, "offer-2", "exchange.test", "USD"),
+		signedOfferAt(t, "offer-1", vectorio.ExchangeHost, "USD"),
+		signedOfferAt(t, "offer-2", vectorio.ExchangeHost, "USD"),
 	}
 	if _, err := client.ExecuteBatch(context.Background(), same); err != nil {
 		t.Fatalf("ExecuteBatch: %v", err)
@@ -323,7 +323,7 @@ func TestExecuteBatch_OneExchangeOnly(t *testing.T) {
 		t.Fatalf("items = %d, want 2", n)
 	}
 	if _, err := helpers.VerifyRequestAcceptanceProjection(
-		origin.req, origin.req.GetAgentRequestAcceptance(), "exchange.test", sig.pub); err != nil {
+		origin.req, origin.req.GetAgentRequestAcceptance(), vectorio.ExchangeHost, sig.pub); err != nil {
 		t.Errorf("request acceptance does not verify: %v", err)
 	}
 

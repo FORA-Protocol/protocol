@@ -139,7 +139,7 @@ func sampleOffer(id string) *forav1.Offer {
 		// A wire-valid offer always names its exchange, and the execute path
 		// signs a request acceptance only for offers that do — leaving this
 		// empty would route every test around the production branch.
-		Exchange:  "exchange.test",
+		Exchange:  vectorio.ExchangeHost,
 		ExpiresAt: timestampProto(time.Now().Add(1 * time.Hour)),
 		Pricing:   &forav1.Pricing{Rate: "0.05", Currency: "USD"},
 	}

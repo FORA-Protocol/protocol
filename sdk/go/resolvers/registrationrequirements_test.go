@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -25,7 +26,7 @@ func requirementsManifest(role string, digest *string, schema json.RawMessage, h
 		doc := map[string]any{
 			"ver":      helpers.WellKnownManifestVersion,
 			"role":     role,
-			"endpoint": "https://exchange.test",
+			"endpoint": vectorio.ExchangeURL,
 		}
 		if digest != nil {
 			doc["terms_digest"] = *digest
@@ -238,8 +239,8 @@ func TestRequirements_theToleratedDisappointmentsAreNotVerdicts(t *testing.T) {
 // role that way is the same manifest.
 func TestRequirements_acceptsTheRoleAsANumber(t *testing.T) {
 	if _, err := requirementsServed(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"ver":%q,"role":2,"endpoint":"https://exchange.test"}`,
-			helpers.WellKnownManifestVersion)
+		_, _ = fmt.Fprintf(w, `{"ver":%q,"role":2,"endpoint":%q}`,
+			helpers.WellKnownManifestVersion, vectorio.ExchangeURL)
 	})); err != nil {
 		t.Fatalf("numeric role refused: %v", err)
 	}
@@ -260,7 +261,7 @@ func TestRequirements_refusesADocumentVersionItCannotClassify(t *testing.T) {
 		name string
 		body string
 	}{
-		{"absent", `{"role":"ROLE_EXCHANGE","endpoint":"https://exchange.test"}`},
+		{"absent", `{"role":"ROLE_EXCHANGE","endpoint":"` + vectorio.ExchangeURL + `"}`},
 		{"unrecognised major", `{"ver":"2.0","role":"ROLE_EXCHANGE"}`},
 		{"not MAJOR.MINOR", `{"ver":"v1","role":"ROLE_EXCHANGE"}`},
 		{"not a string", `{"ver":1,"role":"ROLE_EXCHANGE"}`},

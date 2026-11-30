@@ -19,6 +19,7 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -45,7 +46,7 @@ func (g *groupExchange) DiscoverResources(
 	_ context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
 	return connectrpc.NewResponse(&forav1.ResourceResponse{
-		Exchange:    "exchange.test",
+		Exchange:    vectorio.ExchangeHost,
 		Offers:      g.flat,
 		OfferGroups: g.groups,
 	}), nil
@@ -149,7 +150,7 @@ func TestDiscover_KeepsPerURIGroupsAndReasons(t *testing.T) {
 	if len(res.Groups[2].RestrictionFilters) != 1 {
 		t.Errorf("group 2 must carry the filtered axis, got %v", res.Groups[2].RestrictionFilters)
 	}
-	if res.Exchange != "exchange.test" {
+	if res.Exchange != vectorio.ExchangeHost {
 		t.Errorf("Exchange = %q, want the responding Exchange", res.Exchange)
 	}
 }
@@ -278,7 +279,7 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 	if ra.GetSignatureAlgorithm() != helpers.AcceptanceSignatureAlgorithm {
 		t.Errorf("request-acceptance algorithm = %q", ra.GetSignatureAlgorithm())
 	}
-	if _, err = helpers.VerifyRequestAcceptanceProjection(got, ra, "exchange.test", sig.pub); err != nil {
+	if _, err = helpers.VerifyRequestAcceptanceProjection(got, ra, vectorio.ExchangeHost, sig.pub); err != nil {
 		t.Errorf("the request acceptance an Exchange would check does not verify: %v", err)
 	}
 }
@@ -719,8 +720,10 @@ func TestDispute_RoutesLikeAReportAndStampsTheEnvelope(t *testing.T) {
 }
 
 // The same vetting guards both verbs, so a dispute cannot be aimed at an
-// unroutable address either.
-func TestDispute_SharesTheRoutingRefusals(t *testing.T) {
+// unroutable address either. A dispute that names no recipient cannot be routed at
+// all: the field is required on the wire, so this refusal happens before anything
+// is signed or sent, the same shape ReportUsage has.
+func TestDispute_RefusesWhatItCannotRoute(t *testing.T) {
 	sig := newSigningFixture(t)
 	client := foraconnect.NewClient(
 		"http://home.invalid",
@@ -730,27 +733,15 @@ func TestDispute_SharesTheRoutingRefusals(t *testing.T) {
 			foraconnect.WithSignatureAgent("https://agent.test"),
 		)...)
 
-	_, err := client.Dispute(context.Background(),
-		&forav1.DisputeRequest{TransactionId: "txn-1", Exchange: "https://exchange.test"})
-	wantCallError(t, err, foraconnect.CallNotSent)
-}
-
-// A dispute that names no recipient cannot be routed at all. The field is
-// required on the wire, so this refusal happens before anything is signed or
-// sent — the same shape ReportUsage already had, now reachable for disputes too.
-func TestDispute_RefusesAnUnaddressedRequest(t *testing.T) {
-	sig := newSigningFixture(t)
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-
-	_, err := client.Dispute(context.Background(),
-		&forav1.DisputeRequest{TransactionId: "txn-1", ReportId: "report-1"})
-	wantCallError(t, err, foraconnect.CallNotSent)
+	for name, req := range map[string]*forav1.DisputeRequest{
+		"an unroutable address": {TransactionId: "txn-1", Exchange: "https://exchange.test"},
+		"no recipient":          {TransactionId: "txn-1", ReportId: "report-1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := client.Dispute(context.Background(), req)
+			wantCallError(t, err, foraconnect.CallNotSent)
+		})
+	}
 }
 
 // ---------------------------------------------------------------------------

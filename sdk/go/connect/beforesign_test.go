@@ -52,7 +52,7 @@ func (c *strictCatalog) PushResources(
 
 func validPush() *forav1.PushResourcesRequest {
 	return &forav1.PushResourcesRequest{
-		Exchange: "exchange.test", TenantId: "tenant-1",
+		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
 		Entries: []*forav1.ResourceEntry{catalogEntry()},
 	}
 }

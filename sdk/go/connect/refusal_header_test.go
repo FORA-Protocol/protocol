@@ -313,16 +313,16 @@ func TestTheDeliveryFetchCarriesTheEdgesRefusalFields(t *testing.T) {
 	})
 
 	t.Run("a 403 names where the terms are", func(t *testing.T) {
-		const rules = "https://publisher.test/.well-known/fora.json"
+		const rules, exchange = "https://publisher.test/.well-known/fora.json", "exchange.test"
 		edge := refusalAnswer(t, http.StatusForbidden, "application/json", `{"error":"forbidden"}`,
-			fieldLine{helpers.ContentRulesHeader, rules}, fieldLine{helpers.ExchangeHeader, "exchange.test"})
+			fieldLine{helpers.ContentRulesHeader, rules}, fieldLine{helpers.ExchangeHeader, exchange})
 		cerr := fetch(t, edge)
 		hint := helpers.ParseDiscoveryHint(cerr.Status, cerr.Header)
 		if hint.ContentRulesState != helpers.HintValid || hint.ContentRules != rules {
 			t.Errorf("content rules = %q (%v), want %q valid", hint.ContentRules, hint.ContentRulesState, rules)
 		}
-		if hint.ExchangeState != helpers.HintValid || hint.Exchange != "exchange.test" {
-			t.Errorf("exchange = %q (%v), want exchange.test valid", hint.Exchange, hint.ExchangeState)
+		if hint.ExchangeState != helpers.HintValid || hint.Exchange != exchange {
+			t.Errorf("exchange = %q (%v), want %q valid", hint.Exchange, hint.ExchangeState, exchange)
 		}
 	})
 

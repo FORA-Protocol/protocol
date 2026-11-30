@@ -96,8 +96,8 @@ func TestExecute_ReturnsEveryDeliveryURLAsIssued(t *testing.T) {
 		foraconnect.WithRequester(testRequester()),
 	)
 	offers := []core.VerifiedOffer{
-		signedOfferAt(t, "offer-1", "exchange.test", "USD"),
-		signedOfferAt(t, "offer-2", "exchange.test", "USD"),
+		signedOfferAt(t, "offer-1", vectorio.ExchangeHost, "USD"),
+		signedOfferAt(t, "offer-2", vectorio.ExchangeHost, "USD"),
 	}
 
 	resp, err := client.ExecuteBatch(context.Background(), offers)
@@ -145,7 +145,7 @@ func TestFetch_DialsTheURLAsGivenWithTheAgentProof(t *testing.T) {
 		_, _ = w.Write([]byte("licensed bytes"))
 	}))
 	t.Cleanup(edge.Close)
-	client := foraconnect.NewClient("http://exchange.test", append(
+	client := foraconnect.NewClient(vectorio.ExchangeURL, append(
 		allowLoopback(t),
 		foraconnect.WithSigner(
 			sig.signer,

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -56,7 +57,7 @@ var offSpecMembers = []struct {
 	{"digest is a bool", `"terms_digest":false`},
 	{"digest is an object", `"terms_digest":{"sha256":"x"}`},
 	{"digest is null", `"terms_digest":null`},
-	{"registration is a string", `"account_registration":"https://exchange.test/signup"`},
+	{"registration is a string", `"account_registration":"` + vectorio.ExchangeURL + `/signup"`},
 	{"registration is an array", `"account_registration":[1,2]`},
 	{"registration is null", `"account_registration":null`},
 }
@@ -119,8 +120,8 @@ func TestWellKnownDoc_anOffSpecOptionalMemberReadsAsAbsent(t *testing.T) {
 	for _, tc := range offSpecMembers {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := requirementsServed(t, literalManifest(fmt.Sprintf(
-				`{"ver":%q,"role":"ROLE_EXCHANGE","endpoint":"https://exchange.test",%s}`,
-				helpers.WellKnownManifestVersion, tc.member), nil))
+				`{"ver":%q,"role":"ROLE_EXCHANGE","endpoint":%q,%s}`,
+				helpers.WellKnownManifestVersion, vectorio.ExchangeURL, tc.member), nil))
 			if err != nil {
 				t.Fatalf("resolve requirements: %v", err)
 			}
@@ -144,9 +145,9 @@ func TestWellKnownDoc_anOffSpecOptionalMemberReadsAsAbsent(t *testing.T) {
 func TestWellKnownDoc_toleranceDoesNotSwallowAConformantMember(t *testing.T) {
 	digest := "sha256:" + repeat64("cd")
 	got, err := requirementsServed(t, literalManifest(fmt.Sprintf(
-		`{"ver":%q,"role":"ROLE_EXCHANGE","endpoint":"https://exchange.test","terms_digest":%q,`+
+		`{"ver":%q,"role":"ROLE_EXCHANGE","endpoint":%q,"terms_digest":%q,`+
 			`"account_registration":{"data_schema":%s}}`,
-		helpers.WellKnownManifestVersion, digest, acceptedSchema), nil))
+		helpers.WellKnownManifestVersion, vectorio.ExchangeURL, digest, acceptedSchema), nil))
 	if err != nil {
 		t.Fatalf("resolve requirements: %v", err)
 	}

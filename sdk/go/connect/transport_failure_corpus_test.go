@@ -83,7 +83,7 @@ func transportFailureCallError(t *testing.T, i int) *CallError {
 		_, _ = w.Write([]byte(c.body))
 	}))
 	defer srv.Close()
-	_, err := NewClient(srv.URL).Discover(context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
+	_, err := NewClient(srv.URL).Discover(context.Background(), &forav1.ResourceQuery{Exchange: vectorio.ExchangeHost})
 	var callErr *CallError
 	if !errors.As(err, &callErr) {
 		t.Fatalf("%s: not a typed failure: %v", c.name, err)

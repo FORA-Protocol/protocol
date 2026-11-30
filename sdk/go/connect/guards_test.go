@@ -163,12 +163,12 @@ func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
 			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 			// Anchored to the domain, so only the userinfo arm can refuse it.
 			foraconnect.WithEndpointResolver(fixedEndpoint{
-				endpoint: "http://agent:s3cret@exchange.test",
+				endpoint: "http://agent:s3cret@" + vectorio.ExchangeHost,
 			}),
 		)...)
 
 	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange:      "exchange.test",
+		Exchange:      vectorio.ExchangeHost,
 		TransactionId: "txn-1",
 	})
 	if err == nil {
