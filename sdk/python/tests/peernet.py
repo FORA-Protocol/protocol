@@ -3,18 +3,22 @@
 A peer test reaches a real server through the SDK's normal guarded path: the SSRF guard
 on, real TLS, no injected transport. No address on a developer's machine passes the
 guard, so these tests run only inside the peer-suite container, whose own address is
-public address space and is what ``peer.fora.test`` resolves to there. That run mounts
-a test CA and a leaf for ``peer.fora.test``, signed by it, at ``/peer-tls``.
+public address space. That run mounts a test CA and a leaf signed by it at
+``/peer-tls``, and the one DNS name the leaf carries resolves, through a hosts entry, to
+the container's own address. The harness reads the name from the leaf, so the name it
+serves and the name the certificate proves cannot disagree.
 
 ``serve()`` listens on that address, on a free port, with the leaf, and yields a
-:class:`Peer` whose ``url`` is ``https://peer.fora.test:<port>``. Before it serves it
-puts the address through the SDK's own classifier, ``blocked_address``, which the guarded
-transports dial through. ``trust()`` is the test CA as the SDK's trust parameter takes
-it, an ``ssl.SSLContext`` for ``verify=``. Outside the peer network both fail, and say to
+:class:`Peer` whose ``url`` is ``https://<name>:<port>``. Before it serves it checks that
+the name resolves to exactly one address and puts that address through the SDK's own
+classifier, ``blocked_address``, which the guarded transports dial through.
+``Peer.trust()`` is the test CA as the SDK's trust parameter takes it, an
+``ssl.SSLContext`` for ``verify=``. Outside the peer network ``serve()`` fails, and says to
 run ``scripts/peer-suites.sh python``.
 
-A peer test module sets ``pytestmark = pytest.mark.peer``; ``sdk/python/pyproject.toml``
-deselects the marker by default, and ``peer-suites.sh`` selects it with ``-m peer``.
+``trust_tests()`` writes the two private-CA cases of a list of legs. A peer test module
+sets ``pytestmark = pytest.mark.peer``; ``sdk/python/pyproject.toml`` deselects the marker
+by default, and ``peer-suites.sh`` selects it with ``-m peer``.
 """
 
 from __future__ import annotations
@@ -25,29 +29,38 @@ import socket
 import ssl
 import threading
 from dataclasses import dataclass
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from cryptography import x509
+from resolvers_harness import caused_by
+from resolvers_listener import CountingServer
 
 from fora_sdk.resolvers import blocked_address
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-#: The name the peer is served under; the suite container's hosts entry maps it to itself.
-PEER_NAME = "peer.fora.test"
+    from collections.abc import Callable, Iterator
 
 _TLS = Path("/peer-tls")
 
 #: The run's test CA certificate, PEM.
 CA_FILE = str(_TLS / "ca.pem")
 
+_LEAF_FILE = _TLS / "leaf.pem"
+_KEY_FILE = _TLS / "leaf.key"
+
 _OUTSIDE = (
     f"{_TLS} is missing: the peer tests need the peer network and its test CA. "
     "Run them with scripts/peer-suites.sh python"
 )
+
+#: OpenSSL's verify code for a certificate whose issuer is in no trusted store: the peer
+#: serves its leaf alone, so a client that does not trust the run's CA stops there.
+UNTRUSTED_ISSUER = 20
+
+Verify = ssl.SSLContext | None
 
 
 @dataclass(frozen=True)
@@ -65,94 +78,75 @@ class _Answer:
     body: bytes
 
 
-class _Server(ThreadingHTTPServer):
-    """A ``ThreadingHTTPServer`` that runs the TLS handshake itself, so it can count the
-    connections it accepted apart from the handshakes that completed.
+class _State:
+    """What the peer received and what it answers, shared with its handler threads."""
 
-    A client that refuses the leaf aborts the handshake: the connection is counted as
-    accepted, and no handshake or request is. That is how a test tells a dial the guard
-    let through and TLS refused from a dial that never happened."""
-
-    daemon_threads = True
-
-    def __init__(self, address: tuple[str, int], context: ssl.SSLContext) -> None:
-        super().__init__(address, _Handler)
-        self.context = context
+    def __init__(self) -> None:
         self.lock = threading.Lock()
-        self.accepted = 0
-        self.handshakes = 0
         self.received: list[Received] = []
         self.answers: dict[str, _Answer] = {}
 
-    def get_request(self) -> tuple[Any, Any]:
-        raw, address = self.socket.accept()
-        with self.lock:
-            self.accepted += 1
-        wrapped = self.context.wrap_socket(raw, server_side=True, do_handshake_on_connect=False)
-        return wrapped, address
 
-    def finish_request(self, request: Any, client_address: Any) -> None:
-        try:
-            request.do_handshake()
-        except (ssl.SSLError, OSError):
-            return
-        with self.lock:
-            self.handshakes += 1
-        super().finish_request(request, client_address)
-
-
-class _Handler(BaseHTTPRequestHandler):
-    server: _Server
-
-    def _answer(self) -> None:
-        length = int(self.headers.get("Content-Length") or 0)
-        if length:
-            self.rfile.read(length)
-        path = self.path.split("?", 1)[0]
-        with self.server.lock:
-            self.server.received.append(Received(self.command, path))
-            answer = self.server.answers.get(path)
-        if answer is None:
-            self.send_response(404)
-            self.send_header("Content-Length", "0")
+def _handler(state: _State) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        def _answer(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length:
+                self.rfile.read(length)
+            path = self.path.split("?", 1)[0]
+            with state.lock:
+                state.received.append(Received(self.command, path))
+                answer = state.answers.get(path)
+            if answer is None:
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(answer.status)
+            self.send_header("Content-Type", answer.content_type)
+            self.send_header("Content-Length", str(len(answer.body)))
             self.end_headers()
+            self.wfile.write(answer.body)
+
+        def do_GET(self) -> None:
+            self._answer()
+
+        def do_POST(self) -> None:
+            self._answer()
+
+        def log_message(self, *_args: Any) -> None:
             return
-        self.send_response(answer.status)
-        self.send_header("Content-Type", answer.content_type)
-        self.send_header("Content-Length", str(len(answer.body)))
-        self.end_headers()
-        self.wfile.write(answer.body)
 
-    def do_GET(self) -> None:
-        self._answer()
-
-    def do_POST(self) -> None:
-        self._answer()
-
-    def log_message(self, *_args: Any) -> None:
-        return
+    return Handler
 
 
 class Peer:
-    """A TLS server for ``PEER_NAME`` on the peer network, recording what it received."""
+    """A TLS server for the leaf's name on the peer network, recording what it received."""
 
-    def __init__(self, server: _Server) -> None:
+    def __init__(self, name: str, server: CountingServer, state: _State) -> None:
         self._server = server
-        self.url = f"https://{PEER_NAME}:{server.server_address[1]}"
-        #: The authority the peer answers at, ``peer.fora.test:<port>``.
-        self.authority = self.url.removeprefix("https://")
+        self._state = state
+        #: The name the peer is served under: the one DNS name of the run's leaf.
+        self.name = name
+        #: The host and port the peer answers at, ``<name>:<port>``.
+        self.host = f"{name}:{server.server_address[1]}"
+        self.url = f"https://{self.host}"
+
+    def trust(self) -> ssl.SSLContext:
+        """The run's test CA, in the form the SDK's trust parameter (``verify=``) takes."""
+        return ssl.create_default_context(cafile=CA_FILE)
 
     def answer(
         self, path: str, body: bytes, *, status: int = 200, content_type: str = "application/json"
     ) -> None:
         """Answer ``path`` with ``body``; every other path is answered 404."""
-        with self._server.lock:
-            self._server.answers[path] = _Answer(status, content_type, body)
+        with self._state.lock:
+            self._state.answers[path] = _Answer(status, content_type, body)
 
     def accepted(self) -> int:
         """How many TCP connections the peer accepted, whether or not TLS completed."""
         with self._server.lock:
-            return self._server.accepted
+            return self._server.connections
 
     def handshakes(self) -> int:
         """How many TLS handshakes completed."""
@@ -161,34 +155,40 @@ class Peer:
 
     def received(self) -> list[Received]:
         """Every request the peer read, in order."""
-        with self._server.lock:
-            return list(self._server.received)
+        with self._state.lock:
+            return list(self._state.received)
 
 
-def _require_network() -> None:
-    if not Path(CA_FILE).is_file():
-        pytest.fail(_OUTSIDE)
+def _leaf_name() -> str:
+    """The one DNS name of the run's leaf. A leaf that also names an IP address is
+    refused: a leg that checked the certificate against the address it dialled instead of
+    the name it was given would then pass."""
+    leaf = x509.load_pem_x509_certificate(_LEAF_FILE.read_bytes())
+    san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    names = san.get_values_for_type(x509.DNSName)
+    addresses = san.get_values_for_type(x509.IPAddress)
+    if len(names) != 1 or addresses:
+        pytest.fail(f"{_LEAF_FILE} names DNS {names} and IP {addresses}, want one DNS name, no IP")
+    return names[0]
 
 
-def trust() -> ssl.SSLContext:
-    """The run's test CA, in the form the SDK's trust parameter (``verify=``) takes."""
-    _require_network()
-    return ssl.create_default_context(cafile=CA_FILE)
-
-
-def _peer_address() -> str:
-    """The address ``PEER_NAME`` resolves to, once the SDK's classifier has passed it."""
+def _peer_address(name: str) -> str:
+    """The one address ``name`` resolves to, once the SDK's classifier has passed it."""
     try:
-        infos = socket.getaddrinfo(PEER_NAME, None, socket.AF_INET, socket.SOCK_STREAM)
+        infos = socket.getaddrinfo(name, None, type=socket.SOCK_STREAM)
     except OSError as exc:
-        pytest.fail(f"{PEER_NAME} does not resolve ({exc}). {_OUTSIDE}")
-    address = str(infos[0][4][0])
+        pytest.fail(f"{name} does not resolve ({exc}). {_OUTSIDE}")
+    addresses = sorted({str(info[4][0]) for info in infos})
+    if len(addresses) != 1 or not isinstance(
+        ipaddress.ip_address(addresses[0]), ipaddress.IPv4Address
+    ):
+        pytest.fail(f"{name} resolves to {addresses}, want the container's one IPv4 address")
+    address = addresses[0]
     if blocked_address(address):
-        block = ipaddress.ip_network(f"{address}/24", strict=False)
         pytest.fail(
-            f"{PEER_NAME} resolves to {address}, and the SDK's guard refuses it "
-            f"(fora_sdk.resolvers.blocked_address): the peer network {block} is not public "
-            "address space the guard passes; see STACK_BLOCK in scripts/peer-net.sh"
+            f"{name} resolves to {address}, and the SDK's guard refuses it "
+            "(fora_sdk.resolvers.blocked_address): the peer network is not public address "
+            "space the guard passes; see STACK_BLOCK in scripts/peer-net.sh"
         )
     return address
 
@@ -196,15 +196,93 @@ def _peer_address() -> str:
 @contextlib.contextmanager
 def serve() -> Iterator[Peer]:
     """Serve a :class:`Peer` for the length of the ``with`` block, then close it."""
-    _require_network()
+    if not Path(CA_FILE).is_file():
+        pytest.fail(_OUTSIDE)
+    name = _leaf_name()
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(str(_TLS / "leaf.pem"), str(_TLS / "leaf.key"))
-    server = _Server((_peer_address(), 0), context)
+    context.load_cert_chain(str(_LEAF_FILE), str(_KEY_FILE))
+    state = _State()
+    server = CountingServer((_peer_address(name), 0), _handler(state), context=context)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield Peer(server)
+        yield Peer(name, server, state)
     finally:
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+@dataclass(frozen=True)
+class Leg:
+    """One leg the SDK builds: how to drive it at a peer, the request it sends, and
+    whether it reports a failure at all (an offer-directory fetch contains every failure
+    as ``None``)."""
+
+    name: str
+    drive: Callable[[Peer, Verify], object]
+    method: str
+    path: str
+    reports: bool = True
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What driving a leg came to: the value it returned, or what it raised."""
+
+    value: object = None
+    raised: BaseException | None = None
+
+
+def drive(leg: Leg, peer: Peer, verify: Verify) -> Outcome:
+    """Drive ``leg`` at ``peer`` with ``verify`` as its trust parameter."""
+    try:
+        return Outcome(value=leg.drive(peer, verify))
+    except Exception as exc:  # the verdict is read from the peer and the chain
+        return Outcome(raised=exc)
+
+
+def certificate_refused(exc: BaseException | None) -> bool:
+    """Whether ``exc``'s chain holds the TLS verification failure of a client that does
+    not trust the run's test CA (``UNTRUSTED_ISSUER``)."""
+    refused = caused_by(exc, ssl.SSLCertVerificationError)
+    return isinstance(refused, ssl.SSLCertVerificationError) and (
+        refused.verify_code == UNTRUSTED_ISSUER
+    )
+
+
+def trust_tests(legs: list[Leg]) -> tuple[Callable[..., None], Callable[..., None]]:
+    """The two private-CA cases of each leg, as two parametrized test functions for a
+    peer test module to bind to its own ``test_`` names.
+
+    Without the trust parameter the leg's TLS check refuses the test CA: the peer
+    accepted the connection, so the dial reached it, and then no handshake completed and
+    no request arrived; a leg that reports failures reports the untrusted issuer, and an
+    offer-directory fetch returns ``None``. With the parameter set to the test CA, the
+    leg's request reaches the peer at its path."""
+    ids = [leg.name for leg in legs]
+
+    @pytest.mark.parametrize("leg", legs, ids=ids)
+    def refuses(leg: Leg, monkeypatch: pytest.MonkeyPatch) -> None:
+        # httpx takes its roots from SSL_CERT_FILE when a transport leaves trust_env on.
+        # The SDK reads no environment variable, so naming the test CA there changes nothing.
+        monkeypatch.setenv("SSL_CERT_FILE", CA_FILE)
+        with serve() as peer:
+            outcome = drive(leg, peer, None)
+
+            assert peer.accepted() >= 1, f"the dial never reached the peer: {outcome!r}"
+            assert peer.handshakes() == 0
+            assert peer.received() == []
+            if leg.reports:
+                assert certificate_refused(outcome.raised), repr(outcome.raised)
+            else:
+                assert outcome == Outcome(), repr(outcome)
+
+    @pytest.mark.parametrize("leg", legs, ids=ids)
+    def reaches(leg: Leg) -> None:
+        with serve() as peer:
+            outcome = drive(leg, peer, peer.trust())
+
+            assert Received(leg.method, leg.path) in peer.received(), (peer.received(), outcome)
+
+    return refuses, reaches

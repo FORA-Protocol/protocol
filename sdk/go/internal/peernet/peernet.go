@@ -4,15 +4,16 @@
 //
 // No address on a test machine passes the guard, so those tests run only inside the
 // container scripts/peer-suites.sh starts on a network of public address space. There
-// Name resolves, through a hosts entry, to the container's own address, and
-// /peer-tls holds the run's test CA (ca.pem) and a leaf for Name signed by it
-// (leaf.pem, leaf.key). Each peer test file carries the build tag peernet, which
-// only that script builds with, so an in-process `go test` neither runs nor skips
-// them.
+// /peer-tls holds the run's test CA (ca.pem) and a leaf signed by it (leaf.pem,
+// leaf.key), and the one DNS name the leaf carries resolves, through a hosts entry, to
+// the container's own address. The harness reads the name from the leaf, so the name
+// it serves and the name the certificate proves cannot disagree. Each peer test file
+// carries the build tag peernet and names its tests TestPeer..., which only that
+// script selects, so an in-process `go test` neither runs nor skips them.
 //
 // It is test support, imported only by _test.go files. Like vectorio and
-// importclosure it does not import testing: Serve takes the few methods of
-// testing.TB it uses.
+// importclosure it does not import testing: Serve and TrustLegs take the few methods
+// of testing.TB they use.
 package peernet
 
 import (
@@ -37,27 +38,27 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// Name is the host name every peer is served under. scripts/peer-suites.sh maps it
-// to the container's own address with a hosts entry.
-const Name = "peer.fora.test"
-
 // tlsDir is where scripts/peer-suites.sh mounts the run's test CA and the peer's leaf.
 const tlsDir = "/peer-tls"
 
 // TB is the part of testing.TB that Serve uses.
 type TB interface {
 	Helper()
+	Errorf(format string, args ...any)
 	Fatalf(format string, args ...any)
 	Cleanup(f func())
 	Context() context.Context
 }
 
-// Peer is a TLS server on the address Name resolves to, serving the run's leaf.
+// Peer is a TLS server on the address its name resolves to, serving the run's leaf.
 type Peer struct {
-	// URL is the peer's origin, https://peer.fora.test:<port>.
+	// Name is the one DNS name of the run's leaf, which the container's hosts entry
+	// maps to its own address.
+	Name string
+	// URL is the peer's origin, https://<Name>:<port>.
 	URL string
-	// Host is the peer's host and port, peer.fora.test:<port>: what an offer's
-	// exchange field or a bare-domain face takes.
+	// Host is the peer's host and port, <Name>:<port>: what an offer's exchange field
+	// or a bare-domain face takes.
 	Host string
 	// RootCAs holds the run's test CA alone: the value of the SDK's RootCAs fields
 	// and of connect.WithRootCAs that makes a leg trust this peer.
@@ -89,12 +90,14 @@ func (p *Peer) Refused(t TB, err error) {
 	}
 }
 
-// Reached fails the test unless the peer received a request for path.
-func (p *Peer) Reached(t TB, path string) {
+// Reached fails the test unless the peer received a request for path. err is what
+// the leg returned, reported with the failure: the peer may answer in a way the leg
+// refuses, so it is not itself the verdict.
+func (p *Peer) Reached(t TB, path string, err error) {
 	t.Helper()
 	paths := p.Paths()
 	if !slices.Contains(paths, path) {
-		t.Fatalf("peernet: the peer received %v, want a request for %s", paths, path)
+		t.Fatalf("peernet: the peer received %v, want a request for %s (the leg returned %v)", paths, path, err)
 	}
 }
 
@@ -107,89 +110,122 @@ func (p *Peer) record(next http.Handler) http.Handler {
 	})
 }
 
-// Serve starts a peer on a free port of the address Name resolves to, serving
-// handler, and closes it when the test ends. Before it serves, it dials the peer
-// through the SDK's own guard (resolvers.SSRFGuard), so a network the guard refuses
-// fails here, naming the address, rather than in every leg's test. Outside the
-// peer network, with no /peer-tls, it fails and says how to run the suite; it never
-// skips.
-func Serve(t TB, handler http.Handler) *Peer {
+// Serve starts a peer on a free port of the address its name resolves to, serving
+// the handler handler(peer) returns, and closes it when the test ends. Before it
+// serves, it checks that the name resolves to exactly one address and that the SDK's
+// own guard passes it (checkAddress), so a network the guard refuses fails here, naming the address, rather than in every
+// leg's test. Outside the peer network, with no /peer-tls, it fails and says how to
+// run the suite; it never skips.
+func Serve(t TB, handler func(*Peer) http.Handler) *Peer {
 	t.Helper()
-	roots, leaf, err := loadTLS()
+	m, err := loadTLS()
 	if err != nil {
 		t.Fatalf("peernet: %v", err)
 	}
-	ln, addr, err := listen(t.Context())
+	ln, addr, err := listen(t.Context(), m.name)
 	if err != nil {
 		t.Fatalf("peernet: %v", err)
 	}
-	host := net.JoinHostPort(Name, strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
-	if err := checkGuard(t.Context(), host); err != nil {
+	host := net.JoinHostPort(m.name, strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
+	if err := checkAddress(t.Context(), host, addr); err != nil {
 		_ = ln.Close()
-		t.Fatalf("peernet: %s resolves to %s, and dialling it through the SDK's SSRF guard failed: %v",
-			Name, addr, err)
+		t.Fatalf("peernet: %s resolves to %s: %v", m.name, addr, err)
 	}
-	p := &Peer{URL: "https://" + host, Host: host, RootCAs: roots}
+	p := &Peer{Name: m.name, URL: "https://" + host, Host: host, RootCAs: m.roots}
 	srv := &http.Server{
-		Handler:           p.record(handler),
+		Handler:           p.record(handler(p)),
 		ReadHeaderTimeout: 10 * time.Second,
 		// A client that refuses the leaf aborts the handshake; the server would log
 		// each such refusal, which is the outcome half of the tests expect.
 		ErrorLog: log.New(io.Discard, "", 0),
 	}
-	tlsLn := tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{leaf}, MinVersion: tls.VersionTLS12})
-	go func() { _ = srv.Serve(tlsLn) }()
-	t.Cleanup(func() { _ = srv.Close() })
+	tlsLn := tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{m.leaf}, MinVersion: tls.VersionTLS12})
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(tlsLn) }()
+	t.Cleanup(func() {
+		_ = srv.Close()
+		if err := <-served; !errors.Is(err, http.ErrServerClosed) {
+			t.Errorf("peernet: the peer at %s stopped serving: %v", host, err)
+		}
+	})
 	return p
 }
 
-// loadTLS reads the run's test CA as a pool and the peer's leaf as a certificate.
-func loadTLS() (*x509.CertPool, tls.Certificate, error) {
+// material is what scripts/peer-suites.sh mounts at /peer-tls, read.
+type material struct {
+	// roots holds the run's test CA alone.
+	roots *x509.CertPool
+	// leaf is the peer's certificate and key.
+	leaf tls.Certificate
+	// name is the leaf's one DNS name.
+	name string
+}
+
+// loadTLS reads the run's test CA as a pool, the peer's leaf as a certificate, and
+// the name the peer is served under from that leaf.
+func loadTLS() (material, error) {
 	if _, err := os.Stat(tlsDir); errors.Is(err, fs.ErrNotExist) {
-		return nil, tls.Certificate{}, fmt.Errorf(
+		return material{}, fmt.Errorf(
 			"%s is missing: the peer suite runs only on the peer network; run scripts/peer-suites.sh go", tlsDir)
 	}
 	caPEM, err := os.ReadFile(filepath.Join(tlsDir, "ca.pem"))
 	if err != nil {
-		return nil, tls.Certificate{}, err
+		return material{}, err
 	}
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(caPEM) {
-		return nil, tls.Certificate{}, fmt.Errorf("%s/ca.pem holds no certificate", tlsDir)
+		return material{}, fmt.Errorf("%s/ca.pem holds no certificate", tlsDir)
 	}
 	leaf, err := tls.LoadX509KeyPair(filepath.Join(tlsDir, "leaf.pem"), filepath.Join(tlsDir, "leaf.key"))
 	if err != nil {
-		return nil, tls.Certificate{}, err
+		return material{}, err
 	}
-	return roots, leaf, nil
+	name, err := leafName(leaf.Leaf)
+	if err != nil {
+		return material{}, err
+	}
+	return material{roots: roots, leaf: leaf, name: name}, nil
 }
 
-// listen opens a listener on port 0 of the one address Name resolves to.
-func listen(ctx context.Context) (net.Listener, netip.Addr, error) {
-	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", Name)
+// leafName returns the one DNS name of leaf. A leaf that also names an IP address is
+// refused: a leg that checked the certificate against the address it dialled instead
+// of the name it was given would then pass.
+func leafName(leaf *x509.Certificate) (string, error) {
+	if len(leaf.DNSNames) != 1 || len(leaf.IPAddresses) != 0 {
+		return "", fmt.Errorf("%s/leaf.pem names DNS %v and IP %v, want exactly one DNS name and no IP",
+			tlsDir, leaf.DNSNames, leaf.IPAddresses)
+	}
+	return leaf.DNSNames[0], nil
+}
+
+// listen opens a listener on port 0 of the one address name resolves to, which must
+// be IPv4: the peer network is an IPv4 block.
+func listen(ctx context.Context, name string) (net.Listener, netip.Addr, error) {
+	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", name)
 	if err != nil {
-		return nil, netip.Addr{}, fmt.Errorf("%s does not resolve (run scripts/peer-suites.sh go): %w", Name, err)
+		return nil, netip.Addr{}, fmt.Errorf("%s does not resolve (run scripts/peer-suites.sh go): %w", name, err)
 	}
-	if len(addrs) != 1 {
-		return nil, netip.Addr{}, fmt.Errorf("%s resolves to %v, want the container's one address", Name, addrs)
+	if len(addrs) != 1 || !addrs[0].Unmap().Is4() {
+		return nil, netip.Addr{}, fmt.Errorf("%s resolves to %v, want the container's one IPv4 address", name, addrs)
 	}
+	addr := addrs[0].Unmap()
 	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", net.JoinHostPort(addrs[0].String(), "0"))
+	ln, err := lc.Listen(ctx, "tcp", net.JoinHostPort(addr.String(), "0"))
 	if err != nil {
 		return nil, netip.Addr{}, err
 	}
-	return ln, addrs[0], nil
+	return ln, addr, nil
 }
 
-// checkGuard dials host through the dialer the SDK's guarded legs use, which
-// resolves it and refuses a blocked address before connecting. The connection is
-// closed unused; the server sees it as a handshake that never started.
-func checkGuard(ctx context.Context, host string) error {
+// checkAddress dials host through the dialer the SDK's guarded legs use, which
+// resolves it and refuses a blocked address before connecting; the connection is
+// closed unused, and the server sees it as a handshake that never started.
+func checkAddress(ctx context.Context, host string, _ netip.Addr) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	conn, err := resolvers.SSRFGuard(nil).DialContext(ctx, "tcp", host)
 	if err != nil {
-		return err
+		return fmt.Errorf("dialling it through the SDK's SSRF guard failed: %w", err)
 	}
 	return conn.Close()
 }

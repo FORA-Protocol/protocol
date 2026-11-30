@@ -2,12 +2,14 @@
 //
 // Only the peer suite imports it (tests/**/*.peer.test.ts, run by `vitest run --mode peer`),
 // and that suite runs only inside scripts/peer-suites.sh: a container on a Docker network
-// of public address space, where PEER_NAME resolves through a hosts entry to the
-// container's own address, which the SDK's SSRF guard passes, and where /peer-tls holds
-// the run's test CA and a leaf for PEER_NAME that it signed. Nothing here relaxes the
-// guard: the peer is served on an address the guard checks and passes, and the test CA is
-// trusted only through the SDK's own `ca` parameter.
+// of public address space, where /peer-tls holds the run's test CA and a leaf it signed,
+// and where the one DNS name the leaf carries resolves through a hosts entry to the
+// container's own address, which the SDK's SSRF guard passes. The harness reads the name
+// from the leaf, so the name it serves and the name the certificate proves cannot
+// disagree. Nothing here relaxes the guard: the peer is served on an address the guard
+// checks and passes, and the test CA is trusted only through the SDK's own `ca` parameter.
 
+import { X509Certificate } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:https";
@@ -16,10 +18,8 @@ import { join } from "node:path";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { blockedAddress } from "../resolvers/index.ts";
-
-/** The name every peer is served under; the container's hosts entry maps it to itself. */
-export const PEER_NAME = "peer.fora.test";
+import { blockedAddress, type TrustOptions } from "../resolvers/index.ts";
+import { manifestJson } from "./resolvers-harness.ts";
 
 /** Where scripts/peer-suites.sh mounts the run's test CA and the peer's leaf. */
 const TLS_DIR = "/peer-tls";
@@ -39,12 +39,16 @@ export interface PeerAnswer {
 	headers?: Record<string, string>;
 }
 
+/** The content type of a JSON answer. */
+export const JSON_TYPE = { "content-type": "application/json" };
+
 /** A live TLS peer, closed when the test that started it ends. */
 export interface Peer {
-	/** `https://peer.fora.test:<port>`, the port left out when it is 443. */
+	/** The name the peer is served under: the one DNS name of the run's leaf. */
+	name: string;
+	/** `https://<name>:<port>`. */
 	url: string;
-	/** `peer.fora.test:<port>`, the authority a bare-host face takes, the port left out
-	 * when it is 443. */
+	/** `<name>:<port>`, the authority a bare-host face takes. */
 	host: string;
 	/** The run's test CA, as one PEM certificate: the value of an SDK `ca` parameter. */
 	ca: string;
@@ -73,35 +77,47 @@ function tlsMaterial(): { ca: string; cert: string; key: string } {
 	}
 }
 
-/** The address PEER_NAME resolves to, checked through the SDK's own classifier: a peer the
+/** The one DNS name of the run's leaf. A leaf that also names an IP address is refused: a
+ * leg that checked the certificate against the address it dialled instead of the name it
+ * was given would then pass. */
+function leafName(cert: string): string {
+	const entries = (new X509Certificate(cert).subjectAltName ?? "").split(", ").filter((e) => e !== "");
+	const name = entries.length === 1 ? entries[0]?.match(/^DNS:(.+)$/)?.[1] : undefined;
+	if (name === undefined) {
+		throw new Error(`${TLS_DIR}/leaf.pem names ${entries.join(", ") || "nothing"}, want exactly one DNS name`);
+	}
+	return name;
+}
+
+/** The one address `name` resolves to, checked through the SDK's own classifier: a peer the
  * guard would refuse cannot stand for one the SDK reaches through its guarded path. */
-async function guardedPeerAddress(): Promise<string> {
-	const records = await lookup(PEER_NAME, { all: true }).catch((err: unknown) => {
-		throw new Error(`${PEER_NAME} does not resolve (${String(err)}); run scripts/peer-suites.sh ts`);
+async function guardedPeerAddress(name: string): Promise<string> {
+	const records = await lookup(name, { all: true }).catch((err: unknown) => {
+		throw new Error(`${name} does not resolve (${String(err)}); run scripts/peer-suites.sh ts`);
 	});
-	const blocked = records.filter((r) => blockedAddress(r.address)).map((r) => r.address);
-	if (blocked.length > 0) {
+	const only = records.length === 1 ? records[0] : undefined;
+	if (only === undefined || only.family !== 4) {
+		const found = records.map((r) => r.address).join(", ");
+		throw new Error(`${name} resolves to [${found}], want the container's one IPv4 address`);
+	}
+	if (blockedAddress(only.address)) {
 		throw new Error(
-			`${PEER_NAME} resolves to ${blocked.join(", ")}, which the SDK's SSRF guard blocks ` +
-				"(blockedAddress); the peer network must use public address space (scripts/peer-net.sh)",
+			`${name} resolves to ${only.address}, which the SDK's SSRF guard blocks (blockedAddress): ` +
+				"the peer network must use public address space the guard passes; see STACK_BLOCK in scripts/peer-net.sh",
 		);
 	}
-	const first = records[0];
-	if (first === undefined) throw new Error(`${PEER_NAME} resolves to no address`);
-	return first.address;
+	return only.address;
 }
 
 /**
- * startPeer serves `answer` over TLS, with the run's leaf, on the address PEER_NAME
- * resolves to: on port 0, unless `port` names one, for a face that dials only the default
- * port (443). It must be called inside a test: the peer closes when that test ends.
+ * startPeer serves `answer` over TLS, with the run's leaf, on a free port of the address the
+ * leaf's name resolves to. It must be called inside a test: the peer closes when that test
+ * ends.
  */
-export async function startPeer(
-	answer: (hit: PeerHit) => PeerAnswer | Promise<PeerAnswer>,
-	{ port = 0 }: { port?: number } = {},
-): Promise<Peer> {
+export async function startPeer(answer: (hit: PeerHit) => PeerAnswer | Promise<PeerAnswer>): Promise<Peer> {
 	const tls = tlsMaterial();
-	const address = await guardedPeerAddress();
+	const name = leafName(tls.cert);
+	const address = await guardedPeerAddress(name);
 	const hits: PeerHit[] = [];
 	let connections = 0;
 	const server = createServer({ cert: tls.cert, key: tls.key }, (req, res) => {
@@ -125,7 +141,7 @@ export async function startPeer(
 	server.on("connection", () => {
 		connections += 1;
 	});
-	await new Promise<void>((resolve) => server.listen(port, address, resolve));
+	await new Promise<void>((resolve) => server.listen(0, address, resolve));
 	onTestFinished(
 		() =>
 			new Promise<void>((resolve) => {
@@ -133,9 +149,9 @@ export async function startPeer(
 				server.close(() => resolve());
 			}),
 	);
-	const bound = (server.address() as AddressInfo).port;
-	const host = bound === 443 ? PEER_NAME : `${PEER_NAME}:${bound}`;
+	const host = `${name}:${(server.address() as AddressInfo).port}`;
 	return {
+		name,
 		url: `https://${host}`,
 		host,
 		ca: tls.ca,
@@ -162,18 +178,21 @@ export function untrustedChain(err: unknown): boolean {
 	return false;
 }
 
+/** The answer of an Exchange whose manifest names the peer itself as its endpoint. */
+export function manifestAnswer(peer: Peer): PeerAnswer {
+	return { status: 200, body: manifestJson(peer.url), headers: JSON_TYPE };
+}
+
 /** One leg the SDK builds, as a private-CA test drives it. */
 export interface TrustLeg {
 	/** The leg, as the test names it. */
 	name: string;
-	/** The port the peer listens on, for a face that reaches only the default port. */
-	port?: number;
 	/** The path of the first request the leg sends. */
 	path: string;
 	/** What the peer answers each request with. */
 	answer(peer: Peer, hit: PeerHit): PeerAnswer | Promise<PeerAnswer>;
-	/** Drives the leg through the public API: `ca` is the trust parameter, or absent. */
-	run(peer: Peer, ca: string | undefined): Promise<unknown>;
+	/** Drives the leg through the public API, with `trust` as its trust parameter. */
+	run(peer: Peer, trust: TrustOptions): Promise<unknown>;
 	/** Set for a leg that answers a failed read with undefined instead of an error: its
 	 * refusal is observed at the peer alone. */
 	soft?: true;
@@ -194,18 +213,15 @@ async function settle(run: () => Promise<unknown>): Promise<Settled> {
 
 async function peerFor(leg: TrustLeg): Promise<Peer> {
 	let peer: Peer | undefined;
-	peer = await startPeer(
-		(hit) => {
-			if (peer === undefined) throw new Error("a request arrived before the peer was ready");
-			return leg.answer(peer, hit);
-		},
-		leg.port === undefined ? {} : { port: leg.port },
-	);
+	peer = await startPeer((hit) => {
+		if (peer === undefined) throw new Error("a request arrived before the peer was ready");
+		return leg.answer(peer, hit);
+	});
 	return peer;
 }
 
 /**
- * describeTrustLegs writes the two private-CA cases for each leg: without the trust
+ * describeTrustLegs writes the private-CA cases for each leg: without the trust
  * parameter, the leg's TLS check refuses the test CA, so a dial reaches the peer and no
  * request does; with it set to the test CA, the request reaches the peer and the leg
  * returns what the peer served.
@@ -215,7 +231,7 @@ export function describeTrustLegs(legs: readonly TrustLeg[]): void {
 		describe(leg.name, () => {
 			it("refuses the test-CA peer without the trust parameter", async () => {
 				const peer = await peerFor(leg);
-				const outcome = await settle(() => leg.run(peer, undefined));
+				const outcome = await settle(() => leg.run(peer, {}));
 				expect(peer.connections(), "the leg never dialled the peer").toBeGreaterThan(0);
 				expect(peer.hits(), "a request reached the peer over an untrusted chain").toEqual([]);
 				if (leg.soft === true) {
@@ -228,8 +244,9 @@ export function describeTrustLegs(legs: readonly TrustLeg[]): void {
 
 			it("reaches the test-CA peer with the trust parameter set to the test CA", async () => {
 				const peer = await peerFor(leg);
-				const outcome = await settle(() => leg.run(peer, peer.ca));
-				expect(peer.hits()[0]?.path, "no request reached the peer").toBe(leg.path);
+				const outcome = await settle(() => leg.run(peer, { ca: peer.ca }));
+				const why = outcome.ok ? "the leg returned" : `the leg threw ${String(outcome.error)}`;
+				expect(peer.hits()[0]?.path, `no request reached the peer (${why})`).toBe(leg.path);
 				if (!outcome.ok) throw outcome.error;
 				leg.accepted(outcome.value, peer);
 			});

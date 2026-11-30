@@ -15,12 +15,7 @@ const resolve = {
  * them out rather than skipping them. */
 const PEER_TESTS = "tests/**/*.peer.test.ts";
 
-// The peer run takes one file at a time: a face that dials only port 443 takes a peer on
-// that port, and two files serving one at once would collide.
 export default defineConfig(({ mode }) => ({
 	resolve,
-	test:
-		mode === "peer"
-			? { include: [PEER_TESTS], fileParallelism: false }
-			: { exclude: [...configDefaults.exclude, PEER_TESTS] },
+	test: mode === "peer" ? { include: [PEER_TESTS] } : { exclude: [...configDefaults.exclude, PEER_TESTS] },
 }));

@@ -22,10 +22,7 @@ package resolvers_test
 // whether the request arrived.
 
 import (
-	"context"
-	"crypto/x509"
 	"net"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -37,94 +34,78 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// trustLeg is one face that builds its own client.
-type trustLeg struct {
-	name string
-	// path is the request the face sends to the peer.
-	path string
-	call func(c legCall) error
-}
-
-// legCall is one call of a leg: against peer, with pool as the face's RootCAs.
-type legCall struct {
-	ctx  context.Context
-	t    *testing.T
-	peer *peernet.Peer
-	pool *x509.CertPool
-}
+// leg is one face that builds its own client, and call one call of it.
+type (
+	leg  = peernet.Leg[*testing.T]
+	call = peernet.Call[*testing.T]
+)
 
 func TestPeerEveryResolverLegTrustsOnlyItsRootCAs(t *testing.T) {
-	for _, leg := range append(readerLegs(), resolverLegs()...) {
-		t.Run(leg.name, func(t *testing.T) {
-			peer := peernet.Serve(t, http.NotFoundHandler())
-			peer.Refused(t, leg.call(legCall{t.Context(), t, peer, nil}))
-			_ = leg.call(legCall{t.Context(), t, peer, peer.RootCAs})
-			peer.Reached(t, leg.path)
-		})
-	}
+	peernet.TrustLegs(t, peernet.NotFound, append(readerLegs(), resolverLegs()...))
 }
 
 // readerLegs are the document readers, which share ReadOptions.
-func readerLegs() []trustLeg {
-	return []trustLeg{
-		{"ReadManifest", helpers.WellKnownPath, func(c legCall) error {
-			_, err := resolvers.ReadManifest(c.ctx, c.peer.Host, resolvers.ReadOptions{RootCAs: c.pool})
+func readerLegs() []leg {
+	return []leg{
+		{Name: "ReadManifest", Path: helpers.WellKnownPath, Call: func(c call) error {
+			_, err := resolvers.ReadManifest(c.T.Context(), c.Peer.Host, resolvers.ReadOptions{RootCAs: c.Roots})
 			return err
 		}},
-		{"ReadWBADirectory", resolvers.WBADirectoryPath, func(c legCall) error {
-			_, err := resolvers.ReadWBADirectory(c.ctx, c.peer.Host, resolvers.ReadOptions{RootCAs: c.pool})
+		{Name: "ReadWBADirectory", Path: resolvers.WBADirectoryPath, Call: func(c call) error {
+			_, err := resolvers.ReadWBADirectory(c.T.Context(), c.Peer.Host, resolvers.ReadOptions{RootCAs: c.Roots})
 			return err
 		}},
-		{"ReadRevocationList", "/revocations", func(c legCall) error {
-			_, err := resolvers.ReadRevocationList(c.ctx, c.peer.URL+"/revocations", resolvers.ReadOptions{RootCAs: c.pool})
+		{Name: "ReadRevocationList", Path: "/revocations", Call: func(c call) error {
+			opts := resolvers.ReadOptions{RootCAs: c.Roots}
+			_, err := resolvers.ReadRevocationList(c.T.Context(), c.Peer.URL+"/revocations", opts)
 			return err
 		}},
-		{"ReadLicenseDocument", "/license", func(c legCall) error {
+		{Name: "ReadLicenseDocument", Path: "/license", Call: func(c call) error {
 			license := &forav1.License{
-				Uri:       proto.String(c.peer.URL + "/license"),
+				Uri:       proto.String(c.Peer.URL + "/license"),
 				UriDigest: proto.String("sha256:" + strings.Repeat("0", 64)),
 			}
-			_, err := resolvers.ReadLicenseDocument(c.ctx, license, resolvers.ReadOptions{RootCAs: c.pool})
+			_, err := resolvers.ReadLicenseDocument(c.T.Context(), license, resolvers.ReadOptions{RootCAs: c.Roots})
 			return err
 		}},
 	}
 }
 
 // resolverLegs are the resolvers, the directory fetcher and the content fetcher.
-func resolverLegs() []trustLeg {
-	return []trustLeg{
-		{"WellKnownKeyResolver", "/jwks.json", func(c legCall) error {
-			_, err := resolvers.NewWellKnownKeyResolver(c.peer.URL+"/jwks.json", resolvers.WellKnownOptions{RootCAs: c.pool}).
-				Resolve(c.ctx, "kid")
+func resolverLegs() []leg {
+	return []leg{
+		{Name: "WellKnownKeyResolver", Path: "/jwks.json", Call: func(c call) error {
+			_, err := resolvers.NewWellKnownKeyResolver(c.Peer.URL+"/jwks.json", resolvers.WellKnownOptions{RootCAs: c.Roots}).
+				Resolve(c.T.Context(), "kid")
 			return err
 		}},
-		{"WellKnownEndpointResolver", helpers.WellKnownPath, func(c legCall) error {
-			_, err := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{RootCAs: c.pool}).
-				ResolveEndpoint(c.ctx, c.peer.Host)
+		{Name: "WellKnownEndpointResolver", Path: helpers.WellKnownPath, Call: func(c call) error {
+			_, err := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{RootCAs: c.Roots}).
+				ResolveEndpoint(c.T.Context(), c.Peer.Host)
 			return err
 		}},
-		{"WellKnownRequirementsReader", helpers.WellKnownPath, func(c legCall) error {
-			_, err := resolvers.NewWellKnownRequirementsReader(resolvers.WellKnownOptions{RootCAs: c.pool}).
-				ResolveRegistrationRequirements(c.ctx, c.peer.Host)
+		{Name: "WellKnownRequirementsReader", Path: helpers.WellKnownPath, Call: func(c call) error {
+			_, err := resolvers.NewWellKnownRequirementsReader(resolvers.WellKnownOptions{RootCAs: c.Roots}).
+				ResolveRegistrationRequirements(c.T.Context(), c.Peer.Host)
 			return err
 		}},
-		{"WBAKeyResolver", resolvers.WBADirectoryPath, func(c legCall) error {
-			_, err := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{RootCAs: c.pool}).
-				Resolve(helpers.WithSignatureAgent(c.ctx, c.peer.URL), "kid")
+		{Name: "WBAKeyResolver", Path: resolvers.WBADirectoryPath, Call: func(c call) error {
+			_, err := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{RootCAs: c.Roots}).
+				Resolve(helpers.WithSignatureAgent(c.T.Context(), c.Peer.URL), "kid")
 			return err
 		}},
-		{"WBADirectoryFetcher", resolvers.WBADirectoryPath, func(c legCall) error {
-			host, port, err := net.SplitHostPort(c.peer.Host)
+		{Name: "WBADirectoryFetcher", Path: resolvers.WBADirectoryPath, Call: func(c call) error {
+			host, port, err := net.SplitHostPort(c.Peer.Host)
 			if err != nil {
-				c.t.Fatal(err)
+				c.T.Fatal(err)
 			}
-			fetch := resolvers.NewWBADirectoryFetcher(nil, "https", port, resolvers.WBADirectoryFetcherOptions{RootCAs: c.pool})
-			_, err = fetch(c.ctx, host)
+			fetch := resolvers.NewWBADirectoryFetcher(nil, "https", port, resolvers.WBADirectoryFetcherOptions{RootCAs: c.Roots})
+			_, err = fetch(c.T.Context(), host)
 			return err
 		}},
-		{"ContentFetcher", "/content", func(c legCall) error {
-			_, err := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{RootCAs: c.pool}).
-				Fetch(c.ctx, c.peer.URL+"/content", newPopSigner(c.t))
+		{Name: "ContentFetcher", Path: "/content", Call: func(c call) error {
+			_, err := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{RootCAs: c.Roots}).
+				Fetch(c.T.Context(), c.Peer.URL+"/content", newPopSigner(c.T))
 			return err
 		}},
 	}

@@ -23,7 +23,6 @@ package connect_test
 // else 404; what is asserted is whether the request arrived.
 
 import (
-	"context"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -37,90 +36,81 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 )
 
-// clientLeg is one leg the client builds, driven through a verb.
-type clientLeg struct {
-	name string
-	// path is the request the leg sends to the peer.
-	path string
-	call func(c legCall) error
-}
-
-// legCall is one call of a leg: against peer, with roots as the client's
-// WithRootCAs (none when nil).
-type legCall struct {
-	ctx   context.Context
-	t     *testing.T
-	peer  *peernet.Peer
-	roots []foraconnect.ClientOption
-}
+// leg is one leg the client builds, driven through a verb, and call one call of it.
+type (
+	leg  = peernet.Leg[*testing.T]
+	call = peernet.Call[*testing.T]
+)
 
 func TestPeerEveryClientLegTrustsOnlyItsRootCAs(t *testing.T) {
-	for _, leg := range clientLegs() {
-		t.Run(leg.name, func(t *testing.T) {
-			var (
-				origin string
-				hits   atomic.Int64
-			)
-			handler := selfAdvertising(func() string { return origin }, http.NotFoundHandler(), nil, &hits)
-			peer := peernet.Serve(t, handler)
-			origin = peer.URL
-			peer.Refused(t, leg.call(legCall{t.Context(), t, peer, nil}))
-			roots := []foraconnect.ClientOption{foraconnect.WithRootCAs(peer.RootCAs)}
-			_ = leg.call(legCall{t.Context(), t, peer, roots})
-			peer.Reached(t, leg.path)
-		})
-	}
+	peernet.TrustLegs(t, selfAdvertisingPeer, clientLegs())
 }
 
-func clientLegs() []clientLeg {
-	return []clientLeg{
-		{"home Exchange", forav1connect.ExchangeServiceDiscoverResourcesProcedure, func(c legCall) error {
-			query := &forav1.ResourceQuery{Exchange: c.peer.Host, Uris: []string{"https://publisher.test/a"}}
-			_, err := foraconnect.NewClient(c.peer.URL, c.roots...).Discover(c.ctx, query)
+// selfAdvertisingPeer serves an Exchange manifest naming the peer itself and answers
+// anything else 404.
+func selfAdvertisingPeer(peer *peernet.Peer) http.Handler {
+	var hits atomic.Int64
+	return selfAdvertising(func() string { return peer.URL }, http.NotFoundHandler(), nil, &hits)
+}
+
+// roots is the call's trust parameter as client options: WithRootCAs when it is set,
+// nothing when it is not.
+func roots(c call) []foraconnect.ClientOption {
+	if c.Roots == nil {
+		return nil
+	}
+	return []foraconnect.ClientOption{foraconnect.WithRootCAs(c.Roots)}
+}
+
+func clientLegs() []leg {
+	return []leg{
+		{Name: "home Exchange", Path: forav1connect.ExchangeServiceDiscoverResourcesProcedure, Call: func(c call) error {
+			query := &forav1.ResourceQuery{Exchange: c.Peer.Host, Uris: []string{"https://publisher.test/a"}}
+			_, err := foraconnect.NewClient(c.Peer.URL, roots(c)...).Discover(c.T.Context(), query)
 			return err
 		}},
-		{"home Broker", forav1connect.BrokerServiceResolveProcedure, func(c legCall) error {
-			opts := append([]foraconnect.ClientOption{foraconnect.WithRequester(testRequester())}, c.roots...)
+		{Name: "home Broker", Path: forav1connect.BrokerServiceResolveProcedure, Call: func(c call) error {
+			opts := append([]foraconnect.ClientOption{foraconnect.WithRequester(testRequester())}, roots(c)...)
 			req := &forav1.DiscoveryRequest{Uris: []string{"https://publisher.test/a"}}
-			_, err := foraconnect.NewBrokerClient(c.peer.URL, opts...).Resolve(c.ctx, req)
+			_, err := foraconnect.NewBrokerClient(c.Peer.URL, opts...).Resolve(c.T.Context(), req)
 			return err
 		}},
-		{"home Catalog", forav1connect.CatalogServicePushResourcesProcedure, func(c legCall) error {
-			_, err := foraconnect.NewCatalogClient(c.peer.URL, c.roots...).
-				PushResources(c.ctx, &forav1.PushResourcesRequest{Exchange: c.peer.Host})
+		{Name: "home Catalog", Path: forav1connect.CatalogServicePushResourcesProcedure, Call: func(c call) error {
+			_, err := foraconnect.NewCatalogClient(c.Peer.URL, roots(c)...).
+				PushResources(c.T.Context(), &forav1.PushResourcesRequest{Exchange: c.Peer.Host})
 			return err
 		}},
-		{"home Admin", foraadminv1connect.AdminServiceSetTenantFeeRateProcedure, func(c legCall) error {
-			_, err := foraconnect.NewAdminClient(c.peer.URL, c.roots...).
-				SetTenantFeeRate(c.ctx, &foraadminv1.SetTenantFeeRateRequest{})
+		{Name: "home Admin", Path: foraadminv1connect.AdminServiceSetTenantFeeRateProcedure, Call: func(c call) error {
+			_, err := foraconnect.NewAdminClient(c.Peer.URL, roots(c)...).
+				SetTenantFeeRate(c.T.Context(), &foraadminv1.SetTenantFeeRateRequest{})
 			return err
 		}},
-		{"offer-derived", forav1connect.ExchangeServiceReportUsageProcedure, func(c legCall) error {
+		{Name: "offer-derived", Path: forav1connect.ExchangeServiceReportUsageProcedure, Call: func(c call) error {
 			opts := append([]foraconnect.ClientOption{
-				foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: c.peer.URL}),
-			}, c.roots...)
+				foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: c.Peer.URL}),
+			}, roots(c)...)
 			_, err := foraconnect.NewClient("https://home.test", opts...).
-				ReportUsage(c.ctx, &forav1.UsageReport{Exchange: c.peer.Host})
+				ReportUsage(c.T.Context(), &forav1.UsageReport{Exchange: c.Peer.Host})
 			return err
 		}},
-		{"endpoint resolver", helpers.WellKnownPath, func(c legCall) error {
-			_, err := foraconnect.NewClient("https://home.test", c.roots...).
-				ReportUsage(c.ctx, &forav1.UsageReport{Exchange: c.peer.Host})
+		{Name: "endpoint resolver", Path: helpers.WellKnownPath, Call: func(c call) error {
+			_, err := foraconnect.NewClient("https://home.test", roots(c)...).
+				ReportUsage(c.T.Context(), &forav1.UsageReport{Exchange: c.Peer.Host})
 			return err
 		}},
-		{"requirements reader", helpers.WellKnownPath, func(c legCall) error {
-			_, err := foraconnect.NewClient("https://home.test", c.roots...).
-				Register(c.ctx, &forav1.RegisterRequest{Exchange: c.peer.Host})
+		{Name: "requirements reader", Path: helpers.WellKnownPath, Call: func(c call) error {
+			_, err := foraconnect.NewClient("https://home.test", roots(c)...).
+				Register(c.T.Context(), &forav1.RegisterRequest{Exchange: c.Peer.Host})
 			return err
 		}},
-		{"delivery fetch", "/content", func(c legCall) error {
-			sig := newSigningFixture(c.t)
+		{Name: "delivery fetch", Path: "/content", Call: func(c call) error {
+			sig := newSigningFixture(c.T)
 			opts := append([]foraconnect.ClientOption{
 				foraconnect.WithSigner(sig.signer),
 				foraconnect.WithSignatureAgent("https://agent.test"),
 				foraconnect.WithAgentKey(sig.pub),
-			}, c.roots...)
-			_, err := foraconnect.NewClient("https://home.test", opts...).Fetch(c.ctx, c.peer.URL+"/content")
+			}, roots(c)...)
+			_, err := foraconnect.NewClient("https://home.test", opts...).Fetch(c.T.Context(), c.Peer.URL+"/content")
 			return err
 		}},
 	}
