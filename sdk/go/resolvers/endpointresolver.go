@@ -184,13 +184,13 @@ const maxManifestFetch = 30 * time.Second
 // coalescing is a singleflight.Group, which drops a host's entry as soon as its
 // fetch completes and so holds nothing between calls.
 type WellKnownEndpointResolver struct {
-	http   *http.Client
-	ttl    time.Duration
-	now    func() time.Time
-	scheme error // the refusal of a deprecated Scheme option, or nil
-	allow  func(host string) bool
-	sf     singleflight.Group
-	cache  *lrucache.Cache[string, endpointEntry]
+	http          *http.Client
+	ttl           time.Duration
+	now           func() time.Time
+	schemeRefused error // the refusal of a deprecated Scheme option, or nil
+	allow         func(host string) bool
+	sf            singleflight.Group
+	cache         *lrucache.Cache[string, endpointEntry]
 }
 
 type endpointEntry struct {
@@ -226,12 +226,12 @@ func NewWellKnownEndpointResolver(opts WellKnownOptions) *WellKnownEndpointResol
 		now = time.Now
 	}
 	return &WellKnownEndpointResolver{
-		http:   client,
-		ttl:    ttl,
-		now:    now,
-		scheme: refuseSchemeOption(opts.Scheme),
-		allow:  opts.Allow,
-		cache:  lrucache.New[string, endpointEntry](maxCachedEndpoints),
+		http:          client,
+		ttl:           ttl,
+		now:           now,
+		schemeRefused: refuseSchemeOption(opts.Scheme),
+		allow:         opts.Allow,
+		cache:         lrucache.New[string, endpointEntry](maxCachedEndpoints),
 	}
 }
 
@@ -246,8 +246,8 @@ func (r *WellKnownEndpointResolver) admit(host string) error {
 	if !bare {
 		return fmt.Errorf("resolvers: %w: %q is not a bare host", helpers.ErrInvalidHost, host)
 	}
-	if r.scheme != nil {
-		return fmt.Errorf("%w: resolve endpoint: %w", ErrNoEndpoint, r.scheme)
+	if r.schemeRefused != nil {
+		return fmt.Errorf("%w: resolve endpoint: %w", ErrNoEndpoint, r.schemeRefused)
 	}
 	if r.allow != nil && !r.allow(host) {
 		return fmt.Errorf("%w: host %q not allowed", ErrNoEndpoint, host)

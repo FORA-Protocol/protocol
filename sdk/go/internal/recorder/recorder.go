@@ -70,7 +70,9 @@ type Transport struct {
 	seen []Exchange
 }
 
-// RoundTrip records req and answers it.
+// RoundTrip records req and answers it. It reads and closes req's body, as the
+// RoundTripper contract allows, and never writes req: what it records and what it
+// passes on are clones that each carry their own copy of the body.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	var body []byte
 	if req.Body != nil {
@@ -79,22 +81,28 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 		_ = req.Body.Close()
-		req.Body = io.NopCloser(bytes.NewReader(body))
 	}
-	kept := req.Clone(req.Context())
-	kept.Body = io.NopCloser(bytes.NewReader(body))
 	t.mu.Lock()
 	index := len(t.seen)
-	t.seen = append(t.seen, Exchange{Request: kept, Body: body})
+	t.seen = append(t.seen, Exchange{Request: withBody(req, body), Body: body})
 	t.mu.Unlock()
 
-	resp, err := t.answer(req)
+	resp, err := t.answer(withBody(req, body))
 	if resp != nil {
 		t.mu.Lock()
 		t.seen[index].ResponseHeader = resp.Header.Clone()
 		t.mu.Unlock()
 	}
 	return resp, err
+}
+
+// withBody is a clone of req that reads body, or no body when req had none.
+func withBody(req *http.Request, body []byte) *http.Request {
+	clone := req.Clone(req.Context())
+	if req.Body != nil {
+		clone.Body = io.NopCloser(bytes.NewReader(body))
+	}
+	return clone
 }
 
 func (t *Transport) answer(req *http.Request) (*http.Response, error) {

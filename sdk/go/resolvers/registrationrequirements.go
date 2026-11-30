@@ -127,9 +127,9 @@ type RegistrationRequirements struct {
 // of the served bytes) is a property of a deployment's threat model rather than
 // of the protocol. An application that wants it wraps this reader.
 type WellKnownRequirementsReader struct {
-	http   *http.Client
-	scheme error // the refusal of a deprecated Scheme option, or nil
-	allow  func(domain string) bool
+	http          *http.Client
+	schemeRefused error // the refusal of a deprecated Scheme option, or nil
+	allow         func(domain string) bool
 }
 
 // NewWellKnownRequirementsReader returns a reader over WellKnownOptions. Zero-value
@@ -151,7 +151,7 @@ func NewWellKnownRequirementsReader(opts WellKnownOptions) *WellKnownRequirement
 	if client == nil {
 		client = guardedClient(opts.RootCAs)
 	}
-	return &WellKnownRequirementsReader{http: client, scheme: refuseSchemeOption(opts.Scheme), allow: opts.Allow}
+	return &WellKnownRequirementsReader{http: client, schemeRefused: refuseSchemeOption(opts.Scheme), allow: opts.Allow}
 }
 
 // ResolveRegistrationRequirements fetches exchange's manifest and reports what it
@@ -188,9 +188,9 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 			"resolvers: registration requirements: %w: %q is not a bare domain",
 			helpers.ErrInvalidHost, exchange)
 	}
-	if r.scheme != nil {
+	if r.schemeRefused != nil {
 		return RegistrationRequirements{}, fmt.Errorf(
-			"%w: registration requirements: %w", ErrExchangeNotPermitted, r.scheme)
+			"%w: registration requirements: %w", ErrExchangeNotPermitted, r.schemeRefused)
 	}
 	if r.allow != nil && !r.allow(exchange) {
 		return RegistrationRequirements{}, fmt.Errorf("%w: %q", ErrExchangeNotPermitted, exchange)

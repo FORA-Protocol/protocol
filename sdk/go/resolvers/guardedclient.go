@@ -86,15 +86,19 @@ func schemeRefusal(scheme string) error {
 }
 
 // refuseSchemeOption is the refusal for a deprecated scheme option that names a
-// scheme other than https: schemeRefusal, so a value that once reached a plaintext
-// peer is refused before anything is dialed, whatever client was injected. An empty
+// scheme other than https, token scheme_refused, so a value that once reached a
+// plaintext peer is refused before anything is dialed, whatever client was injected.
+// Its message names the option, since no dial and no guard is involved. An empty
 // option means https and is not refused. Each face wraps it in the sentinel its
 // callers classify (ErrDirectoryUnavailable, ErrNoEndpoint, ErrExchangeNotPermitted).
 func refuseSchemeOption(scheme string) error {
 	if scheme == "" || schemeGuardAllows(scheme) {
 		return nil
 	}
-	return schemeRefusal(scheme)
+	return &helpers.RefusalError{
+		Reason: reasonSchemeRefused,
+		Err:    fmt.Errorf("the scheme option %q is refused; the SDK dials https only", scheme),
+	}
 }
 
 // NewGuardedTransport returns the guarded round-tripper, the https-only scheme

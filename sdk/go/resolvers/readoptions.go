@@ -52,7 +52,7 @@ func (o ReadOptions) now() time.Time {
 // builtURL is https://domain + path, or the refusal of a Scheme that is not https.
 func (o ReadOptions) builtURL(op, domain, path string) (string, error) {
 	if err := refuseSchemeOption(o.Scheme); err != nil {
-		return "", fmt.Errorf("resolvers: %s: %w: %w", op, ErrDirectoryUnavailable, err)
+		return "", fmt.Errorf("%w: %s: %w", ErrDirectoryUnavailable, op, err)
 	}
 	return "https://" + domain + path, nil
 }

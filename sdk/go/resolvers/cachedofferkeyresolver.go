@@ -212,12 +212,12 @@ func NewWBADirectoryFetcher(
 // own port when it needs one.
 func refuseDirectoryOptions(scheme, port string) error {
 	if err := refuseSchemeOption(scheme); err != nil {
-		return fmt.Errorf("resolvers: WBA directory: %w: %w", ErrDirectoryUnavailable, err)
+		return fmt.Errorf("%w: WBA directory: %w", ErrDirectoryUnavailable, err)
 	}
 	if !isDefaultPort(port) {
-		return fmt.Errorf("resolvers: WBA directory: %w: %w", ErrDirectoryUnavailable, &helpers.RefusalError{
+		return fmt.Errorf("%w: WBA directory: %w", ErrDirectoryUnavailable, &helpers.RefusalError{
 			Reason: reasonPortRefused,
-			Err:    fmt.Errorf("refusing the port argument %q; the domain carries its own port", port),
+			Err:    fmt.Errorf("the port argument %q is refused; the domain carries its own port", port),
 		})
 	}
 	return nil
