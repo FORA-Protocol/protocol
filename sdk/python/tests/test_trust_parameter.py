@@ -6,10 +6,11 @@ nothing either, so each public entry point that takes ``verify=`` refuses them w
 builds its client: a value that is not a context with ``TypeError``, a context that is not
 ``CERT_REQUIRED`` with ``check_hostname`` on with ``ValueError``. No peer is needed,
 because the refusal comes before any dial. Go's ``RootCAs`` pool and TypeScript's ``ca``
-can only name roots, so neither has this case. A context that holds no certificate names
-no root, and is refused with ``ValueError`` too: the rule all three SDKs apply to a trust
-value that names no certificate. The peer suite (``test_peer_trust.py``) proves that an
-accepted context is the one each leg trusts.
+can only name roots, so neither has this case. A context is never judged by the
+certificates it has loaded: one whose roots are a ``capath`` directory loads them only when
+one is used, so it holds none when the client is built, and every entry point accepts it.
+The peer suite (``test_peer_trust.py``) proves that an accepted context is the one each leg
+trusts.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from fora_sdk.resolvers import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
 _CONFIG = ClientConfig(base_url="https://exchange.test")
 
@@ -139,12 +141,16 @@ def test_a_context_that_does_not_check_the_peer_is_refused(
         entry(make())
 
 
-@pytest.mark.parametrize("entry", ENTRY_POINTS.values(), ids=ENTRY_POINTS.keys())
-def test_a_context_that_holds_no_certificate_is_refused(entry: Callable[[Any], Any]) -> None:
+@pytest.mark.parametrize("entry", CONSTRUCTORS.values(), ids=CONSTRUCTORS.keys())
+def test_a_context_whose_roots_are_a_capath_directory_is_accepted(
+    entry: Callable[[Any], Any], tmp_path: Path
+) -> None:
+    # The layout a distribution's default context reads its roots from: a directory that
+    # OpenSSL loads lazily, so the context holds no certificate when the client is built.
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
-    with pytest.raises(ValueError, match="verify names no certificate"):
-        entry(context)
+    context.load_verify_locations(capath=str(tmp_path))
+    assert context.cert_store_stats()["x509"] == 0
+    _close(entry(context))
 
 
 @pytest.mark.parametrize("entry", CONSTRUCTORS.values(), ids=CONSTRUCTORS.keys())

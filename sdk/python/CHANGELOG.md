@@ -28,8 +28,8 @@ below. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the r
   takes `http=guarded_client(verify=...)`. `verify=` replaces the roots and never turns
   verification off: a value that is not an `ssl.SSLContext`, `False` included, raises
   `TypeError`, and a context that is not `CERT_REQUIRED` with `check_hostname` on raises
-  `ValueError`. A context that holds no certificate is refused, never read as certifi's
-  bundle: it raises `ValueError` when the client is built.
+  `ValueError`. Its roots are never read as certifi's bundle: a context with no roots
+  refuses every peer at the handshake, and a `capath` context works as given.
 
 ### Changed
 

@@ -10,7 +10,8 @@ and Python uses certifi. No transport the SDKs build takes a proxy from the envi
 and the Python SDK no longer lets `SSL_CERT_FILE` or `SSL_CERT_DIR` replace the roots of
 any client it builds, its unguarded well-known key resolver included: a deployment with a
 private CA passes it through the trust parameter. A trust value that names no certificate
-is refused. Each SDK's changelog
+is never read as the default store: Go and TypeScript refuse an empty pool or list, and a
+Python context with no roots refuses every peer at the handshake. Each SDK's changelog
 lists the options it adds: [Go](../sdk/go/CHANGELOG.md), [Python](../sdk/python/CHANGELOG.md) and [TypeScript](../sdk/ts/CHANGELOG.md).
 
 **A signature lives exactly its window's TTL, at any request rate, and the Go signing

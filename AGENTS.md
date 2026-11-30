@@ -219,7 +219,9 @@ runs the same gates on the same commit.
   `verify=` and TypeScript's `ca`. Without it each leg uses its default store:
   Go's system pool and Node's default store, which may consult their runtime's
   standard variables, and certifi in Python, which reads none. A trust value
-  that names no certificate is refused, never read as the default store. The
+  that names no certificate is never read as the default store: Go and
+  TypeScript refuse an empty pool or list, and a Python context with no roots
+  refuses every peer at the handshake. The
   SDK's code reads no environment variable for trust and takes no proxy from
   the environment.
 - Report a refusal as a typed error that carries a reason token, in all three

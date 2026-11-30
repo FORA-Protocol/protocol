@@ -5,14 +5,14 @@ One module decides both, so no leg the SDK builds trusts differently from anothe
 httpx's default, which is certifi's bundle. It replaces the roots and nothing else: a
 value that is not an ``ssl.SSLContext`` (``False`` included) raises ``TypeError``, and a
 context whose ``verify_mode`` is not ``CERT_REQUIRED`` or whose ``check_hostname`` is off
-raises ``ValueError``, so the parameter can never turn verification off. A context that
-holds no certificate names no root to verify a peer against, and raises ``ValueError``
-too, instead of being dialled with roots that trust nothing. A context loads the
-certificates of a ``capath`` directory only when one is used, so a context whose roots are
-only such a directory holds none when the client is built; load them with ``cafile`` or
-``cadata``. httpcore sets the ALPN protocols on the context it is given, at each
-connection, so the context should be one made for the SDK, not one another client also
-uses.
+raises ``ValueError``, so the parameter can never turn verification off. The context's
+roots are used as given and never read as certifi's: a context with no roots refuses
+every peer at the handshake. The SDK does not judge a context by the certificates it has
+loaded, because a context loads those of a ``capath`` directory only when one is used, so
+a context whose roots are such a directory, as on many Linux systems, holds none when the
+client is built and is valid all the same. httpcore sets the ALPN protocols on the context
+it is given, at each connection, so the context should be one made for the SDK, not one
+another client also uses.
 ``trust_env=False``, on the transport and on the client, means the SDK reads no
 environment variable for them: not ``SSL_CERT_FILE`` or ``SSL_CERT_DIR``, and no
 ``HTTP_PROXY``, ``HTTPS_PROXY`` or ``ALL_PROXY``. A client a caller injects is the caller's
@@ -29,8 +29,7 @@ import httpx
 
 def _roots(verify: ssl.SSLContext | None) -> ssl.SSLContext | bool:
     """httpx's ``verify`` for the trust parameter: ``True`` (certifi) for None, else the
-    context, refused unless it checks the peer's certificate and hostname and holds at
-    least one certificate."""
+    context, refused unless it checks the peer's certificate and hostname."""
     if verify is None:
         return True
     if not isinstance(verify, ssl.SSLContext):
@@ -39,8 +38,6 @@ def _roots(verify: ssl.SSLContext | None) -> ssl.SSLContext | bool:
         raise ValueError(
             "verify must check the peer: verify_mode CERT_REQUIRED and check_hostname True"
         )
-    if verify.cert_store_stats()["x509"] == 0:
-        raise ValueError("verify names no certificate: its context holds no root to verify a peer")
     return verify
 
 
