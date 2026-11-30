@@ -35,7 +35,7 @@ import {
 	hexToBytes,
 	importSigningKey,
 	memoryReplayStore,
-	type VerifyVectorColumns,
+	type VerifyRequestRow,
 	verifyVectorHeaders,
 } from "./wba-fixtures.ts";
 import { verifyOutcome, wba01It, wba01Owns } from "./wba01-pending.ts";
@@ -60,12 +60,7 @@ type SignRequestVector = {
 // A Go-emitted verify vector: a fully-formed request, the key the resolver serves for
 // resolver_keyid, the pinned clock, and the verdict. `signature_agent` is the
 // Signature-Agent HEADER value.
-type VerifyVector = VerifyVectorColumns & {
-	name: string;
-	keyid: string;
-	resolver_keyid?: string;
-	resolver_pubkey_b64url?: string;
-	now: number;
+type VerifyVector = VerifyRequestRow & {
 	expected_reason: RejectReason | "";
 	expected_accept_signature?: string;
 	expected_signature_agent?: string;

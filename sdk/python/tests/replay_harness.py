@@ -5,14 +5,15 @@ is the replay store a verifier test passes in, which records the TTL of each ent
 ``RecordingResolver`` is the key resolver a server face is driven with, which records
 where it was asked to look. ``verify_vector_headers`` is the header bag a verify vector
 describes. ``row_refusal`` is the refusal token a corpus row's outcome records.
-``key_directory_of`` is the key directory URL a verified verdict names.
+``identity_of`` and ``key_directory_of`` are the identity and the key directory URL an
+accepted verdict names.
 
 The served-directory origin the resolver suites read is in ``resolvers_harness``.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -59,14 +60,26 @@ def row_refusal(row: dict[str, Any]) -> str:
     return token
 
 
-def key_directory_of(verdict: Any) -> str:
+class _Verdict(Protocol):
+    """What an accepted verdict reports: the origin of the key directory it names."""
+
+    @property
+    def signature_agent(self) -> str | None: ...
+
+
+def identity_of(verdict: _Verdict) -> str:
+    """The identity an accepted verdict proves: the host of its Signature-Agent origin."""
+    return urlsplit(str(verdict.signature_agent)).netloc
+
+
+def key_directory_of(verdict: _Verdict) -> str:
     """The key directory URL an accepted verdict names.
 
     Computed from the verdict's ``signature_agent`` origin: the Python verdicts carry no
     key directory field until the port adds one, and then this one function changes to
     read it; its callers pass the verdict.
     """
-    return wba_directory_url("https", urlsplit(str(verdict.signature_agent)).netloc)
+    return wba_directory_url("https", identity_of(verdict))
 
 
 class RecordingResolver:

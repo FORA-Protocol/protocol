@@ -4,7 +4,7 @@
 // Signature-Agent member finds no key, an in-memory replay store, the header bag a verify
 // vector describes, and, for the signing-transport suites, a throwaway signer, a capturing
 // send, the emitted Signature-Agent spelling and a byte comparison. rowRefusal reads a
-// corpus row's outcome.
+// corpus row's outcome, and keyDirectoryOf names an accepted verdict's key directory.
 
 import type { OutboundInit } from "../core/signing-transport.ts";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../core/verify-request.ts";
@@ -111,6 +111,16 @@ export type VerifyVectorColumns = {
 	entitlement?: string;
 	omit_headers?: string[];
 	extra_headers?: Record<string, string>;
+};
+
+/** The request part of a single-signature verify vector: its name, the wire columns,
+ * and the key and clock the verifier is given (Go's verifyRequestRow). */
+export type VerifyRequestRow = VerifyVectorColumns & {
+	name: string;
+	keyid: string;
+	resolver_keyid: string;
+	resolver_pubkey_b64url: string;
+	now: number;
 };
 
 /** verifyVectorHeaders is the header bag a verify vector describes: the base five from

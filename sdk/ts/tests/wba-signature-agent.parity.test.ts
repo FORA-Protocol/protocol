@@ -33,7 +33,7 @@ import {
 	keyDirectoryOf,
 	memoryReplayStore,
 	rowRefusal,
-	type VerifyVectorColumns,
+	type VerifyRequestRow,
 	verifyVectorHeaders,
 } from "./wba-fixtures.ts";
 import {
@@ -48,12 +48,7 @@ import {
 
 const CORPUS = "wba-signature-agent-vectors";
 
-type VerifierRow = VerifyVectorColumns & {
-	name: string;
-	keyid: string;
-	resolver_keyid: string;
-	resolver_pubkey_b64url: string;
-	now: number;
+type VerifierRow = VerifyRequestRow & {
 	expected_accept_signature?: string;
 	expected_signature_agent?: string;
 	expected_key_directory?: string;

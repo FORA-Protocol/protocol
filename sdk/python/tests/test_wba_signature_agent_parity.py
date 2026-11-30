@@ -19,7 +19,6 @@ from __future__ import annotations
 import importlib
 import pathlib
 from typing import Any
-from urllib.parse import urlsplit
 
 import pytest
 import wba01_pending
@@ -28,6 +27,7 @@ from replay_harness import (
     MemoryReplayStore,
     RecordingResolver,
     ed25519_identity,
+    identity_of,
     key_directory_of,
     row_refusal,
     verify_vector_headers,
@@ -125,7 +125,7 @@ def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
         assert verdict.valid is True, verdict.reason
         assert verdict.signature_agent == row["expected_signature_agent"]
         assert resolver.calls == [(str(row["expected_signature_agent"]), keyid)]
-        assert urlsplit(str(verdict.signature_agent)).netloc == row["expected_identity"]
+        assert identity_of(verdict) == row["expected_identity"]
         assert key_directory_of(verdict) == row["expected_key_directory"]
         return
     assert verdict.valid is False
