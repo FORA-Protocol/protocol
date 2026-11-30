@@ -9,7 +9,6 @@ package core_test
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -20,15 +19,8 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbacorpus"
 )
-
-type wbaSignerRow struct {
-	Name                 string `json:"name"`
-	Configured           string `json:"configured"`
-	SignatureAgent       string `json:"signature_agent"`
-	ExpectedKeyDirectory string `json:"expected_key_directory"`
-	Outcome              string `json:"outcome"`
-}
 
 // wbaSignerRefusals binds each signer refusal token to the Go sentinel a caller
 // matches it with.
@@ -40,7 +32,10 @@ var wbaSignerRefusals = map[string]error{
 
 func TestSigningTransport_ReplaysTheWBASignerCorpus(t *testing.T) {
 	t.Parallel()
-	rows := loadWBASignerRows(t)
+	rows, err := wbacorpus.Signer(os.DirFS(filepath.Join("..", "helpers", "testdata")))
+	if err != nil {
+		t.Fatal(err)
+	}
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +58,7 @@ func replayWBASignerRow(
 	signer helpers.Signer,
 	resolver helpers.KeyResolver,
 	created int64,
-	r wbaSignerRow,
+	r wbacorpus.SignerRow,
 ) {
 	t.Helper()
 	cap := &captureTransport{}
@@ -89,25 +84,6 @@ func replayWBASignerRow(
 	}
 }
 
-// loadWBASignerRows reads the signer section of the WG-01 corpus.
-func loadWBASignerRows(t *testing.T) []wbaSignerRow {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "helpers", "testdata", "wba-signature-agent-vectors.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		Signer []wbaSignerRow `json:"signer"`
-	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
-	}
-	if len(doc.Signer) == 0 {
-		t.Fatal("the corpus has no signer rows")
-	}
-	return doc.Signer
-}
-
 // roundTrip sends req through tr and closes any response body.
 func roundTrip(tr http.RoundTripper, req *http.Request) error {
 	resp, err := tr.RoundTrip(req)
@@ -124,7 +100,7 @@ func assertSentKeyDirectory(
 	sent *http.Request,
 	resolver helpers.KeyResolver,
 	created int64,
-	r wbaSignerRow,
+	r wbacorpus.SignerRow,
 ) {
 	t.Helper()
 	if sent == nil {

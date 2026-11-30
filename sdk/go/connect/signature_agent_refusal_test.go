@@ -6,7 +6,6 @@ package connect_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +16,7 @@ import (
 
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbacorpus"
 )
 
 // requireMalformed requires err to be a call the client refused as malformed
@@ -64,22 +64,12 @@ func TestWithSignatureAgent_ARefusedValueIsMalformedAndNothingIsSent(t *testing.
 // the value the signer was configured with.
 func refusedSignerValues(t *testing.T) map[string]string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "helpers", "testdata", "wba-signature-agent-vectors.json"))
+	rows, err := wbacorpus.Signer(os.DirFS(filepath.Join("..", "helpers", "testdata")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var doc struct {
-		Signer []struct {
-			Name       string `json:"name"`
-			Configured string `json:"configured"`
-			Outcome    string `json:"outcome"`
-		} `json:"signer"`
-	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
-	}
 	out := map[string]string{}
-	for _, r := range doc.Signer {
+	for _, r := range rows {
 		token, err := vectorio.RefusalOf(r.Outcome)
 		if err != nil {
 			t.Fatal(err)
