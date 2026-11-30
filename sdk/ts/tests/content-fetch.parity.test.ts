@@ -18,9 +18,9 @@
 import { MockAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/content-fetch-vectors.json";
-import { fetchContent, mimeTypeOf } from "../client/content.ts";
+import { mimeTypeOf } from "../client/content.ts";
 import type { CallErrorKind } from "../client/errors.ts";
-import { agentSigner, callError } from "./harness/client.ts";
+import { callError, deliveryAt } from "./harness/client.ts";
 
 type ContentFetchVector = {
 	name: string;
@@ -77,10 +77,7 @@ describe("sdk/ts reads a delivery answer the way the sdk/go oracle does", () => 
 					headers: v.content_type !== "" ? { "content-type": v.content_type } : {},
 				});
 
-			const call = fetchContent(`${ORIGIN}${PATH}`, {
-				...(await agentSigner()),
-				dispatcher: agent,
-			});
+			const call = deliveryAt(`${ORIGIN}${PATH}`, { dispatcher: agent }, []);
 
 			if (v.ok) {
 				const content = await call;
@@ -122,7 +119,7 @@ describe("sdk/ts declines a URL the way the sdk/go oracle declines it", () => {
 
 	for (const v of urlRefusals) {
 		it(`${v.name}: ${v.failure}`, async () => {
-			const err = await callError(fetchContent(v.url, await agentSigner()));
+			const err = await callError(deliveryAt(v.url, {}, []));
 
 			expect(err.kind).toBe(FAILURE_KINDS[v.failure]);
 			expect(err.reasonOf()).toBe(v.reason_of);

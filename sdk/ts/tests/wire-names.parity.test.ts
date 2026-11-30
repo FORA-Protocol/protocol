@@ -16,10 +16,9 @@
 // accepted all three, so this language read a signature where the other two read garbage.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/wire-names-vectors.json";
-import { createVerifier } from "../core/verifier.ts";
 import { signOfferAcceptance, verifyOfferAcceptance } from "../src/acceptance.ts";
 import { snakeFromJsonName } from "../src/wire-names.ts";
-import { REQUESTER } from "./harness/client.ts";
+import { REQUESTER, strictVerifier } from "./harness/client.ts";
 import { ed25519Identity } from "./harness/keys.ts";
 
 type SnakeVector = { name: string; json_name: string; snake: string };
@@ -100,10 +99,7 @@ describe("hex decoding refuses what the oracle refuses", () => {
 
 	for (const v of doc.hex_decode) {
 		it(`${v.name}: decodes = ${v.ok}`, async () => {
-			const verifier = createVerifier("strict", {
-				resolve: async () => new Uint8Array(32) as Uint8Array<ArrayBuffer>,
-				now: () => 0,
-			});
+			const verifier = strictVerifier(new Uint8Array(32) as Uint8Array<ArrayBuffer>);
 			const sorted = await verifier.sort([
 				{ exchange: "e.test", signature: v.hex, expires_at: "2099-01-01T00:00:00Z" },
 			]);

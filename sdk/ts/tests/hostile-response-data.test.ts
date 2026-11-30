@@ -10,14 +10,11 @@
 import { MockAgent } from "undici";
 import { describe, expect, it } from "vitest";
 import { ResourceResponseSchema } from "../../../gen/ts/wire/schemas.ts";
-import { fetchContent } from "../client/content.ts";
 import { decodeResponse, parseMessage } from "../client/transport.ts";
-import { createVerifier } from "../core/verifier.ts";
 import { fromWireOffer } from "../core/wire-canon.ts";
 import { errorDetailFrom } from "../src/errordetail.ts";
 import { MAX_BODY_DEPTH } from "../src/jsondepth.ts";
-import { ProtocolVersion } from "../src/wire.ts";
-import { agentSigner, callError, thrownCallError } from "./harness/client.ts";
+import { callError, deliveryAt, strictVerifier, thrownCallError, VERB_ANSWER } from "./harness/client.ts";
 
 const HOSTILE = { domain: 123, message: ["not", "a", "string"] };
 const GOOD = {
@@ -91,7 +88,7 @@ describe("a response body deeper than the bound", () => {
 			cursor.k = {};
 			cursor = cursor.k as Record<string, unknown>;
 		}
-		return JSON.stringify({ ver: ProtocolVersion, exchange: "e.test", ext: nested });
+		return JSON.stringify({ ...VERB_ANSWER, ext: nested });
 	};
 
 	it("is read AT the bound", () => {
@@ -100,7 +97,7 @@ describe("a response body deeper than the bound", () => {
 			body: responseNesting(MAX_BODY_DEPTH),
 		});
 		const msg = parseMessage<Record<string, unknown>>("discover", raw, ResourceResponseSchema);
-		expect(msg.exchange).toBe("e.test");
+		expect(msg.exchange).toBe(VERB_ANSWER.exchange);
 	});
 
 	// One container past it, refused FOR ITS DEPTH rather than for anything else about it,
@@ -139,8 +136,7 @@ describe("a deeply nested delivery refusal body", () => {
 			.intercept({ path: "/x", method: "GET" })
 			.reply(403, hostile, { headers: { "content-type": "application/json" } });
 
-		const signer = await agentSigner();
-		const err = await callError(fetchContent("https://edge.test/x", { ...signer, dispatcher: agent }));
+		const err = await callError(deliveryAt("https://edge.test/x", { dispatcher: agent }, []));
 
 		// The edge said no, so the class is the SDK's own — and the token, which is the one
 		// part of a refusal the SDK does not own, is absent rather than invented.
@@ -153,11 +149,8 @@ describe("an offer-key resolver that throws", () => {
 	it("rejects one offer, not the whole answer", async () => {
 		// On a Broker fan-out the exchange comes off a relayed offer, so one Exchange whose
 		// key endpoint hangs would otherwise deny the agent every offer in the response.
-		const verifier = createVerifier("strict", {
-			resolve: async (exchange: string) => {
-				throw new Error(`key endpoint unreachable for ${exchange}`);
-			},
-			now: () => 1_700_000_000,
+		const verifier = strictVerifier(async (exchange: string) => {
+			throw new Error(`key endpoint unreachable for ${exchange}`);
 		});
 		const sorted = await verifier.sort([
 			{ exchange: "a.test", signature: "00" },

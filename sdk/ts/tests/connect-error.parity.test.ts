@@ -29,7 +29,7 @@ import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
 import type { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { errorDetailFrom, reason } from "../src/errordetail.ts";
-import { thrownCallError } from "./harness/client.ts";
+import { jsonAnswer, thrownCallError } from "./harness/client.ts";
 
 type ConnectErrorVector = {
 	name: string;
@@ -55,10 +55,7 @@ const vectors = (vectorsFile as VectorsFile).vectors;
 // The row through a strict decode: refused as malformed with the code kept and no detail
 // when the corpus marks it strict_malformed, otherwise exactly the lenient read.
 function assertStrictRead(v: ConnectErrorVector, lenient: ForaCallError): void {
-	const strict = thrownCallError(
-		() => decodeResponse("discover", { status: v.http_status, body: JSON.stringify(v.envelope) }, true),
-		v.name,
-	);
+	const strict = thrownCallError(() => decodeResponse("discover", jsonAnswer(v.envelope, v.http_status), true), v.name);
 	expect(strict.code, v.name).toBe(v.code);
 	expect(strict.status, v.name).toBe(v.http_status);
 	if (v.strict_malformed) {
@@ -103,10 +100,7 @@ describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does",
 			// status line where this client writes nothing — so filling the field from
 			// the envelope would make its value a property of the language rather than
 			// of the answer.
-			const thrown = thrownCallError(
-				() => decodeResponse("discover", { status: v.http_status, body: JSON.stringify(v.envelope) }),
-				v.name,
-			);
+			const thrown = thrownCallError(() => decodeResponse("discover", jsonAnswer(v.envelope, v.http_status)), v.name);
 			expect(thrown.peerMessage ?? "").toBe(v.peer_message);
 			// The Connect code the envelope names, on its own field: every row, detail or
 			// not, because the code is a property of the answer rather than of the detail.

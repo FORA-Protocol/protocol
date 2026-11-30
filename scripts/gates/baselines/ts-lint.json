@@ -505,17 +505,7 @@
       "source": "describe(\"BrokerClient.execute\", () => {",
       "count": 1,
       "sizes": [
-        155
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/client-refusal-reclaim.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"a refusal above the read\", () => {",
-      "count": 1,
-      "sizes": [
-        67
+        150
       ]
     },
     {
@@ -545,7 +535,7 @@
       "source": "describe(\"execute\", () => {",
       "count": 1,
       "sizes": [
-        108
+        102
       ]
     },
     {
@@ -565,7 +555,7 @@
       "source": "describe(\"sdk/ts reads a Connect error envelope the way the sdk/go oracle does\", () => {",
       "count": 1,
       "sizes": [
-        83
+        80
       ]
     },
     {
@@ -933,7 +923,7 @@
       "source": "describe(\"hex decoding refuses what the oracle refuses\", () => {",
       "count": 1,
       "sizes": [
-        63
+        61
       ]
     },
     {

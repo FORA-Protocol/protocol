@@ -54,12 +54,7 @@ export function signedPeer(
 	const send: UnarySend = async (req) => {
 		const verdict = await serverVerdict(req, resolver);
 		seen.push({ request: req, valid: verdict.valid, body: new TextDecoder().decode(req.body) });
-		if (!verdict.valid) {
-			return {
-				status: 401,
-				body: JSON.stringify({ code: "unauthenticated", message: verdict.reason ?? "signature" }),
-			};
-		}
+		if (!verdict.valid) return jsonAnswer({ code: "unauthenticated", message: verdict.reason ?? "signature" }, 401);
 		return answer(req);
 	};
 	return {

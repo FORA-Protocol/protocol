@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createBrokerClient, type UnaryRequest } from "../client/index.ts";
-import { createVerifier, OFFER_SIGNATURE_ALGORITHM, type VerifiedOffer } from "../core/verifier.ts";
+import { OFFER_SIGNATURE_ALGORITHM, type VerifiedOffer } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import {
@@ -21,6 +21,8 @@ import {
 	offerAt,
 	REQUESTER,
 	signingClient,
+	signingFace,
+	unverifiedOffer,
 } from "./harness/client.ts";
 
 const COMBINED = {
@@ -56,8 +58,7 @@ describe("BrokerClient.execute", () => {
 		const a1 = await offerAt("offer-a1", EXCHANGE_A);
 		const b1 = await offerAt("offer-b1", EXCHANGE_B);
 		const a2 = await offerAt("offer-a2", EXCHANGE_A);
-		const { agent, options, seen } = await signingClient(COMBINED);
-		const broker = createBrokerClient(BROKER_URL, options);
+		const { agent, client: broker, seen } = await signingFace(createBrokerClient, BROKER_URL, COMBINED);
 
 		const resp = await broker.execute([a1.verified, b1.verified, a2.verified], {
 			idempotencyKey: "relay-key",
@@ -120,8 +121,7 @@ describe("BrokerClient.execute", () => {
 
 	it("sends a single offer as the degenerate one-item purchase", async () => {
 		const one = await offerAt("offer-one", EXCHANGE_A);
-		const { options, seen } = await signingClient({ ver: ProtocolVersion });
-		const broker = createBrokerClient(BROKER_URL, options);
+		const { client: broker, seen } = await signingFace(createBrokerClient, BROKER_URL, { ver: ProtocolVersion });
 
 		await broker.execute([one.verified]);
 
@@ -133,11 +133,9 @@ describe("BrokerClient.execute", () => {
 
 	it("refuses locally, before anything is sent", async () => {
 		const good = [(await offerAt("offer-a", EXCHANGE_A)).verified];
-		const unaddressed = (
-			await createVerifier("off", { resolve: async () => undefined, now: () => 0 }).sort([
-				{ offer_id: "x", signature: "ab", signature_algorithm: OFFER_SIGNATURE_ALGORITHM },
-			])
-		).verified;
+		const unaddressed = [
+			await unverifiedOffer({ offer_id: "x", signature: "ab", signature_algorithm: OFFER_SIGNATURE_ALGORITHM }),
+		];
 		const {
 			options: { signer, signatureAgent, send },
 			seen,
@@ -177,9 +175,7 @@ describe("BrokerClient.execute", () => {
 
 	it("treats an explicit :443 and a different case as the same signing directory", async () => {
 		const one = await offerAt("offer-one", EXCHANGE_A);
-		const { options, seen } = await signingClient({ ver: ProtocolVersion });
-		const broker = createBrokerClient(BROKER_URL, {
-			...options,
+		const { client: broker, seen } = await signingFace(createBrokerClient, BROKER_URL, { ver: ProtocolVersion }, 200, {
 			requester: { ...REQUESTER, domain: `${REQUESTER.domain.toUpperCase()}:443` },
 		});
 		await broker.execute([one.verified]);
@@ -195,8 +191,7 @@ describe("BrokerClient.execute", () => {
 				? { ...it, refusal: { exchange: it.refusal.party, code: it.refusal.code, detail: it.refusal.detail } }
 				: it,
 		);
-		const { options } = await signingClient({ ...COMBINED, items });
-		const broker = createBrokerClient(BROKER_URL, options);
+		const { client: broker } = await signingFace(createBrokerClient, BROKER_URL, { ...COMBINED, items });
 
 		const err = await callError(
 			broker.execute([a1.verified, b1.verified, a2.verified], { idempotencyKey: "relay-key" }),
@@ -207,7 +202,9 @@ describe("BrokerClient.execute", () => {
 
 	it("surfaces the Broker's own refusal as a typed failure", async () => {
 		const one = await offerAt("offer-one", EXCHANGE_A);
-		const { options } = await signingClient(
+		const { client: broker } = await signingFace(
+			createBrokerClient,
+			BROKER_URL,
 			{
 				code: "unauthenticated",
 				message: "requester mismatch",
@@ -225,7 +222,6 @@ describe("BrokerClient.execute", () => {
 			},
 			401,
 		);
-		const broker = createBrokerClient(BROKER_URL, options);
 
 		const err = await callError(broker.execute([one.verified]));
 

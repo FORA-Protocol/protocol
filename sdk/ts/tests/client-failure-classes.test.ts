@@ -8,10 +8,9 @@ import { randomBytes } from "node:crypto";
 
 import { Agent } from "undici";
 import { describe, expect, it } from "vitest";
-import { fetchContent } from "../client/content.ts";
 import type { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
-import { agentSigner, callError, deliveryAt, thrownCallError } from "./harness/client.ts";
+import { callError, deliveryAt, thrownCallError } from "./harness/client.ts";
 import { listenAnswering, listenLoopback } from "./harness/loopback.ts";
 import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
@@ -97,9 +96,8 @@ describe("a dial the guard refused", () => {
 	// rather than better in one — telling them apart means adding a value to the shared
 	// taxonomy, not a token in one language.
 	it("is unreachable and carries no token, and still does not echo the credential", async () => {
-		const agent = await agentSigner();
 		// Loopback is what the address pin refuses; the scheme gate is satisfied by https.
-		const failure = await callError(fetchContent("https://localhost/a?token=live-credential-value", agent));
+		const failure = await callError(deliveryAt("https://localhost/a?token=live-credential-value", {}, []));
 
 		expect(failure.kind).toBe("unreachable");
 		expect(failure.reason, "an SDK verdict was put in the field that carries the peer's token").toBeUndefined();

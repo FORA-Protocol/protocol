@@ -16,7 +16,15 @@ import { createBrokerClient } from "../client/index.ts";
 import { AGENT_KEY_HEADER } from "../src/pop.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { BROKER_URL, EXCHANGE_A, EXCHANGE_B, EXCHANGE_HOST, offerAt, signingClient } from "./harness/client.ts";
+import {
+	BROKER_URL,
+	EXCHANGE_A,
+	EXCHANGE_B,
+	EXCHANGE_HOST,
+	offerAt,
+	signingClient,
+	signingFace,
+} from "./harness/client.ts";
 import { ed25519Identity } from "./harness/keys.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
@@ -71,8 +79,7 @@ describe("a purchase returns every delivery URL as issued", () => {
 				{ exchange: EXCHANGE_B, offer_ids: ["offer-1"] },
 			],
 		};
-		const { options, seen } = await signingClient(answer);
-		const client = createBrokerClient(BROKER_URL, options);
+		const { client, seen } = await signingFace(createBrokerClient, BROKER_URL, answer);
 		const offers = [(await offerAt("offer-0", EXCHANGE_A)).verified, (await offerAt("offer-1", EXCHANGE_B)).verified];
 
 		const result = await client.execute(offers);

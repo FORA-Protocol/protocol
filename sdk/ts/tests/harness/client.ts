@@ -8,7 +8,7 @@ import {
 	type UnaryResponse,
 	type UnarySend,
 } from "@fora-protocol/sdk-l1/client";
-import { createVerifier, type VerifiedOffer } from "@fora-protocol/sdk-l1/core";
+import { createVerifier, type VerifiedOffer, type Verifier, type VerifierOptions } from "@fora-protocol/sdk-l1/core";
 import { OFFER_SIGNATURE_ALGORITHM, signOffer } from "@fora-protocol/sdk-l1/offer-sign";
 import { expect } from "vitest";
 import { type Content, type ContentFetchOptions, fetchContent } from "../../client/content.ts";
@@ -131,17 +131,24 @@ export function recordingSend(answer: unknown, status = 200): { send: UnarySend;
 	return { send, seen };
 }
 
-/** A discover call to the loopback server at `base` through the guarded send, run under
- * withLoopback; `opts` adds a signer or the strict envelope check. */
-export function discoverAt(base: string, opts: Pick<UnaryCallOptions, "signer" | "strict"> = {}): Promise<unknown> {
-	return withLoopback(() =>
-		unaryCall({
-			op: "discover",
-			target: { baseURL: base, service: "fora.v1.ExchangeService", method: "DiscoverResources" },
-			message: {},
-			send: createUnarySend({ guarded: true }),
-			...opts,
-		}),
+/** A discover call to `base` through the guarded send, run under withLoopback with `flags`,
+ * both by default; `opts` adds a signer, the strict envelope check or the guarded leg's
+ * scheme gate. */
+export function discoverAt(
+	base: string,
+	opts: Pick<UnaryCallOptions, "signer" | "strict" | "guarded"> = {},
+	flags?: readonly SsrfFlag[],
+): Promise<unknown> {
+	return withLoopback(
+		() =>
+			unaryCall({
+				op: "discover",
+				target: { baseURL: base, service: "fora.v1.ExchangeService", method: "DiscoverResources" },
+				message: {},
+				send: createUnarySend({ guarded: true }),
+				...opts,
+			}),
+		flags,
 	);
 }
 
@@ -236,14 +243,25 @@ export function recordingClient<O extends ClientOptions = Record<never, never>>(
 	return recordingFace(createClient, base, answer, status, options);
 }
 
-/** recordingClient, signing as a fresh agentSigner; `options` add to or replace the client's. */
-export async function signingClient<O extends ClientOptions = Record<never, never>>(
+/** recordingFace, signing as a fresh agentSigner; `options` add to or replace the client's. */
+export async function signingFace<C, O extends ClientOptions = Record<never, never>>(
+	face: ClientFace<C>,
+	base: string,
 	answer: unknown = {},
 	status = 200,
 	options: O = {} as O,
 ) {
 	const agent = await agentSigner();
-	return { agent, ...recordingClient(answer, status, { ...agentOptions(agent), ...options }) };
+	return { agent, ...recordingFace(face, base, answer, status, { ...agentOptions(agent), ...options }) };
+}
+
+/** signingFace's Exchange client, of EXCHANGE_URL. */
+export function signingClient<O extends ClientOptions = Record<never, never>>(
+	answer: unknown = {},
+	status = 200,
+	options: O = {} as O,
+) {
+	return signingFace(createClient, EXCHANGE_URL, answer, status, options);
 }
 
 /** An offer `id` of `exchange`, signed by a fresh key, and the raw public key that verifies it. */
@@ -257,9 +275,26 @@ export async function signedOffer(
 	return { offer: { ...unsigned, signature, signature_algorithm: OFFER_SIGNATURE_ALGORITHM }, publicKey: pub };
 }
 
-/** A strict verifier that resolves every offer's key to `publicKey`, at 2024-01-01. */
-export function strictVerifier(publicKey: Uint8Array<ArrayBuffer>) {
-	return createVerifier("strict", { resolve: async () => publicKey, now: () => Date.parse("2024-01-01T00:00:00Z") });
+/** A strict verifier at 2024-01-01 that resolves every offer's key to `key`, or asks `key`
+ * for it. */
+export function strictVerifier(key: Uint8Array<ArrayBuffer> | undefined | VerifierOptions["resolve"]): Verifier {
+	const resolve = typeof key === "function" ? key : async () => key;
+	return createVerifier("strict", { resolve, now: () => Date.parse("2024-01-01T00:00:00Z") });
+}
+
+/** The VerifiedOffer `verifier` surfaces for `offer`; throws when it rejects it. */
+async function surfacedBy(verifier: Verifier, offer: Record<string, unknown>): Promise<VerifiedOffer> {
+	const sorted = await verifier.sort([offer]);
+	const verified = sorted.verified[0];
+	if (verified === undefined) {
+		throw new Error(`fixture offer ${String(offer.offer_id)} did not verify: ${sorted.rejected[0]?.reason}`);
+	}
+	return verified;
+}
+
+/** `offer` as verification off surfaces it, whatever it carries. */
+export function unverifiedOffer(offer: Record<string, unknown>): Promise<VerifiedOffer> {
+	return surfacedBy(createVerifier("off", { resolve: async () => undefined, now: () => 0 }), offer);
 }
 
 /** signedOffer's offer, and the same offer as strictVerifier verifies it. */
@@ -268,10 +303,7 @@ export async function offerAt(
 	exchange = EXCHANGE_HOST,
 ): Promise<{ offer: Record<string, unknown>; verified: VerifiedOffer }> {
 	const { offer, publicKey } = await signedOffer(id, exchange);
-	const sorted = await strictVerifier(publicKey).sort([offer]);
-	const verified = sorted.verified[0];
-	if (verified === undefined) throw new Error(`fixture offer ${id} did not verify: ${sorted.rejected[0]?.reason}`);
-	return { offer, verified };
+	return { offer, verified: await surfacedBy(strictVerifier(publicKey), offer) };
 }
 
 /** An offer of EXCHANGE_HOST, signed by a fresh key and verified by strictVerifier. */

@@ -43,12 +43,11 @@ import { gzipSync } from "node:zlib";
 import { Agent } from "undici";
 import { describe, expect, it } from "vitest";
 
-import { fetchContent } from "../client/content.ts";
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
-import { agentSigner, callError } from "./harness/client.ts";
+import { callError, deliveryAt } from "./harness/client.ts";
 import { type Loopback, listenLoopback } from "./harness/loopback.ts";
-import { isolateSsrfEnv, type SsrfFlag, withLoopback } from "./harness/ssrf-env.ts";
+import { isolateSsrfEnv, type SsrfFlag } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
 
@@ -138,22 +137,13 @@ async function expectReleased(sockets: Sockets, message: string, prefix = "/"): 
 /** REFUSALS delivery fetches of `base` through one dispatcher are each refused, and each
  * refused answer releases its socket. */
 async function refuseOnDelivery(base: string, sockets: Sockets, message: string): Promise<void> {
-	await withLoopback(async () => {
-		const agent = await agentSigner();
-		const dispatcher = new Agent();
-		for (let i = 0; i < REFUSALS; i++) {
-			await callError(
-				fetchContent(`${base}/a${i}`, {
-					...agent,
-					dispatcher,
-					timeoutMs: 5000,
-				}),
-			);
-		}
-		await expectReleased(sockets, message);
-		expect(sockets.served()).toBe(REFUSALS);
-		dispatcher.destroy();
-	}, PLAINTEXT);
+	const dispatcher = new Agent();
+	for (let i = 0; i < REFUSALS; i++) {
+		await callError(deliveryAt(`${base}/a${i}`, { dispatcher, timeoutMs: 5000 }, PLAINTEXT));
+	}
+	await expectReleased(sockets, message);
+	expect(sockets.served()).toBe(REFUSALS);
+	dispatcher.destroy();
 }
 
 describe("a refusal above the read", () => {
@@ -222,23 +212,14 @@ describe("a refusal above the read", () => {
 				: { status: 302, headers: { location: "https://elsewhere.test/x" }, body: BIG },
 		);
 		try {
-			await withLoopback(async () => {
-				const agent = await agentSigner();
-				const dispatcher = new Agent({ connections: 1 });
-				await callError(
-					fetchContent(`${base}/refuse`, {
-						...agent,
-						dispatcher,
-						timeoutMs: 5000,
-					}),
-				);
+			const dispatcher = new Agent({ connections: 1 });
+			await callError(deliveryAt(`${base}/refuse`, { dispatcher, timeoutMs: 5000 }, PLAINTEXT));
 
-				const answer = await within(6000, fetchContent(`${base}/ok`, { ...agent, dispatcher, timeoutMs: 5000 }));
-				expect(answer, "the refusal wedged the pool: nothing after it can dial").not.toBe(WEDGED);
-				await expectReleased(sockets, "the refused redirect never released its socket", "/refuse");
-				expect(sockets.served("/refuse")).toBe(1);
-				dispatcher.destroy();
-			}, PLAINTEXT);
+			const answer = await within(6000, deliveryAt(`${base}/ok`, { dispatcher, timeoutMs: 5000 }, PLAINTEXT));
+			expect(answer, "the refusal wedged the pool: nothing after it can dial").not.toBe(WEDGED);
+			await expectReleased(sockets, "the refused redirect never released its socket", "/refuse");
+			expect(sockets.served("/refuse")).toBe(1);
+			dispatcher.destroy();
 		} finally {
 			await stop();
 		}

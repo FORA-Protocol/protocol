@@ -7,7 +7,6 @@
 
 import { describe, expect, it } from "vitest";
 import { createBrokerClient, createClient, NOT_CANONICAL_WIRE_NAMING, type UnaryRequest } from "../client/index.ts";
-import { createVerifier } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { AGENT_KEY_HEADER, verifyAgentBinding } from "../src/pop.ts";
 import { ProtocolVersion } from "../src/wire.ts";
@@ -28,6 +27,7 @@ import {
 	recordingFace,
 	signedOffer,
 	signingClient,
+	unverifiedOffer,
 	VERB_ANSWER,
 	withoutRequester,
 } from "./harness/client.ts";
@@ -301,14 +301,10 @@ describe("execute", () => {
 		// same way the unsigned-offer test does, with request validation off
 		// for the same reason.
 		const { offer } = await signedOffer("offer-1", "");
-		const verifier = createVerifier("off", {
-			resolve: async () => undefined,
-			now: () => 0,
-		});
-		const surfaced = (await verifier.sort([offer])).verified[0];
+		const surfaced = await unverifiedOffer(offer);
 		const { client, seen } = await signingClient({ ver: ProtocolVersion }, 200, { validation: "off" });
 
-		await client.execute(surfaced as NonNullable<typeof surfaced>, {
+		await client.execute(surfaced, {
 			idempotencyKey: "idem-1",
 		});
 
@@ -358,14 +354,10 @@ describe("execute", () => {
 	});
 
 	it("refuses an unsigned offer, which verification-off can still surface", async () => {
-		const verifier = createVerifier("off", {
-			resolve: async () => undefined,
-			now: () => 0,
-		});
-		const unsigned = (await verifier.sort([{ offer_id: "no-signature" }])).verified[0];
+		const unsigned = await unverifiedOffer({ offer_id: "no-signature" });
 		const { client } = await signingClient();
 
-		await expect(client.execute(unsigned as NonNullable<typeof unsigned>)).rejects.toMatchObject({ kind: "malformed" });
+		await expect(client.execute(unsigned)).rejects.toMatchObject({ kind: "malformed" });
 	});
 });
 
