@@ -84,7 +84,6 @@ describe("beforeSign", () => {
 		expect(seen?.method).toBe("POST");
 		expect(seen?.url).toBe(PUSH_URL);
 		expect(seen?.headers.get("signature")).toBeNull();
-		const sent = JSON.parse(peer.only().body) as Record<string, unknown>;
 		expect(peer.only().valid).toBe(true);
 	});
 

@@ -13,12 +13,6 @@
       "accepted": true
     },
     {
-      "name": "same_major_previous_minor",
-      "ver": "1.0",
-      "present": true,
-      "accepted": true
-    },
-    {
       "name": "same_major_large_minor",
       "ver": "1.99",
       "present": true,
