@@ -1170,13 +1170,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_hostile_response_data.py",
-      "rule": "arg-type",
-      "message": "Argument \"resolver\" to \"Verifier\" has incompatible type \"_Raising\"; expected \"OfferKeyResolver\"",
-      "source": "verifier = Verifier(mode=Mode.STRICT, resolver=_Raising(), now=lambda: 1_700_000_000)",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_multisig_chain_parity.py",
       "rule": "attr-defined",
       "message": "\"object\" has no attribute \"__iter__\"; maybe \"__dir__\" or \"__str__\"? (not iterable)",
