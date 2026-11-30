@@ -33,6 +33,7 @@ from harness.origin import (
     JWKS_PATH,
     MutableClock,
     Origin,
+    ed25519_jwk,
     jwks_entry,
     jwks_key_doc_json,
     make_key,
@@ -134,11 +135,11 @@ def test_wellknown_key_skips_malformed_entries_resolves_survivors() -> None:
     origin.set_jwks(
         jwks_key_doc_json(
             [
-                {"kty": "OKP", "crv": "Ed25519", "x": make_key().x},  # missing kid → skip
+                ed25519_jwk(make_key().x),  # missing kid → skip
                 # non-Ed25519 → skip
-                {"kid": "rsa.v1", "kty": "RSA", "crv": "Ed25519", "x": non_ed.x},
+                {**jwks_entry("rsa.v1", non_ed.x), "kty": "RSA"},
                 # bad-length x → skip
-                {"kid": "short.v1", "kty": "OKP", "crv": "Ed25519", "x": "AAAA"},
+                jwks_entry("short.v1", "AAAA"),
                 jwks_entry("good.v1", good.x),  # valid survivor
             ]
         )

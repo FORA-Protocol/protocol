@@ -36,6 +36,7 @@ from harness.origin import (
     make_key,
     revocation_json,
     wba_file_json,
+    wba_jwk,
 )
 
 from fora_sdk.resolvers import UnknownKeyError, WBAKeyResolver
@@ -49,15 +50,9 @@ def _as_of() -> datetime:
 
 def _directory_keys(directory: dict[str, Any]) -> list[dict[str, Any]]:
     return [
-        {
-            "kty": "OKP",
-            "crv": "Ed25519",
-            "use": "sig",
-            "alg": "EdDSA",
-            "x": k["x"],
-            "not_before": k["not_before"],
-            "not_after": k["not_after"],
-        }
+        wba_jwk(
+            k["x"], datetime.fromisoformat(k["not_before"]), datetime.fromisoformat(k["not_after"])
+        )
         for k in directory["directory_keys"]
     ]
 

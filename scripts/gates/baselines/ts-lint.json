@@ -485,7 +485,7 @@
       "source": "describe(\"register\", () => {",
       "count": 1,
       "sizes": [
-        147
+        146
       ]
     },
     {
@@ -859,7 +859,7 @@
       "source": "describe(\"createWellKnownKeyResolver\", () => {",
       "count": 1,
       "sizes": [
-        98
+        96
       ]
     },
     {

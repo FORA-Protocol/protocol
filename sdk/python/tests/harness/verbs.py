@@ -31,22 +31,22 @@ if TYPE_CHECKING:
 
 
 def sample_push() -> dict[str, Any]:
-    """A PushResources message listing one free resource."""
+    """A PushResources message listing one free resource, in the model's field order."""
     return {
-        "exchange": "exchange.test",
-        "tenant_id": "tenant-1",
         "entries": [
             {
                 "domain": "publisher.test",
                 "path": "/x",
                 "terms": [
                     {
-                        "semantics": "TERM_SEMANTICS_ENUMERATED",
                         "pricing": {"model": "PRICING_MODEL_FREE", "rate": "0"},
+                        "semantics": "TERM_SEMANTICS_ENUMERATED",
                     }
                 ],
             }
         ],
+        "exchange": "exchange.test",
+        "tenant_id": "tenant-1",
     }
 
 
@@ -101,9 +101,6 @@ def public_verbs(side: int) -> set[str]:
 
 #: A terms digest of the form an Exchange publishes.
 TERMS_DIGEST = "sha256:" + "ab" * 32
-# A query and a discovery name their requester: the message is required. Its keys are
-# in the order the model renders them, so the dict and the model send the same bytes.
-_MODEL_ORDER_REQUESTER = {k: REQUESTER[k] for k in ("domain", "id", "type")}
 #: An operator's fee rate and reporting policy, as the admin setters send and answer them.
 _FEE = {"fee_rate_bps": 250, "notes": "launch rate", "tenant_id": "tenant-1"}
 _POLICY = {
@@ -122,7 +119,7 @@ VERB_CASES = [
         ResourceQuery,
         {
             "exchange": "exchange.test",
-            "requester": _MODEL_ORDER_REQUESTER,
+            "requester": REQUESTER,
             "uris": ["https://site.test/a"],
         },
     ),
@@ -132,7 +129,7 @@ VERB_CASES = [
         ResourceQuery,
         {
             "exchange": "exchange.test",
-            "requester": _MODEL_ORDER_REQUESTER,
+            "requester": REQUESTER,
             "uris": ["https://site.test/a"],
             "ver": "9.9",
         },
@@ -141,7 +138,7 @@ VERB_CASES = [
         "resolve",
         "BrokerClient",
         DiscoveryRequest,
-        {"query": "jazz", "requester": _MODEL_ORDER_REQUESTER, "uris": ["https://site.test/a"]},
+        {"query": "jazz", "requester": REQUESTER, "uris": ["https://site.test/a"]},
     ),
     VerbCase(
         "report_usage",
@@ -180,27 +177,7 @@ VERB_CASES = [
     VerbCase(
         "get_account_status", "Client", GetAccountStatusRequest, {"exchange": "exchange.test"}
     ),
-    VerbCase(
-        "push_resources",
-        "CatalogClient",
-        PushResourcesRequest,
-        {
-            "entries": [
-                {
-                    "domain": "publisher.test",
-                    "path": "/x",
-                    "terms": [
-                        {
-                            "pricing": {"model": "PRICING_MODEL_FREE", "rate": "0"},
-                            "semantics": "TERM_SEMANTICS_ENUMERATED",
-                        }
-                    ],
-                }
-            ],
-            "exchange": "exchange.test",
-            "tenant_id": "tenant-1",
-        },
-    ),
+    VerbCase("push_resources", "CatalogClient", PushResourcesRequest, sample_push()),
     VerbCase(
         "remove_resources",
         "CatalogClient",

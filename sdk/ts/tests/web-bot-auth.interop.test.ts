@@ -28,6 +28,7 @@ import { encodeBase64Url } from "../src/base64url.ts";
 import { AGENT } from "./harness/client.ts";
 import { namedCases } from "./harness/corpus.ts";
 import { b64urlToBytes, ed25519Identity, hexToBytes } from "./harness/keys.ts";
+import { ed25519Jwk } from "./harness/origin.ts";
 import { directoryResolver } from "./harness/requests.ts";
 
 const URL_ = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources";
@@ -38,13 +39,13 @@ const BODY = new TextEncoder().encode('{"q":1}') as Uint8Array<ArrayBuffer>;
 async function agentKey(): Promise<{ keyPair: CryptoKeyPair; jwk: JsonWebKey; keyid: string }> {
 	const seed = crypto.getRandomValues(new Uint8Array(32));
 	const { keyPair, pub, thumbprint: keyid } = await ed25519Identity(seed);
-	const jwk = { kty: "OKP", crv: "Ed25519", x: encodeBase64Url(pub), d: encodeBase64Url(seed) };
+	const jwk = { ...ed25519Jwk(encodeBase64Url(pub)), d: encodeBase64Url(seed) };
 	return { keyPair, jwk, keyid };
 }
 
 /** web-bot-auth's verify over `request`, resolving only `keyid` to the key `x` names. */
 async function wbaVerify(request: Request, x: string, keyid: string, nowSec: number) {
-	const verifier = await verifierFromJWK({ kty: "OKP", crv: "Ed25519", x });
+	const verifier = await verifierFromJWK(ed25519Jwk(x));
 	expect(verifier.keyid).toBe(keyid);
 	return verify(request, {
 		resolver: (candidate) => {

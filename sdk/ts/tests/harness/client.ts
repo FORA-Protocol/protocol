@@ -75,6 +75,9 @@ export function discoverFails(answer: unknown, status = 200, options: ClientOpti
 	return callError(client.discover({ exchange: "exchange.test" }));
 }
 
+/** A terms digest of the form an Exchange publishes. */
+export const TERMS_DIGEST = `sha256:${"ab".repeat(32)}`;
+
 /** A PushResources message listing one free resource. */
 export function samplePush(): Record<string, unknown> {
 	return {

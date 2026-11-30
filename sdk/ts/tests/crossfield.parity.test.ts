@@ -37,6 +37,7 @@ import * as baseSchemas from "../../../gen/ts/wire/schemas.ts";
 import * as crossfieldModule from "../src/crossfield.ts";
 import { crossFieldRuleIds } from "../src/crossfield.ts";
 import { ProtocolVersion, WellKnownManifestVersion } from "../src/wire.ts";
+import { TERMS_DIGEST } from "./harness/client.ts";
 
 // Contract mirrored from the Go oracle's ValidationRuleIDs(err): given a message
 // name and a proto-JSON instance, return the cross-field rule-ids the SDK's
@@ -232,7 +233,7 @@ const validInstances: { name: string; message: string; json: unknown }[] = [
 		// terms_digest_requires_billing_ref: a digest WITH the account it hangs on.
 		name: "GetAccountStatusResponse with billing_ref+terms_digest",
 		message: "GetAccountStatusResponse",
-		json: { ...ACCOUNT, terms_digest: `sha256:${"ab".repeat(32)}` },
+		json: { ...ACCOUNT, terms_digest: TERMS_DIGEST },
 	},
 	{
 		// An account whose Exchange publishes no terms digest, so none was recorded.
@@ -288,7 +289,7 @@ const validInstances: { name: string; message: string; json: unknown }[] = [
 			role: "ROLE_EXCHANGE",
 			domain: "exchange.example",
 			terms_uri: "https://exchange.example/terms",
-			terms_digest: `sha256:${"ab".repeat(32)}`,
+			terms_digest: TERMS_DIGEST,
 		},
 	},
 	{
@@ -402,7 +403,7 @@ describe("sdk/ts composed schemas parse under the same wire policy as their base
 			parseWire(composed, {
 				ver: ProtocolVersion,
 				billingRef: "acct-1",
-				termsDigest: "sha256:abababababababababababababababababababababababababababababababab",
+				termsDigest: TERMS_DIGEST,
 			}),
 		).toThrow(WireNamingError);
 	});
@@ -410,9 +411,7 @@ describe("sdk/ts composed schemas parse under the same wire policy as their base
 	it("a null still means unset, so a valid message is accepted", () => {
 		const composed = crossfieldModule.GetAccountStatusResponseCrossFieldSchema;
 		const got = parseWire(composed, {
-			ver: ProtocolVersion,
-			billing_ref: "acct-1",
-			active: true,
+			...ACCOUNT,
 			terms_digest: null,
 		});
 		expect(got.success, "a null on an unset field must not be a refusal").toBe(true);
@@ -424,7 +423,7 @@ describe("sdk/ts composed schemas parse under the same wire policy as their base
 		const composed = crossfieldModule.GetAccountStatusResponseCrossFieldSchema;
 		const got = parseWire(composed, {
 			ver: ProtocolVersion,
-			terms_digest: "sha256:abababababababababababababababababababababababababababababababab",
+			terms_digest: TERMS_DIGEST,
 		});
 		expect(got.success, "the composed schema accepted a payload its own rule forbids").toBe(false);
 	});

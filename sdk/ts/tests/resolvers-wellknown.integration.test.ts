@@ -26,6 +26,7 @@ import {
 import { fetchAnswering } from "./harness/loopback.ts";
 import {
 	ANCHOR_MS,
+	ed25519Jwk,
 	HOUR_MS,
 	jwksEntry,
 	jwksKeyDocJson,
@@ -123,9 +124,6 @@ describe("createWellKnownKeyResolver", () => {
 		expect(origin.jwksHits()).toBe(1);
 	});
 
-	// JWKS extraction is skip-not-fail — one malformed key must not kill the
-	// whole publisher key set; survivors still resolve, bad entries become
-	// unknown (undefined).
 	it("is not gated on a manifest version", async () => {
 		// The manifest version gate belongs to the two MANIFEST faces, and this is
 		// not one of them. A key document is a plain JWK Set: it carries no
@@ -149,14 +147,10 @@ describe("createWellKnownKeyResolver", () => {
 		origin = await startOrigin();
 		origin.setJwks(
 			jwksKeyDocJson([
-				// missing kid → skipped
-				{ kty: "OKP", crv: "Ed25519", x: (await makeKey()).x },
-				// non-Ed25519 kty → skipped
-				{ kid: "rsa.v1", kty: "RSA", crv: "Ed25519", x: nonEd.x },
-				// wrong-length x (not 32 bytes) → skipped
-				{ kid: "short.v1", kty: "OKP", crv: "Ed25519", x: "AAAA" },
-				// valid survivor
-				jwksEntry("good.v1", good.x),
+				ed25519Jwk((await makeKey()).x), // missing kid → skipped
+				{ ...jwksEntry("rsa.v1", nonEd.x), kty: "RSA" }, // non-Ed25519 kty → skipped
+				jwksEntry("short.v1", "AAAA"), // wrong-length x (not 32 bytes) → skipped
+				jwksEntry("good.v1", good.x), // valid survivor
 			]),
 		);
 

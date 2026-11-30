@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import pytest
 from harness.corpus import CONFORMANCE_CORPUS, load_json
+from harness.verbs import TERMS_DIGEST
 
 # Reference generated vocabulary tokens rather than string literals for the
 # restriction FUNCTION axis-values (PYTHONPATH=gen/python at test time).
@@ -83,6 +84,9 @@ def test_crossfield_mutant_rejected_with_matching_rule_ids(case: dict[str, objec
 # VALID instances (one per message) — invert each mutant's single violated
 # predicate so the instance is legitimately cross-field-clean. These catch
 # OVER-rejection: the SDK must report NO cross-field rule-ids for them.
+# The account status every GetAccountStatusResponse instance below starts from.
+_ACCOUNT = {"ver": ProtocolVersion, "billing_ref": "acct-1", "active": True}
+
 _VALID_INSTANCES: list[dict[str, object]] = [
     {
         # License.digest_required_with_uri: a uri present WITH a digest satisfies it.
@@ -220,12 +224,7 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         # terms_digest_requires_billing_ref: a digest WITH the account it hangs on.
         "name": "GetAccountStatusResponse with billing_ref+terms_digest",
         "message": "GetAccountStatusResponse",
-        "json": {
-            "ver": ProtocolVersion,
-            "billing_ref": "acct-1",
-            "active": True,
-            "terms_digest": "sha256:" + "ab" * 32,
-        },
+        "json": {**_ACCOUNT, "terms_digest": TERMS_DIGEST},
     },
     {
         # An account whose Exchange publishes no terms digest, so none was recorded.
@@ -233,7 +232,7 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         # terms_digest rather than on an accountless one.
         "name": "GetAccountStatusResponse with an account and no digest",
         "message": "GetAccountStatusResponse",
-        "json": {"ver": ProtocolVersion, "billing_ref": "acct-1", "active": True},
+        "json": _ACCOUNT,
     },
     {
         # The answer to an agent that has not registered: no account, so no digest
@@ -247,9 +246,7 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         "name": "GetAccountStatusResponse with balances in two currencies",
         "message": "GetAccountStatusResponse",
         "json": {
-            "ver": ProtocolVersion,
-            "billing_ref": "acct-1",
-            "active": True,
+            **_ACCOUNT,
             "balances": [
                 {"amount": "10.00", "currency": "EUR"},
                 {"amount": "12.50", "currency": "USD"},
@@ -260,29 +257,19 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         # A reported zero is an entry with amount "0", not an empty amount.
         "name": "GetAccountStatusResponse with a zero balance",
         "message": "GetAccountStatusResponse",
-        "json": {
-            "ver": ProtocolVersion,
-            "billing_ref": "acct-1",
-            "active": True,
-            "balances": [{"amount": "0", "currency": "EUR"}],
-        },
+        "json": {**_ACCOUNT, "balances": [{"amount": "0", "currency": "EUR"}]},
     },
     {
         # An empty list means "not reported" and is always allowed.
         "name": "GetAccountStatusResponse with an empty balances list",
         "message": "GetAccountStatusResponse",
-        "json": {"ver": ProtocolVersion, "billing_ref": "acct-1", "active": True, "balances": []},
+        "json": {**_ACCOUNT, "balances": []},
     },
     {
         # An inactive account can still report its balance.
         "name": "GetAccountStatusResponse inactive account with balances",
         "message": "GetAccountStatusResponse",
-        "json": {
-            "ver": ProtocolVersion,
-            "billing_ref": "acct-1",
-            "active": False,
-            "balances": [{"amount": "10.00", "currency": "EUR"}],
-        },
+        "json": {**_ACCOUNT, "active": False, "balances": [{"amount": "10.00", "currency": "EUR"}]},
     },
     {
         # terms_digest_requires_terms_uri: a digest WITH the address it pins.
@@ -293,7 +280,7 @@ _VALID_INSTANCES: list[dict[str, object]] = [
             "role": "ROLE_EXCHANGE",
             "domain": "exchange.example",
             "terms_uri": "https://exchange.example/terms",
-            "terms_digest": "sha256:" + "ab" * 32,
+            "terms_digest": TERMS_DIGEST,
         },
     },
     {

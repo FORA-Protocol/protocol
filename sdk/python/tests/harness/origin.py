@@ -111,15 +111,18 @@ def rfc3339(instant: datetime) -> str:
     return instant.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
+def ed25519_jwk(x: str) -> dict[str, Any]:
+    """The public JWK of the Ed25519 key whose raw public key is ``x``."""
+    return {"kty": "OKP", "crv": "Ed25519", "x": x}
+
+
 def wba_jwk(x: str, not_before: datetime, not_after: datetime) -> dict[str, Any]:
     """One JWK member of a WBA directory, snake_case exactly as the Go oracle
     emits it via protojson (UseProtoNames)."""
     return {
-        "kty": "OKP",
-        "crv": "Ed25519",
+        **ed25519_jwk(x),
         "use": "sig",
         "alg": "EdDSA",
-        "x": x,
         "not_before": rfc3339(not_before),
         "not_after": rfc3339(not_after),
     }
@@ -140,7 +143,7 @@ def revocation_json(as_of: datetime, revoked: list[str]) -> str:
 
 def jwks_entry(kid: str, x: str) -> dict[str, Any]:
     """A valid Ed25519 JWKS entry keyed by kid (the ad-hoc doc shape)."""
-    return {"kid": kid, "kty": "OKP", "crv": "Ed25519", "x": x}
+    return {"kid": kid, **ed25519_jwk(x)}
 
 
 def jwks_key_doc_json(entries: list[dict[str, Any]]) -> str:

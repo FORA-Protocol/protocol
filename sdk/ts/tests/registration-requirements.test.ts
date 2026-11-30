@@ -7,7 +7,7 @@ import {
 	ManifestVersionRefused,
 } from "../resolvers/index.ts";
 import { WellKnownManifestVersion } from "../src/wire.ts";
-import { EXCHANGE_URL, rejection } from "./harness/client.ts";
+import { EXCHANGE_URL, rejection, TERMS_DIGEST } from "./harness/client.ts";
 import { fetchAnswering } from "./harness/loopback.ts";
 import { manifestJson } from "./harness/origin.ts";
 
@@ -31,10 +31,10 @@ const reader = (body: string, allow?: (d: string) => boolean) => {
 
 describe("the registration-requirements reader", () => {
 	it("reads the digest and compiles the published schema", async () => {
-		const digest = `sha256:${"ab".repeat(32)}`;
-		const { r } = reader(manifest({ terms_digest: digest, account_registration: { data_schema: JSON.parse(SCHEMA) } }));
+		const registration = { data_schema: JSON.parse(SCHEMA) };
+		const { r } = reader(manifest({ terms_digest: TERMS_DIGEST, account_registration: registration }));
 		const got = await r.resolveRegistrationRequirements("exchange.test");
-		expect(got.termsDigest).toBe(digest);
+		expect(got.termsDigest).toBe(TERMS_DIGEST);
 		expect(got.verdict).toBe("accepted");
 		// The schema is the one that was served, not merely present.
 		expect(got.schema?.validate({}).length).toBeGreaterThan(0);
@@ -42,7 +42,7 @@ describe("the registration-requirements reader", () => {
 	});
 
 	it("fetches afresh on every read", async () => {
-		const { r, hits } = reader(manifest({ terms_digest: `sha256:${"ab".repeat(32)}` }));
+		const { r, hits } = reader(manifest({ terms_digest: TERMS_DIGEST }));
 		await r.resolveRegistrationRequirements("exchange.test");
 		await r.resolveRegistrationRequirements("exchange.test");
 		expect(hits()).toBe(2);

@@ -11,7 +11,7 @@ import { retrievalAuthFailureDetail } from "../src/errordetail.ts";
 import { invalidHost } from "../src/host-ref.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { bodyOf, callError, EXCHANGE_URL, recordingSend } from "./harness/client.ts";
+import { bodyOf, callError, EXCHANGE_URL, recordingSend, TERMS_DIGEST } from "./harness/client.ts";
 
 const SCHEMA = '{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}';
 
@@ -83,12 +83,11 @@ describe("register", () => {
 	});
 
 	it("echoes the freshly fetched terms digest", async () => {
-		const digest = `sha256:${"ab".repeat(32)}`;
 		const { send, seen } = recordingSend({ ver: ProtocolVersion, billing_ref: "acct-1" });
-		await client(send, { ...publishesNothing, termsDigest: digest }).register({
+		await client(send, { ...publishesNothing, termsDigest: TERMS_DIGEST }).register({
 			exchange: "exchange.test",
 		});
-		expect(bodyOf(seen[0] as UnaryRequest).terms_digest).toBe(digest);
+		expect(bodyOf(seen[0] as UnaryRequest).terms_digest).toBe(TERMS_DIGEST);
 	});
 
 	it("leaves a caller-supplied digest alone", async () => {

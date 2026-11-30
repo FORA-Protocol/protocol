@@ -87,15 +87,22 @@ export async function signedDirectoryHeaders(
 	return headers;
 }
 
+/** The public JWK of the Ed25519 key whose raw public key is `x`. */
+export function ed25519Jwk(x: string): { kty: string; crv: string; x: string } {
+	return { kty: "OKP", crv: "Ed25519", x };
+}
+
 /** One JWK member of a WBA directory, snake_case exactly as the Go oracle emits
  * it via protojson (UseProtoNames). */
-export function wbaJwk(x: string, notBefore: string, notAfter: string): Record<string, unknown> {
+export function wbaJwk(
+	x: string,
+	notBefore: string,
+	notAfter: string,
+): ReturnType<typeof ed25519Jwk> & Record<"use" | "alg" | "not_before" | "not_after", string> {
 	return {
-		kty: "OKP",
-		crv: "Ed25519",
+		...ed25519Jwk(x),
 		use: "sig",
 		alg: "EdDSA",
-		x,
 		not_before: notBefore,
 		not_after: notAfter,
 	};
@@ -121,7 +128,7 @@ export function jwksKeyDocJson(entries: Record<string, unknown>[]): string {
 
 /** A valid Ed25519 JWKS entry keyed by kid. */
 export function jwksEntry(kid: string, x: string): Record<string, unknown> {
-	return { kid, kty: "OKP", crv: "Ed25519", x };
+	return { kid, ...ed25519Jwk(x) };
 }
 
 /** Serialize a WellKnownManifest projection ({ver, role, endpoint}) with `extra` members

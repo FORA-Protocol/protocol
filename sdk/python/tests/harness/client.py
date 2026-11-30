@@ -45,10 +45,11 @@ class Agent:
 
 #: The agent the tests sign as.
 AGENT = Agent(seed=bytes(range(32)), keyid="agent.v1", directory="https://agent.test")
-#: The requester a client sends as: the agent, named by its directory's host.
+#: The requester a client sends as: the agent, named by its directory's host. Its keys are
+#: in the model's field order, so a message carrying it renders as its model does.
 REQUESTER = {
-    "id": "agent-1",
     "domain": urlsplit(AGENT.directory).netloc,
+    "id": "agent-1",
     "type": "REQUESTER_TYPE_AGENT",
 }
 

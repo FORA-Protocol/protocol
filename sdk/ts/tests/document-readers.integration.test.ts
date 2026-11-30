@@ -31,7 +31,7 @@ import { WellKnownManifestVersion, WellKnownPath } from "../src/wire.ts";
 import { rejection, thrown } from "./harness/client.ts";
 import { hexToBytes } from "./harness/keys.ts";
 import { type Loopback, listenLoopback } from "./harness/loopback.ts";
-import { registerSeed, signedDirectoryHeaders } from "./harness/origin.ts";
+import { registerSeed, signedDirectoryHeaders, wbaJwk } from "./harness/origin.ts";
 import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -40,15 +40,7 @@ const LICENSE_TEXT = "Licensed for retrieval-augmented answers, attribution requ
 // The key of the authentication page's directory example; its seed is the RFC 8032
 // test-1 seed, registered with the harness so a served directory can be signed by it.
 const JWK_SEED = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
-const JWK = {
-	kty: "OKP",
-	crv: "Ed25519",
-	use: "sig",
-	alg: "EdDSA",
-	x: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
-	not_before: "2026-05-01T00:00:00Z",
-	not_after: "2027-05-01T00:00:00Z",
-};
+const JWK = wbaJwk("11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo", "2026-05-01T00:00:00Z", "2027-05-01T00:00:00Z");
 
 interface Served {
 	body: string;
