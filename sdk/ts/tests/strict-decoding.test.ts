@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { type ClientOptions, createClient } from "../client/index.ts";
 import { decodeResponse } from "../client/transport.ts";
-import { callError, recordingSend, thrownCallError } from "./harness/client.ts";
+import { callError, REQUESTER, recordingSend, thrownCallError } from "./harness/client.ts";
 
 const RESPONSE = { ver: "1.0", exchange: "exchange.test" };
 
@@ -27,7 +27,7 @@ function client(answer: unknown, opts: ClientOptions = {}) {
 // what it sends before sending it.
 const QUERY = {
 	exchange: "exchange.test",
-	requester: { id: "agent", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" },
+	requester: REQUESTER,
 	uris: ["https://site.test/a"],
 };
 

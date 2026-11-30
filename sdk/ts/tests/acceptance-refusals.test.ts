@@ -14,6 +14,7 @@ import {
 	verifyOfferAcceptance,
 	verifyRequestAcceptance,
 } from "../src/acceptance.ts";
+import { REQUESTER } from "./harness/client.ts";
 import { ed25519Identity } from "./harness/keys.ts";
 
 const UNSIGNED = "fora/acceptance: cannot accept an unsigned offer (empty offer signature)";
@@ -21,7 +22,7 @@ const NO_ID = "fora/acceptance: acceptance names an empty requester: requesterId
 const NO_DOMAIN = "fora/acceptance: acceptance names an empty requester: requesterDomain is empty";
 const NO_ITEMS = "fora/acceptance: request acceptance requires at least one item";
 
-const named = { requesterId: "agent-1", requesterDomain: "agent.example", idempotencyKey: "idem" };
+const named = { requesterId: REQUESTER.id, requesterDomain: REQUESTER.domain, idempotencyKey: "idem" };
 
 describe("offer acceptance refusals", () => {
 	const cases: [string, AcceptanceInput, string][] = [

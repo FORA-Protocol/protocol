@@ -15,7 +15,7 @@ import {
 	type ResourceQuery,
 	type UnaryResponse,
 } from "../client/index.ts";
-import { callError, jsonAnswer } from "./harness/client.ts";
+import { callError, jsonAnswer, REQUESTER } from "./harness/client.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
 const ENDPOINTS = { resolveEndpoint: async (host: string) => `https://${host}` };
@@ -68,7 +68,7 @@ describe("RawBody", () => {
 
 	it("does not stamp ver, idempotency_key or requester", async () => {
 		const { peer, options } = await fixture(() => jsonAnswer({ ver: "1.0", report_id: "r-1" }), {
-			requester: { id: "agent-1", domain: "agent.test" },
+			requester: REQUESTER,
 		});
 		const client = createClient("https://exchange.test", options);
 		const answer = await client.reportUsage(new RawBody({ exchange: "exchange.test" }));
@@ -99,7 +99,7 @@ describe("RawBody", () => {
 			items: [{ offer_id: "o-1", transaction_id: "tx-1", retrieval_endpoint: "https://edge.test/x" }],
 		};
 		const { peer, options } = await fixture(() => jsonAnswer(answer), {
-			requester: { id: "agent-1", domain: "agent.test" },
+			requester: REQUESTER,
 		});
 		const result = await createClient("https://exchange.test", options).execute(new RawBody({ items: [] }));
 		expect(peer.only().body).toBe('{"items":[]}');
@@ -130,9 +130,12 @@ describe("typed request inputs", () => {
 	it("accept the generated request type as well as a plain record", async () => {
 		const { peer, options } = await fixture(() => jsonAnswer({ ver: "1.0", exchange: "exchange.test" }));
 		const client = createClient("https://exchange.test", options);
-		const requester = { id: "agent", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" } as const;
-		const typed: ResourceQuery = { exchange: "exchange.test", requester, uris: ["https://site.test/a"] };
-		const loose: Record<string, unknown> = { exchange: "exchange.test", requester, uris: ["https://site.test/a"] };
+		const typed: ResourceQuery = { exchange: "exchange.test", requester: REQUESTER, uris: ["https://site.test/a"] };
+		const loose: Record<string, unknown> = {
+			exchange: "exchange.test",
+			requester: REQUESTER,
+			uris: ["https://site.test/a"],
+		};
 		await client.discover(typed);
 		await client.discover(loose);
 		const [a, b] = peer.seen;

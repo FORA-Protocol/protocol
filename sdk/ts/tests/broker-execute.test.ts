@@ -168,7 +168,7 @@ describe("BrokerClient.execute", () => {
 		const { options, seen } = await signingClient({ ver: "1.0" });
 		const broker = createBrokerClient("https://broker.test", {
 			...options,
-			requester: { ...REQUESTER, domain: "Agent.Test:443" },
+			requester: { ...REQUESTER, domain: `${REQUESTER.domain.toUpperCase()}:443` },
 		});
 		await broker.execute([one.verified]);
 		expect(seen.length).toBe(1);

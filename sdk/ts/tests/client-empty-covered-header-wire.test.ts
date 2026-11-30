@@ -18,7 +18,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ContentTypeJSON, SignatureAgentHeader } from "../src/wire.ts";
-import { AGENT, agentSigner, callError, discoverAt } from "./harness/client.ts";
+import { AGENT, agentOptions, agentSigner, callError, discoverAt } from "./harness/client.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
@@ -67,7 +67,7 @@ describe("an empty covered header survives the transport", () => {
 		const { url, seen, stop } = await answeringEmpty();
 		const agent = await agentSigner();
 		try {
-			const err = await callError(discoverAt(url, { signer: { privKey: agent.privKey, keyid: agent.keyid } }));
+			const err = await callError(discoverAt(url, { signer: agentOptions(agent).signer }));
 			expect(err.kind).toBe("malformed");
 			expect(seen).toEqual([]);
 		} finally {

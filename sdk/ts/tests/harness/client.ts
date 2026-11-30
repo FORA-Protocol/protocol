@@ -113,27 +113,31 @@ export function bodyOf(req: UnaryRequest): Record<string, unknown> {
 	return JSON.parse(new TextDecoder().decode(req.body)) as Record<string, unknown>;
 }
 
-/** The requester the client tests sign for. */
-export const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
-
 /** The agent the tests sign as: the keyid it names and the directory that publishes its key. */
 export const AGENT: Readonly<{ keyid: string; directory: string }> = {
 	keyid: "agent.v1",
 	directory: "https://agent.test",
 };
 
-/** A fresh key signing as AGENT, or as AGENT's keyid from `directory`: the identity, and the
- * signer options a signing transport takes. */
+/** The requester the client tests sign for: the agent, named by its directory's host. */
+export const REQUESTER = {
+	id: "agent-1",
+	domain: new URL(AGENT.directory).host,
+	type: "REQUESTER_TYPE_AGENT",
+} as const;
+
+/** A fresh key signing as AGENT: the identity, and the signer options a signing transport
+ * takes. */
 export interface AgentSigner extends Ed25519Identity {
 	privKey: CryptoKey;
 	keyid: string;
 	signatureAgent: string;
 }
 
-/** A fresh AgentSigner for `directory`, by default AGENT's. */
-export async function agentSigner(directory: string = AGENT.directory): Promise<AgentSigner> {
+/** A fresh AgentSigner. */
+export async function agentSigner(): Promise<AgentSigner> {
 	const id = await ed25519Identity();
-	return { ...id, privKey: id.keyPair.privateKey, keyid: AGENT.keyid, signatureAgent: directory };
+	return { ...id, privKey: id.keyPair.privateKey, keyid: AGENT.keyid, signatureAgent: AGENT.directory };
 }
 
 /** The client options that sign as `agent` and present its public half on a bound fetch. */

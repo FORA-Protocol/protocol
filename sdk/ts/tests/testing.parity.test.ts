@@ -32,6 +32,7 @@ import {
 	offerInput,
 	requestInput,
 } from "./harness/acceptance.ts";
+import { REQUESTER } from "./harness/client.ts";
 import { importSigningKey, importVerifyKey } from "./harness/keys.ts";
 
 type OfferRow = AcceptanceRequester & AcceptanceSigned & { name: string; empty?: string; offer_sig: string };
@@ -99,7 +100,7 @@ describe("on a named requester the twins are the signers", () => {
 });
 
 describe("every other refusal is the signers'", () => {
-	const named = { requesterId: "agent-1", requesterDomain: "agent.example", idempotencyKey: "i" };
+	const named = { requesterId: REQUESTER.id, requesterDomain: REQUESTER.domain, idempotencyKey: "i" };
 	const errorOf = (run: () => unknown): string => {
 		try {
 			run();

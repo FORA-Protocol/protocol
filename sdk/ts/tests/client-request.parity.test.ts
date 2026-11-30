@@ -19,15 +19,7 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/client-request-vectors.json";
 import { createBrokerClient, createCatalogClient, createClient, type UnaryRequest } from "../client/index.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
-import {
-	agentOptions,
-	agentSigner,
-	bodyOf,
-	REQUESTER,
-	recordingSend,
-	samplePush,
-	verifiedOffer,
-} from "./harness/client.ts";
+import { bodyOf, samplePush, signingClient, verifiedOffer } from "./harness/client.ts";
 
 type ClientRequestVector = {
 	name: string;
@@ -48,9 +40,9 @@ const endpointResolver = { resolveEndpoint: async (host: string) => `https://api
 
 /** Run the verb a vector names and return what went on the wire. */
 async function call(name: string): Promise<UnaryRequest> {
-	const { send, seen } = recordingSend({ ver: "1.0", exchange: "exchange.test" });
+	const { options: signing, seen } = await signingClient({ ver: "1.0", exchange: "exchange.test" });
 	const options = {
-		requester: REQUESTER,
+		...signing,
 		// Register reads an Exchange's published requirements before it signs. What
 		// this corpus records is the path and the envelope, so the read is stubbed to
 		// an Exchange that publishes neither a digest nor a schema — the ordinary
@@ -62,10 +54,8 @@ async function call(name: string): Promise<UnaryRequest> {
 				verdict: "not_published" as const,
 			}),
 		},
-		...agentOptions(await agentSigner()),
 		endpointResolver,
-		send,
-		guardedSend: send,
+		guardedSend: signing.send,
 	};
 	const client = createClient("https://exchange.test", options);
 
@@ -98,8 +88,6 @@ async function call(name: string): Promise<UnaryRequest> {
 	} else if (name === "resolve") {
 		await createBrokerClient("https://broker.test", options).resolve({});
 	} else if (name.startsWith("broker_execute")) {
-		// AGENT's directory is the one the requester's domain names, which a Broker
-		// requires and the client checks before sending.
 		await createBrokerClient("https://broker.test", options).execute([await verifiedOffer()], {
 			idempotencyKey: PINNED,
 		});
