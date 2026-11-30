@@ -2,13 +2,15 @@ package resolvers_test
 
 // The guarded client has no switch. SKIP_SSRF and ALLOW_INSECURE once turned its
 // two checks off for a whole process; they are set here to prove nothing reads them
-// any more. Every reserved address of the shared address corpus, and a plaintext
-// URL, is refused by the guard, and a loopback origin standing in for the target
-// records that no connection was made.
+// any more. Every reserved address of the shared address corpus is refused by the
+// address check, and a plaintext URL by the scheme check, each asserted by its own
+// reason, and a loopback origin standing in for the target records that no connection
+// was made. Nothing here needs a network: a refusal for the wrong reason fails offline.
 
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -61,8 +64,8 @@ func reservedURL(addr, port string) string {
 	return "https://" + addr + ":" + port + "/"
 }
 
-// getRefused asserts that GET url through client fails with the guard's refusal.
-func getRefused(t *testing.T, client *http.Client, url string) {
+// get sends GET url through client and returns the error it fails with.
+func get(t *testing.T, client *http.Client, url string) error {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -75,8 +78,27 @@ func getRefused(t *testing.T, client *http.Client, url string) {
 		_ = resp.Body.Close()
 		t.Fatalf("GET %s succeeded; the guard must refuse it", url)
 	}
-	if !strings.Contains(err.Error(), "SSRF guard") {
-		t.Fatalf("GET %s failed for the wrong reason (want the SSRF guard): %v", url, err)
+	return err
+}
+
+// refusedForAddress asserts that GET url is refused by the address check: the refusal
+// names host, the target as the URL wrote it, and carries no scheme token.
+func refusedForAddress(t *testing.T, client *http.Client, url, host string) {
+	t.Helper()
+	err := get(t, client, url)
+	if want := fmt.Sprintf("refusing to dial %q (SSRF guard)", host); !strings.Contains(err.Error(), want) {
+		t.Fatalf("GET %s: refusal = %v, want the address check's %s", url, err, want)
+	}
+	if reason := helpers.ReasonOf(err); reason != "" {
+		t.Fatalf("GET %s: refusal carries the reason %q; the address check carries none", url, reason)
+	}
+}
+
+// refusedForScheme asserts that GET url is refused by the scheme check, by its token.
+func refusedForScheme(t *testing.T, client *http.Client, url string) {
+	t.Helper()
+	if reason := helpers.ReasonOf(get(t, client, url)); reason != "scheme_refused" {
+		t.Fatalf("GET %s: refusal reason = %q, want scheme_refused", url, reason)
 	}
 }
 
@@ -89,10 +111,11 @@ func TestGuardedClient_TheRetiredSwitchesRelaxNothing(t *testing.T) {
 	// The deprecated name returns the same client, so it is held to the same refusals.
 	for _, client := range []*http.Client{resolvers.NewGuardedClient(), resolvers.NewGuardedClientFromEnv()} {
 		for _, addr := range reservedAddresses(t) {
-			getRefused(t, client, reservedURL(addr, port))
+			refusedForAddress(t, client, reservedURL(addr, port), addr)
 		}
-		getRefused(t, client, "http://127.0.0.1:"+port+"/")
-		getRefused(t, client, "http://example.com/")
+		// A plaintext URL for an address the address check also refuses: only the
+		// scheme token tells the two checks apart.
+		refusedForScheme(t, client, origin.URL+"/")
 	}
 
 	if n := origin.Accepted(); n != 0 {

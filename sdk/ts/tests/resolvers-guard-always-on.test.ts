@@ -1,10 +1,12 @@
 // The guarded fetch has no switch. SKIP_SSRF and ALLOW_INSECURE once turned its two checks
 // off for a whole process; they are set here to prove nothing reads them any more. Every
-// reserved address of the shared address corpus, and a plaintext URL, is refused by the
-// guard, and a loopback origin standing in for the target records that no connection was
-// made. Mirrors sdk/go/resolvers/guardedclient_test.go, with one recorded divergence: the
-// zoned rows are refused as unparseable URLs, not by the address check, as this port's
-// expected-failure file (sdk/ts/tests/expected-failures.json) records.
+// reserved address of the shared address corpus is refused by the address check and a
+// plaintext URL by the scheme check, each asserted by its own reason, and a loopback origin
+// standing in for the target records that no connection was made. Nothing here needs a
+// network: a refusal for the wrong reason fails offline. Mirrors
+// sdk/go/resolvers/guardedclient_test.go, with one recorded divergence: the zoned rows are
+// refused as unparseable URLs, not by the address check, as this port's expected-failure
+// file (sdk/ts/tests/expected-failures.json) records.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -12,6 +14,7 @@ import addressVectorsFile from "../../go/resolvers/testdata/ssrf-address-vectors
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { createGuardedFetch, guardedFetch, guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
 import { createWBAKeyResolver } from "../resolvers/index.ts";
+import { reasonOf } from "../src/refusal.ts";
 import expectedFailures from "./expected-failures.json";
 import { startOrigin } from "./loopback-origin.ts";
 
@@ -20,7 +23,6 @@ const RETIRED_SWITCHES = ["SKIP_SSRF", "ALLOW_INSECURE"];
 
 /** Every refused row of the shared address corpus. */
 const reservedRows = addressVectorsFile.vectors.filter((v) => v.outcome !== "accepted");
-const reserved = reservedRows.map((v) => v.addr);
 
 /** The address-corpus rows this port's expected-failure file lists as refused for a
  * malformed URL: the zoned literals, which the WHATWG URL parser refuses, so the guarded
@@ -34,6 +36,18 @@ const PARSE_REFUSED = new Set(
 const ADDRESS_REFUSAL = /^SSRF guard: refusing to dial /;
 const PARSE_REFUSAL = /^SSRF guard: unparseable url /;
 
+/** Assert that `outcome` refused the reserved `row`: by the address check, or, for a row
+ * the expected-failure file lists, as an unparseable URL; neither carries a token. Returns
+ * the row's registry pointer when it was refused as unparseable. */
+function expectReservedRefusal(row: (typeof reservedRows)[number], outcome: unknown): string | undefined {
+	expect(outcome, row.name).toBeInstanceOf(SsrfBlockedError);
+	expect(reasonOf(outcome), row.name).toBe("");
+	const message = (outcome as Error).message;
+	if (PARSE_REFUSAL.test(message)) return `${ADDRESS_CORPUS}#${row.name}`;
+	expect(message, row.name).toMatch(ADDRESS_REFUSAL);
+	return undefined;
+}
+
 /** The https URL of `addr` on `port`. An IPv6 literal is bracketed, and a zone in it is
  * written the RFC 6874 way, its "%" escaped as "%25". */
 function urlFor(addr: string, port: number): string {
@@ -45,20 +59,29 @@ describe("the guarded fetch, with the retired switches set", () => {
 		vi.unstubAllEnvs();
 	});
 
-	it("refuses every reserved address and every plaintext URL without a connection", async () => {
-		expect(reserved.length, "the corpus has no reserved row").toBeGreaterThan(0);
+	// Every reserved row is refused for its address, except the rows the expected-failure
+	// file lists, which are refused as unparseable URLs. The set of rows refused that way
+	// must be exactly the listed set, so an entry fails when its row starts passing and a
+	// parse refusal cannot hide a row the address check should have refused. The plaintext
+	// URL names the origin, an address the address check also refuses, so only the scheme
+	// token tells the two checks apart.
+	it("refuses every reserved address for its address and a plaintext URL for its scheme, without a connection", async () => {
+		expect(reservedRows.length, "the corpus has no reserved row").toBeGreaterThan(0);
+		expect(PARSE_REFUSED.size, "the expected-failure file lists no address row").toBeGreaterThan(0);
 		for (const name of RETIRED_SWITCHES) vi.stubEnv(name, "true");
 		const origin = await startOrigin();
-		const { port } = origin;
-		const urls = [...reserved.map((addr) => urlFor(addr, port)), `http://127.0.0.1:${port}/`, "http://example.com/"];
 		try {
 			// The deprecated name and the module's shared instance are the same fetch, so they
 			// are held to the same refusals.
 			for (const fetchFn of [createGuardedFetch(), guardedFetchFromEnv(), guardedFetch]) {
-				for (const url of urls) {
-					const outcome = await fetchFn(url, { signal: AbortSignal.timeout(2000) }).catch((e: unknown) => e);
-					expect(outcome, url).toBeInstanceOf(SsrfBlockedError);
+				const get = (url: string) => fetchFn(url, { signal: AbortSignal.timeout(2000) }).catch((e: unknown) => e);
+				const parseRefused = new Set<string>();
+				for (const row of reservedRows) {
+					const pointer = expectReservedRefusal(row, await get(urlFor(row.addr, origin.port)));
+					if (pointer !== undefined) parseRefused.add(pointer);
 				}
+				expect(parseRefused).toEqual(PARSE_REFUSED);
+				expect(reasonOf(await get(`${origin.url}/`)), origin.url).toBe("scheme_refused");
 			}
 			expect(origin.connections(), "a refused target is never dialed").toBe(0);
 		} finally {
@@ -98,36 +121,8 @@ describe("the guarded fetch, with the retired switches set", () => {
 				.resolve("tp", `http://127.0.0.1:${port}`)
 				.catch((e: unknown) => e);
 			expect(err).toBeInstanceOf(DirectoryUnavailable);
-			expect(String((err as Error).cause)).toMatch(/disallowed scheme/);
+			expect(reasonOf(err)).toBe("scheme_refused");
 			expect(origin.connections(), "a refused directory is never dialed").toBe(0);
-		} finally {
-			await origin.close();
-		}
-	});
-});
-
-describe("the guarded fetch's refusal reason for each reserved row", () => {
-	// Every reserved row is refused for its address, except the rows the expected-failure
-	// file lists, which are refused as unparseable URLs. The set of rows refused that way
-	// must be exactly the listed set, so an entry fails when its row starts passing and a
-	// parse refusal cannot hide a row the address check should have refused.
-	it("refuses every reserved row for its address, and the zoned rows as unparseable URLs", async () => {
-		const origin = await startOrigin();
-		const { port } = origin;
-		const parseRefused: string[] = [];
-		try {
-			for (const row of reservedRows) {
-				const outcome = await createGuardedFetch()(urlFor(row.addr, port), { signal: AbortSignal.timeout(2000) }).catch(
-					(e: unknown) => e,
-				);
-				expect(outcome, row.name).toBeInstanceOf(SsrfBlockedError);
-				const message = (outcome as Error).message;
-				if (PARSE_REFUSAL.test(message)) parseRefused.push(`${ADDRESS_CORPUS}#${row.name}`);
-				else expect(message, row.name).toMatch(ADDRESS_REFUSAL);
-			}
-			expect(PARSE_REFUSED.size, "the expected-failure file lists no address row").toBeGreaterThan(0);
-			expect(new Set(parseRefused)).toEqual(PARSE_REFUSED);
-			expect(origin.connections(), "a refused target is never dialed").toBe(0);
 		} finally {
 			await origin.close();
 		}

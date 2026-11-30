@@ -1,10 +1,12 @@
 """The guarded clients have no switch (mirror of sdk/go/resolvers/guardedclient_test.go).
 
 ``SKIP_SSRF`` and ``ALLOW_INSECURE`` once turned the two checks off for a whole process;
-they are set here to prove nothing reads them any more. Every reserved address of the
-shared address corpus, and a plaintext URL, is refused by the guard through the public
-``guarded_client`` and ``guarded_async_client``, and a loopback listener standing in for
-the target records that no connection was made.
+they are set here to prove nothing reads them any more. Through the public
+``guarded_client`` and ``guarded_async_client``, every reserved address of the shared
+address corpus is refused by the address check and a plaintext URL by the scheme check,
+each asserted by its own reason, and a loopback origin standing in for the target records
+that no connection was made. Nothing here needs a network: a refusal for the wrong reason
+fails offline.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from conftest import GO_RESOLVERS_TESTDATA, load_json
 from dns_answers import answer_dns
 from resolvers_harness import Origin
 
+from fora_sdk import reason_of
 from fora_sdk.resolvers import SsrfError, guarded_async_client, guarded_client
 
 if TYPE_CHECKING:
@@ -46,31 +49,59 @@ def listener(monkeypatch: pytest.MonkeyPatch) -> Iterator[Origin]:
         served.close()
 
 
-def _targets(port: int) -> list[str]:
-    def authority(addr: str) -> str:
-        # An IPv6 literal is bracketed, and a zone in it is written the RFC 6874 way.
-        host = "[" + addr.replace("%", "%25") + "]" if ":" in addr else addr
-        return f"{host}:{port}"
+def _url_host(addr: str) -> str:
+    """``addr`` as a URL writes it: a zone in an IPv6 literal the RFC 6874 way."""
+    return addr.replace("%", "%25")
 
-    assert _RESERVED, "the address corpus has no reserved row"
-    plaintext = [f"http://127.0.0.1:{port}/", "http://example.com/"]
-    return [f"https://{authority(a)}/" for a in _RESERVED] + plaintext
+
+def _reserved_url(addr: str, port: int) -> str:
+    # An IPv6 literal is bracketed.
+    host = f"[{_url_host(addr)}]" if ":" in addr else addr
+    return f"https://{host}:{port}/"
+
+
+def _assert_address_refusal(exc: BaseException, addr: str) -> None:
+    """``exc`` is the address check's refusal: it names the target as the URL wrote it,
+    and carries no token."""
+    assert isinstance(exc, SsrfError), f"{addr}: refused for another reason: {exc!r}"
+    named = f"refusing to dial {_url_host(addr)!r}"
+    assert named in str(exc), f"{addr}: not the address check: {exc}"
+    assert reason_of(exc) == "", f"{addr}: the address check carries no token, got {exc!r}"
+
+
+def _assert_scheme_refusal(exc: BaseException) -> None:
+    """``exc`` is the scheme check's refusal, by its token."""
+    assert reason_of(exc) == "scheme_refused", f"not the scheme check: {exc!r}"
 
 
 def test_the_sync_client_relaxes_nothing(listener: Origin) -> None:
+    """Every reserved row is refused for its address and a plaintext URL for its scheme.
+    The plaintext URL names an address the address check also refuses, so only the token
+    tells the two checks apart, and no case needs a network."""
+    assert _RESERVED, "the address corpus has no reserved row"
     with guarded_client(timeout=2.0) as client:
-        for url in _targets(listener.port):
-            with pytest.raises(SsrfError):
-                client.get(url)
+        for addr in _RESERVED:
+            with pytest.raises(SsrfError) as caught:
+                client.get(_reserved_url(addr, listener.port))
+            _assert_address_refusal(caught.value, addr)
+        with pytest.raises(SsrfError) as caught:
+            client.get(f"{listener.url}/")
+        _assert_scheme_refusal(caught.value)
     assert listener.connections() == 0, "a refused target is never dialed"
 
 
 def test_the_async_client_relaxes_nothing(listener: Origin) -> None:
+    assert _RESERVED, "the address corpus has no reserved row"
+
     async def run() -> None:
         async with guarded_async_client(timeout=2.0) as client:
-            for url in _targets(listener.port):
-                with pytest.raises(SsrfError):
-                    await client.get(url)
+            for addr in _RESERVED:
+                with pytest.raises(SsrfError) as caught:
+                    await client.get(_reserved_url(addr, listener.port))
+                _assert_address_refusal(caught.value, addr)
+            with pytest.raises(SsrfError) as caught:
+                await client.get(f"{listener.url}/")
+            _assert_scheme_refusal(caught.value)
 
     asyncio.run(run())
     assert listener.connections() == 0, "a refused target is never dialed"
