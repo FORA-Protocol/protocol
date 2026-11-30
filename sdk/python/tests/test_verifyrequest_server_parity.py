@@ -33,7 +33,6 @@ from __future__ import annotations
 import pytest
 from conftest import (
     GO_TESTDATA,
-    MemoryReplayStore,
     RecordingResolver,
     b64url_nopad_decode,
     load_json,
@@ -41,6 +40,7 @@ from conftest import (
 )
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from resolvers_harness import MemoryReplayStore
 from wba01_pending import Wba01Observer, verify_outcome, wba01_param
 
 # RED: ``verify_request_server`` does not exist yet on httpsig (TDD red). It is

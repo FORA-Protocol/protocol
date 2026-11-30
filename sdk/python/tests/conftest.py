@@ -6,12 +6,14 @@ module centralizes the on-disk locations of those shared corpora so every suite
 resolves them the same way, mirroring the sdk/ts sibling's relative-path imports
 (`../../go/helpers/testdata/*.json`, `../../../conformance/corpus/crossfield.json`).
 
-It also holds the replay fixtures several suites share, so each one exists once: the
-base64url decoder for the oracle's keys, the recording key resolver and the in-memory
-replay store a server face is driven with, the header bag a verify vector describes, and
-the ``wba01`` fixture through which a test over a Web Bot Auth -01 row reports its
-outcome (wba01_pending.py). It creates no package state and imports nothing from
-`fora_sdk`, so it never masks the module-missing red the suites are meant to surface.
+It holds the corpus paths, a JSON loader, the one fixture that clears the SSRF
+environment (``ssrf_env``), and the replay helpers several suites share, so each one
+exists once: the base64url decoder for the oracle's keys, the recording key resolver,
+the header bag a verify vector describes, and the ``wba01`` fixture through which a test
+over a Web Bot Auth -01 row reports its outcome (wba01_pending.py). The replay store a
+server face is driven with is ``MemoryReplayStore`` in resolvers_harness.py. It creates
+no package state and imports nothing from `fora_sdk`, so it never masks the
+module-missing red the suites are meant to surface.
 """
 
 from __future__ import annotations
@@ -41,6 +43,10 @@ GO_RESOLVERS_TESTDATA = _REPO_ROOT / "sdk" / "go" / "resolvers" / "testdata"
 # which neither helpers nor resolvers may import, since both are Connect-free by
 # contract. Third home, same rules: emitted by Go, replayed by all three.
 GO_CONNECT_TESTDATA = _REPO_ROOT / "sdk" / "go" / "connect" / "testdata"
+# The signing transport's corpus home. The signing window is a core face (core.Window,
+# core.NewSigningTransport), and helpers may not import core, so its corpus is emitted
+# from sdk/go/core. Fourth home, same rules.
+GO_CORE_TESTDATA = _REPO_ROOT / "sdk" / "go" / "core" / "testdata"
 CONFORMANCE_CORPUS = _REPO_ROOT / "conformance" / "corpus"
 
 
@@ -52,6 +58,34 @@ def load_json(path: pathlib.Path) -> Any:
     acceptance-vectors.json); pytest surfaces the FileNotFoundError as a failure.
     """
     return json.loads(path.read_text())
+
+
+# What decides a resolver's transport outcome from the environment, and so what a test of
+# that outcome must not inherit from the shell that runs it. SKIP_SSRF and ALLOW_INSECURE
+# are the two flags the guarded clients read. The proxy variables are read by the plain
+# client (``default_client`` leaves httpx's ``trust_env`` on, and httpx reads them through
+# ``urllib.request.getproxies``, in either case), so a developer's proxy could otherwise
+# carry a plain-client request. The guarded clients set ``trust_env=False`` and read none.
+SSRF_ENV = (
+    "SKIP_SSRF",
+    "ALLOW_INSECURE",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+)
+
+
+@pytest.fixture
+def ssrf_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """Clear every variable in ``SSRF_ENV`` for one test and return ``monkeypatch``, so a
+    test that needs a flag sets it after this fixture has run. ``monkeypatch`` restores
+    the shell's values afterwards."""
+    for name in SSRF_ENV:
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
 
 
 def b64url_nopad_decode(s: str) -> bytes:
@@ -77,27 +111,6 @@ class RecordingResolver:
         if keyid is None:
             return None
         return self._keys.get(keyid)
-
-
-class MemoryReplayStore:
-    """An in-test replay store the SDK orchestrates over (seen / seen_or_add).
-
-    The SDK ships NO default store, so replay state lives entirely here, the state
-    boundary the Core Invariant requires. ``seen`` maps each nonce to the TTL it was
-    added with, so a test can check the TTL the verifier asked for.
-    """
-
-    def __init__(self) -> None:
-        self.seen: dict[str, int] = {}
-
-    def seen_nonce(self, nonce: str) -> bool:
-        return nonce in self.seen
-
-    def seen_or_add(self, nonce: str, ttl_seconds: int) -> bool:
-        if nonce in self.seen:
-            return True
-        self.seen[nonce] = ttl_seconds
-        return False
 
 
 def verify_vector_headers(v: Mapping[str, Any]) -> dict[str, str]:

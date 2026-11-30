@@ -46,7 +46,7 @@ from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_serv
 from fora_sdk.wba import SignatureAgentFormError, SignatureLabelError
 
 _CORPUS = "multisig-chain-vectors"
-_VECTORS = load_json(GO_TESTDATA / f"{_CORPUS}.json")["vectors"]
+_VECTORS = load_json(GO_TESTDATA / "multisig-chain-vectors.json")["vectors"]
 
 #: The vectors the oracle built only by signing and appending, hop by hop, so a port
 #: re-signing the hops in order must reproduce them byte for byte. The others were
