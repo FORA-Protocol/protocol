@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { rpcURL } from "../client/transport.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { EXCHANGE_HOST, EXCHANGE_URL, REQUESTER, recordingSend } from "./harness/client.ts";
+import { EXCHANGE_HOST, recordingClient } from "./harness/client.ts";
 
 describe("the RPC path is joined onto the base, not concatenated", () => {
 	const target = { service: "fora.v1.ExchangeService", method: "DiscoverResources" };
@@ -43,17 +43,12 @@ describe("an empty pinned idempotency key is no key", () => {
 	// `??` treated "" as a value and sent it, which fails the message's own min(1). Go
 	// (`!= ""`) and Python (`or`) both fall through to the next source.
 	it("falls through to a minted one", async () => {
-		const { createClient } = await import("../client/index.ts");
 		// report usage is the offer-derived leg, so it dials through guardedSend.
-		const { send, seen } = recordingSend({ ver: ProtocolVersion, report_id: "r" });
-		const client = createClient(EXCHANGE_URL, {
-			requester: REQUESTER,
-			send,
-			guardedSend: send,
+		const { client, routed } = recordingClient({ ver: ProtocolVersion, report_id: "r" }, 200, {
 			endpointResolver: { resolveEndpoint: async (h: string) => `https://${h}` },
 		});
 		await client.reportUsage({ exchange: EXCHANGE_HOST, transaction_id: "t-1" }, { idempotencyKey: "" });
-		const sent = JSON.parse(new TextDecoder().decode(seen[0]?.body)) as Record<string, unknown>;
+		const sent = JSON.parse(new TextDecoder().decode(routed[0]?.body)) as Record<string, unknown>;
 		const key = sent.idempotency_key;
 		expect(typeof key).toBe("string");
 		expect(key).not.toBe("");

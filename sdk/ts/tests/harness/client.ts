@@ -199,18 +199,19 @@ export function agentOptions(
 	};
 }
 
-/** A client of `base` that sends as REQUESTER over a recordingSend answering `answer` as JSON
- * with `status`, the options it is built from, and what it sent; `options` add to or replace
- * the client's. */
+/** A client of `base` that sends as REQUESTER over recordingSends answering `answer` as JSON
+ * with `status`, the options it is built from, and what it sent: `seen` on the configured leg
+ * and `routed` on the offer-derived (guarded) one; `options` add to or replace the client's. */
 export function recordingClient<O extends ClientOptions = Record<never, never>>(
 	answer: unknown = {},
 	status = 200,
 	options: O = {} as O,
 	base = EXCHANGE_URL,
 ) {
-	const { send, seen } = recordingSend(answer, status);
-	const all = { requester: REQUESTER, send, ...options };
-	return { client: createClient(base, all), options: all, seen };
+	const home = recordingSend(answer, status);
+	const routed = recordingSend(answer, status);
+	const all = { requester: REQUESTER, send: home.send, guardedSend: routed.send, ...options };
+	return { client: createClient(base, all), options: all, seen: home.seen, routed: routed.seen };
 }
 
 /** recordingClient, signing as a fresh agentSigner; `options` add to or replace the client's. */

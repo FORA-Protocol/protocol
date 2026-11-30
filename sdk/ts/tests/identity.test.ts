@@ -11,7 +11,7 @@ import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint
 import { describe, expect, it } from "vitest";
 import { parseWire } from "../../../gen/ts/wire/base.ts";
 import { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
-import { createClient, type UnarySend } from "../client/index.ts";
+import type { UnaryRequest } from "../client/index.ts";
 import {
 	DEFAULT_KEY_VALIDITY_MS,
 	directoryDocument,
@@ -26,6 +26,7 @@ import { createWBAKeyResolver, type FetchLike, WBA_DIRECTORY_MEDIA_TYPE } from "
 import { WBA_DIRECTORY_PATH } from "../resolvers/wba.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
 import { ProtocolVersion } from "../src/wire.ts";
+import { EXCHANGE_HOST, recordingClient } from "./harness/client.ts";
 import { serverVerdict } from "./harness/signed-peer.ts";
 
 const DIRECTORY = "https://agent.example";
@@ -137,20 +138,15 @@ describe("identity helpers", () => {
 				{ privKey: keyPair.privateKey, keyid },
 			]),
 		};
-		const accepted: boolean[] = [];
-		const send: UnarySend = async (req) => {
-			accepted.push(await verifies(documents, req));
-			return { status: 200, body: JSON.stringify({ ver: ProtocolVersion }) };
-		};
-		const client = createClient("https://exchange.example", {
+		const { client, routed } = recordingClient({ ver: ProtocolVersion }, 200, {
 			signer: { privKey: keyPair.privateKey, keyid },
 			signatureAgent: DIRECTORY,
 			agentPublicKey: keyPair.publicKey,
-			guardedSend: send,
-			endpointResolver: { resolveEndpoint: async (host) => `https://${host}` },
+			endpointResolver: { resolveEndpoint: async (host: string) => `https://${host}` },
 		});
-		await client.getAccountStatus({ exchange: "exchange.example" });
-		expect(accepted).toEqual([true]);
+		await client.getAccountStatus({ exchange: EXCHANGE_HOST });
+		expect(routed).toHaveLength(1);
+		expect(await verifies(documents, routed[0] as UnaryRequest)).toBe(true);
 	});
 
 	it("build the directory document the WBA schema describes", async () => {

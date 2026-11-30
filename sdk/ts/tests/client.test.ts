@@ -374,44 +374,34 @@ describe("the offer-derived leg", () => {
 	const resolver = {
 		resolveEndpoint: async (host: string) => `https://api.${host}`,
 	};
+	/** A recordingClient of HOME_URL answering `answer`, whose verbs route through `resolveEndpoint`. */
+	const homeClient = (answer: unknown, resolveEndpoint = resolver.resolveEndpoint) =>
+		recordingClient(answer, 200, { endpointResolver: { resolveEndpoint } }, HOME_URL);
 
 	it("routes a usage report to the Exchange the report itself names", async () => {
-		const { send, seen } = recordingSend({ ver: ProtocolVersion, report_id: "r-1" });
-		const client = createClient(HOME_URL, {
-			requester: REQUESTER,
-			endpointResolver: resolver,
-			guardedSend: send,
-		});
+		const { client, routed } = homeClient({ ver: ProtocolVersion, report_id: "r-1" });
 
 		await client.reportUsage({ exchange: "issuer.test", transaction_id: "t-1" });
 
 		// Never the configured home Exchange: the destination came off the signed message.
-		expect(seen[0]?.url).toBe("https://api.issuer.test/fora.v1.ExchangeService/ReportUsage");
-		const body = bodyOf(seen[0] as UnaryRequest);
+		expect(routed[0]?.url).toBe("https://api.issuer.test/fora.v1.ExchangeService/ReportUsage");
+		const body = bodyOf(routed[0] as UnaryRequest);
 		expect(body.ver).toBe("1.0");
 		expect(body.idempotency_key).toBeTypeOf("string");
 	});
 
 	it("keeps an idempotency key the caller already put on the message", async () => {
-		const { send, seen } = recordingSend({ ver: ProtocolVersion });
-		const client = createClient(HOME_URL, {
-			endpointResolver: resolver,
-			guardedSend: send,
-		});
+		const { client, routed } = homeClient({ ver: ProtocolVersion });
 
 		await client.reportUsage({ exchange: "issuer.test", idempotency_key: "mine" });
 
 		// Discarding it would turn each of the caller's retries into a fresh report, which
 		// is the double-counting the field exists to prevent.
-		expect(bodyOf(seen[0] as UnaryRequest).idempotency_key).toBe("mine");
+		expect(bodyOf(routed[0] as UnaryRequest).idempotency_key).toBe("mine");
 	});
 
 	it("routes a dispute the same way", async () => {
-		const { send, seen } = recordingSend({ ver: ProtocolVersion, dispute_id: "d-1" });
-		const client = createClient(HOME_URL, {
-			endpointResolver: resolver,
-			guardedSend: send,
-		});
+		const { client, routed } = homeClient({ ver: ProtocolVersion, dispute_id: "d-1" });
 
 		await client.dispute({
 			exchange: "issuer.test",
@@ -420,43 +410,29 @@ describe("the offer-derived leg", () => {
 			reason: "DISPUTE_REASON_DELIVERY_FAILED",
 		});
 
-		expect(seen[0]?.url).toBe("https://api.issuer.test/fora.v1.ExchangeService/DisputeTransaction");
+		expect(routed[0]?.url).toBe("https://api.issuer.test/fora.v1.ExchangeService/DisputeTransaction");
 	});
 
 	it("refuses to resolve anything but a bare domain, before anything is sent", async () => {
-		const { send, seen } = recordingSend({});
-		const client = createClient(HOME_URL, {
-			endpointResolver: resolver,
-			guardedSend: send,
-		});
+		const { client, routed } = homeClient({});
 
 		for (const exchange of ["", "issuer.test/path", "https://issuer.test"]) {
 			const err = await callError(client.reportUsage({ exchange }));
 			expect(err.kind).toBe("not_sent");
 		}
-		expect(seen).toHaveLength(0);
+		expect(routed).toHaveLength(0);
 	});
 
 	it("tells a resolver's verdict from its transport failure", async () => {
-		const verdictClient = createClient(HOME_URL, {
-			endpointResolver: {
-				resolveEndpoint: async () => {
-					const { NoEndpoint } = await import("../resolvers/errors.ts");
-					throw new NoEndpoint("issuer.test advertises no endpoint");
-				},
-			},
-			guardedSend: recordingSend({}).send,
-		});
+		const verdictClient = homeClient({}, async () => {
+			const { NoEndpoint } = await import("../resolvers/errors.ts");
+			throw new NoEndpoint("issuer.test advertises no endpoint");
+		}).client;
 		await expect(verdictClient.reportUsage({ exchange: "issuer.test" })).rejects.toMatchObject({ kind: "not_sent" });
 
-		const flakyClient = createClient(HOME_URL, {
-			endpointResolver: {
-				resolveEndpoint: async () => {
-					throw new Error("dial tcp: connection refused");
-				},
-			},
-			guardedSend: recordingSend({}).send,
-		});
+		const flakyClient = homeClient({}, async () => {
+			throw new Error("dial tcp: connection refused");
+		}).client;
 		// A momentary outage must not read as "we declined to send this, do not retry" —
 		// that would permanently drop a usage report.
 		await expect(flakyClient.reportUsage({ exchange: "issuer.test" })).rejects.toMatchObject({ kind: "unreachable" });
@@ -467,21 +443,15 @@ describe("the offer-derived leg", () => {
 		// fetched and parsed, and nothing about a retry changes the version served.
 		// Mirrors the Go taxonomy test for the same refusal.
 		const { ManifestVersionRefused } = await import("../resolvers/errors.ts");
-		const { send, seen } = recordingSend({});
-		const client = createClient(HOME_URL, {
-			endpointResolver: {
-				resolveEndpoint: async () => {
-					throw new ManifestVersionRefused('ver "2.0" has major 2, accept major 1');
-				},
-			},
-			guardedSend: send,
+		const { client, routed } = homeClient({}, async () => {
+			throw new ManifestVersionRefused('ver "2.0" has major 2, accept major 1');
 		});
 		const err = await callError(client.reportUsage({ exchange: "issuer.test" }));
 		expect(err.kind).toBe("not_sent");
 		// The route flattens the resolver's error into the cause message; the
 		// refusal's wording must survive so an operator can tell it from an outage.
 		expect((err.cause as Error).message).toContain("accept major 1");
-		expect(seen).toHaveLength(0);
+		expect(routed).toHaveLength(0);
 	});
 });
 

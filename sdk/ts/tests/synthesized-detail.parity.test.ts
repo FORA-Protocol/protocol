@@ -12,11 +12,18 @@
 // non-authoritative, so pinning it here would pin an accident.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/synthesized-detail-vectors.json";
-import type { UnaryRequest, UnarySend } from "../client/index.ts";
 import { createClient, type ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import { agentOptions, agentSigner, callError, EXCHANGE_HOST, EXCHANGE_URL, HOME_URL } from "./harness/client.ts";
+import {
+	agentOptions,
+	agentSigner,
+	callError,
+	EXCHANGE_HOST,
+	EXCHANGE_URL,
+	HOME_URL,
+	recordingClient,
+} from "./harness/client.ts";
 import { expectRecordedReason } from "./harness/corpus.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
@@ -50,12 +57,6 @@ const { registration_precheck: precheckVectors, edge_refusal: edgeVectors } = ve
 	edge_refusal: EdgeRefusalVector[];
 };
 
-function noSend(): UnarySend {
-	return async (_req: UnaryRequest) => {
-		throw new Error("the pre-check refusal must never reach the wire");
-	};
-}
-
 /** Assert the detail on `err` matches what the oracle recorded for `v`. */
 function expectsRecordedDetail(
 	err: ForaCallError,
@@ -88,18 +89,22 @@ describe("the registration pre-check's synthesized detail", () => {
 				schema,
 				verdict,
 			};
-			const client = createClient(HOME_URL, {
-				endpointResolver: { resolveEndpoint: async () => EXCHANGE_URL },
-				send: noSend(),
-				guardedSend: noSend(),
-				registrationRequirements: {
-					resolveRegistrationRequirements: async () => requirements,
+			const { client, seen, routed } = recordingClient(
+				{},
+				200,
+				{
+					endpointResolver: { resolveEndpoint: async () => EXCHANGE_URL },
+					registrationRequirements: {
+						resolveRegistrationRequirements: async () => requirements,
+					},
 				},
-			});
+				HOME_URL,
+			);
 
 			const err = await callError(client.register({ exchange: EXCHANGE_HOST, registration_data: v.data }));
 
 			expect(err.kind).toBe("malformed");
+			expect([...seen, ...routed], "the pre-check refusal must never reach the wire").toEqual([]);
 			expectsRecordedDetail(err, v);
 			const paths = (err.detail?.registration_failure?.field_errors ?? []).map((f) => f.path ?? "");
 			expect(paths).toEqual(v.field_error_paths);

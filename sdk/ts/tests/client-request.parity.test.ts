@@ -17,7 +17,7 @@
 // is a decision rather than an encoding.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/client-request-vectors.json";
-import { createBrokerClient, createCatalogClient, createClient, type UnaryRequest } from "../client/index.ts";
+import { createBrokerClient, createCatalogClient, type UnaryRequest } from "../client/index.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
 import {
 	BROKER_URL,
@@ -49,9 +49,7 @@ const endpointResolver = { resolveEndpoint: async (host: string) => `https://api
 
 /** Run the verb a vector names and return what went on the wire. */
 async function call(name: string): Promise<UnaryRequest> {
-	const { options: signing, seen } = await signingClient(VERB_ANSWER);
-	const options = {
-		...signing,
+	const { client, options, seen, routed } = await signingClient(VERB_ANSWER, 200, {
 		// Register reads an Exchange's published requirements before it signs. What
 		// this corpus records is the path and the envelope, so the read is stubbed to
 		// an Exchange that publishes neither a digest nor a schema — the ordinary
@@ -64,9 +62,7 @@ async function call(name: string): Promise<UnaryRequest> {
 			}),
 		},
 		endpointResolver,
-		guardedSend: signing.send,
-	};
-	const client = createClient(EXCHANGE_URL, options);
+	});
 
 	if (name.startsWith("discover")) {
 		const query: Record<string, unknown> = { exchange: EXCHANGE_HOST };
@@ -118,7 +114,8 @@ async function call(name: string): Promise<UnaryRequest> {
 	} else {
 		throw new Error(`no TypeScript driver for vector ${name}`);
 	}
-	const first = seen[0];
+	// A verb that routes by the message's own exchange sends on the guarded leg.
+	const first = [...seen, ...routed][0];
 	if (first === undefined) throw new Error(`${name} sent nothing`);
 	return first;
 }

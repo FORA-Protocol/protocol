@@ -13,11 +13,10 @@ import { describe, expect, it } from "vitest";
 
 import { fetchContent } from "../client/content.ts";
 import type { ForaCallError } from "../client/errors.ts";
-import { createClient } from "../client/index.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { AGENT, agentSigner, callError, EXCHANGE_URL, REQUESTER, recordingSend } from "./harness/client.ts";
+import { AGENT, agentSigner, callError, recordingClient } from "./harness/client.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
@@ -95,15 +94,12 @@ describe("the guarded RPC leg refuses plaintext", () => {
 	// the gate lived inside createUnarySend, supplying one removed it. A signed usage
 	// report reached http://issuer.test.
 	it("and an injected send cannot reach a plaintext endpoint either", async () => {
-		const { send, seen } = recordingSend({ ver: ProtocolVersion, report_id: "r" });
-		const client = createClient(EXCHANGE_URL, {
-			requester: REQUESTER,
+		const { client, routed } = recordingClient({ ver: ProtocolVersion, report_id: "r" }, 200, {
 			endpointResolver: { resolveEndpoint: async (h: string) => `http://${h}` },
-			guardedSend: send,
 		});
 		const failure = await refusalOf(() => client.reportUsage({ exchange: "issuer.test", transaction_id: "t-1" }));
 		expect(String(failure.cause ?? "")).toMatch(/scheme/i);
-		expect(seen, "the injected send was reached over plaintext").toEqual([]);
+		expect(routed, "the injected send was reached over plaintext").toEqual([]);
 	});
 
 	it("but the configured home Exchange keeps its plain transport, as in Go", async () => {

@@ -6,13 +6,13 @@
 // nonce removes that collision and that replay protection still holds.
 
 import { describe, expect, it } from "vitest";
-import { createClient, type UnaryRequest } from "../client/index.ts";
+import type { UnaryRequest } from "../client/index.ts";
 import { appendSignature, signRequest } from "../core/sign-request.ts";
 import { createSigningTransport } from "../core/signing-transport.ts";
 import { type VerifyRequestHeaders, verifyRequestServer } from "../core/verify-request.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { agentSigner, EXCHANGE_HOST, EXCHANGE_URL, HOME_URL } from "./harness/client.ts";
+import { agentSigner, EXCHANGE_HOST, EXCHANGE_URL, HOME_URL, recordingClient } from "./harness/client.ts";
 import { capturingSend, memoryReplayStore } from "./harness/requests.ts";
 
 const URL = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources";
@@ -198,37 +198,39 @@ describe("client verbs sign with a fresh nonce", () => {
 	// createSigningTransport, so this is the only test of that default.
 	it("accepts two identical getAccountStatus calls in the same second", async () => {
 		const f = await fixture();
-		const seen: UnaryRequest[] = [];
+		const { client, routed } = recordingClient(
+			{ ver: ProtocolVersion, billing_ref: "acct-1", active: true },
+			200,
+			{
+				endpointResolver: { resolveEndpoint: async () => EXCHANGE_URL },
+				signer: { privKey: f.privKey, keyid: f.keyid },
+				signatureAgent: f.signatureAgent,
+				signWindow: f.window,
+			},
+			HOME_URL,
+		);
+
+		await client.getAccountStatus({ exchange: EXCHANGE_HOST });
+		await client.getAccountStatus({ exchange: EXCHANGE_HOST });
+
+		// Verified in the order sent, against one replay store.
 		const verdicts: unknown[] = [];
-		const send = async (req: UnaryRequest) => {
-			seen.push(req);
-			const verdict = await verifyRequestServer({
-				method: "POST",
-				url: req.url,
-				body: req.body,
-				headers: req.headers as VerifyRequestHeaders,
-				resolve: { resolve: (k) => (k === f.keyid ? f.pub : undefined) },
-				replayStore: f.store,
-				now: () => CREATED + 10,
-				maxSignatureAge: EXPIRES - CREATED,
-			});
-			verdicts.push(verdict);
-			return { status: 200, body: JSON.stringify({ ver: ProtocolVersion, billing_ref: "acct-1", active: true }) };
-		};
-		const client = createClient(HOME_URL, {
-			endpointResolver: { resolveEndpoint: async () => EXCHANGE_URL },
-			send,
-			guardedSend: send,
-			signer: { privKey: f.privKey, keyid: f.keyid },
-			signatureAgent: f.signatureAgent,
-			signWindow: f.window,
-		});
-
-		await client.getAccountStatus({ exchange: EXCHANGE_HOST });
-		await client.getAccountStatus({ exchange: EXCHANGE_HOST });
-
+		for (const req of routed) {
+			verdicts.push(
+				await verifyRequestServer({
+					method: "POST",
+					url: req.url,
+					body: req.body,
+					headers: req.headers as VerifyRequestHeaders,
+					resolve: { resolve: (k) => (k === f.keyid ? f.pub : undefined) },
+					replayStore: f.store,
+					now: () => CREATED + 10,
+					maxSignatureAge: EXPIRES - CREATED,
+				}),
+			);
+		}
 		expect(verdicts).toMatchObject([{ valid: true }, { valid: true }]);
-		const [first, second] = seen as [UnaryRequest, UnaryRequest];
+		const [first, second] = routed as [UnaryRequest, UnaryRequest];
 		const in1 = first.headers["signature-input"] ?? "";
 		const in2 = second.headers["signature-input"] ?? "";
 		expect(NONCE.exec(in1)?.[1]).toBeDefined();

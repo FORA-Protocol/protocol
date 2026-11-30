@@ -7,29 +7,25 @@
 // answer's Connect envelope and every ErrorDetail in it are checked the same way.
 import { describe, expect, it } from "vitest";
 
-import { type ClientOptions, createClient } from "../client/index.ts";
+import type { ClientOptions } from "../client/index.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import {
 	callError,
 	discoverFails,
 	EXCHANGE_HOST,
-	EXCHANGE_URL,
 	REQUESTER,
-	recordingSend,
+	recordingClient,
 	TERMS_DIGEST,
 	thrownCallError,
 	VERB_ANSWER,
 } from "./harness/client.ts";
 
 function client(answer: unknown, opts: ClientOptions = {}) {
-	const { send } = recordingSend(answer);
-	return createClient(EXCHANGE_URL, {
-		send,
-		guardedSend: send,
-		endpointResolver: { resolveEndpoint: async (host) => `https://${host}` },
+	return recordingClient(answer, 200, {
+		endpointResolver: { resolveEndpoint: async (host: string) => `https://${host}` },
 		...opts,
-	});
+	}).client;
 }
 
 // A query names its requester: the message is required, and the client validates
