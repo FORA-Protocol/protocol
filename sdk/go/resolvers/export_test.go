@@ -6,7 +6,8 @@ var EmitOrCheck = emitOrCheck
 
 // The corpus harness (corpus_harness_test.go), for the external test package.
 var (
-	OutcomeOf   = outcomeOf
-	ReservedURL = reservedURL
-	GuardedGet  = guardedGet
+	ReservedRows = reservedRows
+	OutcomeOf    = outcomeOf
+	ReservedURL  = reservedURL
+	GuardedGet   = guardedGet
 )

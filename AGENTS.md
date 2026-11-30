@@ -344,7 +344,11 @@ short:
   decides whether it is part of the harness, so this list names no file and
   cannot go stale:
   - Go: the packages under `sdk/go/internal` that test files import and no
-    library file does;
+    library file does, and a package's own `*_test.go` support files, which hold
+    its tests' shared code and none of its tests: they are the harness of that
+    package only, and anything a second package needs goes under
+    `sdk/go/internal`. A support file in the package itself reaches the external
+    test package through `export_test.go`;
   - Python: the modules in `sdk/python/tests` whose names do not start with
     `test_`, `conftest.py` included;
   - TypeScript: the files in `sdk/ts/tests` whose names do not end in

@@ -11,11 +11,8 @@ package resolvers_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,37 +23,6 @@ import (
 
 // retiredSwitches are the environment variables that used to relax the guard.
 var retiredSwitches = []string{"SKIP_SSRF", "ALLOW_INSECURE"}
-
-// reservedRow is one refused row of the shared address corpus.
-type reservedRow struct {
-	Addr    string `json:"addr"`
-	Outcome string `json:"outcome"`
-}
-
-// reservedRows returns every refused row of the shared address corpus.
-func reservedRows(t *testing.T) []reservedRow {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "ssrf-address-vectors.json"))
-	if err != nil {
-		t.Fatalf("read the address corpus: %v", err)
-	}
-	var doc struct {
-		Vectors []reservedRow `json:"vectors"`
-	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("parse the address corpus: %v", err)
-	}
-	var out []reservedRow
-	for _, v := range doc.Vectors {
-		if v.Outcome != "accepted" {
-			out = append(out, v)
-		}
-	}
-	if len(out) == 0 {
-		t.Fatal("the address corpus has no reserved row; the replay would assert nothing")
-	}
-	return out
-}
 
 // refusedWith asserts that GET url is refused with outcome, "refused:<token>", by the
 // token the refusal carries.
@@ -76,7 +42,7 @@ func TestGuardedClient_TheRetiredSwitchesRelaxNothing(t *testing.T) {
 	port := origin.Port()
 	// The deprecated name returns the same client, so it is held to the same refusals.
 	for _, client := range []*http.Client{resolvers.NewGuardedClient(), resolvers.NewGuardedClientFromEnv()} {
-		for _, row := range reservedRows(t) {
+		for _, row := range resolvers.ReservedRows(t) {
 			refusedWith(t, client, resolvers.ReservedURL(row.Addr, port), row.Outcome)
 		}
 		// A plaintext URL for an address the address check also refuses: only the
