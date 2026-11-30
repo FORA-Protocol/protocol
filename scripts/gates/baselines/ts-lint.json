@@ -625,7 +625,7 @@
       "source": "describe(\"identity helpers\", () => {",
       "count": 1,
       "sizes": [
-        72
+        70
       ]
     },
     {
@@ -869,7 +869,7 @@
       "source": "describe(\"sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vectors\", () => {",
       "count": 1,
       "sizes": [
-        83
+        69
       ]
     },
     {

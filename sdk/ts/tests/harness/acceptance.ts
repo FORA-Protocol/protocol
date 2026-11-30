@@ -2,7 +2,7 @@
 
 import { utf8Bytes } from "@fora-protocol/sdk-l1/base64url";
 import { expect } from "vitest";
-import { hexToBytes, importVerifyKey } from "./keys.ts";
+import { b64urlToBytes, hexToBytes, verifyEd25519 } from "./keys.ts";
 
 /** The requester columns both acceptance corpora carry. */
 export type AcceptanceRequester = { requester_id: string; requester_domain: string; idempotency_key: string };
@@ -32,9 +32,8 @@ export function requestInput(row: AcceptanceRequester & { items: { offer_sig: st
 /** Assert the row's recorded signature verifies over its recorded bytes, so a refusal of
  * them is a refusal of the requester alone. */
 export async function expectTheRecordedSignatureVerifies(row: AcceptanceSigned): Promise<void> {
-	const ok = await crypto.subtle.verify(
-		"Ed25519",
-		await importVerifyKey(row.pubkey_b64),
+	const ok = await verifyEd25519(
+		b64urlToBytes(row.pubkey_b64),
 		hexToBytes(row.signature_hex),
 		utf8Bytes(row.canonical_jcs),
 	);

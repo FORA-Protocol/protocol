@@ -24,9 +24,9 @@ import {
 import type { OutboundInit } from "../core/signing-transport.ts";
 import { createWBAKeyResolver, type FetchLike, WBA_DIRECTORY_MEDIA_TYPE } from "../resolvers/index.ts";
 import { WBA_DIRECTORY_PATH } from "../resolvers/wba.ts";
-import { decodeBase64Url } from "../src/base64url.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { AGENT, EXCHANGE_HOST, EXCHANGE_URL, recordingClient } from "./harness/client.ts";
+import { AGENT, agentOptions, EXCHANGE_HOST, EXCHANGE_URL, recordingClient } from "./harness/client.ts";
+import { b64urlToBytes, ed25519Identity } from "./harness/keys.ts";
 import { serverVerdict } from "./harness/signed-peer.ts";
 
 const DIRECTORY_URL = `${AGENT.directory}${WBA_DIRECTORY_PATH}`;
@@ -104,7 +104,7 @@ describe("identity helpers", () => {
 		expect(await verifies(documents, { url, body, headers: out.init.headers ?? {} })).toBe(true);
 
 		// A directory that does not publish the key: the same request no longer verifies.
-		const stranger = await generateKey();
+		const stranger = await ed25519Identity();
 		const otherDocs = {
 			[DIRECTORY_URL]: await served(await directoryDocument([stranger.keyPair.publicKey]), [
 				{ privKey: stranger.keyPair.privateKey, keyid: stranger.thumbprint },
@@ -121,27 +121,25 @@ describe("identity helpers", () => {
 	});
 
 	it("sign a directory response that verifyDirectoryResponse accepts for the served authority only", async () => {
-		const { keyPair, thumbprint: keyid } = await generateKey();
+		const { keyPair, thumbprint: keyid } = await ed25519Identity();
 		const doc = await served(await directoryDocument([keyPair.publicKey]), [{ privKey: keyPair.privateKey, keyid }]);
 		const body = new TextEncoder().encode(doc.body) as Uint8Array<ArrayBuffer>;
 		const x = (JSON.parse(doc.body) as WBAFile).keys?.[0]?.x ?? "";
-		const pub = decodeBase64Url(x) as Uint8Array<ArrayBuffer>;
+		const pub = b64urlToBytes(x);
 		const now = Math.floor(Date.now() / 1000);
 		expect(await verifyDirectoryResponse(AUTHORITY, doc.headers, body, [pub], now)).toEqual(new Set([keyid]));
 		expect(await verifyDirectoryResponse("other.example", doc.headers, body, [pub], now)).toEqual(new Set());
 	});
 
 	it("drive the client as the minted agent", async () => {
-		const { keyPair, thumbprint: keyid } = await generateKey();
+		const { keyPair, thumbprint: keyid } = await ed25519Identity();
 		const documents = {
 			[DIRECTORY_URL]: await served(await directoryDocument([keyPair.publicKey]), [
 				{ privKey: keyPair.privateKey, keyid },
 			]),
 		};
 		const { client, routed } = recordingClient({ ver: ProtocolVersion }, 200, {
-			signer: { privKey: keyPair.privateKey, keyid },
-			signatureAgent: AGENT.directory,
-			agentPublicKey: keyPair.publicKey,
+			...agentOptions({ keyPair, keyid, signatureAgent: AGENT.directory }),
 			endpointResolver: { resolveEndpoint: async (host: string) => `https://${host}` },
 		});
 		await client.getAccountStatus({ exchange: EXCHANGE_HOST });

@@ -8,7 +8,6 @@
 // readers reach those checks over HTTP, and that each failure rejects with its typed error
 // rather than resolving to undefined.
 
-import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkStrict, StrictViolation } from "../client/index.ts";
 import {
@@ -29,7 +28,7 @@ import {
 } from "../resolvers/index.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../src/wire.ts";
 import { EXCHANGE_URL, rejection, TERMS_DIGEST, thrown } from "./harness/client.ts";
-import { hexToBytes } from "./harness/keys.ts";
+import { hexToBytes, sha256Digest } from "./harness/keys.ts";
 import { type Loopback, listenLoopback } from "./harness/loopback.ts";
 import { registerSeed, signedDirectoryHeaders, wbaJwk } from "./harness/origin.ts";
 import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
@@ -85,10 +84,6 @@ afterEach(async () => {
 });
 
 const plain = { scheme: "http" };
-
-function sha256(text: string): string {
-	return `sha256:${createHash("sha256").update(text).digest("hex")}`;
-}
 
 describe("readManifest", () => {
 	it("returns the parsed manifest and its media type", async () => {
@@ -252,16 +247,19 @@ describe("readRevocationList", () => {
 describe("readLicenseDocument", () => {
 	it("verifies the digest", async () => {
 		docs.set("/terms", { body: LICENSE_TEXT, contentType: "text/plain; charset=utf-8" });
-		const doc = await readLicenseDocument({ uri: `http://${host}/terms`, uri_digest: sha256(LICENSE_TEXT) }, plain);
+		const doc = await readLicenseDocument(
+			{ uri: `http://${host}/terms`, uri_digest: await sha256Digest(LICENSE_TEXT) },
+			plain,
+		);
 		expect(new TextDecoder().decode(doc.body)).toBe(LICENSE_TEXT);
-		expect(doc.digest).toBe(sha256(LICENSE_TEXT));
+		expect(doc.digest).toBe(await sha256Digest(LICENSE_TEXT));
 		expect(doc.mediaType).toBe("text/plain");
 	});
 
 	it("refuses a digest mismatch", async () => {
 		docs.set("/terms", { body: `${LICENSE_TEXT}Amended after the offer was signed.\n`, contentType: "text/plain" });
 		await expect(
-			readLicenseDocument({ uri: `http://${host}/terms`, uri_digest: sha256(LICENSE_TEXT) }, plain),
+			readLicenseDocument({ uri: `http://${host}/terms`, uri_digest: await sha256Digest(LICENSE_TEXT) }, plain),
 		).rejects.toBeInstanceOf(DigestMismatch);
 	});
 
@@ -271,7 +269,7 @@ describe("readLicenseDocument", () => {
 
 	it("reports a scheme it will not dial as unavailable", async () => {
 		await expect(
-			readLicenseDocument({ uri: "tdl:ai-terms/2026", uri_digest: sha256(LICENSE_TEXT) }, plain),
+			readLicenseDocument({ uri: "tdl:ai-terms/2026", uri_digest: await sha256Digest(LICENSE_TEXT) }, plain),
 		).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 

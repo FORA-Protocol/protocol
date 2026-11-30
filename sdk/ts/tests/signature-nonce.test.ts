@@ -10,9 +10,9 @@ import type { UnaryRequest } from "../client/index.ts";
 import { appendSignature, signRequest } from "../core/sign-request.ts";
 import { createSigningTransport } from "../core/signing-transport.ts";
 import { type VerifyRequestHeaders, verifyRequestServer } from "../core/verify-request.ts";
-import { decodeBase64Url } from "../src/base64url.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { agentSigner, EXCHANGE_HOST, EXCHANGE_URL, HOME_URL, recordingClient } from "./harness/client.ts";
+import { b64urlToBytes } from "./harness/keys.ts";
 import { capturingSend, memoryReplayStore } from "./harness/requests.ts";
 
 const URL = `${EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources`;
@@ -71,7 +71,7 @@ describe("signing transport nonce", () => {
 		const n1 = NONCE.exec(first["signature-input"] ?? "")?.[1];
 		const n2 = NONCE.exec(second["signature-input"] ?? "")?.[1];
 		expect(n1).toBeDefined();
-		expect(decodeBase64Url(n1 ?? "")?.length).toBe(64);
+		expect(b64urlToBytes(n1 ?? "").length).toBe(64);
 		expect(n1).not.toBe(n2);
 		expect(first.signature).not.toBe(second.signature);
 		// Only the nonce differs: created/expires are unchanged.

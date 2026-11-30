@@ -188,12 +188,13 @@ export async function agentSigner(): Promise<AgentSigner> {
 	return { ...id, privKey: id.keyPair.privateKey, keyid: AGENT.keyid, signatureAgent: AGENT.directory };
 }
 
-/** The client options that sign as `agent` and present its public half on a bound fetch. */
+/** The client options that sign as `agent`, an AgentSigner or any key pair with its keyid and
+ * directory, and present its public half on a bound fetch. */
 export function agentOptions(
-	agent: AgentSigner,
+	agent: Pick<AgentSigner, "keyPair" | "keyid" | "signatureAgent">,
 ): Required<Pick<ClientOptions, "signer" | "signatureAgent" | "agentPublicKey">> {
 	return {
-		signer: { privKey: agent.privKey, keyid: agent.keyid },
+		signer: { privKey: agent.keyPair.privateKey, keyid: agent.keyid },
 		signatureAgent: agent.signatureAgent,
 		agentPublicKey: agent.keyPair.publicKey,
 	};

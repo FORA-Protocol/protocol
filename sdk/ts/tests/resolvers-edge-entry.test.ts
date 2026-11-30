@@ -9,6 +9,7 @@ import * as edge from "../resolvers/edge.ts";
 import * as node from "../resolvers/index.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../src/wire.ts";
 import { EXCHANGE_HOST, EXCHANGE_URL } from "./harness/client.ts";
+import { sha256Digest } from "./harness/keys.ts";
 
 const MANIFEST = JSON.stringify({
 	ver: WellKnownManifestVersion,
@@ -17,11 +18,6 @@ const MANIFEST = JSON.stringify({
 });
 const MANIFEST_URL = `${EXCHANGE_URL}${WellKnownPath}`;
 const LICENSE_TEXT = "Licensed for retrieval-augmented answers, attribution required.\n";
-
-async function sha256(text: string): Promise<string> {
-	const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-	return `sha256:${Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("")}`;
-}
 
 // serving answers each URL in `docs` with its body and content type, records every URL
 // asked for, and answers 404 for anything else.
@@ -75,10 +71,10 @@ describe("the edge resolvers entry", () => {
 	it("verifies a license document's digest with WebCrypto, and refuses bytes that do not match it", async () => {
 		const uri = "https://publisher.example/terms";
 		const { fetch } = serving({ [uri]: { body: LICENSE_TEXT } });
-		const ok = await edge.readLicenseDocument({ uri, uri_digest: await sha256(LICENSE_TEXT) }, { fetch });
-		expect(ok.digest).toBe(await sha256(LICENSE_TEXT));
+		const ok = await edge.readLicenseDocument({ uri, uri_digest: await sha256Digest(LICENSE_TEXT) }, { fetch });
+		expect(ok.digest).toBe(await sha256Digest(LICENSE_TEXT));
 		await expect(
-			edge.readLicenseDocument({ uri, uri_digest: await sha256(`${LICENSE_TEXT}tampered`) }, { fetch }),
+			edge.readLicenseDocument({ uri, uri_digest: await sha256Digest(`${LICENSE_TEXT}tampered`) }, { fetch }),
 		).rejects.toBeInstanceOf(edge.DigestMismatch);
 	});
 

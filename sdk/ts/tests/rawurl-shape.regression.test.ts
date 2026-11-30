@@ -36,7 +36,7 @@ import { verifyAgentBinding } from "../src/pop.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
 import { AGENT, agentSigner } from "./harness/client.ts";
-import { ed25519Identity, importVerifyKey } from "./harness/keys.ts";
+import { ed25519Identity, importVerifyKey, verifyEd25519 } from "./harness/keys.ts";
 
 // A "tricky" URL whose WHATWG-normalized form differs from its verbatim bytes:
 // mixed-case host, explicit default :443, and a %20 in the path. If the SDK ever
@@ -98,7 +98,7 @@ describe("delivery-proof verify accepts a Fastly-like URL-like object (verbatim 
 			msg: Uint8Array<ArrayBuffer>,
 		): Promise<boolean> => {
 			captured.push(msg);
-			return crypto.subtle.verify("Ed25519", await importVerifyKey(pub), s, msg);
+			return verifyEd25519(pub, s, msg);
 		};
 
 		const base_input = {

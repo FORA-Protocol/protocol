@@ -1,6 +1,7 @@
 // The bytes and Ed25519 keys the SDK tests sign and verify with.
 
-import { decodeBase64Url } from "@fora-protocol/sdk-l1/base64url";
+import { decodeBase64Url, utf8Bytes } from "@fora-protocol/sdk-l1/base64url";
+import type { Ed25519Verify } from "@fora-protocol/sdk-l1/core";
 import { generateKey } from "@fora-protocol/sdk-l1/identity";
 import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint";
 
@@ -16,6 +17,11 @@ export function bytesToHex(bytes: Uint8Array): string {
 	let out = "";
 	for (let i = 0; i < bytes.length; i += 1) out += (bytes[i] as number).toString(16).padStart(2, "0");
 	return out;
+}
+
+/** The sha256 digest of `text`, spelled `sha256:<hex>` as License.uri_digest carries it. */
+export async function sha256Digest(text: string): Promise<string> {
+	return `sha256:${bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", utf8Bytes(text))))}`;
 }
 
 /** Decode base64url or standard base64 through the SDK's decoder, throwing on input it
@@ -48,6 +54,11 @@ export async function importVerifyKey(pub: Uint8Array<ArrayBuffer> | string, ext
 	const raw = typeof pub === "string" ? b64urlToBytes(pub) : pub;
 	return crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, extractable, ["verify"]);
 }
+
+/** Whether `signature` verifies over `message` under the raw Ed25519 public key `pub`, through
+ * WebCrypto: the verify primitive a test hands a verifier. */
+export const verifyEd25519: Ed25519Verify = async (pub, signature, message) =>
+	crypto.subtle.verify("Ed25519", await importVerifyKey(pub), signature, message);
 
 /** An Ed25519 key pair, its raw public key, and its RFC 7638 thumbprint. */
 export interface Ed25519Identity {
