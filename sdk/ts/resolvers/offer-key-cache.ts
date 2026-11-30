@@ -28,11 +28,9 @@
 
 import type { OfferKeyResolver } from "../core/verifier.ts";
 import type { Ed25519Verify } from "../src/pop.ts";
-import { RefusalError } from "../src/refusal.ts";
 import { fetchWBAFile, type WBAFile, wbaDirectoryURL } from "./documents.ts";
-import { DirectoryUnavailable } from "./errors.ts";
 import type { FetchLike } from "./fetch.ts";
-import { refuseSchemeOption } from "./scheme-option.ts";
+import { schemeOptionAccepted } from "./scheme-option.ts";
 import { activeEd25519KeyWithExpiryScreened } from "./wba.ts";
 
 /** Default per-domain cache TTL (5 min), matching the Go/Python resolver. */
@@ -176,17 +174,14 @@ export function createCachedOfferKeyResolver(opts: CachedOfferKeyResolverOptions
 	return new CachedOfferKeyResolverImpl(opts);
 }
 
-/** Refuse the offer-directory fetch's deprecated `scheme` and `port` options: a scheme
- * that is not https (refuseSchemeOption, token scheme_refused), or a port other than
- * https's default, unset, empty or "443" (token port_refused). The domain an offer names
- * carries its own port when it needs one. The fetch answers undefined for either, so no
- * token reaches its caller. Mirrors Go's refuseDirectoryOptions. */
-function refuseDirectoryOptions(scheme: string | undefined, port: string | undefined): void {
-	const op = "WBA directory";
-	refuseSchemeOption(scheme, op);
-	if (port === undefined || port === "" || port === "443") return;
-	const message = `${op}: refusing the port option ${port}; the domain carries its own port`;
-	throw new DirectoryUnavailable(message, { cause: new RefusalError("port_refused", message) });
+/** Report whether the offer-directory fetch's deprecated options refuse every fetch: a
+ * scheme schemeOptionAccepted does not accept, or a port other than https's default,
+ * unset, empty or "443". The domain an offer names carries its own port when it needs
+ * one. The fetch answers undefined for every failure, so it builds no refusal for these,
+ * which no caller could read; Go's refuseDirectoryOptions returns one, with the token
+ * scheme_refused or port_refused. */
+function directoryOptionsRefused(scheme: string | undefined, port: string | undefined): boolean {
+	return !schemeOptionAccepted(scheme) || !(port === undefined || port === "" || port === "443");
 }
 
 /** Wires a {@link createWBAOfferDirectoryFetch}. */
@@ -228,9 +223,10 @@ export interface WBAOfferDirectoryFetchOptions {
  */
 export function createWBAOfferDirectoryFetch(opts: WBAOfferDirectoryFetchOptions): OfferDirectoryFetch {
 	const fetchFn = opts.fetch;
+	const refused = directoryOptionsRefused(opts.scheme, opts.port);
 	return async (domain: string) => {
+		if (refused) return undefined;
 		try {
-			refuseDirectoryOptions(opts.scheme, opts.port);
 			return await fetchWBAFile(fetchFn, wbaDirectoryURL("", domain), {
 				now: opts.now?.(),
 				verifyEd25519: opts.verifyEd25519,

@@ -29,12 +29,9 @@ from typing import TYPE_CHECKING
 from wire.models import WBAFile
 
 from fora_sdk._deprecation import deprecated_arguments
-from fora_sdk.refusal import RefusalError
 from fora_sdk.resolvers._http import guarded_client
-from fora_sdk.resolvers._ssrf import PORT_REFUSED
-from fora_sdk.resolvers._urls import refuse_scheme_option, wba_directory_url
+from fora_sdk.resolvers._urls import scheme_option_accepted, wba_directory_url
 from fora_sdk.resolvers.documents import fetch_wba_directory
-from fora_sdk.resolvers.errors import DirectoryUnavailableError
 from fora_sdk.resolvers.wba import active_ed25519_key_with_expiry_screened
 
 if TYPE_CHECKING:
@@ -160,17 +157,14 @@ _DEFAULT_PORTS = ("", "443")
 accepts: empty and ``"443"``, https's default."""
 
 
-def _refuse_directory_options(scheme: str, port: str) -> None:
-    """Refuse :func:`create_wba_offer_directory_fetch`'s deprecated arguments: a scheme
-    other than https (:func:`refuse_scheme_option`, token ``scheme_refused``), or a port
-    other than https's default, raised as :class:`DirectoryUnavailableError` from the
-    refusal whose token is ``port_refused``. Port of the Go oracle's
-    ``refuseDirectoryOptions``. The domain an offer names carries its own port when it
-    needs one."""
-    refuse_scheme_option(scheme)
-    if port not in _DEFAULT_PORTS:
-        message = f"the port argument {port!r} is refused; the domain carries its own port"
-        raise DirectoryUnavailableError(message) from RefusalError(PORT_REFUSED, message)
+def _directory_options_refused(scheme: str, port: str) -> bool:
+    """Whether :func:`create_wba_offer_directory_fetch`'s deprecated arguments refuse every
+    fetch: a scheme other than https (:func:`scheme_option_accepted`), or a port other than
+    https's default. The domain an offer names carries its own port when it needs one. The
+    fetch contains every failure as None, so it builds no refusal for these, which no
+    caller could read; the Go oracle's ``refuseDirectoryOptions`` returns one, with the
+    token ``scheme_refused`` or ``port_refused``."""
+    return not scheme_option_accepted(scheme) or port not in _DEFAULT_PORTS
 
 
 @deprecated_arguments("scheme", "port")
@@ -229,11 +223,7 @@ def create_wba_offer_directory_fetch(
     """
     client = http if http is not None else guarded_client(verify=verify)
 
-    try:
-        _refuse_directory_options(scheme, port)
-        refused = False
-    except DirectoryUnavailableError:
-        refused = True
+    refused = _directory_options_refused(scheme, port)
 
     async def fetch(domain: str) -> WBAFile | None:
         if refused:

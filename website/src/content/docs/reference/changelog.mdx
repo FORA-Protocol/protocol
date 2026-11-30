@@ -61,10 +61,10 @@ Added:
   `address_refused`, one token for a host that does not resolve, an empty answer and a
   reserved address alike, as its message is one. Their scheme check, for a request and
   for every redirect hop, and the deprecated scheme options report `scheme_refused`. A
-  document read whose URL does not form a request reports `malformed_url`. The deprecated
-  port argument of the offer-directory fetch reports `port_refused`; only Go's
-  `NewWBADirectoryFetcher` hands it to its caller, because the Python and TypeScript
-  fetches answer `None` and `undefined` for every failure. In TypeScript the guard's
+  document read whose URL does not form a request reports `malformed_url`. Go's
+  `NewWBADirectoryFetcher` reports `port_refused` for its deprecated port argument. The
+  Python and TypeScript offer-directory fetches contain every failure, a refused scheme
+  or port included, as `None` and `undefined`, so they report no token. In TypeScript the guard's
   refusals are `SsrfBlockedError`s, and every refusal is the `RefusalError` in the
   thrown error's `cause` chain; in Python the address and scheme refusals are `SsrfError`s
   that are also `RefusalError`s, and a face's own error is raised from the refusal.

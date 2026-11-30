@@ -27,8 +27,6 @@ SCHEME_REFUSED = "scheme_refused"
 ADDRESS_REFUSED = "address_refused"
 #: The reason token of :func:`malformed_url` (``sdk/parity/reasons.json``).
 MALFORMED_URL = "malformed_url"
-#: The reason token of a refused deprecated ``port`` argument (``sdk/parity/reasons.json``).
-PORT_REFUSED = "port_refused"
 
 
 class SsrfError(OSError):
