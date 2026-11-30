@@ -14,12 +14,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 type wbaSignerRow struct {
@@ -70,14 +70,17 @@ func replayWBASignerRow(
 	tr := core.NewSigningTransport(signer, cap, core.WithSignatureAgent(r.Configured),
 		core.WithWindow(fixedWindow(created, created+60)))
 	err := roundTrip(tr, bodiedRequest(t, "/fora.v1.ExchangeService/DiscoverResources"))
-	if r.Outcome == "accepted" {
+	token, perr := vectorio.RefusalOf(r.Outcome)
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	if token == "" {
 		if err != nil {
 			t.Fatalf("RoundTrip: %v", err)
 		}
 		assertSentKeyDirectory(t, cap.req, resolver, created, r)
 		return
 	}
-	token, _ := strings.CutPrefix(r.Outcome, "refused:")
 	if want := wbaSignerRefusals[token]; want == nil || !errors.Is(err, want) {
 		t.Fatalf("RoundTrip error = %v, want %q", err, r.Outcome)
 	}

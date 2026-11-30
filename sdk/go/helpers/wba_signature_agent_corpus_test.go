@@ -24,6 +24,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 type wbaCorpusRow struct {
@@ -133,13 +134,13 @@ func replayWBARow(t *testing.T, r wbaCorpusRow, accept map[string]wbaCorpusRow) 
 		t.Errorf("signature_input %q does not declare keyid %q", r.SignatureInput, r.KeyID)
 	}
 	vr, resolvedIn, err := verifyWBARow(t, r)
-	if r.Outcome == "accepted" {
+	token, perr := vectorio.RefusalOf(r.Outcome)
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	if token == "" {
 		assertWBAAccepted(t, r, vr, err, resolvedIn)
 		return
-	}
-	token, ok := strings.CutPrefix(r.Outcome, "refused:")
-	if !ok {
-		t.Fatalf("outcome %q is neither accepted nor refused:<token>", r.Outcome)
 	}
 	// Every refusal in this corpus is a single-signature one, which a server
 	// reports under the reject reason "signature".
