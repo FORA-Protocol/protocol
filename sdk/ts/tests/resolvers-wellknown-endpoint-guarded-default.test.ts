@@ -60,9 +60,8 @@ beforeEach(() => {
  * (a failed read, the only retryable exit) caused by the guarded transport's
  * SsrfBlockedError, so a refusal for any other reason does not pass. */
 async function expectGuardRefusal(resolve: Promise<unknown>): Promise<SsrfBlockedError> {
-	const err = await rejection(resolve);
-	expect(err).toBeInstanceOf(DirectoryUnavailable);
-	const cause = (err as { cause?: unknown }).cause;
+	const err = await rejection(resolve, DirectoryUnavailable);
+	const cause = err.cause;
 	expect(cause).toBeInstanceOf(SsrfBlockedError);
 	return cause as SsrfBlockedError;
 }

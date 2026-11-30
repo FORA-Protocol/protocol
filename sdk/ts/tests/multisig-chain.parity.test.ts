@@ -220,9 +220,8 @@ describe("sdk/ts multi-signature append+verify mirrors the Go oracle", () => {
 				signature: v.signature.split(", sig2=")[0] as string,
 				signatureAgent: '"https://agent.example"',
 			};
-			const err = await rejection(appendSignature(await importSigningKey(h.seed_hex), prior, opts));
-			expect(err).toBeInstanceOf(WebBotAuthError);
-			expect((err as WebBotAuthError).reason).toBe("signature_agent_form");
+			const err = await rejection(appendSignature(await importSigningKey(h.seed_hex), prior, opts), WebBotAuthError);
+			expect(err.reason).toBe("signature_agent_form");
 		});
 	});
 

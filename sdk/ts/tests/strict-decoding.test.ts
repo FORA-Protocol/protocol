@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { type ClientOptions, createClient } from "../client/index.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { callError, EXCHANGE_URL, REQUESTER, recordingSend, thrownCallError } from "./harness/client.ts";
+import { callError, discoverFails, EXCHANGE_URL, REQUESTER, recordingSend, thrownCallError } from "./harness/client.ts";
 
 const RESPONSE = { ver: ProtocolVersion, exchange: "exchange.test" };
 
@@ -95,17 +95,13 @@ describe("strict decoding", () => {
 	});
 
 	it("refuses an error envelope carrying an unknown member, keeping the code", async () => {
-		const answering = (strict: boolean) =>
-			createClient(EXCHANGE_URL, {
-				strict,
-				send: recordingSend({ code: "permission_denied", message: "no", unknown_member: 1 }, 403).send,
-			}).discover(QUERY);
+		const envelope = { code: "permission_denied", message: "no", unknown_member: 1 };
 
 		// The default client reads the peer's refusal and ignores the member.
-		const lenient = await callError(answering(false));
+		const lenient = await discoverFails(envelope, 403);
 		expect(lenient.kind).toBe("refused");
 
-		const f = await callError(answering(true));
+		const f = await discoverFails(envelope, 403, { strict: true });
 		expect(f.kind).toBe("malformed");
 		expect(f.code).toBe("permission_denied");
 		expect(f.status).toBe(403);

@@ -320,8 +320,7 @@ describe("createWBAKeyResolver.resolve", () => {
 
 		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
 		// Directory outage is a thrown halt, never an undefined fall-through.
-		const outage = await rejection(r.resolve("any-thumbprint", origin.url));
-		expect(outage).toBeInstanceOf(DirectoryUnavailable);
+		const outage = await rejection(r.resolve("any-thumbprint", origin.url), DirectoryUnavailable);
 		expect(outage).not.toBeInstanceOf(DocumentNotFound);
 	});
 
@@ -330,8 +329,7 @@ describe("createWBAKeyResolver.resolve", () => {
 		origin.setWBAStatus(404);
 
 		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
-		const missing = await rejection(r.resolve("any-thumbprint", origin.url));
-		expect(missing).toBeInstanceOf(DocumentNotFound);
+		const missing = await rejection(r.resolve("any-thumbprint", origin.url), DocumentNotFound);
 		expect(missing).toBeInstanceOf(DirectoryUnavailable);
 	});
 });

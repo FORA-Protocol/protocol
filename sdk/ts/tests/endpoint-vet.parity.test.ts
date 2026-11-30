@@ -80,8 +80,7 @@ describe("sdk/ts endpoint rule matches the sdk/go oracle vectors", () => {
 	// count a TypeError from a crash as a refusal.
 	for (const v of refusedByTheRule) {
 		it(`endpointVet ${v.name} is refused by the rule`, async () => {
-			const err = await rejection(resolveServing(v));
-			expect(err).toBeInstanceOf(EndpointRefused);
+			await rejection(resolveServing(v), EndpointRefused);
 		});
 	}
 
@@ -91,10 +90,9 @@ describe("sdk/ts endpoint rule matches the sdk/go oracle vectors", () => {
 	// not be dressed up as a refusal of the manifest.
 	for (const v of refusedBeforeTheFetch) {
 		it(`endpointVet ${v.name} is the caller's fault, not the Exchange's`, async () => {
-			const err = await rejection(resolveServing(v));
-			expect(err).toBeInstanceOf(Error);
+			const err = await rejection(resolveServing(v), Error);
 			expect(err).not.toBeInstanceOf(EndpointRefused);
-			expect((err as Error).message).toMatch(/not a usable host/);
+			expect(err.message).toMatch(/not a usable host/);
 		});
 	}
 });

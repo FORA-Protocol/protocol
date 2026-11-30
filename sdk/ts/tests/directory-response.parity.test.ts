@@ -92,9 +92,8 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 				},
 			);
 			if (v.expected_error !== "") {
-				const err = await rejection(run);
-				expect(err).toBeInstanceOf(DirectoryResponseError);
-				expect((err as DirectoryResponseError).reason).toBe(v.expected_error);
+				const err = await rejection(run, DirectoryResponseError);
+				expect(err.reason).toBe(v.expected_error);
 				return;
 			}
 			expect([...(await run)].sort()).toEqual(v.expected_verified);

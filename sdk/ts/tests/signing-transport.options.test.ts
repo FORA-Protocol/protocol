@@ -187,10 +187,11 @@ describe("createSigningTransport signatureAgent directory", () => {
 				keyid,
 				...(signatureAgent !== undefined ? { signatureAgent } : {}),
 			});
-			const err = await rejection(
+			await rejection(
 				signing("https://exchange.example.com/fora.x/Y", { method: "POST", headers: {}, body: BODY }),
+				WebBotAuthError,
+				String(signatureAgent),
 			);
-			expect(err, String(signatureAgent)).toBeInstanceOf(WebBotAuthError);
 			expect(calls).toHaveLength(0);
 		}
 	});

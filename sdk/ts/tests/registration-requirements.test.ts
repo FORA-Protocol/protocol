@@ -132,8 +132,7 @@ describe("the registration-requirements reader", () => {
 		] as const) {
 			it(`is refused: ${name}`, async () => {
 				const { r } = reader(body);
-				const err = await rejection(r.resolveRegistrationRequirements("exchange.test"));
-				expect(err).toBeInstanceOf(ManifestUnusable);
+				const err = await rejection(r.resolveRegistrationRequirements("exchange.test"), ManifestUnusable);
 				// The seams' vocabularies are disjoint, and this is where that is kept true: a
 				// caller classifying against the ENDPOINT contract must not reach a registration
 				// verdict through its class.

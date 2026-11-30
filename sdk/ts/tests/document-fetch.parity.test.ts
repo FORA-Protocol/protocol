@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/document-fetch-vectors.json";
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused, UnknownKey } from "../resolvers/errors.ts";
 import { type FetchLike, fetchDocument } from "../resolvers/fetch.ts";
+import { rejection } from "./harness/client.ts";
 import { fetchAnswering } from "./harness/loopback.ts";
 
 type DocumentFetchVector = {
@@ -34,14 +35,9 @@ function answering(v: DocumentFetchVector): FetchLike {
 	return fetchAnswering(v.status, "", v.location !== "" ? { location: v.location } : {}).fetch;
 }
 
-async function read(v: DocumentFetchVector): Promise<unknown> {
+function read(v: DocumentFetchVector): Promise<unknown> {
 	expect(["key_directory", "document"]).toContain(v.read);
-	try {
-		await fetchDocument(answering(v), URL_READ, { noRedirect: v.read === "key_directory" });
-		return undefined;
-	} catch (err) {
-		return err;
-	}
+	return rejection(fetchDocument(answering(v), URL_READ, { noRedirect: v.read === "key_directory" }));
 }
 
 describe("document-fetch corpus", () => {

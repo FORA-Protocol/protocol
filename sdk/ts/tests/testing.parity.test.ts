@@ -32,7 +32,7 @@ import {
 	offerInput,
 	requestInput,
 } from "./harness/acceptance.ts";
-import { REQUESTER } from "./harness/client.ts";
+import { REQUESTER, thrown } from "./harness/client.ts";
 import { importSigningKey, importVerifyKey } from "./harness/keys.ts";
 
 type OfferRow = AcceptanceRequester & AcceptanceSigned & { name: string; empty?: string; offer_sig: string };
@@ -101,14 +101,7 @@ describe("on a named requester the twins are the signers", () => {
 
 describe("every other refusal is the signers'", () => {
 	const named = { requesterId: REQUESTER.id, requesterDomain: REQUESTER.domain, idempotencyKey: "i" };
-	const errorOf = (run: () => unknown): string => {
-		try {
-			run();
-		} catch (err) {
-			return (err as Error).message;
-		}
-		throw new Error("expected a refusal");
-	};
+	const errorOf = (run: () => unknown): string => thrown(run, Error).message;
 	for (const input of [
 		{ ...named, offerSig: "" },
 		// An unsigned offer is refused before the requester is looked at, by both.

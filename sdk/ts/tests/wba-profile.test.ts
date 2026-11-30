@@ -19,7 +19,7 @@ import { type VerifyVerdict, verifyRequestServer } from "../core/verify-request.
 import { type CoveredComponent, keyed, plain } from "../core/wba.ts";
 import { encodeBase64Url, stdBase64 } from "../src/base64url.ts";
 import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
-import { AGENT } from "./harness/client.ts";
+import { AGENT, thrown } from "./harness/client.ts";
 import { b64urlToBytes, type Ed25519Identity, ed25519Identity, importSigningKey } from "./harness/keys.ts";
 
 const SEED = "55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374";
@@ -67,14 +67,8 @@ describe("checkHttpsOrigin", () => {
 		"https://agent.example:08443",
 	]) {
 		it(`refuses ${JSON.stringify(bad)}`, () => {
-			let err: unknown;
-			try {
-				checkHttpsOrigin(bad);
-			} catch (e) {
-				err = e;
-			}
-			expect(err).toBeInstanceOf(WebBotAuthError);
-			expect((err as WebBotAuthError).reason).toBe("signature_agent_not_origin");
+			const err = thrown(() => checkHttpsOrigin(bad), WebBotAuthError);
+			expect(err.reason).toBe("signature_agent_not_origin");
 		});
 	}
 });

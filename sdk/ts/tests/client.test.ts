@@ -17,6 +17,7 @@ import {
 	agentSigner,
 	bodyOf,
 	callError,
+	discoverFails,
 	EXCHANGE_URL,
 	offerAt,
 	REQUESTER,
@@ -191,21 +192,18 @@ describe("reading an answer", () => {
 	it("refuses a lowerCamelCase body rather than parsing away every multiword field", async () => {
 		// What a stock connect-go server serves: no snake_case codec registered. The
 		// generated schema would strip offerGroups and answer an empty, successful result.
-		const { send } = recordingSend({
+		const err = await discoverFails({
 			ver: ProtocolVersion,
 			exchange: "exchange.test",
 			offerGroups: [{ uri: "https://site.test/a", offers: [] }],
 		});
-		const client = createClient(EXCHANGE_URL, { requester: REQUESTER, send });
-
-		const err = await callError(client.discover({ exchange: "exchange.test" }));
 
 		expect(err.kind).toBe("malformed");
 		expect(err.reasonOf()).toBe(NOT_CANONICAL_WIRE_NAMING);
 	});
 
 	it("turns a Connect error envelope into the typed failure, reason included", async () => {
-		const { send } = recordingSend(
+		const err = await discoverFails(
 			{
 				code: "permission_denied",
 				message: "balance too low",
@@ -223,9 +221,6 @@ describe("reading an answer", () => {
 			},
 			403,
 		);
-		const client = createClient(EXCHANGE_URL, { requester: REQUESTER, send });
-
-		const err = await callError(client.discover({ exchange: "exchange.test" }));
 
 		expect(err.kind).toBe("refused");
 		expect(err.status).toBe(403);
@@ -234,19 +229,13 @@ describe("reading an answer", () => {
 	});
 
 	it("classifies a peer that never reached a verdict as unreachable", async () => {
-		const { send } = recordingSend({ code: "unavailable", message: "draining" }, 503);
-		const client = createClient(EXCHANGE_URL, { requester: REQUESTER, send });
-
-		const err = await callError(client.discover({ exchange: "exchange.test" }));
+		const err = await discoverFails({ code: "unavailable", message: "draining" }, 503);
 
 		expect(err.kind).toBe("unreachable");
 	});
 
 	it("reports a redirect as an answer rather than taking the hop", async () => {
-		const { send } = recordingSend({ code: "unknown" }, 302);
-		const client = createClient(EXCHANGE_URL, { requester: REQUESTER, send });
-
-		const err = await callError(client.discover({ exchange: "exchange.test" }));
+		const err = await discoverFails({ code: "unknown" }, 302);
 
 		// Unreachable, not refused: this client did not follow the hop, so the call never
 		// reached a server that could decline it — and a redirect body carries nothing to

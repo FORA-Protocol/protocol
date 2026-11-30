@@ -37,6 +37,7 @@ import {
 	readRevocationList,
 	readWBADirectory,
 } from "../resolvers/index.ts";
+import { rejection } from "./harness/client.ts";
 import { loopbackFetch, startOrigin } from "./harness/origin.ts";
 import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
@@ -86,14 +87,9 @@ function exercise(face: string, scheme: string, host: string, fetch: FetchLike |
 	return createWBAOfferDirectoryFetch({ scheme, fetch })(host);
 }
 
-/** The error a face rejected with, or undefined when it resolved. */
-async function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
-	try {
-		await exercise(v.face, v.scheme, host, v.transport === "plain" ? loopbackFetch : undefined);
-		return undefined;
-	} catch (err) {
-		return err;
-	}
+/** The rejection of the row's face on `host`. */
+function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
+	return rejection(exercise(v.face, v.scheme, host, v.transport === "plain" ? loopbackFetch : undefined));
 }
 
 /** Which check refused, by the Go oracle's classifyRefusal rule applied to the rejection's

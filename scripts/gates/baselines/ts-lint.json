@@ -680,7 +680,7 @@
       "source": "describe(\"sdk/ts multi-signature append+verify mirrors the Go oracle\", () => {",
       "count": 1,
       "sizes": [
-        149
+        148
       ]
     },
     {
@@ -752,7 +752,7 @@
       "source": "describe(\"the registration-requirements reader\", () => {",
       "count": 1,
       "sizes": [
-        97
+        96
       ]
     },
     {
@@ -799,7 +799,7 @@
       "source": "describe(\"the document read follows redirects itself\", () => {",
       "count": 1,
       "sizes": [
-        100
+        96
       ]
     },
     {
@@ -809,7 +809,7 @@
       "source": "describe.each(RUNTIMES)(\"on $name\", ({ abort }) => {",
       "count": 1,
       "sizes": [
-        215
+        211
       ]
     },
     {
@@ -839,7 +839,7 @@
       "source": "describe(\"createWBAKeyResolver.resolve\", () => {",
       "count": 1,
       "sizes": [
-        209
+        207
       ]
     },
     {
@@ -896,7 +896,7 @@
       "source": "describe(\"strict decoding\", () => {",
       "count": 1,
       "sizes": [
-        67
+        64
       ]
     },
     {

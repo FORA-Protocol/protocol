@@ -68,11 +68,10 @@ const RUNTIMES = [
 /** Read through `fetch` while the clock runs past the deadline, and check the read is refused
  * as unavailable, naming the deadline. */
 async function refusedAtTheDeadline(fetch: FetchLike): Promise<void> {
-	const outcome = rejection(fetchDocument(fetch, "https://doc.example/slow"));
+	const outcome = rejection(fetchDocument(fetch, "https://doc.example/slow"), DirectoryUnavailable);
 	await vi.advanceTimersByTimeAsync(DOCUMENT_READ_TIMEOUT_MS);
 	const err = await outcome;
-	expect(err).toBeInstanceOf(DirectoryUnavailable);
-	expect((err as Error).message).toContain(`within ${DOCUMENT_READ_TIMEOUT_MS} ms`);
+	expect(err.message).toContain(`within ${DOCUMENT_READ_TIMEOUT_MS} ms`);
 }
 
 describe.each(RUNTIMES)("on $name", ({ abort }) => {
@@ -166,10 +165,9 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 			const { fetch, calls } = recordingFetch((url) =>
 				url === "https://doc.example/start" ? redirect(location) : ok("{}"),
 			);
-			const err = await rejection(fetchDocument(fetch, "https://doc.example/start"));
 			// A hop a follow read will not take is an unavailable document, not a refused
 			// redirect: only a key directory refuses a redirect outright.
-			expect(err).toBeInstanceOf(DirectoryUnavailable);
+			const err = await rejection(fetchDocument(fetch, "https://doc.example/start"), DirectoryUnavailable);
 			expect(err).not.toBeInstanceOf(RedirectRefused);
 			expect(calls).toHaveLength(1);
 		});
@@ -180,8 +178,7 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 			const gone = recordingFetch((url) =>
 				url === "https://doc.example/start" ? redirect("/gone") : new Response(null, { status: 404 }),
 			);
-			const err = await rejection(fetchDocument(gone.fetch, "https://doc.example/start"));
-			expect(err).toBeInstanceOf(DocumentNotFound);
+			const err = await rejection(fetchDocument(gone.fetch, "https://doc.example/start"), DocumentNotFound);
 			expect(err).not.toBeInstanceOf(RedirectRefused);
 			expect(gone.calls).toHaveLength(2);
 		});
@@ -195,16 +192,17 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 
 		it("refuses a 3xx that names no new location, and any 3xx for a key directory", async () => {
 			const notModified = recordingFetch(() => new Response(null, { status: 300 }));
-			const plain = await rejection(fetchDocument(notModified.fetch, "https://doc.example/d"));
-			expect(plain).toBeInstanceOf(DirectoryUnavailable);
+			const plain = await rejection(fetchDocument(notModified.fetch, "https://doc.example/d"), DirectoryUnavailable);
 			expect(plain).not.toBeInstanceOf(RedirectRefused);
 			expect(notModified.calls).toHaveLength(1);
 
 			const directory = recordingFetch(() => redirect("https://doc.example/elsewhere"));
-			const refused = await rejection(fetchDocument(directory.fetch, "https://doc.example/dir", { noRedirect: true }));
-			expect(refused).toBeInstanceOf(RedirectRefused);
+			const refused = await rejection(
+				fetchDocument(directory.fetch, "https://doc.example/dir", { noRedirect: true }),
+				RedirectRefused,
+			);
 			expect(refused).toBeInstanceOf(DirectoryUnavailable);
-			expect((refused as Error).message).not.toContain("elsewhere");
+			expect(refused.message).not.toContain("elsewhere");
 			expect(directory.calls).toHaveLength(1);
 		});
 
@@ -213,8 +211,7 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 			// redirect here. Go's and Python's HTTP clients reject that answer before their
 			// reads see its status, and report an unavailable document.
 			const { fetch, calls } = recordingFetch(() => redirect("http://[::1"));
-			const err = await rejection(fetchDocument(fetch, "https://doc.example/dir", { noRedirect: true }));
-			expect(err).toBeInstanceOf(RedirectRefused);
+			await rejection(fetchDocument(fetch, "https://doc.example/dir", { noRedirect: true }), RedirectRefused);
 			expect(calls).toHaveLength(1);
 		});
 
@@ -224,11 +221,9 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 				Object.defineProperty(followed, "redirected", { value: true });
 				return followed;
 			});
-			const plain = await rejection(fetchDocument(fetch, "https://doc.example/d"));
-			expect(plain).toBeInstanceOf(DirectoryUnavailable);
+			const plain = await rejection(fetchDocument(fetch, "https://doc.example/d"), DirectoryUnavailable);
 			expect(plain).not.toBeInstanceOf(RedirectRefused);
-			const directory = await rejection(fetchDocument(fetch, "https://doc.example/dir", { noRedirect: true }));
-			expect(directory).toBeInstanceOf(RedirectRefused);
+			await rejection(fetchDocument(fetch, "https://doc.example/dir", { noRedirect: true }), RedirectRefused);
 			expect(calls).toHaveLength(2);
 		});
 
@@ -344,9 +339,8 @@ describe("every failure of a document read is a DirectoryUnavailable, its cause 
 			},
 		);
 		const { fetch, calls } = recordingFetch(() => ok("{}"));
-		const err = await rejection(fetchDocument(fetch, "https://doc.example/d"));
-		expect(err).toBeInstanceOf(DirectoryUnavailable);
-		expect((err as Error).cause).toBe(boom);
+		const err = await rejection(fetchDocument(fetch, "https://doc.example/d"), DirectoryUnavailable);
+		expect(err.cause).toBe(boom);
 		expect(calls).toHaveLength(0);
 	});
 
@@ -358,9 +352,8 @@ describe("every failure of a document read is a DirectoryUnavailable, its cause 
 			},
 			text: async () => "",
 		});
-		const err = await rejection(fetchDocument(fetch, "https://doc.example/d"));
-		expect(err).toBeInstanceOf(DirectoryUnavailable);
-		expect((err as Error).cause).toBe(boom);
+		const err = await rejection(fetchDocument(fetch, "https://doc.example/d"), DirectoryUnavailable);
+		expect(err.cause).toBe(boom);
 	});
 });
 

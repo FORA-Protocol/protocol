@@ -28,7 +28,7 @@ import {
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../src/wire.ts";
-import { rejection } from "./harness/client.ts";
+import { rejection, thrown } from "./harness/client.ts";
 import { hexToBytes } from "./harness/keys.ts";
 import { type Loopback, listenLoopback } from "./harness/loopback.ts";
 import { registerSeed, signedDirectoryHeaders } from "./harness/origin.ts";
@@ -230,14 +230,12 @@ describe("readWBADirectory", () => {
 			signedBy: "all",
 		});
 		await expect(readWBADirectory(`http://${host}/elsewhere`, plain)).resolves.toBeDefined();
-		const err = await rejection(readWBADirectory(host, plain));
-		expect(err).toBeInstanceOf(RedirectRefused);
+		const err = await rejection(readWBADirectory(host, plain), RedirectRefused);
 		expect(err).toBeInstanceOf(DirectoryUnavailable);
 	});
 
 	it("reports a directory that is not published as a missing document", async () => {
-		const err = await rejection(readWBADirectory(host, plain));
-		expect(err).toBeInstanceOf(DocumentNotFound);
+		const err = await rejection(readWBADirectory(host, plain), DocumentNotFound);
 		expect(err).toBeInstanceOf(DirectoryUnavailable);
 	});
 });
@@ -293,14 +291,9 @@ describe("readLicenseDocument", () => {
 describe("checkStrict", () => {
 	it("accepts a valid message and names a violation", () => {
 		checkStrict("fora.v1.KeyRevocationList", { as_of: "2026-05-01T12:00:00Z", revoked: [] });
-		try {
-			checkStrict("fora.v1.KeyRevocationList", { revokedd: [] });
-			expect.unreachable();
-		} catch (err) {
-			expect(err).toBeInstanceOf(StrictViolation);
-			expect((err as StrictViolation).messageName).toBe("fora.v1.KeyRevocationList");
-			expect((err as StrictViolation).violation).toContain("revokedd");
-		}
+		const err = thrown(() => checkStrict("fora.v1.KeyRevocationList", { revokedd: [] }), StrictViolation);
+		expect(err.messageName).toBe("fora.v1.KeyRevocationList");
+		expect(err.violation).toContain("revokedd");
 	});
 
 	it("refuses the lowerCamel spelling and reads null as absent", () => {

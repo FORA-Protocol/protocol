@@ -2,6 +2,7 @@
 
 import {
 	type ClientOptions,
+	createClient,
 	ForaCallError,
 	type UnaryRequest,
 	type UnaryResponse,
@@ -16,36 +17,62 @@ import { type UnaryCallOptions, unaryCall } from "../../client/transport.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
 import { type SsrfFlag, withLoopback } from "./ssrf-env.ts";
 
-/** What `p` rejects with, or undefined when it resolves. */
-export function rejection(p: Promise<unknown>): Promise<unknown> {
-	return p.then(
+/** A class a caught failure is checked against. */
+type ErrorClass<E> = abstract new (...args: never[]) => E;
+
+/** `err`, checked to be a `cls` under `label`; fails the test when it is not. */
+function checked<E>(err: unknown, cls: ErrorClass<E>, label?: string): E {
+	expect(err, label).toBeInstanceOf(cls);
+	return err as E;
+}
+
+/** What `p` rejects with, or undefined when it resolves. With `cls`, the rejection checked
+ * to be a `cls`: the test fails, under `label` when given, when `p` resolves or rejects
+ * with anything else. */
+export function rejection(p: Promise<unknown>): Promise<unknown>;
+export function rejection<E>(p: Promise<unknown>, cls: ErrorClass<E>, label?: string): Promise<E>;
+export async function rejection<E>(p: Promise<unknown>, cls?: ErrorClass<E>, label?: string): Promise<unknown> {
+	const err = await p.then(
 		() => undefined,
 		(e: unknown) => e,
 	);
+	return cls === undefined ? err : checked(err, cls, label);
+}
+
+/** What `run` throws, or undefined when it returns. With `cls`, the throw checked to be a
+ * `cls`: the test fails, under `label` when given, when `run` returns or throws anything
+ * else. */
+export function thrown(run: () => unknown): unknown;
+export function thrown<E>(run: () => unknown, cls: ErrorClass<E>, label?: string): E;
+export function thrown<E>(run: () => unknown, cls?: ErrorClass<E>, label?: string): unknown {
+	let err: unknown;
+	try {
+		run();
+	} catch (e) {
+		err = e;
+	}
+	return cls === undefined ? err : checked(err, cls, label);
 }
 
 /** The ForaCallError `p` rejects with; fails the test when it resolves or rejects with
  * anything else. */
-export async function callError(p: Promise<unknown>): Promise<ForaCallError> {
-	try {
-		await p;
-	} catch (e) {
-		expect(e).toBeInstanceOf(ForaCallError);
-		return e as ForaCallError;
-	}
-	throw new Error("the call did not fail");
+export function callError(p: Promise<unknown>): Promise<ForaCallError> {
+	return rejection(p, ForaCallError);
 }
 
 /** The ForaCallError `run` throws; fails the test, under `label` when given, when it
  * returns or throws anything else. */
 export function thrownCallError(run: () => unknown, label?: string): ForaCallError {
-	try {
-		run();
-	} catch (e) {
-		expect(e, label).toBeInstanceOf(ForaCallError);
-		return e as ForaCallError;
-	}
-	throw new Error(`${label ?? "the call"} did not fail`);
+	return thrown(run, ForaCallError, label);
+}
+
+/** The ForaCallError a discover of exchange.test ends in, on a client of EXCHANGE_URL that
+ * sends as REQUESTER and whose every call is answered with `answer` as JSON with `status`;
+ * `options` add to or replace the client's. */
+export function discoverFails(answer: unknown, status = 200, options: ClientOptions = {}): Promise<ForaCallError> {
+	const { send } = recordingSend(answer, status);
+	const client = createClient(EXCHANGE_URL, { requester: REQUESTER, send, ...options });
+	return callError(client.discover({ exchange: "exchange.test" }));
 }
 
 /** A PushResources message listing one free resource. */

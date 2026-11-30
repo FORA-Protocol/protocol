@@ -285,7 +285,7 @@ short:
 | Key resolvers, replay store, header bag | `harness/replay.py` | `harness/requests.ts` | |
 | Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |
 | Client faces, agent, config, signed offer, sample requests | `harness/client.py` | `harness/client.ts` | `fixtures.go` (the agent) |
-| The failure a call ends in | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`) | `harness/client.ts` (`callError`, `thrownCallError`, `rejection`) | |
+| The failure a call ends in | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`) | `harness/client.ts` (`rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`) | |
 | A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | |
 | Loopback server: its start, host, URL and stop | `harness/loopback.py` | `harness/loopback.ts` | |
 | A fixed answer to every request, recording each one, for a resolver's transport or on a loopback server | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`fetchAnswering`, `listenAnswering`) | |
