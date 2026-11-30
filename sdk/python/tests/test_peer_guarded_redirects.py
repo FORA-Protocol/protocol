@@ -11,24 +11,18 @@ Either way only the redirecting request reaches the peer.
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING
 
 import peernet
 import pytest
 from address_corpus import RESERVED_ROWS, url_host
+from guarded_gets import GETS
 
 from fora_sdk import refusal_reason
-from fora_sdk.resolvers import SsrfError, guarded_async_client, guarded_client
+from fora_sdk.resolvers import SsrfError
 
 if TYPE_CHECKING:
-    import ssl
-    from collections.abc import Callable
-
-    import httpx
-
-    #: A GET through one of the guarded factories, with ``verify=`` as its trust parameter.
-    Get = Callable[[ssl.SSLContext, str], httpx.Response]
+    from guarded_gets import Get
 
 pytestmark = pytest.mark.peer
 
@@ -36,45 +30,25 @@ pytestmark = pytest.mark.peer
 _RESERVED = {v["name"]: url_host(v["addr"]) for v in RESERVED_ROWS}
 _OUTCOMES = {v["name"]: v["outcome"] for v in RESERVED_ROWS}
 
-#: The per-request timeout: a hop that went around the guard would wait on the network,
-#: and this ends it as a timeout, never as the guard's refusal.
-_TIMEOUT_S = 2.0
-
-
-def _sync_get(verify: ssl.SSLContext, url: str) -> httpx.Response:
-    with guarded_client(verify=verify, timeout=_TIMEOUT_S) as client:
-        return client.get(url)
-
-
-def _async_get(verify: ssl.SSLContext, url: str) -> httpx.Response:
-    async def run() -> httpx.Response:
-        async with guarded_async_client(verify=verify, timeout=_TIMEOUT_S) as client:
-            return await client.get(url)
-
-    return asyncio.run(run())
-
-
-_FACTORIES = {"guarded_client": _sync_get, "guarded_async_client": _async_get}
-
 
 def _to_reserved(path: str) -> peernet.Answer:
     """/to/<row> redirects to the reserved address of that corpus row."""
     return 302, {"Location": f"https://{_RESERVED[path.removeprefix('/to/')]}/latest/"}
 
 
-@pytest.mark.parametrize("get", _FACTORIES.values(), ids=_FACTORIES.keys())
+@pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
 def test_a_redirect_into_each_reserved_address_is_refused_at_the_dial(get: Get) -> None:
     assert _RESERVED, "the address corpus has no reserved row"
     with peernet.serve(peernet.by_path(_to_reserved)) as peer:
         for name in _RESERVED:
             with pytest.raises(SsrfError) as caught:
-                get(peer.trust(), f"{peer.url}/to/{name}")
+                get(f"{peer.url}/to/{name}", peer.trust())
             assert f"refused:{refusal_reason(caught.value)}" == _OUTCOMES[name], name
 
         assert peer.paths() == [f"/to/{name}" for name in _RESERVED]
 
 
-@pytest.mark.parametrize("get", _FACTORIES.values(), ids=_FACTORIES.keys())
+@pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
 def test_a_redirect_to_plaintext_http_is_refused_before_a_dial(get: Get) -> None:
     # The Location names the peer's own host and port over http, so a dial of it would be
     # a second connection the peer accepts.
@@ -84,7 +58,7 @@ def test_a_redirect_to_plaintext_http_is_refused_before_a_dial(get: Get) -> None
     ) as peer:
         host.append(peer.host)
         with pytest.raises(SsrfError) as caught:
-            get(peer.trust(), f"{peer.url}/plain")
+            get(f"{peer.url}/plain", peer.trust())
         assert refusal_reason(caught.value) == "scheme_refused"
 
         assert peer.paths() == ["/plain"]
