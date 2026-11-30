@@ -9,22 +9,16 @@
 // disagree. Nothing here relaxes the guard: the peer is served on an address the guard
 // checks and passes, and the test CA is trusted only through the SDK's own `ca` parameter.
 
-import { X509Certificate } from "node:crypto";
-import { lookup } from "node:dns/promises";
-import { readFileSync } from "node:fs";
 import type { RequestListener } from "node:http";
 import { createServer } from "node:https";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { type Content, type ContentFetchOptions, createContentFetch } from "../client/content.ts";
-import { blockedAddress, type TrustOptions } from "../resolvers/index.ts";
+import type { TrustOptions } from "../resolvers/index.ts";
+import { guardedPeerAddress, leafName, tlsMaterial } from "./peer-material.ts";
 import { causedBy, manifestJson } from "./resolvers-harness.ts";
-
-/** Where scripts/peer-suites.sh mounts the run's test CA and the peer's leaf. */
-const TLS_DIR = "/peer-tls";
 
 /** What the peer answers a request with. */
 export interface PeerAnswer {
@@ -58,71 +52,6 @@ export interface Peer extends Target {
 	 * a connection with no request is a dial that reached the peer and stopped before a
 	 * request: a TLS handshake the client refused. */
 	connections(): number;
-}
-
-/** The run's TLS material, or a failure that says how to get it: outside the peer network
- * there is none, and a peer test fails rather than skips. */
-function tlsMaterial(): { ca: string; cert: string; key: string } {
-	try {
-		return {
-			ca: readFileSync(join(TLS_DIR, "ca.pem"), "utf8"),
-			cert: readFileSync(join(TLS_DIR, "leaf.pem"), "utf8"),
-			key: readFileSync(join(TLS_DIR, "leaf.key"), "utf8"),
-		};
-	} catch (err) {
-		throw new Error(
-			`no peer TLS material at ${TLS_DIR} (${String(err)}): the peer tests run only on the peer ` +
-				"network; run scripts/peer-suites.sh ts from the repository root",
-		);
-	}
-}
-
-/** The one DNS name of the run's leaf. A leaf that also names an IP address is refused: a
- * leg that checked the certificate against the address it dialled instead of the name it
- * was given would then pass. */
-function leafName(cert: string): string {
-	const entries = (new X509Certificate(cert).subjectAltName ?? "").split(", ").filter((e) => e !== "");
-	const name = entries.length === 1 ? entries[0]?.match(/^DNS:(.+)$/)?.[1] : undefined;
-	if (name === undefined) {
-		throw new Error(`${TLS_DIR}/leaf.pem names ${entries.join(", ") || "nothing"}, want exactly one DNS name`);
-	}
-	return name;
-}
-
-/** The address of every host of `address`'s /16 the SDK's classifier refuses, the first one
- * only: a change of the blocked ranges that reaches any address the peer network can hand
- * out then fails every run, not only the run whose /24 it happens to cover. */
-function refusedInBlock(address: string): string | undefined {
-	const [a, b] = address.split(".");
-	for (let third = 0; third < 256; third++) {
-		for (let fourth = 0; fourth < 256; fourth++) {
-			const candidate = `${a}.${b}.${third}.${fourth}`;
-			if (blockedAddress(candidate)) return candidate;
-		}
-	}
-	return undefined;
-}
-
-/** The one address `name` resolves to, checked through the SDK's own classifier with every
- * other address of its /16: a peer the guard would refuse cannot stand for one the SDK
- * reaches through its guarded path. */
-async function guardedPeerAddress(name: string): Promise<string> {
-	const records = await lookup(name, { all: true }).catch((err: unknown) => {
-		throw new Error(`${name} does not resolve (${String(err)}); run scripts/peer-suites.sh ts`);
-	});
-	const only = records.length === 1 ? records[0] : undefined;
-	if (only === undefined || only.family !== 4) {
-		const found = records.map((r) => r.address).join(", ");
-		throw new Error(`${name} resolves to [${found}], want the container's one IPv4 address`);
-	}
-	const refused = blockedAddress(only.address) ? only.address : refusedInBlock(only.address);
-	if (refused !== undefined) {
-		throw new Error(
-			`${name} resolves to ${only.address}, and the SDK's SSRF guard blocks ${refused} (blockedAddress): ` +
-				"the peer network must use public address space the guard passes; see STACK_BLOCK in scripts/peer-net.sh",
-		);
-	}
-	return only.address;
 }
 
 /**
