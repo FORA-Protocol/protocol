@@ -101,7 +101,8 @@ class RecordingResolver:
 def verify_vector_headers(v: Mapping[str, Any]) -> dict[str, str]:
     """The header bag a single-signature verify vector describes.
 
-    The base five come from the scalar columns; a name in ``omit_headers`` is dropped,
+    The base five come from the scalar columns, and ``entitlement``, when the vector
+    carries one, as X-Entitlement-Token; then a name in ``omit_headers`` is dropped,
     so the face sees a covered name with no field line rather than an empty one; and
     each ``extra_headers`` line is added AFTER the base ones, spelled in another case so
     the mapping holds both, which makes the join order the order the oracle added them.
@@ -115,6 +116,8 @@ def verify_vector_headers(v: Mapping[str, Any]) -> dict[str, str]:
         "authorization": str(v["authorization"]),
         "signature-agent": str(v["signature_agent"]),
     }
+    if v.get("entitlement"):
+        headers["x-entitlement-token"] = str(v["entitlement"])
     for name in v.get("omit_headers") or []:
         headers.pop(str(name).lower(), None)
     for name, value in (v.get("extra_headers") or {}).items():

@@ -194,14 +194,11 @@ def test_negative_vector_rejected_with_correct_reason(vector: dict[str, object])
     store = MemoryReplayStore()
 
     # Absent is not empty: a name in omit_headers is dropped, and each extra line is
-    # added beside the base one in the oracle's order (verify_vector_headers).
+    # added beside the base one in the oracle's order. A vector carrying an
+    # "entitlement" value exercises entitlement-coverage enforcement: the base
+    # request's covered set does not cover X-Entitlement-Token, so a conformant
+    # verifier must reject with reason "signature" (verify_vector_headers).
     headers = verify_vector_headers(vector)
-    # A vector carrying an "entitlement" value exercises entitlement-coverage
-    # enforcement: set the X-Entitlement-Token request header to it. The base
-    # request's covered set does not cover the header, so a conformant verifier
-    # must reject with reason "signature".
-    if vector.get("entitlement"):
-        headers["X-Entitlement-Token"] = str(vector["entitlement"])
 
     def _verify() -> object:
         return verify_request_server(

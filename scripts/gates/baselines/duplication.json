@@ -631,12 +631,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/helpers/gen_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 3efd6c8663f2ce3f",
-      "count": 1
-    },
-    {
       "path": "sdk/go/helpers/multisig_test.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment 4691781ad1a16d16",

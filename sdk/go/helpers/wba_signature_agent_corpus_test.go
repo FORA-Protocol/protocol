@@ -11,13 +11,10 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,26 +25,18 @@ import (
 )
 
 type wbaCorpusRow struct {
-	Name                    string            `json:"name"`
-	Method                  string            `json:"method"`
-	URL                     string            `json:"url"`
-	BodyHex                 string            `json:"body_hex"`
-	Authorization           string            `json:"authorization"`
-	SignatureAgent          string            `json:"signature_agent"`
-	ContentDigest           string            `json:"content_digest"`
-	SignatureInput          string            `json:"signature_input"`
-	Signature               string            `json:"signature"`
-	KeyID                   string            `json:"keyid"`
-	ResolverKeyID           string            `json:"resolver_keyid"`
-	ResolverPubkeyB64URL    string            `json:"resolver_pubkey_b64url"`
-	Now                     int64             `json:"now"`
-	ExpectedAcceptSignature string            `json:"expected_accept_signature"`
-	ExpectedSignatureAgent  string            `json:"expected_signature_agent"`
-	ExpectedKeyDirectory    string            `json:"expected_key_directory"`
-	ExpectedIdentity        string            `json:"expected_identity"`
-	Outcome                 string            `json:"outcome"`
-	Supersedes              string            `json:"supersedes"`
-	ExtraHeaders            map[string]string `json:"extra_headers"`
+	helpers.VectorWire
+	Name                    string `json:"name"`
+	KeyID                   string `json:"keyid"`
+	ResolverKeyID           string `json:"resolver_keyid"`
+	ResolverPubkeyB64URL    string `json:"resolver_pubkey_b64url"`
+	Now                     int64  `json:"now"`
+	ExpectedAcceptSignature string `json:"expected_accept_signature"`
+	ExpectedSignatureAgent  string `json:"expected_signature_agent"`
+	ExpectedKeyDirectory    string `json:"expected_key_directory"`
+	ExpectedIdentity        string `json:"expected_identity"`
+	Outcome                 string `json:"outcome"`
+	Supersedes              string `json:"supersedes"`
 }
 
 type wbaCorpus struct {
@@ -84,35 +73,6 @@ func loadWBACorpus(t *testing.T) wbaCorpus {
 		t.Fatal("the corpus has no vectors")
 	}
 	return c
-}
-
-// wbaCorpusRequest rebuilds a row's request: the base headers from the columns,
-// then each extra field line added beside them.
-func wbaCorpusRequest(t *testing.T, r wbaCorpusRow) (*http.Request, []byte) {
-	t.Helper()
-	body, err := hex.DecodeString(r.BodyHex)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, err := http.NewRequestWithContext(context.Background(), r.Method, r.URL, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, value := range map[string]string{
-		"Content-Digest": r.ContentDigest, "Authorization": r.Authorization,
-		helpers.SignatureAgentHeader: r.SignatureAgent, "Signature-Input": r.SignatureInput, "Signature": r.Signature,
-	} {
-		req.Header.Set(name, value)
-	}
-	names := make([]string, 0, len(r.ExtraHeaders))
-	for name := range r.ExtraHeaders {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		req.Header.Add(name, r.ExtraHeaders[name])
-	}
-	return req, body
 }
 
 func TestWBASignatureAgentCorpus_Replay(t *testing.T) {
@@ -165,7 +125,7 @@ func verifyWBARow(t *testing.T, r wbaCorpusRow) (vr *helpers.VerifiedRequest, re
 		delegate:  helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{r.ResolverKeyID: pub}),
 		onResolve: func(ctx context.Context, _ string) { resolvedIn = helpers.SignatureAgentFromContext(ctx) },
 	}
-	req, body := wbaCorpusRequest(t, r)
+	req, body := helpers.VectorRequestForTest(t, r.Name, r.VectorWire)
 	vr, err = helpers.VerifyRequestResolved(context.Background(), req, body, spy,
 		helpers.VerifyOptions{Now: time.Unix(r.Now, 0)})
 	return vr, resolvedIn, err

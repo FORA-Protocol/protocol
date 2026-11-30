@@ -10,11 +10,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/hex"
 	"fmt"
-	"maps"
-	"net/http"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,27 +49,11 @@ func recordOracleOutcome(t *testing.T, v *multisigChainVector) {
 // classified reject reason and the Accept-Signature value the refusal carries.
 func multisigOracleOutcome(t *testing.T, v multisigChainVector) (keyids, dirs []string, reason, accept string) {
 	t.Helper()
-	body, err := hex.DecodeString(v.BodyHex)
-	if err != nil {
-		t.Fatalf("%s: decode body: %v", v.Name, err)
-	}
-	req, err := http.NewRequestWithContext(context.Background(), v.Method, v.URL, nil)
-	if err != nil {
-		t.Fatalf("%s: new request: %v", v.Name, err)
-	}
-	req.Header.Set("Content-Digest", v.ContentDigest)
-	req.Header.Set("Authorization", v.Authorization)
-	req.Header.Set(SignatureAgentHeader, v.SignatureAgent)
-	req.Header.Set("Signature-Input", v.SignatureInput)
-	req.Header.Set("Signature", v.Signature)
-	for _, name := range v.OmitHeaders {
-		req.Header.Del(name)
-	}
-	// Add, not Set: an extra line lands BESIDE the base one under the same covered
-	// name. Sorted so the emitted vector is deterministic — map iteration is not.
-	for _, name := range slices.Sorted(maps.Keys(v.ExtraHeaders)) {
-		req.Header.Add(name, v.ExtraHeaders[name])
-	}
+	req, body := vectorWire{
+		Method: v.Method, URL: v.URL, BodyHex: v.BodyHex, Authorization: v.Authorization,
+		SignatureAgent: v.SignatureAgent, ContentDigest: v.ContentDigest, SignatureInput: v.SignatureInput,
+		Signature: v.Signature, OmitHeaders: v.OmitHeaders, ExtraHeaders: v.ExtraHeaders,
+	}.request(t, v.Name)
 	resolver := pairResolver{}
 	for _, h := range v.Hops {
 		raw, derr := base64.RawURLEncoding.DecodeString(h.PubkeyB64URL)

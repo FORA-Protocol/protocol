@@ -3,6 +3,7 @@ package helpers
 import (
 	"context"
 	"net/http"
+	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -61,3 +62,14 @@ func SignRawForTest(req *http.Request, signer Signer, raw RawSignature, appendMo
 // FORACovered is the covered set the shipped signer gives a FORA RPC signature
 // labelled label on req.
 func FORACovered(req *http.Request, label string) []CoveredComponent { return coveredFor(req, label) }
+
+// VectorWire is the request a verify vector's wire columns describe, for the
+// external replays of the package's corpora. Declared in a _test.go file, so it
+// never reaches the API-parity gate.
+type VectorWire = vectorWire
+
+// VectorRequestForTest rebuilds the request w describes, as the emitters do.
+func VectorRequestForTest(t *testing.T, name string, w VectorWire) (*http.Request, []byte) {
+	t.Helper()
+	return w.request(t, name)
+}

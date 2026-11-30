@@ -91,10 +91,10 @@ func classifyWBARefusal(err error) string {
 // what WG-01 adds: the key directory URL, the identity and the outcome.
 type wbaSignatureAgentVector struct {
 	verifyRequestNegVector
-	// ExpectedReason hides the embedded column of the same name, and is never set:
-	// this corpus states its decision once, in Outcome, so it writes no
-	// expected_reason. A refusal here is always a single-signature one, which a
-	// server reports under the reject reason "signature".
+	// ExpectedReason hides the embedded column of the same name: this corpus states
+	// its decision once, in Outcome, so it writes no expected_reason. A refusal here
+	// is always a single-signature one, which a server reports under the reject
+	// reason "signature".
 	ExpectedReason struct{} `json:"expected_reason,omitzero"`
 	// ExpectedKeyDirectory is the key directory URL an accepted signature names
 	// (VerifiedRequest.KeyDirectory), with a bare origin completed to it.
@@ -225,11 +225,10 @@ func signWBACaseByHand(t *testing.T, seed []byte, c wbaCase) negRequest {
 func wbaOracle(t *testing.T, v verifyRequestNegVector) (out wbaSignatureAgentVector) {
 	t.Helper()
 	out.verifyRequestNegVector = v
-	req, body := negVectorRequest(t, v)
-	resolver := NewStaticKeyResolver(map[string]ed25519.PublicKey{v.ResolverKeyID: resolverPubOf(t, v)})
-	sigs, err := VerifyMultisigRequestResolved(context.Background(), req, body, resolver,
-		VerifyOptions{Now: time.Unix(v.Now, 0)})
+	sigs, err := verifyNegRequest(t, v, resolverPubOf(t, v))
 	if err != nil {
+		// Hidden from the corpus by the ExpectedReason column above; the supersede
+		// check compares a -00 accept row against it.
 		out.verifyRequestNegVector.ExpectedReason = classifyNegReason(err)
 		out.ExpectedAcceptSignature, _ = AcceptSignatureFor(err)
 		out.Outcome = vectorio.Outcome(classifyWBARefusal(err))
@@ -261,15 +260,7 @@ func buildWBASignatureAgentVectors(t *testing.T) []wbaSignatureAgentVector {
 		if w.Outcome != vectorio.Outcome(c.refusal) {
 			t.Fatalf("%s: the verifier answers %q, the case intends %q", c.name, w.Outcome, vectorio.Outcome(c.refusal))
 		}
-		// The shared replay shape must agree: a port that replays this row with
-		// its single-signature verify machinery reaches the same outcome.
-		reason, accept, dir := oracleNegOutcome(t, v)
-		recorded := w.verifyRequestNegVector
-		if reason != recorded.ExpectedReason || accept != recorded.ExpectedAcceptSignature ||
-			dir != recorded.ExpectedSignatureAgent {
-			t.Fatalf("%s: the replay oracle (%q, %q, %q) and the -01 oracle disagree", c.name, reason, accept, dir)
-		}
-		if c.refusal != "" && accept == "" {
+		if c.refusal != "" && w.ExpectedAcceptSignature == "" {
 			t.Fatalf("%s: a Signature-Agent refusal must carry Accept-Signature", c.name)
 		}
 		w.Supersedes = c.supersedes

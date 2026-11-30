@@ -29,11 +29,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1069,40 +1067,14 @@ func negHandBase(t *testing.T, seed []byte, agentHeader string) (*http.Request, 
 	return req, signer, requestSigParams(req, "sig1", signer, SignOptions{Created: negCreated, Expires: negExpires})
 }
 
-// negVectorRequest rebuilds the request a verify vector describes, exactly as a
-// replay does: the base headers set from the scalar columns, the omitted ones
-// deleted, and the extra field lines added beside them. It returns the body too.
+// negVectorRequest rebuilds the request a verify vector describes (vectorWire).
 func negVectorRequest(t *testing.T, v verifyRequestNegVector) (*http.Request, []byte) {
 	t.Helper()
-	body, err := hex.DecodeString(v.BodyHex)
-	if err != nil {
-		t.Fatalf("%s: decode body: %v", v.Name, err)
-	}
-	req, err := http.NewRequest(v.Method, v.URL, nil)
-	if err != nil {
-		t.Fatalf("%s: new request: %v", v.Name, err)
-	}
-	setIfPresent := func(name, value string) {
-		req.Header.Set(name, value)
-	}
-	setIfPresent("Content-Digest", v.ContentDigest)
-	setIfPresent("Authorization", v.Authorization)
-	setIfPresent(SignatureAgentHeader, v.SignatureAgent)
-	setIfPresent("Signature-Input", v.SignatureInput)
-	setIfPresent("Signature", v.Signature)
-	if v.Entitlement != "" {
-		req.Header.Set(entitlementHeader, v.Entitlement)
-	}
-	for _, name := range v.OmitHeaders {
-		req.Header.Del(name)
-	}
-	// Add, not Set: the point of an extra line is that it lands BESIDE the base one
-	// under the same covered name. Sorted so the emitted vector is deterministic —
-	// Go map iteration is not.
-	for _, name := range slices.Sorted(maps.Keys(v.ExtraHeaders)) {
-		req.Header.Add(name, v.ExtraHeaders[name])
-	}
-	return req, body
+	return vectorWire{
+		Method: v.Method, URL: v.URL, BodyHex: v.BodyHex, Authorization: v.Authorization,
+		SignatureAgent: v.SignatureAgent, ContentDigest: v.ContentDigest, SignatureInput: v.SignatureInput,
+		Signature: v.Signature, Entitlement: v.Entitlement, OmitHeaders: v.OmitHeaders, ExtraHeaders: v.ExtraHeaders,
+	}.request(t, v.Name)
 }
 
 // verifyNegOutcome drives the REAL Go verify path (VerifyMultisigRequestResolved,
@@ -1116,13 +1088,7 @@ func verifyNegOutcome(
 	replaySeen map[string]bool,
 ) (reason, accept, directory string) {
 	t.Helper()
-	req, body := negVectorRequest(t, v)
-	resolver := NewStaticKeyResolver(map[string]ed25519.PublicKey{})
-	if resolverPub != nil {
-		resolver.Put(v.ResolverKeyID, resolverPub)
-	}
-	opts := VerifyOptions{Now: time.Unix(v.Now, 0)}
-	sigs, verr := VerifyMultisigRequestResolved(context.Background(), req, body, resolver, opts)
+	sigs, verr := verifyNegRequest(t, v, resolverPub)
 	if verr != nil {
 		accept, _ := AcceptSignatureFor(verr)
 		return classifyNegReason(verr), accept, ""
@@ -1139,6 +1105,29 @@ func verifyNegOutcome(
 		}
 	}
 	return "", "", sigs[0].SignatureAgent
+}
+
+// verifyNegRequest runs the REAL VerifyMultisigRequestResolved over the request v
+// describes, with a resolver serving resolverPub (nil: no key) under v's resolver
+// keyid, at v's clock.
+func verifyNegRequest(
+	t *testing.T,
+	v verifyRequestNegVector,
+	resolverPub ed25519.PublicKey,
+) ([]VerifiedRequest, error) {
+	t.Helper()
+	req, body := negVectorRequest(t, v)
+	resolver := NewStaticKeyResolver(map[string]ed25519.PublicKey{})
+	if resolverPub != nil {
+		resolver.Put(v.ResolverKeyID, resolverPub)
+	}
+	return VerifyMultisigRequestResolved(
+		context.Background(),
+		req,
+		body,
+		resolver,
+		VerifyOptions{Now: time.Unix(v.Now, 0)},
+	)
 }
 
 // classifyNegReason mirrors connectserver.ClassifyReject over the helpers
