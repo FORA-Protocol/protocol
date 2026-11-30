@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Go lint gate: the linters in .golangci.yml over every hand-written Go package
-# of the module and its tests, the corpus emitters included, against the
+# of each Go module (scripts/gates/go-tools.sh lists them) and its tests, the corpus
+# emitters included, against the
 # shrink-only baseline scripts/gates/baselines/go-lint.json. Formatting findings
 # are left to gate-go-format.sh.
 #
@@ -15,4 +16,5 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 exec scripts/gates/go-tools.sh ratchet "scripts/gates/${0##*/}" golangci-lint scripts/gates/baselines/go-lint.json \
   "$@" --tool-file .golangci.yml \
-  -- golangci-lint run --output.json.path=stdout --show-stats=false ./...
+  -- scripts/gates/go-tools.sh each-module \
+  golangci-lint run --config "$PWD/.golangci.yml" --output.json.path=stdout --show-stats=false ./...

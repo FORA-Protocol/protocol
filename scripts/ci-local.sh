@@ -21,6 +21,10 @@
 #         of your pull request (default origin/main; use the name your remote for
 #         this repository has, for example upstream/main in a fork). Each baseline
 #         is compared with the one where your branch left REF (their merge base).
+#         The SDK API gates compare against the last release, the newest vX.Y.Z
+#         tag merged into HEAD other than a tag on HEAD (scripts/gates/api_rules.py),
+#         so the clone needs the release tags: run `git fetch --tags REMOTE` with
+#         the remote of this repository.
 # Exit:   0 = all gating steps pass; 1 = at least one failed.
 
 set -uo pipefail

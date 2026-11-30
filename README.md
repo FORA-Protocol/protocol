@@ -20,12 +20,15 @@ recovery procedure.
 > The generated types and the SDKs version together off a single `v*` tag: the Go
 > module, `@fora-protocol/sdk` on npm, and `fora-protocol` plus
 > `fora-protocol-sdk` on PyPI all carry the same version, and the release workflow
-> refuses a tag that disagrees with any manifest. Their public API surface is held
-> by the [SDK parity matrix](docs/sdk-parity-matrix.md) and its shrink-only
-> allowlist rather than by an automated breaking-change check, so treat the wire
-> guarantee above as the stronger of the two. See [RELEASING.md](RELEASING.md) for
-> the procedure, and [`docs/design-history.md`](docs/design-history.md) for the
-> rationale behind the major design decisions.
+> refuses a tag that disagrees with any manifest. The
+> [SDK parity matrix](docs/sdk-parity-matrix.md) and its shrink-only allowlist hold
+> the SDKs' public APIs to one another, and within a major version the API gates
+> ([ADR-004](docs/architecture/adr-004-sdk-api-gates.md)) fail a build whose public
+> API breaks the last release's. A gate sees only what its tool compares, so treat
+> the wire guarantee above as the stronger of the two. See
+> [RELEASING.md](RELEASING.md) for the procedure, and
+> [`docs/design-history.md`](docs/design-history.md) for the rationale behind the
+> major design decisions.
 
 ## Standards and versions
 
