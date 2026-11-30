@@ -24,6 +24,7 @@ export {
 	type DirectoryResponseSigner,
 	type ResponseHeaders,
 	signDirectoryResponse,
+	type VerifyDirectoryResponseOptions,
 	verifyDirectoryResponse,
 } from "./directory-response.ts";
 
