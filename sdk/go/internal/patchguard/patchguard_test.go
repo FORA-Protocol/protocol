@@ -36,9 +36,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/guardscan"
 )
 
-// goRoot is sdk/go, relative to this package's directory (sdk/go/internal/patchguard).
-const goRoot = "../.."
-
 // goMod is the repository's go.mod, which names the module sdk/go belongs to.
 const goMod = "../../../../go.mod"
 
@@ -242,35 +239,6 @@ func parseDir(t *testing.T, fset *token.FileSet, fsys fs.FS, dir string, names [
 	return files
 }
 
-// ignoredDir reports whether the go tool ignores the directory d: testdata, or a name
-// that starts with "." or "_".
-func ignoredDir(p string, d fs.DirEntry) bool {
-	return p != "." && (d.Name() == "testdata" || strings.HasPrefix(d.Name(), ".") ||
-		strings.HasPrefix(d.Name(), "_"))
-}
-
-// goDirs returns each directory under fsys that holds Go files, with their names,
-// skipping every directory the go tool ignores with everything under it.
-func goDirs(t *testing.T, fsys fs.FS) map[string][]string {
-	t.Helper()
-	dirs := map[string][]string{}
-	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return err
-		case d.IsDir() && ignoredDir(p, d):
-			return fs.SkipDir
-		case !d.IsDir() && strings.HasSuffix(p, ".go"):
-			dirs[path.Dir(p)] = append(dirs[path.Dir(p)], d.Name())
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk %s: %v", goRoot, err)
-	}
-	return dirs
-}
-
 // sdk is every directory of an SDK's root, parsed, with the package-level variables of
 // each package.
 type sdk struct {
@@ -280,23 +248,24 @@ type sdk struct {
 	root string // the import path of the SDK's root
 }
 
-// load parses every Go file under fsys, the SDK's root whose import path is root.
-func load(t *testing.T, fsys fs.FS, root string) sdk {
+// load parses every Go file under fsys that table does not exempt, fsys being the SDK's
+// root whose import path is root.
+func load(t *testing.T, fsys fs.FS, root string, table *guardscan.Table) sdk {
 	t.Helper()
+	dirs, err := guardscan.Walk(fsys, table)
+	if err != nil {
+		t.Fatal(err)
+	}
 	s := sdk{fset: token.NewFileSet(), dirs: map[string]pkgFiles{}, vars: sdkVars{}, root: root}
-	for dir, names := range goDirs(t, fsys) {
+	for dir, names := range dirs {
 		s.dirs[dir] = parseDir(t, s.fset, fsys, dir, names)
 		s.vars[path.Join(root, dir)] = packageVars(s.dirs[dir].library)
-	}
-	if len(s.dirs) == 0 {
-		t.Fatalf("no Go file under %s; the guard would check nothing", root)
 	}
 	return s
 }
 
-// findings returns each finding in the test files of dir that table does not exempt,
-// keyed by path.
-func (s sdk) findings(dir string, table *guardscan.Table, out map[string][]string) {
+// findings returns each finding in the test files of dir, keyed by path.
+func (s sdk) findings(dir string, out map[string][]string) {
 	files := s.dirs[dir]
 	byUses := map[*ast.File]map[*ast.Ident]types.Object{}
 	internal := checked(s.fset, append(append([]*ast.File{}, files.library...), files.internal...))
@@ -309,9 +278,6 @@ func (s sdk) findings(dir string, table *guardscan.Table, out map[string][]strin
 	}
 	for f, uses := range byUses {
 		name := s.fset.Position(f.Pos()).Filename
-		if table.Covers(name) {
-			continue
-		}
 		if got := (patches{s.fset, uses, s.vars, path.Join(s.root, dir)}).of(f); len(got) > 0 {
 			out[name] = got
 		}
@@ -319,25 +285,23 @@ func (s sdk) findings(dir string, table *guardscan.Table, out map[string][]strin
 }
 
 // findings returns each finding in the test files under fsys, the SDK's root whose
-// import path is root, keyed by path; table records which exemptions covered a file.
+// import path is root, keyed by path. It reads no file table exempts, and fails on an
+// exemption that matches no file.
 func findings(t *testing.T, fsys fs.FS, root string, table *guardscan.Table) map[string][]string {
 	t.Helper()
-	s := load(t, fsys, root)
+	s := load(t, fsys, root, table)
 	out := map[string][]string{}
 	for dir := range s.dirs {
-		s.findings(dir, table, out)
+		s.findings(dir, out)
 	}
 	return out
 }
 
 func TestNoGoSDKTestAssignsAPackageLevelVariable(t *testing.T) {
-	table := guardscan.New(exemptions...)
-	for name, got := range findings(t, os.DirFS(goRoot), path.Join(modulePath(t), "sdk/go"), table) {
+	sdk := os.DirFS(guardscan.Root)
+	for name, got := range findings(t, sdk, path.Join(modulePath(t), "sdk/go"), guardscan.New(exemptions...)) {
 		t.Errorf("sdk/go/%s assigns SDK package-level state (%s); pass what the test needs "+
 			"through the public API instead", name, strings.Join(got, ", "))
-	}
-	for _, pattern := range table.Unused() {
-		t.Errorf("the exemption %q matches no file; remove it", pattern)
 	}
 }
 

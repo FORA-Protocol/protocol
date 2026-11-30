@@ -25,16 +25,13 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
+	"path"
 	"regexp"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/guardscan"
 )
-
-// goRoot is sdk/go, relative to this package's directory (sdk/go/internal/envguard).
-const goRoot = "../.."
 
 // envReaders is the Go set of environment readers.
 var envReaders = map[string]bool{
@@ -83,44 +80,23 @@ func readers(t *testing.T, name string, src []byte) []string {
 	return found
 }
 
-// sourceFiles returns the Go files under fsys the guard reads; table records which
-// exemptions covered a file.
-func sourceFiles(t *testing.T, fsys fs.FS, table *guardscan.Table) []string {
-	t.Helper()
-	var out []string
-	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
-			return err
-		}
-		if table.Covers(path) {
-			return nil
-		}
-		out = append(out, path)
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk %s: %v", goRoot, err)
-	}
-	if len(out) == 0 {
-		t.Fatalf("no source file under %s; the guard would check nothing", goRoot)
-	}
-	return out
-}
-
 func TestNoGoSDKLibraryCodeReadsTheEnvironment(t *testing.T) {
-	sdk := os.DirFS(goRoot)
-	table := guardscan.New(exemptions...)
-	for _, path := range sourceFiles(t, sdk, table) {
-		src, err := fs.ReadFile(sdk, path)
-		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		for _, r := range readers(t, path, src) {
-			t.Errorf("sdk/go/%s names an environment reader (%s); pass the value in through the API instead", path, r)
-		}
+	sdk := os.DirFS(guardscan.Root)
+	dirs, err := guardscan.Walk(sdk, guardscan.New(exemptions...))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, pattern := range table.Unused() {
-		t.Errorf("the exemption %q matches no file; remove it", pattern)
+	for dir, names := range dirs {
+		for _, name := range names {
+			file := path.Join(dir, name)
+			src, err := fs.ReadFile(sdk, file)
+			if err != nil {
+				t.Fatalf("read %s: %v", file, err)
+			}
+			for _, r := range readers(t, file, src) {
+				t.Errorf("sdk/go/%s names an environment reader (%s); pass the value in through the API instead", file, r)
+			}
+		}
 	}
 }
 
