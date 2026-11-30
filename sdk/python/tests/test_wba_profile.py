@@ -12,7 +12,7 @@ the pure verifier returns for each profile refusal.
 from __future__ import annotations
 
 import pytest
-from harness.client import AGENT
+from harness.client import AGENT, EXCHANGE_URL
 
 from fora_sdk import (
     MAX_SIGNATURE_LIFETIME,
@@ -27,7 +27,7 @@ from fora_sdk import (
 )
 from fora_sdk.httpsig import SignedRequest, VerifiedRequest, sign_request, verify_request
 
-_URL = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources"
+_URL = f"{EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"ver":"1.0"}'
 _CREATED = 1_700_000_000
 

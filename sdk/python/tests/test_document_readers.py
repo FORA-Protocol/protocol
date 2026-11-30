@@ -17,6 +17,7 @@ import json
 from typing import TYPE_CHECKING
 
 import pytest
+from harness.client import EXCHANGE_URL
 from harness.origin import (
     ANCHOR,
     LICENSE_PATH,
@@ -105,7 +106,7 @@ def test_read_manifest_accepts_media_type_parameters(origin: Origin) -> None:
 
 def test_read_manifest_refuses_an_unknown_member(origin: Origin) -> None:
     doc = json.loads(manifest_json())
-    doc["endpoints"] = ["https://exchange.example/rpc"]  # misspelled endpoint
+    doc["endpoints"] = [f"{EXCHANGE_URL}/rpc"]  # misspelled endpoint
     origin.set_manifest(json.dumps(doc))
     with pytest.raises(StrictViolationError) as caught:
         read_manifest(origin.host, scheme="http")

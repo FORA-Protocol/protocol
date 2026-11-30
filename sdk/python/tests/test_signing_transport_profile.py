@@ -10,7 +10,7 @@ wrong member finds no key.
 from __future__ import annotations
 
 import pytest
-from harness.client import AGENT, agent_signer
+from harness.client import AGENT, EXCHANGE_URL, agent_signer
 from harness.origin import make_key
 
 from fora_sdk.httpsig import sign_request
@@ -19,7 +19,7 @@ from fora_sdk.signing_transport import OutboundRequest, SigningTransport
 from fora_sdk.wba import SignatureAgentNotOriginError, SignatureLifetimeError
 from fora_sdk.window import monotonic_window
 
-_URL = "https://exchange.example/fora.v1.ExchangeService/ExecuteTransaction"
+_URL = f"{EXCHANGE_URL}/fora.v1.ExchangeService/ExecuteTransaction"
 _BODY = b'{"idempotency_key":"idem-1"}'
 _CREATED = 1_700_000_000
 _EXPIRES = _CREATED + 300

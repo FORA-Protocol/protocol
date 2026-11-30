@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 import pytest
-from harness.client import manifest_client
+from harness.client import EXCHANGE_HOST, EXCHANGE_URL, manifest_client
 from harness.corpus import GO_TESTDATA, load_json
 from harness.origin import manifest_json
 
@@ -30,8 +30,7 @@ _ACCEPTED = [v for v in _VECTORS if v["accepted"]]
 _REFUSED = [v for v in _VECTORS if not v["accepted"]]
 _ABSENT = [v for v in _VECTORS if not v["present"]]
 
-_HOST = "exchange.example"
-_ENDPOINT = f"https://{_HOST}/fora.v1.ExchangeService"
+_ENDPOINT = f"{EXCHANGE_URL}/fora.v1.ExchangeService"
 
 
 def _ver_of(vector: dict[str, Any]) -> str | None:
@@ -66,7 +65,7 @@ def test_pure_rule_matches_go_oracle(vector: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("vector", _ACCEPTED, ids=[v["name"] for v in _ACCEPTED])
 def test_resolver_accepts_and_reads_the_endpoint(vector: dict[str, Any]) -> None:
-    assert _resolver(_serving(vector)).resolve_endpoint(_HOST) == _ENDPOINT
+    assert _resolver(_serving(vector)).resolve_endpoint(EXCHANGE_HOST) == _ENDPOINT
 
 
 @pytest.mark.parametrize("vector", _REFUSED, ids=[v["name"] for v in _REFUSED])
@@ -75,7 +74,7 @@ def test_resolver_refuses_with_the_version_verdict(vector: dict[str, Any]) -> No
     # version gate — and ManifestVersionRefusedError is its own class, not a
     # subclass of any other verdict, so the raises() is the whole assertion.
     with pytest.raises(ManifestVersionRefusedError):
-        _resolver(_serving(vector)).resolve_endpoint(_HOST)
+        _resolver(_serving(vector)).resolve_endpoint(EXCHANGE_HOST)
 
 
 def test_version_gate_precedes_the_endpoint_gate() -> None:
@@ -83,7 +82,7 @@ def test_version_gate_precedes_the_endpoint_gate() -> None:
 
     r = _resolver(manifest_client(None, ver="2.0"))
     with pytest.raises(ManifestVersionRefusedError):
-        r.resolve_endpoint(_HOST)
+        r.resolve_endpoint(EXCHANGE_HOST)
 
 
 def test_a_refusal_is_not_cached() -> None:
@@ -98,7 +97,7 @@ def test_a_refusal_is_not_cached() -> None:
 
     r = _resolver(httpx.Client(transport=httpx.MockTransport(handler)))
     with pytest.raises(ManifestVersionRefusedError):
-        r.resolve_endpoint(_HOST)
+        r.resolve_endpoint(EXCHANGE_HOST)
     served[0] = WellKnownManifestVersion
-    assert r.resolve_endpoint(_HOST) == _ENDPOINT
+    assert r.resolve_endpoint(EXCHANGE_HOST) == _ENDPOINT
     assert hits == 2

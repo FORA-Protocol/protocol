@@ -31,7 +31,7 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
-import { rejection } from "./harness/client.ts";
+import { EXCHANGE_URL, rejection } from "./harness/client.ts";
 import { fetchAnswering, listenAnswering } from "./harness/loopback.ts";
 import {
 	ANCHOR_MS,
@@ -520,7 +520,7 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 		const created = Math.floor(ANCHOR_MS / 1000);
 		const base = {
 			method: "POST",
-			url: "https://exchange.example/x",
+			url: `${EXCHANGE_URL}/x`,
 			body,
 			authorization: "",
 			created,

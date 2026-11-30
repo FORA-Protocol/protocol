@@ -18,7 +18,7 @@ of a returned offer), the outermost surface such a client adopts.
 
 from __future__ import annotations
 
-from harness.client import agent_signer
+from harness.client import EXCHANGE_HOST, agent_signer
 from harness.origin import make_key
 
 # RED: sdk/python/fora_sdk/core does not exist yet (TDD red).
@@ -61,7 +61,7 @@ def test_client_verifies_returned_offer_through_verifier() -> None:
     # into {verified, rejected}. This smoke pins the CONSUMPTION wiring, not the
     # JCS-byte parity (that is test_core_offer_verify_parity.py vs the shared
     # matrix). An offer with no resolvable key is rejected under Strict (fail-closed).
-    resolver = StaticOfferKeyResolver({"exchange.example": make_key(register=False).raw_pub})
+    resolver = StaticOfferKeyResolver({EXCHANGE_HOST: make_key(register=False).raw_pub})
     verifier = Verifier(mode=Mode.STRICT, resolver=resolver, now=lambda: 1_700_000_000)
 
     # An offer whose exchange has NO resolvable key → rejected (fail-closed),

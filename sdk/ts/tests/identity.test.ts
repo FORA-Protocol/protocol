@@ -26,7 +26,7 @@ import { createWBAKeyResolver, type FetchLike, WBA_DIRECTORY_MEDIA_TYPE } from "
 import { WBA_DIRECTORY_PATH } from "../resolvers/wba.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { EXCHANGE_HOST, recordingClient } from "./harness/client.ts";
+import { EXCHANGE_HOST, EXCHANGE_URL, recordingClient } from "./harness/client.ts";
 import { serverVerdict } from "./harness/signed-peer.ts";
 
 const DIRECTORY = "https://agent.example";
@@ -93,8 +93,8 @@ describe("identity helpers", () => {
 		const signing = await signingTransportFor(keyPair, DIRECTORY, async (url: string, init: OutboundInit) => {
 			sent.push({ url, init });
 		});
-		const url = "https://exchange.example/fora.v1.ExchangeService/GetAccountStatus";
-		const body = new TextEncoder().encode('{"exchange":"exchange.example"}') as Uint8Array<ArrayBuffer>;
+		const url = `${EXCHANGE_URL}/fora.v1.ExchangeService/GetAccountStatus`;
+		const body = new TextEncoder().encode(JSON.stringify({ exchange: EXCHANGE_HOST })) as Uint8Array<ArrayBuffer>;
 		await signing(url, { method: "POST", body });
 
 		const out = sent[0];

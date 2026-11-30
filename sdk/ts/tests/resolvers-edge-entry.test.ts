@@ -7,13 +7,15 @@
 import { describe, expect, it } from "vitest";
 import * as edge from "../resolvers/edge.ts";
 import * as node from "../resolvers/index.ts";
-import { WellKnownManifestVersion } from "../src/wire.ts";
+import { WellKnownManifestVersion, WellKnownPath } from "../src/wire.ts";
+import { EXCHANGE_HOST, EXCHANGE_URL } from "./harness/client.ts";
 
 const MANIFEST = JSON.stringify({
 	ver: WellKnownManifestVersion,
 	role: "ROLE_EXCHANGE",
-	endpoint: "https://exchange.example/rpc",
+	endpoint: `${EXCHANGE_URL}/rpc`,
 });
+const MANIFEST_URL = `${EXCHANGE_URL}${WellKnownPath}`;
 const LICENSE_TEXT = "Licensed for retrieval-augmented answers, attribution required.\n";
 
 async function sha256(text: string): Promise<string> {
@@ -40,16 +42,16 @@ function serving(docs: Record<string, { body: string; contentType?: string }>): 
 describe("the edge resolvers entry", () => {
 	it("reads a manifest through the injected fetch", async () => {
 		const { fetch, seen } = serving({
-			"https://exchange.example/.well-known/fora.json": { body: MANIFEST, contentType: "application/json" },
+			[MANIFEST_URL]: { body: MANIFEST, contentType: "application/json" },
 		});
-		const doc = await edge.readManifest("exchange.example", { fetch });
-		expect(doc.message.endpoint).toBe("https://exchange.example/rpc");
-		expect(seen).toEqual(["https://exchange.example/.well-known/fora.json"]);
+		const doc = await edge.readManifest(EXCHANGE_HOST, { fetch });
+		expect(doc.message.endpoint).toBe(`${EXCHANGE_URL}/rpc`);
+		expect(seen).toEqual([MANIFEST_URL]);
 	});
 
 	it("names a missing document and a refused redirect on both entries, each still an unavailable document", () => {
 		for (const entry of [edge, node]) {
-			const notFound = new entry.DocumentNotFound("status 404 for https://exchange.example/d");
+			const notFound = new entry.DocumentNotFound(`status 404 for ${EXCHANGE_URL}/d`);
 			const refused = new entry.RedirectRefused("a key directory is never fetched through a redirect");
 			expect(notFound).toBeInstanceOf(edge.DirectoryUnavailable);
 			expect(refused).toBeInstanceOf(edge.DirectoryUnavailable);
@@ -65,9 +67,9 @@ describe("the edge resolvers entry", () => {
 
 	it("refuses a manifest the injected fetch serves under the wrong media type", async () => {
 		const { fetch } = serving({
-			"https://exchange.example/.well-known/fora.json": { body: MANIFEST, contentType: "text/plain" },
+			[MANIFEST_URL]: { body: MANIFEST, contentType: "text/plain" },
 		});
-		await expect(edge.readManifest("exchange.example", { fetch })).rejects.toBeInstanceOf(edge.MediaTypeRefused);
+		await expect(edge.readManifest(EXCHANGE_HOST, { fetch })).rejects.toBeInstanceOf(edge.MediaTypeRefused);
 	});
 
 	it("verifies a license document's digest with WebCrypto, and refuses bytes that do not match it", async () => {
@@ -82,10 +84,10 @@ describe("the edge resolvers entry", () => {
 
 	it("resolves an Exchange endpoint through the injected fetch, and reports an outage when it fails", async () => {
 		const { fetch } = serving({
-			"https://exchange.example/.well-known/fora.json": { body: MANIFEST, contentType: "application/json" },
+			[MANIFEST_URL]: { body: MANIFEST, contentType: "application/json" },
 		});
-		expect(await edge.createWellKnownEndpointResolver({ fetch }).resolveEndpoint("exchange.example")).toBe(
-			"https://exchange.example/rpc",
+		expect(await edge.createWellKnownEndpointResolver({ fetch }).resolveEndpoint(EXCHANGE_HOST)).toBe(
+			`${EXCHANGE_URL}/rpc`,
 		);
 		await expect(
 			edge.createWellKnownEndpointResolver({ fetch }).resolveEndpoint("unknown.example"),
@@ -103,10 +105,10 @@ describe("the edge resolvers entry", () => {
 describe("the Node resolvers entry", () => {
 	it("passes an injected fetch through to the edge-safe reader", async () => {
 		const { fetch, seen } = serving({
-			"https://exchange.example/.well-known/fora.json": { body: MANIFEST, contentType: "application/json" },
+			[MANIFEST_URL]: { body: MANIFEST, contentType: "application/json" },
 		});
-		const doc = await node.readManifest("exchange.example", { fetch });
+		const doc = await node.readManifest(EXCHANGE_HOST, { fetch });
 		expect(doc.message.role).toBe("ROLE_EXCHANGE");
-		expect(seen).toEqual(["https://exchange.example/.well-known/fora.json"]);
+		expect(seen).toEqual([MANIFEST_URL]);
 	});
 });

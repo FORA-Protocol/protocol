@@ -98,7 +98,7 @@ func buildDelegationChains(t *testing.T) []chainCase {
 	expStr := now.Add(time.Hour).UTC().Format(time.RFC3339)
 	nowStr := now.Format(time.RFC3339)
 	nowF := float64(now.Unix())
-	aud := []string{"exchange.example"}
+	aud := []string{vectorio.ExchangeHost}
 	const iss = "marketdata.example"
 	trusted := []chainTrust{{Identity: iss, KeyX: base64.RawURLEncoding.EncodeToString(issuerPub)}}
 	trustedBoth := append(trusted, chainTrust{Identity: iss, KeyX: base64.RawURLEncoding.EncodeToString(issuer2Pub)})
@@ -138,7 +138,7 @@ func buildDelegationChains(t *testing.T) []chainCase {
 			Note:     note,
 			Token:    token,
 			Trusted:  trusted,
-			Audience: "exchange.example",
+			Audience: vectorio.ExchangeHost,
 			Holder:   holder,
 			Now:      nowStr,
 			Expect:   expect,
@@ -392,7 +392,7 @@ func buildDelegationChains(t *testing.T) []chainCase {
 				2,
 				"quote:*",
 				tokenSpec{},
-				tokenSpec{claims: map[string]any{"aud": []string{"exchange.example", "eu.exchange.example"}}},
+				tokenSpec{claims: map[string]any{"aud": []string{vectorio.ExchangeHost, "eu.exchange.example"}}},
 			),
 			fail(DelegationAudienceWidened, 2),
 		),
@@ -402,7 +402,7 @@ func buildDelegationChains(t *testing.T) []chainCase {
 			mint(
 				2,
 				"quote:*",
-				tokenSpec{claims: map[string]any{"aud": []string{"exchange.example", "eu.exchange.example"}}},
+				tokenSpec{claims: map[string]any{"aud": []string{vectorio.ExchangeHost, "eu.exchange.example"}}},
 				tokenSpec{},
 			),
 			ok([]string{"quote:*"}, 2),
@@ -626,7 +626,7 @@ func buildDelegationChains(t *testing.T) []chainCase {
 	// Raw-byte syntax cases: a valid signature over bytes the JSON marshaller
 	// never produces, so only the syntax checks can refuse them.
 	rawHeader := `{"alg":"EdDSA","typ":"fora-delegation+jwt"}`
-	rawPayload := `{"iss":"` + iss + `","aud":["exchange.example"],"exp":` + fmt.Sprintf(
+	rawPayload := `{"iss":"` + iss + `","aud":["` + vectorio.ExchangeHost + `"],"exp":` + fmt.Sprintf(
 		"%d",
 		int64(exp),
 	) + `,"scope":"quote:*","cnf":{"jkt":"` + holder + `"}}`
@@ -734,7 +734,7 @@ func documentedChains(t *testing.T) []chainCase {
 				[]ed25519.PrivateKey{market},
 				finbotPub,
 				"marketdata.example.com",
-				[]string{"exchange.example"},
+				[]string{vectorio.ExchangeHost},
 				"subscription:marketdata-2026 quote:* earnings:*",
 				float64(hour.Unix()),
 				[]tokenSpec{{claims: map[string]any{"jti": "md-sub-2026-0481"}}},
@@ -743,7 +743,7 @@ func documentedChains(t *testing.T) []chainCase {
 				"marketdata.example.com",
 				marketPub,
 			),
-			Audience: "exchange.example",
+			Audience: vectorio.ExchangeHost,
 			Holder:   mustThumbprint(t, finbotPub),
 			Now:      nowStr,
 			Expect: expect(
@@ -762,7 +762,7 @@ func documentedChains(t *testing.T) []chainCase {
 				[]ed25519.PrivateKey{iam},
 				legalPub,
 				"iam.kirkland.com",
-				[]string{"exchange.example"},
+				[]string{vectorio.ExchangeHost},
 				"legal:case-law legal:statutes credit:read",
 				float64(hour.Unix()),
 				[]tokenSpec{{claims: map[string]any{"jti": "iam-7c1e", "sub": "user@kirkland.com"}}},
@@ -771,7 +771,7 @@ func documentedChains(t *testing.T) []chainCase {
 				"iam.kirkland.com",
 				iamPub,
 			),
-			Audience: "exchange.example",
+			Audience: vectorio.ExchangeHost,
 			Holder:   mustThumbprint(t, legalPub),
 			Now:      nowStr,
 			Expect: expect(
@@ -790,7 +790,7 @@ func documentedChains(t *testing.T) []chainCase {
 				[]ed25519.PrivateKey{iam, legal},
 				subAgentPub,
 				"iam.kirkland.com",
-				[]string{"exchange.example"},
+				[]string{vectorio.ExchangeHost},
 				"legal:case-law legal:statutes credit:read",
 				float64(hour.Unix()),
 				[]tokenSpec{
@@ -809,7 +809,7 @@ func documentedChains(t *testing.T) []chainCase {
 				"iam.kirkland.com",
 				iamPub,
 			),
-			Audience: "exchange.example",
+			Audience: vectorio.ExchangeHost,
 			Holder:   mustThumbprint(t, subAgentPub),
 			Now:      nowStr,
 			Expect: expect(

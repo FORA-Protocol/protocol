@@ -15,6 +15,7 @@ import vectorsFile from "../../go/helpers/testdata/manifest-version-vectors.json
 import type { FetchLike } from "../resolvers/http.ts";
 import { createWellKnownEndpointResolver, ManifestVersionRefused } from "../resolvers/index.ts";
 import { manifestVersionRefusal, WellKnownManifestVersion } from "../src/wire.ts";
+import { EXCHANGE_HOST, EXCHANGE_URL } from "./harness/client.ts";
 import { manifestFetch, manifestJson } from "./harness/origin.ts";
 
 type ManifestVersionVector = { name: string; ver: string; present: boolean; accepted: boolean };
@@ -26,8 +27,7 @@ const accepted = vectors.filter((v) => v.accepted);
 const refused = vectors.filter((v) => !v.accepted);
 const absent = vectors.filter((v) => !v.present);
 
-const HOST = "exchange.example";
-const ENDPOINT = `https://${HOST}/fora.v1.ExchangeService`;
+const ENDPOINT = `${EXCHANGE_URL}/fora.v1.ExchangeService`;
 
 /** The value the resolver sees: the string when present, undefined when absent. */
 const verOf = (v: ManifestVersionVector): string | undefined => (v.present ? v.ver : undefined);
@@ -58,7 +58,7 @@ describe("manifest-version corpus", () => {
 
 	for (const v of accepted) {
 		it(`resolver accepts and reads the endpoint: ${v.name}`, async () => {
-			await expect(resolverOver(manifestFor(v)).resolveEndpoint(HOST)).resolves.toBe(ENDPOINT);
+			await expect(resolverOver(manifestFor(v)).resolveEndpoint(EXCHANGE_HOST)).resolves.toBe(ENDPOINT);
 		});
 	}
 
@@ -67,13 +67,15 @@ describe("manifest-version corpus", () => {
 			// A refused document's endpoint is usable, so the refusal can only be the
 			// version gate — and ManifestVersionRefused is its own class, not a
 			// subclass of any other verdict, so the instance check is the whole assertion.
-			await expect(resolverOver(manifestFor(v)).resolveEndpoint(HOST)).rejects.toBeInstanceOf(ManifestVersionRefused);
+			await expect(resolverOver(manifestFor(v)).resolveEndpoint(EXCHANGE_HOST)).rejects.toBeInstanceOf(
+				ManifestVersionRefused,
+			);
 		});
 	}
 
 	it("the version gate precedes the endpoint gate", async () => {
 		const r = resolverOver(manifestFetch(undefined, "2.0"));
-		await expect(r.resolveEndpoint(HOST)).rejects.toBeInstanceOf(ManifestVersionRefused);
+		await expect(r.resolveEndpoint(EXCHANGE_HOST)).rejects.toBeInstanceOf(ManifestVersionRefused);
 	});
 
 	it("a refusal is not cached", async () => {
@@ -84,9 +86,9 @@ describe("manifest-version corpus", () => {
 			return { status: 200, text: async () => manifestJson(ENDPOINT, served) };
 		};
 		const r = resolverOver(fetchFn);
-		await expect(r.resolveEndpoint(HOST)).rejects.toBeInstanceOf(ManifestVersionRefused);
+		await expect(r.resolveEndpoint(EXCHANGE_HOST)).rejects.toBeInstanceOf(ManifestVersionRefused);
 		served = WellKnownManifestVersion;
-		await expect(r.resolveEndpoint(HOST)).resolves.toBe(ENDPOINT);
+		await expect(r.resolveEndpoint(EXCHANGE_HOST)).resolves.toBe(ENDPOINT);
 		expect(hits).toBe(2);
 	});
 });

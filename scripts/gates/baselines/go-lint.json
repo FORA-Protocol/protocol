@@ -4555,13 +4555,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/helpers/wba_profile_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, err := http.NewRequest(http.MethodPost, \"https://exchange.example/fora.v1.ExchangeService/Execute\", nil)",
-      "count": 1
-    },
-    {
       "path": "sdk/go/helpers/wire_names_corpus_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestWireNamesCorpusReplay is N, max is 10",

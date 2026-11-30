@@ -15,6 +15,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -76,7 +77,7 @@ func TestReadManifestReturnsTheManifestAndItsMediaType(t *testing.T) {
 	sandbox(t)
 	srv := documentOrigin(t, map[string]served{
 		helpers.WellKnownPath: {
-			body:        `{"ver":"1.0","role":"ROLE_EXCHANGE","endpoint":"https://exchange.example/rpc"}`,
+			body:        `{"ver":"1.0","role":"ROLE_EXCHANGE","endpoint":"` + vectorio.ExchangeURL + `/rpc"}`,
 			contentType: "application/json; charset=utf-8",
 		},
 	})
@@ -84,8 +85,7 @@ func TestReadManifestReturnsTheManifestAndItsMediaType(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadManifest: %v", err)
 	}
-	if doc.Message.GetRole() != forav1.Role_ROLE_EXCHANGE ||
-		doc.Message.GetEndpoint() != "https://exchange.example/rpc" {
+	if doc.Message.GetRole() != forav1.Role_ROLE_EXCHANGE || doc.Message.GetEndpoint() != vectorio.ExchangeURL+"/rpc" {
 		t.Errorf("manifest = %v", doc.Message)
 	}
 	if doc.MediaType != resolvers.ManifestMediaType || doc.URL != srv.URL+helpers.WellKnownPath {

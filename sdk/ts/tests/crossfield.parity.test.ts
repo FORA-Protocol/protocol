@@ -37,7 +37,7 @@ import * as baseSchemas from "../../../gen/ts/wire/schemas.ts";
 import * as crossfieldModule from "../src/crossfield.ts";
 import { crossFieldRuleIds } from "../src/crossfield.ts";
 import { ProtocolVersion, WellKnownManifestVersion } from "../src/wire.ts";
-import { TERMS_DIGEST } from "./harness/client.ts";
+import { EXCHANGE_HOST, EXCHANGE_URL, TERMS_DIGEST } from "./harness/client.ts";
 
 // Contract mirrored from the Go oracle's ValidationRuleIDs(err): given a message
 // name and a proto-JSON instance, return the cross-field rule-ids the SDK's
@@ -152,7 +152,7 @@ const validInstances: { name: string; message: string; json: unknown }[] = [
 		message: "Offer",
 		json: {
 			offer_id: "offer-metered",
-			exchange: "exchange.example",
+			exchange: EXCHANGE_HOST,
 			pricing: {
 				model: "PRICING_MODEL_PER_UNIT",
 				rate: "0.00002",
@@ -186,7 +186,7 @@ const validInstances: { name: string; message: string; json: unknown }[] = [
 		message: "Offer",
 		json: {
 			offer_id: "offer-flat",
-			exchange: "exchange.example",
+			exchange: EXCHANGE_HOST,
 			pricing: { model: "PRICING_MODEL_FLAT", rate: "1" },
 		},
 	},
@@ -197,7 +197,7 @@ const validInstances: { name: string; message: string; json: unknown }[] = [
 		message: "Offer",
 		json: {
 			offer_id: "offer-metered-unestimated",
-			exchange: "exchange.example",
+			exchange: EXCHANGE_HOST,
 			pricing: { model: "PRICING_MODEL_PER_UNIT", rate: "0.00002", unit: "tokens" },
 			terms: [{ semantics: "TERM_SEMANTICS_ENUMERATED" }],
 		},
@@ -287,8 +287,8 @@ const validInstances: { name: string; message: string; json: unknown }[] = [
 		json: {
 			ver: WellKnownManifestVersion,
 			role: "ROLE_EXCHANGE",
-			domain: "exchange.example",
-			terms_uri: "https://exchange.example/terms",
+			domain: EXCHANGE_HOST,
+			terms_uri: `${EXCHANGE_URL}/terms`,
 			terms_digest: TERMS_DIGEST,
 		},
 	},
@@ -299,7 +299,7 @@ const validInstances: { name: string; message: string; json: unknown }[] = [
 		// terms_uri rather than on an unpinned digest.
 		name: "WellKnownManifest with neither terms member",
 		message: "WellKnownManifest",
-		json: { ver: WellKnownManifestVersion, role: "ROLE_EXCHANGE", domain: "exchange.example" },
+		json: { ver: WellKnownManifestVersion, role: "ROLE_EXCHANGE", domain: EXCHANGE_HOST },
 	},
 ];
 

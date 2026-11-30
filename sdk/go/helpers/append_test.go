@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // These pin AppendSignature's labelling and preservation semantics: empty→sig1,
@@ -166,7 +167,7 @@ func TestAppendSignature_TwiceAppends(t *testing.T) {
 	s2, p2, _ := mustSigner(t, "signer2.test")
 	s3, p3, _ := mustSigner(t, "signer3.test")
 	body := []byte(`{"relay":"chain"}`)
-	req := appendReq(t, "https://exchange.example/fora.v1.ExchangeService/CreateOffer", body, "")
+	req := appendReq(t, vectorio.ExchangeURL+"/fora.v1.ExchangeService/CreateOffer", body, "")
 
 	now := time.Unix(1700000000, 0)
 	mk := func(d int64) helpers.SignOptions {

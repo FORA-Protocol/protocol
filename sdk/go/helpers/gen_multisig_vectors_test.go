@@ -40,7 +40,7 @@ import (
 // body, one window — so the vectors differ only in their signatures and mutation.
 const (
 	msMethod  = http.MethodPost
-	msURL     = "https://exchange.example.com/fora.v1.ExchangeService/ExecuteTransaction"
+	msURL     = "https://" + vectorio.CorpusExchangeHost + "/fora.v1.ExchangeService/ExecuteTransaction"
 	msAuth    = "Bearer chain-token"
 	msCreated = int64(1_700_000_000)
 	msExpires = int64(1_700_000_300)

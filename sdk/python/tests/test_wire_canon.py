@@ -55,6 +55,7 @@ import pathlib
 
 import pytest
 import rfc8785
+from harness.client import EXCHANGE_HOST
 from harness.corpus import GO_TESTDATA, load_json
 
 # RED: fora_sdk.wire_canon does not exist yet (TDD red).
@@ -114,7 +115,7 @@ def test_from_wire_offer_prunes_unspecified_enum() -> None:
     wire_unspecified: dict[str, object] = {
         "offerId": "test:unspecified",
         "deliveryMethod": "DELIVERY_METHOD_UNSPECIFIED",
-        "exchange": "exchange.example",
+        "exchange": EXCHANGE_HOST,
         "expiresAt": "2026-07-06T00:00:00Z",
     }
     canon = from_wire_offer(wire_unspecified)
@@ -143,7 +144,7 @@ def test_from_wire_offer_keeps_set_empty_optional_scalar() -> None:
     wire_with_unit: dict[str, object] = {
         "offerId": "test:unit-present",
         "deliveryMethod": "DELIVERY_METHOD_INSTRUCTIONS",
-        "exchange": "exchange.example",
+        "exchange": EXCHANGE_HOST,
         "expiresAt": "2026-07-06T00:00:00Z",
         "pricing": {
             "model": "PRICING_MODEL_FREE",

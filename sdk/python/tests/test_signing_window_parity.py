@@ -15,7 +15,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import agent_signer
+from harness.client import EXCHANGE_URL, agent_signer
 from harness.corpus import GO_CORE_TESTDATA, load_json
 
 from fora_sdk.wba import MAX_SIGNATURE_LIFETIME, SignatureLifetimeError
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 _CORPUS: dict[str, Any] = load_json(GO_CORE_TESTDATA / "signing-window-vectors.json")
 _VECTORS: list[dict[str, Any]] = _CORPUS["vectors"]
 
-_URL = "https://exchange.example/fora.exchange.v1.ExchangeService/DiscoverResources"
+_URL = f"{EXCHANGE_URL}/fora.exchange.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"test":true}'
 _CREATED_EXPIRES = re.compile(r";created=(\d+);expires=(\d+)")
 # The corpus token for a window the signer refuses, and the error this SDK raises for it.

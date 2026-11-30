@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -404,20 +405,20 @@ func TestWellKnownEndpointResolver_survivesAPanickingTransport(t *testing.T) {
 		HTTP:   &http.Client{Transport: panicTransport{}},
 	})
 
-	got, err := r.ResolveEndpoint(context.Background(), "exchange.example")
+	got, err := r.ResolveEndpoint(context.Background(), vectorio.ExchangeHost)
 	if err == nil {
 		t.Fatalf("resolve returned %q; a panicking transport must surface as an error", got)
 	}
 	// The host is named so the failure is attributable, and the panic value is
 	// carried so it is diagnosable rather than merely reported.
-	if !strings.Contains(err.Error(), "exchange.example") ||
+	if !strings.Contains(err.Error(), vectorio.ExchangeHost) ||
 		!strings.Contains(err.Error(), "injected transport exploded") {
 		t.Errorf("error = %v, want it to name the host and carry the panic value", err)
 	}
 
 	// The resolver is still usable afterwards: a panic must not have poisoned the
 	// singleflight key or the cache.
-	if _, err := r.ResolveEndpoint(context.Background(), "exchange.example"); err == nil {
+	if _, err := r.ResolveEndpoint(context.Background(), vectorio.ExchangeHost); err == nil {
 		t.Error("the second call must fail the same way, not succeed from a poisoned cache")
 	}
 }

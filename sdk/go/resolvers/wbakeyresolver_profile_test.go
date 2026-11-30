@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -118,7 +119,7 @@ func TestWBAKeyResolver_eachSignatureInItsOwnDirectory(t *testing.T) {
 	body := []byte(`{"q":"two directories"}`)
 	req, err := http.NewRequest(
 		http.MethodPost,
-		"https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
+		vectorio.ExchangeURL+"/fora.v1.ExchangeService/DiscoverResources",
 		bytes.NewReader(body),
 	)
 	if err != nil {

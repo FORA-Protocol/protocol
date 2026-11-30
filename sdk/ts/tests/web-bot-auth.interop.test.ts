@@ -25,13 +25,13 @@ import { contentDigest, signRequest } from "../core/sign-request.ts";
 import { newNonce } from "../core/signing-transport.ts";
 import { verifyRequestServer } from "../core/verify-request.ts";
 import { encodeBase64Url } from "../src/base64url.ts";
-import { AGENT } from "./harness/client.ts";
+import { AGENT, EXCHANGE_URL } from "./harness/client.ts";
 import { namedCases } from "./harness/corpus.ts";
 import { b64urlToBytes, ed25519Identity, hexToBytes } from "./harness/keys.ts";
 import { ed25519Jwk } from "./harness/origin.ts";
 import { directoryResolver } from "./harness/requests.ts";
 
-const URL_ = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources";
+const URL_ = `${EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources`;
 const CREATED = 1_790_812_801;
 const BODY = new TextEncoder().encode('{"q":1}') as Uint8Array<ArrayBuffer>;
 

@@ -452,7 +452,7 @@ func licensingCases() []validationCase {
 		{
 			"push request with one entry ok",
 			&forav1.PushResourcesRequest{
-				Exchange: "exchange.example",
+				Exchange: exampleExchange,
 				Entries:  []*forav1.ResourceEntry{{Domain: "publisher.example", Path: "/x"}},
 			},
 			true,
@@ -460,14 +460,14 @@ func licensingCases() []validationCase {
 		},
 		{
 			"push request without entries rejected",
-			&forav1.PushResourcesRequest{Exchange: "exchange.example"},
+			&forav1.PushResourcesRequest{Exchange: exampleExchange},
 			false,
 			"repeated.min_items",
 		},
 		{
 			"remove request with one resource ok",
 			&forav1.RemoveResourcesRequest{
-				Exchange:  "exchange.example",
+				Exchange:  exampleExchange,
 				Resources: []*forav1.ResourceRef{{Domain: "publisher.example", Path: "/x"}},
 			},
 			true,
@@ -475,20 +475,20 @@ func licensingCases() []validationCase {
 		},
 		{
 			"remove request without resources rejected",
-			&forav1.RemoveResourcesRequest{Exchange: "exchange.example"},
+			&forav1.RemoveResourcesRequest{Exchange: exampleExchange},
 			false,
 			"repeated.min_items",
 		},
 		{
 			"remove request with only deprecated paths rejected",
-			&forav1.RemoveResourcesRequest{Exchange: "exchange.example", Paths: []string{"/x"}},
+			&forav1.RemoveResourcesRequest{Exchange: exampleExchange, Paths: []string{"/x"}},
 			false,
 			"repeated.min_items",
 		},
 		{
 			"remove request relative path rejected",
 			&forav1.RemoveResourcesRequest{
-				Exchange:  "exchange.example",
+				Exchange:  exampleExchange,
 				Resources: []*forav1.ResourceRef{{Domain: "publisher.example", Path: "x"}},
 			},
 			false,
@@ -497,7 +497,7 @@ func licensingCases() []validationCase {
 		{
 			"remove request schemed domain rejected",
 			&forav1.RemoveResourcesRequest{
-				Exchange:  "exchange.example",
+				Exchange:  exampleExchange,
 				Resources: []*forav1.ResourceRef{{Domain: "https://publisher.example", Path: "/x"}},
 			},
 			false,
@@ -935,7 +935,7 @@ func licensingCases() []validationCase {
 		}, true, ""},
 		{"well_known_manifest terms_digest with terms_uri ok", &forav1.WellKnownManifest{
 			Role:        forav1.Role_ROLE_EXCHANGE,
-			TermsUri:    proto.String("https://exchange.example/terms"),
+			TermsUri:    proto.String("https://" + exampleExchange + "/terms"),
 			TermsDigest: proto.String("sha256:" + strings.Repeat("ab", 32)),
 		}, true, ""},
 		// field_errors is member-level detail for the schema refusal; any other
@@ -953,7 +953,7 @@ func licensingCases() []validationCase {
 		}, true, ""},
 		{"well_known_manifest terms_uri without digest ok", &forav1.WellKnownManifest{
 			Role:     forav1.Role_ROLE_EXCHANGE,
-			TermsUri: proto.String("https://exchange.example/terms"),
+			TermsUri: proto.String("https://" + exampleExchange + "/terms"),
 		}, true, ""},
 		{
 			"dispute_request reason set ok",

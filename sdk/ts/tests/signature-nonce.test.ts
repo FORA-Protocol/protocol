@@ -15,7 +15,7 @@ import { ProtocolVersion } from "../src/wire.ts";
 import { agentSigner, EXCHANGE_HOST, EXCHANGE_URL, HOME_URL, recordingClient } from "./harness/client.ts";
 import { capturingSend, memoryReplayStore } from "./harness/requests.ts";
 
-const URL = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources";
+const URL = `${EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources`;
 const BODY = new Uint8Array(new TextEncoder().encode('{"ver":"1"}')) as Uint8Array<ArrayBuffer>;
 const CREATED = 1_700_000_000;
 const EXPIRES = 1_700_000_300;

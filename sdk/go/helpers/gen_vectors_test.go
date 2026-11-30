@@ -480,7 +480,7 @@ func offerCanonicalProtoJSON(t *testing.T, offer *forav1.Offer) json.RawMessage 
 func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {
 	t.Helper()
 	const (
-		exchange = "exchange.example.com"
+		exchange = vectorio.CorpusExchangeHost
 		nowUnix  = int64(1_700_000_100)
 		expUnix  = int64(1_700_000_900) // after now → not expired
 	)
@@ -761,14 +761,14 @@ func buildWireCanonicalVectors(t *testing.T) []wireCanonicalVector {
 		// DELIVERY_METHOD_UNSPECIFIED, the canonical form omits the field.
 		emit("unspecified_enum_pruned", &forav1.Offer{
 			OfferId:  "offer-wire-unspec",
-			Exchange: "exchange.example.com",
+			Exchange: vectorio.CorpusExchangeHost,
 		}),
 		// Pricing.unit is proto3 optional: set to "" it is presence-tracked and
 		// KEPT by the canonical form, while the sibling non-optional zero scalars
 		// the wire inflates are pruned.
 		emit("set_empty_optional_unit", &forav1.Offer{
 			OfferId:  "offer-wire-unit",
-			Exchange: "exchange.example.com",
+			Exchange: vectorio.CorpusExchangeHost,
 			Pricing: &forav1.Pricing{
 				Model:    forav1.PricingModel_PRICING_MODEL_FREE,
 				Currency: "EUR",
@@ -777,18 +777,18 @@ func buildWireCanonicalVectors(t *testing.T) []wireCanonicalVector {
 		}),
 		emit("struct_ext_multi_key", &forav1.Offer{
 			OfferId:  "offer-wire-struct",
-			Exchange: "exchange.example.com",
+			Exchange: vectorio.CorpusExchangeHost,
 			Ext:      structExt,
 		}),
 		emit("two_timestamps", &forav1.Offer{
 			OfferId:   "offer-wire-two-ts",
-			Exchange:  "exchange.example.com",
+			Exchange:  vectorio.CorpusExchangeHost,
 			ExpiresAt: timestamppb.New(time.Unix(1_700_000_900, 0).UTC()),
 			DataAsOf:  timestamppb.New(time.Unix(1_699_990_000, 0).UTC()),
 		}),
 		emit("repeated_terms_enum", &forav1.Offer{
 			OfferId:        "offer-wire-repeated",
-			Exchange:       "exchange.example.com",
+			Exchange:       vectorio.CorpusExchangeHost,
 			DeliveryMethod: forav1.DeliveryMethod_DELIVERY_METHOD_DIRECT,
 			Pricing: &forav1.Pricing{
 				Model: forav1.PricingModel_PRICING_MODEL_PER_UNIT, Rate: "0.05", Currency: "USD",
@@ -909,7 +909,7 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 			// test key. Reproducing it proves the page and the SDKs describe one wire
 			// format.
 			name: "doc_single_hop_example", method: "POST",
-			url:  "https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
+			url:  vectorio.ExchangeURL + "/fora.v1.ExchangeService/DiscoverResources",
 			body: docBody, authorization: "", signatureAgent: "https://research.acme.com",
 			nonce: "TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg",
 			seed:  rfc8037Seed, keyid: seedThumbprint(t, rfc8037Seed), created: 1790812800, expires: 1790813100,
@@ -918,7 +918,7 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 			// The page's Multi-Hop Example (Broker): a query the Broker originated and
 			// signed alone, with the RFC 9421 Appendix B.1.4 test key.
 			name: "doc_broker_example", method: "POST",
-			url:  "https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
+			url:  vectorio.ExchangeURL + "/fora.v1.ExchangeService/DiscoverResources",
 			body: docBrokerBody, authorization: "", signatureAgent: "https://broker.example",
 			nonce: "7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg",
 			seed:  rfc9421Seed, keyid: seedThumbprint(t, rfc9421Seed), created: 1790812801, expires: 1790813101,

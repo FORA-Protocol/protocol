@@ -15,7 +15,7 @@
 // libraries the SDK depends on, not the SDK.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { rejection } from "./harness/client.ts";
+import { EXCHANGE_HOST, rejection } from "./harness/client.ts";
 
 const { dnsAnswers, dnsAsked, agents } = vi.hoisted(() => ({
 	dnsAnswers: new Map<string, string>(),
@@ -76,14 +76,14 @@ describe("createWellKnownEndpointResolver default transport", () => {
 	] as const) {
 		it(`refuses an Exchange whose name resolves to a ${name} address`, async () => {
 			// The default https scheme with no flag set, so only the address guard can refuse.
-			dnsAnswers.set("exchange.example", address);
+			dnsAnswers.set(EXCHANGE_HOST, address);
 			const r = createWellKnownEndpointResolver();
-			const refusal = await expectGuardRefusal(r.resolveEndpoint("exchange.example"));
+			const refusal = await expectGuardRefusal(r.resolveEndpoint(EXCHANGE_HOST));
 			// The generic refusal: it names the host, never the address it resolved to.
-			expect(refusal.message).toBe("SSRF guard: refusing to dial exchange.example");
+			expect(refusal.message).toBe(`SSRF guard: refusing to dial ${EXCHANGE_HOST}`);
 			// The guard asked the fake, so the refusal is of its reserved answer; a name that
 			// did not resolve at all would be refused with the same message.
-			expect(dnsAsked).toContain("exchange.example");
+			expect(dnsAsked).toContain(EXCHANGE_HOST);
 		});
 	}
 

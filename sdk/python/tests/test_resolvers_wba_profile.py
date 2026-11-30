@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
+from harness.client import EXCHANGE_URL
 from harness.loopback import loopback_client
 from harness.origin import (
     ANCHOR,
@@ -39,7 +40,7 @@ from fora_sdk.server_verify import verify_multisig_request_server
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-_URL = "https://exchange.example/fora.v1.ExchangeService/ExecuteTransaction"
+_URL = f"{EXCHANGE_URL}/fora.v1.ExchangeService/ExecuteTransaction"
 _BODY = b'{"idempotency_key":"idem-1"}'
 _CREATED = int(ANCHOR.timestamp())
 

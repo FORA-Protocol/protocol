@@ -20,6 +20,16 @@ const (
 	AgentRequesterID = "agent-1"
 )
 
+// The Exchange the SDK tests address: its host and its origin.
+const (
+	ExchangeHost = "exchange.example"
+	ExchangeURL  = "https://" + ExchangeHost
+)
+
+// CorpusExchangeHost is another Exchange: the one the offer-verify, wire-canonical
+// and multisig-chain corpora record, which their emitters keep writing.
+const CorpusExchangeHost = "exchange.example.com"
+
 // SeedKey is the Ed25519 key pair the hex-encoded seed seedHex derives. It fails tb
 // when seedHex is not hex.
 func SeedKey(tb testing.TB, seedHex string) (ed25519.PrivateKey, ed25519.PublicKey) {

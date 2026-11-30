@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // signatureAgentSpyResolver delegates Resolve to a real KeyResolver and calls
@@ -38,7 +39,8 @@ var _ helpers.KeyResolver = (*signatureAgentSpyResolver)(nil)
 // the Content-Digest of body, ready for a hand-made signature.
 func profileRequest(t *testing.T, body []byte, signatureAgent string) *http.Request {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, "https://exchange.example/fora.v1.ExchangeService/Execute", nil)
+	req, err := http.NewRequestWithContext(
+		context.Background(), http.MethodPost, vectorio.ExchangeURL+"/fora.v1.ExchangeService/Execute", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +141,7 @@ func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {
 			}
 			req, err := http.NewRequest(
 				http.MethodPost,
-				"https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
+				vectorio.ExchangeURL+"/fora.v1.ExchangeService/DiscoverResources",
 				nil,
 			)
 			if err != nil {

@@ -12,7 +12,7 @@ import { createSigningTransport, type OutboundInit, type SignerSource } from "..
 import { WebBotAuthError } from "../core/wba.ts";
 // Use the EXPORTED header constant (do NOT string-literal "signature-agent").
 import { SignatureAgentHeader } from "../src/wire.ts";
-import { AGENT, agentSigner, rejection } from "./harness/client.ts";
+import { AGENT, agentSigner, EXCHANGE_URL, rejection } from "./harness/client.ts";
 import { b64urlToBytes, bytesEqual } from "./harness/keys.ts";
 import { type Captured, capturingSend, SIGNATURE_AGENT_EMITTED } from "./harness/requests.ts";
 
@@ -20,6 +20,7 @@ import { type Captured, capturingSend, SIGNATURE_AGENT_EMITTED } from "./harness
 // byte-parity, so they sign with a generated key as AGENT.
 
 const BODY = utf8Bytes('{"test":true}');
+const URL_ = `${EXCHANGE_URL}/fora.x/Y`;
 
 /** Sends one bodied POST with no headers of its own through signing, and returns the
  * headers the base send received. */
@@ -41,7 +42,7 @@ describe("createSigningTransport window and nonce", () => {
 		});
 
 		const sigInput = (
-			await postOnce(signing, calls, "https://exchange.example.com/fora.exchange.v1.ExchangeService/DiscoverResources")
+			await postOnce(signing, calls, `${EXCHANGE_URL}/fora.exchange.v1.ExchangeService/DiscoverResources`)
 		)["signature-input"];
 		expect(sigInput).toBeDefined();
 		expect(sigInput).toContain("created=1700000000");
@@ -54,16 +55,16 @@ describe("createSigningTransport window and nonce", () => {
 			...(await agentSigner()),
 			window: () => [1_700_000_000, 1_700_000_600] as [number, number],
 		});
-		await expect(
-			signing("https://exchange.example.com/fora.x/Y", { method: "POST", headers: {}, body: BODY }),
-		).rejects.toMatchObject({ reason: "signature_lifetime" });
+		await expect(signing(URL_, { method: "POST", headers: {}, body: BODY })).rejects.toMatchObject({
+			reason: "signature_lifetime",
+		});
 		expect(calls).toHaveLength(0);
 	});
 
 	it("each signature carries a fresh 64-byte nonce", async () => {
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, await agentSigner());
-		await signing("https://exchange.example.com/fora.x/Y", { method: "POST", headers: {}, body: BODY });
+		await signing(URL_, { method: "POST", headers: {}, body: BODY });
 		const input = (calls[0] as Captured).init.headers?.["signature-input"] ?? "";
 		const nonce = /;nonce="([^"]*)"/.exec(input)?.[1] ?? "";
 		expect(nonce).toHaveLength(86);
@@ -76,7 +77,7 @@ describe("createSigningTransport append path", () => {
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, { ...(await agentSigner()), appendOnly: true });
 
-		const sigInput = (await postOnce(signing, calls, "https://exchange.example.com/fora.x/Y"))["signature-input"] ?? "";
+		const sigInput = (await postOnce(signing, calls, URL_))["signature-input"] ?? "";
 		expect(sigInput).toContain("sig1=");
 		expect(sigInput).not.toContain("sig2=");
 	});
@@ -87,7 +88,7 @@ describe("createSigningTransport append path", () => {
 		const upstream = await agentSigner();
 		const sig1 = await signRequest(upstream.privKey, {
 			method: "POST",
-			url: "https://exchange.example.com/fora.x/Y",
+			url: URL_,
 			body: BODY,
 			authorization: "",
 			signatureAgent: upstream.signatureAgent,
@@ -102,7 +103,7 @@ describe("createSigningTransport append path", () => {
 			signatureAgent: "https://broker.example.com",
 		}); // no appendOnly
 
-		await signing("https://exchange.example.com/fora.x/Y", {
+		await signing(URL_, {
 			method: "POST",
 			headers: {
 				"content-digest": sig1.contentDigest,
@@ -128,7 +129,7 @@ describe("createSigningTransport coverPrevious", () => {
 	it("coverPrevious: an appended signature covers the earlier one completely", async () => {
 		const agent = await agentSigner();
 		const first = capturingSend();
-		await createSigningTransport(first.send, agent)("https://exchange.example.com/fora.x/Y", {
+		await createSigningTransport(first.send, agent)(URL_, {
 			method: "POST",
 			headers: {},
 			body: BODY,
@@ -142,7 +143,7 @@ describe("createSigningTransport coverPrevious", () => {
 			appendOnly: true,
 			coverPrevious: true,
 		});
-		await forwarder("https://exchange.example.com/fora.x/Y", { method: "POST", headers: signedHeaders, body: BODY });
+		await forwarder(URL_, { method: "POST", headers: signedHeaders, body: BODY });
 
 		const sig2 = (calls[0] as Captured).init.headers?.["signature-input"]?.split("sig2=")[1] ?? "";
 		for (const want of ['"signature";key="sig1"', '"signature-input";key="sig1"', '"signature-agent";key="sig1"']) {
@@ -157,7 +158,7 @@ describe("createSigningTransport signatureAgent directory", () => {
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, { ...(await agentSigner()), signatureAgent: dir });
 
-		const h = await postOnce(signing, calls, "https://exchange.example.com/fora.x/Y");
+		const h = await postOnce(signing, calls, URL_);
 		expect(h[SIGNATURE_AGENT_EMITTED]).toBe(`sig1="${dir}"`);
 		expect(h["signature-input"]).toContain('"signature-agent";key="sig1"');
 		expect(h["signature-input"]).toContain('tag="web-bot-auth"');
@@ -167,7 +168,7 @@ describe("createSigningTransport signatureAgent directory", () => {
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, await agentSigner());
 
-		await signing("https://exchange.example.com/fora.x/Y", {
+		await signing(URL_, {
 			method: "POST",
 			headers: { [SignatureAgentHeader]: 'sig1="https://other.example"' },
 			body: BODY,
@@ -188,7 +189,7 @@ describe("createSigningTransport signatureAgent directory", () => {
 				...(signatureAgent !== undefined ? { signatureAgent } : {}),
 			});
 			await rejection(
-				signing("https://exchange.example.com/fora.x/Y", { method: "POST", headers: {}, body: BODY }),
+				signing(URL_, { method: "POST", headers: {}, body: BODY }),
 				WebBotAuthError,
 				String(signatureAgent),
 			);
@@ -211,7 +212,7 @@ describe("createSigningTransport signerSource", () => {
 			window: () => [1_700_000_000, 1_700_000_060] as [number, number],
 		});
 		for (let i = 0; i < 2; i += 1) {
-			await signing("https://exchange.example.com/fora.x/Y", {
+			await signing(URL_, {
 				method: "POST",
 				headers: { "x-tenant": "alice" },
 				body: BODY,
@@ -233,9 +234,7 @@ describe("createSigningTransport signerSource", () => {
 		for (const signerSource of sources) {
 			const { send, calls } = capturingSend();
 			const signing = createSigningTransport(send, { signerSource });
-			await expect(
-				signing("https://exchange.example.com/fora.x/Y", { method: "POST", headers: {}, body: BODY }),
-			).rejects.toThrow();
+			await expect(signing(URL_, { method: "POST", headers: {}, body: BODY })).rejects.toThrow();
 			expect(calls).toHaveLength(0);
 		}
 	});
@@ -249,11 +248,7 @@ describe("createSigningTransport sign predicate", () => {
 			predicate: () => false,
 		});
 
-		const h = await postOnce(
-			signing,
-			calls,
-			"https://exchange.example.com/fora.exchange.v1.ExchangeService/DiscoverResources",
-		);
+		const h = await postOnce(signing, calls, `${EXCHANGE_URL}/fora.exchange.v1.ExchangeService/DiscoverResources`);
 		expect(h["signature-input"]).toBeUndefined();
 		// Pass-through still forwards the body untouched.
 		expect(bytesEqual((calls[0] as Captured).init.body, BODY)).toBe(true);
@@ -266,7 +261,7 @@ describe("createSigningTransport sign predicate", () => {
 			predicate: () => true,
 		});
 
-		const h = await postOnce(signing, calls, "https://exchange.example.com/other.service/Method");
+		const h = await postOnce(signing, calls, `${EXCHANGE_URL}/other.service/Method`);
 		expect(h["signature-input"]).toBeDefined();
 	});
 });
@@ -276,7 +271,7 @@ describe("createSigningTransport defaults", () => {
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, await agentSigner());
 
-		const h = await postOnce(signing, calls, "https://exchange.example.com/fora.x/Y");
+		const h = await postOnce(signing, calls, URL_);
 		expect(h["signature-input"]).toBeDefined();
 		expect(h["content-digest"]).toBeDefined();
 	});
@@ -285,7 +280,7 @@ describe("createSigningTransport defaults", () => {
 		const { send, calls } = capturingSend();
 		const signing = createSigningTransport(send, await agentSigner());
 
-		await signing("https://exchange.example.com/fora.x/Y", {
+		await signing(URL_, {
 			method: "GET",
 			headers: {},
 		});

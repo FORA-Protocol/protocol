@@ -28,7 +28,7 @@ import {
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../src/wire.ts";
-import { rejection, TERMS_DIGEST, thrown } from "./harness/client.ts";
+import { EXCHANGE_URL, rejection, TERMS_DIGEST, thrown } from "./harness/client.ts";
 import { hexToBytes } from "./harness/keys.ts";
 import { type Loopback, listenLoopback } from "./harness/loopback.ts";
 import { registerSeed, signedDirectoryHeaders, wbaJwk } from "./harness/origin.ts";
@@ -96,13 +96,13 @@ describe("readManifest", () => {
 			body: JSON.stringify({
 				ver: WellKnownManifestVersion,
 				role: "ROLE_EXCHANGE",
-				endpoint: "https://exchange.example/rpc",
+				endpoint: `${EXCHANGE_URL}/rpc`,
 			}),
 			contentType: "application/json; charset=utf-8",
 		});
 		const doc = await readManifest(host, plain);
 		expect(doc.message.role).toBe("ROLE_EXCHANGE");
-		expect(doc.message.endpoint).toBe("https://exchange.example/rpc");
+		expect(doc.message.endpoint).toBe(`${EXCHANGE_URL}/rpc`);
 		expect(doc.mediaType).toBe(MANIFEST_MEDIA_TYPE);
 		expect(doc.url).toBe(`http://${host}${WellKnownPath}`);
 	});

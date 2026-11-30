@@ -49,7 +49,7 @@ func (c *captureTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 func bodiedRequest(t *testing.T, path string) *http.Request {
 	t.Helper()
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost,
-		"https://exchange.example.com"+path,
+		vectorio.ExchangeURL+path,
 		io.NopCloser(bytes.NewReader([]byte(`{"test":true}`))))
 	if err != nil {
 		t.Fatalf("build request: %v", err)

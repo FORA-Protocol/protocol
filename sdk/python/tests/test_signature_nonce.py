@@ -13,7 +13,7 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
-from harness.client import AGENT, agent_signer
+from harness.client import AGENT, EXCHANGE_URL, agent_signer
 from harness.replay import MemoryReplayStore
 
 from fora_sdk.httpsig import VerifiedRequest, sign_request, verify_request_server
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
     from fora_sdk.signing_transport import SigningTransport
 
-_URL = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources"
+_URL = f"{EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources"
 _BODY = b'{"ver":"1"}'
 _CREATED, _EXPIRES = 1_700_000_000, 1_700_000_300
 _NOW = _CREATED + 10

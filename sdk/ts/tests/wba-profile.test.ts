@@ -19,13 +19,13 @@ import { type VerifyVerdict, verifyRequestServer } from "../core/verify-request.
 import { type CoveredComponent, keyed, plain } from "../core/wba.ts";
 import { encodeBase64Url, stdBase64 } from "../src/base64url.ts";
 import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
-import { AGENT, thrown } from "./harness/client.ts";
+import { AGENT, EXCHANGE_URL, thrown } from "./harness/client.ts";
 import { b64urlToBytes, type Ed25519Identity, ed25519Identity, importSigningKey } from "./harness/keys.ts";
 
 const SEED = "55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374";
 // The public half of SEED, as the sign-request vectors record it.
 const PUB = "rGv1a5oEriM-jaKs3KzrFzzn4Hb180dA4XuZ0bAs_gk";
-const URL_ = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources";
+const URL_ = `${EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources`;
 const CREATED = 1_700_000_000;
 const BODY = new TextEncoder().encode("x") as Uint8Array<ArrayBuffer>;
 const FORA_RPC = ["@method", "@target-uri", "content-digest", "authorization"].map(plain);
