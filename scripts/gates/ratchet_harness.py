@@ -37,6 +37,7 @@ MODULES = (
     "carry.py",
     "exclusions.py",
     "formats.py",
+    "golangci_formats.py",
     "history.py",
     "lockfiles.py",
     "api_diff.py",
