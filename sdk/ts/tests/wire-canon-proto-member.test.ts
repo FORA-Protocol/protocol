@@ -15,9 +15,10 @@ import { describe, expect, it } from "vitest";
 import { createVerifier } from "../core/verifier.ts";
 import { fromWireOffer } from "../core/wire-canon.ts";
 import { signOffer } from "../src/offer-sign.ts";
+import { signingKeys } from "./agent-keys.ts";
 
 async function signedOffer(): Promise<[string, Uint8Array<ArrayBuffer>]> {
-	const kp = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+	const kp = await signingKeys();
 	const pub = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)) as Uint8Array<ArrayBuffer>;
 	const offer: Record<string, unknown> = {
 		offer_id: "o",

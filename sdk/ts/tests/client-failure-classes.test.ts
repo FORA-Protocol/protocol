@@ -12,6 +12,7 @@ import { fetchContent } from "../client/content.ts";
 import { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { refusalReason } from "../src/refusal.ts";
+import { agentKeys } from "./agent-keys.ts";
 
 describe("a redirect this client refused to follow", () => {
 	// Every leg refuses redirects, so a 3xx reaching the decode means the server did not
@@ -40,7 +41,7 @@ describe("a dial the guard refused", () => {
 	// It says the address check refused the dial, not why: a host that did not resolve, for
 	// a moment or for good, carries it as a reserved address does.
 	it("is unreachable with no peer token, carries address_refused, and does not echo the credential", async () => {
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const keys = await agentKeys();
 		// Loopback is what the address pin refuses; the scheme gate is satisfied by https.
 		const failure = (await fetchContent("https://localhost/a?token=live-credential-value", {
 			keyPair: keys,

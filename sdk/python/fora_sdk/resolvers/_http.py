@@ -57,7 +57,20 @@ class _AddressCheck:
     The classifier is bound once, when the backend is built, never looked up by name at
     dial time: a client that was built guarded stays guarded whatever later rebinds
     :func:`_ssrf.blocked_address` in its module.
+
+    Both backends resolve through it the same way. A resolution that raises one of
+    :attr:`_UNRESOLVABLE` is a name the guard cannot resolve, and the backend answers it as
+    a name with no address, so :meth:`_pinned` refuses it as it refuses an empty or a
+    reserved answer.
     """
+
+    #: What resolving a name the guard cannot resolve raises. ``OSError`` covers a failed
+    #: lookup and the deadline the async backend puts on it (``TimeoutError``).
+    #: ``UnicodeError`` is there because ``getaddrinfo`` IDNA-encodes the name before it
+    #: resolves anything, and a label over 63 characters fails there with
+    #: ``UnicodeEncodeError``. The domain reaches the guard off an UNVERIFIED offer or a
+    #: delivery URL, and ``Offer.exchange`` puts no per-label limit on it.
+    _UNRESOLVABLE = (OSError, UnicodeError)
 
     def __init__(self) -> None:
         super().__init__()
@@ -66,9 +79,13 @@ class _AddressCheck:
     def _pinned(self, host: str, infos: list[Any]) -> str:
         """The checked address of ``host`` to dial, from its ``getaddrinfo`` answer
         ``infos``. An empty answer, or one with any reserved candidate, is refused: fail
-        closed on a MIXED public/reserved answer too (any-reserved rule)."""
+        closed on a MIXED public/reserved answer too (any-reserved rule).
+
+        The refusal is the same error for every reason (see :func:`_ssrf.refusal`), and it
+        carries no cause: a resolver error chained to it would tell an unresolvable name
+        from a reserved answer."""
         if not infos or any(self._blocked(info[4][0]) for info in infos):
-            raise _ssrf.refusal(host)
+            raise _ssrf.refusal(host) from None
         return str(infos[0][4][0])  # checked IP literal → no re-resolution at connect
 
 
@@ -100,14 +117,8 @@ class _GuardedBackend(_AddressCheck, httpcore.SyncBackend):
         # a resolved-reserved one, so it cannot be a pre-auth DNS oracle.
         try:
             infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
-        except (OSError, UnicodeError) as exc:
-            # UnicodeError, not only OSError: getaddrinfo IDNA-encodes the name first,
-            # and a label over 63 characters fails there with UnicodeEncodeError. That
-            # is not a resolution answer, so it must refuse like any other name the
-            # guard cannot resolve rather than escape as a raw codec error. The domain
-            # reaches here off an UNVERIFIED offer, and Offer.exchange puts no
-            # per-label limit on it.
-            raise _ssrf.refusal(host) from exc
+        except self._UNRESOLVABLE:
+            infos = []  # a name the guard cannot resolve: refused as one with no address
         pinned = self._pinned(host, infos)
         return super().connect_tcp(pinned, port, timeout, local_address, socket_options)
 
@@ -252,8 +263,8 @@ class _AsyncGuardedBackend(_AddressCheck, httpcore.AnyIOBackend):
                 loop.getaddrinfo(host, port, proto=socket.IPPROTO_TCP),
                 timeout=_fetch._TOTAL_FETCH_DEADLINE_S,
             )
-        except OSError as exc:  # OSError covers TimeoutError (asyncio.wait_for) too
-            raise _ssrf.refusal(host) from exc
+        except self._UNRESOLVABLE:
+            infos = []  # a name the guard cannot resolve: refused as one with no address
         pinned = self._pinned(host, infos)
         return await super().connect_tcp(pinned, port, timeout, local_address, socket_options)
 

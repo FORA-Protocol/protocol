@@ -46,6 +46,7 @@ import {
 	ssrfGuard,
 	type TrustOptions,
 } from "../resolvers/index.ts";
+import { agentKeys } from "./agent-keys.ts";
 import { JSON_TYPE, type Leg, manifestAnswer, type Peer, type PeerAnswer, type Target } from "./peernet.ts";
 import {
 	ANCHOR_MS,
@@ -77,7 +78,7 @@ const key = await makeKey();
 
 const REQUESTER = { id: "agent-1", domain: "agent.example", type: "REQUESTER_TYPE_AGENT" };
 
-const agent = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+const agent = await agentKeys();
 
 /** A client of `target`: signing as the agent, routing an offer's Exchange to `target`, and
  * trusting what `trust` names. */

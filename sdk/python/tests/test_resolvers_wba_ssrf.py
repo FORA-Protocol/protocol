@@ -17,10 +17,12 @@ from typing import Any
 
 import httpx
 import pytest
+from address_corpus import ACCEPTED_ROWS
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 from resolvers_listener import serve
 from tls_loopback import loopback_client
 
+from fora_sdk import refusal_reason
 from fora_sdk.resolvers._fetch import fetch_soft, fetch_strict
 from fora_sdk.resolvers._http import guarded_async_client, guarded_client
 from fora_sdk.resolvers._ssrf import (
@@ -32,22 +34,18 @@ from fora_sdk.resolvers._ssrf import (
 from fora_sdk.resolvers.errors import DirectoryUnavailableError
 
 # The shared adversarial corpora (Go emits, all SDKs consume — never edited here).
-_ADDRESS_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-address-vectors.json")["vectors"]
 _SCHEME_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-scheme-vectors.json")["vectors"]
 _REDIRECT_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-redirect-vectors.json")["vectors"]
 _HOSTSET_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-hostset-vectors.json")["vectors"]
 
 
-# The accepted rows: public addresses, which a guarded client would dial, so they are
-# replayed at the classifier. The refused rows are replayed through the guarded clients,
-# by their token (test_resolvers_guard_always_on.py).
-_ACCEPTED_ADDRESSES = [v for v in _ADDRESS_VECTORS if v["outcome"] == "accepted"]
-
-
-@pytest.mark.parametrize("vec", _ACCEPTED_ADDRESSES, ids=lambda v: v["name"])
+# The accepted rows of the address corpus are replayed at the classifier; its refused rows
+# are replayed through the guarded clients, by their token
+# (test_resolvers_guard_always_on.py).
+@pytest.mark.parametrize("vec", ACCEPTED_ROWS, ids=lambda v: v["name"])
 def test_address_corpus_parity(vec: dict[str, Any]) -> None:
     """blocked_address passes every address the Go oracle accepts."""
-    assert _ACCEPTED_ADDRESSES, "address corpus has no accepted row"
+    assert ACCEPTED_ROWS, "address corpus has no accepted row"
     assert blocked_address(vec["addr"]) is False, f"{vec['name']} ({vec['addr']}) is accepted"
 
 
@@ -224,14 +222,17 @@ class _OkHandler(http.server.BaseHTTPRequestHandler):
 
 
 @pytest.mark.parametrize(
-    ("name", "domain"),
+    ("name", "domain", "token"),
     [
-        ("over_long_label", "a" * 64 + ".example"),
-        ("malformed_a_label", "xn--zz.example"),
+        ("over_long_label", "a" * 64 + ".example", "address_refused"),
+        ("malformed_a_label", "xn--zz.example", "malformed_url"),
     ],
 )
-def test_a_name_the_idna_codec_refuses_is_a_directory_outage(name: str, domain: str) -> None:
-    """``fetch_strict`` folds a name httpx cannot encode into DirectoryUnavailableError.
+def test_a_name_the_idna_codec_refuses_is_a_directory_outage(
+    name: str, domain: str, token: str
+) -> None:
+    """``fetch_strict`` folds a name httpx cannot encode into DirectoryUnavailableError,
+    caused by the refusal that names why.
 
     This is the SHARED fold, asserted at the shared layer rather than through a caller
     that contains everything anyway. Both WBA paths pass through here — the offer-key
@@ -241,16 +242,18 @@ def test_a_name_the_idna_codec_refuses_is_a_directory_outage(name: str, domain: 
     Both domains satisfy the ``Offer.exchange`` pattern in proto/fora/v1/fora.proto,
     which bounds the whole value and the character set but sets no per-label limit and
     cannot tell a valid ``xn--`` A-label from an invalid one. They fail in different
-    places: the over-long label inside ``socket.getaddrinfo``, which IDNA-encodes
-    before resolving, and the malformed A-label in ``URL.host`` while the request is
-    still being built. Neither raise is an ``OSError`` or an ``httpx.HTTPError``.
+    places. The malformed A-label fails in ``URL.host`` while the request is still being
+    built, so it does not form a request: ``malformed_url``. The over-long label builds,
+    and fails inside ``socket.getaddrinfo``, which IDNA-encodes before resolving, so the
+    guard refuses it as a name it cannot resolve: ``address_refused``.
     """
     client = guarded_client()
     try:
-        with pytest.raises(DirectoryUnavailableError):
+        with pytest.raises(DirectoryUnavailableError) as caught:
             fetch_strict(client, f"https://{domain}/.well-known/http-message-signatures-directory")
     finally:
         client.close()
+    assert refusal_reason(caught.value) == token, name
 
 
 @pytest.mark.parametrize(

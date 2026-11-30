@@ -6,10 +6,11 @@ import { describe, expect, it } from "vitest";
 import { signInbound } from "../core/sign.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
 import { thumbprint } from "../src/thumbprint.ts";
+import { agentKeys } from "./agent-keys.ts";
 import { AGENT_DIRECTORY } from "./wba-fixtures.ts";
 
 async function agent(): Promise<{ kp: CryptoKeyPair; agentId: string; url: string }> {
-	const kp = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+	const kp = await agentKeys();
 	const agentId = await thumbprint(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)));
 	return { kp, agentId, url: `https://cdn.example/a%2Fb/doc?agent_id=${agentId}` };
 }

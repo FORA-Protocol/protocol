@@ -47,7 +47,8 @@ def test_the_offer_derived_leg_refuses_plaintext() -> None:
     assert refusal_reason(failure) == "scheme_refused"
 
 
-def test_the_offer_derived_leg_refuses_a_private_address() -> None:
+def test_the_offer_derived_leg_refuses_a_host_that_does_not_resolve() -> None:
+    # issuer.test does not resolve; the guard refuses it as it refuses a reserved address.
     failure = _report("https://issuer.test")
     assert failure.kind is CallErrorKind.UNREACHABLE
     assert refusal_reason(failure) == "address_refused"
@@ -60,6 +61,44 @@ def test_the_delivery_leg_refuses_plaintext() -> None:
     assert caught.value.kind is CallErrorKind.UNREACHABLE
     assert refusal_reason(caught.value) == "scheme_refused"
     # The refusal reaches a log; a delivery URL carries a live credential in its query.
+    assert "live-credential" not in str(caught.value)
+
+
+#: Hosts that are wire-valid as an offer's exchange or a delivery URL's host and that
+#: httpx cannot dial, with the token each is refused with. A malformed ``xn--`` A-label
+#: does not form a request: httpx raises ``idna.IDNAError`` while building it. A label over
+#: 63 characters builds, and fails inside ``getaddrinfo``, which IDNA-encodes the name
+#: first, so the guard refuses it as a name it cannot resolve. Neither raise is an
+#: ``httpx.HTTPError``, so each escaped the client raw before it was typed.
+UNDIALABLE_HOSTS = {
+    "a malformed A-label": ("xn--zz.example", "malformed_url"),
+    "a label over 63 characters": ("a" * 64 + ".example", "address_refused"),
+}
+
+
+@pytest.mark.parametrize(("host", "token"), UNDIALABLE_HOSTS.values(), ids=UNDIALABLE_HOSTS.keys())
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_the_offer_derived_leg_types_a_host_it_cannot_dial(
+    face: Face, host: str, token: str
+) -> None:
+    client = face.classes()["Client"](
+        client_config(endpoint_resolver=HostEndpoint("https://{host}"))
+    )
+    with pytest.raises(CallError) as caught:
+        face.run(client.report_usage({"exchange": host, "transaction_id": "t-1"}))
+    assert caught.value.kind is CallErrorKind.UNREACHABLE
+    assert refusal_reason(caught.value) == token
+
+
+@pytest.mark.parametrize(("host", "token"), UNDIALABLE_HOSTS.values(), ids=UNDIALABLE_HOSTS.keys())
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_the_delivery_leg_types_a_host_it_cannot_dial(face: Face, host: str, token: str) -> None:
+    client = face.classes()["Client"](client_config())
+    with pytest.raises(CallError) as caught:
+        face.run(client.fetch(f"https://{host}/a?token=live-credential"))
+    assert caught.value.kind is CallErrorKind.UNREACHABLE
+    assert refusal_reason(caught.value) == token
+    # The refusal reaches a log; a delivery URL's query is the credential.
     assert "live-credential" not in str(caught.value)
 
 

@@ -25,6 +25,7 @@ import { decodeBase64Url } from "../src/base64url.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import { WellKnownManifestVersion } from "../src/wire.ts";
+import { signingKeys } from "./agent-keys.ts";
 import expectedFailures from "./expected-failures.json";
 import { toPlaintextLoopback } from "./loopback-harness.ts";
 
@@ -62,7 +63,7 @@ async function register(privKey: CryptoKey, x: string): Promise<TestKey> {
 
 /** Mint a fresh Ed25519 key, derive its SDK thumbprint, and register it. */
 export async function makeKey(): Promise<TestKey> {
-	const kp = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+	const kp = await signingKeys();
 	const jwk = await crypto.subtle.exportKey("jwk", kp.publicKey);
 	return register(kp.privateKey, jwk.x ?? "");
 }

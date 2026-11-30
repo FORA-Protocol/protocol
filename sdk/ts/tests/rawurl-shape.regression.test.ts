@@ -35,6 +35,7 @@ import { verifyAgentBinding } from "../src/pop.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
+import { signingKeys } from "./agent-keys.ts";
 import { AGENT_DIRECTORY } from "./wba-fixtures.ts";
 
 // A "tricky" URL whose WHATWG-normalized form differs from its verbatim bytes:
@@ -61,7 +62,7 @@ class FastlyLikeUrl {
 }
 
 async function genKeyPair(): Promise<{ priv: CryptoKey; pubRaw: Uint8Array<ArrayBuffer> }> {
-	const kp = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+	const kp = await signingKeys();
 	const raw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
 	return { priv: kp.privateKey, pubRaw: raw as Uint8Array<ArrayBuffer> };
 }
@@ -89,7 +90,7 @@ describe("signed-URL verify accepts a Fastly-like URL-like object (verbatim byte
 
 describe("delivery-proof verify accepts a Fastly-like URL-like object (verbatim @target-uri)", () => {
 	it("URL-object input produces a byte-identical signature base and verdict", async () => {
-		const kp = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const kp = await signingKeys();
 		const pubRaw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)) as Uint8Array<ArrayBuffer>;
 		const agentId = await thumbprint(pubRaw);
 		const url = `${TRICKY_PREFIX}?agent_id=${agentId}&exp=${NOW_SEC + 300}`;
@@ -203,7 +204,7 @@ describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => 
 
 describe("inbound delivery-proof SIGN accepts a Fastly-like URL-like object", () => {
 	it("URL-object url produces a request that verifies identically to the string url", async () => {
-		const kp = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const kp = await signingKeys();
 		const pubRaw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)) as Uint8Array<ArrayBuffer>;
 		const agentId = await thumbprint(pubRaw);
 		const url = `${TRICKY_PREFIX}?agent_id=${agentId}`;

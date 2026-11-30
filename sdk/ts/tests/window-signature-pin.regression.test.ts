@@ -10,11 +10,8 @@
 import { describe, expect, it } from "vitest";
 import { signInbound } from "../core/sign.ts";
 import { thumbprint } from "../src/thumbprint.ts";
+import { agentKeys } from "./agent-keys.ts";
 import { AGENT_DIRECTORY } from "./wba-fixtures.ts";
-
-async function fixedAgentKey(): Promise<CryptoKeyPair> {
-	return crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]) as Promise<CryptoKeyPair>;
-}
 
 const TARGET = "https://edge.example/fora.v1/resource";
 // A fractional-millisecond now: floor(1_700_000_000_500 / 1000) = 1_700_000_000.
@@ -25,7 +22,7 @@ const EXPECT_EXPIRES = 1_700_000_300;
 
 describe("signInbound signature window survives the Window refactor byte-identically", () => {
 	it("floors created and stamps created/expires verbatim in Signature-Input", async () => {
-		const kp = await fixedAgentKey();
+		const kp = await agentKeys();
 		const rawPub = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
 		const agentId = await thumbprint(rawPub);
 
@@ -42,14 +39,14 @@ describe("signInbound signature window survives the Window refactor byte-identic
 	});
 
 	it("refuses a window longer than MAX_SIGNATURE_LIFETIME", async () => {
-		const kp = await fixedAgentKey();
+		const kp = await agentKeys();
 		await expect(
 			signInbound(kp, TARGET, { signatureAgent: AGENT_DIRECTORY, now: () => NOW_MS, ttlSec: 600 }),
 		).rejects.toMatchObject({ reason: "signature_lifetime" });
 	});
 
 	it("is byte-deterministic for a fixed key + fixed now (identical signature)", async () => {
-		const kp = await fixedAgentKey();
+		const kp = await agentKeys();
 		const opts = { signatureAgent: AGENT_DIRECTORY, now: () => NOW_MS, ttlSec: TTL_SEC };
 		const a = await signInbound(kp, TARGET, opts);
 		const b = await signInbound(kp, TARGET, opts);
