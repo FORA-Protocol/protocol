@@ -9,7 +9,7 @@
 //
 // sdk/go/resolvers/testdata/wba-join-vectors.json is what ends that. It is emitted
 // by RUNNING the Go joinDirectoryHost oracle, and this suite replays it. Each
-// vector is {label, domain, port, expected_host, dialable}.
+// vector is {label, domain, port, expected_host, outcome}.
 //
 // Asserted through createWBAOfferDirectoryFetch with an injected FetchLike that
 // records the URL it is handed, never through the join helper itself, which stays
@@ -18,21 +18,15 @@
 // builds its URL from the shared wbaDirectoryURL builder rather than from a string
 // of its own.
 //
-// A fetch dials the joined host only for a row with no port: the port option is
-// deprecated and accepts nothing but https's default, which no row names, so a row
-// naming a port is refused before anything is dialled and answers undefined, as the
-// Go replay's refusedUndialled asserts.
-//
-// Three of the oracle's answers do not form a URL at all, and for those the
-// contract is that NOTHING is dialled and the failure is contained as undefined.
-// Two things make that assertable here. The injected fetch parses the URL with
-// `new URL()` and throws a TypeError before recording, which is what globalThis
-// fetch does with an unformable URL — a recorder that only appended the string
-// could never reach the refusal it is supposed to prove. And which vectors those
-// are comes from the corpus's `dialable` field rather than from a check written in
-// this file, so all three replays branch on one value. Before that, this suite
-// asserted the malformed string IS dialled while the Python suite asserted it is
-// not, and the corpus written to end a three-way split held two answers.
+// Which rows the fetch dials comes from the corpus's `outcome` column, which the Go
+// emitter decides the way its fetcher does, so the replays restate no rule of their
+// own. A row naming a port other than https's default is refused:port_refused, and one
+// whose joined authority does not form a URL is refused:malformed_url; for both
+// NOTHING is dialled and the failure is contained as undefined. The fetch answers
+// undefined for every failure, so the refusal token is not visible here. The injected
+// fetch parses the URL with `new URL()` and throws a TypeError before recording,
+// which is what globalThis fetch does with an unformable URL; a recorder that only
+// appended the string could never reach the refusal it is supposed to prove.
 import { describe, expect, it } from "vitest";
 
 import corpus from "../../go/resolvers/testdata/wba-join-vectors.json";
@@ -43,7 +37,7 @@ interface WbaJoinVector {
 	domain: string;
 	port: string;
 	expected_host: string;
-	dialable: boolean;
+	outcome: string;
 }
 interface WbaJoinCorpus {
 	note: string;
@@ -55,6 +49,8 @@ const c = corpus as WbaJoinCorpus;
 // The corpus MUST cover exactly these behaviors (stated here as the contract so a
 // thinner corpus fails this suite, not just the corpus-contract gate):
 //   - empty-port           : the domain passes through so the scheme default applies
+//   - default-port         : "443", https's default, is not joined either
+//   - domain-with-port-default-port : so a domain carrying its own port keeps it
 //   - plain-domain         : an ordinary domain gains :port
 //   - bare-ipv6            : an unbracketed IPv6 literal gains brackets before the port
 //   - bracketed-ipv6       : an already-bracketed literal is bracketed AGAIN, as
@@ -62,11 +58,12 @@ const c = corpus as WbaJoinCorpus;
 //   - domain-with-port     : a domain already carrying a port is treated as a
 //                            colon-bearing host and bracketed
 //   - empty-port-bare-ipv6 : an empty port wins over the colon rule
-// Each vector also carries `dialable`: whether that joined authority forms a URL a
-// transport accepts. Three of the six do not, and the contract for those is that the
-// fetch dials nothing and returns undefined.
+// Each vector also carries `outcome`: the fetcher's decision. An accepted row dials
+// https://expected_host; a refused one dials nothing and answers undefined.
 const REQUIRED_LABELS = [
 	"empty-port",
+	"default-port",
+	"domain-with-port-default-port",
 	"plain-domain",
 	"bare-ipv6",
 	"bracketed-ipv6",
@@ -107,11 +104,11 @@ describe("WBA fetcher host+port join parity with the Go oracle", () => {
 			});
 			const result = await fetch(vec.domain);
 
-			if (vec.port !== "" || !vec.dialable) {
+			if (vec.outcome !== "accepted") {
 				expect(
 					dialled,
 					`${vec.label}: domain=${vec.domain} port=${vec.port} (joined ${vec.expected_host}) ` +
-						"names a port or no valid authority — the fetch must dial nothing",
+						`is ${vec.outcome} — the fetch must dial nothing`,
 				).toEqual([]);
 				expect(result, `${vec.label}: a refused fetch must be contained as undefined`).toBeUndefined();
 				return;

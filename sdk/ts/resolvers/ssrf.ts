@@ -76,6 +76,13 @@ export function refuseSchemeOption(
 	throw new refusal(`${op}: ${cause.message}`, { cause });
 }
 
+/** Report whether the offer-directory fetch's deprecated `port` option names https's
+ * default: unset, empty or "443". It is the only port the fetch accepts, and the one
+ * it does not join onto the domain. */
+export function isDefaultPort(port: string | undefined): boolean {
+	return port === undefined || port === "" || port === "443";
+}
+
 /** Refuse the offer-directory fetch's deprecated `scheme` and `port` options: a scheme
  * that is not https, or a port that is not https's default. The domain an offer names
  * carries its own port when it needs one. The fetch answers undefined for either, so no
@@ -83,7 +90,7 @@ export function refuseSchemeOption(
 export function refuseDirectoryOptions(scheme: string | undefined, port: string | undefined): void {
 	const op = "WBA directory";
 	refuseSchemeOption(scheme, op);
-	if (port === undefined || port === "" || port === "443") return;
+	if (isDefaultPort(port)) return;
 	throw new DirectoryUnavailable(`${op}: refusing the port option ${port}; the domain carries its own port`);
 }
 

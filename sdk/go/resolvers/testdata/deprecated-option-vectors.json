@@ -348,7 +348,7 @@
       "value": "443",
       "target": "exchange.example",
       "allow": "",
-      "dials": "https://exchange.example:443/.well-known/http-message-signatures-directory",
+      "dials": "https://exchange.example/.well-known/http-message-signatures-directory",
       "call_kind": "",
       "outcome": "accepted"
     },

@@ -75,4 +75,5 @@ API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rul
 - The `scheme` and `port` options of `createWBAOfferDirectoryFetch`: omit them. Only
   `"https"` and port `"443"` are accepted, and any other value makes every fetch answer
   `undefined` before anything is dialled. The domain an offer names carries its own port
-  when it needs one, so a port has nothing left to add.
+  when it needs one, so a port has nothing left to add. An accepted
+  `"443"` is not joined onto the domain, so a domain that names its own port keeps it.

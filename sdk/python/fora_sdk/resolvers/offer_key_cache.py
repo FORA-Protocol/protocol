@@ -153,6 +153,12 @@ class CachedOfferKeyResolver:
         return out
 
 
+_DEFAULT_PORTS = ("", "443")
+"""The values of the deprecated ``port`` argument that name https's default: the only
+ones :func:`create_wba_offer_directory_fetch` accepts, and the ones
+:func:`_join_host_port` does not join onto the domain."""
+
+
 def _join_host_port(host: str, port: str) -> str:
     """Join ``host`` and ``port`` into the authority the directory URL is built on.
 
@@ -161,25 +167,17 @@ def _join_host_port(host: str, port: str) -> str:
     tri-language ``wba-join-vectors.json`` corpus that
     ``tests/test_resolvers_wba_join_parity.py`` replays.
 
-    An empty port leaves the host alone so the scheme default applies. Otherwise the
-    rule is ``net.JoinHostPort``'s: a host containing a colon is wrapped in brackets,
-    with no check for what the host already carries. That covers two shapes. A host
-    already carrying brackets becomes ``[[::1]]:8443``, and a host already carrying a
-    port becomes ``[exchange.example:8443]:9000``.
-
-    The first cannot arrive through a validated offer: ``Offer.exchange`` is
-    constrained to a bare domain with an OPTIONAL NUMERIC PORT, so no bracket and no
-    bare IPv6 literal passes. The second is reachable in production, because that
-    optional port is exactly what admits ``exchange.example:8443`` — the spelling the
-    field's own doc comment uses as its example. An Exchange whose offers name a
-    port, read by a fetch configured with a port of its own, joins to an authority
-    httpx refuses. The directory is then never fetched and every offer from that
-    Exchange fails to verify, silently, down the fail-closed path.
-
-    The corpus pins all of it, dialability included, so the three SDKs cannot answer
-    different URLs for the same exchange.
+    An empty port and ``"443"``, https's default, leave the host alone: the domain an
+    offer names carries its own port when it needs one, so joining the default onto
+    ``exchange.example:8443`` would build an authority httpx refuses. Any other port
+    is joined by ``net.JoinHostPort``'s rule: a host containing a colon is wrapped in
+    brackets, with no check for what the host already carries, giving
+    ``[[::1]]:8443`` for a bracketed literal and ``[exchange.example:8443]:9000`` for
+    a domain with a port. :func:`create_wba_offer_directory_fetch` refuses those
+    ports before it joins, because its port argument is deprecated and accepts only
+    the default, so the joined form is recorded in the corpus but never dialled.
     """
-    if port == "":
+    if port in _DEFAULT_PORTS:
         return host
     if ":" in host:
         return f"[{host}]:{port}"
@@ -242,7 +240,7 @@ def create_wba_offer_directory_fetch(
     """
     client = http if http is not None else guarded_client(verify=verify)
 
-    refused = port not in ("", "443")
+    refused = port not in _DEFAULT_PORTS
     try:
         refuse_scheme_option(scheme)
     except DirectoryUnavailableError:

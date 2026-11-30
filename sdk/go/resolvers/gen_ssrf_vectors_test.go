@@ -22,11 +22,20 @@ import (
 )
 
 // ssrfAddressVector is one adversarial address-classification case: the input
-// address (as it might arrive resolved) and whether the SSRF guard MUST refuse it.
+// address (as it might arrive resolved) and whether the SSRF guard MUST refuse it,
+// in the one corpus format: "accepted", or "refused:reserved_address".
 type ssrfAddressVector struct {
 	Name    string `json:"name"`
 	Addr    string `json:"addr"`
-	Blocked bool   `json:"blocked"`
+	Outcome string `json:"outcome"`
+}
+
+// ssrfAddressOutcome is the outcome a row records for the guard's verdict on it.
+func ssrfAddressOutcome(blocked bool) string {
+	if blocked {
+		return "refused:reserved_address"
+	}
+	return "accepted"
 }
 
 // buildSSRFAddressVectors is the shared hostile/benign address corpus. Every
@@ -80,7 +89,7 @@ func buildSSRFAddressVectors(t *testing.T) []ssrfAddressVector {
 		if got := ssrfBlocked(a); got != c.blocked {
 			t.Fatalf("ssrf policy drift: %s (%s) ssrfBlocked=%v want %v", c.name, c.addr, got, c.blocked)
 		}
-		out = append(out, ssrfAddressVector{Name: c.name, Addr: c.addr, Blocked: c.blocked})
+		out = append(out, ssrfAddressVector{Name: c.name, Addr: c.addr, Outcome: ssrfAddressOutcome(c.blocked)})
 	}
 	return out
 }

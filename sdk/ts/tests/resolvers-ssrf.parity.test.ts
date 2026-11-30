@@ -2,9 +2,10 @@
 // oracle: sdk/go emits them, every SDK consumes them, and this guard MUST fail
 // if a prefix, an IPv6 zone strip, or a v4-mapped/NAT64 unwrap is missing.
 //
-//   sdk/go/resolvers/testdata/ssrf-address-vectors.json  {vectors:[{name,addr,blocked}]}
-//     hostile/benign resolved addresses and whether blockedAddress MUST refuse
-//     each (zoned IPv6, v4-mapped, NAT64, 6to4, IPv4-compatible, CGNAT, TEST-NETs).
+//   sdk/go/resolvers/testdata/ssrf-address-vectors.json  {vectors:[{name,addr,outcome}]}
+//     hostile/benign resolved addresses (zoned IPv6, v4-mapped, NAT64, 6to4,
+//     IPv4-compatible, CGNAT, TEST-NETs) and whether blockedAddress MUST refuse
+//     each (refused:reserved_address) or pass it (accepted).
 //   sdk/go/resolvers/testdata/ssrf-scheme-vectors.json   {vectors:[{name,scheme,allowed}]}
 //     deny-by-default scheme allowlist — only http/https may be dialed.
 //
@@ -18,7 +19,7 @@ import redirectVectorsFile from "../../go/resolvers/testdata/ssrf-redirect-vecto
 import schemeVectorsFile from "../../go/resolvers/testdata/ssrf-scheme-vectors.json";
 import { allowedScheme, blockedAddress, redirectChainRefused } from "../resolvers/ssrf.ts";
 
-type AddressVector = { name: string; addr: string; blocked: boolean };
+type AddressVector = { name: string; addr: string; outcome: string };
 type AddressVectorsFile = { vectors: AddressVector[] };
 type SchemeVector = { name: string; scheme: string; allowed: boolean };
 type SchemeVectorsFile = { vectors: SchemeVector[] };
@@ -38,8 +39,8 @@ describe("blockedAddress matches the sdk/go ssrf-address-vectors oracle", () => 
 	});
 
 	for (const v of addressVectors) {
-		it(`${v.name} (${v.addr}) blocked === ${v.blocked}`, () => {
-			expect(blockedAddress(v.addr)).toBe(v.blocked);
+		it(`${v.name} (${v.addr}) is ${v.outcome}`, () => {
+			expect(blockedAddress(v.addr)).toBe(v.outcome !== "accepted");
 		});
 	}
 });

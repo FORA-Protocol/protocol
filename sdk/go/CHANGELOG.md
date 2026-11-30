@@ -74,4 +74,5 @@ in its section below.
 - The `scheme` and `port` arguments of `resolvers.NewWBADirectoryFetcher`: pass `""` for
   each. Only `""` or `"https"`, and `""` or `"443"`, are accepted, and anything else fails
   every fetch with `ErrDirectoryUnavailable`. The domain an offer names carries its own
-  port when it needs one, so a port has nothing left to add.
+  port when it needs one, so a port has nothing left to add. An accepted
+  `"443"` is not joined onto the domain, so a domain that names its own port keeps it.

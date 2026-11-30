@@ -622,12 +622,3 @@ Go emits each corpus the registry `sdk/parity/corpora.json` lists; Python and TS
 | `sdk/go/resolvers/testdata/wba-join-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/wba-url-vectors.json` | ✅ | ✅ | ✅ |
 
-### Corpus rows a port meets by another route
-
-The rows a port refuses or accepts as Go does, but for another reason, as `sdk/parity/corpus-row-divergences.json` records them. The replay each entry names asserts the outcome below, and fails when the rows it meets another way differ from the rows listed.
-
-| Row | port | outcome | replay | reason |
-|---|---|---|---|---|
-| `ssrf-address-vectors.json#link_local_v6_zoned` | ts | refused as an unparseable URL | `sdk/ts/tests/resolvers-guard-always-on.test.ts` | The WHATWG URL parser accepts no IPv6 zone, so the guarded fetch refuses a URL that carries one before the address check runs, and never sees the zone. The address predicate replay of the same corpus still checks the zone. |
-| `ssrf-address-vectors.json#ula_imds_zoned` | ts | refused as an unparseable URL | `sdk/ts/tests/resolvers-guard-always-on.test.ts` | The WHATWG URL parser accepts no IPv6 zone, so the guarded fetch refuses a URL that carries one before the address check runs, and never sees the zone. The address predicate replay of the same corpus still checks the zone. |
-

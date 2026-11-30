@@ -30,7 +30,7 @@ import type { OfferKeyResolver } from "../core/verifier.ts";
 import type { Ed25519Verify } from "../src/pop.ts";
 import { fetchWBAFile, type WBAFile, wbaDirectoryURL } from "./documents.ts";
 import type { FetchLike } from "./fetch.ts";
-import { refuseDirectoryOptions } from "./ssrf.ts";
+import { isDefaultPort, refuseDirectoryOptions } from "./ssrf.ts";
 import { activeEd25519KeyWithExpiryScreened } from "./wba.ts";
 
 /** Default per-domain cache TTL (5 min), matching the Go/Python resolver. */
@@ -182,27 +182,18 @@ export function createCachedOfferKeyResolver(opts: CachedOfferKeyResolverOptions
  * (sdk/go/resolvers/cachedofferkeyresolver.go), held to it by the tri-language
  * wba-join-vectors.json corpus that resolvers-wba-join.parity.test.ts replays.
  *
- * An empty port leaves the domain alone so the scheme default applies. Otherwise
- * the rule is Go's `net.JoinHostPort`: a host containing a colon is wrapped in
- * brackets, with no check for what the host already carries. That covers two
- * shapes. A host already carrying brackets becomes `[[::1]]:8443`, and a host
- * already carrying a port becomes `[exchange.example:8443]:9000`.
- *
- * The first cannot arrive through a validated offer: Offer.exchange is constrained
- * to a bare domain with an OPTIONAL NUMERIC PORT, so no bracket and no bare IPv6
- * literal passes. The second is reachable in production, because that optional port
- * is exactly what admits `exchange.example:8443` — the spelling the field's own doc
- * comment uses as its example. An Exchange whose offers name a port, read by a
- * fetch configured with a port of its own, joins to an authority no URL parser
- * accepts. The directory is then never fetched and every offer from that Exchange
- * fails to verify, silently, down the fail-closed path.
- *
- * The corpus pins all of it, dialability included, so the three SDKs cannot answer
- * different URLs for the same exchange. This previously interpolated without
- * bracketing, which disagreed with Go for every IPv6 host.
+ * An empty port and "443", https's default, leave the domain alone: the domain an
+ * offer names carries its own port when it needs one, so joining the default onto
+ * `exchange.example:8443` would build an authority no URL parser accepts. Any other
+ * port is joined by Go's `net.JoinHostPort` rule: a host containing a colon is
+ * wrapped in brackets, with no check for what the host already carries, giving
+ * `[[::1]]:8443` for a bracketed literal and `[exchange.example:8443]:9000` for a
+ * domain with a port. createWBAOfferDirectoryFetch refuses those ports before it
+ * joins, because its port option is deprecated and accepts only the default, so the
+ * joined form is recorded in the corpus but never dialled.
  */
 function joinDirectoryHost(domain: string, port: string): string {
-	if (port === "") return domain;
+	if (isDefaultPort(port)) return domain;
 	if (domain.includes(":")) return `[${domain}]:${port}`;
 	return `${domain}:${port}`;
 }

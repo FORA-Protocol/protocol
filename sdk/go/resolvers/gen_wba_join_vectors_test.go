@@ -12,24 +12,23 @@ package resolvers
 // oracle here as everywhere else, so this corpus is what holds the other two to it.
 //
 // COVERAGE (the seam the three languages must agree on): (a) empty-port — the
-// domain passes through untouched so the scheme default applies; (b) plain-domain —
-// an ordinary domain gains :port; (c) bare-ipv6 — an unbracketed IPv6 literal gains
-// brackets before the port; (d) bracketed-ipv6 — an ALREADY-bracketed literal is
-// bracketed AGAIN, because that is what net.JoinHostPort does; (e) domain-with-port
+// domain passes through untouched so the scheme default applies; (b) default-port —
+// "443", https's default, is not joined either; (c) domain-with-port-default-port —
+// so a domain that carries its own port keeps it; (d) plain-domain — an ordinary
+// domain with another port; (e) bare-ipv6 — an unbracketed IPv6 literal gains
+// brackets before the port; (f) bracketed-ipv6 — an ALREADY-bracketed literal is
+// bracketed AGAIN, because that is what net.JoinHostPort does; (g) domain-with-port
 // — a domain that already carries a port is treated as a colon-bearing host and
-// bracketed; (f) empty-port-bare-ipv6 — an empty port wins over the colon rule, so
+// bracketed; (h) empty-port-bare-ipv6 — an empty port wins over the colon rule, so
 // the literal is left unbracketed.
 //
-// Only (d) is out of reach of a validated offer: Offer.exchange
-// (proto/fora/v1/fora.proto) is constrained to a bare domain with an OPTIONAL
-// NUMERIC PORT, and that optional port is exactly what admits (e)'s
-// "exchange.example:8443" — the field's own doc comment uses that spelling as its
-// example. So (e) is reachable in production: an Exchange whose offers name a port,
-// read by a fetcher configured with a port of its own, joins to
-// "[exchange.example:8443]:9000". No transport accepts that authority, the
-// directory is never fetched, and every offer from that Exchange fails to verify
-// down the fail-closed path. The vectors pin it, and Dialable below is what makes
-// the outcome asserted rather than assumed.
+// Each row records its outcome the way NewWBADirectoryFetcher decides it. The port
+// argument is deprecated and accepts only https's default, so (d) to (g) are
+// refused:port_refused before anything is joined or dialed; their expected_host is
+// the join the oracle would build, kept so the three joins stay one. (h) joins to an
+// authority that does not form a URL, so it is refused:malformed_url. The rest are
+// accepted, and the fetch dials the expected_host. The replays compare this column
+// and restate no rule of their own.
 //
 // DETERMINISM: the inputs are fixed literals, so re-running reproduces
 // byte-identical output. Default `go test` asserts the committed file matches a
@@ -45,19 +44,17 @@ import (
 	"testing"
 )
 
-// wbaJoinVector is one join input pair + the oracle's joined authority.
+// wbaJoinVector is one join input pair, the oracle's joined authority, and the
+// fetcher's outcome for it.
 type wbaJoinVector struct {
 	Label        string `json:"label"`
 	Domain       string `json:"domain"`
 	Port         string `json:"port"`
 	ExpectedHost string `json:"expected_host"` // emitted by the Go joinDirectoryHost
-	// Dialable says whether the joined authority forms a URL a transport will
-	// accept. Three of the vectors join to a string that is not a valid authority,
-	// and the contract there is that the fetcher dials NOTHING and contains the
-	// failure. The oracle emits the answer so all three replays branch on ONE
-	// value; when each suite asked its own URL parser instead, Python asserted the
-	// fetch dials nothing and TypeScript asserted the malformed string is dialled.
-	Dialable bool `json:"dialable"`
+	// Outcome is the fetcher's decision, in the one corpus format: "accepted" (the
+	// fetch dials https://expected_host), or "refused:<token>" with the token from
+	// sdk/parity/reasons.json, and then nothing is dialed.
+	Outcome string `json:"outcome"`
 }
 
 type wbaJoinCorpus struct {
@@ -65,35 +62,43 @@ type wbaJoinCorpus struct {
 	Vectors []wbaJoinVector `json:"vectors"`
 }
 
+// wbaJoinOutcome decides a row the way NewWBADirectoryFetcher does: its deprecated
+// port argument is refused first, then the URL it builds must form a request
+// (http.NewRequestWithContext, which the fetch uses; never sent here).
+func wbaJoinOutcome(port, host string) string {
+	if refuseDirectoryOptions("", port) != nil {
+		return "refused:port_refused"
+	}
+	if _, err := http.NewRequestWithContext(
+		context.Background(), http.MethodGet, WBADirectoryURL("https", host), nil,
+	); err != nil {
+		return "refused:malformed_url"
+	}
+	return "accepted"
+}
+
 func buildWBAJoinCorpus() wbaJoinCorpus {
 	build := func(label, domain, port string) wbaJoinVector {
 		host := joinDirectoryHost(domain, port)
-		// Dialability is decided the way the fetcher decides it: NewWBADirectoryFetcher
-		// hands the built URL to http.NewRequestWithContext, and an authority net/url
-		// refuses never reaches a transport. Parse check only: the request is never
-		// sent.
-		_, err := http.NewRequestWithContext(
-			context.Background(),
-			http.MethodGet,
-			WBADirectoryURL("https", host),
-			nil,
-		)
 		return wbaJoinVector{
 			Label:        label,
 			Domain:       domain,
 			Port:         port,
 			ExpectedHost: host,
-			Dialable:     err == nil,
+			Outcome:      wbaJoinOutcome(port, host),
 		}
 	}
 	return wbaJoinCorpus{
 		Note: "fetcher-level host+port join, produced by the sdk/go joinDirectoryHost oracle " +
-			"(net.JoinHostPort, empty port passes through); go/py/ts all replay it and must match " +
-			"every vector, dialable included. A fetcher dials the joined host only for a row with " +
-			"no port: its port argument is deprecated and accepts nothing but https's default, so " +
-			"a row naming another port is refused before anything is dialled",
+			"(an empty port and 443 pass the domain through, any other port is joined by " +
+			"net.JoinHostPort); go/py/ts all replay it and must match every row. outcome is the " +
+			"fetcher's decision: accepted rows dial https://expected_host; the port argument is " +
+			"deprecated and accepts only https's default, so a row naming another port is " +
+			"refused:port_refused before anything is dialled",
 		Vectors: []wbaJoinVector{
 			build("empty-port", "exchange.example", ""),
+			build("default-port", "exchange.example", "443"),
+			build("domain-with-port-default-port", "exchange.example:8443", "443"),
 			build("plain-domain", "exchange.example", "8443"),
 			build("bare-ipv6", "::1", "8443"),
 			build("bracketed-ipv6", "[::1]", "8443"),

@@ -34,19 +34,21 @@ type wbaJoinReplayVector struct {
 	Domain       string `json:"domain"`
 	Port         string `json:"port"`
 	ExpectedHost string `json:"expected_host"`
-	Dialable     bool   `json:"dialable"`
+	Outcome      string `json:"outcome"`
 }
 
 // requiredJoinLabels is the behavior the corpus MUST cover, stated here as the
 // contract so a thinner corpus fails this suite and not only the drift gate. The
 // Python and TypeScript replays carry the same list.
 var requiredJoinLabels = []string{
-	"empty-port",           // the domain passes through so the scheme default applies
-	"plain-domain",         // an ordinary domain gains :port
-	"bare-ipv6",            // an unbracketed IPv6 literal gains brackets before the port
-	"bracketed-ipv6",       // an already-bracketed literal is bracketed AGAIN
-	"domain-with-port",     // a domain already carrying a port is bracketed as a colon-bearing host
-	"empty-port-bare-ipv6", // an empty port wins over the colon rule
+	"empty-port",                    // the domain passes through so the scheme default applies
+	"plain-domain",                  // an ordinary domain gains :port
+	"default-port",                  // "443", https's default, is not joined either
+	"domain-with-port-default-port", // so a domain carrying its own port keeps it
+	"bare-ipv6",                     // an unbracketed IPv6 literal gains brackets before the port
+	"bracketed-ipv6",                // an already-bracketed literal is bracketed AGAIN
+	"domain-with-port",              // a domain already carrying a port is bracketed as a colon-bearing host
+	"empty-port-bare-ipv6",          // an empty port wins over the colon rule
 }
 
 // recordingTransport captures the URL of every request that reaches a transport and
@@ -65,20 +67,32 @@ func (t *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error
 	}, nil
 }
 
-// refusedUndialled asserts that the fetch for v dialled nothing and failed with
-// ErrDirectoryUnavailable. Two kinds of row end that way. A row naming a port: the
-// port argument is deprecated and accepts only https's default, which no row names.
-// And a row whose joined authority does not form a URL: http.NewRequestWithContext
-// refuses it, so no request reaches the transport, the same outcome the Python and
-// TypeScript replays assert for that vector.
-func refusedUndialled(t *testing.T, v wbaJoinReplayVector, rec *recordingTransport, err error) {
+// assertJoinOutcome holds the fetch for v to the row's outcome. An accepted row
+// dials exactly https://expected_host and decodes the directory. A refused row dials nothing and fails with
+// ErrDirectoryUnavailable. The Go error carries no reason token yet, so the replay
+// tells the refusals apart only through the emitter's drift check.
+func assertJoinOutcome(t *testing.T, v wbaJoinReplayVector, rec *recordingTransport, decoded bool, err error) {
 	t.Helper()
-	if len(rec.urls) != 0 {
-		t.Fatalf("%s: domain=%q port=%q (joined %q) must dial nothing, but it dialled %v",
-			v.Label, v.Domain, v.Port, v.ExpectedHost, rec.urls)
+	if v.Outcome != "accepted" {
+		if len(rec.urls) != 0 {
+			t.Fatalf("%s: the row is %s, so the fetch must dial nothing, but it dialled %v",
+				v.Label, v.Outcome, rec.urls)
+		}
+		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
+			t.Fatalf("%s: the fetch must fail with ErrDirectoryUnavailable, got %v", v.Label, err)
+		}
+		return
 	}
-	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
-		t.Fatalf("%s: the fetch must fail with ErrDirectoryUnavailable, got %v", v.Label, err)
+	if err != nil {
+		t.Fatalf("%s: the row is accepted, but the fetch failed: %v", v.Label, err)
+	}
+	if !decoded {
+		t.Fatalf("%s: fetch returned no directory", v.Label)
+	}
+	wantURL := resolvers.WBADirectoryURL("https", v.ExpectedHost)
+	if len(rec.urls) != 1 || rec.urls[0] != wantURL {
+		t.Fatalf("%s: the fetcher dialled %v for domain=%q port=%q, but the oracle joins that to %q (URL %q)",
+			v.Label, rec.urls, v.Domain, v.Port, v.ExpectedHost, wantURL)
 	}
 }
 
@@ -118,22 +132,7 @@ func TestWBADirectoryFetcherReplaysJoinCorpus(t *testing.T) {
 
 			got, err := fetch(context.Background(), v.Domain)
 
-			if v.Port != "" || !v.Dialable {
-				refusedUndialled(t, v, rec, err)
-				return
-			}
-
-			if err != nil {
-				t.Fatalf("%s: fetch: %v", v.Label, err)
-			}
-			if got == nil {
-				t.Fatalf("%s: fetch returned no directory", v.Label)
-			}
-			wantURL := resolvers.WBADirectoryURL("https", v.ExpectedHost)
-			if len(rec.urls) != 1 || rec.urls[0] != wantURL {
-				t.Fatalf("%s: the fetcher dialled %v for domain=%q port=%q, but the oracle joins that to %q (URL %q)",
-					v.Label, rec.urls, v.Domain, v.Port, v.ExpectedHost, wantURL)
-			}
+			assertJoinOutcome(t, v, rec, got != nil, err)
 		})
 	}
 }

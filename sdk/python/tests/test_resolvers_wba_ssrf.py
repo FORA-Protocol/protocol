@@ -40,10 +40,12 @@ _HOSTSET_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-hostset-vectors.json"
 
 @pytest.mark.parametrize("vec", _ADDRESS_VECTORS, ids=lambda v: v["name"])
 def test_address_corpus_parity(vec: dict[str, Any]) -> None:
-    """blocked_address must agree with the Go oracle on EVERY address vector."""
+    """blocked_address must agree with the Go oracle on EVERY address vector: a row
+    refused:reserved_address is blocked, an accepted one is not."""
     assert _ADDRESS_VECTORS, "address corpus must be non-empty"
-    assert blocked_address(vec["addr"]) is vec["blocked"], (
-        f"{vec['name']} ({vec['addr']}): expected blocked={vec['blocked']}"
+    blocked = vec["outcome"] != "accepted"
+    assert blocked_address(vec["addr"]) is blocked, (
+        f"{vec['name']} ({vec['addr']}): the row is {vec['outcome']}, so blocked={blocked}"
     )
 
 

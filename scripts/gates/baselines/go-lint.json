@@ -5385,36 +5385,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/resolvers/wba_join_corpus_test.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function TestWBADirectoryFetcherReplaysJoinCorpus is N, max is 10",
-      "source": "func TestWBADirectoryFetcherReplaysJoinCorpus(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        14
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/wba_join_corpus_test.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `TestWBADirectoryFetcherReplaysJoinCorpus` is high (> 15)",
-      "source": "func TestWBADirectoryFetcherReplaysJoinCorpus(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        22
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/wba_join_corpus_test.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `TestWBADirectoryFetcherReplaysJoinCorpus` is high (> 10)",
-      "source": "func TestWBADirectoryFetcherReplaysJoinCorpus(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        14
-      ]
-    },
-    {
       "path": "sdk/go/resolvers/wbadirectoryfetcher_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered is N, max is 10",

@@ -9,7 +9,7 @@ exchange domain resolved to different URLs depending on the SDK.
 
 ``sdk/go/resolvers/testdata/wba-join-vectors.json`` is what ends that. It is emitted
 by RUNNING the Go ``joinDirectoryHost`` oracle, and this module replays it. Each
-vector is ``{label, domain, port, expected_host, dialable}``.
+vector is ``{label, domain, port, expected_host, outcome}``.
 
 Asserted through ``create_wba_offer_directory_fetch``, never through the private
 join helper. Two things are proved that way instead of one: the join agrees with Go,
@@ -17,12 +17,12 @@ AND the fetch really builds its URL from the shared ``wba_directory_url`` builde
 rather than from a string of its own. The transport records the URL httpx actually
 constructed, so the assertion is on a dialed request rather than on a return value.
 
-Three of the oracle's answers do not form a URL at all, and which vectors those are
-comes from the corpus's ``dialable`` field rather than from asking httpx here. The
-oracle decides it, so all three replays branch on one value. When each suite asked
-its own URL parser, this one asserted the fetch dials nothing while the TypeScript
-one asserted the malformed string is dialled, and the file meant to end a three-way
-split carried two answers.
+Which rows the fetch dials comes from the corpus's ``outcome`` column, which the Go
+emitter decides the way its fetcher does. A row naming a port other than https's
+default is ``refused:port_refused``, and one whose authority does not form a URL is
+``refused:malformed_url``; for both the fetch dials nothing and returns None. The
+replays restate no rule of their own, so the three cannot drift onto different
+expectations.
 """
 
 from __future__ import annotations
@@ -63,6 +63,8 @@ _CORPUS = load_json(GO_RESOLVERS_TESTDATA / "wba-join-vectors.json")
 # The corpus MUST cover exactly these behaviors (stated here as the contract so a
 # thinner corpus fails this suite, not just the corpus-contract gate):
 #   - empty-port          : the domain passes through so the scheme default applies
+#   - default-port        : "443", https's default, is not joined either
+#   - domain-with-port-default-port : so a domain carrying its own port keeps it
 #   - plain-domain        : an ordinary domain gains :port
 #   - bare-ipv6           : an unbracketed IPv6 literal gains brackets before the port
 #   - bracketed-ipv6      : an already-bracketed literal is bracketed AGAIN, as
@@ -70,12 +72,13 @@ _CORPUS = load_json(GO_RESOLVERS_TESTDATA / "wba-join-vectors.json")
 #   - domain-with-port    : a domain already carrying a port is treated as a
 #                           colon-bearing host and bracketed
 #   - empty-port-bare-ipv6: an empty port wins over the colon rule
-# Each vector also carries ``dialable``: whether that joined authority forms a URL a
-# transport accepts. Three of the six do not, and the contract for those is that the
-# fetch dials nothing and returns None.
+# Each vector also carries ``outcome``: the fetcher's decision. An accepted row dials
+# https://expected_host; a refused one dials nothing and returns None.
 _REQUIRED_LABELS = frozenset(
     {
         "empty-port",
+        "default-port",
+        "domain-with-port-default-port",
         "plain-domain",
         "bare-ipv6",
         "bracketed-ipv6",
@@ -124,25 +127,21 @@ def recorder() -> Iterator[tuple[_Recorder, httpx.Client]]:
 def test_the_fetch_dials_the_host_the_go_oracle_joins(
     vec: dict[str, Any], recorder: tuple[_Recorder, httpx.Client]
 ) -> None:
-    """The URL the fetch dials is the shared builder applied to Go's joined host.
+    """The fetch meets the row's outcome, and dials the shared builder applied to
+    Go's joined host when the row is accepted.
 
-    Three of the oracle's answers do not form a URL at all. ``net.JoinHostPort``
-    brackets any colon-bearing host without checking for brackets it already has, so
-    ``[::1]`` joins to ``[[::1]]:8443``; and an empty port leaves a bare IPv6 literal
-    unbracketed, so ``::1`` stays ``::1``. Neither is a valid authority. The expected
-    behavior there is that the fetch dials NOTHING and contains the failure as None —
-    which is also the only coverage the ``httpx.InvalidURL`` arm of the failure
-    contract has, so it is asserted here rather than assumed.
-
-    Which branch a vector takes comes from the corpus's ``dialable`` field, which the
-    Go oracle emits by handing the built URL to ``http.NewRequest`` — the same check
-    its own fetcher runs. Asking httpx instead would let this suite and the
-    TypeScript one drift onto different expectations, and would let a future httpx
-    that accepts ``https://[[::1]]:8443/`` quietly move the expectation with it.
+    A refused row dials NOTHING and is contained as None. That covers the
+    deprecated port argument (``refused:port_refused``) and the oracle's one answer
+    that does not form a URL (``refused:malformed_url``: an empty port leaves the bare
+    literal ``::1`` unbracketed), which is also the only coverage the
+    ``httpx.InvalidURL`` arm of the failure contract has, so it is asserted here
+    rather than assumed. Which rows those are comes from the corpus, which the Go
+    oracle emits from its own fetcher's decisions; asking httpx here would let this
+    suite and the TypeScript one drift onto different expectations. DirectoryFetch
+    returns None for every failure, so the refusal token is not visible here.
     """
     rec, client = recorder
     expected_url = wba_directory_url("https", vec["expected_host"])
-    dialable: bool = vec["dialable"]
 
     if vec["port"]:
         with pytest.warns(DeprecationWarning, match="deprecated, removed in 2.0"):
@@ -151,17 +150,12 @@ def test_the_fetch_dials_the_host_the_go_oracle_joins(
         fetch = create_wba_offer_directory_fetch(http=client)
     result = _run(fetch, vec["domain"])
 
-    # The port argument is deprecated and accepts only https's default, which no row
-    # names, so a row with a port is refused like an unformable one: nothing dialled.
-    if vec["port"] or not dialable:
+    if vec["outcome"] != "accepted":
         assert rec.urls == [], (
-            f"{vec['label']}: the Go oracle joins domain={vec['domain']!r} "
-            f"port={vec['port']!r} to {vec['expected_host']!r}, which is not a valid "
-            f"authority — the fetch must dial nothing, but it dialled {rec.urls}"
+            f"{vec['label']}: the row is {vec['outcome']} for domain={vec['domain']!r} "
+            f"port={vec['port']!r}, so the fetch must dial nothing, but it dialled {rec.urls}"
         )
-        assert result is None, (
-            f"{vec['label']}: an unformable URL must be contained as None, got {result!r}"
-        )
+        assert result is None, f"{vec['label']}: a refused fetch must be None, got {result!r}"
         return
 
     assert rec.urls == [expected_url], (

@@ -60,4 +60,5 @@ below. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the r
 - The `scheme=` and `port=` arguments of `create_wba_offer_directory_fetch`: omit them.
   Passing either warns `DeprecationWarning` whatever its value, only `"https"` and `"443"`
   are accepted, and anything else makes every fetch return `None`. The domain an offer
-  names carries its own port when it needs one, so a port has nothing left to add.
+  names carries its own port when it needs one, so a port has nothing left to add. An accepted
+  `"443"` is not joined onto the domain, so a domain that names its own port keeps it.

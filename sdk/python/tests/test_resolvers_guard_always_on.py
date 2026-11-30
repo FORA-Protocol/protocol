@@ -31,7 +31,7 @@ RETIRED_SWITCHES = ("SKIP_SSRF", "ALLOW_INSECURE")
 _RESERVED = [
     v["addr"]
     for v in load_json(GO_RESOLVERS_TESTDATA / "ssrf-address-vectors.json")["vectors"]
-    if v["blocked"]
+    if v["outcome"] != "accepted"
 ]
 
 

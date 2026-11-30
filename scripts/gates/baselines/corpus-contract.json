@@ -583,15 +583,6 @@
       ]
     },
     {
-      "path": "sdk/go/resolvers/testdata/ssrf-address-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "ssrf-address: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        26
-      ]
-    },
-    {
       "path": "sdk/go/resolvers/testdata/ssrf-hostset-vectors.json",
       "rule": "corpus-outcome",
       "message": "ssrf-hostset: rows without an outcome, accepted or refused:<token>",
@@ -616,15 +607,6 @@
       "count": 1,
       "sizes": [
         11
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/testdata/wba-join-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "wba-join: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        6
       ]
     },
     {

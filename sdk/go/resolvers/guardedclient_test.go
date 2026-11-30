@@ -48,7 +48,7 @@ func countingListener(t *testing.T) (port string, accepted *atomic.Int64) {
 	return strconv.Itoa(ln.Addr().(*net.TCPAddr).Port), accepted
 }
 
-// reservedAddresses returns every blocked row of the shared address corpus.
+// reservedAddresses returns every refused row of the shared address corpus.
 func reservedAddresses(t *testing.T) []string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("testdata", "ssrf-address-vectors.json"))
@@ -58,7 +58,7 @@ func reservedAddresses(t *testing.T) []string {
 	var doc struct {
 		Vectors []struct {
 			Addr    string `json:"addr"`
-			Blocked bool   `json:"blocked"`
+			Outcome string `json:"outcome"`
 		} `json:"vectors"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
@@ -66,7 +66,7 @@ func reservedAddresses(t *testing.T) []string {
 	}
 	var out []string
 	for _, v := range doc.Vectors {
-		if v.Blocked {
+		if v.Outcome != "accepted" {
 			out = append(out, v.Addr)
 		}
 	}
