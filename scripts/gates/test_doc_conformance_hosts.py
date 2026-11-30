@@ -44,10 +44,10 @@ RETIRED = "max_display" + "_words"
 class ReplacedHostsTest(RepoTestCase):
     def prepare(self) -> None:
         """Copy the script, then the files it reports as required and missing."""
-        self.repo.copy_files(SCRIPT, stage=True)
+        self.repo.copy_paths(SCRIPT, stage=True)
         required = MISSING.findall(self.repo.run_command(["bash", SCRIPT]).stdout)
         self.assertTrue(required, "the script reports no required file")
-        self.repo.copy_files(*required, stage=True)
+        self.repo.copy_paths(*required, stage=True)
 
     def reported(self, header: re.Pattern[str] = REPLACED) -> tuple[int, list[str]]:
         """Run the docs check; return its exit code and each file:line listed under `header`."""

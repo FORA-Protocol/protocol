@@ -28,6 +28,7 @@ from ratchet_harness import (
     NOT_REKEYED,
     F,
     H,
+    RepoTestCase,
     ToolChangeCase,
     entry,
     names_tools,
@@ -178,6 +179,51 @@ class ReaderChangeTest(ToolChangeCase):
         self.edit_formats("import re\n", "import re\nimport string\n")
         self.edit_formats("LINE_FIELDS = 5\n", "LINE_FIELDS = len(string.digits) - 5\n")
         self.assert_passes(self.base("record", self.reworded()))
+
+
+API_FORMATS = "scripts/gates/api_formats.py"
+# One finding of the Python API gate's command, about a file of the tree, and the
+# edits to the griffe reader and to the goapi reader that each change what a
+# finding's message holds.
+GRIFFE_ROW = "pkg/mod.py:3: gone: Public object was removed\n"
+GRIFFE_EDIT = ("f\"{m['object']}: {m['why']}\"", "f\"{m['object']} - {m['why']}\"")
+GOAPI_EDIT = ("f\"{row['path']}: {row['message']}\"", "f\"{row['path']} - {row['message']}\"")
+
+
+class ApiReaderChangeTest(RepoTestCase):
+    """An API gate's reader in api_formats.py is a tool file of the gate, as formats.py's are."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.repo.introduce_gate()
+        self.repo.write("pkg/mod.py", "def kept() -> None: ...\n")
+        self.record("griffe", GRIFFE_ROW)
+        self.repo.branch_off_main("introduce the gate")
+
+    def edit(self, old: str, new: str) -> None:
+        self.repo.replace(API_FORMATS, old, new)
+
+    def record_base(self) -> subprocess.CompletedProcess[str]:
+        argv = ("--base-ref", "main", "--gate", GATE_SCRIPT)
+        return self.repo.run_output("record", "griffe", GRIFFE_ROW, *argv)
+
+    def test_an_edit_to_the_gate_s_api_reader_rekeys_the_baseline(self) -> None:
+        self.edit(*GRIFFE_EDIT)
+        proc = self.record_base()
+        self.assert_passes(proc)
+        self.assertIn(f"({API_FORMATS}#griffe)", proc.stderr)
+        self.assertEqual(self.repo.entries()[0]["message"], "gone - Public object was removed")
+
+    def test_a_format_name_in_two_reader_modules_is_refused(self) -> None:
+        self.edit('"goapi": Format(', '"lines": Format(')
+        proc = self.record_base()
+        self.assert_fails(proc, f"the format lines is read in {FORMATS} and {API_FORMATS}")
+
+    def test_an_edit_to_another_api_reader_rekeys_nothing(self) -> None:
+        self.edit(*GRIFFE_EDIT)
+        self.edit(*GOAPI_EDIT)
+        proc = self.record_base()
+        self.assert_fails(proc, NEW, NOT_REKEYED, f"edits {API_FORMATS} beyond the tool's part")
 
 
 class NewlyNamedToolFileTest(ToolChangeCase):

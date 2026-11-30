@@ -23,7 +23,6 @@ const stage = join(pkgDir, ".stage");
 const dist = join(pkgDir, "dist");
 
 const sdkPkg = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8"));
-const genPkg = JSON.parse(readFileSync(join(repo, "gen/ts/package.json"), "utf8"));
 const rootPkg = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
 
 rmSync(stage, { recursive: true, force: true });
@@ -70,10 +69,19 @@ const compiled = (prefix, target, typesExt) => {
 	const base = `./${prefix}/${target.slice(2, -".ts".length)}`;
 	return { types: `${base}${typesExt}`, default: `${base}.js` };
 };
+// The export maps the published one is composed of, in order, are listed once, in
+// sdk/ts/package.json's config.exportMaps; the TypeScript API gate reads the same list.
+// The sdk/ts types are the emitted declarations, the gen/ts types their source (above).
+/** @type {Record<string, string>} */
+const typesExt = { "sdk/ts": ".d.ts", "gen/ts": ".ts" };
 /** @type {Record<string, { types: string, default: string }>} */
 const exports = {};
-for (const [subpath, target] of Object.entries(sdkPkg.exports)) exports[subpath] = compiled("sdk/ts", target, ".d.ts");
-for (const [subpath, target] of Object.entries(genPkg.exports)) exports[subpath] = compiled("gen/ts", target, ".ts");
+for (const dir of sdkPkg.config.exportMaps) {
+	const ext = typesExt[dir];
+	if (ext === undefined) throw new Error(`config.exportMaps lists ${dir}, whose types this build does not place`);
+	const map = JSON.parse(readFileSync(join(repo, dir, "package.json"), "utf8")).exports;
+	for (const [subpath, target] of Object.entries(map)) exports[subpath] = compiled(dir, target, ext);
+}
 
 // The JSON Schemas are data, shipped as they are generated. The subpath and its target
 // are read from the repo-root manifest, the map a git-dependency consumer resolves

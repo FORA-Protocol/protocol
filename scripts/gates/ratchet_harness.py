@@ -37,7 +37,11 @@ MODULES = (
     "carry.py",
     "exclusions.py",
     "formats.py",
+    "history.py",
     "lockfiles.py",
+    "api_diff.py",
+    "api_formats.py",
+    "api_rules.py",
     "scope.py",
     "toolfiles.py",
     "inline_suppressions.py",
@@ -214,16 +218,26 @@ class GateRepo:
         self.git("add", "-A")
         self.git("commit", "-q", "--allow-empty", "-m", message)
 
+    def head(self) -> str:
+        return self.git("rev-parse", "HEAD").strip()
+
     def branch_off_main(self, message: str) -> None:
         """Commit the tree on main as `message`, then continue on a topic branch."""
         self.commit(message)
         self.git("checkout", "-q", "-b", "topic")
 
+    def replace(self, path: str, old: str, new: str) -> None:
+        """Replace `old` by `new` in `path`, which must hold it once, and drop the gate
+        modules' bytecode, which an edit of the same size within the same second would
+        leave current."""
+        self.write(path, replace_once((self.root / path).read_text(), old, new))
+        shutil.rmtree(self.root / "scripts" / "gates" / "__pycache__", ignore_errors=True)
+
     def copy(self, *names: str) -> None:
         """Copy more of scripts/gates/ (by name) into the repository, keeping their mode."""
-        self.copy_files(*(f"scripts/gates/{name}" for name in names), stage=False)
+        self.copy_paths(*(f"scripts/gates/{name}" for name in names))
 
-    def copy_files(self, *paths: str, stage: bool) -> None:
+    def copy_paths(self, *paths: str, stage: bool = False) -> None:
         """Copy files of the repository under test, by path, to the same paths here.
 
         Each copy keeps its file mode, and is staged when `stage` is True.
@@ -247,10 +261,13 @@ class GateRepo:
             env={**GIT_ENV, **(env or {})},
         )
 
-    def script(self, name: str, *args: str) -> subprocess.CompletedProcess[str]:
-        """Run the copy of the Python script scripts/gates/`name` from the root."""
+    def script(
+        self, name: str, *args: str, env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        """Run the copy of the Python script scripts/gates/`name` from the root, with `env`
+        added."""
         return self.run_command(
-            [sys.executable, str(self.root / "scripts" / "gates" / name), *args]
+            [sys.executable, str(self.root / "scripts" / "gates" / name), *args], env
         )
 
 
@@ -261,10 +278,12 @@ class RatchetRepo(GateRepo):
         super().__init__(root)
         self.baseline = root / BASELINE
 
-    def plant(self) -> None:
-        """Copy in the planted sources the recorded tool samples point at."""
-        for source in PLANTED.rglob("*.txt"):
-            target = self.root / source.relative_to(PLANTED).with_suffix("")
+    def plant(self, root: Path = PLANTED, pattern: str = "**/*.txt") -> None:
+        """Copy in the planted sources under `root` that match `pattern`, each at its path
+        under `root` without the .txt: by default, those the recorded tool samples
+        point at."""
+        for source in root.glob(pattern):
+            target = self.root / source.relative_to(root).with_suffix("")
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(source, target)
 
@@ -309,18 +328,21 @@ class RatchetRepo(GateRepo):
             f"import sys; sys.stdout.write({out!r}); sys.stderr.write({err!r}); "
             f"sys.exit({tool_exit})"
         )
+        return self.ratchet(command, fmt, *extra, tool=[sys.executable, "-c", code])
+
+    def ratchet(
+        self,
+        command: str,
+        fmt: str,
+        *extra: str,
+        tool: list[str],
+        env: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        """Run ratchet `command` with format `fmt`, the baseline, the arguments `extra`
+        and the tool command `tool`. An empty `command` leaves it out."""
+        options = ["--format", fmt, "--baseline", str(self.baseline), *extra]
         return self.script(
-            "ratchet.py",
-            *([command] if command else []),
-            "--format",
-            fmt,
-            "--baseline",
-            str(self.baseline),
-            *extra,
-            "--",
-            sys.executable,
-            "-c",
-            code,
+            "ratchet.py", *([command] if command else []), *options, "--", *tool, env=env
         )
 
     def gate(self, name: str, *args: str) -> subprocess.CompletedProcess[str]:
@@ -479,4 +501,4 @@ class ToolChangeCase(RepoTestCase):
 
     def edit_formats(self, old: str, new: str) -> None:
         """Replace `old` by `new` in the copy of formats.py, which must hold it once."""
-        self.repo.write(FORMATS, replace_once((self.repo.root / FORMATS).read_text(), old, new))
+        self.repo.replace(FORMATS, old, new)

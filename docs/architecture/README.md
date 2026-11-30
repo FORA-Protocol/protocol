@@ -9,6 +9,7 @@ itself are in [`../design-history.md`](../design-history.md).
 | [ADR-001](adr-001-agent-instructions-and-quality-gates.md) | Written instructions for contributors and agents, and shrink-only quality gates |
 | [ADR-002](adr-002-conformance-corpora.md) | The conformance-corpus contract |
 | [ADR-003](adr-003-sdk-test-suites.md) | How the SDK test suites are written |
+| [ADR-004](adr-004-sdk-api-gates.md) | The SDKs' public API is gated against breaking changes |
 
 ## Decisions of the reference implementation
 
@@ -17,7 +18,7 @@ The SDKs and the documentation cite some decisions of the reference implementati
 as "reference-implementation ADR-NNN". Each links that repository's file, and all of
 them name one release: the release this repository cites, which the private-reference
 gate reads from these links.
-Its numbering is its own: its ADR-001 to ADR-003 are not the files above.
+Its numbering is its own: its ADR-001 to ADR-004 are not the files above.
 
 | Decision | Subject |
 |---|---|
