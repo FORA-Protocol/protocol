@@ -17,6 +17,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { type Content, type ContentFetchOptions, createContentFetch } from "../client/content.ts";
 import type { TrustOptions } from "../resolvers/index.ts";
+import { acceptedConnections } from "./loopback-harness.ts";
 import { guardedPeerAddress, leafName, tlsMaterial } from "./peer-material.ts";
 import { causedBy, manifestJson } from "./resolvers-harness.ts";
 
@@ -64,14 +65,11 @@ export async function servePeer(listener: RequestListener): Promise<Peer> {
 	const name = leafName(tls.cert);
 	const address = await guardedPeerAddress(name);
 	const paths: string[] = [];
-	let connections = 0;
 	const server = createServer({ cert: tls.cert, key: tls.key }, (req, res) => {
 		paths.push((req.url ?? "").split("?")[0] ?? "");
 		listener(req, res);
 	});
-	server.on("connection", () => {
-		connections += 1;
-	});
+	const accepted = acceptedConnections(server);
 	await new Promise<void>((resolve) => server.listen(0, address, resolve));
 	onTestFinished(
 		() =>
@@ -87,7 +85,7 @@ export async function servePeer(listener: RequestListener): Promise<Peer> {
 		host,
 		ca: tls.ca,
 		paths: () => paths,
-		connections: () => connections,
+		connections: () => accepted.length,
 	};
 }
 

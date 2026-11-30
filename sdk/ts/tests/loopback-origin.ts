@@ -4,7 +4,7 @@
 // building the documents and serving them are separate jobs, so they are separate modules.
 
 import { createServer, type Server } from "node:http";
-import { closeLoopback, listenLoopback } from "./loopback-harness.ts";
+import { acceptedConnections, closeLoopback, listenLoopback } from "./loopback-harness.ts";
 import {
 	JWKS_PATH,
 	MANIFEST_PATH,
@@ -108,10 +108,7 @@ export async function startOrigin(): Promise<Origin> {
 			res.end(hit.body);
 		});
 	});
-	let connections = 0;
-	server.on("connection", () => {
-		connections += 1;
-	});
+	const accepted = acceptedConnections(server);
 	const port = await listenLoopback(server);
 	const host = `127.0.0.1:${port}`;
 	const url = `http://${host}`;
@@ -144,7 +141,7 @@ export async function startOrigin(): Promise<Origin> {
 			state.manifestStatus = c;
 		},
 		manifestHits: () => state.manifestHits,
-		connections: () => connections,
+		connections: () => accepted.length,
 		revocationURL: () => url + REVOCATION_PATH,
 		close: () => closeLoopback(server),
 	};

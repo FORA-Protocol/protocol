@@ -10,7 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 )
 
 // proxy counts the connections made to the address the proxy variables name. No leg
@@ -19,7 +20,7 @@ type proxy struct {
 	addr string
 	// variables names the proxy variables scripts/peer-suites.sh sets to addr.
 	variables []string
-	count     atomic.Int64
+	origin    *recorder.Origin
 }
 
 // proxyContract is /peer-tls/proxy.json, which scripts/peer-suites.sh writes: the
@@ -46,8 +47,8 @@ func watchProxy() (*proxy, error) {
 	return theProxy, errProxy
 }
 
-// listenProxy listens on the address proxyAddress returns and counts, then closes,
-// every connection it accepts.
+// listenProxy listens on the address proxyAddress returns and counts every connection
+// it accepts, with the harness's counting origin. It lives as long as the process.
 func listenProxy() (*proxy, error) {
 	addr, variables, err := proxyAddress()
 	if err != nil {
@@ -58,18 +59,7 @@ func listenProxy() (*proxy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listen on the proxy address %s: %w", addr, err)
 	}
-	p := &proxy{addr: addr, variables: variables}
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			p.count.Add(1)
-			_ = conn.Close()
-		}
-	}()
-	return p, nil
+	return &proxy{addr: addr, variables: variables, origin: recorder.Serve(ln)}, nil
 }
 
 // proxyAddress returns the address the proxy variables name, the peer's own address at
@@ -98,9 +88,9 @@ func proxyAddress() (string, []string, error) {
 // meanwhile; otherwise it returns call's error.
 func (p *proxy) unused(t TB, call func() error) error {
 	t.Helper()
-	before := p.count.Load()
+	before := p.origin.Accepted()
 	err := call()
-	if n := p.count.Load() - before; n != 0 {
+	if n := p.origin.Accepted() - before; n != 0 {
 		t.Fatalf("peernet: the leg made %d connections to the proxy at %s, which %s name; "+
 			"want none (the leg returned %v)", n, p.addr, strings.Join(p.variables, ", "), err)
 	}

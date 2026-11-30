@@ -5,14 +5,17 @@
 // of every request it sees. Func turns a function into a transport, and Reply is the
 // Func that gives one fixed answer. Origin is a plaintext loopback server that counts
 // the connections it accepts, the observable that tells a refusal before the dial from
-// a dial that reached the server and failed later.
+// a dial that reached the server and failed later. Serve starts one on a listener the
+// caller already holds, as the peer harness's proxy listener does.
 //
-// It is test support, imported only by _test.go files. Like vectorio and peernet it
-// does not import testing: StartOrigin takes the one method of testing.TB it uses.
+// It is test support, imported only by _test.go files and the peer harness. Like
+// vectorio and peernet it does not import testing: StartOrigin takes the few methods of
+// testing.TB it uses.
 package recorder
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -21,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // Func is a function used as an http.RoundTripper.
@@ -130,36 +134,55 @@ func (t *Transport) URLs() []string {
 	return urls
 }
 
-// Cleaner is the part of testing.TB that StartOrigin uses.
-type Cleaner interface {
+// TB is the part of testing.TB that StartOrigin uses.
+type TB interface {
+	Helper()
+	Fatalf(format string, args ...any)
 	Cleanup(f func())
 }
 
-// Origin is a plaintext server on 127.0.0.1 that answers 404 and counts the
-// connections it accepts, TLS or not: a client that tries a TLS handshake on it is
-// counted, then fails.
+// Origin is a plaintext server that answers 404 and counts the connections it accepts,
+// TLS or not: a client that tries a TLS handshake on it is counted, then fails.
 type Origin struct {
-	// URL is the origin's base URL, http://127.0.0.1:port.
+	// URL is the origin's base URL, http://host:port.
 	URL string
 
 	srv      *httptest.Server
 	accepted atomic.Int64
 }
 
-// StartOrigin starts an Origin and closes it when the test ends.
-func StartOrigin(t Cleaner) *Origin {
+// Serve starts an Origin on ln. The caller closes it.
+func Serve(ln net.Listener) *Origin {
 	o := &Origin{}
-	o.srv = httptest.NewUnstartedServer(http.NotFoundHandler())
-	o.srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
-		if s == http.StateNew {
-			o.accepted.Add(1)
-		}
-	}
+	o.srv = &httptest.Server{Listener: ln, Config: &http.Server{
+		Handler:           http.NotFoundHandler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ConnState: func(_ net.Conn, s http.ConnState) {
+			if s == http.StateNew {
+				o.accepted.Add(1)
+			}
+		},
+	}}
 	o.srv.Start()
 	o.URL = o.srv.URL
-	t.Cleanup(o.srv.Close)
 	return o
 }
+
+// StartOrigin starts an Origin on 127.0.0.1 and a free port, and closes it when the
+// test ends.
+func StartOrigin(t TB) *Origin {
+	t.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("recorder: listen on 127.0.0.1: %v", err)
+	}
+	o := Serve(ln)
+	t.Cleanup(o.Close)
+	return o
+}
+
+// Close stops the origin.
+func (o *Origin) Close() { o.srv.Close() }
 
 // Port returns the origin's port.
 func (o *Origin) Port() string {

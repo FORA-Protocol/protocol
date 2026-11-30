@@ -14,7 +14,7 @@
 // proxy as the reason.
 
 import { createServer, type Socket } from "node:net";
-
+import { acceptedConnections, closeLoopback } from "./loopback-harness.ts";
 import { guardedPeerAddress, leafName, proxyContract, tlsMaterial } from "./peer-material.ts";
 
 /** Listens on the proxy address for the whole run; the returned teardown fails when any
@@ -22,17 +22,15 @@ import { guardedPeerAddress, leafName, proxyContract, tlsMaterial } from "./peer
 export default async function setup(): Promise<() => Promise<void>> {
 	const { port, variables } = proxyContract();
 	const host = await guardedPeerAddress(leafName(tlsMaterial().cert));
-	const accepted: string[] = [];
-	const server = createServer((socket: Socket) => {
-		accepted.push(`${socket.remoteAddress ?? "?"}:${socket.remotePort ?? "?"}`);
-		socket.destroy();
-	});
+	const server = createServer();
+	const accepted = acceptedConnections(server);
+	server.on("connection", (socket: Socket) => socket.destroy());
 	await new Promise<void>((resolve, reject) => {
 		server.once("error", reject);
 		server.listen(port, host, resolve);
 	});
 	return async () => {
-		await new Promise<void>((resolve) => server.close(() => resolve()));
+		await closeLoopback(server);
 		if (accepted.length > 0) {
 			throw new Error(
 				`${accepted.length} connections reached the proxy at ${host}:${port}, which ${variables.join(", ")} name ` +

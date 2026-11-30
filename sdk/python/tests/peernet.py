@@ -228,33 +228,20 @@ def serve(
 
 
 class _Proxy:
-    """A listener on the address the proxy variables name, which counts and closes every
-    connection it accepts. No leg the SDK builds takes a proxy from the environment, so it
-    must stay at zero."""
+    """A listener on the address the proxy variables name, the harness's counting server,
+    which counts every connection it accepts. No leg the SDK builds takes a proxy from the
+    environment, so it must stay at zero. It lives as long as the process."""
 
     def __init__(self, address: tuple[str, int], variables: list[str]) -> None:
-        self._socket = socket.create_server(address)
-        self._lock = threading.Lock()
-        self._count = 0
+        self._server = start(CountingServer(address, BaseHTTPRequestHandler))
         self.address = f"{address[0]}:{address[1]}"
         #: The proxy variables ``scripts/peer-suites.sh`` sets to ``address``.
         self.variables = variables
-        threading.Thread(target=self._accept, daemon=True).start()
-
-    def _accept(self) -> None:
-        while True:
-            try:
-                conn, _ = self._socket.accept()
-            except OSError:
-                return
-            with self._lock:
-                self._count += 1
-            conn.close()
 
     def connections(self) -> int:
         """How many connections the listener accepted."""
-        with self._lock:
-            return self._count
+        with self._server.lock:
+            return self._server.connections
 
 
 @functools.cache

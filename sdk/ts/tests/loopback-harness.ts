@@ -11,7 +11,7 @@
 // A leg that takes no transport in place of the guard, the client's delivery fetch and
 // createGuardedFetch() itself, is reached only from a peer test (tests/peernet.ts).
 
-import type { Server } from "node:net";
+import type { Server, Socket } from "node:net";
 
 const HTTPS_LOOPBACK = /^https:\/\/127\.0\.0\.1:/;
 
@@ -26,6 +26,17 @@ export async function listenLoopback(server: Server): Promise<number> {
 	const address = server.address();
 	if (address === null || typeof address === "string") throw new Error("no port");
 	return address.port;
+}
+
+/** Record each connection `server` accepts, as the remote `address:port`, whether or not
+ * a request or a TLS handshake follows: the observable that tells a refusal before the
+ * dial from a dial that reached the server. Call it before the server listens. */
+export function acceptedConnections(server: Server): string[] {
+	const accepted: string[] = [];
+	server.on("connection", (socket: Socket) => {
+		accepted.push(`${socket.remoteAddress ?? "?"}:${socket.remotePort ?? "?"}`);
+	});
+	return accepted;
 }
 
 /** Close `server`, and resolve once it has stopped listening. */
