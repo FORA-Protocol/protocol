@@ -1523,10 +1523,10 @@
     {
       "name": "docs_enterprise_agent",
       "note": "authentication page, Enterprise Agent example: an IAM root token bound to the legal research agent's key",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6ImZvcmEtZGVsZWdhdGlvbitqd3QifQ.eyJhdWQiOlsiZXhjaGFuZ2UuZXhhbXBsZSJdLCJjbmYiOnsiamt0IjoiRmVmSksyT0taSmJCUlljemdMOHlZazRrUzVUSF9UUmoxd3I3R1JyaTMyNCJ9LCJleHAiOjE3ODAzMTg4MDAsImlzcyI6ImlhbS5raXJrbGFuZC5jb20iLCJqdGkiOiJpYW0tN2MxZSIsInNjb3BlIjoibGVnYWw6Y2FzZS1sYXcgbGVnYWw6c3RhdHV0ZXMgY3JlZGl0OnJlYWQiLCJzdWIiOiJ1c2VyQGtpcmtsYW5kLmNvbSJ9.r6naxJkO-OaCSG3lCgasFEuEP9-lx7PSCUMrtmikP9a-knEgu9rGQpbOdU7OmiisbdoTXOX7HHxvll7ZstTMCQ",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6ImZvcmEtZGVsZWdhdGlvbitqd3QifQ.eyJhdWQiOlsiZXhjaGFuZ2UuZXhhbXBsZSJdLCJjbmYiOnsiamt0IjoiRmVmSksyT0taSmJCUlljemdMOHlZazRrUzVUSF9UUmoxd3I3R1JyaTMyNCJ9LCJleHAiOjE3ODAzMTg4MDAsImlzcyI6ImlhbS5jYWxkZXJ2b3NzLmV4YW1wbGUiLCJqdGkiOiJpYW0tN2MxZSIsInNjb3BlIjoibGVnYWw6Y2FzZS1sYXcgbGVnYWw6c3RhdHV0ZXMgY3JlZGl0OnJlYWQiLCJzdWIiOiJ1c2VyQGNhbGRlcnZvc3MuZXhhbXBsZSJ9.N08JsicwXUT0-y1Chdv3C9u8tydHtODcBwqZmETyt8F56XYqb_4Bp28E0lCOlAPW2EEobDRsrI0MtkS8tmpdAQ",
       "trusted": [
         {
-          "identity": "iam.kirkland.com",
+          "identity": "iam.caldervoss.example",
           "key_x": "f9aRjdu6IDj0_FWvwovQxY99vRgm_2PyKfwWCN2Mt5c"
         }
       ],
@@ -1535,7 +1535,7 @@
       "now": "2026-06-01T12:00:00Z",
       "expect": {
         "valid": true,
-        "root_issuer": "iam.kirkland.com",
+        "root_issuer": "iam.caldervoss.example",
         "holder": "FefJK2OKZJbBRYczgL8yYk4kS5TH_TRj1wr7GRri324",
         "scopes": [
           "credit:read",
@@ -1549,10 +1549,10 @@
     {
       "name": "docs_delegated_sub_agent",
       "note": "authentication page, Delegated Sub-Agent example: the legal agent narrows the IAM grant to credit:read for a sub-agent, one hour shorter",
-      "token": "eyJhbGciOiJFZDI1NTE5IiwiandrIjp7ImNydiI6IkVkMjU1MTkiLCJrdHkiOiJPS1AiLCJ4IjoiZGtVeVJWNmttN1pDVkpZWWZsUTMwMXFZcmJ6NDJvZGhyYlVSWHFkbVRzOCJ9LCJ0eXAiOiJmb3JhLWRlbGVnYXRpb24rand0In0.eyJhdWQiOlsiZXhjaGFuZ2UuZXhhbXBsZSJdLCJjbmYiOnsiamt0IjoiVmliRjMyQkM1T2VyRHYtSjNtcDFYQ3V3bzk3WFJDSi1FdVNKbGxKS0JxVSJ9LCJleHAiOjE3ODAzMTcwMDAsImZvcmFfcGFyZW50IjoiZXlKaGJHY2lPaUpGWkVSVFFTSXNJblI1Y0NJNkltWnZjbUV0WkdWc1pXZGhkR2x2Yml0cWQzUWlmUS5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXVaWGhoYlhCc1pTSmRMQ0pqYm1ZaU9uc2lhbXQwSWpvaVJtVm1Ta3N5VDB0YVNtSkNVbGxqZW1kTU9IbFphelJyVXpWVVNGOVVVbW94ZDNJM1IxSnlhVE15TkNKOUxDSmxlSEFpT2pFM09EQXpNVGc0TURBc0ltbHpjeUk2SW1saGJTNXJhWEpyYkdGdVpDNWpiMjBpTENKcWRHa2lPaUpwWVcwdE4yTXhaU0lzSW5OamIzQmxJam9pYkdWbllXdzZZMkZ6WlMxc1lYY2diR1ZuWVd3NmMzUmhkSFYwWlhNZ1kzSmxaR2wwT25KbFlXUWlMQ0p6ZFdJaU9pSjFjMlZ5UUd0cGNtdHNZVzVrTG1OdmJTSjkucjZuYXhKa08tT2FDU0czbENnYXNGRXVFUDktbHg3UFNDVU1ydG1pa1A5YS1rbkVndTlyR1FwYk9kVTdPbWlpc2Jkb1RYT1g3SEh4dmxsN1pzdFRNQ1EiLCJpc3MiOiJGZWZKSzJPS1pKYkJSWWN6Z0w4eVlrNGtTNVRIX1RSajF3cjdHUnJpMzI0IiwianRpIjoibGVnYWwtc3ViLTAwMDciLCJzY29wZSI6ImNyZWRpdDpyZWFkIn0.cbAX6Z6n-7iUG4AaA49kSQW4xn-LigUQcwGtQiTEOeCB0aFUlPvNvihP6XNppUZ898n1sN2hICofcsm2BwtXBQ",
+      "token": "eyJhbGciOiJFZDI1NTE5IiwiandrIjp7ImNydiI6IkVkMjU1MTkiLCJrdHkiOiJPS1AiLCJ4IjoiZGtVeVJWNmttN1pDVkpZWWZsUTMwMXFZcmJ6NDJvZGhyYlVSWHFkbVRzOCJ9LCJ0eXAiOiJmb3JhLWRlbGVnYXRpb24rand0In0.eyJhdWQiOlsiZXhjaGFuZ2UuZXhhbXBsZSJdLCJjbmYiOnsiamt0IjoiVmliRjMyQkM1T2VyRHYtSjNtcDFYQ3V3bzk3WFJDSi1FdVNKbGxKS0JxVSJ9LCJleHAiOjE3ODAzMTcwMDAsImZvcmFfcGFyZW50IjoiZXlKaGJHY2lPaUpGWkVSVFFTSXNJblI1Y0NJNkltWnZjbUV0WkdWc1pXZGhkR2x2Yml0cWQzUWlmUS5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXVaWGhoYlhCc1pTSmRMQ0pqYm1ZaU9uc2lhbXQwSWpvaVJtVm1Ta3N5VDB0YVNtSkNVbGxqZW1kTU9IbFphelJyVXpWVVNGOVVVbW94ZDNJM1IxSnlhVE15TkNKOUxDSmxlSEFpT2pFM09EQXpNVGc0TURBc0ltbHpjeUk2SW1saGJTNWpZV3hrWlhKMmIzTnpMbVY0WVcxd2JHVWlMQ0pxZEdraU9pSnBZVzB0TjJNeFpTSXNJbk5qYjNCbElqb2liR1ZuWVd3NlkyRnpaUzFzWVhjZ2JHVm5ZV3c2YzNSaGRIVjBaWE1nWTNKbFpHbDBPbkpsWVdRaUxDSnpkV0lpT2lKMWMyVnlRR05oYkdSbGNuWnZjM011WlhoaGJYQnNaU0o5Lk4wOEpzaWN3WFVUMC15MUNoZHYzQzl1OHR5ZEh0T0RjQndxWm1FVHl0OEY1NlhZcWJfNEJwMjhFMGxDT2xBUFcyRUVvYkRSc3JJME10a1M4dG1wZEFRIiwiaXNzIjoiRmVmSksyT0taSmJCUlljemdMOHlZazRrUzVUSF9UUmoxd3I3R1JyaTMyNCIsImp0aSI6ImxlZ2FsLXN1Yi0wMDA3Iiwic2NvcGUiOiJjcmVkaXQ6cmVhZCJ9.pRh4p-xr7EGfRC7xUT-B1qXCAI9jy8qR0ETqxA91hg4n28nUDHETLpRJpT_WgPrv_qMSkF527ejGB3p_gU5jAw",
       "trusted": [
         {
-          "identity": "iam.kirkland.com",
+          "identity": "iam.caldervoss.example",
           "key_x": "f9aRjdu6IDj0_FWvwovQxY99vRgm_2PyKfwWCN2Mt5c"
         }
       ],
@@ -1561,7 +1561,7 @@
       "now": "2026-06-01T12:00:00Z",
       "expect": {
         "valid": true,
-        "root_issuer": "iam.kirkland.com",
+        "root_issuer": "iam.caldervoss.example",
         "holder": "VibF32BC5OerDv-J3mp1XCuwo97XRCJ-EuSJllJKBqU",
         "scopes": [
           "credit:read"

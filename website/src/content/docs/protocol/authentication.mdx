@@ -1029,19 +1029,19 @@ An internal agent at a law firm carries a root token issued by the firm's IAM sy
   "exchange": "exchange.example",
   "requester": {
     "id": "legal-research-agent",
-    "domain": "agents.kirkland.com",
+    "domain": "agents.caldervoss.example",
     "type": "REQUESTER_TYPE_SERVICE",
-    "name": "Kirkland Legal Research",
+    "name": "Calder Voss Legal Research",
     "scopes": [
       "legal:case-law",
       "credit:read"
     ],
     "delegation": {
-      "principal_domain": "iam.kirkland.com",
-      "principal_id": "user@kirkland.com",
+      "principal_domain": "iam.caldervoss.example",
+      "principal_id": "user@caldervoss.example",
       "scopes": ["legal:case-law", "legal:statutes", "credit:read"],
       "expires_at": "2026-06-01T13:00:00Z",
-      "token": "ZXlKaGJHY2lPaUpGWkVSVFFTSXNJblI1Y0NJNkltWnZjbUV0WkdWc1pXZGhkR2x2Yml0cWQzUWlmUS5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXVaWGhoYlhCc1pTSmRMQ0pqYm1ZaU9uc2lhbXQwSWpvaVJtVm1Ta3N5VDB0YVNtSkNVbGxqZW1kTU9IbFphelJyVXpWVVNGOVVVbW94ZDNJM1IxSnlhVE15TkNKOUxDSmxlSEFpT2pFM09EQXpNVGc0TURBc0ltbHpjeUk2SW1saGJTNXJhWEpyYkdGdVpDNWpiMjBpTENKcWRHa2lPaUpwWVcwdE4yTXhaU0lzSW5OamIzQmxJam9pYkdWbllXdzZZMkZ6WlMxc1lYY2diR1ZuWVd3NmMzUmhkSFYwWlhNZ1kzSmxaR2wwT25KbFlXUWlMQ0p6ZFdJaU9pSjFjMlZ5UUd0cGNtdHNZVzVrTG1OdmJTSjkucjZuYXhKa08tT2FDU0czbENnYXNGRXVFUDktbHg3UFNDVU1ydG1pa1A5YS1rbkVndTlyR1FwYk9kVTdPbWlpc2Jkb1RYT1g3SEh4dmxsN1pzdFRNQ1E=",
+      "token": "ZXlKaGJHY2lPaUpGWkVSVFFTSXNJblI1Y0NJNkltWnZjbUV0WkdWc1pXZGhkR2x2Yml0cWQzUWlmUS5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXVaWGhoYlhCc1pTSmRMQ0pqYm1ZaU9uc2lhbXQwSWpvaVJtVm1Ta3N5VDB0YVNtSkNVbGxqZW1kTU9IbFphelJyVXpWVVNGOVVVbW94ZDNJM1IxSnlhVE15TkNKOUxDSmxlSEFpT2pFM09EQXpNVGc0TURBc0ltbHpjeUk2SW1saGJTNWpZV3hrWlhKMmIzTnpMbVY0WVcxd2JHVWlMQ0pxZEdraU9pSnBZVzB0TjJNeFpTSXNJbk5qYjNCbElqb2liR1ZuWVd3NlkyRnpaUzFzWVhjZ2JHVm5ZV3c2YzNSaGRIVjBaWE1nWTNKbFpHbDBPbkpsWVdRaUxDSnpkV0lpT2lKMWMyVnlRR05oYkdSbGNuWnZjM011WlhoaGJYQnNaU0o5Lk4wOEpzaWN3WFVUMC15MUNoZHYzQzl1OHR5ZEh0T0RjQndxWm1FVHl0OEY1NlhZcWJfNEJwMjhFMGxDT2xBUFcyRUVvYkRSc3JJME10a1M4dG1wZEFR",
       "token_format": "jwt"
     }
   },
@@ -1055,13 +1055,13 @@ An internal agent at a law firm carries a root token issued by the firm's IAM sy
 }
 ```
 
-The internal Exchange verifies the chain with the key it has configured for the issuer `iam.kirkland.com`; nothing is fetched from IAM. If the agent requests a resource with no term visible to it, that URI is answered with `NOT_IN_CATALOG`, the same answer as for a URI the Exchange does not know (see [Existence hiding](#existence-hiding)).
+The internal Exchange verifies the chain with the key it has configured for the issuer `iam.caldervoss.example`; nothing is fetched from IAM. If the agent requests a resource with no term visible to it, that URI is answered with `NOT_IN_CATALOG`, the same answer as for a URI the Exchange does not know (see [Existence hiding](#existence-hiding)).
 
 ### Delegated Sub-Agent (cnf-chained delegation)
 
 > **Profile 1.0 (deprecated).** This example uses the 1.0 delegation chain, which a 1.1 verifier ignores. See [Subscription entitlements](#subscription-entitlements) for profile 1.1.
 
-The Kirkland legal agent from the previous example delegates to a sub-agent that only needs credit data. It issues a child token, bound to the sub-agent's key, that removes legal access and expires 30 minutes earlier. The token is the shared chain case `docs_delegated_sub_agent`: the child, with the complete IAM root token inside its `fora_parent` claim.
+The Calder Voss legal agent from the previous example delegates to a sub-agent that only needs credit data. It issues a child token, bound to the sub-agent's key, that removes legal access and expires 30 minutes earlier. The token is the shared chain case `docs_delegated_sub_agent`: the child, with the complete IAM root token inside its `fora_parent` claim.
 
 {/* delegation-chain: docs_delegated_sub_agent */}
 {/* fora-validate: ResourceQuery */}
@@ -1071,18 +1071,18 @@ The Kirkland legal agent from the previous example delegates to a sub-agent that
   "exchange": "exchange.example",
   "requester": {
     "id": "credit-checker-sub",
-    "domain": "agents.kirkland.com",
+    "domain": "agents.caldervoss.example",
     "type": "REQUESTER_TYPE_DELEGATED",
-    "name": "Kirkland Credit Sub-Agent",
+    "name": "Calder Voss Credit Sub-Agent",
     "scopes": [
       "credit:read"
     ],
     "delegation": {
-      "principal_domain": "iam.kirkland.com",
-      "principal_id": "user@kirkland.com",
+      "principal_domain": "iam.caldervoss.example",
+      "principal_id": "user@caldervoss.example",
       "scopes": ["credit:read"],
       "expires_at": "2026-06-01T12:30:00Z",
-      "token": "ZXlKaGJHY2lPaUpGWkRJMU5URTVJaXdpYW5kcklqcDdJbU55ZGlJNklrVmtNalUxTVRraUxDSnJkSGtpT2lKUFMxQWlMQ0o0SWpvaVpHdFZlVkpXTm10dE4xcERWa3BaV1dac1VUTXdNWEZaY21KNk5ESnZaR2h5WWxWU1dIRmtiVlJ6T0NKOUxDSjBlWEFpT2lKbWIzSmhMV1JsYkdWbllYUnBiMjRyYW5kMEluMC5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXVaWGhoYlhCc1pTSmRMQ0pqYm1ZaU9uc2lhbXQwSWpvaVZtbGlSak15UWtNMVQyVnlSSFl0U2pOdGNERllRM1YzYnprM1dGSkRTaTFGZFZOS2JHeEtTMEp4VlNKOUxDSmxlSEFpT2pFM09EQXpNVGN3TURBc0ltWnZjbUZmY0dGeVpXNTBJam9pWlhsS2FHSkhZMmxQYVVwR1drVlNWRkZUU1hOSmJsSTFZME5KTmtsdFduWmpiVVYwV2tkV2MxcFhaR2hrUjJ4MlltbDBjV1F6VVdsbVVTNWxlVXBvWkZkUmFVOXNjMmxhV0docVlVZEdkVm95VlhWYVdHaG9ZbGhDYzFwVFNtUk1RMHBxWW0xWmFVOXVjMmxoYlhRd1NXcHZhVkp0Vm0xVGEzTjVWREIwWVZOdFNrTlZiR3hxWlcxa1RVOUliRnBoZWxKeVZYcFdWVk5HT1ZWVmJXOTRaRE5KTTFJeFNubGhWRTE1VGtOS09VeERTbXhsU0VGcFQycEZNMDlFUVhwTlZHYzBUVVJCYzBsdGJIcGplVWsyU1cxc2FHSlROWEpoV0VweVlrZEdkVnBETldwaU1qQnBURU5LY1dSSGEybFBhVXB3V1Zjd2RFNHlUWGhhVTBselNXNU9hbUl6UW14SmFtOXBZa2RXYmxsWGR6WlpNa1o2V2xNeGMxbFlZMmRpUjFadVdWZDNObU16VW1oa1NGWXdXbGhOWjFrelNteGFSMnd3VDI1S2JGbFhVV2xNUTBwNlpGZEphVTlwU2pGak1sWjVVVWQwY0dOdGRITlpWelZyVEcxT2RtSlRTamt1Y2padVlYaEthMDh0VDJGRFUwY3piRU5uWVhOR1JYVkZVRGt0YkhnM1VGTkRWVTF5ZEcxcGExQTVZUzFyYmtWbmRUbHlSMUZ3WWs5a1ZUZFBiV2xwYzJKa2IxUllUMWczU0VoNGRteHNOMXB6ZEZSTlExRWlMQ0pwYzNNaU9pSkdaV1pLU3pKUFMxcEtZa0pTV1dONlowdzRlVmxyTkd0VE5WUklYMVJTYWpGM2NqZEhVbkpwTXpJMElpd2lhblJwSWpvaWJHVm5ZV3d0YzNWaUxUQXdNRGNpTENKelkyOXdaU0k2SW1OeVpXUnBkRHB5WldGa0luMC5jYkFYNlo2bi03aVVHNEFhQTQ5a1NRVzR4bi1MaWdVUWN3R3RRaVRFT2VDQjBhRlVsUHZOdmloUDZYTnBwVVo4OThuMXNOMmhJQ29mY3NtMkJ3dFhCUQ==",
+      "token": "ZXlKaGJHY2lPaUpGWkRJMU5URTVJaXdpYW5kcklqcDdJbU55ZGlJNklrVmtNalUxTVRraUxDSnJkSGtpT2lKUFMxQWlMQ0o0SWpvaVpHdFZlVkpXTm10dE4xcERWa3BaV1dac1VUTXdNWEZaY21KNk5ESnZaR2h5WWxWU1dIRmtiVlJ6T0NKOUxDSjBlWEFpT2lKbWIzSmhMV1JsYkdWbllYUnBiMjRyYW5kMEluMC5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXVaWGhoYlhCc1pTSmRMQ0pqYm1ZaU9uc2lhbXQwSWpvaVZtbGlSak15UWtNMVQyVnlSSFl0U2pOdGNERllRM1YzYnprM1dGSkRTaTFGZFZOS2JHeEtTMEp4VlNKOUxDSmxlSEFpT2pFM09EQXpNVGN3TURBc0ltWnZjbUZmY0dGeVpXNTBJam9pWlhsS2FHSkhZMmxQYVVwR1drVlNWRkZUU1hOSmJsSTFZME5KTmtsdFduWmpiVVYwV2tkV2MxcFhaR2hrUjJ4MlltbDBjV1F6VVdsbVVTNWxlVXBvWkZkUmFVOXNjMmxhV0docVlVZEdkVm95VlhWYVdHaG9ZbGhDYzFwVFNtUk1RMHBxWW0xWmFVOXVjMmxoYlhRd1NXcHZhVkp0Vm0xVGEzTjVWREIwWVZOdFNrTlZiR3hxWlcxa1RVOUliRnBoZWxKeVZYcFdWVk5HT1ZWVmJXOTRaRE5KTTFJeFNubGhWRTE1VGtOS09VeERTbXhsU0VGcFQycEZNMDlFUVhwTlZHYzBUVVJCYzBsdGJIcGplVWsyU1cxc2FHSlROV3BaVjNocldsaEtNbUl6VG5wTWJWWTBXVmN4ZDJKSFZXbE1RMHB4WkVkcmFVOXBTbkJaVnpCMFRqSk5lRnBUU1hOSmJrNXFZak5DYkVscWIybGlSMVp1V1ZkM05sa3lSbnBhVXpGeldWaGpaMkpIVm01WlYzYzJZek5TYUdSSVZqQmFXRTFuV1ROS2JGcEhiREJQYmtwc1dWZFJhVXhEU25wa1YwbHBUMmxLTVdNeVZubFJSMDVvWWtkU2JHTnVXblpqTTAxMVdsaG9hR0pZUW5OYVUwbzVMazR3T0VwemFXTjNXRlZVTUMxNU1VTm9aSFl6UXpsMU9IUjVaRWgwVDBSalFuZHhXbTFGVkhsME9FWTFObGhaY1dKZk5FSndNamhGTUd4RFQyeEJVRmN5UlVWdllrUlNjM0pKTUUxMGExTTRkRzF3WkVGUklpd2lhWE56SWpvaVJtVm1Ta3N5VDB0YVNtSkNVbGxqZW1kTU9IbFphelJyVXpWVVNGOVVVbW94ZDNJM1IxSnlhVE15TkNJc0ltcDBhU0k2SW14bFoyRnNMWE4xWWkwd01EQTNJaXdpYzJOdmNHVWlPaUpqY21Wa2FYUTZjbVZoWkNKOS5wUmg0cC14cjdFR2ZSQzd4VVQtQjFxWENBSTlqeThxUjBFVHF4QTkxaGc0bjI4blVESEVUTHBSSnBUX1dnUHJ2X3FNU2tGNTI3ZWpHQjNwX2dVNWpBdw==",
       "token_format": "jwt"
     }
   },
