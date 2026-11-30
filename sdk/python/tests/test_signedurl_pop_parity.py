@@ -32,12 +32,13 @@ from __future__ import annotations
 from urllib.parse import urlsplit
 
 import pytest
-from conftest import GO_TESTDATA, b64url_nopad_decode, load_json
+from conftest import GO_TESTDATA, load_json
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from resolvers_harness import row_refusal
 from wba01_pending import Wba01Observer, verify_outcome, wba01_param
 
 # RED: sdk/python/fora_sdk/{signedurl,pop}.py do not exist yet (TDD red).
+from fora_sdk.b64 import b64url_decode
 from fora_sdk.pop import PopResult, verify_agent_binding
 from fora_sdk.resolvers.documents import wba_directory_url
 from fora_sdk.signedurl import verify_ed25519_signed_url
@@ -57,7 +58,7 @@ def test_signedurl_vector_file_is_nonempty() -> None:
     ids=[v["name"] for v in _SIGNEDURL_VECTORS],
 )
 def test_signedurl_verify_matches_go_oracle(vector: dict[str, object]) -> None:
-    pub = b64url_nopad_decode(str(vector["pub_b64url"]))
+    pub = b64url_decode(str(vector["pub_b64url"]))
     kid = str(vector["kid"])
 
     # Key resolution is INJECTED (ADR-020 §4): the resolver returns the vector's

@@ -31,9 +31,10 @@ single happy path: minimal / struct_ext_multi_key (forces recursive JCS key-sort
 from __future__ import annotations
 
 import pytest
-from conftest import GO_TESTDATA, b64url_nopad_decode, load_json
+from conftest import GO_TESTDATA, load_json
 
 # RED: sdk/python/fora_sdk/core does not exist yet (TDD red).
+from fora_sdk.b64 import b64url_decode
 from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier
 
 # RED (also): the shared offer-verify vector matrix does not exist yet. The
@@ -102,7 +103,7 @@ def test_offer_verify_matrix_covers_the_metered_estimate_dimension() -> None:
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
 def test_verifier_sorts_offer_by_jcs_signature(vector: dict[str, object]) -> None:
     exchange = str(vector["exchange"])
-    exchange_pub = b64url_nopad_decode(str(vector["exchange_pub_b64url"]))
+    exchange_pub = b64url_decode(str(vector["exchange_pub_b64url"]))
     now_unix = int(vector["now_unix"])  # type: ignore[call-overload]
     expected_verified = bool(vector["expected_verified"])
 

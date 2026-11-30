@@ -15,9 +15,10 @@ Ed25519 test-vector public key.
 from __future__ import annotations
 
 import pytest
-from conftest import GO_TESTDATA, b64url_nopad_decode, load_json
+from conftest import GO_TESTDATA, load_json
 
 # RED: sdk/python/fora_sdk/thumbprint.py does not exist yet (TDD red).
+from fora_sdk.b64 import b64url_decode
 from fora_sdk.thumbprint import thumbprint
 
 _VECTORS = load_json(GO_TESTDATA / "thumbprint-vectors.json")["vectors"]
@@ -33,7 +34,7 @@ def test_thumbprint_vector_file_is_nonempty() -> None:
     ids=[v["public_key_b64url"] for v in _VECTORS],
 )
 def test_thumbprint_matches_go_oracle(vector: dict[str, str]) -> None:
-    pub = b64url_nopad_decode(vector["public_key_b64url"])
+    pub = b64url_decode(vector["public_key_b64url"])
     assert len(pub) == 32
     got = thumbprint(pub)
     assert got == vector["thumbprint"]

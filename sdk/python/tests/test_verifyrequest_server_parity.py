@@ -34,7 +34,6 @@ import pytest
 from conftest import (
     GO_TESTDATA,
     RecordingResolver,
-    b64url_nopad_decode,
     load_json,
     verify_vector_headers,
 )
@@ -45,6 +44,7 @@ from wba01_pending import Wba01Observer, verify_outcome, wba01_param
 
 # RED: ``verify_request_server`` does not exist yet on httpsig (TDD red). It is
 # the framework-agnostic single-sig server-verify entry.
+from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import sign_request, verify_request_server
 from fora_sdk.keyresolver import StaticKeyResolver
 
@@ -111,7 +111,7 @@ def test_oracle_signed_request_verifies_through_server_face(
     # POSITIVE round-trip: an oracle-signed request verifies (valid=True) when its
     # key is injected via the resolver and its window via the clock. The keyid is
     # resolved ONLY through the injected resolver.
-    pub = b64url_nopad_decode(str(vector["pubkey_b64url"]))
+    pub = b64url_decode(str(vector["pubkey_b64url"]))
     keyid = str(vector["keyid"])
     resolver = RecordingResolver({keyid: pub})
     store = MemoryReplayStore()
@@ -194,7 +194,7 @@ def test_negative_vector_rejected_with_correct_reason(vector: dict[str, object])
     keys: dict[str, bytes] = {}
     resolver_keyid = str(vector.get("resolver_keyid") or vector["keyid"])
     if vector.get("resolver_pubkey_b64url"):
-        keys[resolver_keyid] = b64url_nopad_decode(str(vector["resolver_pubkey_b64url"]))
+        keys[resolver_keyid] = b64url_decode(str(vector["resolver_pubkey_b64url"]))
     resolver = RecordingResolver(keys)
     store = MemoryReplayStore()
 
@@ -240,9 +240,7 @@ def test_accept_vector_verifies_and_names_the_directory(vector: dict[str, object
     # signer's. Each verifies, and the key is resolved in the directory the oracle names.
     assert vector["expected_reason"] == ""
     keyid = str(vector.get("resolver_keyid") or vector["keyid"])
-    resolver = RecordingResolver(
-        {keyid: b64url_nopad_decode(str(vector["resolver_pubkey_b64url"]))}
-    )
+    resolver = RecordingResolver({keyid: b64url_decode(str(vector["resolver_pubkey_b64url"]))})
     verdict = verify_request_server(
         method=str(vector["method"]),
         url=str(vector["url"]),
@@ -270,7 +268,7 @@ def test_replay_uses_the_injected_store_only() -> None:
     keys = {}
     resolver_keyid = str(replay.get("resolver_keyid") or replay["keyid"])
     if replay.get("resolver_pubkey_b64url"):
-        keys[resolver_keyid] = b64url_nopad_decode(str(replay["resolver_pubkey_b64url"]))
+        keys[resolver_keyid] = b64url_decode(str(replay["resolver_pubkey_b64url"]))
     store = MemoryReplayStore()
 
     verify_request_server(

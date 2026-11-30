@@ -26,7 +26,6 @@ import wba01_pending
 from conftest import (
     GO_TESTDATA,
     RecordingResolver,
-    b64url_nopad_decode,
     load_json,
     verify_vector_headers,
 )
@@ -43,6 +42,7 @@ from wba01_pending import (
 )
 
 from fora_sdk import wba
+from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import verify_request, verify_request_server
 from fora_sdk.resolvers.documents import wba_directory_url
 from fora_sdk.signing_transport import SigningTransport
@@ -112,7 +112,7 @@ def test_the_corpus_pins_draft_01() -> None:
 @pytest.mark.parametrize("row", _params("vectors", "verify", _VECTORS))
 def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
     keyid = str(row.get("resolver_keyid") or row["keyid"])
-    pub = b64url_nopad_decode(str(row["resolver_pubkey_b64url"]))
+    pub = b64url_decode(str(row["resolver_pubkey_b64url"]))
     resolver = RecordingResolver({keyid: pub})
     verdict = verify_request_server(
         method=str(row["method"]),

@@ -33,7 +33,7 @@ from __future__ import annotations
 from typing import cast
 
 import pytest
-from conftest import GO_TESTDATA, b64url_nopad_decode, load_json, verify_vector_headers
+from conftest import GO_TESTDATA, load_json, verify_vector_headers
 from resolvers_harness import row_refusal
 from wba01_pending import (
     Wba01Observer,
@@ -42,6 +42,7 @@ from wba01_pending import (
     wba01_param,
 )
 
+from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import append_signature, sign_request
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
 from fora_sdk.wba import SignatureAgentFormError, SignatureLabelError
@@ -72,7 +73,7 @@ class _DirectoryKeyedResolver:
 
     def __init__(self, hops: list[dict[str, object]]) -> None:
         self._keys = {
-            (str(h["directory"]), str(h["keyid"])): b64url_nopad_decode(str(h["pubkey_b64url"]))
+            (str(h["directory"]), str(h["keyid"])): b64url_decode(str(h["pubkey_b64url"]))
             for h in hops
         }
         self.calls: list[tuple[str, str | None]] = []

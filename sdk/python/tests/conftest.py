@@ -8,7 +8,7 @@ resolves them the same way, mirroring the sdk/ts sibling's relative-path imports
 
 It holds the corpus paths, a JSON loader, the one fixture that clears the SSRF
 environment (``ssrf_env``), and the replay helpers several suites share, so each one
-exists once: the base64url decoder for the oracle's keys, the recording key resolver,
+exists once: the recording key resolver,
 the header bag a verify vector describes, and the ``wba01`` fixture through which a test
 over a Web Bot Auth -01 row reports its outcome (wba01_pending.py). The replay store a
 server face is driven with is ``MemoryReplayStore`` in resolvers_harness.py. It creates
@@ -18,7 +18,6 @@ module-missing red the suites are meant to surface.
 
 from __future__ import annotations
 
-import base64
 import json
 import pathlib
 from typing import TYPE_CHECKING, Any
@@ -86,12 +85,6 @@ def ssrf_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     for name in SSRF_ENV:
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
-
-
-def b64url_nopad_decode(s: str) -> bytes:
-    """Decode the unpadded base64url a corpus carries a key or a signature in."""
-    pad = "" if len(s) % 4 == 0 else "=" * (4 - len(s) % 4)
-    return base64.urlsafe_b64decode(s + pad)
 
 
 class RecordingResolver:
