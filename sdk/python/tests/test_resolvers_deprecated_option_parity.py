@@ -10,6 +10,10 @@ URL the face requested with ``dials``, and, for the two client rows, the
 
 The offer-directory fetch answers ``None`` for every failure, so a refusal cannot be read
 through it: its refused rows are replayed as ``None`` with nothing dialled.
+
+A refused argument dials nothing and runs no guard check, so its refusal is a plain
+:class:`~fora_sdk.RefusalError`, as in Go and TypeScript, and no
+:class:`~fora_sdk.resolvers.SsrfError` is in its cause chain.
 """
 
 from __future__ import annotations
@@ -26,7 +30,7 @@ from fora_sdk import refusal_reason
 from fora_sdk import sync as blocking
 from fora_sdk.client import ClientConfig
 from fora_sdk.client.errors import CallError
-from fora_sdk.resolvers import WellKnownEndpointResolver, WellKnownRequirementsReader
+from fora_sdk.resolvers import SsrfError, WellKnownEndpointResolver, WellKnownRequirementsReader
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -73,6 +77,15 @@ def _call(vector: dict[str, Any], http: httpx.Client) -> object:
     return HOST_FACES[face](vector["target"], **_options(vector, http))
 
 
+def _has_guard_refusal(exc: BaseException | None) -> bool:
+    """Whether a guard refusal, an :class:`SsrfError`, is in ``exc``'s cause chain."""
+    while exc is not None:
+        if isinstance(exc, SsrfError):
+            return True
+        exc = exc.__cause__
+    return False
+
+
 def _run(vector: dict[str, Any]) -> tuple[object, BaseException | None, list[str]]:
     """The face's result, the exception it raised (or None), and what it dialled."""
     recorder = Recorder(status=404)
@@ -101,6 +114,7 @@ def test_deprecated_option_matches_the_oracle(vector: dict[str, Any]) -> None:
     reason = refusal_reason(exc)
     got = f"refused:{reason}" if reason else "accepted"
     assert got == vector["outcome"], f"error: {exc!r}"
+    assert not _has_guard_refusal(exc), f"error: {exc!r}"
     if vector["call_kind"]:
         assert isinstance(exc, CallError)
         assert exc.kind.value == vector["call_kind"]

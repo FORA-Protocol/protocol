@@ -32,7 +32,7 @@ import { RefusalError } from "../src/refusal.ts";
 import { fetchWBAFile, type WBAFile, wbaDirectoryURL } from "./documents.ts";
 import { DirectoryUnavailable } from "./errors.ts";
 import type { FetchLike } from "./fetch.ts";
-import { refuseSchemeOption } from "./ssrf.ts";
+import { refuseSchemeOption } from "./scheme-option.ts";
 import { activeEd25519KeyWithExpiryScreened } from "./wba.ts";
 
 /** Default per-domain cache TTL (5 min), matching the Go/Python resolver. */

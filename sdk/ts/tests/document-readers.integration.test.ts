@@ -26,10 +26,11 @@ import {
 	readManifest,
 	readRevocationList,
 	readWBADirectory,
+	SsrfBlockedError,
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
-import { refusalReason } from "../src/refusal.ts";
+import { RefusalError, refusalReason } from "../src/refusal.ts";
 import { closeLoopback, listenLoopback } from "./loopback-harness.ts";
 import { recordingFetch } from "./recorders.ts";
 import { httpsToLoopback, registerSeed, signedDirectoryHeaders } from "./resolvers-harness.ts";
@@ -175,7 +176,8 @@ describe("the refusal token a read reports", () => {
 	});
 
 	// A full URL is read as given, so one that does not form a request is refused with
-	// malformed_url before anything is dialled.
+	// malformed_url before anything is dialled. No guard check runs, so the refusal is a
+	// plain RefusalError, as in Go and Python, and not a guard refusal.
 	it("refuses a URL that does not form a request with malformed_url", async () => {
 		const recorder = recordingFetch();
 		const err = await readWBADirectory(`https://::1${WBA_DIRECTORY_PATH}`, { fetch: recorder.fetch }).catch(
@@ -183,6 +185,8 @@ describe("the refusal token a read reports", () => {
 		);
 		expect(err).toBeInstanceOf(DirectoryUnavailable);
 		expect(refusalReason(err)).toBe("malformed_url");
+		expect((err as Error).cause).toBeInstanceOf(RefusalError);
+		expect((err as Error).cause).not.toBeInstanceOf(SsrfBlockedError);
 		expect(recorder.calls).toEqual([]);
 	});
 });

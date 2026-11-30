@@ -38,7 +38,6 @@ const RETIRED_SWITCHES = ["SKIP_SSRF", "ALLOW_INSECURE"];
  * the zoned literals, which the WHATWG URL parser refuses, so the guarded fetch refuses
  * them as malformed URLs and its address check never sees the zone. */
 function expectReservedRefusal(row: ReservedRow, outcome: unknown): void {
-	expect(outcome, row.name).toBeInstanceOf(SsrfBlockedError);
 	expect(`refused:${refusalReason(outcome)}`, row.name).toBe(row.expected ?? row.outcome);
 }
 

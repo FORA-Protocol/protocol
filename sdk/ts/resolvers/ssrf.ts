@@ -1,8 +1,7 @@
 // The SSRF address guard for the fetching resolvers' DEFAULT transport. Ports
 // sdk/go/resolvers/wbakeyresolver.go (ssrfBlockedPrefixes / ssrfBlocked) 1:1. It also
-// holds the guard's refusals (guardRefusal and the scheme, address and malformed-URL
-// refusals built with it) and refuseSchemeOption, the refusal of a deprecated scheme
-// option that every face calls.
+// holds the guard's refusals (guardRefusal and the scheme and address refusals built
+// with it) and the refusal of a URL that does not parse.
 //
 // A WBA/well-known resolver fetches a directory from a caller-supplied
 // Signature-Agent host BEFORE the ed25519 signature check, so an unguarded
@@ -16,7 +15,6 @@
 // cannot smuggle a private v4 past a v6-form-only test.
 
 import { RefusalError } from "../src/refusal.ts";
-import { DirectoryUnavailable, type ResolverError } from "./errors.ts";
 
 /** An SSRF error surfaced when the guarded transport refuses to dial a target.
  * fetchStrict/fetchSoft see it as an ordinary transport failure (fail-closed
@@ -48,9 +46,10 @@ export function schemeGuardAllows(scheme: string): boolean {
 	return scheme.toLowerCase() === "https";
 }
 
-// The reason tokens of the refusals the guard's two checks and the URL parse report
-// (sdk/parity/reasons.json); refusalReason reads them from an error's cause chain.
-const SCHEME_REFUSED = "scheme_refused";
+// The reason tokens of the refusals the guard's two checks, the URL parse and the
+// deprecated scheme option (scheme-option.ts) report (sdk/parity/reasons.json);
+// refusalReason reads them from an error's cause chain.
+export const SCHEME_REFUSED = "scheme_refused";
 const ADDRESS_REFUSED = "address_refused";
 const MALFORMED_URL = "malformed_url";
 
@@ -64,18 +63,18 @@ export function guardRefusal(reason: string, message: string): SsrfBlockedError 
 
 /** The one refusal of a scheme other than https (`scheme` without its colon): the
  * guarded fetch's scheme check throws it for a request and for every redirect hop, and
- * refuseSchemeOption carries it as the cause of a face's refusal, so each reports the
- * token scheme_refused through the RefusalError in its cause chain. Mirrors Go's
- * schemeRefusal. */
+ * each reports the token scheme_refused through the RefusalError in its cause chain.
+ * Mirrors Go's schemeRefusal. */
 export function schemeRefusal(scheme: string): SsrfBlockedError {
 	return guardRefusal(SCHEME_REFUSED, `SSRF guard: refusing to dial disallowed scheme ${scheme}`);
 }
 
 /** The one refusal of a URL that does not parse, so does not form a request, token
  * malformed_url. `detail` is the parser's complaint; neither carries the URL, whose query
- * may be a credential. Mirrors Go's malformedURL. */
-export function malformedURLRefusal(detail: string): SsrfBlockedError {
-	return guardRefusal(MALFORMED_URL, `SSRF guard: unparseable url: ${detail}`);
+ * may be a credential. Nothing is dialled and no guard check runs, so it is a plain
+ * RefusalError, as Go's malformedURL and Python's malformed_url are. */
+export function malformedURLRefusal(detail: string): RefusalError {
+	return new RefusalError(MALFORMED_URL, `the URL does not form a request: ${detail}`);
 }
 
 /** The one refusal of the dial-time address check, token address_refused. It is the same
@@ -85,25 +84,6 @@ export function malformedURLRefusal(detail: string): SsrfBlockedError {
  * addressRefusal. */
 export function addressRefusal(host: string): SsrfBlockedError {
 	return guardRefusal(ADDRESS_REFUSED, `SSRF guard: refusing to dial ${host}`);
-}
-
-/** The class of the error a face refuses a deprecated option with. */
-type FaceRefusal = new (message: string, options?: { cause?: unknown }) => ResolverError;
-
-/** Refuse a deprecated `scheme` option that is not https, before anything is dialled.
- * The options remain through 1.x and accept only "https", in any letter case, or
- * nothing; any other value throws `refusal`, the face's own error (DirectoryUnavailable
- * for the readers, the error the face's allow list throws for the two well-known faces),
- * caused by schemeRefusal. Mirrors Go's refuseSchemeOption, and is the one copy every
- * face calls. */
-export function refuseSchemeOption(
-	scheme: string | undefined,
-	op: string,
-	refusal: FaceRefusal = DirectoryUnavailable,
-): void {
-	if (scheme === undefined || scheme === "" || schemeGuardAllows(scheme)) return;
-	const cause = schemeRefusal(scheme);
-	throw new refusal(`${op}: ${cause.message}`, { cause });
 }
 
 /** The shared redirect-depth cap. Deny-by-default and IDENTICAL across the three

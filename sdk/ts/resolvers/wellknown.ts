@@ -15,7 +15,7 @@ import { fetchManifest, manifestURL } from "./documents.ts";
 import { DirectoryUnavailable, EndpointRefused, ManifestVersionRefused, NoEndpoint } from "./errors.ts";
 import { type FetchLike, fetchStrict } from "./fetch.ts";
 import { ed25519KeysFromJwks } from "./jwks.ts";
-import { refuseSchemeOption } from "./ssrf.ts";
+import { refuseSchemeOption } from "./scheme-option.ts";
 
 const DEFAULT_TTL_MS = 300_000; // 5 minutes
 
@@ -36,8 +36,8 @@ export interface WellKnownOptions {
 /** Options for the endpoint resolver. */
 export interface EndpointOptions extends WellKnownOptions {
 	/** The scheme of the manifest URL. Only "https", in any letter case, is accepted, or
-	 * nothing; any other value fails every resolve with NoEndpoint, caused by the scheme
-	 * refusal (reason scheme_refused), before anything is dialled.
+	 * nothing; any other value fails every resolve with NoEndpoint, caused by the
+	 * RefusalError whose reason is scheme_refused, before anything is dialled.
 	 * @deprecated The manifest is always read over https, so leave it unset. Removed in
 	 * 2.0. */
 	scheme?: string;

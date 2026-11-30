@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.hosts import is_bare_host
+from fora_sdk.refusal import RefusalError
 from fora_sdk.resolvers import _ssrf
 from fora_sdk.resolvers.errors import DirectoryUnavailableError, ResolverError
 from fora_sdk.wire import WellKnownPath
@@ -46,6 +47,12 @@ def manifest_url(host: str) -> str:
     return f"https://{host}{WellKnownPath}"
 
 
+def scheme_option_accepted(scheme: str) -> bool:
+    """Report whether a deprecated ``scheme`` argument is accepted: empty, or https in any
+    letter case."""
+    return not scheme or scheme.lower() == "https"
+
+
 def refuse_scheme_option(
     scheme: str, error: type[ResolverError] = DirectoryUnavailableError
 ) -> None:
@@ -55,16 +62,17 @@ def refuse_scheme_option(
     ``scheme`` argument, deprecated and removed in 2.0. An empty value means https, in
     any letter case. Any other value raises ``error``, the face's own refusal
     (:class:`DirectoryUnavailableError` for the readers, the error the face's allow
-    list raises for the two well-known faces), caused by the scheme guard's own
-    :class:`_ssrf.SchemeRefusedError`, before anything is dialled, whatever client was
-    injected, so no value of it reaches a plaintext peer.
+    list raises for the two well-known faces), before anything is dialled, whatever
+    client was injected, so no value of it reaches a plaintext peer. Its cause is a
+    plain :class:`~fora_sdk.refusal.RefusalError` whose token is ``scheme_refused`` and
+    whose message names the argument: nothing is dialled and no guard check runs, so it
+    is not the scheme guard's :class:`_ssrf.SchemeRefusedError`. Port of the Go oracle's
+    ``refuseSchemeOption``.
     """
-    if not scheme:
+    if scheme_option_accepted(scheme):
         return
-    try:
-        _ssrf.require_https(scheme)
-    except _ssrf.SchemeRefusedError as refusal:
-        raise error(f"the scheme argument {scheme!r} is refused") from refusal
+    message = f"the scheme argument {scheme!r} is refused; the SDK dials https only"
+    raise error(message) from RefusalError(_ssrf.SCHEME_REFUSED, message)
 
 
 def wba_directory_target(url_or_domain: str, scheme: str) -> str:

@@ -44,10 +44,12 @@ class SsrfError(OSError):
 class SchemeRefusedError(SsrfError, RefusalError):
     """The one refusal of a scheme other than https, token ``scheme_refused``.
 
-    The scheme check raises it for a request and for every redirect hop, and the
-    deprecated ``scheme`` arguments raise their face's error from it, so each reports
-    the same token. An :class:`SsrfError` too, so a fetch handles it as it handles
-    every guard refusal. Port of the Go oracle's ``schemeRefusal``.
+    The scheme check raises it for a request and for every redirect hop, so each
+    reports the same token. An :class:`SsrfError` too, so a fetch handles it as it
+    handles every guard refusal. Port of the Go oracle's ``schemeRefusal``. A refused
+    deprecated ``scheme`` argument reports the same token through a plain
+    :class:`~fora_sdk.refusal.RefusalError` instead
+    (:func:`~fora_sdk.resolvers._urls.refuse_scheme_option`), since no guard check runs.
     """
 
     def __init__(self, scheme: str) -> None:

@@ -181,7 +181,7 @@ export async function unaryCall(opts: UnaryCallOptions): Promise<unknown> {
 	// Converted HERE rather than left to the catch below, because it runs before the try:
 	// refusing early is the point — a URL this client will not dial should cost no body
 	// encoding, no timer and no signature. requireScheme raises the resolvers' own
-	// SsrfBlockedError, which is deliberate, and this tier is what gives it a class. Every
+	// refusal, which is deliberate, and this tier is what gives it a class. Every
 	// verb throws ForaCallError and nothing else; an untyped throw here is one a caller
 	// branching on that contract drops silently.
 	if (opts.guarded === true) {

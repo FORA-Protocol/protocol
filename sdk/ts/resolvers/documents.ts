@@ -64,7 +64,7 @@ import {
 } from "./errors.ts";
 import { decodeUtf8, type Fetched, type FetchLike, fetchDocument } from "./fetch.ts";
 import type { ReadDocumentOptions } from "./read-options.ts";
-import { refuseSchemeOption } from "./ssrf.ts";
+import { refuseSchemeOption } from "./scheme-option.ts";
 
 /** The media type /.well-known/fora.json is served under. */
 export const MANIFEST_MEDIA_TYPE = "application/json";

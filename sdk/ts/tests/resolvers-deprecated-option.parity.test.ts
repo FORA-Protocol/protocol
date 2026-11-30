@@ -10,12 +10,19 @@
 //
 // The offer-directory fetch answers undefined for every failure, so a refusal cannot be
 // read through it: its refused rows are replayed as undefined with nothing dialled.
+//
+// A refused option dials nothing and runs no guard check, so its refusal is a plain
+// RefusalError, as in Go and Python, and no SsrfBlockedError appears in its cause chain.
 import { describe, expect, it } from "vitest";
 
 import vectorsFile from "../../go/resolvers/testdata/deprecated-option-vectors.json";
 import { createClient, ForaCallError } from "../client/index.ts";
 import type { FetchLike } from "../resolvers/fetch.ts";
-import { createWellKnownEndpointResolver, createWellKnownRequirementsReader } from "../resolvers/index.ts";
+import {
+	createWellKnownEndpointResolver,
+	createWellKnownRequirementsReader,
+	SsrfBlockedError,
+} from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { recordingFetch, urlsOf } from "./recorders.ts";
 import { type FaceOptions, HOST_FACES } from "./resolver-faces.ts";
@@ -82,6 +89,14 @@ function outcomeOf(err: unknown): string {
 	return reason === "" ? "accepted" : `refused:${reason}`;
 }
 
+/** Report whether an SsrfBlockedError, a guard refusal, is in `err`'s cause chain. */
+function hasGuardRefusal(err: unknown): boolean {
+	for (let cur = err; cur instanceof Error; cur = cur.cause) {
+		if (cur instanceof SsrfBlockedError) return true;
+	}
+	return false;
+}
+
 describe("deprecated-option-vectors.json", () => {
 	for (const v of VECTORS) {
 		it(`deprecated-option#${v.name}`, async () => {
@@ -92,6 +107,7 @@ describe("deprecated-option-vectors.json", () => {
 				return;
 			}
 			expect(outcomeOf(err), String(err)).toBe(v.outcome);
+			expect(hasGuardRefusal(err), String(err)).toBe(false);
 			if (v.call_kind !== "") {
 				expect(err).toBeInstanceOf(ForaCallError);
 				expect((err as ForaCallError).kind).toBe(v.call_kind);

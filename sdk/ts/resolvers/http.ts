@@ -228,10 +228,11 @@ export function undiciHeaderFields(record: Record<string, string | string[] | un
  * Python in _SchemeGuardTransport, both wrapping the transport so it applies to whatever
  * base a caller injected. This is the same gate for the callers that dial undici directly.
  *
- * Raising SsrfBlockedError rather than a typed client failure is deliberate: the client
- * tier already classifies an unrecognised dial failure the way Go classifies this one,
- * which reaches it through the RoundTripper for the same reason. Its cause is the
- * RefusalError that carries the token, scheme_refused or malformed_url.
+ * Raising the resolvers' own refusal rather than a typed client failure is deliberate:
+ * the client tier already classifies an unrecognised dial failure the way Go classifies
+ * this one, which reaches it through the RoundTripper for the same reason. A scheme it
+ * refuses raises the scheme refusal, an SsrfBlockedError whose cause carries
+ * scheme_refused; a URL that does not parse raises the RefusalError malformed_url.
  */
 export function requireScheme(url: string): void {
 	gateScheme(url, schemeGuardAllows);
