@@ -72,14 +72,14 @@ func TestNewWBAKeyResolverDefaultsToGuardedClient(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
-	u, _ := url.Parse(srv.URL)
+	listener := srv.Listener.Addr().(*net.TCPAddr)
 
 	r := NewWBAKeyResolver(WBAKeyResolverOptions{})
 	_, err := r.Resolve(helpers.WithSignatureAgent(t.Context(), srv.URL), "kid")
 	if err == nil {
 		t.Fatal("the default WBA key resolver resolved a key from a loopback target — the SSRF guard did not fire")
 	}
-	if want := fmt.Sprintf("refusing to dial %q (SSRF guard)", u.Hostname()); !strings.Contains(err.Error(), want) {
+	if want := fmt.Sprintf("refusing to dial %q (SSRF guard)", listener.IP); !strings.Contains(err.Error(), want) {
 		t.Fatalf("Resolve failed for the wrong reason (want %s): %v", want, err)
 	}
 }

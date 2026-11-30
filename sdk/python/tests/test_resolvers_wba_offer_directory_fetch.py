@@ -44,6 +44,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from resolvers_harness import TestKey
+    from wire.models import WBAFile
+
+    from fora_sdk.resolvers import DirectoryFetch
 
 
 @pytest.fixture
@@ -65,6 +68,15 @@ def _unregistered_x() -> str:
     return b64url_nopad(Ed25519PrivateKey.generate().public_key().public_bytes_raw())
 
 
+def _fetched(fetch: DirectoryFetch, domain: str) -> WBAFile | None:
+    """What one call of ``fetch`` for ``domain`` returns, run to completion."""
+
+    async def once() -> WBAFile | None:
+        return await fetch(domain)
+
+    return asyncio.run(once())
+
+
 def _run(o: Origin, **kwargs: Any) -> Any:
     """Fetch ``o``'s directory through the factory, injecting the loopback client.
 
@@ -74,7 +86,7 @@ def _run(o: Origin, **kwargs: Any) -> Any:
     """
     kwargs.setdefault("http", loopback_client())
     fetch = create_wba_offer_directory_fetch(**kwargs)
-    return asyncio.run(fetch(o.host))
+    return _fetched(fetch, o.host)
 
 
 def test_resolves_a_served_directory(origin: Origin) -> None:
@@ -151,7 +163,7 @@ def test_default_client_is_guarded(monkeypatch: pytest.MonkeyPatch) -> None:
     try:
         _serve_directory(plaintext)
         fetch = create_wba_offer_directory_fetch()
-        assert asyncio.run(fetch(plaintext.host)) is None
+        assert _fetched(fetch, plaintext.host) is None
         assert plaintext.connections() == 0, "the guarded default dialled a loopback origin"
     finally:
         plaintext.close()
@@ -186,7 +198,7 @@ def test_a_wire_valid_domain_httpx_cannot_encode_is_contained_as_none(
     default is the honest thing to run them against.
     """
     fetch = create_wba_offer_directory_fetch()
-    assert asyncio.run(fetch(domain)) is None, f"{name} should be contained as None"
+    assert _fetched(fetch, domain) is None, f"{name} should be contained as None"
 
 
 def test_an_injected_client_that_raises_is_contained_as_none() -> None:
@@ -202,7 +214,7 @@ def test_an_injected_client_that_raises_is_contained_as_none() -> None:
     closed.close()
 
     fetch = create_wba_offer_directory_fetch(http=closed)
-    assert asyncio.run(fetch("127.0.0.1:1")) is None
+    assert _fetched(fetch, "127.0.0.1:1") is None
 
 
 # A response-signature window long before the wall clock, and an instant inside it.
@@ -231,9 +243,9 @@ def test_judges_response_signatures_at_its_clock_on_every_fetch(origin: Origin) 
     assert _keys(_run(origin)) == []
     clock = MutableClock(_IN_WINDOW)
     fetch = create_wba_offer_directory_fetch(http=loopback_client(), now=clock)
-    assert _keys(asyncio.run(fetch(origin.host))) == [key.x]
+    assert _keys(_fetched(fetch, origin.host)) == [key.x]
     clock.t = datetime.fromtimestamp(_EXPIRES + 1, tz=UTC)
-    assert _keys(asyncio.run(fetch(origin.host))) == []
+    assert _keys(_fetched(fetch, origin.host)) == []
 
 
 def test_one_clock_serves_the_cache_and_its_fetch(origin: Origin) -> None:

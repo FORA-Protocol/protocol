@@ -1415,48 +1415,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"run\" has incompatible type \"Awaitable[WBAFile | None]\"; expected \"Coroutine[Any, Any, Never]\"",
-      "source": "assert _keys(asyncio.run(fetch(origin.host))) == []",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"run\" has incompatible type \"Awaitable[WBAFile | None]\"; expected \"Coroutine[Any, Any, Never]\"",
-      "source": "assert _keys(asyncio.run(fetch(origin.host))) == [key.x]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"run\" has incompatible type \"Awaitable[WBAFile | None]\"; expected \"Coroutine[Any, Any, Never]\"",
-      "source": "assert asyncio.run(fetch(\"127.0.0.1:1\")) is None",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"run\" has incompatible type \"Awaitable[WBAFile | None]\"; expected \"Coroutine[Any, Any, Never]\"",
-      "source": "assert asyncio.run(fetch(domain)) is None, f\"{name} should be contained as None\"",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"run\" has incompatible type \"Awaitable[WBAFile | None]\"; expected \"Coroutine[Any, Any, Never]\"",
-      "source": "assert asyncio.run(fetch(origin.host)) is None",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_offer_directory_fetch.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"run\" has incompatible type \"Awaitable[WBAFile | None]\"; expected \"Coroutine[Any, Any, Never]\"",
-      "source": "return asyncio.run(fetch(o.host))",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_resolvers_wba_profile.py",
       "rule": "arg-type",
       "message": "Argument \"resolver\" to \"verify_multisig_request_server\" has incompatible type \"WBAKeyResolver\"; expected \"KeyResolver\"",
