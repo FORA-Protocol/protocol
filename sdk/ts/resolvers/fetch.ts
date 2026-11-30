@@ -16,8 +16,8 @@
 // runtime can make one.
 
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused } from "./errors.ts";
-import { REDIRECT_STATUSES, redirectTarget } from "./redirect.ts";
-import { allowedScheme, MAX_REDIRECTS, redirectChainRefused } from "./ssrf.ts";
+import { redirectStep } from "./redirect.ts";
+import { allowedScheme } from "./ssrf.ts";
 
 /** The most bytes one document read accepts. A body past it is refused, never truncated:
  * a truncated document that happens to decode is worse than a refusal. Go's
@@ -123,7 +123,8 @@ export function mediaTypeEssence(header: string | null | undefined): string | un
  *  - the whole read, every hop and the body included, ends at DOCUMENT_READ_TIMEOUT_MS,
  *    on a runtime with AbortController or without one;
  *  - only http and https URLs are fetched, the first one included;
- *  - a redirect is followed by the read itself, never by the transport: at most
+ *  - a redirect is followed by the read itself, never by the transport, through
+ *    redirectStep (redirect.ts), the step the Node transports' own follower takes too: at most
  *    MAX_REDIRECTS hops, a relative Location resolved against the current URL, and a
  *    hop refused when it leaves http(s), steps down from https to plaintext http, or
  *    carries credentials;
@@ -145,7 +146,7 @@ export async function fetchDocument(
 		deadline = startDeadline(url);
 		let target = url;
 		let current = documentURL(url);
-		let hops = 0;
+		let followed = 0;
 		for (;;) {
 			const resp = await deadline.before(answerOf(fetchFn(target, readInit(deadline.signal)), deadline.onExpiry));
 			const isRedirect = resp.status >= 300 && resp.status < 400;
@@ -156,13 +157,15 @@ export async function fetchDocument(
 				}
 				throw new DirectoryUnavailable(`the transport followed a redirect it was asked not to: ${url}`);
 			}
-			if (isRedirect && REDIRECT_STATUSES.has(resp.status)) {
+			const step = redirectStep(current, resp.status, resp.headers?.get("location"), followed);
+			if (step.kind === "refuse") {
 				discardBody(resp);
-				hops += 1;
-				if (redirectChainRefused(hops)) {
-					throw new DirectoryUnavailable(`more than ${MAX_REDIRECTS} redirects for ${url}`);
-				}
-				current = redirectTarget(current, resp.headers?.get("location") ?? null, url);
+				throw new DirectoryUnavailable(`${step.reason} for ${url}`);
+			}
+			if (step.kind === "follow") {
+				discardBody(resp);
+				followed += 1;
+				current = step.next;
 				target = current.href;
 				continue;
 			}

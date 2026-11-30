@@ -59,6 +59,16 @@ API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rul
   seconds, the per-request timeout of the guarded transports; before, the 30-second
   deadline of the whole document read was its only time bound, so a JWKS endpoint that
   answers in 10 to 30 seconds now fails with `DirectoryUnavailable`.
+- A call of `createGuardedFetch()`, `guardedFetch` or `defaultFetch` that does not ask for
+  `redirect: "manual"` follows redirects with the policy of the document reads. It follows
+  a 301, 302, 303, 307 or 308, the statuses Go's and Python's guarded clients follow, and
+  answers any other 3xx, a 300 included. It refuses, with `SsrfBlockedError` and before
+  dialling it, the redirect past the fifth, as Go and Python do, and a redirect with no
+  `Location`, one that does not parse, one out of http(s), one from https to plaintext
+  http, and one whose `Location` carries credentials. Before, undici's redirect handler
+  followed a 300, a step down to http and a `Location` with credentials, answered a
+  redirect with no `Location`, or the one past the fifth, with its 3xx, and threw a
+  `TypeError` for a `Location` that does not parse.
 
 ### Deprecated
 

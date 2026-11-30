@@ -30,14 +30,13 @@ package resolvers
 // that the listener sees a connection on each listener target.
 //
 // Redirect re-vetting is a property of the guarded transport, not of a face, and is
-// pinned at that level. Python's test_guarded_client_refuses_redirect_to_internal_address
-// (test_resolvers_wba_ssrf.py) and TypeScript's "re-vets every redirect hop" test
-// (resolvers-http-wiring.test.ts, on the ssrfGuard connector createGuardedFetch also
-// builds) follow a 302 into 169.254.169.254 and see it refused. Go pins redirect scheme
-// re-vetting and the depth cap (TestGuardedClientRefusesRedirectScheme,
-// TestGuardedClientRedirectDepthCap). No Go test follows a redirect into a reserved
-// address; Go's address guard runs in the dialer, at every dial, so a second hop is
-// vetted by the same check as the first.
+// pinned at that level. The Python and TypeScript peer suites
+// (test_peer_guarded_redirects.py, resolvers-guarded-redirects.peer.test.ts) follow a 302
+// from a live peer into the reserved addresses of the shared corpus through their guarded
+// clients and see each refused at the dial. Go pins redirect scheme re-vetting and the
+// depth cap (TestGuardedClientRefusesRedirectScheme, TestGuardedClientRedirectDepthCap).
+// No Go test follows a redirect into a reserved address; Go's address guard runs in the
+// dialer, at every dial, so a second hop is vetted by the same check as the first.
 //
 // CHANGING A ROW OBLIGES A CHECK OF THE License.uri SSRF GUARDS in
 // proto/fora/v1/fora.proto and Licensing Terms

@@ -1,47 +1,172 @@
-// createGuardedFetch's own redirect policy, against a live peer (tests/peernet.ts).
+// The redirect policy of createGuardedFetch(), driven at a live TLS peer on the peer network
+// (tests/peernet.ts) through the SDK's normal guarded path: no injected fetch, the address
+// guard on, the peer trusted through the `ca` parameter alone.
 //
-// No fetch is injected: the guarded fetch dials the peer through its own pinned
-// dispatcher, on an address the guard checks and passes, and trusts the run's test CA
-// through `ca`. So these cases fail if createGuardedFetch stops composing
-// followingRedirects over its dispatcher.
+// createGuardedFetch composes a dispatcher that follows nothing with the follower of
+// resolvers/http.ts, which takes every answer through the document read's redirect step
+// (resolvers/redirect.ts) and dials each hop as its own request through the guarded
+// dispatcher. So these cases fail if a hop after the first stops going through the address
+// guard, if the follower stops using the step, or if each hop gets a deadline of its own.
 
 import { describe, expect, it } from "vitest";
 
+import addressVectorsFile from "../../go/resolvers/testdata/ssrf-address-vectors.json";
 import { createGuardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { type Peer, type PeerAnswer, startPeer } from "./peernet.ts";
+import { reasonOf } from "../src/refusal.ts";
+import { type Peer, type PeerAnswer, settle, startPeer } from "./peernet.ts";
 
-/** A peer where /n redirects to /(n-1), /0 answers 200 and /plain redirects to the http
- * URL of /0. */
-async function redirectChain(): Promise<Peer> {
+/** A peer whose answer to each path may name the peer itself. */
+async function peerAnswering(answer: (path: string, peer: Peer) => PeerAnswer | Promise<PeerAnswer>): Promise<Peer> {
 	let peer: Peer | undefined;
-	const redirect = (location: string): PeerAnswer => ({ status: 302, body: "", headers: { location } });
 	peer = await startPeer((path) => {
-		const url = peer?.url ?? "";
-		if (path === "/plain") return redirect(`${url.replace(/^https:/, "http:")}/0`);
-		const n = Number(path.slice(1));
-		return n <= 0 ? { status: 200, body: "terminal" } : redirect(`${url}/${n - 1}`);
+		if (peer === undefined) throw new Error("a request arrived before the peer was ready");
+		return answer(path, peer);
 	});
 	return peer;
 }
 
-describe("createGuardedFetch's own redirect policy", () => {
-	it("follows MAX_REDIRECTS hops and answers with the 3xx past the cap", async () => {
-		const peer = await redirectChain();
+/** A redirect to `location`. */
+function redirect(location: string, status = 302): PeerAnswer {
+	return { status, body: "", headers: { location } };
+}
+
+/** A chain where /n redirects to /(n-1), relatively when `relative`, and /0 answers 200. */
+function chain(relative: boolean): (path: string, peer: Peer) => PeerAnswer {
+	return (path, peer) => {
+		const n = Number(path.slice(1));
+		if (n <= 0) return { status: 200, body: "terminal" };
+		return redirect(relative ? `/${n - 1}` : `${peer.url}/${n - 1}`);
+	};
+}
+
+/** The message a refusal of the redirect step carries. */
+function stepRefusal(reason: string, url: string): string {
+	return `SSRF guard: refusing ${reason} for ${url}`;
+}
+
+describe("createGuardedFetch follows redirects through the document read's step", () => {
+	it.each([false, true])("follows MAX_REDIRECTS hops and refuses the one past the cap (relative: %s)", async (rel) => {
+		const peer = await peerAnswering(chain(rel));
 		const fetchFn = createGuardedFetch({ ca: peer.ca });
 		const within = await fetchFn(`${peer.url}/${MAX_REDIRECTS}`);
 		expect(within.status).toBe(200);
-		expect(peer.paths().length, "each hop is its own request").toBe(MAX_REDIRECTS + 1);
-		const past = await fetchFn(`${peer.url}/${MAX_REDIRECTS + 1}`);
-		expect(past.status, "the hop past the cap is not followed").toBe(302);
-		expect(peer.paths().length).toBe(2 * (MAX_REDIRECTS + 1));
+		expect(await within.text()).toBe("terminal");
+		expect(peer.paths(), "each hop is its own request").toHaveLength(MAX_REDIRECTS + 1);
+
+		const past = `${peer.url}/${MAX_REDIRECTS + 1}`;
+		const outcome = await settle(() => fetchFn(past));
+		expect(outcome.ok, "the chain past the cap was answered").toBe(false);
+		if (!outcome.ok) {
+			expect(outcome.error).toBeInstanceOf(SsrfBlockedError);
+			expect((outcome.error as Error).message).toBe(stepRefusal(`more than ${MAX_REDIRECTS} redirects`, past));
+		}
+		expect(peer.paths(), "the hop past the cap is never dialled").toHaveLength(2 * (MAX_REDIRECTS + 1));
 	});
 
-	it("refuses a redirect to http without dialing it", async () => {
-		const peer = await redirectChain();
-		const outcome = await createGuardedFetch({ ca: peer.ca })(`${peer.url}/plain`).catch((e: unknown) => e);
-		expect(outcome).toBeInstanceOf(SsrfBlockedError);
-		expect(String(outcome)).toMatch(/disallowed scheme http:/);
-		expect(peer.paths(), "only the redirecting hop reached the peer").toEqual(["/plain"]);
+	it('is one hop for a call that asks for redirect: "manual"', async () => {
+		const peer = await peerAnswering(chain(true));
+		const resp = await createGuardedFetch({ ca: peer.ca })(`${peer.url}/3`, { redirect: "manual" });
+		expect(resp.status).toBe(302);
+		expect(peer.paths()).toEqual(["/3"]);
 	});
+
+	it("answers a 300 rather than following it, as the document read and Go and Python do", async () => {
+		const peer = await peerAnswering((path, p) =>
+			path === "/0" ? { status: 200, body: "" } : redirect(`${p.url}/0`, 300),
+		);
+		const resp = await createGuardedFetch({ ca: peer.ca })(`${peer.url}/choices`);
+		expect(resp.status).toBe(300);
+		expect(peer.paths()).toEqual(["/choices"]);
+	});
+
+	// A Location the step refuses for its scheme raises the scheme refusal, with its token,
+	// before the target is dialled.
+	it.each([
+		["a step down to plaintext http", (p: Peer) => `http://${p.host}/0`, "http"],
+		["a scheme that is not http(s)", () => "ftp://ftp.example/secret", "ftp"],
+	])("refuses a redirect with %s for its scheme without dialling it", async (_name, location, scheme) => {
+		const peer = await peerAnswering((path, p) => (path === "/0" ? { status: 200, body: "" } : redirect(location(p))));
+		const outcome = await settle(() => createGuardedFetch({ ca: peer.ca })(`${peer.url}/start`));
+		expect(outcome.ok, "the refused redirect was followed").toBe(false);
+		if (!outcome.ok) {
+			expect(outcome.error).toBeInstanceOf(SsrfBlockedError);
+			expect((outcome.error as Error).message).toBe(`SSRF guard: refusing to dial disallowed scheme ${scheme}`);
+			expect(reasonOf(outcome.error)).toBe("scheme_refused");
+		}
+		expect(peer.paths(), "only the redirecting hop reached the peer").toEqual(["/start"]);
+	});
+
+	// Each other Location the step refuses, refused before the target is dialled.
+	it.each([
+		["credentials in the Location", (p: Peer) => `https://user:secret@${p.host}/0`, "a redirect carrying credentials"],
+		["an unparseable Location", () => "https://[::1/", "a redirect to an unparseable Location"],
+		["no Location at all", () => "", "a redirect with no Location"],
+	])("refuses a redirect with %s without dialling it", async (_name, location, reason) => {
+		const peer = await peerAnswering((path, p) => (path === "/0" ? { status: 200, body: "" } : redirect(location(p))));
+		const url = `${peer.url}/start`;
+		const outcome = await settle(() => createGuardedFetch({ ca: peer.ca })(url));
+		expect(outcome.ok, "the refused redirect was followed").toBe(false);
+		if (!outcome.ok) {
+			expect(outcome.error).toBeInstanceOf(SsrfBlockedError);
+			expect((outcome.error as Error).message).toBe(stepRefusal(reason, url));
+		}
+		expect(peer.paths(), "only the redirecting hop reached the peer").toEqual(["/start"]);
+	});
+});
+
+/** The reserved rows of the shared address corpus a Location can name. A zoned literal is
+ * no host the WHATWG URL parser takes, so the step refuses such a Location as unparseable
+ * before any dial, and the address check this case is about never sees it. */
+const reservedRows = addressVectorsFile.vectors.filter((v) => v.outcome !== "accepted" && !v.addr.includes("%"));
+
+/** `addr` as a URL host: an IPv6 literal bracketed. */
+function hostOf(addr: string): string {
+	return addr.includes(":") ? `[${addr}]` : addr;
+}
+
+describe("createGuardedFetch re-checks the address of every hop", () => {
+	// The first hop is the peer, on an address the guard passes. Its answer redirects to a
+	// reserved address, so the refusal comes from the second hop's dial, through the same
+	// guarded dispatcher as the first.
+	it("refuses a redirect into each reserved address of the corpus at the dial", async () => {
+		expect(reservedRows.length, "the corpus has no reserved row").toBeGreaterThan(0);
+		const byPath = new Map(reservedRows.map((row) => [`/to/${row.name}`, hostOf(row.addr)]));
+		const peer = await peerAnswering((path) => redirect(`https://${byPath.get(path) ?? "unknown.invalid"}/latest/`));
+		const fetchFn = createGuardedFetch({ ca: peer.ca });
+		for (const [path, host] of byPath) {
+			// A hop that went around the guard would wait on the network; the signal ends it.
+			const outcome = await settle(() => fetchFn(`${peer.url}${path}`, { signal: AbortSignal.timeout(5000) }));
+			expect(outcome.ok, `${path} was followed into ${host}`).toBe(false);
+			if (!outcome.ok) {
+				expect(outcome.error, path).toBeInstanceOf(SsrfBlockedError);
+				expect((outcome.error as Error).message, path).toMatch(/^SSRF guard: refusing to dial /);
+				expect((outcome.error as Error).message, path).toContain(
+					new URL(`https://${host}/`).hostname.replace(/^\[|\]$/g, ""),
+				);
+			}
+		}
+		expect(peer.paths(), "each first hop reached the peer once").toEqual([...byPath.keys()]);
+	}, 120_000);
+});
+
+describe("createGuardedFetch's deadline", () => {
+	/** How long the peer holds each hop: four hops outlast the ten-second deadline of one
+	 * call, and no single hop comes near it. */
+	const HOLD_MS = 3000;
+
+	it("covers the whole call, every redirect hop included", async () => {
+		const peer = await peerAnswering(async (path, p) => {
+			await new Promise((resolve) => setTimeout(resolve, HOLD_MS));
+			return chain(false)(path, p);
+		});
+		const started = Date.now();
+		const outcome = await settle(() => createGuardedFetch({ ca: peer.ca })(`${peer.url}/4`));
+		const elapsed = Date.now() - started;
+		// A deadline per hop would let all five hops through, at five times HOLD_MS.
+		expect(outcome.ok, "the call outlived its deadline").toBe(false);
+		if (!outcome.ok) expect((outcome.error as Error).name, String(outcome.error)).toBe("TimeoutError");
+		expect(elapsed, "the call ended at its deadline").toBeLessThan(4 * HOLD_MS);
+		expect(peer.paths(), "the fourth hop was the one cut off").toEqual(["/4", "/3", "/2", "/1"]);
+	}, 30_000);
 });

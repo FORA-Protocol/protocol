@@ -221,11 +221,6 @@ def test_a_redirect_to_ftp_is_a_directory_outage() -> None:
         server.server_close()
 
 
-# A redirect to an internal address mid-chain is not tested here: every hop dials through
-# the same guarded backend, whose refusal of each reserved address of the shared corpus
-# test_resolvers_guard_always_on.py replays through the public guarded clients.
-
-
 def test_a_non_2xx_is_a_status_not_a_crash() -> None:
     """A non-2xx is an ordinary status — never a crash — and the fail-closed taxonomy
     still holds: fetch_soft drops the refresh (None, keeping the poller's soft-fail

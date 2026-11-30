@@ -9,7 +9,8 @@ the container's own address. The harness reads the name from the leaf, so the na
 serves and the name the certificate proves cannot disagree.
 
 ``serve()`` listens on that address, on a free port, with the leaf, and yields a
-:class:`Peer` whose ``url`` is ``https://<name>:<port>``. Before it serves it checks that
+:class:`Peer` whose ``url`` is ``https://<name>:<port>``, answering each request with the
+status and headers ``answer`` gives for its path, 404 by default. Before it serves it checks that
 the name resolves to exactly one address and puts that address, and every other address
 of its /16, through the SDK's own classifier, ``blocked_address``, which the guarded
 transports dial through. ``Peer.trust()`` is the test CA as the SDK's trust parameter
@@ -71,6 +72,16 @@ UNTRUSTED_ISSUER = 20
 Verify = ssl.SSLContext | None
 
 
+#: What the peer answers a request with, given its path: a status and the headers sent
+#: with it, before an empty body.
+Answer = tuple[int, dict[str, str]]
+
+
+def not_found(_path: str) -> Answer:
+    """The peer's default answer: 404, for every path."""
+    return 404, {}
+
+
 class _State:
     """The path of every request the peer received, shared with its handler threads."""
 
@@ -79,15 +90,19 @@ class _State:
         self.paths: list[str] = []
 
 
-def _handler(state: _State) -> type[BaseHTTPRequestHandler]:
+def _handler(state: _State, answer: Callable[[str], Answer]) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def _answer(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             if length:
                 self.rfile.read(length)
+            path = self.path.split("?", 1)[0]
             with state.lock:
-                state.paths.append(self.path.split("?", 1)[0])
-            self.send_response(404)
+                state.paths.append(path)
+            status, headers = answer(path)
+            self.send_response(status)
+            for name, value in headers.items():
+                self.send_header(name, value)
             self.send_header("Content-Length", "0")
             self.end_headers()
 
@@ -105,8 +120,9 @@ def _handler(state: _State) -> type[BaseHTTPRequestHandler]:
 
 class Peer:
     """A TLS server for the leaf's name on the peer network, recording the path of every
-    request it received and answering each 404: enough for a leg whose verdict is whether
-    its request arrived."""
+    request it received and answering each with the status and headers of its ``answer``,
+    404 unless the test gave one: enough for a leg whose verdict is whether its request
+    arrived, or where the peer sent it next."""
 
     def __init__(self, name: str, server: CountingServer, state: _State) -> None:
         self._server = server
@@ -183,15 +199,16 @@ def _peer_address(name: str) -> str:
 
 
 @contextlib.contextmanager
-def serve() -> Iterator[Peer]:
-    """Serve a :class:`Peer` for the length of the ``with`` block, then close it."""
+def serve(answer: Callable[[str], Answer] = not_found) -> Iterator[Peer]:
+    """Serve a :class:`Peer` that answers each request with ``answer(path)``, for the
+    length of the ``with`` block, then close it."""
     if not Path(CA_FILE).is_file():
         pytest.fail(_OUTSIDE)
     name = _leaf_name()
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(str(_LEAF_FILE), str(_KEY_FILE))
     state = _State()
-    server = CountingServer((_peer_address(name), 0), _handler(state), context=context)
+    server = CountingServer((_peer_address(name), 0), _handler(state, answer), context=context)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:

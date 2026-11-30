@@ -11,22 +11,17 @@
 //
 // A document read asks these transports not to follow redirects and follows them itself
 // (resolvers/fetch.ts), so the reader vets every hop's scheme and counts the chain
-// whatever transport it was given. followingRedirects below bounds a caller that uses
-// one of these transports directly, the same way, one request per hop.
+// whatever transport it was given. followRedirects below follows them for a caller that
+// uses one of these transports directly, through the read's own redirect step
+// (redirect.ts), one request per hop.
 
 import { lookup as dnsLookup } from "node:dns/promises";
 
 import { Agent, buildConnector, type Dispatcher, request as undiciRequest } from "undici";
 
 import { type FetchLike, type FetchResponse, MAX_DOC_BYTES } from "./fetch.ts";
-import {
-	allowedScheme,
-	blockedAddress,
-	redirectChainRefused,
-	SsrfBlockedError,
-	schemeGuardAllows,
-	schemeRefusal,
-} from "./ssrf.ts";
+import { redirectStep } from "./redirect.ts";
+import { allowedScheme, blockedAddress, SsrfBlockedError, schemeGuardAllows, schemeRefusal } from "./ssrf.ts";
 import { sharedUnlessRoots, type TrustOptions, tlsSettings } from "./trust.ts";
 
 // The transport contract and the document GET are edge-safe and live in fetch.ts, and
@@ -44,12 +39,15 @@ export {
 } from "./fetch.ts";
 export { SsrfBlockedError } from "./ssrf.ts";
 
-/** Bounds one GET of the default transports, guarded and plain, so a slow origin cannot
- * pin a Resolve call or the poller (Go: defaultWBAHTTPTimeout). A document read also carries
- * its own whole-read deadline (fetch.ts), which arrives as the caller's signal. */
+/** Bounds one call of the default transports, guarded and plain, every redirect hop it
+ * follows and every body it reads included, so a slow origin cannot pin a Resolve call or
+ * the poller (Go: defaultWBAHTTPTimeout, an http.Client.Timeout, which covers the
+ * redirects and the body the same way). A document read follows its redirects itself,
+ * one call per hop, and also carries its own whole-read deadline (fetch.ts), which
+ * arrives as the caller's signal. */
 const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
 
-/** The signal one GET runs under: the per-request timeout, and the caller's signal when
+/** The signal one call runs under: the per-call timeout, and the caller's signal when
  * it passed one, whichever fires first. */
 function requestSignal(caller: AbortSignal | undefined): AbortSignal {
 	const timeout = AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS);
@@ -73,7 +71,7 @@ function ssrfRefusal(host: string): SsrfBlockedError {
  * resolves the host, checks EVERY resolved address against blockedAddress, and
  * pins the dial to a checked IP literal (undici does not re-resolve it), while
  * the TLS `servername` keeps the original hostname so cert/SNI validation is
- * unaffected. Because followingRedirects dials every followed redirect as its own
+ * unaffected. Because followRedirects dials every followed redirect as its own
  * request through the same connector, each redirect hop is re-vetted too (consistent
  * with the Go and Python guards), and the scheme check runs on each hop as well. */
 export function ssrfGuard(): buildConnector.connector;
@@ -129,11 +127,16 @@ export function dialAgent(mode: DialMode, trust: TrustOptions = {}): Agent {
 }
 
 /** A FetchLike over `base`, which follows no redirect, gating every hop's scheme with
- * `allowScheme`. followingRedirects owns the redirect policy: a read that refuses
- * redirects gets the 3xx as its answer, and any other read follows up to MAX_REDIRECTS
- * hops, each one a fresh request through the same scheme check and the same connector. */
+ * `allowScheme`. A call that asks for `redirect: "manual"` is one hop, and its 3xx is the
+ * answer; any other call follows its redirects (followRedirects), each hop a fresh
+ * request through the same scheme check and the same connector. One deadline covers the
+ * whole call: it starts here, above the hops, and every hop and body runs under it. */
 function transport(base: Agent, allowScheme: (scheme: string) => boolean): FetchLike {
-	return followingRedirects((url, init) => requestBounded(url, base, allowScheme, init?.signal));
+	return (url, init) => {
+		const signal = requestSignal(init?.signal);
+		const hop = (target: string) => requestBounded(target, base, allowScheme, signal);
+		return init?.redirect === "manual" ? hop(url) : followRedirects(hop, url);
+	};
 }
 
 /** Reads a response body, bounded to MAX_DOC_BYTES. Iterates the body stream
@@ -170,8 +173,8 @@ function boundedResponse(status: number, body: Uint8Array, header: (name: string
 }
 
 /** GET `url` through `dispatcher` (an Agent from dialAgent, which follows no
- * redirect), gating the scheme with `allowScheme` and bounding the body to
- * MAX_DOC_BYTES. undici owns status/1xx/decompress, and followingRedirects owns the
+ * redirect), under `signal`, gating the scheme with `allowScheme` and bounding the body to
+ * MAX_DOC_BYTES. undici owns status/1xx/decompress, and followRedirects owns the
  * redirect chain, so this owns only the scheme gate and the body cap. A blocked target
  * surfaces as the precise SsrfBlockedError (the connector rejects directly or via
  * `err.cause`); non-guard errors propagate. The one request path every transport here
@@ -180,7 +183,7 @@ async function requestBounded(
 	url: string,
 	dispatcher: Dispatcher,
 	allowScheme: (scheme: string) => boolean,
-	signal: AbortSignal | undefined,
+	signal: AbortSignal,
 ): Promise<FetchResponse> {
 	let parsed: URL;
 	try {
@@ -195,10 +198,7 @@ async function requestBounded(
 	}
 	let resp: Awaited<ReturnType<typeof undiciRequest>>;
 	try {
-		resp = await undiciRequest(url, {
-			dispatcher,
-			signal: requestSignal(signal),
-		});
+		resp = await undiciRequest(url, { dispatcher, signal });
 	} catch (err) {
 		if (err instanceof SsrfBlockedError) throw err;
 		const cause = (err as { cause?: unknown }).cause;
@@ -258,31 +258,29 @@ export function requireScheme(url: string): void {
 	}
 }
 
-/** The statuses the guarded fetch follows as a redirect: undici's redirect handler's own
- * list, which the guarded fetch used before it followed redirects itself. */
-const FOLLOWED_STATUSES: ReadonlySet<number> = new Set([300, 301, 302, 303, 307, 308]);
-
 /**
- * followingRedirects wraps `hop`, a fetch asked never to follow, with the guarded fetch's
- * redirect policy: a request that does not ask for `redirect: "manual"` follows at most
- * MAX_REDIRECTS hops, each one dialed through `hop` as its own request, so the scheme
- * check and the address pin run on every hop, and a relative Location resolves against
- * the URL that answered. The hop past the cap is not followed: its 3xx is the answer, an
- * ordinary non-2xx that a strict read refuses. A request that asks for `redirect: "manual"`
- * is one hop.
+ * followRedirects GETs `url` through `hop`, which follows nothing, and follows the
+ * answer's redirects with the document read's own step (redirectStep, redirect.ts): the
+ * same statuses, the same Location rules and the same MAX_REDIRECTS cap. Each hop is its
+ * own request through `hop`, so the scheme check and the address pin run on every hop. A
+ * redirect the step refuses, the one past the cap included, raises SsrfBlockedError
+ * naming the reason and the URL the call was asked for, and is never dialled; one refused
+ * for its scheme raises the scheme refusal, whose cause carries the scheme_refused token.
  */
-export function followingRedirects(hop: FetchLike): FetchLike {
-	return async (url, init) => {
-		if (init?.redirect === "manual") return hop(url, init);
-		const manual = { ...init, redirect: "manual" as const };
-		let target = url;
-		for (let hops = 1; ; hops++) {
-			const resp = await hop(target, manual);
-			const location = resp.headers?.get("location");
-			if (!FOLLOWED_STATUSES.has(resp.status) || !location || redirectChainRefused(hops)) return resp;
-			target = new URL(location, target).href;
+async function followRedirects(hop: (url: string) => Promise<FetchResponse>, url: string): Promise<FetchResponse> {
+	let target = url;
+	for (let followed = 0; ; followed++) {
+		const resp = await hop(target);
+		// hop parsed `target` before it dialled, so it parses here.
+		const step = redirectStep(new URL(target), resp.status, resp.headers?.get("location"), followed);
+		if (step.kind === "answer") return resp;
+		if (step.kind === "refuse") {
+			throw step.scheme === undefined
+				? new SsrfBlockedError(`SSRF guard: refusing ${step.reason} for ${url}`)
+				: schemeRefusal(step.scheme);
 		}
-	};
+		target = step.next.href;
+	}
 }
 
 /** The ONE public guarded fetch factory — every consumer's fetch for any
@@ -292,10 +290,11 @@ export function followingRedirects(hop: FetchLike): FetchLike {
  * a test that must reach a private or plaintext peer injects its own fetch. The
  * per-factory undici Agent ignores HTTP(S)_PROXY env, so a proxied CONNECT cannot
  * tunnel a private target past the dial guard, and every request carries the same
- * timeout. Returns a FetchLike closing over one dispatcher, which follows nothing: the
- * redirect policy, the MAX_REDIRECTS cap included, is followingRedirects', one layer up,
- * so every followed hop is a fresh request through the same scheme check and the same
- * connector. */
+ * timeout, one for the whole call, every redirect hop included. Returns a FetchLike
+ * closing over one dispatcher, which follows nothing: the redirect policy, the
+ * MAX_REDIRECTS cap included, is the document read's own step (redirect.ts), followed one
+ * layer up, so every followed hop is a fresh request through the same scheme check and
+ * the same connector. */
 export function createGuardedFetch(): FetchLike;
 /** createGuardedFetch, its pinned TLS dial trusting `trust.ca` in place of Node's
  * default roots. The roots sit under the address guard and never relax it. */
