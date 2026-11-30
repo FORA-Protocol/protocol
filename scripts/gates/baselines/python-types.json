@@ -1359,20 +1359,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_strict_requests.py",
-      "rule": "call-arg",
-      "message": "Missing named argument \"requester\" for \"model_construct\" of \"DiscoveryRequest\"",
-      "source": "request = DiscoveryRequest.model_construct(query=\"jazz\", uris=_URIS)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_strict_requests.py",
-      "rule": "call-arg",
-      "message": "Missing named argument \"requester\" for \"model_construct\" of \"ResourceQuery\"",
-      "source": "query = ResourceQuery.model_construct(exchange=\"exchange.test\", uris=_URIS)",
-      "count": 2
-    },
-    {
       "path": "sdk/python/tests/test_synthesized_detail_parity.py",
       "rule": "union-attr",
       "message": "Item \"None\" of \"RegistrationFailure | Any | None\" has no attribute \"field_errors\"",

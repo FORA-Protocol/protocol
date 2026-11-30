@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import pytest
 from harness.client import (
@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
 _URIS = ["https://site.test/a"]
+_Message = TypeVar("_Message", bound="BaseModel")
 #: The configured requester with a misspelled key, and how the refusal names it.
 _MISSPELLED = {**REQUESTER, "domian": REQUESTER["domain"]}
 _NAMED = (
@@ -175,16 +176,26 @@ def test_a_raw_body_is_sent_exactly_as_given(face: Face, case: VerbCase) -> None
     assert [r.content for r in rec.seen] == [body]
 
 
+def _naming_no_requester(message: _Message) -> _Message:
+    """``message`` with its requester emptied. A model names none only this way: a copy's
+    update skips validation."""
+    return message.model_copy(update={"requester": None})
+
+
+def _query_naming_no_requester() -> ResourceQuery:
+    return _naming_no_requester(
+        ResourceQuery(exchange=EXCHANGE_HOST, uris=_URIS, requester=REQUESTER)
+    )
+
+
 def _call_naming_the_requester(face: Face, verb: str, config: ClientConfig, rec: Recorder) -> None:
     """Run a verb that stamps the configured requester onto what it sends. A purchase
-    always does. A query does when its message names none, which a model can only leave
-    unset when it is built with ``model_construct``, skipping validation."""
+    always does. A query does when its message names none."""
     if verb == "discover":
-        query = ResourceQuery.model_construct(exchange="exchange.test", uris=_URIS)
-        face.run(face.client(config, rec).discover(query))
+        face.run(face.client(config, rec).discover(_query_naming_no_requester()))
     elif verb == "resolve":
-        request = DiscoveryRequest.model_construct(query="jazz", uris=_URIS)
-        face.run(face.build("BrokerClient", config, rec).resolve(request))
+        request = DiscoveryRequest(query="jazz", uris=_URIS, requester=REQUESTER)
+        face.run(face.build("BrokerClient", config, rec).resolve(_naming_no_requester(request)))
     else:
         offer, public = signed_offer()
         face.run(
@@ -284,9 +295,8 @@ def test_validation_off_leaves_the_switch_in_force(face: Face) -> None:
     )
     assert "strict_requests refuses a plain dict" in refusal
 
-    query = ResourceQuery.model_construct(exchange="exchange.test", uris=_URIS)
     config = account_config(strict_requests=True, validation="off", requester=_MISSPELLED)
-    assert _refused(face, case, query, config).endswith(_NAMED)
+    assert _refused(face, case, _query_naming_no_requester(), config).endswith(_NAMED)
 
 
 def test_the_switch_is_off_by_default() -> None:
