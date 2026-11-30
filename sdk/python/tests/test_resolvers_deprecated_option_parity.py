@@ -14,13 +14,13 @@ through it: its refused rows are replayed as ``None`` with nothing dialled.
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 from recorder import Recorder
+from resolver_faces import fetch_once
 
 from fora_sdk import refusal_reason
 from fora_sdk import sync as blocking
@@ -59,11 +59,7 @@ def _offer_directory(vector: dict[str, Any], http: httpx.Client) -> object:
         fetch = create_wba_offer_directory_fetch(http=http, port=vector["value"])
     else:
         fetch = create_wba_offer_directory_fetch(http=http, scheme=vector["value"])
-
-    async def read() -> object:
-        return await fetch(vector["target"])
-
-    return asyncio.run(read())
+    return fetch_once(fetch, vector["target"])
 
 
 def _report_usage(vector: dict[str, Any], http: httpx.Client) -> object:

@@ -26,11 +26,11 @@ what a consumer must apply before it fetches a URL another party named.
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
+from resolver_faces import fetch_once
 from resolvers_harness import Origin
 from tls_loopback import loopback_client
 from wire.models import License
@@ -58,12 +58,7 @@ _VECTORS = _CORPUS["resolver_defaults"]
 
 
 def _offer_directory(host: str, http: httpx.Client | None = None) -> None:
-    fetch = create_wba_offer_directory_fetch(http=http)
-
-    async def read() -> None:
-        await fetch(host)
-
-    asyncio.run(read())
+    fetch_once(create_wba_offer_directory_fetch(http=http), host)
 
 
 def _license(base: str) -> None:

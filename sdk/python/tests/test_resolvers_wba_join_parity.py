@@ -22,12 +22,12 @@ compares the token. The replays restate no rule of their own.
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 from recorder import Recorder
+from resolver_faces import fetch_once
 
 from fora_sdk.resolvers import create_wba_offer_directory_fetch, wba_directory_url
 
@@ -35,23 +35,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     import httpx
-    from wire.models import WBAFile
-
-    from fora_sdk.resolvers import DirectoryFetch
-
-
-def _run(fetch: DirectoryFetch, domain: str) -> WBAFile | None:
-    """Drive one fetch to completion.
-
-    ``DirectoryFetch`` is declared as returning an ``Awaitable``, which
-    ``asyncio.run`` does not accept; awaiting it inside a coroutine is what gives the
-    call a type instead of an ignore comment.
-    """
-
-    async def go() -> WBAFile | None:
-        return await fetch(domain)
-
-    return asyncio.run(go())
 
 
 _CORPUS = load_json(GO_RESOLVERS_TESTDATA / "wba-join-vectors.json")
@@ -103,7 +86,7 @@ def test_the_fetch_dials_the_host_the_go_oracle_dials(
             fetch = create_wba_offer_directory_fetch(http=client, port=vec["port"])
     else:
         fetch = create_wba_offer_directory_fetch(http=client)
-    result = _run(fetch, vec["domain"])
+    result = fetch_once(fetch, vec["domain"])
 
     if vec["outcome"] != "accepted":
         assert rec.urls() == [], (

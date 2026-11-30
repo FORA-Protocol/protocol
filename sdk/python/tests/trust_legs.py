@@ -30,6 +30,7 @@ import httpx
 import peernet
 from client_harness import client_config
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from resolver_faces import fetch_once
 from wire.models import License
 
 import fora_sdk.sync as sync_client
@@ -76,12 +77,7 @@ def _license(target: peernet.Target, verify: Verify) -> object:
 
 
 def _offer_directory(target: peernet.Target, verify: Verify) -> object:
-    fetch = create_wba_offer_directory_fetch(verify=verify)
-
-    async def go() -> object:
-        return await fetch(target.host)
-
-    return asyncio.run(go())
+    return fetch_once(create_wba_offer_directory_fetch(verify=verify), target.host)
 
 
 def _wba_key(target: peernet.Target, verify: Verify) -> object:
