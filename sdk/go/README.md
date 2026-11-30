@@ -342,6 +342,10 @@ well-known/JWKS bodies at 1 MiB, and fails closed if **any** resolved address of
 host is reserved. The address/scheme decisions are corpus-locked
 (`resolvers/testdata/ssrf-*-vectors.json`).
 
+The names and options this SDK deprecates in 1.x, for removal in 2.0, are listed in the
+protocol [changelog](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md),
+in the entry on the SSRF guard.
+
 **Trust: the system pool, or one root pool you pass.** By default every leg verifies
 the peer's certificate against Go's system pool. Set a pool and it is the only set of
 roots that leg trusts: `RootCAs *x509.CertPool` on `ReadOptions`, `WellKnownOptions`,
