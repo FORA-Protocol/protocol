@@ -25,14 +25,12 @@ import pytest
 import wba01_pending
 from conftest import (
     GO_TESTDATA,
-    MemoryReplayStore,
     RecordingResolver,
     b64url_nopad_decode,
     load_json,
     verify_vector_headers,
 )
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from resolvers_harness import MemoryReplayStore, ed25519_identity
 from wba01_pending import (
     PENDING_WBA_01,
     Wba01Observer,
@@ -194,11 +192,7 @@ def test_signer_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
     wba01.observe(sign_outcome(signed.headers["signature-agent"]))
     assert refusal == "", f"signed what the oracle refuses as {refusal}"
     assert signed.headers["signature-agent"] == row["signature_agent"]
-    pub = (
-        Ed25519PrivateKey.from_private_bytes(_SIGNER_SEED)
-        .public_key()
-        .public_bytes(Encoding.Raw, PublicFormat.Raw)
-    )
+    _, pub = ed25519_identity(_SIGNER_SEED)
     verdict = verify_request(
         method="POST",
         url=_SIGNER_URL,

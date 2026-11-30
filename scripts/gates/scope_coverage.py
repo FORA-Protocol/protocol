@@ -13,8 +13,9 @@ gate runs it, and prints one problem per line:
   list.
 
 How each tool's files are found:
-- go-lint and go-format: golangci-lint reads the packages of `./...`, which
-  `go list` names with every file of each package, minus the paths that the
+- go-lint and go-format: golangci-lint reads the packages of `./...` in each Go
+  module that `go-tools.sh modules` lists, which `go list` names there with every
+  file of each package, minus the paths that the
   `exclusions` of the linters and of the formatters in .golangci.yml remove.
   golangci-lint has no file listing, so this is derived from its config.
 - python-lint: `ruff check --show-files` over the files the Python gates pass,
@@ -28,6 +29,8 @@ How each tool's files are found:
   tsc-projects.sh, from `tsc --showConfig`. A file a project imports is read for
   its types and is not counted, so a generated module an SDK file imports is not
   a problem.
+- astro-types: the .astro files website/scripts/astro-check.mjs reports it
+  checked, run as the gate runs it.
 - duplication: the files of jscpd's report (statistics.formats.*.sources), run
   through scripts/gates/jscpd-report.sh as the gate runs it.
   jscpd leaves a one-line file out of its report; a file shorter than the
@@ -43,11 +46,12 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+import scope
 from scope import (
     GATES,
     LANGUAGES,
@@ -60,17 +64,20 @@ from scope import (
 )
 from toolfiles import tool_args
 
+if TYPE_CHECKING:
+    import subprocess
+
 VENV = "sdk/python/.venv/bin"
 NODE = "sdk/ts/node_modules/.bin"
 JSCPD = "scripts/gates/node_modules/.bin/jscpd"
 
 
 def run(argv: list[str], *, ok: tuple[int, ...] = (0, 1)) -> subprocess.CompletedProcess[str]:
-    proc = subprocess.run(argv, cwd=REPO_ROOT, capture_output=True, text=True, check=False)
-    if proc.returncode not in ok:
-        sys.stderr.write(proc.stdout + proc.stderr)
-        raise SystemExit(f"scope_coverage: {' '.join(argv[:3])} exited {proc.returncode}")
-    return proc
+    """Run a tool the way its gate does; exit with the reason when it fails."""
+    try:
+        return scope.run(argv, ok=ok)
+    except scope.ToolError as exc:
+        raise SystemExit(f"scope_coverage: {exc}") from exc
 
 
 def rel(path: str, base: Path = REPO_ROOT) -> str:
@@ -118,17 +125,22 @@ def go_files() -> dict[str, set[str]]:
     constraint leaves out (IgnoredGoFiles) too.
     """
     built = "{{.GoFiles}}{{.CgoFiles}}{{.TestGoFiles}}{{.XTestGoFiles}}"
-    out = run(
-        ["go", "list", "-f", "{{.Dir}}\t" + built + "\t{{.IgnoredGoFiles}}", "./..."], ok=(0,)
-    )
+    listing = ["list", "-f", "{{.Dir}}\t" + built + "\t{{.IgnoredGoFiles}}", "./..."]
+    modules = run(["scripts/gates/go-tools.sh", "modules"], ok=(0,)).stdout.split()
+    # The lint gate reads every module only when its command runs golangci-lint in
+    # each (go-tools.sh each-module); otherwise only the root's `./...`.
+    gate = (REPO_ROOT / "scripts/gates/gate-go-lint.sh").read_text()
+    each = tool_args(gate, "scripts/gates/go-tools.sh")[:1] == ["each-module"]
     linted, formatted = set(), set()
-    for line in out.stdout.splitlines():
-        directory, names, ignored = line.split("\t")
-        files = {rel(f"{directory}/{n}") for n in re.findall(r"[^\[\] ]+\.go", names)}
-        linted |= files
-        formatted |= files | {
-            rel(f"{directory}/{n}") for n in re.findall(r"[^\[\] ]+\.go", ignored)
-        }
+    for module in modules:
+        listed = run(["go", "-C", module, *listing], ok=(0,)).stdout.splitlines()
+        for directory, names, ignored in (line.split("\t") for line in listed):
+            files = {rel(f"{directory}/{n}") for n in re.findall(r"[^\[\] ]+\.go", names)}
+            if each or module == ".":
+                linted |= files
+            formatted |= files | {
+                rel(f"{directory}/{n}") for n in re.findall(r"[^\[\] ]+\.go", ignored)
+            }
     excluded = golangci_exclusions()
     return {
         "go-lint": {f for f in linted if not any(p.search(f) for p in excluded["linters"])},
@@ -174,6 +186,12 @@ def tsc_files() -> set[str]:
     return files
 
 
+def astro_files() -> set[str]:
+    """Return the components the Astro type gate's runner reports it checked."""
+    report = json.loads(run(["node", "website/scripts/astro-check.mjs"]).stdout)
+    return {rel(path) for path in report["checked"]}
+
+
 def jscpd_files() -> set[str]:
     """Return the files jscpd reads, with every hand-written file too short for a clone."""
     min_lines = int(json.loads((REPO_ROOT / ".jscpd.json").read_text())["minLines"])
@@ -187,8 +205,11 @@ def jscpd_files() -> set[str]:
 def gate_files() -> dict[str, set[str]]:
     files = {**go_files(), **python_files()}
     files["ts-format"] = biome_files(["format"])
-    files["ts-lint"] = biome_files(["check", "--formatter-enabled=false"])
+    files["ts-lint"] = biome_files(
+        ["check", "--formatter-enabled=false", "--html-formatter-enabled=false"]
+    )
     files["ts-types"] = tsc_files()
+    files["astro-types"] = astro_files()
     files["duplication"] = jscpd_files()
     return files
 

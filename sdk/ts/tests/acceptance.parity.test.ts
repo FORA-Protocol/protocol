@@ -15,7 +15,7 @@
 import { describe, expect, it } from "vitest";
 import acceptanceVectors from "../../go/helpers/testdata/acceptance-vectors.json";
 import { acceptancePayload, signOfferAcceptance, verifyOfferAcceptance } from "../src/acceptance.ts";
-import { hexToBytes, importSigningKey } from "./wba-fixtures.ts";
+import { hexToBytes, importSigningKey, importVerifyKey } from "./wba-fixtures.ts";
 
 type AcceptanceVector = {
 	name: string;
@@ -28,17 +28,6 @@ type AcceptanceVector = {
 	pubkey_b64: string; // std-base64 raw 32-byte Ed25519 public key
 	seed_hex: string; // 32-byte Ed25519 seed the oracle signed with
 };
-
-function stdB64ToBytes(s: string): Uint8Array<ArrayBuffer> {
-	const bin = atob(s);
-	const out = new Uint8Array(bin.length);
-	for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-	return out;
-}
-
-async function importVerifyKey(pubB64: string): Promise<CryptoKey> {
-	return crypto.subtle.importKey("raw", stdB64ToBytes(pubB64), { name: "Ed25519" }, false, ["verify"]);
-}
 
 describe("sdk/ts offer-acceptance matches the shared Go oracle (byte-identical)", () => {
 	const doc = acceptanceVectors as {

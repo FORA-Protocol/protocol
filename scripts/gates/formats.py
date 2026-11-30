@@ -8,14 +8,15 @@ something, and which values in its messages measure a size; `measure` turns a
 reported message into the message a finding's identity holds, with its size kept
 apart. ratchet.py runs the tool, checks the run against those, adds the text of
 the line each finding points at, and compares the findings against the gate's
-baseline (baseline.py); it reads FORMATS by the name a gate passes as --format.
+baseline (baseline.py); it reads FORMATS, and the API gates' formats in
+api_formats.py, by the name a gate passes as --format.
 
-Each tool's Format has a test in its own test_ratchet_<tool>.py that reads a real
-sample of that tool's output, recorded by testdata/record.sh; test_ratchet.py
-covers the `lines` format of this repository's own scanners. A parser refuses output it
+Each tool's Format here has a test in its own test_ratchet_<tool>.py that reads a real
+sample of that tool's output, recorded by testdata/record.sh; test_ratchet.py covers the
+`lines` format of this repository's own scanners. test_api_compare*.py run the API
+gates' Formats (api_formats.py) with each SDK's real tool. A parser refuses output it
 cannot read with a ValueError, so a tool that wrote something else fails its gate
-instead of reading as a run with no findings. The module needs only the Python
-standard library.
+instead of reading as a run with no findings. It needs only the Python standard library.
 """
 
 from __future__ import annotations
@@ -41,6 +42,10 @@ class Reported:
     `line` is the 1-based line the finding points at, or None for a finding about
     a whole file. `size` is a size the tool states apart from its message (only
     the `lines` format has one); every other size is measured from the message.
+    `symbol` and `values` are set by an API gate's reader (api_formats.py) for a
+    constant whose value changed: the constant, as the gate prints it, and its value
+    before and after the change, which api_rules.kept() reads. They are None for
+    every other finding.
     """
 
     path: str
@@ -48,6 +53,8 @@ class Reported:
     message: str
     line: int | None = None
     size: int | None = None
+    symbol: str | None = None
+    values: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True, order=True)
@@ -88,13 +95,15 @@ class Format:
     `ran` lists the exit codes of a run that worked; any other code is a failed
     run. `found` lists the codes among them that the tool uses to say it reported
     something, so a run that exits with one and holds no finding failed (a crash
-    that exits 1, for one). `keep` drops the findings another gate reports.
-    `sizes` are the measured values the tool's messages carry, and `unstable` the
-    values that change with unrelated edits and measure nothing the gate can
-    hold; both are replaced by `N` in the message. `line_refs` replaces the
-    number in a reference to another line ("defined on line 12"), which moves
-    with every edit above it. How a finding's entry follows its code to another
-    file is carry.py's, not the reader's.
+    that exits 1, for one). `keep` drops the findings another gate reports, those
+    that are not about this repository's code, and, for an API gate, a change its
+    rule allows (api_rules.kept). `sizes` are the measured values
+    the tool's messages carry, and `unstable` the values that change with
+    unrelated edits and measure nothing the gate can hold; both are replaced by
+    `N` in the message. `line_refs` replaces the number in a reference to another
+    line ("defined on line 12"), which moves with every edit above it. How a
+    finding's entry follows its code to another file is carry.py's, not the
+    reader's.
     """
 
     parse: Callable[[str], list[Reported]]
@@ -210,20 +219,25 @@ GOLANGCI_FORMATTERS = frozenset({"gci", "gofmt", "gofumpt", "goimports", "goline
 
 
 def parse_golangci_json(out: str) -> list[Reported]:
-    """Read `golangci-lint run --output.json.path=stdout`."""
-    report = load_json(out, "golangci-lint")
-    issues = report.get("Issues", False) if isinstance(report, dict) else False
-    if issues is not None and not isinstance(issues, list):
-        raise ValueError(f"not a golangci-lint report with an Issues list: {out[:200]!r}")
-    return [
-        Reported(
-            relpath(i["Pos"]["Filename"]),
-            i["FromLinter"],
-            i["Text"],
-            line_number(i["Pos"]["Line"]),
-        )
-        for i in issues or []
-    ]
+    """Read `golangci-lint run --output.json.path=stdout` per Go module: one report per line."""
+    if not (reports := [line for line in out.splitlines() if line.strip()]):
+        raise ValueError("golangci-lint printed no report")
+    found = []
+    for line in reports:
+        report = load_json(line, "golangci-lint")
+        issues = report.get("Issues", False) if isinstance(report, dict) else False
+        if issues is not None and not isinstance(issues, list):
+            raise ValueError(f"not a golangci-lint report with an Issues list: {line[:200]!r}")
+        found += [
+            Reported(
+                relpath(i["Pos"]["Filename"]),
+                i["FromLinter"],
+                i["Text"],
+                line_number(i["Pos"]["Line"]),
+            )
+            for i in issues or []
+        ]
+    return found
 
 
 GOLANGCI_FMT_FILE = re.compile(r"^diff (\S+)\.orig (\S+)$")
@@ -318,6 +332,15 @@ def parse_biome(out: str) -> list[Reported]:
     return findings
 
 
+def outside_dependencies(r: Reported) -> bool:
+    """Return whether `r` is outside every node_modules directory: this repository's code.
+
+    tsc also checks a dependency's TypeScript source (Starlight ships it), which an upgrade
+    rewrites. tsc-projects.sh still refuses an unresolved import from tsc's whole output.
+    """
+    return "node_modules" not in Path(r.path).parts
+
+
 TSC_LINE = re.compile(
     r"^(?P<path>.+)\((?P<line>\d+),\d+\): (?:error|warning) (?P<rule>TS\d+): (?P<message>.*)$"
 )
@@ -348,6 +371,26 @@ def parse_tsc(out: str) -> list[Reported]:
         message = m["message"].replace(root, "")
         findings.append(Reported(relpath(m["path"]), m["rule"], message, int(m["line"])))
     return findings
+
+
+def parse_astro_check(out: str) -> list[Reported]:
+    """Read the JSON report website/scripts/astro-check.mjs prints.
+
+    The report lists the .astro files the checker read (`checked`) and every
+    diagnostic it reported, whatever its severity, each with its path, 1-based
+    line, code (`ts(2322)`) and message. The code is the rule. The repository's
+    absolute path, which a type name in a message can hold, is removed, as for
+    tsc. A report that checked no file is refused, because it means the check
+    did not run.
+    """
+    report = load_json(out, "astro-check")
+    if not isinstance(report, dict) or not report.get("checked"):
+        raise ValueError(f"an astro-check report lists the files it checked: {out[:200]!r}")
+    root = REPO_ROOT.as_posix() + "/"
+    return [
+        Reported(relpath(d["path"]), d["code"], d["message"].replace(root, ""), int(d["line"]))
+        for d in report["diagnostics"]
+    ]
 
 
 CLONE_DIGEST_CHARS = 16
@@ -446,8 +489,12 @@ FORMATS: dict[str, Format] = {
     # `tsc --noEmit` exits 2 when it reports a diagnostic in a file, and 1 when
     # it cannot read its project. Node exits 1 on an uncaught exception, so exit 1
     # is a failed run.
-    "tsc": Format(parse_tsc, ran=frozenset({0}), found=frozenset({2})),
+    "tsc": Format(parse_tsc, ran=frozenset({0}), found=frozenset({2}), keep=outside_dependencies),
     # jscpd exits 1 when the duplication exceeds its threshold, and also when it
     # crashes; a crash writes no report, which the parser refuses.
     "jscpd": Format(parse_jscpd, ran=frozenset({0}), found=frozenset({1})),
+    # website/scripts/astro-check.mjs exits 1 when it reports a diagnostic, 3 when an
+    # import does not resolve, and Node exits 1 on an uncaught exception with no
+    # report, which the parser refuses.
+    "astro-check": Format(parse_astro_check, ran=frozenset({0}), found=frozenset({1})),
 }

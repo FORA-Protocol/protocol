@@ -31,10 +31,7 @@ class CiBaseRefTest(RepoTestCase):
 
     def commit(self, message: str) -> str:
         self.repo.commit(message)
-        return self.head()
-
-    def head(self) -> str:
-        return self.repo.git("rev-parse", "HEAD").strip()
+        return self.repo.head()
 
     def base(self, trigger: tuple[str, str], before: str = "") -> subprocess.CompletedProcess[str]:
         event, ref = trigger
@@ -53,7 +50,7 @@ class CiBaseRefTest(RepoTestCase):
         self.commit("feature")
         self.repo.git("checkout", "-q", "main")
         self.repo.git("merge", "-q", "--no-ff", "-m", "merge", "feature")
-        return self.head()
+        return self.repo.head()
 
     def test_a_pull_request_compares_with_the_base_side_of_its_merge(self) -> None:
         self.merge_a_branch_off_first()
