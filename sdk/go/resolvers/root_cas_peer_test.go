@@ -14,7 +14,8 @@ package resolvers_test
 //   - WBAKeyResolverOptions: NewWBAKeyResolver;
 //   - WBADirectoryFetcherOptions: NewWBADirectoryFetcher;
 //   - ContentFetchOptions: NewContentFetcher, also over a BaseTransport whose own
-//     root set trusts nothing, so RootCAs must replace that root set;
+//     root set trusts nothing, so RootCAs must replace that root set and keep the
+//     base's other TLS settings (peernet.UntrustingBase);
 //   - NewGuardedClientWithRootCAs: the guarded client.
 //
 // Each leg is driven twice through its face. With no RootCAs it trusts the system
@@ -112,7 +113,7 @@ func resolverLegs() []leg {
 			return err
 		}},
 		{Name: "ContentFetcher over a base transport", Path: "/content", Drive: func(c call) error {
-			opts := resolvers.ContentFetchOptions{BaseTransport: peernet.UntrustingBase(), RootCAs: c.Roots}
+			opts := resolvers.ContentFetchOptions{BaseTransport: peernet.UntrustingBase(c), RootCAs: c.Roots}
 			_, err := resolvers.NewContentFetcher(opts).Fetch(c.T.Context(), c.Peer.URL+"/content", newPopSigner(c.T))
 			return err
 		}},

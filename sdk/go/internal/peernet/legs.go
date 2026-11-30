@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"net/http"
+	"sync/atomic"
 )
 
 // Leg is one leg the SDK builds, as a private-CA test drives it.
@@ -61,10 +62,29 @@ func TrustLegs[T Runner[T]](t T, handler func(*Peer) http.Handler, legs []Leg[T]
 // whose verdict is whether its request arrived.
 func NotFound(*Peer) http.Handler { return http.NotFoundHandler() }
 
-// UntrustingBase is a caller's base transport whose TLSClientConfig holds an empty
-// root set and other settings of its own. A leg built over it refuses every peer
-// unless the trust parameter replaces that root set, which is what the SDK documents
-// for a base transport and a root pool together.
-func UntrustingBase() *http.Transport {
-	return &http.Transport{TLSClientConfig: &tls.Config{RootCAs: x509.NewCertPool(), MinVersion: tls.VersionTLS12}}
+// UntrustingBase is a caller's base transport for the call c, whose TLSClientConfig
+// holds an empty root set and a VerifyConnection callback of its own. A leg built over
+// it refuses every peer unless the trust parameter replaces that root set. The SDK
+// documents that the parameter replaces only the root set and keeps the base's other
+// TLS settings, so when c sets the parameter, the test fails at its end unless the
+// callback ran: a leg that rebuilt the TLS settings with only the pool would reach
+// the peer without it.
+func UntrustingBase[T TB](c Call[T]) *http.Transport {
+	var verified atomic.Bool
+	if c.Roots != nil {
+		c.T.Cleanup(func() {
+			if !verified.Load() {
+				c.T.Errorf("peernet: the base transport's VerifyConnection never ran, so the leg dropped " +
+					"the base's TLS settings instead of replacing only its root set")
+			}
+		})
+	}
+	return &http.Transport{TLSClientConfig: &tls.Config{
+		RootCAs:    x509.NewCertPool(),
+		MinVersion: tls.VersionTLS12,
+		VerifyConnection: func(tls.ConnectionState) error {
+			verified.Store(true)
+			return nil
+		},
+	}}
 }

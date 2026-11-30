@@ -13,7 +13,8 @@ package connect_test
 //     resolver that fetches nothing, so the leg's own trust is the only one in
 //     play;
 //   - the offer-derived leg over WithGuardedBaseTransport, with a base whose own
-//     root set trusts nothing, so WithRootCAs must replace that root set;
+//     root set trusts nothing, so WithRootCAs must replace that root set and keep
+//     the base's other TLS settings (peernet.UntrustingBase);
 //   - the default endpoint resolver: ReportUsage;
 //   - the default registration-requirements reader: Register;
 //   - the delivery fetch: Fetch.
@@ -106,7 +107,7 @@ func clientLegs() []leg {
 			Name: "offer-derived over a base transport",
 			Path: forav1connect.ExchangeServiceReportUsageProcedure,
 			Drive: func(c call) error {
-				return reportUsage(c, foraconnect.WithGuardedBaseTransport(peernet.UntrustingBase()))
+				return reportUsage(c, foraconnect.WithGuardedBaseTransport(peernet.UntrustingBase(c)))
 			},
 		},
 		{Name: "endpoint resolver", Path: helpers.WellKnownPath, Drive: func(c call) error {
