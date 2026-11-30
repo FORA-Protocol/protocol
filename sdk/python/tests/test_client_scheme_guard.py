@@ -47,7 +47,8 @@ def test_the_offer_derived_leg_refuses_plaintext() -> None:
     assert refusal_reason(failure) == "scheme_refused"
 
 
-def test_the_offer_derived_leg_refuses_a_private_address() -> None:
+def test_the_offer_derived_leg_refuses_a_host_that_does_not_resolve() -> None:
+    # issuer.test does not resolve; the guard refuses it as it refuses a reserved address.
     failure = _report("https://issuer.test")
     assert failure.kind is CallErrorKind.UNREACHABLE
     assert refusal_reason(failure) == "address_refused"
