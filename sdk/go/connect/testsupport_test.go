@@ -150,15 +150,30 @@ func reportUsage(ctx context.Context, t *testing.T, report *forav1.UsageReport) 
 	return err
 }
 
+// callErrorFrom is the CallError err is; it fails the test when err is not one.
+func callErrorFrom(t *testing.T, err error) *foraconnect.CallError {
+	t.Helper()
+	var cerr *foraconnect.CallError
+	if !errors.As(err, &cerr) {
+		t.Fatalf("error = %v, want a CallError", err)
+	}
+	return cerr
+}
+
+// wantCallError fails the test unless err is a CallError of kind want.
+func wantCallError(t *testing.T, err error, want foraconnect.CallErrorKind) {
+	t.Helper()
+	if got := callErrorFrom(t, err).Kind; got != want {
+		t.Fatalf("error = %v, want a CallError of kind %v", err, want)
+	}
+}
+
 // reportUsageError is the CallError a usage report addressed to exchange fails
 // with, and the error it wraps, from reportUsage; it fails the test when the
 // report does not fail with a CallError.
 func reportUsageError(ctx context.Context, t *testing.T, exchange string) (*foraconnect.CallError, error) {
 	t.Helper()
 	err := reportUsage(ctx, t, &forav1.UsageReport{Exchange: exchange, TransactionId: "txn-1"})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
+	cerr := callErrorFrom(t, err)
 	return cerr, err
 }

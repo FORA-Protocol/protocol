@@ -262,10 +262,7 @@ func TestCallError_CarriesThePeersSentence(t *testing.T) {
 
 func assertPeerMessage(t *testing.T, err error, want string) {
 	t.Helper()
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("not a typed failure: %v", err)
-	}
+	cerr := callErrorFrom(t, err)
 	if cerr.PeerMessage != want {
 		t.Fatalf("peer message = %q, want %q", cerr.PeerMessage, want)
 	}

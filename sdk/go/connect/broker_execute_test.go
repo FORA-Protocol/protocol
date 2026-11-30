@@ -271,10 +271,7 @@ func TestBrokerExecute_RefusesLocallyWithoutSending(t *testing.T) {
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			_, err := tc.client.Execute(context.Background(), tc.offers)
-			var cerr *foraconnect.CallError
-			if !errors.As(err, &cerr) || cerr.Kind != tc.kind {
-				t.Fatalf("error = %v, want a CallError of kind %v", err, tc.kind)
-			}
+			wantCallError(t, err, tc.kind)
 		})
 	}
 	if n := origin.hits.Load(); n != 0 {
@@ -333,10 +330,7 @@ func TestExecuteBatch_OneExchangeOnly(t *testing.T) {
 	origin.req = nil
 	mixed := []core.VerifiedOffer{same[0], signedOfferAt(t, "offer-3", "exchange-b.test", "USD")}
 	_, err := client.ExecuteBatch(context.Background(), mixed)
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("error = %v, want CallMalformed", err)
-	}
+	wantCallError(t, err, foraconnect.CallMalformed)
 	if origin.req != nil {
 		t.Error("a mixed set must be refused before sending")
 	}

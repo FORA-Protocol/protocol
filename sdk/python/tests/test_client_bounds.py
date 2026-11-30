@@ -18,7 +18,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import gzip
-import http.server
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -26,13 +25,13 @@ import httpx
 import pytest
 from harness.client import (
     EXCHANGE_HOST,
+    Answerer,
     Recorder,
     agent_config,
     agent_signer,
     broker_config,
     call_fails,
 )
-from harness.loopback import serve
 
 from fora_sdk import sync as blocking
 from fora_sdk.client import BrokerClient, Client
@@ -47,30 +46,19 @@ _EXPANDED = b"A" * (32 << 20)
 _GZIPPED = gzip.compress(_EXPANDED)
 
 
-class _Handler(http.server.BaseHTTPRequestHandler):
-    """Answers every request with an oversized body, gzipped if the client accepted it."""
+class _Oversized(Answerer):
+    """Answers every request with an oversized body, gzipped if the client accepted it, and
+    records each request."""
 
-    seen_accept_encoding: str | None = None
+    def __init__(self) -> None:
+        self.seen: list[httpx.Request] = []
 
-    def _respond(self) -> None:
-        type(self).seen_accept_encoding = self.headers.get("accept-encoding")
-        gzip_ok = "gzip" in (self.headers.get("accept-encoding") or "")
-        payload = _GZIPPED if gzip_ok else _EXPANDED
-        self.send_response(200)
-        self.send_header("content-type", "application/json")
-        if gzip_ok:
-            self.send_header("content-encoding", "gzip")
-        self.send_header("content-length", str(len(payload)))
-        self.end_headers()
-        # The client stops reading at its cap, which is the point of the test.
-        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-            self.wfile.write(payload)
-
-    do_GET = _respond  # noqa: N815 - the name BaseHTTPRequestHandler dispatches on
-    do_POST = _respond  # noqa: N815
-
-    def log_message(self, *_args: Any) -> None:
-        return
+    def _respond(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append(request)
+        if "gzip" in request.headers.get("accept-encoding", ""):
+            headers = {"content-type": "application/json", "content-encoding": "gzip"}
+            return httpx.Response(200, content=_GZIPPED, headers=headers)
+        return httpx.Response(200, content=_EXPANDED, headers={"content-type": "application/json"})
 
 
 @pytest.fixture
@@ -87,9 +75,13 @@ def gzipping_server(gzipped: Recorder) -> Iterator[str]:
 
 
 @pytest.fixture
-def oversized_server() -> Iterator[str]:
-    _Handler.seen_accept_encoding = None
-    with serve(_Handler) as server:
+def oversized() -> _Oversized:
+    return _Oversized()
+
+
+@pytest.fixture
+def oversized_server(oversized: _Oversized) -> Iterator[str]:
+    with oversized.serve() as server:
         yield server.url
 
 
@@ -116,13 +108,13 @@ def test_the_broker_leg_refuses_an_oversized_answer(oversized_server: str) -> No
     assert caught.kind is CallErrorKind.TOO_LARGE
 
 
-def test_the_client_negotiates_identity(oversized_server: str) -> None:
+def test_the_client_negotiates_identity(oversized_server: str, oversized: _Oversized) -> None:
     # httpx's own default is "gzip, deflate", so without an explicit identity the peer is
     # invited to send 200 KB that becomes 200 MB inside the client.
     client = blocking.Client(agent_config(base_url=oversized_server))
     with client:
         call_fails(lambda: client.discover({"exchange": EXCHANGE_HOST}))
-    assert _Handler.seen_accept_encoding == "identity"
+    assert oversized.seen[-1].headers["accept-encoding"] == "identity"
 
 
 def test_a_coding_the_client_did_not_negotiate_is_refused(gzipping_server: str) -> None:

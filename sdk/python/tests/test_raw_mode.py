@@ -83,7 +83,7 @@ def test_a_json_value_is_serialized_once_and_nothing_is_filled_in(face: Face) ->
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_string_is_sent_as_its_utf8_bytes(face: Face) -> None:
-    peer = SignedPeer.answering({"ver": ProtocolVersion})
+    peer = SignedPeer.for_agent()
     client = face.build("CatalogClient", agent_config(), peer)
 
     text = f'{{"exchange":"{EXCHANGE_HOST}","note":"é"}}'
@@ -96,7 +96,7 @@ def test_a_string_is_sent_as_its_utf8_bytes(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_local_refusals_about_the_message_are_skipped(face: Face) -> None:
     # A catalog push naming no recipient is refused locally as not sent — unless raw.
-    peer = SignedPeer.answering({"ver": ProtocolVersion})
+    peer = SignedPeer.for_agent()
     client = face.build("CatalogClient", agent_config(), peer)
     body = b'{"entries":[]}'
 
@@ -129,7 +129,7 @@ def test_execute_takes_a_raw_purchase_and_decodes_the_answer(face: Face) -> None
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_broker_purchase_takes_a_raw_body(face: Face) -> None:
-    peer = SignedPeer.answering({"ver": ProtocolVersion})
+    peer = SignedPeer.for_agent()
     client = face.build("BrokerClient", broker_config(), peer)
 
     face.run(client.execute(RawBody(b"{}")))

@@ -33,7 +33,6 @@ package connect_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -214,11 +213,7 @@ func refusedByTheEdge(t *testing.T, token string) *foraconnect.CallError {
 
 	_, err := signedContentClient(t).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
 
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("edge refusal is not a typed failure: %v", err)
-	}
-	return cerr
+	return callErrorFrom(t, err)
 }
 
 // reasonProjectionOf reads which typed reason block a detail carries and what it says.

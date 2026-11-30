@@ -213,13 +213,12 @@ func TestCatalog_RefusesAnUnaddressedRequestBeforeSending(t *testing.T) {
 		"root_dot":     "exchange.test.",
 		"bracketed_ip": "[::1]:443",
 	} {
-		_, err := client.PushResources(context.Background(), &forav1.PushResourcesRequest{
-			Exchange: exchange, TenantId: "tenant-1", Entries: []*forav1.ResourceEntry{catalogEntry()},
+		t.Run(name, func(t *testing.T) {
+			_, err := client.PushResources(context.Background(), &forav1.PushResourcesRequest{
+				Exchange: exchange, TenantId: "tenant-1", Entries: []*forav1.ResourceEntry{catalogEntry()},
+			})
+			wantCallError(t, err, foraconnect.CallNotSent)
 		})
-		var cerr *foraconnect.CallError
-		if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSent {
-			t.Errorf("%s: error = %v, want a CallNotSent CallError", name, err)
-		}
 	}
 	if _, err := client.RemoveResources(context.Background(), &forav1.RemoveResourcesRequest{
 		Resources: []*forav1.ResourceRef{{Domain: "publisher.test", Path: "/x"}},
@@ -289,10 +288,7 @@ func TestCatalog_TypedRejectionIsReadable(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected the rejection")
 	}
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallRefused {
-		t.Fatalf("error = %v, want a CallRefused CallError", err)
-	}
+	wantCallError(t, err, foraconnect.CallRefused)
 	detail, ok := foraconnect.ErrorDetailFrom(err)
 	if !ok {
 		t.Fatal("no typed ErrorDetail on the refusal")

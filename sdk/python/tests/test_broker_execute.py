@@ -138,7 +138,7 @@ def test_a_mixed_batch_is_one_signed_request_and_the_combined_answer_decodes(fac
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_single_offer_is_the_one_item_purchase(face: Face) -> None:
-    peer = SignedPeer.answering({"ver": ProtocolVersion})
+    peer = SignedPeer.for_agent()
 
     face.run(
         face.build("BrokerClient", broker_config(), peer).execute(
@@ -217,7 +217,7 @@ def test_every_precondition_is_refused_before_sending(
 def test_an_explicit_443_and_case_in_the_requester_name_the_same_directory(face: Face) -> None:
     # The requester check is the recipient-identity rule: case-folded, and an explicit
     # :443 the same as no port.
-    peer = SignedPeer.answering({"ver": ProtocolVersion})
+    peer = SignedPeer.for_agent()
     config = broker_config(requester={**REQUESTER, "domain": f"{REQUESTER['domain'].upper()}:443"})
 
     face.run(
@@ -242,7 +242,7 @@ def test_an_explicit_443_and_case_in_the_requester_name_the_same_directory(face:
 def test_a_directory_that_is_not_an_origin_is_refused_locally(face: Face, directory: str) -> None:
     # A Signature-Agent member is the ASCII serialization of an https origin, so the
     # signer refuses any other spelling and the call is malformed before it is sent.
-    peer = SignedPeer.answering({"ver": ProtocolVersion})
+    peer = SignedPeer.for_agent()
     config = broker_config(signer=agent_signer(directory))
 
     caught = call_fails(
@@ -297,7 +297,7 @@ def test_the_brokers_own_refusal_is_a_call_error_with_its_typed_reason(face: Fac
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_client_execute_buys_several_offers_from_one_exchange(face: Face) -> None:
-    peer = SignedPeer.answering({"ver": ProtocolVersion})
+    peer = SignedPeer.for_agent()
     offers = [
         verified_offer(*signed_offer(EXCHANGE_HOST, "o1")),
         verified_offer(*signed_offer(EXCHANGE_HOST, "o2")),

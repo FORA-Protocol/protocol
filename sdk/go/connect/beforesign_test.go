@@ -93,10 +93,7 @@ func TestBeforeSign_APatchedRequestEarnsATypedRefusal(t *testing.T) {
 	)
 
 	_, err := client.PushResources(context.Background(), validPush())
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
+	cerr := callErrorFrom(t, err)
 	if cerr.Kind != foraconnect.CallRefused || cerr.Code != connectrpc.CodeInvalidArgument {
 		t.Fatalf("kind = %v, code = %v; want the peer's invalid_argument refusal", cerr.Kind, cerr.Code)
 	}
@@ -151,10 +148,8 @@ func TestBeforeSign_RefusesWithoutSending(t *testing.T) {
 				foraconnect.WithBeforeSign(hook),
 			)
 			_, err := client.PushResources(context.Background(), validPush())
-			var cerr *foraconnect.CallError
-			if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-				t.Fatalf("error = %v, want CallMalformed", err)
-			}
+			wantCallError(t, err, foraconnect.CallMalformed)
+			cerr := callErrorFrom(t, err)
 			if cerr.Code != 0 {
 				t.Errorf("code = %v on a local refusal, want none", cerr.Code)
 			}

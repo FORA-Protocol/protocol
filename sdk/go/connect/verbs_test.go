@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -386,10 +385,7 @@ func TestExecute_FailsClosedWithoutSendingAnything(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			client := foraconnect.NewClient(srv.URL, tc.opts...)
 			_, err := client.Execute(context.Background(), tc.offer)
-			var cerr *foraconnect.CallError
-			if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-				t.Fatalf("error = %v, want a CallError of kind %v", err, foraconnect.CallMalformed)
-			}
+			wantCallError(t, err, foraconnect.CallMalformed)
 			if origin.req != nil {
 				t.Error("the origin was contacted; the refusal must be local")
 			}
@@ -513,10 +509,7 @@ func TestBrokerResolve_RefusesARequesterlessRequestLocally(t *testing.T) {
 	_, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
 
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
+	cerr := callErrorFrom(t, err)
 	if cerr.Kind != foraconnect.CallMalformed {
 		t.Errorf("kind = %v, want CallMalformed — the request is unsendable, not refused", cerr.Kind)
 	}
@@ -680,10 +673,7 @@ func TestReportUsage_RefusesUnroutableAddressesWithoutSending(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected a refusal")
 			}
-			var cerr *foraconnect.CallError
-			if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSent {
-				t.Fatalf("error = %v, want a CallNotSent CallError", err)
-			}
+			wantCallError(t, err, foraconnect.CallNotSent)
 		})
 	}
 }
@@ -744,10 +734,7 @@ func TestDispute_SharesTheRoutingRefusals(t *testing.T) {
 
 	_, err := client.Dispute(context.Background(),
 		&forav1.DisputeRequest{TransactionId: "txn-1", Exchange: "https://exchange.test"})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSent {
-		t.Fatalf("error = %v, want a CallNotSent CallError", err)
-	}
+	wantCallError(t, err, foraconnect.CallNotSent)
 }
 
 // A dispute that names no recipient cannot be routed at all. The field is
@@ -765,10 +752,7 @@ func TestDispute_RefusesAnUnaddressedRequest(t *testing.T) {
 
 	_, err := client.Dispute(context.Background(),
 		&forav1.DisputeRequest{TransactionId: "txn-1", ReportId: "report-1"})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSent {
-		t.Fatalf("error = %v, want a CallNotSent CallError for a request with no exchange", err)
-	}
+	wantCallError(t, err, foraconnect.CallNotSent)
 }
 
 // ---------------------------------------------------------------------------
@@ -846,10 +830,7 @@ func TestFetch_RefusesWithoutTheAgentPublicKey(t *testing.T) {
 		)...)
 
 	_, err := client.Fetch(context.Background(), "http://cdn.invalid/doc")
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSignable {
-		t.Fatalf("error = %v, want a CallNotSignable CallError", err)
-	}
+	wantCallError(t, err, foraconnect.CallNotSignable)
 }
 
 // ---------------------------------------------------------------------------

@@ -57,11 +57,7 @@ func TestReportUsage_GuardRefusesAPrivateEndpoint(t *testing.T) {
 	if err == nil {
 		t.Fatal("a signed report to a private address must be refused")
 	}
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
-	if !strings.Contains(err.Error(), "SSRF guard") {
+	if !strings.Contains(callErrorFrom(t, err).Error(), "SSRF guard") {
 		t.Errorf("error = %v, want the dial-time address guard to be the refusal", err)
 	}
 }
@@ -178,10 +174,7 @@ func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
 	if err == nil {
 		t.Fatal("a signed report to an endpoint carrying credentials must be refused")
 	}
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
+	cerr := callErrorFrom(t, err)
 	if cerr.Kind != foraconnect.CallNotSent {
 		t.Errorf("kind = %v, want CallNotSent — nothing left the process", cerr.Kind)
 	}

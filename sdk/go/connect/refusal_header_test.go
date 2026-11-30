@@ -11,7 +11,6 @@ package connect_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -48,15 +47,6 @@ func refusalHandler(status int, contentType, body string, lines ...fieldLine) ht
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
 	})
-}
-
-func callErrorFrom(t *testing.T, err error) *foraconnect.CallError {
-	t.Helper()
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("not a typed failure: %v", err)
-	}
-	return cerr
 }
 
 // fieldValue reads a field the way the Python and TypeScript clients return it: every

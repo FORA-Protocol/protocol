@@ -2,7 +2,6 @@ package connect_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -95,10 +94,7 @@ func TestWithMaxContentBytes_BoundsTheFetchedBody(t *testing.T) {
 	client := foraconnect.NewClient("http://home.invalid", opts...)
 
 	_, err := client.Fetch(context.Background(), content.URL+"/doc")
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
+	cerr := callErrorFrom(t, err)
 	if cerr.Kind != foraconnect.CallTooLarge {
 		t.Errorf("kind = %v, want CallTooLarge under a 16-byte cap", cerr.Kind)
 	}

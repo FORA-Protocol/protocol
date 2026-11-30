@@ -24,13 +24,12 @@ import {
 	HOME_URL,
 	jsonAnswer,
 	REQUESTER,
-	VERB_ANSWER,
 } from "./harness/client.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
 const ENDPOINTS = { resolveEndpoint: async (host: string) => `https://${host}` };
 
-async function fixture(answer: () => UnaryResponse, opts: ClientOptions = {}) {
+async function fixture(answer?: () => UnaryResponse, opts: ClientOptions = {}) {
 	const { peer, signing } = await agentPeer(answer);
 	const options: ClientOptions = {
 		...signing,
@@ -46,7 +45,7 @@ describe("RawBody", () => {
 	it("sends bytes verbatim, signed, and decodes the answer", async () => {
 		// Not canonical JSON and missing everything the client would stamp.
 		const bytes = new TextEncoder().encode('{ "uris" : ["https://site.test/a"] }');
-		const { peer, options } = await fixture(() => jsonAnswer(VERB_ANSWER));
+		const { peer, options } = await fixture();
 		const result = await createClient(EXCHANGE_URL, options).discover(new RawBody(bytes));
 		const received = peer.only();
 		expect(peer.keyidsAsked).toEqual([options.signer?.keyid]);
@@ -67,7 +66,7 @@ describe("RawBody", () => {
 	});
 
 	it("skips the validation and the local refusals a built request gets", async () => {
-		const { peer, options } = await fixture(() => jsonAnswer({ ver: ProtocolVersion }));
+		const { peer, options } = await fixture();
 		const client = createCatalogClient(EXCHANGE_URL, options);
 		// No exchange: built, this is refused as not_sent before anything is signed.
 		await expect(client.refreshCatalog({ tenant_id: "t" })).rejects.toMatchObject({ kind: "not_sent" });
@@ -88,7 +87,7 @@ describe("RawBody", () => {
 
 	it("still routes a manifest-addressed verb by the body's exchange", async () => {
 		const dialled: string[] = [];
-		const { options } = await fixture(() => jsonAnswer({ ver: ProtocolVersion }), {
+		const { options } = await fixture(undefined, {
 			endpointResolver: {
 				resolveEndpoint: async (host) => {
 					dialled.push(host);
@@ -138,7 +137,7 @@ describe("RawBody", () => {
 
 describe("typed request inputs", () => {
 	it("accept the generated request type as well as a plain record", async () => {
-		const { peer, options } = await fixture(() => jsonAnswer(VERB_ANSWER));
+		const { peer, options } = await fixture();
 		const client = createClient(EXCHANGE_URL, options);
 		const typed: ResourceQuery = { exchange: EXCHANGE_HOST, requester: REQUESTER, uris: ["https://site.test/a"] };
 		const loose: Record<string, unknown> = {

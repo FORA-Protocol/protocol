@@ -63,7 +63,6 @@ package connect_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -475,11 +474,7 @@ func captureEnvelope(t *testing.T, c errorCase) (int, any, string) {
 	// message and the client reports none.
 	_, derr := foraconnect.NewClient(srv.URL).Discover(
 		context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
-	var callErr *foraconnect.CallError
-	if !errors.As(derr, &callErr) {
-		t.Fatalf("%s: the client did not report a typed failure: %v", c.name, derr)
-	}
-	return resp.StatusCode, envelope, callErr.PeerMessage
+	return resp.StatusCode, envelope, callErrorFrom(t, derr).PeerMessage
 }
 
 // failingExchange answers ExecuteTransaction with one classified failure.

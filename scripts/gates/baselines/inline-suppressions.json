@@ -204,20 +204,6 @@
       "count": 3
     },
     {
-      "path": "sdk/python/tests/test_client_bounds.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "do_GET = _respond  # noqa: N815 - the name BaseHTTPRequestHandler dispatches on",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_client_bounds.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "do_POST = _respond  # noqa: N815",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_core_offer_verify_parity.py",
       "rule": "type-ignore",
       "message": "inline suppression",
