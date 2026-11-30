@@ -35,6 +35,7 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
+import { type Origin, startOrigin } from "./loopback-origin.ts";
 import {
 	ANCHOR_MS,
 	HOUR_MS,
@@ -42,10 +43,8 @@ import {
 	iso,
 	loopbackFetch,
 	makeKey,
-	type Origin,
 	revocationJson,
 	signedDirectoryHeaders,
-	startOrigin,
 	wbaFileJson,
 	wbaJwk,
 } from "./resolvers-harness.ts";

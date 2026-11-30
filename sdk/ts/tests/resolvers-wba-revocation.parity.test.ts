@@ -18,15 +18,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import vector from "../../go/resolvers/testdata/revocation-membership-vectors.json";
 import { createWBAKeyResolver } from "../resolvers/index.ts";
-import {
-	httpsToLoopback,
-	type Origin,
-	registerSeed,
-	revocationJson,
-	startOrigin,
-	wbaFileJson,
-	wbaJwk,
-} from "./resolvers-harness.ts";
+import { type Origin, startOrigin } from "./loopback-origin.ts";
+import { httpsToLoopback, registerSeed, revocationJson, wbaFileJson, wbaJwk } from "./resolvers-harness.ts";
 
 interface RevMembershipDirectory {
 	directory: string;

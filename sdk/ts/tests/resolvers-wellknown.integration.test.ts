@@ -23,6 +23,7 @@ import {
 	ManifestVersionRefused,
 	NoEndpoint,
 } from "../resolvers/index.ts";
+import { type Origin, startOrigin } from "./loopback-origin.ts";
 import {
 	ANCHOR_MS,
 	HOUR_MS,
@@ -31,8 +32,6 @@ import {
 	loopbackFetch,
 	makeKey,
 	manifestJson,
-	type Origin,
-	startOrigin,
 } from "./resolvers-harness.ts";
 
 describe("createStaticKeyResolver", () => {

@@ -44,7 +44,8 @@ vi.mock("undici", async (importOriginal) => {
 });
 
 import { createWellKnownEndpointResolver, DirectoryUnavailable, SsrfBlockedError } from "../resolvers/index.ts";
-import { loopbackFetch, manifestJson, startOrigin } from "./resolvers-harness.ts";
+import { startOrigin } from "./loopback-origin.ts";
+import { loopbackFetch, manifestJson } from "./resolvers-harness.ts";
 import { isolateSsrfEnv } from "./ssrf-env.ts";
 
 isolateSsrfEnv();

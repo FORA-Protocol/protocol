@@ -666,6 +666,16 @@
       "count": 1
     },
     {
+      "path": "sdk/ts/tests/loopback-origin.ts",
+      "rule": "lint/complexity/noExcessiveCognitiveComplexity",
+      "message": "Excessive complexity of N detected (max: 15).",
+      "source": "function route(state: OriginState, path: string): { code: number; body: string } | undefined {",
+      "count": 1,
+      "sizes": [
+        18
+      ]
+    },
+    {
       "path": "sdk/ts/tests/multisig-base-reuse.guard.test.ts",
       "rule": "lint/suspicious/noTemplateCurlyInString",
       "message": "Unexpected template string placeholder.",
@@ -830,16 +840,6 @@
       "count": 1,
       "sizes": [
         227
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-harness.ts",
-      "rule": "lint/complexity/noExcessiveCognitiveComplexity",
-      "message": "Excessive complexity of N detected (max: 15).",
-      "source": "function route(state: OriginState, path: string): { code: number; body: string } | undefined {",
-      "count": 1,
-      "sizes": [
-        18
       ]
     },
     {

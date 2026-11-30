@@ -40,7 +40,7 @@ import {
 	ssrfGuard,
 	type TrustRoots,
 } from "../resolvers/index.ts";
-import { type Origin, startOrigin } from "./resolvers-harness.ts";
+import { type Origin, startOrigin } from "./loopback-origin.ts";
 import { isolateSsrfEnv } from "./ssrf-env.ts";
 
 isolateSsrfEnv();

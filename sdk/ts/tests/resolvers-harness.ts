@@ -5,17 +5,14 @@
 // exercise them against a REAL in-process node:http server on 127.0.0.1:0 — never
 // a mocked fetch. The suites inject a real fetch that reaches the loopback origin
 // (loopbackFetch, httpsToLoopback below); only the clock (and the poll timer/seams) are
-// injected for determinism. This module
-// stands up that real origin and mints real Ed25519 keys.
+// injected for determinism. loopback-origin.ts
+// stands up that real origin, and this module mints real Ed25519 keys.
 //
 // A key directory is served under the Web Bot Auth profile: its own media type and a
 // response signed by every key it lists, for the authority it was fetched from. Every
 // key this harness mints is registered by its public half, and the origin signs a
 // served directory with the registered keys it lists. A listed key nobody registered
 // is left unsigned, which a resolver treats as absent.
-
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 
 import { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
 import { signDirectoryResponse } from "../core/directory-response.ts";
@@ -165,142 +162,6 @@ export function manifestJson(endpoint?: string, ver: string | null = WellKnownMa
 	if (ver !== null) doc.ver = ver;
 	if (endpoint !== undefined) doc.endpoint = endpoint;
 	return JSON.stringify(doc);
-}
-
-interface OriginState {
-	wba?: string;
-	wbaSignedBy?: readonly string[] | undefined;
-	wbaStatus: number;
-	wbaHits: number;
-	rev?: string;
-	jwks?: string;
-	jwksStatus: number;
-	jwksHits: number;
-	manifest?: string;
-	manifestStatus: number;
-	manifestHits: number;
-}
-
-/** A real in-process origin serving the WBA directory, revocation snapshot,
- * JWKS key doc, and fora.json manifest. Each doc is independently settable so a
- * test can rotate keys, publish a new revocation snapshot, or force a 500. */
-export interface Origin {
-	url: string;
-	host: string;
-	/** Serve `body` as the key directory, signed by every listed registered key, or only
-	 * by those whose `x` is in `signedBy`. */
-	setWBA(body: string, signedBy?: readonly string[]): void;
-	setWBAStatus(code: number): void;
-	wbaHits(): number;
-	setRevocation(body: string): void;
-	setJwks(body: string): void;
-	setJwksStatus(code: number): void;
-	jwksHits(): number;
-	setManifest(body: string): void;
-	setManifestStatus(code: number): void;
-	manifestHits(): number;
-	/** How many TCP connections the origin has accepted. A refusal before the dial makes
-	 * none, so this, not a request count, tells a refused fetch from one that reached the
-	 * origin and then failed (on a TLS handshake, say). */
-	connections(): number;
-	revocationURL(): string;
-	close(): Promise<void>;
-}
-
-function route(state: OriginState, path: string): { code: number; body: string } | undefined {
-	if (path === WBA_DIR_PATH) {
-		state.wbaHits += 1;
-		if (state.wbaStatus !== 0) return { code: state.wbaStatus, body: "" };
-		if (state.wba === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.wba };
-	}
-	if (path === REVOCATION_PATH) {
-		if (state.rev === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.rev };
-	}
-	if (path === JWKS_PATH) {
-		state.jwksHits += 1;
-		if (state.jwksStatus !== 0) return { code: state.jwksStatus, body: "" };
-		if (state.jwks === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.jwks };
-	}
-	if (path === MANIFEST_PATH) {
-		state.manifestHits += 1;
-		if (state.manifestStatus !== 0) return { code: state.manifestStatus, body: "" };
-		if (state.manifest === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.manifest };
-	}
-	return undefined;
-}
-
-/** Start a real origin on 127.0.0.1:0. */
-export async function startOrigin(): Promise<Origin> {
-	const state: OriginState = {
-		wbaStatus: 0,
-		wbaHits: 0,
-		jwksStatus: 0,
-		jwksHits: 0,
-		manifestStatus: 0,
-		manifestHits: 0,
-	};
-	const server: Server = createServer((req, res) => {
-		const path = (req.url ?? "").split("?")[0] ?? "";
-		const hit = route(state, path);
-		if (hit === undefined) {
-			res.writeHead(404);
-			res.end();
-			return;
-		}
-		if (path !== WBA_DIR_PATH || hit.code !== 200) {
-			res.writeHead(hit.code, { "content-type": "application/json" });
-			res.end(hit.body);
-			return;
-		}
-		void signedDirectoryHeaders(req.headers.host ?? "", hit.body, state.wbaSignedBy).then((headers) => {
-			res.writeHead(200, headers);
-			res.end(hit.body);
-		});
-	});
-	let connections = 0;
-	server.on("connection", () => {
-		connections += 1;
-	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const addr = server.address() as AddressInfo;
-	const host = `127.0.0.1:${addr.port}`;
-	const url = `http://${host}`;
-	return {
-		url,
-		host,
-		setWBA: (b, signedBy) => {
-			state.wba = b;
-			state.wbaSignedBy = signedBy;
-		},
-		setWBAStatus: (c) => {
-			state.wbaStatus = c;
-		},
-		wbaHits: () => state.wbaHits,
-		setRevocation: (b) => {
-			state.rev = b;
-		},
-		setJwks: (b) => {
-			state.jwks = b;
-		},
-		setJwksStatus: (c) => {
-			state.jwksStatus = c;
-		},
-		jwksHits: () => state.jwksHits,
-		setManifest: (b) => {
-			state.manifest = b;
-		},
-		setManifestStatus: (c) => {
-			state.manifestStatus = c;
-		},
-		manifestHits: () => state.manifestHits,
-		connections: () => connections,
-		revocationURL: () => url + REVOCATION_PATH,
-		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-	};
 }
 
 // Time constants shared by the suites. The anchor sits well inside the validity

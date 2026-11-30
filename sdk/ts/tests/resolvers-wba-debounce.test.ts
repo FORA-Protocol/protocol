@@ -11,17 +11,8 @@
 // window resumes after syncDebounceMs; a concurrent burst → 1 fetch.
 import { afterEach, describe, expect, it } from "vitest";
 import { createWBAKeyResolver } from "../resolvers/index.ts";
-import {
-	ANCHOR_MS,
-	HOUR_MS,
-	httpsToLoopback,
-	iso,
-	makeKey,
-	type Origin,
-	startOrigin,
-	wbaFileJson,
-	wbaJwk,
-} from "./resolvers-harness.ts";
+import { type Origin, startOrigin } from "./loopback-origin.ts";
+import { ANCHOR_MS, HOUR_MS, httpsToLoopback, iso, makeKey, wbaFileJson, wbaJwk } from "./resolvers-harness.ts";
 
 function longJwk(x: string): Record<string, unknown> {
 	return wbaJwk(x, iso(ANCHOR_MS - HOUR_MS), iso(ANCHOR_MS + 1000 * HOUR_MS));
