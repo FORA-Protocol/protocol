@@ -31,6 +31,7 @@ from harness.client import (
     FixedEndpoint,
     Recorder,
     agent_config,
+    call_fails,
     verb_answer,
 )
 
@@ -40,9 +41,10 @@ from fora_sdk.client.errors import CallError, CallErrorKind
 
 def _report(endpoint: str) -> CallError:
     client = blocking.Client(agent_config(endpoint_resolver=FixedEndpoint(endpoint)))
-    with client, pytest.raises(CallError) as caught:
-        client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"})
-    return caught.value
+    with client:
+        return call_fails(
+            lambda: client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"})
+        )
 
 
 def test_the_offer_derived_leg_refuses_plaintext() -> None:
@@ -60,11 +62,11 @@ def test_the_offer_derived_leg_refuses_a_private_address() -> None:
 
 def test_the_delivery_leg_refuses_plaintext() -> None:
     client = blocking.Client(agent_config())
-    with client, pytest.raises(CallError) as caught:
-        client.fetch("http://edge.test/a?token=live-credential")
-    assert caught.value.kind is CallErrorKind.UNREACHABLE
+    with client:
+        caught = call_fails(lambda: client.fetch("http://edge.test/a?token=live-credential"))
+    assert caught.kind is CallErrorKind.UNREACHABLE
     # The refusal reaches a log; a delivery URL carries a live credential in its query.
-    assert "live-credential" not in str(caught.value)
+    assert "live-credential" not in str(caught)
 
 
 # The scheme check has to sit ABOVE the transport, because the transport is replaceable.
@@ -80,9 +82,10 @@ class _Plaintext:
 def test_an_injected_client_cannot_carry_a_signed_report_over_plaintext(face: Face) -> None:
     recorder = Recorder(verb_answer())
     client = face.client(agent_config(endpoint_resolver=_Plaintext()), recorder)
-    with pytest.raises(CallError) as caught:
-        face.run(client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"}))
-    assert caught.value.kind is CallErrorKind.UNREACHABLE
+    caught = call_fails(
+        lambda: client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"}), face
+    )
+    assert caught.kind is CallErrorKind.UNREACHABLE
     assert recorder.seen == [], "the injected client was reached over plaintext"
 
 
@@ -90,12 +93,11 @@ def test_an_injected_client_cannot_carry_a_signed_report_over_plaintext(face: Fa
 def test_an_injected_client_cannot_carry_a_delivery_proof_over_plaintext(face: Face) -> None:
     recorder = Recorder(verb_answer())
     client = face.client(agent_config(), recorder)
-    with pytest.raises(CallError) as caught:
-        face.run(client.fetch("http://edge.test/a?token=live-credential"))
-    assert caught.value.kind is CallErrorKind.UNREACHABLE
+    caught = call_fails(lambda: client.fetch("http://edge.test/a?token=live-credential"), face)
+    assert caught.kind is CallErrorKind.UNREACHABLE
     assert recorder.seen == []
     # The refusal reaches a log; a delivery URL's query is the credential.
-    assert "live-credential" not in str(caught.value)
+    assert "live-credential" not in str(caught)
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)

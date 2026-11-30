@@ -31,10 +31,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import AGENT
+from harness.client import AGENT, call_fails
 from harness.exchange import fake_exchange
 
-from fora_sdk.client import CallError, CallErrorKind
+from fora_sdk.client import CallErrorKind
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -297,9 +297,10 @@ def test_an_agent_that_names_no_directory_is_refused(
 
     namespace["SigningTransport"] = unnamed
 
-    with pytest.raises(CallError) as caught:
-        namespace["buy_and_fetch"](exchange=exchange.domain, uri=_URI, seed=AGENT.seed)
+    caught = call_fails(
+        lambda: namespace["buy_and_fetch"](exchange=exchange.domain, uri=_URI, seed=AGENT.seed)
+    )
 
-    assert caught.value.kind is CallErrorKind.MALFORMED
-    assert "Signature-Agent" in str(caught.value)
+    assert caught.kind is CallErrorKind.MALFORMED
+    assert "Signature-Agent" in str(caught)
     assert exchange.seen == [], "nothing may be sent by a caller that names no directory"

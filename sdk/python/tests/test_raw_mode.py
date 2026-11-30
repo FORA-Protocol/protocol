@@ -25,13 +25,13 @@ from harness.client import (
     Face,
     agent_config,
     broker_config,
+    call_fails,
     discover_fails,
 )
 from harness.signed_peer import SignedPeer
 from wire.models import TransactionResponse
 
 from fora_sdk.client import (
-    CallError,
     CallErrorKind,
     RawBody,
 )
@@ -98,13 +98,13 @@ def test_local_refusals_about_the_message_are_skipped(face: Face) -> None:
     face.run(client.push_resources(RawBody(body)))
 
     assert peer.only().request.content == body
-    with pytest.raises(CallError) as caught:
-        face.run(
-            face.build("CatalogClient", agent_config(), SignedPeer.answering({})).push_resources(
-                {"entries": []}
-            )
-        )
-    assert caught.value.kind is CallErrorKind.NOT_SENT
+    caught = call_fails(
+        lambda: face.build(
+            "CatalogClient", agent_config(), SignedPeer.answering({})
+        ).push_resources({"entries": []}),
+        face,
+    )
+    assert caught.kind is CallErrorKind.NOT_SENT
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -152,10 +152,9 @@ def test_a_routed_raw_body_with_no_usable_exchange_is_not_sent(face: Face, body:
     peer = SignedPeer.answering({})
     client = face.build("Client", agent_config(endpoint_resolver=_Resolver()), peer)
 
-    with pytest.raises(CallError) as caught:
-        face.run(client.dispute(RawBody(body)))
+    caught = call_fails(lambda: client.dispute(RawBody(body)), face)
 
-    assert caught.value.kind is CallErrorKind.NOT_SENT
+    assert caught.kind is CallErrorKind.NOT_SENT
     assert peer.seen == []
 
 

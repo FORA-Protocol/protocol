@@ -15,9 +15,9 @@ Mirrors sdk/ts/tests/catalog-recipient-redaction.test.ts.
 import asyncio
 
 import pytest
+from harness.client import call_fails
 
 from fora_sdk.client import CatalogClient, ClientConfig
-from fora_sdk.client.errors import CallError
 
 CREDENTIAL = "s3cr3t"
 WITH_USERINFO = f"publisher:{CREDENTIAL}@exchange.test"
@@ -52,10 +52,9 @@ def _push(exchange: str) -> None:
 
 
 def test_recipient_refusal_redacts_a_credential() -> None:
-    with pytest.raises(CallError) as excinfo:
-        _push(WITH_USERINFO)
+    err = call_fails(lambda: _push(WITH_USERINFO))
 
-    text = str(excinfo.value)
+    text = str(err)
     assert CREDENTIAL not in text, f"the refusal repeats the credential: {text}"
     assert "[redacted]" in text, f"the refusal does not name the redaction: {text}"
 
@@ -65,8 +64,7 @@ def test_recipient_refusal_redacts_a_credential() -> None:
     ["_x.exchange.test", "exchange.test.", "[::1]:443", "https://exchange.test", "exchange.test/x"],
 )
 def test_a_recipient_the_wire_refuses_is_refused_before_signing(exchange: str) -> None:
-    with pytest.raises(CallError, match="is not a bare domain"):
-        _push(exchange)
+    assert "is not a bare domain" in str(call_fails(lambda: _push(exchange)))
 
 
 @pytest.mark.parametrize("exchange", ["exchange.test", "exchange.test:8443", "edge"])

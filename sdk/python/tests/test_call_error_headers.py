@@ -14,11 +14,18 @@ site that builds the failure.
 from __future__ import annotations
 
 import json
-from typing import Any
 
 import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config, discover_fails
+from harness.client import (
+    FACE_IDS,
+    FACES,
+    Face,
+    Recorder,
+    call_fails,
+    discover_fails,
+    fetch_fails,
+)
 from wire.models import ResourceResponse
 
 from fora_sdk import AcceptSignatureHeader, parse_discovery_hint
@@ -192,11 +199,12 @@ def test_a_strictly_refused_success_carries_no_fields(face: Face) -> None:
 
 
 def test_decode_still_takes_its_positional_arguments() -> None:
-    with pytest.raises(CallError) as caught:
-        decode("discover", 401, _UNAUTHENTICATED.decode(), ResourceResponse)
+    caught = call_fails(
+        lambda: decode("discover", 401, _UNAUTHENTICATED.decode(), ResourceResponse)
+    )
 
-    assert caught.value.status == 401
-    assert dict(caught.value.headers) == {}
+    assert caught.status == 401
+    assert dict(caught.headers) == {}
 
 
 # ---------------------------------------------------------------------------
@@ -204,16 +212,9 @@ def test_decode_still_takes_its_positional_arguments() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _fetch_fails(face: Face, answer: Recorder) -> CallError:
-    client: Any = face.client(agent_config(), answer)
-    with pytest.raises(CallError) as caught:
-        face.run(client.fetch("https://edge.test/doc"))
-    return caught.value
-
-
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_refused_proof_is_asked_for_again(face: Face) -> None:
-    failure = _fetch_fails(
+    failure = fetch_fails(
         face,
         Recorder(
             {"error": "unauthorized", "reason": "pop_sig_invalid"},
@@ -230,7 +231,7 @@ def test_a_refused_proof_is_asked_for_again(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_edge_403_names_where_the_terms_are(face: Face) -> None:
     rules = "https://publisher.test/.well-known/fora.json"
-    failure = _fetch_fails(
+    failure = fetch_fails(
         face,
         Recorder(
             {"error": "forbidden"},
@@ -246,7 +247,7 @@ def test_an_edge_403_names_where_the_terms_are(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_edge_redirect_carries_no_fields(face: Face) -> None:
-    failure = _fetch_fails(
+    failure = fetch_fails(
         face,
         Recorder.raw(
             302,

@@ -17,11 +17,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config
+from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config, call_fails
 from harness.signed_peer import SignedPeer
 from wire.models import SetTenantFeeRateRequest, TenantFeeRate
 
-from fora_sdk.client import CallError, CallErrorKind
+from fora_sdk.client import CallErrorKind
 from fora_sdk.wire import ProtocolVersion
 
 _ADMIN_PROTO = (
@@ -124,10 +124,9 @@ def test_a_domain_request_with_no_bare_recipient_is_not_sent(
     if exchange is not None:
         request["exchange"] = exchange
 
-    with pytest.raises(CallError) as caught:
-        face.run(getattr(client, method)(request))
+    caught = call_fails(lambda: getattr(client, method)(request), face)
 
-    assert caught.value.kind is CallErrorKind.NOT_SENT
+    assert caught.kind is CallErrorKind.NOT_SENT
     assert peer.seen == []
 
 
@@ -136,10 +135,11 @@ def test_a_request_the_service_could_only_refuse_is_not_sent(face: Face) -> None
     peer = SignedPeer.answering({})
     client = face.build("AdminClient", agent_config(base_url="https://admin.test"), peer)
 
-    with pytest.raises(CallError) as caught:
-        face.run(client.set_reporting_policy({"policy": {"required_fields": ["a", "a"]}}))
+    caught = call_fails(
+        lambda: client.set_reporting_policy({"policy": {"required_fields": ["a", "a"]}}), face
+    )
 
-    assert caught.value.kind is CallErrorKind.MALFORMED
+    assert caught.kind is CallErrorKind.MALFORMED
     assert peer.seen == []
 
 

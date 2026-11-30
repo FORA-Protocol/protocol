@@ -36,6 +36,7 @@ from harness.client import (
     VerbCase,
     account_config,
     agent_config,
+    call_fails,
     signed_offer,
     verb_answer,
     verified_offer,
@@ -53,7 +54,7 @@ from wire.models import (
     SetTenantFeeRateRequest,
 )
 
-from fora_sdk.client import CallError, CallErrorKind, ClientConfig, RawBody
+from fora_sdk.client import CallErrorKind, ClientConfig, RawBody
 from fora_sdk.resolvers import RegistrationRequirements
 from fora_sdk.wire import ProtocolVersion
 
@@ -144,11 +145,12 @@ def _send(face: Face, case: VerbCase, message: Any, config: ClientConfig) -> Rec
 def _refused(face: Face, case: VerbCase, message: Any, config: ClientConfig) -> str:
     """The refusal's text, after checking it is MALFORMED and that nothing was sent."""
     rec = _recorder(case.verb)
-    with pytest.raises(CallError) as caught:
-        face.run(getattr(face.build(case.face_class, config, rec), case.verb)(message))
-    assert caught.value.kind is CallErrorKind.MALFORMED
+    caught = call_fails(
+        lambda: getattr(face.build(case.face_class, config, rec), case.verb)(message), face
+    )
+    assert caught.kind is CallErrorKind.MALFORMED
     assert rec.seen == []
-    return str(caught.value)
+    return str(caught)
 
 
 def _another(model: type[BaseModel]) -> BaseModel:
@@ -243,12 +245,13 @@ def test_an_unknown_member_of_the_configured_requester_is_refused_and_named(
     """The requester is configuration the client stamps, not a model the caller built, so
     only the check of the stamped message can see a key misspelled in it."""
     rec = Recorder(verb_answer())
-    with pytest.raises(CallError) as caught:
-        _call_naming_the_requester(
+    caught = call_fails(
+        lambda: _call_naming_the_requester(
             face, verb, agent_config(requester=_MISSPELLED, strict_requests=True), rec
         )
-    assert caught.value.kind is CallErrorKind.MALFORMED
-    assert str(caught.value).endswith(_NAMED)
+    )
+    assert caught.kind is CallErrorKind.MALFORMED
+    assert str(caught).endswith(_NAMED)
     assert rec.seen == []
     # With the switch off the model ignores the key, and it goes out on the wire.
     rec = Recorder(verb_answer())
@@ -267,14 +270,14 @@ def test_a_reflected_offer_carrying_a_member_this_sdk_does_not_know_is_refused(
     verified = verified_offer(offer, public)
 
     rec = Recorder(verb_answer())
-    with pytest.raises(CallError) as caught:
-        face.run(
-            face.client(agent_config(strict_requests=True), rec).execute(
-                verified, idempotency_key="i"
-            )
-        )
-    assert caught.value.kind is CallErrorKind.MALFORMED
-    assert str(caught.value).endswith(
+    caught = call_fails(
+        lambda: face.client(agent_config(strict_requests=True), rec).execute(
+            verified, idempotency_key="i"
+        ),
+        face,
+    )
+    assert caught.kind is CallErrorKind.MALFORMED
+    assert str(caught).endswith(
         "strict_requests refused the request at /items/0/offer: "
         "Additional properties are not allowed ('future_member' was unexpected)"
     )

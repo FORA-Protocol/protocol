@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import copy
 import inspect
+from functools import partial
 from typing import Any
 
 import pytest
@@ -32,6 +33,7 @@ from harness.client import (
     Recorder,
     VerbCase,
     account_config,
+    call_fails,
     verb_answer,
 )
 from wire.models import (
@@ -41,7 +43,7 @@ from wire.models import (
 )
 
 import fora_sdk
-from fora_sdk.client import CallError, CallErrorKind
+from fora_sdk.client import CallErrorKind
 
 _CASE_IDS = [f"{c.verb}-{i}" for i, c in enumerate(VERB_CASES)]
 
@@ -120,10 +122,9 @@ def test_a_model_is_refused_exactly_where_its_dict_is_and_nothing_is_sent(
     refusals = []
     for message in (dict(case.message), case.model.model_construct(**case.message)):
         rec = Recorder(verb_answer())
-        with pytest.raises(CallError) as caught:
-            _send_into(face, case, message, rec)
+        caught = call_fails(partial(_send_into, face, case, message, rec))
         assert rec.seen == []
-        refusals.append((caught.value.kind, caught.value.op))
+        refusals.append((caught.kind, caught.op))
 
     assert refusals[0] == refusals[1]
     assert refusals[0][0] is kind

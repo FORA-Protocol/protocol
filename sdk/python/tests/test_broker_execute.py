@@ -25,13 +25,14 @@ from harness.client import (
     agent_config,
     agent_signer,
     broker_config,
+    call_fails,
     offer_verifier,
     signed_offer,
     verified_offer,
 )
 from harness.signed_peer import SignedPeer, envelope_response
 
-from fora_sdk.client.errors import CallError, CallErrorKind
+from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.core import (
     Mode,
     verify_offer_acceptance_jcs,
@@ -201,10 +202,11 @@ def test_every_precondition_is_refused_before_sending(
     }[which]
     peer = SignedPeer.for_agent()
 
-    with pytest.raises(CallError) as caught:
-        face.run(face.build("BrokerClient", broker_config(**overrides), peer).execute(offers))
+    caught = call_fails(
+        lambda: face.build("BrokerClient", broker_config(**overrides), peer).execute(offers), face
+    )
 
-    assert caught.value.kind is kind
+    assert caught.kind is kind
     assert peer.seen == [], "the Broker was contacted; this refusal must be local"
 
 
@@ -240,14 +242,14 @@ def test_a_directory_that_is_not_an_origin_is_refused_locally(face: Face, direct
     peer = SignedPeer.answering({"ver": ProtocolVersion})
     config = broker_config(signer=agent_signer(directory))
 
-    with pytest.raises(CallError) as caught:
-        face.run(
-            face.build("BrokerClient", config, peer).execute(
-                [verified_offer(*signed_offer("exchange-a.test", "a1"))]
-            )
-        )
+    caught = call_fails(
+        lambda: face.build("BrokerClient", config, peer).execute(
+            [verified_offer(*signed_offer("exchange-a.test", "a1"))]
+        ),
+        face,
+    )
 
-    assert caught.value.kind is CallErrorKind.MALFORMED
+    assert caught.kind is CallErrorKind.MALFORMED
     assert peer.seen == [], "the Broker was contacted; this refusal must be local"
 
 
@@ -273,14 +275,14 @@ def test_the_brokers_own_refusal_is_a_call_error_with_its_typed_reason(face: Fac
     )
     peer = SignedPeer.for_agent(lambda _request: refused)
 
-    with pytest.raises(CallError) as caught:
-        face.run(
-            face.build("BrokerClient", broker_config(), peer).execute(
-                [verified_offer(*signed_offer("exchange-a.test", "a1"))]
-            )
-        )
+    caught = call_fails(
+        lambda: face.build("BrokerClient", broker_config(), peer).execute(
+            [verified_offer(*signed_offer("exchange-a.test", "a1"))]
+        ),
+        face,
+    )
 
-    detail = caught.value.detail
+    detail = caught.detail
     assert detail is not None
     assert detail.request_auth_failure is not None
     assert (
@@ -318,9 +320,8 @@ def test_client_execute_refuses_offers_from_several_exchanges(face: Face) -> Non
         verified_offer(*signed_offer("exchange-b.test", "o2")),
     ]
 
-    with pytest.raises(CallError) as caught:
-        face.run(face.client(agent_config(), peer).execute(offers))
+    caught = call_fails(lambda: face.client(agent_config(), peer).execute(offers), face)
 
-    assert caught.value.kind is CallErrorKind.MALFORMED
-    assert "BrokerClient.execute" in str(caught.value)
+    assert caught.kind is CallErrorKind.MALFORMED
+    assert "BrokerClient.execute" in str(caught)
     assert peer.seen == []

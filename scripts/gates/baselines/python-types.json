@@ -1114,13 +1114,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_account.py",
-      "rule": "no-untyped-call",
-      "message": "Call to untyped function (unknown) in typed context",
-      "source": "face.run(call())",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_before_sign.py",
       "rule": "arg-type",
       "message": "Argument 1 to \"reason\" has incompatible type \"ErrorDetail | None\"; expected \"ErrorDetail\"",
@@ -1151,43 +1144,8 @@
     {
       "path": "sdk/python/tests/test_client_bounds.py",
       "rule": "attr-defined",
-      "message": "\"_Face\" has no attribute \"discover\"",
-      "source": "await client.discover({\"exchange\": \"exchange.test\"})",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_client_bounds.py",
-      "rule": "attr-defined",
-      "message": "\"_Face\" has no attribute \"discover\"",
-      "source": "client.discover({\"exchange\": \"exchange.test\"})",
-      "count": 3
-    },
-    {
-      "path": "sdk/python/tests/test_client_bounds.py",
-      "rule": "attr-defined",
-      "message": "\"_Face\" has no attribute \"fetch\"",
-      "source": "await client.fetch(f\"{gzipping_server}/x\")",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_client_bounds.py",
-      "rule": "attr-defined",
-      "message": "\"_Face\" has no attribute \"fetch\"",
-      "source": "client.fetch(\"https://edge.test/x\")",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_client_bounds.py",
-      "rule": "attr-defined",
       "message": "\"_Face\" has no attribute \"fetch\"",
       "source": "client.fetch(f\"{gzipping_server}/x\")",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_client_bounds.py",
-      "rule": "attr-defined",
-      "message": "\"_Face\" has no attribute \"resolve\"",
-      "source": "broker.resolve({})",
       "count": 1
     },
     {

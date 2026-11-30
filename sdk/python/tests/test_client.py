@@ -29,14 +29,16 @@ from harness.client import (
     Recorder,
     agent_config,
     broker_config,
+    call_fails,
     discover_fails,
+    fetch_fails,
     offer_verifier,
     signed_offer,
     verified_offer,
 )
 
 from fora_sdk.client import NOT_CANONICAL_WIRE_NAMING
-from fora_sdk.client.errors import CallError, CallErrorKind
+from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.core import Mode
 from fora_sdk.pop import AGENT_KEY_HEADER
 from fora_sdk.resolvers.errors import ManifestVersionRefusedError, NoEndpointError
@@ -404,16 +406,14 @@ def test_execute_refuses_locally_without_a_requester_or_a_seed(face: Face) -> No
     rec = Recorder({})
 
     no_requester = face.client(agent_config(requester=None), rec)
-    with pytest.raises(CallError) as first:
-        face.run(no_requester.execute(verified))
-    assert first.value.kind is CallErrorKind.MALFORMED
+    first = call_fails(lambda: no_requester.execute(verified), face)
+    assert first.kind is CallErrorKind.MALFORMED
 
     # One agent identity: the acceptance is signed with the request signer's own key, so
     # there is no second key to be missing.
     unsigned = face.client(agent_config(signer=None), rec)
-    with pytest.raises(CallError) as second:
-        face.run(unsigned.execute(verified))
-    assert second.value.kind is CallErrorKind.NOT_SIGNABLE
+    second = call_fails(lambda: unsigned.execute(verified), face)
+    assert second.kind is CallErrorKind.NOT_SIGNABLE
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -422,9 +422,8 @@ def test_execute_refuses_an_unsigned_offer_that_verification_off_can_surface(fac
     unsigned = off.sort([{"offer_id": "no-signature"}]).verified[0]
     client = face.client(agent_config(), Recorder({}))
 
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.execute(unsigned))
-    assert excinfo.value.kind is CallErrorKind.MALFORMED
+    err = call_fails(lambda: client.execute(unsigned), face)
+    assert err.kind is CallErrorKind.MALFORMED
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -436,10 +435,9 @@ def test_execute_refuses_a_requester_missing_either_half(face: Face, field: str)
     rec = Recorder({})
     client = face.client(agent_config(requester={**REQUESTER, field: ""}), rec)
 
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.execute(verified_offer(offer, public)))
-    assert excinfo.value.kind is CallErrorKind.MALFORMED
-    assert f"requester.{field} is empty" in str(excinfo.value)
+    err = call_fails(lambda: client.execute(verified_offer(offer, public)), face)
+    assert err.kind is CallErrorKind.MALFORMED
+    assert f"requester.{field} is empty" in str(err)
     assert rec.seen == []
 
 
@@ -499,10 +497,9 @@ def test_only_a_bare_domain_is_resolved_and_nothing_is_sent(face: Face, exchange
     rec = Recorder({})
     client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
 
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.report_usage({"exchange": exchange}))
+    err = call_fails(lambda: client.report_usage({"exchange": exchange}), face)
 
-    assert excinfo.value.kind is CallErrorKind.NOT_SENT
+    assert err.kind is CallErrorKind.NOT_SENT
     assert rec.seen == []
 
 
@@ -516,23 +513,23 @@ def test_a_resolver_verdict_is_final_and_its_transport_failure_is_not(face: Face
         def resolve_endpoint(self, host: str) -> str:  # noqa: ARG002
             raise httpx.ConnectError("connection refused")
 
-    with pytest.raises(CallError) as verdict:
-        face.run(
-            face.client(agent_config(endpoint_resolver=Verdict()), Recorder({})).report_usage(
-                {"exchange": "issuer.test"}
-            )
-        )
-    assert verdict.value.kind is CallErrorKind.NOT_SENT
+    verdict = call_fails(
+        lambda: face.client(agent_config(endpoint_resolver=Verdict()), Recorder({})).report_usage(
+            {"exchange": "issuer.test"}
+        ),
+        face,
+    )
+    assert verdict.kind is CallErrorKind.NOT_SENT
 
     # A momentary outage must not read as "we declined to send this, do not retry" — that
     # would permanently drop a usage report.
-    with pytest.raises(CallError) as flaky:
-        face.run(
-            face.client(agent_config(endpoint_resolver=Flaky()), Recorder({})).report_usage(
-                {"exchange": "issuer.test"}
-            )
-        )
-    assert flaky.value.kind is CallErrorKind.UNREACHABLE
+    flaky = call_fails(
+        lambda: face.client(agent_config(endpoint_resolver=Flaky()), Recorder({})).report_usage(
+            {"exchange": "issuer.test"}
+        ),
+        face,
+    )
+    assert flaky.kind is CallErrorKind.UNREACHABLE
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -549,13 +546,13 @@ def test_an_unrelated_value_error_from_a_resolver_is_not_a_verdict(face: Face) -
         def resolve_endpoint(self, host: str) -> str:  # noqa: ARG002
             raise ValueError("expecting value: line 1 column 1 (char 0)")
 
-    with pytest.raises(CallError) as caught:
-        face.run(
-            face.client(agent_config(endpoint_resolver=Unparsed()), Recorder({})).report_usage(
-                {"exchange": "issuer.test"}
-            )
-        )
-    assert caught.value.kind is CallErrorKind.UNREACHABLE
+    caught = call_fails(
+        lambda: face.client(agent_config(endpoint_resolver=Unparsed()), Recorder({})).report_usage(
+            {"exchange": "issuer.test"}
+        ),
+        face,
+    )
+    assert caught.kind is CallErrorKind.UNREACHABLE
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -569,14 +566,14 @@ def test_an_unaccepted_manifest_version_is_not_sent(face: Face) -> None:
             raise ManifestVersionRefusedError("ver '2.0' has major 2, accept major 1")
 
     rec = Recorder({})
-    with pytest.raises(CallError) as excinfo:
-        face.run(
-            face.client(agent_config(endpoint_resolver=Refusing()), rec).report_usage(
-                {"exchange": "issuer.test"}
-            )
-        )
-    assert excinfo.value.kind is CallErrorKind.NOT_SENT
-    assert isinstance(excinfo.value.__cause__, ManifestVersionRefusedError)
+    err = call_fails(
+        lambda: face.client(agent_config(endpoint_resolver=Refusing()), rec).report_usage(
+            {"exchange": "issuer.test"}
+        ),
+        face,
+    )
+    assert err.kind is CallErrorKind.NOT_SENT
+    assert isinstance(err.__cause__, ManifestVersionRefusedError)
     assert rec.seen == []
 
 
@@ -588,9 +585,8 @@ def test_an_unaccepted_manifest_version_is_not_sent(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_broker_refuses_locally_with_no_requester(face: Face) -> None:
     broker = face.build("BrokerClient", broker_config(requester=None), Recorder({}))
-    with pytest.raises(CallError) as excinfo:
-        face.run(broker.resolve({}))
-    assert excinfo.value.kind is CallErrorKind.MALFORMED
+    err = call_fails(lambda: broker.resolve({}), face)
+    assert err.kind is CallErrorKind.MALFORMED
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -633,10 +629,8 @@ def test_validation_off_sends_it_anyway(face: Face) -> None:
 def test_fetch_refuses_without_the_key_the_url_is_bound_to(face: Face) -> None:
     # The delivery URL is bound to the thumbprint of the request-signing key, so the
     # signer IS the key a bound fetch proves possession of.
-    client = face.client(agent_config(signer=None), Recorder({}))
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.fetch("https://edge.test/x"))
-    assert excinfo.value.kind is CallErrorKind.NOT_SIGNABLE
+    err = fetch_fails(face, Recorder({}), signer=None)
+    assert err.kind is CallErrorKind.NOT_SIGNABLE
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -658,12 +652,8 @@ def test_fetch_presents_the_proof_and_returns_the_bytes(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_edge_refusal_carries_its_typed_reason(face: Face) -> None:
-    client = face.client(agent_config(), Recorder({"error": "denied", "reason": "expired"}, 403))
+    err = fetch_fails(face, Recorder({"error": "denied", "reason": "expired"}, 403))
 
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.fetch("https://edge.test/x"))
-
-    err = excinfo.value
     assert err.kind is CallErrorKind.REFUSED
     assert err.reason_of() == "expired"
     assert err.detail is not None
@@ -679,13 +669,10 @@ def test_an_untokenlike_edge_reason_falls_back_to_the_failure_class(face: Face) 
     token-shaped must not render as though the SDK had said it."""
 
     refusal = {"reason": "Access denied by our WAF. Contact support."}
-    client = face.client(agent_config(), Recorder(refusal, 403))
+    err = fetch_fails(face, Recorder(refusal, 403))
 
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.fetch("https://edge.test/x"))
-
-    assert excinfo.value.reason_of() == "refused"
-    assert excinfo.value.detail is None
+    assert err.reason_of() == "refused"
+    assert err.detail is None
 
 
 # The protocol carries ONE agent identity: agent_identity_hash is the thumbprint of the

@@ -9,14 +9,23 @@ status beside it, and the discovery hint a caller parses from the two.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config, discover_fails
+from harness.client import (
+    FACE_IDS,
+    FACES,
+    Face,
+    Recorder,
+    discover_fails,
+    fetch_fails,
+)
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
 
 from fora_sdk import parse_discovery_hint
-from fora_sdk.client import CallError
+
+if TYPE_CHECKING:
+    from fora_sdk.client import CallError
 
 _ROWS: list[dict[str, Any]] = load_json(GO_CONNECT_TESTDATA / "refusal-header-vectors.json")[
     "refusals"
@@ -31,10 +40,7 @@ def _failure(face: Face, row: dict[str, Any]) -> CallError:
     answer = Recorder.raw(row["status"], row["body"].encode(), fields)
     if row["leg"] == "rpc":
         return discover_fails(face, answer, strict=row["strict"])
-    client = face.client(agent_config(strict=row["strict"]), answer)
-    with pytest.raises(CallError) as caught:
-        face.run(client.fetch("https://edge.test/doc"))
-    return caught.value
+    return fetch_fails(face, answer, strict=row["strict"])
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)

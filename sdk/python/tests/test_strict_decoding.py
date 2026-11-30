@@ -26,6 +26,7 @@ from harness.client import (
     Face,
     FixedEndpoint,
     agent_config,
+    call_fails,
     discover_fails,
 )
 from harness.signed_peer import SignedPeer
@@ -47,11 +48,9 @@ def _client(face: Face, answer: Any, *, strict: bool, **overrides: Any) -> Any:
 
 
 def _refused(face: Face, call: Callable[[], Any]) -> CallError:
-    # A thunk, so the sync face's call runs inside the raises block.
-    with pytest.raises(CallError) as caught:
-        face.run(call())
-    assert caught.value.kind is CallErrorKind.MALFORMED
-    return caught.value
+    caught = call_fails(call, face)
+    assert caught.kind is CallErrorKind.MALFORMED
+    return caught
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -264,15 +263,13 @@ _ENVELOPE_CASES: list[tuple[str, int, str, bool]] = [
     ids=[c[0] for c in _ENVELOPE_CASES],
 )
 def test_error_envelope_rules(status: int, body: str, refused: bool) -> None:
-    with pytest.raises(CallError) as lenient:
-        decode("discover", status, body, ResourceResponse)
-    assert lenient.value.kind is not CallErrorKind.MALFORMED
+    lenient = call_fails(lambda: decode("discover", status, body, ResourceResponse))
+    assert lenient.kind is not CallErrorKind.MALFORMED
 
-    with pytest.raises(CallError) as strict:
-        decode("discover", status, body, ResourceResponse, strict=True)
-    assert (strict.value.kind is CallErrorKind.MALFORMED) is refused, str(strict.value)
+    strict = call_fails(lambda: decode("discover", status, body, ResourceResponse, strict=True))
+    assert (strict.kind is CallErrorKind.MALFORMED) is refused, str(strict)
     # The strict read keeps the code the lenient read reports, refused or not.
-    assert strict.value.code == lenient.value.code
+    assert strict.code == lenient.code
 
 
 def _raw() -> Any:

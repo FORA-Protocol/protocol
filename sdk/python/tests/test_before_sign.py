@@ -30,6 +30,7 @@ from harness.client import (
     Face,
     Recorder,
     agent_config,
+    call_fails,
     offer_verifier,
     sample_push,
     signed_offer,
@@ -225,11 +226,12 @@ def test_a_patched_request_refused_by_the_peer_surfaces_the_typed_refusal(
         return httpx.Response(200, json={"ver": ProtocolVersion})
 
     peer = SignedPeer.for_agent(refuse_malformed_entries)
-    with pytest.raises(CallError) as caught:
-        face.run(face.build("CatalogClient", _hooked(hook), peer).push_resources(sample_push()))
+    caught = call_fails(
+        lambda: face.build("CatalogClient", _hooked(hook), peer).push_resources(sample_push()), face
+    )
 
     assert peer.only().verdict.valid, "the peer must have refused the content, not the signature"
-    failure = caught.value
+    failure = caught
     assert failure.kind is CallErrorKind.REFUSED
     assert failure.op == "push resources"
     assert failure.status == _CATALOG_REJECTION["http_status"]
@@ -312,13 +314,14 @@ def test_discovery_attribution_reads_the_callers_message_not_the_patched_one(
 
 def _assert_refused_unsent(face: Face, hook: Any) -> CallError:
     peer = SignedPeer.for_agent()
-    with pytest.raises(CallError) as caught:
-        face.run(face.build("CatalogClient", _hooked(hook), peer).push_resources(sample_push()))
-    assert caught.value.kind is CallErrorKind.MALFORMED
-    assert caught.value.op == "push resources"
-    assert caught.value.status is None
+    caught = call_fails(
+        lambda: face.build("CatalogClient", _hooked(hook), peer).push_resources(sample_push()), face
+    )
+    assert caught.kind is CallErrorKind.MALFORMED
+    assert caught.op == "push resources"
+    assert caught.status is None
     assert peer.seen == [], "a refused hook result must never reach the wire"
-    return caught.value
+    return caught
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)

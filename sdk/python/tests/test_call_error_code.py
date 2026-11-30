@@ -19,7 +19,14 @@ import json
 from typing import Any
 
 import pytest
-from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config, discover_fails
+from harness.client import (
+    FACE_IDS,
+    FACES,
+    Face,
+    Recorder,
+    discover_fails,
+    fetch_fails,
+)
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
 
 from fora_sdk.client import CallError, CallErrorKind
@@ -134,15 +141,11 @@ def test_an_edge_refusal_on_the_content_leg_carries_no_code(face: Face) -> None:
         json.dumps({"error": "denied", "reason": "expired"}).encode(),
         {"content-type": "application/json"},
     )
-    config = agent_config()
-    client = face.client(config, answer)
+    caught = fetch_fails(face, answer)
 
-    with pytest.raises(CallError) as caught:
-        face.run(client.fetch("https://edge.test/x"))
-
-    assert caught.value.kind is CallErrorKind.REFUSED
-    assert caught.value.reason == "expired"
-    assert caught.value.code is None
+    assert caught.kind is CallErrorKind.REFUSED
+    assert caught.reason == "expired"
+    assert caught.code is None
 
 
 # ---------------------------------------------------------------------------

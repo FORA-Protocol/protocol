@@ -30,6 +30,8 @@ from harness.client import (
     FixedRequirements,
     Recorder,
     agent_config,
+    call_fails,
+    fetch_fails,
 )
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
 from harness.replay import assert_recorded_reason
@@ -72,12 +74,12 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
     exchange = Recorder({})
     client = face.client(config, exchange)
 
-    with pytest.raises(CallError) as caught:
-        face.run(
-            client.register({"exchange": "exchange.test", "registration_data": vector["data"]})
-        )
+    caught = call_fails(
+        lambda: client.register({"exchange": "exchange.test", "registration_data": vector["data"]}),
+        face,
+    )
 
-    err = caught.value
+    err = caught
     assert err.kind is CallErrorKind.MALFORMED
     _assert_recorded_detail(err, vector)
     failure = err.detail.registration_failure  # type: ignore[union-attr]
@@ -90,12 +92,8 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
 def test_the_content_leg_detail_matches_the_oracle(vector: dict[str, Any], face: Face) -> None:
     token = vector["reason_token"]
 
-    client = face.client(agent_config(), Recorder({"error": "denied", "reason": token}, 403))
+    err = fetch_fails(face, Recorder({"error": "denied", "reason": token}, 403))
 
-    with pytest.raises(CallError) as caught:
-        face.run(client.fetch("https://edge.test/doc"))
-
-    err = caught.value
     # The raw token reaches the caller either way; only the typed reason is at stake, so a
     # row that records none must still carry the refusal.
     assert err.reason_of() == token

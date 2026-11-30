@@ -7,6 +7,7 @@ request's own ``exchange`` field and resolved through that Exchange's own manife
 from __future__ import annotations
 
 import json
+from functools import partial
 from typing import Any
 
 import pytest
@@ -21,6 +22,7 @@ from harness.client import (
     Recorder,
     account_config,
     agent_config,
+    call_fails,
     manifest_answer,
 )
 from harness.origin import manifest_json
@@ -59,15 +61,15 @@ def _refused_by_the_schema(face: Face, schema_source: bytes, payload: dict[str, 
     reqs = FixedRequirements(RegistrationRequirements(schema=schema, verdict=verdict))
     rec = Recorder({"ver": ProtocolVersion, "billing_ref": "acct-1"})
 
-    with pytest.raises(CallError) as caught:
-        face.run(
-            face.client(account_config(reqs), rec).register(
-                {"exchange": "exchange.test", "registration_data": payload}
-            )
-        )
-    assert caught.value.kind is CallErrorKind.MALFORMED
+    caught = call_fails(
+        lambda: face.client(account_config(reqs), rec).register(
+            {"exchange": "exchange.test", "registration_data": payload}
+        ),
+        face,
+    )
+    assert caught.kind is CallErrorKind.MALFORMED
     assert rec.seen == []
-    return caught.value
+    return caught
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -188,13 +190,13 @@ def test_register_refuses_an_out_of_bounds_payload_before_the_read(face: Face) -
     rec = Recorder({})
     reqs = FixedRequirements(AssertionError("the bound must run before the read"))
     too_many = {f"m{i}": "v" for i in range(65)}
-    with pytest.raises(CallError) as caught:
-        face.run(
-            face.client(account_config(reqs), rec).register(
-                {"exchange": "exchange.test", "registration_data": too_many}
-            )
-        )
-    assert caught.value.kind is CallErrorKind.MALFORMED
+    caught = call_fails(
+        lambda: face.client(account_config(reqs), rec).register(
+            {"exchange": "exchange.test", "registration_data": too_many}
+        ),
+        face,
+    )
+    assert caught.kind is CallErrorKind.MALFORMED
     assert rec.seen == []
     assert reqs.calls == 0
 
@@ -220,13 +222,9 @@ def test_register_classifies_a_refused_requirements_read_as_final(face: Face) ->
         # call it a transport failure.
         (ValueError("expecting value: line 1 column 1"), CallErrorKind.UNREACHABLE),
     ):
-        with pytest.raises(CallError) as caught:
-            face.run(
-                face.client(account_config(FixedRequirements(raised)), rec).register(
-                    {"exchange": "exchange.test"}
-                )
-            )
-        assert caught.value.kind is kind, raised
+        client = face.client(account_config(FixedRequirements(raised)), rec)
+        caught = call_fails(partial(client.register, {"exchange": "exchange.test"}), face)
+        assert caught.kind is kind, raised
     assert rec.seen == []
 
 
@@ -251,10 +249,9 @@ def test_account_verbs_refuse_an_unaddressed_request(face: Face) -> None:
             lambda e=exchange: client.register({"exchange": e}),
             lambda e=exchange: client.get_account_status({"exchange": e}),
         ):
-            with pytest.raises(CallError) as caught:
-                face.run(call())
-            assert caught.value.kind is CallErrorKind.NOT_SENT, exchange
-            assert caught.value.status is None
+            caught = call_fails(call, face)
+            assert caught.kind is CallErrorKind.NOT_SENT, exchange
+            assert caught.status is None
     assert rec.seen == []
 
 
@@ -327,18 +324,21 @@ def test_peer_message_carries_the_typed_reason_and_nothing_else(face: Face) -> N
         },
         412,
     )
-    with pytest.raises(CallError) as caught:
-        face.run(face.client(account_config(), typed).register({"exchange": "exchange.test"}))
-    assert caught.value.peer_message == "terms have moved"
+    caught = call_fails(
+        lambda: face.client(account_config(), typed).register({"exchange": "exchange.test"}), face
+    )
+    assert caught.peer_message == "terms have moved"
     # The token stays a token: prose never leaks into the field a caller branches on.
-    assert " " not in (caught.value.reason or "")
+    assert " " not in (caught.reason or "")
 
     untyped = Recorder({"code": "unavailable", "message": "draining"}, 503)
-    with pytest.raises(CallError) as caught:
-        face.run(
-            face.client(account_config(), untyped).get_account_status({"exchange": "exchange.test"})
-        )
-    assert caught.value.peer_message == ""
+    caught = call_fails(
+        lambda: face.client(account_config(), untyped).get_account_status(
+            {"exchange": "exchange.test"}
+        ),
+        face,
+    )
+    assert caught.peer_message == ""
 
 
 # ---------------------------------------------------------------------------

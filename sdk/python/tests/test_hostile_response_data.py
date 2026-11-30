@@ -22,8 +22,9 @@ import json
 from typing import Any
 
 import pytest
-from harness.client import Recorder, agent_config
+from harness.client import Recorder, agent_config, call_fails
 
+from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.core import Mode, Verifier
 from fora_sdk.errordetail import error_detail_from, reason
 from fora_sdk.wire import ProtocolVersion
@@ -107,7 +108,6 @@ def test_a_details_member_that_is_not_a_list_of_entries(details: Any) -> None:
 def test_a_call_on_a_closed_client_is_a_typed_refusal() -> None:
     # httpx raises a bare RuntimeError here. Nothing was sent, which is what NOT_SENT means.
     from fora_sdk import sync as blocking
-    from fora_sdk.client.errors import CallError, CallErrorKind
 
     config = agent_config()
     client = blocking.Client(config)
@@ -116,9 +116,8 @@ def test_a_call_on_a_closed_client_is_a_typed_refusal() -> None:
         lambda: client.discover({"exchange": "e.test"}),
         lambda: client.fetch("https://edge.test/x"),
     ):
-        with pytest.raises(CallError) as caught:
-            call()
-        assert caught.value.kind is CallErrorKind.NOT_SENT
+        caught = call_fails(call)
+        assert caught.kind is CallErrorKind.NOT_SENT
 
 
 def _response_nesting(total: int) -> str:
@@ -161,11 +160,11 @@ def test_a_body_one_past_the_depth_bound_is_refused_for_its_depth(status: int) -
 
     from fora_sdk._jsondepth import _MAX_BODY_DEPTH
     from fora_sdk.client._call import decode
-    from fora_sdk.client.errors import CallError
 
-    with pytest.raises(CallError) as caught:
-        decode("discover", status, _response_nesting(_MAX_BODY_DEPTH + 1), ResourceResponse)
-    assert f"deeper than {_MAX_BODY_DEPTH}" in str(caught.value)
+    caught = call_fails(
+        lambda: decode("discover", status, _response_nesting(_MAX_BODY_DEPTH + 1), ResourceResponse)
+    )
+    assert f"deeper than {_MAX_BODY_DEPTH}" in str(caught)
 
 
 # The parse ABOVE the normalizer, which an earlier round left unguarded. json.loads
@@ -177,11 +176,9 @@ def test_a_body_deep_enough_to_exhaust_the_parser_is_still_typed(status: int) ->
     from wire.models import ResourceResponse
 
     from fora_sdk.client._call import decode
-    from fora_sdk.client.errors import CallError
 
     body = "[" * 20_000 + "]" * 20_000
-    with pytest.raises(CallError):
-        decode("discover", status, body, ResourceResponse)
+    call_fails(lambda: decode("discover", status, body, ResourceResponse))
 
 
 # The delivery leg's own reader of a peer's bytes, which the response reader's guard did
@@ -193,7 +190,6 @@ def test_a_body_deep_enough_to_exhaust_the_parser_is_still_typed(status: int) ->
 # supported interpreter and decoded fine on the next.
 def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token() -> None:
     from fora_sdk import sync as blocking
-    from fora_sdk.client.errors import CallError, CallErrorKind
 
     # A WELL-FORMED refusal carrying a token the SDK would otherwise repeat, with the
     # nesting beside it. That is what separates the guard from the absence of one: drop the
@@ -205,12 +201,11 @@ def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token() -> None
 
     config = agent_config()
     client = blocking.Client(config, http=Recorder.raw(403, hostile).sync())
-    with pytest.raises(CallError) as caught:
-        client.fetch("https://edge.test/x")
+    caught = call_fails(lambda: client.fetch("https://edge.test/x"))
     # The edge said no, so the class is the SDK's own — and the token, which is the one part
     # of a refusal the SDK does not own, is absent rather than invented.
-    assert caught.value.kind is CallErrorKind.REFUSED
-    assert caught.value.reason is None
+    assert caught.kind is CallErrorKind.REFUSED
+    assert caught.reason is None
 
 
 def test_the_depth_bound_admits_every_real_message() -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -313,17 +313,37 @@ class FixedRequirements:
         return self._reqs
 
 
+def call_fails(call: Callable[[], object], face: Face | None = None) -> CallError:
+    """The CallError ``call()`` raises, run on ``face`` when one is given; fails the test
+    when it raises none. ``call`` is a thunk, so a sync face's call runs inside the check."""
+    with pytest.raises(CallError) as caught:
+        if face is None:
+            call()
+        else:
+            face.run(call())
+    return caught.value
+
+
 #: The query discover_fails sends when it is given none.
 _DISCOVER_QUERY = {"exchange": "exchange.test", "uris": ["https://site.test/a"]}
 
 
-def discover_fails(face: Face, answer: Answerer, query: Any = None, **config: Any) -> CallError:
+def discover_fails(face: Face, answer: Answerer, query: object = None, **config: Any) -> CallError:
     """The CallError ``discover`` raises on ``face`` over ``answer``, for a client built
     from ``agent_config(**config)``; fails the test when it does not raise one."""
     client = face.client(agent_config(**config), answer)
-    with pytest.raises(CallError) as caught:
-        face.run(client.discover(dict(_DISCOVER_QUERY) if query is None else query))
-    return caught.value
+    return call_fails(
+        lambda: client.discover(dict(_DISCOVER_QUERY) if query is None else query), face
+    )
+
+
+def fetch_fails(
+    face: Face, answer: Answerer | None, url: str = "https://edge.test/doc", **config: Any
+) -> CallError:
+    """The CallError a delivery ``fetch`` of ``url`` raises on ``face`` over ``answer``, for
+    a client built from ``agent_config(**config)``; fails the test when it does not raise one."""
+    client = face.client(agent_config(**config), answer)
+    return call_fails(lambda: client.fetch(url), face)
 
 
 #: The verbs of the three client classes that take a VerifiedOffer or a URL instead of a

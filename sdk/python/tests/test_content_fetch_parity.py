@@ -21,14 +21,16 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config
+from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config, fetch_fails
 from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
 
-from fora_sdk.client.errors import CallError, CallErrorKind
+from fora_sdk.client.errors import CallErrorKind
 
 _DOC = load_json(GO_RESOLVERS_TESTDATA / "content-fetch-vectors.json")
 _VECTORS = _DOC["vectors"]
 _URL_REFUSALS = _DOC["url_refusals"]
+#: The delivery URL each answered vector is fetched from.
+_ASSET = "https://edge.test/asset"
 
 #: The Go failure classes this leg produces, and the shared kind each is spelled as.
 _FAILURE_KINDS = {
@@ -40,11 +42,9 @@ _FAILURE_KINDS = {
 }
 
 
-def _client(face: Face, vector: dict[str, Any]) -> Any:
+def _answer(vector: dict[str, Any]) -> Recorder:
     headers = {"content-type": vector["content_type"]} if vector["content_type"] else {}
-    return face.client(
-        agent_config(), Recorder.raw(vector["status"], vector["body"].encode(), headers)
-    )
+    return Recorder.raw(vector["status"], vector["body"].encode(), headers)
 
 
 def test_content_fetch_vector_set_nonempty() -> None:
@@ -54,18 +54,15 @@ def test_content_fetch_vector_set_nonempty() -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
 def test_fetch_returns_or_refuses_as_go_records(face: Face, vector: dict[str, Any]) -> None:
-    client = _client(face, vector)
     if vector["ok"]:
-        content = face.run(client.fetch("https://edge.test/asset"))
+        content = face.run(face.client(agent_config(), _answer(vector)).fetch(_ASSET))
         assert content.body == vector["body"].encode()
         # The charset belongs to whoever decodes the bytes; the content carries the media
         # type alone, and a body with no usable header is labelled rather than sniffed.
         assert content.mime_type == vector["mime_type"]
         return
 
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.fetch("https://edge.test/asset"))
-    err = excinfo.value
+    err = fetch_fails(face, _answer(vector), _ASSET)
     assert err.kind is _FAILURE_KINDS[vector["failure"]]
     # The empty token is the SDK declining to repeat what the publisher wrote.
     assert (err.reason or "") == vector["reason"]
@@ -86,10 +83,7 @@ def test_url_refusal_vector_set_nonempty() -> None:
 def test_a_url_the_leg_will_not_dial_is_classified_the_way_the_oracle_classifies_it(
     face: Face, vector: dict[str, Any]
 ) -> None:
-    client = face.client(agent_config())
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.fetch(vector["url"]))
-    err = excinfo.value
+    err = fetch_fails(face, None, vector["url"])
     assert err.kind is _FAILURE_KINDS[vector["failure"]]
     assert err.reason_of() == vector["reason_of"]
     # The refusal reaches a log, and a delivery URL's query is a live credential.

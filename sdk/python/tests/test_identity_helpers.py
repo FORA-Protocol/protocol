@@ -28,14 +28,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from harness.client import EXCHANGE_URL, FACE_IDS, FACES, Face
+from harness.client import EXCHANGE_URL, FACE_IDS, FACES, Face, call_fails
 from harness.loopback import loopback_client
 from harness.origin import Origin, make_key
 from harness.signed_peer import SignedPeer
 
 import fora_sdk
 from fora_sdk.b64 import b64url_nopad
-from fora_sdk.client import CallError, CallErrorKind, ClientConfig
+from fora_sdk.client import CallErrorKind, ClientConfig
 from fora_sdk.resolvers import (
     DirectoryUnavailableError,
     ResolverError,
@@ -238,12 +238,13 @@ def test_an_identity_its_directory_does_not_list_is_refused(face: Face, origin: 
     origin.set_wba(json.dumps(fora_sdk.directory_document([listed.public_key()])))
     peer = _exchange_peer()
 
-    with pytest.raises(CallError) as caught:
-        _discover_as(face, fora_sdk.signing_transport_for(impostor, origin.origin), peer)
+    caught = call_fails(
+        lambda: _discover_as(face, fora_sdk.signing_transport_for(impostor, origin.origin), peer)
+    )
 
     got = peer.only()
     assert not got.verdict.valid
     assert got.verdict.reason == "signature"
-    assert caught.value.kind is CallErrorKind.REFUSED
-    assert caught.value.status == 401
-    assert caught.value.reason == "unauthenticated"
+    assert caught.kind is CallErrorKind.REFUSED
+    assert caught.status == 401
+    assert caught.reason == "unauthenticated"
