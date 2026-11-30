@@ -107,8 +107,7 @@ export class DocumentNotFound extends DirectoryUnavailable {
 // @public
 export type EndpointOptions = Omit<EndpointOptions_2, "fetch"> & {
     fetch?: FetchLike;
-    ca?: TrustRoots;
-};
+} & TrustOptions;
 
 // @public
 export class EndpointRefused extends ResolverError {
@@ -242,8 +241,7 @@ export type OfferDirectoryFetch = (domain: string) => Promise<WBAFile | undefine
 // @public
 export type ReadDocumentOptions = Omit<ReadDocumentOptions_2, "fetch"> & {
     fetch?: FetchLike;
-    ca?: TrustRoots;
-};
+} & TrustOptions;
 
 // @public
 export function readLicenseDocument(license: License, opts?: ReadDocumentOptions): Promise<LicenseDocument>;
@@ -349,14 +347,12 @@ export interface WBAKeyResolver {
 // @public
 export type WBAKeyResolverOptions = Omit<WBAKeyResolverOptions_2, "fetch"> & {
     fetch?: FetchLike;
-    ca?: TrustRoots;
-};
+} & TrustOptions;
 
 // @public
 export type WBAOfferDirectoryFetchOptions = Omit<WBAOfferDirectoryFetchOptions_2, "fetch"> & {
     fetch?: FetchLike;
-    ca?: TrustRoots;
-};
+} & TrustOptions;
 
 // @public
 export interface WellKnownEndpointResolver {
@@ -376,14 +372,12 @@ export type WellKnownManifest = ReturnType<typeof WellKnownManifestSchema.parse>
 // @public
 export type WellKnownOptions = Omit<WellKnownOptions_2, "fetch"> & {
     fetch?: FetchLike;
-    ca?: TrustRoots;
-};
+} & TrustOptions;
 
 // @public
 export type WellKnownRequirementsOptions = Omit<WellKnownRequirementsOptions_2, "fetch"> & {
     fetch?: FetchLike;
-    ca?: TrustRoots;
-};
+} & TrustOptions;
 
 // @public
 export interface WellKnownRequirementsReader {

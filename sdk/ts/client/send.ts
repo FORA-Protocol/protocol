@@ -28,7 +28,7 @@
 import { type Dispatcher, request as undiciRequest } from "undici";
 
 import { dialAgent } from "../resolvers/http.ts";
-import { type TrustRoots, trustOf } from "../resolvers/trust.ts";
+import { type TrustOptions, trustOf } from "../resolvers/trust.ts";
 import { ForaCallError } from "./errors.ts";
 import {
 	answerHeaders,
@@ -38,8 +38,9 @@ import {
 	type UnarySend,
 } from "./transport.ts";
 
-/** How the default send decides whether to dial through the SSRF guard. */
-export interface SendOptions {
+/** How the default send decides whether to dial through the SSRF guard, and the roots its
+ * dial trusts in place of Node's default store (TrustOptions). */
+export interface SendOptions extends TrustOptions {
 	/**
 	 * Whether the dial-time address guard is applied. It exists for the legs whose host
 	 * is chosen by a party on the network — the offer-derived Exchange and the delivery
@@ -47,8 +48,6 @@ export interface SendOptions {
 	 * trusted as far as that configuration is.
 	 */
 	guarded: boolean;
-	/** The roots the dial trusts in place of Node's default store (see TrustOptions). */
-	ca?: TrustRoots;
 }
 
 /**

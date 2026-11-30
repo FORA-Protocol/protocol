@@ -30,7 +30,7 @@ export type TrustRoots = string | readonly string[];
 const PEM_CERTIFICATE = "-----BEGIN CERTIFICATE-----";
 
 /** The trust options `opts` names, and nothing else of it: the roots, when it sets them. */
-export function trustOf(opts: { ca?: TrustRoots }): TrustOptions {
+export function trustOf(opts: TrustOptions): TrustOptions {
 	return opts.ca === undefined ? {} : { ca: opts.ca };
 }
 
