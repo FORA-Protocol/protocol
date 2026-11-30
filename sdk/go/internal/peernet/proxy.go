@@ -6,14 +6,10 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 )
-
-// proxyVariables are the proxy variables scripts/peer-suites.sh sets on the peer
-// test process, each naming one listener: Go's http.ProxyFromEnvironment reads the
-// first two (in either case), and the other runtimes read the rest.
-var proxyVariables = []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"}
 
 // proxy counts the connections made to the address the proxy variables name. No leg
 // the SDK builds takes a proxy from the environment, so it must stay at zero.
@@ -37,26 +33,19 @@ func watchProxy() (*proxy, error) {
 	return theProxy, errProxy
 }
 
-// listenProxy listens on the address the proxy variables name and counts, then
-// closes, every connection it accepts.
+// listenProxy listens on the address proxyAddress returns and counts, then closes,
+// every connection it accepts.
 func listenProxy() (*proxy, error) {
-	want := os.Getenv(proxyVariables[0])
-	for _, name := range proxyVariables {
-		if got := os.Getenv(name); got == "" || got != want {
-			return nil, fmt.Errorf("%s is %q, want every one of %v set to the one proxy URL "+
-				"(run scripts/peer-suites.sh go)", name, got, proxyVariables)
-		}
-	}
-	u, err := url.Parse(want)
-	if err != nil || u.Scheme != "http" || u.Port() == "" {
-		return nil, fmt.Errorf("the proxy variables name %q, want http://<address>:<port>", want)
+	addr, err := proxyAddress()
+	if err != nil {
+		return nil, err
 	}
 	var lc net.ListenConfig
-	ln, err := lc.Listen(context.Background(), "tcp", u.Host)
+	ln, err := lc.Listen(context.Background(), "tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("listen on the proxy address %s: %w", u.Host, err)
+		return nil, fmt.Errorf("listen on the proxy address %s: %w", addr, err)
 	}
-	p := &proxy{addr: u.Host}
+	p := &proxy{addr: addr}
 	go func() {
 		for {
 			conn, err := ln.Accept()
@@ -68,6 +57,30 @@ func listenProxy() (*proxy, error) {
 		}
 	}()
 	return p, nil
+}
+
+// proxyAddress returns the host and port of PEER_PROXY, the address
+// scripts/peer-suites.sh names in every proxy variable it sets. The script names
+// those variables in PEER_PROXY_VARIABLES, and each must hold PEER_PROXY: a test
+// process run without them would leave the listener unnamed.
+func proxyAddress() (string, error) {
+	want := os.Getenv("PEER_PROXY")
+	names := strings.Fields(os.Getenv("PEER_PROXY_VARIABLES"))
+	if want == "" || len(names) == 0 {
+		return "", fmt.Errorf("PEER_PROXY is %q and PEER_PROXY_VARIABLES names %v, want both set "+
+			"(run scripts/peer-suites.sh go)", want, names)
+	}
+	for _, name := range names {
+		if got := os.Getenv(name); got != want {
+			return "", fmt.Errorf("%s is %q, want PEER_PROXY, %q, in every one of %v "+
+				"(run scripts/peer-suites.sh go)", name, got, want, names)
+		}
+	}
+	u, err := url.Parse(want)
+	if err != nil || u.Scheme != "http" || u.Port() == "" {
+		return "", fmt.Errorf("PEER_PROXY is %q, want http://<address>:<port>", want)
+	}
+	return u.Host, nil
 }
 
 // unused runs call and fails the test if the proxy listener accepted a connection

@@ -2,7 +2,8 @@
 // (vitest.config.ts), part of the peer harness (tests/peernet.ts).
 //
 // scripts/peer-suites.sh sets NODE_USE_ENV_PROXY=1 and the proxy variables on the peer
-// test process, each naming one address. With them, Node routes the global fetch and
+// test process, each naming PEER_PROXY, and names those variables in
+// PEER_PROXY_VARIABLES. With them, Node routes the global fetch and
 // undici's global dispatcher through that address; no leg the SDK builds dials that way,
 // so this listener must accept no connection. It runs once per run, in vitest's main
 // process, because Node reads the variables once, when a process starts, and every test
@@ -12,22 +13,24 @@
 
 import { createServer, type Socket } from "node:net";
 
-/** The proxy variables, all set to the one proxy URL. */
-const VARIABLES = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] as const;
-
-/** The address the proxy variables name, or a failure that says how to run the suite. */
+/** PEER_PROXY, the address the proxy variables name, or a failure that says how to run
+ * the suite: each variable PEER_PROXY_VARIABLES names must hold it, since a test process
+ * run without them would leave the listener unnamed. */
 function proxyAddress(): { host: string; port: number } {
-	const want = process.env[VARIABLES[0]] ?? "";
-	const unset = VARIABLES.find((name) => want === "" || process.env[name] !== want);
+	const want = process.env.PEER_PROXY ?? "";
+	const names = (process.env.PEER_PROXY_VARIABLES ?? "").split(/\s+/).filter((name) => name !== "");
+	let unset = names.find((name) => process.env[name] !== want);
+	if (names.length === 0) unset = "PEER_PROXY_VARIABLES";
+	if (want === "") unset = "PEER_PROXY";
 	if (unset !== undefined || process.env.NODE_USE_ENV_PROXY !== "1") {
 		throw new Error(
-			`want NODE_USE_ENV_PROXY=1 and every one of ${VARIABLES.join(", ")} set to the one proxy URL ` +
+			`want NODE_USE_ENV_PROXY=1, and PEER_PROXY in every variable PEER_PROXY_VARIABLES names ` +
 				`(${unset ?? "NODE_USE_ENV_PROXY"} is not); run scripts/peer-suites.sh ts`,
 		);
 	}
 	const url = new URL(want);
 	if (url.protocol !== "http:" || url.port === "") {
-		throw new Error(`the proxy variables name ${want}, want http://<address>:<port>`);
+		throw new Error(`PEER_PROXY is ${want}, want http://<address>:<port>`);
 	}
 	return { host: url.hostname, port: Number(url.port) };
 }

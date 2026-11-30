@@ -65,18 +65,6 @@ UNTRUSTED_ISSUER = 20
 
 Verify = ssl.SSLContext | None
 
-#: The proxy variables ``scripts/peer-suites.sh`` sets on the peer test process, each naming
-#: the one listener ``_proxy()`` serves: httpx reads them when a client leaves ``trust_env``
-#: on, which no client the SDK builds does.
-_PROXY_VARIABLES = (
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "http_proxy",
-    "https_proxy",
-    "all_proxy",
-)
-
 
 @dataclass(frozen=True)
 class Received:
@@ -263,17 +251,27 @@ class _Proxy:
 
 @functools.cache
 def _proxy() -> _Proxy:
-    """The process's proxy listener, started on first use."""
-    want = os.environ.get(_PROXY_VARIABLES[0], "")
-    for name in _PROXY_VARIABLES:
-        if not want or os.environ.get(name) != want:
+    """The process's proxy listener, started on first use, on ``PEER_PROXY``: the address
+    ``scripts/peer-suites.sh`` names in every proxy variable it sets. httpx reads those
+    variables when a client leaves ``trust_env`` on, which no client the SDK builds does.
+    The script names them in ``PEER_PROXY_VARIABLES``, and each must hold ``PEER_PROXY``:
+    a test process run without them would leave the listener unnamed."""
+    want = os.environ.get("PEER_PROXY", "")
+    names = os.environ.get("PEER_PROXY_VARIABLES", "").split()
+    if not want or not names:
+        pytest.fail(
+            f"PEER_PROXY is {want!r} and PEER_PROXY_VARIABLES names {names}, want both set; "
+            "run scripts/peer-suites.sh python"
+        )
+    for name in names:
+        if os.environ.get(name) != want:
             pytest.fail(
-                f"{name} is {os.environ.get(name)!r}, want every one of {_PROXY_VARIABLES} set "
-                "to the one proxy URL; run scripts/peer-suites.sh python"
+                f"{name} is {os.environ.get(name)!r}, want PEER_PROXY, {want!r}, in every one "
+                f"of {names}; run scripts/peer-suites.sh python"
             )
     url = urlsplit(want)
     if url.scheme != "http" or url.hostname is None or url.port is None:
-        pytest.fail(f"the proxy variables name {want!r}, want http://<address>:<port>")
+        pytest.fail(f"PEER_PROXY is {want!r}, want http://<address>:<port>")
     return _Proxy((url.hostname, url.port))
 
 
