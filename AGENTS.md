@@ -210,9 +210,17 @@ runs the same gates on the same commit.
   library code names no environment reader, and a structural test per SDK fails
   if it starts to (`sdk/go/internal/envguard`,
   `sdk/python/tests/test_guards_no_environment_reads.py`,
-  `sdk/ts/tests/no-environment-reads.guard.test.ts`). Each fails on any name of
-  one of its language's environment readers, however it is reached, and skips a
-  file only when its exemption table names the path with a reason. No test overwrites
+  `sdk/ts/tests/no-environment-reads.guard.test.ts`). Each parses every source
+  file under its SDK's root except a path its exemption table names with a
+  reason, and fails on an exemption that matches no file. A finding is any
+  occurrence in code of a name in its language's set of environment readers: as
+  an identifier, a member of any receiver, an imported name, or a string literal
+  whose whole value is the name. The receiver does not matter, so a reader
+  reached through an alias, a reflective lookup or a string key is refused like a
+  direct call, and so is an unrelated name that happens to match: rename it.
+  Comments are not code, and a name assembled at run time is not caught. Each
+  guard's header gives its parser and why its set holds the names it does; the
+  set and the exemption table are the code below it. No test overwrites
   the SDK's own module-level state either: a value a test overwrites is a switch
   only the tests reach, and the suite then proves the replacement, not the SDK. A
   second structural test per SDK fails if one starts to (`sdk/go/internal/patchguard`,

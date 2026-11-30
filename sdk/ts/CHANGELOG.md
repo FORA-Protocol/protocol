@@ -76,14 +76,16 @@ API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rul
   variable and returns the same fetch.
 - The `scheme` option of `readManifest`, `readWBADirectory`,
   `createWellKnownEndpointResolver` and `createWellKnownRequirementsReader`: omit it. Only
-  `"https"` is accepted, and any other value makes the reader or resolver throw before
-  anything is dialled, and before the allow overlay is asked: `DirectoryUnavailable` from
+  an empty value or `https`, in any letter case, is accepted, and any other value makes
+  the reader or resolver throw before anything is dialled, and before the allow overlay
+  is asked: `DirectoryUnavailable` from
   the two readers, and from the two well-known faces the error their allow overlay
   throws, `NoEndpoint` and `ExchangeNotPermitted`, which the client reports as `not_sent`
   rather than retrying. `readWBADirectory` reads it only to
   build a bare host's URL; given a full URL, it reads the URL as given.
-- The `scheme` and `port` options of `createWBAOfferDirectoryFetch`: omit them. Only
-  `"https"` and port `"443"` are accepted, and any other value makes every fetch answer
+- The `scheme` and `port` options of `createWBAOfferDirectoryFetch`: omit them. Only an
+  empty value or `https`, in any letter case, is accepted for the scheme, and only an
+  empty value or `443` for the port; any other value makes every fetch answer
   `undefined` before anything is dialled. The domain an offer names carries its own port
   when it needs one, so a port has nothing left to add. An accepted
   `"443"` is not joined onto the domain, so a domain that names its own port keeps it.

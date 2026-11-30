@@ -34,7 +34,8 @@ package resolvers
 // (test_peer_guarded_redirects.py, resolvers-guarded-redirects.peer.test.ts) follow a 302
 // from a live peer into the reserved addresses of the shared corpus through their guarded
 // clients and see each refused at the dial. Go pins redirect scheme re-vetting and the
-// depth cap (TestGuardedClientRefusesRedirectScheme, TestGuardedClientRedirectDepthCap).
+// depth cap (TestPeerGuardedClientRefusesRedirectScheme,
+// TestPeerGuardedClientFollowsTheSharedRedirectCorpus).
 // No Go test follows a redirect into a reserved address; Go's address guard runs in the
 // dialer, at every dial, so a second hop is vetted by the same check as the first.
 //

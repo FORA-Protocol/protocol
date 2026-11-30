@@ -119,9 +119,10 @@ func TestPeerGuardedClientSurfacesNon2xx(t *testing.T) {
 
 // TestPeerGuardedClientRefusesRedirectScheme: a 302 into a scheme other than https (ftp,
 // or plaintext http) must be refused by CheckRedirect BEFORE any dial to it: the guard is
-// a deny-by-default scheme allowlist, not an ftp-specific block. Parity with the Python
-// test_guarded_fetch_refuses_redirect_to_ftp behavioral test. The redirect target is
-// never contacted.
+// a deny-by-default scheme allowlist, not an ftp-specific block. The Python and
+// TypeScript peer suites refuse a redirect to plaintext http through their guarded
+// clients the same way (test_peer_guarded_redirects.py,
+// resolvers-guarded-redirects.peer.test.ts). The redirect target is never contacted.
 func TestPeerGuardedClientRefusesRedirectScheme(t *testing.T) {
 	for _, target := range []string{"ftp://ftp.internal.example/secret", "http://plain.internal.example/secret"} {
 		peer := peernet.Serve(t, func(*peernet.Peer) http.Handler {

@@ -2733,24 +2733,19 @@ rule forbids: a value that relaxes a security check, set by whoever controls the
 environment, with production and tests on the same path.
 
 Neither is read now, and nothing else relaxes either check. Each SDK has a structural test
-that parses its own library code with its language's parser and states the same rule: any
-occurrence in code of the name of one of the language's environment readers is a finding,
-whatever receiver it is reached through, whether as an identifier, a member, an imported
-name or a string literal whose whole value is the name, unless the test's exemption table
-names the file's path with a reason. The only exemptions are the test files in Go and
-TypeScript, and TypeScript's installed dependencies. Failing on the name rather than on known spellings of a read means an alias, a
-reflective lookup or a string key is refused too; a name assembled at run time is not
-caught. The sets are `Getenv`, `LookupEnv`, `Environ`, `ExpandEnv`, `Setenv`, `Unsetenv`,
-`Clearenv`, `UserHomeDir`, `UserCacheDir`, `UserConfigDir` and `TempDir` in Go; `environ`,
-`environb`, `getenv`, `getenvb`, `putenv`, `unsetenv`, `expandvars`, `expanduser`,
-`gettempdir` and `gettempdirb` in Python; and `env`, `homedir` and `tmpdir` in TypeScript,
-which reads every TypeScript and JavaScript extension
-(`sdk/go/internal/envguard`, `sdk/python/tests/test_guards_no_environment_reads.py`,
-`sdk/ts/tests/no-environment-reads.guard.test.ts`). Every guarded fetch refuses a reserved or non-public address
-and accepts https only. The policy for a private or plaintext peer moves to the caller, as
-an injected client or transport, and the SDK's own suites take that route: they serve their
-origins over TLS and inject a client that trusts them, so a test exercises the production
-code path and not a relaxed one.
+that parses its own library code with its language's parser and fails on the name of any
+of the language's environment readers (`sdk/go/internal/envguard`,
+`sdk/python/tests/test_guards_no_environment_reads.py`,
+`sdk/ts/tests/no-environment-reads.guard.test.ts`); AGENTS.md states the rule under "SDK
+code", and each guard holds its set of names and its exemption table. Failing on the name
+rather than on known spellings of a read means an alias, a reflective lookup or a string
+key is refused too; a name assembled at run time is not caught. Every guarded fetch
+refuses a reserved or non-public address and accepts https only. The policy for a private
+or plaintext peer moves to the caller, as an injected client or transport, and the SDK's
+own suites take that route: the Go and Python suites serve their origins over TLS and
+inject a client that trusts them, and the TypeScript suites inject a fetch that routes the
+https URL to the origin's plaintext listener, so a test exercises the production code path
+and not a relaxed one.
 
 No option replaces the guard on Go's content fetch or its offer-derived RPC legs, the two
 legs that carry a signature or a proof of possession: each takes only a base transport under

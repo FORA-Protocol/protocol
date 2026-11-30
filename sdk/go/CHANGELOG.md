@@ -63,16 +63,19 @@ in its section below.
   `CodeUnimplemented`; the next major version removes it.
 - `resolvers.NewGuardedClientFromEnv`: use `resolvers.NewGuardedClient`; the old name
   returns the same client.
-- `resolvers.ReadOptions.Scheme`: leave it empty. Only `""` and `"https"` are accepted, and
-  anything else fails the read with `ErrDirectoryUnavailable`. `ReadWBADirectory` reads it
-  only to build a bare host's URL; given a full URL, it reads the URL as given.
-- `resolvers.WellKnownOptions.Scheme`: leave it empty. Only `""` and `"https"` are
-  accepted, and anything else fails every resolution before anything is dialled:
+- `resolvers.ReadOptions.Scheme`: leave it empty. Only an empty value or `https`, in any
+  letter case, is accepted, and anything else fails the read with
+  `ErrDirectoryUnavailable`. `ReadWBADirectory` reads it only to build a bare host's URL;
+  given a full URL, it reads the URL as given.
+- `resolvers.WellKnownOptions.Scheme`: leave it empty. Only an empty value or `https`, in
+  any letter case, is accepted, and anything else fails every resolution before anything
+  is dialled:
   `WellKnownEndpointResolver` with `ErrNoEndpoint` and `WellKnownRequirementsReader` with
   `ErrExchangeNotPermitted`, the errors their `Allow` overlay returns, so the connect
   client reports the refusal as `CallNotSent` rather than retrying it.
 - The `scheme` and `port` arguments of `resolvers.NewWBADirectoryFetcher`: pass `""` for
-  each. Only `""` or `"https"`, and `""` or `"443"`, are accepted, and anything else fails
-  every fetch with `ErrDirectoryUnavailable`. The domain an offer names carries its own
+  each. Only an empty value or `https`, in any letter case, is accepted for the scheme,
+  and only an empty value or `443` for the port; anything else fails every fetch with
+  `ErrDirectoryUnavailable`. The domain an offer names carries its own
   port when it needs one, so a port has nothing left to add. An accepted
   `"443"` is not joined onto the domain, so a domain that names its own port keeps it.

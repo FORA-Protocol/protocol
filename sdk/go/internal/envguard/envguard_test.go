@@ -7,23 +7,15 @@
 // forbids any switch a test could use to relax a check; a caller that needs different
 // behavior passes its own client, resolver, clock or key.
 //
-// The rule, the same in all three SDKs: every source file under the SDK's root is
-// parsed, except a path the exemption table names with its reason, and a finding is
-// any occurrence in code of a name in the language's set of environment readers: as an
-// identifier, as a member of any receiver, as an imported name, or as a string literal
-// whose whole value is the name. The receiver does not matter, so a reader reached
-// through an alias, a reflective lookup or a string key is refused like a direct call,
-// and so is an unrelated name that happens to match; rename it. Comments are not code.
-// A name assembled at run time, for example by joining strings, is not caught. An
-// exemption that matches no file fails the guard.
+// The rule is AGENTS.md's, under "SDK code", the same in all three SDKs. The Python and
+// TypeScript SDKs hold it with their own parsers
+// (sdk/python/tests/test_guards_no_environment_reads.py and
+// sdk/ts/tests/no-environment-reads.guard.test.ts).
 //
-// In Go the SDK's root is sdk/go, the files are read with go/parser, and the set is
-// Getenv, LookupEnv, Environ, ExpandEnv, Setenv, Unsetenv, Clearenv, UserHomeDir,
-// UserCacheDir, UserConfigDir and TempDir: the functions of os and syscall (and of
-// golang.org/x/sys) that read or write the environment, including the ones that read
-// HOME, the XDG variables or TMPDIR. The Python and TypeScript SDKs hold the same rule
-// with their own parsers: sdk/python/tests/test_guards_no_environment_reads.py and
-// sdk/ts/tests/no-environment-reads.guard.test.ts.
+// In Go the SDK's root is sdk/go, the files are read with go/parser, and the set
+// (envReaders) is the functions of os and syscall (and of golang.org/x/sys) that read
+// or write the environment, including the ones that read HOME, the XDG variables or
+// TMPDIR.
 package envguard
 
 import (

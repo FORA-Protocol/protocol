@@ -54,15 +54,17 @@ below. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the r
 
 - The `scheme=` argument of `read_manifest`, `read_wba_directory`,
   `WellKnownEndpointResolver` and `WellKnownRequirementsReader`: omit it. Passing it warns
-  `DeprecationWarning` whatever its value, only `"https"` is accepted, and anything else
-  raises, before anything is dialled, `DirectoryUnavailableError` from the two readers,
-  and from the two well-known faces the error their `allow` list raises:
+  `DeprecationWarning` whatever its value, only an empty value or `https`, in any letter
+  case, is accepted, and anything else raises, before anything is dialled,
+  `DirectoryUnavailableError` from the two readers, and from the two well-known faces the
+  error their `allow` list raises:
   `NoEndpointError` and `ExchangeNotPermittedError`, which the client reports as
   `NOT_SENT` rather than retrying. `read_wba_directory` reads it only to build a bare
   host's URL; given a full URL, it reads the URL as given, and still warns that the
   argument was passed.
 - The `scheme=` and `port=` arguments of `create_wba_offer_directory_fetch`: omit them.
-  Passing either warns `DeprecationWarning` whatever its value, only `"https"` and `"443"`
-  are accepted, and anything else makes every fetch return `None`. The domain an offer
+  Passing either warns `DeprecationWarning` whatever its value. Only an empty value or
+  `https`, in any letter case, is accepted for the scheme, and only an empty value or
+  `443` for the port; anything else makes every fetch return `None`. The domain an offer
   names carries its own port when it needs one, so a port has nothing left to add. An accepted
   `"443"` is not joined onto the domain, so a domain that names its own port keeps it.

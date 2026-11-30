@@ -245,7 +245,7 @@ class WellKnownEndpointResolver:
     def _fetch_endpoint(self, host: str) -> str:
         # The manifest is read where every reader of it reads it, leniently: an
         # unknown member is a newer minor version, not a reason to stop routing.
-        _fetched, _text, doc = fetch_manifest(self._http, manifest_url(self._scheme, host))
+        _fetched, _text, doc = fetch_manifest(self._http, manifest_url("https", host))
         # The document version gate runs before the endpoint is so much as looked
         # at, and never caches: the next resolve fetches again.
         refusal = manifest_version_refusal(doc.get("ver") if isinstance(doc, dict) else None)

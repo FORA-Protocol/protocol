@@ -6,24 +6,17 @@
 // could use to relax a check; a caller that needs different behavior injects its own
 // transport.
 //
-// The rule, the same in all three SDKs: every source file under the SDK's root is
-// parsed, except a path the exemption table names with its reason, and a finding is
-// any occurrence in code of a name in the language's set of environment readers: as an
-// identifier, as a member of any receiver, as an imported name, or as a string literal
-// whose whole value is the name. The receiver does not matter, so a reader reached
-// through an alias, a reflective lookup or a string key is refused like a direct call,
-// and so is an unrelated name that happens to match; rename it. Comments are not code.
-// A name assembled at run time, for example by joining strings, is not caught. An
-// exemption that matches no file fails the guard.
+// The rule is AGENTS.md's, under "SDK code", the same in all three SDKs. The Go and
+// Python SDKs hold it with their own parsers (sdk/go/internal/envguard and
+// sdk/python/tests/test_guards_no_environment_reads.py).
 //
 // In TypeScript the SDK's root is sdk/ts, every file with a TypeScript or JavaScript
 // extension (.ts, .tsx, .mts, .cts, .js, .jsx, .mjs, .cjs) is read with the TypeScript
-// compiler API, and the set is `env`, `homedir` and `tmpdir`: the member that holds the
-// environment on `process`, `Deno`, `Bun` and `import.meta`, and the node:os functions
-// that read HOME or TMPDIR. A name counts as any identifier (a member name, a binding, an
-// import or export specifier, a property or parameter name) and any string literal or
-// plain template literal. The Go and Python SDKs hold the same rule with their own
-// parsers.
+// compiler API, and the set (READERS) is the member that holds the environment on
+// `process`, `Deno`, `Bun` and `import.meta`, and the node:os functions that read HOME
+// or TMPDIR. A name counts as any identifier (a member name, a binding, an import or
+// export specifier, a property or parameter name) and any string literal or plain
+// template literal.
 
 import { fileURLToPath } from "node:url";
 import ts from "typescript";

@@ -5,24 +5,15 @@ change what the library does, and the variables this repository inherited (SKIP_
 ALLOW_INSECURE) did exactly that to the SSRF guard. AGENTS.md forbids any switch a test
 could use to relax a check; a caller that needs different behavior passes its own client.
 
-The rule, the same in all three SDKs: every source file under the SDK's root is
-parsed, except a path the exemption table names with its reason, and a finding is
-any occurrence in code of a name in the language's set of environment readers: as an
-identifier, as a member of any receiver, as an imported name, or as a string literal
-whose whole value is the name. The receiver does not matter, so a reader reached
-through an alias, a reflective lookup or a string key is refused like a direct call,
-and so is an unrelated name that happens to match; rename it. Comments are not code.
-A name assembled at run time, for example by joining strings, is not caught. An
-exemption that matches no file fails the guard.
+The rule is AGENTS.md's, under "SDK code", the same in all three SDKs. The Go and
+TypeScript SDKs hold it with their own parsers (``sdk/go/internal/envguard`` and
+``sdk/ts/tests/no-environment-reads.guard.test.ts``).
 
 In Python the SDK's root is the package directory ``fora_sdk`` (the suite lives outside
-it), the files are read with :mod:`ast`, and the set is ``environ``, ``environb``,
-``getenv``, ``getenvb``, ``putenv``, ``unsetenv``, ``expandvars``, ``expanduser``,
-``gettempdir`` and ``gettempdirb``: the members of ``os``, ``os.path`` and ``tempfile``
-that read or write the environment, including the ones that read HOME or TMPDIR. A name
-counts as an identifier, an attribute, a name in an import, a definition's name, a
-parameter or a keyword argument. The Go and TypeScript SDKs hold the same rule with their
-own parsers.
+it), the files are read with :mod:`ast`, and the set (``_READERS``) is the members of
+``os``, ``os.path`` and ``tempfile`` that read or write the environment, including the
+ones that read HOME or TMPDIR. A name counts as an identifier, an attribute, a name in an
+import, a definition's name, a parameter or a keyword argument.
 """
 
 from __future__ import annotations
