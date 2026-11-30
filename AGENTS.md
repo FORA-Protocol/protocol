@@ -181,8 +181,8 @@ runs the same gates on the same commit.
   [Conformance corpora](#conformance-corpora)); they are to be removed, and no
   change may add another.
 - **No duplication.** Before you write a helper, fixture or constant, search for
-  the one that exists. Shared test code has one home per language (see
-  [Test suites](#test-suites)). Data that several places need, such as a list of
+  the one that exists. Shared test code has its homes in each language's
+  harness (see [Test suites](#test-suites)). Data that several places need, such as a list of
   corpora or a set of labels, is written once and read everywhere else. The
   duplication gate catches textual copies; reviewers catch the rest.
 - **A comment is a claim.** A comment, docstring, changelog line or step name
@@ -213,10 +213,11 @@ runs the same gates on the same commit.
   may add another such flag or depend on these two.
 - Trust comes from one explicit parameter per SDK, applied to every leg the SDK
   builds itself: Go's `RootCAs` fields and `connect.WithRootCAs`, Python's
-  `verify=` and TypeScript's `ca`. Without it each leg uses the runtime's own
-  default store. The SDK's code reads no environment variable for trust and
-  takes no proxy from the environment; the runtime's default store may consult
-  its own standard variables.
+  `verify=` and TypeScript's `ca`. Without it each leg uses its default store:
+  Go's system pool and Node's default store, which may consult their runtime's
+  standard variables, and certifi in Python, which reads none. The SDK's code
+  reads no environment variable for trust and takes no proxy from the
+  environment.
 - Report a refusal as a typed error that carries a reason token, in all three
   languages, so a test and a corpus replay can compare the reason.
 - A public symbol added to Go is mapped in `sdk/parity/symbol-map.json` in the
@@ -298,9 +299,11 @@ short:
   it in a container on a Docker network of public address space, so the peer
   has an address the SSRF guard passes and the SDK reaches it through its
   normal guarded path; the test trusts the run's test CA only through the
-  SDK's trust parameter. Select it explicitly (the Go build tag `peernet`, the
-  pytest marker `peer`, a `*.peer.test.ts` file) and serve the peer with the
-  language's peer harness. Never route a dial around the guard's address
+  SDK's trust parameter. Select it explicitly (the Go build tag `peernet` and
+  a test name starting with `TestPeer`, the pytest marker `peer`, a
+  `*.peer.test.ts` file) and serve the peer with the language's peer harness:
+  `sdk/go/internal/peernet`, `sdk/python/tests/peernet.py` or
+  `sdk/ts/tests/peernet.ts`. Never route a dial around the guard's address
   check to reach a peer.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
