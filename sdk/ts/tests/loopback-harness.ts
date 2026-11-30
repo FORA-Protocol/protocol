@@ -44,7 +44,8 @@ export function closeLoopback(server: Server): Promise<void> {
 	return new Promise<void>((resolve) => server.close(() => resolve()));
 }
 
-/** The https URL of a 127.0.0.1 listener on `port`, joined with `path`. */
-export function httpsLoopback(port: number, path = ""): string {
-	return `https://127.0.0.1:${port}${path}`;
+/** Start `server` on 127.0.0.1 and a free port, and return the https URL a suite names it
+ * by (routed to the plaintext listener by httpsToLoopback in resolvers-harness.ts). */
+export async function listenHttps(server: Server): Promise<string> {
+	return `https://127.0.0.1:${await listenLoopback(server)}`;
 }

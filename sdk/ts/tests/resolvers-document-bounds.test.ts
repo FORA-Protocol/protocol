@@ -1,9 +1,10 @@
 // The document read enforces its own bounds, whatever transport is injected: a body cap,
 // one deadline for the whole read, the redirect cap and the scheme of every hop. The edge
 // entry hands the runtime's own fetch straight to the readers, so these are exercised
-// first through a fetch answering WHATWG Responses (as a Worker's does), then through the
-// Node default transport against a real server. Go and Python enforce the same cap and
-// deadline in their readers; the redirect rules match their guarded clients.
+// through a fetch answering WHATWG Responses (as a Worker's does), and the body cap also
+// through the global fetch against a real server; resolvers-http-wiring.test.ts drives the
+// redirect cap over a real socket. Go and Python enforce the same cap and deadline in
+// their readers; the redirect rules match their guarded clients.
 //
 // The bounds are exercised twice: on a runtime with AbortController and AbortSignal, and on
 // one without either, as Fastly Compute's JavaScript runtime is. Here both are stubbed as
@@ -27,9 +28,9 @@ import {
 	MAX_DOC_BYTES,
 } from "../resolvers/fetch.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { closeLoopback, httpsLoopback, listenLoopback } from "./loopback-harness.ts";
+import { closeLoopback, listenHttps } from "./loopback-harness.ts";
 import { recordingFetch } from "./recorders.ts";
-import { httpsToLoopback, stalledBody } from "./resolvers-harness.ts";
+import { countdownLocation, httpsToLoopback, stalledBody } from "./resolvers-harness.ts";
 
 const ok = (body: BodyInit, contentType = "application/json"): Response =>
 	new Response(body, { status: 200, headers: { "content-type": contentType } });
@@ -40,8 +41,8 @@ const redirect = (location: string, status = 302): Response => new Response(null
  * and /0 is the document. */
 function chain(): ReturnType<typeof recordingFetch> {
 	return recordingFetch((url) => {
-		const n = Number.parseInt(new URL(url).pathname.slice(1), 10);
-		return n > 0 ? redirect(`/${n - 1}`) : ok("{}");
+		const location = countdownLocation(new URL(url).pathname);
+		return location === undefined ? ok("{}") : redirect(location);
 	});
 }
 
@@ -371,33 +372,13 @@ describe("the reader's bounds over a real socket", () => {
 		}
 	});
 
-	async function listen(handler: Parameters<typeof createServer>[1]): Promise<string> {
-		server = createServer(handler);
-		const s = server;
-		return httpsLoopback(await listenLoopback(s));
-	}
-
-	it("refuses an over-cap body and follows a chain up to the cap", async () => {
-		const base = await listen((req, res) => {
-			const path = req.url ?? "/";
-			if (path === "/big") {
-				res.writeHead(200, { "content-type": "application/json" });
-				res.end(Buffer.alloc(MAX_DOC_BYTES + 1));
-				return;
-			}
-			const n = Number.parseInt(path.slice(1), 10) || 0;
-			if (n > 0) {
-				res.writeHead(302, { location: `/${n - 1}` });
-				res.end();
-				return;
-			}
+	it("refuses an over-cap body", async () => {
+		server = createServer((_req, res) => {
 			res.writeHead(200, { "content-type": "application/json" });
-			res.end("{}");
+			res.end(Buffer.alloc(MAX_DOC_BYTES + 1));
 		});
-		const transport = httpsToLoopback;
+		const base = await listenHttps(server);
 
-		await expect(fetchDocument(transport, `${base}/big`)).rejects.toBeInstanceOf(DirectoryUnavailable);
-		expect((await fetchDocument(transport, `${base}/${MAX_REDIRECTS}`)).body.byteLength).toBe(2);
-		await expect(fetchDocument(transport, `${base}/${MAX_REDIRECTS + 1}`)).rejects.toBeInstanceOf(DirectoryUnavailable);
+		await expect(fetchDocument(httpsToLoopback, `${base}/big`)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 });

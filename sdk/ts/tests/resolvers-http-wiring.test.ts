@@ -17,12 +17,8 @@ import { describe, expect, it } from "vitest";
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { fetchSoft, fetchStrict } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { closeLoopback, httpsLoopback, listenLoopback } from "./loopback-harness.ts";
-import { httpsToLoopback } from "./resolvers-harness.ts";
-
-async function listen(server: Server): Promise<string> {
-	return httpsLoopback(await listenLoopback(server));
-}
+import { closeLoopback, listenHttps } from "./loopback-harness.ts";
+import { countdownLocation, httpsToLoopback } from "./resolvers-harness.ts";
 
 /** An origin that answers every request with a 302 to `location`. */
 function redirectingTo(location: string): Server {
@@ -41,7 +37,7 @@ describe("the read over a real socket", () => {
 			res.writeHead(404);
 			res.end("nope");
 		});
-		const url = `${await listen(server)}/.well-known/x`;
+		const url = `${await listenHttps(server)}/.well-known/x`;
 		try {
 			await expect(fetchStrict(httpsToLoopback, url)).rejects.toBeInstanceOf(DirectoryUnavailable);
 			expect(await fetchSoft(httpsToLoopback, url)).toBeUndefined();
@@ -51,18 +47,17 @@ describe("the read over a real socket", () => {
 	});
 
 	it("bounds the redirect chain to the shared cap (follows at the cap, refuses one over)", async () => {
-		// /n redirects to /(n-1); /0 is the terminal 200.
 		const server = createServer((req, res) => {
-			const n = Number.parseInt((req.url ?? "/0").slice(1), 10) || 0;
-			if (n <= 0) {
+			const location = countdownLocation(req.url ?? "/0");
+			if (location === undefined) {
 				res.writeHead(200);
 				res.end("ok");
 				return;
 			}
-			res.writeHead(302, { location: `/${n - 1}` });
+			res.writeHead(302, { location });
 			res.end();
 		});
-		const base = await listen(server);
+		const base = await listenHttps(server);
 		try {
 			expect(await fetchStrict(httpsToLoopback, `${base}/${MAX_REDIRECTS}`)).toBe("ok");
 			await expect(fetchStrict(httpsToLoopback, `${base}/${MAX_REDIRECTS + 1}`)).rejects.toBeInstanceOf(
@@ -80,7 +75,7 @@ describe("the read over a real socket", () => {
 		];
 		for (const [location, reason] of refusals) {
 			const server = redirectingTo(location);
-			const url = await listen(server);
+			const url = await listenHttps(server);
 			try {
 				const err = await fetchStrict(httpsToLoopback, url).catch((e: unknown) => e);
 				expect(err, location).toBeInstanceOf(DirectoryUnavailable);

@@ -14,7 +14,7 @@ import { createGuardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { type Peer, type PeerAnswer, settle, startPeer } from "./peernet.ts";
-import { RESERVED_ROWS, urlHost } from "./resolvers-harness.ts";
+import { countdownLocation, RESERVED_ROWS, urlHost } from "./resolvers-harness.ts";
 
 /** A peer whose answer to each path may name the peer itself. */
 async function peerAnswering(answer: (path: string, peer: Peer) => PeerAnswer | Promise<PeerAnswer>): Promise<Peer> {
@@ -34,9 +34,9 @@ function redirect(location: string, status = 302): PeerAnswer {
 /** A chain where /n redirects to /(n-1), relatively when `relative`, and /0 answers 200. */
 function chain(relative: boolean): (path: string, peer: Peer) => PeerAnswer {
 	return (path, peer) => {
-		const n = Number(path.slice(1));
-		if (n <= 0) return { status: 200, body: "terminal" };
-		return redirect(relative ? `/${n - 1}` : `${peer.url}/${n - 1}`);
+		const location = countdownLocation(path);
+		if (location === undefined) return { status: 200, body: "terminal" };
+		return redirect(relative ? location : `${peer.url}${location}`);
 	};
 }
 

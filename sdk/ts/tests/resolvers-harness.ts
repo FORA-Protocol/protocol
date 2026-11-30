@@ -296,3 +296,10 @@ export const RESERVED_ROWS: readonly ReservedRow[] = addressVectorsFile.vectors
 export function urlHost(addr: string): string {
 	return addr.includes(":") ? `[${addr.replaceAll("%", "%25")}]` : addr;
 }
+
+/** The relative Location of the hop at `path` in a redirect chain where /n redirects to
+ * /(n-1), or undefined at /0, the end of the chain. */
+export function countdownLocation(path: string): string | undefined {
+	const n = Number.parseInt(path.slice(1), 10) || 0;
+	return n > 0 ? `/${n - 1}` : undefined;
+}
