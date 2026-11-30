@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
-from conftest import GO_RESOLVERS_TESTDATA, load_json
 from dns_answers import answer_dns
+from reserved_addresses import RESERVED_ROWS, url_host
 from resolvers_harness import Origin
 
 from fora_sdk import refusal_reason
@@ -32,13 +32,7 @@ if TYPE_CHECKING:
 #: The environment variables that used to relax the guard.
 RETIRED_SWITCHES = ("SKIP_SSRF", "ALLOW_INSECURE")
 
-# Every refused row of the shared corpus.
-_ROWS = [
-    v
-    for v in load_json(GO_RESOLVERS_TESTDATA / "ssrf-address-vectors.json")["vectors"]
-    if v["outcome"] != "accepted"
-]
-_RESERVED = [v["addr"] for v in _ROWS]
+_RESERVED = [v["addr"] for v in RESERVED_ROWS]
 
 
 @pytest.fixture
@@ -52,17 +46,6 @@ def listener(monkeypatch: pytest.MonkeyPatch) -> Iterator[Origin]:
         served.close()
 
 
-def _url_host(addr: str) -> str:
-    """``addr`` as a URL writes it: a zone in an IPv6 literal the RFC 6874 way."""
-    return addr.replace("%", "%25")
-
-
-def _reserved_url(addr: str, port: int) -> str:
-    # An IPv6 literal is bracketed.
-    host = f"[{_url_host(addr)}]" if ":" in addr else addr
-    return f"https://{host}:{port}/"
-
-
 def _assert_refused(exc: BaseException, outcome: str) -> None:
     """``exc`` is the refusal ``outcome`` (``refused:<token>``) names, by its token."""
     assert f"refused:{refusal_reason(exc)}" == outcome, f"want {outcome}, got {exc!r}"
@@ -74,9 +57,9 @@ def test_the_sync_client_relaxes_nothing(listener: Origin) -> None:
     tells the two checks apart, and no case needs a network."""
     assert _RESERVED, "the address corpus has no reserved row"
     with guarded_client(timeout=2.0) as client:
-        for row in _ROWS:
+        for row in RESERVED_ROWS:
             with pytest.raises(SsrfError) as caught:
-                client.get(_reserved_url(row["addr"], listener.port))
+                client.get(f"https://{url_host(row['addr'])}:{listener.port}/")
             _assert_refused(caught.value, row["outcome"])
         with pytest.raises(SsrfError) as caught:
             client.get(f"{listener.url}/")
@@ -89,9 +72,9 @@ def test_the_async_client_relaxes_nothing(listener: Origin) -> None:
 
     async def run() -> None:
         async with guarded_async_client(timeout=2.0) as client:
-            for row in _ROWS:
+            for row in RESERVED_ROWS:
                 with pytest.raises(SsrfError) as caught:
-                    await client.get(_reserved_url(row["addr"], listener.port))
+                    await client.get(f"https://{url_host(row['addr'])}:{listener.port}/")
                 _assert_refused(caught.value, row["outcome"])
             with pytest.raises(SsrfError) as caught:
                 await client.get(f"{listener.url}/")

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import peernet
 import pytest
-from conftest import GO_RESOLVERS_TESTDATA, load_json
+from reserved_addresses import RESERVED_ROWS, url_host
 
 from fora_sdk import refusal_reason
 from fora_sdk.resolvers import SsrfError, guarded_async_client, guarded_client
@@ -32,18 +32,9 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.peer
 
-# Every reserved row of the shared corpus, as the host of a URL: an IPv6 literal is
-# bracketed, and a zone in it is written the RFC 6874 way.
-_ROWS = [
-    v
-    for v in load_json(GO_RESOLVERS_TESTDATA / "ssrf-address-vectors.json")["vectors"]
-    if v["outcome"] != "accepted"
-]
-_RESERVED = {
-    v["name"]: ("[" + v["addr"].replace("%", "%25") + "]" if ":" in v["addr"] else v["addr"])
-    for v in _ROWS
-}
-_OUTCOMES = {v["name"]: v["outcome"] for v in _ROWS}
+# Every reserved row of the shared corpus, by name, as the host of a URL.
+_RESERVED = {v["name"]: url_host(v["addr"]) for v in RESERVED_ROWS}
+_OUTCOMES = {v["name"]: v["outcome"] for v in RESERVED_ROWS}
 
 #: The per-request timeout: a hop that went around the guard would wait on the network,
 #: and this ends it as a timeout, never as the guard's refusal.

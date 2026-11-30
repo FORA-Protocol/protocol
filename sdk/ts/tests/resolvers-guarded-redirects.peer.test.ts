@@ -10,11 +10,11 @@
 
 import { describe, expect, it } from "vitest";
 
-import addressVectorsFile from "../../go/resolvers/testdata/ssrf-address-vectors.json";
 import { createGuardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { type Peer, type PeerAnswer, settle, startPeer } from "./peernet.ts";
+import { RESERVED_ROWS, urlHost } from "./resolvers-harness.ts";
 
 /** A peer whose answer to each path may name the peer itself. */
 async function peerAnswering(answer: (path: string, peer: Peer) => PeerAnswer | Promise<PeerAnswer>): Promise<Peer> {
@@ -115,39 +115,35 @@ describe("createGuardedFetch follows redirects through the document read's step"
 	});
 });
 
-/** The reserved rows of the shared address corpus a Location can name. A zoned literal is
- * no host the WHATWG URL parser takes, so the step refuses such a Location as unparseable
- * before any dial, and the address check this case is about never sees it. */
-const reservedRows = addressVectorsFile.vectors.filter((v) => v.outcome !== "accepted" && !v.addr.includes("%"));
-
-/** `addr` as a URL host: an IPv6 literal bracketed. */
-function hostOf(addr: string): string {
-	return addr.includes(":") ? `[${addr}]` : addr;
-}
-
 describe("createGuardedFetch re-checks the address of every hop", () => {
 	// The first hop is the peer, on an address the guard passes. Its answer redirects to a
 	// reserved address, so the refusal comes from the second hop's dial, through the same
-	// guarded dispatcher as the first.
+	// guarded dispatcher as the first. A row this port's expected-failure file lists (the
+	// zoned literals, which the WHATWG URL parser refuses) is no host a Location can name:
+	// the step refuses such a Location as unparseable, untyped, before any dial, so for
+	// those rows only the refusal and the absent second hop are asserted. A row whose entry
+	// is removed is held to its token here with no edit.
 	it("refuses a redirect into each reserved address of the corpus at the dial", async () => {
-		expect(reservedRows.length, "the corpus has no reserved row").toBeGreaterThan(0);
-		const byPath = new Map(reservedRows.map((row) => [`/to/${row.name}`, row]));
+		expect(RESERVED_ROWS.length, "the corpus has no reserved row").toBeGreaterThan(0);
+		const byPath = new Map(RESERVED_ROWS.map((row) => [`/to/${row.name}`, row]));
 		const peer = await peerAnswering((path) => {
 			const row = byPath.get(path);
-			return redirect(`https://${row === undefined ? "unknown.invalid" : hostOf(row.addr)}/latest/`);
+			return redirect(`https://${row === undefined ? "unknown.invalid" : urlHost(row.addr)}/latest/`);
 		});
 		const fetchFn = createGuardedFetch({ ca: peer.ca });
 		for (const [path, row] of byPath) {
-			const host = hostOf(row.addr);
+			const host = urlHost(row.addr);
 			// A hop that went around the guard would wait on the network; the signal ends it.
 			const outcome = await settle(() => fetchFn(`${peer.url}${path}`, { signal: AbortSignal.timeout(5000) }));
 			expect(outcome.ok, `${path} was followed into ${host}`).toBe(false);
 			if (!outcome.ok) {
 				expect(outcome.error, path).toBeInstanceOf(SsrfBlockedError);
-				expect(`refused:${refusalReason(outcome.error)}`, path).toBe(row.outcome);
-				expect((outcome.error as Error).message, path).toContain(
-					new URL(`https://${host}/`).hostname.replace(/^\[|\]$/g, ""),
-				);
+				if (row.expected === undefined) {
+					expect(`refused:${refusalReason(outcome.error)}`, path).toBe(row.outcome);
+					expect((outcome.error as Error).message, path).toContain(
+						new URL(`https://${host}/`).hostname.replace(/^\[|\]$/g, ""),
+					);
+				}
 			}
 		}
 		expect(peer.paths(), "each first hop reached the peer once").toEqual([...byPath.keys()]);

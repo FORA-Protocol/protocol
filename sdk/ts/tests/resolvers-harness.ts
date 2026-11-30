@@ -15,6 +15,7 @@
 // is left unsigned, which a resolver treats as absent.
 
 import { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
+import addressVectorsFile from "../../go/resolvers/testdata/ssrf-address-vectors.json";
 import { signDirectoryResponse } from "../core/directory-response.ts";
 import { WBA_DIRECTORY_MEDIA_TYPE } from "../resolvers/documents.ts";
 import type { FetchLike } from "../resolvers/fetch.ts";
@@ -22,6 +23,7 @@ import { decodeBase64Url } from "../src/base64url.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import { WellKnownManifestVersion } from "../src/wire.ts";
+import expectedFailures from "./expected-failures.json";
 import { toPlaintextLoopback } from "./loopback-harness.ts";
 
 // Well-known paths the origin serves. The WBA directory path is the fixed Web
@@ -265,4 +267,32 @@ export function causedBy(err: unknown, match: (e: Error) => boolean): Error | un
  * every leg keeps it, the delivery leg too, which redacts the rest of its cause. */
 export function refusedForAddress(err: unknown): boolean {
 	return refusalReason(err) === "address_refused";
+}
+
+/** A refused row of the shared address corpus (ssrf-address-vectors.json, which the Go
+ * oracle emits). */
+export interface ReservedRow {
+	name: string;
+	addr: string;
+	/** The outcome the row records. */
+	outcome: string;
+	/** The outcome this port's expected-failure file (expected-failures.json) lists for the
+	 * row, or undefined when the port meets the row. */
+	expected: string | undefined;
+}
+
+/** The outcome the expected-failure file lists for each address-corpus row it names. */
+const EXPECTED_ADDRESS_OUTCOMES = new Map(
+	expectedFailures.entries.filter((e) => e.row.startsWith("ssrf-address#")).map((e) => [e.row, e.outcome]),
+);
+
+/** Every refused row of the shared address corpus. */
+export const RESERVED_ROWS: readonly ReservedRow[] = addressVectorsFile.vectors
+	.filter((v) => v.outcome !== "accepted")
+	.map((v) => ({ ...v, expected: EXPECTED_ADDRESS_OUTCOMES.get(`ssrf-address#${v.name}`) }));
+
+/** `addr` as the host of a URL: an IPv6 literal is bracketed, and a zone in it is written
+ * the RFC 6874 way, its "%" escaped as "%25". */
+export function urlHost(addr: string): string {
+	return addr.includes(":") ? `[${addr.replaceAll("%", "%25")}]` : addr;
 }

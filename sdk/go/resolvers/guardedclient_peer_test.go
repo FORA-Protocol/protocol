@@ -9,8 +9,6 @@ package resolvers_test
 import (
 	"encoding/json"
 	"net/http"
-	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -111,13 +109,7 @@ func TestPeerGuardedClientRefusesARedirectIntoEachReservedAddress(t *testing.T) 
 	rows := reservedRows(t)
 	targets := make(map[string]string, len(rows))
 	for i, row := range rows {
-		addr, err := netip.ParseAddr(row.Addr)
-		if err != nil {
-			t.Fatalf("parse the corpus address %q: %v", row.Addr, err)
-		}
-		// netip brackets an IPv6 literal and keeps its zone; url escapes the zone's "%".
-		target := url.URL{Scheme: "https", Host: netip.AddrPortFrom(addr, 443).String(), Path: "/latest/"}
-		targets["/to/"+strconv.Itoa(i)] = target.String()
+		targets["/to/"+strconv.Itoa(i)] = reservedURL(row.Addr, "443") + "latest/"
 	}
 	peer := peernet.Serve(t, func(*peernet.Peer) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
