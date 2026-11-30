@@ -316,15 +316,6 @@
       ]
     },
     {
-      "path": "sdk/ts/resolvers/fetch.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        404
-      ]
-    },
-    {
       "path": "sdk/ts/resolvers/wba.ts",
       "rule": "file-length",
       "message": "over the limit of 400 lines",

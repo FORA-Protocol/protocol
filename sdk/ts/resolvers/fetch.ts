@@ -16,6 +16,7 @@
 // runtime can make one.
 
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused } from "./errors.ts";
+import { REDIRECT_STATUSES, redirectTarget } from "./redirect.ts";
 import { allowedScheme, MAX_REDIRECTS, redirectChainRefused } from "./ssrf.ts";
 
 /** The most bytes one document read accepts. A body past it is refused, never truncated:
@@ -107,10 +108,6 @@ export function mediaTypeEssence(header: string | null | undefined): string | un
 	const essence = (header.split(";", 1)[0] ?? "").trim().toLowerCase();
 	return essence === "" ? undefined : essence;
 }
-
-/** The statuses a read follows as a redirect: those whose Location names where the
- * document now is. Any other 3xx is an unavailable document. */
-const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
 /** GET `url` and return the body, its media type and its headers. A transport failure
  * or a non-200 status throws DirectoryUnavailable (fail-closed halt) — the taxonomy a
@@ -283,33 +280,6 @@ function documentURL(url: string): URL {
 		throw new DirectoryUnavailable(`a ${parsed.protocol} URL is not fetched: ${url}`);
 	}
 	return parsed;
-}
-
-/** Where a redirect from `current` leads, or a refusal. The Location is resolved
- * against the current URL, as a browser resolves it, and the hop is refused when it
- * leaves http(s), steps down from https to plaintext http — an on-path party could then
- * answer for the origin — or carries credentials, which would send a different request
- * from the one the URL names. */
-function redirectTarget(current: URL, location: string | null, url: string): URL {
-	if (location === null || location === "") {
-		throw new DirectoryUnavailable(`a redirect with no Location for ${url}`);
-	}
-	let next: URL;
-	try {
-		next = new URL(location, current);
-	} catch {
-		throw new DirectoryUnavailable(`a redirect to an unparseable Location for ${url}`);
-	}
-	if (!allowedScheme(next.protocol.replace(/:$/, ""))) {
-		throw new DirectoryUnavailable(`a redirect to a ${next.protocol} URL for ${url}`);
-	}
-	if (current.protocol === "https:" && next.protocol === "http:") {
-		throw new DirectoryUnavailable(`a redirect from https to plaintext http for ${url}`);
-	}
-	if (next.username !== "" || next.password !== "") {
-		throw new DirectoryUnavailable(`a redirect carrying credentials for ${url}`);
-	}
-	return next;
 }
 
 /** Read a 200's body, refusing it past MAX_DOC_BYTES. Through the streamed body the
