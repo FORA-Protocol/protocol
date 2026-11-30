@@ -985,9 +985,9 @@ func signNegBase(t *testing.T, seed []byte) negRequest {
 // The base is the production signature in every parameter, but its member names
 // the bare origin, sig1="https://agent.example": the form SDK v1.2 and earlier
 // sent, which every FORA verifier still accepts and completes to the well-known
-// key directory URL. The SDK signer now writes the URL, so the base is signed by
-// hand. That keeps these verifier corpora byte-identical for the Python and
-// TypeScript replays; wba-signature-agent-vectors.json carries the URL form.
+// key directory URL, signed through signInOriginForm. That keeps these verifier
+// corpora byte-identical for the Python and TypeScript replays;
+// wba-signature-agent-vectors.json carries the URL form.
 func signNegBaseWith(t *testing.T, seed []byte, authorization string) negRequest {
 	t.Helper()
 	req, err := http.NewRequest(negMethod, negURL, nil)
@@ -995,14 +995,12 @@ func signNegBaseWith(t *testing.T, seed []byte, authorization string) negRequest
 		t.Fatalf("neg base: new request: %v", err)
 	}
 	req.Header.Set("Authorization", authorization)
-	req.Header.Set("Content-Digest", ContentDigest(negBody))
-	req.Header.Set(SignatureAgentHeader, signatureAgentMember("sig1", negAgent))
 	signer, err := NewEd25519SignerFromSeed(negKeyID, seed)
 	if err != nil {
 		t.Fatalf("neg base: signer: %v", err)
 	}
-	p := requestSigParams(req, "sig1", signer, SignOptions{Created: negCreated, Expires: negExpires})
-	if err := signWithParams(context.Background(), req, p, signer, sigWriteSet); err != nil {
+	opts := SignOptions{Created: negCreated, Expires: negExpires, SignatureAgent: negAgent}
+	if err := signInOriginForm(req, negBody, signer, opts); err != nil {
 		t.Fatalf("neg base: sign: %v", err)
 	}
 	return negFrom(req, authorization)

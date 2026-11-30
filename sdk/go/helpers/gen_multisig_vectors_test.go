@@ -121,18 +121,6 @@ type hopSpec struct {
 	originForm bool
 }
 
-// inOriginForm makes h sign its member as its bare origin, sig<N>="https://<host>",
-// the form SDK v1.2 and earlier sent and every FORA verifier completes to the
-// well-known key directory URL. The SDK signer now writes the URL, so such a hop
-// is signed through appendChecked, which writes the value as given. A negative row
-// signed this way is refused for the check it tests by a reader of either form, so
-// the Python and TypeScript replays reach that check before their readers move to
-// WG-01.
-func (h hopSpec) inOriginForm() hopSpec {
-	h.originForm = true
-	return h
-}
-
 func (h hopSpec) keyID(t *testing.T) string { return seedThumbprint(t, fixedSeed(h.seedByte)) }
 
 func (h hopSpec) record(t *testing.T) multisigHop {
@@ -170,29 +158,20 @@ func signHopsOn(t *testing.T, req *http.Request, body []byte, hops []hopSpec) []
 		opts := SignOptions{
 			Created: msCreated, Expires: msExpires, Nonce: h.nonce, SignatureAgent: h.directory, CoverPrevious: h.cover,
 		}
-		sign := AppendSignature
 		switch {
 		case h.originForm:
-			opts.Label, sign = nextFreeLabel(req.Header), appendChecked
+			err = signInOriginForm(req, body, signer, opts)
 		case i == 0:
-			sign = SignRequest
+			err = SignRequest(context.Background(), req, body, signer, opts)
+		default:
+			err = AppendSignature(context.Background(), req, body, signer, opts)
 		}
-		if err := sign(context.Background(), req, body, signer, opts); err != nil {
+		if err != nil {
 			t.Fatalf("hop %d: %v", i, err)
 		}
 		out = append(out, h.record(t))
 	}
 	return out
-}
-
-// signHopsInOriginForm is signHopsOn with every hop in the origin form.
-func signHopsInOriginForm(t *testing.T, req *http.Request, body []byte, hops []hopSpec) []multisigHop {
-	t.Helper()
-	origin := make([]hopSpec, len(hops))
-	for i, h := range hops {
-		origin[i] = h.inOriginForm()
-	}
-	return signHopsOn(t, req, body, origin)
 }
 
 // signHopByHand appends a signature labelled label made by h over exactly

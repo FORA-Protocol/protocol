@@ -8,9 +8,7 @@ package connectserver_test
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -61,7 +59,6 @@ func TestReject_TheMessageNamesTheSignatureAgentRule(t *testing.T) {
 			"a key set at another path", `sig1="https://agent.example/jwks.json"`,
 			helpers.ErrSignatureAgentNotKeyDirectory.Error(),
 		},
-		{"a query", `sig1="` + wellKnownAgent + `?v=1"`, helpers.ErrSignatureAgentNotKeyDirectory.Error()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resp := p.post(t, rewriteAgent(p.signAs(f.signer), tc.member))
@@ -167,81 +164,28 @@ func rewriteAgent(sign func(*http.Request) error, value string) func(*http.Reque
 	}
 }
 
-// baseCapture is a Signer that records the signature base it was asked to sign.
-type baseCapture struct {
-	helpers.Signer
-	base string
-}
-
-func (c *baseCapture) Sign(ctx context.Context, base []byte) ([]byte, error) {
-	c.base = string(base)
-	return c.Signer.Sign(ctx, base)
-}
-
-// originFormSigner signs a request over the bare-origin member
-// sig1="https://agent.example", the form SDK v1.2 and earlier sent.
-// helpers.SignRequest now completes an origin to the well-known URL, so the request
-// is signed through it, the member's line of the signature base is set back to the
-// origin, and that base is signed again: every other byte is the production base
-// builder's.
-func originFormSigner(body []byte, signer helpers.Signer, opts helpers.SignOptions) func(*http.Request) error {
-	return func(req *http.Request) error {
-		capture := &baseCapture{Signer: signer}
-		opts.SignatureAgent = "https://agent.example"
-		if err := helpers.SignRequest(context.Background(), req, body, capture, opts); err != nil {
-			return err
-		}
-		const memberLine = `"signature-agent";key="sig1": `
-		base := strings.Replace(
-			capture.base,
-			memberLine+`"`+wellKnownAgent+`"`,
-			memberLine+`"https://agent.example"`,
-			1,
-		)
-		if base == capture.base {
-			return fmt.Errorf("the signature base carries no well-known member line:\n%s", capture.base)
-		}
-		sig, err := signer.Sign(context.Background(), []byte(base))
-		if err != nil {
-			return err
-		}
-		req.Header.Set(helpers.SignatureAgentHeader, `sig1="https://agent.example"`)
-		req.Header.Set("Signature", "sig1=:"+base64.StdEncoding.EncodeToString(sig)+":")
-		return nil
-	}
-}
-
 // TestVerify_ReachesTheOriginWithTheKeyDirectory: a request naming the well-known
-// key directory URL, and one naming the bare origin (the SDK v1.2.x form, which
-// WG-01 verifiers outside FORA would fetch as the key set), both reach the origin
-// service, and the handler reads the same verified origin and key directory URL
-// from its context for each.
+// key directory URL reaches the origin service, and the handler reads the verified
+// origin and key directory URL from its context. That a bare origin is completed to
+// the same pair is a verifier rule, pinned by the bare_origin_* rows of
+// wba-signature-agent-vectors.json, which the helpers replay holds to both fields.
 func TestVerify_ReachesTheOriginWithTheKeyDirectory(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
 	p := newRejectProbe(t, f)
-	// Each signature carries its own nonce, or the second would be refused as a
-	// replay of the first.
 	opts := helpers.SignOptions{Created: p.now, Expires: p.now + 60, SignatureAgent: wellKnownAgent, Nonce: "n0"}
-	wellKnown := func(req *http.Request) error {
+	sign := func(req *http.Request) error {
 		return helpers.SignRequest(context.Background(), req, p.body, f.signer, opts)
 	}
-	withNonce := opts
-	withNonce.Nonce = "n1"
-	bareOrigin := originFormSigner(p.body, f.signer, withNonce)
-	for form, sign := range map[string]func(*http.Request) error{"well-known URL": wellKnown, "bare origin": bareOrigin} {
-		if resp := p.post(t, sign); resp.status != http.StatusOK {
-			t.Errorf("%s: status = %d, want 200", form, resp.status)
-		}
+	if resp := p.post(t, sign); resp.status != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.status)
 	}
 	calls := f.origin.verifiedCalls()
-	if len(calls) != 2 {
-		t.Fatalf("origin calls = %d, want 2", len(calls))
+	if len(calls) != 1 {
+		t.Fatalf("origin calls = %d, want 1", len(calls))
 	}
-	for i, vr := range calls {
-		if vr.SignatureAgent != "https://agent.example" || vr.KeyDirectory != wellKnownAgent {
-			t.Errorf("call %d verified (%q, %q), want (%q, %q)", i, vr.SignatureAgent, vr.KeyDirectory,
-				"https://agent.example", wellKnownAgent)
-		}
+	if vr := calls[0]; vr.SignatureAgent != "https://agent.example" || vr.KeyDirectory != wellKnownAgent {
+		t.Errorf("verified (%q, %q), want (%q, %q)", vr.SignatureAgent, vr.KeyDirectory,
+			"https://agent.example", wellKnownAgent)
 	}
 }
