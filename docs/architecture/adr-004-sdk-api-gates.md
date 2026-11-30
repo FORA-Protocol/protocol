@@ -67,10 +67,8 @@ symbols in exactly that way.
    compared with the release before it. For Go and Python, `--base-ref` reaches
    only the ratchet's own check that a baseline did not grow; until a release
    carries the API reports, the TypeScript gate also reads it, to choose the reports
-   that stand for the release (decision 3). Without
-   such a tag the gate fails and
-   says how to fetch the tags; it never compares against anything else. CI's
-   checkouts fetch the whole history with its tags.
+   that stand for the release (decision 3). Without such a tag the gate fails and
+   says how to fetch the tags. CI's checkouts fetch the whole history with its tags.
 3. Within a major version, an incompatible change that the SDK's tool reports
    fails, and a compatible addition passes. What each tool compares:
    - apidiff reports as incompatible a removed object (a rename reads as one), a
@@ -79,11 +77,11 @@ symbols in exactly that way.
      A `main` package is not compared, so removing a command passes.
    - griffe reports a removed object, an object that now points to a different
      kind of object, a removed base class, a moved, removed or newly required
-     parameter, a parameter added as required, and a changed parameter kind or
-     default. The pinned griffe compares no type annotations and no attribute
-     values: its `_internal/diff.py` marks both "TODO: Support annotation breaking
-     changes". So a change of a parameter's, a return value's or an attribute's type
-     alone passes.
+     parameter, a parameter added as required, a changed parameter kind or default,
+     and a removed return annotation. The pinned griffe compares no annotation with
+     another and no attribute values: its `_internal/diff.py` marks both "TODO:
+     Support annotation breaking changes". So a change of a parameter's, a return
+     value's or an attribute's type alone passes.
    - For TypeScript the gate compares the committed reports with those of the last
      release, as text: a declaration line of a report at the release that the
      tree's report no longer has is a finding. The comparison reads the `.api.md`
@@ -97,9 +95,11 @@ symbols in exactly that way.
      Extractor names with a suffix (`Window_2`) carries the suffix in every line
      that names it, so a change of the suffix reads as removed lines. Each line is
      compared within its declaration, by the name the entry point exports it as,
-     so a member that moves to another declaration fails; a declaration API
-     Extractor renamed in the report (`interface Document_2`, exported as
-     `Document`) keeps its own name. The gate fails when the declarations it reads
+     so a member that moves to another declaration fails. One that moves between two
+     object types written inside one declaration, at the same depth, passes, because
+     the lines of a declaration are counted and their order is not compared. A
+     declaration API Extractor renamed in the report (`interface Document_2`, exported
+     as `Document`) keeps its own name. The gate fails when the declarations it reads
      from a report, each from its own declaration line, are not the names the type
      checker lists as the entry point's exports, so a report shape it cannot read is
      never compared. A committed report is held to API Extractor's output byte for
@@ -144,7 +144,7 @@ symbols in exactly that way.
    reads the value instead of depending on an old one, and a manifest reader gates
    only on the major. Any other change to them, a new major included, fails like
    any other. The exception is written once, in `api_rules.kept()`; the Python
-   gate needs no entry, because its tool compares no values.
+   gate needs no entry, because its tool compares no attribute values.
 6. A finding names a package, an object or a report line, not a line number, so
    its identity does not move with edits elsewhere. The three baselines are empty,
    and every baseline only shrinks, so an incompatible change is never baselined:
@@ -160,9 +160,9 @@ symbols in exactly that way.
    point exports, matched by source file and name: the declaration each export
    resolves to, under any export name, and the forgotten one under API Extractor's
    name for it, without the `_N` suffix API Extractor adds to tell two names apart
-   (`Window_2`). That matching is the only rule the gate adds. The generated forgotten exports, the Zod schema types, are left out: they
-   and the rest of the generated code are held by `buf breaking` and by the
-   generators' drift checks, not by the API gates.
+   (`Window_2`). That matching is the only rule the driver adds. `api_diff.py` leaves
+   out the generated forgotten exports, the Zod schema types: `buf breaking` holds
+   their wire, and no gate compares their TypeScript types with the release's.
 
 ## Consequences
 

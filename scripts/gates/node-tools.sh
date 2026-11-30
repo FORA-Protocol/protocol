@@ -7,8 +7,9 @@
 # Each tool is pinned by a lockfile: biome and tsc by sdk/ts/package-lock.json, jscpd
 # and API Extractor by scripts/gates/package-lock.json, and the Astro checker and the
 # TypeScript it runs by website/package-lock.json. tsc also reads the types of what the
-# checked code imports, from gen/ts, scripts/sdk-types and website (the documentation
-# site's own packages, which its project and the two reference-page scripts import).
+# checked code imports, from gen/ts, scripts/sdk-types, scripts/gates (API Extractor's,
+# which api-extractor.mjs imports) and website (the documentation site's own packages,
+# which its project and the two reference-page scripts import).
 # tsc-projects.sh and website/scripts/astro-check.mjs fail on an import that does not
 # resolve, so each of them has to be installed. The package directories below are
 # the one list of what the gates install, and each one has to hold exactly what its

@@ -15,6 +15,7 @@ remove it in the next major version. A major release is not compared; list what 
 breaks under a `### Breaking` heading in its section below. The API report of each
 entry point is committed under `sdk/ts/api`;
 `python3 scripts/gates/api_diff.py ts --update` rewrites them after a change to the
-API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rule.
+API or its doc comments.
+[ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rule.
 
 ## Unreleased

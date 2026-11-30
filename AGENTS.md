@@ -219,21 +219,23 @@ runs the same gates on the same commit.
   (`scripts/gates/gate-api-*.sh`) compare it with the last release, the newest
   `vX.Y.Z` tag merged into HEAD other than a tag on HEAD, and fail on what each
   SDK's tool reports as incompatible: apidiff for the Go module, griffe for the
-  Python SDK, and the committed API reports for the TypeScript SDK. To rename a
-  symbol, keep the old name as a deprecated alias that calls the new one. Only a
-  major release removes it, and a major release is not compared; list what it
-  breaks under `### Breaking` in that SDK's `CHANGELOG.md`. Export every
-  hand-written type a public signature names from an entry point: the TypeScript
-  gate fails on one that no entry point exports, because no report would hold
-  its members. [ADR-004](docs/architecture/adr-004-sdk-api-gates.md) records
-  what each tool compares. A clone needs the release tags to run these gates
+  Python SDK, and the committed API reports for the TypeScript SDK. The one such
+  change they allow is a new value, within its major, of a protocol or manifest
+  version constant. To rename a symbol, keep the old name as a deprecated alias
+  that calls the new one. Only a major release removes it, and a major release
+  is not compared; list what it breaks under `### Breaking` in that SDK's
+  `CHANGELOG.md`. Export every hand-written type a public signature names from
+  an entry point: the TypeScript gate fails on one that no entry point exports,
+  because no report would hold its members.
+  [ADR-004](docs/architecture/adr-004-sdk-api-gates.md) records what each tool
+  compares. A clone needs the release tags to run these gates
   (`git fetch --tags` from this repository's remote). The TypeScript SDK's API
-  reports under `sdk/ts/api` are committed; after a change to its API,
-  `python3 scripts/gates/api_diff.py ts --update` rewrites them. Until a release
-  carries them, the TypeScript gate needs `--base-ref`, which
-  `scripts/ci-local.sh` passes: it compares with the reports where the change left
-  that ref, or, when the commit is already on it, as on a release's run, with the
-  first reports committed there.
+  reports under `sdk/ts/api` are committed; after a change to its API or its doc
+  comments, `python3 scripts/gates/api_diff.py ts --update` rewrites them. Until
+  a release carries them, the TypeScript gate needs `--base-ref`, which
+  `scripts/ci-local.sh` passes: it compares with the reports where the change
+  left that ref, or, when the commit is already on it, as on a release's run,
+  with the first reports committed there.
 
 ## Conformance corpora
 
