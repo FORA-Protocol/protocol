@@ -131,13 +131,6 @@ func resolverLegs() []leg {
 
 // getGuarded sends a GET for the peer's /guarded with client.
 func getGuarded(c call, client *http.Client) error {
-	req, err := http.NewRequestWithContext(c.T.Context(), http.MethodGet, c.Peer.URL+"/guarded", nil)
-	if err != nil {
-		c.T.Fatal(err)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	return resp.Body.Close()
+	_, err := statusAt(c.T, client, c.Peer.URL+"/guarded")
+	return err
 }

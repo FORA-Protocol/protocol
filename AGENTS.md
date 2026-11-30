@@ -262,7 +262,9 @@ In short:
 
 - The Go emitter (`gen_*_vectors_test.go`) writes its corpus and is its drift
   check: `go test` fails when the committed file differs from what the emitter
-  writes. Never edit a corpus by hand. Today an emitter rewrites its file when
+  writes. An emitter that needs a live peer is a peer test
+  (`gen_*_vectors_peer_test.go`, see [Test suites](#test-suites)), so its drift
+  check runs in `scripts/peer-suites.sh go`. Never edit a corpus by hand. Today an emitter rewrites its file when
   `FORA_UPDATE_VECTORS=1` is set (`FORA_UPDATE_VECTORS=1 go test ./sdk/go/...`),
   and it then returns before its comparison. That variable is an inherited
   violation of the no-test-switch rule: regeneration is to move to a generator

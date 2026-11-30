@@ -12,8 +12,6 @@ package connect_test
 import (
 	"context"
 	"crypto/ed25519"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -130,42 +128,5 @@ func TestBrokerExecute_ReturnsEveryDeliveryURLAsIssued(t *testing.T) {
 	}
 	if got := endpoints(resp.GetItems()); got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("retrieval endpoints = %v, want %v", got, want)
-	}
-}
-
-// Fetch dials whatever URL it is given, with the agent's proof of possession: the
-// edge decides.
-func TestFetch_DialsTheURLAsGivenWithTheAgentProof(t *testing.T) {
-	sig := newSigningFixture(t)
-	var seen *http.Request
-	edge := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen = r
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte("licensed bytes"))
-	}))
-	t.Cleanup(edge.Close)
-	client := foraconnect.NewClient("http://exchange.test", append(
-		allowLoopback(t),
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithAgentKey(sig.pub),
-	)...)
-	target := edge.URL + "/content/asset-2?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F"
-
-	content, err := client.Fetch(context.Background(), target)
-	if err != nil {
-		t.Fatalf("Fetch: %v", err)
-	}
-	if string(content.Body) != "licensed bytes" {
-		t.Errorf("body = %q", content.Body)
-	}
-	if seen == nil ||
-		seen.URL.RequestURI() != "/content/asset-2?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F" {
-		t.Fatalf("the edge saw %v, want the URL as given", seen)
-	}
-	if seen.Header.Get(helpers.AgentKeyHeader) == "" || seen.Header.Get("Signature") == "" {
-		t.Error("the fetch carries no proof of possession")
 	}
 }

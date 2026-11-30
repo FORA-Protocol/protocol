@@ -38,15 +38,6 @@ func refusalAnswer(t *testing.T, status int, contentType, body string, lines ...
 	return srv
 }
 
-// refusalEdge is refusalAnswer served over TLS, for the delivery leg: that leg dials
-// https only, and the suite reaches the server through allowLoopback's transport.
-func refusalEdge(t *testing.T, status int, contentType, body string, lines ...fieldLine) *httptest.Server {
-	t.Helper()
-	srv := httptest.NewTLSServer(refusalHandler(status, contentType, body, lines...))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
 func refusalHandler(status int, contentType, body string, lines ...fieldLine) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", contentType)
@@ -94,6 +85,18 @@ const (
 )
 
 var acceptSignatureLine = fieldLine{helpers.AcceptSignatureHeader, helpers.AcceptSignature(false)}
+
+// assertUnauthenticatedFields fails unless cerr carries the 401 an unsigned call is
+// answered with, and the Accept-Signature that answer named.
+func assertUnauthenticatedFields(t *testing.T, cerr *foraconnect.CallError) {
+	t.Helper()
+	if cerr.Status != http.StatusUnauthorized {
+		t.Errorf("Status = %d, want 401: %v", cerr.Status, cerr)
+	}
+	if got := fieldValue(cerr.Header, helpers.AcceptSignatureHeader); got != helpers.AcceptSignature(false) {
+		t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature(false))
+	}
+}
 
 func TestARefusalCarriesItsStatusAndHeaderFields(t *testing.T) {
 	t.Parallel()
@@ -273,42 +276,8 @@ func TestEveryRPCFaceCarriesARefusalsHeaderFields(t *testing.T) {
 				unauthenticatedEnvelope,
 				acceptSignatureLine,
 			)
-			cerr := callErrorFrom(t, face.call(srv.URL))
-			if cerr.Status != http.StatusUnauthorized {
-				t.Errorf("Status = %d, want 401: %v", cerr.Status, cerr)
-			}
-			if got := fieldValue(cerr.Header, helpers.AcceptSignatureHeader); got != helpers.AcceptSignature(false) {
-				t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature(false))
-			}
+			assertUnauthenticatedFields(t, callErrorFrom(t, face.call(srv.URL)))
 		})
-	}
-}
-
-// TestTheOfferDerivedLegCarriesARefusalsHeaderFields covers the leg a usage report
-// takes: an Exchange the offer named, resolved from its own manifest, over the
-// guarded transport. Not parallel: the loopback posture is set in the environment.
-func TestTheOfferDerivedLegCarriesARefusalsHeaderFields(t *testing.T) {
-	sig := newSigningFixture(t)
-	domain, _ := loopbackManifestServer(t,
-		refusalHandler(http.StatusUnauthorized, "application/json", unauthenticatedEnvelope, acceptSignatureLine))
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange:      domain,
-		TransactionId: "txn-1",
-		Usage:         &forav1.Usage{Function: []string{"ai-input"}},
-	})
-	cerr := callErrorFrom(t, err)
-	if cerr.Status != http.StatusUnauthorized {
-		t.Errorf("Status = %d, want 401: %v", cerr.Status, cerr)
-	}
-	if got := fieldValue(cerr.Header, helpers.AcceptSignatureHeader); got != helpers.AcceptSignature(false) {
-		t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature(false))
 	}
 }
 
@@ -333,60 +302,4 @@ func TestTheSDKsOwnServerRefusalIsReadable(t *testing.T) {
 	if got := cerr.Header.Get(helpers.AcceptSignatureHeader); got != helpers.AcceptSignature(false) {
 		t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature(false))
 	}
-}
-
-// TestTheDeliveryFetchCarriesTheEdgesRefusalFields covers the content leg: a refused
-// proof is answered with the Accept-Signature that asks for the right one, a 403
-// carries the discovery headers helpers.ParseDiscoveryHint reads, and a redirect
-// carries nothing. Not parallel: the loopback posture is set in the environment.
-func TestTheDeliveryFetchCarriesTheEdgesRefusalFields(t *testing.T) {
-	sig := newSigningFixture(t)
-	client := foraconnect.NewClient("http://home.invalid",
-		append(allowLoopback(t),
-			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-			foraconnect.WithAgentKey(sig.pub),
-		)...)
-	fetch := func(t *testing.T, srv *httptest.Server) *foraconnect.CallError {
-		t.Helper()
-		_, err := client.Fetch(context.Background(), srv.URL+"/doc?agent_id=tp")
-		return callErrorFrom(t, err)
-	}
-
-	t.Run("a refused proof is asked for again", func(t *testing.T) {
-		edge := refusalEdge(t, http.StatusUnauthorized, "application/json",
-			`{"error":"unauthorized","reason":"pop_sig_invalid"}`,
-			fieldLine{helpers.AcceptSignatureHeader, helpers.PoPAcceptSignature})
-		cerr := fetch(t, edge)
-		if cerr.Status != http.StatusUnauthorized {
-			t.Errorf("Status = %d, want 401", cerr.Status)
-		}
-		if got := fieldValue(cerr.Header, helpers.AcceptSignatureHeader); got != helpers.PoPAcceptSignature {
-			t.Errorf("Accept-Signature = %q, want %q", got, helpers.PoPAcceptSignature)
-		}
-		assertFieldsNotRendered(t, cerr)
-	})
-
-	t.Run("a 403 names where the terms are", func(t *testing.T) {
-		const rules = "https://publisher.test/.well-known/fora.json"
-		edge := refusalEdge(t, http.StatusForbidden, "application/json", `{"error":"forbidden"}`,
-			fieldLine{helpers.ContentRulesHeader, rules}, fieldLine{helpers.ExchangeHeader, "exchange.test"})
-		cerr := fetch(t, edge)
-		hint := helpers.ParseDiscoveryHint(cerr.Status, cerr.Header)
-		if hint.ContentRulesState != helpers.HintValid || hint.ContentRules != rules {
-			t.Errorf("content rules = %q (%v), want %q valid", hint.ContentRules, hint.ContentRulesState, rules)
-		}
-		if hint.ExchangeState != helpers.HintValid || hint.Exchange != "exchange.test" {
-			t.Errorf("exchange = %q (%v), want exchange.test valid", hint.Exchange, hint.ExchangeState)
-		}
-	})
-
-	t.Run("a redirect carries nothing", func(t *testing.T) {
-		edge := refusalEdge(t, http.StatusFound, "text/plain", "",
-			fieldLine{"Location", "https://elsewhere.test/doc?token=" + headerProbe},
-			fieldLine{"X-Fora-Probe", headerProbe})
-		cerr := fetch(t, edge)
-		if cerr.Header != nil {
-			t.Errorf("Header = %v, want nil", cerr.Header)
-		}
-	})
 }

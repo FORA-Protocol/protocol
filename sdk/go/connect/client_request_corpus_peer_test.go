@@ -1,3 +1,5 @@
+//go:build peernet
+
 package connect_test
 
 // Go replay of the client-request corpus (client-request-vectors.json).
@@ -21,7 +23,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
-func TestClientRequestCorpusReplay(t *testing.T) {
+func TestPeerClientRequestCorpusReplay(t *testing.T) {
 	raw, err := os.ReadFile(clientRequestVectorsPath)
 	if err != nil {
 		t.Fatalf("read %s: %v", clientRequestVectorsPath, err)
@@ -59,6 +61,13 @@ func TestClientRequestCorpusReplay(t *testing.T) {
 			}
 		})
 	}
+	assertTheStampedVersionHasOneOwner(t, doc.Vectors)
+}
+
+// assertTheStampedVersionHasOneOwner checks the committed vectors' `ver`: the client's
+// own constant, except where a vector shows the caller's value surviving.
+func assertTheStampedVersionHasOneOwner(t *testing.T, vectors []clientRequestVector) {
+	t.Helper()
 	// The version the client stamps has one owner. A vector that recorded a literal would
 	// keep passing after a protocol bump moved it.
 	//
@@ -68,7 +77,7 @@ func TestClientRequestCorpusReplay(t *testing.T) {
 	// recorded the stamped default would be proving the opposite of its name.
 	const callerVerSuffix = "_caller_ver_wins"
 	callerVer := 0
-	for _, v := range doc.Vectors {
+	for _, v := range vectors {
 		if strings.HasSuffix(v.Name, callerVerSuffix) {
 			callerVer++
 			if v.Ver == helpers.ProtocolVersion {

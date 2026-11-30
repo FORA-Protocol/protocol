@@ -1590,24 +1590,24 @@
       ]
     },
     {
-      "path": "sdk/go/connect/account_test.go",
+      "path": "sdk/go/connect/account_register_peer_test.go",
       "rule": "prealloc",
       "message": "Consider preallocating paths with capacity len(detail.GetRegistrationFailure().GetFieldErrors())",
       "source": "var paths []string",
       "count": 1
     },
     {
-      "path": "sdk/go/connect/account_test.go",
-      "rule": "staticcheck",
-      "message": "SA1019: core.MonotonicWindow is deprecated: use ClockWindow. MonotonicWindow is kept so existing callers compile, and behaves identically. ",
-      "source": "if err := call(t, core.MonotonicWindow(frozen, 5*time.Minute)); err != nil {",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/account_test.go",
+      "path": "sdk/go/connect/account_register_peer_test.go",
       "rule": "unparam",
       "message": "refusedByTheSchema - result 1 (*github.com/FORA-Protocol/protocol/sdk/go/connect_test.recordingAccount) is never used",
       "source": ") (*foraconnect.CallError, *recordingAccount) {",
+      "count": 1
+    },
+    {
+      "path": "sdk/go/connect/account_status_peer_test.go",
+      "rule": "staticcheck",
+      "message": "SA1019: core.MonotonicWindow is deprecated: use ClockWindow. MonotonicWindow is kept so existing callers compile, and behaves identically. ",
+      "source": "if err := call(t, core.MonotonicWindow(frozen, 5*time.Minute)); err != nil {",
       "count": 1
     },
     {
@@ -1744,36 +1744,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/connect/client_request_corpus_test.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function TestClientRequestCorpusReplay is N, max is 10",
-      "source": "func TestClientRequestCorpusReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        15
-      ]
-    },
-    {
-      "path": "sdk/go/connect/client_request_corpus_test.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `TestClientRequestCorpusReplay` is high (> 15)",
-      "source": "func TestClientRequestCorpusReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        24
-      ]
-    },
-    {
-      "path": "sdk/go/connect/client_request_corpus_test.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `TestClientRequestCorpusReplay` is high (> 10)",
-      "source": "func TestClientRequestCorpusReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        15
-      ]
-    },
-    {
       "path": "sdk/go/connect/client_verify_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestDiscover_RejectsOfferWhoseTermCarriesPricing is N, max is 10",
@@ -1831,17 +1801,7 @@
       "count": 1
     },
     {
-      "path": "sdk/go/connect/gen_client_request_vectors_test.go",
-      "rule": "funlen",
-      "message": "Function 'buildClientRequestVectors' is too long (N > 80)",
-      "source": "func buildClientRequestVectors(t *testing.T) []clientRequestVector {",
-      "count": 1,
-      "sizes": [
-        85
-      ]
-    },
-    {
-      "path": "sdk/go/connect/gen_client_request_vectors_test.go",
+      "path": "sdk/go/connect/gen_client_request_vectors_peer_test.go",
       "rule": "unparam",
       "message": "pinnedOrMinted - name is unused",
       "source": "func pinnedOrMinted(name, key string) string {",
@@ -2023,36 +1983,6 @@
       "count": 1,
       "sizes": [
         6
-      ]
-    },
-    {
-      "path": "sdk/go/connect/refusal_header_corpus_test.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function TestRefusalHeaderCorpusReplay is N, max is 10",
-      "source": "func TestRefusalHeaderCorpusReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/go/connect/refusal_header_corpus_test.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `TestRefusalHeaderCorpusReplay` is high (> 15)",
-      "source": "func TestRefusalHeaderCorpusReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        33
-      ]
-    },
-    {
-      "path": "sdk/go/connect/refusal_header_corpus_test.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `TestRefusalHeaderCorpusReplay` is high (> 10)",
-      "source": "func TestRefusalHeaderCorpusReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        16
       ]
     },
     {
@@ -2241,26 +2171,6 @@
       "message": "fetchCallError - signedURL is unused",
       "source": "func fetchCallError(op, signedURL string, err error) error {",
       "count": 1
-    },
-    {
-      "path": "sdk/go/connect/verbs_test.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function TestFetch_PresentsTheProofAndSurfacesATypedRefusal is N, max is 10",
-      "source": "func TestFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        12
-      ]
-    },
-    {
-      "path": "sdk/go/connect/verbs_test.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `TestFetch_PresentsTheProofAndSurfacesATypedRefusal` is high (> 10)",
-      "source": "func TestFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        12
-      ]
     },
     {
       "path": "sdk/go/connectserver/accept_signature_test.go",
@@ -5124,36 +5034,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/resolvers/content_fetch_corpus_test.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function TestContentFetchCorpusReplay is N, max is 10",
-      "source": "func TestContentFetchCorpusReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        18
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/content_fetch_corpus_test.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `TestContentFetchCorpusReplay` is high (> 15)",
-      "source": "func TestContentFetchCorpusReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        47
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/content_fetch_corpus_test.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `TestContentFetchCorpusReplay` is high (> 10)",
-      "source": "func TestContentFetchCorpusReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        18
-      ]
-    },
-    {
       "path": "sdk/go/resolvers/contentfetch.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function request is N, max is 10",
@@ -5174,17 +5054,7 @@
       ]
     },
     {
-      "path": "sdk/go/resolvers/contentfetch_test.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `TestContentFetcher_ARefusalCarriesItsHeaderFields` is high (> 15)",
-      "source": "func TestContentFetcher_ARefusalCarriesItsHeaderFields(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        17
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/contentfetch_test.go",
+      "path": "sdk/go/resolvers/contentfetch_peer_test.go",
       "rule": "gocritic",
       "message": "offBy1: Index() can return -1; maybe you wanted to do Index()+1",
       "source": "rest, ok := strings.CutPrefix(s[strings.Index(s, key):], key+`\"`)",

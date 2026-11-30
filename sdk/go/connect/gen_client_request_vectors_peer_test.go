@@ -1,3 +1,5 @@
+//go:build peernet
+
 package connect_test
 
 // Client-request golden-vector emitter: where each verb sends, and what it stamps.
@@ -23,6 +25,10 @@ package connect_test
 // Vectors are captured by driving the REAL client against a server that records what
 // arrived, so this records what the oracle does rather than a description of it.
 //
+// The offer-derived verbs reach the recorder through the client's guarded leg, so this
+// emitter is a peer test: its drift check runs in the peer suite (scripts/peer-suites.sh
+// go), and so does its replay, client_request_corpus_peer_test.go.
+//
 // Verification no-op by default; (re)writes under FORA_UPDATE_VECTORS=1. TEST
 // INFRASTRUCTURE.
 
@@ -31,9 +37,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -44,7 +48,7 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/tlsloopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -72,8 +76,8 @@ type clientRequestVector struct {
 	RequesterID string `json:"requester_id"`
 }
 
-// TestGenerateClientRequestVectors emits the client-request golden corpus.
-func TestGenerateClientRequestVectors(t *testing.T) {
+// TestPeerGenerateClientRequestVectors emits the client-request golden corpus.
+func TestPeerGenerateClientRequestVectors(t *testing.T) {
 	doc := map[string]any{
 		"note": "Where each client verb sends and what it stamps, captured from the real " +
 			"Go client. The body's BYTES are deliberately not pinned: Go serializes " +
@@ -107,15 +111,19 @@ type capturedRequest struct {
 // path and body it was given. It is a bare handler rather than a generated one because
 // what is under test is what the CLIENT sent, and a generated handler would parse the
 // body away before this could read it.
-func recordingOrigin(t *testing.T, seen *capturedRequest) *httptest.Server {
+//
+// It is a peer on the peer network: the offer-derived verbs reach it through the
+// client's guarded leg, which dials only an address the SSRF guard passes. The client
+// trusts it through WithRootCAs, on its home leg too.
+func recordingOrigin(t *testing.T, seen *capturedRequest) *peernet.Peer {
 	t.Helper()
-	return httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return edgePeer(t, func(w http.ResponseWriter, r *http.Request) {
 		seen.path = r.URL.Path
 		seen.body = map[string]any{}
 		_ = json.NewDecoder(r.Body).Decode(&seen.body)
 		w.Header().Set("Content-Type", helpers.ContentTypeJSON)
 		_, _ = w.Write([]byte(`{}`))
-	}))
+	})
 }
 
 func buildClientRequestVectors(t *testing.T) []clientRequestVector {
@@ -123,16 +131,10 @@ func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 	requester := &forav1.Requester{
 		Id: "agent-1", Domain: "agent.test", Type: forav1.RequesterType_REQUESTER_TYPE_AGENT,
 	}
-	// The offer-derived leg dials a loopback recorder here. Its address rule has its own
-	// corpus next door; what this one records is the path and the envelope, so every leg
-	// dials through a client that reaches the TLS recorder, fixed as the endpoint.
-	reach := tlsloopback.Client()
-
 	// The client must speak the FORA JSON wire for the recording server to read what it
 	// sent, and in the naming the contract uses: connect-go's own JSON codec renders the
 	// lowerCamelCase json_name alias, which is out of contract.
 	baseOpts := []foraconnect.ClientOption{
-		foraconnect.WithHTTPClient(reach), foraconnect.WithPeerTransport(reach.Transport),
 		foraconnect.WithRequester(requester),
 		foraconnect.WithClientOptions(
 			connectrpc.WithCodec(foraserver.EmitUnpopulatedJSONCodec()),
@@ -148,17 +150,15 @@ func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 	var out []clientRequestVector
 	// The exchange domain a report names must be the host its endpoint is on — the
 	// same-host rule is what stops an offer redirecting a signed call — so the recorder's
-	// own host is what the offer-derived verbs address. It carries a port, which is why
-	// none of the recorded fields is the exchange.
+	// own host is what the offer-derived verbs address. It names the run's peer and its
+	// port, which is why none of the recorded fields is the exchange.
 	capture := func(name, verb string, run func(client *foraconnect.Client, exchange string) error) {
 		t.Helper()
 		var seen capturedRequest
 		srv := recordingOrigin(t, &seen)
-		defer srv.Close()
-		host := strings.TrimPrefix(srv.URL, "https://")
 		opts := append(append([]foraconnect.ClientOption{}, baseOpts...),
-			foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: srv.URL}))
-		if err := run(foraconnect.NewClient(srv.URL, opts...), host); err != nil {
+			trusting(srv), foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: srv.URL}))
+		if err := run(foraconnect.NewClient(srv.URL, opts...), srv.Host); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		key, _ := seen.body["idempotency_key"].(string)
@@ -236,9 +236,8 @@ func catalogVectors(t *testing.T, baseOpts []foraconnect.ClientOption) []clientR
 		t.Helper()
 		var seen capturedRequest
 		srv := recordingOrigin(t, &seen)
-		defer srv.Close()
-		host := strings.TrimPrefix(srv.URL, "https://")
-		if err := run(foraconnect.NewCatalogClient(srv.URL, baseOpts...), host); err != nil {
+		opts := append(append([]foraconnect.ClientOption{}, baseOpts...), trusting(srv))
+		if err := run(foraconnect.NewCatalogClient(srv.URL, opts...), srv.Host); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		ver, _ := seen.body["ver"].(string)
@@ -303,9 +302,9 @@ func executeVector(t *testing.T, baseOpts []foraconnect.ClientOption) clientRequ
 	offers := newOfferFixture(t)
 	var seen capturedRequest
 	srv := recordingOrigin(t, &seen)
-	defer srv.Close()
 
 	client := foraconnect.NewClient(srv.URL, append(append([]foraconnect.ClientOption{}, baseOpts...),
+		trusting(srv),
 		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
 		foraconnect.WithOfferKey(offers.exchangePub),
 	)...)
@@ -367,8 +366,8 @@ func brokerResolveVector(t *testing.T, opts []foraconnect.ClientOption) clientRe
 	t.Helper()
 	var seen capturedRequest
 	srv := recordingOrigin(t, &seen)
-	defer srv.Close()
-	if _, err := foraconnect.NewBrokerClient(srv.URL, opts...).
+	if _, err := foraconnect.NewBrokerClient(srv.URL, append(append([]foraconnect.ClientOption{}, opts...),
+		trusting(srv))...).
 		Resolve(context.Background(), &forav1.DiscoveryRequest{}); err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
@@ -390,9 +389,9 @@ func brokerExecuteVector(t *testing.T, baseOpts []foraconnect.ClientOption) clie
 	offers := newOfferFixture(t)
 	var seen capturedRequest
 	srv := recordingOrigin(t, &seen)
-	defer srv.Close()
 
 	client := foraconnect.NewBrokerClient(srv.URL, append(append([]foraconnect.ClientOption{}, baseOpts...),
+		trusting(srv),
 		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
 	)...)
 	if _, err := client.Execute(context.Background(), []core.VerifiedOffer{verifyOne(t, offers)},

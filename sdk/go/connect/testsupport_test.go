@@ -10,112 +10,25 @@ package connect_test
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"sync"
-	"sync/atomic"
-	"testing"
 	"time"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
-	"github.com/FORA-Protocol/protocol/sdk/go/core"
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/core"
 )
 
-// loopbackManifestServer stands up an Exchange that advertises ITSELF in its
-// well-known manifest and serves everything else from rest.
-//
-// The manifest route and the late-bound origin are the same five lines wherever a
-// test drives the offer-derived leg; only the catch-all differs — a redirect, a
-// refusal, a real RPC handler. Parameterising the catch-all is what keeps the
-// self-advertising part from being retyped per test, where it can quietly drift
-// into advertising something else.
-//
-// Returns the BARE domain, which is what a UsageReport carries: the exchange
-// field names a domain, never an origin.
-// It also returns the well-known FETCH COUNT, which is how the caching tests tell
-// a second resolve that hit the cache from one that went back to the network.
-func loopbackManifestServer(t *testing.T, rest http.Handler) (string, *atomic.Int64) {
-	t.Helper()
-	return loopbackManifestServerWith(t, rest, nil)
-}
-
-// loopbackManifestServerWith is the same server with extra manifest members —
-// terms_digest and the account_registration block, which the account verbs read
-// and nothing else does. The extras are read per request rather than captured, so
-// a test can revise the served document between calls and prove a read went back
-// to the network.
-//
-// The body always names the Exchange role, because a real manifest does: the
-// contract makes the field required, and the registration reader refuses a
-// document that omits it.
-func loopbackManifestServerWith(
-	t *testing.T, rest http.Handler, extra func() map[string]any,
-) (string, *atomic.Int64) {
-	t.Helper()
-	var (
-		hits   atomic.Int64
-		origin string
-	)
-	srv := httptest.NewTLSServer(selfAdvertising(func() string { return origin }, rest, extra, &hits))
-	t.Cleanup(srv.Close)
-	origin = srv.URL
-	return strings.TrimPrefix(srv.URL, "https://"), &hits
-}
-
-// selfAdvertising serves an Exchange's well-known manifest naming origin() as its
-// endpoint, with the extra members, counting each fetch in hits, and everything
-// else from rest. origin is read per request, so a server can learn its own URL
-// after it starts.
-func selfAdvertising(
-	origin func() string, rest http.Handler, extra func() map[string]any, hits *atomic.Int64,
-) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc(helpers.WellKnownPath, func(w http.ResponseWriter, _ *http.Request) {
-		hits.Add(1)
-		doc := map[string]any{
-			"ver":      helpers.WellKnownManifestVersion,
-			"endpoint": origin(),
-			"role":     "ROLE_EXCHANGE",
-		}
-		if extra != nil {
-			for k, v := range extra() {
-				doc[k] = v
-			}
-		}
-		_ = json.NewEncoder(w).Encode(doc)
-	})
-	mux.Handle("/", rest)
-	return mux
-}
-
-// fetchClient builds a client that fetches from the suite's TLS edges as the signing
-// fixture's agent, with extra options appended. The delivery leg dials https only,
-// and allowLoopback's transport is what reaches the loopback edge.
-func fetchClient(t *testing.T, sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.Client {
-	t.Helper()
-	opts := append(allowLoopback(t),
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithAgentKey(sig.pub),
-	)
-	return foraconnect.NewClient("http://home.invalid", append(opts, extra...)...)
-}
-
-// headerEdge is a TLS delivery edge that serves body and records the value of the
-// named request header on each fetch.
-func headerEdge(t *testing.T, header, body string) (*httptest.Server, *string) {
-	t.Helper()
-	var got string
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get(header)
-		_, _ = w.Write([]byte(body))
-	}))
-	t.Cleanup(srv.Close)
-	return srv, &got
+// homeClient builds the agent's client, signing as the fixture, with extra options
+// appended. Its home Exchange, https://home.invalid, is never dialled by a test that
+// uses it: the verbs it drives route to the Exchange the request names, or are refused
+// before anything is sent.
+func homeClient(sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.Client {
+	opts := make([]foraconnect.ClientOption, 0, 2+len(extra))
+	opts = append(opts, foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"))
+	return foraconnect.NewClient("https://home.invalid", append(opts, extra...)...)
 }
 
 // memReplayStore is a minimal in-memory nonce store: SeenOrAdd reports whether a

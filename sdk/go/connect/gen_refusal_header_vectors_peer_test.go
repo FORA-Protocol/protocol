@@ -1,3 +1,5 @@
+//go:build peernet
+
 package connect_test
 
 // Refusal-header golden-vector emitter: which failures carry the header fields of the
@@ -20,6 +22,10 @@ package connect_test
 // The failure class is deliberately not recorded: a 2xx that is not a FORA answer is a
 // refusal in Go, which connect-go classifies by its content type, and malformed in the
 // two JSON clients. That difference predates this corpus and is not what it pins.
+//
+// The content rows need a live delivery edge, so this emitter is a peer test: its drift
+// check runs in the peer suite (scripts/peer-suites.sh go), and so does its replay,
+// refusal_header_corpus_peer_test.go.
 //
 // Captured by driving the REAL client against each answer. Verification no-op by default;
 // (re)writes under FORA_UPDATE_VECTORS=1. TEST INFRASTRUCTURE.
@@ -127,7 +133,7 @@ var refusalHeaderCases = []refusalHeaderVector{
 	},
 }
 
-func TestGenerateRefusalHeaderVectors(t *testing.T) {
+func TestPeerGenerateRefusalHeaderVectors(t *testing.T) {
 	doc := map[string]any{
 		"note": "Which failures carry the header fields of the answer that produced them, " +
 			"captured from the real Go client: an answer of status 400 or above on either " +
@@ -182,18 +188,13 @@ func refusalHeaderFailure(t *testing.T, v refusalHeaderVector) *foraconnect.Call
 	for _, h := range v.Headers {
 		lines = append(lines, fieldLine{h[0], h[1]})
 	}
-	// The delivery leg dials https only, so its edge is served over TLS and reached
-	// through allowLoopback's transport; the RPC leg dials the configured origin as given.
-	serve := httptest.NewServer
-	if v.Leg == "content" {
-		serve = httptest.NewTLSServer
-	}
-	srv := serve(refusalHandler(v.Status, v.ContentType, v.Body, lines...))
-	defer srv.Close()
-
 	ctx := context.Background()
 	switch v.Leg {
 	case "rpc":
+		// The RPC leg dials the configured origin as given, so its origin is an
+		// in-process server.
+		srv := httptest.NewServer(refusalHandler(v.Status, v.ContentType, v.Body, lines...))
+		defer srv.Close()
 		var opts []foraconnect.ClientOption
 		if v.Strict {
 			opts = append(opts, foraconnect.WithStrictDecoding())
@@ -202,13 +203,10 @@ func refusalHeaderFailure(t *testing.T, v refusalHeaderVector) *foraconnect.Call
 			Discover(ctx, &forav1.ResourceQuery{Exchange: "exchange.test"})
 		return callErrorFrom(t, err)
 	case "content":
-		sig := newSigningFixture(t)
-		client := foraconnect.NewClient("http://home.invalid",
-			append(allowLoopback(t),
-				foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-				foraconnect.WithAgentKey(sig.pub),
-			)...)
-		_, err := client.Fetch(ctx, srv.URL+"/doc?agent_id=tp")
+		// The delivery leg dials https only, through the SSRF guard, so its edge is a
+		// peer on the peer network.
+		edge := refusalEdge(t, v.Status, v.ContentType, v.Body, lines...)
+		_, err := fetchClient(edge, newSigningFixture(t)).Fetch(ctx, edge.URL+"/doc?agent_id=tp")
 		return callErrorFrom(t, err)
 	}
 	t.Fatalf("%s: unknown leg %q", v.Name, v.Leg)

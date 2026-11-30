@@ -1,4 +1,6 @@
-package resolvers
+//go:build peernet
+
+package resolvers_test
 
 // Content-leg golden-vector emitter.
 //
@@ -27,6 +29,10 @@ package resolvers
 // of it. The Python and TypeScript clients fold this leg into their fetch verb and replay
 // the same projection through their own failure type.
 //
+// The reading vectors need a live edge, so this emitter is a peer test: its drift check
+// runs in the peer suite (scripts/peer-suites.sh go). The record types are declared beside
+// the in-process replay, content_fetch_corpus_test.go.
+//
 // Verification no-op by default (asserts the committed file matches a fresh emit);
 // (re)writes under FORA_UPDATE_VECTORS=1. TEST INFRASTRUCTURE.
 
@@ -34,55 +40,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
-	"path/filepath"
+	"os"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/tlsloopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
-
-// contentFetchVector is one delivery answer and what a client must read out of it.
-type contentFetchVector struct {
-	Name string `json:"name"`
-	// The status the edge answered with.
-	Status int `json:"status"`
-	// The body it answered with, verbatim.
-	Body string `json:"body"`
-	// The Content-Type it served, empty when it served none.
-	ContentType string `json:"content_type"`
-	// Whether the fetch succeeded.
-	OK bool `json:"ok"`
-	// The failure class, in the shared vocabulary. Empty when OK.
-	Failure string `json:"failure"`
-	// The edge's own refusal token, when the SDK was willing to repeat it.
-	Reason string `json:"reason"`
-	// The most specific machine-readable answer: the token when there is one,
-	// otherwise the failure class. This is what a caller actually branches on.
-	ReasonOf string `json:"reason_of"`
-	// The media type a successful fetch reports. Empty when the fetch failed.
-	MIMEType string `json:"mime_type"`
-}
-
-// urlRefusalVector is one delivery URL this leg declines before it dials, and the class
-// it declines with.
-//
-// It is a SEPARATE list because it records a different question. The answers above are
-// read from a server's reply; these are reached with no reply at all, and the split that
-// matters is which of them is the URL's own fault — permanent, the caller must fix the
-// value — and which is a dial that did not happen and may happen later. Those two land in
-// different failure classes, and a port that folds them together puts a value that can
-// never work into the retryable half.
-type urlRefusalVector struct {
-	Name string `json:"name"`
-	// The URL handed to the fetch. Synthetic: a real delivery URL's query is a live
-	// credential and this file is committed.
-	URL string `json:"url"`
-	// The failure class, in the shared vocabulary.
-	Failure string `json:"failure"`
-	// What a caller branches on.
-	ReasonOf string `json:"reason_of"`
-}
 
 // urlRefusalCases enumerate the delivery URLs refused before any dial. None of them
 // reaches the network: a parse failure and the round-trip check run before the request
@@ -173,14 +137,8 @@ func contentFetchCases() []struct {
 	}
 }
 
-// TestGenerateContentFetchVectors emits the content-leg golden corpus.
-func TestGenerateContentFetchVectors(t *testing.T) {
-	// Built in statements rather than inline, and the URL refusals FIRST: the two builders
-	// want opposite environments — the reading vectors stand the guards down to reach a
-	// loopback server, the URL refusals need them up to reach the scheme gate at all — and
-	// the evaluation order of a composite literal's values is not somewhere to hide that.
-	urlRefusals := buildURLRefusalVectors(t)
-	vectors := buildContentFetchVectors(t)
+// TestPeerGenerateContentFetchVectors emits the content-leg golden corpus.
+func TestPeerGenerateContentFetchVectors(t *testing.T) {
 	doc := map[string]any{
 		"note": "Delivery answers and what a client must read out of them, derived by " +
 			"driving the real ContentFetcher. `reason` is the edge's own token, repeated " +
@@ -188,24 +146,36 @@ func TestGenerateContentFetchVectors(t *testing.T) {
 			"`url_refusals` records the other half: URLs declined before any dial, and " +
 			"which of them is the URL's own permanent fault rather than a dial that did " +
 			"not happen.",
-		"vectors":      vectors,
-		"url_refusals": urlRefusals,
+		"vectors":      buildContentFetchVectors(t),
+		"url_refusals": buildURLRefusalVectors(t),
 	}
-	emitOrCheck(t, filepath.Join("testdata", "content-fetch-vectors.json"), doc)
+	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
+		if err := vectorio.Write(contentFetchVectorsPath, doc); err != nil {
+			t.Fatalf("write %s: %v", contentFetchVectorsPath, err)
+		}
+		return
+	}
+	stale, err := vectorio.Stale(contentFetchVectorsPath, doc)
+	if err != nil {
+		t.Fatalf("read %s: %v", contentFetchVectorsPath, err)
+	}
+	if stale {
+		t.Fatalf("%s is stale; re-run with FORA_UPDATE_VECTORS=1 to regenerate", contentFetchVectorsPath)
+	}
 }
 
 func buildURLRefusalVectors(t *testing.T) []urlRefusalVector {
 	t.Helper()
 	// The default fetcher, which is the point: the scheme gate is what refuses a plaintext
 	// or non-http delivery URL. Nothing here dials, so the address pin never resolves a name.
-	fetcher := NewContentFetcher(ContentFetchOptions{})
+	fetcher := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{})
 	out := make([]urlRefusalVector, 0, len(urlRefusalCases()))
 	for _, c := range urlRefusalCases() {
 		_, err := fetcher.Fetch(context.Background(), c.url, stubProofSigner{})
 		if err == nil {
 			t.Fatalf("%s: %q was not refused", c.name, c.url)
 		}
-		var ferr *FetchError
+		var ferr *resolvers.FetchError
 		if !errors.As(err, &ferr) {
 			t.Fatalf("%s: fetch failed with an untyped error: %v", c.name, err)
 		}
@@ -219,30 +189,33 @@ func buildURLRefusalVectors(t *testing.T) []urlRefusalVector {
 	return out
 }
 
-func buildContentFetchVectors(t *testing.T) []contentFetchVector {
+// answeringEdge is a delivery edge on the peer network that answers every request with
+// status, body and contentType, or with no Content-Type at all when contentType is empty.
+func answeringEdge(t *testing.T, status int, body, contentType string) *peernet.Peer {
 	t.Helper()
-	// httptest binds loopback, which the dial guard refuses by design, and what is under
-	// test here is the READING of an answer rather than which addresses may be dialled.
-	// So the emitter injects a transport that reaches the TLS server, the way a
-	// deployment reaches a private edge. The address rule has its own corpus next door.
-	reach := tlsloopback.Client().Transport
-	out := make([]contentFetchVector, 0, len(contentFetchCases()))
-	for _, c := range contentFetchCases() {
-		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			if c.contentType != "" {
-				w.Header().Set("Content-Type", c.contentType)
+	return peernet.Serve(t, func(*peernet.Peer) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if contentType != "" {
+				w.Header().Set("Content-Type", contentType)
 			} else {
 				// Suppressed rather than merely unset: net/http sniffs a type from the
 				// first bytes when the handler names none, which would make the
 				// no-header case record a header after all.
 				w.Header()["Content-Type"] = nil
 			}
-			w.WriteHeader(c.status)
-			_, _ = w.Write([]byte(c.body))
-		}))
-		fetcher := NewContentFetcher(ContentFetchOptions{Transport: reach})
-		content, err := fetcher.Fetch(context.Background(), srv.URL+"/asset", stubProofSigner{})
-		srv.Close()
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		})
+	})
+}
+
+func buildContentFetchVectors(t *testing.T) []contentFetchVector {
+	t.Helper()
+	out := make([]contentFetchVector, 0, len(contentFetchCases()))
+	for _, c := range contentFetchCases() {
+		edge := answeringEdge(t, c.status, c.body, c.contentType)
+		content, err := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{RootCAs: edge.RootCAs}).
+			Fetch(context.Background(), edge.URL+"/asset", stubProofSigner{})
 
 		vector := contentFetchVector{
 			Name: c.name, Status: c.status, Body: c.body, ContentType: c.contentType,
@@ -251,7 +224,7 @@ func buildContentFetchVectors(t *testing.T) []contentFetchVector {
 			vector.OK = true
 			vector.MIMEType = content.MIMEType
 		} else {
-			var ferr *FetchError
+			var ferr *resolvers.FetchError
 			if !errors.As(err, &ferr) {
 				t.Fatalf("%s: fetch failed with an untyped error: %v", c.name, err)
 			}
@@ -265,17 +238,4 @@ func buildContentFetchVectors(t *testing.T) []contentFetchVector {
 		out = append(out, vector)
 	}
 	return out
-}
-
-// stubProofSigner mints a fixed binding. What the proof CONTAINS is pinned by
-// pop-vectors.json; here it only has to exist, so the reading of the answer is what the
-// vectors record.
-type stubProofSigner struct{}
-
-func (stubProofSigner) SignFetch(context.Context, string) (helpers.AgentBinding, error) {
-	return helpers.AgentBinding{
-		AgentKey:       "stub-agent-key",
-		SignatureInput: `sig1=("@method" "@target-uri");keyid="stub";alg="ed25519";created=1;expires=2`,
-		Signature:      "sig1=:c3R1Yg==:",
-	}, nil
 }

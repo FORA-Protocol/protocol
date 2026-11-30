@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -19,9 +18,9 @@ import (
 
 // The transport guarantees the offer-derived leg claims, driven end to end.
 //
-// These sit apart from the verb tests because the verb tests deliberately opt out
-// of the production dial posture to reach a loopback server. The point here is the
-// opposite: leave the guard installed and prove it bites.
+// The verb tests reach their Exchanges as peers on the peer network, at addresses the
+// guard passes. These leave the guard to refuse what it exists to refuse, a loopback
+// or private address, and prove it bites.
 
 // fixedEndpoint is an EndpointResolver that answers with one endpoint, so a test
 // can drive the dial without standing up a manifest server. It is the seam's
@@ -41,8 +40,7 @@ func (f fixedEndpoint) ResolveEndpoint(_ context.Context, _ string) (string, err
 // this test is what proves the leg is guarded at all.
 func TestReportUsage_GuardRefusesAPrivateEndpoint(t *testing.T) {
 	sig := newSigningFixture(t)
-	client := foraconnect.NewClient("https://home.invalid",
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+	client := homeClient(sig,
 		// Anchored to the domain, so the check passes: localhost:1 advertises
 		// localhost:1. The PORT is named on both sides deliberately — anchoring
 		// compares it, so an endpoint on a port the exchange value does not carry
@@ -100,8 +98,7 @@ func TestReportUsage_GuardSurvivesACallerSuppliedTransport(t *testing.T) {
 	for name, base := range bases {
 		t.Run(name, func(t *testing.T) {
 			sig := newSigningFixture(t)
-			client := foraconnect.NewClient("https://home.invalid",
-				foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+			client := homeClient(sig,
 				foraconnect.WithGuardedBaseTransport(base),
 				foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "https://localhost:1"}),
 			)
@@ -132,8 +129,7 @@ func TestFetch_GuardSurvivesACallerSuppliedTLSDialer(t *testing.T) {
 	defer content.Close()
 	tlsCfg := content.Client().Transport.(*http.Transport).TLSClientConfig
 
-	client := foraconnect.NewClient("https://home.invalid",
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+	client := homeClient(sig,
 		foraconnect.WithAgentKey(sig.pub),
 		foraconnect.WithGuardedBaseTransport(&http.Transport{
 			TLSClientConfig: tlsCfg,
@@ -168,8 +164,7 @@ func TestNewClient_LeavesTheCallerSuppliedTransportUnchanged(t *testing.T) {
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: callerRoots}
 	base := &http.Transport{Proxy: http.ProxyURL(proxy), TLSClientConfig: tlsCfg}
 
-	foraconnect.NewClient("https://home.invalid",
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+	homeClient(sig,
 		foraconnect.WithGuardedBaseTransport(base),
 		foraconnect.WithRootCAs(sdkRoots),
 	)
@@ -197,14 +192,12 @@ func TestNewClient_LeavesTheCallerSuppliedTransportUnchanged(t *testing.T) {
 // the resolver is a seam a caller can replace.
 func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
 	sig := newSigningFixture(t)
-	client := foraconnect.NewClient("http://home.invalid",
-		append(allowLoopback(t),
-			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-			// Anchored to the domain, so only the userinfo arm can refuse it.
-			foraconnect.WithEndpointResolver(fixedEndpoint{
-				endpoint: "http://agent:s3cret@exchange.test",
-			}),
-		)...)
+	client := homeClient(sig,
+		// Anchored to the domain, so only the userinfo arm can refuse it.
+		foraconnect.WithEndpointResolver(fixedEndpoint{
+			endpoint: "http://agent:s3cret@exchange.test",
+		}),
+	)
 
 	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
 		Exchange:      "exchange.test",
@@ -226,82 +219,6 @@ func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
 	// The refusal must not echo the credential it refused.
 	if strings.Contains(err.Error(), "s3cret") {
 		t.Errorf("the refusal leaked the credential: %v", err)
-	}
-}
-
-// A FORA call is never legitimately redirected. Following one would re-sign the
-// caller's request for a target the peer chose — after the endpoint check had
-// already passed, which is the window that check exists to close.
-func TestReportUsage_RefusesRedirectAndNeverContactsTheTarget(t *testing.T) {
-	sig := newSigningFixture(t)
-
-	var targetHits atomic.Int64
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		targetHits.Add(1)
-	}))
-	defer target.Close()
-
-	// The Exchange answers the RPC with a redirect to somewhere else.
-	domain, _ := loopbackManifestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL+"/stolen", http.StatusFound)
-	}))
-
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-
-	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange:      domain,
-		TransactionId: "txn-1",
-	})
-	if err == nil {
-		t.Fatal("expected the redirect to be refused")
-	}
-	if !strings.Contains(err.Error(), "never redirected") {
-		t.Errorf("error = %v, want the redirect refusal", err)
-	}
-	if n := targetHits.Load(); n != 0 {
-		t.Errorf("redirect target contacted %d times; a signed call must never follow one", n)
-	}
-}
-
-// A peer that answers and says no is a REFUSAL, and it reaches the caller as the
-// same typed error the pre-send checks produce — one verb, one error type,
-// however it failed. Before this the same method returned two unrelated types
-// depending on where it failed.
-func TestReportUsage_PeerRefusalIsATypedCallError(t *testing.T) {
-	sig := newSigningFixture(t)
-	domain, _ := loopbackManifestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"code":"permission_denied","message":"no"}`))
-	}))
-
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-
-	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange:      domain,
-		TransactionId: "txn-1",
-	})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError on the send path too", err)
-	}
-	if cerr.Kind != foraconnect.CallRefused {
-		t.Errorf("kind = %v, want CallRefused for a peer that answered", cerr.Kind)
-	}
-	if cerr.ReasonOf() == "" {
-		t.Error("a refusal must carry a machine-readable reason")
 	}
 }
 

@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -154,17 +153,6 @@ func TestSSRFGuardNilsCustomTLSDialers(t *testing.T) {
 	}
 }
 
-// wiringClient is the guarded client's redirect and status policy over a transport
-// that reaches srv, the way a caller reaches a private peer: the address pin is the
-// part an injected transport replaces, so the policy the client keeps is what these
-// tests exercise. The https-only check stays above the injected transport, as on
-// every leg that takes one.
-func wiringClient(srv *httptest.Server) *http.Client {
-	client := NewGuardedClient()
-	client.Transport = RequireHTTPS(srv.Client().Transport)
-	return client
-}
-
 // statusOf GETs url through client and returns the answer's status, closing its body.
 func statusOf(client *http.Client, url string) (int, error) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, http.NoBody)
@@ -177,83 +165,4 @@ func statusOf(client *http.Client, url string) (int, error) {
 	}
 	_ = resp.Body.Close()
 	return resp.StatusCode, nil
-}
-
-// TestGuardedClientRedirectDepthCap: the guarded client follows at most
-// maxWBARedirects redirect hops and refuses the next — the real-dial confirmation
-// that the client honors the shared redirect corpus (a chain exactly at the cap is
-// followed to its 200 terminal; one hop over is refused with an SSRF error). This
-// pins the cap so no future change silently inherits net/http's larger default.
-func TestGuardedClientRedirectDepthCap(t *testing.T) {
-	var srv *httptest.Server
-	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// /n redirects to /(n-1); /0 is the terminal 200.
-		n, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/"))
-		if n <= 0 {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		http.Redirect(w, r, srv.URL+"/"+strconv.Itoa(n-1), http.StatusFound)
-	}))
-	defer srv.Close()
-
-	// Exactly at the cap: all maxWBARedirects hops followed to the 200 terminal.
-	status, err := statusOf(wiringClient(srv), srv.URL+"/"+strconv.Itoa(maxWBARedirects))
-	if err != nil {
-		t.Fatalf("a chain of %d redirects (at the cap) was refused, want followed: %v", maxWBARedirects, err)
-	}
-	if status != http.StatusOK {
-		t.Fatalf("at-cap chain StatusCode = %d, want 200", status)
-	}
-
-	// One hop over the cap: refused.
-	if _, err := statusOf(wiringClient(srv), srv.URL+"/"+strconv.Itoa(maxWBARedirects+1)); err == nil {
-		t.Fatalf("a chain of %d redirects (one over the cap) was followed, want refused", maxWBARedirects+1)
-	} else if !strings.Contains(err.Error(), "SSRF guard") {
-		t.Fatalf("over-cap chain refused for the wrong reason (want SSRF guard): %v", err)
-	}
-}
-
-// TestGuardedClientSurfacesNon2xx: a non-2xx directory response must surface
-// as an ordinary (StatusCode, nil-error) response, never a transport error — the
-// read classifies the status itself (a 404 is ErrDocumentNotFound and a 5xx is
-// not, both wrapped with ErrDirectoryUnavailable, and neither is an unknown key).
-// Parity with the Python (fetch_soft→None / fetch_strict→outage) and TS
-// (fetchStrict→DirectoryUnavailable) non-2xx behavioral tests; Go's path is stock
-// net/http, so this locks the contract rather than guarding custom wiring (the
-// non-2xx crash that motivated this suite was Python's hand-built opener).
-func TestGuardedClientSurfacesNon2xx(t *testing.T) {
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer srv.Close()
-
-	status, err := statusOf(wiringClient(srv), srv.URL)
-	if err != nil {
-		t.Fatalf("non-2xx surfaced as a transport error, want a 404 response: %v", err)
-	}
-	if status != http.StatusNotFound {
-		t.Fatalf("StatusCode = %d, want 404", status)
-	}
-}
-
-// TestGuardedClientRefusesRedirectScheme: a 302 into a scheme other than https
-// (ftp, or plaintext http) must be refused by CheckRedirect BEFORE any dial to it
-// — the guard is a deny-by-default scheme allowlist, not an ftp-specific block.
-// Parity with the Python test_guarded_fetch_refuses_redirect_to_ftp behavioral
-// test. The redirect target is never contacted.
-func TestGuardedClientRefusesRedirectScheme(t *testing.T) {
-	for _, target := range []string{"ftp://ftp.internal.example/secret", "http://plain.internal.example/secret"} {
-		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, target, http.StatusFound)
-		}))
-		_, err := statusOf(wiringClient(srv), srv.URL)
-		srv.Close()
-		if err == nil {
-			t.Fatalf("guarded client followed a redirect to %s — CheckRedirect did not fire", target)
-		}
-		if !strings.Contains(err.Error(), "refusing redirect") {
-			t.Fatalf("redirect to %s refused for the wrong reason (want the redirect scheme check): %v", target, err)
-		}
-	}
 }

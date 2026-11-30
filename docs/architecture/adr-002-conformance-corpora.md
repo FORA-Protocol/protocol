@@ -120,7 +120,8 @@ its own conventions:
    twice. Go is the oracle and has no such file.
 7. Corpora are written only by their Go emitter. An emitter is also the drift
    check: `go test` fails when the committed file differs from what the emitter
-   writes. Regeneration moves to a generator command (`go generate`, or a small
+   writes. An emitter that needs a live peer runs in the peer suite
+   (`scripts/peer-suites.sh go`) and fails there. Regeneration moves to a generator command (`go generate`, or a small
    `go run` program), and the `_test.go` file only compares. Today an emitter
    rewrites its file when `FORA_UPDATE_VECTORS=1` is set and skips its
    comparison; that variable is an inherited violation of the no-test-switch
