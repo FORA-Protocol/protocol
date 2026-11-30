@@ -3991,6 +3991,25 @@ message RequestConstraints {
 //   grants access against a stale revocation set bears that as its own
 //   business risk — it is not a protocol deficiency.
 //
+//   Key directories (profile 1.1). A verifier keeps each key directory, a WBA
+//   directory or an entitlement key directory, for one hour, and refetches it
+//   when its copy is an hour old; that refetch is how it learns a changed
+//   revocation_url. A key removed from a directory stops counting when the copy
+//   that held it expires. On a key ID it does not have, the verifier refetches
+//   the directory once, and refuses the signature or token if the key is still
+//   absent; within 5 seconds of the last such refetch for the same host, it
+//   refuses an unknown key without fetching. This holds for every key, a
+//   presentation's included. The request path never retries a directory fetch,
+//   and nothing is kept from a failed one: the next request that needs the
+//   directory fetches it again. Only revocation lists are polled in the
+//   background.
+//
+//   A publisher's fora.json (profile 1.1). The Exchange keeps each copy for at
+//   most one hour, less when the file's max-age is shorter, so a change to
+//   catalog_contributors takes effect within one hour. It keeps no last good
+//   copy: a failed read refuses the push that needed it, and a 404 erases the
+//   cached copy for five minutes.
+//
 // Redirects: no FORA well-known document is fetched through a redirect. A key
 // directory is served over https at /.well-known/http-message-signatures-directory
 // itself, answers 200 with the media type
@@ -4047,11 +4066,17 @@ enum Role {
 // such members, so this is a deliberate departure: a directory written to WG-00
 // alone must add them before a FORA verifier uses its keys.
 //
-// Keys carry no `kid`: the RFC 9421 keyid is the RFC 7638 JWK Thumbprint,
-// computed locally by the verifier. Carrying a kid alongside the thumbprint
-// created a drift surface and is removed. A key in an entitlement key
-// directory is an EntitlementKey, which does carry `kid`.
+// The RFC 9421 keyid is the RFC 7638 JWK Thumbprint, computed locally by the
+// verifier. A `kid` that could differ from the thumbprint was a drift surface
+// and was removed in 1.0; profile 1.1 brings it back only as a member whose
+// value the thumbprint fixes, so it cannot drift.
 message JsonWebKey {
+  // The key's RFC 7638 thumbprint (RFC 7517 §4.5). In an entitlement key
+  // directory it is REQUIRED, and a key whose `kid` is absent or is not its
+  // thumbprint is never valid (see EntitlementKeyDirectory). In a WBA directory
+  // it is absent, and a verifier that finds one ignores it.
+  optional string kid = 1;
+
   // Key type. FORA v1.0: MUST be "OKP".
   string kty = 2;
 
@@ -4538,9 +4563,9 @@ message WBAFile {
   // Reading the list (new in profile 1.1). A key of a directory that names a
   // revocation_url counts only after the consumer has read that list once. A
   // poll that fails leaves the last list read in force. A consumer re-checks a
-  // cached verification against the current list at every use. A key removed
-  // from the directory but not listed for revocation stays valid until its
-  // not_after: revoking a key means listing its thumbprint.
+  // cached verification against the current list at every use. Revoking a key
+  // means listing its thumbprint; removing it from the directory is not
+  // revocation (see "Caching contract" under Well-Known Discovery).
   optional string revocation_url = 2;
 }
 
@@ -4576,20 +4601,19 @@ message KeyRevocationList {
 // response is not signed, each key carries a `kid` that is its RFC 7638
 // thumbprint, and it must name a revocation_url.
 //
-// A key is never valid when it has no `kid`, a `kid` that is not its
-// thumbprint, or a private key member such as `d`. A key used outside its
-// not_before and not_after is invalid, and a verifier checks the bounds itself.
+// Each key is a JsonWebKey that carries its `kid`. A key is never valid when it
+// has no `kid`, a `kid` that is not its thumbprint, or a private key member such
+// as `d`. A key used outside its not_before and not_after is invalid, and a
+// verifier checks the bounds itself.
 // An entitlement that outlives its signing key expires at the key's not_after.
 // The revocation list it names is a KeyRevocationList, under the rules of
 // WBAFile.revocation_url, and one list may serve both of an issuer's
 // directories, because thumbprints are unique.
 //
 // The Exchange fetches an entitlement key directory only for an `iss` that the
-// site authorizes. It caches each key until the key's not_after, because a
-// thumbprint always names the same key, and refetches the directory only on an
-// unknown `kid` or when its HTTP cache lifetime ends, at most about 24 hours;
-// that refetch is how it learns a changed revocation_url. The request path
-// never retries a fetch. Each of these is a discovery failure for that issuer
+// site authorizes, and keeps and refetches it under the key-directory rules of
+// the "Caching contract" under Well-Known Discovery. Each of these is a
+// discovery failure for that issuer
 // only, and leaves the other issuers' entitlements unaffected: a status other
 // than 200, a redirect, a timeout, a media type other than
 // application/jwk-set+json, a missing revocation_url, a revocation_url on
@@ -4598,33 +4622,10 @@ message KeyRevocationList {
 // verifier configures the largest body it fetches.
 message EntitlementKeyDirectory {
   // The issuer's entitlement-signing keys.
-  repeated EntitlementKey keys = 1;
+  repeated JsonWebKey keys = 1;
 
   // REQUIRED. The revocation list of these keys, on this directory's origin.
   string revocation_url = 2;
-}
-
-// EntitlementKey — one key of an EntitlementKeyDirectory: a JsonWebKey with the
-// `kid` that a JWT's header names. The members other than `kid` follow the
-// rules of JsonWebKey: Ed25519 only, and the not_before / not_after window.
-message EntitlementKey {
-  // REQUIRED. The key's RFC 7638 thumbprint. A key whose kid is absent or is
-  // not its thumbprint is never valid.
-  string kid = 1;
-  // Key type: MUST be "OKP".
-  string kty = 2;
-  // Curve: MUST be "Ed25519".
-  string crv = 3;
-  // Intended key use: MUST be "sig".
-  string use = 4;
-  // Signing algorithm: MUST be "EdDSA".
-  string alg = 5;
-  // base64url-encoded 32-byte Ed25519 public key.
-  string x = 6;
-  // REQUIRED. RFC3339 timestamp. The key is invalid before this instant.
-  string not_before = 7;
-  // REQUIRED. RFC3339 timestamp. The key is invalid at and after this instant.
-  string not_after = 8;
 }
 
 // CatalogContributor — A third party authorized to push catalog metadata

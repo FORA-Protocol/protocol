@@ -339,6 +339,8 @@ Profile 1.1 is additive, except for the rule change in the `LicenseTerm.scopes` 
   - The entitlement key directory requires `revocation_url`.
   - A key, WBA keys included, counts only after its revocation list is read once ([Emergency Revocation](#emergency-revocation)).
   - A URI with no visible term is answered `NOT_IN_CATALOG`, like an unknown URI ([Existence hiding](#existence-hiding)).
+  - A verifier keeps a key directory for one hour, refetches it once for an unknown key, and stops counting a removed key when its copy expires ([Keeping and refetching key directories](#keeping-and-refetching-key-directories)).
+  - The Exchange keeps no last good copy of a publisher's `fora.json`: a failed read refuses the push ([Who may issue](#who-may-issue-and-which-scopes-unlock-a-term)).
   - A term's scope is at most 255 characters ([Who may issue](#who-may-issue-and-which-scopes-unlock-a-term)).
 
 ## Delegation
@@ -609,7 +611,7 @@ An entitlement counts for a term only when its `iss` may issue for the term's si
 - The Exchange operator has not blocked that host. A publisher or contributor that the operator blocks from pushing has an invalid `iss` at that Exchange.
 - The Exchange never compares `iss` with `entitlement_endpoint`, never takes the list of issuers from the push body, and fetches no key for an `iss` that the site does not authorize. `PushResources` and `CatalogEntry` are unchanged.
 
-When a publisher adds a host to `catalog_contributors`, that host's entitlements unlock the publisher's gated terms from the next time the Exchange reads the publisher's `fora.json`. A failed re-read keeps the last good list and retries in the background.
+When a publisher adds a host to `catalog_contributors`, that host's entitlements unlock the publisher's gated terms once the Exchange's copy of the publisher's `fora.json` is replaced. The Exchange keeps each copy for at most one hour, less when the file's `max-age` is shorter, so the change takes effect within one hour. It keeps no last good copy: a failed read refuses the push that needed it, and a `404` erases the cached copy for five minutes.
 
 In the example below, `news.example` and `music.example` both list `paywall.example` in `catalog_contributors`, neither lists the other, and no site lists `other.example`. The agent `bot.example` holds each entitlement.
 
@@ -1127,7 +1129,7 @@ Every participant serves its keys as a WG-00 key directory (WG-00 §5.5 and §5.
 | Transport | https only |
 | Status | `200`, served directly. A verifier does not follow a redirect and treats any other status as a discovery failure |
 | Media type | `Content-Type: application/http-message-signatures-directory+json` |
-| Body | A JWK Set (RFC 7517 §5): a `keys` array of Ed25519 keys (`kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA`), plus FORA's optional `revocation_url`. Keys carry no `kid`; a verifier computes each key's RFC 7638 thumbprint and matches it against the signature's `keyid` |
+| Body | A JWK Set (RFC 7517 §5): a `keys` array of Ed25519 keys (`kty` `OKP`, `crv` `Ed25519`, `alg` `EdDSA`), plus FORA's optional `revocation_url`. Keys carry no `kid`, and a verifier ignores one it finds; it computes each key's RFC 7638 thumbprint and matches it against the signature's `keyid` |
 | Signed response | Signed once per listed key, as WG-00 Appendix B.1 describes: the signature covers `"@authority";req` and `content-digest`, carries `created`, `expires`, `keyid` (the thumbprint) and `alg`, and has `tag="http-message-signatures-directory"`. The response carries the matching `Content-Digest` header |
 | Access | Reachable without a signature and without bot challenges, and cacheable with standard HTTP caching |
 
@@ -1213,8 +1215,7 @@ Entitlement keys and request-signing keys use separate directories, because one 
 
 - A directory key with no `kid`, with a `kid` that is not its thumbprint, or with a private key member such as `d` is never valid.
 - A key used outside its `not_before` and `not_after` is invalid, and the verifier checks the bounds itself. An entitlement whose `exp` passes its key's `not_after` expires at `not_after`.
-- The Exchange fetches a directory only for an `iss` that the site authorizes. It caches each key until its `not_after`, because a thumbprint always names the same key, and refetches the directory only on an unknown `kid` or when its HTTP cache lifetime ends, at most about 24 hours. That refetch is how it learns a changed `revocation_url`.
-- The request path never retries a directory fetch.
+- The Exchange fetches a directory only for an `iss` that the site authorizes, and keeps and refetches it under the [key-directory rules](#keeping-and-refetching-key-directories).
 - Each of these is a **discovery failure** for that issuer only, and the other issuers' entitlements still count: a status other than `200`, a redirect, a timeout, a media type other than `application/jwk-set+json`, a missing `revocation_url`, a `revocation_url` on another origin or behind a redirect, and a revocation list that cannot be read the first time. At discovery, the issuer's gated terms are hidden; at execution, the item is denied with `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE`, so the agent retries.
 - The protocol sets no size limit on a directory. Each verifier configures the largest body it fetches, to protect itself.
 
@@ -1223,6 +1224,15 @@ Entitlement keys and request-signing keys use separate directories, because one 
 The WBA directory (`/.well-known/http-message-signatures-directory`) and `/.well-known/fora.json` MAY be cached by consumers and CDNs for routine periods (minutes to hours) — keys rotate slowly and carry explicit bounds. The `revocation_url` body, by contrast, SHOULD be served with a short or zero freshness lifetime (e.g. `Cache-Control: max-age=60`, or `no-store`) so the 300s revocation poll is not defeated by an intermediary cache. An issuer serves the revocation list of its entitlement key directory with `max-age` of 60 seconds or less, or `no-store`, and purges it on each revocation.
 
 Enforcement is operational, not protocol-guaranteed: a consumer that grants access against a stale revocation set bears that as its own business risk — it is not a protocol deficiency.
+
+#### Keeping and refetching key directories
+
+These rules hold for every key directory, a WBA directory or an [entitlement key directory](#entitlement-key-directory) (profile 1.1):
+
+- A verifier keeps each key directory for one hour, and refetches it when its copy is an hour old. That refetch is how it learns a changed `revocation_url`.
+- A key removed from a directory stops counting when the copy that held it expires.
+- On a key ID it does not have, the verifier refetches the directory once, and refuses the signature or token if the key is still absent. Within 5 seconds of the last such refetch for the same host, it refuses an unknown key without fetching. This holds for every key, a presentation's included.
+- The request path never retries a directory fetch, and nothing is kept from a failed one: the next request that needs the directory fetches it again. Only revocation lists are polled in the background.
 
 ### Emergency Revocation
 
@@ -1235,7 +1245,7 @@ When a WBA directory sets `revocation_url`, consumers poll it on a 300s cadence 
 - A key counts only after the consumer has read its list once.
 - A poll that fails leaves the last list read in force.
 - A consumer re-checks a cached verification against the current list at every use.
-- A key removed from the directory but not listed for revocation stays valid until its `not_after`. Revoking a key means listing its thumbprint.
+- Revoking a key means listing its thumbprint. Removing it from the directory is not revocation ([Keeping and refetching key directories](#keeping-and-refetching-key-directories)).
 
 A party that serves one directory per host, such as a registry that gives each agent its own subdomain, advertises a separate `revocation_url` in each. The protocol names no path for the list: the publishing party chooses it, and a consumer reads it from `revocation_url` and never derives it.
 

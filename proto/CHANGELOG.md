@@ -21,13 +21,17 @@ duties; its 1.0 "Delegation" section is marked deprecated.
 revocation list and manifest is read without a redirect (additive wire change; narrower fetch
 rules).** A new message, `EntitlementKeyDirectory`, is the body each issuer serves at
 `https://{iss}/.well-known/fora-entitlement-keys`: a JWK Set with media type
-`application/jwk-set+json`, not signed, whose keys, the new `EntitlementKey`, carry `not_before`,
-`not_after` and a `kid` that is their RFC 7638 thumbprint, and which must name a
-`revocation_url`. Four fetch rules are new in 1.1 and bind WBA directories too: a
+`application/jwk-set+json`, not signed, whose `JsonWebKey` keys carry `not_before`, `not_after`
+and a `kid` that is their RFC 7638 thumbprint, and which must name a `revocation_url`.
+`JsonWebKey` gains that optional `kid` (field 1); a WBA directory key carries none, and a verifier
+ignores one it finds. Four fetch rules are new in 1.1 and bind WBA directories too: a
 revocation list sits on its directory's origin, where 1.0 also admitted a subdomain of its host;
 it is fetched with no redirect; a key counts only after its list has been read once; and a
 failed poll leaves the last list in force. A directory that names an invalid `revocation_url`
-is a discovery failure. No read of `/.well-known/fora.json` follows a
+is a discovery failure. A verifier keeps every key directory for one hour, refetches it once
+for an unknown key ID (at most once every 5 seconds per host), and stops counting a removed key
+when the copy that held it expires. The Exchange keeps a publisher's `fora.json` for at most one
+hour and no last good copy: a failed read refuses the push. No read of `/.well-known/fora.json` follows a
 redirect, which replaces the five-redirect allowance. The authentication page gains an
 "Entitlement key directory" section and states these rules under Emergency Revocation and
 Fetching directories.

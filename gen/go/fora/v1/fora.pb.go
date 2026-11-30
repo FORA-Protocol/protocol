@@ -7988,12 +7988,17 @@ func (x *RequestConstraints) GetMaxHops() int32 {
 // such members, so this is a deliberate departure: a directory written to WG-00
 // alone must add them before a FORA verifier uses its keys.
 //
-// Keys carry no `kid`: the RFC 9421 keyid is the RFC 7638 JWK Thumbprint,
-// computed locally by the verifier. Carrying a kid alongside the thumbprint
-// created a drift surface and is removed. A key in an entitlement key
-// directory is an EntitlementKey, which does carry `kid`.
+// The RFC 9421 keyid is the RFC 7638 JWK Thumbprint, computed locally by the
+// verifier. A `kid` that could differ from the thumbprint was a drift surface
+// and was removed in 1.0; profile 1.1 brings it back only as a member whose
+// value the thumbprint fixes, so it cannot drift.
 type JsonWebKey struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// The key's RFC 7638 thumbprint (RFC 7517 §4.5). In an entitlement key
+	// directory it is REQUIRED, and a key whose `kid` is absent or is not its
+	// thumbprint is never valid (see EntitlementKeyDirectory). In a WBA directory
+	// it is absent, and a verifier that finds one ignores it.
+	Kid *string `protobuf:"bytes,1,opt,name=kid,proto3,oneof" json:"kid,omitempty"`
 	// Key type. FORA v1.0: MUST be "OKP".
 	Kty string `protobuf:"bytes,2,opt,name=kty,proto3" json:"kty,omitempty"`
 	// Curve. FORA v1.0: MUST be "Ed25519".
@@ -8042,6 +8047,13 @@ func (x *JsonWebKey) ProtoReflect() protoreflect.Message {
 // Deprecated: Use JsonWebKey.ProtoReflect.Descriptor instead.
 func (*JsonWebKey) Descriptor() ([]byte, []int) {
 	return file_fora_v1_fora_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *JsonWebKey) GetKid() string {
+	if x != nil && x.Kid != nil {
+		return *x.Kid
+	}
+	return ""
 }
 
 func (x *JsonWebKey) GetKty() string {
@@ -8801,9 +8813,9 @@ type WBAFile struct {
 	// Reading the list (new in profile 1.1). A key of a directory that names a
 	// revocation_url counts only after the consumer has read that list once. A
 	// poll that fails leaves the last list read in force. A consumer re-checks a
-	// cached verification against the current list at every use. A key removed
-	// from the directory but not listed for revocation stays valid until its
-	// not_after: revoking a key means listing its thumbprint.
+	// cached verification against the current list at every use. Revoking a key
+	// means listing its thumbprint; removing it from the directory is not
+	// revocation (see "Caching contract" under Well-Known Discovery).
 	RevocationUrl *string `protobuf:"bytes,2,opt,name=revocation_url,json=revocationUrl,proto3,oneof" json:"revocation_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -8931,20 +8943,19 @@ func (x *KeyRevocationList) GetRevoked() []string {
 // response is not signed, each key carries a `kid` that is its RFC 7638
 // thumbprint, and it must name a revocation_url.
 //
-// A key is never valid when it has no `kid`, a `kid` that is not its
-// thumbprint, or a private key member such as `d`. A key used outside its
-// not_before and not_after is invalid, and a verifier checks the bounds itself.
+// Each key is a JsonWebKey that carries its `kid`. A key is never valid when it
+// has no `kid`, a `kid` that is not its thumbprint, or a private key member such
+// as `d`. A key used outside its not_before and not_after is invalid, and a
+// verifier checks the bounds itself.
 // An entitlement that outlives its signing key expires at the key's not_after.
 // The revocation list it names is a KeyRevocationList, under the rules of
 // WBAFile.revocation_url, and one list may serve both of an issuer's
 // directories, because thumbprints are unique.
 //
 // The Exchange fetches an entitlement key directory only for an `iss` that the
-// site authorizes. It caches each key until the key's not_after, because a
-// thumbprint always names the same key, and refetches the directory only on an
-// unknown `kid` or when its HTTP cache lifetime ends, at most about 24 hours;
-// that refetch is how it learns a changed revocation_url. The request path
-// never retries a fetch. Each of these is a discovery failure for that issuer
+// site authorizes, and keeps and refetches it under the key-directory rules of
+// the "Caching contract" under Well-Known Discovery. Each of these is a
+// discovery failure for that issuer
 // only, and leaves the other issuers' entitlements unaffected: a status other
 // than 200, a redirect, a timeout, a media type other than
 // application/jwk-set+json, a missing revocation_url, a revocation_url on
@@ -8954,7 +8965,7 @@ func (x *KeyRevocationList) GetRevoked() []string {
 type EntitlementKeyDirectory struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The issuer's entitlement-signing keys.
-	Keys []*EntitlementKey `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
+	Keys []*JsonWebKey `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
 	// REQUIRED. The revocation list of these keys, on this directory's origin.
 	RevocationUrl string `protobuf:"bytes,2,opt,name=revocation_url,json=revocationUrl,proto3" json:"revocation_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -8991,7 +9002,7 @@ func (*EntitlementKeyDirectory) Descriptor() ([]byte, []int) {
 	return file_fora_v1_fora_proto_rawDescGZIP(), []int{50}
 }
 
-func (x *EntitlementKeyDirectory) GetKeys() []*EntitlementKey {
+func (x *EntitlementKeyDirectory) GetKeys() []*JsonWebKey {
 	if x != nil {
 		return x.Keys
 	}
@@ -9001,118 +9012,6 @@ func (x *EntitlementKeyDirectory) GetKeys() []*EntitlementKey {
 func (x *EntitlementKeyDirectory) GetRevocationUrl() string {
 	if x != nil {
 		return x.RevocationUrl
-	}
-	return ""
-}
-
-// EntitlementKey — one key of an EntitlementKeyDirectory: a JsonWebKey with the
-// `kid` that a JWT's header names. The members other than `kid` follow the
-// rules of JsonWebKey: Ed25519 only, and the not_before / not_after window.
-type EntitlementKey struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// REQUIRED. The key's RFC 7638 thumbprint. A key whose kid is absent or is
-	// not its thumbprint is never valid.
-	Kid string `protobuf:"bytes,1,opt,name=kid,proto3" json:"kid,omitempty"`
-	// Key type: MUST be "OKP".
-	Kty string `protobuf:"bytes,2,opt,name=kty,proto3" json:"kty,omitempty"`
-	// Curve: MUST be "Ed25519".
-	Crv string `protobuf:"bytes,3,opt,name=crv,proto3" json:"crv,omitempty"`
-	// Intended key use: MUST be "sig".
-	Use string `protobuf:"bytes,4,opt,name=use,proto3" json:"use,omitempty"`
-	// Signing algorithm: MUST be "EdDSA".
-	Alg string `protobuf:"bytes,5,opt,name=alg,proto3" json:"alg,omitempty"`
-	// base64url-encoded 32-byte Ed25519 public key.
-	X string `protobuf:"bytes,6,opt,name=x,proto3" json:"x,omitempty"`
-	// REQUIRED. RFC3339 timestamp. The key is invalid before this instant.
-	NotBefore string `protobuf:"bytes,7,opt,name=not_before,json=notBefore,proto3" json:"not_before,omitempty"`
-	// REQUIRED. RFC3339 timestamp. The key is invalid at and after this instant.
-	NotAfter      string `protobuf:"bytes,8,opt,name=not_after,json=notAfter,proto3" json:"not_after,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EntitlementKey) Reset() {
-	*x = EntitlementKey{}
-	mi := &file_fora_v1_fora_proto_msgTypes[51]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EntitlementKey) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EntitlementKey) ProtoMessage() {}
-
-func (x *EntitlementKey) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[51]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EntitlementKey.ProtoReflect.Descriptor instead.
-func (*EntitlementKey) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{51}
-}
-
-func (x *EntitlementKey) GetKid() string {
-	if x != nil {
-		return x.Kid
-	}
-	return ""
-}
-
-func (x *EntitlementKey) GetKty() string {
-	if x != nil {
-		return x.Kty
-	}
-	return ""
-}
-
-func (x *EntitlementKey) GetCrv() string {
-	if x != nil {
-		return x.Crv
-	}
-	return ""
-}
-
-func (x *EntitlementKey) GetUse() string {
-	if x != nil {
-		return x.Use
-	}
-	return ""
-}
-
-func (x *EntitlementKey) GetAlg() string {
-	if x != nil {
-		return x.Alg
-	}
-	return ""
-}
-
-func (x *EntitlementKey) GetX() string {
-	if x != nil {
-		return x.X
-	}
-	return ""
-}
-
-func (x *EntitlementKey) GetNotBefore() string {
-	if x != nil {
-		return x.NotBefore
-	}
-	return ""
-}
-
-func (x *EntitlementKey) GetNotAfter() string {
-	if x != nil {
-		return x.NotAfter
 	}
 	return ""
 }
@@ -9133,7 +9032,7 @@ type CatalogContributor struct {
 
 func (x *CatalogContributor) Reset() {
 	*x = CatalogContributor{}
-	mi := &file_fora_v1_fora_proto_msgTypes[52]
+	mi := &file_fora_v1_fora_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9145,7 +9044,7 @@ func (x *CatalogContributor) String() string {
 func (*CatalogContributor) ProtoMessage() {}
 
 func (x *CatalogContributor) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[52]
+	mi := &file_fora_v1_fora_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9158,7 +9057,7 @@ func (x *CatalogContributor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CatalogContributor.ProtoReflect.Descriptor instead.
 func (*CatalogContributor) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{52}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *CatalogContributor) GetDomain() string {
@@ -9198,7 +9097,7 @@ type AuthorizedExchange struct {
 
 func (x *AuthorizedExchange) Reset() {
 	*x = AuthorizedExchange{}
-	mi := &file_fora_v1_fora_proto_msgTypes[53]
+	mi := &file_fora_v1_fora_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9210,7 +9109,7 @@ func (x *AuthorizedExchange) String() string {
 func (*AuthorizedExchange) ProtoMessage() {}
 
 func (x *AuthorizedExchange) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[53]
+	mi := &file_fora_v1_fora_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9223,7 +9122,7 @@ func (x *AuthorizedExchange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizedExchange.ProtoReflect.Descriptor instead.
 func (*AuthorizedExchange) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{53}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *AuthorizedExchange) GetDomain() string {
@@ -9312,7 +9211,7 @@ type DiscoveryResponse struct {
 
 func (x *DiscoveryResponse) Reset() {
 	*x = DiscoveryResponse{}
-	mi := &file_fora_v1_fora_proto_msgTypes[54]
+	mi := &file_fora_v1_fora_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9324,7 +9223,7 @@ func (x *DiscoveryResponse) String() string {
 func (*DiscoveryResponse) ProtoMessage() {}
 
 func (x *DiscoveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[54]
+	mi := &file_fora_v1_fora_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9337,7 +9236,7 @@ func (x *DiscoveryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoveryResponse.ProtoReflect.Descriptor instead.
 func (*DiscoveryResponse) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{54}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *DiscoveryResponse) GetVer() string {
@@ -9422,7 +9321,7 @@ type BrokerTransactionResponse struct {
 
 func (x *BrokerTransactionResponse) Reset() {
 	*x = BrokerTransactionResponse{}
-	mi := &file_fora_v1_fora_proto_msgTypes[55]
+	mi := &file_fora_v1_fora_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9434,7 +9333,7 @@ func (x *BrokerTransactionResponse) String() string {
 func (*BrokerTransactionResponse) ProtoMessage() {}
 
 func (x *BrokerTransactionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[55]
+	mi := &file_fora_v1_fora_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9447,7 +9346,7 @@ func (x *BrokerTransactionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrokerTransactionResponse.ProtoReflect.Descriptor instead.
 func (*BrokerTransactionResponse) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{55}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *BrokerTransactionResponse) GetVer() string {
@@ -9517,7 +9416,7 @@ type ExchangeOutcome struct {
 
 func (x *ExchangeOutcome) Reset() {
 	*x = ExchangeOutcome{}
-	mi := &file_fora_v1_fora_proto_msgTypes[56]
+	mi := &file_fora_v1_fora_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9529,7 +9428,7 @@ func (x *ExchangeOutcome) String() string {
 func (*ExchangeOutcome) ProtoMessage() {}
 
 func (x *ExchangeOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[56]
+	mi := &file_fora_v1_fora_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9542,7 +9441,7 @@ func (x *ExchangeOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExchangeOutcome.ProtoReflect.Descriptor instead.
 func (*ExchangeOutcome) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{56}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ExchangeOutcome) GetExchange() string {
@@ -9631,7 +9530,7 @@ type DisputeRequest struct {
 
 func (x *DisputeRequest) Reset() {
 	*x = DisputeRequest{}
-	mi := &file_fora_v1_fora_proto_msgTypes[57]
+	mi := &file_fora_v1_fora_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9643,7 +9542,7 @@ func (x *DisputeRequest) String() string {
 func (*DisputeRequest) ProtoMessage() {}
 
 func (x *DisputeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[57]
+	mi := &file_fora_v1_fora_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9656,7 +9555,7 @@ func (x *DisputeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisputeRequest.ProtoReflect.Descriptor instead.
 func (*DisputeRequest) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{57}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *DisputeRequest) GetVer() string {
@@ -9779,7 +9678,7 @@ type DisputeResponse struct {
 
 func (x *DisputeResponse) Reset() {
 	*x = DisputeResponse{}
-	mi := &file_fora_v1_fora_proto_msgTypes[58]
+	mi := &file_fora_v1_fora_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9791,7 +9690,7 @@ func (x *DisputeResponse) String() string {
 func (*DisputeResponse) ProtoMessage() {}
 
 func (x *DisputeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[58]
+	mi := &file_fora_v1_fora_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9804,7 +9703,7 @@ func (x *DisputeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisputeResponse.ProtoReflect.Descriptor instead.
 func (*DisputeResponse) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{58}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *DisputeResponse) GetVer() string {
@@ -9884,7 +9783,7 @@ type DomainVerificationRequest struct {
 
 func (x *DomainVerificationRequest) Reset() {
 	*x = DomainVerificationRequest{}
-	mi := &file_fora_v1_fora_proto_msgTypes[59]
+	mi := &file_fora_v1_fora_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9896,7 +9795,7 @@ func (x *DomainVerificationRequest) String() string {
 func (*DomainVerificationRequest) ProtoMessage() {}
 
 func (x *DomainVerificationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[59]
+	mi := &file_fora_v1_fora_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9909,7 +9808,7 @@ func (x *DomainVerificationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DomainVerificationRequest.ProtoReflect.Descriptor instead.
 func (*DomainVerificationRequest) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{59}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *DomainVerificationRequest) GetVer() string {
@@ -9980,7 +9879,7 @@ type DomainVerificationChallenge struct {
 
 func (x *DomainVerificationChallenge) Reset() {
 	*x = DomainVerificationChallenge{}
-	mi := &file_fora_v1_fora_proto_msgTypes[60]
+	mi := &file_fora_v1_fora_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9992,7 +9891,7 @@ func (x *DomainVerificationChallenge) String() string {
 func (*DomainVerificationChallenge) ProtoMessage() {}
 
 func (x *DomainVerificationChallenge) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[60]
+	mi := &file_fora_v1_fora_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10005,7 +9904,7 @@ func (x *DomainVerificationChallenge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DomainVerificationChallenge.ProtoReflect.Descriptor instead.
 func (*DomainVerificationChallenge) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{60}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *DomainVerificationChallenge) GetVer() string {
@@ -10097,7 +9996,7 @@ type DomainVerificationConfirmation struct {
 
 func (x *DomainVerificationConfirmation) Reset() {
 	*x = DomainVerificationConfirmation{}
-	mi := &file_fora_v1_fora_proto_msgTypes[61]
+	mi := &file_fora_v1_fora_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10109,7 +10008,7 @@ func (x *DomainVerificationConfirmation) String() string {
 func (*DomainVerificationConfirmation) ProtoMessage() {}
 
 func (x *DomainVerificationConfirmation) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[61]
+	mi := &file_fora_v1_fora_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10122,7 +10021,7 @@ func (x *DomainVerificationConfirmation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DomainVerificationConfirmation.ProtoReflect.Descriptor instead.
 func (*DomainVerificationConfirmation) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{61}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *DomainVerificationConfirmation) GetVer() string {
@@ -10204,7 +10103,7 @@ type DomainVerificationResult struct {
 
 func (x *DomainVerificationResult) Reset() {
 	*x = DomainVerificationResult{}
-	mi := &file_fora_v1_fora_proto_msgTypes[62]
+	mi := &file_fora_v1_fora_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10216,7 +10115,7 @@ func (x *DomainVerificationResult) String() string {
 func (*DomainVerificationResult) ProtoMessage() {}
 
 func (x *DomainVerificationResult) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[62]
+	mi := &file_fora_v1_fora_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10229,7 +10128,7 @@ func (x *DomainVerificationResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DomainVerificationResult.ProtoReflect.Descriptor instead.
 func (*DomainVerificationResult) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{62}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *DomainVerificationResult) GetVer() string {
@@ -10417,7 +10316,7 @@ type RegisterRequest struct {
 
 func (x *RegisterRequest) Reset() {
 	*x = RegisterRequest{}
-	mi := &file_fora_v1_fora_proto_msgTypes[63]
+	mi := &file_fora_v1_fora_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10429,7 +10328,7 @@ func (x *RegisterRequest) String() string {
 func (*RegisterRequest) ProtoMessage() {}
 
 func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[63]
+	mi := &file_fora_v1_fora_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10442,7 +10341,7 @@ func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterRequest.ProtoReflect.Descriptor instead.
 func (*RegisterRequest) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{63}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *RegisterRequest) GetVer() string {
@@ -10513,7 +10412,7 @@ type RegisterResponse struct {
 
 func (x *RegisterResponse) Reset() {
 	*x = RegisterResponse{}
-	mi := &file_fora_v1_fora_proto_msgTypes[64]
+	mi := &file_fora_v1_fora_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10525,7 +10424,7 @@ func (x *RegisterResponse) String() string {
 func (*RegisterResponse) ProtoMessage() {}
 
 func (x *RegisterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[64]
+	mi := &file_fora_v1_fora_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10538,7 +10437,7 @@ func (x *RegisterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterResponse.ProtoReflect.Descriptor instead.
 func (*RegisterResponse) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{64}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *RegisterResponse) GetVer() string {
@@ -10600,7 +10499,7 @@ type GetAccountStatusRequest struct {
 
 func (x *GetAccountStatusRequest) Reset() {
 	*x = GetAccountStatusRequest{}
-	mi := &file_fora_v1_fora_proto_msgTypes[65]
+	mi := &file_fora_v1_fora_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10612,7 +10511,7 @@ func (x *GetAccountStatusRequest) String() string {
 func (*GetAccountStatusRequest) ProtoMessage() {}
 
 func (x *GetAccountStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[65]
+	mi := &file_fora_v1_fora_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10625,7 +10524,7 @@ func (x *GetAccountStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAccountStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetAccountStatusRequest) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{65}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *GetAccountStatusRequest) GetVer() string {
@@ -10721,7 +10620,7 @@ type GetAccountStatusResponse struct {
 
 func (x *GetAccountStatusResponse) Reset() {
 	*x = GetAccountStatusResponse{}
-	mi := &file_fora_v1_fora_proto_msgTypes[66]
+	mi := &file_fora_v1_fora_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10733,7 +10632,7 @@ func (x *GetAccountStatusResponse) String() string {
 func (*GetAccountStatusResponse) ProtoMessage() {}
 
 func (x *GetAccountStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[66]
+	mi := &file_fora_v1_fora_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10746,7 +10645,7 @@ func (x *GetAccountStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAccountStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetAccountStatusResponse) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{66}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *GetAccountStatusResponse) GetVer() string {
@@ -10820,7 +10719,7 @@ type IssueEntitlementsRequest struct {
 
 func (x *IssueEntitlementsRequest) Reset() {
 	*x = IssueEntitlementsRequest{}
-	mi := &file_fora_v1_fora_proto_msgTypes[67]
+	mi := &file_fora_v1_fora_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10832,7 +10731,7 @@ func (x *IssueEntitlementsRequest) String() string {
 func (*IssueEntitlementsRequest) ProtoMessage() {}
 
 func (x *IssueEntitlementsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[67]
+	mi := &file_fora_v1_fora_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10845,7 +10744,7 @@ func (x *IssueEntitlementsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueEntitlementsRequest.ProtoReflect.Descriptor instead.
 func (*IssueEntitlementsRequest) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{67}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *IssueEntitlementsRequest) GetVer() string {
@@ -10905,7 +10804,7 @@ type IssueEntitlementsResponse struct {
 
 func (x *IssueEntitlementsResponse) Reset() {
 	*x = IssueEntitlementsResponse{}
-	mi := &file_fora_v1_fora_proto_msgTypes[68]
+	mi := &file_fora_v1_fora_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10917,7 +10816,7 @@ func (x *IssueEntitlementsResponse) String() string {
 func (*IssueEntitlementsResponse) ProtoMessage() {}
 
 func (x *IssueEntitlementsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[68]
+	mi := &file_fora_v1_fora_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10930,7 +10829,7 @@ func (x *IssueEntitlementsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueEntitlementsResponse.ProtoReflect.Descriptor instead.
 func (*IssueEntitlementsResponse) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{68}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *IssueEntitlementsResponse) GetVer() string {
@@ -11001,7 +10900,7 @@ type ScopeLabel struct {
 
 func (x *ScopeLabel) Reset() {
 	*x = ScopeLabel{}
-	mi := &file_fora_v1_fora_proto_msgTypes[69]
+	mi := &file_fora_v1_fora_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11013,7 +10912,7 @@ func (x *ScopeLabel) String() string {
 func (*ScopeLabel) ProtoMessage() {}
 
 func (x *ScopeLabel) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[69]
+	mi := &file_fora_v1_fora_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11026,7 +10925,7 @@ func (x *ScopeLabel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScopeLabel.ProtoReflect.Descriptor instead.
 func (*ScopeLabel) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{69}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *ScopeLabel) GetScope() string {
@@ -11058,7 +10957,7 @@ type Enrollment struct {
 
 func (x *Enrollment) Reset() {
 	*x = Enrollment{}
-	mi := &file_fora_v1_fora_proto_msgTypes[70]
+	mi := &file_fora_v1_fora_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11070,7 +10969,7 @@ func (x *Enrollment) String() string {
 func (*Enrollment) ProtoMessage() {}
 
 func (x *Enrollment) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[70]
+	mi := &file_fora_v1_fora_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11083,7 +10982,7 @@ func (x *Enrollment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Enrollment.ProtoReflect.Descriptor instead.
 func (*Enrollment) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{70}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *Enrollment) GetEnrollUri() string {
@@ -11121,7 +11020,7 @@ type GetSubscriptionStatusRequest struct {
 
 func (x *GetSubscriptionStatusRequest) Reset() {
 	*x = GetSubscriptionStatusRequest{}
-	mi := &file_fora_v1_fora_proto_msgTypes[71]
+	mi := &file_fora_v1_fora_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11133,7 +11032,7 @@ func (x *GetSubscriptionStatusRequest) String() string {
 func (*GetSubscriptionStatusRequest) ProtoMessage() {}
 
 func (x *GetSubscriptionStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[71]
+	mi := &file_fora_v1_fora_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11146,7 +11045,7 @@ func (x *GetSubscriptionStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSubscriptionStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetSubscriptionStatusRequest) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{71}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *GetSubscriptionStatusRequest) GetVer() string {
@@ -11195,7 +11094,7 @@ type GetSubscriptionStatusResponse struct {
 
 func (x *GetSubscriptionStatusResponse) Reset() {
 	*x = GetSubscriptionStatusResponse{}
-	mi := &file_fora_v1_fora_proto_msgTypes[72]
+	mi := &file_fora_v1_fora_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11207,7 +11106,7 @@ func (x *GetSubscriptionStatusResponse) String() string {
 func (*GetSubscriptionStatusResponse) ProtoMessage() {}
 
 func (x *GetSubscriptionStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[72]
+	mi := &file_fora_v1_fora_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11220,7 +11119,7 @@ func (x *GetSubscriptionStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSubscriptionStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetSubscriptionStatusResponse) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{72}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *GetSubscriptionStatusResponse) GetVer() string {
@@ -11276,7 +11175,7 @@ type Subscription struct {
 
 func (x *Subscription) Reset() {
 	*x = Subscription{}
-	mi := &file_fora_v1_fora_proto_msgTypes[73]
+	mi := &file_fora_v1_fora_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11288,7 +11187,7 @@ func (x *Subscription) String() string {
 func (*Subscription) ProtoMessage() {}
 
 func (x *Subscription) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[73]
+	mi := &file_fora_v1_fora_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11301,7 +11200,7 @@ func (x *Subscription) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Subscription.ProtoReflect.Descriptor instead.
 func (*Subscription) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{73}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *Subscription) GetReference() string {
@@ -11373,7 +11272,7 @@ type EntitlementPeriod struct {
 
 func (x *EntitlementPeriod) Reset() {
 	*x = EntitlementPeriod{}
-	mi := &file_fora_v1_fora_proto_msgTypes[74]
+	mi := &file_fora_v1_fora_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11385,7 +11284,7 @@ func (x *EntitlementPeriod) String() string {
 func (*EntitlementPeriod) ProtoMessage() {}
 
 func (x *EntitlementPeriod) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[74]
+	mi := &file_fora_v1_fora_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11398,7 +11297,7 @@ func (x *EntitlementPeriod) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EntitlementPeriod.ProtoReflect.Descriptor instead.
 func (*EntitlementPeriod) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{74}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *EntitlementPeriod) GetStart() *timestamppb.Timestamp {
@@ -11454,7 +11353,7 @@ type ErrorDetail struct {
 
 func (x *ErrorDetail) Reset() {
 	*x = ErrorDetail{}
-	mi := &file_fora_v1_fora_proto_msgTypes[75]
+	mi := &file_fora_v1_fora_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11466,7 +11365,7 @@ func (x *ErrorDetail) String() string {
 func (*ErrorDetail) ProtoMessage() {}
 
 func (x *ErrorDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[75]
+	mi := &file_fora_v1_fora_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11479,7 +11378,7 @@ func (x *ErrorDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ErrorDetail.ProtoReflect.Descriptor instead.
 func (*ErrorDetail) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{75}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *ErrorDetail) GetMessage() string {
@@ -11703,7 +11602,7 @@ type TransactionDenial struct {
 
 func (x *TransactionDenial) Reset() {
 	*x = TransactionDenial{}
-	mi := &file_fora_v1_fora_proto_msgTypes[76]
+	mi := &file_fora_v1_fora_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11715,7 +11614,7 @@ func (x *TransactionDenial) String() string {
 func (*TransactionDenial) ProtoMessage() {}
 
 func (x *TransactionDenial) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[76]
+	mi := &file_fora_v1_fora_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11728,7 +11627,7 @@ func (x *TransactionDenial) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TransactionDenial.ProtoReflect.Descriptor instead.
 func (*TransactionDenial) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{76}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *TransactionDenial) GetReason() DenialReason {
@@ -11776,7 +11675,7 @@ type CatalogRejection struct {
 
 func (x *CatalogRejection) Reset() {
 	*x = CatalogRejection{}
-	mi := &file_fora_v1_fora_proto_msgTypes[77]
+	mi := &file_fora_v1_fora_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11788,7 +11687,7 @@ func (x *CatalogRejection) String() string {
 func (*CatalogRejection) ProtoMessage() {}
 
 func (x *CatalogRejection) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[77]
+	mi := &file_fora_v1_fora_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11801,7 +11700,7 @@ func (x *CatalogRejection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CatalogRejection.ProtoReflect.Descriptor instead.
 func (*CatalogRejection) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{77}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *CatalogRejection) GetReason() CatalogRejectionReason {
@@ -11833,7 +11732,7 @@ type RegistrationFailure struct {
 
 func (x *RegistrationFailure) Reset() {
 	*x = RegistrationFailure{}
-	mi := &file_fora_v1_fora_proto_msgTypes[78]
+	mi := &file_fora_v1_fora_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11845,7 +11744,7 @@ func (x *RegistrationFailure) String() string {
 func (*RegistrationFailure) ProtoMessage() {}
 
 func (x *RegistrationFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[78]
+	mi := &file_fora_v1_fora_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11858,7 +11757,7 @@ func (x *RegistrationFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegistrationFailure.ProtoReflect.Descriptor instead.
 func (*RegistrationFailure) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{78}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *RegistrationFailure) GetReason() RegistrationFailureReason {
@@ -11896,7 +11795,7 @@ type RegistrationFieldError struct {
 
 func (x *RegistrationFieldError) Reset() {
 	*x = RegistrationFieldError{}
-	mi := &file_fora_v1_fora_proto_msgTypes[79]
+	mi := &file_fora_v1_fora_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11908,7 +11807,7 @@ func (x *RegistrationFieldError) String() string {
 func (*RegistrationFieldError) ProtoMessage() {}
 
 func (x *RegistrationFieldError) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[79]
+	mi := &file_fora_v1_fora_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11921,7 +11820,7 @@ func (x *RegistrationFieldError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegistrationFieldError.ProtoReflect.Descriptor instead.
 func (*RegistrationFieldError) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{79}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *RegistrationFieldError) GetPath() string {
@@ -11949,7 +11848,7 @@ type DisputeFailure struct {
 
 func (x *DisputeFailure) Reset() {
 	*x = DisputeFailure{}
-	mi := &file_fora_v1_fora_proto_msgTypes[80]
+	mi := &file_fora_v1_fora_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11961,7 +11860,7 @@ func (x *DisputeFailure) String() string {
 func (*DisputeFailure) ProtoMessage() {}
 
 func (x *DisputeFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[80]
+	mi := &file_fora_v1_fora_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11974,7 +11873,7 @@ func (x *DisputeFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisputeFailure.ProtoReflect.Descriptor instead.
 func (*DisputeFailure) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{80}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *DisputeFailure) GetReason() DisputeFailureReason {
@@ -11995,7 +11894,7 @@ type DomainVerificationFailure struct {
 
 func (x *DomainVerificationFailure) Reset() {
 	*x = DomainVerificationFailure{}
-	mi := &file_fora_v1_fora_proto_msgTypes[81]
+	mi := &file_fora_v1_fora_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12007,7 +11906,7 @@ func (x *DomainVerificationFailure) String() string {
 func (*DomainVerificationFailure) ProtoMessage() {}
 
 func (x *DomainVerificationFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[81]
+	mi := &file_fora_v1_fora_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12020,7 +11919,7 @@ func (x *DomainVerificationFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DomainVerificationFailure.ProtoReflect.Descriptor instead.
 func (*DomainVerificationFailure) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{81}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *DomainVerificationFailure) GetReason() DomainVerificationFailureReason {
@@ -12041,7 +11940,7 @@ type RetrievalAuthFailure struct {
 
 func (x *RetrievalAuthFailure) Reset() {
 	*x = RetrievalAuthFailure{}
-	mi := &file_fora_v1_fora_proto_msgTypes[82]
+	mi := &file_fora_v1_fora_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12053,7 +11952,7 @@ func (x *RetrievalAuthFailure) String() string {
 func (*RetrievalAuthFailure) ProtoMessage() {}
 
 func (x *RetrievalAuthFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[82]
+	mi := &file_fora_v1_fora_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12066,7 +11965,7 @@ func (x *RetrievalAuthFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetrievalAuthFailure.ProtoReflect.Descriptor instead.
 func (*RetrievalAuthFailure) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{82}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *RetrievalAuthFailure) GetReason() RetrievalAuthFailureReason {
@@ -12087,7 +11986,7 @@ type UsageReportRejection struct {
 
 func (x *UsageReportRejection) Reset() {
 	*x = UsageReportRejection{}
-	mi := &file_fora_v1_fora_proto_msgTypes[83]
+	mi := &file_fora_v1_fora_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12099,7 +11998,7 @@ func (x *UsageReportRejection) String() string {
 func (*UsageReportRejection) ProtoMessage() {}
 
 func (x *UsageReportRejection) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[83]
+	mi := &file_fora_v1_fora_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12112,7 +12011,7 @@ func (x *UsageReportRejection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageReportRejection.ProtoReflect.Descriptor instead.
 func (*UsageReportRejection) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{83}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *UsageReportRejection) GetReason() UsageReportRejectionReason {
@@ -12133,7 +12032,7 @@ type RequestAuthFailure struct {
 
 func (x *RequestAuthFailure) Reset() {
 	*x = RequestAuthFailure{}
-	mi := &file_fora_v1_fora_proto_msgTypes[84]
+	mi := &file_fora_v1_fora_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12145,7 +12044,7 @@ func (x *RequestAuthFailure) String() string {
 func (*RequestAuthFailure) ProtoMessage() {}
 
 func (x *RequestAuthFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_fora_v1_fora_proto_msgTypes[84]
+	mi := &file_fora_v1_fora_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12158,7 +12057,7 @@ func (x *RequestAuthFailure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestAuthFailure.ProtoReflect.Descriptor instead.
 func (*RequestAuthFailure) Descriptor() ([]byte, []int) {
-	return file_fora_v1_fora_proto_rawDescGZIP(), []int{84}
+	return file_fora_v1_fora_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *RequestAuthFailure) GetReason() RequestAuthFailureReason {
@@ -12667,9 +12566,10 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x0e_period_budgetB\x10\n" +
 	"\x0e_budget_periodB\x0f\n" +
 	"\r_max_data_ageB\v\n" +
-	"\t_max_hops\"\x9e\x01\n" +
+	"\t_max_hops\"\xbd\x01\n" +
 	"\n" +
-	"JsonWebKey\x12\x10\n" +
+	"JsonWebKey\x12\x15\n" +
+	"\x03kid\x18\x01 \x01(\tH\x00R\x03kid\x88\x01\x01\x12\x10\n" +
 	"\x03kty\x18\x02 \x01(\tR\x03kty\x12\x10\n" +
 	"\x03crv\x18\x03 \x01(\tR\x03crv\x12\x10\n" +
 	"\x03use\x18\x04 \x01(\tR\x03use\x12\x10\n" +
@@ -12677,7 +12577,8 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x01x\x18\x06 \x01(\tR\x01x\x12\x1d\n" +
 	"\n" +
 	"not_before\x18\a \x01(\tR\tnotBefore\x12\x1b\n" +
-	"\tnot_after\x18\b \x01(\tR\bnotAfter\"O\n" +
+	"\tnot_after\x18\b \x01(\tR\bnotAfterB\x06\n" +
+	"\x04_kid\"O\n" +
 	"\x13AccountRegistration\x128\n" +
 	"\vdata_schema\x18\x01 \x01(\v2\x17.google.protobuf.StructR\n" +
 	"dataSchema\"\xbd\x10\n" +
@@ -12743,20 +12644,10 @@ const file_fora_v1_fora_proto_rawDesc = "" +
 	"\x0f_revocation_url\"^\n" +
 	"\x11KeyRevocationList\x12/\n" +
 	"\x05as_of\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04asOf\x12\x18\n" +
-	"\arevoked\x18\x02 \x03(\tR\arevoked\"m\n" +
-	"\x17EntitlementKeyDirectory\x12+\n" +
-	"\x04keys\x18\x01 \x03(\v2\x17.fora.v1.EntitlementKeyR\x04keys\x12%\n" +
-	"\x0erevocation_url\x18\x02 \x01(\tR\rrevocationUrl\"\xb4\x01\n" +
-	"\x0eEntitlementKey\x12\x10\n" +
-	"\x03kid\x18\x01 \x01(\tR\x03kid\x12\x10\n" +
-	"\x03kty\x18\x02 \x01(\tR\x03kty\x12\x10\n" +
-	"\x03crv\x18\x03 \x01(\tR\x03crv\x12\x10\n" +
-	"\x03use\x18\x04 \x01(\tR\x03use\x12\x10\n" +
-	"\x03alg\x18\x05 \x01(\tR\x03alg\x12\f\n" +
-	"\x01x\x18\x06 \x01(\tR\x01x\x12\x1d\n" +
-	"\n" +
-	"not_before\x18\a \x01(\tR\tnotBefore\x12\x1b\n" +
-	"\tnot_after\x18\b \x01(\tR\bnotAfter\"P\n" +
+	"\arevoked\x18\x02 \x03(\tR\arevoked\"i\n" +
+	"\x17EntitlementKeyDirectory\x12'\n" +
+	"\x04keys\x18\x01 \x03(\v2\x13.fora.v1.JsonWebKeyR\x04keys\x12%\n" +
+	"\x0erevocation_url\x18\x02 \x01(\tR\rrevocationUrl\"P\n" +
 	"\x12CatalogContributor\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\tR\x06domain\x12\"\n" +
 	"\frelationship\x18\x02 \x01(\tR\frelationship\"\xa1\x03\n" +
@@ -13280,7 +13171,7 @@ func file_fora_v1_fora_proto_rawDescGZIP() []byte {
 }
 
 var file_fora_v1_fora_proto_enumTypes = make([]protoimpl.EnumInfo, 31)
-var file_fora_v1_fora_proto_msgTypes = make([]protoimpl.MessageInfo, 86)
+var file_fora_v1_fora_proto_msgTypes = make([]protoimpl.MessageInfo, 85)
 var file_fora_v1_fora_proto_goTypes = []any{
 	(DiscoveryMethod)(0),                   // 0: fora.v1.DiscoveryMethod
 	(OfferAbsenceReason)(0),                // 1: fora.v1.OfferAbsenceReason
@@ -13364,79 +13255,78 @@ var file_fora_v1_fora_proto_goTypes = []any{
 	(*WBAFile)(nil),                        // 79: fora.v1.WBAFile
 	(*KeyRevocationList)(nil),              // 80: fora.v1.KeyRevocationList
 	(*EntitlementKeyDirectory)(nil),        // 81: fora.v1.EntitlementKeyDirectory
-	(*EntitlementKey)(nil),                 // 82: fora.v1.EntitlementKey
-	(*CatalogContributor)(nil),             // 83: fora.v1.CatalogContributor
-	(*AuthorizedExchange)(nil),             // 84: fora.v1.AuthorizedExchange
-	(*DiscoveryResponse)(nil),              // 85: fora.v1.DiscoveryResponse
-	(*BrokerTransactionResponse)(nil),      // 86: fora.v1.BrokerTransactionResponse
-	(*ExchangeOutcome)(nil),                // 87: fora.v1.ExchangeOutcome
-	(*DisputeRequest)(nil),                 // 88: fora.v1.DisputeRequest
-	(*DisputeResponse)(nil),                // 89: fora.v1.DisputeResponse
-	(*DomainVerificationRequest)(nil),      // 90: fora.v1.DomainVerificationRequest
-	(*DomainVerificationChallenge)(nil),    // 91: fora.v1.DomainVerificationChallenge
-	(*DomainVerificationConfirmation)(nil), // 92: fora.v1.DomainVerificationConfirmation
-	(*DomainVerificationResult)(nil),       // 93: fora.v1.DomainVerificationResult
-	(*RegisterRequest)(nil),                // 94: fora.v1.RegisterRequest
-	(*RegisterResponse)(nil),               // 95: fora.v1.RegisterResponse
-	(*GetAccountStatusRequest)(nil),        // 96: fora.v1.GetAccountStatusRequest
-	(*GetAccountStatusResponse)(nil),       // 97: fora.v1.GetAccountStatusResponse
-	(*IssueEntitlementsRequest)(nil),       // 98: fora.v1.IssueEntitlementsRequest
-	(*IssueEntitlementsResponse)(nil),      // 99: fora.v1.IssueEntitlementsResponse
-	(*ScopeLabel)(nil),                     // 100: fora.v1.ScopeLabel
-	(*Enrollment)(nil),                     // 101: fora.v1.Enrollment
-	(*GetSubscriptionStatusRequest)(nil),   // 102: fora.v1.GetSubscriptionStatusRequest
-	(*GetSubscriptionStatusResponse)(nil),  // 103: fora.v1.GetSubscriptionStatusResponse
-	(*Subscription)(nil),                   // 104: fora.v1.Subscription
-	(*EntitlementPeriod)(nil),              // 105: fora.v1.EntitlementPeriod
-	(*ErrorDetail)(nil),                    // 106: fora.v1.ErrorDetail
-	(*TransactionDenial)(nil),              // 107: fora.v1.TransactionDenial
-	(*CatalogRejection)(nil),               // 108: fora.v1.CatalogRejection
-	(*RegistrationFailure)(nil),            // 109: fora.v1.RegistrationFailure
-	(*RegistrationFieldError)(nil),         // 110: fora.v1.RegistrationFieldError
-	(*DisputeFailure)(nil),                 // 111: fora.v1.DisputeFailure
-	(*DomainVerificationFailure)(nil),      // 112: fora.v1.DomainVerificationFailure
-	(*RetrievalAuthFailure)(nil),           // 113: fora.v1.RetrievalAuthFailure
-	(*UsageReportRejection)(nil),           // 114: fora.v1.UsageReportRejection
-	(*RequestAuthFailure)(nil),             // 115: fora.v1.RequestAuthFailure
-	nil,                                    // 116: fora.v1.ErrorDetail.MetadataEntry
-	(*durationpb.Duration)(nil),            // 117: google.protobuf.Duration
-	(*structpb.Struct)(nil),                // 118: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil),          // 119: google.protobuf.Timestamp
+	(*CatalogContributor)(nil),             // 82: fora.v1.CatalogContributor
+	(*AuthorizedExchange)(nil),             // 83: fora.v1.AuthorizedExchange
+	(*DiscoveryResponse)(nil),              // 84: fora.v1.DiscoveryResponse
+	(*BrokerTransactionResponse)(nil),      // 85: fora.v1.BrokerTransactionResponse
+	(*ExchangeOutcome)(nil),                // 86: fora.v1.ExchangeOutcome
+	(*DisputeRequest)(nil),                 // 87: fora.v1.DisputeRequest
+	(*DisputeResponse)(nil),                // 88: fora.v1.DisputeResponse
+	(*DomainVerificationRequest)(nil),      // 89: fora.v1.DomainVerificationRequest
+	(*DomainVerificationChallenge)(nil),    // 90: fora.v1.DomainVerificationChallenge
+	(*DomainVerificationConfirmation)(nil), // 91: fora.v1.DomainVerificationConfirmation
+	(*DomainVerificationResult)(nil),       // 92: fora.v1.DomainVerificationResult
+	(*RegisterRequest)(nil),                // 93: fora.v1.RegisterRequest
+	(*RegisterResponse)(nil),               // 94: fora.v1.RegisterResponse
+	(*GetAccountStatusRequest)(nil),        // 95: fora.v1.GetAccountStatusRequest
+	(*GetAccountStatusResponse)(nil),       // 96: fora.v1.GetAccountStatusResponse
+	(*IssueEntitlementsRequest)(nil),       // 97: fora.v1.IssueEntitlementsRequest
+	(*IssueEntitlementsResponse)(nil),      // 98: fora.v1.IssueEntitlementsResponse
+	(*ScopeLabel)(nil),                     // 99: fora.v1.ScopeLabel
+	(*Enrollment)(nil),                     // 100: fora.v1.Enrollment
+	(*GetSubscriptionStatusRequest)(nil),   // 101: fora.v1.GetSubscriptionStatusRequest
+	(*GetSubscriptionStatusResponse)(nil),  // 102: fora.v1.GetSubscriptionStatusResponse
+	(*Subscription)(nil),                   // 103: fora.v1.Subscription
+	(*EntitlementPeriod)(nil),              // 104: fora.v1.EntitlementPeriod
+	(*ErrorDetail)(nil),                    // 105: fora.v1.ErrorDetail
+	(*TransactionDenial)(nil),              // 106: fora.v1.TransactionDenial
+	(*CatalogRejection)(nil),               // 107: fora.v1.CatalogRejection
+	(*RegistrationFailure)(nil),            // 108: fora.v1.RegistrationFailure
+	(*RegistrationFieldError)(nil),         // 109: fora.v1.RegistrationFieldError
+	(*DisputeFailure)(nil),                 // 110: fora.v1.DisputeFailure
+	(*DomainVerificationFailure)(nil),      // 111: fora.v1.DomainVerificationFailure
+	(*RetrievalAuthFailure)(nil),           // 112: fora.v1.RetrievalAuthFailure
+	(*UsageReportRejection)(nil),           // 113: fora.v1.UsageReportRejection
+	(*RequestAuthFailure)(nil),             // 114: fora.v1.RequestAuthFailure
+	nil,                                    // 115: fora.v1.ErrorDetail.MetadataEntry
+	(*durationpb.Duration)(nil),            // 116: google.protobuf.Duration
+	(*structpb.Struct)(nil),                // 117: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),          // 118: google.protobuf.Timestamp
 }
 var file_fora_v1_fora_proto_depIdxs = []int32{
 	3,   // 0: fora.v1.AcceptableRestriction.axis:type_name -> fora.v1.RestrictionKind
 	47,  // 1: fora.v1.ResourceQuery.requester:type_name -> fora.v1.Requester
 	31,  // 2: fora.v1.ResourceQuery.acceptable_restrictions:type_name -> fora.v1.AcceptableRestriction
-	117, // 3: fora.v1.ResourceQuery.deadline:type_name -> google.protobuf.Duration
-	118, // 4: fora.v1.ResourceQuery.ext:type_name -> google.protobuf.Struct
+	116, // 3: fora.v1.ResourceQuery.deadline:type_name -> google.protobuf.Duration
+	117, // 4: fora.v1.ResourceQuery.ext:type_name -> google.protobuf.Struct
 	37,  // 5: fora.v1.ResourceResponse.offers:type_name -> fora.v1.Offer
 	34,  // 6: fora.v1.ResourceResponse.offer_groups:type_name -> fora.v1.OfferGroup
 	35,  // 7: fora.v1.ResourceResponse.rate_limit:type_name -> fora.v1.RateLimitInfo
-	118, // 8: fora.v1.ResourceResponse.ext:type_name -> google.protobuf.Struct
+	117, // 8: fora.v1.ResourceResponse.ext:type_name -> google.protobuf.Struct
 	37,  // 9: fora.v1.OfferGroup.offers:type_name -> fora.v1.Offer
 	0,   // 10: fora.v1.OfferGroup.discovery_method:type_name -> fora.v1.DiscoveryMethod
 	1,   // 11: fora.v1.OfferGroup.absence_reason:type_name -> fora.v1.OfferAbsenceReason
 	3,   // 12: fora.v1.OfferGroup.restriction_filters:type_name -> fora.v1.RestrictionKind
-	119, // 13: fora.v1.RateLimitInfo.reset_at:type_name -> google.protobuf.Timestamp
-	117, // 14: fora.v1.RateLimitInfo.window:type_name -> google.protobuf.Duration
-	119, // 15: fora.v1.SubscriptionQuotaInfo.resets_at:type_name -> google.protobuf.Timestamp
+	118, // 13: fora.v1.RateLimitInfo.reset_at:type_name -> google.protobuf.Timestamp
+	116, // 14: fora.v1.RateLimitInfo.window:type_name -> google.protobuf.Duration
+	118, // 15: fora.v1.SubscriptionQuotaInfo.resets_at:type_name -> google.protobuf.Timestamp
 	46,  // 16: fora.v1.Offer.pricing:type_name -> fora.v1.Pricing
 	9,   // 17: fora.v1.Offer.delivery_method:type_name -> fora.v1.DeliveryMethod
 	68,  // 18: fora.v1.Offer.reporting:type_name -> fora.v1.ReportingObligation
-	119, // 19: fora.v1.Offer.expires_at:type_name -> google.protobuf.Timestamp
+	118, // 19: fora.v1.Offer.expires_at:type_name -> google.protobuf.Timestamp
 	38,  // 20: fora.v1.Offer.identity:type_name -> fora.v1.ResourceIdentity
 	39,  // 21: fora.v1.Offer.attestations:type_name -> fora.v1.ResourceAttestation
-	119, // 22: fora.v1.Offer.data_as_of:type_name -> google.protobuf.Timestamp
+	118, // 22: fora.v1.Offer.data_as_of:type_name -> google.protobuf.Timestamp
 	36,  // 23: fora.v1.Offer.subscription_quota:type_name -> fora.v1.SubscriptionQuotaInfo
 	45,  // 24: fora.v1.Offer.previews:type_name -> fora.v1.Preview
 	44,  // 25: fora.v1.Offer.terms:type_name -> fora.v1.LicenseTerm
-	105, // 26: fora.v1.Offer.entitlement_period:type_name -> fora.v1.EntitlementPeriod
-	118, // 27: fora.v1.Offer.ext:type_name -> google.protobuf.Struct
+	104, // 26: fora.v1.Offer.entitlement_period:type_name -> fora.v1.EntitlementPeriod
+	117, // 27: fora.v1.Offer.ext:type_name -> google.protobuf.Struct
 	12,  // 28: fora.v1.ResourceIdentity.resource_mutability:type_name -> fora.v1.ResourceMutability
 	11,  // 29: fora.v1.ResourceIdentity.c2pa_status:type_name -> fora.v1.C2PAStatus
-	118, // 30: fora.v1.ResourceIdentity.ext:type_name -> google.protobuf.Struct
-	119, // 31: fora.v1.ResourceAttestation.attested_at:type_name -> google.protobuf.Timestamp
-	118, // 32: fora.v1.ResourceAttestation.claims:type_name -> google.protobuf.Struct
+	117, // 30: fora.v1.ResourceIdentity.ext:type_name -> google.protobuf.Struct
+	118, // 31: fora.v1.ResourceAttestation.attested_at:type_name -> google.protobuf.Timestamp
+	117, // 32: fora.v1.ResourceAttestation.claims:type_name -> google.protobuf.Struct
 	3,   // 33: fora.v1.Restriction.kind:type_name -> fora.v1.RestrictionKind
 	4,   // 34: fora.v1.Quota.window:type_name -> fora.v1.QuotaWindow
 	5,   // 35: fora.v1.Obligation.kind:type_name -> fora.v1.ObligationKind
@@ -13453,132 +13343,132 @@ var file_fora_v1_fora_proto_depIdxs = []int32{
 	8,   // 46: fora.v1.Pricing.metering:type_name -> fora.v1.PricingMetering
 	10,  // 47: fora.v1.Requester.type:type_name -> fora.v1.RequesterType
 	48,  // 48: fora.v1.Requester.delegation:type_name -> fora.v1.Delegation
-	118, // 49: fora.v1.Requester.ext:type_name -> google.protobuf.Struct
-	119, // 50: fora.v1.Delegation.expires_at:type_name -> google.protobuf.Timestamp
-	117, // 51: fora.v1.Delegation.quota_period:type_name -> google.protobuf.Duration
-	118, // 52: fora.v1.Delegation.ext:type_name -> google.protobuf.Struct
+	117, // 49: fora.v1.Requester.ext:type_name -> google.protobuf.Struct
+	118, // 50: fora.v1.Delegation.expires_at:type_name -> google.protobuf.Timestamp
+	116, // 51: fora.v1.Delegation.quota_period:type_name -> google.protobuf.Duration
+	117, // 52: fora.v1.Delegation.ext:type_name -> google.protobuf.Struct
 	52,  // 53: fora.v1.AgentRequestAcceptance.payload:type_name -> fora.v1.AgentRequestAcceptancePayload
 	51,  // 54: fora.v1.AgentRequestAcceptancePayload.items:type_name -> fora.v1.AgentRequestAcceptanceItem
 	47,  // 55: fora.v1.TransactionRequest.requester:type_name -> fora.v1.Requester
 	55,  // 56: fora.v1.TransactionRequest.items:type_name -> fora.v1.TransactionItem
 	50,  // 57: fora.v1.TransactionRequest.agent_request_acceptance:type_name -> fora.v1.AgentRequestAcceptance
-	118, // 58: fora.v1.TransactionRequest.ext:type_name -> google.protobuf.Struct
+	117, // 58: fora.v1.TransactionRequest.ext:type_name -> google.protobuf.Struct
 	37,  // 59: fora.v1.TransactionItem.offer:type_name -> fora.v1.Offer
 	49,  // 60: fora.v1.TransactionItem.agent_acceptance:type_name -> fora.v1.AgentAcceptance
 	57,  // 61: fora.v1.TransactionResponse.items:type_name -> fora.v1.TransactionResultItem
 	59,  // 62: fora.v1.TransactionResponse.total_cost:type_name -> fora.v1.Cost
 	36,  // 63: fora.v1.TransactionResponse.subscription_quota:type_name -> fora.v1.SubscriptionQuotaInfo
-	118, // 64: fora.v1.TransactionResponse.ext:type_name -> google.protobuf.Struct
+	117, // 64: fora.v1.TransactionResponse.ext:type_name -> google.protobuf.Struct
 	59,  // 65: fora.v1.TransactionResultItem.cost:type_name -> fora.v1.Cost
 	59,  // 66: fora.v1.TransactionResultItem.subscription_unit_value:type_name -> fora.v1.Cost
 	13,  // 67: fora.v1.TransactionResultItem.denial_reason:type_name -> fora.v1.DenialReason
 	3,   // 68: fora.v1.TransactionResultItem.restriction_mismatches:type_name -> fora.v1.RestrictionKind
-	119, // 69: fora.v1.TransactionResultItem.expires_at:type_name -> google.protobuf.Timestamp
+	118, // 69: fora.v1.TransactionResultItem.expires_at:type_name -> google.protobuf.Timestamp
 	9,   // 70: fora.v1.TransactionResultItem.delivery_method:type_name -> fora.v1.DeliveryMethod
 	68,  // 71: fora.v1.TransactionResultItem.reporting_obligation:type_name -> fora.v1.ReportingObligation
 	58,  // 72: fora.v1.TransactionResultItem.refusal:type_name -> fora.v1.UpstreamRefusal
-	105, // 73: fora.v1.TransactionResultItem.entitlement_period:type_name -> fora.v1.EntitlementPeriod
-	119, // 74: fora.v1.TransactionResultItem.license_ends_at:type_name -> google.protobuf.Timestamp
-	106, // 75: fora.v1.UpstreamRefusal.detail:type_name -> fora.v1.ErrorDetail
+	104, // 73: fora.v1.TransactionResultItem.entitlement_period:type_name -> fora.v1.EntitlementPeriod
+	118, // 74: fora.v1.TransactionResultItem.license_ends_at:type_name -> google.protobuf.Timestamp
+	105, // 75: fora.v1.UpstreamRefusal.detail:type_name -> fora.v1.ErrorDetail
 	61,  // 76: fora.v1.PushResourcesRequest.entries:type_name -> fora.v1.ResourceEntry
-	118, // 77: fora.v1.PushResourcesRequest.ext:type_name -> google.protobuf.Struct
+	117, // 77: fora.v1.PushResourcesRequest.ext:type_name -> google.protobuf.Struct
 	14,  // 78: fora.v1.ResourceEntry.source:type_name -> fora.v1.IngestionSource
-	119, // 79: fora.v1.ResourceEntry.provenance_timestamp:type_name -> google.protobuf.Timestamp
+	118, // 79: fora.v1.ResourceEntry.provenance_timestamp:type_name -> google.protobuf.Timestamp
 	39,  // 80: fora.v1.ResourceEntry.attestations:type_name -> fora.v1.ResourceAttestation
 	44,  // 81: fora.v1.ResourceEntry.terms:type_name -> fora.v1.LicenseTerm
 	12,  // 82: fora.v1.ResourceEntry.resource_mutability:type_name -> fora.v1.ResourceMutability
-	118, // 83: fora.v1.ResourceEntry.ext:type_name -> google.protobuf.Struct
-	118, // 84: fora.v1.PushResourcesResponse.ext:type_name -> google.protobuf.Struct
+	117, // 83: fora.v1.ResourceEntry.ext:type_name -> google.protobuf.Struct
+	117, // 84: fora.v1.PushResourcesResponse.ext:type_name -> google.protobuf.Struct
 	64,  // 85: fora.v1.RemoveResourcesRequest.resources:type_name -> fora.v1.ResourceRef
-	117, // 86: fora.v1.ReportingObligation.window:type_name -> google.protobuf.Duration
-	118, // 87: fora.v1.ReportingObligation.ext:type_name -> google.protobuf.Struct
+	116, // 86: fora.v1.ReportingObligation.window:type_name -> google.protobuf.Duration
+	117, // 87: fora.v1.ReportingObligation.ext:type_name -> google.protobuf.Struct
 	71,  // 88: fora.v1.UsageReport.usage:type_name -> fora.v1.Usage
-	119, // 89: fora.v1.UsageReport.timestamp:type_name -> google.protobuf.Timestamp
+	118, // 89: fora.v1.UsageReport.timestamp:type_name -> google.protobuf.Timestamp
 	72,  // 90: fora.v1.UsageReport.assets:type_name -> fora.v1.UsageAsset
-	118, // 91: fora.v1.UsageReport.ext:type_name -> google.protobuf.Struct
+	117, // 91: fora.v1.UsageReport.ext:type_name -> google.protobuf.Struct
 	15,  // 92: fora.v1.AttributionDetail.format:type_name -> fora.v1.CitationFormat
 	70,  // 93: fora.v1.Usage.attribution:type_name -> fora.v1.AttributionDetail
-	118, // 94: fora.v1.UsageReportResponse.ext:type_name -> google.protobuf.Struct
+	117, // 94: fora.v1.UsageReportResponse.ext:type_name -> google.protobuf.Struct
 	47,  // 95: fora.v1.DiscoveryRequest.requester:type_name -> fora.v1.Requester
 	31,  // 96: fora.v1.DiscoveryRequest.acceptable_restrictions:type_name -> fora.v1.AcceptableRestriction
 	75,  // 97: fora.v1.DiscoveryRequest.constraints:type_name -> fora.v1.RequestConstraints
-	118, // 98: fora.v1.DiscoveryRequest.search_filters:type_name -> google.protobuf.Struct
-	118, // 99: fora.v1.DiscoveryRequest.ext:type_name -> google.protobuf.Struct
+	117, // 98: fora.v1.DiscoveryRequest.search_filters:type_name -> google.protobuf.Struct
+	117, // 99: fora.v1.DiscoveryRequest.ext:type_name -> google.protobuf.Struct
 	59,  // 100: fora.v1.RequestConstraints.max_price:type_name -> fora.v1.Cost
 	9,   // 101: fora.v1.RequestConstraints.delivery_preference:type_name -> fora.v1.DeliveryMethod
 	59,  // 102: fora.v1.RequestConstraints.period_budget:type_name -> fora.v1.Cost
-	117, // 103: fora.v1.RequestConstraints.budget_period:type_name -> google.protobuf.Duration
-	117, // 104: fora.v1.RequestConstraints.max_data_age:type_name -> google.protobuf.Duration
-	118, // 105: fora.v1.AccountRegistration.data_schema:type_name -> google.protobuf.Struct
+	116, // 103: fora.v1.RequestConstraints.budget_period:type_name -> google.protobuf.Duration
+	116, // 104: fora.v1.RequestConstraints.max_data_age:type_name -> google.protobuf.Duration
+	117, // 105: fora.v1.AccountRegistration.data_schema:type_name -> google.protobuf.Struct
 	16,  // 106: fora.v1.WellKnownManifest.role:type_name -> fora.v1.Role
-	84,  // 107: fora.v1.WellKnownManifest.exchanges:type_name -> fora.v1.AuthorizedExchange
-	83,  // 108: fora.v1.WellKnownManifest.catalog_contributors:type_name -> fora.v1.CatalogContributor
+	83,  // 107: fora.v1.WellKnownManifest.exchanges:type_name -> fora.v1.AuthorizedExchange
+	82,  // 108: fora.v1.WellKnownManifest.catalog_contributors:type_name -> fora.v1.CatalogContributor
 	7,   // 109: fora.v1.WellKnownManifest.pricing_models_supported:type_name -> fora.v1.PricingModel
 	9,   // 110: fora.v1.WellKnownManifest.delivery_methods_supported:type_name -> fora.v1.DeliveryMethod
 	18,  // 111: fora.v1.WellKnownManifest.supported_auth_methods:type_name -> fora.v1.AuthMethod
 	77,  // 112: fora.v1.WellKnownManifest.account_registration:type_name -> fora.v1.AccountRegistration
-	118, // 113: fora.v1.WellKnownManifest.ext:type_name -> google.protobuf.Struct
+	117, // 113: fora.v1.WellKnownManifest.ext:type_name -> google.protobuf.Struct
 	76,  // 114: fora.v1.WBAFile.keys:type_name -> fora.v1.JsonWebKey
-	119, // 115: fora.v1.KeyRevocationList.as_of:type_name -> google.protobuf.Timestamp
-	82,  // 116: fora.v1.EntitlementKeyDirectory.keys:type_name -> fora.v1.EntitlementKey
+	118, // 115: fora.v1.KeyRevocationList.as_of:type_name -> google.protobuf.Timestamp
+	76,  // 116: fora.v1.EntitlementKeyDirectory.keys:type_name -> fora.v1.JsonWebKey
 	17,  // 117: fora.v1.AuthorizedExchange.relationship:type_name -> fora.v1.ProviderRelationship
-	118, // 118: fora.v1.AuthorizedExchange.ext:type_name -> google.protobuf.Struct
+	117, // 118: fora.v1.AuthorizedExchange.ext:type_name -> google.protobuf.Struct
 	34,  // 119: fora.v1.DiscoveryResponse.offer_groups:type_name -> fora.v1.OfferGroup
 	1,   // 120: fora.v1.DiscoveryResponse.absence_reason:type_name -> fora.v1.OfferAbsenceReason
-	118, // 121: fora.v1.DiscoveryResponse.ext:type_name -> google.protobuf.Struct
+	117, // 121: fora.v1.DiscoveryResponse.ext:type_name -> google.protobuf.Struct
 	57,  // 122: fora.v1.BrokerTransactionResponse.items:type_name -> fora.v1.TransactionResultItem
-	87,  // 123: fora.v1.BrokerTransactionResponse.exchanges:type_name -> fora.v1.ExchangeOutcome
+	86,  // 123: fora.v1.BrokerTransactionResponse.exchanges:type_name -> fora.v1.ExchangeOutcome
 	59,  // 124: fora.v1.BrokerTransactionResponse.totals:type_name -> fora.v1.Cost
-	118, // 125: fora.v1.BrokerTransactionResponse.ext:type_name -> google.protobuf.Struct
+	117, // 125: fora.v1.BrokerTransactionResponse.ext:type_name -> google.protobuf.Struct
 	36,  // 126: fora.v1.ExchangeOutcome.subscription_quota:type_name -> fora.v1.SubscriptionQuotaInfo
 	19,  // 127: fora.v1.DisputeRequest.reason:type_name -> fora.v1.DisputeReason
-	118, // 128: fora.v1.DisputeRequest.ext:type_name -> google.protobuf.Struct
-	117, // 129: fora.v1.DisputeResponse.estimated_resolution:type_name -> google.protobuf.Duration
+	117, // 128: fora.v1.DisputeRequest.ext:type_name -> google.protobuf.Struct
+	116, // 129: fora.v1.DisputeResponse.estimated_resolution:type_name -> google.protobuf.Duration
 	20,  // 130: fora.v1.DisputeResponse.status:type_name -> fora.v1.DisputeStatus
 	21,  // 131: fora.v1.DisputeResponse.resolution:type_name -> fora.v1.ResolutionType
-	118, // 132: fora.v1.DisputeResponse.ext:type_name -> google.protobuf.Struct
-	118, // 133: fora.v1.DomainVerificationRequest.ext:type_name -> google.protobuf.Struct
-	119, // 134: fora.v1.DomainVerificationChallenge.expires_at:type_name -> google.protobuf.Timestamp
-	118, // 135: fora.v1.DomainVerificationChallenge.ext:type_name -> google.protobuf.Struct
-	118, // 136: fora.v1.DomainVerificationConfirmation.ext:type_name -> google.protobuf.Struct
-	119, // 137: fora.v1.DomainVerificationResult.valid_until:type_name -> google.protobuf.Timestamp
-	118, // 138: fora.v1.DomainVerificationResult.ext:type_name -> google.protobuf.Struct
-	118, // 139: fora.v1.RegisterRequest.registration_data:type_name -> google.protobuf.Struct
-	118, // 140: fora.v1.RegisterRequest.ext:type_name -> google.protobuf.Struct
-	118, // 141: fora.v1.RegisterResponse.ext:type_name -> google.protobuf.Struct
-	118, // 142: fora.v1.GetAccountStatusRequest.ext:type_name -> google.protobuf.Struct
+	117, // 132: fora.v1.DisputeResponse.ext:type_name -> google.protobuf.Struct
+	117, // 133: fora.v1.DomainVerificationRequest.ext:type_name -> google.protobuf.Struct
+	118, // 134: fora.v1.DomainVerificationChallenge.expires_at:type_name -> google.protobuf.Timestamp
+	117, // 135: fora.v1.DomainVerificationChallenge.ext:type_name -> google.protobuf.Struct
+	117, // 136: fora.v1.DomainVerificationConfirmation.ext:type_name -> google.protobuf.Struct
+	118, // 137: fora.v1.DomainVerificationResult.valid_until:type_name -> google.protobuf.Timestamp
+	117, // 138: fora.v1.DomainVerificationResult.ext:type_name -> google.protobuf.Struct
+	117, // 139: fora.v1.RegisterRequest.registration_data:type_name -> google.protobuf.Struct
+	117, // 140: fora.v1.RegisterRequest.ext:type_name -> google.protobuf.Struct
+	117, // 141: fora.v1.RegisterResponse.ext:type_name -> google.protobuf.Struct
+	117, // 142: fora.v1.GetAccountStatusRequest.ext:type_name -> google.protobuf.Struct
 	59,  // 143: fora.v1.GetAccountStatusResponse.balances:type_name -> fora.v1.Cost
-	118, // 144: fora.v1.GetAccountStatusResponse.ext:type_name -> google.protobuf.Struct
-	118, // 145: fora.v1.IssueEntitlementsRequest.ext:type_name -> google.protobuf.Struct
+	117, // 144: fora.v1.GetAccountStatusResponse.ext:type_name -> google.protobuf.Struct
+	117, // 145: fora.v1.IssueEntitlementsRequest.ext:type_name -> google.protobuf.Struct
 	22,  // 146: fora.v1.IssueEntitlementsResponse.status:type_name -> fora.v1.IssuanceStatus
-	119, // 147: fora.v1.IssueEntitlementsResponse.renew_after:type_name -> google.protobuf.Timestamp
-	100, // 148: fora.v1.IssueEntitlementsResponse.scope_labels:type_name -> fora.v1.ScopeLabel
-	101, // 149: fora.v1.IssueEntitlementsResponse.enrollment:type_name -> fora.v1.Enrollment
-	118, // 150: fora.v1.IssueEntitlementsResponse.ext:type_name -> google.protobuf.Struct
-	118, // 151: fora.v1.GetSubscriptionStatusRequest.ext:type_name -> google.protobuf.Struct
-	104, // 152: fora.v1.GetSubscriptionStatusResponse.subscriptions:type_name -> fora.v1.Subscription
-	118, // 153: fora.v1.GetSubscriptionStatusResponse.ext:type_name -> google.protobuf.Struct
-	100, // 154: fora.v1.Subscription.scope_labels:type_name -> fora.v1.ScopeLabel
-	105, // 155: fora.v1.Subscription.period:type_name -> fora.v1.EntitlementPeriod
+	118, // 147: fora.v1.IssueEntitlementsResponse.renew_after:type_name -> google.protobuf.Timestamp
+	99,  // 148: fora.v1.IssueEntitlementsResponse.scope_labels:type_name -> fora.v1.ScopeLabel
+	100, // 149: fora.v1.IssueEntitlementsResponse.enrollment:type_name -> fora.v1.Enrollment
+	117, // 150: fora.v1.IssueEntitlementsResponse.ext:type_name -> google.protobuf.Struct
+	117, // 151: fora.v1.GetSubscriptionStatusRequest.ext:type_name -> google.protobuf.Struct
+	103, // 152: fora.v1.GetSubscriptionStatusResponse.subscriptions:type_name -> fora.v1.Subscription
+	117, // 153: fora.v1.GetSubscriptionStatusResponse.ext:type_name -> google.protobuf.Struct
+	99,  // 154: fora.v1.Subscription.scope_labels:type_name -> fora.v1.ScopeLabel
+	104, // 155: fora.v1.Subscription.period:type_name -> fora.v1.EntitlementPeriod
 	23,  // 156: fora.v1.Subscription.status:type_name -> fora.v1.SubscriptionStatus
-	119, // 157: fora.v1.Subscription.renews_at:type_name -> google.protobuf.Timestamp
-	119, // 158: fora.v1.Subscription.ends_at:type_name -> google.protobuf.Timestamp
-	119, // 159: fora.v1.EntitlementPeriod.start:type_name -> google.protobuf.Timestamp
-	119, // 160: fora.v1.EntitlementPeriod.end:type_name -> google.protobuf.Timestamp
-	116, // 161: fora.v1.ErrorDetail.metadata:type_name -> fora.v1.ErrorDetail.MetadataEntry
-	107, // 162: fora.v1.ErrorDetail.transaction_denial:type_name -> fora.v1.TransactionDenial
-	108, // 163: fora.v1.ErrorDetail.catalog_rejection:type_name -> fora.v1.CatalogRejection
-	109, // 164: fora.v1.ErrorDetail.registration_failure:type_name -> fora.v1.RegistrationFailure
-	111, // 165: fora.v1.ErrorDetail.dispute_failure:type_name -> fora.v1.DisputeFailure
-	112, // 166: fora.v1.ErrorDetail.domain_verification_failure:type_name -> fora.v1.DomainVerificationFailure
-	113, // 167: fora.v1.ErrorDetail.retrieval_auth_failure:type_name -> fora.v1.RetrievalAuthFailure
-	114, // 168: fora.v1.ErrorDetail.usage_report_rejection:type_name -> fora.v1.UsageReportRejection
-	115, // 169: fora.v1.ErrorDetail.request_auth_failure:type_name -> fora.v1.RequestAuthFailure
+	118, // 157: fora.v1.Subscription.renews_at:type_name -> google.protobuf.Timestamp
+	118, // 158: fora.v1.Subscription.ends_at:type_name -> google.protobuf.Timestamp
+	118, // 159: fora.v1.EntitlementPeriod.start:type_name -> google.protobuf.Timestamp
+	118, // 160: fora.v1.EntitlementPeriod.end:type_name -> google.protobuf.Timestamp
+	115, // 161: fora.v1.ErrorDetail.metadata:type_name -> fora.v1.ErrorDetail.MetadataEntry
+	106, // 162: fora.v1.ErrorDetail.transaction_denial:type_name -> fora.v1.TransactionDenial
+	107, // 163: fora.v1.ErrorDetail.catalog_rejection:type_name -> fora.v1.CatalogRejection
+	108, // 164: fora.v1.ErrorDetail.registration_failure:type_name -> fora.v1.RegistrationFailure
+	110, // 165: fora.v1.ErrorDetail.dispute_failure:type_name -> fora.v1.DisputeFailure
+	111, // 166: fora.v1.ErrorDetail.domain_verification_failure:type_name -> fora.v1.DomainVerificationFailure
+	112, // 167: fora.v1.ErrorDetail.retrieval_auth_failure:type_name -> fora.v1.RetrievalAuthFailure
+	113, // 168: fora.v1.ErrorDetail.usage_report_rejection:type_name -> fora.v1.UsageReportRejection
+	114, // 169: fora.v1.ErrorDetail.request_auth_failure:type_name -> fora.v1.RequestAuthFailure
 	13,  // 170: fora.v1.TransactionDenial.reason:type_name -> fora.v1.DenialReason
 	3,   // 171: fora.v1.TransactionDenial.restriction_mismatches:type_name -> fora.v1.RestrictionKind
 	24,  // 172: fora.v1.CatalogRejection.reason:type_name -> fora.v1.CatalogRejectionReason
 	25,  // 173: fora.v1.RegistrationFailure.reason:type_name -> fora.v1.RegistrationFailureReason
-	110, // 174: fora.v1.RegistrationFailure.field_errors:type_name -> fora.v1.RegistrationFieldError
+	109, // 174: fora.v1.RegistrationFailure.field_errors:type_name -> fora.v1.RegistrationFieldError
 	26,  // 175: fora.v1.DisputeFailure.reason:type_name -> fora.v1.DisputeFailureReason
 	27,  // 176: fora.v1.DomainVerificationFailure.reason:type_name -> fora.v1.DomainVerificationFailureReason
 	28,  // 177: fora.v1.RetrievalAuthFailure.reason:type_name -> fora.v1.RetrievalAuthFailureReason
@@ -13587,33 +13477,33 @@ var file_fora_v1_fora_proto_depIdxs = []int32{
 	32,  // 180: fora.v1.ExchangeService.DiscoverResources:input_type -> fora.v1.ResourceQuery
 	54,  // 181: fora.v1.ExchangeService.ExecuteTransaction:input_type -> fora.v1.TransactionRequest
 	69,  // 182: fora.v1.ExchangeService.ReportUsage:input_type -> fora.v1.UsageReport
-	88,  // 183: fora.v1.ExchangeService.DisputeTransaction:input_type -> fora.v1.DisputeRequest
-	90,  // 184: fora.v1.ExchangeService.RequestDomainVerification:input_type -> fora.v1.DomainVerificationRequest
-	92,  // 185: fora.v1.ExchangeService.ConfirmDomainVerification:input_type -> fora.v1.DomainVerificationConfirmation
-	94,  // 186: fora.v1.ExchangeService.Register:input_type -> fora.v1.RegisterRequest
-	96,  // 187: fora.v1.ExchangeService.GetAccountStatus:input_type -> fora.v1.GetAccountStatusRequest
+	87,  // 183: fora.v1.ExchangeService.DisputeTransaction:input_type -> fora.v1.DisputeRequest
+	89,  // 184: fora.v1.ExchangeService.RequestDomainVerification:input_type -> fora.v1.DomainVerificationRequest
+	91,  // 185: fora.v1.ExchangeService.ConfirmDomainVerification:input_type -> fora.v1.DomainVerificationConfirmation
+	93,  // 186: fora.v1.ExchangeService.Register:input_type -> fora.v1.RegisterRequest
+	95,  // 187: fora.v1.ExchangeService.GetAccountStatus:input_type -> fora.v1.GetAccountStatusRequest
 	60,  // 188: fora.v1.CatalogService.PushResources:input_type -> fora.v1.PushResourcesRequest
 	63,  // 189: fora.v1.CatalogService.RemoveResources:input_type -> fora.v1.RemoveResourcesRequest
 	66,  // 190: fora.v1.CatalogService.RefreshCatalog:input_type -> fora.v1.RefreshCatalogRequest
 	74,  // 191: fora.v1.BrokerService.Resolve:input_type -> fora.v1.DiscoveryRequest
 	54,  // 192: fora.v1.BrokerService.ExecuteTransaction:input_type -> fora.v1.TransactionRequest
-	98,  // 193: fora.v1.EntitlementService.IssueEntitlements:input_type -> fora.v1.IssueEntitlementsRequest
-	102, // 194: fora.v1.EntitlementService.GetSubscriptionStatus:input_type -> fora.v1.GetSubscriptionStatusRequest
+	97,  // 193: fora.v1.EntitlementService.IssueEntitlements:input_type -> fora.v1.IssueEntitlementsRequest
+	101, // 194: fora.v1.EntitlementService.GetSubscriptionStatus:input_type -> fora.v1.GetSubscriptionStatusRequest
 	33,  // 195: fora.v1.ExchangeService.DiscoverResources:output_type -> fora.v1.ResourceResponse
 	56,  // 196: fora.v1.ExchangeService.ExecuteTransaction:output_type -> fora.v1.TransactionResponse
 	73,  // 197: fora.v1.ExchangeService.ReportUsage:output_type -> fora.v1.UsageReportResponse
-	89,  // 198: fora.v1.ExchangeService.DisputeTransaction:output_type -> fora.v1.DisputeResponse
-	91,  // 199: fora.v1.ExchangeService.RequestDomainVerification:output_type -> fora.v1.DomainVerificationChallenge
-	93,  // 200: fora.v1.ExchangeService.ConfirmDomainVerification:output_type -> fora.v1.DomainVerificationResult
-	95,  // 201: fora.v1.ExchangeService.Register:output_type -> fora.v1.RegisterResponse
-	97,  // 202: fora.v1.ExchangeService.GetAccountStatus:output_type -> fora.v1.GetAccountStatusResponse
+	88,  // 198: fora.v1.ExchangeService.DisputeTransaction:output_type -> fora.v1.DisputeResponse
+	90,  // 199: fora.v1.ExchangeService.RequestDomainVerification:output_type -> fora.v1.DomainVerificationChallenge
+	92,  // 200: fora.v1.ExchangeService.ConfirmDomainVerification:output_type -> fora.v1.DomainVerificationResult
+	94,  // 201: fora.v1.ExchangeService.Register:output_type -> fora.v1.RegisterResponse
+	96,  // 202: fora.v1.ExchangeService.GetAccountStatus:output_type -> fora.v1.GetAccountStatusResponse
 	62,  // 203: fora.v1.CatalogService.PushResources:output_type -> fora.v1.PushResourcesResponse
 	65,  // 204: fora.v1.CatalogService.RemoveResources:output_type -> fora.v1.RemoveResourcesResponse
 	67,  // 205: fora.v1.CatalogService.RefreshCatalog:output_type -> fora.v1.RefreshCatalogResponse
-	85,  // 206: fora.v1.BrokerService.Resolve:output_type -> fora.v1.DiscoveryResponse
-	86,  // 207: fora.v1.BrokerService.ExecuteTransaction:output_type -> fora.v1.BrokerTransactionResponse
-	99,  // 208: fora.v1.EntitlementService.IssueEntitlements:output_type -> fora.v1.IssueEntitlementsResponse
-	103, // 209: fora.v1.EntitlementService.GetSubscriptionStatus:output_type -> fora.v1.GetSubscriptionStatusResponse
+	84,  // 206: fora.v1.BrokerService.Resolve:output_type -> fora.v1.DiscoveryResponse
+	85,  // 207: fora.v1.BrokerService.ExecuteTransaction:output_type -> fora.v1.BrokerTransactionResponse
+	98,  // 208: fora.v1.EntitlementService.IssueEntitlements:output_type -> fora.v1.IssueEntitlementsResponse
+	102, // 209: fora.v1.EntitlementService.GetSubscriptionStatus:output_type -> fora.v1.GetSubscriptionStatusResponse
 	195, // [195:210] is the sub-list for method output_type
 	180, // [180:195] is the sub-list for method input_type
 	180, // [180:180] is the sub-list for extension type_name
@@ -13654,19 +13544,20 @@ func file_fora_v1_fora_proto_init() {
 	file_fora_v1_fora_proto_msgTypes[41].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[43].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[44].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[45].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[47].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[48].OneofWrappers = []any{}
-	file_fora_v1_fora_proto_msgTypes[54].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[53].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[56].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[57].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[58].OneofWrappers = []any{}
-	file_fora_v1_fora_proto_msgTypes[59].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[60].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[61].OneofWrappers = []any{}
 	file_fora_v1_fora_proto_msgTypes[62].OneofWrappers = []any{}
-	file_fora_v1_fora_proto_msgTypes[63].OneofWrappers = []any{}
-	file_fora_v1_fora_proto_msgTypes[66].OneofWrappers = []any{}
-	file_fora_v1_fora_proto_msgTypes[68].OneofWrappers = []any{}
-	file_fora_v1_fora_proto_msgTypes[73].OneofWrappers = []any{}
-	file_fora_v1_fora_proto_msgTypes[75].OneofWrappers = []any{
+	file_fora_v1_fora_proto_msgTypes[65].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[67].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[72].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[74].OneofWrappers = []any{
 		(*ErrorDetail_TransactionDenial)(nil),
 		(*ErrorDetail_CatalogRejection)(nil),
 		(*ErrorDetail_RegistrationFailure)(nil),
@@ -13676,14 +13567,14 @@ func file_fora_v1_fora_proto_init() {
 		(*ErrorDetail_UsageReportRejection)(nil),
 		(*ErrorDetail_RequestAuthFailure)(nil),
 	}
-	file_fora_v1_fora_proto_msgTypes[76].OneofWrappers = []any{}
+	file_fora_v1_fora_proto_msgTypes[75].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fora_v1_fora_proto_rawDesc), len(file_fora_v1_fora_proto_rawDesc)),
 			NumEnums:      31,
-			NumMessages:   86,
+			NumMessages:   85,
 			NumExtensions: 0,
 			NumServices:   4,
 		},
