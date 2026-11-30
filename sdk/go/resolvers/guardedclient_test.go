@@ -3,50 +3,26 @@ package resolvers_test
 // The guarded client has no switch. SKIP_SSRF and ALLOW_INSECURE once turned its
 // two checks off for a whole process; they are set here to prove nothing reads them
 // any more. Every reserved address of the shared address corpus, and a plaintext
-// URL, is refused by the guard, and a loopback listener standing in for the target
+// URL, is refused by the guard, and a loopback origin standing in for the target
 // records that no connection was made.
 
 import (
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // retiredSwitches are the environment variables that used to relax the guard.
 var retiredSwitches = []string{"SKIP_SSRF", "ALLOW_INSECURE"}
-
-// countingListener accepts on a loopback port and counts the connections it sees.
-func countingListener(t *testing.T) (port string, accepted *atomic.Int64) {
-	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	t.Cleanup(func() { _ = ln.Close() })
-	accepted = &atomic.Int64{}
-	go func() {
-		for {
-			conn, aerr := ln.Accept()
-			if aerr != nil {
-				return
-			}
-			accepted.Add(1)
-			_ = conn.Close()
-		}
-	}()
-	return strconv.Itoa(ln.Addr().(*net.TCPAddr).Port), accepted
-}
 
 // reservedAddresses returns every refused row of the shared address corpus.
 func reservedAddresses(t *testing.T) []string {
@@ -108,7 +84,8 @@ func TestGuardedClient_TheRetiredSwitchesRelaxNothing(t *testing.T) {
 	for _, name := range retiredSwitches {
 		t.Setenv(name, "true")
 	}
-	port, accepted := countingListener(t)
+	origin := recorder.StartOrigin(t)
+	port := origin.Port()
 	// The deprecated name returns the same client, so it is held to the same refusals.
 	for _, client := range []*http.Client{resolvers.NewGuardedClient(), resolvers.NewGuardedClientFromEnv()} {
 		for _, addr := range reservedAddresses(t) {
@@ -118,8 +95,8 @@ func TestGuardedClient_TheRetiredSwitchesRelaxNothing(t *testing.T) {
 		getRefused(t, client, "http://example.com/")
 	}
 
-	if n := accepted.Load(); n != 0 {
-		t.Errorf("the loopback listener accepted %d connections; a refused target is never dialed", n)
+	if n := origin.Accepted(); n != 0 {
+		t.Errorf("the loopback origin accepted %d connections; a refused target is never dialed", n)
 	}
 }
 

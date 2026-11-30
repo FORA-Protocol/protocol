@@ -119,12 +119,9 @@ func TestDiscover_KeepsPerURIGroupsAndReasons(t *testing.T) {
 	}})
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithOfferKey(offers.exchangePub),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithOfferKey(offers.exchangePub),
+		)...)
 
 	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {
@@ -164,12 +161,9 @@ func TestDiscover_GroupsWinOverTheFlatMirrorWithoutDoubleCounting(t *testing.T) 
 	})
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithOfferKey(offers.exchangePub),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithOfferKey(offers.exchangePub),
+		)...)
 
 	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {
@@ -192,12 +186,9 @@ func TestDiscover_FlatFallback(t *testing.T) {
 	srv := serveExchange(t, sig, &groupExchange{flat: []*forav1.Offer{offers.good}})
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithOfferKey(offers.exchangePub),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithOfferKey(offers.exchangePub),
+		)...)
 
 	single, err := client.Discover(context.Background(),
 		&forav1.ResourceQuery{Uris: []string{"https://site.test/a"}})
@@ -235,10 +226,10 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 	// protocol carries a single agent identity, so the test uses a single key and
 	// verifies the acceptance against its public half.
 	client := foraconnect.NewClient(srv.URL,
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithOfferKey(offers.exchangePub),
-		foraconnect.WithRequester(testRequester()),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithOfferKey(offers.exchangePub),
+			foraconnect.WithRequester(testRequester()),
+		)...)
 	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
@@ -248,9 +239,9 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 	execOrigin := &recordingExecute{}
 	execSrv := serveExchange(t, sig, execOrigin)
 	execClient := foraconnect.NewClient(execSrv.URL,
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithRequester(testRequester()),
+		)...)
 	if _, err = execClient.Execute(context.Background(), verified,
 		foraconnect.WithIdempotencyKey("pinned-key")); err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -305,12 +296,9 @@ func TestExecute_SkipsRequestAcceptanceWhenTheOfferNamesNoExchange(t *testing.T)
 
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithRequester(testRequester()),
+		)...)
 	if _, err := client.Execute(context.Background(),
 		core.RejectedOffer{Offer: offer}.Unsafe()); err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -343,40 +331,19 @@ func TestExecute_FailsClosedWithoutSendingAnything(t *testing.T) {
 		offer core.VerifiedOffer
 	}{
 		"no requester": {
-			[]foraconnect.ClientOption{
-				foraconnect.WithSigner(sig.signer),
-				foraconnect.WithSignatureAgent("https://agent.test"),
-			},
+			agentOptions(sig.signer),
 			signedOffer,
 		},
 		"unsigned offer": {
-			[]foraconnect.ClientOption{
-				foraconnect.WithSigner(
-					sig.signer,
-				),
-				foraconnect.WithSignatureAgent("https://agent.test"),
-				foraconnect.WithRequester(testRequester()),
-			},
+			agentOptions(sig.signer, foraconnect.WithRequester(testRequester())),
 			unsigned,
 		},
 		"requester with no id": {
-			[]foraconnect.ClientOption{
-				foraconnect.WithSigner(
-					sig.signer,
-				),
-				foraconnect.WithSignatureAgent("https://agent.test"),
-				foraconnect.WithRequester(noID),
-			},
+			agentOptions(sig.signer, foraconnect.WithRequester(noID)),
 			signedOffer,
 		},
 		"requester with no domain": {
-			[]foraconnect.ClientOption{
-				foraconnect.WithSigner(
-					sig.signer,
-				),
-				foraconnect.WithSignatureAgent("https://agent.test"),
-				foraconnect.WithRequester(noDomain),
-			},
+			agentOptions(sig.signer, foraconnect.WithRequester(noDomain)),
 			signedOffer,
 		},
 	}
@@ -428,13 +395,10 @@ func TestBrokerResolve_SplitsThroughTheSameVerifier(t *testing.T) {
 
 	broker := foraconnect.NewBrokerClient(
 		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithOfferKey(offers.exchangePub),
-		foraconnect.WithRequester(testRequester()),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithOfferKey(offers.exchangePub),
+			foraconnect.WithRequester(testRequester()),
+		)...)
 	res, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
 	if err != nil {
@@ -466,10 +430,9 @@ func TestBrokerResolve_WholeCallRefusalIsAnAnswer(t *testing.T) {
 
 	broker := foraconnect.NewBrokerClient(
 		srv.URL,
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithRequester(testRequester()),
+		)...)
 	res, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
 	if err != nil {
@@ -505,8 +468,7 @@ func TestBrokerResolve_RefusesARequesterlessRequestLocally(t *testing.T) {
 	// Every option the face uses EXCEPT WithRequester.
 	broker := foraconnect.NewBrokerClient(
 		srv.URL,
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		agentOptions(sig.signer)...,
 	)
 	_, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})

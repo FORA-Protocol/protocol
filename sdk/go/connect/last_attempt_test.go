@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
@@ -22,6 +21,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 )
 
 // attempt is what the scripted transport does with one request: answer it, or fail it
@@ -53,22 +53,6 @@ func answers(status int, contentType, body string, lines ...fieldLine) attempt {
 // drops fails the request with no answer at all, as a connection reset does.
 func drops(*http.Request) (*http.Response, error) { return nil, io.ErrUnexpectedEOF }
 
-// scripted answers the nth request with the nth attempt, and repeats the last attempt
-// for any request past the script.
-type scripted struct {
-	attempts []attempt
-	sent     atomic.Int32
-}
-
-func (s *scripted) RoundTrip(req *http.Request) (*http.Response, error) {
-	n := int(s.sent.Add(1)) - 1
-	if req.Body != nil {
-		_, _ = io.Copy(io.Discard, req.Body)
-		_ = req.Body.Close()
-	}
-	return s.attempts[min(n, len(s.attempts)-1)](req)
-}
-
 // retryOnce is an application interceptor that sends a failed call once more.
 var retryOnce = connectrpc.UnaryInterceptorFunc(func(next connectrpc.UnaryFunc) connectrpc.UnaryFunc {
 	return func(ctx context.Context, req connectrpc.AnyRequest) (connectrpc.AnyResponse, error) {
@@ -83,13 +67,18 @@ var retryOnce = connectrpc.UnaryInterceptorFunc(func(next connectrpc.UnaryFunc) 
 // returns its typed failure.
 func retriedFailure(t *testing.T, first, second attempt, opts ...foraconnect.ClientOption) *foraconnect.CallError {
 	t.Helper()
-	script := &scripted{attempts: []attempt{first, second}}
+	// The script answers the nth request with the nth attempt.
+	script := &recorder.Transport{}
+	attempts := []attempt{first, second}
+	script.Answer = func(req *http.Request) (*http.Response, error) {
+		return attempts[min(len(script.Seen()), len(attempts))-1](req)
+	}
 	opts = append(opts,
 		foraconnect.WithHTTPClient(&http.Client{Transport: script}),
 		foraconnect.WithInterceptors(retryOnce))
 	_, err := foraconnect.NewClient("https://exchange.test", opts...).
 		Discover(context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
-	if sent := script.sent.Load(); sent != 2 {
+	if sent := len(script.Seen()); sent != 2 {
 		t.Fatalf("the call sent %d requests, want 2", sent)
 	}
 	return callErrorFrom(t, err)

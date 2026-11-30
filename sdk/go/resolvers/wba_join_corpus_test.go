@@ -19,13 +19,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -51,32 +50,20 @@ var requiredJoinLabels = []string{
 	"empty-port-bare-ipv6",          // an empty port wins over the colon rule
 }
 
-// recordingTransport captures the URL of every request that reaches a transport and
-// answers each one with an empty directory.
-type recordingTransport struct {
-	urls []string
-}
-
-func (t *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	t.urls = append(t.urls, req.URL.String())
-	return &http.Response{
-		StatusCode: http.StatusOK,
-		Body:       io.NopCloser(strings.NewReader(`{"keys":[]}`)),
-		Header:     http.Header{"Content-Type": {resolvers.WBADirectoryMediaType}},
-		Request:    req,
-	}, nil
-}
+// emptyDirectory answers every request with an empty directory.
+var emptyDirectory = recorder.Reply(http.StatusOK,
+	http.Header{"Content-Type": {resolvers.WBADirectoryMediaType}}, `{"keys":[]}`)
 
 // assertJoinOutcome holds the fetch for v to the row's outcome. An accepted row
 // dials exactly https://expected_host and decodes the directory. A refused row dials nothing and fails with
 // ErrDirectoryUnavailable. The Go error carries no reason token yet, so the replay
 // tells the refusals apart only through the emitter's drift check.
-func assertJoinOutcome(t *testing.T, v wbaJoinReplayVector, rec *recordingTransport, decoded bool, err error) {
+func assertJoinOutcome(t *testing.T, v wbaJoinReplayVector, urls []string, decoded bool, err error) {
 	t.Helper()
 	if v.Outcome != "accepted" {
-		if len(rec.urls) != 0 {
+		if len(urls) != 0 {
 			t.Fatalf("%s: the row is %s, so the fetch must dial nothing, but it dialled %v",
-				v.Label, v.Outcome, rec.urls)
+				v.Label, v.Outcome, urls)
 		}
 		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
 			t.Fatalf("%s: the fetch must fail with ErrDirectoryUnavailable, got %v", v.Label, err)
@@ -90,9 +77,9 @@ func assertJoinOutcome(t *testing.T, v wbaJoinReplayVector, rec *recordingTransp
 		t.Fatalf("%s: fetch returned no directory", v.Label)
 	}
 	wantURL := resolvers.WBADirectoryURL("https", v.ExpectedHost)
-	if len(rec.urls) != 1 || rec.urls[0] != wantURL {
+	if len(urls) != 1 || urls[0] != wantURL {
 		t.Fatalf("%s: the fetcher dialled %v for domain=%q port=%q, but the oracle joins that to %q (URL %q)",
-			v.Label, rec.urls, v.Domain, v.Port, v.ExpectedHost, wantURL)
+			v.Label, urls, v.Domain, v.Port, v.ExpectedHost, wantURL)
 	}
 }
 
@@ -127,12 +114,12 @@ func TestWBADirectoryFetcherReplaysJoinCorpus(t *testing.T) {
 	for _, v := range doc.Vectors {
 		t.Run(v.Label, func(t *testing.T) {
 			t.Parallel()
-			rec := &recordingTransport{}
+			rec := &recorder.Transport{Answer: emptyDirectory}
 			fetch := resolvers.NewWBADirectoryFetcher(&http.Client{Transport: rec}, "https", v.Port)
 
 			got, err := fetch(context.Background(), v.Domain)
 
-			assertJoinOutcome(t, v, rec, got != nil, err)
+			assertJoinOutcome(t, v, rec.URLs(), got != nil, err)
 		})
 	}
 }

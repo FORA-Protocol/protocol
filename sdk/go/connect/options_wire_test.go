@@ -35,9 +35,9 @@ func TestWithSignWindow_ReachesTheEmittedSignature(t *testing.T) {
 
 	sig := newSigningFixture(t)
 	client := foraconnect.NewClient(srv.URL,
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithSignWindow(func() (int64, int64) { return created, expires }),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithSignWindow(func() (int64, int64) { return created, expires }),
+		)...)
 	// The call fails at the response; the signature was already on the wire.
 	_, _ = client.Discover(context.Background(), &forav1.ResourceQuery{Uris: []string{"https://a.test/x"}})
 
@@ -64,8 +64,7 @@ func TestSignWindow_DefaultsWhenUnset(t *testing.T) {
 	sig := newSigningFixture(t)
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		agentOptions(sig.signer)...,
 	)
 	_, _ = client.Discover(context.Background(), &forav1.ResourceQuery{Uris: []string{"https://a.test/x"}})
 

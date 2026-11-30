@@ -86,12 +86,9 @@ func TestExecute_ReturnsEveryDeliveryURLAsIssued(t *testing.T) {
 	srv := serveExchange(t, sig, &issuingExchange{urls: want})
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithRequester(testRequester()),
+		)...)
 	offers := []core.VerifiedOffer{
 		signedOfferAt(t, "offer-1", "exchange.test", "USD"),
 		signedOfferAt(t, "offer-2", "exchange.test", "USD"),

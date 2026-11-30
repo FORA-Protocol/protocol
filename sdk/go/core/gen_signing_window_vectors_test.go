@@ -35,6 +35,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -162,15 +163,15 @@ var createdExpiresRe = regexp.MustCompile(`;created=(\d+);expires=(\d+)`)
 // signOnce sends one bodied request through tr and returns what the base transport
 // saw: created and expires, or the refusal token when the transport refused and sent
 // nothing.
-func signOnce(t *testing.T, tr http.RoundTripper, base *captureTransport) windowExpectation {
+func signOnce(t *testing.T, tr http.RoundTripper, base *recorder.Transport) windowExpectation {
 	t.Helper()
-	base.req = nil
+	before := len(base.Seen())
 	resp, err := tr.RoundTrip(bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources"))
 	if err != nil {
 		if !errors.Is(err, helpers.ErrSignatureLifetime) {
 			t.Fatalf("RoundTrip: %v; want success or helpers.ErrSignatureLifetime", err)
 		}
-		if base.req != nil {
+		if len(base.Seen()) != before {
 			t.Fatal("a refused signature still reached the base transport")
 		}
 		return windowExpectation{ExpectedReason: refusedSignatureLifetime}
@@ -178,9 +179,9 @@ func signOnce(t *testing.T, tr http.RoundTripper, base *captureTransport) window
 	if err := resp.Body.Close(); err != nil {
 		t.Fatalf("close the response body: %v", err)
 	}
-	m := createdExpiresRe.FindStringSubmatch(base.req.Header.Get("Signature-Input"))
+	m := createdExpiresRe.FindStringSubmatch(base.Last().Request.Header.Get("Signature-Input"))
 	if m == nil {
-		t.Fatalf("Signature-Input carries no created/expires pair: %q", base.req.Header.Get("Signature-Input"))
+		t.Fatalf("Signature-Input carries no created/expires pair: %q", base.Last().Request.Header.Get("Signature-Input"))
 	}
 	created, _ := strconv.ParseInt(m[1], 10, 64)
 	expires, _ := strconv.ParseInt(m[2], 10, 64)
@@ -193,7 +194,7 @@ func buildSigningWindowVectors(t *testing.T) []signingWindowVector {
 	out := make([]signingWindowVector, 0, len(signingWindowScenarios()))
 	for _, s := range signingWindowScenarios() {
 		clk := &steppedClock{}
-		base := &captureTransport{}
+		base := &recorder.Transport{}
 		tr := core.NewSigningTransport(signer, base, core.WithSignatureAgent(testDir),
 			windowOption(t, s.window, clk.now, s.ttlSec))
 		v := signingWindowVector{Name: s.name, Window: s.window, TTLSec: s.ttlSec, ClockMS: s.clockMS}
@@ -266,7 +267,7 @@ func TestGenerateSigningWindowVectors(t *testing.T) {
 // clock with WithClock.
 func TestSigningWindow_NoClockReadsTheRealClock(t *testing.T) {
 	t.Parallel()
-	base := &captureTransport{}
+	base := &recorder.Transport{}
 	tr := core.NewSigningTransport(testSigner(t), base, core.WithSignatureAgent(testDir))
 	limit := int64(helpers.MaxSignatureLifetime.Seconds())
 	before := time.Now().Unix()

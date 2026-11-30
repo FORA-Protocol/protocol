@@ -12,7 +12,6 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
-	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -26,36 +25,10 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 )
 
 var nonceParam = regexp.MustCompile(`;nonce="([^"]*)"`)
-
-// sentRequest is a signed request exactly as it left the signing transport.
-type sentRequest struct {
-	url    string
-	header http.Header
-	body   []byte
-}
-
-// recordingTransport keeps a copy of every request it forwards, so a test can
-// read the emitted signature and resend the exact bytes later.
-type recordingTransport struct {
-	next http.RoundTripper
-	mu   sync.Mutex
-	sent []sentRequest
-}
-
-func (r *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	body, err := io.ReadAll(req.Body)
-	if err != nil {
-		return nil, err
-	}
-	req.Body = io.NopCloser(bytes.NewReader(body))
-	r.mu.Lock()
-	r.sent = append(r.sent, sentRequest{url: req.URL.String(), header: req.Header.Clone(), body: body})
-	r.mu.Unlock()
-	return r.next.RoundTrip(req)
-}
 
 // rejectRecorder records the error the server face rejected each request with.
 type rejectRecorder struct {
@@ -80,13 +53,13 @@ func (r *rejectRecorder) last(t *testing.T) error {
 }
 
 // send posts s through rt unchanged except for the header edit.
-func send(t *testing.T, rt http.RoundTripper, s sentRequest, edit func(http.Header)) int {
+func send(t *testing.T, rt http.RoundTripper, s recorder.Exchange, edit func(http.Header)) int {
 	t.Helper()
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.url, bytes.NewReader(s.body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.Request.URL.String(), bytes.NewReader(s.Body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header = s.header.Clone()
+	req.Header = s.Request.Header.Clone()
 	if edit != nil {
 		edit(req.Header)
 	}
@@ -124,14 +97,14 @@ func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {
 	// freshness against its own clock, so the reading must be a real instant.
 	now := time.Now()
 	window := core.ClockWindow(func() time.Time { return now }, 5*time.Minute)
-	rec := &recordingTransport{next: http.DefaultTransport}
+	rec := &recorder.Transport{Next: http.DefaultTransport}
 	client := forav1connect.NewExchangeServiceClient(
 		&http.Client{
 			Transport: core.NewSigningTransport(
 				agent,
 				rec,
 				core.WithWindow(window),
-				core.WithSignatureAgent("https://agent.example"),
+				core.WithSignatureAgent(agentAt),
 			),
 		},
 		srv.URL,
@@ -145,12 +118,13 @@ func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {
 			t.Fatalf("identical request %d refused: %v", i+1, err)
 		}
 	}
-	first, second := rec.sent[0], rec.sent[1]
+	sent := rec.Seen()
+	first, second := sent[0], sent[1]
 
-	nonce1 := nonceParam.FindStringSubmatch(first.header.Get("Signature-Input"))
-	nonce2 := nonceParam.FindStringSubmatch(second.header.Get("Signature-Input"))
+	nonce1 := nonceParam.FindStringSubmatch(first.Request.Header.Get("Signature-Input"))
+	nonce2 := nonceParam.FindStringSubmatch(second.Request.Header.Get("Signature-Input"))
 	if nonce1 == nil || nonce2 == nil {
-		t.Fatalf("signature carries no nonce: %q", first.header.Get("Signature-Input"))
+		t.Fatalf("signature carries no nonce: %q", first.Request.Header.Get("Signature-Input"))
 	}
 	if raw, err := base64.RawURLEncoding.DecodeString(nonce1[1]); err != nil || len(raw) != 64 {
 		t.Fatalf("nonce %q is not 64 bytes of base64url: %v", nonce1[1], err)
@@ -158,15 +132,15 @@ func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {
 	if nonce1[1] == nonce2[1] {
 		t.Fatal("two signatures share a nonce")
 	}
-	if first.header.Get("Signature") == second.header.Get("Signature") {
+	if first.Request.Header.Get("Signature") == second.Request.Header.Get("Signature") {
 		t.Fatal("two identical requests signed to the same bytes")
 	}
 	strip := func(s string) string { return nonceParam.ReplaceAllString(s, "") }
-	if strip(first.header.Get("Signature-Input")) != strip(second.header.Get("Signature-Input")) {
+	if strip(first.Request.Header.Get("Signature-Input")) != strip(second.Request.Header.Get("Signature-Input")) {
 		t.Fatalf(
 			"only the nonce may differ:\n%s\n%s",
-			first.header.Get("Signature-Input"),
-			second.header.Get("Signature-Input"),
+			first.Request.Header.Get("Signature-Input"),
+			second.Request.Header.Get("Signature-Input"),
 		)
 	}
 

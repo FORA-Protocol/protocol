@@ -130,8 +130,7 @@ func gzipCatalogClient(
 		foraserver.WithReplayStore(newCountingReplayStore()),
 	}, opts...)...)
 	return foraconnect.NewCatalogClient(srv.URL,
-		foraconnect.WithSigner(signer), foraconnect.WithSignatureAgent("https://agent.example"),
-		foraconnect.WithClientOptions(connectrpc.WithSendGzip()))
+		agentOptions(signer, foraconnect.WithClientOptions(connectrpc.WithSendGzip()))...)
 }
 
 // inflatingPush is a CONFORMANT push — 256 entries, the wire maximum, each with a

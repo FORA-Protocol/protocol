@@ -172,8 +172,7 @@ func TestAccountVerbs_RefuseAnUnaddressedRequest(t *testing.T) {
 	sig := newSigningFixture(t)
 	client := foraconnect.NewClient(
 		"http://home.invalid",
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		agentOptions(sig.signer)...,
 	)
 
 	for _, exchange := range []string{"", "https://exchange.test", "exchange.test/path", "ex_change.test"} {

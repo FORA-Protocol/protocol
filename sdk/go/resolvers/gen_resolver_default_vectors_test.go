@@ -49,19 +49,17 @@ package resolvers
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 )
 
 // The outcomes a row can record. A refusal is classified by which check refused, so a
@@ -149,28 +147,6 @@ var targets = map[string]targetSpec{
 	targetLoopbackHTTPS: {"https", ""},
 }
 
-// defaultsListener is the loopback origin. It counts accepted connections, which is
-// the observable that separates a refusal before the dial from everything else. It
-// serves nothing: no row's outcome depends on a body.
-type defaultsListener struct {
-	srv   *httptest.Server
-	conns atomic.Int64
-}
-
-func startDefaultsListener(t *testing.T) *defaultsListener {
-	t.Helper()
-	l := &defaultsListener{}
-	l.srv = httptest.NewUnstartedServer(http.NotFoundHandler())
-	l.srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
-		if s == http.StateNew {
-			l.conns.Add(1)
-		}
-	}
-	l.srv.Start()
-	t.Cleanup(l.srv.Close)
-	return l
-}
-
 // exerciseFace runs one face against scheme://host, the way a caller would: with its
 // default transport when client is nil, else with client injected. A face that builds
 // its URL from a host reads it over https and is not given the scheme; the deprecated
@@ -244,11 +220,13 @@ func runDefaultsRow(t *testing.T, v resolverDefaultVector) string {
 	if v.Host != "" {
 		return classifyRefusal(exerciseFace(ctx, v.Face, v.Scheme, v.Host, client))
 	}
-	l := startDefaultsListener(t)
-	err := exerciseFace(ctx, v.Face, v.Scheme, strings.TrimPrefix(l.srv.URL, "http://"), client)
+	// The loopback origin counts accepted connections, which is the observable that
+	// separates a refusal before the dial from everything else.
+	l := recorder.StartOrigin(t)
+	err := exerciseFace(ctx, v.Face, v.Scheme, strings.TrimPrefix(l.URL, "http://"), client)
 	got := classifyRefusal(err)
 	switch {
-	case l.conns.Load() > 0:
+	case l.Accepted() > 0:
 		return outcomeReached
 	case faceContainsFailures[v.Face] && got == outcomeRefusedAddress:
 		return outcomeNotReached

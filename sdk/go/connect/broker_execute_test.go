@@ -307,12 +307,9 @@ func TestExecuteBatch_OneExchangeOnly(t *testing.T) {
 	srv := serveExchange(t, sig, origin)
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithRequester(testRequester()),
+		)...)
 
 	same := []core.VerifiedOffer{
 		signedOfferAt(t, "offer-1", "exchange.test", "USD"),

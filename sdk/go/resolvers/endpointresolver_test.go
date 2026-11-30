@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/tlsloopback"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -400,14 +401,6 @@ func TestWellKnownEndpointResolver_leaderCancellationDoesNotPoisonWaiters(t *tes
 	}
 }
 
-// panicTransport panics on every round trip, standing in for an
-// application-supplied client that misbehaves.
-type panicTransport struct{}
-
-func (panicTransport) RoundTrip(*http.Request) (*http.Response, error) {
-	panic("injected transport exploded")
-}
-
 // A panic from an injected seam fails ONE lookup; it does not take the process
 // down with it.
 //
@@ -419,8 +412,11 @@ func (panicTransport) RoundTrip(*http.Request) (*http.Response, error) {
 // reachable input rather than a hypothetical.
 func TestWellKnownEndpointResolver_survivesAPanickingTransport(t *testing.T) {
 	r := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
-		TTL:  time.Hour,
-		HTTP: &http.Client{Transport: panicTransport{}},
+		TTL: time.Hour,
+		HTTP: &http.Client{Transport: recorder.Func(func(*http.Request) (*http.Response, error) {
+			// An application-supplied client that misbehaves.
+			panic("injected transport exploded")
+		})},
 	})
 
 	got, err := r.ResolveEndpoint(context.Background(), "exchange.example")

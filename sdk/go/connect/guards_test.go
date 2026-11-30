@@ -129,8 +129,7 @@ func TestFetch_GuardSurvivesACallerSuppliedTLSDialer(t *testing.T) {
 	defer content.Close()
 	tlsCfg := content.Client().Transport.(*http.Transport).TLSClientConfig
 
-	client := homeClient(sig,
-		foraconnect.WithAgentKey(sig.pub),
+	client := agentClient(sig,
 		foraconnect.WithGuardedBaseTransport(&http.Transport{
 			TLSClientConfig: tlsCfg,
 			DialTLSContext: func(_ context.Context, network, addr string) (net.Conn, error) {

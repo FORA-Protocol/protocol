@@ -19,6 +19,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
 // homeClient builds the agent's client, signing as the fixture, with extra options
@@ -26,9 +27,22 @@ import (
 // uses it: the verbs it drives route to the Exchange the request names, or are refused
 // before anything is sent.
 func homeClient(sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.Client {
-	opts := make([]foraconnect.ClientOption, 0, 2+len(extra))
-	opts = append(opts, foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"))
-	return foraconnect.NewClient("https://home.invalid", append(opts, extra...)...)
+	return foraconnect.NewClient("https://home.invalid", agentOptions(sig.signer, extra...)...)
+}
+
+// agentOptions signs as signer, naming https://agent.test as its Signature-Agent, with
+// extra options appended: the options every signing client in this package's tests is
+// built with.
+func agentOptions(signer helpers.Signer, extra ...foraconnect.ClientOption) []foraconnect.ClientOption {
+	return append([]foraconnect.ClientOption{
+		foraconnect.WithSigner(signer), foraconnect.WithSignatureAgent("https://agent.test"),
+	}, extra...)
+}
+
+// agentClient is homeClient presenting the fixture's agent key, with extra options
+// appended: the client a delivery fetch is made with.
+func agentClient(sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.Client {
+	return homeClient(sig, append([]foraconnect.ClientOption{foraconnect.WithAgentKey(sig.pub)}, extra...)...)
 }
 
 // memReplayStore is a minimal in-memory nonce store: SeenOrAdd reports whether a

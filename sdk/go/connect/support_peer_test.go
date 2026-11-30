@@ -105,7 +105,7 @@ func reportUsageAt(ctx context.Context, t *testing.T, peer *peernet.Peer, exchan
 // fetchClient builds a client that fetches from the run's edges as the signing fixture's
 // agent, with extra options appended.
 func fetchClient(peer *peernet.Peer, sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.Client {
-	return signingClient(peer, sig, append([]foraconnect.ClientOption{foraconnect.WithAgentKey(sig.pub)}, extra...)...)
+	return agentClient(sig, append([]foraconnect.ClientOption{trusting(peer)}, extra...)...)
 }
 
 // edgePeer is a delivery edge that answers every request with h.

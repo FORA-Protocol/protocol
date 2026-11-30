@@ -124,12 +124,7 @@ func clientLegs() []leg {
 		}},
 		{Name: "delivery fetch", Path: "/content", Drive: func(c call) error {
 			sig := newSigningFixture(c.T)
-			opts := append([]foraconnect.ClientOption{
-				foraconnect.WithSigner(sig.signer),
-				foraconnect.WithSignatureAgent("https://agent.test"),
-				foraconnect.WithAgentKey(sig.pub),
-			}, roots(c)...)
-			_, err := foraconnect.NewClient("https://home.test", opts...).Fetch(c.T.Context(), c.Peer.URL+"/content")
+			_, err := agentClient(sig, roots(c)...).Fetch(c.T.Context(), c.Peer.URL+"/content")
 			return err
 		}},
 	}

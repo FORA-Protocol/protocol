@@ -303,11 +303,10 @@ func executeVector(t *testing.T, baseOpts []foraconnect.ClientOption) clientRequ
 	var seen capturedRequest
 	srv := recordingOrigin(t, &seen)
 
-	client := foraconnect.NewClient(srv.URL, append(append([]foraconnect.ClientOption{}, baseOpts...),
+	client := foraconnect.NewClient(srv.URL, agentOptions(sig.signer, append(append([]foraconnect.ClientOption{}, baseOpts...),
 		trusting(srv),
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
 		foraconnect.WithOfferKey(offers.exchangePub),
-	)...)
+	)...)...)
 	verified := verifyOne(t, offers)
 	if _, err := client.Execute(context.Background(), verified,
 		foraconnect.WithIdempotencyKey(pinnedKey)); err != nil {
@@ -390,10 +389,9 @@ func brokerExecuteVector(t *testing.T, baseOpts []foraconnect.ClientOption) clie
 	var seen capturedRequest
 	srv := recordingOrigin(t, &seen)
 
-	client := foraconnect.NewBrokerClient(srv.URL, append(append([]foraconnect.ClientOption{}, baseOpts...),
+	client := foraconnect.NewBrokerClient(srv.URL, agentOptions(sig.signer, append(append([]foraconnect.ClientOption{}, baseOpts...),
 		trusting(srv),
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-	)...)
+	)...)...)
 	if _, err := client.Execute(context.Background(), []core.VerifiedOffer{verifyOne(t, offers)},
 		foraconnect.WithIdempotencyKey(pinnedKey)); err != nil {
 		t.Fatalf("broker execute: %v", err)

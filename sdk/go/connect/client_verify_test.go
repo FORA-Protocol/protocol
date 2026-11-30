@@ -278,10 +278,9 @@ func TestClientSign_RoundTripsThroughServerVerify(t *testing.T) {
 
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithRequester(testRequester()),
+		)...)
 
 	// Execute needs a VerifiedOffer; but this test only asserts transport
 	// acceptance, so a discover round-trip (empty offer set) is the minimal
@@ -330,13 +329,10 @@ func TestDiscover_SortsVerifiedAndRejected(t *testing.T) {
 
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithOfferKey(off.exchangePub), // exchange offer-verifying key
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithRequester(testRequester()),
+			foraconnect.WithOfferKey(off.exchangePub), // exchange offer-verifying key
+		)...)
 
 	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {
@@ -385,13 +381,10 @@ func TestDiscover_MeteredOfferEstimateOptionalButPositive(t *testing.T) {
 	})
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithOfferKey(exPub),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithRequester(testRequester()),
+			foraconnect.WithOfferKey(exPub),
+		)...)
 
 	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {
@@ -451,13 +444,10 @@ func TestDiscover_RejectsOfferWhoseTermCarriesPricing(t *testing.T) {
 	srv := newVerifyingServer(t, sig, newMemReplayStore(), []*forav1.Offer{unpriced, priced})
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithOfferKey(exPub),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithRequester(testRequester()),
+			foraconnect.WithOfferKey(exPub),
+		)...)
 
 	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {
@@ -486,13 +476,10 @@ func TestExecute_AcceptsVerifiedOffer(t *testing.T) {
 
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithOfferKey(off.exchangePub),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithRequester(testRequester()),
+			foraconnect.WithOfferKey(off.exchangePub),
+		)...)
 
 	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {
@@ -525,13 +512,10 @@ func TestExecute_StampsProtocolVersion(t *testing.T) {
 
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithOfferKey(off.exchangePub),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithRequester(testRequester()),
+			foraconnect.WithOfferKey(off.exchangePub),
+		)...)
 
 	// Discover sends the caller's query unmodified, so this test is the sender for
 	// the discovery leg and stamps ver from the constant, as the contract requires.
@@ -575,13 +559,10 @@ func TestRejectedOffer_RequiresUnsafeToExecute(t *testing.T) {
 
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithOfferKey(off.exchangePub),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithRequester(testRequester()),
+			foraconnect.WithOfferKey(off.exchangePub),
+		)...)
 
 	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {
@@ -617,10 +598,9 @@ func TestWithVerification_StrictRejectsUnverifiable(t *testing.T) {
 	// the genuinely-signed offer is UNVERIFIABLE and must be rejected under Strict.
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithRequester(testRequester()),
+		)...)
 
 	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {
@@ -647,13 +627,10 @@ func TestWithVerification_OffSurfacesUnverified(t *testing.T) {
 
 	client := foraconnect.NewClient(
 		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithVerification(core.Off), // loud, named opt-out
-	)
+		agentOptions(sig.signer,
+			foraconnect.WithRequester(testRequester()),
+			foraconnect.WithVerification(core.Off), // loud, named opt-out
+		)...)
 
 	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {

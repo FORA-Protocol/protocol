@@ -115,7 +115,7 @@ func signedCatalogClient(
 	t.Helper()
 	srv := serveCatalog(t, sig, svc)
 	return foraconnect.NewCatalogClient(srv.URL,
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"))
+		agentOptions(sig.signer)...)
 }
 
 func catalogEntry() *forav1.ResourceEntry {

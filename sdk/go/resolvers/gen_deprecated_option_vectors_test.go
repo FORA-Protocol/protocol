@@ -39,6 +39,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -218,19 +219,20 @@ func buildDeprecatedOptionVectors(t *testing.T) []deprecatedOptionVector {
 	rows := intendedOptionRows()
 	out := make([]deprecatedOptionVector, 0, len(rows))
 	for _, r := range rows {
-		rec := &recordingTransport{}
+		rec := &recorder.Transport{Answer: emptyDirectory}
 		err := exerciseOption(context.Background(), r, &http.Client{Transport: rec})
+		urls := rec.URLs()
 		v := deprecatedOptionVector{
 			Name: optionRowName(r), Face: r.face, Option: r.option, Value: r.value, Target: r.target,
 			Allow: r.allow, CallKind: callKind(err), Outcome: optionOutcome(err),
 		}
 		switch {
-		case v.Outcome != "accepted" && len(rec.urls) != 0:
-			t.Fatalf("%s: refused, yet dialled %v", v.Name, rec.urls)
-		case v.Outcome == "accepted" && len(rec.urls) != 1:
-			t.Fatalf("%s: accepted, but dialled %v; want exactly one request", v.Name, rec.urls)
+		case v.Outcome != "accepted" && len(urls) != 0:
+			t.Fatalf("%s: refused, yet dialled %v", v.Name, urls)
+		case v.Outcome == "accepted" && len(urls) != 1:
+			t.Fatalf("%s: accepted, but dialled %v; want exactly one request", v.Name, urls)
 		case v.Outcome == "accepted":
-			v.Dials = rec.urls[0]
+			v.Dials = urls[0]
 		}
 		if v.Outcome != r.outcome || v.CallKind != r.callKind {
 			t.Fatalf("%s: the Go oracle gave %q (call kind %q), intended %q (%q); err=%v",

@@ -332,11 +332,8 @@ short:
 
   Shared test code such as a signer, a capturing transport, a recording
   resolver, a replay store, a loopback origin or a reason matcher belongs in it.
-  Two Go test files still define their own recording transport
-  (`sdk/go/resolvers/wba_join_corpus_test.go` and
-  `sdk/go/connectserver/nonce_test.go`). Add to the harness; never write
-  another copy in a test file. Import the SDK's own codecs instead of copying
-  them.
+  Add to the harness; never write another copy in a test file. Import the SDK's
+  own codecs instead of copying them.
 - A test that needs a live peer is a peer test. `scripts/peer-suites.sh` runs
   it in a container on a Docker network of public address space, so the peer
   has an address the SSRF guard passes and the SDK reaches it through its
