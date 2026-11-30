@@ -129,15 +129,9 @@ func TestStrictDecoding_RefusesAnUnknownField(t *testing.T) {
 	if _, err := lenient.PushResources(context.Background(), validPush()); err != nil {
 		t.Fatalf("default decode refused the answer: %v", err)
 	}
-	strict := foraconnect.NewCatalogClient(
-		srv.URL,
-		agentOptions(sig.signer,
-			foraconnect.WithStrictDecoding(),
-		)...)
-	_, err := strict.PushResources(context.Background(), validPush())
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("error = %v, want CallMalformed", err)
+	cerr := pushFails(t, srv.URL, sig, foraconnect.WithStrictDecoding())
+	if cerr.Kind != foraconnect.CallMalformed {
+		t.Fatalf("error = %v, want CallMalformed", cerr)
 	}
 	if cerr.Code != 0 {
 		t.Errorf("code = %v; the peer answered OK and reached no error verdict", cerr.Code)

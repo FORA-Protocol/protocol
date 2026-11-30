@@ -176,11 +176,8 @@ def broker_config(**overrides: Any) -> ClientConfig:
     return client_config(**{"base_url": "https://broker.test", **overrides})
 
 
-def signed_offer(
-    exchange: str = "exchange.test", offer_id: str = "offer-1"
-) -> tuple[dict[str, Any], bytes]:
-    """A signed offer plus the raw public key that verifies it."""
-    seed = bytes([7]) * 32
+def _signed_by(seed: bytes, offer_id: str, exchange: str) -> tuple[dict[str, Any], bytes]:
+    """An offer signed with the key ``seed`` derives, plus that key's raw public half."""
     offer: dict[str, Any] = {
         "offer_id": offer_id,
         "exchange": exchange,
@@ -189,6 +186,13 @@ def signed_offer(
     signature, algorithm = sign_offer_jcs(seed=seed, offer=offer)
     public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
     return {**offer, "signature": signature, "signature_algorithm": algorithm}, public
+
+
+def signed_offer(
+    exchange: str = "exchange.test", offer_id: str = "offer-1"
+) -> tuple[dict[str, Any], bytes]:
+    """A signed offer plus the raw public key that verifies it."""
+    return _signed_by(bytes([7]) * 32, offer_id, exchange)
 
 
 def offer_verifier(public: bytes, exchange: str = "exchange.test") -> Verifier:
@@ -211,17 +215,8 @@ def verified_offer(public: bytes, offer: dict[str, Any]) -> Any:
 def exchange_offer(offer_id: str, exchange: str) -> Any:
     """An offer issued by ``exchange``, signed by that Exchange's own key and verified the
     way a client that resolved that key would."""
-    seed = bytes([len(exchange)]) * 32
-    offer: dict[str, Any] = {
-        "offer_id": offer_id,
-        "exchange": exchange,
-        "expires_at": "2099-01-01T00:00:00Z",
-    }
-    signature, algorithm = sign_offer_jcs(seed=seed, offer=offer)
-    public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
-    return verified_offer(
-        public, {**offer, "signature": signature, "signature_algorithm": algorithm}
-    )
+    offer, public = _signed_by(bytes([len(exchange)]) * 32, offer_id, exchange)
+    return verified_offer(public, offer)
 
 
 #: The query :func:`discover_fails` sends when the test names none.

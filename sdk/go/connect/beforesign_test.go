@@ -82,21 +82,11 @@ func TestBeforeSign_APatchedRequestEarnsATypedRefusal(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &strictCatalog{}
 	srv := serveCatalog(t, sig, origin)
-	client := foraconnect.NewCatalogClient(
-		srv.URL,
-		agentOptions(sig.signer,
-			foraconnect.WithBeforeSign(dropEntries),
-		)...)
-
-	_, err := client.PushResources(context.Background(), validPush())
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
+	cerr := pushFails(t, srv.URL, sig, foraconnect.WithBeforeSign(dropEntries))
 	if cerr.Kind != foraconnect.CallRefused || cerr.Code != connectrpc.CodeInvalidArgument {
 		t.Fatalf("kind = %v, code = %v; want the peer's invalid_argument refusal", cerr.Kind, cerr.Code)
 	}
-	detail, ok := foraconnect.ErrorDetailFrom(err)
+	detail, ok := foraconnect.ErrorDetailFrom(cerr)
 	if !ok || detail.GetCatalogRejection().GetReason() !=
 		forav1.CatalogRejectionReason_CATALOG_REJECTION_REASON_MALFORMED_ENTRY {
 		t.Fatalf("typed reason = %v, want MALFORMED_ENTRY", detail)
@@ -137,15 +127,9 @@ func TestBeforeSign_RefusesWithoutSending(t *testing.T) {
 			sig := newSigningFixture(t)
 			origin := &strictCatalog{}
 			srv := serveCatalog(t, sig, origin)
-			client := foraconnect.NewCatalogClient(
-				srv.URL,
-				agentOptions(sig.signer,
-					foraconnect.WithBeforeSign(hook),
-				)...)
-			_, err := client.PushResources(context.Background(), validPush())
-			var cerr *foraconnect.CallError
-			if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-				t.Fatalf("error = %v, want CallMalformed", err)
+			cerr := pushFails(t, srv.URL, sig, foraconnect.WithBeforeSign(hook))
+			if cerr.Kind != foraconnect.CallMalformed {
+				t.Fatalf("error = %v, want CallMalformed", cerr)
 			}
 			if cerr.Code != 0 {
 				t.Errorf("code = %v on a local refusal, want none", cerr.Code)

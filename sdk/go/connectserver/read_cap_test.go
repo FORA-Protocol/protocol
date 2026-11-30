@@ -116,21 +116,32 @@ func gzipCatalogClient(
 	t *testing.T, origin *catalogEcho, opts ...foraserver.ServerOption,
 ) *foraconnect.CatalogClient {
 	t.Helper()
+	return signedCatalogClient(t, origin, opts, foraconnect.WithClientOptions(connectrpc.WithSendGzip()))
+}
+
+// publisherKeyID is the key id signedCatalogClient's publisher signs as.
+const publisherKeyID = "publisher.v1"
+
+// signedCatalogClient mounts origin behind the catalog server face, which resolves a
+// fresh publisher key and keeps a replay store, with serverOpts appended, and returns a
+// catalog client signing as that publisher, with clientOpts appended.
+func signedCatalogClient(
+	t *testing.T, origin *catalogEcho, serverOpts []foraserver.ServerOption, clientOpts ...foraconnect.ClientOption,
+) *foraconnect.CatalogClient {
+	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}
-	const keyID = "publisher.v1"
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
+	signer, err := helpers.NewEd25519Signer(publisherKeyID, priv)
 	if err != nil {
 		t.Fatalf("signer: %v", err)
 	}
 	srv := mountCatalog(t, origin, append([]foraserver.ServerOption{
-		foraserver.WithKeyResolver(helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub})),
+		foraserver.WithKeyResolver(helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{publisherKeyID: pub})),
 		foraserver.WithReplayStore(newCountingReplayStore()),
-	}, opts...)...)
-	return foraconnect.NewCatalogClient(srv.URL,
-		agentOptions(signer, foraconnect.WithClientOptions(connectrpc.WithSendGzip()))...)
+	}, serverOpts...)...)
+	return foraconnect.NewCatalogClient(srv.URL, agentOptions(signer, clientOpts...)...)
 }
 
 // inflatingPush is a CONFORMANT push — 256 entries, the wire maximum, each with a

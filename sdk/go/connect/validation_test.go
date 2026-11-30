@@ -28,10 +28,7 @@ import (
 // the strict path is real.
 func TestWithValidation_StrictRejectsInvalidRequest(t *testing.T) {
 	t.Parallel()
-	sig := newSigningFixture(t)
-	off := newOfferFixture(t)
-	replay := newMemReplayStore()
-	srv := newVerifyingServer(t, sig, replay, []*forav1.Offer{off.good})
+	sig, _, srv := goodOfferExchange(t)
 
 	// Client A (validation Off) surfaces the offer so we can obtain a VerifiedOffer
 	// wrapping the proto-minimal fixture (no pricing.model).

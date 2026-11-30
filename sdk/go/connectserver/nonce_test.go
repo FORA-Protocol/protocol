@@ -55,7 +55,8 @@ func (r *rejectRecorder) last(t *testing.T) error {
 // send posts s through rt unchanged except for the header edit.
 func send(t *testing.T, rt http.RoundTripper, s recorder.Exchange, edit func(http.Header)) int {
 	t.Helper()
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.Request.URL.String(), bytes.NewReader(s.Body))
+	req, err := http.NewRequestWithContext(
+		context.Background(), http.MethodPost, s.Request.URL.String(), bytes.NewReader(s.Body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,8 +119,7 @@ func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {
 			t.Fatalf("identical request %d refused: %v", i+1, err)
 		}
 	}
-	sent := rec.Seen()
-	first, second := sent[0], sent[1]
+	first, second := rec.Seen()[0], rec.Seen()[1]
 
 	nonce1 := nonceParam.FindStringSubmatch(first.Request.Header.Get("Signature-Input"))
 	nonce2 := nonceParam.FindStringSubmatch(second.Request.Header.Get("Signature-Input"))

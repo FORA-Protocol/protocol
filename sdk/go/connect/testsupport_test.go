@@ -1,7 +1,8 @@
 package connect_test
 
-// Shared test support for the sdk/go L2 connect suite: an in-memory ReplayStore
-// test-double and a timestamp helper. The ReplayStore double implements the SDK's
+// Shared test support for the sdk/go L2 connect suite: the clients its tests build
+// (homeClient, agentClient, agentOptions), a Discover that must succeed, an in-memory
+// ReplayStore test-double and a timestamp helper. The ReplayStore double implements the SDK's
 // injected core.ReplayStore interface — it is an APPLICATION-supplied dependency
 // the SDK orchestrates over (the KeyResolver-shaped middle), NOT a mock of the
 // code under test. The SDK owns the replay-check control-flow; the app owns the
@@ -10,7 +11,10 @@ package connect_test
 
 import (
 	"context"
+	"crypto/ed25519"
+	"errors"
 	"sync"
+	"testing"
 	"time"
 
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
@@ -28,6 +32,27 @@ import (
 // before anything is sent.
 func homeClient(sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.Client {
 	return foraconnect.NewClient("https://home.invalid", agentOptions(sig.signer, extra...)...)
+}
+
+// buyerClient is a client for the Exchange at url that signs as the fixture, names the
+// test requester and verifies offers against offerKey: the client a Discover then
+// Execute is made with.
+func buyerClient(url string, sig signingFixture, offerKey ed25519.PublicKey) *foraconnect.Client {
+	return foraconnect.NewClient(url, agentOptions(sig.signer,
+		foraconnect.WithRequester(testRequester()), foraconnect.WithOfferKey(offerKey))...)
+}
+
+// pushFails pushes validPush through a catalog client at url that signs as the fixture,
+// with opts appended, and returns the CallError the push must fail with.
+func pushFails(t *testing.T, url string, sig signingFixture, opts ...foraconnect.ClientOption) *foraconnect.CallError {
+	t.Helper()
+	_, err := foraconnect.NewCatalogClient(url, agentOptions(sig.signer, opts...)...).
+		PushResources(context.Background(), validPush())
+	var cerr *foraconnect.CallError
+	if !errors.As(err, &cerr) {
+		t.Fatalf("error = %v, want a CallError", err)
+	}
+	return cerr
 }
 
 // agentOptions signs as signer, naming https://agent.test as its Signature-Agent, with
@@ -93,4 +118,14 @@ func testRequester() *forav1.Requester {
 		Domain: "agent.test",
 		Type:   forav1.RequesterType_REQUESTER_TYPE_AGENT,
 	}
+}
+
+// discover runs an empty Discover on client and fails the test if it errs.
+func discover(t *testing.T, client *foraconnect.Client) core.DiscoveryResult {
+	t.Helper()
+	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	return res
 }

@@ -50,12 +50,17 @@ _BOTH_SHAPES_SCHEMA = (
 )
 
 
+def _schema_reader(schema_source: bytes) -> Requirements:
+    """A requirements reader publishing the schema compiled from ``schema_source``."""
+    schema, verdict = compile_registration_schema(schema_source)
+    assert verdict == "accepted"
+    return Requirements(RegistrationRequirements(schema=schema, verdict=verdict))
+
+
 def _refused_by_the_schema(face: Face, schema_source: bytes, payload: dict[str, Any]) -> CallError:
     """Drive a pre-check refusal against ``schema_source``, so the tests below share one
     arrangement and differ only in what they read off the failure."""
-    schema, verdict = compile_registration_schema(schema_source)
-    assert verdict == "accepted"
-    reqs = Requirements(RegistrationRequirements(schema=schema, verdict=verdict))
+    reqs = _schema_reader(schema_source)
     rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
 
     with pytest.raises(CallError) as caught:
@@ -117,24 +122,13 @@ def test_register_a_caller_supplied_digest_suppresses_the_read(face: Face) -> No
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_pre_checks_the_published_schema(face: Face) -> None:
-    schema, verdict = compile_registration_schema(_SCHEMA)
-    assert verdict == "accepted"
-    reqs = Requirements(RegistrationRequirements(schema=schema, verdict=verdict))
-    rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
-
-    with pytest.raises(CallError) as caught:
-        face.run(
-            face.client(account_config(reqs), rec).register(
-                {"exchange": "exchange.test", "registration_data": {"trading_name": "Acme"}}
-            )
-        )
-    assert caught.value.kind is CallErrorKind.MALFORMED
-    assert "legal_entity" in str(caught.value)
-    assert rec.seen == []
+    refusal = _refused_by_the_schema(face, _SCHEMA, {"trading_name": "Acme"})
+    assert "legal_entity" in str(refusal)
 
     # The conforming payload goes through against the same schema.
+    rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
     face.run(
-        face.client(account_config(reqs), rec).register(
+        face.client(account_config(_schema_reader(_SCHEMA)), rec).register(
             {"exchange": "exchange.test", "registration_data": {"legal_entity": "Acme"}}
         )
     )

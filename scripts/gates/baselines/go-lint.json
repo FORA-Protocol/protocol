@@ -1744,26 +1744,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/connect/client_verify_test.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function TestDiscover_RejectsOfferWhoseTermCarriesPricing is N, max is 10",
-      "source": "func TestDiscover_RejectsOfferWhoseTermCarriesPricing(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/go/connect/client_verify_test.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `TestDiscover_RejectsOfferWhoseTermCarriesPricing` is high (> 10)",
-      "source": "func TestDiscover_RejectsOfferWhoseTermCarriesPricing(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
       "path": "sdk/go/connect/connect_error_corpus_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestConnectErrorCorpusReplay is N, max is 10",
@@ -2352,57 +2332,7 @@
       "source": "func TestRequestAuthFailure_EachReasonFromARealRefusal(t *testing.T) {",
       "count": 1,
       "sizes": [
-        91
-      ]
-    },
-    {
-      "path": "sdk/go/connectserver/request_auth_failure_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "_, err := foraconnect.NewClient(srv.URL, foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent(\"https://agent.example\")).",
-      "count": 1,
-      "sizes": [
-        133
-      ]
-    },
-    {
-      "path": "sdk/go/connectserver/request_auth_failure_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "_, err := foraconnect.NewClient(u, foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent(\"https://agent.example\")).",
-      "count": 1,
-      "sizes": [
-        130
-      ]
-    },
-    {
-      "path": "sdk/go/connectserver/request_auth_failure_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "_, err := foraconnect.NewClient(u, foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent(\"https://agent.example\"), window(now.Add(-time.Hour))).",
-      "count": 1,
-      "sizes": [
-        159
-      ]
-    },
-    {
-      "path": "sdk/go/connectserver/request_auth_failure_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "_, err := foraconnect.NewClient(u, foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent(\"https://agent.example\"), window(now.Add(time.Hour))).",
-      "count": 1,
-      "sizes": [
-        158
-      ]
-    },
-    {
-      "path": "sdk/go/connectserver/request_auth_failure_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "_, err := foraconnect.NewClient(u, foraconnect.WithSigner(stranger.signer), foraconnect.WithSignatureAgent(\"https://agent.example\")).",
-      "count": 1,
-      "sizes": [
-        137
+        88
       ]
     },
     {
@@ -2558,13 +2488,6 @@
       "message": "response body must be closed",
       "source": "if _, err := tr.RoundTrip(bodiedRequest(t, \"/fora.exchange.v1.ExchangeService/DiscoverResources\")); err == nil {",
       "count": 1
-    },
-    {
-      "path": "sdk/go/core/transport_options_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := tr.RoundTrip(req); err != nil {",
-      "count": 8
     },
     {
       "path": "sdk/go/core/transport_options_test.go",

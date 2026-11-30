@@ -18,29 +18,32 @@ import (
 // bound produces — because an assertion that an option set a field would pass
 // against a client that then dropped it, which is the defect these close.
 
-// A supplied signing window reaches the emitted Signature-Input, so a deployment
-// with its own freshness policy gets the TTL it configured rather than the SDK's
-// five-minute default. The response is deliberately not a valid Connect reply:
-// the request has already been signed and sent by the time it is read, which is
-// the only thing under test.
-func TestWithSignWindow_ReachesTheEmittedSignature(t *testing.T) {
-	const created, expires = 1_700_000_000, 1_700_000_030
-
+// sentSignatureInput sends one Discover from a client that signs as a fresh fixture, with
+// opts appended, to a peer that answers 500, and returns the Signature-Input the peer
+// received. The response is deliberately not a valid Connect reply: the request has
+// already been signed and sent by the time it is read, which is the only thing under
+// test.
+func sentSignatureInput(t *testing.T, opts ...foraconnect.ClientOption) string {
+	t.Helper()
 	var got string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Get("Signature-Input")
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer srv.Close()
-
-	sig := newSigningFixture(t)
-	client := foraconnect.NewClient(srv.URL,
-		agentOptions(sig.signer,
-			foraconnect.WithSignWindow(func() (int64, int64) { return created, expires }),
-		)...)
+	client := foraconnect.NewClient(srv.URL, agentOptions(newSigningFixture(t).signer, opts...)...)
 	// The call fails at the response; the signature was already on the wire.
 	_, _ = client.Discover(context.Background(), &forav1.ResourceQuery{Uris: []string{"https://a.test/x"}})
+	return got
+}
 
+// A supplied signing window reaches the emitted Signature-Input, so a deployment
+// with its own freshness policy gets the TTL it configured rather than the SDK's
+// five-minute default.
+func TestWithSignWindow_ReachesTheEmittedSignature(t *testing.T) {
+	const created, expires = 1_700_000_000, 1_700_000_030
+
+	got := sentSignatureInput(t, foraconnect.WithSignWindow(func() (int64, int64) { return created, expires }))
 	if got == "" {
 		t.Fatal("no Signature-Input reached the peer; the request was not signed")
 	}
@@ -54,20 +57,7 @@ func TestWithSignWindow_ReachesTheEmittedSignature(t *testing.T) {
 // Without the option the SDK's own default still applies, so the window is a
 // default and not a requirement.
 func TestSignWindow_DefaultsWhenUnset(t *testing.T) {
-	var got string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get("Signature-Input")
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer srv.Close()
-
-	sig := newSigningFixture(t)
-	client := foraconnect.NewClient(
-		srv.URL,
-		agentOptions(sig.signer)...,
-	)
-	_, _ = client.Discover(context.Background(), &forav1.ResourceQuery{Uris: []string{"https://a.test/x"}})
-
+	got := sentSignatureInput(t)
 	if !strings.Contains(got, "created=") || !strings.Contains(got, "expires=") {
 		t.Errorf("Signature-Input = %q, want a stamped window from the default", got)
 	}

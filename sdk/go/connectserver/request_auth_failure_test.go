@@ -63,6 +63,15 @@ func requestAuthReasonOf(t *testing.T, err error) forav1.RequestAuthFailureReaso
 	return reason
 }
 
+// unparseableSignature sends every request with a signature header that does not
+// parse: the one refusal no SDK client produces.
+var unparseableSignature = recorder.Func(func(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set("Signature-Input", "sig1=(((")
+	req.Header.Set("Signature", "sig1=:AAAA:")
+	return http.DefaultTransport.RoundTrip(req)
+})
+
 // TestRequestAuthFailure_EachReasonFromARealRefusal sends one request per reason
 // through the SDK server face and reads the reason back through the Go client. Two
 // requests share each of MISSING and STALE on purpose: the reason names the remedy,
@@ -95,13 +104,7 @@ func TestRequestAuthFailure_EachReasonFromARealRefusal(t *testing.T) {
 			name:   "signature headers that do not parse",
 			replay: newCountingReplayStore(),
 			call: func(u string) error {
-				// The one refusal no SDK client produces: a signature header that does not parse.
-				hc := &http.Client{Transport: recorder.Func(func(req *http.Request) (*http.Response, error) {
-					req = req.Clone(req.Context())
-					req.Header.Set("Signature-Input", "sig1=(((")
-					req.Header.Set("Signature", "sig1=:AAAA:")
-					return http.DefaultTransport.RoundTrip(req)
-				})}
+				hc := &http.Client{Transport: unparseableSignature}
 				_, err := forav1connect.NewExchangeServiceClient(hc, u).
 					DiscoverResources(context.Background(), connectrpc.NewRequest(&forav1.ResourceQuery{}))
 				return err

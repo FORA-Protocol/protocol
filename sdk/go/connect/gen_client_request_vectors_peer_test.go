@@ -295,18 +295,26 @@ func catalogVectors(t *testing.T, baseOpts []foraconnect.ClientOption) []clientR
 //
 // `fetch` has no vector here and no envelope to record: it is a GET against an
 // already-issued URL, so nothing on that path mutates state and there is no key to pin.
+
+// executeFixture is what an Execute vector sends from: a fresh offer fixture, the
+// recording origin the request reaches and what it captured, and the client options
+// that sign as a fresh fixture and trust that origin, baseOpts first.
+func executeFixture(
+	t *testing.T, baseOpts []foraconnect.ClientOption,
+) (offerFixture, *peernet.Peer, *capturedRequest, []foraconnect.ClientOption) {
+	t.Helper()
+	sig := newSigningFixture(t)
+	seen := &capturedRequest{}
+	srv := recordingOrigin(t, seen)
+	opts := append(append([]foraconnect.ClientOption{}, baseOpts...), trusting(srv))
+	return newOfferFixture(t), srv, seen, agentOptions(sig.signer, opts...)
+}
+
 // What it does carry is pinned by content-fetch-vectors.json.
 func executeVector(t *testing.T, baseOpts []foraconnect.ClientOption) clientRequestVector {
 	t.Helper()
-	sig := newSigningFixture(t)
-	offers := newOfferFixture(t)
-	var seen capturedRequest
-	srv := recordingOrigin(t, &seen)
-
-	client := foraconnect.NewClient(srv.URL, agentOptions(sig.signer, append(append([]foraconnect.ClientOption{}, baseOpts...),
-		trusting(srv),
-		foraconnect.WithOfferKey(offers.exchangePub),
-	)...)...)
+	offers, srv, seen, opts := executeFixture(t, baseOpts)
+	client := foraconnect.NewClient(srv.URL, append(opts, foraconnect.WithOfferKey(offers.exchangePub))...)
 	verified := verifyOne(t, offers)
 	if _, err := client.Execute(context.Background(), verified,
 		foraconnect.WithIdempotencyKey(pinnedKey)); err != nil {
@@ -384,14 +392,8 @@ func brokerResolveVector(t *testing.T, opts []foraconnect.ClientOption) clientRe
 // client checks before sending.
 func brokerExecuteVector(t *testing.T, baseOpts []foraconnect.ClientOption) clientRequestVector {
 	t.Helper()
-	sig := newSigningFixture(t)
-	offers := newOfferFixture(t)
-	var seen capturedRequest
-	srv := recordingOrigin(t, &seen)
-
-	client := foraconnect.NewBrokerClient(srv.URL, agentOptions(sig.signer, append(append([]foraconnect.ClientOption{}, baseOpts...),
-		trusting(srv),
-	)...)...)
+	offers, srv, seen, opts := executeFixture(t, baseOpts)
+	client := foraconnect.NewBrokerClient(srv.URL, opts...)
 	if _, err := client.Execute(context.Background(), []core.VerifiedOffer{verifyOne(t, offers)},
 		foraconnect.WithIdempotencyKey(pinnedKey)); err != nil {
 		t.Fatalf("broker execute: %v", err)

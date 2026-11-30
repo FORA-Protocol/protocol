@@ -31,6 +31,28 @@ import (
 // Test doubles / factories.
 // ---------------------------------------------------------------------------
 
+// signing is a signing transport over a recording base, signing as testSigner and
+// naming testDir, with opts appended; it returns the base and the transport.
+func signing(t *testing.T, opts ...core.SigningOption) (*recorder.Transport, http.RoundTripper) {
+	t.Helper()
+	base := &recorder.Transport{}
+	opts = append([]core.SigningOption{core.WithSignatureAgent(testDir)}, opts...)
+	return base, core.NewSigningTransport(testSigner(t), base, opts...)
+}
+
+// forwarded sends req through tr and returns the header the base transport received.
+func forwarded(t *testing.T, tr http.RoundTripper, base *recorder.Transport, req *http.Request) http.Header {
+	t.Helper()
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("RoundTrip: %v", err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Fatalf("close the response body: %v", err)
+	}
+	return base.Last().Request.Header
+}
+
 // bodiedRequest builds a minimal POST request with a non-empty body directed
 // at the given path. The body must be non-nil for the signing transport to sign.
 func bodiedRequest(t *testing.T, path string) *http.Request {
@@ -93,11 +115,9 @@ func TestWithWindow_InjectsCreatedExpiresIntoSignatureInput(t *testing.T) {
 	)
 
 	req := bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources")
-	if _, err := tr.RoundTrip(req); err != nil {
-		t.Fatalf("RoundTrip: %v", err)
-	}
+	h := forwarded(t, tr, cap, req)
 
-	sigInput := cap.Last().Request.Header.Get("Signature-Input")
+	sigInput := h.Get("Signature-Input")
 	if sigInput == "" {
 		t.Fatal("Signature-Input must be present on a signed /fora.* request")
 	}
@@ -122,17 +142,9 @@ func TestWithClock_DoesNotOverrideWithWindow(t *testing.T) {
 		"clock first":  {clock, window},
 		"window first": {window, clock},
 	} {
-		base := &recorder.Transport{}
-		tr := core.NewSigningTransport(testSigner(t), base,
-			append([]core.SigningOption{core.WithSignatureAgent(testDir)}, opts...)...)
-		resp, err := tr.RoundTrip(bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources"))
-		if err != nil {
-			t.Fatalf("%s: RoundTrip: %v", name, err)
-		}
-		if err := resp.Body.Close(); err != nil {
-			t.Fatalf("%s: close the response body: %v", name, err)
-		}
-		if got := base.Last().Request.Header.Get("Signature-Input"); !strings.Contains(got, ";created=1700000000;expires=1700000030") {
+		base, tr := signing(t, opts...)
+		h := forwarded(t, tr, base, bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources"))
+		if got := h.Get("Signature-Input"); !strings.Contains(got, ";created=1700000000;expires=1700000030") {
 			t.Errorf("%s: Signature-Input = %q; want the WithWindow pair", name, got)
 		}
 	}
@@ -148,8 +160,7 @@ func TestWithClock_DoesNotOverrideWithWindow(t *testing.T) {
 // chain grows by one, never replacing sig1.
 func TestWithAppendSigner_AppendsSigOnPreSignedRequest(t *testing.T) {
 	t.Parallel()
-	cap := &recorder.Transport{}
-	tr := core.NewSigningTransport(testSigner(t), cap, core.WithSignatureAgent(testDir), core.WithAppendSigner())
+	cap, tr := signing(t, core.WithAppendSigner())
 
 	req := bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources")
 	// Pre-stamp a synthetic sig1 to simulate a relayed request.
@@ -157,11 +168,9 @@ func TestWithAppendSigner_AppendsSigOnPreSignedRequest(t *testing.T) {
 	req.Header.Set("Signature", `sig1=:AAAA:`)
 	req.Header.Set("Content-Digest", "sha-256=:AAAA:")
 
-	if _, err := tr.RoundTrip(req); err != nil {
-		t.Fatalf("RoundTrip: %v", err)
-	}
-	sigInput := cap.Last().Request.Header.Get("Signature-Input")
-	sig := cap.Last().Request.Header.Get("Signature")
+	h := forwarded(t, tr, cap, req)
+	sigInput := h.Get("Signature-Input")
+	sig := h.Get("Signature")
 	// AppendSignature produces sig2; both sig1= and sig2= must appear.
 	if !strings.Contains(sigInput, "sig1=") {
 		t.Errorf("Signature-Input = %q; original sig1= must be preserved", sigInput)
@@ -179,14 +188,11 @@ func TestWithAppendSigner_AppendsSigOnPreSignedRequest(t *testing.T) {
 // degrades to a fresh sig1 when no incoming signature is present.
 func TestWithAppendSigner_AppendsSigOnFreshRequest(t *testing.T) {
 	t.Parallel()
-	cap := &recorder.Transport{}
-	tr := core.NewSigningTransport(testSigner(t), cap, core.WithSignatureAgent(testDir), core.WithAppendSigner())
+	cap, tr := signing(t, core.WithAppendSigner())
 
 	req := bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources")
-	if _, err := tr.RoundTrip(req); err != nil {
-		t.Fatalf("RoundTrip: %v", err)
-	}
-	sigInput := cap.Last().Request.Header.Get("Signature-Input")
+	h := forwarded(t, tr, cap, req)
+	sigInput := h.Get("Signature-Input")
 	if !strings.Contains(sigInput, "sig1=") {
 		t.Errorf("Signature-Input = %q; fresh AppendSigner request must produce sig1", sigInput)
 	}
@@ -205,13 +211,11 @@ func TestWithSignatureAgent_StampsTheSignersMember(t *testing.T) {
 	tr := core.NewSigningTransport(testSigner(t), cap, core.WithSignatureAgent(dir))
 
 	req := bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources")
-	if _, err := tr.RoundTrip(req); err != nil {
-		t.Fatalf("RoundTrip: %v", err)
-	}
-	if got := cap.Last().Request.Header.Get("Signature-Agent"); got != `sig1="`+dir+`"` {
+	h := forwarded(t, tr, cap, req)
+	if got := h.Get("Signature-Agent"); got != `sig1="`+dir+`"` {
 		t.Errorf("Signature-Agent = %q; want the one-member dictionary", got)
 	}
-	if got := cap.Last().Request.Header.Get("Signature-Input"); !strings.Contains(got, `"signature-agent";key="sig1"`) ||
+	if got := h.Get("Signature-Input"); !strings.Contains(got, `"signature-agent";key="sig1"`) ||
 		!strings.Contains(got, `tag="web-bot-auth"`) {
 		t.Errorf("Signature-Input = %q; want the member covered and the Web Bot Auth tag", got)
 	}
@@ -265,8 +269,7 @@ func TestSigningTransport_RefusesWithoutADirectory(t *testing.T) {
 // Bot Auth verifiers require: 64 random bytes, 86 base64url characters.
 func TestSigningTransport_NonceIs64Bytes(t *testing.T) {
 	t.Parallel()
-	cap := &recorder.Transport{}
-	tr := core.NewSigningTransport(testSigner(t), cap, core.WithSignatureAgent(testDir))
+	cap, tr := signing(t)
 	if _, err := tr.RoundTrip(bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources")); err != nil {
 		t.Fatal(err)
 	}
@@ -300,16 +303,14 @@ func TestWithSignerSource_SignsAsTheSourcesIdentity(t *testing.T) {
 	for range 2 {
 		req := bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources")
 		req.Header.Set("X-Tenant", "alice")
-		if _, err := tr.RoundTrip(req); err != nil {
-			t.Fatalf("RoundTrip: %v", err)
-		}
-		if got := cap.Last().Request.Header.Get("Signature-Agent"); got != `sig1="https://alice.agents.example"` {
+		h := forwarded(t, tr, cap, req)
+		if got := h.Get("Signature-Agent"); got != `sig1="https://alice.agents.example"` {
 			t.Errorf("Signature-Agent = %q; want the source's directory", got)
 		}
-		if !strings.Contains(cap.Last().Request.Header.Get("Signature-Input"), `keyid="`+signer.KeyID()+`"`) {
-			t.Errorf("Signature-Input does not name the source's key: %s", cap.Last().Request.Header.Get("Signature-Input"))
+		if !strings.Contains(h.Get("Signature-Input"), `keyid="`+signer.KeyID()+`"`) {
+			t.Errorf("Signature-Input does not name the source's key: %s", h.Get("Signature-Input"))
 		}
-		sigs = append(sigs, cap.Last().Request.Header.Get("Signature"))
+		sigs = append(sigs, h.Get("Signature"))
 	}
 	if sigs[0] == sigs[1] {
 		t.Error("two identical requests in one second carry the same signature; the second is a replay")
@@ -384,10 +385,8 @@ func TestWithSignPredicate_SkipsSigningWhenFalse(t *testing.T) {
 	)
 
 	req := bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources")
-	if _, err := tr.RoundTrip(req); err != nil {
-		t.Fatalf("RoundTrip: %v", err)
-	}
-	if got := cap.Last().Request.Header.Get("Signature-Input"); got != "" {
+	h := forwarded(t, tr, cap, req)
+	if got := h.Get("Signature-Input"); got != "" {
 		t.Errorf("Signature-Input = %q; want empty — predicate returned false so request must NOT be signed", got)
 	}
 }
@@ -408,10 +407,8 @@ func TestWithSignPredicate_SignsWhenTrue(t *testing.T) {
 
 	// /other.* path — default behavior would skip it, but predicate overrides.
 	req := bodiedRequest(t, "/other.service/Method")
-	if _, err := tr.RoundTrip(req); err != nil {
-		t.Fatalf("RoundTrip: %v", err)
-	}
-	if got := cap.Last().Request.Header.Get("Signature-Input"); got == "" {
+	h := forwarded(t, tr, cap, req)
+	if got := h.Get("Signature-Input"); got == "" {
 		t.Errorf("Signature-Input is empty; predicate returned true so request MUST be signed")
 	}
 }
@@ -425,14 +422,11 @@ func TestWithSignPredicate_SignsWhenTrue(t *testing.T) {
 // default behavior.
 func TestDefaultBehavior_SignsBodiedRequest(t *testing.T) {
 	t.Parallel()
-	cap := &recorder.Transport{}
-	tr := core.NewSigningTransport(testSigner(t), cap, core.WithSignatureAgent(testDir)) // zero options
+	cap, tr := signing(t) // zero options
 
 	req := bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources")
-	if _, err := tr.RoundTrip(req); err != nil {
-		t.Fatalf("RoundTrip: %v", err)
-	}
-	if got := cap.Last().Request.Header.Get("Signature-Input"); got == "" {
+	h := forwarded(t, tr, cap, req)
+	if got := h.Get("Signature-Input"); got == "" {
 		t.Error("Signature-Input must be present on a bodied request with the default (no-option) transport")
 	}
 }

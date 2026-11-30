@@ -123,10 +123,7 @@ func TestDiscover_KeepsPerURIGroupsAndReasons(t *testing.T) {
 			foraconnect.WithOfferKey(offers.exchangePub),
 		)...)
 
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
+	res := discover(t, client)
 	if len(res.Groups) != 3 {
 		t.Fatalf("want a group per requested URI, got %d", len(res.Groups))
 	}
@@ -165,10 +162,7 @@ func TestDiscover_GroupsWinOverTheFlatMirrorWithoutDoubleCounting(t *testing.T) 
 			foraconnect.WithOfferKey(offers.exchangePub),
 		)...)
 
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
+	res := discover(t, client)
 	if n := len(res.Verified()); n != 1 {
 		t.Fatalf("the mirrored offer must be counted once, got %d", n)
 	}
@@ -225,15 +219,8 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 	// One key signs the transport, the acceptance and any later fetch proof — the
 	// protocol carries a single agent identity, so the test uses a single key and
 	// verifies the acceptance against its public half.
-	client := foraconnect.NewClient(srv.URL,
-		agentOptions(sig.signer,
-			foraconnect.WithOfferKey(offers.exchangePub),
-			foraconnect.WithRequester(testRequester()),
-		)...)
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
+	client := buyerClient(srv.URL, sig, offers.exchangePub)
+	res := discover(t, client)
 	verified := res.Verified()[0]
 
 	execOrigin := &recordingExecute{}
@@ -242,7 +229,7 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 		agentOptions(sig.signer,
 			foraconnect.WithRequester(testRequester()),
 		)...)
-	if _, err = execClient.Execute(context.Background(), verified,
+	if _, err := execClient.Execute(context.Background(), verified,
 		foraconnect.WithIdempotencyKey("pinned-key")); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -255,7 +242,7 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 	if item.GetAgentAcceptance().GetSignatureAlgorithm() != helpers.AcceptanceSignatureAlgorithm {
 		t.Errorf("acceptance algorithm = %q", item.GetAgentAcceptance().GetSignatureAlgorithm())
 	}
-	if err = helpers.VerifyOfferAcceptance(
+	if err := helpers.VerifyOfferAcceptance(
 		item.GetOffer(), got.GetRequester(), got.GetIdempotencyKey(),
 		item.GetAgentAcceptance().GetSignature(), sig.pub,
 	); err != nil {
@@ -268,7 +255,7 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 	if ra.GetSignatureAlgorithm() != helpers.AcceptanceSignatureAlgorithm {
 		t.Errorf("request-acceptance algorithm = %q", ra.GetSignatureAlgorithm())
 	}
-	if _, err = helpers.VerifyRequestAcceptanceProjection(got, ra, "exchange.test", sig.pub); err != nil {
+	if _, err := helpers.VerifyRequestAcceptanceProjection(got, ra, "exchange.test", sig.pub); err != nil {
 		t.Errorf("the request acceptance an Exchange would check does not verify: %v", err)
 	}
 }
@@ -381,17 +368,10 @@ func (r *recordingExecute) ExecuteTransaction(
 func TestBrokerResolve_SplitsThroughTheSameVerifier(t *testing.T) {
 	sig := newSigningFixture(t)
 	offers := newOfferFixture(t)
-	path, h := foraserver.NewBrokerServiceHandler(
-		&stubBroker{groups: []*forav1.OfferGroup{{
-			Uri:    "https://site.test/a",
-			Offers: []*forav1.Offer{offers.good, offers.doctored},
-		}}},
-		foraserver.WithKeyResolver(sig.resolver),
-	)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	srv := serveBroker(t, sig, &stubBroker{groups: []*forav1.OfferGroup{{
+		Uri:    "https://site.test/a",
+		Offers: []*forav1.Offer{offers.good, offers.doctored},
+	}}})
 
 	broker := foraconnect.NewBrokerClient(
 		srv.URL,
@@ -419,14 +399,8 @@ func TestBrokerResolve_SplitsThroughTheSameVerifier(t *testing.T) {
 // never an error.
 func TestBrokerResolve_WholeCallRefusalIsAnAnswer(t *testing.T) {
 	sig := newSigningFixture(t)
-	path, h := foraserver.NewBrokerServiceHandler(
-		&stubBroker{absence: absenceReason(forav1.OfferAbsenceReason_OFFER_ABSENCE_REASON_NOT_AUTHORIZED)},
-		foraserver.WithKeyResolver(sig.resolver),
-	)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	srv := serveBroker(t, sig,
+		&stubBroker{absence: absenceReason(forav1.OfferAbsenceReason_OFFER_ABSENCE_REASON_NOT_AUTHORIZED)})
 
 	broker := foraconnect.NewBrokerClient(
 		srv.URL,
