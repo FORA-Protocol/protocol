@@ -36,7 +36,7 @@ pytestmark = pytest.mark.peer
 _RESERVED = {
     v["name"]: ("[" + v["addr"].replace("%", "%25") + "]" if ":" in v["addr"] else v["addr"])
     for v in load_json(GO_RESOLVERS_TESTDATA / "ssrf-address-vectors.json")["vectors"]
-    if v["blocked"]
+    if v["outcome"] != "accepted"
 }
 
 #: The per-request timeout: a hop that went around the guard would wait on the network,
