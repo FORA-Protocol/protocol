@@ -1,5 +1,5 @@
-// Package tlsloopback gives a test the client of an in-process TLS server, which is
-// how the SDK's suites reach a loopback peer.
+// Package tlsloopback gives a test a client that trusts an in-process TLS server,
+// which is how the SDK's suites reach a loopback peer.
 //
 // The SDK dials https only and refuses loopback addresses, and no switch turns either
 // check off. A suite that drives a fetch against an httptest server therefore serves
@@ -13,15 +13,22 @@
 package tlsloopback
 
 import (
+	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
-// Client returns a new unguarded client that trusts every httptest TLS server. It is
-// taken from a throwaway server that is closed before Client returns; the client
-// keeps the trusted certificate and stays usable.
+// Client returns a new unguarded client that trusts every httptest TLS server and no
+// other root. The certificate is read from a throwaway server that is closed before
+// Client returns. The client is built from that certificate alone, on the SDK's own
+// transport, so it keeps none of the throwaway server's dial settings: httptest's own
+// client sends every example.com name to that server's address, which is closed.
 func Client() *http.Client {
 	srv := httptest.NewTLSServer(http.NotFoundHandler())
 	defer srv.Close()
-	return srv.Client()
+	pool := x509.NewCertPool()
+	pool.AddCert(srv.Certificate())
+	return &http.Client{Transport: trust.Transport(nil, pool)}
 }

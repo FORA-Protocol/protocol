@@ -1,9 +1,9 @@
 // The read's wiring over a real socket, which the address corpus cannot express as data:
 // a non-2xx is surfaced as a status rather than a crash, the redirect chain is bounded to the
 // shared cap, and a redirect out of https is refused. Cross-language parity: sdk/go
-// TestGuardedClientSurfacesNon2xx / TestGuardedClientRedirectDepthCap /
-// TestGuardedClientRefusesRedirectScheme and sdk/python test_guarded_client_non_2xx… /
-// …refuses_redirect_to_ftp.
+// TestPeerGuardedClientSurfacesNon2xx / TestPeerGuardedClientFollowsTheSharedRedirectCorpus
+// / TestPeerGuardedClientRefusesRedirectScheme and sdk/python
+// test_a_non_2xx_is_a_status_not_a_crash / test_a_redirect_to_ftp_is_a_directory_outage.
 //
 // A document read asks the transport not to follow and follows redirects itself (fetch.ts),
 // calling the transport once per hop, so the read's own cap and scheme checks apply whatever
