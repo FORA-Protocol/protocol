@@ -198,9 +198,10 @@ def _with_defaults(config: ClientConfig, verify: SSLContext | None) -> tuple[Cli
     """Fill in the default requirements reader ONCE, on a guarded client trusting the
     client's ``verify``, and report the transport that came with it.
 
-    Both client facades call this from their constructor, the tier Go resolves the same
-    defaults at. Per CALL it would build an SSRF-guarded client for every registration and
-    close none of them; per CLIENT it is one pooled transport, with an owner to close it.
+    Both client facades call this from their constructor, which is the tier Go resolves
+    the same defaults at. Per CALL it would build an SSRF-guarded httpx client for every
+    registration and close none of them; per CLIENT it is one pooled transport, with an
+    owner that can close it.
 
     The caller's config is never mutated — a caller may hold it, reuse it across
     clients, or read it back — so the filled-in default rides on a copy. The second

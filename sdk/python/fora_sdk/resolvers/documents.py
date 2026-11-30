@@ -51,8 +51,9 @@ from wire.models import KeyRevocationList, License, WBAFile, WellKnownManifest
 
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.hosts import is_bare_host
-from fora_sdk.resolvers import _fetch, _http
 from fora_sdk.resolvers._directory_keys import signed_directory_keys
+from fora_sdk.resolvers._fetch import Fetched, fetch_document
+from fora_sdk.resolvers._http import guarded_client
 from fora_sdk.resolvers.errors import (
     DigestMismatchError,
     DirectoryResponseUnsignedError,
@@ -143,11 +144,14 @@ def wba_directory_url(scheme: str, host: str) -> str:
     It mirrors the sdk/go ``WBADirectoryURL`` oracle byte-for-byte, locked by the
     tri-replayed ``wba-url-vectors.json`` corpus.
 
-    Its callers are :func:`read_wba_directory` given a domain and
+    Its callers inside the SDK are
     :func:`~fora_sdk.resolvers.offer_key_cache.create_wba_offer_directory_fetch`, which
-    joins any port onto the host first. :class:`WBAKeyResolver` appends
-    :data:`WBA_DIRECTORY_PATH` to its own already-joined base instead; the tri-language
-    corpus holds the two routes to one URL.
+    joins any port onto the host and hands the result here, and
+    :func:`read_wba_directory` when it is given a domain. :class:`WBAKeyResolver` does
+    NOT use it: that class's ``_fetch_directory`` seam receives an already-joined
+    ``base`` and appends :data:`WBA_DIRECTORY_PATH` directly, so the paths reach the same
+    URL by different routes. The tri-language corpus is what holds them to the same
+    answer.
     """
     if scheme == "":
         scheme = "https"
@@ -162,7 +166,7 @@ def manifest_url(scheme: str, host: str) -> str:
 # --- the shared reads: one fetch-and-decode per document ------------------------------
 
 
-def decode_manifest(fetched: _fetch.Fetched) -> tuple[str, Any]:
+def decode_manifest(fetched: Fetched) -> tuple[str, Any]:
     """The manifest's text and its decoded JSON value.
 
     Decoded as UTF-8 exactly once, because the registration-requirements reader slices
@@ -178,9 +182,9 @@ def decode_manifest(fetched: _fetch.Fetched) -> tuple[str, Any]:
         raise DirectoryUnavailableError(f"manifest decode {fetched.url}") from exc
 
 
-def fetch_manifest(http: httpx.Client, url: str) -> tuple[_fetch.Fetched, str, Any]:
+def fetch_manifest(http: httpx.Client, url: str) -> tuple[Fetched, str, Any]:
     """GET a manifest and decode it, leniently: no media type, no strict check."""
-    fetched = _fetch.fetch_document(http, url)
+    fetched = fetch_document(http, url)
     text, doc = decode_manifest(fetched)
     return fetched, text, doc
 
@@ -193,9 +197,11 @@ def fetch_wba_directory(http: httpx.Client, url: str, *, now: int | None = None)
     can hand out a key the directory did not sign for. ``now`` (unix seconds, default
     the wall clock) is the instant the response signatures' windows are judged at.
 
-    The resolvers' read of a directory, shared by :meth:`WBAKeyResolver._fetch_directory`
-    and :func:`~fora_sdk.resolvers.offer_key_cache.create_wba_offer_directory_fetch` as
-    Go's ``fetchWBAFile`` is by the same two call sites, so the paths cannot drift apart.
+    The resolvers' read of a directory: :meth:`WBAKeyResolver._fetch_directory` on the
+    signature-verification path and
+    :func:`~fora_sdk.resolvers.offer_key_cache.create_wba_offer_directory_fetch` on the
+    offer-key path. Go shares a single ``fetchWBAFile`` between the same two call sites
+    for the same reason, so the two paths cannot drift apart.
 
     Every failure leaves as :class:`DirectoryUnavailableError`, which is what lets each
     caller make its own raise-or-contain choice against ONE exception type.
@@ -206,7 +212,7 @@ def fetch_wba_directory(http: httpx.Client, url: str, *, now: int | None = None)
     a wrong media type, a body that is not a valid directory, and a response that cannot
     be checked for signatures.
     """
-    fetched = _fetch.fetch_document(http, url, follow_redirects=False)
+    fetched = fetch_document(http, url, follow_redirects=False)
     if fetched.media_type != WBA_DIRECTORY_MEDIA_TYPE:
         raise DirectoryUnavailableError(
             f"{url} was served as {fetched.media_type!r}, not {WBA_DIRECTORY_MEDIA_TYPE!r}"
@@ -224,7 +230,7 @@ def fetch_revocation_list(http: httpx.Client, url: str) -> KeyRevocationList:
     Raises :class:`DirectoryUnavailableError` on any failure; the WBA resolver's
     revocation refresh contains it and keeps the snapshot it holds.
     """
-    return _parse(_fetch.fetch_document(http, url), _REVOCATION_LIST, KeyRevocationList)
+    return _parse(fetch_document(http, url), _REVOCATION_LIST, KeyRevocationList)
 
 
 # --- the checks a public reader applies ----------------------------------------------
@@ -247,7 +253,7 @@ WBA_DIRECTORY = _Kind(_WBA_FILE, WBAFile, WBA_DIRECTORY_MEDIA_TYPE)
 REVOCATION_LIST = _Kind(_REVOCATION_LIST, KeyRevocationList, None)
 
 
-def accept(kind: _Kind, fetched: _fetch.Fetched) -> Document[Any]:
+def accept(kind: _Kind, fetched: Fetched) -> Document[Any]:
     """Check a fetched document as ``kind`` and parse it, or raise.
 
     The checks run in the order the contract reads a document: the media type, when the
@@ -284,7 +290,7 @@ def accept(kind: _Kind, fetched: _fetch.Fetched) -> Document[Any]:
     )
 
 
-def verify_digest(uri_digest: str, fetched: _fetch.Fetched) -> LicenseDocument:
+def verify_digest(uri_digest: str, fetched: Fetched) -> LicenseDocument:
     """Hash the fetched bytes with ``uri_digest``'s method and compare, or raise.
 
     Pure, and replayed by the license-digest corpus. ``uri_digest`` has passed the
@@ -335,7 +341,7 @@ def read_manifest(
     """
     if not is_bare_host(domain):
         raise _invalid_host(domain, "not a bare host")
-    fetched = _get(manifest_url(scheme, domain), http, verify)
+    fetched = _fetch(manifest_url(scheme, domain), http, verify)
     return accept(MANIFEST, fetched)
 
 
@@ -378,7 +384,7 @@ def read_wba_directory(
         url = wba_directory_url(scheme, url_or_domain)
     else:
         raise _invalid_host(url_or_domain, "neither a URL nor a bare host")
-    fetched = _get(url, http, verify, redirects=False)
+    fetched = _fetch(url, http, verify, redirects=False)
     doc = accept(WBA_DIRECTORY, fetched)
     listed = doc.message.keys or []
     try:
@@ -409,7 +415,7 @@ def read_revocation_list(
     :class:`~fora_sdk.strict.StrictViolationError`. ``http`` and ``verify`` are as for
     :func:`read_manifest`.
     """
-    fetched = _get(url, http, verify)
+    fetched = _fetch(url, http, verify)
     return accept(REVOCATION_LIST, fetched)
 
 
@@ -439,20 +445,20 @@ def read_license_document(
     if not license.uri:
         raise ValueError("license carries no uri: there is no document to read")
     check_strict(_LICENSE, license.model_dump(mode="json", exclude_none=True))
-    fetched = _get(license.uri, http, verify)
+    fetched = _fetch(license.uri, http, verify)
     return verify_digest(license.uri_digest or "", fetched)
 
 
 # --- helpers --------------------------------------------------------------------------
 
 
-def _get(
+def _fetch(
     url: str, http: httpx.Client | None, verify: ssl.SSLContext | None, *, redirects: bool = True
-) -> _fetch.Fetched:
+) -> Fetched:
     """GET ``url`` through the caller's client, left open, or through a guarded one that
     trusts ``verify`` and is closed after the read."""
-    with nullcontext(http) if http is not None else _http.guarded_client(verify=verify) as client:
-        return _fetch.fetch_document(client, url, follow_redirects=redirects)
+    with nullcontext(http) if http is not None else guarded_client(verify=verify) as client:
+        return fetch_document(client, url, follow_redirects=redirects)
 
 
 def _first_error(exc: ValidationError) -> str:
@@ -461,7 +467,7 @@ def _first_error(exc: ValidationError) -> str:
     return f"at {where}: {first['msg']}"
 
 
-def _parse(fetched: _fetch.Fetched, name: str, model: type[M]) -> M:
+def _parse(fetched: Fetched, name: str, model: type[M]) -> M:
     try:
         return model.model_validate_json(fetched.body)
     except ValidationError as exc:
