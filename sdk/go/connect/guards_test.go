@@ -13,6 +13,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // The transport guarantees the offer-derived leg claims, driven end to end.
@@ -40,7 +41,7 @@ func (f fixedEndpoint) ResolveEndpoint(_ context.Context, _ string) (string, err
 func TestReportUsage_GuardRefusesAPrivateEndpoint(t *testing.T) {
 	sig := newSigningFixture(t)
 	client := foraconnect.NewClient("https://home.invalid",
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		// Anchored to the domain, so the check passes: localhost:1 advertises
 		// localhost:1. The PORT is named on both sides deliberately — anchoring
 		// compares it, so an endpoint on a port the exchange value does not carry
@@ -99,7 +100,7 @@ func TestReportUsage_GuardSurvivesACallerSuppliedTransport(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			sig := newSigningFixture(t)
 			client := foraconnect.NewClient("https://home.invalid",
-				foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+				foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 				foraconnect.WithGuardedBaseTransport(base),
 				foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "https://localhost:1"}),
 			)
@@ -131,7 +132,7 @@ func TestFetch_GuardSurvivesACallerSuppliedTLSDialer(t *testing.T) {
 	tlsCfg := content.Client().Transport.(*http.Transport).TLSClientConfig
 
 	client := foraconnect.NewClient("https://home.invalid",
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithAgentKey(sig.pub),
 		foraconnect.WithGuardedBaseTransport(&http.Transport{
 			TLSClientConfig: tlsCfg,
@@ -163,7 +164,7 @@ func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
 	sig := newSigningFixture(t)
 	client := foraconnect.NewClient("http://home.invalid",
 		append(allowLoopback(t),
-			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 			// Anchored to the domain, so only the userinfo arm can refuse it.
 			foraconnect.WithEndpointResolver(fixedEndpoint{
 				endpoint: "http://agent:s3cret@exchange.test",

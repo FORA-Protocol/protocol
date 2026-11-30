@@ -15,6 +15,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -362,7 +363,7 @@ func signedContentClient(t *testing.T) *foraconnect.Client {
 	sig := newSigningFixture(t)
 	return foraconnect.NewClient("http://home.invalid",
 		append(allowLoopback(t),
-			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 			foraconnect.WithAgentKey(sig.pub),
 		)...)
 }

@@ -23,6 +23,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // catalogEcho is a minimal CatalogServiceHandler that, like a real Exchange, refuses
@@ -171,7 +172,7 @@ func TestServerVerify_CatalogHandlerValidatesTheEnvelope(t *testing.T) {
 	client := foraconnect.NewCatalogClient(
 		srv.URL,
 		foraconnect.WithSigner(signer),
-		foraconnect.WithSignatureAgent("https://agent.example"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 	)
 	bad := validPush()
 	bad.Entries[0].Path = "no-leading-slash"

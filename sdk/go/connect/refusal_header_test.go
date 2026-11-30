@@ -24,6 +24,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // fieldLine is one header line an answer is served with.
@@ -334,7 +335,7 @@ func TestTheDeliveryFetchCarriesTheEdgesRefusalFields(t *testing.T) {
 	sig := newSigningFixture(t)
 	client := foraconnect.NewClient("http://home.invalid",
 		append(allowLoopback(t),
-			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 			foraconnect.WithAgentKey(sig.pub),
 		)...)
 	fetch := func(t *testing.T, srv *httptest.Server) *foraconnect.CallError {

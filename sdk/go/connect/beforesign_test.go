@@ -22,6 +22,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // strictCatalog refuses a push carrying no entries with a typed catalog rejection,
@@ -108,7 +109,7 @@ func TestBeforeSign_APatchedRequestEarnsATypedRefusal(t *testing.T) {
 	plain := foraconnect.NewCatalogClient(
 		srv.URL,
 		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 	)
 	if _, err := plain.PushResources(context.Background(), validPush()); err != nil {
 		t.Fatalf("the unpatched push was refused: %v", err)
@@ -172,7 +173,7 @@ func TestBeforeSign_AnUnchangedRequestIsAccepted(t *testing.T) {
 	client := foraconnect.NewCatalogClient(
 		srv.URL,
 		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithBeforeSign(func(r *http.Request) (*http.Request, error) {
 			r.Header.Set("Content-Length", "1")
 			return r, nil

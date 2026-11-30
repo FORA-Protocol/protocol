@@ -16,6 +16,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // The publisher's three verbs, driven through the outermost public surface: an
@@ -279,7 +280,7 @@ func TestCatalog_TypedRejectionIsReadable(t *testing.T) {
 		append(
 			allowLoopback(t),
 			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
+			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		)...)
 
 	_, err := client.PushResources(context.Background(), &forav1.PushResourcesRequest{

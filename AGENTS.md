@@ -281,10 +281,10 @@ short:
 | Corpus locations and reader, row pointers, outcomes | `harness/corpus.py` | `harness/corpus.ts` | `vectorio.go`, `corpusrows.go` |
 | A port's expected failures | `harness/corpus.py` | `harness/corpus.ts` | |
 | Acceptance-corpus rows as SDK inputs | `harness/acceptance.py` | `harness/acceptance.ts` | `acceptancerows.go` |
-| Keys and bytes | `harness/origin.py` (`make_key`) | `harness/keys.ts` | `fixtures.go` |
+| Keys and bytes | `harness/origin.py` (`make_key`) | `harness/keys.ts` | `fixtures.go` (`SeedKey`, `FreshSigner`) |
 | Key resolvers, replay store, header bag | `harness/replay.py` | `harness/requests.ts` | |
 | Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |
-| Client faces, agent, config, signed offer, sample requests | `harness/client.py` | `harness/client.ts` | |
+| Client faces, agent, config, signed offer, sample requests | `harness/client.py` | `harness/client.ts` | `fixtures.go` (the agent) |
 | A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | |
 | Loopback server: its start, host, URL and stop | `harness/loopback.py` | `harness/loopback.ts` | |
 | A fixed answer to every request, recording each one, for a resolver's transport or on a loopback server | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`fetchAnswering`, `listenAnswering`) | |

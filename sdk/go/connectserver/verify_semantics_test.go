@@ -31,6 +31,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // serveHandlerWithOpts mirrors serveHandler but lets a test add extra server
@@ -107,7 +108,7 @@ func signedDiscover(t *testing.T, srvURL string, f serverFixture, body []byte, c
 		req,
 		body,
 		f.signer,
-		helpers.SignOptions{Created: created, Expires: expires, SignatureAgent: "https://agent.example"},
+		helpers.SignOptions{Created: created, Expires: expires, SignatureAgent: vectorio.AgentDirectory},
 	); err != nil {
 		t.Fatalf("SignRequest: %v", err)
 	}

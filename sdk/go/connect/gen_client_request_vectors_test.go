@@ -106,7 +106,7 @@ func recordingOrigin(t *testing.T, seen *capturedRequest) *httptest.Server {
 func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 	t.Helper()
 	requester := &forav1.Requester{
-		Id: "agent-1", Domain: "agent.test", Type: forav1.RequesterType_REQUESTER_TYPE_AGENT,
+		Id: vectorio.AgentRequesterID, Domain: vectorio.AgentHost, Type: forav1.RequesterType_REQUESTER_TYPE_AGENT,
 	}
 	// The offer-derived leg dials a loopback recorder here. That leg exists precisely
 	// because the address comes off a signed message rather than configuration, and its
@@ -288,7 +288,7 @@ func executeVector(t *testing.T, baseOpts []foraconnect.ClientOption) clientRequ
 	p := newPurchaseCapture(t)
 
 	client := foraconnect.NewClient(p.srv.URL, append(append([]foraconnect.ClientOption{}, baseOpts...),
-		foraconnect.WithSigner(p.sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSigner(p.sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithOfferKey(p.offers.exchangePub),
 	)...)
 	verified := verifyOne(t, p.offers)
@@ -365,7 +365,7 @@ func brokerExecuteVector(t *testing.T, baseOpts []foraconnect.ClientOption) clie
 	p := newPurchaseCapture(t)
 
 	client := foraconnect.NewBrokerClient(p.srv.URL, append(append([]foraconnect.ClientOption{}, baseOpts...),
-		foraconnect.WithSigner(p.sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSigner(p.sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 	)...)
 	if _, err := client.Execute(context.Background(), []core.VerifiedOffer{verifyOne(t, p.offers)},
 		foraconnect.WithIdempotencyKey(pinnedKey)); err != nil {

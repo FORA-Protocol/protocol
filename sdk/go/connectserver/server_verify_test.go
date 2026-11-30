@@ -31,6 +31,7 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -128,7 +129,7 @@ func newServerFixture(t *testing.T) serverFixture {
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}
-	const keyID = "agent.test.v1"
+	const keyID = vectorio.AgentKeyID
 	signer, err := helpers.NewEd25519Signer(keyID, priv)
 	if err != nil {
 		t.Fatalf("signer: %v", err)
@@ -202,7 +203,7 @@ func TestServerVerify_RejectsReplayViaInjectedStore(t *testing.T) {
 	client := foraconnect.NewClient(
 		srv.URL,
 		foraconnect.WithSigner(f.signer),
-		foraconnect.WithSignatureAgent("https://agent.example"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 	)
 	_, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err == nil {
@@ -232,14 +233,14 @@ func TestServerVerify_ReExecuteWithSameKeyAndWindowPassesGate(t *testing.T) {
 	now := time.Now()
 
 	client := foraconnect.NewClient(srv.URL,
-		foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent("https://agent.example"),
+		foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithSignWindow(core.ClockWindow(func() time.Time { return now }, 5*time.Minute)),
 		foraconnect.WithOfferKey(off.exchangePub),
 		// A purchase carries a detached acceptance covering the requester, so a
 		// client that has not been told who it is cannot buy.
 		foraconnect.WithRequester(&forav1.Requester{
-			Id:     "https://agent.test",
-			Domain: "agent.test",
+			Id:     vectorio.AgentDirectory,
+			Domain: vectorio.AgentHost,
 			Type:   forav1.RequesterType_REQUESTER_TYPE_AGENT,
 		}),
 	)
@@ -281,7 +282,7 @@ func TestServerVerify_RequestIDStampedOnRejectPath(t *testing.T) {
 		next: core.NewSigningTransport(
 			f.signer,
 			http.DefaultTransport,
-			core.WithSignatureAgent("https://agent.example"),
+			core.WithSignatureAgent(vectorio.AgentDirectory),
 		),
 	}
 	client := forav1connect.NewExchangeServiceClient(&http.Client{Transport: spy}, srv.URL)

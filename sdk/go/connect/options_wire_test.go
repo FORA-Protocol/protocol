@@ -11,6 +11,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -105,7 +106,7 @@ func TestWithMaxContentBytes_BoundsTheFetchedBody(t *testing.T) {
 	// The same body under the default cap succeeds, so the refusal above is the
 	// supplied bound rather than something else about the response.
 	relaxed := append(allowLoopback(t),
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithAgentKey(sig.pub),
 	)
 	if _, err := foraconnect.NewClient("http://home.invalid", relaxed...).
@@ -130,7 +131,7 @@ func TestWithContentTimeout_BoundsTheFetch(t *testing.T) {
 
 	sig := newSigningFixture(t)
 	opts := append(allowLoopback(t),
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithAgentKey(sig.pub),
 		foraconnect.WithContentTimeout(50*time.Millisecond),
 	)
@@ -226,7 +227,7 @@ func TestProofWindow_DefaultsWhenUnset(t *testing.T) {
 		foraconnect.WithSigner(
 			sig.signer,
 		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithAgentKey(sig.pub),
 	)
 	if _, err := foraconnect.NewClient("http://home.invalid", opts...).

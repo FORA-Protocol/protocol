@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
@@ -51,7 +52,7 @@ func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
 	signAs := func(signer helpers.Signer) func(*http.Request) error {
 		return func(req *http.Request) error {
 			return helpers.SignRequest(context.Background(), req, body, signer,
-				helpers.SignOptions{Created: now, Expires: now + 60, SignatureAgent: "https://agent.example"})
+				helpers.SignOptions{Created: now, Expires: now + 60, SignatureAgent: vectorio.AgentDirectory})
 		}
 	}
 	for _, tc := range []struct {
@@ -64,7 +65,7 @@ func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
 			if err := signAs(f.signer)(req); err != nil {
 				return err
 			}
-			req.Header.Set(helpers.SignatureAgentHeader, "https://agent.example")
+			req.Header.Set(helpers.SignatureAgentHeader, vectorio.AgentDirectory)
 			return nil
 		}, true},
 		{"a key the verifier does not know", signAs(stranger.signer), false},

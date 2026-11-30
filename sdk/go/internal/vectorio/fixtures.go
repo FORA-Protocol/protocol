@@ -10,6 +10,16 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 )
 
+// The agent the SDK tests sign as: the host that names it as a requester, the
+// directory that publishes its key, the keyid it signs under when the test does not
+// sign under a thumbprint, and its requester id.
+const (
+	AgentHost        = "agent.test"
+	AgentDirectory   = "https://" + AgentHost
+	AgentKeyID       = "agent.v1"
+	AgentRequesterID = "agent-1"
+)
+
 // SeedKey is the Ed25519 key pair the hex-encoded seed seedHex derives. It fails tb
 // when seedHex is not hex.
 func SeedKey(tb testing.TB, seedHex string) (ed25519.PrivateKey, ed25519.PublicKey) {
@@ -20,6 +30,28 @@ func SeedKey(tb testing.TB, seedHex string) (ed25519.PrivateKey, ed25519.PublicK
 	}
 	priv := ed25519.NewKeyFromSeed(seed)
 	return priv, priv.Public().(ed25519.PublicKey)
+}
+
+// FreshSigner is a fresh Ed25519 key, from generate, signing under the RFC 7638
+// thumbprint generate gives as its keyid: the signer newSigner builds over it, that
+// keyid, and the key. The caller passes helpers.GenerateKey and
+// helpers.NewEd25519Signer; vectorio cannot import helpers, whose tests import
+// vectorio. It fails tb when either returns an error.
+func FreshSigner[S any](
+	tb testing.TB,
+	generate func() (ed25519.PrivateKey, string, error),
+	newSigner func(string, ed25519.PrivateKey) (S, error),
+) (S, string, ed25519.PrivateKey) {
+	tb.Helper()
+	priv, keyID, err := generate()
+	if err != nil {
+		tb.Fatalf("generate key: %v", err)
+	}
+	signer, err := newSigner(keyID, priv)
+	if err != nil {
+		tb.Fatalf("new signer: %v", err)
+	}
+	return signer, keyID, priv
 }
 
 // TransactionRequest is the request the acceptance tests of more than one package

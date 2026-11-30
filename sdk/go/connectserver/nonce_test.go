@@ -26,6 +26,7 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 var nonceParam = regexp.MustCompile(`;nonce="([^"]*)"`)
@@ -101,7 +102,7 @@ func send(t *testing.T, rt http.RoundTripper, s sentRequest, edit func(http.Head
 func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {
 	agentPub, agentPriv, _ := ed25519.GenerateKey(nil)
 	brokerPub, brokerPriv, _ := ed25519.GenerateKey(nil)
-	agent, err := helpers.NewEd25519Signer("agent.test.v1", agentPriv)
+	agent, err := helpers.NewEd25519Signer(vectorio.AgentKeyID, agentPriv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +132,7 @@ func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {
 				agent,
 				rec,
 				core.WithWindow(window),
-				core.WithSignatureAgent("https://agent.example"),
+				core.WithSignatureAgent(vectorio.AgentDirectory),
 			),
 		},
 		srv.URL,
@@ -235,7 +236,7 @@ func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {
 			req,
 			body,
 			agent,
-			helpers.SignOptions{Created: created, Expires: expires, SignatureAgent: "https://agent.example"},
+			helpers.SignOptions{Created: created, Expires: expires, SignatureAgent: vectorio.AgentDirectory},
 		); err != nil {
 			t.Fatal(err)
 		}

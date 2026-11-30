@@ -34,6 +34,7 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -59,21 +60,11 @@ type signingFixture struct {
 // face and the server verify face share.
 func newSigningFixture(t *testing.T) signingFixture {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate request-signing key: %v", err)
-	}
 	// keyid IS the RFC 7638 thumbprint: it is the anchor of the three-way identity
 	// an edge checks on a bound fetch, and the value an Exchange binds a delivery
 	// URL to. A fixture that used an opaque label could never mint a fetch proof.
-	keyID, err := helpers.Thumbprint(pub)
-	if err != nil {
-		t.Fatalf("thumbprint request-signing key: %v", err)
-	}
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatalf("new signer: %v", err)
-	}
+	signer, keyID, priv := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
+	pub := priv.Public().(ed25519.PublicKey)
 	return signingFixture{
 		signer:   signer,
 		resolver: helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub}),

@@ -22,6 +22,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -126,8 +127,8 @@ func timestampProto(t time.Time) *timestamppb.Timestamp {
 // would.
 func testRequester() *forav1.Requester {
 	return &forav1.Requester{
-		Id:     "https://agent.test",
-		Domain: "agent.test",
+		Id:     vectorio.AgentDirectory,
+		Domain: vectorio.AgentHost,
 		Type:   forav1.RequesterType_REQUESTER_TYPE_AGENT,
 	}
 }

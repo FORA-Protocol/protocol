@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -42,20 +43,9 @@ func (p popSigner) SignFetch(ctx context.Context, target string) (helpers.AgentB
 
 func newPopSigner(t *testing.T) popSigner {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate agent key: %v", err)
-	}
-	thumb, err := helpers.Thumbprint(pub)
-	if err != nil {
-		t.Fatalf("thumbprint: %v", err)
-	}
-	signer, err := helpers.NewEd25519Signer(thumb, priv)
-	if err != nil {
-		t.Fatalf("build signer: %v", err)
-	}
+	signer, _, priv := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
 	now := time.Now().Unix()
-	return popSigner{signer: signer, pub: pub, created: now, expires: now + 30}
+	return popSigner{signer: signer, pub: priv.Public().(ed25519.PublicKey), created: now, expires: now + 30}
 }
 
 // verifyProofLikeTheEdge reproduces the offline three-way identity check a

@@ -24,6 +24,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // cloudFrontURL is a CloudFront RSA signed URL: no kid, no agent_id, and a
@@ -91,7 +92,7 @@ func TestExecute_ReturnsEveryDeliveryURLAsIssued(t *testing.T) {
 		foraconnect.WithSigner(
 			sig.signer,
 		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithRequester(testRequester()),
 	)
 	offers := []core.VerifiedOffer{
@@ -149,7 +150,7 @@ func TestFetch_DialsTheURLAsGivenWithTheAgentProof(t *testing.T) {
 		foraconnect.WithSigner(
 			sig.signer,
 		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithAgentKey(sig.pub),
 	)...)
 	target := edge.URL + "/content/asset-2?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F"

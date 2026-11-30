@@ -23,6 +23,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // bodyRecorder records the request body every call carried, then hands the request
@@ -82,7 +83,7 @@ func TestRawBody_SendsTheBodyUnchanged(t *testing.T) {
 	client := foraconnect.NewCatalogClient(
 		srv.URL,
 		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 	)
 	resp, err := client.PushResources(context.Background(), nil, foraconnect.WithRawBody(raw))
 	if err != nil {
@@ -158,7 +159,7 @@ func TestStrictDecoding_RefusesAnUnknownField(t *testing.T) {
 	lenient := foraconnect.NewCatalogClient(
 		srv.URL,
 		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 	)
 	if _, err := lenient.PushResources(context.Background(), validPush()); err != nil {
 		t.Fatalf("default decode refused the answer: %v", err)
@@ -168,7 +169,7 @@ func TestStrictDecoding_RefusesAnUnknownField(t *testing.T) {
 		foraconnect.WithSigner(
 			sig.signer,
 		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithStrictDecoding(),
 	)
 	_, err := strict.PushResources(context.Background(), validPush())
@@ -208,7 +209,7 @@ func TestStrictDecoding_RefusesACrossFieldViolation(t *testing.T) {
 		append(
 			allowLoopback(t),
 			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
+			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		)...)
 	if _, err := lenient.GetAccountStatus(context.Background(), req); err != nil {
 		t.Fatalf("default decode refused the answer: %v", err)
@@ -218,7 +219,7 @@ func TestStrictDecoding_RefusesACrossFieldViolation(t *testing.T) {
 		append(
 			allowLoopback(t),
 			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
+			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 			foraconnect.WithStrictDecoding(),
 		)...)
 	_, err := strict.GetAccountStatus(context.Background(), req)

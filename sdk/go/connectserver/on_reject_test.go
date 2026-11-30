@@ -18,6 +18,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // capturedReject records the last (request, error) the gate observer received.
@@ -70,7 +71,7 @@ func TestOnReject_ReplayIsObservedAsErrReplayed(t *testing.T) {
 	client := foraconnect.NewClient(
 		srv.URL,
 		foraconnect.WithSigner(f.signer),
-		foraconnect.WithSignatureAgent("https://agent.example"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 	)
 	if _, err := client.Discover(context.Background(), &forav1.ResourceQuery{}); err == nil {
 		t.Fatal("a replayed request must be rejected")

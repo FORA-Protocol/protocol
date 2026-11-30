@@ -27,11 +27,12 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // agentDirectory is the WBA directory the test agent signs as; testRequester's
 // domain is its host, which is what a Broker requires.
-const agentDirectory = "https://agent.test"
+const agentDirectory = vectorio.AgentDirectory
 
 // relayBroker records the purchase it received and answers with a canned
 // combined response, or with a refusal of its own.
@@ -100,7 +101,7 @@ func signedOfferAt(t *testing.T, id, exchange, currency string) core.VerifiedOff
 
 func brokerClient(srvURL string, sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.BrokerClient {
 	opts := append([]foraconnect.ClientOption{
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithSignatureAgent(agentDirectory),
 		foraconnect.WithRequester(testRequester()),
 	}, extra...)
@@ -310,7 +311,7 @@ func TestExecuteBatch_OneExchangeOnly(t *testing.T) {
 		foraconnect.WithSigner(
 			sig.signer,
 		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithRequester(testRequester()),
 	)
 

@@ -29,6 +29,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // postRaw sends bytes straight at a procedure, bypassing the Connect client, so the
@@ -130,7 +131,7 @@ func gzipCatalogClient(
 		foraserver.WithReplayStore(newCountingReplayStore()),
 	}, opts...)...)
 	return foraconnect.NewCatalogClient(srv.URL,
-		foraconnect.WithSigner(signer), foraconnect.WithSignatureAgent("https://agent.example"),
+		foraconnect.WithSigner(signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithClientOptions(connectrpc.WithSendGzip()))
 }
 
