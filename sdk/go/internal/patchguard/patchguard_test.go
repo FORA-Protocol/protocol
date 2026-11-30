@@ -8,15 +8,20 @@
 // exemption table names with its reason, and an exemption that matches no file fails the
 // guard.
 //
-// In Go the SDK's root is sdk/go, and a test file is a file whose name ends in
+// In Go the SDK's root is sdk/go, its files are every Go file the go tool reads (the
+// walk is sdk/go/internal/guardscan's), and a test file is a file whose name ends in
 // _test.go. Each directory's files are read with go/parser and type-checked with
 // go/types, imports left unresolved, so a name is resolved by its scope and a local
-// variable that shadows a package-level one is not a finding. A finding is an
-// assignment (=, an assignment operator, ++, --, or a range clause with =) whose target
-// is, or is a field, element or pointee of, a package-level variable declared in a
-// non-test file of an SDK package: of the test's own package by its bare name, of any
-// SDK package by its qualified name. Taking a variable's address, calling a method on
-// it, or reaching it through a dot import or through reflect is not caught.
+// variable or function that shadows a package-level one or a builtin is not a finding.
+// A finding is a write whose target is, or is a field, element, slice or pointee of, a
+// package-level variable declared in a non-test file of an SDK package: of the test's
+// own package by its bare name, of any SDK package by its qualified name. A write is an
+// assignment (=, an assignment operator, ++, --, or a range clause with =) to the
+// target, or a call of the builtin clear, copy or append with the target as its first
+// argument, the three builtins that write a variable's elements without an assignment.
+// Taking a variable's address, calling a method on it, passing it to any other function
+// (slices.Sort, for one), or reaching it through a dot import or through reflect is not
+// caught.
 package patchguard
 
 import (
@@ -29,15 +34,13 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/guardscan"
 )
-
-// goRoot is sdk/go, relative to this package's directory (sdk/go/internal/patchguard).
-const goRoot = "../.."
 
 // goMod is the repository's go.mod, which names the module sdk/go belongs to.
 const goMod = "../../../../go.mod"
@@ -121,9 +124,13 @@ func (noImports) Import(p string) (*types.Package, error) {
 	return nil, fmt.Errorf("the guard resolves no import (%s)", p)
 }
 
-// targets returns the expressions node assigns to: the left side of an assignment, the
-// operand of ++ or --, and the key and value of a range clause with =.
-func targets(node ast.Node) []ast.Expr {
+// elementWriters is the builtins that write the elements of their first argument.
+var elementWriters = map[string]bool{"clear": true, "copy": true, "append": true}
+
+// targets returns the expressions node writes to: the left side of an assignment, the
+// operand of ++ or --, the key and value of a range clause with =, and the first
+// argument of a call of a builtin in elementWriters.
+func (p patches) targets(node ast.Node) []ast.Expr {
 	switch s := node.(type) {
 	case *ast.AssignStmt:
 		return s.Lhs
@@ -132,6 +139,12 @@ func targets(node ast.Node) []ast.Expr {
 	case *ast.RangeStmt:
 		if s.Tok == token.ASSIGN {
 			return []ast.Expr{s.Key, s.Value}
+		}
+	case *ast.CallExpr:
+		if id, ok := s.Fun.(*ast.Ident); ok && len(s.Args) > 0 {
+			if b, ok := p.uses[id].(*types.Builtin); ok && elementWriters[b.Name()] {
+				return s.Args[:1]
+			}
 		}
 	}
 	return nil
@@ -150,7 +163,7 @@ type patches struct {
 func (p patches) of(file *ast.File) []string {
 	var found []string
 	ast.Inspect(file, func(n ast.Node) bool {
-		for _, e := range targets(n) {
+		for _, e := range p.targets(n) {
 			if name, ok := p.variable(e); ok {
 				pos := p.fset.Position(e.Pos())
 				found = append(found, fmt.Sprintf("%d:%d %s", pos.Line, pos.Column, name))
@@ -170,33 +183,46 @@ func (p patches) pkgName(id *ast.Ident) (string, bool) {
 	return pkg.Imported().Path(), true
 }
 
-// root strips the field, element, pointee and parenthesis wrappers off a target, down
-// to the identifier or the package-qualified name it starts from.
+// root strips the field, element, slice, pointee and parenthesis wrappers off a target,
+// down to the identifier or the package-qualified name it starts from.
 func (p patches) root(e ast.Expr) ast.Expr {
 	for {
-		switch x := e.(type) {
-		case *ast.ParenExpr:
-			e = x.X
-		case *ast.StarExpr:
-			e = x.X
-		case *ast.IndexExpr:
-			e = x.X
-		case *ast.IndexListExpr:
-			e = x.X
-		case *ast.SelectorExpr:
-			if id, ok := x.X.(*ast.Ident); ok {
-				if _, pkg := p.pkgName(id); pkg {
-					return x
-				}
-			}
-			e = x.X
-		default:
+		if inner := unwrapped(e); inner != nil {
+			e = inner
+			continue
+		}
+		x, ok := e.(*ast.SelectorExpr)
+		if !ok {
 			return e
 		}
+		if id, ok := x.X.(*ast.Ident); ok {
+			if _, pkg := p.pkgName(id); pkg {
+				return x
+			}
+		}
+		e = x.X
 	}
 }
 
-// variable reports whether e is, or is a field, element or pointee of, an SDK
+// unwrapped returns the operand of an element, slice, pointee or parenthesis wrapper,
+// or nil when e is none of them.
+func unwrapped(e ast.Expr) ast.Expr {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return x.X
+	case *ast.StarExpr:
+		return x.X
+	case *ast.IndexExpr:
+		return x.X
+	case *ast.IndexListExpr:
+		return x.X
+	case *ast.SliceExpr:
+		return x.X
+	}
+	return nil
+}
+
+// variable reports whether e is, or is a field, element, slice or pointee of, an SDK
 // package-level variable declared in a non-test file, and names it.
 func (p patches) variable(e ast.Expr) (string, bool) {
 	switch x := p.root(e).(type) {
@@ -242,35 +268,6 @@ func parseDir(t *testing.T, fset *token.FileSet, fsys fs.FS, dir string, names [
 	return files
 }
 
-// ignoredDir reports whether the go tool ignores the directory d: testdata, or a name
-// that starts with "." or "_".
-func ignoredDir(p string, d fs.DirEntry) bool {
-	return p != "." && (d.Name() == "testdata" || strings.HasPrefix(d.Name(), ".") ||
-		strings.HasPrefix(d.Name(), "_"))
-}
-
-// goDirs returns each directory under fsys that holds Go files, with their names,
-// skipping every directory the go tool ignores with everything under it.
-func goDirs(t *testing.T, fsys fs.FS) map[string][]string {
-	t.Helper()
-	dirs := map[string][]string{}
-	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return err
-		case d.IsDir() && ignoredDir(p, d):
-			return fs.SkipDir
-		case !d.IsDir() && strings.HasSuffix(p, ".go"):
-			dirs[path.Dir(p)] = append(dirs[path.Dir(p)], d.Name())
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk %s: %v", goRoot, err)
-	}
-	return dirs
-}
-
 // sdk is every directory of an SDK's root, parsed, with the package-level variables of
 // each package.
 type sdk struct {
@@ -280,23 +277,24 @@ type sdk struct {
 	root string // the import path of the SDK's root
 }
 
-// load parses every Go file under fsys, the SDK's root whose import path is root.
-func load(t *testing.T, fsys fs.FS, root string) sdk {
+// load parses every Go file under fsys that table does not exempt, fsys being the SDK's
+// root whose import path is root.
+func load(t *testing.T, fsys fs.FS, root string, table *guardscan.Table) sdk {
 	t.Helper()
+	dirs, err := guardscan.Walk(fsys, table)
+	if err != nil {
+		t.Fatal(err)
+	}
 	s := sdk{fset: token.NewFileSet(), dirs: map[string]pkgFiles{}, vars: sdkVars{}, root: root}
-	for dir, names := range goDirs(t, fsys) {
+	for dir, names := range dirs {
 		s.dirs[dir] = parseDir(t, s.fset, fsys, dir, names)
 		s.vars[path.Join(root, dir)] = packageVars(s.dirs[dir].library)
-	}
-	if len(s.dirs) == 0 {
-		t.Fatalf("no Go file under %s; the guard would check nothing", root)
 	}
 	return s
 }
 
-// findings returns each finding in the test files of dir that table does not exempt,
-// keyed by path.
-func (s sdk) findings(dir string, table *guardscan.Table, out map[string][]string) {
+// findings returns each finding in the test files of dir, keyed by path.
+func (s sdk) findings(dir string, out map[string][]string) {
 	files := s.dirs[dir]
 	byUses := map[*ast.File]map[*ast.Ident]types.Object{}
 	internal := checked(s.fset, append(append([]*ast.File{}, files.library...), files.internal...))
@@ -309,9 +307,6 @@ func (s sdk) findings(dir string, table *guardscan.Table, out map[string][]strin
 	}
 	for f, uses := range byUses {
 		name := s.fset.Position(f.Pos()).Filename
-		if table.Covers(name) {
-			continue
-		}
 		if got := (patches{s.fset, uses, s.vars, path.Join(s.root, dir)}).of(f); len(got) > 0 {
 			out[name] = got
 		}
@@ -319,25 +314,23 @@ func (s sdk) findings(dir string, table *guardscan.Table, out map[string][]strin
 }
 
 // findings returns each finding in the test files under fsys, the SDK's root whose
-// import path is root, keyed by path; table records which exemptions covered a file.
+// import path is root, keyed by path. It reads no file table exempts, and fails on an
+// exemption that matches no file.
 func findings(t *testing.T, fsys fs.FS, root string, table *guardscan.Table) map[string][]string {
 	t.Helper()
-	s := load(t, fsys, root)
+	s := load(t, fsys, root, table)
 	out := map[string][]string{}
 	for dir := range s.dirs {
-		s.findings(dir, table, out)
+		s.findings(dir, out)
 	}
 	return out
 }
 
 func TestNoGoSDKTestAssignsAPackageLevelVariable(t *testing.T) {
-	table := guardscan.New(exemptions...)
-	for name, got := range findings(t, os.DirFS(goRoot), path.Join(modulePath(t), "sdk/go"), table) {
-		t.Errorf("sdk/go/%s assigns SDK package-level state (%s); pass what the test needs "+
+	sdk := os.DirFS(guardscan.Root)
+	for name, got := range findings(t, sdk, path.Join(modulePath(t), "sdk/go"), guardscan.New(exemptions...)) {
+		t.Errorf("sdk/go/%s writes SDK package-level state (%s); pass what the test needs "+
 			"through the public API instead", name, strings.Join(got, ", "))
-	}
-	for _, pattern := range table.Unused() {
-		t.Errorf("the exemption %q matches no file; remove it", pattern)
 	}
 }
 
@@ -350,6 +343,7 @@ var table = map[string]int{}
 type cfg struct{ n int }
 var conf = &cfg{}
 var arr [2]int
+var Prefixes = []string{"10.0.0.0/8"}
 `
 
 // plantedRoot is the import path the planted SDK's root takes.
@@ -357,50 +351,64 @@ const plantedRoot = "example.test/sdk/go"
 
 // planted overwrites SDK state in every form the guard claims to catch, and leaves it
 // alone in the forms it must not count. Each case is one test file beside plantedLib;
-// want is how many findings it holds.
+// want is each finding it holds, as "line:column name".
 var planted = []struct {
 	name, path, src string
-	want            int
+	want            []string
 }{
 	{"a bare assignment in the package's own test", "p/a_test.go", `package p
 func f() { Classifier = nil }
-`, 1},
+`, []string{"2:12 Classifier"}},
 	{"an assignment operator, ++ and --", "p/a_test.go", `package p
 func f() { limit += 1; limit++; limit-- }
-`, 3},
+`, []string{"2:12 limit", "2:24 limit", "2:33 limit"}},
 	{"a field, an element and a pointee", "p/a_test.go", `package p
 func f() { conf.n = 1; table["k"] = 1; *conf = cfg{}; arr[0] = 1; (limit) = 2 }
-`, 5},
+`, []string{"2:12 conf", "2:24 table", "2:40 conf", "2:55 arr", "2:67 limit"}},
 	{"a range clause with =", "p/a_test.go", `package p
 func f() { for limit = range 3 {} }
-`, 1},
+`, []string{"2:16 limit"}},
+	{"clear, copy and append on a variable, an element and a slice", "p/a_test.go", `package p
+func f() { clear(table); clear(Prefixes); copy(Prefixes, nil); copy(arr[:], nil) }
+func g() { _ = append(Prefixes[:0], "x"); clear(conf.list) }
+`, []string{
+		"2:18 table", "2:32 Prefixes", "2:48 Prefixes", "2:69 arr", "3:23 Prefixes", "3:49 conf",
+	}},
+	{"a builtin on another SDK package's variable", "r/a_test.go", `package r
+import "example.test/sdk/go/p"
+func f() { clear(p.Prefixes); copy(p.Prefixes[1:], nil) }
+`, []string{"3:18 example.test/sdk/go/p.Prefixes", "3:36 example.test/sdk/go/p.Prefixes"}},
 	{"a save and a deferred restore", "p/a_test.go", `package p
 func f() { old := Classifier; Classifier = nil; defer func() { Classifier = old }() }
-`, 2},
+`, []string{"2:31 Classifier", "2:64 Classifier"}},
 	{"the external test package", "p/a_test.go", `package p_test
 import "example.test/sdk/go/p"
 func f() { p.Classifier = nil }
-`, 1},
+`, []string{"3:12 example.test/sdk/go/p.Classifier"}},
 	{"an aliased import", "p/a_test.go", `package p_test
 import q "example.test/sdk/go/p"
 func f() { q.Classifier = nil }
-`, 1},
+`, []string{"3:12 example.test/sdk/go/p.Classifier"}},
 	{"another SDK package's test", "r/a_test.go", `package r
 import "example.test/sdk/go/p"
 func f() { p.Classifier = nil }
-`, 1},
+`, []string{"3:12 example.test/sdk/go/p.Classifier"}},
 	{"a read, a local that shadows, and the test's own variable", "p/a_test.go", `package p
 var mine int
 func f() { _ = Classifier; limit := 1; limit = 2; mine = limit }
-`, 0},
+`, nil},
 	{"another module's variable", "p/a_test.go", `package p
 import "net/http"
 func f() { http.DefaultClient = nil }
-`, 0},
+`, nil},
 	{"a mention in a comment, a method call and a taken address", "p/a_test.go", `package p
 // Classifier = nil is named here and not run.
 func f() { _ = conf.n; q := &limit; *q = 2 }
-`, 0},
+`, nil},
+	{"a builtin that only reads, and a local function named like one", "p/a_test.go", `package p
+func f() { mine := make([]string, 1); copy(mine, Prefixes); _ = len(Prefixes)
+	copy := func([]string, []string) {}; copy(Prefixes, nil) }
+`, nil},
 }
 
 // The guard is seen to fail: every form it claims to catch is caught, and the forms it
@@ -412,8 +420,8 @@ func TestTheGuardCatchesEveryForm(t *testing.T) {
 			c.path:   {Data: []byte(c.src)},
 		}
 		got := findings(t, fsys, plantedRoot, guardscan.New())
-		if n := len(got[c.path]); n != c.want || len(got) > 1 {
-			t.Errorf("%s: caught %v, want %d findings in %s", c.name, got, c.want, c.path)
+		if !slices.Equal(got[c.path], c.want) || len(got) > 1 {
+			t.Errorf("%s: caught %q, want %q in %s", c.name, got, c.want, c.path)
 		}
 	}
 }

@@ -116,29 +116,29 @@ const (
 	defaultWBAHTTPTimeout = 10 * time.Second
 )
 
-// ssrfBlockedPrefixes is the reserved / non-public address set the WBA SSRF
-// guard rejects, built once. It replaces the net.IP.IsPrivate/IsLinkLocalUnicast
-// heuristic, which misses CGNAT (100.64.0.0/10), 0.0.0.0/8, the TEST-NETs,
-// benchmarking, protocol-assignment, and other reserved ranges that are still
-// IsGlobalUnicast()==true. IPv4-mapped and NAT64 forms are unwrapped separately
-// (see ssrfBlocked) so an IPv6 literal cannot smuggle a private v4 past a
-// v6-form-only check.
-var ssrfBlockedPrefixes = mustParsePrefixes(
-	// IPv4
-	"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
-	"169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
-	"192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24",
-	"203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4", "255.255.255.255/32",
-	// IPv6
-	"::/96", "::1/128", "100::/64", "2001:db8::/32", "2001::/23",
-	"fc00::/7", "fe80::/10", "ff00::/8",
-	// 6to4 (embeds a v4 in bits 16-48; block the block wholesale — RFC 3056)
-	"2002::/16",
-	// NAT64 (also unwrapped in ssrfBlocked so the embedded v4 is re-checked)
-	"64:ff9b::/96", "64:ff9b:1::/48",
-)
-
-func mustParsePrefixes(cidrs ...string) []netip.Prefix {
+// ssrfBlockedPrefixes returns the reserved / non-public address set the SSRF guard
+// rejects, built on each call and held in no package variable, so no code, a test of
+// this package included, can empty or rewrite the table the guard reads. It replaces
+// the net.IP.IsPrivate/IsLinkLocalUnicast heuristic, which misses CGNAT
+// (100.64.0.0/10), 0.0.0.0/8, the TEST-NETs, benchmarking, protocol-assignment, and
+// other reserved ranges that are still IsGlobalUnicast()==true. IPv4-mapped and NAT64
+// forms are unwrapped separately (see ssrfBlocked) so an IPv6 literal cannot smuggle a
+// private v4 past a v6-form-only check.
+func ssrfBlockedPrefixes() []netip.Prefix {
+	cidrs := []string{
+		// IPv4
+		"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+		"169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
+		"192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24",
+		"203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4", "255.255.255.255/32",
+		// IPv6
+		"::/96", "::1/128", "100::/64", "2001:db8::/32", "2001::/23",
+		"fc00::/7", "fe80::/10", "ff00::/8",
+		// 6to4 (embeds a v4 in bits 16-48; block the block wholesale — RFC 3056)
+		"2002::/16",
+		// NAT64 (also unwrapped in ssrfBlocked so the embedded v4 is re-checked)
+		"64:ff9b::/96", "64:ff9b:1::/48",
+	}
 	out := make([]netip.Prefix, 0, len(cidrs))
 	for _, c := range cidrs {
 		out = append(out, netip.MustParsePrefix(c).Masked())
@@ -159,7 +159,7 @@ func ssrfBlocked(addr netip.Addr) bool {
 			return true
 		}
 	}
-	for _, p := range ssrfBlockedPrefixes {
+	for _, p := range ssrfBlockedPrefixes() {
 		if p.Contains(addr) {
 			return true
 		}

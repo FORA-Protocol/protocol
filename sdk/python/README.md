@@ -369,6 +369,10 @@ The guard has no switch: nothing, the environment included, drops the dial-time 
 check or permits plaintext http. The transport caps redirect depth, bounds well-known bodies at 1 MiB, and fails
 closed if **any** resolved address of a host is reserved.
 
+The names and options this SDK deprecates in 1.x, for removal in 2.0, are listed in the
+protocol [changelog](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md),
+in the entry on the SSRF guard.
+
 **TLS trust: one parameter for every leg.** Every client the SDK builds trusts httpx's
 default roots, certifi's bundle, unless it is given `verify=`, an `ssl.SSLContext` whose
 roots replace them. It cannot turn verification off: a value that is not an

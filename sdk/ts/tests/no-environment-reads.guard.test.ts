@@ -1,14 +1,10 @@
 // Structural guard: the TypeScript SDK's library code reads no environment variable.
 //
-// An SDK that reads an environment variable lets whoever controls the process environment
-// change what the library does, and the variables this repository inherited (SKIP_SSRF and
-// ALLOW_INSECURE) did exactly that to the SSRF guard. AGENTS.md forbids any switch a test
-// could use to relax a check; a caller that needs different behavior injects its own
-// transport.
-//
-// The rule is AGENTS.md's, under "SDK code", the same in all three SDKs. The Go and
-// Python SDKs hold it with their own parsers (sdk/go/internal/envguard and
-// sdk/python/tests/test_guards_no_environment_reads.py).
+// The rule and its reason are AGENTS.md's, under "SDK code": the SDK's library code names no
+// environment reader. The Go and Python SDKs hold it with their own parsers
+// (sdk/go/internal/envguard and sdk/python/tests/test_guards_no_environment_reads.py).
+// Every source file under the SDK's root is read except a path the exemption table names
+// with its reason, and an exemption that matches no file fails the guard.
 //
 // In TypeScript the SDK's root is sdk/ts, every file with a TypeScript or JavaScript
 // extension (.ts, .tsx, .mts, .cts, .js, .jsx, .mjs, .cjs) is read with the TypeScript
@@ -71,36 +67,36 @@ describe("no SDK library file reads the environment", () => {
 	it("reads every TypeScript and JavaScript extension", () => {
 		for (const ext of ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"]) {
 			expect(SOURCE.test(`file.${ext}`), ext).toBe(true);
-			expect(environmentReaders("const x = process.env;", `file.${ext}`), ext).toHaveLength(1);
+			expect(environmentReaders("const x = process.env;", `file.${ext}`), ext).toEqual(["1:19 env"]);
 		}
 		expect(SOURCE.test("file.json")).toBe(false);
 	});
 
 	it.each([
-		["const x = process.env.X;", 1],
-		['const x = process["env"];', 1],
-		["const x = globalThis.process.env;", 1],
-		['const x = globalThis["process"].env;', 1],
-		["const p = process; const x = p.env;", 1],
-		["const x = (process as any).env;", 1],
-		['const x = Reflect.get(process, "env");', 1],
-		["const x = Deno.env.get('X');", 1],
-		["const x = Bun.env.X;", 1],
-		["const x = import.meta.env.X;", 1],
-		["const { env } = process;", 1],
-		["const { env: e } = globalThis.process;", 1],
-		['import { env } from "node:process";', 1],
-		['import { env as e } from "process";', 1],
-		['const { env } = await import("node:process");', 1],
-		['const x = (await import("node:process")).default.env;', 1],
-		['const x = require("process").env;', 1],
-		["const key = `env`; const x = process[key];", 1],
-		['import { homedir, tmpdir } from "node:os";', 2],
-		["const x = os.homedir() + os.tmpdir();", 2],
-		["const config = { env: 1 };", 1],
-		['const s = "a // b # c"; const x = process.env.X;', 1],
-	])("catches %s", (source, count) => {
-		expect(environmentReaders(source)).toHaveLength(count);
+		["const x = process.env.X;", ["1:19 env"]],
+		['const x = process["env"];', ["1:19 env"]],
+		["const x = globalThis.process.env;", ["1:30 env"]],
+		['const x = globalThis["process"].env;', ["1:33 env"]],
+		["const p = process; const x = p.env;", ["1:32 env"]],
+		["const x = (process as any).env;", ["1:28 env"]],
+		['const x = Reflect.get(process, "env");', ["1:32 env"]],
+		["const x = Deno.env.get('X');", ["1:16 env"]],
+		["const x = Bun.env.X;", ["1:15 env"]],
+		["const x = import.meta.env.X;", ["1:23 env"]],
+		["const { env } = process;", ["1:9 env"]],
+		["const { env: e } = globalThis.process;", ["1:9 env"]],
+		['import { env } from "node:process";', ["1:10 env"]],
+		['import { env as e } from "process";', ["1:10 env"]],
+		['const { env } = await import("node:process");', ["1:9 env"]],
+		['const x = (await import("node:process")).default.env;', ["1:50 env"]],
+		['const x = require("process").env;', ["1:30 env"]],
+		["const key = `env`; const x = process[key];", ["1:13 env"]],
+		['import { homedir, tmpdir } from "node:os";', ["1:10 homedir", "1:19 tmpdir"]],
+		["const x = os.homedir() + os.tmpdir();", ["1:14 homedir", "1:29 tmpdir"]],
+		["const config = { env: 1 };", ["1:18 env"]],
+		['const s = "a // b # c"; const x = process.env.X;', ["1:43 env"]],
+	])("catches %s", (source, found) => {
+		expect(environmentReaders(source)).toEqual(found);
 	});
 
 	it.each([

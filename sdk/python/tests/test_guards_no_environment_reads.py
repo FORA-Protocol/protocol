@@ -1,13 +1,10 @@
 """Structural guard: the Python SDK's library code reads no environment variable.
 
-An SDK that reads an environment variable lets whoever controls the process environment
-change what the library does, and the variables this repository inherited (SKIP_SSRF and
-ALLOW_INSECURE) did exactly that to the SSRF guard. AGENTS.md forbids any switch a test
-could use to relax a check; a caller that needs different behavior passes its own client.
-
-The rule is AGENTS.md's, under "SDK code", the same in all three SDKs. The Go and
-TypeScript SDKs hold it with their own parsers (``sdk/go/internal/envguard`` and
-``sdk/ts/tests/no-environment-reads.guard.test.ts``).
+The rule and its reason are AGENTS.md's, under "SDK code": the SDK's library code names no
+environment reader. The Go and TypeScript SDKs hold it with their own parsers
+(``sdk/go/internal/envguard`` and ``sdk/ts/tests/no-environment-reads.guard.test.ts``).
+Every source file under the SDK's root is read except a path the exemption table names with
+its reason, and an exemption that matches no file fails the guard.
 
 In Python the SDK's root is the package directory ``fora_sdk`` (the suite lives outside
 it), the files are read with :mod:`ast`, and the set (``_READERS``) is the members of
@@ -78,33 +75,42 @@ def test_no_library_module_reads_the_environment() -> None:
 
 
 @pytest.mark.parametrize(
-    ("source", "count"),
+    ("source", "found"),
     [
-        ("import os\nX = os.environ['X']\n", 1),
-        ("import os\nX = os.getenv('X'), os.getenvb(b'X'), os.environb\n", 3),
-        ("import os\nos.putenv('X', ''); os.unsetenv('X')\n", 2),
-        ("import os\nX = os.path.expandvars('$X'), os.path.expanduser('~')\n", 2),
-        ("import tempfile\nX = tempfile.gettempdir(), tempfile.gettempdirb()\n", 2),
-        ("import os as o\nX = o.environ\n", 1),
-        ("import posix\nX = posix.environ\n", 1),
-        ("from os import environ\n", 1),
-        ("from os import path, getenv as g\n", 1),
-        ("from os import (\n    environ,\n)\n", 1),
-        ("from os import *\nX = environ\n", 1),
-        ("import os\nX = getattr(os, 'environ')\n", 1),
-        ("import os\nX = os.__dict__['environ']\n", 1),
-        ("import importlib\nX = importlib.import_module('os').environ\n", 1),
-        ("X = __import__('os').getenv('X')\n", 1),
-        ("import os\nread = os.getenv\n", 1),
-        ("def getenv():\n    return 1\n", 1),
-        ("def f(environ):\n    return environ\n", 2),
-        ("f(environ=1)\n", 1),
-        ("X = f'environ'\n", 1),
-        ("import os\nX = 'a // b # c'; Y = os.environ\n", 1),
+        ("import os\nX = os.environ['X']\n", ["2:4 environ"]),
+        (
+            "import os\nX = os.getenv('X'), os.getenvb(b'X'), os.environb\n",
+            ["2:4 getenv", "2:20 getenvb", "2:38 environb"],
+        ),
+        ("import os\nos.putenv('X', ''); os.unsetenv('X')\n", ["2:0 putenv", "2:20 unsetenv"]),
+        (
+            "import os\nX = os.path.expandvars('$X'), os.path.expanduser('~')\n",
+            ["2:4 expandvars", "2:30 expanduser"],
+        ),
+        (
+            "import tempfile\nX = tempfile.gettempdir(), tempfile.gettempdirb()\n",
+            ["2:4 gettempdir", "2:27 gettempdirb"],
+        ),
+        ("import os as o\nX = o.environ\n", ["2:4 environ"]),
+        ("import posix\nX = posix.environ\n", ["2:4 environ"]),
+        ("from os import environ\n", ["1:15 environ"]),
+        ("from os import path, getenv as g\n", ["1:21 getenv"]),
+        ("from os import (\n    environ,\n)\n", ["2:4 environ"]),
+        ("from os import *\nX = environ\n", ["2:4 environ"]),
+        ("import os\nX = getattr(os, 'environ')\n", ["2:16 environ"]),
+        ("import os\nX = os.__dict__['environ']\n", ["2:16 environ"]),
+        ("import importlib\nX = importlib.import_module('os').environ\n", ["2:4 environ"]),
+        ("X = __import__('os').getenv('X')\n", ["1:4 getenv"]),
+        ("import os\nread = os.getenv\n", ["2:7 getenv"]),
+        ("def getenv():\n    return 1\n", ["1:0 getenv"]),
+        ("def f(environ):\n    return environ\n", ["1:6 environ", "2:11 environ"]),
+        ("f(environ=1)\n", ["1:2 environ"]),
+        ("X = f'environ'\n", ["1:6 environ"]),
+        ("import os\nX = 'a // b # c'; Y = os.environ\n", ["2:22 environ"]),
     ],
 )
-def test_the_guard_catches_every_form(source: str, count: int) -> None:
-    assert len(environment_readers(source)) == count, environment_readers(source)
+def test_the_guard_catches_every_form(source: str, found: list[str]) -> None:
+    assert environment_readers(source) == found
 
 
 @pytest.mark.parametrize(

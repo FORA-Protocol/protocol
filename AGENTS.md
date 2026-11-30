@@ -226,16 +226,24 @@ runs the same gates on the same commit.
   second structural test per SDK fails if one starts to (`sdk/go/internal/patchguard`,
   `sdk/python/tests/test_guards_no_sdk_patching.py`,
   `sdk/ts/tests/no-sdk-patching.guard.test.ts`): in Go, an assignment to a
-  package-level variable a non-test file of an SDK package declares; in Python,
-  an assignment, a `del`, a `setattr`, `delattr`, `setitem` or `delitem`
-  (`monkeypatch`'s too) or a `mock.patch` aimed at `fora_sdk`; in TypeScript,
-  `vi.mock` or `vi.doMock` of an SDK source path, and `vi.spyOn`, an assignment
-  or a reflective set aimed at one of its modules. Each reads every test file
-  except a path its exemption table names with a reason, and fails on an
-  exemption that matches no file. Python's guarded transports also bind the
-  address classifier when they are built, so a module attribute rebound later
-  does not reach a client already made; Go's classifier is a function
-  declaration, which no assignment replaces. A test that
+  package-level variable a non-test file of an SDK package declares, or a
+  `clear`, `copy` or `append` that writes its elements; in Python, an
+  assignment, a `del`, a `setattr`, `delattr`, `setitem` or `delitem`
+  (`monkeypatch`'s too) or a `mock.patch` aimed at `fora_sdk`, directly or
+  through a name an assignment binds to it; in TypeScript, `vi.mock` or
+  `vi.doMock` of an SDK source path, resolved as Vitest resolves it (relative,
+  root-relative or absolute), and `vi.spyOn`, an assignment or a reflective set
+  aimed at one of its modules. Each reads every test file except a path its
+  exemption table names with a reason, and fails on an exemption that matches
+  no file. Where the language allows, the guard's own state is also out of a
+  test's reach. Python's guarded transports bind the address classifier and the
+  scheme check when they are built, so a module attribute rebound later does not
+  reach a client already made. Go's classifier is a function declaration that
+  builds its prefix table on each call, so no package variable holds anything a
+  test could replace or empty. TypeScript cannot do the same: an ES module
+  import is a live binding, and `vi.mock` replaces the module before the module
+  that imports it loads, so binding at construction would hold the replacement.
+  In TypeScript the patch guard is the control. A test that
   must reach a loopback peer injects its own client or transport through the
   SDK's public options, where the face it drives takes one: the Go and Python
   suites serve the peer over TLS and inject a client that trusts it, and the
