@@ -333,12 +333,11 @@ is the origin the signer committed to in its covered `Signature-Agent` member.
 
 The guard has no switch: nothing, the environment included, turns off the address
 pin or permits plaintext http. A deployment or a test that must reach a private or
-plaintext peer injects its own client or transport through the option of the fetch it
-configures (`ReadOptions.Client`, `WellKnownOptions.HTTP`, `WBAKeyResolverOptions.HTTP`,
-`ContentFetchOptions.Transport`, `WithPeerTransport`). On the content fetch and the
-offer-derived RPC legs the https-only check stays above an injected transport
-(`RequireHTTPS`), so a signature or a proof of possession never travels over
-plaintext. The transport caps redirect depth at 5, caps
+plaintext peer injects its own client through the option of the reader or resolver it
+configures (`ReadOptions.Client`, `WellKnownOptions.HTTP`, `WBAKeyResolverOptions.HTTP`).
+The content fetch and the offer-derived RPC legs take no client or transport in place
+of the guard, only a base transport under it, so a signature or a proof of possession
+never travels to a private address or over plaintext. The transport caps redirect depth at 5, caps
 well-known/JWKS bodies at 1 MiB, and fails closed if **any** resolved address of a
 host is reserved. The address/scheme decisions are corpus-locked
 (`resolvers/testdata/ssrf-*-vectors.json`).

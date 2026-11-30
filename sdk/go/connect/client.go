@@ -96,7 +96,7 @@ func plumbing(cfg clientConfig) (*http.Client, []connectrpc.ClientOption, core.V
 func NewClient(baseURL string, opts ...ClientOption) *Client {
 	cfg := resolvedConfig(opts...)
 	httpClient, connectOpts, verifier := plumbing(cfg)
-	pooled := offerDerivedClient(cfg, peerRoundTripper(cfg))
+	pooled := offerDerivedClient(cfg, cfg.guardedTransport())
 	return &Client{
 		rpc:      forav1connect.NewExchangeServiceClient(httpClient, baseURL, connectOpts...),
 		verifier: verifier,

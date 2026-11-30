@@ -214,9 +214,12 @@ runs the same gates on the same commit.
   one of its language's environment readers, however it is reached, and skips a
   file only when its exemption table names the path with a reason. A test that
   must reach a loopback peer injects its own client or transport through the
-  SDK's public options: the Go and Python suites serve the peer over TLS and
-  inject a client that trusts it, and the TypeScript suites inject a transport
-  that routes the https URL to the peer's plaintext listener. A TypeScript test
+  SDK's public options, where the face it drives takes one: the Go and Python
+  suites serve the peer over TLS and inject a client that trusts it, and the
+  TypeScript suites inject a transport that routes the https URL to the peer's
+  plaintext listener. A leg that takes no client or transport in place of the
+  guard (Go's content fetch and offer-derived RPC legs) is reached only from a
+  peer test (see [Test suites](#test-suites)). A TypeScript test
   of `createGuardedFetch()` itself, which takes no transport, routes Node's TLS
   dial to a public address to the listener instead. The language's harness
   holds the helper.

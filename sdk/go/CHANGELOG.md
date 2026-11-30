@@ -17,10 +17,7 @@ in its section below.
 
 ### Added
 
-- `connect.WithPeerTransport` and `resolvers.ContentFetchOptions.Transport` replace the
-  guarded transport of the legs that dial a peer another party named, with the https check
-  kept above them by `resolvers.RequireHTTPS`. `resolvers.NewGuardedClient` is the guarded
-  client.
+- `resolvers.NewGuardedClient` is the guarded client.
 - `RootCAs *x509.CertPool` on `resolvers.ReadOptions`, `resolvers.WellKnownOptions`,
   `resolvers.WBAKeyResolverOptions`, `resolvers.WBADirectoryFetcherOptions` and
   `resolvers.ContentFetchOptions`, and `connect.WithRootCAs`: one root pool that

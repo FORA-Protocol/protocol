@@ -2752,13 +2752,14 @@ an injected client or transport, and the SDK's own suites take that route: they 
 origins over TLS and inject a client that trusts them, so a test exercises the production
 code path and not a relaxed one.
 
-Go gained the injection point the other two languages already had. Its content fetch and its
-offer-derived RPC legs took only a base transport under the guard, so the only way past the
-guard was the environment. `connect.WithPeerTransport` and
-`resolvers.ContentFetchOptions.Transport` now replace the guarded transport. In every
-language the https check stays above an injected transport on those two legs, because they
-carry a signature or a proof of possession and the injected transport decides only where a
-request is dialed, never whether a credential may travel over plaintext.
+No option replaces the guard on Go's content fetch or its offer-derived RPC legs, the two
+legs that carry a signature or a proof of possession: each takes only a base transport under
+the guard, and the TypeScript client's delivery fetch takes no dispatcher of its own. A test
+that must reach a live peer on those legs is a peer test: it runs on a Docker network of
+public address space, where the SDK reaches the peer through its guarded path and trusts the
+run's test CA through its trust parameter (`scripts/peer-suites.sh`). Python's `http=` and
+TypeScript's `guardedSend` predate this rule and still replace the guard on the
+offer-derived leg; the rule applies to them too, and removing them is separate work.
 
 The scheme and port options that existed so a test could reach a plaintext loopback peer are
 deprecated: they accept only https and its default port, and anything else is refused before
