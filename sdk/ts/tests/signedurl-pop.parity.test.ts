@@ -119,7 +119,7 @@ function expectVerdict(
 	// rows move to that column with the whole list.
 	if (v.outcome !== undefined) expect(rowRefusal(v.outcome)).toBe(res.reason ?? "");
 	expect(res.acceptSignature).toBe(v.expected_accept_signature);
-	if (res.ok) expect(keyDirectoryOf(res.signatureAgent)).toBe(v.expected_key_directory);
+	if (res.ok) expect(keyDirectoryOf(res)).toBe(v.expected_key_directory);
 }
 
 // The pending-list registrations for the two faces of pop-vectors.json.

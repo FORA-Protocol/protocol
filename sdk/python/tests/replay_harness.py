@@ -5,7 +5,7 @@ is the replay store a verifier test passes in, which records the TTL of each ent
 ``RecordingResolver`` is the key resolver a server face is driven with, which records
 where it was asked to look. ``verify_vector_headers`` is the header bag a verify vector
 describes. ``row_refusal`` is the refusal token a corpus row's outcome records.
-``key_directory_of`` is the key directory URL a verified Signature-Agent origin names.
+``key_directory_of`` is the key directory URL a verified verdict names.
 
 The served-directory origin the resolver suites read is in ``resolvers_harness``.
 """
@@ -54,18 +54,19 @@ def row_refusal(row: dict[str, Any]) -> str:
     outcome = str(row["outcome"])
     if outcome == "accepted":
         return ""
-    assert outcome.startswith("refused:"), outcome
-    return outcome.removeprefix("refused:")
+    token = outcome.removeprefix("refused:")
+    assert outcome.startswith("refused:") and token, outcome
+    return token
 
 
-def key_directory_of(signature_agent: str | None) -> str:
-    """The key directory URL a verified Signature-Agent origin names.
+def key_directory_of(verdict: Any) -> str:
+    """The key directory URL an accepted verdict names.
 
-    Computed from the verdict's origin, not read from the verdict: the Python verdict
-    carries no key directory field until the port adds one, and then this one function
-    changes to read it.
+    Computed from the verdict's ``signature_agent`` origin: the Python verdicts carry no
+    key directory field until the port adds one, and then this one function changes to
+    read it; its callers pass the verdict.
     """
-    return wba_directory_url("https", urlsplit(str(signature_agent)).netloc)
+    return wba_directory_url("https", urlsplit(str(verdict.signature_agent)).netloc)
 
 
 class RecordingResolver:
@@ -85,6 +86,7 @@ class RecordingResolver:
         *,
         by_directory: Mapping[tuple[str, str], bytes] | None = None,
     ) -> None:
+        assert not (keys and by_directory), "pass keys or by_directory, not both"
         self._keys = dict(keys or {})
         self._by_directory = dict(by_directory or {})
         self.calls: list[tuple[str, str | None]] = []

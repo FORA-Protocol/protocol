@@ -109,7 +109,7 @@ def _assert_oracle_verdict(
     expected_accept = vector.get("expected_accept_signature") or None
     assert result.accept_signature == expected_accept
     if ok:
-        assert key_directory_of(result.signature_agent) == vector["expected_key_directory"]
+        assert key_directory_of(result) == vector["expected_key_directory"]
 
 
 @pytest.mark.parametrize(

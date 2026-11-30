@@ -126,7 +126,7 @@ def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
         assert verdict.signature_agent == row["expected_signature_agent"]
         assert resolver.calls == [(str(row["expected_signature_agent"]), keyid)]
         assert urlsplit(str(verdict.signature_agent)).netloc == row["expected_identity"]
-        assert key_directory_of(verdict.signature_agent) == row["expected_key_directory"]
+        assert key_directory_of(verdict) == row["expected_key_directory"]
         return
     assert verdict.valid is False
     # Every refusal in this corpus is a single-signature one, which the server face
@@ -191,4 +191,4 @@ def test_signer_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
         signature_agent=signed.headers["signature-agent"],
     )
     assert verdict.valid is True, verdict.reason
-    assert key_directory_of(verdict.signature_agent) == row["expected_key_directory"]
+    assert key_directory_of(verdict) == row["expected_key_directory"]

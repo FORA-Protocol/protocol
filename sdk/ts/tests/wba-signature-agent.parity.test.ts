@@ -100,7 +100,7 @@ async function replayVerifier(v: VerifierRow, observe: Observe): Promise<void> {
 		expect(verdict.signatureAgent).toBe(origin);
 		expect(resolver.calls).toEqual([[origin, keyid]]);
 		expect(new URL(origin).host).toBe(v.expected_identity);
-		expect(keyDirectoryOf(verdict.signatureAgent)).toBe(v.expected_key_directory);
+		expect(keyDirectoryOf(verdict)).toBe(v.expected_key_directory);
 		return;
 	}
 	expect(verdict.valid).toBe(false);
@@ -171,7 +171,7 @@ async function replaySigner(v: SignerRow, observe: Observe): Promise<void> {
 		now: () => SIGNER_WINDOW[0] + 10,
 	});
 	expect(verdict.valid, verdict.reason).toBe(true);
-	expect(keyDirectoryOf(verdict.signatureAgent)).toBe(v.expected_key_directory);
+	expect(keyDirectoryOf(verdict)).toBe(v.expected_key_directory);
 }
 
 describe("sdk/ts Signature-Agent reader and signer against the WG-01 Go oracle", () => {

@@ -8,7 +8,7 @@
 
 import type { OutboundInit } from "../core/signing-transport.ts";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../core/verify-request.ts";
-import { wbaDirectoryURL } from "../resolvers/index.ts";
+import { wbaDirectoryURL } from "../resolvers/edge.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
 
@@ -138,16 +138,19 @@ export function verifyVectorHeaders(v: VerifyVectorColumns): VerifyRequestHeader
  * the token for "refused:<token>". ADR-002 holds the format. */
 export function rowRefusal(outcome: string): string {
 	if (outcome === "accepted") return "";
-	if (!outcome.startsWith("refused:")) throw new Error(`outcome ${outcome} is neither accepted nor refused:<token>`);
-	return outcome.slice("refused:".length);
+	const token = outcome.slice("refused:".length);
+	if (!outcome.startsWith("refused:") || token === "") {
+		throw new Error(`outcome ${outcome} is neither accepted nor refused:<token>`);
+	}
+	return token;
 }
 
-/** keyDirectoryOf is the key directory URL a verified Signature-Agent origin names. It is
- * computed from the verdict's origin, not read from the verdict: the TypeScript verdict
- * carries no key directory field until the port adds one, and then this one function
- * changes to read it. */
-export function keyDirectoryOf(signatureAgent: string | undefined): string {
-	return wbaDirectoryURL("https", new URL(signatureAgent ?? "").host);
+/** keyDirectoryOf is the key directory URL an accepted verdict names, computed from its
+ * signatureAgent origin: the TypeScript verdicts carry no key directory field until the
+ * port adds one, and then this one function changes to read it; its callers pass the
+ * verdict. */
+export function keyDirectoryOf(verdict: { signatureAgent?: string }): string {
+	return wbaDirectoryURL("https", new URL(verdict.signatureAgent ?? "").host);
 }
 
 /** A freshly generated Ed25519 signer for transport tests that pin plumbing, not byte
