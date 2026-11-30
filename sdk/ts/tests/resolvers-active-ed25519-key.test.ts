@@ -7,19 +7,21 @@
 // null when none qualifies. Pure logic over a parsed WBAFile — no HTTP origin.
 import { describe, expect, it, vi } from "vitest";
 
-import { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
 import { activeEd25519Key, activeEd25519KeyWithExpiry } from "../resolvers/index.ts";
 import { encodeBase64Url } from "../src/base64url.ts";
-import { ANCHOR_MS, HOUR_MS, iso, makeKey, wbaJwk } from "./harness/origin.ts";
+import {
+	ANCHOR_MS,
+	activeJwk,
+	directory,
+	expiredJwk,
+	HOUR_MS,
+	iso,
+	longJwk,
+	makeKey,
+	type WBAFile,
+	wbaJwk,
+} from "./harness/origin.ts";
 
-type WBAFile = ReturnType<typeof WBAFileSchema.parse>;
-
-function activeJwk(x: string): Record<string, unknown> {
-	return wbaJwk(x, iso(ANCHOR_MS - HOUR_MS), iso(ANCHOR_MS + HOUR_MS));
-}
-function expiredJwk(x: string): Record<string, unknown> {
-	return wbaJwk(x, iso(ANCHOR_MS - 2 * HOUR_MS), iso(ANCHOR_MS - HOUR_MS));
-}
 function futureJwk(x: string): Record<string, unknown> {
 	return wbaJwk(x, iso(ANCHOR_MS + HOUR_MS), iso(ANCHOR_MS + 2 * HOUR_MS));
 }
@@ -33,14 +35,6 @@ function naiveBoundsJwk(x: string): Record<string, unknown> {
 		not_before: "2026-05-01T11:00:00",
 		not_after: "2026-05-01T13:00:00",
 	};
-}
-// A long-window active key: active at ANCHOR with a FAR not_after, so a
-// with-expiry test can assert a not_after distinct from activeJwk's bound.
-function longJwk(x: string): Record<string, unknown> {
-	return wbaJwk(x, iso(ANCHOR_MS - HOUR_MS), iso(ANCHOR_MS + 1000 * HOUR_MS));
-}
-function directory(keys: Record<string, unknown>[]): WBAFile {
-	return WBAFileSchema.parse({ keys });
 }
 
 describe("activeEd25519Key", () => {

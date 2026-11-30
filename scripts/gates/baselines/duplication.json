@@ -859,12 +859,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/resolvers-active-ed25519-key.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/resolvers-wba.integration.test.ts, fragment 2c6956954621807e",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment 8897f22bca5974f6",

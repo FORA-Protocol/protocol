@@ -35,9 +35,12 @@ import { rejection } from "./harness/client.ts";
 import { fetchAnswering, listenAnswering } from "./harness/loopback.ts";
 import {
 	ANCHOR_MS,
+	activeJwk,
+	expiredJwk,
 	HOUR_MS,
 	httpsToLoopback,
 	iso,
+	longJwk,
 	loopbackFetch,
 	makeKey,
 	type Origin,
@@ -47,18 +50,6 @@ import {
 	wbaFileJson,
 	wbaJwk,
 } from "./harness/origin.ts";
-
-// activeJwk / expiredJwk / longJwk build a directory JWK member whose validity
-// window straddles (or excludes) the shared anchor.
-function activeJwk(x: string): Record<string, unknown> {
-	return wbaJwk(x, iso(ANCHOR_MS - HOUR_MS), iso(ANCHOR_MS + HOUR_MS));
-}
-function expiredJwk(x: string): Record<string, unknown> {
-	return wbaJwk(x, iso(ANCHOR_MS - 2 * HOUR_MS), iso(ANCHOR_MS - HOUR_MS));
-}
-function longJwk(x: string): Record<string, unknown> {
-	return wbaJwk(x, iso(ANCHOR_MS - HOUR_MS), iso(ANCHOR_MS + 1000 * HOUR_MS));
-}
 
 // A deterministic clock: now() is a mutable instant; after(ms) resolves when
 // advance() moves the clock to or past the scheduled instant. It is the port of

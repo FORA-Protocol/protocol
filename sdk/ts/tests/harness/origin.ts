@@ -351,7 +351,7 @@ export type WBAFile = ReturnType<typeof WBAFileSchema.parse>;
 
 /** Parse raw JWK member objects into a WBAFile, exactly as an injected
  * directory-fetch seam would hand one to the cache. */
-export function directory(keys: Record<string, unknown>[]): WBAFile {
+export function directory(keys: readonly object[]): WBAFile {
 	return WBAFileSchema.parse({ keys });
 }
 
@@ -366,4 +366,9 @@ export function activeJwk(x: string): Record<string, unknown> {
  * never window-active at ANCHOR. */
 export function expiredJwk(x: string): Record<string, unknown> {
 	return wbaJwk(x, iso(ANCHOR_MS - 2 * HOUR_MS), iso(ANCHOR_MS - HOUR_MS));
+}
+
+/** A long-window JWK member: active at ANCHOR with a far `not_after` (ANCHOR+1000h). */
+export function longJwk(x: string): Record<string, unknown> {
+	return wbaJwk(x, iso(ANCHOR_MS - HOUR_MS), iso(ANCHOR_MS + 1000 * HOUR_MS));
 }
