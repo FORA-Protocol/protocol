@@ -25,6 +25,8 @@ in its section below.
   exchange client also to its offer-derived leg, delivery fetch, and default
   endpoint resolver and registration-requirements reader. An injected client keeps
   its own trust.
+- `resolvers.NewGuardedClientWithRootCAs(pool)`: the guarded client of
+  `NewGuardedClientFromEnv`, with `pool` as its only roots.
 
 ### Changed
 

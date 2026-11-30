@@ -24,7 +24,9 @@ by default, and ``peer-suites.sh`` selects it with ``-m peer``.
 from __future__ import annotations
 
 import contextlib
+import functools
 import ipaddress
+import os
 import socket
 import ssl
 import threading
@@ -32,6 +34,7 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import pytest
 from cryptography import x509
@@ -61,6 +64,18 @@ _OUTSIDE = (
 UNTRUSTED_ISSUER = 20
 
 Verify = ssl.SSLContext | None
+
+#: The proxy variables ``scripts/peer-suites.sh`` sets on the peer test process, each naming
+#: the one listener ``_proxy()`` serves: httpx reads them when a client leaves ``trust_env``
+#: on, which no client the SDK builds does.
+_PROXY_VARIABLES = (
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+)
 
 
 @dataclass(frozen=True)
@@ -218,6 +233,50 @@ def serve() -> Iterator[Peer]:
         thread.join()
 
 
+class _Proxy:
+    """A listener on the address the proxy variables name, which counts and closes every
+    connection it accepts. No leg the SDK builds takes a proxy from the environment, so it
+    must stay at zero."""
+
+    def __init__(self, address: tuple[str, int]) -> None:
+        self._socket = socket.create_server(address)
+        self._lock = threading.Lock()
+        self._count = 0
+        self.address = f"{address[0]}:{address[1]}"
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                conn, _ = self._socket.accept()
+            except OSError:
+                return
+            with self._lock:
+                self._count += 1
+            conn.close()
+
+    def connections(self) -> int:
+        """How many connections the listener accepted."""
+        with self._lock:
+            return self._count
+
+
+@functools.cache
+def _proxy() -> _Proxy:
+    """The process's proxy listener, started on first use."""
+    want = os.environ.get(_PROXY_VARIABLES[0], "")
+    for name in _PROXY_VARIABLES:
+        if not want or os.environ.get(name) != want:
+            pytest.fail(
+                f"{name} is {os.environ.get(name)!r}, want every one of {_PROXY_VARIABLES} set "
+                "to the one proxy URL; run scripts/peer-suites.sh python"
+            )
+    url = urlsplit(want)
+    if url.scheme != "http" or url.hostname is None or url.port is None:
+        pytest.fail(f"the proxy variables name {want!r}, want http://<address>:<port>")
+    return _Proxy((url.hostname, url.port))
+
+
 @dataclass(frozen=True)
 class Leg:
     """One leg the SDK builds: how to drive it at a peer, the request it sends, and
@@ -264,7 +323,9 @@ def trust_tests(legs: list[Leg]) -> tuple[Callable[..., None], Callable[..., Non
     accepted the connection, so the dial reached it, and then no handshake completed and
     no request arrived; a leg that reports failures reports the untrusted issuer, and an
     offer-directory fetch returns ``None``. With the parameter set to the test CA, the
-    leg's request reaches the peer at its path."""
+    leg's request reaches the peer at its path. The proxy variables name a listener of the
+    harness's own (``_proxy()``) throughout, and neither case may connect to it: no leg the
+    SDK builds takes a proxy from the environment."""
     ids = [leg.name for leg in legs]
 
     @pytest.mark.parametrize("leg", legs, ids=ids)
@@ -272,9 +333,12 @@ def trust_tests(legs: list[Leg]) -> tuple[Callable[..., None], Callable[..., Non
         # httpx takes its roots from SSL_CERT_FILE when a transport leaves trust_env on.
         # The SDK reads no environment variable, so naming the test CA there changes nothing.
         monkeypatch.setenv("SSL_CERT_FILE", CA_FILE)
+        proxy = _proxy()
+        before = proxy.connections()
         with serve() as peer:
             outcome = drive(leg, peer, None)
 
+            assert proxy.connections() == before, f"the leg used the proxy at {proxy.address}"
             assert peer.accepted() >= 1, f"the dial never reached the peer: {outcome!r}"
             assert peer.handshakes() == 0
             assert peer.received() == []
@@ -285,9 +349,12 @@ def trust_tests(legs: list[Leg]) -> tuple[Callable[..., None], Callable[..., Non
 
     @pytest.mark.parametrize("leg", legs, ids=ids)
     def reaches(leg: Leg) -> None:
+        proxy = _proxy()
+        before = proxy.connections()
         with serve() as peer:
             outcome = drive(leg, peer, peer.trust())
 
+            assert proxy.connections() == before, f"the leg used the proxy at {proxy.address}"
             assert Received(leg.method, leg.path) in peer.received(), (peer.received(), outcome)
 
     return refuses, reaches

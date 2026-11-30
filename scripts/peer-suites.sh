@@ -19,6 +19,13 @@
 # the name from the leaf. A suite trusts that CA only through its SDK's explicit
 # trust parameter; no environment variable carries it.
 #
+# No transport an SDK builds takes a proxy from the environment. Each suite's test
+# process runs under `proxied`: the proxy variables name port PROXY_PORT of the
+# container's own address, where the suite's harness listens and requires that no
+# connection arrives (and NODE_USE_ENV_PROXY=1 makes Node honour them, so a leg
+# that fell back to the global fetch would be proxied). The install steps run
+# without them, so a package manager is never pointed at that listener.
+#
 # The suites select their peer tests explicitly and run nothing else, so the
 # in-process runs never run them and never skip them: Go by the build tag
 # `peernet` and the test-name prefix TestPeer (checked, see GO_PEER_COMMAND),
@@ -37,7 +44,9 @@ GO_IMAGE="golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b
 # The uv image's tag names the uv .github/actions/setup-uv pins;
 # sdk/python/tests/test_peer_network_addresses.py checks that the two agree.
 PYTHON_IMAGE="ghcr.io/astral-sh/uv:0.12.11-python3.12-trixie-slim@sha256:5c3dfb9213dc91565ee6a14ad42ebaf2821d25f1d18ebcbaf70c65a2dbc4a8c7"
-NODE_IMAGE="node:22.13.1-bookworm-slim@sha256:83fdfa2a4de32d7f8d79829ea259bd6a4821f8b2d123204ac467fbe3966450fc"
+# Node honours NODE_USE_ENV_PROXY from 22.21 on; an older Node ignores it, and the
+# TypeScript suite's proxy check would then hold whatever the SDK did.
+NODE_IMAGE="node:22.21.1-bookworm-slim@sha256:25b3eb23a00590b7499f2a2ce939322727fcce1b15fdd69754fcd09536a3ae2c"
 
 # Each suite's static host number, in the upper half of the /24 (see peer-net.sh).
 host_of() {
@@ -48,6 +57,16 @@ host_of() {
         *) return 1 ;;
     esac
 }
+
+# The port of the container's own address the proxy variables name (see the header).
+PROXY_PORT=3128
+
+# proxied runs its arguments with the proxy variables naming PEER_PROXY, which
+# run_suite sets to the container's own address and PROXY_PORT.
+PROXIED='proxied() {
+    env HTTP_PROXY="$PEER_PROXY" HTTPS_PROXY="$PEER_PROXY" ALL_PROXY="$PEER_PROXY" \
+        http_proxy="$PEER_PROXY" https_proxy="$PEER_PROXY" all_proxy="$PEER_PROXY" "$@"
+}'
 
 # The caches every run of this checkout reuses, one set per checkout.
 CACHE="fora-peer-$(printf '%s' "$ROOT" | cksum | cut -d' ' -f1)"
@@ -100,7 +119,9 @@ run_suite() {
     address="$PREFIX.$(host_of "$suite")"
     echo "==> peer suite: $suite at $address"
     docker run --rm --network "$NAME" --ip "$address" --add-host "$PEER_NAME:$address" \
-        -v "$ROOT:/src" -v "$TLS_VOLUME:/peer-tls:ro" -w /src "$@" "$image" sh -euc "$command"
+        -e "PEER_PROXY=http://$address:$PROXY_PORT" \
+        -v "$ROOT:/src" -v "$TLS_VOLUME:/peer-tls:ro" -w /src "$@" "$image" sh -euc "$PROXIED
+$command"
 }
 
 # The Go step's command. Before it runs the peer tests it checks every
@@ -110,7 +131,10 @@ run_suite() {
 # test out of the peer run, or put it in the in-process run, without a failure.
 # -count=1: every input of a peer test (the TLS volume, the hosts entry, the
 # network) is outside the module, so a cached result would stand for a run that
-# never happened.
+# never happened. -p 1: Go reads the proxy variables once per process, so each
+# package's harness binds the one proxy port for its whole run, and two packages
+# must not run at once. The modules are downloaded before the proxy variables are
+# set.
 GO_PEER_COMMAND='
 built() {
     go list "$@" -f "{{range .TestGoFiles}}{{\$.Dir}}/{{.}} {{end}}{{range .XTestGoFiles}}{{\$.Dir}}/{{.}} {{end}}" \
@@ -128,7 +152,8 @@ if grep -n "^func Test" $all | grep -v ":func TestPeer" >&2; then
     echo "peer-suites: the tests above, in peer test files, are not named TestPeer..." >&2
     exit 1
 fi
-go test -count=1 -tags peernet -run "^TestPeer" $(for f in $all; do dirname "$f"; done | sort -u)
+go mod download
+proxied go test -p 1 -count=1 -tags peernet -run "^TestPeer" $(for f in $all; do dirname "$f"; done | sort -u)
 '
 
 failed=()
@@ -144,7 +169,7 @@ for suite in "${suites[@]}"; do
             # so nothing is built into the mounted checkout.
             run_suite python "$PYTHON_IMAGE" '
                 uv sync --project sdk/python --locked --extra test --no-install-project --quiet
-                PYTHONPATH=gen/python:sdk/python /venv/bin/python -m pytest sdk/python/tests \
+                proxied env PYTHONPATH=gen/python:sdk/python /venv/bin/python -m pytest sdk/python/tests \
                     -m peer -q -p no:cacheprovider
             ' -e UV_PROJECT_ENVIRONMENT=/venv -v "$CACHE-uv:/root/.cache/uv" \
                 || failed+=(python)
@@ -154,7 +179,7 @@ for suite in "${suites[@]}"; do
             # binaries) is never read or overwritten.
             run_suite ts "$NODE_IMAGE" '
                 npm ci --prefix sdk/ts --no-audit --no-fund --loglevel=error
-                cd sdk/ts && npx vitest run --mode peer
+                cd sdk/ts && proxied env NODE_USE_ENV_PROXY=1 npx vitest run --mode peer
             ' -v "$CACHE-ts-modules:/src/sdk/ts/node_modules" -v "$CACHE-npm:/root/.npm" \
                 || failed+=(ts)
             ;;

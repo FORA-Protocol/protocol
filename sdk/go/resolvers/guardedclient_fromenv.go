@@ -23,6 +23,7 @@ package resolvers
 //	on        on              off           http+https   (fully plain)
 
 import (
+	"crypto/x509"
 	"fmt"
 	"net/http"
 	"os"
@@ -58,6 +59,12 @@ func allowInsecure() bool { return envFlag(envAllowInsecure) }
 // on the guarded path it cannot tunnel a private target past the dial-time address
 // pin.
 func NewGuardedClientFromEnv() *http.Client { return guardedClient(nil) }
+
+// NewGuardedClientWithRootCAs is NewGuardedClientFromEnv with pool as the only roots
+// a peer's certificate chain is verified against: the same guards, the same two env
+// flags, the same timeout and redirect policy, and no proxy from the environment. A
+// nil pool keeps the system pool, which is NewGuardedClientFromEnv.
+func NewGuardedClientWithRootCAs(pool *x509.CertPool) *http.Client { return guardedClient(pool) }
 
 // NewGuardedTransport returns the guarded round-tripper — the scheme guard over
 // the dial-time address pin — with base underneath it, honouring the same two env

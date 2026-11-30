@@ -239,8 +239,8 @@ async function peerFor(leg: TrustLeg): Promise<Peer> {
 /**
  * describeTrustLegs writes the private-CA cases for each leg: without the trust
  * parameter, the leg's TLS check refuses the test CA, so a dial reaches the peer and no
- * request does; with it set to the test CA, the request reaches the peer and the leg
- * returns what the peer served.
+ * request does; with it set to the test CA, as one certificate and as a list, the request
+ * reaches the peer and the leg returns what the peer served.
  */
 export function describeTrustLegs(legs: readonly TrustLeg[]): void {
 	for (const leg of legs) {
@@ -258,14 +258,20 @@ export function describeTrustLegs(legs: readonly TrustLeg[]): void {
 				}
 			});
 
-			it("reaches the test-CA peer with the trust parameter set to the test CA", async () => {
-				const peer = await peerFor(leg);
-				const outcome = await settle(() => leg.run(peer, { ca: peer.ca }));
-				const why = outcome.ok ? "the leg returned" : `the leg threw ${String(outcome.error)}`;
-				expect(peer.hits()[0]?.path, `no request reached the peer (${why})`).toBe(leg.path);
-				if (!outcome.ok) throw outcome.error;
-				leg.accepted(outcome.value, peer);
-			});
+			// `ca` takes one PEM certificate or a list of them; each form names the test CA.
+			for (const [form, ca] of [
+				["one certificate", (peer: Peer) => peer.ca],
+				["a list of certificates", (peer: Peer) => [peer.ca]],
+			] as const) {
+				it(`reaches the test-CA peer with the trust parameter set to the test CA, as ${form}`, async () => {
+					const peer = await peerFor(leg);
+					const outcome = await settle(() => leg.run(peer, { ca: ca(peer) }));
+					const why = outcome.ok ? "the leg returned" : `the leg threw ${String(outcome.error)}`;
+					expect(peer.hits()[0]?.path, `no request reached the peer (${why})`).toBe(leg.path);
+					if (!outcome.ok) throw outcome.error;
+					leg.accepted(outcome.value, peer);
+				});
+			}
 		});
 	}
 }

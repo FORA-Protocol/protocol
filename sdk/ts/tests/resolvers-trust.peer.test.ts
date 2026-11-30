@@ -14,7 +14,8 @@
 //   createWBAOfferDirectoryFetch: a guardedFetchFromEnv built once per face.
 //
 // Each leg refuses the peer without `ca` (the certificate check fails, and no request
-// arrives) and reaches it with `ca` set to the run's test CA.
+// arrives) and reaches it with `ca` set to the run's test CA, as one certificate and as a
+// list.
 
 import { createHash } from "node:crypto";
 

@@ -12,6 +12,8 @@ package connect_test
 //   - the offer-derived leg: ReportUsage, routed through an injected endpoint
 //     resolver that fetches nothing, so the leg's own trust is the only one in
 //     play;
+//   - the offer-derived leg over WithGuardedBaseTransport, with a base whose own
+//     root set trusts nothing, so WithRootCAs must replace that root set;
 //   - the default endpoint resolver: ReportUsage;
 //   - the default registration-requirements reader: Register;
 //   - the delivery fetch: Fetch.
@@ -53,6 +55,18 @@ func selfAdvertisingPeer(peer *peernet.Peer) http.Handler {
 	return selfAdvertising(func() string { return peer.URL }, http.NotFoundHandler(), nil, &hits)
 }
 
+// reportUsage drives the offer-derived leg: ReportUsage, routed through an injected
+// endpoint resolver that fetches nothing, so the leg's own trust is the only one in
+// play, with extra options on the client.
+func reportUsage(c call, extra ...foraconnect.ClientOption) error {
+	opts := append([]foraconnect.ClientOption{
+		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: c.Peer.URL}),
+	}, extra...)
+	_, err := foraconnect.NewClient("https://home.test", append(opts, roots(c)...)...).
+		ReportUsage(c.T.Context(), &forav1.UsageReport{Exchange: c.Peer.Host})
+	return err
+}
+
 // roots is the call's trust parameter as client options: WithRootCAs when it is set,
 // nothing when it is not.
 func roots(c call) []foraconnect.ClientOption {
@@ -86,13 +100,15 @@ func clientLegs() []leg {
 			return err
 		}},
 		{Name: "offer-derived", Path: forav1connect.ExchangeServiceReportUsageProcedure, Call: func(c call) error {
-			opts := append([]foraconnect.ClientOption{
-				foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: c.Peer.URL}),
-			}, roots(c)...)
-			_, err := foraconnect.NewClient("https://home.test", opts...).
-				ReportUsage(c.T.Context(), &forav1.UsageReport{Exchange: c.Peer.Host})
-			return err
+			return reportUsage(c)
 		}},
+		{
+			Name: "offer-derived over a base transport",
+			Path: forav1connect.ExchangeServiceReportUsageProcedure,
+			Call: func(c call) error {
+				return reportUsage(c, foraconnect.WithGuardedBaseTransport(peernet.UntrustingBase()))
+			},
+		},
 		{Name: "endpoint resolver", Path: helpers.WellKnownPath, Call: func(c call) error {
 			_, err := foraconnect.NewClient("https://home.test", roots(c)...).
 				ReportUsage(c.T.Context(), &forav1.UsageReport{Exchange: c.Peer.Host})

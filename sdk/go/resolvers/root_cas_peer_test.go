@@ -13,7 +13,9 @@ package resolvers_test
 //     NewWellKnownRequirementsReader;
 //   - WBAKeyResolverOptions: NewWBAKeyResolver;
 //   - WBADirectoryFetcherOptions: NewWBADirectoryFetcher;
-//   - ContentFetchOptions: NewContentFetcher.
+//   - ContentFetchOptions: NewContentFetcher, also over a BaseTransport whose own
+//     root set trusts nothing, so RootCAs must replace that root set;
+//   - NewGuardedClientWithRootCAs: the guarded client.
 //
 // Each leg is driven twice through its face. With no RootCAs it trusts the system
 // pool, so the TLS handshake fails against the test CA and the peer receives no
@@ -23,6 +25,7 @@ package resolvers_test
 
 import (
 	"net"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -107,6 +110,22 @@ func resolverLegs() []leg {
 			_, err := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{RootCAs: c.Roots}).
 				Fetch(c.T.Context(), c.Peer.URL+"/content", newPopSigner(c.T))
 			return err
+		}},
+		{Name: "ContentFetcher over a base transport", Path: "/content", Call: func(c call) error {
+			opts := resolvers.ContentFetchOptions{BaseTransport: peernet.UntrustingBase(), RootCAs: c.Roots}
+			_, err := resolvers.NewContentFetcher(opts).Fetch(c.T.Context(), c.Peer.URL+"/content", newPopSigner(c.T))
+			return err
+		}},
+		{Name: "NewGuardedClientWithRootCAs", Path: "/guarded", Call: func(c call) error {
+			req, err := http.NewRequestWithContext(c.T.Context(), http.MethodGet, c.Peer.URL+"/guarded", nil)
+			if err != nil {
+				c.T.Fatal(err)
+			}
+			resp, err := resolvers.NewGuardedClientWithRootCAs(c.Roots).Do(req)
+			if err != nil {
+				return err
+			}
+			return resp.Body.Close()
 		}},
 	}
 }

@@ -12,10 +12,14 @@ const resolve = {
 
 /** The peer tests: they need a live TLS peer on public address space, so only
  * scripts/peer-suites.sh runs them, with `vitest run --mode peer`. Every other run leaves
- * them out rather than skipping them. */
+ * them out rather than skipping them. The peer run's global setup is the proxy listener
+ * that no leg may reach (tests/peernet-proxy.ts). */
 const PEER_TESTS = "tests/**/*.peer.test.ts";
 
 export default defineConfig(({ mode }) => ({
 	resolve,
-	test: mode === "peer" ? { include: [PEER_TESTS] } : { exclude: [...configDefaults.exclude, PEER_TESTS] },
+	test:
+		mode === "peer"
+			? { include: [PEER_TESTS], globalSetup: ["tests/peernet-proxy.ts"] }
+			: { exclude: [...configDefaults.exclude, PEER_TESTS] },
 }));

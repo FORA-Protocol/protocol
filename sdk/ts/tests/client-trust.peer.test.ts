@@ -11,7 +11,8 @@
 // - the delivery fetch (guarded): fetch, to a signed delivery URL.
 //
 // Each leg refuses the peer without `ca` (the certificate check fails, and no request
-// arrives) and reaches it with `ca` set to the run's test CA. The endpoint resolver is injected: the client builds none of its own.
+// arrives) and reaches it with `ca` set to the run's test CA, as one certificate and as a
+// list. The endpoint resolver is injected: the client builds none of its own.
 
 import { expect } from "vitest";
 
