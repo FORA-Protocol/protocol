@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
+from address_corpus import RESERVED_ROWS, url_host
 from dns_answers import answer_dns
-from reserved_addresses import RESERVED_ROWS, url_host
 from resolvers_harness import Origin
 
 from fora_sdk import refusal_reason

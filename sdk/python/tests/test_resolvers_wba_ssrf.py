@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 import pytest
+from address_corpus import ACCEPTED_ROWS
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 from resolvers_listener import serve
 from tls_loopback import loopback_client
@@ -32,22 +33,18 @@ from fora_sdk.resolvers._ssrf import (
 from fora_sdk.resolvers.errors import DirectoryUnavailableError
 
 # The shared adversarial corpora (Go emits, all SDKs consume — never edited here).
-_ADDRESS_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-address-vectors.json")["vectors"]
 _SCHEME_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-scheme-vectors.json")["vectors"]
 _REDIRECT_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-redirect-vectors.json")["vectors"]
 _HOSTSET_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-hostset-vectors.json")["vectors"]
 
 
-# The accepted rows: public addresses, which a guarded client would dial, so they are
-# replayed at the classifier. The refused rows are replayed through the guarded clients,
-# by their token (test_resolvers_guard_always_on.py).
-_ACCEPTED_ADDRESSES = [v for v in _ADDRESS_VECTORS if v["outcome"] == "accepted"]
-
-
-@pytest.mark.parametrize("vec", _ACCEPTED_ADDRESSES, ids=lambda v: v["name"])
+# The accepted rows of the address corpus are replayed at the classifier; its refused rows
+# are replayed through the guarded clients, by their token
+# (test_resolvers_guard_always_on.py).
+@pytest.mark.parametrize("vec", ACCEPTED_ROWS, ids=lambda v: v["name"])
 def test_address_corpus_parity(vec: dict[str, Any]) -> None:
     """blocked_address passes every address the Go oracle accepts."""
-    assert _ACCEPTED_ADDRESSES, "address corpus has no accepted row"
+    assert ACCEPTED_ROWS, "address corpus has no accepted row"
     assert blocked_address(vec["addr"]) is False, f"{vec['name']} ({vec['addr']}) is accepted"
 
 

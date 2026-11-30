@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import peernet
 import pytest
-from reserved_addresses import RESERVED_ROWS, url_host
+from address_corpus import RESERVED_ROWS, url_host
 
 from fora_sdk import refusal_reason
 from fora_sdk.resolvers import SsrfError, guarded_async_client, guarded_client
