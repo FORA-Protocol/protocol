@@ -585,7 +585,7 @@ Go emits each corpus the registry `sdk/parity/corpora.json` lists; Python and TS
 | `sdk/go/helpers/testdata/licenseterm-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/manifest-version-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/money-vectors.json` | ✅ | ✅ | ✅ |
-| `sdk/go/helpers/testdata/multisig-chain-vectors.json` | ✅ | ❌ | ✅ |
+| `sdk/go/helpers/testdata/multisig-chain-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/offer-verify-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/pop-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/registration-schema-vectors.json` | ✅ | ✅ | ✅ |
