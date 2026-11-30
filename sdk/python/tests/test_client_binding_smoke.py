@@ -18,7 +18,7 @@ of a returned offer), the outermost surface such a client adopts.
 
 from __future__ import annotations
 
-from harness.client import agent_signer, offer_verifier
+from harness.client import BROKER_URL, agent_signer, offer_verifier
 from harness.origin import make_key
 
 
@@ -31,7 +31,7 @@ def test_client_signs_outbound_request_via_core_sign_seam() -> None:
 
     signed = transport.sign_outbound(
         method="POST",
-        url="https://broker.example/fora.v1/Discover",
+        url=f"{BROKER_URL}/fora.v1/Discover",
         body=b'{"query":"x"}',
         authorization="",
     )

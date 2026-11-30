@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 import pytest
+from harness.client import EXCHANGE_HOST
 from harness.corpus import GO_TESTDATA, load_json
 
 from fora_sdk import (
@@ -88,12 +89,12 @@ def test_hint_from_a_real_403() -> None:
         403,
         headers=[
             ("X-Content-Rules", "https://publisher.example/.well-known/fora.json"),
-            ("X-FORA-Exchange", "exchange.example"),
+            ("X-FORA-Exchange", EXCHANGE_HOST),
         ],
     )
     hint = parse_discovery_hint(resp.status_code, resp.headers)
     assert hint == DiscoveryHint(
-        "https://publisher.example/.well-known/fora.json", "valid", "exchange.example", "valid"
+        "https://publisher.example/.well-known/fora.json", "valid", EXCHANGE_HOST, "valid"
     )
-    assert reconcile_discovery_hint(hint, ["exchange.example"]) == "listed"
+    assert reconcile_discovery_hint(hint, [EXCHANGE_HOST]) == "listed"
     assert reconcile_discovery_hint(hint, ["other-exchange.example"]) == "unlisted"

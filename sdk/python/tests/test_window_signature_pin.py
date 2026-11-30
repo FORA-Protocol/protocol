@@ -17,9 +17,9 @@ changes the window, the assertions below fail.
 
 from __future__ import annotations
 
-from harness.client import agent_signer
+from harness.client import BROKER_URL, agent_signer
 
-_URL = "https://broker.example/fora.v1/Discover"
+_URL = f"{BROKER_URL}/fora.v1/Discover"
 _BODY = b'{"query":"x"}'
 # A fractional-second now: int(1_700_000_000.987) == 1_700_000_000.
 _NOW = 1_700_000_000.987

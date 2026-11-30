@@ -33,6 +33,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from harness.client import BROKER_URL
 from harness.corpus import GO_TESTDATA, load_json, row_named
 from harness.origin import make_key
 from harness.replay import (
@@ -58,6 +59,8 @@ _SIGN_VECTORS = load_json(GO_TESTDATA / "sign-request-vectors.json")["vectors"]
 # a clean TDD-red signal that the shared negative oracle is missing.
 _NEG_VECTORS_PATH = GO_TESTDATA / "verify-request-neg-vectors.json"
 _NEG_VECTORS = load_json(_NEG_VECTORS_PATH)["vectors"]
+#: The URL the live-signed requests are signed for.
+_LIVE_URL = f"{BROKER_URL}/fora.v1.BrokerService/Fetch"
 _ACCEPT_VECTORS = load_json(GO_TESTDATA / "verify-request-accept-vectors.json")["vectors"]
 
 
@@ -140,7 +143,7 @@ def test_live_signed_request_roundtrips_through_server_face() -> None:
 
     signed = sign_request(
         method="POST",
-        url="https://broker.example/fora.v1.BrokerService/Fetch",
+        url=_LIVE_URL,
         body=body,
         authorization="Bearer live-token",
         signer_seed=seed,
@@ -153,7 +156,7 @@ def test_live_signed_request_roundtrips_through_server_face() -> None:
     resolver = RecordingResolver({(None, "mcp.v1"): pub})
     verdict = verify_request_server(
         method="POST",
-        url="https://broker.example/fora.v1.BrokerService/Fetch",
+        url=_LIVE_URL,
         body=body,
         headers={
             "content-digest": signed.content_digest,
@@ -265,7 +268,7 @@ def _live_signed_call(*, max_signature_age: int, window: int = 300) -> object:
     body = b'{"uri":"https://cdn.example/clamp"}'
     signed = sign_request(
         method="POST",
-        url="https://broker.example/fora.v1.BrokerService/Fetch",
+        url=_LIVE_URL,
         body=body,
         authorization="Bearer clamp-token",
         signer_seed=seed,
@@ -276,7 +279,7 @@ def _live_signed_call(*, max_signature_age: int, window: int = 300) -> object:
     )
     return verify_request_server(
         method="POST",
-        url="https://broker.example/fora.v1.BrokerService/Fetch",
+        url=_LIVE_URL,
         body=body,
         headers={
             "content-digest": signed.content_digest,
