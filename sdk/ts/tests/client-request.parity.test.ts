@@ -17,16 +17,11 @@
 // is a decision rather than an encoding.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/client-request-vectors.json";
-import {
-	createBrokerClient,
-	createCatalogClient,
-	createClient,
-	type UnaryRequest,
-	type UnarySend,
-} from "../client/index.ts";
+import { createBrokerClient, createCatalogClient, createClient, type UnaryRequest } from "../client/index.ts";
 import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
 import { signOffer } from "../src/offer-sign.ts";
+import { recordingSend } from "./recorders.ts";
 
 type ClientRequestVector = {
 	name: string;
@@ -43,20 +38,6 @@ const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_A
 const ISSUER = "issuer.test";
 /** The one key the corpus records verbatim; a minted key is fresh per call. */
 const PINNED = "idem-pinned-1";
-
-function capture(): { send: UnarySend; seen: UnaryRequest[] } {
-	const seen: UnaryRequest[] = [];
-	return {
-		seen,
-		send: async (req) => {
-			seen.push(req);
-			return {
-				status: 200,
-				body: JSON.stringify({ ver: "1.0", exchange: "exchange.test" }),
-			};
-		},
-	};
-}
 
 async function agentKeys(): Promise<CryptoKeyPair> {
 	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
@@ -87,7 +68,7 @@ const endpointResolver = { resolveEndpoint: async (host: string) => `https://api
 
 /** Run the verb a vector names and return what went on the wire. */
 async function call(name: string): Promise<UnaryRequest> {
-	const { send, seen } = capture();
+	const { send, seen } = recordingSend({ ver: "1.0", exchange: "exchange.test" });
 	const keys = await agentKeys();
 	const options = {
 		requester: REQUESTER,

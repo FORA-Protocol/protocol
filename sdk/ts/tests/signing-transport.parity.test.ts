@@ -35,14 +35,8 @@ import { signRequest } from "../core/sign-request.ts";
 import { createSigningTransport, signOutbound } from "../core/signing-transport.ts";
 // Use the EXPORTED header constant (do NOT string-literal "signature-agent").
 import { SignatureAgentHeader } from "../src/wire.ts";
-import {
-	bytesEqual,
-	type Captured,
-	capturingSend,
-	hexToBytes,
-	importSigningKey,
-	SIGNATURE_AGENT_EMITTED,
-} from "./wba-fixtures.ts";
+import { type Captured, capturingSend } from "./recorders.ts";
+import { bytesEqual, hexToBytes, importSigningKey, SIGNATURE_AGENT_EMITTED } from "./wba-fixtures.ts";
 
 // ---------------------------------------------------------------------------
 // Vector shapes (shared Go emitter output — the sole oracle).

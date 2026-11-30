@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import * as edge from "../resolvers/edge.ts";
 import * as node from "../resolvers/index.ts";
+import { recordingFetch, urlsOf } from "./recorders.ts";
 
 const MANIFEST = JSON.stringify({ ver: "1.0", role: "ROLE_EXCHANGE", endpoint: "https://exchange.example/rpc" });
 const LICENSE_TEXT = "Licensed for retrieval-augmented answers, attribution required.\n";
@@ -20,16 +21,14 @@ async function sha256(text: string): Promise<string> {
 // asked for, and answers 404 for anything else.
 function serving(docs: Record<string, { body: string; contentType?: string }>): {
 	fetch: edge.FetchLike;
-	seen: string[];
+	seen: () => string[];
 } {
-	const seen: string[] = [];
-	const fetch: edge.FetchLike = async (url) => {
-		seen.push(url);
+	const { fetch, calls } = recordingFetch((url) => {
 		const doc = docs[url];
 		if (doc === undefined) return new Response("", { status: 404 });
 		return new Response(doc.body, { headers: doc.contentType ? { "content-type": doc.contentType } : {} });
-	};
-	return { fetch, seen };
+	});
+	return { fetch, seen: () => urlsOf(calls) };
 }
 
 describe("the edge resolvers entry", () => {
@@ -39,7 +38,7 @@ describe("the edge resolvers entry", () => {
 		});
 		const doc = await edge.readManifest("exchange.example", { fetch });
 		expect(doc.message.endpoint).toBe("https://exchange.example/rpc");
-		expect(seen).toEqual(["https://exchange.example/.well-known/fora.json"]);
+		expect(seen()).toEqual(["https://exchange.example/.well-known/fora.json"]);
 	});
 
 	it("names a missing document and a refused redirect on both entries, each still an unavailable document", () => {
@@ -102,6 +101,6 @@ describe("the Node resolvers entry", () => {
 		});
 		const doc = await node.readManifest("exchange.example", { fetch });
 		expect(doc.message.role).toBe("ROLE_EXCHANGE");
-		expect(seen).toEqual(["https://exchange.example/.well-known/fora.json"]);
+		expect(seen()).toEqual(["https://exchange.example/.well-known/fora.json"]);
 	});
 });

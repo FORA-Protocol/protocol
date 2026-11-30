@@ -31,6 +31,7 @@ import { describe, expect, it } from "vitest";
 
 import corpus from "../../go/resolvers/testdata/wba-join-vectors.json";
 import { createWBAOfferDirectoryFetch, wbaDirectoryURL } from "../resolvers/index.ts";
+import { recordingFetch, urlsOf } from "./recorders.ts";
 
 interface WbaJoinVector {
 	label: string;
@@ -84,21 +85,16 @@ describe("WBA fetcher host+port join parity with the Go oracle", () => {
 
 	for (const vec of c.vectors) {
 		it(`dials the host the Go oracle joins: ${vec.label}`, async () => {
-			const dialled: string[] = [];
-			const recordingFetch = async (url: string) => {
-				// Parse before recording, the way globalThis fetch does: an authority
-				// no URL parser accepts never becomes a request, and the TypeError is
-				// what the fetcher's catch arm contains as undefined.
-				new URL(url);
-				dialled.push(url);
-				// An empty body is enough: the fetch's decode arm turns it into
-				// undefined, and this suite asserts on the URL rather than on the
-				// decoded directory.
-				return { status: 200, text: async () => "" };
-			};
+			// The recorder parses before recording, the way globalThis fetch does: an
+			// authority no URL parser accepts never becomes a request, and the TypeError is
+			// what the fetcher's catch arm contains as undefined. Its empty body is enough:
+			// the fetch's decode arm turns it into undefined, and this suite asserts on the
+			// URL rather than on the decoded directory.
+			const recorder = recordingFetch();
+			const dialled = recorder.calls;
 
 			const fetch = createWBAOfferDirectoryFetch({
-				fetch: recordingFetch,
+				fetch: recorder.fetch,
 				scheme: "https",
 				port: vec.port,
 			});
@@ -106,7 +102,7 @@ describe("WBA fetcher host+port join parity with the Go oracle", () => {
 
 			if (vec.outcome !== "accepted") {
 				expect(
-					dialled,
+					urlsOf(dialled),
 					`${vec.label}: domain=${vec.domain} port=${vec.port} (joined ${vec.expected_host}) ` +
 						`is ${vec.outcome} — the fetch must dial nothing`,
 				).toEqual([]);
@@ -114,7 +110,7 @@ describe("WBA fetcher host+port join parity with the Go oracle", () => {
 				return;
 			}
 
-			expect(dialled).toEqual([wbaDirectoryURL("https", vec.expected_host)]);
+			expect(urlsOf(dialled)).toEqual([wbaDirectoryURL("https", vec.expected_host)]);
 		});
 	}
 });

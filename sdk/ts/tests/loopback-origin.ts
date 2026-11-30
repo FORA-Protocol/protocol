@@ -4,8 +4,7 @@
 // building the documents and serving them are separate jobs, so they are separate modules.
 
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-
+import { closeLoopback, listenLoopback } from "./loopback-harness.ts";
 import {
 	JWKS_PATH,
 	MANIFEST_PATH,
@@ -34,6 +33,7 @@ interface OriginState {
 export interface Origin {
 	url: string;
 	host: string;
+	port: number;
 	/** Serve `body` as the key directory, signed by every listed registered key, or only
 	 * by those whose `x` is in `signedBy`. */
 	setWBA(body: string, signedBy?: readonly string[]): void;
@@ -112,13 +112,13 @@ export async function startOrigin(): Promise<Origin> {
 	server.on("connection", () => {
 		connections += 1;
 	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const addr = server.address() as AddressInfo;
-	const host = `127.0.0.1:${addr.port}`;
+	const port = await listenLoopback(server);
+	const host = `127.0.0.1:${port}`;
 	const url = `http://${host}`;
 	return {
 		url,
 		host,
+		port,
 		setWBA: (b, signedBy) => {
 			state.wba = b;
 			state.wbaSignedBy = signedBy;
@@ -146,6 +146,6 @@ export async function startOrigin(): Promise<Origin> {
 		manifestHits: () => state.manifestHits,
 		connections: () => connections,
 		revocationURL: () => url + REVOCATION_PATH,
-		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+		close: () => closeLoopback(server),
 	};
 }

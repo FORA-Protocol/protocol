@@ -23,7 +23,7 @@ import {
 	readWBADirectory,
 } from "../resolvers/index.ts";
 import { reasonOf } from "../src/refusal.ts";
-import { recordingFetch } from "./resolvers-harness.ts";
+import { recordingFetch, urlsOf } from "./recorders.ts";
 
 interface DeprecatedOptionVector {
 	name: string;
@@ -74,11 +74,11 @@ const FACES: Record<string, (v: DeprecatedOptionVector, fetch: FetchLike) => Pro
 async function run(v: DeprecatedOptionVector): Promise<{ result: unknown; err: unknown; dialled: string[] }> {
 	const face = FACES[v.face];
 	if (face === undefined) throw new Error(`unknown face ${v.face}`);
-	const { fetch, dialled } = recordingFetch();
+	const { fetch, calls } = recordingFetch();
 	try {
-		return { result: await face(v, fetch), err: undefined, dialled };
+		return { result: await face(v, fetch), err: undefined, dialled: urlsOf(calls) };
 	} catch (err) {
-		return { result: undefined, err, dialled };
+		return { result: undefined, err, dialled: urlsOf(calls) };
 	}
 }
 

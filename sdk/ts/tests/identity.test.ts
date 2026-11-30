@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { parseWire } from "../../../gen/ts/wire/base.ts";
 import { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
-import { createClient, type UnarySend } from "../client/index.ts";
+import { createClient } from "../client/index.ts";
 import {
 	DEFAULT_KEY_VALIDITY_MS,
 	directoryDocument,
@@ -25,6 +25,7 @@ import { createWBAKeyResolver, type FetchLike, WBA_DIRECTORY_MEDIA_TYPE } from "
 import { WBA_DIRECTORY_PATH } from "../resolvers/wba.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
 import { thumbprint } from "../src/thumbprint.ts";
+import { recordingSend } from "./recorders.ts";
 
 const DIRECTORY = "https://agent.example";
 const DIRECTORY_URL = `${DIRECTORY}${WBA_DIRECTORY_PATH}`;
@@ -144,11 +145,7 @@ describe("identity helpers", () => {
 				{ privKey: keyPair.privateKey, keyid },
 			]),
 		};
-		const accepted: boolean[] = [];
-		const send: UnarySend = async (req) => {
-			accepted.push(await verifies(documents, req));
-			return { status: 200, body: JSON.stringify({ ver: "1.0" }) };
-		};
+		const { send, seen } = recordingSend({ ver: "1.0" });
 		const client = createClient("https://exchange.example", {
 			signer: { privKey: keyPair.privateKey, keyid },
 			signatureAgent: DIRECTORY,
@@ -157,7 +154,7 @@ describe("identity helpers", () => {
 			endpointResolver: { resolveEndpoint: async (host) => `https://${host}` },
 		});
 		await client.getAccountStatus({ exchange: "exchange.example" });
-		expect(accepted).toEqual([true]);
+		expect(await Promise.all(seen.map((req) => verifies(documents, req)))).toEqual([true]);
 	});
 
 	it("build the directory document the WBA schema describes", async () => {

@@ -7,10 +7,10 @@
 // target (loopback proven end-to-end below).
 
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { guardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
 import { blockedAddress } from "../resolvers/ssrf.ts";
+import { closeLoopback, listenLoopback } from "./loopback-harness.ts";
 
 // The FULL reserved set the Go oracle rejects (ssrfBlockedPrefixes) — one
 // representative address per prefix, INCLUDING the ranges an IsPrivate/
@@ -94,13 +94,12 @@ describe("guardedFetch (default transport)", () => {
 			res.writeHead(200, { "content-type": "application/json" });
 			res.end("{}");
 		});
-		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-		const { port } = server.address() as AddressInfo;
+		const port = await listenLoopback(server);
 		try {
 			await expect(guardedFetch(`http://127.0.0.1:${port}/.well-known/x`)).rejects.toBeInstanceOf(SsrfBlockedError);
 			await expect(guardedFetch(`http://127.0.0.1:${port}/.well-known/x`)).rejects.toThrow(/SSRF/);
 		} finally {
-			await new Promise<void>((resolve) => server.close(() => resolve()));
+			await closeLoopback(server);
 		}
 	});
 

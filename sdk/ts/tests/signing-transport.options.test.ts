@@ -11,13 +11,8 @@ import { createSigningTransport, type OutboundInit, type SignerSource } from "..
 import { WebBotAuthError } from "../core/wba.ts";
 // Use the EXPORTED header constant (do NOT string-literal "signature-agent").
 import { SignatureAgentHeader } from "../src/wire.ts";
-import {
-	bytesEqual,
-	type Captured,
-	capturingSend,
-	genSigner as genTestSigner,
-	SIGNATURE_AGENT_EMITTED,
-} from "./wba-fixtures.ts";
+import { type Captured, capturingSend } from "./recorders.ts";
+import { bytesEqual, genSigner as genTestSigner, SIGNATURE_AGENT_EMITTED } from "./wba-fixtures.ts";
 
 // The key-directory origin the option-behavior transports sign as.
 const TEST_DIR = "https://agent.example.com";

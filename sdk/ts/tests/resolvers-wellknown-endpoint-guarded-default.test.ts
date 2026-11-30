@@ -45,6 +45,7 @@ vi.mock("undici", async (importOriginal) => {
 
 import { createWellKnownEndpointResolver, DirectoryUnavailable, SsrfBlockedError } from "../resolvers/index.ts";
 import { startOrigin } from "./loopback-origin.ts";
+import { recordingFetch, urlsOf } from "./recorders.ts";
 import { httpsToLoopback, manifestJson } from "./resolvers-harness.ts";
 import { isolateSsrfEnv } from "./ssrf-env.ts";
 
@@ -96,16 +97,11 @@ describe("createWellKnownEndpointResolver default transport", () => {
 		// harness's httpsToLoopback routes to the origin's plaintext listener.
 		const origin = await startOrigin();
 		origin.setManifest(manifestJson(`http://${origin.host}/fora.v1.ExchangeService`));
-		const asked: string[] = [];
+		const { fetch, calls } = recordingFetch(httpsToLoopback);
 		try {
-			const r = createWellKnownEndpointResolver({
-				fetch: (url, init) => {
-					asked.push(url);
-					return httpsToLoopback(url, init);
-				},
-			});
+			const r = createWellKnownEndpointResolver({ fetch });
 			expect(await r.resolveEndpoint(origin.host)).toBe(`http://${origin.host}/fora.v1.ExchangeService`);
-			expect(asked).toEqual([`https://${origin.host}/.well-known/fora.json`]);
+			expect(urlsOf(calls)).toEqual([`https://${origin.host}/.well-known/fora.json`]);
 		} finally {
 			await origin.close();
 		}

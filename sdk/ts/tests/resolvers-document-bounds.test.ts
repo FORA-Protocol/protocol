@@ -12,7 +12,6 @@
 // at all. A refusal counts only once the read is shown to have reached its transport,
 // because a read that failed before it fetched anything is a DirectoryUnavailable too.
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -28,21 +27,9 @@ import {
 	MAX_DOC_BYTES,
 } from "../resolvers/fetch.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { httpsLoopback } from "./loopback-harness.ts";
+import { closeLoopback, httpsLoopback, listenLoopback } from "./loopback-harness.ts";
+import { recordingFetch } from "./recorders.ts";
 import { httpsToLoopback, stalledBody } from "./resolvers-harness.ts";
-
-/** A fetch answering from `route`, recording every URL and init it was handed. */
-function recordingFetch(route: (url: string) => Response | Promise<Response>): {
-	fetch: FetchLike;
-	calls: { url: string; init: FetchInit | undefined }[];
-} {
-	const calls: { url: string; init: FetchInit | undefined }[] = [];
-	const fetch: FetchLike = async (url, init) => {
-		calls.push({ url, init });
-		return route(url);
-	};
-	return { fetch, calls };
-}
 
 const ok = (body: BodyInit, contentType = "application/json"): Response =>
 	new Response(body, { status: 200, headers: { "content-type": contentType } });
@@ -379,7 +366,7 @@ describe("the reader's bounds over a real socket", () => {
 	afterEach(async () => {
 		if (server !== undefined) {
 			const s = server;
-			await new Promise<void>((resolve) => s.close(() => resolve()));
+			await closeLoopback(s);
 			server = undefined;
 		}
 	});
@@ -387,8 +374,7 @@ describe("the reader's bounds over a real socket", () => {
 	async function listen(handler: Parameters<typeof createServer>[1]): Promise<string> {
 		server = createServer(handler);
 		const s = server;
-		await new Promise<void>((resolve) => s.listen(0, "127.0.0.1", resolve));
-		return httpsLoopback((s.address() as AddressInfo).port);
+		return httpsLoopback(await listenLoopback(s));
 	}
 
 	it("refuses an over-cap body and follows a chain up to the cap", async () => {

@@ -4,7 +4,6 @@
 // Signature-Agent member finds no key, and, for the signing-transport suites, a throwaway
 // signer, a capturing send, the emitted Signature-Agent spelling and a byte comparison.
 
-import type { OutboundInit } from "../core/signing-transport.ts";
 import type { RequestKeyResolver } from "../core/verify-request.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
 
@@ -88,24 +87,6 @@ export async function genSigner(signatureAgent: string = AGENT_DIRECTORY): Promi
 	const kp = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 	const pub = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
 	return { privKey: kp.privateKey, pub, keyid: "test-key.v1", signatureAgent };
-}
-
-/** One request a capturing send received. */
-export type Captured = { url: string; init: OutboundInit };
-
-/** The WHATWG-fetch-shaped send a signing transport wraps, faked: it records every
- * forwarded call, so a test can read the stamped headers and the forwarded body, and
- * answers 200. */
-export function capturingSend(): {
-	send: (url: string, init: OutboundInit) => Promise<{ status: number }>;
-	calls: Captured[];
-} {
-	const calls: Captured[] = [];
-	const send = async (url: string, init: OutboundInit) => {
-		calls.push({ url, init });
-		return { status: 200 };
-	};
-	return { send, calls };
 }
 
 /** The Signature-Agent spelling the signer emits. It is lowercase, so a merge over a

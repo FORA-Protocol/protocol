@@ -14,7 +14,6 @@
 // RED CONTRACT: ../resolvers/index.ts does not exist yet — the file is RED on the
 // missing faces, not on a fixture error.
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -35,7 +34,9 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
+import { closeLoopback, listenLoopback } from "./loopback-harness.ts";
 import { type Origin, startOrigin } from "./loopback-origin.ts";
+import { recordingFetch, urlsOf } from "./recorders.ts";
 import {
 	ANCHOR_MS,
 	HOUR_MS,
@@ -388,9 +389,7 @@ describe("createWBAKeyResolver.run poller", () => {
 // guards, with a stub transport recording which URLs were actually requested.
 describe("the WBA revocation anchor wrapper", () => {
 	async function polled(directory: string, revocationURL: string): Promise<string[]> {
-		const seen: string[] = [];
-		const fetch: FetchLike = async (url) => {
-			seen.push(url);
+		const { fetch, calls } = recordingFetch((url) => {
 			if (url.includes(WBA_DIRECTORY_PATH)) {
 				// Listing no key, the directory has nothing to sign; it still carries the
 				// profile's media type.
@@ -404,13 +403,13 @@ describe("the WBA revocation anchor wrapper", () => {
 				status: 200,
 				text: async () => JSON.stringify({ as_of: "2026-01-01T00:00:00Z", revoked: [] }),
 			};
-		};
+		});
 		const r = createWBAKeyResolver({ fetch });
 		await r.resolve("unknown-thumbprint", directory).catch(() => undefined);
 		// De-duplicated: the unknown-thumbprint force-refresh re-reads the directory,
 		// so a polled URL legitimately appears more than once. What is under test is
 		// WHICH URLs were reached, not how many times.
-		return [...new Set(seen.filter((u) => !u.includes(WBA_DIRECTORY_PATH)))];
+		return [...new Set(urlsOf(calls).filter((u) => !u.includes(WBA_DIRECTORY_PATH)))];
 	}
 
 	// The shared predicate reads a schemeless value as https, which is right for an
@@ -504,9 +503,8 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 			res.writeHead(302, { location: `${target.url}${WBA_DIRECTORY_PATH}` });
 			res.end();
 		});
-		await new Promise<void>((resolve) => redirecting.listen(0, "127.0.0.1", resolve));
-		origins.push({ close: () => new Promise<void>((resolve) => redirecting.close(() => resolve())) });
-		const host = `127.0.0.1:${(redirecting.address() as AddressInfo).port}`;
+		const host = `127.0.0.1:${await listenLoopback(redirecting)}`;
+		origins.push({ close: () => closeLoopback(redirecting) });
 
 		// The global fetch honours redirect: "manual" and answers the 302 itself.
 		const honouring = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
@@ -602,14 +600,10 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 // downgraded, and no option fetches it in plaintext.
 describe("createWBAKeyResolver requests a directory over https", () => {
 	async function requested(directory: string, opts: Record<string, unknown> = {}): Promise<string[]> {
-		const seen: string[] = [];
-		const fetch: FetchLike = async (url) => {
-			seen.push(url);
-			return { status: 404, text: async () => "" };
-		};
+		const { fetch, calls } = recordingFetch(() => ({ status: 404, text: async () => "" }));
 		const r = createWBAKeyResolver({ ...opts, fetch });
 		await r.resolve("some-thumbprint", directory).catch(() => undefined);
-		return [...new Set(seen)];
+		return [...new Set(urlsOf(calls))];
 	}
 
 	it("prefixes a bare host, with or without a port, with https://", async () => {

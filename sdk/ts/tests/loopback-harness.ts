@@ -28,6 +28,11 @@ export async function listenLoopback(server: Server): Promise<number> {
 	return address.port;
 }
 
+/** Close `server`, and resolve once it has stopped listening. */
+export function closeLoopback(server: Server): Promise<void> {
+	return new Promise<void>((resolve) => server.close(() => resolve()));
+}
+
 /** The https URL of a 127.0.0.1 listener on `port`, joined with `path`. */
 export function httpsLoopback(port: number, path = ""): string {
 	return `https://127.0.0.1:${port}${path}`;

@@ -48,7 +48,7 @@ import { describe, expect, it } from "vitest";
 
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
-import { listenLoopback } from "./loopback-harness.ts";
+import { closeLoopback, listenLoopback } from "./loopback-harness.ts";
 import { BIG_GZIP, REFUSALS, RELEASE_DEADLINE_MS, tracking, WEDGED, within } from "./socket-release.ts";
 
 describe("a refusal above the read", () => {
@@ -84,7 +84,7 @@ describe("a refusal above the read", () => {
 			expect(sockets.served()).toBe(REFUSALS);
 		} finally {
 			server.closeAllConnections();
-			await new Promise<void>((done) => server.close(() => done()));
+			await closeLoopback(server);
 		}
 	}, 30000);
 });

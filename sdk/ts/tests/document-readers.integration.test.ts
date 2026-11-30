@@ -9,7 +9,6 @@
 // rather than resolving to undefined.
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -31,6 +30,7 @@ import {
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
 import { reasonOf } from "../src/refusal.ts";
+import { closeLoopback, listenLoopback } from "./loopback-harness.ts";
 import { httpsToLoopback, registerSeed, signedDirectoryHeaders } from "./resolvers-harness.ts";
 import { hexToBytes } from "./wba-fixtures.ts";
 
@@ -82,12 +82,11 @@ beforeEach(async () => {
 			res.end(doc.body);
 		});
 	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+	host = `127.0.0.1:${await listenLoopback(server)}`;
 });
 
 afterEach(async () => {
-	await new Promise<void>((resolve) => server.close(() => resolve()));
+	await closeLoopback(server);
 });
 
 const plain = { fetch: httpsToLoopback };

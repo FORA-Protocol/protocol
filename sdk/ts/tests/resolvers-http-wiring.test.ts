@@ -11,23 +11,17 @@
 // default refuses with no switch to turn that off, so the suite reaches it through an
 // injected transport (httpsToLoopback), the way a deployment reaches a private origin.
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 
 import { describe, expect, it } from "vitest";
 
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { fetchSoft, fetchStrict } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { httpsLoopback } from "./loopback-harness.ts";
+import { closeLoopback, httpsLoopback, listenLoopback } from "./loopback-harness.ts";
 import { httpsToLoopback } from "./resolvers-harness.ts";
 
 async function listen(server: Server): Promise<string> {
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	return httpsLoopback((server.address() as AddressInfo).port);
-}
-
-async function close(server: Server): Promise<void> {
-	await new Promise<void>((resolve) => server.close(() => resolve()));
+	return httpsLoopback(await listenLoopback(server));
 }
 
 /** An origin that answers every request with a 302 to `location`. */
@@ -52,7 +46,7 @@ describe("the read over a real socket", () => {
 			await expect(fetchStrict(httpsToLoopback, url)).rejects.toBeInstanceOf(DirectoryUnavailable);
 			expect(await fetchSoft(httpsToLoopback, url)).toBeUndefined();
 		} finally {
-			await close(server);
+			await closeLoopback(server);
 		}
 	});
 
@@ -75,7 +69,7 @@ describe("the read over a real socket", () => {
 				DirectoryUnavailable,
 			);
 		} finally {
-			await close(server);
+			await closeLoopback(server);
 		}
 	});
 
@@ -92,7 +86,7 @@ describe("the read over a real socket", () => {
 				expect(err, location).toBeInstanceOf(DirectoryUnavailable);
 				expect(String(err), location).toMatch(reason);
 			} finally {
-				await close(server);
+				await closeLoopback(server);
 			}
 		}
 	});

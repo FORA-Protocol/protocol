@@ -34,18 +34,21 @@ import {
 	WBA_DIRECTORY_PATH,
 } from ${JSON.stringify(here("../resolvers/edge.ts"))};
 import { directoryDocument, generateKey, signDirectoryResponse } from ${JSON.stringify(here("../core/identity.ts"))};
+import { recordingFetch } from ${JSON.stringify(here("./recorders.ts"))};
 
 const REVOCATIONS = '{"as_of":"2026-05-01T12:00:00Z","revoked":[]}';
 const LICENSE = "Licensed for retrieval-augmented answers.\\n";
 
-// A fetch answering from route, recording the members of every init it was handed.
+// The harness's recording fetch answering from route, and the members of every init it
+// was handed.
 function recording(route) {
-	const inits = [];
-	const fetch = async (url, init) => {
-		inits.push(init === undefined ? "" : Object.keys(init).sort().join(","));
-		return route(url);
+	const { fetch, calls } = recordingFetch(route);
+	return {
+		fetch,
+		get inits() {
+			return calls.map((c) => (c.init === undefined ? "" : Object.keys(c.init).sort().join(",")));
+		},
 	};
-	return { fetch, inits };
 }
 
 async function outcome(run) {

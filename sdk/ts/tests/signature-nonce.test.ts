@@ -11,7 +11,8 @@ import { appendSignature, signRequest } from "../core/sign-request.ts";
 import { createSigningTransport } from "../core/signing-transport.ts";
 import { type ReplayStore, type VerifyRequestHeaders, verifyRequestServer } from "../core/verify-request.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
-import { capturingSend, genSigner } from "./wba-fixtures.ts";
+import { capturingSend, recordingSend } from "./recorders.ts";
+import { genSigner } from "./wba-fixtures.ts";
 
 const URL = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources";
 const BODY = new Uint8Array(new TextEncoder().encode('{"ver":"1"}')) as Uint8Array<ArrayBuffer>;
@@ -208,23 +209,7 @@ describe("client verbs sign with a fresh nonce", () => {
 	// createSigningTransport, so this is the only test of that default.
 	it("accepts two identical getAccountStatus calls in the same second", async () => {
 		const f = await fixture();
-		const seen: UnaryRequest[] = [];
-		const verdicts: unknown[] = [];
-		const send = async (req: UnaryRequest) => {
-			seen.push(req);
-			const verdict = await verifyRequestServer({
-				method: "POST",
-				url: req.url,
-				body: req.body,
-				headers: req.headers as VerifyRequestHeaders,
-				resolve: { resolve: (k) => (k === f.keyid ? f.pub : undefined) },
-				replayStore: f.store,
-				now: () => CREATED + 10,
-				maxSignatureAge: EXPIRES - CREATED,
-			});
-			verdicts.push(verdict);
-			return { status: 200, body: JSON.stringify({ ver: "1.0", billing_ref: "acct-1", active: true }) };
-		};
+		const { send, seen } = recordingSend({ ver: "1.0", billing_ref: "acct-1", active: true });
 		const client = createClient("https://home.invalid", {
 			endpointResolver: { resolveEndpoint: async () => "https://exchange.test" },
 			send,
@@ -237,6 +222,23 @@ describe("client verbs sign with a fresh nonce", () => {
 		await client.getAccountStatus({ exchange: "exchange.test" });
 		await client.getAccountStatus({ exchange: "exchange.test" });
 
+		// The server face verifies each request in the order it was sent, against one
+		// replay store, as an Exchange receiving them would.
+		const verdicts: unknown[] = [];
+		for (const req of seen) {
+			verdicts.push(
+				await verifyRequestServer({
+					method: "POST",
+					url: req.url,
+					body: req.body,
+					headers: req.headers as VerifyRequestHeaders,
+					resolve: { resolve: (k) => (k === f.keyid ? f.pub : undefined) },
+					replayStore: f.store,
+					now: () => CREATED + 10,
+					maxSignatureAge: EXPIRES - CREATED,
+				}),
+			);
+		}
 		expect(verdicts).toMatchObject([{ valid: true }, { valid: true }]);
 		const [first, second] = seen as [UnaryRequest, UnaryRequest];
 		const in1 = first.headers["signature-input"] ?? "";
