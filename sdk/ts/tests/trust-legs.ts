@@ -185,9 +185,8 @@ const RESOLVER_LEGS: readonly Leg[] = [
 		path: WBA_DIR_PATH,
 		answer: (peer) => directory(peer, key),
 		drive: (target, trust) =>
-			createWBAOfferDirectoryFetch({ ...trust, port: new URL(target.url).port, now: () => ANCHOR_MS })(
-				new URL(target.url).hostname,
-			),
+			// The domain carries the peer's port, as an offer's domain does.
+			createWBAOfferDirectoryFetch({ ...trust, now: () => ANCHOR_MS })(new URL(target.url).host),
 		soft: true,
 		accepted: (value) => expect(value).toMatchObject({ keys: [{ x: key.x }] }),
 	},
