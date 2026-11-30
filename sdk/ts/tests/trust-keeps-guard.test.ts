@@ -36,11 +36,11 @@ import {
 	readManifest,
 	readRevocationList,
 	readWBADirectory,
-	SsrfBlockedError,
 	ssrfGuard,
 	type TrustRoots,
 } from "../resolvers/index.ts";
 import { type Origin, startOrigin } from "./loopback-origin.ts";
+import { refusedByGuard } from "./resolvers-harness.ts";
 import { isolateSsrfEnv } from "./ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -60,18 +60,6 @@ ExmQWXEmUJbj2VL1X7bEQB+8C8XF+U5Fz8C2hwo+EOICIDTssHP06B/H52z2GaBr
 ugOvDSerQL0zU5E7bnxsh20m
 -----END CERTIFICATE-----
 `;
-
-/** The guard's refusal, as the delivery leg keeps it: that leg redacts its cause to a plain
- * Error carrying the message alone, because a delivery URL holds a credential. */
-const GUARD_REFUSAL = /^SSRF guard: refusing to dial /;
-
-/** Reports whether `err`, or an error in its cause chain, is the guard's refusal. */
-function refusedByGuard(err: unknown): boolean {
-	for (let e: unknown = err; e instanceof Error; e = e.cause) {
-		if (e instanceof SsrfBlockedError || GUARD_REFUSAL.test(e.message)) return true;
-	}
-	return false;
-}
 
 const agent = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 

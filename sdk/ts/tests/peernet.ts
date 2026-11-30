@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { blockedAddress, type TrustOptions } from "../resolvers/index.ts";
-import { manifestJson } from "./resolvers-harness.ts";
+import { causedBy, manifestJson } from "./resolvers-harness.ts";
 
 /** Where scripts/peer-suites.sh mounts the run's test CA and the peer's leaf. */
 const TLS_DIR = "/peer-tls";
@@ -179,11 +179,9 @@ const UNTRUSTED_CHAIN_MESSAGE = "unable to verify the first certificate";
 /** Reports whether `err`, or any error in its cause chain, is a refusal of the peer's
  * certificate chain: the TLS verification failed, not the dial or the request. */
 export function untrustedChain(err: unknown): boolean {
-	for (let e: unknown = err; e instanceof Error; e = e.cause) {
-		const code = (e as { code?: unknown }).code;
-		if (code === UNTRUSTED_CHAIN || e.message.includes(UNTRUSTED_CHAIN_MESSAGE)) return true;
-	}
-	return false;
+	const refused = (e: Error) =>
+		(e as { code?: unknown }).code === UNTRUSTED_CHAIN || e.message.includes(UNTRUSTED_CHAIN_MESSAGE);
+	return causedBy(err, refused) !== undefined;
 }
 
 /** The answer of an Exchange whose manifest names the peer itself as its endpoint. */

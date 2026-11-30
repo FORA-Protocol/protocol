@@ -18,6 +18,7 @@ import { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
 import { signDirectoryResponse } from "../core/directory-response.ts";
 import { WBA_DIRECTORY_MEDIA_TYPE } from "../resolvers/documents.ts";
 import type { FetchLike } from "../resolvers/fetch.ts";
+import { SsrfBlockedError } from "../resolvers/http.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import { WellKnownManifestVersion } from "../src/wire.ts";
@@ -247,4 +248,26 @@ export function activeJwk(x: string): Record<string, unknown> {
  * never window-active at ANCHOR. */
 export function expiredJwk(x: string): Record<string, unknown> {
 	return wbaJwk(x, iso(ANCHOR_MS - 2 * HOUR_MS), iso(ANCHOR_MS - HOUR_MS));
+}
+
+/** The first error in `err`'s cause chain, `err` included, that `match` accepts, or
+ * undefined. The chain follows `cause` while it holds an Error, and stops at a link it
+ * has seen, so a cycle ends it: the rule of Python's `caused_by`
+ * (sdk/python/tests/resolvers_harness.py). */
+export function causedBy(err: unknown, match: (e: Error) => boolean): Error | undefined {
+	const seen = new Set<Error>();
+	for (let e: unknown = err; e instanceof Error && !seen.has(e); e = e.cause) {
+		if (match(e)) return e;
+		seen.add(e);
+	}
+	return undefined;
+}
+
+/** The guard's refusal, as the delivery leg keeps it: that leg redacts its cause to a plain
+ * Error carrying the message alone, because a delivery URL holds a credential. */
+const GUARD_REFUSAL = /^SSRF guard: refusing to dial /;
+
+/** Reports whether `err`, or an error in its cause chain, is the guard's refusal. */
+export function refusedByGuard(err: unknown): boolean {
+	return causedBy(err, (e) => e instanceof SsrfBlockedError || GUARD_REFUSAL.test(e.message)) !== undefined;
 }
