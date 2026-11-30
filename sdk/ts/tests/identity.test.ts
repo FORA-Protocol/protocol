@@ -26,11 +26,11 @@ import { createWBAKeyResolver, type FetchLike, WBA_DIRECTORY_MEDIA_TYPE } from "
 import { WBA_DIRECTORY_PATH } from "../resolvers/wba.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { EXCHANGE_HOST, EXCHANGE_URL, recordingClient } from "./harness/client.ts";
+import { AGENT, EXCHANGE_HOST, EXCHANGE_URL, recordingClient } from "./harness/client.ts";
 import { serverVerdict } from "./harness/signed-peer.ts";
 
-const DIRECTORY = "https://agent.example";
-const DIRECTORY_URL = `${DIRECTORY}${WBA_DIRECTORY_PATH}`;
+const DIRECTORY_URL = `${AGENT.directory}${WBA_DIRECTORY_PATH}`;
+const AUTHORITY = new URL(AGENT.directory).host;
 const created = () => Math.floor(Date.now() / 1000) - 60;
 
 /** One served directory: the document, signed by `signers` for the directory's host. */
@@ -40,7 +40,7 @@ async function served(
 ): Promise<{ body: string; headers: Record<string, string> }> {
 	const body = JSON.stringify(doc);
 	const sig = await signDirectoryResponse(
-		new URL(DIRECTORY).host,
+		AUTHORITY,
 		new TextEncoder().encode(body) as Uint8Array<ArrayBuffer>,
 		signers,
 		created(),
@@ -90,7 +90,7 @@ describe("identity helpers", () => {
 		const documents = { [DIRECTORY_URL]: await served(document, [{ privKey: keyPair.privateKey, keyid }]) };
 
 		const sent: { url: string; init: OutboundInit }[] = [];
-		const signing = await signingTransportFor(keyPair, DIRECTORY, async (url: string, init: OutboundInit) => {
+		const signing = await signingTransportFor(keyPair, AGENT.directory, async (url: string, init: OutboundInit) => {
 			sent.push({ url, init });
 		});
 		const url = `${EXCHANGE_URL}/fora.v1.ExchangeService/GetAccountStatus`;
@@ -99,7 +99,7 @@ describe("identity helpers", () => {
 
 		const out = sent[0];
 		if (out === undefined) throw new Error("nothing was sent");
-		expect(out.init.headers?.["signature-agent"]).toBe(`sig1="${DIRECTORY}"`);
+		expect(out.init.headers?.["signature-agent"]).toBe(`sig1="${AGENT.directory}"`);
 		expect(out.init.headers?.["signature-input"]).toContain(`keyid="${keyid}"`);
 		expect(await verifies(documents, { url, body, headers: out.init.headers ?? {} })).toBe(true);
 
@@ -127,7 +127,7 @@ describe("identity helpers", () => {
 		const x = (JSON.parse(doc.body) as WBAFile).keys?.[0]?.x ?? "";
 		const pub = decodeBase64Url(x) as Uint8Array<ArrayBuffer>;
 		const now = Math.floor(Date.now() / 1000);
-		expect(await verifyDirectoryResponse("agent.example", doc.headers, body, [pub], now)).toEqual(new Set([keyid]));
+		expect(await verifyDirectoryResponse(AUTHORITY, doc.headers, body, [pub], now)).toEqual(new Set([keyid]));
 		expect(await verifyDirectoryResponse("other.example", doc.headers, body, [pub], now)).toEqual(new Set());
 	});
 
@@ -140,7 +140,7 @@ describe("identity helpers", () => {
 		};
 		const { client, routed } = recordingClient({ ver: ProtocolVersion }, 200, {
 			signer: { privKey: keyPair.privateKey, keyid },
-			signatureAgent: DIRECTORY,
+			signatureAgent: AGENT.directory,
 			agentPublicKey: keyPair.publicKey,
 			endpointResolver: { resolveEndpoint: async (host: string) => `https://${host}` },
 		});

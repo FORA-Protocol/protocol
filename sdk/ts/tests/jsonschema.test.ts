@@ -20,6 +20,7 @@ import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import { afterAll, describe, expect, it } from "vitest";
 
 import cases from "../../../conformance/corpus/cases.json";
+import { EXCHANGE_HOST } from "./harness/client.ts";
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const pkgName = (JSON.parse(readFileSync(join(repo, "package.json"), "utf8")) as { name: string }).name;
@@ -58,7 +59,7 @@ type Case = { id: string; message: string; valid: boolean; json: Record<string, 
 const corpus = cases as Case[];
 const offer = corpus.find((c) => c.id === "Offer/valid")?.json;
 if (offer === undefined) throw new Error("the corpus has no Offer/valid case");
-const response = { exchange: "exchange.example", offers: [offer] };
+const response = { exchange: EXCHANGE_HOST, offers: [offer] };
 const RR = "fora.v1.ResourceResponse";
 
 describe("the published JSON Schemas", () => {

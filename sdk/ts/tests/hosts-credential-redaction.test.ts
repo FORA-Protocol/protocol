@@ -20,7 +20,7 @@
 import { describe, expect, it } from "vitest";
 import { createWellKnownEndpointResolver } from "../resolvers/index.ts";
 import { hostAnchored, hostOf } from "../src/hosts.ts";
-import { rejection, thrown } from "./harness/client.ts";
+import { EXCHANGE_HOST, EXCHANGE_URL, rejection, thrown } from "./harness/client.ts";
 import { fetchAnswering } from "./harness/loopback.ts";
 import { manifestFetch } from "./harness/origin.ts";
 
@@ -29,11 +29,11 @@ const SECRET = "s3cr3t";
 // Every shape that refuses a credential-bearing reference. The first parses and is
 // refused BY THE RULE; the rest fail to parse, which is the path that leaked.
 const credentialRefs = [
-	`https://u:${SECRET}@exchange.example/v1`,
-	`https://u:${SECRET}@exchange.example\n/v1`,
+	`https://u:${SECRET}@${EXCHANGE_HOST}/v1`,
+	`https://u:${SECRET}@${EXCHANGE_HOST}\n/v1`,
 	`https://u:${SECRET}\\@evil.example/v1`,
-	`https://u%zz:${SECRET}@exchange.example/v1`,
-	`u:${SECRET}@exchange.example`,
+	`https://u%zz:${SECRET}@${EXCHANGE_HOST}/v1`,
+	`u:${SECRET}@${EXCHANGE_HOST}`,
 	`https://u:${SECRET}@`,
 	// Every shape above carries a well-formed prefix, so none of them can reach a
 	// redactor that disagrees with the parse about where the authority starts. These
@@ -55,14 +55,14 @@ describe("a refusal never names a credential", () => {
 	for (const ref of credentialRefs) {
 		it(`the endpoint rule keeps ${JSON.stringify(ref)} out of its message`, async () => {
 			const r = createWellKnownEndpointResolver({ fetch: manifestFetch(ref) });
-			const err = await rejection(r.resolveEndpoint("exchange.example"), Error);
+			const err = await rejection(r.resolveEndpoint(EXCHANGE_HOST), Error);
 			expect(String(err)).not.toContain(SECRET);
 		});
 
 		// The rule is not the only caller: these are public faces of this SDK.
 		it(`the exported predicates keep ${JSON.stringify(ref)} out of theirs`, () => {
 			expect(String(thrown(() => hostOf(ref)) ?? "")).not.toContain(SECRET);
-			expect(String(thrown(() => hostAnchored("exchange.example", ref)) ?? "")).not.toContain(SECRET);
+			expect(String(thrown(() => hostAnchored(EXCHANGE_HOST, ref)) ?? "")).not.toContain(SECRET);
 		});
 	}
 
@@ -72,10 +72,10 @@ describe("a refusal never names a credential", () => {
 	// parse-failure path was quietly bypassing.
 	it("a well-formed credential still gets the rule's own message", async () => {
 		const r = createWellKnownEndpointResolver({
-			fetch: manifestFetch(`https://u:${SECRET}@exchange.example/v1`),
+			fetch: manifestFetch(`https://u:${SECRET}@${EXCHANGE_HOST}/v1`),
 		});
-		const { message } = await rejection(r.resolveEndpoint("exchange.example"), Error);
-		expect(message).toBe('host="exchange.example" advertises an endpoint carrying userinfo');
+		const { message } = await rejection(r.resolveEndpoint(EXCHANGE_HOST), Error);
+		expect(message).toBe(`host="${EXCHANGE_HOST}" advertises an endpoint carrying userinfo`);
 	});
 
 	// The SERVING HOST, not the advertised endpoint. Every case above feeds the
@@ -83,7 +83,7 @@ describe("a refusal never names a credential", () => {
 	// a host carrying userinfo PARSES, so isBareHost answers false instead of
 	// throwing, and the refusal that names it is the resolver's own. That value is
 	// network-supplied in the real flow — it is the exchange domain an offer named.
-	for (const host of [`user:${SECRET}@exchange.example`, `u:${SECRET}@exchange.example:8443`]) {
+	for (const host of [`user:${SECRET}@${EXCHANGE_HOST}`, `u:${SECRET}@${EXCHANGE_HOST}:8443`]) {
 		it(`keeps a credential in the serving host ${JSON.stringify(host)} out of the refusal`, async () => {
 			const answer = fetchAnswering(200);
 			const r = createWellKnownEndpointResolver({ fetch: answer.fetch });
@@ -96,6 +96,6 @@ describe("a refusal never names a credential", () => {
 
 	// The redaction is conservative, not indiscriminate: a path is not a credential.
 	it("leaves an @ outside the authority alone", () => {
-		expect(String(thrown(() => hostOf("https://exchange.example/p%zz@x"), Error))).toContain("p%zz@x");
+		expect(String(thrown(() => hostOf(`${EXCHANGE_URL}/p%zz@x`), Error))).toContain("p%zz@x");
 	});
 });

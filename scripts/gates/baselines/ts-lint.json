@@ -913,7 +913,7 @@
       "source": "describe(\"sdk/ts single-sig server-verify mirrors the Go connectserver oracle\", () => {",
       "count": 1,
       "sizes": [
-        158
+        157
       ]
     },
     {
