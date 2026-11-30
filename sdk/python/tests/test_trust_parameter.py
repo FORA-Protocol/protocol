@@ -153,10 +153,7 @@ def test_a_context_whose_roots_are_a_capath_directory_is_accepted(
 ) -> None:
     # The layout a distribution's default context reads its roots from: a directory that
     # OpenSSL loads lazily, so the context holds no certificate when the client is built.
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.load_verify_locations(capath=str(tmp_path))
-    assert context.cert_store_stats()["x509"] == 0
-    _goes_on_to_its_request(leg, origin, context)
+    _goes_on_to_its_request(leg, origin, peernet.capath_context(str(tmp_path)))
 
 
 ACCEPTED = {"a default context": ssl.create_default_context, "None": lambda: None}

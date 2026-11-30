@@ -124,14 +124,8 @@ class Peer:
     def capath_trust(self) -> ssl.SSLContext:
         """The run's test CA as the roots of a ``capath`` directory (``CA_PATH``), the
         layout many Linux systems keep their roots in. OpenSSL reads such a directory only
-        when a handshake looks a root up, so the context holds no certificate until then;
-        one that does would not test that layout, and fails here."""
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        context.load_verify_locations(capath=CA_PATH)
-        loaded = context.cert_store_stats()["x509"]
-        if loaded != 0:
-            pytest.fail(f"a context over {CA_PATH} holds {loaded} certificates before a handshake")
-        return context
+        when a handshake looks a root up, so the context holds no certificate until then."""
+        return capath_context(CA_PATH)
 
     def accepted(self) -> int:
         """How many TCP connections the peer accepted, whether or not TLS completed."""
@@ -274,6 +268,18 @@ class Target(Protocol):
     def url(self) -> str:
         """``https://<host>``."""
         ...
+
+
+def capath_context(directory: str) -> ssl.SSLContext:
+    """A client context whose only roots are the ``capath`` directory ``directory``. OpenSSL
+    reads such a directory only when a handshake looks a root up, so the context holds no
+    certificate when it is built; one that does would not test that layout, and fails here."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_verify_locations(capath=directory)
+    loaded = context.cert_store_stats()["x509"]
+    if loaded != 0:
+        pytest.fail(f"a context over {directory} holds {loaded} certificates before a handshake")
+    return context
 
 
 @dataclass(frozen=True)
