@@ -29,6 +29,7 @@ import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
 import { rejection } from "./harness/client.ts";
 import { listenAnswering, listenRedirectChain } from "./harness/loopback.ts";
 import { stalledBody } from "./harness/origin.ts";
+import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
 
 /** A fetch answering from `route`, recording every URL and init it was handed. */
 function recordingFetch(route: (url: string) => Response | Promise<Response>): {
@@ -358,14 +359,11 @@ describe("every failure of a document read is a DirectoryUnavailable, its cause 
 });
 
 describe("the Node default transport under the reader's bounds", () => {
-	afterEach(() => {
-		vi.unstubAllEnvs();
-	});
+	isolateSsrfEnv();
 
 	it("refuses an over-cap body and follows a plaintext chain up to the cap", async () => {
 		// A loopback origin over plaintext is what the two deployment flags admit.
-		vi.stubEnv("SKIP_SSRF", "true");
-		vi.stubEnv("ALLOW_INSECURE", "true");
+		setSsrfFlags();
 		const chain = await listenRedirectChain();
 		const big = await listenAnswering(200, Buffer.alloc(MAX_DOC_BYTES + 1), { "content-type": "application/json" });
 		const transport = guardedFetchFromEnv();

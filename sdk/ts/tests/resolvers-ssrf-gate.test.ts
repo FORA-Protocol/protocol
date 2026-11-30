@@ -15,35 +15,18 @@
 // Each refusing case asserts the refusal of the guard it isolates, so a guard refusing
 // for the other's reason fails it.
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { FetchResponse } from "../resolvers/fetch.ts";
 import { guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
 import { rejection } from "./harness/client.ts";
 import { LOOPBACK_REFUSAL, listenAnswering } from "./harness/loopback.ts";
+import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
 
-const ENV_SKIP_SSRF = "SKIP_SSRF";
-const ENV_ALLOW_INSECURE = "ALLOW_INSECURE";
-const TOUCHED = [ENV_SKIP_SSRF, ENV_ALLOW_INSECURE, "HTTP_PROXY", "HTTPS_PROXY"];
 /** The scheme guard's refusal of plaintext http. */
 const SCHEME_REFUSAL = "SSRF guard: refusing disallowed scheme http:";
 
-let saved: Record<string, string | undefined>;
-
-beforeEach(() => {
-	saved = {};
-	for (const k of TOUCHED) {
-		saved[k] = process.env[k];
-		delete process.env[k];
-	}
-});
-
-afterEach(() => {
-	for (const k of TOUCHED) {
-		if (saved[k] === undefined) delete process.env[k];
-		else process.env[k] = saved[k];
-	}
-});
+isolateSsrfEnv();
 
 /** `read` of a fresh guarded fetch of a loopback server that answers 200. */
 async function dialLoopback<T>(read: (dial: Promise<FetchResponse>) => Promise<T>): Promise<T> {
@@ -64,29 +47,27 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 	it("guarded fetch blocks loopback by default", async () => {
 		// Pillar 1: address guard on (SKIP_SSRF unset); ALLOW_INSECURE set so the http
 		// scheme is not the refuser — the ADDRESS guard is isolated.
-		process.env[ENV_ALLOW_INSECURE] = "true";
+		setSsrfFlags(["ALLOW_INSECURE"]);
 		expect(await dialLoopback(refused)).toMatchObject({ message: LOOPBACK_REFUSAL });
 	});
 
 	it("SKIP_SSRF reaches loopback", async () => {
 		// Pillar 2: SKIP_SSRF drops the address guard; ALLOW_INSECURE permits http.
-		process.env[ENV_SKIP_SSRF] = "true";
-		process.env[ENV_ALLOW_INSECURE] = "true";
+		setSsrfFlags();
 		expect(await dialLoopback(reached)).toBe(200);
 	});
 
 	it("refuses http by default", async () => {
 		// Pillar 3: ALLOW_INSECURE unset → https-only refuses http for scheme;
 		// SKIP_SSRF set so the address guard cannot be the refuser.
-		process.env[ENV_SKIP_SSRF] = "true";
+		setSsrfFlags(["SKIP_SSRF"]);
 		expect(await dialLoopback(refused)).toMatchObject({ message: SCHEME_REFUSAL });
 	});
 
 	it("ALLOW_INSECURE permits http", async () => {
 		// Pillar 4: ALLOW_INSECURE permits the http scheme; SKIP_SSRF set so the
 		// address guard is out of the way.
-		process.env[ENV_SKIP_SSRF] = "true";
-		process.env[ENV_ALLOW_INSECURE] = "true";
+		setSsrfFlags();
 		expect(await dialLoopback(reached)).toBe(200);
 	});
 
@@ -94,9 +75,9 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 		// Mirror of Go TestGuardedClientNoProxyTunnel: address guard on + proxy set;
 		// ALLOW_INSECURE set so the http scheme reaches the transport and the
 		// address/proxy dimension is isolated.
-		process.env[ENV_ALLOW_INSECURE] = "true";
-		process.env.HTTP_PROXY = "http://127.0.0.1:9";
-		process.env.HTTPS_PROXY = "http://127.0.0.1:9";
+		setSsrfFlags(["ALLOW_INSECURE"]);
+		vi.stubEnv("HTTP_PROXY", "http://127.0.0.1:9");
+		vi.stubEnv("HTTPS_PROXY", "http://127.0.0.1:9");
 		expect(await dialLoopback(refused)).toMatchObject({ message: LOOPBACK_REFUSAL });
 	});
 });
