@@ -23,6 +23,7 @@ from harness.client import (
     FACE_IDS,
     FACES,
     Face,
+    FixedEndpoint,
     agent_config,
     broker_config,
     call_fails,
@@ -40,14 +41,6 @@ from fora_sdk.wire import ProtocolVersion
 
 if TYPE_CHECKING:
     import httpx
-
-
-class _Resolver:
-    """Resolves every Exchange to one origin, as an Exchange's own manifest would."""
-
-    def resolve_endpoint(self, exchange: str) -> str:
-        assert exchange == EXCHANGE_HOST
-        return EXCHANGE_URL
 
 
 #: Bytes the SDK would never send: no ver, a field of the wrong type, an unknown member,
@@ -141,11 +134,13 @@ def test_the_broker_purchase_takes_a_raw_body(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_routed_verb_still_reads_its_destination_from_the_body(face: Face) -> None:
     peer = SignedPeer.answering({"ver": ProtocolVersion, "report_id": "r-1"})
-    client = face.build("Client", agent_config(endpoint_resolver=_Resolver()), peer)
+    resolver = FixedEndpoint(EXCHANGE_URL)
+    client = face.build("Client", agent_config(endpoint_resolver=resolver), peer)
     body = f'{{"exchange":"{EXCHANGE_HOST}","transaction_id":7}}'.encode()
 
     face.run(client.report_usage(RawBody(body)))
 
+    assert resolver.asked == [EXCHANGE_HOST]
     got = peer.only().request
     assert got.url == f"{EXCHANGE_URL}/fora.v1.ExchangeService/ReportUsage"
     assert got.content == body
@@ -155,7 +150,7 @@ def test_a_routed_verb_still_reads_its_destination_from_the_body(face: Face) -> 
 @pytest.mark.parametrize("body", [b"{}", b"not json", b'{"exchange": 5}'])
 def test_a_routed_raw_body_with_no_usable_exchange_is_not_sent(face: Face, body: bytes) -> None:
     peer = SignedPeer.answering({})
-    client = face.build("Client", agent_config(endpoint_resolver=_Resolver()), peer)
+    client = face.build("Client", agent_config(endpoint_resolver=FixedEndpoint(EXCHANGE_URL)), peer)
 
     caught = call_fails(lambda: client.dispute(RawBody(body)), face)
 

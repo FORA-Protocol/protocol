@@ -23,14 +23,12 @@ from typing import Any
 import pytest
 from harness.client import (
     EXCHANGE_HOST,
-    EXCHANGE_URL,
     FACE_IDS,
     FACES,
     Face,
-    FixedEndpoint,
     FixedRequirements,
     Recorder,
-    agent_config,
+    account_config,
     call_fails,
     fetch_fails,
 )
@@ -66,11 +64,8 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
 ) -> None:
     schema, verdict = compile_registration_schema(vector["schema"].encode())
     assert verdict == "accepted", "the row's own schema does not compile"
-    config = agent_config(
-        endpoint_resolver=FixedEndpoint(EXCHANGE_URL),
-        registration_requirements=FixedRequirements(
-            RegistrationRequirements(schema=schema, verdict=verdict)
-        ),
+    config = account_config(
+        FixedRequirements(RegistrationRequirements(schema=schema, verdict=verdict))
     )
     exchange = Recorder({})
     client = face.client(config, exchange)

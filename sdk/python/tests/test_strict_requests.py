@@ -30,6 +30,8 @@ from harness.client import (
     FACES,
     REQUESTER,
     Face,
+    FixedEndpoint,
+    FixedRequirements,
     Recorder,
     account_config,
     agent_config,
@@ -55,7 +57,6 @@ from wire.models import (
 )
 
 from fora_sdk.client import CallErrorKind, ClientConfig, RawBody
-from fora_sdk.resolvers import RegistrationRequirements
 
 if TYPE_CHECKING:
     import httpx
@@ -72,29 +73,27 @@ _NAMED = (
 
 
 class _Probe:
-    """An endpoint resolver, a requirements reader and a pre-signing hook in one, each of
-    which records that it was reached. A refusal made before all of them leaves
-    ``reached`` empty: nothing was resolved, read or signed."""
+    """An endpoint resolver, a requirements reader and a pre-signing hook, each of which
+    records that it was reached. ``reached`` is false when a refusal came before all of
+    them: nothing was resolved, read or signed."""
 
     def __init__(self) -> None:
-        self.reached: list[str] = []
-
-    def resolve_endpoint(self, host: str) -> str:
-        self.reached.append(f"resolve {host}")
-        return EXCHANGE_URL
-
-    def resolve_registration_requirements(self, exchange: str) -> RegistrationRequirements:
-        self.reached.append(f"read {exchange}")
-        return RegistrationRequirements()
+        self.endpoint = FixedEndpoint(EXCHANGE_URL)
+        self.requirements = FixedRequirements()
+        self.signed: list[httpx.Request] = []
 
     def before_sign(self, request: httpx.Request) -> httpx.Request:
-        self.reached.append("sign")
+        self.signed.append(request)
         return request
 
+    @property
+    def reached(self) -> bool:
+        return bool(self.endpoint.asked or self.requirements.calls or self.signed)
+
     def config(self, **overrides: Any) -> ClientConfig:
-        return agent_config(
-            endpoint_resolver=self,
-            registration_requirements=self,
+        return account_config(
+            self.requirements,
+            endpoint_resolver=self.endpoint,
             before_sign=self.before_sign,
             **overrides,
         )
@@ -127,12 +126,12 @@ def test_a_plain_dict_is_refused_before_anything_is_resolved_signed_or_sent(
         f"strict_requests refuses a plain dict; pass wire.models.{case.model.__name__}, "
         "or RawBody to send a body exactly as given"
     )
-    assert probe.reached == []
+    assert not probe.reached
     # The same dict with the switch off is signed and sent, so the probe's silence above
     # is the refusal's doing.
     control = _Probe()
     assert len(case.send(face, control.config(), dict(case.message)).seen) == 1
-    assert "sign" in control.reached
+    assert control.signed
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -146,7 +145,7 @@ def test_a_model_of_another_message_is_refused_the_same_way(face: Face, case: Ve
         f"strict_requests refuses a value of type {type(other).__name__}; "
         f"pass wire.models.{case.model.__name__}, or RawBody to send a body exactly as given"
     )
-    assert probe.reached == []
+    assert not probe.reached
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)

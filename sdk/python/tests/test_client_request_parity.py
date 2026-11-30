@@ -29,9 +29,8 @@ from harness.client import (
     FACES,
     ApiSubdomain,
     Face,
-    FixedRequirements,
     Recorder,
-    agent_config,
+    account_config,
     signed_offer,
     verified_offer,
 )
@@ -56,14 +55,10 @@ _PINNED = "idem-pinned-1"
 
 
 def _config() -> ClientConfig:
-    return agent_config(
-        endpoint_resolver=ApiSubdomain(),
-        # Register reads an Exchange's published requirements before it signs. What this
-        # corpus records is the path and the envelope, so the read is stubbed to an
-        # Exchange that publishes neither a digest nor a schema — the ordinary
-        # pass-through case. Inert for every other verb.
-        registration_requirements=FixedRequirements(),
-    )
+    # Register reads an Exchange's published requirements before it signs. What this
+    # corpus records is the path and the envelope, so account_config's read answers an
+    # Exchange that publishes neither a digest nor a schema.
+    return account_config(endpoint_resolver=ApiSubdomain())
 
 
 def _verified_offer() -> VerifiedOffer:

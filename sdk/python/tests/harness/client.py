@@ -102,12 +102,12 @@ def broker_config(**overrides: Any) -> ClientConfig:
 def account_config(reqs: Any = None, **overrides: Any) -> ClientConfig:
     """``agent_config`` for the verbs routed by their request's ``exchange``: every
     exchange resolves to ``EXCHANGE_URL``, and the registration requirements are ``reqs``,
-    by default none."""
-    return agent_config(
-        endpoint_resolver=FixedEndpoint(EXCHANGE_URL),
-        registration_requirements=reqs if reqs is not None else FixedRequirements(),
-        **overrides,
-    )
+    by default none. ``overrides`` replace any of its fields."""
+    routed: dict[str, Any] = {
+        "endpoint_resolver": FixedEndpoint(EXCHANGE_URL),
+        "registration_requirements": reqs if reqs is not None else FixedRequirements(),
+    }
+    return agent_config(**{**routed, **overrides})
 
 
 def signed_offer(
@@ -254,13 +254,15 @@ def manifest_client(
 
 
 class FixedEndpoint:
-    """An endpoint resolver that answers ``endpoint`` for every host."""
+    """An endpoint resolver that answers ``endpoint`` for every host, and records each
+    host it is asked for in ``asked``."""
 
     def __init__(self, endpoint: str) -> None:
         self._endpoint = endpoint
+        self.asked: list[str] = []
 
     def resolve_endpoint(self, host: str) -> str:
-        del host  # the test decides the endpoint
+        self.asked.append(host)
         return self._endpoint
 
 
