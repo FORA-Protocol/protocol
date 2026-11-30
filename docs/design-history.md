@@ -2329,6 +2329,12 @@ different value.
 it is captured from the real fetcher rather than described, so the three answers are held
 by the same mechanism that holds the reading of an answer.
 
+> **Superseded in part.** A guard refusal now carries the SDK's own token, `address_refused`
+> or `scheme_refused`, as the `RefusalError` in the failure's cause chain, in all three
+> SDKs, so a caller tells an address-pin refusal from a momentary blip through the reason
+> function (`helpers.RefusalReason`, `refusal_reason`, `refusalReason`). The `reason` field
+> still holds only the peer's own token, as below.
+
 **A refused dial carries no reason token.** TypeScript minted `ssrf_guard` on the delivery
 leg, which no other language produced and which put the SDK's own verdict in a field
 documented in all three as the peer's own refusal token —

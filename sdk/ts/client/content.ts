@@ -401,11 +401,10 @@ function redact(cause: unknown): Error {
 // one place that happens. The shared corpus records `unreachable` for these rows, which is
 // what Go and Python already answered.
 //
-// What that costs is worth naming: an address-pin refusal is a verdict about where this URL
-// points and will refuse identically forever, while a momentary blip will not, and after
-// this the two are indistinguishable to a caller. None of the three SDKs distinguishes
-// them, so the answer is now the same everywhere rather than better in one — telling them
-// apart is a change to the shared taxonomy, not to this function.
+// The kind does not tell an address-pin refusal, a verdict about where this URL points that
+// will refuse identically forever, from a momentary blip. The SDK's own refusal token does:
+// redact keeps the guard's RefusalError (address_refused, scheme_refused) in the cause
+// chain, as Go and Python keep theirs, and refusalReason reads it.
 function dialFailure(op: string, cause: unknown): ForaCallError {
 	return new ForaCallError({
 		// A guard refusal is unreachable rather than not_sent, matching what Go answers for

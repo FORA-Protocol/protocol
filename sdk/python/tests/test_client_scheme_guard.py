@@ -27,6 +27,7 @@ import pytest
 from client_harness import FACE_IDS, FACES, Face, FixedEndpoint, HostEndpoint, client_config
 from recorder import Recorder
 
+from fora_sdk import refusal_reason
 from fora_sdk import sync as blocking
 from fora_sdk.client.errors import CallError, CallErrorKind
 
@@ -43,12 +44,13 @@ def test_the_offer_derived_leg_refuses_plaintext() -> None:
     # what stops it is the scheme.
     failure = _report("http://issuer.test")
     assert failure.kind is CallErrorKind.UNREACHABLE
-    assert "scheme" in str(failure).lower()
+    assert refusal_reason(failure) == "scheme_refused"
 
 
 def test_the_offer_derived_leg_refuses_a_private_address() -> None:
     failure = _report("https://issuer.test")
     assert failure.kind is CallErrorKind.UNREACHABLE
+    assert refusal_reason(failure) == "address_refused"
 
 
 def test_the_delivery_leg_refuses_plaintext() -> None:
@@ -56,6 +58,7 @@ def test_the_delivery_leg_refuses_plaintext() -> None:
     with client, pytest.raises(CallError) as caught:
         client.fetch("http://edge.test/a?token=live-credential")
     assert caught.value.kind is CallErrorKind.UNREACHABLE
+    assert refusal_reason(caught.value) == "scheme_refused"
     # The refusal reaches a log; a delivery URL carries a live credential in its query.
     assert "live-credential" not in str(caught.value)
 
