@@ -1,5 +1,5 @@
 // The SSRF address guard for the fetching resolvers' DEFAULT transport. Ports
-// sdk/go/helpers/wbakeyresolver.go (ssrfBlockedPrefixes / ssrfBlocked) 1:1. It also
+// sdk/go/resolvers/wbakeyresolver.go (ssrfBlockedPrefixes / ssrfBlocked) 1:1. It also
 // holds the guard's refusals (guardRefusal and the scheme, address and malformed-URL
 // refusals built with it) and refuseSchemeOption, the refusal of a deprecated scheme
 // option that every face calls.

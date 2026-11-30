@@ -86,8 +86,8 @@ Deprecated in 1.x, for removal in 2.0:
   `readWBADirectory`, `createWellKnownEndpointResolver` and
   `createWellKnownRequirementsReader`. Omit them. Python warns `DeprecationWarning` when
   the argument is passed, whatever its value. Only an empty value or `https`, in any letter
-  case, is accepted, and anything else fails before anything is dialled (in TypeScript,
-  also before the allow overlay is asked): the two readers fail with directory
+  case, is accepted, and anything else fails before anything is dialled and before the
+  allow overlay is asked: the two readers fail with directory
   unavailable (`ErrDirectoryUnavailable`, `DirectoryUnavailableError`,
   `DirectoryUnavailable`), and the two well-known faces with the error their allow
   overlay returns, no endpoint and exchange not permitted, which the connect clients

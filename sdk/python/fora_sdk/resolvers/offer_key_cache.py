@@ -203,10 +203,10 @@ def create_wba_offer_directory_fetch(
     tri-language ``wba-url-vectors.json`` corpus pins.
 
     ``scheme`` and ``port`` are deprecated and removed in 2.0. Passing either warns,
-    whatever its value; ``scheme`` accepts only ``"https"`` and
-    ``port`` only ``"443"``, and any other value then makes every fetch return None
-    before anything is dialled. The domain an offer names
-    carries its own port when it needs one, and the URL is built from it as it is.
+    whatever its value. Only an empty value or ``"https"``, in any letter case, is accepted
+    for ``scheme``, and only an empty value or ``"443"`` for ``port``; any other value makes
+    every fetch return None before anything is dialled. The domain an offer names carries
+    its own port when it needs one, and the URL is built from it as it is.
 
     ``now`` is the clock the directory's response signatures are judged against, read on
     every fetch; ``None`` is the wall clock. Pass the clock the

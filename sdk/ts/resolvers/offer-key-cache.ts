@@ -192,8 +192,8 @@ function refuseDirectoryOptions(scheme: string | undefined, port: string | undef
 /** Wires a {@link createWBAOfferDirectoryFetch}. */
 export interface WBAOfferDirectoryFetchOptions {
 	fetch: FetchLike;
-	/** Only "https" is accepted, or nothing; any other value makes every fetch answer
-	 * undefined before anything is dialled.
+	/** Only "https", in any letter case, is accepted, or nothing; any other value makes
+	 * every fetch answer undefined before anything is dialled.
 	 * @deprecated The directory is always fetched over https, so leave it unset. Removed
 	 * in 2.0. */
 	scheme?: string;
