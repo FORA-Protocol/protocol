@@ -37,11 +37,11 @@ from harness.client import (
     signed_offer,
 )
 from harness.corpus import GO_CONNECT_TESTDATA, load_json, row_named
+from harness.replay import assert_recorded_reason
 from harness.signed_peer import SignedPeer, envelope_response
 from harness.verbs import sample_push, verb_answer
 
 from fora_sdk.client import CallError, CallErrorKind, ClientConfig
-from fora_sdk.errordetail import reason
 from fora_sdk.httpsig import content_digest
 from fora_sdk.wire import ProtocolVersion
 
@@ -240,9 +240,7 @@ def test_a_patched_request_refused_by_the_peer_surfaces_the_typed_refusal(
     assert failure.reason == _CATALOG_REJECTION["code"]
     assert failure.code == _CATALOG_REJECTION["code"]
     assert failure.peer_message == _CATALOG_REJECTION["peer_message"]
-    typed = reason(failure.detail)
-    assert typed is not None
-    assert typed.value == _CATALOG_REJECTION["expect"]["reason_enum"]
+    assert_recorded_reason(failure.detail, _CATALOG_REJECTION["expect"])
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)

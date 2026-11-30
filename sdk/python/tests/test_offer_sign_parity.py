@@ -29,8 +29,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from harness.corpus import GO_TESTDATA, load_json
+from harness.origin import make_key
 
 # Reused, NOT reinvented: the verify-side canonical builder is the byte source of
 # truth (disease-scan ALLOWLIST #4). The sign face must produce the same bytes.
@@ -68,7 +68,7 @@ def test_offer_sign_uses_the_same_canonical_bytes_as_verify(vector: dict[str, An
     seed = bytes.fromhex(str(vector["exchange_seed_hex"]))
     offer = vector["offer_json"]
     payload = canonical_offer_payload(offer)
-    direct = Ed25519PrivateKey.from_private_bytes(seed).sign(payload).hex()
+    direct = make_key(seed, register=False).sign(payload).hex()
     assert direct == str(offer["signature"])
 
 

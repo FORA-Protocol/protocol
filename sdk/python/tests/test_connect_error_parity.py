@@ -31,6 +31,7 @@ from typing import Any
 import pytest
 from harness.client import call_fails
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.replay import assert_recorded_reason
 from wire.models import ResourceResponse
 
 from fora_sdk.client._call import decode
@@ -102,19 +103,7 @@ def test_reader_extracts_go_projection_from_the_envelope(vector: dict[str, Any])
     # rewrite it and fail here.
     assert (detail.metadata or {}) == (expect["metadata"] or {})
 
-    got = reason(detail)
-    if not expect["reason_field"]:
-        assert got is None, f"reader invented a reason ({got}) the oracle does not report"
-        return
-    assert got is not None, (
-        f"reader lost the typed reason {expect['reason_enum']} the Exchange sent — "
-        "a fail-open read of the one field a caller branches on"
-    )
-    assert got.value == expect["reason_enum"]
-    block = getattr(detail, expect["reason_field"])
-    assert block is not None, (
-        f"reason arrived under a different oneof member than {expect['reason_field']!r}"
-    )
+    assert_recorded_reason(detail, expect)
 
 
 def _assert_strict_read(vector: dict[str, Any], lenient: CallError) -> None:

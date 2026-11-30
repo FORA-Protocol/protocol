@@ -134,7 +134,7 @@ def test_a_publisher_signs_the_directory_it_builds() -> None:
 
     signed = fora_sdk.sign_directory_response("agent.example", body, seeds, 100, 200)
 
-    keys = [k.public_key().public_bytes_raw() for k in (first, second)]
+    keys = [make_key(seed, register=False).raw_pub for seed in seeds]
     verified = fora_sdk.verify_directory_response(
         "agent.example", signed.headers(), body, keys, 150
     )

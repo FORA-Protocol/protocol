@@ -1100,13 +1100,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_before_sign.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"reason\" has incompatible type \"ErrorDetail | None\"; expected \"ErrorDetail\"",
-      "source": "typed = reason(failure.detail)",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_client.py",
       "rule": "union-attr",
       "message": "Item \"None\" of \"RetrievalAuthFailure | None\" has no attribute \"reason\"",

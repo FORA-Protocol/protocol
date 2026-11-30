@@ -29,10 +29,8 @@ from harness.replay import assert_recorded_reason
 
 # RED before the reader exists: fora_sdk.errordetail is a missing module (collection error).
 from fora_sdk.errordetail import (
-    REASON_FIELDS,
     error_detail_from,
     parse_error_detail,
-    reason,
 )
 
 _VECTORS = load_json(GO_TESTDATA / "error-detail-vectors.json")["vectors"]
@@ -53,11 +51,7 @@ def test_reader_extracts_go_projection(vector: dict[str, Any]) -> None:
     # omits an empty map on the wire, so wire_json may carry no metadata key).
     assert (detail.metadata or {}) == (vector["metadata"] or {})
 
-    if vector["reason_field"] == "":
-        assert reason(detail) is None
-        assert all(getattr(detail, f, None) is None for f in REASON_FIELDS)
-    else:
-        assert_recorded_reason(detail, vector)
+    assert_recorded_reason(detail, vector)
 
     # The RegistrationFailure per-member detail, positionally. The empty path is the
     # boundary a decoder most plausibly gets wrong: proto3 omits an empty string, so
@@ -85,9 +79,7 @@ def test_error_detail_from_locates_detail_among_connect_error_details() -> None:
     detail = error_detail_from(connect_error)
     assert detail is not None
     assert detail.domain == vector["domain"]
-    got = reason(detail)
-    assert got is not None
-    assert got.value == vector["reason_enum"]
+    assert_recorded_reason(detail, vector)
 
 
 def test_error_detail_from_returns_none_without_fora_detail() -> None:

@@ -91,6 +91,10 @@ class TestKey:
     tp: str
     seed: bytes
 
+    def sign(self, message: bytes) -> bytes:
+        """The Ed25519 signature of ``message`` under this key."""
+        return Ed25519PrivateKey.from_private_bytes(self.seed).sign(message)
+
 
 def make_key(seed: bytes | None = None, *, register: bool = True) -> TestKey:
     """The Ed25519 key a 32-byte ``seed`` derives, or a fresh one from the SDK's

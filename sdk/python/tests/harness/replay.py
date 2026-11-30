@@ -124,11 +124,16 @@ def vector_resolver(vector: Mapping[str, Any]) -> RecordingResolver:
     return RecordingResolver({(None, vector_keyid(vector)): pub})
 
 
-def assert_recorded_reason(detail: ErrorDetail, row: Mapping[str, Any]) -> None:
+def assert_recorded_reason(detail: ErrorDetail | None, row: Mapping[str, Any]) -> None:
     """Exactly the row's ``reason_field`` member of ``detail`` is populated, and its
-    reason is the row's ``reason_enum``."""
+    reason is the row's ``reason_enum``; with an empty ``reason_field``, no member is
+    populated and ``detail`` has no reason."""
     populated = [f for f in REASON_FIELDS if getattr(detail, f, None) is not None]
+    got = reason(detail) if detail is not None else None
+    if not row["reason_field"]:
+        assert populated == []
+        assert got is None, f"a reason ({got}) the row does not record"
+        return
     assert populated == [row["reason_field"]]
-    got = reason(detail)
     assert got is not None
     assert got.value == row["reason_enum"]
