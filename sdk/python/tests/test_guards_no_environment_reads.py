@@ -28,10 +28,10 @@ own parsers.
 from __future__ import annotations
 
 import ast
-import re
 from pathlib import Path
 
 import pytest
+from guard_scan import scan
 
 _ROOT = Path(__file__).resolve().parents[1] / "fora_sdk"
 _READERS = frozenset(
@@ -80,24 +80,10 @@ def environment_readers(source: str) -> list[str]:
     return [f"{line}:{col} {name}" for line, col, name in sorted(found)]
 
 
-def _exempt(path: str) -> str | None:
-    """The exemption pattern that covers ``path``, or None."""
-    return next((p for p in EXEMPTIONS if re.search(p, path)), None)
-
-
 def test_no_library_module_reads_the_environment() -> None:
-    sources = sorted(_ROOT.rglob("*.py"))
-    assert sources, f"no source file under {_ROOT}; the guard would check nothing"
-    used: set[str] = set()
-    offenders: dict[str, list[str]] = {}
-    for path in sources:
-        relative = path.relative_to(_ROOT).as_posix()
-        if (pattern := _exempt(relative)) is not None:
-            used.add(pattern)
-        elif reads := environment_readers(path.read_text(encoding="utf-8")):
-            offenders[relative] = reads
+    offenders, unused = scan(_ROOT, EXEMPTIONS, environment_readers)
     assert offenders == {}, "pass the value in through the API instead"
-    assert set(EXEMPTIONS) - used == set(), "an exemption matches no file; remove it"
+    assert unused == set(), "an exemption matches no file; remove it"
 
 
 @pytest.mark.parametrize(

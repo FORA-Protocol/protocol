@@ -25,46 +25,23 @@
 // plain template literal. The Go and Python SDKs hold the same rule with their own
 // parsers.
 
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { type Exemption, exemptionOf, SOURCE, scan } from "./guard-scan.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const READERS: ReadonlySet<string> = new Set(["env", "homedir", "tmpdir"]);
-const SOURCE = /\.(?:[mc]?[jt]s|[jt]sx)$/;
 
 /** The guard's config: each path under the SDK's root it does not read, as a regular
  * expression over the slash-separated relative path, and the reason. */
-const EXEMPTIONS: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
+const EXEMPTIONS: readonly Exemption[] = [
 	{
 		pattern: /^tests\//,
 		reason: "the suite applies the SDK, and stubs the retired variables on purpose to prove nothing reads them",
 	},
 	{ pattern: /(?:^|\/)node_modules\//, reason: "installed third-party packages, not this SDK's code" },
 ];
-
-/** The exemption that covers `path` (a directory path ends with "/"), or undefined. */
-function exemptionOf(path: string): RegExp | undefined {
-	return EXEMPTIONS.find(({ pattern }) => pattern.test(path))?.pattern;
-}
-
-/** The source files under `dir` the guard reads; each exemption that covered a path is
- * added to `used`. */
-function sourceFiles(dir: string, used: Set<RegExp>): string[] {
-	return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-		const path = join(dir, entry.name);
-		const rel = relative(root, path).split("\\").join("/") + (entry.isDirectory() ? "/" : "");
-		const exemption = exemptionOf(rel);
-		if (exemption !== undefined) {
-			used.add(exemption);
-			return [];
-		}
-		if (entry.isDirectory()) return sourceFiles(path, used);
-		return SOURCE.test(entry.name) ? [path] : [];
-	});
-}
 
 /** The name `node` writes in code, if the rule counts its form. */
 function nameOf(node: ts.Node): string | undefined {
@@ -92,14 +69,9 @@ function environmentReaders(source: string, fileName = "guarded.ts"): string[] {
 
 describe("no SDK library file reads the environment", () => {
 	it("holds for every source file outside the exemptions", () => {
-		const used = new Set<RegExp>();
-		const files = sourceFiles(root, used);
-		expect(files.length).toBeGreaterThan(0);
-		const offenders = files
-			.map((path) => [relative(root, path), environmentReaders(readFileSync(path, "utf8"), path)] as const)
-			.filter(([, reads]) => reads.length > 0);
+		const { offenders, unused, files } = scan(root, EXEMPTIONS, environmentReaders);
+		expect(files).toBeGreaterThan(0);
 		expect(offenders, "pass the value in through the API instead").toEqual([]);
-		const unused = EXEMPTIONS.filter(({ pattern }) => !used.has(pattern)).map(({ pattern }) => String(pattern));
 		expect(unused, "an exemption matches no file; remove it").toEqual([]);
 	});
 
@@ -150,9 +122,9 @@ describe("no SDK library file reads the environment", () => {
 	});
 
 	it("covers exactly the exempted paths", () => {
-		expect(exemptionOf("tests/client.test.ts")).toBeDefined();
-		expect(exemptionOf("node_modules/undici/index.js")).toBeDefined();
-		expect(exemptionOf("resolvers/http.ts")).toBeUndefined();
-		expect(exemptionOf("resolvers/tests.ts")).toBeUndefined();
+		expect(exemptionOf(EXEMPTIONS, "tests/client.test.ts")).toBeDefined();
+		expect(exemptionOf(EXEMPTIONS, "node_modules/undici/index.js")).toBeDefined();
+		expect(exemptionOf(EXEMPTIONS, "resolvers/http.ts")).toBeUndefined();
+		expect(exemptionOf(EXEMPTIONS, "resolvers/tests.ts")).toBeUndefined();
 	});
 });

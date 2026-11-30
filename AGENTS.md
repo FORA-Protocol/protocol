@@ -212,7 +212,22 @@ runs the same gates on the same commit.
   `sdk/python/tests/test_guards_no_environment_reads.py`,
   `sdk/ts/tests/no-environment-reads.guard.test.ts`). Each fails on any name of
   one of its language's environment readers, however it is reached, and skips a
-  file only when its exemption table names the path with a reason. A test that
+  file only when its exemption table names the path with a reason. No test overwrites
+  the SDK's own module-level state either: a value a test overwrites is a switch
+  only the tests reach, and the suite then proves the replacement, not the SDK. A
+  second structural test per SDK fails if one starts to (`sdk/go/internal/patchguard`,
+  `sdk/python/tests/test_guards_no_sdk_patching.py`,
+  `sdk/ts/tests/no-sdk-patching.guard.test.ts`): in Go, an assignment to a
+  package-level variable a non-test file of an SDK package declares; in Python,
+  an assignment, a `del`, a `setattr`, `delattr`, `setitem` or `delitem`
+  (`monkeypatch`'s too) or a `mock.patch` aimed at `fora_sdk`; in TypeScript,
+  `vi.mock` or `vi.doMock` of an SDK source path, and `vi.spyOn`, an assignment
+  or a reflective set aimed at one of its modules. Each reads every test file
+  except a path its exemption table names with a reason, and fails on an
+  exemption that matches no file. Python's guarded transports also bind the
+  address classifier when they are built, so a module attribute rebound later
+  does not reach a client already made; Go's classifier is a function
+  declaration, which no assignment replaces. A test that
   must reach a loopback peer injects its own client or transport through the
   SDK's public options, where the face it drives takes one: the Go and Python
   suites serve the peer over TLS and inject a client that trusts it, and the

@@ -34,10 +34,11 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/guardscan"
 )
 
 // goRoot is sdk/go, relative to this package's directory (sdk/go/internal/envguard).
@@ -50,19 +51,13 @@ var envReaders = map[string]bool{
 	"UserHomeDir": true, "UserCacheDir": true, "UserConfigDir": true, "TempDir": true,
 }
 
-// exemption is one path the guard does not read, as a regular expression over the
-// slash-separated path relative to the SDK's root, and the reason.
-type exemption struct {
-	pattern *regexp.Regexp
-	reason  string
-}
-
-// exemptions is the guard's config: the only paths under sdk/go it does not read.
-var exemptions = []exemption{
-	{regexp.MustCompile(`_test\.go$`), "the test files apply the SDK; they call t.Setenv to prove " +
+// exemptions is the guard's config: the only paths under sdk/go it does not read, each
+// relative to the SDK's root, with its reason.
+var exemptions = []guardscan.Exemption{
+	{Pattern: regexp.MustCompile(`_test\.go$`), Reason: "the test files apply the SDK; they call t.Setenv to prove " +
 		"the retired variables change nothing, and the vector emitters read FORA_UPDATE_VECTORS, " +
 		"a separate inherited switch AGENTS.md tracks on its own"},
-	{regexp.MustCompile(`^internal/peernet/proxy\.go$`), "the peer harness, which only the peer tests " +
+	{Pattern: regexp.MustCompile(`^internal/peernet/proxy\.go$`), Reason: "the peer harness, which only the peer tests " +
 		"import, reads the proxy variables scripts/peer-suites.sh sets, to check that no leg the SDK " +
 		"builds takes them; the Python and TypeScript guards read only library code, so their " +
 		"harnesses are outside them already"},
@@ -100,22 +95,16 @@ func readers(t *testing.T, name string, src []byte) []string {
 	return found
 }
 
-// exempt returns the index of the exemption that covers path, or -1.
-func exempt(path string) int {
-	return slices.IndexFunc(exemptions, func(e exemption) bool { return e.pattern.MatchString(path) })
-}
-
-// sourceFiles returns the Go files under fsys the guard reads, and records in used
-// which exemptions covered a file.
-func sourceFiles(t *testing.T, fsys fs.FS, used []bool) []string {
+// sourceFiles returns the Go files under fsys the guard reads; table records which
+// exemptions covered a file.
+func sourceFiles(t *testing.T, fsys fs.FS, table *guardscan.Table) []string {
 	t.Helper()
 	var out []string
 	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
 			return err
 		}
-		if i := exempt(path); i >= 0 {
-			used[i] = true
+		if table.Covers(path) {
 			return nil
 		}
 		out = append(out, path)
@@ -132,8 +121,8 @@ func sourceFiles(t *testing.T, fsys fs.FS, used []bool) []string {
 
 func TestNoGoSDKLibraryCodeReadsTheEnvironment(t *testing.T) {
 	sdk := os.DirFS(goRoot)
-	used := make([]bool, len(exemptions))
-	for _, path := range sourceFiles(t, sdk, used) {
+	table := guardscan.New(exemptions...)
+	for _, path := range sourceFiles(t, sdk, table) {
 		src, err := fs.ReadFile(sdk, path)
 		if err != nil {
 			t.Fatalf("read %s: %v", path, err)
@@ -142,10 +131,8 @@ func TestNoGoSDKLibraryCodeReadsTheEnvironment(t *testing.T) {
 			t.Errorf("sdk/go/%s names an environment reader (%s); pass the value in through the API instead", path, r)
 		}
 	}
-	for i, e := range exemptions {
-		if !used[i] {
-			t.Errorf("the exemption %q matches no file; remove it", e.pattern)
-		}
+	for _, pattern := range table.Unused() {
+		t.Errorf("the exemption %q matches no file; remove it", pattern)
 	}
 }
 
@@ -216,7 +203,7 @@ func TestTheExemptionsCoverOnlyTheirPaths(t *testing.T) {
 		"internal/peernet/proxy.go":       true,
 		"internal/peernet/peernet.go":     false,
 	} {
-		if got := exempt(path) >= 0; got != want {
+		if got := guardscan.New(exemptions...).Covers(path); got != want {
 			t.Errorf("exempt(%q) = %v, want %v", path, got, want)
 		}
 	}

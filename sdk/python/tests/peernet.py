@@ -72,14 +72,24 @@ UNTRUSTED_ISSUER = 20
 Verify = ssl.SSLContext | None
 
 
-#: What the peer answers a request with, given its path: a status and the headers sent
-#: with it, before an empty body.
+#: What a path-keyed answer returns for a request: a status and the headers sent with
+#: it, before an empty body.
 Answer = tuple[int, dict[str, str]]
 
 
-def not_found(_path: str) -> Answer:
-    """The peer's default answer: 404, for every path."""
-    return 404, {}
+def by_path(answer: Callable[[str], Answer]) -> Callable[[BaseHTTPRequestHandler], None]:
+    """An answer for ``serve`` from one that only needs the request's path: the status and
+    headers it returns, with an empty body."""
+
+    def write(handler: BaseHTTPRequestHandler) -> None:
+        status, headers = answer(handler.path.split("?", 1)[0])
+        handler.send_response(status)
+        for name, value in headers.items():
+            handler.send_header(name, value)
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+
+    return write
 
 
 class _State:
@@ -90,21 +100,24 @@ class _State:
         self.paths: list[str] = []
 
 
-def _handler(state: _State, answer: Callable[[str], Answer]) -> type[BaseHTTPRequestHandler]:
+def not_found(handler: BaseHTTPRequestHandler) -> None:
+    """The peer's default answer: an empty 404."""
+    handler.send_response(404)
+    handler.send_header("Content-Length", "0")
+    handler.end_headers()
+
+
+def _handler(
+    state: _State, answer: Callable[[BaseHTTPRequestHandler], None]
+) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def _answer(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             if length:
                 self.rfile.read(length)
-            path = self.path.split("?", 1)[0]
             with state.lock:
-                state.paths.append(path)
-            status, headers = answer(path)
-            self.send_response(status)
-            for name, value in headers.items():
-                self.send_header(name, value)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
+                state.paths.append(self.path.split("?", 1)[0])
+            answer(self)
 
         def do_GET(self) -> None:
             self._answer()
@@ -120,9 +133,8 @@ def _handler(state: _State, answer: Callable[[str], Answer]) -> type[BaseHTTPReq
 
 class Peer:
     """A TLS server for the leaf's name on the peer network, recording the path of every
-    request it received and answering each with the status and headers of its ``answer``,
-    404 unless the test gave one: enough for a leg whose verdict is whether its request
-    arrived, or where the peer sent it next."""
+    request it received and answering each 404 unless the test gave ``serve`` an answer of
+    its own: enough for a leg whose verdict is whether its request arrived."""
 
     def __init__(self, name: str, server: CountingServer, state: _State) -> None:
         self._server = server
@@ -199,9 +211,12 @@ def _peer_address(name: str) -> str:
 
 
 @contextlib.contextmanager
-def serve(answer: Callable[[str], Answer] = not_found) -> Iterator[Peer]:
-    """Serve a :class:`Peer` that answers each request with ``answer(path)``, for the
-    length of the ``with`` block, then close it."""
+def serve(
+    answer: Callable[[BaseHTTPRequestHandler], None] = not_found,
+) -> Iterator[Peer]:
+    """Serve a :class:`Peer` for the length of the ``with`` block, then close it. The peer
+    records each request's path, then ``answer`` writes the response: an empty 404 unless a
+    test passes its own."""
     if not Path(CA_FILE).is_file():
         pytest.fail(_OUTSIDE)
     name = _leaf_name()

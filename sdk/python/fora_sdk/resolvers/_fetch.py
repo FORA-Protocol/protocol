@@ -32,9 +32,9 @@ _HTTP_REDIRECTS = range(300, 400)
 # could otherwise pin a Resolve call or the revocation poller with no total bound.
 # This caps the whole operation: the blocking work runs in a daemon thread the
 # caller abandons on timeout (see _call_with_deadline), so a stuck getaddrinfo
-# leaks a harmless daemon thread rather than blocking forever. Module-level so a
-# test can shrink it. Generous vs _http._TIMEOUT_S so a genuinely slow-but-alive fetch is
-# not cut, yet the previously-unbounded resolution now has a ceiling.
+# leaks a harmless daemon thread rather than blocking forever. Generous vs
+# _http._TIMEOUT_S so a genuinely slow-but-alive fetch is not cut, yet the
+# previously-unbounded resolution now has a ceiling.
 _TOTAL_FETCH_DEADLINE_S = 30.0
 
 

@@ -1058,27 +1058,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/fora_sdk/resolvers/_http.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"blocked_address\" has incompatible type \"str | int\"; expected \"str | _BaseAddress\"",
-      "source": "if not infos or any(_ssrf.blocked_address(info[4][0]) for info in infos):",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/_http.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"connect_tcp\" of \"AnyIOBackend\" has incompatible type \"str | int\"; expected \"str\"",
-      "source": "return await super().connect_tcp(pinned, port, timeout, local_address, socket_options)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/_http.py",
-      "rule": "arg-type",
-      "message": "Argument 1 to \"connect_tcp\" of \"SyncBackend\" has incompatible type \"str | int\"; expected \"str\"",
-      "source": "return super().connect_tcp(pinned, port, timeout, local_address, socket_options)",
-      "count": 1
-    },
-    {
       "path": "sdk/python/fora_sdk/resolvers/offer_key_cache.py",
       "rule": "misc",
       "message": "Cannot infer type of lambda",
@@ -1433,55 +1412,6 @@
       "rule": "attr-defined",
       "message": "\"object\" has no attribute \"__iter__\"; maybe \"__dir__\" or \"__str__\"? (not iterable)",
       "source": "items = [(str(item[\"offer_sig\"]), str(item[\"exchange\"])) for item in vector[\"items\"]]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
-      "rule": "arg-type",
-      "message": "Argument 1 has incompatible type \"*tuple[object, ...]\"; expected \"bytes | str | None\"",
-      "source": "return real_getaddrinfo(*args, **kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
-      "rule": "arg-type",
-      "message": "Argument 1 has incompatible type \"*tuple[object, ...]\"; expected \"bytes | str | int | None\"",
-      "source": "return real_getaddrinfo(*args, **kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
-      "rule": "arg-type",
-      "message": "Argument 1 has incompatible type \"*tuple[object, ...]\"; expected \"int\"",
-      "source": "return real_getaddrinfo(*args, **kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
-      "rule": "arg-type",
-      "message": "Argument 2 has incompatible type \"**dict[str, object]\"; expected \"bytes | str | None\"",
-      "source": "return real_getaddrinfo(*args, **kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
-      "rule": "arg-type",
-      "message": "Argument 2 has incompatible type \"**dict[str, object]\"; expected \"bytes | str | int | None\"",
-      "source": "return real_getaddrinfo(*args, **kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
-      "rule": "arg-type",
-      "message": "Argument 2 has incompatible type \"**dict[str, object]\"; expected \"int\"",
-      "source": "return real_getaddrinfo(*args, **kwargs)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_ssrf_convergence.py",
-      "rule": "no-untyped-def",
-      "message": "Function is missing a return type annotation",
-      "source": "def _slow_getaddrinfo(*args: object, **kwargs: object):",
       "count": 1
     },
     {

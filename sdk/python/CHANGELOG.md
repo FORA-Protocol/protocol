@@ -45,6 +45,10 @@ below. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the r
   resolver's default client took its roots from them too and also used the proxy
   variables. A deployment that set
   `SSL_CERT_FILE` passes `verify=` instead.
+- The guarded transports (`ssrf_guard`, `async_ssrf_guard`, and so `guarded_client` and
+  `guarded_async_client`) take the address classifier when they are built. Before, they
+  looked `blocked_address` up in its module at every dial, so rebinding that module
+  attribute turned the guard off for clients already built.
 
 ### Deprecated
 

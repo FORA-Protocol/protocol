@@ -51,7 +51,28 @@ if TYPE_CHECKING:
 _TIMEOUT_S = 10.0
 
 
-class _GuardedBackend(httpcore.SyncBackend):
+class _AddressCheck:
+    """The address check both guarded backends dial through.
+
+    The classifier is bound once, when the backend is built, never looked up by name at
+    dial time: a client that was built guarded stays guarded whatever later rebinds
+    :func:`_ssrf.blocked_address` in its module.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._blocked = _ssrf.blocked_address
+
+    def _pinned(self, host: str, infos: list[Any]) -> str:
+        """The checked address of ``host`` to dial, from its ``getaddrinfo`` answer
+        ``infos``. An empty answer, or one with any reserved candidate, is refused: fail
+        closed on a MIXED public/reserved answer too (any-reserved rule)."""
+        if not infos or any(self._blocked(info[4][0]) for info in infos):
+            raise _ssrf.refusal(host)
+        return str(infos[0][4][0])  # checked IP literal → no re-resolution at connect
+
+
+class _GuardedBackend(_AddressCheck, httpcore.SyncBackend):
     """httpcore network backend that pins each dial to an SSRF-checked address.
 
     Resolving + checking + connecting happen against the SAME getaddrinfo result:
@@ -87,10 +108,7 @@ class _GuardedBackend(httpcore.SyncBackend):
             # reaches here off an UNVERIFIED offer, and Offer.exchange puts no
             # per-label limit on it.
             raise _ssrf.refusal(host) from exc
-        if not infos or any(_ssrf.blocked_address(info[4][0]) for info in infos):
-            # Fail closed on a MIXED public/reserved answer too (any-reserved rule).
-            raise _ssrf.refusal(host)
-        pinned = infos[0][4][0]  # checked IP literal → no re-resolution at connect
+        pinned = self._pinned(host, infos)
         return super().connect_tcp(pinned, port, timeout, local_address, socket_options)
 
 
@@ -182,19 +200,20 @@ def guarded_client(*, verify: ssl.SSLContext | None = None, **httpx_kwargs: Any)
     return httpx.Client(transport=_SchemeGuardTransport(ssrf_guard(verify=verify)), **httpx_kwargs)
 
 
-class _AsyncGuardedBackend(httpcore.AnyIOBackend):
+class _AsyncGuardedBackend(_AddressCheck, httpcore.AnyIOBackend):
     """Async twin of :class:`_GuardedBackend` — pins each dial to an SSRF-checked
     address on the asyncio event loop.
 
     Resolves the host via the loop's non-blocking ``getaddrinfo`` (so a slow or
     hostile DNS answer cannot stall the loop), fail-closed vets EVERY resolved
-    candidate against :func:`_ssrf.blocked_address` (a mixed public/reserved
-    result is refused outright), then connects to a CHECKED IP LITERAL — httpcore
-    does not re-resolve, so a rebinding DNS cannot steer the connect at a reserved
-    address after the check. TLS ``start_tls`` still uses the original hostname,
-    so cert/SNI validation is unaffected. Runs on the initial URL and on every
-    followed redirect hop (httpx re-dials each through this same backend). This is
-    the connect-time closure of the DNS-rebinding window the async path previously
+    candidate against the classifier bound when the backend was built (see
+    :class:`_AddressCheck`; a mixed public/reserved result is refused outright), then
+    connects to a CHECKED IP LITERAL — httpcore does not re-resolve, so a rebinding
+    DNS cannot steer the connect at a reserved address after the check. TLS
+    ``start_tls`` still uses the original hostname, so cert/SNI validation is
+    unaffected. Runs on the initial URL and on every followed redirect hop (httpx
+    re-dials each through this same backend). This is the connect-time closure of the
+    DNS-rebinding window the async path previously
     lacked, bringing it to parity with the Go dialer's dial-time check.
     """
 
@@ -221,10 +240,7 @@ class _AsyncGuardedBackend(httpcore.AnyIOBackend):
             )
         except OSError as exc:  # OSError covers TimeoutError (asyncio.wait_for) too
             raise _ssrf.refusal(host) from exc
-        if not infos or any(_ssrf.blocked_address(info[4][0]) for info in infos):
-            # Fail closed on a MIXED public/reserved answer too (any-reserved rule).
-            raise _ssrf.refusal(host)
-        pinned = infos[0][4][0]  # checked IP literal → no re-resolution at connect
+        pinned = self._pinned(host, infos)
         return await super().connect_tcp(pinned, port, timeout, local_address, socket_options)
 
 

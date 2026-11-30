@@ -68,7 +68,7 @@ def _to_reserved(path: str) -> peernet.Answer:
 @pytest.mark.parametrize("get", _FACTORIES.values(), ids=_FACTORIES.keys())
 def test_a_redirect_into_each_reserved_address_is_refused_at_the_dial(get: Get) -> None:
     assert _RESERVED, "the address corpus has no reserved row"
-    with peernet.serve(_to_reserved) as peer:
+    with peernet.serve(peernet.by_path(_to_reserved)) as peer:
         for name in _RESERVED:
             # The address refusal names the host; the scheme refusal names a scheme.
             with pytest.raises(SsrfError, match=r"^refusing to dial '"):
@@ -82,7 +82,9 @@ def test_a_redirect_to_plaintext_http_is_refused_before_a_dial(get: Get) -> None
     # The Location names the peer's own host and port over http, so a dial of it would be
     # a second connection the peer accepts.
     host: list[str] = []
-    with peernet.serve(lambda _path: (302, {"Location": f"http://{host[0]}/0"})) as peer:
+    with peernet.serve(
+        peernet.by_path(lambda _path: (302, {"Location": f"http://{host[0]}/0"}))
+    ) as peer:
         host.append(peer.host)
         with pytest.raises(SsrfError, match=r"^refusing to dial non-https scheme 'http'"):
             get(peer.trust(), f"{peer.url}/plain")
