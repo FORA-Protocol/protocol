@@ -30,6 +30,7 @@ from harness.origin import make_key
 
 from fora_sdk.pop import AGENT_KEY_HEADER
 from fora_sdk.signedurl import sign_ed25519_signed_url
+from fora_sdk.wire import ProtocolVersion
 
 #: Signed by a key no directory publishes, bound to an agent that is not this one, and
 #: long expired. The edge would refuse it; the client hands it back regardless.
@@ -49,7 +50,7 @@ _CLOUDFRONT = (
 
 def _answer(*urls: str) -> dict[str, Any]:
     return {
-        "ver": "1.0",
+        "ver": ProtocolVersion,
         "agent_identity_hash": "agent-thumbprint",
         "items": [
             {"offer_id": f"offer-{i}", "transaction_id": f"tx-{i}", "retrieval_endpoint": url}

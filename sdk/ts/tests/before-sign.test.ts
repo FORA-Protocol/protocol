@@ -15,10 +15,10 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
 import { type ClientOptions, createCatalogClient } from "../client/index.ts";
 import { reason } from "../src/errordetail.ts";
-import { callError, jsonAnswer, recordingSend, samplePush } from "./harness/client.ts";
+import { callError, EXCHANGE_URL, jsonAnswer, recordingSend, samplePush } from "./harness/client.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
-const PUSH_URL = "https://exchange.test/fora.v1.CatalogService/PushResources";
+const PUSH_URL = `${EXCHANGE_URL}/fora.v1.CatalogService/PushResources`;
 
 const CATALOG_REJECTION = (
 	vectorsFile as { vectors: { name: string; http_status: number; envelope: unknown }[] }
@@ -28,7 +28,7 @@ if (CATALOG_REJECTION === undefined) throw new Error("corpus has no catalog_reje
 async function fixture(answer?: Parameters<typeof agentPeer>[0]) {
 	const { peer, signing } = await agentPeer(answer);
 	const client = (opts: ClientOptions = {}) =>
-		createCatalogClient("https://exchange.test", { ...signing, send: peer.send, ...opts });
+		createCatalogClient(EXCHANGE_URL, { ...signing, send: peer.send, ...opts });
 	return { peer, client };
 }
 
@@ -147,7 +147,7 @@ describe("beforeSign", () => {
 
 	it("runs without a signer, and the patched body is what goes out", async () => {
 		const { send, seen } = recordingSend({});
-		const client = createCatalogClient("https://exchange.test", {
+		const client = createCatalogClient(EXCHANGE_URL, {
 			send,
 			beforeSign: (req) => withBody(req, '{"patched":true}'),
 		});

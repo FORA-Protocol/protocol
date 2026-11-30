@@ -17,6 +17,7 @@ import { createVerifier } from "../core/verifier.ts";
 import { fromWireOffer } from "../core/wire-canon.ts";
 import { errorDetailFrom } from "../src/errordetail.ts";
 import { MAX_BODY_DEPTH } from "../src/jsondepth.ts";
+import { ProtocolVersion } from "../src/wire.ts";
 import { agentSigner, callError } from "./harness/client.ts";
 
 const HOSTILE = { domain: 123, message: ["not", "a", "string"] };
@@ -91,7 +92,7 @@ describe("a response body deeper than the bound", () => {
 			cursor.k = {};
 			cursor = cursor.k as Record<string, unknown>;
 		}
-		return JSON.stringify({ ver: "1.0", exchange: "e.test", ext: nested });
+		return JSON.stringify({ ver: ProtocolVersion, exchange: "e.test", ext: nested });
 	};
 
 	it("is read AT the bound", () => {

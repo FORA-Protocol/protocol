@@ -39,7 +39,7 @@ from harness.corpus import (
 )
 from harness.replay import verify_signedurl_row
 
-from fora_sdk.pop import Ed25519Verify, PopResult, verify_agent_binding
+from fora_sdk.pop import AGENT_KEY_HEADER, Ed25519Verify, PopResult, verify_agent_binding
 from fora_sdk.signedurl import verify_ed25519_signed_url
 
 _SIGNEDURL_VECTORS = load_json(GO_TESTDATA / "signedurl-vectors.json")
@@ -79,7 +79,7 @@ def _pop_headers(vector: dict[str, object]) -> dict[str, str]:
     """RFC 9421 PoP headers as the verifier receives them off the wire. An empty
     ``signature_agent``, ``signature_input`` or ``signature`` is a header the request
     does not carry at all."""
-    headers = {"x-fora-agent-key": str(vector["presented_key_b64url"])}
+    headers = {AGENT_KEY_HEADER: str(vector["presented_key_b64url"])}
     for field, name in (
         ("signature_agent", "signature-agent"),
         ("signature_input", "signature-input"),
@@ -157,7 +157,7 @@ def test_pop_a_covered_component_the_request_cannot_supply_is_refused_with_accep
     vector = row_named(_POP_VECTORS, "superset_authority_first_and_agent_key")
     headers = _pop_headers(vector)
     headers["signature-input"] = str(vector["signature_input"]).replace(
-        '"x-fora-agent-key"', '"x-missing-header"'
+        f'"{AGENT_KEY_HEADER}"', '"x-missing-header"'
     )
     result = verify_agent_binding(
         method=str(vector["method"]),

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from fora_sdk.pop import verify_agent_binding
 from fora_sdk.resolvers import WBA_DIRECTORY_PATH
 from fora_sdk.signedurl import sign_ed25519_signed_url, verify_ed25519_signed_url
-from fora_sdk.wire import WellKnownPath
+from fora_sdk.wire import ProtocolVersion, WellKnownPath
 
 from .client import signed_offer
 from .loopback import serve
@@ -132,7 +132,7 @@ class _Exchange:
         if self.tamper_offer:
             offer["signature"] = _flip_one_nibble(offer["signature"])
         return {
-            "ver": "1.0",
+            "ver": ProtocolVersion,
             "exchange": self.domain,
             "offer_groups": [{"uri": uri, "offers": [offer]}],
         }
@@ -146,7 +146,7 @@ class _Exchange:
             exp=int(time.time() + _SLACK.total_seconds()),
         )
         return {
-            "ver": "1.0",
+            "ver": ProtocolVersion,
             "agent_identity_hash": self.agent_thumbprint,
             "items": [
                 {
@@ -264,7 +264,7 @@ def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:
             elif path == EXECUTE_PATH:
                 self._json(200, state.execute(body))
             elif path == REPORT_PATH:
-                self._json(200, {"ver": "1.0", "report_id": "report-1"})
+                self._json(200, {"ver": ProtocolVersion, "report_id": "report-1"})
             else:
                 self._json(404, {"code": "unimplemented", "message": path})
 

@@ -19,12 +19,21 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face, FixedEndpoint, agent_config, discover_fails
+from harness.client import (
+    EXCHANGE_URL,
+    FACE_IDS,
+    FACES,
+    Face,
+    FixedEndpoint,
+    agent_config,
+    discover_fails,
+)
 from harness.signed_peer import SignedPeer
 from wire.models import ResourceResponse
 
 from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.client._call import decode
+from fora_sdk.wire import ProtocolVersion
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -47,7 +56,7 @@ def _refused(face: Face, call: Callable[[], Any]) -> CallError:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_unknown_top_level_field_is_refused(face: Face) -> None:
-    answer = {"ver": "1.0", "exchange": "exchange.test", "surprise": 1}
+    answer = {"ver": ProtocolVersion, "exchange": "exchange.test", "surprise": 1}
 
     # The default client accepts it: a newer minor version may add a field.
     face.run(_client(face, answer, strict=False).discover(_QUERY))
@@ -59,7 +68,7 @@ def test_an_unknown_top_level_field_is_refused(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_unknown_field_deep_in_the_answer_is_refused(face: Face) -> None:
     answer = {
-        "ver": "1.0",
+        "ver": ProtocolVersion,
         "items": [{"offer_id": "o-1", "cost": {"amount": "1", "currency": "USD", "x": 1}}],
     }
     face.run(_client(face, answer, strict=False).execute(_raw()))
@@ -72,7 +81,7 @@ def test_an_unknown_field_deep_in_the_answer_is_refused(face: Face) -> None:
 def test_a_null_message_field_is_an_absent_one(face: Face) -> None:
     # A FORA server emits unpopulated fields, so an unset message arrives as null.
     answer = {
-        "ver": "1.0",
+        "ver": ProtocolVersion,
         "exchange": "exchange.test",
         "rate_limit": None,
         "offer_groups": [],
@@ -87,7 +96,10 @@ def test_a_null_message_field_is_an_absent_one(face: Face) -> None:
 def test_a_field_level_rule_is_enforced(face: Face) -> None:
     # TransactionResponse.items[].restriction_mismatches is an enum list; a name it does
     # not define is refused by the strict schema.
-    answer = {"ver": "1.0", "items": [{"offer_id": "o-1", "restriction_mismatches": ["NOPE"]}]}
+    answer = {
+        "ver": ProtocolVersion,
+        "items": [{"offer_id": "o-1", "restriction_mismatches": ["NOPE"]}],
+    }
     err = _refused(face, lambda: _client(face, answer, strict=True).execute(_raw()))
     assert "restriction_mismatches" in str(err)
 
@@ -100,7 +112,7 @@ def test_a_cross_field_rule_on_a_nested_message_is_enforced(face: Face) -> None:
         "exchange": "exchange.test",
         "pricing": {"model": "PRICING_MODEL_PER_UNIT", "rate": "1", "currency": "USD"},
     }
-    answer = {"ver": "1.0", "exchange": "exchange.test", "offers": [offer]}
+    answer = {"ver": ProtocolVersion, "exchange": "exchange.test", "offers": [offer]}
     face.run(_client(face, answer, strict=False).discover(_QUERY))
 
     err = _refused(face, lambda: _client(face, answer, strict=True).discover(_QUERY))
@@ -109,17 +121,13 @@ def test_a_cross_field_rule_on_a_nested_message_is_enforced(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_cross_field_rule_on_the_answer_itself_is_enforced(face: Face) -> None:
-    answer = {"ver": "1.0", "terms_digest": "sha256:" + "0" * 64}
+    answer = {"ver": ProtocolVersion, "terms_digest": "sha256:" + "0" * 64}
 
     request = {"exchange": "exchange.test"}
-    lenient = _client(
-        face, answer, strict=False, endpoint_resolver=FixedEndpoint("https://exchange.test")
-    )
+    lenient = _client(face, answer, strict=False, endpoint_resolver=FixedEndpoint(EXCHANGE_URL))
     face.run(lenient.get_account_status(request))
 
-    strict = _client(
-        face, answer, strict=True, endpoint_resolver=FixedEndpoint("https://exchange.test")
-    )
+    strict = _client(face, answer, strict=True, endpoint_resolver=FixedEndpoint(EXCHANGE_URL))
     err = _refused(face, lambda: strict.get_account_status(request))
     assert "get_account_status_response.terms_digest_requires_billing_ref" in str(err)
 

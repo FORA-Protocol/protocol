@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from harness.client import FACE_IDS, FACES, Face
+from harness.client import EXCHANGE_URL, FACE_IDS, FACES, Face
 from harness.loopback import loopback_client
 from harness.origin import Origin, make_key
 from harness.signed_peer import SignedPeer
@@ -95,7 +95,7 @@ def _minted() -> tuple[Ed25519PrivateKey, str]:
 
 
 def _discover_as(face: Face, signer: SigningTransport, peer: SignedPeer) -> None:
-    config = ClientConfig(base_url="https://exchange.test", signer=signer)
+    config = ClientConfig(base_url=EXCHANGE_URL, signer=signer)
     # A query names its requester; on a direct request that is the host of the
     # directory the request is signed as.
     domain = urllib.parse.urlsplit(signer.signature_agent).netloc
@@ -205,7 +205,7 @@ def test_signing_transport_for_signs_as_the_identity() -> None:
 
     assert isinstance(transport, SigningTransport)
     signed = transport.sign_outbound(
-        method="POST", url="https://exchange.test/x", body=b"{}", authorization=""
+        method="POST", url=f"{EXCHANGE_URL}/x", body=b"{}", authorization=""
     )
     assert signed.headers["signature-agent"] == f'sig1="{directory}"'
     assert f'keyid="{keyid}"' in signed.headers["signature-input"]

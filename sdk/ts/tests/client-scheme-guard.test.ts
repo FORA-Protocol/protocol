@@ -16,7 +16,8 @@ import type { ForaCallError } from "../client/errors.ts";
 import { createClient } from "../client/index.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
-import { AGENT, agentSigner, callError, REQUESTER, recordingSend } from "./harness/client.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import { AGENT, agentSigner, callError, EXCHANGE_URL, REQUESTER, recordingSend } from "./harness/client.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
@@ -94,8 +95,8 @@ describe("the guarded RPC leg refuses plaintext", () => {
 	// the gate lived inside createUnarySend, supplying one removed it. A signed usage
 	// report reached http://issuer.test.
 	it("and an injected send cannot reach a plaintext endpoint either", async () => {
-		const { send, seen } = recordingSend({ ver: "1.0", report_id: "r" });
-		const client = createClient("https://exchange.test", {
+		const { send, seen } = recordingSend({ ver: ProtocolVersion, report_id: "r" });
+		const client = createClient(EXCHANGE_URL, {
 			requester: REQUESTER,
 			endpointResolver: { resolveEndpoint: async (h: string) => `http://${h}` },
 			guardedSend: send,

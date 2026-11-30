@@ -5,7 +5,8 @@
 import { describe, expect, it } from "vitest";
 
 import { rpcURL } from "../client/transport.ts";
-import { REQUESTER, recordingSend } from "./harness/client.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import { EXCHANGE_URL, REQUESTER, recordingSend } from "./harness/client.ts";
 
 describe("the RPC path is joined onto the base, not concatenated", () => {
 	const target = { service: "fora.v1.ExchangeService", method: "DiscoverResources" };
@@ -44,8 +45,8 @@ describe("an empty pinned idempotency key is no key", () => {
 	it("falls through to a minted one", async () => {
 		const { createClient } = await import("../client/index.ts");
 		// report usage is the offer-derived leg, so it dials through guardedSend.
-		const { send, seen } = recordingSend({ ver: "1.0", report_id: "r" });
-		const client = createClient("https://exchange.test", {
+		const { send, seen } = recordingSend({ ver: ProtocolVersion, report_id: "r" });
+		const client = createClient(EXCHANGE_URL, {
 			requester: REQUESTER,
 			send,
 			guardedSend: send,

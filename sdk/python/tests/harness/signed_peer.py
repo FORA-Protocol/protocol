@@ -11,6 +11,7 @@ import httpx
 
 from fora_sdk.keyresolver import StaticKeyResolver
 from fora_sdk.server_verify import verify_request_server
+from fora_sdk.wire import ProtocolVersion
 
 from .client import AGENT, Answerer
 
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
 
 #: What a peer answers a verified request with when the test supplies no answer of its
 #: own. Both ResourceResponse and every catalog response validate against it.
-DEFAULT_ANSWER: dict[str, Any] = {"ver": "1.0", "exchange": "exchange.test"}
+DEFAULT_ANSWER: dict[str, Any] = {"ver": ProtocolVersion, "exchange": "exchange.test"}
 
 
 def server_verdict(

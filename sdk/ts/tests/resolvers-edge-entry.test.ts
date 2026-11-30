@@ -7,8 +7,13 @@
 import { describe, expect, it } from "vitest";
 import * as edge from "../resolvers/edge.ts";
 import * as node from "../resolvers/index.ts";
+import { WellKnownManifestVersion } from "../src/wire.ts";
 
-const MANIFEST = JSON.stringify({ ver: "1.0", role: "ROLE_EXCHANGE", endpoint: "https://exchange.example/rpc" });
+const MANIFEST = JSON.stringify({
+	ver: WellKnownManifestVersion,
+	role: "ROLE_EXCHANGE",
+	endpoint: "https://exchange.example/rpc",
+});
 const LICENSE_TEXT = "Licensed for retrieval-augmented answers, attribution required.\n";
 
 async function sha256(text: string): Promise<string> {

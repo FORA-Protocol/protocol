@@ -38,6 +38,7 @@ from harness.client import (
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
 
 from fora_sdk.idempotency import validate_idempotency_key
+from fora_sdk.wire import ProtocolVersion
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -129,7 +130,7 @@ def _call(face: Face, vector: dict[str, Any]) -> httpx.Request:
     driver = _DRIVERS.get(vector["verb"])
     if driver is None:  # pragma: no cover - a vector this replay does not know how to drive
         pytest.fail(f"no Python driver for vector {vector['name']!r}")
-    recorder = Recorder({"ver": "1.0", "exchange": "exchange.test"})
+    recorder = Recorder({"ver": ProtocolVersion, "exchange": "exchange.test"})
     face.run(driver(face, _config(), recorder, vector["name"]))
     return recorder.seen[0]
 

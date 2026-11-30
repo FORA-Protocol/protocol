@@ -22,7 +22,7 @@ import { describe, expect, it } from "vitest";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { signInbound } from "../core/sign.ts";
-import { POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
+import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./harness/corpus.ts";
 import { importSigningKey, importVerifyKey } from "./harness/keys.ts";
 import { verifySignedUrlRow } from "./harness/requests.ts";
@@ -80,7 +80,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 	// vector carries them, the three signature headers ("" means absent).
 	function headersFor(v: PopVector): Headers {
 		const h = new Headers();
-		h.set("x-fora-agent-key", v.presented_key_b64url);
+		h.set(AGENT_KEY_HEADER, v.presented_key_b64url);
 		if (v.signature_input !== "") h.set("signature-input", v.signature_input);
 		if (v.signature !== "") h.set("signature", v.signature);
 		if (v.signature_agent !== "") h.set("signature-agent", v.signature_agent);
@@ -128,7 +128,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 			expect(req.headers.get("signature-agent")).toBe(v.signature_agent);
 			expect(req.headers.get("signature-input")).toBe(v.signature_input);
 			expect(req.headers.get("signature")).toBe(v.signature);
-			expect(req.headers.get("x-fora-agent-key")).toBe(v.presented_key_b64url);
+			expect(req.headers.get(AGENT_KEY_HEADER)).toBe(v.presented_key_b64url);
 		});
 	}
 

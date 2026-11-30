@@ -37,6 +37,7 @@ from vocab.functiontokens import AI_INPUT, AI_TRAIN
 # RED: sdk/python/fora_sdk/crossfield.py (exposing cross_field_rule_ids) does not
 # exist yet (TDD red).
 from fora_sdk import cross_field_rule_ids
+from fora_sdk.wire import ProtocolVersion, WellKnownManifestVersion
 
 _CASES = load_json(CONFORMANCE_CORPUS / "crossfield.json")
 
@@ -220,7 +221,7 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         "name": "GetAccountStatusResponse with billing_ref+terms_digest",
         "message": "GetAccountStatusResponse",
         "json": {
-            "ver": "1.0",
+            "ver": ProtocolVersion,
             "billing_ref": "acct-1",
             "active": True,
             "terms_digest": "sha256:" + "ab" * 32,
@@ -232,21 +233,21 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         # terms_digest rather than on an accountless one.
         "name": "GetAccountStatusResponse with an account and no digest",
         "message": "GetAccountStatusResponse",
-        "json": {"ver": "1.0", "billing_ref": "acct-1", "active": True},
+        "json": {"ver": ProtocolVersion, "billing_ref": "acct-1", "active": True},
     },
     {
         # The answer to an agent that has not registered: no account, so no digest
         # either. Catches a predicate that fires on a missing billing_ref alone.
         "name": "GetAccountStatusResponse with no account at all",
         "message": "GetAccountStatusResponse",
-        "json": {"ver": "1.0", "billing_ref": "", "active": False},
+        "json": {"ver": ProtocolVersion, "billing_ref": "", "active": False},
     },
     {
         # balances: one complete entry per currency, with the account it belongs to.
         "name": "GetAccountStatusResponse with balances in two currencies",
         "message": "GetAccountStatusResponse",
         "json": {
-            "ver": "1.0",
+            "ver": ProtocolVersion,
             "billing_ref": "acct-1",
             "active": True,
             "balances": [
@@ -260,7 +261,7 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         "name": "GetAccountStatusResponse with a zero balance",
         "message": "GetAccountStatusResponse",
         "json": {
-            "ver": "1.0",
+            "ver": ProtocolVersion,
             "billing_ref": "acct-1",
             "active": True,
             "balances": [{"amount": "0", "currency": "EUR"}],
@@ -270,14 +271,14 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         # An empty list means "not reported" and is always allowed.
         "name": "GetAccountStatusResponse with an empty balances list",
         "message": "GetAccountStatusResponse",
-        "json": {"ver": "1.0", "billing_ref": "acct-1", "active": True, "balances": []},
+        "json": {"ver": ProtocolVersion, "billing_ref": "acct-1", "active": True, "balances": []},
     },
     {
         # An inactive account can still report its balance.
         "name": "GetAccountStatusResponse inactive account with balances",
         "message": "GetAccountStatusResponse",
         "json": {
-            "ver": "1.0",
+            "ver": ProtocolVersion,
             "billing_ref": "acct-1",
             "active": False,
             "balances": [{"amount": "10.00", "currency": "EUR"}],
@@ -288,7 +289,7 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         "name": "WellKnownManifest with terms_uri+terms_digest",
         "message": "WellKnownManifest",
         "json": {
-            "ver": "1.0",
+            "ver": WellKnownManifestVersion,
             "role": "ROLE_EXCHANGE",
             "domain": "exchange.example",
             "terms_uri": "https://exchange.example/terms",
@@ -302,7 +303,11 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         # missing terms_uri rather than on an unpinned digest.
         "name": "WellKnownManifest with neither terms member",
         "message": "WellKnownManifest",
-        "json": {"ver": "1.0", "role": "ROLE_EXCHANGE", "domain": "exchange.example"},
+        "json": {
+            "ver": WellKnownManifestVersion,
+            "role": "ROLE_EXCHANGE",
+            "domain": "exchange.example",
+        },
     },
 ]
 

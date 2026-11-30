@@ -940,14 +940,14 @@
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk.client import _verbs",
-      "count": 2
+      "count": 1
     },
     {
       "path": "sdk/python/tests/test_client.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk.client._call import Answer",
-      "count": 2
+      "count": 1
     },
     {
       "path": "sdk/python/tests/test_client.py",

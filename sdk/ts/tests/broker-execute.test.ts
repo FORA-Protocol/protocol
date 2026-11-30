@@ -7,12 +7,13 @@
 import { describe, expect, it } from "vitest";
 
 import { createBrokerClient, createClient, type UnaryRequest } from "../client/index.ts";
-import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
+import { createVerifier, OFFER_SIGNATURE_ALGORITHM, type VerifiedOffer } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
-import { bodyOf, callError, offerAt, REQUESTER, signingClient } from "./harness/client.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import { bodyOf, callError, EXCHANGE_URL, offerAt, REQUESTER, signingClient } from "./harness/client.ts";
 
 const COMBINED = {
-	ver: "1.0",
+	ver: ProtocolVersion,
 	items: [
 		{ offer_id: "offer-a1", transaction_id: "tx-a1", cost: { amount: "1.25", currency: "USD" } },
 		{
@@ -108,7 +109,7 @@ describe("BrokerClient.execute", () => {
 
 	it("sends a single offer as the degenerate one-item purchase", async () => {
 		const one = await offerAt("offer-one", "exchange-a.test");
-		const { options, seen } = await signingClient({ ver: "1.0" });
+		const { options, seen } = await signingClient({ ver: ProtocolVersion });
 		const broker = createBrokerClient("https://broker.test", options);
 
 		await broker.execute([one.verified]);
@@ -123,13 +124,13 @@ describe("BrokerClient.execute", () => {
 		const good = [(await offerAt("offer-a", "exchange-a.test")).verified];
 		const unaddressed = (
 			await createVerifier("off", { resolve: async () => undefined, now: () => 0 }).sort([
-				{ offer_id: "x", signature: "ab", signature_algorithm: "EdDSA" },
+				{ offer_id: "x", signature: "ab", signature_algorithm: OFFER_SIGNATURE_ALGORITHM },
 			])
 		).verified;
 		const {
 			options: { signer, signatureAgent, send },
 			seen,
-		} = await signingClient({ ver: "1.0" });
+		} = await signingClient({ ver: ProtocolVersion });
 
 		const cases: Array<[string, Parameters<typeof createBrokerClient>[1], VerifiedOffer[], string]> = [
 			[
@@ -165,7 +166,7 @@ describe("BrokerClient.execute", () => {
 
 	it("treats an explicit :443 and a different case as the same signing directory", async () => {
 		const one = await offerAt("offer-one", "exchange-a.test");
-		const { options, seen } = await signingClient({ ver: "1.0" });
+		const { options, seen } = await signingClient({ ver: ProtocolVersion });
 		const broker = createBrokerClient("https://broker.test", {
 			...options,
 			requester: { ...REQUESTER, domain: `${REQUESTER.domain.toUpperCase()}:443` },
@@ -226,12 +227,12 @@ describe("Client.execute with several offers", () => {
 	it("buys several offers from one Exchange in one request", async () => {
 		const first = await offerAt("offer-1", "exchange.test");
 		const second = await offerAt("offer-2", "exchange.test");
-		const { agent, options, seen } = await signingClient({ ver: "1.0" });
-		const client = createClient("https://exchange.test", options);
+		const { agent, options, seen } = await signingClient({ ver: ProtocolVersion });
+		const client = createClient(EXCHANGE_URL, options);
 
 		await client.execute([first.verified, second.verified], { idempotencyKey: "batch-key" });
 
-		expect(seen[0]?.url).toBe("https://exchange.test/fora.v1.ExchangeService/ExecuteTransaction");
+		expect(seen[0]?.url).toBe(`${EXCHANGE_URL}/fora.v1.ExchangeService/ExecuteTransaction`);
 		const body = bodyOf(seen[0] as UnaryRequest);
 		expect((body.items as unknown[]).length).toBe(2);
 		const requestAcceptance = body.agent_request_acceptance as Record<string, unknown>;
@@ -255,8 +256,8 @@ describe("Client.execute with several offers", () => {
 	it("refuses offers from more than one Exchange before sending", async () => {
 		const first = await offerAt("offer-1", "exchange.test");
 		const other = await offerAt("offer-2", "exchange-b.test");
-		const { options, seen } = await signingClient({ ver: "1.0" });
-		const client = createClient("https://exchange.test", options);
+		const { options, seen } = await signingClient({ ver: ProtocolVersion });
+		const client = createClient(EXCHANGE_URL, options);
 
 		await expect(client.execute([first.verified, other.verified])).rejects.toMatchObject({
 			kind: "malformed",

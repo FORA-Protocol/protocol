@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from harness.client import (
     CLIENT_CLASSES,
+    EXCHANGE_URL,
     FACE_IDS,
     FACES,
     NO_MESSAGE_VERBS,
@@ -54,6 +55,7 @@ from wire.models import (
 
 from fora_sdk.client import CallError, CallErrorKind, ClientConfig, RawBody
 from fora_sdk.resolvers import RegistrationRequirements
+from fora_sdk.wire import ProtocolVersion
 
 if TYPE_CHECKING:
     import httpx
@@ -87,8 +89,8 @@ _ALL_IDS = [f"{c.verb}-{i}" for i, c in enumerate(_ALL)]
 #: The admin setters answer the setting they stored, which their responses require. Every
 #: other verb reads the shared answer.
 _ANSWERS = {
-    "set_tenant_fee_rate": {"ver": "1.0", "rate": _FEE},
-    "set_reporting_policy": {"ver": "1.0", "policy": _POLICY},
+    "set_tenant_fee_rate": {"ver": ProtocolVersion, "rate": _FEE},
+    "set_reporting_policy": {"ver": ProtocolVersion, "policy": _POLICY},
 }
 
 _URIS = ["https://site.test/a"]
@@ -110,7 +112,7 @@ class _Probe:
 
     def resolve_endpoint(self, host: str) -> str:
         self.reached.append(f"resolve {host}")
-        return "https://exchange.test"
+        return EXCHANGE_URL
 
     def resolve_registration_requirements(self, exchange: str) -> RegistrationRequirements:
         self.reached.append(f"read {exchange}")
@@ -330,7 +332,7 @@ def test_validation_off_leaves_the_switch_in_force(face: Face) -> None:
 
 
 def test_the_switch_is_off_by_default() -> None:
-    assert ClientConfig(base_url="https://exchange.test").strict_requests is False
+    assert ClientConfig(base_url=EXCHANGE_URL).strict_requests is False
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)

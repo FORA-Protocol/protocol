@@ -12,14 +12,14 @@
 // Mirrors sdk/python/tests/test_catalog_recipient_redaction.py.
 import { describe, expect, it } from "vitest";
 import { createCatalogClient } from "../client/index.ts";
-import { callError } from "./harness/client.ts";
+import { callError, EXCHANGE_URL } from "./harness/client.ts";
 
 const CREDENTIAL = "s3cr3t";
 const WITH_USERINFO = `publisher:${CREDENTIAL}@exchange.test`;
 const NEVER_SENT = "the request must be refused before it is sent";
 
 function push(exchange: string): Promise<unknown> {
-	const client = createCatalogClient("https://exchange.test", {
+	const client = createCatalogClient(EXCHANGE_URL, {
 		send: async () => {
 			throw new Error(NEVER_SENT);
 		},

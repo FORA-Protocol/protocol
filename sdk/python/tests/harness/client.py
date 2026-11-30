@@ -35,7 +35,7 @@ from fora_sdk.client import (
 from fora_sdk.core import Mode, StaticOfferKeyResolver, VerifiedOffer, Verifier, sign_offer_jcs
 from fora_sdk.resolvers import RegistrationRequirements
 from fora_sdk.signing_transport import SigningTransport
-from fora_sdk.wire import WellKnownManifestVersion
+from fora_sdk.wire import ProtocolVersion, WellKnownManifestVersion
 
 from .loopback import CountingServer, serve_responder
 from .origin import TestKey, make_key, manifest_json
@@ -456,4 +456,9 @@ VERB_CASES = [
 
 def verb_answer() -> dict[str, Any]:
     """One body every verb's response model accepts: unknown members are ignored."""
-    return {"ver": "1.0", "exchange": "exchange.test", "billing_ref": "acct-1", "report_id": "r-1"}
+    return {
+        "ver": ProtocolVersion,
+        "exchange": "exchange.test",
+        "billing_ref": "acct-1",
+        "report_id": "r-1",
+    }

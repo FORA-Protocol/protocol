@@ -18,7 +18,7 @@ import { verifyMultisigRequestServer } from "../core/verify-multisig-request.ts"
 import { type VerifyVerdict, verifyRequestServer } from "../core/verify-request.ts";
 import { type CoveredComponent, keyed, plain } from "../core/wba.ts";
 import { encodeBase64Url, stdBase64 } from "../src/base64url.ts";
-import { POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
+import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { AGENT } from "./harness/client.ts";
 import { b64urlToBytes, type Ed25519Identity, ed25519Identity, importSigningKey } from "./harness/keys.ts";
 
@@ -283,7 +283,7 @@ async function proofFor(
 	const signed: Record<string, string> = {
 		"signature-agent": `sig1="${AGENT.directory}"`,
 		"x-extra": "1",
-		"x-fora-agent-key": encodeBase64Url(id.pub),
+		[AGENT_KEY_HEADER]: encodeBase64Url(id.pub),
 	};
 	const proof = await rawProof(id, url, covered, signed);
 	const headers = new Headers({ ...signed, "signature-input": proof.input, signature: proof.signature });
@@ -298,7 +298,7 @@ describe("verifyAgentBinding accepts a covered set that includes the profile's",
 		["@authority first, then the profile's set", [plain("@authority"), plain("@method"), plain("@target-uri"), member]],
 		[
 			"the profile's set in another order with the presented-key header",
-			[member, plain("x-fora-agent-key"), plain("@target-uri"), plain("@method")],
+			[member, plain(AGENT_KEY_HEADER), plain("@target-uri"), plain("@method")],
 		],
 	];
 	for (const [name, covered] of supersets) {

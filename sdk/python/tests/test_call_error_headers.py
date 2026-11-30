@@ -26,7 +26,7 @@ from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.client._call import decode
 from fora_sdk.pop import POP_ACCEPT_SIGNATURE
 from fora_sdk.wba import accept_signature
-from fora_sdk.wire import ContentRulesHeader, ExchangeHeader
+from fora_sdk.wire import ContentRulesHeader, ExchangeHeader, ProtocolVersion
 
 _UNAUTHENTICATED = json.dumps(
     {"code": "unauthenticated", "message": "the request is not signed"}
@@ -181,7 +181,7 @@ def test_a_2xx_that_is_not_json_carries_no_fields(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_strictly_refused_success_carries_no_fields(face: Face) -> None:
-    body = json.dumps({"ver": "1.0", "bogus": 1}).encode()
+    body = json.dumps({"ver": ProtocolVersion, "bogus": 1}).encode()
 
     failure = discover_fails(
         face, Recorder.raw(200, body, {**_JSON, "x-probe": _PROBE}), strict=True

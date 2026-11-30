@@ -15,7 +15,8 @@ import {
 	type ResourceQuery,
 	type UnaryResponse,
 } from "../client/index.ts";
-import { callError, jsonAnswer, REQUESTER } from "./harness/client.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import { callError, EXCHANGE_URL, jsonAnswer, REQUESTER } from "./harness/client.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
 const ENDPOINTS = { resolveEndpoint: async (host: string) => `https://${host}` };
@@ -36,8 +37,8 @@ describe("RawBody", () => {
 	it("sends bytes verbatim, signed, and decodes the answer", async () => {
 		// Not canonical JSON and missing everything the client would stamp.
 		const bytes = new TextEncoder().encode('{ "uris" : ["https://site.test/a"] }');
-		const { peer, options } = await fixture(() => jsonAnswer({ ver: "1.0", exchange: "exchange.test" }));
-		const result = await createClient("https://exchange.test", options).discover(new RawBody(bytes));
+		const { peer, options } = await fixture(() => jsonAnswer({ ver: ProtocolVersion, exchange: "exchange.test" }));
+		const result = await createClient(EXCHANGE_URL, options).discover(new RawBody(bytes));
 		const received = peer.only();
 		expect(peer.keyidsAsked).toEqual([options.signer?.keyid]);
 		expect(Array.from(received.request.body)).toEqual(Array.from(bytes));
@@ -47,7 +48,7 @@ describe("RawBody", () => {
 
 	it("sends a string as its UTF-8 bytes and any other value as one JSON serialization", async () => {
 		const { peer, options } = await fixture(() => jsonAnswer({}));
-		const catalog = createCatalogClient("https://exchange.test", options);
+		const catalog = createCatalogClient(EXCHANGE_URL, options);
 		await catalog.pushResources(new RawBody("not json at all"));
 		await catalog.removeResources(new RawBody({ resources: [{ domain: "publisher.test", path: "/x" }] }));
 		expect(peer.seen.map((s) => s.body)).toEqual([
@@ -57,8 +58,8 @@ describe("RawBody", () => {
 	});
 
 	it("skips the validation and the local refusals a built request gets", async () => {
-		const { peer, options } = await fixture(() => jsonAnswer({ ver: "1.0" }));
-		const client = createCatalogClient("https://exchange.test", options);
+		const { peer, options } = await fixture(() => jsonAnswer({ ver: ProtocolVersion }));
+		const client = createCatalogClient(EXCHANGE_URL, options);
 		// No exchange: built, this is refused as not_sent before anything is signed.
 		await expect(client.refreshCatalog({ tenant_id: "t" })).rejects.toMatchObject({ kind: "not_sent" });
 		expect(peer.seen).toHaveLength(0);
@@ -67,10 +68,10 @@ describe("RawBody", () => {
 	});
 
 	it("does not stamp ver, idempotency_key or requester", async () => {
-		const { peer, options } = await fixture(() => jsonAnswer({ ver: "1.0", report_id: "r-1" }), {
+		const { peer, options } = await fixture(() => jsonAnswer({ ver: ProtocolVersion, report_id: "r-1" }), {
 			requester: REQUESTER,
 		});
-		const client = createClient("https://exchange.test", options);
+		const client = createClient(EXCHANGE_URL, options);
 		const answer = await client.reportUsage(new RawBody({ exchange: "exchange.test" }));
 		expect(JSON.parse(peer.only().body)).toEqual({ exchange: "exchange.test" });
 		expect(answer.report_id).toBe("r-1");
@@ -78,7 +79,7 @@ describe("RawBody", () => {
 
 	it("still routes a manifest-addressed verb by the body's exchange", async () => {
 		const dialled: string[] = [];
-		const { options } = await fixture(() => jsonAnswer({ ver: "1.0" }), {
+		const { options } = await fixture(() => jsonAnswer({ ver: ProtocolVersion }), {
 			endpointResolver: {
 				resolveEndpoint: async (host) => {
 					dialled.push(host);
@@ -95,13 +96,13 @@ describe("RawBody", () => {
 
 	it("replaces the offers of a purchase", async () => {
 		const answer = {
-			ver: "1.0",
+			ver: ProtocolVersion,
 			items: [{ offer_id: "o-1", transaction_id: "tx-1", retrieval_endpoint: "https://edge.test/x" }],
 		};
 		const { peer, options } = await fixture(() => jsonAnswer(answer), {
 			requester: REQUESTER,
 		});
-		const result = await createClient("https://exchange.test", options).execute(new RawBody({ items: [] }));
+		const result = await createClient(EXCHANGE_URL, options).execute(new RawBody({ items: [] }));
 		expect(peer.only().body).toBe('{"items":[]}');
 		expect(result.items?.[0]?.transaction_id).toBe("tx-1");
 		const broker = await createBrokerClient("https://broker.test", options).execute(new RawBody("{}"));
@@ -113,23 +114,23 @@ describe("RawBody", () => {
 			beforeSign: async (req) =>
 				new Request(req.url, { method: "POST", headers: req.headers, body: `${await req.text()} ` }),
 		});
-		await createCatalogClient("https://exchange.test", options).pushResources(new RawBody("x"));
+		await createCatalogClient(EXCHANGE_URL, options).pushResources(new RawBody("x"));
 		expect(peer.only().body).toBe("x ");
 		expect(peer.only().valid).toBe(true);
 	});
 
 	it("is decoded under strict decoding like any answer", async () => {
-		const { options } = await fixture(() => jsonAnswer({ ver: "1.0", surprise: 1 }), { strict: true });
-		await expect(
-			createCatalogClient("https://exchange.test", options).pushResources(new RawBody("{}")),
-		).rejects.toMatchObject({ kind: "malformed" });
+		const { options } = await fixture(() => jsonAnswer({ ver: ProtocolVersion, surprise: 1 }), { strict: true });
+		await expect(createCatalogClient(EXCHANGE_URL, options).pushResources(new RawBody("{}"))).rejects.toMatchObject({
+			kind: "malformed",
+		});
 	});
 });
 
 describe("typed request inputs", () => {
 	it("accept the generated request type as well as a plain record", async () => {
-		const { peer, options } = await fixture(() => jsonAnswer({ ver: "1.0", exchange: "exchange.test" }));
-		const client = createClient("https://exchange.test", options);
+		const { peer, options } = await fixture(() => jsonAnswer({ ver: ProtocolVersion, exchange: "exchange.test" }));
+		const client = createClient(EXCHANGE_URL, options);
 		const typed: ResourceQuery = { exchange: "exchange.test", requester: REQUESTER, uris: ["https://site.test/a"] };
 		const loose: Record<string, unknown> = {
 			exchange: "exchange.test",

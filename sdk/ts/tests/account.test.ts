@@ -10,7 +10,8 @@ import {
 import { retrievalAuthFailureDetail } from "../src/errordetail.ts";
 import { invalidHost } from "../src/host-ref.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import { bodyOf, callError, recordingSend } from "./harness/client.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import { bodyOf, callError, EXCHANGE_URL, recordingSend } from "./harness/client.ts";
 
 const SCHEMA = '{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}';
 
@@ -28,7 +29,7 @@ const BOTH_SHAPES_SCHEMA =
 async function refusedByTheSchema(schemaSource: string, payload: Record<string, unknown>): Promise<ForaCallError> {
 	const { schema, verdict } = compileRegistrationSchema(schemaSource);
 	expect(verdict).toBe("accepted");
-	const { send, seen } = recordingSend({ ver: "1.0", billing_ref: "acct-1" });
+	const { send, seen } = recordingSend({ ver: ProtocolVersion, billing_ref: "acct-1" });
 
 	const err = await callError(
 		client(send, { termsDigest: undefined, schema, verdict }).register({
@@ -42,8 +43,7 @@ async function refusedByTheSchema(schemaSource: string, payload: Record<string, 
 	return err;
 }
 
-const ENDPOINT = "https://exchange.test";
-const endpointResolver = { resolveEndpoint: async () => ENDPOINT };
+const endpointResolver = { resolveEndpoint: async () => EXCHANGE_URL };
 
 const publishesNothing: RegistrationRequirements = {
 	termsDigest: undefined,
@@ -67,14 +67,14 @@ function client(send: UnarySend, reqs: RegistrationRequirements | (() => Promise
 
 describe("register", () => {
 	it("addresses the RPC, stamps ver and keeps the caller's recipient", async () => {
-		const { send, seen } = recordingSend({ ver: "1.0", billing_ref: "acct-1", active: true });
+		const { send, seen } = recordingSend({ ver: ProtocolVersion, billing_ref: "acct-1", active: true });
 		const resp = await client(send).register({
 			exchange: "exchange.test",
 			registration_data: { legal_entity: "Acme" },
 		});
 		expect(resp.billing_ref).toBe("acct-1");
 		const req = seen[0] as UnaryRequest;
-		expect(req.url).toBe(`${ENDPOINT}/fora.v1.ExchangeService/Register`);
+		expect(req.url).toBe(`${EXCHANGE_URL}/fora.v1.ExchangeService/Register`);
 		const body = bodyOf(req);
 		expect(body.ver).toBe("1.0");
 		expect(body.exchange).toBe("exchange.test");
@@ -84,7 +84,7 @@ describe("register", () => {
 
 	it("echoes the freshly fetched terms digest", async () => {
 		const digest = `sha256:${"ab".repeat(32)}`;
-		const { send, seen } = recordingSend({ ver: "1.0", billing_ref: "acct-1" });
+		const { send, seen } = recordingSend({ ver: ProtocolVersion, billing_ref: "acct-1" });
 		await client(send, { ...publishesNothing, termsDigest: digest }).register({
 			exchange: "exchange.test",
 		});
@@ -93,7 +93,7 @@ describe("register", () => {
 
 	it("leaves a caller-supplied digest alone", async () => {
 		const mine = `sha256:${"cd".repeat(32)}`;
-		const { send, seen } = recordingSend({ ver: "1.0", billing_ref: "acct-1" });
+		const { send, seen } = recordingSend({ ver: ProtocolVersion, billing_ref: "acct-1" });
 		// The reader would throw if it were consulted, which is how this asserts that a
 		// caller managing its own requirements suppresses the read.
 		await client(send, async () => {
@@ -142,7 +142,7 @@ describe("register", () => {
 	it("pre-checks the published schema", async () => {
 		const { schema, verdict } = compileRegistrationSchema(SCHEMA);
 		expect(verdict).toBe("accepted");
-		const { send, seen } = recordingSend({ ver: "1.0", billing_ref: "acct-1" });
+		const { send, seen } = recordingSend({ ver: ProtocolVersion, billing_ref: "acct-1" });
 		const withSchema: RegistrationRequirements = {
 			termsDigest: undefined,
 			schema,
@@ -200,7 +200,7 @@ describe("register", () => {
 		);
 		expect(schema).toBeNull();
 		expect(verdict).toBe("wrong_dialect");
-		const { send, seen } = recordingSend({ ver: "1.0", billing_ref: "acct-1" });
+		const { send, seen } = recordingSend({ ver: ProtocolVersion, billing_ref: "acct-1" });
 
 		await client(send, { termsDigest: undefined, schema, verdict }).register({
 			exchange: "exchange.test",
@@ -236,11 +236,11 @@ describe("register", () => {
 
 describe("getAccountStatus", () => {
 	it("addresses the RPC and reads an accountless answer as a normal one", async () => {
-		const { send, seen } = recordingSend({ ver: "1.0", billing_ref: "", active: false });
+		const { send, seen } = recordingSend({ ver: ProtocolVersion, billing_ref: "", active: false });
 		const resp = await client(send).getAccountStatus({ exchange: "exchange.test" });
 		expect(resp.billing_ref).toBe("");
 		expect(resp.active).toBe(false);
-		expect((seen[0] as UnaryRequest).url).toBe(`${ENDPOINT}/fora.v1.ExchangeService/GetAccountStatus`);
+		expect((seen[0] as UnaryRequest).url).toBe(`${EXCHANGE_URL}/fora.v1.ExchangeService/GetAccountStatus`);
 		expect(bodyOf(seen[0] as UnaryRequest).ver).toBe("1.0");
 	});
 

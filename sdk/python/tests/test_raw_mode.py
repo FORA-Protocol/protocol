@@ -18,7 +18,15 @@ import json
 
 import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face, agent_config, broker_config, discover_fails
+from harness.client import (
+    EXCHANGE_URL,
+    FACE_IDS,
+    FACES,
+    Face,
+    agent_config,
+    broker_config,
+    discover_fails,
+)
 from harness.signed_peer import SignedPeer
 from wire.models import TransactionResponse
 
@@ -28,6 +36,7 @@ from fora_sdk.client import (
     RawBody,
 )
 from fora_sdk.httpsig import content_digest
+from fora_sdk.wire import ProtocolVersion
 
 
 class _Resolver:
@@ -35,7 +44,7 @@ class _Resolver:
 
     def resolve_endpoint(self, exchange: str) -> str:
         assert exchange == "exchange.test"
-        return "https://exchange.test"
+        return EXCHANGE_URL
 
 
 #: Bytes the SDK would never send: no ver, a field of the wrong type, an unknown member,
@@ -45,7 +54,7 @@ _MALFORMED = b'{ "exchange": "exchange.test", "uris": "not-a-list", "surprise": 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_raw_bytes_are_sent_and_signed_unchanged(face: Face) -> None:
-    peer = SignedPeer.answering({"ver": "1.0", "exchange": "exchange.test"})
+    peer = SignedPeer.answering({"ver": ProtocolVersion, "exchange": "exchange.test"})
     client = face.build("Client", agent_config(), peer)
 
     face.run(client.discover(RawBody(_MALFORMED)))
@@ -60,7 +69,7 @@ def test_raw_bytes_are_sent_and_signed_unchanged(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_json_value_is_serialized_once_and_nothing_is_filled_in(face: Face) -> None:
-    peer = SignedPeer.answering({"ver": "1.0", "exchange": "exchange.test"})
+    peer = SignedPeer.answering({"ver": ProtocolVersion, "exchange": "exchange.test"})
     # A requester is configured, and still not stamped: raw mode fills in nothing.
     client = face.build("Client", agent_config(), peer)
 
@@ -71,7 +80,7 @@ def test_a_json_value_is_serialized_once_and_nothing_is_filled_in(face: Face) ->
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_string_is_sent_as_its_utf8_bytes(face: Face) -> None:
-    peer = SignedPeer.answering({"ver": "1.0"})
+    peer = SignedPeer.answering({"ver": ProtocolVersion})
     client = face.build("CatalogClient", agent_config(), peer)
 
     face.run(client.push_resources(RawBody('{"exchange":"exchange.test","note":"é"}')))
@@ -82,7 +91,7 @@ def test_a_string_is_sent_as_its_utf8_bytes(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_local_refusals_about_the_message_are_skipped(face: Face) -> None:
     # A catalog push naming no recipient is refused locally as not sent — unless raw.
-    peer = SignedPeer.answering({"ver": "1.0"})
+    peer = SignedPeer.answering({"ver": ProtocolVersion})
     client = face.build("CatalogClient", agent_config(), peer)
     body = b'{"entries":[]}'
 
@@ -100,7 +109,7 @@ def test_local_refusals_about_the_message_are_skipped(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_execute_takes_a_raw_purchase_and_decodes_the_answer(face: Face) -> None:
-    answer = {"ver": "1.0", "items": [{"offer_id": "o-1", "transaction_id": "tx-1"}]}
+    answer = {"ver": ProtocolVersion, "items": [{"offer_id": "o-1", "transaction_id": "tx-1"}]}
     peer = SignedPeer.answering(answer)
     client = face.build("Client", agent_config(), peer)
     body = b'{"items":[]}'
@@ -115,7 +124,7 @@ def test_execute_takes_a_raw_purchase_and_decodes_the_answer(face: Face) -> None
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_broker_purchase_takes_a_raw_body(face: Face) -> None:
-    peer = SignedPeer.answering({"ver": "1.0"})
+    peer = SignedPeer.answering({"ver": ProtocolVersion})
     client = face.build("BrokerClient", broker_config(), peer)
 
     face.run(client.execute(RawBody(b"{}")))
@@ -126,14 +135,14 @@ def test_the_broker_purchase_takes_a_raw_body(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_routed_verb_still_reads_its_destination_from_the_body(face: Face) -> None:
-    peer = SignedPeer.answering({"ver": "1.0", "report_id": "r-1"})
+    peer = SignedPeer.answering({"ver": ProtocolVersion, "report_id": "r-1"})
     client = face.build("Client", agent_config(endpoint_resolver=_Resolver()), peer)
     body = b'{"exchange":"exchange.test","transaction_id":7}'
 
     face.run(client.report_usage(RawBody(body)))
 
     got = peer.only().request
-    assert got.url == "https://exchange.test/fora.v1.ExchangeService/ReportUsage"
+    assert got.url == f"{EXCHANGE_URL}/fora.v1.ExchangeService/ReportUsage"
     assert got.content == body
 
 
@@ -153,7 +162,7 @@ def test_a_routed_raw_body_with_no_usable_exchange_is_not_sent(face: Face, body:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_before_sign_still_runs_on_a_raw_body(face: Face) -> None:
     peer = SignedPeer.answering(
-        {"ver": "1.0", "rate": {"tenant_id": "tenant-1", "fee_rate_bps": 0}}
+        {"ver": ProtocolVersion, "rate": {"tenant_id": "tenant-1", "fee_rate_bps": 0}}
     )
     seen: list[bytes] = []
 
@@ -180,5 +189,5 @@ def test_the_answer_to_a_raw_call_is_decoded_as_usual(face: Face) -> None:
     assert refused.kind is CallErrorKind.REFUSED
     assert refused.code == "invalid_argument"
 
-    camel = SignedPeer.answering({"ver": "1.0", "rateLimit": {}})
+    camel = SignedPeer.answering({"ver": ProtocolVersion, "rateLimit": {}})
     assert discover_fails(face, camel, query=RawBody(b"{}")).kind is CallErrorKind.MALFORMED

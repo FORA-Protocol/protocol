@@ -37,9 +37,10 @@ from fora_sdk.core import (
     verify_offer_acceptance_jcs,
     verify_request_acceptance_jcs,
 )
+from fora_sdk.wire import ProtocolVersion
 
 _MIXED_ANSWER: dict[str, Any] = {
-    "ver": "1.0",
+    "ver": ProtocolVersion,
     "items": [
         {
             "offer_id": "a1",
@@ -133,7 +134,7 @@ def test_a_mixed_batch_is_one_signed_request_and_the_combined_answer_decodes(fac
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_single_offer_is_the_one_item_purchase(face: Face) -> None:
-    peer = SignedPeer.answering({"ver": "1.0"})
+    peer = SignedPeer.answering({"ver": ProtocolVersion})
 
     face.run(
         face.build("BrokerClient", broker_config(), peer).execute(
@@ -211,7 +212,7 @@ def test_every_precondition_is_refused_before_sending(
 def test_an_explicit_443_and_case_in_the_requester_name_the_same_directory(face: Face) -> None:
     # The requester check is the recipient-identity rule: case-folded, and an explicit
     # :443 the same as no port.
-    peer = SignedPeer.answering({"ver": "1.0"})
+    peer = SignedPeer.answering({"ver": ProtocolVersion})
     config = broker_config(requester={**REQUESTER, "domain": f"{REQUESTER['domain'].upper()}:443"})
 
     face.run(
@@ -236,7 +237,7 @@ def test_an_explicit_443_and_case_in_the_requester_name_the_same_directory(face:
 def test_a_directory_that_is_not_an_origin_is_refused_locally(face: Face, directory: str) -> None:
     # A Signature-Agent member is the ASCII serialization of an https origin, so the
     # signer refuses any other spelling and the call is malformed before it is sent.
-    peer = SignedPeer.answering({"ver": "1.0"})
+    peer = SignedPeer.answering({"ver": ProtocolVersion})
     config = broker_config(signer=agent_signer(directory))
 
     with pytest.raises(CallError) as caught:
@@ -294,7 +295,7 @@ def test_the_brokers_own_refusal_is_a_call_error_with_its_typed_reason(face: Fac
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_client_execute_buys_several_offers_from_one_exchange(face: Face) -> None:
-    peer = SignedPeer.answering({"ver": "1.0"})
+    peer = SignedPeer.answering({"ver": ProtocolVersion})
     offers = [
         verified_offer(*signed_offer("exchange.test", "o1")),
         verified_offer(*signed_offer("exchange.test", "o2")),

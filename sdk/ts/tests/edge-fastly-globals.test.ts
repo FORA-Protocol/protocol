@@ -34,6 +34,7 @@ import {
 	WBA_DIRECTORY_PATH,
 } from ${JSON.stringify(here("../resolvers/edge.ts"))};
 import { directoryDocument, generateKey, signDirectoryResponse } from ${JSON.stringify(here("../core/identity.ts"))};
+import { WellKnownManifestVersion } from ${JSON.stringify(here("../src/wire.ts"))};
 
 const REVOCATIONS = '{"as_of":"2026-05-01T12:00:00Z","revoked":[]}';
 const LICENSE = "Licensed for retrieval-augmented answers.\\n";
@@ -92,7 +93,7 @@ globalThis.readers = async () => {
 	const file = await createWBAOfferDirectoryFetch({ fetch: keys.fetch })("pub.example");
 	const key = await createWBAKeyResolver({ fetch: keys.fetch }).resolve(directory.thumbprint, "https://pub.example");
 	const manifest = JSON.stringify({
-		ver: "1.0",
+		ver: WellKnownManifestVersion,
 		role: "ROLE_PUBLISHER",
 		domain: "pub.example",
 		exchanges: [{ domain: "x.example", endpoint: "https://x.example", relationship: "PROVIDER_RELATIONSHIP_DIRECT" }],

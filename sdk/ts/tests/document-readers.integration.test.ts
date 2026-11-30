@@ -27,7 +27,7 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
-import { WellKnownPath } from "../src/wire.ts";
+import { WellKnownManifestVersion, WellKnownPath } from "../src/wire.ts";
 import { rejection } from "./harness/client.ts";
 import { hexToBytes } from "./harness/keys.ts";
 import { type Loopback, listenLoopback } from "./harness/loopback.ts";
@@ -101,7 +101,11 @@ function sha256(text: string): string {
 describe("readManifest", () => {
 	it("returns the parsed manifest and its media type", async () => {
 		docs.set(WellKnownPath, {
-			body: JSON.stringify({ ver: "1.0", role: "ROLE_EXCHANGE", endpoint: "https://exchange.example/rpc" }),
+			body: JSON.stringify({
+				ver: WellKnownManifestVersion,
+				role: "ROLE_EXCHANGE",
+				endpoint: "https://exchange.example/rpc",
+			}),
 			contentType: "application/json; charset=utf-8",
 		});
 		const doc = await readManifest(host, plain);

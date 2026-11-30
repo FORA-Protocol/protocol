@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 from harness.client import (
+    EXCHANGE_URL,
     FACE_IDS,
     FACES,
     Face,
@@ -40,8 +41,6 @@ from fora_sdk.resolvers import RegistrationRequirements
 _CORPUS = load_json(GO_CONNECT_TESTDATA / "synthesized-detail-vectors.json")
 _PRECHECK = _CORPUS["registration_precheck"]
 _EDGE = _CORPUS["edge_refusal"]
-
-_ENDPOINT = "https://exchange.test"
 
 
 def _assert_recorded_detail(err: CallError, vector: dict[str, Any]) -> None:
@@ -65,7 +64,7 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
     schema, verdict = compile_registration_schema(vector["schema"].encode())
     assert verdict == "accepted", "the row's own schema does not compile"
     config = agent_config(
-        endpoint_resolver=FixedEndpoint(_ENDPOINT),
+        endpoint_resolver=FixedEndpoint(EXCHANGE_URL),
         registration_requirements=FixedRequirements(
             RegistrationRequirements(schema=schema, verdict=verdict)
         ),

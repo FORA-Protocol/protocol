@@ -8,7 +8,7 @@ import {
 	type UnarySend,
 } from "@fora-protocol/sdk-l1/client";
 import { createVerifier, type VerifiedOffer } from "@fora-protocol/sdk-l1/core";
-import { signOffer } from "@fora-protocol/sdk-l1/offer-sign";
+import { OFFER_SIGNATURE_ALGORITHM, signOffer } from "@fora-protocol/sdk-l1/offer-sign";
 import { expect } from "vitest";
 import { type Content, type ContentFetchOptions, fetchContent } from "../../client/content.ts";
 import { createUnarySend } from "../../client/send.ts";
@@ -113,6 +113,9 @@ export function bodyOf(req: UnaryRequest): Record<string, unknown> {
 	return JSON.parse(new TextDecoder().decode(req.body)) as Record<string, unknown>;
 }
 
+/** The Exchange a client is configured for. */
+export const EXCHANGE_URL = "https://exchange.test";
+
 /** The agent the tests sign as: the keyid it names and the directory that publishes its key. */
 export const AGENT: Readonly<{ keyid: string; directory: string }> = {
 	keyid: "agent.v1",
@@ -174,7 +177,7 @@ export async function signedOffer(
 	const { keyPair, pub } = await ed25519Identity();
 	const unsigned: Record<string, unknown> = { offer_id: id, exchange, expires_at: "2099-01-01T00:00:00Z" };
 	const signature = await signOffer(unsigned, keyPair.privateKey);
-	return { offer: { ...unsigned, signature, signature_algorithm: "EdDSA" }, publicKey: pub };
+	return { offer: { ...unsigned, signature, signature_algorithm: OFFER_SIGNATURE_ALGORITHM }, publicKey: pub };
 }
 
 /** A strict verifier that resolves every offer's key to `publicKey`, at 2024-01-01. */

@@ -9,13 +9,14 @@ import { describe, expect, it } from "vitest";
 
 import { type ClientOptions, createClient } from "../client/index.ts";
 import { decodeResponse } from "../client/transport.ts";
-import { callError, REQUESTER, recordingSend, thrownCallError } from "./harness/client.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import { callError, EXCHANGE_URL, REQUESTER, recordingSend, thrownCallError } from "./harness/client.ts";
 
-const RESPONSE = { ver: "1.0", exchange: "exchange.test" };
+const RESPONSE = { ver: ProtocolVersion, exchange: "exchange.test" };
 
 function client(answer: unknown, opts: ClientOptions = {}) {
 	const { send } = recordingSend(answer);
-	return createClient("https://exchange.test", {
+	return createClient(EXCHANGE_URL, {
 		send,
 		guardedSend: send,
 		endpointResolver: { resolveEndpoint: async (host) => `https://${host}` },
@@ -57,7 +58,7 @@ describe("strict decoding", () => {
 	});
 
 	it("refuses a camelCase spelling, which is an unknown field", async () => {
-		const answer = { ver: "1.0", reportId: "r-1" };
+		const answer = { ver: ProtocolVersion, reportId: "r-1" };
 		const f = await callError(
 			client(answer, { strict: true }).reportUsage({ exchange: "exchange.test", transaction_id: "t" }),
 		);
@@ -67,7 +68,7 @@ describe("strict decoding", () => {
 	it("applies the cross-field rules to the answer itself", async () => {
 		// terms_digest set with no billing_ref breaks
 		// get_account_status_response.terms_digest_requires_billing_ref.
-		const answer = { ver: "1.0", terms_digest: `sha256:${"a".repeat(64)}` };
+		const answer = { ver: ProtocolVersion, terms_digest: `sha256:${"a".repeat(64)}` };
 		const opts = { strict: true } as const;
 		const f = await callError(client(answer, opts).getAccountStatus({ exchange: "exchange.test" }));
 		expect(f.kind).toBe("malformed");
@@ -95,7 +96,7 @@ describe("strict decoding", () => {
 
 	it("refuses an error envelope carrying an unknown member, keeping the code", async () => {
 		const answering = (strict: boolean) =>
-			createClient("https://exchange.test", {
+			createClient(EXCHANGE_URL, {
 				strict,
 				send: recordingSend({ code: "permission_denied", message: "no", unknown_member: 1 }, 403).send,
 			}).discover(QUERY);

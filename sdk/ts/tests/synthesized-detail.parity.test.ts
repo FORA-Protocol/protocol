@@ -16,7 +16,7 @@ import type { UnaryRequest, UnarySend } from "../client/index.ts";
 import { createClient, type ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import { agentOptions, agentSigner, callError } from "./harness/client.ts";
+import { agentOptions, agentSigner, callError, EXCHANGE_URL } from "./harness/client.ts";
 import { expectRecordedReason } from "./harness/corpus.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
@@ -49,8 +49,6 @@ const { registration_precheck: precheckVectors, edge_refusal: edgeVectors } = ve
 	registration_precheck: PrecheckVector[];
 	edge_refusal: EdgeRefusalVector[];
 };
-
-const ENDPOINT = "https://exchange.test";
 
 function noSend(): UnarySend {
 	return async (_req: UnaryRequest) => {
@@ -91,7 +89,7 @@ describe("the registration pre-check's synthesized detail", () => {
 				verdict,
 			};
 			const client = createClient("https://home.invalid", {
-				endpointResolver: { resolveEndpoint: async () => ENDPOINT },
+				endpointResolver: { resolveEndpoint: async () => EXCHANGE_URL },
 				send: noSend(),
 				guardedSend: noSend(),
 				registrationRequirements: {
@@ -120,7 +118,7 @@ describe("the content leg's synthesized detail", () => {
 		});
 		try {
 			return await withLoopback(async () => {
-				const client = createClient("https://exchange.test", agentOptions(await agentSigner()));
+				const client = createClient(EXCHANGE_URL, agentOptions(await agentSigner()));
 				return await callError(client.fetch(`${url}/doc`));
 			});
 		} finally {

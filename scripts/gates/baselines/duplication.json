@@ -859,12 +859,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_client.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 06f4dfe73f1b2d7e",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_document_readers.py",
       "rule": "clone",
       "message": "duplicated within this file, fragment 6ce048e74b49e50e",
@@ -940,12 +934,6 @@
       "path": "sdk/ts/src/regschema.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment f2422c268dacad6e",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/client.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 3a2842463fabcb4f",
       "count": 1
     },
     {

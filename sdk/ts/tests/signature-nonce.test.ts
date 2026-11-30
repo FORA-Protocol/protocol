@@ -11,7 +11,8 @@ import { appendSignature, signRequest } from "../core/sign-request.ts";
 import { createSigningTransport } from "../core/signing-transport.ts";
 import { type VerifyRequestHeaders, verifyRequestServer } from "../core/verify-request.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
-import { agentSigner } from "./harness/client.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import { agentSigner, EXCHANGE_URL } from "./harness/client.ts";
 import { capturingSend, memoryReplayStore } from "./harness/requests.ts";
 
 const URL = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources";
@@ -212,10 +213,10 @@ describe("client verbs sign with a fresh nonce", () => {
 				maxSignatureAge: EXPIRES - CREATED,
 			});
 			verdicts.push(verdict);
-			return { status: 200, body: JSON.stringify({ ver: "1.0", billing_ref: "acct-1", active: true }) };
+			return { status: 200, body: JSON.stringify({ ver: ProtocolVersion, billing_ref: "acct-1", active: true }) };
 		};
 		const client = createClient("https://home.invalid", {
-			endpointResolver: { resolveEndpoint: async () => "https://exchange.test" },
+			endpointResolver: { resolveEndpoint: async () => EXCHANGE_URL },
 			send,
 			guardedSend: send,
 			signer: { privKey: f.privKey, keyid: f.keyid },

@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import base64
 import json
+from typing import Any
 
 import httpx
 import pytest
 from harness.client import (
     AGENT,
     BROKER_URL,
+    EXCHANGE_URL,
     FACE_IDS,
     FACES,
     REQUESTER,
@@ -36,7 +38,9 @@ from harness.client import (
 from fora_sdk.client import NOT_CANONICAL_WIRE_NAMING
 from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.core import Mode
+from fora_sdk.pop import AGENT_KEY_HEADER
 from fora_sdk.resolvers.errors import ManifestVersionRefusedError, NoEndpointError
+from fora_sdk.wire import ProtocolVersion
 
 # ---------------------------------------------------------------------------
 # discover
@@ -45,13 +49,13 @@ from fora_sdk.resolvers.errors import ManifestVersionRefusedError, NoEndpointErr
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_addresses_the_connect_unary_path_and_stamps_the_envelope(face: Face) -> None:
-    rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
+    rec = Recorder({"ver": ProtocolVersion, "exchange": "exchange.test"})
     client = face.client(agent_config(), rec)
 
     face.run(client.discover({"exchange": "exchange.test", "uris": ["https://site.test/a"]}))
 
     request = rec.seen[0]
-    assert str(request.url) == "https://exchange.test/fora.v1.ExchangeService/DiscoverResources"
+    assert str(request.url) == f"{EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources"
     assert request.headers["content-type"] == "application/json"
     assert request.headers["connect-protocol-version"] == "1"
     # The signing face runs over the exact body bytes.
@@ -66,7 +70,7 @@ def test_addresses_the_connect_unary_path_and_stamps_the_envelope(face: Face) ->
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_value_the_caller_set_wins_and_the_caller_message_is_untouched(face: Face) -> None:
-    rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
+    rec = Recorder({"ver": ProtocolVersion, "exchange": "exchange.test"})
     mine = {"id": "someone-else", "domain": "other.test", "type": "REQUESTER_TYPE_AGENT"}
     query = {"ver": "9.9", "exchange": "exchange.test", "requester": mine}
     client = face.client(agent_config(), rec)
@@ -84,7 +88,7 @@ def test_every_requested_uri_keeps_its_group_and_its_reason(face: Face) -> None:
     offer, public = signed_offer()
     rec = Recorder(
         {
-            "ver": "1.0",
+            "ver": ProtocolVersion,
             "exchange": "exchange.test",
             "offer_groups": [
                 {"uri": "https://site.test/a", "offers": [offer]},
@@ -112,7 +116,7 @@ def test_grouped_and_flat_lists_are_alternatives_never_both(face: Face) -> None:
     offer, public = signed_offer()
     rec = Recorder(
         {
-            "ver": "1.0",
+            "ver": ProtocolVersion,
             "exchange": "exchange.test",
             "offer_groups": [{"uri": "https://site.test/a", "offers": [offer]}],
             "offers": [offer],  # the same offer, mirrored
@@ -129,7 +133,7 @@ def test_grouped_and_flat_lists_are_alternatives_never_both(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_flat_answer_is_attributed_only_for_a_single_uri_query(face: Face) -> None:
     offer, public = signed_offer()
-    answer = {"ver": "1.0", "exchange": "exchange.test", "offers": [offer]}
+    answer = {"ver": ProtocolVersion, "exchange": "exchange.test", "offers": [offer]}
 
     single = face.run(
         face.client(agent_config(verifier=offer_verifier(public)), Recorder(answer)).discover(
@@ -152,7 +156,7 @@ def test_an_offer_whose_key_does_not_resolve_is_rejected_not_dropped(face: Face)
     offer, _ = signed_offer()
     rec = Recorder(
         {
-            "ver": "1.0",
+            "ver": ProtocolVersion,
             "exchange": "exchange.test",
             "offer_groups": [{"uri": "https://site.test/a", "offers": [offer]}],
         }
@@ -177,7 +181,7 @@ def test_a_wire_offer_carrying_emitted_zero_values_still_verifies(face: Face) ->
     wire = {**offer, "ext_critical": [], "attestations": [], "previews": []}
     rec = Recorder(
         {
-            "ver": "1.0",
+            "ver": ProtocolVersion,
             "exchange": "exchange.test",
             "offer_groups": [{"uri": "https://site.test/a", "offers": [wire]}],
         }
@@ -209,7 +213,7 @@ def test_a_wire_offer_carrying_emitted_zero_values_still_verifies(face: Face) ->
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_sign_window_reaches_the_emitted_signature(face: Face) -> None:
     created, expires = 1_700_000_000, 1_700_000_030
-    rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
+    rec = Recorder({"ver": ProtocolVersion, "exchange": "exchange.test"})
     client = face.client(agent_config(sign_window=lambda: (created, expires)), rec)
 
     face.run(client.discover({"exchange": "exchange.test", "uris": ["https://site.test/a"]}))
@@ -222,7 +226,7 @@ def test_sign_window_reaches_the_emitted_signature(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_sign_window_defaults_when_unset(face: Face) -> None:
     """So the window is a default and not a requirement."""
-    rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
+    rec = Recorder({"ver": ProtocolVersion, "exchange": "exchange.test"})
     client = face.client(agent_config(), rec)
 
     face.run(client.discover({"exchange": "exchange.test", "uris": ["https://site.test/a"]}))
@@ -242,7 +246,7 @@ def test_a_camel_case_body_is_refused_rather_than_parsed_away(face: Face) -> Non
     # model would ignore offerGroups and answer an empty, successful result.
     rec = Recorder(
         {
-            "ver": "1.0",
+            "ver": ProtocolVersion,
             "exchange": "exchange.test",
             "offerGroups": [{"uri": "https://site.test/a", "offers": []}],
         }
@@ -317,7 +321,7 @@ def test_execute_sends_the_reflected_offer_and_a_verifying_acceptance(face: Face
     from fora_sdk.core import verify_offer_acceptance_jcs
 
     offer, public = signed_offer()
-    rec = Recorder({"ver": "1.0"})
+    rec = Recorder({"ver": ProtocolVersion})
     client = face.client(agent_config(), rec)
 
     face.run(client.execute(verified_offer(offer, public), idempotency_key="idem-1"))
@@ -370,7 +374,7 @@ def test_execute_omits_request_acceptance_when_the_offer_names_no_exchange(face:
     # request validation off for the same reason.
     offer, _public = signed_offer(exchange="")
     surfaced = offer_verifier(mode=Mode.OFF).sort([offer]).verified[0]
-    rec = Recorder({"ver": "1.0"})
+    rec = Recorder({"ver": ProtocolVersion})
     client = face.client(agent_config(validation="off"), rec)
 
     face.run(client.execute(surfaced, idempotency_key="idem-1"))
@@ -381,7 +385,7 @@ def test_execute_omits_request_acceptance_when_the_offer_names_no_exchange(face:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_execute_mints_a_fresh_idempotency_key_when_none_is_pinned(face: Face) -> None:
     offer, public = signed_offer()
-    rec = Recorder({"ver": "1.0"})
+    rec = Recorder({"ver": ProtocolVersion})
     client = face.client(agent_config(), rec)
     verified = verified_offer(offer, public)
 
@@ -446,7 +450,7 @@ def test_execute_refuses_a_requester_missing_either_half(face: Face, field: str)
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_usage_report_goes_to_the_exchange_the_report_names(face: Face) -> None:
-    rec = Recorder({"ver": "1.0", "report_id": "r-1"})
+    rec = Recorder({"ver": ProtocolVersion, "report_id": "r-1"})
     client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
 
     face.run(client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"}))
@@ -460,7 +464,7 @@ def test_a_usage_report_goes_to_the_exchange_the_report_names(face: Face) -> Non
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_idempotency_key_the_caller_already_set_is_kept(face: Face) -> None:
-    rec = Recorder({"ver": "1.0"})
+    rec = Recorder({"ver": ProtocolVersion})
     client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
 
     face.run(client.report_usage({"exchange": "issuer.test", "idempotency_key": "mine"}))
@@ -472,7 +476,7 @@ def test_an_idempotency_key_the_caller_already_set_is_kept(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_dispute_is_routed_the_same_way(face: Face) -> None:
-    rec = Recorder({"ver": "1.0", "dispute_id": "d-1"})
+    rec = Recorder({"ver": ProtocolVersion, "dispute_id": "d-1"})
     client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
 
     face.run(
@@ -591,7 +595,9 @@ def test_the_broker_refuses_locally_with_no_requester(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_whole_call_absence_reason_is_an_answer_not_a_failure(face: Face) -> None:
-    rec = Recorder({"ver": "1.0", "absence_reason": "OFFER_ABSENCE_REASON_NOT_IN_CATALOG"})
+    rec = Recorder(
+        {"ver": ProtocolVersion, "absence_reason": "OFFER_ABSENCE_REASON_NOT_IN_CATALOG"}
+    )
     broker = face.build("BrokerClient", broker_config(), rec)
 
     result = face.run(broker.resolve({"uris": ["https://site.test/a"]}))
@@ -605,7 +611,7 @@ def test_a_whole_call_absence_reason_is_an_answer_not_a_failure(face: Face) -> N
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_request_the_server_could_only_reject_is_refused_before_it_is_sent(face: Face) -> None:
-    rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
+    rec = Recorder({"ver": ProtocolVersion, "exchange": "exchange.test"})
 
     # ResourceQuery.exchange is required: the contract makes every addressed request name
     # its recipient, so a query without one has exactly one possible answer.
@@ -615,7 +621,7 @@ def test_a_request_the_server_could_only_reject_is_refused_before_it_is_sent(fac
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_validation_off_sends_it_anyway(face: Face) -> None:
-    rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
+    rec = Recorder({"ver": ProtocolVersion, "exchange": "exchange.test"})
     client = face.client(agent_config(validation="off"), rec)
 
     face.run(client.discover({}))
@@ -641,7 +647,7 @@ def test_fetch_presents_the_proof_and_returns_the_bytes(face: Face) -> None:
     content = face.run(client.fetch("https://edge.test/x?sig=abc"))
 
     (request,) = edge.seen
-    assert request.headers["x-fora-agent-key"]
+    assert request.headers[AGENT_KEY_HEADER]
     assert request.headers["signature-input"].startswith("sig1=")
 
     assert content.body == b"the bytes"
@@ -696,11 +702,29 @@ def test_fetch_proves_possession_of_the_signers_key_not_a_second_one(face: Face)
     client = face.client(agent_config(), recorder)
     face.run(client.fetch("https://edge.test/x"))
 
-    presented = recorder.seen[0].headers.get("x-fora-agent-key")
+    presented = recorder.seen[0].headers.get(AGENT_KEY_HEADER)
     assert presented, "no proof header reached the edge"
     assert presented == expected, (
         "the delivery proof was minted under a key other than the request signer's"
     )
+
+
+def _rate_limit_of(rate_limit: dict[str, Any]) -> dict[str, Any]:
+    """The rate_limit finish_discover hands back for a discover answer carrying ``rate_limit``."""
+    from fora_sdk.client import _verbs
+    from fora_sdk.client._call import Answer
+
+    plan = _verbs.Plan(
+        op="discover", url="u", body=b"", headers={}, timeout=1.0, max_bytes=1 << 20, sent={}
+    )
+    body = json.dumps(
+        {"ver": ProtocolVersion, "exchange": "exchange.test", "rate_limit": rate_limit}
+    )
+    result = _verbs.finish_discover(
+        _verbs.ClientConfig(base_url="https://e.test"), plan, Answer(200, body)
+    )
+    assert result.rate_limit is not None
+    return dict(result.rate_limit)
 
 
 # reset_at is handed back as the peer spelled it, because it is the one member the parse
@@ -718,24 +742,7 @@ def test_fetch_proves_possession_of_the_signers_key_not_a_second_one(face: Face)
     ],
 )
 def test_a_rate_limit_is_handed_back_as_the_peer_sent_it(reset_at: str) -> None:
-    from fora_sdk.client import _verbs
-    from fora_sdk.client._call import Answer
-
-    plan = _verbs.Plan(
-        op="discover", url="u", body=b"", headers={}, timeout=1.0, max_bytes=1 << 20, sent={}
-    )
-    body = json.dumps(
-        {
-            "ver": "1.0",
-            "exchange": "exchange.test",
-            "rate_limit": {"reset_at": reset_at, "remaining": 5},
-        }
-    )
-    result = _verbs.finish_discover(
-        _verbs.ClientConfig(base_url="https://e.test"), plan, Answer(200, body)
-    )
-    assert result.rate_limit is not None
-    assert result.rate_limit["reset_at"] == reset_at
+    assert _rate_limit_of({"reset_at": reset_at, "remaining": 5})["reset_at"] == reset_at
 
 
 # Every OTHER member comes from the parse, which is what the other two SDKs answer with —
@@ -743,24 +750,8 @@ def test_a_rate_limit_is_handed_back_as_the_peer_sent_it(reset_at: str) -> None:
 # ways. Answering from the wire made Python the odd one of the three: it said "300" where
 # they said 300, and kept a vendor key they both dropped.
 def test_a_rate_limits_other_members_are_the_decoded_ones() -> None:
-    from fora_sdk.client import _verbs
-    from fora_sdk.client._call import Answer
-
-    plan = _verbs.Plan(
-        op="discover", url="u", body=b"", headers={}, timeout=1.0, max_bytes=1 << 20, sent={}
-    )
-    body = json.dumps(
-        {
-            "ver": "1.0",
-            "exchange": "exchange.test",
-            # proto3 JSON lets an int32 travel as a string, so this needs no hostile peer.
-            "rate_limit": {"limit": "300", "remaining": 299, "vendor_extra": "x"},
-        }
-    )
-    result = _verbs.finish_discover(
-        _verbs.ClientConfig(base_url="https://e.test"), plan, Answer(200, body)
-    )
-    assert result.rate_limit is not None
-    assert result.rate_limit["limit"] == 300, "a string-spelled int32 reached the caller"
-    assert result.rate_limit["remaining"] == 299
-    assert "vendor_extra" not in result.rate_limit, "an undeclared member reached the caller"
+    # proto3 JSON lets an int32 travel as a string, so this needs no hostile peer.
+    rate_limit = _rate_limit_of({"limit": "300", "remaining": 299, "vendor_extra": "x"})
+    assert rate_limit["limit"] == 300, "a string-spelled int32 reached the caller"
+    assert rate_limit["remaining"] == 299
+    assert "vendor_extra" not in rate_limit, "an undeclared member reached the caller"

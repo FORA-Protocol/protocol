@@ -21,6 +21,7 @@ import { bundleProbe, here, sandbox, WORKERS_CONDITIONS, workersGlobals } from "
 const PROBE = `
 import { readLicenseDocument, readManifest, readRevocationList, readWBADirectory, StrictViolation } from ${JSON.stringify(here("../resolvers/edge.ts"))};
 import { checkStrict } from ${JSON.stringify(here("../src/strict.ts"))};
+import { WellKnownManifestVersion } from ${JSON.stringify(here("../src/wire.ts"))};
 
 const serve = (body, contentType) => async () =>
 	new Response(body, { status: 200, headers: contentType ? { "content-type": contentType } : {} });
@@ -41,7 +42,7 @@ async function sha256(text) {
 
 globalThis.probe = async () => {
 	const manifest = JSON.stringify({
-		ver: "1.0",
+		ver: WellKnownManifestVersion,
 		role: "ROLE_PUBLISHER",
 		domain: "pub.example",
 		exchanges: [{ domain: "x.example", endpoint: "https://x.example", relationship: "PROVIDER_RELATIONSHIP_DIRECT" }],

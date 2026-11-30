@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 import pytest
 from harness.client import (
+    EXCHANGE_URL,
     FACE_IDS,
     FACES,
     Face,
@@ -39,9 +40,10 @@ from harness.signed_peer import SignedPeer, envelope_response
 from fora_sdk.client import CallError, CallErrorKind, ClientConfig
 from fora_sdk.errordetail import reason
 from fora_sdk.httpsig import content_digest
+from fora_sdk.wire import ProtocolVersion
 
-_PUSH_URL = "https://exchange.test/fora.v1.CatalogService/PushResources"
-_DISCOVER_URL = "https://exchange.test/fora.v1.ExchangeService/DiscoverResources"
+_PUSH_URL = f"{EXCHANGE_URL}/fora.v1.CatalogService/PushResources"
+_DISCOVER_URL = f"{EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources"
 _REQUEST_ID = "req-before-sign-1"
 
 #: The five header names the request signer emits. A hook may not set any of them, in
@@ -220,7 +222,7 @@ def test_a_patched_request_refused_by_the_peer_surfaces_the_typed_refusal(
             return envelope_response(
                 _CATALOG_REJECTION["http_status"], _CATALOG_REJECTION["envelope"]
             )
-        return httpx.Response(200, json={"ver": "1.0"})
+        return httpx.Response(200, json={"ver": ProtocolVersion})
 
     peer = SignedPeer.for_agent(refuse_malformed_entries)
     with pytest.raises(CallError) as caught:
@@ -246,8 +248,8 @@ def test_the_planned_url_compares_the_way_httpx_normalizes_it(face: Face) -> Non
     The hook hands back the request it received, whose URL httpx already normalized. A
     comparison against the raw planned string would refuse a hook that changed nothing.
     """
-    rec = Recorder({"ver": "1.0"})
-    config = _hooked(lambda request: request, base_url="https://exchange.test:443")
+    rec = Recorder({"ver": ProtocolVersion})
+    config = _hooked(lambda request: request, base_url=f"{EXCHANGE_URL}:443")
     face.run(face.build("CatalogClient", config, rec).push_resources(sample_push()))
 
     assert len(rec.seen) == 1
@@ -264,7 +266,7 @@ def test_without_a_signer_the_hook_may_set_authorization(face: Face) -> None:
         headers["Authorization"] = "Bearer hook-token"
         return _rebuilt(request, headers=headers)
 
-    rec = Recorder({"ver": "1.0"})
+    rec = Recorder({"ver": ProtocolVersion})
     face.run(
         face.build("CatalogClient", _hooked(hook, signer=None), rec).push_resources(sample_push())
     )
@@ -287,7 +289,9 @@ def test_discovery_attribution_reads_the_callers_message_not_the_patched_one(
         message["uris"] = ["https://site.test/rewritten"]
         return _rebuilt(request, content=json.dumps(message).encode())
 
-    peer = SignedPeer.answering({"ver": "1.0", "exchange": "exchange.test", "offers": [offer]})
+    peer = SignedPeer.answering(
+        {"ver": ProtocolVersion, "exchange": "exchange.test", "offers": [offer]}
+    )
     client = face.client(_hooked(hook, verifier=offer_verifier(public)), peer)
     result = face.run(
         client.discover({"exchange": "exchange.test", "uris": ["https://site.test/asked"]})
@@ -332,10 +336,10 @@ def test_a_hook_that_sets_a_signer_header_is_refused(face: Face, name: str) -> N
 @pytest.mark.parametrize(
     "url",
     [
-        "https://exchange.test/fora.v1.CatalogService/RemoveResources",
+        f"{EXCHANGE_URL}/fora.v1.CatalogService/RemoveResources",
         "https://elsewhere.test/fora.v1.CatalogService/PushResources",
         "http://exchange.test/fora.v1.CatalogService/PushResources",
-        "https://exchange.test:8443/fora.v1.CatalogService/PushResources",
+        f"{EXCHANGE_URL}:8443/fora.v1.CatalogService/PushResources",
         _PUSH_URL + "?extra=1",
     ],
     ids=["other-method", "other-host", "other-scheme", "other-port", "added-query"],

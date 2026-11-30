@@ -25,6 +25,7 @@ import type { OutboundInit } from "../core/signing-transport.ts";
 import { createWBAKeyResolver, type FetchLike, WBA_DIRECTORY_MEDIA_TYPE } from "../resolvers/index.ts";
 import { WBA_DIRECTORY_PATH } from "../resolvers/wba.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
+import { ProtocolVersion } from "../src/wire.ts";
 import { serverVerdict } from "./harness/signed-peer.ts";
 
 const DIRECTORY = "https://agent.example";
@@ -139,7 +140,7 @@ describe("identity helpers", () => {
 		const accepted: boolean[] = [];
 		const send: UnarySend = async (req) => {
 			accepted.push(await verifies(documents, req));
-			return { status: 200, body: JSON.stringify({ ver: "1.0" }) };
+			return { status: 200, body: JSON.stringify({ ver: ProtocolVersion }) };
 		};
 		const client = createClient("https://exchange.example", {
 			signer: { privKey: keyPair.privateKey, keyid },

@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { type AdminClient, createAdminClient, RawBody, type UnaryRequest } from "../client/index.ts";
+import { ProtocolVersion } from "../src/wire.ts";
 import { callError, jsonAnswer, recordingSend } from "./harness/client.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
@@ -31,19 +32,23 @@ const verbOf = (rpc: string) => `${rpc[0]?.toLowerCase()}${rpc.slice(1)}` as key
 const CALLS: Record<string, { request: Record<string, unknown>; answer: Record<string, unknown> }> = {
 	SetTenantFeeRate: {
 		request: { rate: { tenant_id: "t-1", fee_rate_bps: 250 } },
-		answer: { ver: "1.0", rate: { tenant_id: "t-1", fee_rate_bps: 250 } },
+		answer: { ver: ProtocolVersion, rate: { tenant_id: "t-1", fee_rate_bps: 250 } },
 	},
 	SetReportingPolicy: {
 		request: { policy: { tenant_id: "t-1", required_fields: ["tokens"], window_seconds: 3600 } },
-		answer: { ver: "1.0", policy: { tenant_id: "t-1", required_fields: ["tokens"], window_seconds: 3600 } },
+		answer: { ver: ProtocolVersion, policy: { tenant_id: "t-1", required_fields: ["tokens"], window_seconds: 3600 } },
 	},
 	RequestDomainVerification: {
 		request: { exchange: "exchange.test", domain: "publisher.test" },
-		answer: { ver: "1.0", token: "tok", verification_url: "https://publisher.test/.well-known/fora-verify/tok" },
+		answer: {
+			ver: ProtocolVersion,
+			token: "tok",
+			verification_url: "https://publisher.test/.well-known/fora-verify/tok",
+		},
 	},
 	ConfirmDomainVerification: {
 		request: { exchange: "exchange.test", domain: "publisher.test", token: "tok" },
-		answer: { ver: "1.0", key_id: "k-1" },
+		answer: { ver: ProtocolVersion, key_id: "k-1" },
 	},
 };
 
@@ -77,7 +82,7 @@ describe("AdminClient", () => {
 				const received = peer.only();
 				expect(received.request.url).toBe(`https://admin.exchange.test/${service}/${rpc}`);
 				expect(received.valid).toBe(true);
-				expect(JSON.parse(received.body)).toEqual({ ver: "1.0", ...call.request });
+				expect(JSON.parse(received.body)).toEqual({ ver: ProtocolVersion, ...call.request });
 				expect(answer).toMatchObject(call.answer);
 			});
 		}

@@ -7,14 +7,14 @@ import {
 	ManifestVersionRefused,
 } from "../resolvers/index.ts";
 import { WellKnownManifestVersion } from "../src/wire.ts";
-import { rejection } from "./harness/client.ts";
+import { EXCHANGE_URL, rejection } from "./harness/client.ts";
 import { fetchAnswering } from "./harness/loopback.ts";
 import { manifestJson } from "./harness/origin.ts";
 
 const SCHEMA = `{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}`;
 
 function manifest(extra: Record<string, unknown> = {}, role: unknown = "ROLE_EXCHANGE"): string {
-	return manifestJson("https://exchange.test", undefined, { ...extra, role });
+	return manifestJson(EXCHANGE_URL, undefined, { ...extra, role });
 }
 
 const reader = (body: string, allow?: (d: string) => boolean) => {

@@ -13,8 +13,10 @@
 import { describe, expect, it } from "vitest";
 
 import { createBrokerClient, createClient } from "../client/index.ts";
+import { AGENT_KEY_HEADER } from "../src/pop.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
-import { offerAt, signingClient } from "./harness/client.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import { EXCHANGE_URL, offerAt, signingClient } from "./harness/client.ts";
 import { ed25519Identity } from "./harness/keys.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
@@ -45,9 +47,9 @@ function items(urls: string[]) {
 describe("a purchase returns every delivery URL as issued", () => {
 	it("Client.execute", async () => {
 		const urls = [await unverifiableURL(), CLOUDFRONT_URL];
-		const answer = { ver: "1.0", agent_identity_hash: "agent-thumbprint", items: items(urls) };
+		const answer = { ver: ProtocolVersion, agent_identity_hash: "agent-thumbprint", items: items(urls) };
 		const { options, seen } = await signingClient(answer);
-		const client = createClient("https://exchange.test", options);
+		const client = createClient(EXCHANGE_URL, options);
 		const offers = [
 			(await offerAt("offer-0", "exchange.test")).verified,
 			(await offerAt("offer-1", "exchange.test")).verified,
@@ -63,7 +65,7 @@ describe("a purchase returns every delivery URL as issued", () => {
 	it("BrokerClient.execute", async () => {
 		const urls = [await unverifiableURL(), CLOUDFRONT_URL];
 		const answer = {
-			ver: "1.0",
+			ver: ProtocolVersion,
 			items: items(urls),
 			exchanges: [
 				{ exchange: "exchange-a.test", offer_ids: ["offer-0"] },
@@ -89,11 +91,11 @@ describe("fetch dials the URL as given with the agent's proof", () => {
 		const { url, seen, stop } = await listenAnswering(200, "body", { "content-type": "text/plain" });
 		try {
 			await withLoopback(async () => {
-				const client = createClient("https://exchange.test", (await signingClient()).options);
+				const client = createClient(EXCHANGE_URL, (await signingClient()).options);
 				const content = await client.fetch(`${url}/content/asset-2${CLOUDFRONT_QUERY}`);
 				expect(new TextDecoder().decode(content.body)).toBe("body");
 				expect(seen.at(-1)?.url).toBe(`/content/asset-2${CLOUDFRONT_QUERY}`);
-				expect(seen.at(-1)?.headers["x-fora-agent-key"]).toBeTruthy();
+				expect(seen.at(-1)?.headers[AGENT_KEY_HEADER]).toBeTruthy();
 				expect(seen.at(-1)?.headers.signature).toBeTruthy();
 			});
 		} finally {

@@ -19,7 +19,8 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/client-request-vectors.json";
 import { createBrokerClient, createCatalogClient, createClient, type UnaryRequest } from "../client/index.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
-import { bodyOf, samplePush, signingClient, verifiedOffer } from "./harness/client.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import { bodyOf, EXCHANGE_URL, samplePush, signingClient, verifiedOffer } from "./harness/client.ts";
 
 type ClientRequestVector = {
 	name: string;
@@ -40,7 +41,7 @@ const endpointResolver = { resolveEndpoint: async (host: string) => `https://api
 
 /** Run the verb a vector names and return what went on the wire. */
 async function call(name: string): Promise<UnaryRequest> {
-	const { options: signing, seen } = await signingClient({ ver: "1.0", exchange: "exchange.test" });
+	const { options: signing, seen } = await signingClient({ ver: ProtocolVersion, exchange: "exchange.test" });
 	const options = {
 		...signing,
 		// Register reads an Exchange's published requirements before it signs. What
@@ -57,7 +58,7 @@ async function call(name: string): Promise<UnaryRequest> {
 		endpointResolver,
 		guardedSend: signing.send,
 	};
-	const client = createClient("https://exchange.test", options);
+	const client = createClient(EXCHANGE_URL, options);
 
 	if (name.startsWith("discover")) {
 		const query: Record<string, unknown> = { exchange: "exchange.test" };
@@ -94,15 +95,15 @@ async function call(name: string): Promise<UnaryRequest> {
 	} else if (name.startsWith("push_resources")) {
 		const push = samplePush();
 		if (name === "push_resources_caller_ver_wins") push.ver = "9.9";
-		await createCatalogClient("https://exchange.test", options).pushResources(push);
+		await createCatalogClient(EXCHANGE_URL, options).pushResources(push);
 	} else if (name === "remove_resources") {
-		await createCatalogClient("https://exchange.test", options).removeResources({
+		await createCatalogClient(EXCHANGE_URL, options).removeResources({
 			exchange: "exchange.test",
 			tenant_id: "tenant-1",
 			paths: ["/x"],
 		});
 	} else if (name === "refresh_catalog") {
-		await createCatalogClient("https://exchange.test", options).refreshCatalog({
+		await createCatalogClient(EXCHANGE_URL, options).refreshCatalog({
 			exchange: "exchange.test",
 			tenant_id: "tenant-1",
 		});

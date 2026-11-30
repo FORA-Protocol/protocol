@@ -26,6 +26,7 @@ from harness.client import Recorder, agent_config
 
 from fora_sdk.core import Mode, Verifier
 from fora_sdk.errordetail import error_detail_from, reason
+from fora_sdk.wire import ProtocolVersion
 
 _HOSTILE = {"domain": 123, "message": ["not", "a", "string"]}
 _GOOD = {
@@ -137,7 +138,7 @@ def _response_nesting(total: int) -> str:
     for _ in range(total - 2):
         cursor["k"] = {}
         cursor = cursor["k"]
-    return json.dumps({"ver": "1.0", "exchange": "e.test", "ext": nested})
+    return json.dumps({"ver": ProtocolVersion, "exchange": "e.test", "ext": nested})
 
 
 def test_a_body_at_the_depth_bound_is_read() -> None:
