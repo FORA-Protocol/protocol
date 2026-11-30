@@ -21,7 +21,8 @@ import { utf8Bytes } from "@fora-protocol/sdk-l1/base64url";
 import { describe, expect, it } from "vitest";
 import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.json";
 import { appendSignature, type SignedRequest, signRequest } from "../core/sign-request.ts";
-import { b64urlToBytes, hexToBytes, importSigningKey, verifyEd25519 } from "./harness/keys.ts";
+import { ed25519Verify } from "../core/verify-request.ts";
+import { b64urlToBytes, hexToBytes, importSigningKey } from "./harness/keys.ts";
 
 type SignRequestVector = {
 	name: string;
@@ -98,7 +99,7 @@ describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", 
 			const result = await sign(v);
 			const raw = result.signature.replace(/^sig1=:/, "").replace(/:$/, "");
 			const sig = b64urlToBytes(raw);
-			expect(await verifyEd25519(b64urlToBytes(v.pubkey_b64url), sig, utf8Bytes(result.signatureBase))).toBe(true);
+			expect(await ed25519Verify(b64urlToBytes(v.pubkey_b64url), sig, utf8Bytes(result.signatureBase))).toBe(true);
 		});
 	}
 });

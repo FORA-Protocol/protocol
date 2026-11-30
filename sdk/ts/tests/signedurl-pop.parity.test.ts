@@ -22,9 +22,10 @@ import { describe, expect, it } from "vitest";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { signInbound } from "../core/sign.ts";
+import { ed25519Verify } from "../core/verify-request.ts";
 import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./harness/corpus.ts";
-import { importSigningKey, importVerifyKey, verifyEd25519 } from "./harness/keys.ts";
+import { importSigningKey, importVerifyKey } from "./harness/keys.ts";
 import { verifySignedUrlRow } from "./harness/requests.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
@@ -102,7 +103,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 	// primitive.
 	const primitives = [
 		["default primitive", {}],
-		["injected primitive", { verifyEd25519 }],
+		["injected primitive", { verifyEd25519: ed25519Verify }],
 	] as const;
 	for (const [primitive, verify] of primitives) {
 		for (const { pointer, row: v } of cases("pop", vectors)) {
