@@ -175,6 +175,16 @@ describe("the refusal token a read reports", () => {
 		expect(refusalReason(err)).toBe("scheme_refused");
 	});
 
+	// A read starts only at an http(s) URL. Any other scheme is refused with the scheme
+	// refusal, as the same scheme in a redirect's Location is, before anything is dialled.
+	it("refuses a start URL out of http(s) with scheme_refused", async () => {
+		const recorder = recordingFetch();
+		const err = await readRevocationList(`ftp://${host}/revoked`, { fetch: recorder.fetch }).catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(DirectoryUnavailable);
+		expect(refusalReason(err)).toBe("scheme_refused");
+		expect(recorder.calls).toEqual([]);
+	});
+
 	// A Location that does not parse names no request, so the step refuses it with
 	// malformed_url, the token a URL that does not parse carries everywhere else.
 	it("refuses a redirect to an unparseable Location with malformed_url", async () => {

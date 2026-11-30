@@ -17,7 +17,7 @@
 
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused } from "./errors.ts";
 import { redirectStep } from "./redirect.ts";
-import { allowedScheme, malformedURLRefusal } from "./ssrf.ts";
+import { allowedScheme, malformedURLRefusal, schemeRefusal } from "./ssrf.ts";
 
 /** The most bytes one document read accepts. A body past it is refused, never truncated:
  * a truncated document that happens to decode is worse than a refusal. Go's
@@ -271,7 +271,9 @@ function answerOf(pending: Promise<FetchResponse>, onExpiry: OnExpiry): Promise<
 }
 
 /** The URL a read starts at: absolute, and http or https. Any other scheme names no
- * document this SDK fetches, whatever the injected transport would do with it. */
+ * document this SDK fetches, whatever the injected transport would do with it, and is
+ * refused with the scheme refusal (scheme_refused), as the same scheme in a redirect's
+ * Location is; a URL that does not parse is refused with malformed_url. */
 function documentURL(url: string): URL {
 	let parsed: URL;
 	try {
@@ -279,8 +281,9 @@ function documentURL(url: string): URL {
 	} catch (err) {
 		throw new DirectoryUnavailable(`not an absolute URL: ${url}`, { cause: malformedURLRefusal(String(err)) });
 	}
-	if (!allowedScheme(parsed.protocol.replace(/:$/, ""))) {
-		throw new DirectoryUnavailable(`a ${parsed.protocol} URL is not fetched: ${url}`);
+	const scheme = parsed.protocol.replace(/:$/, "");
+	if (!allowedScheme(scheme)) {
+		throw new DirectoryUnavailable(`a ${parsed.protocol} URL is not fetched: ${url}`, { cause: schemeRefusal(scheme) });
 	}
 	return parsed;
 }
