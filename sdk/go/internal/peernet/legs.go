@@ -10,10 +10,10 @@ import (
 type Leg[T any] struct {
 	// Name names the leg's subtest.
 	Name string
-	// Path is the request the leg sends to the peer.
+	// Path is the path of a request the leg sends to the peer.
 	Path string
-	// Call drives the leg through the SDK's public API.
-	Call func(c Call[T]) error
+	// Drive drives the leg through the SDK's public API.
+	Drive func(c Call[T]) error
 }
 
 // Call is one call of a leg.
@@ -36,8 +36,8 @@ type Runner[T any] interface {
 // TrustLegs runs the two private-CA cases of each leg, in a subtest named for it,
 // against a fresh peer serving handler(peer). Without the trust parameter the leg's
 // TLS check refuses the test CA, so no request reaches the peer (Peer.Refused). With
-// the parameter set to the test CA, the leg's request reaches the peer at its path
-// (Peer.Reached). The proxy variables name a listener of the harness's own
+// the parameter set to the test CA, the peer receives a request for the leg's Path
+// (Peer.Reached), whatever the leg then returns. The proxy variables name a listener of the harness's own
 // (watchProxy) throughout, and neither case may connect to it: no leg the SDK builds
 // takes a proxy from the environment.
 func TrustLegs[T Runner[T]](t T, handler func(*Peer) http.Handler, legs []Leg[T]) {
@@ -49,9 +49,9 @@ func TrustLegs[T Runner[T]](t T, handler func(*Peer) http.Handler, legs []Leg[T]
 	for _, leg := range legs {
 		t.Run(leg.Name, func(t T) {
 			peer := Serve(t, handler)
-			err := proxy.unused(t, func() error { return leg.Call(Call[T]{T: t, Peer: peer}) })
+			err := proxy.unused(t, func() error { return leg.Drive(Call[T]{T: t, Peer: peer}) })
 			peer.Refused(t, err)
-			err = proxy.unused(t, func() error { return leg.Call(Call[T]{T: t, Peer: peer, Roots: peer.RootCAs}) })
+			err = proxy.unused(t, func() error { return leg.Drive(Call[T]{T: t, Peer: peer, Roots: peer.RootCAs}) })
 			peer.Reached(t, leg.Path, err)
 		})
 	}

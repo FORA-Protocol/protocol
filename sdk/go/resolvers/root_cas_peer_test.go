@@ -50,20 +50,20 @@ func TestPeerEveryResolverLegTrustsOnlyItsRootCAs(t *testing.T) {
 // readerLegs are the document readers, which share ReadOptions.
 func readerLegs() []leg {
 	return []leg{
-		{Name: "ReadManifest", Path: helpers.WellKnownPath, Call: func(c call) error {
+		{Name: "ReadManifest", Path: helpers.WellKnownPath, Drive: func(c call) error {
 			_, err := resolvers.ReadManifest(c.T.Context(), c.Peer.Host, resolvers.ReadOptions{RootCAs: c.Roots})
 			return err
 		}},
-		{Name: "ReadWBADirectory", Path: resolvers.WBADirectoryPath, Call: func(c call) error {
+		{Name: "ReadWBADirectory", Path: resolvers.WBADirectoryPath, Drive: func(c call) error {
 			_, err := resolvers.ReadWBADirectory(c.T.Context(), c.Peer.Host, resolvers.ReadOptions{RootCAs: c.Roots})
 			return err
 		}},
-		{Name: "ReadRevocationList", Path: "/revocations", Call: func(c call) error {
+		{Name: "ReadRevocationList", Path: "/revocations", Drive: func(c call) error {
 			opts := resolvers.ReadOptions{RootCAs: c.Roots}
 			_, err := resolvers.ReadRevocationList(c.T.Context(), c.Peer.URL+"/revocations", opts)
 			return err
 		}},
-		{Name: "ReadLicenseDocument", Path: "/license", Call: func(c call) error {
+		{Name: "ReadLicenseDocument", Path: "/license", Drive: func(c call) error {
 			license := &forav1.License{
 				Uri:       proto.String(c.Peer.URL + "/license"),
 				UriDigest: proto.String("sha256:" + strings.Repeat("0", 64)),
@@ -77,27 +77,27 @@ func readerLegs() []leg {
 // resolverLegs are the resolvers, the directory fetcher and the content fetcher.
 func resolverLegs() []leg {
 	return []leg{
-		{Name: "WellKnownKeyResolver", Path: "/jwks.json", Call: func(c call) error {
+		{Name: "WellKnownKeyResolver", Path: "/jwks.json", Drive: func(c call) error {
 			_, err := resolvers.NewWellKnownKeyResolver(c.Peer.URL+"/jwks.json", resolvers.WellKnownOptions{RootCAs: c.Roots}).
 				Resolve(c.T.Context(), "kid")
 			return err
 		}},
-		{Name: "WellKnownEndpointResolver", Path: helpers.WellKnownPath, Call: func(c call) error {
+		{Name: "WellKnownEndpointResolver", Path: helpers.WellKnownPath, Drive: func(c call) error {
 			_, err := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{RootCAs: c.Roots}).
 				ResolveEndpoint(c.T.Context(), c.Peer.Host)
 			return err
 		}},
-		{Name: "WellKnownRequirementsReader", Path: helpers.WellKnownPath, Call: func(c call) error {
+		{Name: "WellKnownRequirementsReader", Path: helpers.WellKnownPath, Drive: func(c call) error {
 			_, err := resolvers.NewWellKnownRequirementsReader(resolvers.WellKnownOptions{RootCAs: c.Roots}).
 				ResolveRegistrationRequirements(c.T.Context(), c.Peer.Host)
 			return err
 		}},
-		{Name: "WBAKeyResolver", Path: resolvers.WBADirectoryPath, Call: func(c call) error {
+		{Name: "WBAKeyResolver", Path: resolvers.WBADirectoryPath, Drive: func(c call) error {
 			_, err := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{RootCAs: c.Roots}).
 				Resolve(helpers.WithSignatureAgent(c.T.Context(), c.Peer.URL), "kid")
 			return err
 		}},
-		{Name: "WBADirectoryFetcher", Path: resolvers.WBADirectoryPath, Call: func(c call) error {
+		{Name: "WBADirectoryFetcher", Path: resolvers.WBADirectoryPath, Drive: func(c call) error {
 			host, port, err := net.SplitHostPort(c.Peer.Host)
 			if err != nil {
 				c.T.Fatal(err)
@@ -106,17 +106,17 @@ func resolverLegs() []leg {
 			_, err = fetch(c.T.Context(), host)
 			return err
 		}},
-		{Name: "ContentFetcher", Path: "/content", Call: func(c call) error {
+		{Name: "ContentFetcher", Path: "/content", Drive: func(c call) error {
 			_, err := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{RootCAs: c.Roots}).
 				Fetch(c.T.Context(), c.Peer.URL+"/content", newPopSigner(c.T))
 			return err
 		}},
-		{Name: "ContentFetcher over a base transport", Path: "/content", Call: func(c call) error {
+		{Name: "ContentFetcher over a base transport", Path: "/content", Drive: func(c call) error {
 			opts := resolvers.ContentFetchOptions{BaseTransport: peernet.UntrustingBase(), RootCAs: c.Roots}
 			_, err := resolvers.NewContentFetcher(opts).Fetch(c.T.Context(), c.Peer.URL+"/content", newPopSigner(c.T))
 			return err
 		}},
-		{Name: "NewGuardedClientWithRootCAs", Path: "/guarded", Call: func(c call) error {
+		{Name: "NewGuardedClientWithRootCAs", Path: "/guarded", Drive: func(c call) error {
 			req, err := http.NewRequestWithContext(c.T.Context(), http.MethodGet, c.Peer.URL+"/guarded", nil)
 			if err != nil {
 				c.T.Fatal(err)

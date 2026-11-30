@@ -66,28 +66,12 @@ UNTRUSTED_ISSUER = 20
 Verify = ssl.SSLContext | None
 
 
-@dataclass(frozen=True)
-class Received:
-    """One request the peer read: its method and its path."""
-
-    method: str
-    path: str
-
-
-@dataclass(frozen=True)
-class _Answer:
-    status: int
-    content_type: str
-    body: bytes
-
-
 class _State:
-    """What the peer received and what it answers, shared with its handler threads."""
+    """The path of every request the peer received, shared with its handler threads."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
-        self.received: list[Received] = []
-        self.answers: dict[str, _Answer] = {}
+        self.paths: list[str] = []
 
 
 def _handler(state: _State) -> type[BaseHTTPRequestHandler]:
@@ -96,20 +80,11 @@ def _handler(state: _State) -> type[BaseHTTPRequestHandler]:
             length = int(self.headers.get("Content-Length") or 0)
             if length:
                 self.rfile.read(length)
-            path = self.path.split("?", 1)[0]
             with state.lock:
-                state.received.append(Received(self.command, path))
-                answer = state.answers.get(path)
-            if answer is None:
-                self.send_response(404)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return
-            self.send_response(answer.status)
-            self.send_header("Content-Type", answer.content_type)
-            self.send_header("Content-Length", str(len(answer.body)))
+                state.paths.append(self.path.split("?", 1)[0])
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
             self.end_headers()
-            self.wfile.write(answer.body)
 
         def do_GET(self) -> None:
             self._answer()
@@ -124,7 +99,9 @@ def _handler(state: _State) -> type[BaseHTTPRequestHandler]:
 
 
 class Peer:
-    """A TLS server for the leaf's name on the peer network, recording what it received."""
+    """A TLS server for the leaf's name on the peer network, recording the path of every
+    request it received and answering each 404: enough for a leg whose verdict is whether
+    its request arrived."""
 
     def __init__(self, name: str, server: CountingServer, state: _State) -> None:
         self._server = server
@@ -139,13 +116,6 @@ class Peer:
         """The run's test CA, in the form the SDK's trust parameter (``verify=``) takes."""
         return ssl.create_default_context(cafile=CA_FILE)
 
-    def answer(
-        self, path: str, body: bytes, *, status: int = 200, content_type: str = "application/json"
-    ) -> None:
-        """Answer ``path`` with ``body``; every other path is answered 404."""
-        with self._state.lock:
-            self._state.answers[path] = _Answer(status, content_type, body)
-
     def accepted(self) -> int:
         """How many TCP connections the peer accepted, whether or not TLS completed."""
         with self._server.lock:
@@ -156,10 +126,10 @@ class Peer:
         with self._server.lock:
             return self._server.handshakes
 
-    def received(self) -> list[Received]:
-        """Every request the peer read, in order."""
+    def paths(self) -> list[str]:
+        """The path of every request the peer read, in order."""
         with self._state.lock:
-            return list(self._state.received)
+            return list(self._state.paths)
 
 
 def _leaf_name() -> str:
@@ -277,15 +247,15 @@ def _proxy() -> _Proxy:
 
 @dataclass(frozen=True)
 class Leg:
-    """One leg the SDK builds: how to drive it at a peer, the request it sends, and
-    whether it reports a failure at all (an offer-directory fetch contains every failure
-    as ``None``)."""
+    """One leg the SDK builds: how to drive it at a peer, the path of a request it sends,
+    and whether it is soft: a soft leg answers a failed read with ``None`` instead of an
+    exception (an offer-directory fetch contains every failure that way), so its refusal
+    is observed at the peer alone."""
 
     name: str
     drive: Callable[[Peer, Verify], object]
-    method: str
     path: str
-    reports: bool = True
+    soft: bool = False
 
 
 @dataclass(frozen=True)
@@ -319,9 +289,10 @@ def trust_tests(legs: list[Leg]) -> tuple[Callable[..., None], Callable[..., Non
 
     Without the trust parameter the leg's TLS check refuses the test CA: the peer
     accepted the connection, so the dial reached it, and then no handshake completed and
-    no request arrived; a leg that reports failures reports the untrusted issuer, and an
-    offer-directory fetch returns ``None``. With the parameter set to the test CA, the
-    leg's request reaches the peer at its path. The proxy variables name a listener of the
+    no request arrived; a leg reports the untrusted issuer, and a soft leg returns
+    ``None``. With the parameter set to the test CA, the peer receives a request for the
+    leg's path, at any point in the sequence, whatever the leg then returns: the peer
+    answers 404. The proxy variables name a listener of the
     harness's own (``_proxy()``) throughout, and neither case may connect to it: no leg the
     SDK builds takes a proxy from the environment."""
     ids = [leg.name for leg in legs]
@@ -339,11 +310,11 @@ def trust_tests(legs: list[Leg]) -> tuple[Callable[..., None], Callable[..., Non
             assert proxy.connections() == before, f"the leg used the proxy at {proxy.address}"
             assert peer.accepted() >= 1, f"the dial never reached the peer: {outcome!r}"
             assert peer.handshakes() == 0
-            assert peer.received() == []
-            if leg.reports:
-                assert certificate_refused(outcome.raised), repr(outcome.raised)
-            else:
+            assert peer.paths() == []
+            if leg.soft:
                 assert outcome == Outcome(), repr(outcome)
+            else:
+                assert certificate_refused(outcome.raised), repr(outcome.raised)
 
     @pytest.mark.parametrize("leg", legs, ids=ids)
     def reaches(leg: Leg) -> None:
@@ -353,6 +324,6 @@ def trust_tests(legs: list[Leg]) -> tuple[Callable[..., None], Callable[..., Non
             outcome = drive(leg, peer, peer.trust())
 
             assert proxy.connections() == before, f"the leg used the proxy at {proxy.address}"
-            assert Received(leg.method, leg.path) in peer.received(), (peer.received(), outcome)
+            assert leg.path in peer.paths(), (peer.paths(), outcome)
 
     return refuses, reaches

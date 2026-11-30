@@ -91,17 +91,17 @@ function client(ca: TrustRoots, endpoint = "https://exchange.test") {
  * with undefined instead of an error, so only the connection count can show its refusal. */
 interface GuardedLeg {
 	name: string;
-	run: (origin: Origin, ca: TrustRoots) => Promise<unknown>;
-	soft?: boolean;
+	drive: (origin: Origin, ca: TrustRoots) => Promise<unknown>;
+	soft?: true;
 }
 
 const https = (origin: Origin, path = "/x") => `https://${origin.host}${path}`;
 
 const LEGS: readonly GuardedLeg[] = [
-	{ name: "guardedFetchFromEnv", run: (o, ca) => guardedFetchFromEnv({ ca })(https(o)) },
+	{ name: "guardedFetchFromEnv", drive: (o, ca) => guardedFetchFromEnv({ ca })(https(o)) },
 	{
 		name: "ssrfGuard, under the caller's own Agent",
-		run: async (o, ca) => {
+		drive: async (o, ca) => {
 			const dispatcher = new Agent({ connect: ssrfGuard({ ca }) });
 			try {
 				return await request(https(o), { dispatcher });
@@ -110,36 +110,36 @@ const LEGS: readonly GuardedLeg[] = [
 			}
 		},
 	},
-	{ name: "readManifest", run: (o, ca) => readManifest(o.host, { ca }) },
-	{ name: "readWBADirectory", run: (o, ca) => readWBADirectory(o.host, { ca }) },
-	{ name: "readRevocationList", run: (o, ca) => readRevocationList(https(o), { ca }) },
+	{ name: "readManifest", drive: (o, ca) => readManifest(o.host, { ca }) },
+	{ name: "readWBADirectory", drive: (o, ca) => readWBADirectory(o.host, { ca }) },
+	{ name: "readRevocationList", drive: (o, ca) => readRevocationList(https(o), { ca }) },
 	{
 		name: "readLicenseDocument",
-		run: (o, ca) => readLicenseDocument({ uri: https(o), uri_digest: `sha256:${"0".repeat(64)}` }, { ca }),
+		drive: (o, ca) => readLicenseDocument({ uri: https(o), uri_digest: `sha256:${"0".repeat(64)}` }, { ca }),
 	},
-	{ name: "createWBAKeyResolver", run: (o, ca) => createWBAKeyResolver({ ca }).resolve("tp", https(o, "")) },
+	{ name: "createWBAKeyResolver", drive: (o, ca) => createWBAKeyResolver({ ca }).resolve("tp", https(o, "")) },
 	{
 		name: "createWellKnownEndpointResolver",
-		run: (o, ca) => createWellKnownEndpointResolver({ ca }).resolveEndpoint(o.host),
+		drive: (o, ca) => createWellKnownEndpointResolver({ ca }).resolveEndpoint(o.host),
 	},
 	{
 		name: "createWellKnownRequirementsReader",
-		run: (o, ca) => createWellKnownRequirementsReader({ ca }).resolveRegistrationRequirements(o.host),
+		drive: (o, ca) => createWellKnownRequirementsReader({ ca }).resolveRegistrationRequirements(o.host),
 	},
 	{
 		name: "createWBAOfferDirectoryFetch",
-		run: (o, ca) => createWBAOfferDirectoryFetch({ ca, port: new URL(https(o)).port })("127.0.0.1"),
+		drive: (o, ca) => createWBAOfferDirectoryFetch({ ca, port: new URL(https(o)).port })("127.0.0.1"),
 		soft: true,
 	},
 	{
 		name: "the client's guarded send",
-		run: (o, ca) => client(ca, https(o, "")).reportUsage({ exchange: o.host, transaction_id: "t-1" }),
+		drive: (o, ca) => client(ca, https(o, "")).reportUsage({ exchange: o.host, transaction_id: "t-1" }),
 	},
 	{
 		name: "the client's default registration-requirements reader",
-		run: (o, ca) => client(ca).register({ exchange: o.host }),
+		drive: (o, ca) => client(ca).register({ exchange: o.host }),
 	},
-	{ name: "the client's delivery fetch", run: (o, ca) => client(ca).fetch(https(o, "/content/a")) },
+	{ name: "the client's delivery fetch", drive: (o, ca) => client(ca).fetch(https(o, "/content/a")) },
 ];
 
 describe("a guarded leg with `ca` set", () => {
@@ -153,7 +153,7 @@ describe("a guarded leg with `ca` set", () => {
 
 	for (const leg of LEGS) {
 		it(`${leg.name} still refuses a loopback target, before any connection`, async () => {
-			const outcome = await leg.run(origin, UNUSED_CA).then(
+			const outcome = await leg.drive(origin, UNUSED_CA).then(
 				(value) => ({ value }),
 				(error: unknown) => ({ error }),
 			);

@@ -69,14 +69,14 @@ describeTrustLegs([
 		name: "guardedFetchFromEnv",
 		path: "/doc",
 		answer: () => ({ status: 200, body: "served" }),
-		run: (peer, trust) => guardedFetchFromEnv(trust)(`${peer.url}/doc`).then((r) => r.text()),
+		drive: (peer, trust) => guardedFetchFromEnv(trust)(`${peer.url}/doc`).then((r) => r.text()),
 		accepted: (value) => expect(value).toBe("served"),
 	},
 	{
 		name: "ssrfGuard, under the caller's own Agent",
 		path: "/doc",
 		answer: () => ({ status: 200, body: "served" }),
-		run: async (peer, trust) => {
+		drive: async (peer, trust) => {
 			const dispatcher = new Agent({ connect: ssrfGuard(trust) });
 			try {
 				return await (await request(`${peer.url}/doc`, { dispatcher })).body.text();
@@ -90,63 +90,63 @@ describeTrustLegs([
 		name: "readManifest",
 		path: MANIFEST_PATH,
 		answer: manifestAnswer,
-		run: (peer, trust) => readManifest(peer.host, trust),
+		drive: (peer, trust) => readManifest(peer.host, trust),
 		accepted: (value, peer) => expect(value).toMatchObject({ message: { endpoint: peer.url } }),
 	},
 	{
 		name: "readWBADirectory",
 		path: WBA_DIR_PATH,
 		answer: (peer) => directory(peer, key),
-		run: (peer, trust) => readWBADirectory(peer.host, { ...trust, now: () => ANCHOR_MS }),
+		drive: (peer, trust) => readWBADirectory(peer.host, { ...trust, now: () => ANCHOR_MS }),
 		accepted: (value) => expect(value).toMatchObject({ message: { keys: [{ x: key.x }] } }),
 	},
 	{
 		name: "readRevocationList",
 		path: REVOCATION_PATH,
 		answer: () => ({ status: 200, body: revocationJson(iso(ANCHOR_MS), [key.tp]), headers: JSON_TYPE }),
-		run: (peer, trust) => readRevocationList(`${peer.url}${REVOCATION_PATH}`, trust),
+		drive: (peer, trust) => readRevocationList(`${peer.url}${REVOCATION_PATH}`, trust),
 		accepted: (value) => expect(value).toMatchObject({ message: { revoked: [key.tp] } }),
 	},
 	{
 		name: "readLicenseDocument",
 		path: "/terms",
 		answer: () => ({ status: 200, body: LICENSE_TEXT, headers: { "content-type": "text/plain" } }),
-		run: (peer, trust) => readLicenseDocument({ uri: `${peer.url}/terms`, uri_digest: LICENSE_DIGEST }, trust),
+		drive: (peer, trust) => readLicenseDocument({ uri: `${peer.url}/terms`, uri_digest: LICENSE_DIGEST }, trust),
 		accepted: (value) => expect(value).toMatchObject({ digest: LICENSE_DIGEST }),
 	},
 	{
 		name: "createWBAKeyResolver",
 		path: WBA_DIR_PATH,
 		answer: (peer) => directory(peer, key),
-		run: (peer, trust) => createWBAKeyResolver({ ...trust, now: () => ANCHOR_MS }).resolve(key.tp, peer.url),
+		drive: (peer, trust) => createWBAKeyResolver({ ...trust, now: () => ANCHOR_MS }).resolve(key.tp, peer.url),
 		accepted: (value) => expect(value).toEqual(key.rawPub),
 	},
 	{
 		name: "createWellKnownKeyResolver",
 		path: JWKS_PATH,
 		answer: () => ({ status: 200, body: jwksKeyDocJson([jwksEntry("k1", key.x)]), headers: JSON_TYPE }),
-		run: (peer, trust) => createWellKnownKeyResolver(`${peer.url}${JWKS_PATH}`, trust).resolve("k1"),
+		drive: (peer, trust) => createWellKnownKeyResolver(`${peer.url}${JWKS_PATH}`, trust).resolve("k1"),
 		accepted: (value) => expect(value).toEqual(key.rawPub),
 	},
 	{
 		name: "createWellKnownEndpointResolver",
 		path: MANIFEST_PATH,
 		answer: manifestAnswer,
-		run: (peer, trust) => createWellKnownEndpointResolver(trust).resolveEndpoint(peer.host),
+		drive: (peer, trust) => createWellKnownEndpointResolver(trust).resolveEndpoint(peer.host),
 		accepted: (value, peer) => expect(value).toBe(peer.url),
 	},
 	{
 		name: "createWellKnownRequirementsReader",
 		path: MANIFEST_PATH,
 		answer: manifestAnswer,
-		run: (peer, trust) => createWellKnownRequirementsReader(trust).resolveRegistrationRequirements(peer.host),
+		drive: (peer, trust) => createWellKnownRequirementsReader(trust).resolveRegistrationRequirements(peer.host),
 		accepted: (value) => expect(value).toMatchObject({ termsDigest: undefined, verdict: "not_published" }),
 	},
 	{
 		name: "createWBAOfferDirectoryFetch",
 		path: WBA_DIR_PATH,
 		answer: (peer) => directory(peer, key),
-		run: (peer, trust) =>
+		drive: (peer, trust) =>
 			createWBAOfferDirectoryFetch({ ...trust, port: new URL(peer.url).port, now: () => ANCHOR_MS })(
 				new URL(peer.url).hostname,
 			),

@@ -18,7 +18,7 @@ import { expect } from "vitest";
 
 import { type ClientOptions, createClient } from "../client/index.ts";
 import type { TrustOptions } from "../resolvers/index.ts";
-import { describeTrustLegs, JSON_TYPE, manifestAnswer, type Peer, type PeerAnswer, type PeerHit } from "./peernet.ts";
+import { describeTrustLegs, JSON_TYPE, manifestAnswer, type Peer, type PeerAnswer } from "./peernet.ts";
 import { MANIFEST_PATH } from "./resolvers-harness.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.example", type: "REQUESTER_TYPE_AGENT" };
@@ -51,29 +51,29 @@ describeTrustLegs([
 		name: "the home send",
 		path: "/fora.v1.ExchangeService/DiscoverResources",
 		answer: (peer) => rpc({ exchange: peer.name }),
-		run: (peer, trust) => client(peer, trust).discover({ exchange: peer.name, uris: ["https://site.example/a"] }),
+		drive: (peer, trust) => client(peer, trust).discover({ exchange: peer.name, uris: ["https://site.example/a"] }),
 		accepted: (value, peer) => expect(value).toMatchObject({ exchange: peer.name, groups: [] }),
 	},
 	{
 		name: "the guarded send",
 		path: "/fora.v1.ExchangeService/ReportUsage",
 		answer: () => rpc({ report_id: "r-1" }),
-		run: (peer, trust) => client(peer, trust).reportUsage({ exchange: peer.host, transaction_id: "t-1" }),
+		drive: (peer, trust) => client(peer, trust).reportUsage({ exchange: peer.host, transaction_id: "t-1" }),
 		accepted: (value) => expect(value).toMatchObject({ report_id: "r-1" }),
 	},
 	{
 		name: "the default registration-requirements reader",
 		path: MANIFEST_PATH,
-		answer: (peer: Peer, hit: PeerHit) =>
-			hit.path === MANIFEST_PATH ? manifestAnswer(peer) : rpc({ billing_ref: "acct-1" }),
-		run: (peer, trust) => client(peer, trust).register({ exchange: peer.host }),
+		answer: (peer: Peer, path: string) =>
+			path === MANIFEST_PATH ? manifestAnswer(peer) : rpc({ billing_ref: "acct-1" }),
+		drive: (peer, trust) => client(peer, trust).register({ exchange: peer.host }),
 		accepted: (value) => expect(value).toMatchObject({ billing_ref: "acct-1" }),
 	},
 	{
 		name: "the delivery fetch",
 		path: "/content/a",
 		answer: () => ({ status: 200, body: "delivered", headers: { "content-type": "text/plain" } }),
-		run: (peer, trust) => client(peer, trust).fetch(`${peer.url}/content/a`),
+		drive: (peer, trust) => client(peer, trust).fetch(`${peer.url}/content/a`),
 		accepted: (value) => expect(new TextDecoder().decode((value as { body: Uint8Array }).body)).toBe("delivered"),
 	},
 ]);

@@ -78,48 +78,48 @@ func roots(c call) []foraconnect.ClientOption {
 
 func clientLegs() []leg {
 	return []leg{
-		{Name: "home Exchange", Path: forav1connect.ExchangeServiceDiscoverResourcesProcedure, Call: func(c call) error {
+		{Name: "home Exchange", Path: forav1connect.ExchangeServiceDiscoverResourcesProcedure, Drive: func(c call) error {
 			query := &forav1.ResourceQuery{Exchange: c.Peer.Host, Uris: []string{"https://publisher.test/a"}}
 			_, err := foraconnect.NewClient(c.Peer.URL, roots(c)...).Discover(c.T.Context(), query)
 			return err
 		}},
-		{Name: "home Broker", Path: forav1connect.BrokerServiceResolveProcedure, Call: func(c call) error {
+		{Name: "home Broker", Path: forav1connect.BrokerServiceResolveProcedure, Drive: func(c call) error {
 			opts := append([]foraconnect.ClientOption{foraconnect.WithRequester(testRequester())}, roots(c)...)
 			req := &forav1.DiscoveryRequest{Uris: []string{"https://publisher.test/a"}}
 			_, err := foraconnect.NewBrokerClient(c.Peer.URL, opts...).Resolve(c.T.Context(), req)
 			return err
 		}},
-		{Name: "home Catalog", Path: forav1connect.CatalogServicePushResourcesProcedure, Call: func(c call) error {
+		{Name: "home Catalog", Path: forav1connect.CatalogServicePushResourcesProcedure, Drive: func(c call) error {
 			_, err := foraconnect.NewCatalogClient(c.Peer.URL, roots(c)...).
 				PushResources(c.T.Context(), &forav1.PushResourcesRequest{Exchange: c.Peer.Host})
 			return err
 		}},
-		{Name: "home Admin", Path: foraadminv1connect.AdminServiceSetTenantFeeRateProcedure, Call: func(c call) error {
+		{Name: "home Admin", Path: foraadminv1connect.AdminServiceSetTenantFeeRateProcedure, Drive: func(c call) error {
 			_, err := foraconnect.NewAdminClient(c.Peer.URL, roots(c)...).
 				SetTenantFeeRate(c.T.Context(), &foraadminv1.SetTenantFeeRateRequest{})
 			return err
 		}},
-		{Name: "offer-derived", Path: forav1connect.ExchangeServiceReportUsageProcedure, Call: func(c call) error {
+		{Name: "offer-derived", Path: forav1connect.ExchangeServiceReportUsageProcedure, Drive: func(c call) error {
 			return reportUsage(c)
 		}},
 		{
 			Name: "offer-derived over a base transport",
 			Path: forav1connect.ExchangeServiceReportUsageProcedure,
-			Call: func(c call) error {
+			Drive: func(c call) error {
 				return reportUsage(c, foraconnect.WithGuardedBaseTransport(peernet.UntrustingBase()))
 			},
 		},
-		{Name: "endpoint resolver", Path: helpers.WellKnownPath, Call: func(c call) error {
+		{Name: "endpoint resolver", Path: helpers.WellKnownPath, Drive: func(c call) error {
 			_, err := foraconnect.NewClient("https://home.test", roots(c)...).
 				ReportUsage(c.T.Context(), &forav1.UsageReport{Exchange: c.Peer.Host})
 			return err
 		}},
-		{Name: "requirements reader", Path: helpers.WellKnownPath, Call: func(c call) error {
+		{Name: "requirements reader", Path: helpers.WellKnownPath, Drive: func(c call) error {
 			_, err := foraconnect.NewClient("https://home.test", roots(c)...).
 				Register(c.T.Context(), &forav1.RegisterRequest{Exchange: c.Peer.Host})
 			return err
 		}},
-		{Name: "delivery fetch", Path: "/content", Call: func(c call) error {
+		{Name: "delivery fetch", Path: "/content", Drive: func(c call) error {
 			sig := newSigningFixture(c.T)
 			opts := append([]foraconnect.ClientOption{
 				foraconnect.WithSigner(sig.signer),

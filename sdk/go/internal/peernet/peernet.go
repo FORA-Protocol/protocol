@@ -90,8 +90,9 @@ func (p *Peer) Refused(t TB, err error) {
 	}
 }
 
-// Reached fails the test unless the peer received a request for path. err is what
-// the leg returned, reported with the failure: the peer may answer in a way the leg
+// Reached fails the test unless the peer received a request for path, at any point
+// in the sequence: that is the verdict of a leg that reaches the peer. err is what the
+// leg returned, reported with the failure: the peer may answer in a way the leg
 // refuses, so it is not itself the verdict.
 func (p *Peer) Reached(t TB, path string, err error) {
 	t.Helper()

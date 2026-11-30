@@ -24,14 +24,6 @@ import { manifestJson } from "./resolvers-harness.ts";
 /** Where scripts/peer-suites.sh mounts the run's test CA and the peer's leaf. */
 const TLS_DIR = "/peer-tls";
 
-/** One request the peer received. */
-export interface PeerHit {
-	method: string;
-	path: string;
-	/** The Host header: the authority the client addressed. */
-	host: string;
-}
-
 /** What the peer answers a request with. */
 export interface PeerAnswer {
 	status: number;
@@ -52,8 +44,8 @@ export interface Peer {
 	host: string;
 	/** The run's test CA, as one PEM certificate: the value of an SDK `ca` parameter. */
 	ca: string;
-	/** Every request the peer received, in order. */
-	hits(): readonly PeerHit[];
+	/** The path of every request the peer received, without its query, in order. */
+	paths(): readonly string[];
 	/** How many TCP connections the peer accepted. A dial the guard refused makes none, so
 	 * a connection with no request is a dial that reached the peer and stopped before a
 	 * request: a TLS handshake the client refused. */
@@ -126,23 +118,23 @@ async function guardedPeerAddress(name: string): Promise<string> {
 }
 
 /**
- * startPeer serves `answer` over TLS, with the run's leaf, on a free port of the address the
- * leaf's name resolves to. It must be called inside a test: the peer closes when that test
- * ends.
+ * startPeer serves `answer`, given each request's path, over TLS, with the run's leaf, on a
+ * free port of the address the leaf's name resolves to. It must be called inside a test: the
+ * peer closes when that test ends.
  */
-export async function startPeer(answer: (hit: PeerHit) => PeerAnswer | Promise<PeerAnswer>): Promise<Peer> {
+export async function startPeer(answer: (path: string) => PeerAnswer | Promise<PeerAnswer>): Promise<Peer> {
 	const tls = tlsMaterial();
 	const name = leafName(tls.cert);
 	const address = await guardedPeerAddress(name);
-	const hits: PeerHit[] = [];
+	const paths: string[] = [];
 	let connections = 0;
 	const server = createServer({ cert: tls.cert, key: tls.key }, (req, res) => {
-		const hit = { method: req.method ?? "", path: req.url ?? "", host: req.headers.host ?? "" };
-		hits.push(hit);
+		const path = (req.url ?? "").split("?")[0] ?? "";
+		paths.push(path);
 		// Drain the request body before answering, so a POST's bytes never reset the socket.
 		req.resume();
 		req.on("end", () => {
-			void Promise.resolve(answer(hit)).then(
+			void Promise.resolve(answer(path)).then(
 				(reply) => {
 					res.writeHead(reply.status, reply.headers ?? {});
 					res.end(reply.body);
@@ -171,7 +163,7 @@ export async function startPeer(answer: (hit: PeerHit) => PeerAnswer | Promise<P
 		url: `https://${host}`,
 		host,
 		ca: tls.ca,
-		hits: () => hits,
+		paths: () => paths,
 		connections: () => connections,
 	};
 }
@@ -200,19 +192,20 @@ export function manifestAnswer(peer: Peer): PeerAnswer {
 }
 
 /** One leg the SDK builds, as a private-CA test drives it. */
-export interface TrustLeg {
+export interface Leg {
 	/** The leg, as the test names it. */
 	name: string;
-	/** The path of the first request the leg sends. */
+	/** The path of a request the leg sends to the peer. */
 	path: string;
-	/** What the peer answers each request with. */
-	answer(peer: Peer, hit: PeerHit): PeerAnswer | Promise<PeerAnswer>;
+	/** What the peer answers the request for each path with. */
+	answer(peer: Peer, path: string): PeerAnswer | Promise<PeerAnswer>;
 	/** Drives the leg through the public API, with `trust` as its trust parameter. */
-	run(peer: Peer, trust: TrustOptions): Promise<unknown>;
+	drive(peer: Peer, trust: TrustOptions): Promise<unknown>;
 	/** Set for a leg that answers a failed read with undefined instead of an error: its
 	 * refusal is observed at the peer alone. */
 	soft?: true;
-	/** Checks what the leg returned once it reached the peer. */
+	/** Checks what the leg returned once it reached the peer: these peers serve real
+	 * answers, so the leg's value is checked on top of the verdict. */
 	accepted(value: unknown, peer: Peer): void;
 }
 
@@ -227,11 +220,11 @@ async function settle(run: () => Promise<unknown>): Promise<Settled> {
 	}
 }
 
-async function peerFor(leg: TrustLeg): Promise<Peer> {
+async function peerFor(leg: Leg): Promise<Peer> {
 	let peer: Peer | undefined;
-	peer = await startPeer((hit) => {
+	peer = await startPeer((path) => {
 		if (peer === undefined) throw new Error("a request arrived before the peer was ready");
-		return leg.answer(peer, hit);
+		return leg.answer(peer, path);
 	});
 	return peer;
 }
@@ -239,17 +232,18 @@ async function peerFor(leg: TrustLeg): Promise<Peer> {
 /**
  * describeTrustLegs writes the private-CA cases for each leg: without the trust
  * parameter, the leg's TLS check refuses the test CA, so a dial reaches the peer and no
- * request does; with it set to the test CA, as one certificate and as a list, the request
- * reaches the peer and the leg returns what the peer served.
+ * request does; with it set to the test CA, as one certificate and as a list, the peer
+ * receives a request for the leg's path, at any point in the sequence. Then the leg must
+ * have returned, and `accepted` checks what it returned.
  */
-export function describeTrustLegs(legs: readonly TrustLeg[]): void {
+export function describeTrustLegs(legs: readonly Leg[]): void {
 	for (const leg of legs) {
 		describe(leg.name, () => {
 			it("refuses the test-CA peer without the trust parameter", async () => {
 				const peer = await peerFor(leg);
-				const outcome = await settle(() => leg.run(peer, {}));
+				const outcome = await settle(() => leg.drive(peer, {}));
 				expect(peer.connections(), "the leg never dialled the peer").toBeGreaterThan(0);
-				expect(peer.hits(), "a request reached the peer over an untrusted chain").toEqual([]);
+				expect(peer.paths(), "a request reached the peer over an untrusted chain").toEqual([]);
 				if (leg.soft === true) {
 					expect(outcome).toEqual({ ok: true, value: undefined });
 				} else {
@@ -265,9 +259,9 @@ export function describeTrustLegs(legs: readonly TrustLeg[]): void {
 			] as const) {
 				it(`reaches the test-CA peer with the trust parameter set to the test CA, as ${form}`, async () => {
 					const peer = await peerFor(leg);
-					const outcome = await settle(() => leg.run(peer, { ca: ca(peer) }));
+					const outcome = await settle(() => leg.drive(peer, { ca: ca(peer) }));
 					const why = outcome.ok ? "the leg returned" : `the leg threw ${String(outcome.error)}`;
-					expect(peer.hits()[0]?.path, `no request reached the peer (${why})`).toBe(leg.path);
+					expect(peer.paths(), `no request for ${leg.path} reached the peer (${why})`).toContain(leg.path);
 					if (!outcome.ok) throw outcome.error;
 					leg.accepted(outcome.value, peer);
 				});

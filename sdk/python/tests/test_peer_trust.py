@@ -4,9 +4,9 @@ The peer (``peernet.serve``) serves a leaf signed by the run's test CA, which no
 trust store holds. Every leg below is driven twice through the public API, by
 ``peernet.trust_tests``. With no trust parameter, the leg refuses the peer: the peer
 accepted the connection, so the dial reached it (through the guard, on a guarded leg), and
-then no TLS handshake completed and no request arrived; a leg that reports failures
-reports the untrusted issuer, and the offer-directory fetch returns ``None``. With
-``verify=`` set to the test CA, the request reaches the peer at the path the leg reads.
+then no TLS handshake completed and no request arrived; a leg reports the untrusted
+issuer, and the offer-directory fetch, a soft leg, returns ``None``. With ``verify=`` set
+to the test CA, the peer receives a request for the path the leg reads.
 
 The legs, which are every place the SDK builds an HTTP client or transport itself:
 
@@ -131,22 +131,21 @@ def _signed_content_url(peer: peernet.Peer) -> str:
 def _client_legs(*, is_async: bool) -> list[Leg]:
     face = "async" if is_async else "sync"
 
-    def leg(name: str, call: Callable[[Any, peernet.Peer], Any], method: str, path: str) -> Leg:
+    def leg(name: str, call: Callable[[Any, peernet.Peer], Any], path: str) -> Leg:
         def drive(peer: peernet.Peer, verify: Verify) -> object:
             client = _client(peer, verify, is_async=is_async)
             return _run(client, lambda c: call(c, peer), is_async=is_async)
 
-        return Leg(f"{face}-Client-{name}", drive, method, path)
+        return Leg(f"{face}-Client-{name}", drive, path)
 
     return [
         leg(
             "home",
             lambda c, p: c.discover({"exchange": p.host, "uris": ["https://pub.example/a"]}),
-            "POST",
             "/fora.v1.ExchangeService/DiscoverResources",
         ),
-        leg("guarded", lambda c, p: c.fetch(_signed_content_url(p)), "GET", "/content/asset"),
-        leg("requirements", lambda c, p: c.register({"exchange": p.host}), "GET", WellKnownPath),
+        leg("guarded", lambda c, p: c.fetch(_signed_content_url(p)), "/content/asset"),
+        leg("requirements", lambda c, p: c.register({"exchange": p.host}), WellKnownPath),
     ]
 
 
@@ -154,46 +153,39 @@ LEGS = [
     Leg(
         "ssrf_guard",
         lambda p, v: _get(httpx.Client(transport=ssrf_guard(verify=v)), p),
-        "GET",
         "/leg",
     ),
     Leg(
         "async_ssrf_guard",
         lambda p, v: asyncio.run(_aget(httpx.AsyncClient(transport=async_ssrf_guard(verify=v)), p)),
-        "GET",
         "/leg",
     ),
-    Leg("guarded_client", lambda p, v: _get(guarded_client(verify=v), p), "GET", "/leg"),
+    Leg("guarded_client", lambda p, v: _get(guarded_client(verify=v), p), "/leg"),
     Leg(
         "guarded_async_client",
         lambda p, v: asyncio.run(_aget(guarded_async_client(verify=v), p)),
-        "GET",
         "/leg",
     ),
-    Leg("read_manifest", lambda p, v: read_manifest(p.host, verify=v), "GET", WellKnownPath),
+    Leg("read_manifest", lambda p, v: read_manifest(p.host, verify=v), WellKnownPath),
     Leg(
         "read_wba_directory",
         lambda p, v: read_wba_directory(p.host, verify=v),
-        "GET",
         WBA_DIRECTORY_PATH,
     ),
     Leg(
         "read_revocation_list",
         lambda p, v: read_revocation_list(f"{p.url}/revocation", verify=v),
-        "GET",
         "/revocation",
     ),
-    Leg("read_license_document", _license, "GET", "/license"),
+    Leg("read_license_document", _license, "/license"),
     Leg(
         "WellKnownKeyResolver",
         lambda p, v: WellKnownKeyResolver(f"{p.url}/jwks", verify=v).resolve("kid"),
-        "GET",
         "/jwks",
     ),
     Leg(
         "WellKnownEndpointResolver",
         lambda p, v: WellKnownEndpointResolver(verify=v).resolve_endpoint(p.host),
-        "GET",
         WellKnownPath,
     ),
     Leg(
@@ -201,17 +193,15 @@ LEGS = [
         lambda p, v: WellKnownRequirementsReader(verify=v).resolve_registration_requirements(
             p.host
         ),
-        "GET",
         WellKnownPath,
     ),
     Leg(
         "create_wba_offer_directory_fetch",
         _offer_directory,
-        "GET",
         WBA_DIRECTORY_PATH,
-        reports=False,
+        soft=True,
     ),
-    Leg("WBAKeyResolver", _wba_key, "GET", WBA_DIRECTORY_PATH),
+    Leg("WBAKeyResolver", _wba_key, WBA_DIRECTORY_PATH),
     *_client_legs(is_async=True),
     *_client_legs(is_async=False),
 ]
