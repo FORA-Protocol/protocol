@@ -30,14 +30,13 @@ package resolvers
 // that the listener sees a connection on each listener target.
 //
 // Redirect re-vetting is a property of the guarded transport, not of a face, and is
-// pinned at that level. The Python and TypeScript peer suites
-// (test_peer_guarded_redirects.py, resolvers-guarded-redirects.peer.test.ts) follow a 302
-// from a live peer into the reserved addresses of the shared corpus through their guarded
-// clients and see each refused at the dial. Go pins redirect scheme re-vetting and the
-// depth cap (TestPeerGuardedClientRefusesRedirectScheme,
+// pinned at that level. The peer suites of all three SDKs
+// (TestPeerGuardedClientRefusesARedirectIntoEachReservedAddress,
+// test_peer_guarded_redirects.py, resolvers-guarded-redirects.peer.test.ts) follow a 302
+// from a live peer into each refused row of the shared address corpus through their
+// guarded clients and see it refused at the dial with the row's token. Go also pins
+// redirect scheme re-vetting and the depth cap (TestPeerGuardedClientRefusesRedirectScheme,
 // TestPeerGuardedClientFollowsTheSharedRedirectCorpus).
-// No Go test follows a redirect into a reserved address; Go's address guard runs in the
-// dialer, at every dial, so a second hop is vetted by the same check as the first.
 //
 // CHANGING A ROW OBLIGES A CHECK OF THE License.uri SSRF GUARDS in
 // proto/fora/v1/fora.proto and Licensing Terms

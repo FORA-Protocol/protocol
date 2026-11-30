@@ -9,8 +9,11 @@ package resolvers_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -95,6 +98,45 @@ func TestPeerGuardedClientFollowsTheSharedRedirectCorpus(t *testing.T) {
 				t.Fatalf("a chain of %d redirects returned %d, %v; want it followed to the 200", v.Hops, status, err)
 			}
 		})
+	}
+}
+
+// TestPeerGuardedClientRefusesARedirectIntoEachReservedAddress: the first hop is a
+// peer, on an address the guard passes, and it redirects to each refused row of the
+// shared address corpus. The guarded client dials the second hop through the same
+// guarded transport, so each is refused at that dial with the row's token, and only the
+// redirecting request reaches the peer. The Python and TypeScript peer suites follow the
+// same redirects (test_peer_guarded_redirects.py, resolvers-guarded-redirects.peer.test.ts).
+func TestPeerGuardedClientRefusesARedirectIntoEachReservedAddress(t *testing.T) {
+	rows := reservedRows(t)
+	targets := make(map[string]string, len(rows))
+	for i, row := range rows {
+		addr, err := netip.ParseAddr(row.Addr)
+		if err != nil {
+			t.Fatalf("parse the corpus address %q: %v", row.Addr, err)
+		}
+		// netip brackets an IPv6 literal and keeps its zone; url escapes the zone's "%".
+		target := url.URL{Scheme: "https", Host: netip.AddrPortFrom(addr, 443).String(), Path: "/latest/"}
+		targets["/to/"+strconv.Itoa(i)] = target.String()
+	}
+	peer := peernet.Serve(t, func(*peernet.Peer) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, targets[r.URL.Path], http.StatusFound)
+		})
+	})
+	client := resolvers.NewGuardedClientWithRootCAs(peer.RootCAs)
+	want := make([]string, 0, len(rows))
+	for i, row := range rows {
+		path := "/to/" + strconv.Itoa(i)
+		want = append(want, path)
+		_, err := statusAt(t, client, peer.URL+path)
+		if got := "refused:" + helpers.RefusalReason(err); got != row.Outcome {
+			t.Errorf("a redirect into %s (%s) was answered %v (%s), want %s",
+				row.Addr, targets[path], err, got, row.Outcome)
+		}
+	}
+	if got := peer.Paths(); !slices.Equal(got, want) {
+		t.Errorf("the peer saw %v, want each redirecting request once: %v", got, want)
 	}
 }
 
