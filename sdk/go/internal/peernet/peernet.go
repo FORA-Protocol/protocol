@@ -8,8 +8,9 @@
 // leaf.key), and the one DNS name the leaf carries resolves, through a hosts entry, to
 // the container's own address. The harness reads the name from the leaf, so the name
 // it serves and the name the certificate proves cannot disagree. Each peer test file
-// carries the build tag peernet and names its tests TestPeer..., which only that
-// script selects, so an in-process `go test` neither runs nor skips them.
+// is named *_peer_test.go, carries the build tag peernet and names its tests
+// TestPeer..., which only that script selects (and checks), so an in-process
+// `go test` neither runs nor skips them.
 //
 // It is test support, imported only by _test.go files. Like vectorio and
 // importclosure it does not import testing: Serve and TrustLegs take the few methods
