@@ -166,9 +166,20 @@ def manifest_json(
 
 
 @dataclass
+class Gate:
+    """Holds each request for one path until ``opened`` is set; each held request first
+    puts one item on ``arrived``."""
+
+    opened: threading.Event = field(default_factory=threading.Event)
+    arrived: queue.Queue[bool] = field(default_factory=queue.Queue)
+
+
+@dataclass
 class _State:
+    lock: threading.Lock = field(default_factory=threading.Lock)
     wba: str | None = None
     wba_status: int = 0
+    wba_hits: int = 0
     # The directory's response-signature window (created, expires); None is the wide one.
     wba_window: tuple[int, int] | None = None
     rev: str | None = None
@@ -183,10 +194,12 @@ class _State:
     content_types: dict[str, str | None] = field(default_factory=dict)
     # A path answered with a 302 to the given location instead of its document.
     redirects: dict[str, str] = field(default_factory=dict)
+    gates: dict[str, Gate] = field(default_factory=dict)
 
 
 def _resolve_route(state: _State, path: str) -> tuple[int, bytes] | None:  # noqa: PLR0911 — flat route table
     if path == WBA_DIRECTORY_PATH:
+        state.wba_hits += 1
         if state.wba_status != 0:
             return state.wba_status, b""
         if state.wba is None:
@@ -231,12 +244,17 @@ class Origin:
         class _Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
                 path = self.path.split("?")[0]
+                gate = state.gates.get(path)
+                if gate is not None:
+                    gate.arrived.put(True)
+                    gate.opened.wait()
                 if path in state.redirects:
                     self.send_response(302)
                     self.send_header("location", state.redirects[path])
                     self.end_headers()
                     return
-                hit = _resolve_route(state, path)
+                with state.lock:
+                    hit = _resolve_route(state, path)
                 if hit is None:
                     self.send_response(404)
                     self.end_headers()
@@ -270,6 +288,14 @@ class Origin:
 
     def set_wba_status(self, code: int) -> None:
         self._state.wba_status = code
+
+    def wba_hits(self) -> int:
+        return self._state.wba_hits
+
+    def hold(self, path: str) -> Gate:
+        """Hold each request for ``path`` on the returned gate until it opens."""
+        gate = self._state.gates[path] = Gate()
+        return gate
 
     def set_wba_signature_window(self, created: int, expires: int) -> None:
         """Sign the directory's response for ``[created, expires]`` (unix seconds)."""
