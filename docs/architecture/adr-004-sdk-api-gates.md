@@ -65,8 +65,9 @@ symbols in exactly that way.
    request: against the base, a break made across several merges would pass each
    time. On the run of a release, HEAD carries the tag being released, which is
    compared with the release before it. For Go and Python, `--base-ref` reaches
-   only the ratchet's own check that a baseline did not grow; the TypeScript gate
-   also reads it, until a release carries the API reports (decision 3). Without
+   only the ratchet's own check that a baseline did not grow; until a release
+   carries the API reports, the TypeScript gate also reads it, to choose the reports
+   that stand for the release (decision 3). Without
    such a tag the gate fails and
    says how to fetch the tags; it never compares against anything else. CI's
    checkouts fetch the whole history with its tags.
@@ -102,11 +103,14 @@ symbols in exactly that way.
      from a report, each from its own declaration line, are not the names the type
      checker lists as the entry point's exports, so a report shape it cannot read is
      never compared. A committed report is held to API Extractor's output byte for
-     byte, line endings included. Until a release
-     carries the reports, the newest commit that changed `sdk/ts/api` on main's
-     first-parent history stands for the release, read from where HEAD's history
-     left `--base-ref`: a branch's own commits, and a history merged into it, cannot
-     choose the reports it is compared with. The gate refuses to run without
+     byte, line endings included. Until a release carries the reports, others stand
+     for the release's: those of the commit where HEAD's history left `--base-ref`, so
+     a branch's own commits, and a history merged into it, cannot choose the reports
+     it is compared with. When that commit is HEAD itself, as on the run of a release
+     tagged on main, those are HEAD's own reports, so the earliest ones stand for the
+     release instead: those of the first commit that changed `sdk/ts/api` on the
+     first-parent history of `--base-ref`. The release runbook (`RELEASING.md`) runs the
+     same comparison before the tag is made. The gate refuses to run without
      `--base-ref` until then.
 
    A rename passes when the old name stays, with its old signature, as an alias

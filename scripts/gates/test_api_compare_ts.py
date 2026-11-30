@@ -188,37 +188,110 @@ class TsGateTest(TsTestCase):
             "sdk/ts/api/gone.api.md: [orphaned-report] no entry point has this report"
         )
 
-    def test_before_a_release_carries_reports_main_s_newest_reports_stand_for_it(self) -> None:
-        self.repo.git("rm", "-q", "-r", "-f", "sdk/ts/api")
-        self.tag()
-        self.update()
-        self.repo.commit("the reports, on main")
+    def test_before_a_release_carries_reports_those_where_head_left_stand_for_it(self) -> None:
+        self.tag_without_reports()
+        main = self.commit_reports()
         self.repo.git("checkout", "-q", "-b", "topic")
         self.plant("new", "ts")
         self.update()
         self.ts_gate()
         self.assert_fails(self.proc, "v1.2.1 carries no API reports")
-        self.ts_gate("--base-ref", "main")
-        self.assert_reported(*PLANTED_TS)
-        self.ts_gate("--base-ref=main")
-        self.assert_reported(*PLANTED_TS)
+        for base_ref in (("--base-ref", "main"), ("--base-ref=main",)):
+            with self.subTest(base_ref=base_ref):
+                self.ts_gate(*base_ref)
+                self.assert_reported(*PLANTED_TS)
+                self.assert_compared_with(main)
 
     def test_a_merged_side_history_does_not_choose_the_reports_compared_with(self) -> None:
-        self.repo.git("rm", "-q", "-r", "-f", "sdk/ts/api")
-        self.tag()
+        self.tag_without_reports()
         self.repo.git("checkout", "-q", "-b", "side")
         self.plant("new", "ts")
-        self.update()
-        self.repo.commit("a side history whose reports lack what main's have")
+        # Its reports lack what main's have.
+        self.commit_reports()
         self.repo.git("checkout", "-q", "main")
         self.repo.git("checkout", "-q", "side", "--", "sdk/ts/src")
         self.repo.git("checkout", "-q", "v1.2.1", "--", "sdk/ts/src")
-        self.update()
-        self.repo.commit("the reports, on main")
+        main = self.commit_reports()
         self.repo.git("checkout", "-q", "-b", "topic")
         self.repo.git("merge", "-q", "-X", "theirs", "--no-edit", "side")
         self.ts_gate("--base-ref", "main")
         self.assert_reported(*PLANTED_TS)
+        self.assert_compared_with(main)
+
+    def test_a_change_is_not_compared_with_the_first_reports(self) -> None:
+        # main's first reports hold Later, and those the change left with do not.
+        self.tag_without_reports()
+        self.write_wire(LATER_TS)
+        self.assertIn("Later", self.wire_report(self.commit_reports()))
+        self.write_wire("")
+        newest = self.commit_reports()
+        self.repo.git("checkout", "-q", "-b", "topic")
+        self.assert_passes(self.ts_gate("--base-ref", "main"))
+        self.assert_compared_with(newest)
+
+    def test_a_change_behind_main_is_compared_with_the_reports_where_it_left(self) -> None:
+        self.tag_without_reports()
+        left = self.commit_reports()
+        self.repo.git("branch", "topic")
+        self.write_wire(LATER_TS)
+        self.assertIn("Later", self.wire_report(self.commit_reports()))
+        self.repo.git("checkout", "-q", "topic")
+        self.assert_passes(self.ts_gate("--base-ref", "main"))
+        self.assert_compared_with(left)
+
+    def test_a_release_run_compares_with_the_first_reports(self) -> None:
+        # The break is on main, so the tagged commit's own reports lack what it removed.
+        self.tag_without_reports()
+        first = self.commit_reports()
+        self.plant("new", "ts")
+        self.commit_reports()
+        self.release_gate()
+        self.assert_reported(*PLANTED_TS)
+        self.assertIn("against v1.2.1", self.proc.stderr)
+        self.assert_compared_with(first)
+
+    def test_a_release_run_accepts_what_was_added_to_the_first_reports(self) -> None:
+        self.tag_without_reports()
+        first = self.commit_reports()
+        self.write_wire(LATER_TS)
+        self.commit_reports()
+        self.assert_passes(self.release_gate())
+        self.assert_compared_with(first)
+
+    def test_a_merged_branch_s_own_reports_are_not_the_first_ones(self) -> None:
+        # The branch that brought the reports had Later in them at first.
+        self.tag_without_reports()
+        self.repo.git("checkout", "-q", "-b", "side")
+        self.write_wire(LATER_TS)
+        self.assertIn("Later", self.wire_report(self.commit_reports()))
+        self.write_wire("")
+        self.commit_reports()
+        self.repo.git("checkout", "-q", "main")
+        self.repo.git("merge", "-q", "--no-ff", "--no-edit", "side")
+        merge = self.repo.head()
+        # Nor on the branch itself, once main has all of it.
+        self.repo.git("checkout", "-q", "side")
+        self.assert_passes(self.ts_gate("--base-ref", "main", commit=False))
+        self.assert_compared_with(merge)
+        self.repo.git("checkout", "-q", "main")
+        self.assert_passes(self.release_gate())
+        self.assert_compared_with(merge)
+
+    def test_with_no_reports_to_stand_for_the_release_nothing_is_compared(self) -> None:
+        self.tag_without_reports()
+        self.repo.branch_off_main("main after the release, still without reports")
+        self.update()
+        for commit, why in (
+            (False, "no commit on the first-parent history of main changed sdk/ts/api"),
+            (True, "where HEAD left main, carries no API reports"),
+        ):
+            with self.subTest(commit=commit):
+                self.assert_passes(self.ts_gate("--base-ref", "main", commit=commit))
+                self.assertIn(f"{why}, so the reports are not compared\n", self.proc.stderr)
+
+    def assert_compared_with(self, commit: str) -> None:
+        """Assert the last run compared the reports with those of `commit`."""
+        self.assertIn(f"comparing the reports with those of {commit[:12]}\n", self.proc.stderr)
 
     def test_the_newest_release_carrying_reports_is_compared(self) -> None:
         self.tag("v1.2.1")
@@ -278,8 +351,9 @@ class TsGateTest(TsTestCase):
         self.repo.write(f"sdk/ts/src/{name}", text)
         self.update()
 
-    def wire_report(self) -> str:
-        return (self.repo.root / "sdk/ts/api/wire.api.md").read_text()
+    def wire_report(self, commit: str = "") -> str:
+        """Return ./wire's report in `commit`, or in the index."""
+        return self.repo.git("show", f"{commit}:sdk/ts/api/wire.api.md")
 
     def test_a_member_moved_to_another_declaration_fails(self) -> None:
         self.write_wire(MOVED.format(a="\tkeyid: string;\n", b=""))

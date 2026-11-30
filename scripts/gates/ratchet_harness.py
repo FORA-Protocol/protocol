@@ -214,6 +214,9 @@ class GateRepo:
         self.git("add", "-A")
         self.git("commit", "-q", "--allow-empty", "-m", message)
 
+    def head(self) -> str:
+        return self.git("rev-parse", "HEAD").strip()
+
     def branch_off_main(self, message: str) -> None:
         """Commit the tree on main as `message`, then continue on a topic branch."""
         self.commit(message)

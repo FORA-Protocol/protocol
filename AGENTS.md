@@ -230,8 +230,10 @@ runs the same gates on the same commit.
   (`git fetch --tags` from this repository's remote). The TypeScript SDK's API
   reports under `sdk/ts/api` are committed; after a change to its API,
   `python3 scripts/gates/api_diff.py ts --update` rewrites them. Until a release
-  carries them, the TypeScript gate compares with the newest reports on `main`
-  and needs `--base-ref`, which `scripts/ci-local.sh` passes.
+  carries them, the TypeScript gate needs `--base-ref`, which
+  `scripts/ci-local.sh` passes: it compares with the reports where the change left
+  that ref, or, when the commit is already on it, as on a release's run, with the
+  first reports committed there.
 
 ## Conformance corpora
 
