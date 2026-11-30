@@ -34,6 +34,7 @@ from typing import cast
 
 import pytest
 from conftest import GO_TESTDATA, b64url_nopad_decode, load_json, verify_vector_headers
+from resolvers_harness import row_refusal
 from wba01_pending import (
     Wba01Observer,
     sign_outcome,
@@ -144,6 +145,10 @@ def test_negative_case_rejects_with_go_reason(name: str, wba01: Wba01Observer) -
     wba01.observe(_outcome(verdict))
     assert verdict.valid is False
     assert verdict.reason == str(v["expected_reason"])
+    # The rows added for WG-01 also state their decision as ``outcome``; the list's older
+    # rows move to that column with the whole list.
+    if "outcome" in v:
+        assert row_refusal(v) == verdict.reason
     # A refusal of a Signature-Agent form carries Accept-Signature, a tampered or
     # misdirected signature does not, so a tamper row cannot pass on a form refusal.
     expected_accept = v.get("expected_accept_signature") or None
@@ -161,6 +166,10 @@ def test_positive_case_verifies_with_go_keyids_and_directories(
     verdict = _verify(v)
     wba01.observe(_outcome(verdict))
     assert verdict.valid is True, f"{name}: {verdict.reason}"
+    # The rows added for WG-01 also state their decision as ``outcome``; the list's older
+    # rows move to that column with the whole list.
+    if "outcome" in v:
+        assert row_refusal(v) == ""
     assert list(verdict.keyids) == cast("list[str]", v["expected_keyids"])
     assert list(verdict.directories) == cast("list[str]", v["expected_directories"])
 

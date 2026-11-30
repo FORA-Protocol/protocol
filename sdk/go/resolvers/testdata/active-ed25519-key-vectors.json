@@ -351,7 +351,8 @@
       "revoked": [],
       "expected_index": 0,
       "expected_pub": "Cd01NNvsVdl5XphQyQcB2lygn2vwn6alfqNlrkCRn0I",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "jwk-alg-ed25519-selected",
@@ -370,7 +371,8 @@
       "revoked": [],
       "expected_index": 0,
       "expected_pub": "EDzS7rIFgLieg0QPTJyNkfDSWvgs_gno2T1R062tEks",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "jwk-alg-absent-selected",
@@ -388,7 +390,8 @@
       "revoked": [],
       "expected_index": 0,
       "expected_pub": "640EApMVmeYC-Izreh8yZ6umGO0Jo7y4r2esMR9brb0",
-      "expected_not_after": "2026-05-01T13:00:00Z"
+      "expected_not_after": "2026-05-01T13:00:00Z",
+      "outcome": "accepted"
     },
     {
       "label": "offset-less-bound-then-valid",

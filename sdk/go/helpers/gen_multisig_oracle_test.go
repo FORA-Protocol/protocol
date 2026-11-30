@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // pairResolver resolves a keyid only under the directory it was registered with.
@@ -29,6 +31,20 @@ func (p pairResolver) Resolve(ctx context.Context, keyID string) (ed25519.Public
 		return pub, nil
 	}
 	return nil, fmt.Errorf("%w: keyid=%q directory=%q", ErrUnknownKey, keyID, dir)
+}
+
+// recordOracleOutcome stores on v what the REAL Go oracle reaches for it: the
+// verified keyids and directories, the reject reason and the Accept-Signature
+// value, and, on a row that states one, its outcome.
+func recordOracleOutcome(t *testing.T, v *multisigChainVector) {
+	t.Helper()
+	keyids, dirs, reason, accept := multisigOracleOutcome(t, *v)
+	v.ExpectedKeyIDs, v.ExpectedDirectories, v.ExpectedReason = keyids, dirs, reason
+	v.ExpectedAcceptSignature = accept
+	v.ExpectedVerified = reason == ""
+	if v.statesOutcome {
+		v.Outcome = vectorio.Outcome(reason)
+	}
 }
 
 // multisigOracleOutcome drives the REAL VerifyMultisigRequestResolved over the

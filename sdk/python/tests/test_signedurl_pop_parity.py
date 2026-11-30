@@ -34,6 +34,7 @@ from urllib.parse import urlsplit
 import pytest
 from conftest import GO_TESTDATA, b64url_nopad_decode, load_json
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from resolvers_harness import row_refusal
 from wba01_pending import Wba01Observer, verify_outcome, wba01_param
 
 # RED: sdk/python/fora_sdk/{signedurl,pop}.py do not exist yet (TDD red).
@@ -103,6 +104,10 @@ def _assert_oracle_verdict(
     wba01.observe(verify_outcome(ok, reason, result.accept_signature))
     assert ok is bool(vector["expected_valid"])
     assert (reason or "") == vector["expected_reason"]
+    # The rows added for WG-01 also state their decision as ``outcome``; the list's older
+    # rows move to that column with the whole list.
+    if "outcome" in vector:
+        assert row_refusal(vector) == (reason or "")
     expected_accept = vector.get("expected_accept_signature") or None
     assert result.accept_signature == expected_accept
     if ok:

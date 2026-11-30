@@ -102,6 +102,12 @@ type multisigChainVector struct {
 	// ExtraHeaders are field lines ADDED after the base ones, joined with the
 	// base line under the same name rather than overriding it.
 	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
+	// Outcome is "accepted", or "refused:<token>" with the reject reason. Only the
+	// rows added for WG-01 carry it (statesOutcome): they were added after the
+	// corpus contract, which holds a row added to a list to the outcome format, and
+	// the list's older rows move to it with the whole list.
+	Outcome       string `json:"outcome,omitempty"`
+	statesOutcome bool
 }
 
 // hopSpec names a signer: its seed byte, its directory, its nonce and whether it
@@ -189,61 +195,6 @@ func signHopsInOriginForm(t *testing.T, req *http.Request, body []byte, hops []h
 	return signHopsOn(t, req, body, origin)
 }
 
-// memberForm is one way a chain's hops write their Signature-Agent members: the
-// suffix its rows carry, the hop signer, and the member value a hand-signed hop
-// writes for an origin.
-type memberForm struct {
-	suffix   string
-	signHops func(t *testing.T, req *http.Request, body []byte, hops []hopSpec) []multisigHop
-	member   func(origin string) string
-}
-
-var (
-	// originMembers writes each member as its bare origin (hopSpec.inOriginForm).
-	originMembers = memberForm{signHops: signHopsInOriginForm, member: func(o string) string { return o }}
-	// keyDirectoryMembers writes each member as the well-known key directory URL,
-	// the form every SDK signer sends.
-	keyDirectoryMembers = memberForm{suffix: "_key_directory_url", signHops: signHopsOn, member: keyDirectoryURL}
-)
-
-// memberFormNegatives are the refused chains whose check sits past the member
-// rule: sig1's bytes corrupted (independent, and under a covering sig2), sig2's
-// member repointed at another directory after signing, a broker signature that
-// covers the AGENT's member (resolved in the agent's directory, where the broker's
-// key is not published), and a chain signed over an EMPTY Authorization that is
-// then missing it, or carries a second line beside it in another spelling. Each is
-// emitted in both member forms: over bare origins, so a reader that has not moved
-// to WG-01 reaches the check each row tests, and over the well-known URL, so the
-// check is pinned behind the member every SDK signer sends.
-func memberFormNegatives(t *testing.T, body []byte, agent, broker hopSpec, form memberForm) []multisigChainVector {
-	t.Helper()
-	sign := func(name string, authorization string, hops ...hopSpec) multisigChainVector {
-		req := msRequest(t, []string{authorization})
-		recs := form.signHops(t, req, body, hops)
-		return mkMultisigVector(name+form.suffix, req, recs, body, 0)
-	}
-	coveringBroker := broker
-	coveringBroker.cover = true
-	tamperedIndep := sign("tampered_first_independent", msAuth, agent, broker)
-	tamperedIndep.Signature = msCorruptFirstMember(tamperedIndep.Signature)
-	tamperedCov := sign("tampered_first_covered", msAuth, agent, coveringBroker)
-	tamperedCov.Signature = msCorruptFirstMember(tamperedCov.Signature)
-	repointed := sign("repointed_second_member", msAuth, agent, broker)
-	repointed.SignatureAgent = strings.Replace(repointed.SignatureAgent, broker.directory, "https://evil.example", 1)
-	absent := sign("absent_authorization_two", "", agent, coveringBroker)
-	absent.OmitHeaders = []string{"Authorization"}
-	dup := sign("duplicate_authorization_two", "", agent, coveringBroker)
-	dup.ExtraHeaders = map[string]string{"Authorization": "Bearer unsigned-token"}
-
-	req := msRequest(t, []string{msAuth})
-	recs := form.signHops(t, req, body, []hopSpec{agent})
-	covered := append(plainComponents(requiredCoveredComponents...), signatureAgentComponent("sig1"))
-	recs = append(recs, signHopByHand(t, req, broker, "sig2", covered,
-		signatureAgentMember("sig2", form.member(broker.directory))))
-	wrong := mkMultisigVector("wrong_directory_member"+form.suffix, req, recs, body, 0)
-	return []multisigChainVector{tamperedIndep, tamperedCov, repointed, wrong, absent, dup}
-}
-
 // signHopByHand appends a signature labelled label made by h over exactly
 // covered, adding memberHeader (when non-empty) to Signature-Agent first. It
 // builds the signatures the appender refuses to make.
@@ -321,10 +272,9 @@ func buildMultisigChainVectors(t *testing.T) []multisigChainVector {
 	// A covering pair over bare-origin members, which every FORA verifier completes
 	// to the well-known URL and a WG-00 reader verifies too, so a port that has not
 	// moved to WG-01 still exercises the per-signature checks over an accepted chain.
-	out = append(
-		out,
-		signed("positive_covering_two_origin_form", 0, agent.inOriginForm(), covering(broker).inOriginForm()),
-	)
+	originPair := signed("positive_covering_two_origin_form", 0, agent.inOriginForm(), covering(broker).inOriginForm())
+	originPair.statesOutcome = true
+	out = append(out, originPair)
 
 	// Three valid signatures under a budget of two: refused before any crypto,
 	// whether or not they cover each other.
@@ -420,10 +370,7 @@ func buildMultisigChainVectors(t *testing.T) []multisigChainVector {
 	}
 
 	for i := range out {
-		keyids, dirs, reason, accept := multisigOracleOutcome(t, out[i])
-		out[i].ExpectedKeyIDs, out[i].ExpectedDirectories, out[i].ExpectedReason = keyids, dirs, reason
-		out[i].ExpectedAcceptSignature = accept
-		out[i].ExpectedVerified = reason == ""
+		recordOracleOutcome(t, &out[i])
 	}
 	return out
 }

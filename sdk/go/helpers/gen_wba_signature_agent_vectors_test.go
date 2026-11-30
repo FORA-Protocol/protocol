@@ -39,6 +39,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -82,15 +83,6 @@ func classifyWBARefusal(err error) string {
 	default:
 		return "unexpected: " + err.Error()
 	}
-}
-
-// wbaOutcome is a row's outcome in the corpus format: "accepted", or
-// "refused:<token>" for a refusal token.
-func wbaOutcome(token string) string {
-	if token == "" {
-		return "accepted"
-	}
-	return "refused:" + token
 }
 
 // wbaSignatureAgentVector is one verifier case. It has the single-signature verify
@@ -239,10 +231,10 @@ func wbaOracle(t *testing.T, v verifyRequestNegVector) (out wbaSignatureAgentVec
 	if err != nil {
 		out.verifyRequestNegVector.ExpectedReason = classifyNegReason(err)
 		out.ExpectedAcceptSignature, _ = AcceptSignatureFor(err)
-		out.Outcome = wbaOutcome(classifyWBARefusal(err))
+		out.Outcome = vectorio.Outcome(classifyWBARefusal(err))
 		return out
 	}
-	out.Outcome = wbaOutcome("")
+	out.Outcome = vectorio.Outcome("")
 	identity, err := HostOf(sigs[0].KeyDirectory)
 	if err != nil {
 		t.Fatalf("%s: the key directory %q names no host: %v", v.Name, sigs[0].KeyDirectory, err)
@@ -265,8 +257,8 @@ func buildWBASignatureAgentVectors(t *testing.T) []wbaSignatureAgentVector {
 		v := signWBACase(t, seed, c)
 		assertExtraHeaderSpelling(t, v.Name, v.ExtraHeaders)
 		w := wbaOracle(t, v)
-		if w.Outcome != wbaOutcome(c.refusal) {
-			t.Fatalf("%s: the verifier answers %q, the case intends %q", c.name, w.Outcome, wbaOutcome(c.refusal))
+		if w.Outcome != vectorio.Outcome(c.refusal) {
+			t.Fatalf("%s: the verifier answers %q, the case intends %q", c.name, w.Outcome, vectorio.Outcome(c.refusal))
 		}
 		// The shared replay shape must agree: a port that replays this row with
 		// its single-signature verify machinery reaches the same outcome.
@@ -313,9 +305,9 @@ func buildWBASignerVectors(t *testing.T) []wbaSignerVector {
 		}
 		opts := SignOptions{Created: negCreated, Expires: negExpires, SignatureAgent: c.configured}
 		err = SignRequest(context.Background(), req, negBody, signer, opts)
-		v := wbaSignerVector{Name: c.name, Configured: c.configured, Outcome: wbaOutcome(classifyWBARefusal(err))}
-		if v.Outcome != wbaOutcome(c.refusal) {
-			t.Fatalf("signer %s: %q, the case intends %q", c.name, v.Outcome, wbaOutcome(c.refusal))
+		v := wbaSignerVector{Name: c.name, Configured: c.configured, Outcome: vectorio.Outcome(classifyWBARefusal(err))}
+		if v.Outcome != vectorio.Outcome(c.refusal) {
+			t.Fatalf("signer %s: %q, the case intends %q", c.name, v.Outcome, vectorio.Outcome(c.refusal))
 		}
 		if err == nil {
 			v.SignatureAgent = req.Header.Get(SignatureAgentHeader)

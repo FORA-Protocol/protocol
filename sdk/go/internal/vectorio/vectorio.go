@@ -18,6 +18,15 @@ import (
 	"os"
 )
 
+// Outcome is a corpus row's outcome in the one format every corpus states its
+// decision in: "accepted" for an empty refusal token, otherwise "refused:<token>".
+func Outcome(token string) string {
+	if token == "" {
+		return "accepted"
+	}
+	return "refused:" + token
+}
+
 // corpusPerm is the mode a committed corpus is written with. It is a checked-in test
 // fixture, not a secret.
 const corpusPerm = 0o644

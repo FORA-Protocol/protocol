@@ -27,12 +27,20 @@ import { appendSignature, type SignedRequest, signRequest } from "../core/sign-r
 import {
 	type MultisigRejectReason,
 	type MultisigVerifyHeaders,
+	type MultisigVerifyVerdict,
 	verifyMultisigRequestServer,
 } from "../core/verify-multisig-request.ts";
 import { readHeader } from "../core/verify-request.ts";
 import { WebBotAuthError } from "../core/wba.ts";
-import { b64urlToBytes, directoryResolver, hexToBytes, importSigningKey, verifyVectorHeaders } from "./wba-fixtures.ts";
-import { signOutcome, verifyOutcome, wba01It, wba01Owns } from "./wba01-pending.ts";
+import {
+	b64urlToBytes,
+	directoryResolver,
+	hexToBytes,
+	importSigningKey,
+	rowRefusal,
+	verifyVectorHeaders,
+} from "./wba-fixtures.ts";
+import { type Observe, signOutcome, verifyOutcome, wba01It, wba01Owns } from "./wba01-pending.ts";
 
 type MultisigHop = {
 	keyid: string;
@@ -62,6 +70,7 @@ type MultisigChainVector = {
 	expected_directories: string[] | null;
 	expected_reason: string;
 	expected_accept_signature?: string;
+	outcome?: string; // accepted or refused:<token>, on the rows added for WG-01
 	omit_headers?: string[];
 	extra_headers?: Record<string, string>;
 };
@@ -93,6 +102,14 @@ const PER_SIGNATURE_CHAINS = ["positive_independent_two", "positive_covering_two
 // outcomeOf is the verify face's outcome, as the pending list records it.
 function outcomeOf(verdict: { valid: boolean; reason?: string; acceptSignature?: string }): string {
 	return verifyOutcome(verdict.valid, verdict.reason, verdict.acceptSignature);
+}
+
+// reportVerdict reports the verdict to the pending list, then holds it to the row's
+// outcome when the row states one: the rows added for WG-01 do, and the list's older
+// rows move to that column with the whole list.
+function reportVerdict(v: MultisigChainVector, verdict: MultisigVerifyVerdict, observe: Observe): void {
+	observe(outcomeOf(verdict));
+	if (v.outcome !== undefined) expect(rowRefusal(v.outcome)).toBe(verdict.valid ? "" : verdict.reason);
 }
 
 // signHops replays a vector's hops in order: the first through signRequest, every later
@@ -175,7 +192,7 @@ describe("sdk/ts multi-signature append+verify mirrors the Go oracle", () => {
 	for (const v of doc.vectors.filter((x) => x.expected_verified)) {
 		verifyRow(v.name)(`${v.name} verifies and returns the Go-emitted keyids and directories`, async (observe) => {
 			const verdict = await verify(v);
-			observe(outcomeOf(verdict));
+			reportVerdict(v, verdict, observe);
 			expect(verdict.valid, `${v.name}: ${verdict.reason}`).toBe(true);
 			expect(verdict.keyids).toEqual(v.expected_keyids);
 			expect(verdict.signatureAgents).toEqual(v.expected_directories);
@@ -185,7 +202,7 @@ describe("sdk/ts multi-signature append+verify mirrors the Go oracle", () => {
 	for (const v of doc.vectors.filter((x) => !x.expected_verified)) {
 		verifyRow(v.name)(`${v.name} rejects with the Go-emitted reason and Accept-Signature`, async (observe) => {
 			const verdict = await verify(v);
-			observe(outcomeOf(verdict));
+			reportVerdict(v, verdict, observe);
 			expect(verdict.valid).toBe(false);
 			expect(verdict.reason).toBe(v.expected_reason as MultisigRejectReason);
 			// A refusal of a Signature-Agent form carries Accept-Signature, a tampered or

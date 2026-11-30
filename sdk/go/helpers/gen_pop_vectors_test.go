@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -53,6 +54,11 @@ type popVector struct {
 	// (VerifiedAgentBinding.KeyDirectory), a bare origin completed to it; "" for
 	// a refused proof.
 	ExpectedKeyDirectory string `json:"expected_key_directory,omitempty"`
+	// Outcome is "accepted", or "refused:<token>" with the PoPFailure token. Only
+	// the WG-01 rows carry it: they were added after the corpus contract, which
+	// holds a row added to a list to the outcome format, and the list's older rows
+	// move to it with the whole list.
+	Outcome string `json:"outcome,omitempty"`
 }
 
 // popSpec names one agent-binding proof: the inputs to the shipped signer, or, for
@@ -74,6 +80,8 @@ type popSpec struct {
 	unsigned  bool              // no Signature-Input, Signature or Signature-Agent at all
 	now       int64
 	valid     bool
+	// statesOutcome writes the row's outcome column (popVector.Outcome).
+	statesOutcome bool
 }
 
 // signEdgePoP produces a positive PoP proof through the SHIPPED signer, so the
@@ -293,6 +301,9 @@ func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 		SignatureInput: sigInput, Signature: sig, NowUnix: sp.now, ExpectedValid: sp.valid,
 	}
 	v.ExpectedReason, v.ExpectedAcceptSignature, v.ExpectedKeyDirectory = popOracle(t, v)
+	if sp.statesOutcome {
+		v.Outcome = vectorio.Outcome(v.ExpectedReason)
+	}
 	if (v.ExpectedReason == "") != sp.valid {
 		t.Fatalf(
 			"pop vector %s: the oracle answered %q, the case expects valid=%v",
@@ -340,7 +351,7 @@ func wba01PopSpecs(base popSpec, covered []CoveredComponent) []popSpec {
 	mk := func(name, directory, member string, valid bool) popSpec {
 		sp := base
 		sp.name, sp.directory, sp.member, sp.valid = name, directory, member, valid
-		sp.covered, sp.tag = covered, WBATag
+		sp.covered, sp.tag, sp.statesOutcome = covered, WBATag, true
 		return sp
 	}
 	return []popSpec{

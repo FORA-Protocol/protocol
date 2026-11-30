@@ -3,7 +3,8 @@
 // resolver keyed by (directory, keyid) so a signature resolved through the wrong
 // Signature-Agent member finds no key, an in-memory replay store, the header bag a verify
 // vector describes, and, for the signing-transport suites, a throwaway signer, a capturing
-// send, the emitted Signature-Agent spelling and a byte comparison.
+// send, the emitted Signature-Agent spelling and a byte comparison. rowRefusal reads a
+// corpus row's outcome.
 
 import type { OutboundInit } from "../core/signing-transport.ts";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../core/verify-request.ts";
@@ -125,6 +126,14 @@ export function verifyVectorHeaders(v: VerifyVectorColumns): VerifyRequestHeader
 	for (const name of v.omit_headers ?? []) delete bag[name.toLowerCase()];
 	for (const [name, value] of Object.entries(v.extra_headers ?? {})) bag[name] = value;
 	return headers;
+}
+
+/** rowRefusal is the refusal token a corpus row's outcome records: "" for "accepted",
+ * the token for "refused:<token>". ADR-002 holds the format. */
+export function rowRefusal(outcome: string): string {
+	if (outcome === "accepted") return "";
+	if (!outcome.startsWith("refused:")) throw new Error(`outcome ${outcome} is neither accepted nor refused:<token>`);
+	return outcome.slice("refused:".length);
 }
 
 /** A freshly generated Ed25519 signer for transport tests that pin plumbing, not byte

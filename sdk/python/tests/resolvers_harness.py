@@ -2,8 +2,9 @@
 
 It holds the served-directory origin the resolver integration suites read, and the
 helpers the signing and verify suites share: ``MemoryReplayStore``, the replay store a
-verifier test passes in, which records the TTL of each entry, and ``ed25519_identity``,
-the keyid and public key of a test seed.
+verifier test passes in, which records the TTL of each entry, ``ed25519_identity``,
+the keyid and public key of a test seed, and ``row_refusal``, the refusal token a corpus
+row's outcome records.
 
 Per the FORA testing doctrine the ported resolver faces are IO-BOUND, so the
 suites drive them against a REAL in-process ``http.server.ThreadingHTTPServer``
@@ -167,6 +168,16 @@ class MemoryReplayStore:
             return True
         self.seen[nonce] = ttl_seconds
         return False
+
+
+def row_refusal(row: dict[str, Any]) -> str:
+    """The refusal token a corpus row's ``outcome`` records: "" for ``accepted``, the
+    token for ``refused:<token>``. ADR-002 holds the format."""
+    outcome = str(row["outcome"])
+    if outcome == "accepted":
+        return ""
+    assert outcome.startswith("refused:"), outcome
+    return outcome.removeprefix("refused:")
 
 
 def rfc3339(instant: datetime) -> str:

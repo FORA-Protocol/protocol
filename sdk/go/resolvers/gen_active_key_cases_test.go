@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 func buildBasicVectors(t *testing.T) []activeKeyVector {
@@ -113,7 +115,7 @@ func buildJWKAlgVectors(t *testing.T) []activeKeyVector {
 	withAlg := func(seed, alg string) kb {
 		return mutateActiveSelectable(seed, func(j *activeKeyJWK) { j.Alg = alg })
 	}
-	return []activeKeyVector{
+	out := []activeKeyVector{
 		buildVector(t, "jwk-alg-eddsa-selected", "a key whose JWK alg is the JOSE name EdDSA is selected", nil,
 			[]kb{withAlg("alg-eddsa", "EdDSA")}, 0),
 		buildVector(t, "jwk-alg-ed25519-selected",
@@ -122,6 +124,10 @@ func buildJWKAlgVectors(t *testing.T) []activeKeyVector {
 		buildVector(t, "jwk-alg-absent-selected", "a key with no JWK alg is selected", nil,
 			[]kb{withAlg("alg-absent", "")}, 0),
 	}
+	for i := range out {
+		out[i].Outcome = vectorio.Outcome("")
+	}
+	return out
 }
 
 func buildTimestampVectors(t *testing.T) []activeKeyVector {

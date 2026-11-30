@@ -31,6 +31,7 @@ import {
 	directoryResolver,
 	hexToBytes,
 	memoryReplayStore,
+	rowRefusal,
 	verifyVectorHeaders,
 } from "./wba-fixtures.ts";
 import {
@@ -81,14 +82,6 @@ const doc = corpus as { draft: string; vectors: VerifierRow[]; signer: SignerRow
 type AcceptRow = Pick<VerifierRow, "name" | "signature_agent" | "signature_input" | "signature">;
 const accept = new Map((acceptVerifyVectors as { vectors: AcceptRow[] }).vectors.map((v) => [v.name, v]));
 
-// refusalOf is the refusal token of a row's outcome, "refused:<token>"; "" when it is
-// accepted.
-function refusalOf(outcome: string): string {
-	if (outcome === "accepted") return "";
-	expect(outcome.startsWith("refused:"), outcome).toBe(true);
-	return outcome.slice("refused:".length);
-}
-
 // The corpus records the names the SDKs use. A WebBotAuthError reason is the token
 // itself; a signatureDirectory refusal kind is the token without its
 // "signature_agent_" prefix ("signature_agent_form" is kind "form", "missing_component"
@@ -123,7 +116,7 @@ async function replayVerifier(v: VerifierRow, observe: Observe): Promise<void> {
 			v.signature,
 		]);
 	}
-	const refusal = refusalOf(v.outcome);
+	const refusal = rowRefusal(v.outcome);
 	if (refusal === "") {
 		expect(verdict.valid, verdict.reason).toBe(true);
 		expect(verdict.signatureAgent).toBe(origin);
@@ -169,7 +162,7 @@ async function replaySigner(v: SignerRow, observe: Observe): Promise<void> {
 		{ privKey, keyid: "agent.v1", signatureAgent: v.configured, window: () => SIGNER_WINDOW },
 	);
 	const body = new TextEncoder().encode("{}") as Uint8Array<ArrayBuffer>;
-	const refusal = refusalOf(v.outcome);
+	const refusal = rowRefusal(v.outcome);
 	let thrown: unknown;
 	try {
 		await transport(SIGNER_URL, { method: "POST", headers: {}, body });

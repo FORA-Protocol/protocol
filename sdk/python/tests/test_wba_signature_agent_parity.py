@@ -32,7 +32,7 @@ from conftest import (
 )
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from resolvers_harness import MemoryReplayStore
+from resolvers_harness import MemoryReplayStore, row_refusal
 from wba01_pending import (
     PENDING_WBA_01,
     Wba01Observer,
@@ -62,15 +62,6 @@ def _error_class(token: str) -> str:
     ``signature_agent_required`` as ``SignatureAgentRequiredError``. The corpus records
     the names the SDKs use, so no table maps them."""
     return "".join(word.capitalize() for word in token.split("_")) + "Error"
-
-
-def _refusal(row: dict[str, Any]) -> str:
-    """The refusal token of a row's outcome, ``refused:<token>``; "" when it is accepted."""
-    outcome = str(row["outcome"])
-    if outcome == "accepted":
-        return ""
-    assert outcome.startswith("refused:"), outcome
-    return outcome.removeprefix("refused:")
 
 
 def _params(kind: str, face: str, rows: list[dict[str, Any]]) -> list[object]:
@@ -143,7 +134,7 @@ def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
             row["signature_input"],
             row["signature"],
         )
-    refusal = _refusal(row)
+    refusal = row_refusal(row)
     if refusal == "":
         assert verdict.valid is True, verdict.reason
         assert verdict.signature_agent == row["expected_signature_agent"]
@@ -189,7 +180,7 @@ def test_signer_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
         now=lambda: 1_700_000_000.0,
         signature_agent=str(row["configured"]),
     )
-    refusal = _refusal(row)
+    refusal = row_refusal(row)
     try:
         signed = transport.sign_outbound(
             method="POST", url=_SIGNER_URL, body=b"{}", authorization=""

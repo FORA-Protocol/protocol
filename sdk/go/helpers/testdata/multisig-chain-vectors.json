@@ -203,7 +203,8 @@
         "https://agent.example",
         "https://broker.example"
       ],
-      "expected_reason": ""
+      "expected_reason": "",
+      "outcome": "accepted"
     },
     {
       "name": "hop_budget_three_independent_over_two",
@@ -677,7 +678,8 @@
       "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature"
+      "expected_reason": "signature",
+      "outcome": "refused:signature"
     },
     {
       "name": "tampered_first_covered_key_directory_url",
@@ -710,7 +712,8 @@
       "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature"
+      "expected_reason": "signature",
+      "outcome": "refused:signature"
     },
     {
       "name": "repointed_second_member_key_directory_url",
@@ -742,7 +745,8 @@
       "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature"
+      "expected_reason": "signature",
+      "outcome": "refused:signature"
     },
     {
       "name": "wrong_directory_member_key_directory_url",
@@ -774,7 +778,8 @@
       "expected_verified": false,
       "expected_keyids": null,
       "expected_directories": null,
-      "expected_reason": "signature"
+      "expected_reason": "signature",
+      "outcome": "refused:signature"
     },
     {
       "name": "absent_authorization_two_key_directory_url",
@@ -810,7 +815,8 @@
       "expected_reason": "signature",
       "omit_headers": [
         "Authorization"
-      ]
+      ],
+      "outcome": "refused:signature"
     },
     {
       "name": "duplicate_authorization_two_key_directory_url",
@@ -846,7 +852,8 @@
       "expected_reason": "signature",
       "extra_headers": {
         "Authorization": "Bearer unsigned-token"
-      }
+      },
+      "outcome": "refused:signature"
     },
     {
       "name": "absent_authorization_over_budget",

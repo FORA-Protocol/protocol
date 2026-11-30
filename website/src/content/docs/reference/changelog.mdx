@@ -32,7 +32,9 @@ lists are registered in `sdk/parity/corpora.json`. Go replays every column; the 
 TypeScript suites replay every row. `pop-vectors.json` gains the same
 member cases for a delivery proof and an `expected_key_directory` column,
 `active-ed25519-key-vectors.json` gains keys whose JWK `alg` is `EdDSA`, `ed25519` and absent,
-and `multisig-chain-vectors.json` gains `expected_accept_signature`. The signing corpora
+and `multisig-chain-vectors.json` gains `expected_accept_signature`. The rows added to these
+three lists also carry an `outcome` column, `accepted` or `refused:<token>`; their older rows move
+to it when each list moves to the outcome format. The signing corpora
 `sign-request-vectors.json`, `pop-vectors.json` and `multisig-chain-vectors.json` are regenerated
 with the URL member. The multisig rows that test a tamper, a repointed member, a wrong directory
 or an Authorization change are emitted in both member forms, and one covering pair is added in the

@@ -30,7 +30,7 @@ import { signInbound } from "../core/sign.ts";
 import { wbaDirectoryURL } from "../resolvers/documents.ts";
 import { POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
-import { b64urlToBytes, importSigningKey } from "./wba-fixtures.ts";
+import { b64urlToBytes, importSigningKey, rowRefusal } from "./wba-fixtures.ts";
 import { signOutcome, verifyOutcome, wba01It, wba01Owns } from "./wba01-pending.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
@@ -68,6 +68,7 @@ type PopVector = {
 	expected_reason: string; // the Go verifier's refusal token; "" when valid
 	expected_accept_signature?: string; // set when the refusal is answered with one
 	expected_key_directory?: string; // the key directory URL an accepted proof names
+	outcome?: string; // accepted or refused:<token>, on the rows added for WG-01
 };
 
 async function importEd25519PublicKey(raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
@@ -115,6 +116,9 @@ function expectVerdict(
 	observe(verifyOutcome(res.ok, res.reason, res.acceptSignature));
 	expect(res.ok).toBe(v.expected_valid);
 	expect(res.reason ?? "").toBe(v.expected_reason);
+	// The rows added for WG-01 also state their decision as outcome; the list's older
+	// rows move to that column with the whole list.
+	if (v.outcome !== undefined) expect(rowRefusal(v.outcome)).toBe(res.reason ?? "");
 	expect(res.acceptSignature).toBe(v.expected_accept_signature);
 	if (res.ok) {
 		// Computed by this test from the verified origin, not read from the verdict: the

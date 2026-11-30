@@ -298,7 +298,8 @@
     "now_unix": 1700000100,
     "expected_valid": true,
     "expected_reason": "",
-    "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory"
+    "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory",
+    "outcome": "accepted"
   },
   {
     "name": "member_with_parameter",
@@ -315,7 +316,8 @@
     "now_unix": 1700000100,
     "expected_valid": false,
     "expected_reason": "bad_signature_agent",
-    "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
+    "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
+    "outcome": "refused:bad_signature_agent"
   },
   {
     "name": "member_other_path",
@@ -332,7 +334,8 @@
     "now_unix": 1700000100,
     "expected_valid": false,
     "expected_reason": "bad_signature_agent",
-    "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
+    "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
+    "outcome": "refused:bad_signature_agent"
   },
   {
     "name": "member_query",
@@ -349,7 +352,8 @@
     "now_unix": 1700000100,
     "expected_valid": false,
     "expected_reason": "bad_signature_agent",
-    "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
+    "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
+    "outcome": "refused:bad_signature_agent"
   },
   {
     "name": "member_fragment",
@@ -366,7 +370,8 @@
     "now_unix": 1700000100,
     "expected_valid": false,
     "expected_reason": "bad_signature_agent",
-    "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
+    "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
+    "outcome": "refused:bad_signature_agent"
   },
   {
     "name": "member_http_well_known_url",
@@ -383,6 +388,7 @@
     "now_unix": 1700000100,
     "expected_valid": false,
     "expected_reason": "bad_signature_agent",
-    "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
+    "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
+    "outcome": "refused:bad_signature_agent"
   }
 ]

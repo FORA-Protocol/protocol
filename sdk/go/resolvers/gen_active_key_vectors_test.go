@@ -79,6 +79,11 @@ type activeKeyVector struct {
 	ExpectedIndex    int      `json:"expected_index"`     // -1 = no key qualifies
 	ExpectedPub      string   `json:"expected_pub"`       // base64url raw pub; "" when none
 	ExpectedNotAfter string   `json:"expected_not_after"` // RFC3339; "" when none
+	// Outcome is "accepted" when a key is selected. Only the JWK alg rows carry it:
+	// they were added after the corpus contract, which holds a row added to a list
+	// to the outcome format, and the list's older rows move to it with the whole
+	// list.
+	Outcome string `json:"outcome,omitempty"`
 }
 
 // activeKeyCorpus is the whole served-doc + verdicts corpus.
