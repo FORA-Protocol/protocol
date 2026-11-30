@@ -42,8 +42,7 @@ API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rul
   (`./identity`), `CallErrorInit` and `Request` (`./client`), `FetchBodyReader`
   (`./resolvers` and `./resolvers/edge`), `AnyZod` and `ZodDef`
   (`./core/wire-canon`) and `Obj` (`./licenseterm`).
-- `createGuardedFetch` is the guarded fetch factory (`./resolvers`), and
-  `ClientOptions.contentDispatcher` (`./client`) injects the delivery leg's dispatcher.
+- `createGuardedFetch` is the guarded fetch factory (`./resolvers`).
 
 ### Changed
 

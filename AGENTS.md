@@ -218,11 +218,10 @@ runs the same gates on the same commit.
   suites serve the peer over TLS and inject a client that trusts it, and the
   TypeScript suites inject a transport that routes the https URL to the peer's
   plaintext listener. A leg that takes no client or transport in place of the
-  guard (Go's content fetch and offer-derived RPC legs) is reached only from a
-  peer test (see [Test suites](#test-suites)). A TypeScript test
-  of `createGuardedFetch()` itself, which takes no transport, routes Node's TLS
-  dial to a public address to the listener instead. The language's harness
-  holds the helper.
+  guard (Go's content fetch and offer-derived RPC legs, TypeScript's
+  `createGuardedFetch()` and the client's delivery fetch) is reached only from a
+  peer test (see [Test suites](#test-suites)). The language's harness holds the
+  helper.
 - Trust comes from one explicit parameter per SDK, applied to every leg the SDK
   builds itself: Go's `RootCAs` fields and `connect.WithRootCAs`, Python's
   `verify=` and TypeScript's `ca`. Without it each leg uses its default store:

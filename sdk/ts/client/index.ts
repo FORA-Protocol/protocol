@@ -1019,7 +1019,6 @@ async function fetchVerb(r: Resolved, signedURL: string): Promise<Content> {
 		// wants the short window, so the default is set here rather than inherited.
 		window: r.opts.proofWindow ?? clockWindow(() => Date.now() / 1000, DEFAULT_PROOF_WINDOW_SEC),
 		...r.delivery,
-		...(r.opts.contentDispatcher !== undefined ? { dispatcher: r.opts.contentDispatcher } : {}),
 	});
 }
 

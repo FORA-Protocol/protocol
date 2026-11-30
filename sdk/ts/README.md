@@ -112,10 +112,10 @@ transport to the SSRF-guarded undici client, which `createGuardedFetch()` builds
 `createWellKnownKeyResolver`, whose JWKS URL is fixed and chosen by the operator and which
 defaults to an unguarded undici client. The guarded client has no switch: nothing, the environment
 included, turns off its address guard or lets it dial plaintext http. A deployment or a
-test that must reach a private or plaintext peer injects its own transport: a resolver's `fetch`, the client's `send` and
-`guardedSend`, or the client's `contentDispatcher` for the delivery fetch. On the client
-legs that dial a peer another party named, the https check stays above an injected
-transport.
+test that must reach a private or plaintext peer injects its own transport: a resolver's `fetch`, or the client's `send` and
+`guardedSend`. The client's delivery fetch takes none: it always dials through the guard.
+On the client legs that dial a peer another party named, the https check stays above an
+injected transport.
 
 The names and options this SDK deprecates in 1.x, for removal in 2.0, are listed in its
 [changelog](https://github.com/FORA-Protocol/protocol/blob/main/sdk/ts/CHANGELOG.md).

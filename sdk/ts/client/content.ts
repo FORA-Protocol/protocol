@@ -83,11 +83,11 @@ export interface ContentFetchOptions {
 }
 
 // The delivery leg's dispatcher, built here and nowhere else, over the client's roots. It
-// always composes the address guard: a delivery URL names a host chosen by another party,
-// and a caller that must reach a private edge injects its own dispatcher. An Agent holds a
-// connection pool, so one per fetch would discard every kept-alive connection and re-dial
-// for each item of a batch; a client that names no roots shares one, and a client that
-// names roots holds its own. The https check in vetDialable runs above whichever dials.
+// always composes the address guard: a delivery URL names a host chosen by another party.
+// An Agent holds a connection pool, so one per fetch would discard every kept-alive
+// connection and re-dial for each item of a batch; a client that names no roots shares
+// one, and a client that names roots holds its own. The https check in vetDialable runs
+// above whichever dials.
 const deliveryDispatcher = sharedUnlessRoots((trust) => dialAgent("guarded", trust));
 
 /** One client's delivery fetch. */
@@ -132,7 +132,7 @@ async function deliver(signedURL: string, opts: ContentFetchOptions, dispatcher:
 			headers,
 			signal: controller.signal,
 			maxRedirections: 0,
-			// createContentFetch's, the address pin over the roots, or the caller's own.
+			// createContentFetch's, the address pin over the roots, unless opts named one.
 			dispatcher,
 		}).catch((cause: unknown) => {
 			throw dialFailure(op, cause);
