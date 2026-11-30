@@ -28,11 +28,20 @@ import (
 // TestSDKCodec_Marshal_EmitsZeroScalarsWithSnakeNames pins the two load-bearing
 // marshal properties in one check: zero scalars present (EmitUnpopulated), and
 // snake_case field names (UseProtoNames). TransactionResultItem carries
-// multi-word non-optional scalars (offer_id, transaction_id, ...) so the snake
-// form is observable — a camelCase hump would leak as offerId.
+// multi-word non-optional string scalars (offer_id, transaction_id, ...) and
+// Usage a multi-word non-optional number (consumed_quantity), so the snake form
+// and a zero number are observable — a camelCase hump would leak as offerId.
 func TestSDKCodec_Marshal_EmitsZeroScalarsWithSnakeNames(t *testing.T) {
 	t.Parallel()
 	codec := foraserver.EmitUnpopulatedJSONCodec()
+
+	usage, err := codec.Marshal(&forav1.Usage{})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(usage), `"consumed_quantity":0`) || strings.Contains(string(usage), "consumedQuantity") {
+		t.Errorf("marshal(Usage{}) = %s; want \"consumed_quantity\":0 (EmitUnpopulated zero number, snake name)", usage)
+	}
 
 	got, err := codec.Marshal(&forav1.TransactionResultItem{})
 	if err != nil {
