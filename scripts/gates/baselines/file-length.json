@@ -159,7 +159,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        534
+        514
       ]
     },
     {
@@ -259,15 +259,6 @@
       "count": 1,
       "sizes": [
         813
-      ]
-    },
-    {
-      "path": "sdk/ts/client/content.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        410
       ]
     },
     {

@@ -156,15 +156,6 @@ describe("readManifest", () => {
 		expect(refusalReason(err)).toBe("address_refused");
 	});
 
-	// The read follows its redirects itself, through the same step as the Node transports,
-	// so a step down to plaintext http is the scheme refusal and carries its token.
-	it("refuses a redirect to plaintext http with the scheme refusal", async () => {
-		docs.set(MANIFEST_PATH, { body: "", status: 302, location: `http://${host}/elsewhere` });
-		const err = await readManifest(host, plain).catch((e: unknown) => e);
-		expect(err).toBeInstanceOf(DirectoryUnavailable);
-		expect(refusalReason(err)).toBe("scheme_refused");
-	});
-
 	it("dials through the scheme guard", async () => {
 		docs.set(WBA_DIRECTORY_PATH, { body: JSON.stringify({ keys: [] }), contentType: WBA_DIRECTORY_MEDIA_TYPE });
 		const err = await readWBADirectory(`http://${host}${WBA_DIRECTORY_PATH}`).catch((e: unknown) => e);
@@ -173,9 +164,14 @@ describe("readManifest", () => {
 	});
 });
 
-describe("readWBADirectory", () => {
-	beforeEach(async () => {
-		await registerSeed(hexToBytes(JWK_SEED));
+describe("the refusal token a read reports", () => {
+	// The read follows its redirects itself, through the same step as the Node transports,
+	// so a step down to plaintext http is the scheme refusal and carries its token.
+	it("refuses a redirect to plaintext http with the scheme refusal", async () => {
+		docs.set(MANIFEST_PATH, { body: "", status: 302, location: `http://${host}/elsewhere` });
+		const err = await readManifest(host, plain).catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(DirectoryUnavailable);
+		expect(refusalReason(err)).toBe("scheme_refused");
 	});
 
 	// A full URL is read as given, so one that does not form a request is refused with
@@ -188,6 +184,12 @@ describe("readWBADirectory", () => {
 		expect(err).toBeInstanceOf(DirectoryUnavailable);
 		expect(refusalReason(err)).toBe("malformed_url");
 		expect(recorder.calls).toEqual([]);
+	});
+});
+
+describe("readWBADirectory", () => {
+	beforeEach(async () => {
+		await registerSeed(hexToBytes(JWK_SEED));
 	});
 
 	it("reads by domain and by URL", async () => {

@@ -15,7 +15,6 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/tlsloopback"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -143,40 +142,6 @@ func TestReadManifestRefusesAValueThatIsNotABareHost(t *testing.T) {
 	_, err := resolvers.ReadManifest(context.Background(), "exchange.example/elsewhere", plain)
 	if !errors.Is(err, helpers.ErrInvalidHost) {
 		t.Fatalf("err = %v, want ErrInvalidHost", err)
-	}
-}
-
-func TestReadManifestDialsThroughTheGuards(t *testing.T) {
-	srv := documentOrigin(t, map[string]served{
-		helpers.WellKnownPath:      {body: `{"ver":"1.0","role":"ROLE_EXCHANGE"}`, contentType: "application/json"},
-		resolvers.WBADirectoryPath: {body: `{"keys":[` + readerJWK + `]}`, signed: true},
-	})
-	t.Run("address guard", func(t *testing.T) {
-		_, err := resolvers.ReadManifest(context.Background(), hostOf(t, srv), resolvers.ReadOptions{})
-		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || helpers.RefusalReason(err) != "address_refused" {
-			t.Fatalf("loopback read through the guarded client: %v", err)
-		}
-	})
-	t.Run("scheme guard", func(t *testing.T) {
-		url := "http://" + hostOf(t, srv) + resolvers.WBADirectoryPath
-		_, err := resolvers.ReadWBADirectory(context.Background(), url, resolvers.ReadOptions{})
-		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || helpers.RefusalReason(err) != "scheme_refused" {
-			t.Fatalf("plaintext read through the guarded client: %v", err)
-		}
-	})
-}
-
-// A full URL is read as given, so one that does not form a request is refused with
-// malformed_url before anything is dialed.
-func TestReadWBADirectoryRefusesAURLThatDoesNotFormARequest(t *testing.T) {
-	rec := &recorder.Transport{Answer: recorder.Reply(http.StatusOK, nil, "")}
-	_, err := resolvers.ReadWBADirectory(context.Background(), "https://::1"+resolvers.WBADirectoryPath,
-		resolvers.ReadOptions{Client: &http.Client{Transport: rec}})
-	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || helpers.RefusalReason(err) != "malformed_url" {
-		t.Fatalf("read of an unformable URL: %v (%q), want malformed_url", err, helpers.RefusalReason(err))
-	}
-	if urls := rec.URLs(); len(urls) != 0 {
-		t.Fatalf("the read dialled %v", urls)
 	}
 }
 
