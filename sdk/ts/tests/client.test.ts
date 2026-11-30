@@ -25,10 +25,11 @@ import {
 	offerAt,
 	REQUESTER,
 	recordingClient,
-	recordingSend,
+	recordingFace,
 	signedOffer,
 	signingClient,
 	VERB_ANSWER,
+	withoutRequester,
 } from "./harness/client.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
@@ -331,10 +332,8 @@ describe("execute", () => {
 
 	it("refuses locally without a requester or a signer", async () => {
 		const { verified: accepted } = await offerAt();
-		const { options } = await signingClient();
-
-		const { requester: _requester, ...noRequesterOptions } = options;
-		const noRequester = createClient(EXCHANGE_URL, noRequesterOptions);
+		const agent = agentOptions(await agentSigner());
+		const noRequester = recordingFace(withoutRequester(createClient), EXCHANGE_URL, {}, 200, agent).client;
 		await expect(noRequester.execute(accepted)).rejects.toMatchObject({
 			kind: "malformed",
 		});
@@ -457,18 +456,15 @@ describe("the offer-derived leg", () => {
 
 describe("the broker face", () => {
 	it("refuses locally when no requester is configured", async () => {
-		const client = createBrokerClient(BROKER_URL, {
-			send: recordingSend({}).send,
-		});
+		const { client } = recordingFace(withoutRequester(createBrokerClient), BROKER_URL);
 		await expect(client.resolve({})).rejects.toMatchObject({ kind: "malformed" });
 	});
 
 	it("carries the whole-call absence reason as an answer, not a failure", async () => {
-		const { options, seen } = recordingClient({
+		const { client, seen } = recordingFace(createBrokerClient, BROKER_URL, {
 			ver: ProtocolVersion,
 			absence_reason: "OFFER_ABSENCE_REASON_NOT_IN_CATALOG",
 		});
-		const client = createBrokerClient(BROKER_URL, options);
 
 		const result = await client.resolve({ uris: ["https://site.test/a"] });
 

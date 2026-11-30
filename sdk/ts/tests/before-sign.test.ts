@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
 import { type ClientOptions, createCatalogClient } from "../client/index.ts";
 import { reason } from "../src/errordetail.ts";
-import { callError, EXCHANGE_HOST, EXCHANGE_URL, jsonAnswer, recordingSend, samplePush } from "./harness/client.ts";
+import { callError, EXCHANGE_HOST, EXCHANGE_URL, jsonAnswer, recordingFace, samplePush } from "./harness/client.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
 const PUSH_URL = `${EXCHANGE_URL}/fora.v1.CatalogService/PushResources`;
@@ -146,10 +146,8 @@ describe("beforeSign", () => {
 	});
 
 	it("runs without a signer, and the patched body is what goes out", async () => {
-		const { send, seen } = recordingSend({});
-		const client = createCatalogClient(EXCHANGE_URL, {
-			send,
-			beforeSign: (req) => withBody(req, '{"patched":true}'),
+		const { client, seen } = recordingFace(createCatalogClient, EXCHANGE_URL, {}, 200, {
+			beforeSign: (req: Request) => withBody(req, '{"patched":true}'),
 		});
 		await client.pushResources(samplePush());
 		expect(seen.map((req) => new TextDecoder().decode(req.body))).toEqual(['{"patched":true}']);

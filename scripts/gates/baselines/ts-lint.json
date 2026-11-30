@@ -489,23 +489,13 @@
       ]
     },
     {
-      "path": "sdk/ts/tests/admin-client.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"AdminClient\", () => {",
-      "count": 1,
-      "sizes": [
-        61
-      ]
-    },
-    {
       "path": "sdk/ts/tests/before-sign.test.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
       "source": "describe(\"beforeSign\", () => {",
       "count": 1,
       "sizes": [
-        95
+        93
       ]
     },
     {
@@ -555,7 +545,7 @@
       "source": "describe(\"execute\", () => {",
       "count": 1,
       "sizes": [
-        110
+        108
       ]
     },
     {

@@ -281,11 +281,11 @@ short:
 | Corpus locations and reader, row pointers, outcomes | `harness/corpus.py` | `harness/corpus.ts` | `vectorio.go`, `corpusrows.go` |
 | A port's expected failures | `harness/corpus.py` | `harness/corpus.ts` | |
 | Acceptance-corpus rows as SDK inputs | `harness/acceptance.py` | `harness/acceptance.ts` | `acceptancerows.go` |
-| Keys and bytes | `harness/origin.py` (`make_key`) | `harness/keys.ts` | `fixtures.go` (`SeedKey`, `FreshSigner`) |
+| Keys and bytes | `harness/origin.py` (`make_key`) | `harness/keys.ts` | `fixtures.go` (`SeedKey`, `FreshSigner`, the RFC 8037 and RFC 9421 seeds, the authentication page's example requests) |
 | Key resolvers, replay store, header bag | `harness/replay.py` | `harness/requests.ts` | |
 | Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |
 | Client faces, agent, config, signed offer, the test Exchange's host and URL | `harness/client.py` | `harness/client.ts` | `fixtures.go` (the agent, the Exchange's host and URL) |
-| A client over a send that records, on its configured leg and its routed one | `harness/client.py` (`Face.client` over a `Recorder`) | `harness/client.ts` (`recordingClient`, `signingClient`) | |
+| A client over a send that records, on its configured leg and its routed one | `harness/client.py` (`Face.client` over a `Recorder`) | `harness/client.ts` (`recordingFace` for any client face, `withoutRequester`, `recordingClient`, `signingClient`) | |
 | Sample requests and answers, one case per client verb | `harness/verbs.py` | `harness/client.ts` (`samplePush`) | |
 | The failure a call ends in | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`) | `harness/client.ts` (`rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`) | |
 | A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | |

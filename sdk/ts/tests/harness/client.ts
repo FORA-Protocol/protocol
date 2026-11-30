@@ -199,19 +199,40 @@ export function agentOptions(
 	};
 }
 
-/** A client of `base` that sends as REQUESTER over recordingSends answering `answer` as JSON
- * with `status`, the options it is built from, and what it sent: `seen` on the configured leg
- * and `routed` on the offer-derived (guarded) one; `options` add to or replace the client's. */
+/** One of the SDK's client factories: createClient, createBrokerClient, createCatalogClient
+ * or createAdminClient. */
+export type ClientFace<C> = (baseURL: string, options: ClientOptions) => C;
+
+/** The client `face` builds for `base`, sending as REQUESTER over recordingSends answering
+ * `answer` as JSON with `status`, the options it is built from, and what it sent: `seen` on the
+ * configured leg and `routed` on the offer-derived (guarded) one; `options` add to or replace
+ * the client's. */
+export function recordingFace<C, O extends ClientOptions = Record<never, never>>(
+	face: ClientFace<C>,
+	base: string,
+	answer: unknown = {},
+	status = 200,
+	options: O = {} as O,
+) {
+	const home = recordingSend(answer, status);
+	const routed = recordingSend(answer, status);
+	const all = { requester: REQUESTER, send: home.send, guardedSend: routed.send, ...options };
+	return { client: face(base, all), options: all, seen: home.seen, routed: routed.seen };
+}
+
+/** `face`, building its client without the requester recordingFace gives it. */
+export function withoutRequester<C>(face: ClientFace<C>): ClientFace<C> {
+	return (base, { requester: _requester, ...options }) => face(base, options);
+}
+
+/** recordingFace's Exchange client, of `base`. */
 export function recordingClient<O extends ClientOptions = Record<never, never>>(
 	answer: unknown = {},
 	status = 200,
 	options: O = {} as O,
 	base = EXCHANGE_URL,
 ) {
-	const home = recordingSend(answer, status);
-	const routed = recordingSend(answer, status);
-	const all = { requester: REQUESTER, send: home.send, guardedSend: routed.send, ...options };
-	return { client: createClient(base, all), options: all, seen: home.seen, routed: routed.seen };
+	return recordingFace(createClient, base, answer, status, options);
 }
 
 /** recordingClient, signing as a fresh agentSigner; `options` add to or replace the client's. */

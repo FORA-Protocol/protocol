@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { type AdminClient, createAdminClient, RawBody, type UnaryRequest } from "../client/index.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { ADMIN_URL, callError, EXCHANGE_HOST, EXCHANGE_URL, jsonAnswer, recordingSend } from "./harness/client.ts";
+import { ADMIN_URL, callError, EXCHANGE_HOST, EXCHANGE_URL, jsonAnswer, recordingFace } from "./harness/client.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
 const PROTO = fileURLToPath(new URL("../../../proto/", import.meta.url));
@@ -113,24 +113,20 @@ describe("AdminClient", () => {
 	});
 
 	it("surfaces the Exchange's refusal as a typed failure", async () => {
-		const client = createAdminClient(ADMIN_URL, {
-			send: recordingSend(
+		const refusal = {
+			code: "failed_precondition",
+			message: "challenge not found",
+			details: [
 				{
-					code: "failed_precondition",
-					message: "challenge not found",
-					details: [
-						{
-							type: "fora.v1.ErrorDetail",
-							debug: {
-								domain: "fora.v1.ExchangeService",
-								domainVerificationFailure: { reason: "DOMAIN_VERIFICATION_FAILURE_REASON_CHALLENGE_NOT_FOUND" },
-							},
-						},
-					],
+					type: "fora.v1.ErrorDetail",
+					debug: {
+						domain: "fora.v1.ExchangeService",
+						domainVerificationFailure: { reason: "DOMAIN_VERIFICATION_FAILURE_REASON_CHALLENGE_NOT_FOUND" },
+					},
 				},
-				412,
-			).send,
-		});
+			],
+		};
+		const { client } = recordingFace(createAdminClient, ADMIN_URL, refusal, 412);
 		const f = await callError(client.confirmDomainVerification(CALLS.ConfirmDomainVerification?.request ?? {}));
 		expect(f.kind).toBe("refused");
 		expect(f.code).toBe("failed_precondition");
