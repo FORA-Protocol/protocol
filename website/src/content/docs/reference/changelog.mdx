@@ -29,19 +29,23 @@ rules).** A new message, `EntitlementKeyDirectory`, is the body each issuer serv
 `https://{iss}/.well-known/fora-entitlement-keys`: a JWK Set with media type
 `application/jwk-set+json`, not signed, whose `JsonWebKey` keys carry `not_before`, `not_after`
 and a `kid` that is their RFC 7638 thumbprint, and which must name a `revocation_url`.
-`JsonWebKey` gains that optional `kid` (field 1); a WBA directory key carries none, and a verifier
-ignores one it finds. Four fetch rules are new in 1.1 and bind WBA directories too: a
+`JsonWebKey` gains that optional `kid` (field 1); a WBA directory key carries none, and a
+verifier ignores one it finds. Four fetch rules are new in 1.1 and bind WBA directories too: a
 revocation list sits on its directory's origin, where 1.0 also admitted a subdomain of its host;
 it is fetched with no redirect; a key counts only after its list has been read once; and a
-failed poll leaves the last list in force. A directory that names an invalid `revocation_url`
-is a discovery failure. A verifier keeps every key directory for one hour, refetches it once
-for an unknown key ID (at most once every 5 seconds per host), and stops counting a removed key
-when the copy that held it expires. The Exchange keeps a publisher's `fora.json` for at most one
-hour, reads an expired copy again before use, and keeps no last good list: a failed read refuses
-the push; at discovery and execution an entitlement whose `iss` is not the site's publisher is then
-a discovery failure for that site, and the publisher's own entitlements are unaffected. No read of `/.well-known/fora.json` follows a redirect, which replaces the five-redirect allowance. The authentication page gains an
-"Entitlement key directory" section and states these rules under Emergency Revocation and
-Fetching directories.
+failed poll leaves the last list in force. A directory that names an invalid `revocation_url` is
+a discovery failure. A verifier keeps every key directory for one hour, refetches it once for an
+unknown key ID (at most once every 5 seconds per host), and stops counting a removed key when
+the copy that held it expires. A publisher serves its `fora.json` with a freshness lifetime of
+at most one hour for every cache in front of it (`max-age` and any `s-maxage` of 3600 or less,
+with `must-revalidate`, or `no-store`; RFC 9111 §4.2.1, §4.2.4, §5.2.2.1, §5.2.2.2, §5.2.2.5, §5.2.2.10). The
+Exchange keeps its copy only while it is fresh, counting the `Age` a cache reports, and never
+longer than one hour, reads an expired copy again before use, and keeps no last good list: a
+failed read refuses the push; at discovery and execution an entitlement whose `iss` is not the
+site's publisher is then a discovery failure for that site, and the publisher's own entitlements
+are unaffected. No read of `/.well-known/fora.json` follows a redirect, which replaces the
+five-redirect allowance. The authentication page gains an "Entitlement key directory" section
+and states these rules under Emergency Revocation and Fetching directories.
 
 **Profile 1.1: one verified entitlement that covers any one of a term's scopes unlocks it (rule
 change; one new field constraint).** The `LicenseTerm.scopes` comment states the change. In 1.0, `Requester.scopes` had to cover all of a term's scopes. In
