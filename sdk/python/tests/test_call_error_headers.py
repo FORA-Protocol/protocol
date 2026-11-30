@@ -27,6 +27,7 @@ from harness.client import (
     discover_fails,
     fetch_fails,
 )
+from harness.signed_peer import unauthenticated
 from wire.models import ResourceResponse
 
 from fora_sdk import AcceptSignatureHeader, parse_discovery_hint
@@ -36,9 +37,7 @@ from fora_sdk.pop import POP_ACCEPT_SIGNATURE
 from fora_sdk.wba import accept_signature
 from fora_sdk.wire import ContentRulesHeader, ExchangeHeader, ProtocolVersion
 
-_UNAUTHENTICATED = json.dumps(
-    {"code": "unauthenticated", "message": "the request is not signed"}
-).encode()
+_UNAUTHENTICATED = json.dumps(unauthenticated("the request is not signed")).encode()
 _JSON = {"content-type": "application/json"}
 #: A value no message carries by accident, so its absence from ``str(err)`` is evidence.
 _PROBE = "probe-6c1f0e"
@@ -120,9 +119,7 @@ def test_a_draining_gateway_says_when_to_come_back(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_strictly_refused_envelope_keeps_its_fields(face: Face) -> None:
-    envelope = json.dumps(
-        {"code": "unauthenticated", "message": "not signed", "bogus": True}
-    ).encode()
+    envelope = json.dumps(unauthenticated("not signed", bogus=True)).encode()
     answer = Recorder.raw(401, envelope, {**_JSON, AcceptSignatureHeader: accept_signature()})
 
     failure = discover_fails(face, answer, strict=True)

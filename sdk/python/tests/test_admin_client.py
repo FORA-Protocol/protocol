@@ -28,24 +28,15 @@ _ADMIN_PROTO = (
     Path(__file__).resolve().parents[3] / "proto" / "fora" / "admin" / "v1" / "admin.proto"
 )
 
-#: Each RPC the client calls, the verb it is called through, and the path it must reach.
-_CALLS: dict[str, tuple[str, str]] = {
-    "SetTenantFeeRate": ("set_tenant_fee_rate", "/fora.admin.v1.AdminService/SetTenantFeeRate"),
-    "SetReportingPolicy": (
-        "set_reporting_policy",
-        "/fora.admin.v1.AdminService/SetReportingPolicy",
-    ),
-    "RequestDomainVerification": (
-        "request_domain_verification",
-        "/fora.v1.ExchangeService/RequestDomainVerification",
-    ),
-    "ConfirmDomainVerification": (
-        "confirm_domain_verification",
-        "/fora.v1.ExchangeService/ConfirmDomainVerification",
-    ),
-}
 #: The admin client's cases in the shared table, by verb.
 _CASES = {case.verb: case for case in VERB_CASES if case.face_class == "AdminClient"}
+#: The verbs whose request names the Exchange that holds the domain.
+_DOMAIN_VERBS = sorted(verb for verb, case in _CASES.items() if "exchange" in case.message)
+
+
+def _rpc(verb: str) -> str:
+    """The RPC ``verb`` calls: the verb in UpperCamelCase."""
+    return "".join(part.title() for part in verb.split("_"))
 
 
 def _admin_rpcs() -> list[str]:
@@ -56,26 +47,31 @@ def _admin_rpcs() -> list[str]:
     return re.findall(r"^\s*rpc (\w+)\(", service, flags=re.MULTILINE)
 
 
+def _path(verb: str) -> str:
+    """The path ``verb`` must reach: an rpc of AdminService, or else of ExchangeService."""
+    rpc = _rpc(verb)
+    service = "fora.admin.v1.AdminService" if rpc in _admin_rpcs() else "fora.v1.ExchangeService"
+    return f"/{service}/{rpc}"
+
+
 def test_every_admin_rpc_has_a_call_here() -> None:
     rpcs = _admin_rpcs()
     assert rpcs, "no rpc read from admin.proto; the enumeration is broken"
-    assert set(rpcs) <= set(_CALLS), (
-        f"AdminService RPCs with no client call: {set(rpcs) - set(_CALLS)}"
-    )
+    calls = {_rpc(verb) for verb in _CASES}
+    assert set(rpcs) <= calls, f"AdminService RPCs with no client call: {set(rpcs) - calls}"
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-@pytest.mark.parametrize("rpc", sorted(_CALLS))
-def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, rpc: str) -> None:
-    method, path = _CALLS[rpc]
-    case = _CASES[method]
+@pytest.mark.parametrize("verb", sorted(_CASES))
+def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, verb: str) -> None:
+    case = _CASES[verb]
     peer = SignedPeer.answering(case.reply)
     client = face.build("AdminClient", agent_config(base_url=ADMIN_URL), peer)
 
-    result = face.run(getattr(client, method)(case.message))
+    result = face.run(getattr(client, verb)(case.message))
 
     got = peer.only()
-    assert got.request.url.path == path
+    assert got.request.url.path == _path(verb)
     assert got.verdict.valid, "the request signature did not verify"
     sent = json.loads(got.request.content)
     assert sent == {"ver": ProtocolVersion, **case.message}
@@ -95,7 +91,7 @@ def test_a_generated_model_is_accepted(face: Face) -> None:
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-@pytest.mark.parametrize("method", ["request_domain_verification", "confirm_domain_verification"])
+@pytest.mark.parametrize("method", _DOMAIN_VERBS)
 @pytest.mark.parametrize("exchange", [None, EXCHANGE_URL])
 def test_a_domain_request_with_no_bare_recipient_is_not_sent(
     face: Face, method: str, exchange: str | None

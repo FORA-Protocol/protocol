@@ -225,7 +225,7 @@ def test_a_patched_request_refused_by_the_peer_surfaces_the_typed_refusal(
             return envelope_response(
                 _CATALOG_REJECTION["http_status"], _CATALOG_REJECTION["envelope"]
             )
-        return httpx.Response(200, json={"ver": ProtocolVersion})
+        return envelope_response(200, {"ver": ProtocolVersion})
 
     peer = SignedPeer.for_agent(refuse_malformed_entries)
     caught = call_fails(

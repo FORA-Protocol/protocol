@@ -36,9 +36,10 @@ def server_verdict(
     )
 
 
-def unauthenticated(verdict: VerifiedRequest) -> dict[str, str]:
-    """The 401 envelope an Exchange answers a request that did not verify with."""
-    return {"code": "unauthenticated", "message": verdict.reason or "signature"}
+def unauthenticated(reason: str | None, **members: Any) -> dict[str, Any]:
+    """The 401 envelope an Exchange answers a request that did not verify with: ``reason``,
+    or ``signature`` when it names none, as its message, and ``members`` beside it."""
+    return {"code": "unauthenticated", "message": reason or "signature", **members}
 
 
 @dataclass(frozen=True)
@@ -73,7 +74,7 @@ class SignedPeer(Answerer[Received]):
         )
         self.seen.append(Received(request=request, verdict=verdict))
         if not verdict.valid:
-            return envelope_response(401, unauthenticated(verdict))
+            return envelope_response(401, unauthenticated(verdict.reason))
         if self.answer is not None:
             return self.answer(request)
         return envelope_response(200, verb_answer())

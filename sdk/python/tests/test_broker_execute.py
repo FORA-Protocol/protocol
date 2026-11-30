@@ -33,7 +33,7 @@ from harness.client import (
     unaddressed_offer,
     verified_offer,
 )
-from harness.signed_peer import SignedPeer
+from harness.signed_peer import SignedPeer, unauthenticated
 
 from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.core import (
@@ -252,10 +252,9 @@ def test_a_directory_that_is_not_an_origin_is_refused_locally(face: Face, direct
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_brokers_own_refusal_is_a_call_error_with_its_typed_reason(face: Face) -> None:
-    refused = {
-        "code": "unauthenticated",
-        "message": "requester mismatch",
-        "details": [
+    refused = unauthenticated(
+        "requester mismatch",
+        details=[
             {
                 "type": "fora.v1.ErrorDetail",
                 "debug": {
@@ -266,7 +265,7 @@ def test_the_brokers_own_refusal_is_a_call_error_with_its_typed_reason(face: Fac
                 },
             }
         ],
-    }
+    )
     peer = SignedPeer.answering(refused, 401)
 
     caught = call_fails(

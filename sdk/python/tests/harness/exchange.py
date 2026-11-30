@@ -250,7 +250,7 @@ def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:
                 # The reference Exchange answers 401 here, and the SDK's own
                 # WithSignatureAgent doc predicts the symptom: "a 401 from a healthy
                 # Exchange" for a client that never named its directory.
-                self._json(401, unauthenticated(verdict))
+                self._json(401, unauthenticated(verdict.reason))
                 return
             try:
                 body = json.loads(raw or b"{}")

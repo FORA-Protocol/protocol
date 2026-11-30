@@ -23,6 +23,9 @@ from typing import Any
 
 import pytest
 from harness.client import (
+    EXCHANGE_A,
+    EXCHANGE_B,
+    EXCHANGE_HOST,
     FACE_IDS,
     FACES,
     Face,
@@ -32,11 +35,11 @@ from harness.client import (
     fetch_fails,
     offer_verifier,
 )
+from harness.verbs import verb_answer
 
 from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.core import OfferKeyResolver
 from fora_sdk.errordetail import error_detail_from, reason
-from fora_sdk.wire import ProtocolVersion
 
 _HOSTILE = {"domain": 123, "message": ["not", "a", "string"]}
 _GOOD = {
@@ -78,7 +81,7 @@ def test_a_raising_key_resolver_rejects_one_offer_not_the_whole_answer() -> None
     # resolver's error as that offer's rejection reason and moves on.
     verifier = offer_verifier(resolver=_Raising())
     result = verifier.sort(
-        [{"exchange": "a.test", "signature": "00"}, {"exchange": "b.test", "signature": "00"}]
+        [{"exchange": EXCHANGE_A, "signature": "00"}, {"exchange": EXCHANGE_B, "signature": "00"}]
     )
     assert not result.verified
     assert len(result.rejected) == 2
@@ -122,7 +125,7 @@ def test_a_call_on_a_closed_client_is_a_typed_refusal() -> None:
     client = blocking.Client(config)
     client.close()
     for call in (
-        lambda: client.discover({"exchange": "e.test"}),
+        lambda: client.discover({"exchange": EXCHANGE_HOST}),
         lambda: client.fetch("https://edge.test/x"),
     ):
         caught = call_fails(call)
@@ -146,7 +149,7 @@ def _response_nesting(total: int) -> str:
     for _ in range(total - 2):
         cursor["k"] = {}
         cursor = cursor["k"]
-    return json.dumps({"ver": ProtocolVersion, "exchange": "e.test", "ext": nested})
+    return json.dumps({**verb_answer(), "ext": nested})
 
 
 def test_a_body_at_the_depth_bound_is_read() -> None:
@@ -156,7 +159,7 @@ def test_a_body_at_the_depth_bound_is_read() -> None:
     from fora_sdk.client._call import decode
 
     msg = decode("discover", 200, _response_nesting(_MAX_BODY_DEPTH), ResourceResponse)
-    assert msg.exchange == "e.test"
+    assert msg.exchange == EXCHANGE_HOST
 
 
 # One container past the bound, refused FOR ITS DEPTH rather than for anything else about
