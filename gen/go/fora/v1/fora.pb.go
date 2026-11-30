@@ -1000,8 +1000,10 @@ const (
 	// not authorize or this Exchange blocks, or a time outside the entitlement's
 	// period. Also sent when no packed entitlement's scopes cover the term.
 	DenialReason_DENIAL_REASON_ENTITLEMENT_INVALID DenialReason = 21
-	// Profile 1.1. The issuer's entitlement key directory or its revocation list
-	// cannot be read (a discovery failure for that issuer), so the agent retries.
+	// Profile 1.1. A discovery failure for the issuer: its entitlement key
+	// directory or revocation list, or the publisher's fora.json that lists it,
+	// cannot be read (see EntitlementKeyDirectory and the "Caching contract"
+	// under Well-Known Discovery), so the agent retries.
 	DenialReason_DENIAL_REASON_ENTITLEMENT_UNAVAILABLE DenialReason = 22
 )
 

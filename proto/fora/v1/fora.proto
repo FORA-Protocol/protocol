@@ -3097,8 +3097,10 @@ enum DenialReason {
   // not authorize or this Exchange blocks, or a time outside the entitlement's
   // period. Also sent when no packed entitlement's scopes cover the term.
   DENIAL_REASON_ENTITLEMENT_INVALID = 21;
-  // Profile 1.1. The issuer's entitlement key directory or its revocation list
-  // cannot be read (a discovery failure for that issuer), so the agent retries.
+  // Profile 1.1. A discovery failure for the issuer: its entitlement key
+  // directory or revocation list, or the publisher's fora.json that lists it,
+  // cannot be read (see EntitlementKeyDirectory and the "Caching contract"
+  // under Well-Known Discovery), so the agent retries.
   DENIAL_REASON_ENTITLEMENT_UNAVAILABLE = 22;
 }
 
@@ -3998,11 +4000,15 @@ message RequestConstraints {
 //   directory fetches it again. Only revocation lists are polled in the
 //   background.
 //
-//   A publisher's fora.json (profile 1.1). The Exchange keeps each copy for at
-//   most one hour, less when the file's max-age is shorter, so a change to
-//   catalog_contributors takes effect within one hour. It keeps no last good
-//   copy: a failed read refuses the push that needed it, and a 404 erases the
-//   cached copy for five minutes.
+//   A publisher's fora.json (profile 1.1). The Exchange reads
+//   catalog_contributors from its copy of the publisher's fora.json. It keeps
+//   each copy for at most one hour, less when the file's max-age is shorter,
+//   and reads an expired copy again before it uses it, so a change to
+//   catalog_contributors takes effect within one hour. No last good list is
+//   kept: a failed read refuses the push, and a 404 erases the cached list for
+//   five minutes. At discovery and execution, a failed read is a discovery
+//   failure for every contributor issuer of that site: their gated terms are
+//   hidden, and their items are denied DENIAL_REASON_ENTITLEMENT_UNAVAILABLE.
 //
 // Redirects: no FORA well-known document (a key directory, a revocation list or
 // a /.well-known/fora.json) is fetched through a redirect. A redirect fails the
