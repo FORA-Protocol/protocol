@@ -33,8 +33,8 @@ from __future__ import annotations
 from typing import cast
 
 import pytest
-from conftest import GO_TESTDATA, load_json, verify_vector_headers
-from resolvers_harness import row_refusal
+from conftest import GO_TESTDATA, load_json
+from replay_harness import row_refusal, verify_vector_headers
 from wba01_pending import (
     Wba01Observer,
     sign_outcome,

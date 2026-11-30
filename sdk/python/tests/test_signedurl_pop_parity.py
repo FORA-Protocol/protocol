@@ -34,7 +34,7 @@ from urllib.parse import urlsplit
 import pytest
 from conftest import GO_TESTDATA, load_json
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from resolvers_harness import row_refusal
+from replay_harness import row_refusal
 from wba01_pending import Wba01Observer, verify_outcome, wba01_param
 
 # RED: sdk/python/fora_sdk/{signedurl,pop}.py do not exist yet (TDD red).

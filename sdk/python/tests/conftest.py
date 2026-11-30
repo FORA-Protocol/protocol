@@ -6,14 +6,13 @@ module centralizes the on-disk locations of those shared corpora so every suite
 resolves them the same way, mirroring the sdk/ts sibling's relative-path imports
 (`../../go/helpers/testdata/*.json`, `../../../conformance/corpus/crossfield.json`).
 
-It holds the corpus paths, a JSON loader, the one fixture that clears the SSRF
-environment (``ssrf_env``), and the replay helpers several suites share, so each one
-exists once: the recording key resolver,
-the header bag a verify vector describes, and the ``wba01`` fixture through which a test
-over a Web Bot Auth -01 row reports its outcome (wba01_pending.py). The replay store a
-server face is driven with is ``MemoryReplayStore`` in resolvers_harness.py. It creates
-no package state and imports nothing from `fora_sdk`, so it never masks the
-module-missing red the suites are meant to surface.
+MINIMAL by intent: this file exposes paths, a JSON loader, the one fixture that clears
+the SSRF environment (``ssrf_env``) and the ``wba01`` fixture through which a test over a
+Web Bot Auth -01 row reports its outcome (wba01_pending.py); pytest discovers a shared
+fixture only from a conftest.py. The rest of the shared test code is in
+resolvers_harness.py and replay_harness.py. It creates no package state and imports
+nothing from `fora_sdk`, so it never masks the module-missing red the suites are meant
+to surface.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ import pytest
 from wba01_pending import Wba01Observer, check_marked_items_request_the_fixture
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator
 
 # sdk/python/tests/conftest.py -> repo root is parents[3]
 # (tests -> python -> sdk -> <repo root>).
@@ -85,49 +84,6 @@ def ssrf_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     for name in SSRF_ENV:
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
-
-
-class RecordingResolver:
-    """A KeyResolver that records every (directory, keyid) it was asked to resolve.
-
-    The injected-boundary probe: the server face MUST resolve keys ONLY through this
-    holder, so the recorded calls prove no key was read out-of-band, and the recorded
-    directory proves the key was looked up where the signature's member points.
-    """
-
-    def __init__(self, keys: dict[str, bytes]) -> None:
-        self._keys = dict(keys)
-        self.calls: list[tuple[str, str | None]] = []
-
-    def resolve(self, keyid: str | None, directory: str) -> bytes | None:
-        self.calls.append((directory, keyid))
-        if keyid is None:
-            return None
-        return self._keys.get(keyid)
-
-
-def verify_vector_headers(v: Mapping[str, Any]) -> dict[str, str]:
-    """The header bag a single-signature verify vector describes.
-
-    The base five come from the scalar columns; a name in ``omit_headers`` is dropped,
-    so the face sees a covered name with no field line rather than an empty one; and
-    each ``extra_headers`` line is added AFTER the base ones, spelled in another case so
-    the mapping holds both, which makes the join order the order the oracle added them.
-    The ``repeated_field_lines_*`` rows test exactly that order, so every replay builds
-    the bag here.
-    """
-    headers = {
-        "content-digest": str(v["content_digest"]),
-        "signature-input": str(v["signature_input"]),
-        "signature": str(v["signature"]),
-        "authorization": str(v["authorization"]),
-        "signature-agent": str(v["signature_agent"]),
-    }
-    for name in v.get("omit_headers") or []:
-        headers.pop(str(name).lower(), None)
-    for name, value in (v.get("extra_headers") or {}).items():
-        headers[str(name)] = str(value)
-    return headers
 
 
 @pytest.fixture

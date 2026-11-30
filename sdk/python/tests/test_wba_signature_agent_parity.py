@@ -23,15 +23,10 @@ from urllib.parse import urlsplit
 
 import pytest
 import wba01_pending
-from conftest import (
-    GO_TESTDATA,
-    RecordingResolver,
-    load_json,
-    verify_vector_headers,
-)
+from conftest import GO_TESTDATA, load_json
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from resolvers_harness import MemoryReplayStore, row_refusal
+from replay_harness import MemoryReplayStore, RecordingResolver, row_refusal, verify_vector_headers
 from wba01_pending import (
     PENDING_WBA_01,
     Wba01Observer,

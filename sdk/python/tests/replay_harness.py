@@ -1,0 +1,98 @@
+"""What the Python signing and verify replays share, so each exists once.
+
+``ed25519_identity`` is the keyid and public key of a test seed. ``MemoryReplayStore``
+is the replay store a verifier test passes in, which records the TTL of each entry.
+``RecordingResolver`` is the key resolver a server face is driven with, which records
+where it was asked to look. ``verify_vector_headers`` is the header bag a verify vector
+describes. ``row_refusal`` is the refusal token a corpus row's outcome records.
+
+The served-directory origin the resolver suites read is in ``resolvers_harness``.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from fora_sdk.thumbprint import thumbprint
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+
+def ed25519_identity(seed: bytes) -> tuple[str, bytes]:
+    """The RFC 7638 thumbprint keyid and the raw public key of a 32-byte Ed25519 seed."""
+    pub = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
+    return thumbprint(pub), pub
+
+
+class MemoryReplayStore:
+    """An in-test replay store the SDK's verifiers orchestrate over (seen_nonce, then
+    seen_or_add). The SDK ships no default store, so replay state lives here. It never
+    forgets, and ``seen`` records the TTL each entry was added with."""
+
+    def __init__(self) -> None:
+        self.seen: dict[str, int] = {}
+
+    def seen_nonce(self, nonce: str) -> bool:
+        return nonce in self.seen
+
+    def seen_or_add(self, nonce: str, ttl_seconds: int) -> bool:
+        if nonce in self.seen:
+            return True
+        self.seen[nonce] = ttl_seconds
+        return False
+
+
+def row_refusal(row: dict[str, Any]) -> str:
+    """The refusal token a corpus row's ``outcome`` records: "" for ``accepted``, the
+    token for ``refused:<token>``. ADR-002 holds the format."""
+    outcome = str(row["outcome"])
+    if outcome == "accepted":
+        return ""
+    assert outcome.startswith("refused:"), outcome
+    return outcome.removeprefix("refused:")
+
+
+class RecordingResolver:
+    """A KeyResolver that records every (directory, keyid) it was asked to resolve.
+
+    The injected-boundary probe: the server face MUST resolve keys ONLY through this
+    holder, so the recorded calls prove no key was read out-of-band, and the recorded
+    directory proves the key was looked up where the signature's member points.
+    """
+
+    def __init__(self, keys: dict[str, bytes]) -> None:
+        self._keys = dict(keys)
+        self.calls: list[tuple[str, str | None]] = []
+
+    def resolve(self, keyid: str | None, directory: str) -> bytes | None:
+        self.calls.append((directory, keyid))
+        if keyid is None:
+            return None
+        return self._keys.get(keyid)
+
+
+def verify_vector_headers(v: Mapping[str, Any]) -> dict[str, str]:
+    """The header bag a single-signature verify vector describes.
+
+    The base five come from the scalar columns; a name in ``omit_headers`` is dropped,
+    so the face sees a covered name with no field line rather than an empty one; and
+    each ``extra_headers`` line is added AFTER the base ones, spelled in another case so
+    the mapping holds both, which makes the join order the order the oracle added them.
+    The ``repeated_field_lines_*`` rows test exactly that order, so every replay builds
+    the bag here.
+    """
+    headers = {
+        "content-digest": str(v["content_digest"]),
+        "signature-input": str(v["signature_input"]),
+        "signature": str(v["signature"]),
+        "authorization": str(v["authorization"]),
+        "signature-agent": str(v["signature_agent"]),
+    }
+    for name in v.get("omit_headers") or []:
+        headers.pop(str(name).lower(), None)
+    for name, value in (v.get("extra_headers") or {}).items():
+        headers[str(name)] = str(value)
+    return headers

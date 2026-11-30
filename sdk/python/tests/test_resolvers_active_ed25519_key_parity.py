@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
-from resolvers_harness import row_refusal
+from replay_harness import row_refusal
 from wire.models import WBAFile
 
 from fora_sdk.b64 import b64url_decode_strict

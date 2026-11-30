@@ -31,15 +31,10 @@ send that a FORA verifier accepts although the SDK never emits them.
 from __future__ import annotations
 
 import pytest
-from conftest import (
-    GO_TESTDATA,
-    RecordingResolver,
-    load_json,
-    verify_vector_headers,
-)
+from conftest import GO_TESTDATA, load_json
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from resolvers_harness import MemoryReplayStore
+from replay_harness import MemoryReplayStore, RecordingResolver, verify_vector_headers
 from wba01_pending import Wba01Observer, verify_outcome, wba01_param
 
 # RED: ``verify_request_server`` does not exist yet on httpsig (TDD red). It is
