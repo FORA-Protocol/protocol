@@ -167,16 +167,30 @@ def ssrf_guard(*, verify: ssl.SSLContext | None = None) -> httpx.HTTPTransport:
     return transport
 
 
-class _SchemeGuardTransport(httpx.BaseTransport):
+class _SchemeCheck:
+    """The scheme check both scheme-guard transports run before the wrapped transport.
+
+    The check is bound once, when the transport is built, never looked up by name per
+    request: a client that was built guarded stays guarded whatever later rebinds
+    :func:`_ssrf.require_https` in its module, as :class:`_AddressCheck` binds the
+    classifier.
+    """
+
+    def __init__(self, inner: httpx.BaseTransport | httpx.AsyncBaseTransport) -> None:
+        super().__init__()
+        self._inner = inner
+        self._require_https = _ssrf.require_https
+
+
+class _SchemeGuardTransport(_SchemeCheck, httpx.BaseTransport):
     """Wraps a sync transport to gate the request scheme (initial AND each redirect
     hop, since httpx re-dispatches redirects through the same transport) before the
     wrapped transport's dial."""
 
-    def __init__(self, inner: httpx.BaseTransport) -> None:
-        self._inner = inner
+    _inner: httpx.BaseTransport
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        _ssrf.require_https(request.url.scheme)
+        self._require_https(request.url.scheme)
         return self._inner.handle_request(request)
 
     def close(self) -> None:
@@ -259,15 +273,14 @@ def async_ssrf_guard(*, verify: ssl.SSLContext | None = None) -> httpx.AsyncHTTP
     return transport
 
 
-class _AsyncSchemeGuardTransport(httpx.AsyncBaseTransport):
+class _AsyncSchemeGuardTransport(_SchemeCheck, httpx.AsyncBaseTransport):
     """Async twin of :class:`_SchemeGuardTransport`: gates the request scheme on the
     initial dial and every redirect hop before the wrapped async transport dials."""
 
-    def __init__(self, inner: httpx.AsyncBaseTransport) -> None:
-        self._inner = inner
+    _inner: httpx.AsyncBaseTransport
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        _ssrf.require_https(request.url.scheme)
+        self._require_https(request.url.scheme)
         return await self._inner.handle_async_request(request)
 
     async def aclose(self) -> None:

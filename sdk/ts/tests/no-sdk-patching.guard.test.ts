@@ -9,8 +9,9 @@
 // In TypeScript the test files are every file under sdk/ts/tests, the harness modules
 // included, with a TypeScript or JavaScript extension, read with the TypeScript compiler
 // API. An SDK source path is a module specifier that names the package itself
-// (@fora-protocol/sdk-l1) or that, resolved from the file, lands in sdk/ts or gen/ts outside
-// a tests or node_modules directory. A finding is a call of `mock` or `doMock`, on any
+// (@fora-protocol/sdk-l1) or that, resolved the way Vite resolves it (a relative specifier
+// from the file, a root-relative one from sdk/ts, an absolute one as written), lands in
+// sdk/ts or gen/ts outside a tests or node_modules directory. A finding is a call of `mock` or `doMock`, on any
 // receiver, whose first argument is an SDK source path or an `import()` of one; a call of
 // `spyOn`, on any receiver, whose first argument is reached from an SDK module; an
 // assignment, a compound assignment, `++`, `--` or `delete` whose target is a member of
@@ -20,9 +21,11 @@
 // name a variable declaration binds to an `import()` of one, that `import()` itself, or a
 // member of any of these. Mocking a third-party or node: module, and spying on anything
 // else, is not a finding; a mutation through a method (`.set`, `.push`), a value a harness
-// module re-exports and a specifier assembled at run time are not caught.
+// module re-exports, a specifier assembled at run time and an alias the Vitest config
+// defines (`resolve.alias`) are not caught.
 
-import { dirname, join, relative, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -49,11 +52,29 @@ const WRITES: ReadonlySet<ts.SyntaxKind> = new Set([
  * expression over the slash-separated relative path, and the reason. Nothing is exempt. */
 const EXEMPTIONS: readonly Exemption[] = [];
 
+/** The suffixes Vite tries on a path, in its order, before it gives up on it: none, then
+ * each extension it resolves. */
+const RESOLVED_SUFFIXES = ["", ".mjs", ".js", ".mts", ".ts", ".jsx", ".tsx", ".json"];
+
+/** Where `specifier`, written in the file at `fileName`, lands on disk, the way Vite resolves
+ * an import or a `vi.mock` path: a relative specifier from the file's directory; a
+ * root-relative one ("/resolvers/ssrf.ts") from the project root, sdk/ts, when a file or
+ * directory is there, and otherwise as an absolute path; an absolute path as written. A
+ * bare specifier lands nowhere. */
+function landsAt(specifier: string, fileName: string): string | undefined {
+	if (specifier.startsWith(".")) return resolve(dirname(fileName), specifier);
+	if (specifier.startsWith("/")) {
+		const fromRoot = join(sdkRoot, specifier);
+		return RESOLVED_SUFFIXES.some((suffix) => existsSync(fromRoot + suffix)) ? fromRoot : specifier;
+	}
+	return isAbsolute(specifier) ? specifier : undefined;
+}
+
 /** Whether `specifier`, written in the file at `fileName`, names an SDK source path. */
 function sdkPath(specifier: string, fileName: string): boolean {
 	if (specifier === PACKAGE || specifier.startsWith(`${PACKAGE}/`)) return true;
-	if (!specifier.startsWith(".")) return false;
-	const target = resolve(dirname(fileName), specifier);
+	const target = landsAt(specifier, fileName);
+	if (target === undefined) return false;
 	return SOURCE_ROOTS.some((root) => {
 		const rel = relative(root, target).split("\\").join("/");
 		return rel !== "" && !rel.startsWith("..") && !/(?:^|\/)(?:tests|node_modules)(?:\/|$)/.test(rel);
@@ -199,6 +220,8 @@ describe("no SDK test replaces or overwrites the SDK's own modules", () => {
 const http = 'import * as http from "../resolvers/http.ts";\n';
 const ssrf = 'import { blockedAddress, LIMITS } from "../resolvers/ssrf.ts";\n';
 
+const absoluteSsrf = join(sdkRoot, "resolvers", "ssrf.ts");
+
 /** Every form the guard claims to catch, with each finding the source holds, as
  * "line:column code". */
 const CAUGHT: ReadonlyArray<readonly [string, readonly string[]]> = [
@@ -217,6 +240,12 @@ const CAUGHT: ReadonlyArray<readonly [string, readonly string[]]> = [
 	['vi.mock("../../../gen/ts/fora/v1/fora_pb.ts");', ['1:1 vi.mock("../../../gen/ts/fora/v1/fora_pb.ts")']],
 	['vi.mock("@fora-protocol/sdk-l1/verify");', ['1:1 vi.mock("@fora-protocol/sdk-l1/verify")']],
 	['import { vi as v } from "vitest";\nv.mock("../resolvers/ssrf.ts");', ['2:1 v.mock("../resolvers/ssrf.ts")']],
+	[
+		'vi.mock("/resolvers/ssrf.ts"); vi.doMock("/resolvers/ssrf"); vi.mock("/client/index.ts");',
+		['1:1 vi.mock("/resolvers/ssrf.ts")', '1:32 vi.doMock("/resolvers/ssrf")', '1:62 vi.mock("/client/index.ts")'],
+	],
+	[`vi.mock(${JSON.stringify(absoluteSsrf)});`, [`1:1 vi.mock(${JSON.stringify(absoluteSsrf)})`]],
+	['import * as s from "/resolvers/ssrf.ts";\ns.LIMITS.max = 0;', ["2:1 s.LIMITS.max = 0"]],
 	[`${http}vi.spyOn(http, "createGuardedFetch");`, ['2:1 vi.spyOn(http, "createGuardedFetch")']],
 	[`${ssrf}vi.spyOn(LIMITS, "max");`, ['2:1 vi.spyOn(LIMITS, "max")']],
 	[`${http}vi.spyOn(http.inner as any, "x");`, ['2:1 vi.spyOn(http.inner as any, "x")']],
@@ -261,6 +290,7 @@ const NOT_COUNTED: readonly string[] = [
 	`${ssrf}const local = { ...LIMITS }; local.max = 0;`,
 	`${ssrf}const m = new Map(); m.set(LIMITS, 1); Object.assign({}, LIMITS);`,
 	'vi.mock("../resolvers/" + "ssrf.ts");',
+	'vi.mock("/tests/peernet.ts"); vi.mock("/no/such/place.ts"); vi.mock("/node_modules/undici/index.js");',
 ];
 
 describe("the SDK-patching guard is seen to fail", () => {
@@ -280,5 +310,9 @@ describe("the SDK-patching guard is seen to fail", () => {
 		expect(sdkPath("../../../website/x.ts", from)).toBe(false);
 		expect(sdkPath("@fora-protocol/sdk-l1", from)).toBe(true);
 		expect(sdkPath("@fora-protocol/sdk-l1-other", from)).toBe(false);
+		expect(sdkPath("/resolvers/http.ts", from)).toBe(true);
+		expect(sdkPath(join(sdkRoot, "resolvers/http.ts"), from)).toBe(true);
+		expect(sdkPath("/tests/peernet.ts", from)).toBe(false);
+		expect(sdkPath("/no/such/place.ts", from)).toBe(false);
 	});
 });
