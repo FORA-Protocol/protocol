@@ -83,7 +83,7 @@ export interface EntryVerdict {
 	warnings: RuleWarning[];
 }
 
-type Obj = Record<string, unknown>;
+export type Obj = Record<string, unknown>;
 
 const KIND_FUNCTION = "RESTRICTION_KIND_FUNCTION";
 const KIND_GEOGRAPHY = "RESTRICTION_KIND_GEOGRAPHY";

@@ -9,6 +9,21 @@ no offer", where they gave the reason of a symptom (an unsigned offer, an item i
 an item that names no exchange). The `VerifiedOffer` comment no longer says the compile guard
 refuses every value the verify path did not mint.
 
+**The TypeScript SDK exports the types its public signatures name (SDK API additions; no
+wire change).** Twelve hand-written types that public signatures name, directly or through
+another type, and that no entry point exported, are exported now, each from at least one
+entry point of `@fora-protocol/sdk`: `ParsedSignature` from `./core/verify-request` and
+`./core/verify-multisig-request`; `Checked`, `ComponentParam`, `CoveredComponent` and
+`Refusal` from `./core/verify-request`; `VerifyDirectoryResponseOptions` from `./identity`;
+`CallErrorInit` and `Request` from `./client`; `FetchBodyReader` from `./resolvers` and
+`./resolvers/edge`; `AnyZod` and `ZodDef` from `./core/wire-canon`; and `Obj` from
+`./licenseterm`.
+
+**The Go package `conformance/docgo/requestflows` is deprecated (Go module; no wire
+change).** Its page and example are retired. The package keeps the exported API it had in
+v1.2.1, `DiscoverResources` answers every call with `CodeUnimplemented`, and the next major
+version removes it.
+
 **A signature lives exactly its window's TTL, at any request rate, and the Go signing
 transport takes a clock (SDK only; no wire change).** The signers keep `expires` at the
 clock's second plus the TTL and add no cap on top. The one-second bump per request that let
