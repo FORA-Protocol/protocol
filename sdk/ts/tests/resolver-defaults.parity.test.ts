@@ -12,10 +12,12 @@
 //    connections; a row with an empty host dials it;
 //  - the row's own host for the targets that have no listener.
 //
-// A refusal is classified by the oracle's own rule (classifyRefusal), so a face refused
-// for another reason does not pass. Nothing in the SDK is mocked: the transport under test
-// is the face's own default, except in a control row, which injects the harness's plain
-// loopbackFetch.
+// A row's outcome is "accepted" when a connection reached the listener, or
+// refused:<token> with the token of the face's refusal (outcomeOf), so a face refused for
+// another reason does not pass. The offer-directory fetch answers undefined for every
+// failure, so its refused row is replayed as nothing reached and nothing thrown. Nothing in
+// the SDK is mocked: the transport under test is the face's own default, except in a
+// control row, which injects the harness's plain loopbackFetch.
 //
 // The rule the rows pin is that a resolver's default follows its URL's provenance: a
 // fixed, operator-chosen address takes the plain transport, a host another party named
@@ -35,7 +37,7 @@ import {
 import { refusalReason } from "../src/refusal.ts";
 import { startOrigin } from "./loopback-origin.ts";
 import { HOST_FACES } from "./resolver-faces.ts";
-import { loopbackFetch } from "./resolvers-harness.ts";
+import { loopbackFetch, outcomeOf } from "./resolvers-harness.ts";
 import { isolateSsrfEnv } from "./ssrf-env.ts";
 
 interface ResolverDefaultVector {
@@ -87,23 +89,19 @@ async function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
 	}
 }
 
-/** The resolver-default corpus's name for the check each token reports. */
-const CHECKS: ReadonlyMap<string, string> = new Map([
-	["scheme_refused", "refused_scheme"],
-	["address_refused", "refused_address"],
-]);
+/** The face that answers undefined for every failure, so its refusal cannot be read here. */
+const CONTAINS_FAILURES = "offer_directory_fetch";
 
-/** Which check refused, by the Go oracle's classifyRefusal rule: the token refusalReason
- * reads, scheme_refused for the scheme check and address_refused for the address check. */
-function classify(err: unknown): string {
-	if (err === undefined) return "no error";
-	return CHECKS.get(refusalReason(err)) ?? `other: ${String(err)}`;
+/** The outcome of a row that reached no listener: refused:<token> with the token of the
+ * face's refusal, or, when there is none, a description that matches no outcome. */
+function refusalOutcome(err: unknown): string {
+	return refusalReason(err) === "" ? `not reached, refused with no token: ${String(err)}` : outcomeOf(err);
 }
 
-/** The outcome of a row whose target is the loopback origin: "reached" when a connection
- * arrived, else the refusal. A face that contains its failures resolves with "no
- * directory", and with no connection made that is all its seam reports: "not_reached". */
-async function runAgainstOrigin(v: ResolverDefaultVector): Promise<string> {
+/** Run the row, against the loopback origin when it names no host: whether a connection
+ * reached the origin, and what the face rejected with. */
+async function runRow(v: ResolverDefaultVector): Promise<{ reached: boolean; err: unknown }> {
+	if (v.host !== "") return { reached: false, err: await run(v, v.host) };
 	const origin = await startOrigin();
 	let err: unknown;
 	try {
@@ -111,8 +109,7 @@ async function runAgainstOrigin(v: ResolverDefaultVector): Promise<string> {
 	} finally {
 		await origin.close();
 	}
-	if (origin.connections() > 0) return "reached";
-	return err === undefined ? "not_reached" : classify(err);
+	return { reached: origin.connections() > 0, err };
 }
 
 describe("resolver default transports match the Go oracle", () => {
@@ -122,7 +119,15 @@ describe("resolver default transports match the Go oracle", () => {
 
 	for (const v of VECTORS) {
 		it(v.name, async () => {
-			const got = v.host !== "" ? classify(await run(v, v.host)) : await runAgainstOrigin(v);
+			const { reached, err } = await runRow(v);
+			if (v.face === CONTAINS_FAILURES && v.outcome !== "accepted") {
+				// The fetch answers undefined for every failure: with no connection made and
+				// nothing thrown, that is all its seam reports.
+				expect(reached, `${v.name}: a refused fetch reached the listener`).toBe(false);
+				expect(err, `${v.name}: the fetch threw`).toBeUndefined();
+				return;
+			}
+			const got = reached ? "accepted" : refusalOutcome(err);
 
 			expect(
 				got,

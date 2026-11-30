@@ -8,7 +8,7 @@
       "scheme": "http",
       "host": "",
       "transport": "default",
-      "outcome": "reached"
+      "outcome": "accepted"
     },
     {
       "name": "wellknown_key_resolver/loopback_https",
@@ -17,7 +17,7 @@
       "scheme": "https",
       "host": "",
       "transport": "default",
-      "outcome": "reached"
+      "outcome": "accepted"
     },
     {
       "name": "wellknown_endpoint_resolver/private",
@@ -26,7 +26,7 @@
       "scheme": "https",
       "host": "10.0.0.5:9",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "wellknown_endpoint_resolver/link_local",
@@ -35,7 +35,7 @@
       "scheme": "https",
       "host": "169.254.169.254:9",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "wellknown_endpoint_resolver/loopback_https",
@@ -44,7 +44,7 @@
       "scheme": "https",
       "host": "",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "registration_requirements_reader/private",
@@ -53,7 +53,7 @@
       "scheme": "https",
       "host": "10.0.0.5:9",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "registration_requirements_reader/link_local",
@@ -62,7 +62,7 @@
       "scheme": "https",
       "host": "169.254.169.254:9",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "registration_requirements_reader/loopback_https",
@@ -71,7 +71,7 @@
       "scheme": "https",
       "host": "",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "manifest_reader/private",
@@ -80,7 +80,7 @@
       "scheme": "https",
       "host": "10.0.0.5:9",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "manifest_reader/link_local",
@@ -89,7 +89,7 @@
       "scheme": "https",
       "host": "169.254.169.254:9",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "manifest_reader/loopback_https",
@@ -98,7 +98,7 @@
       "scheme": "https",
       "host": "",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "wba_directory_reader/private",
@@ -107,7 +107,7 @@
       "scheme": "https",
       "host": "10.0.0.5:9",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "wba_directory_reader/link_local",
@@ -116,7 +116,7 @@
       "scheme": "https",
       "host": "169.254.169.254:9",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "wba_directory_reader/loopback_https",
@@ -125,7 +125,7 @@
       "scheme": "https",
       "host": "",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "revocation_list_reader/private",
@@ -134,7 +134,7 @@
       "scheme": "https",
       "host": "10.0.0.5:9",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "revocation_list_reader/link_local",
@@ -143,7 +143,7 @@
       "scheme": "https",
       "host": "169.254.169.254:9",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "revocation_list_reader/plain_http",
@@ -152,7 +152,7 @@
       "scheme": "http",
       "host": "",
       "transport": "default",
-      "outcome": "refused_scheme"
+      "outcome": "refused:scheme_refused"
     },
     {
       "name": "revocation_list_reader/loopback_https",
@@ -161,7 +161,7 @@
       "scheme": "https",
       "host": "",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "license_document_reader/private",
@@ -170,7 +170,7 @@
       "scheme": "https",
       "host": "10.0.0.5:9",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "license_document_reader/link_local",
@@ -179,7 +179,7 @@
       "scheme": "https",
       "host": "169.254.169.254:9",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "license_document_reader/plain_http",
@@ -188,7 +188,7 @@
       "scheme": "http",
       "host": "",
       "transport": "default",
-      "outcome": "refused_scheme"
+      "outcome": "refused:scheme_refused"
     },
     {
       "name": "license_document_reader/loopback_https",
@@ -197,7 +197,7 @@
       "scheme": "https",
       "host": "",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "wba_key_resolver/loopback_https",
@@ -206,7 +206,7 @@
       "scheme": "https",
       "host": "",
       "transport": "default",
-      "outcome": "refused_address"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "offer_directory_fetch/loopback_https",
@@ -215,7 +215,7 @@
       "scheme": "https",
       "host": "",
       "transport": "default",
-      "outcome": "not_reached"
+      "outcome": "refused:address_refused"
     },
     {
       "name": "offer_directory_fetch/loopback_https/injected_plain",
@@ -224,7 +224,7 @@
       "scheme": "https",
       "host": "",
       "transport": "plain",
-      "outcome": "reached"
+      "outcome": "accepted"
     }
   ]
 }

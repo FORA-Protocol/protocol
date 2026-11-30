@@ -1704,18 +1704,19 @@ a host is a row. The Go emitter drives each face's default transport against a l
 listener that counts connections, over http and over https, IP literals for private and
 link-local targets, and plaintext http, and records what Go did. Each row carries the scheme
 and host it dials, so the ports keep no copy of either. Both ports replay every row through
-their public constructors and readers, with nothing in the SDK replaced, and classify a
-refusal by the emitter's own rule, so a face refused for another reason fails its row. There
+their public constructors and readers, with nothing in the SDK replaced, and compare the
+row's outcome, `accepted` or `refused:<token>`, with the token of the face's refusal, so a
+face refused for another reason fails its row. There
 is no row for a public address, which a guarded and a plain default both reach, and none for
 a redirect into a reserved address, whose first hop would need a local listener the guard
 lets through; so the corpus shows no guarded face reaching anything, and its refusal rows are
 the contract.
 
-The offer-directory fetch needs one more outcome. The ports contain its failures as "no
-directory" where Go returns the error, so its row records `not_reached`: the ports observe
-that no connection was made, and Go also requires the address guard to be the reason. A
-control row runs the same input through an injected plain client and records `reached`, so
-a check that rejects the input before any dial cannot pass for the guard.
+The offer-directory fetch is the one face whose refusal the ports cannot read. They contain
+its failures as "no directory" where Go returns the error, so its row records Go's
+`refused:address_refused`, and the ports observe that no connection was made and nothing
+was raised. A control row runs the same input through an injected plain client and records
+`accepted`, so a check that rejects the input before any dial cannot pass for the guard.
 
 ## Active-key selection: deterministic, non-normative, unbounded by default
 

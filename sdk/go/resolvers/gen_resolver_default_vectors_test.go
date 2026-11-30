@@ -12,11 +12,18 @@ package resolvers_test
 // listener and records what happened, and fails if that differs from the intended
 // outcome in the table below.
 //
+// A row's outcome is in the one corpus format: accepted when a connection reached the
+// listener, or refused:<token> with the token of the face's refusal, so a face refused
+// for the wrong reason (a host check, a decode) does not pass as guarded.
+//
 // Python and TypeScript replay every row through their public resolver API with the
 // same harness: one loopback listener that counts connections, and the row's own host
-// for the targets that have no listener. They classify a refusal by the same rule as
-// classifyRefusal. Nothing in any SDK is replaced; the transport under test is the
-// face's own default, except in a control row, which injects a plain client.
+// for the targets that have no listener. They render the face's error the same way and
+// compare it with the row. The one exception is the offer-directory fetch, whose Python
+// and TypeScript ports contain every failure, so its refused row is replayed there as
+// nothing reached and nothing raised (sdk/parity/reasons.json). Nothing in any SDK is
+// replaced; the transport under test is the face's own default, except in a control
+// row, which injects a plain client.
 //
 // The rows are the ones that tell a guarded default from a plain one without a test
 // switch in the SDK. Two kinds are left out for that reason. A public address is
@@ -63,16 +70,11 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// The outcomes a row can record. A refusal is classified by which check refused, so a
-// face refused for the wrong reason (a host check, a decode) does not pass as guarded.
+// The outcomes a row is meant to have.
 const (
-	outcomeReached        = "reached"         // a connection reached the target listener
-	outcomeRefusedAddress = "refused_address" // the dial-time address guard, before any connection
-	outcomeRefusedScheme  = "refused_scheme"  // the https-only scheme guard, before any connection
-	// No connection was made, and the face's public seam reports nothing more. It is the
-	// outcome of a face whose ports contain every failure (see faceContainsFailures); Go,
-	// which returns the error, records it only when the address guard is what refused.
-	outcomeNotReached = "not_reached"
+	outcomeAccepted       = "accepted"                // a connection reached the target listener
+	outcomeRefusedAddress = "refused:address_refused" // the dial-time address guard, before any connection
+	outcomeRefusedScheme  = "refused:scheme_refused"  // the https-only scheme guard, before any connection
 )
 
 // The targets. A row carries the scheme and the host it dials, so no replay keeps its
@@ -106,13 +108,6 @@ const (
 	faceLicenseReader    = "license_document_reader"
 	faceWBAKeyResolver   = "wba_key_resolver"
 )
-
-// faceContainsFailures names the faces whose Python and TypeScript seams answer "no
-// directory" for every failure where Go returns the error. A refusal cannot be read
-// through those two surfaces, so their rows record outcomeNotReached: the ports observe
-// that no connection was made, and Go additionally requires the address guard to be the
-// reason.
-var faceContainsFailures = map[string]bool{faceOfferDirectory: true}
 
 // defaultsLicenseDigest is a well-formed uri_digest, so the License passes its strict
 // check and the read reaches the transport. No served body matches it, which no row
@@ -175,19 +170,14 @@ func exerciseFace(ctx context.Context, face, scheme, host string, client *http.C
 	return fmt.Errorf("unknown face %q", face)
 }
 
-// classifyRefusal names which check refused, from the token of the error a face
-// returned: scheme_refused is the scheme check and address_refused the address check.
-func classifyRefusal(err error) string {
-	if err == nil {
-		return "no error"
+// refusalOutcome is the outcome of a row that reached no listener: refused:<token> with
+// the token of the face's refusal, or, when err carries none, a description that matches
+// no outcome.
+func refusalOutcome(err error) string {
+	if helpers.RefusalReason(err) == "" {
+		return fmt.Sprintf("not reached, refused with no token: %v", err)
 	}
-	switch helpers.RefusalReason(err) {
-	case "scheme_refused":
-		return outcomeRefusedScheme
-	case "address_refused":
-		return outcomeRefusedAddress
-	}
-	return "other: " + err.Error()
+	return resolvers.OutcomeOf(err)
 }
 
 // runDefaultsRow drives one row and returns the outcome the Go face produced.
@@ -203,20 +193,16 @@ func runDefaultsRow(t *testing.T, v resolverDefaultVector) string {
 	}
 	ctx := context.Background()
 	if v.Host != "" {
-		return classifyRefusal(exerciseFace(ctx, v.Face, v.Scheme, v.Host, client))
+		return refusalOutcome(exerciseFace(ctx, v.Face, v.Scheme, v.Host, client))
 	}
 	// The loopback origin counts accepted connections, which is the observable that
 	// separates a refusal before the dial from everything else.
 	l := recorder.StartOrigin(t)
 	err := exerciseFace(ctx, v.Face, v.Scheme, strings.TrimPrefix(l.URL, "http://"), client)
-	got := classifyRefusal(err)
-	switch {
-	case l.Accepted() > 0:
-		return outcomeReached
-	case faceContainsFailures[v.Face] && got == outcomeRefusedAddress:
-		return outcomeNotReached
+	if l.Accepted() > 0 {
+		return outcomeAccepted
 	}
-	return got
+	return refusalOutcome(err)
 }
 
 // buildResolverDefaultVectors drives every row and checks it against the intent.
@@ -225,21 +211,21 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 	type row struct {
 		face, target, transport, want string
 	}
-	hostFaces := []string{faceEndpointResolver, faceRequirements, faceManifestReader, faceDirectoryReader}
+	hostFaceNames := []string{faceEndpointResolver, faceRequirements, faceManifestReader, faceDirectoryReader}
 	urlFaces := []string{faceRevocationReader, faceLicenseReader}
 	// Two key-resolver rows, three per host face, four per URL face, three Web Bot Auth
 	// rows.
-	rows := make([]row, 0, 2+3*len(hostFaces)+4*len(urlFaces)+3)
+	rows := make([]row, 0, 2+3*len(hostFaceNames)+4*len(urlFaces)+3)
 	// The plain key resolver gets only the targets a plain transport can reach without
 	// the network.
 	rows = append(rows,
-		row{faceKeyResolver, targetPlainHTTP, transportDefault, outcomeReached},
-		row{faceKeyResolver, targetLoopbackHTTPS, transportDefault, outcomeReached},
+		row{faceKeyResolver, targetPlainHTTP, transportDefault, outcomeAccepted},
+		row{faceKeyResolver, targetLoopbackHTTPS, transportDefault, outcomeAccepted},
 	)
 	// Every guarded face gets every https target. A face that builds an https URL from
 	// a host has no plaintext target; a face that reads a URL it is given gets the
 	// plaintext one too, which its default transport's scheme check refuses.
-	for _, face := range append(hostFaces, urlFaces...) {
+	for _, face := range append(hostFaceNames, urlFaces...) {
 		rows = append(rows,
 			row{face, targetPrivate, transportDefault, outcomeRefusedAddress},
 			row{face, targetLinkLocal, transportDefault, outcomeRefusedAddress},
@@ -250,13 +236,12 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 		rows = append(rows, row{face, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress})
 	}
 	// The two Web Bot Auth directory faces read over https, so they get the https
-	// target only. The offer-directory fetch contains its failures in the ports, so its
-	// refusal row is outcomeNotReached, and its control row injects a plain client to
-	// show the same input reaches the listener.
+	// target only. The offer-directory fetch's control row injects a plain client to show
+	// the same input reaches the listener.
 	rows = append(rows,
 		row{faceWBAKeyResolver, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress},
-		row{faceOfferDirectory, targetLoopbackHTTPS, transportDefault, outcomeNotReached},
-		row{faceOfferDirectory, targetLoopbackHTTPS, transportPlain, outcomeReached},
+		row{faceOfferDirectory, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress},
+		row{faceOfferDirectory, targetLoopbackHTTPS, transportPlain, outcomeAccepted},
 	)
 	out := make([]resolverDefaultVector, 0, len(rows))
 	for _, r := range rows {

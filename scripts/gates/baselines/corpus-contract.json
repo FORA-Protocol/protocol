@@ -559,15 +559,6 @@
       ]
     },
     {
-      "path": "sdk/go/resolvers/testdata/resolver-default-vectors.json",
-      "rule": "corpus-outcome",
-      "message": "resolver-default: rows without an outcome, accepted or refused:<token>",
-      "count": 1,
-      "sizes": [
-        25
-      ]
-    },
-    {
       "path": "sdk/go/resolvers/testdata/revocation-membership-vectors.json",
       "rule": "corpus-fixture",
       "message": "list 'directories' is a declared fixture",

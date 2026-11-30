@@ -12,10 +12,12 @@ through this SDK's public constructor against the same harness:
   empty host dials it;
 - the row's own host for the targets that have no listener.
 
-A refusal is classified by the oracle's own rule (``classifyRefusal``), so a face refused for
-another reason does not pass. Nothing in the SDK is replaced: the transport under test is the
-face's own default, except in a control row, which injects the harness's plain
-``loopback_client()``.
+A row's outcome is ``accepted`` when a connection reached the listener, or
+``refused:<token>`` with the token of the face's refusal (``corpus_outcome``), so a face
+refused for another reason does not pass. The offer-directory fetch contains every failure
+as None, so its refused row is replayed as nothing reached and nothing raised. Nothing in the
+SDK is replaced: the transport under test is the face's own default, except in a control
+row, which injects the harness's plain ``loopback_client()``.
 
 The rule the rows pin is that a resolver's default follows its URL's provenance: a fixed,
 operator-chosen address takes the plain client, a host another party named takes the guarded
@@ -30,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
+from corpus_outcome import outcome_of
 from resolver_faces import HOST_FACES
 from resolvers_harness import Origin
 from tls_loopback import loopback_client
@@ -81,17 +84,16 @@ def _exercise(face: str, scheme: str, host: str, http: httpx.Client | None) -> N
         raise AssertionError(f"{face} takes no injected client in this replay")
 
 
-def _classify(exc: BaseException | None) -> str:
-    """Which check refused, by the Go oracle's ``classifyRefusal`` rule: the token
-    :func:`fora_sdk.refusal_reason` reads, ``scheme_refused`` for the scheme check and
-    ``address_refused`` for the address check."""
-    if exc is None:
-        return "no error"
-    return _CHECKS.get(refusal_reason(exc), f"other: {exc!r}")
+#: The face that contains every failure as None, so its refusal cannot be read here.
+_CONTAINS_FAILURES = "offer_directory_fetch"
 
 
-#: The resolver-default corpus's name for the check each token reports.
-_CHECKS = {"scheme_refused": "refused_scheme", "address_refused": "refused_address"}
+def _refusal(exc: BaseException | None) -> str:
+    """The outcome of a row that reached no listener: ``refused:<token>`` with the token of
+    the face's refusal, or, when there is none, a description that matches no outcome."""
+    if not refusal_reason(exc):
+        return f"not reached, refused with no token: {exc!r}"
+    return outcome_of(exc)
 
 
 def _run(vector: dict[str, Any], host: str) -> BaseException | None:
@@ -111,21 +113,21 @@ def _run(vector: dict[str, Any], host: str) -> BaseException | None:
 @pytest.mark.usefixtures("ssrf_env")
 def test_resolver_default_matches_the_oracle(vector: dict[str, Any]) -> None:
     if vector["host"]:
-        got = _classify(_run(vector, vector["host"]))
+        exc, reached = _run(vector, vector["host"]), False
     else:
         origin = Origin()
         try:
             exc = _run(vector, origin.host)
         finally:
             origin.close()
-        # A face that contains its failures returns "no directory": with no connection
-        # made, that is all its seam reports.
-        if origin.connections() > 0:
-            got = "reached"
-        elif exc is None:
-            got = "not_reached"
-        else:
-            got = _classify(exc)
+        reached = origin.connections() > 0
+    if vector["face"] == _CONTAINS_FAILURES and vector["outcome"] != "accepted":
+        # The fetch answers None for every failure: with no connection made and nothing
+        # raised, that is all its seam reports.
+        assert not reached, f"{vector['name']}: a refused fetch reached the listener"
+        assert exc is None, f"{vector['name']}: the fetch raised {exc!r}"
+        return
+    got = "accepted" if reached else _refusal(exc)
 
     assert got == vector["outcome"], (
         f"{vector['name']}: this SDK's default transport gave {got!r}, the Go oracle "
