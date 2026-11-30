@@ -8,7 +8,6 @@ package helpers_test
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"errors"
 	"net/http"
 	"strings"
@@ -107,31 +106,25 @@ func TestSignRequest_emitsTheProfile(t *testing.T) {
 // requires the page's exact headers. If the page and the SDK ever describe two
 // wire formats, this fails.
 func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {
-	agentSeed, _ := base64.RawURLEncoding.DecodeString("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-	brokerSeed := mustDecodeHex(t, "9f8362f87a484a954e6e740c5b4c0e84229139a20aa8ab56ff66586f6a7d29c5")
 	for _, tc := range []struct {
-		name, origin, nonce, body, wantInput, wantSig string
-		seed                                          []byte
-		created                                       int64
+		name               string
+		ex                 vectorio.DocExample
+		wantInput, wantSig string
 	}{
 		{
-			name: "single hop", seed: agentSeed, origin: "https://research.acme.com", created: 1790812800,
-			nonce:     "TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg",
-			body:      `{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.acme.com","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"]}`,
+			name: "single hop", ex: vectorio.DocSingleHop,
 			wantInput: `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812800;expires=1790813100;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";nonce="TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg";tag="web-bot-auth"`,
 			wantSig:   "sig1=:pDSMjqSLlVFpCP9YsWvGE0AcqsU1JEWhq1fRryL9tC/SF42A4KIxItxZG5evIcQjraFVROW/zOdW2UhSXdjFBQ==:",
 		},
 		{
-			name: "broker", seed: brokerSeed, origin: "https://broker.example", created: 1790812801,
-			nonce:     "7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg",
-			body:      `{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.acme.com","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"],"deadline":"0.4s"}`,
+			name: "broker", ex: vectorio.DocBroker,
 			wantInput: `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812801;expires=1790813101;keyid="poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U";alg="ed25519";nonce="7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg";tag="web-bot-auth"`,
 			wantSig:   "sig1=:TVAmOQwm7x09EoMAUGPifHsGEGOxV7hqN9CF12Wb7SsWp2Kx2BxAKu8N+8fjprpL3ipAxkGk2rhonqMxW8XIBg==:",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			priv := ed25519.NewKeyFromSeed(tc.seed)
-			keyID, err := helpers.Thumbprint(priv.Public().(ed25519.PublicKey))
+			priv, pub := vectorio.SeedKey(t, tc.ex.SeedHex)
+			keyID, err := helpers.Thumbprint(pub)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -139,21 +132,17 @@ func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req, err := http.NewRequest(
-				http.MethodPost,
-				vectorio.ExchangeURL+"/fora.v1.ExchangeService/DiscoverResources",
-				nil,
-			)
+			req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, vectorio.DocTarget, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			opts := helpers.SignOptions{
-				Created: tc.created, Expires: tc.created + 300, Nonce: tc.nonce, SignatureAgent: tc.origin,
+				Created: tc.ex.Created, Expires: tc.ex.Expires, Nonce: tc.ex.Nonce, SignatureAgent: tc.ex.Origin,
 			}
-			if err := helpers.SignRequest(context.Background(), req, []byte(tc.body), signer, opts); err != nil {
+			if err := helpers.SignRequest(context.Background(), req, []byte(tc.ex.Body), signer, opts); err != nil {
 				t.Fatal(err)
 			}
-			if got := req.Header.Get(helpers.SignatureAgentHeader); got != `sig1="`+tc.origin+`"` {
+			if got := req.Header.Get(helpers.SignatureAgentHeader); got != `sig1="`+tc.ex.Origin+`"` {
 				t.Errorf("Signature-Agent = %q", got)
 			}
 			if got := req.Header.Get("Signature-Input"); got != tc.wantInput {

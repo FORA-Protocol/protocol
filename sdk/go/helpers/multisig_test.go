@@ -12,7 +12,6 @@ package helpers_test
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -21,15 +20,6 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
-
-func mustDecodeHex(t *testing.T, s string) []byte {
-	t.Helper()
-	b, err := hex.DecodeString(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
 
 // directoryResolver resolves a keyid only in the directory it was registered
 // under, so a signature resolved through the wrong member fails.

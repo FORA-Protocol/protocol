@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"net/http"
@@ -190,7 +189,7 @@ const readerJWK = `{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","x":"1
 
 func init() {
 	// The private half of readerJWK, the RFC 8037 Appendix A test key.
-	seed, _ := base64.RawURLEncoding.DecodeString("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
+	seed, _ := hex.DecodeString(vectorio.RFC8037SeedHex)
 	registerDirectoryKey(ed25519.NewKeyFromSeed(seed))
 }
 

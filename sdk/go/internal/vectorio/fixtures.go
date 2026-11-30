@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 )
 
 // The agent the SDK tests sign as: the host that names it as a requester, the
@@ -29,6 +30,48 @@ const (
 // CorpusExchangeHost is another Exchange: the one the offer-verify, wire-canonical
 // and multisig-chain corpora record, which their emitters keep writing.
 const CorpusExchangeHost = "exchange.example.com"
+
+// The published Ed25519 test keys, as hex seeds: RFC 8037 Appendix A and RFC 9421
+// Appendix B.1.4.
+const (
+	RFC8037SeedHex = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+	RFC9421SeedHex = "9f8362f87a484a954e6e740c5b4c0e84229139a20aa8ab56ff66586f6a7d29c5"
+)
+
+// DocExample is one of the authentication page's example requests, posted to
+// DocTarget: the hex seed of the key that signs it, the origin it names as its
+// Signature-Agent, its nonce, its signature window and its body.
+type DocExample struct {
+	SeedHex, Origin, Nonce string
+	Created, Expires       int64
+	Body                   string
+}
+
+// DocTarget is the URL both documented examples are posted to.
+const DocTarget = ExchangeURL + forav1connect.ExchangeServiceDiscoverResourcesProcedure
+
+// docQuery is the query both documented examples send, without its closing brace.
+const docQuery = `{"ver":"1.0","exchange":"` + ExchangeHost + `",` +
+	`"requester":{"id":"research-bot-42","domain":"research.acme.com","type":"REQUESTER_TYPE_AGENT"},` +
+	`"uris":["https://publisher.example/premium/ai-funding-roundup"]`
+
+// The page's single-hop example, signed by the agent with the RFC 8037 key, and its
+// Broker example, the same query with a deadline, signed by the Broker with the RFC
+// 9421 key.
+var (
+	DocSingleHop = DocExample{
+		SeedHex: RFC8037SeedHex, Origin: "https://research.acme.com",
+		Nonce:   "TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg",
+		Created: 1790812800, Expires: 1790813100,
+		Body: docQuery + `}`,
+	}
+	DocBroker = DocExample{
+		SeedHex: RFC9421SeedHex, Origin: "https://broker.example",
+		Nonce:   "7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg",
+		Created: 1790812801, Expires: 1790813101,
+		Body: docQuery + `,"deadline":"0.4s"}`,
+	}
+)
 
 // SeedKey is the Ed25519 key pair the hex-encoded seed seedHex derives. It fails tb
 // when seedHex is not hex.

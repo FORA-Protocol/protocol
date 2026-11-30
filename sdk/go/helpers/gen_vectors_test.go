@@ -382,12 +382,11 @@ const (
 	nonce64D = "wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t_g4eLj5OXm5-jp6uvs7e7v8PHy8_T19vf4-fr7_P3-_w"
 )
 
-// The two published Ed25519 test keys the authentication page's examples are
-// signed with: RFC 8037 Appendix A (the agent) and RFC 9421 Appendix B.1.4 (the
-// Broker). Their vectors reproduce the page's example requests byte for byte.
+// The seeds of the published Ed25519 test keys: RFC 8037 Appendix A (the agent) and
+// RFC 9421 Appendix B.1.4 (the Broker).
 var (
-	rfc8037Seed = mustB64URL("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-	rfc9421Seed = mustHex("9f8362f87a484a954e6e740c5b4c0e84229139a20aa8ab56ff66586f6a7d29c5")
+	rfc8037Seed = mustHex(vectorio.RFC8037SeedHex)
+	rfc9421Seed = mustHex(vectorio.RFC9421SeedHex)
 )
 
 func mustB64URL(s string) []byte {
@@ -838,12 +837,14 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 		keyid            string
 		created, expires int64
 	}
-	docBody := []byte(
-		`{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.acme.com","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"]}`,
-	)
-	docBrokerBody := []byte(
-		`{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.acme.com","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"],"deadline":"0.4s"}`,
-	)
+	doc := func(name string, ex vectorio.DocExample) spec {
+		seed := mustHex(ex.SeedHex)
+		return spec{
+			name: name, method: "POST", url: vectorio.DocTarget, body: []byte(ex.Body),
+			signatureAgent: ex.Origin, nonce: ex.Nonce,
+			seed: seed, keyid: seedThumbprint(t, seed), created: ex.Created, expires: ex.Expires,
+		}
+	}
 	specs := []spec{
 		{
 			name:           "post_with_authorization",
@@ -904,25 +905,12 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 			appendOnly:     true,
 			nonce:          nonce64C,
 		},
-		{
-			// The authentication page's Single-Hop Example, signed with the RFC 8037
-			// test key. Reproducing it proves the page and the SDKs describe one wire
-			// format.
-			name: "doc_single_hop_example", method: "POST",
-			url:  vectorio.ExchangeURL + "/fora.v1.ExchangeService/DiscoverResources",
-			body: docBody, authorization: "", signatureAgent: "https://research.acme.com",
-			nonce: "TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg",
-			seed:  rfc8037Seed, keyid: seedThumbprint(t, rfc8037Seed), created: 1790812800, expires: 1790813100,
-		},
-		{
-			// The page's Multi-Hop Example (Broker): a query the Broker originated and
-			// signed alone, with the RFC 9421 Appendix B.1.4 test key.
-			name: "doc_broker_example", method: "POST",
-			url:  vectorio.ExchangeURL + "/fora.v1.ExchangeService/DiscoverResources",
-			body: docBrokerBody, authorization: "", signatureAgent: "https://broker.example",
-			nonce: "7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg",
-			seed:  rfc9421Seed, keyid: seedThumbprint(t, rfc9421Seed), created: 1790812801, expires: 1790813101,
-		},
+		// The authentication page's Single-Hop Example. Reproducing it proves the page
+		// and the SDKs describe one wire format.
+		doc("doc_single_hop_example", vectorio.DocSingleHop),
+		// The page's Multi-Hop Example (Broker): a query the Broker originated and
+		// signed alone.
+		doc("doc_broker_example", vectorio.DocBroker),
 	}
 
 	out := make([]signRequestVector, 0, len(specs))
