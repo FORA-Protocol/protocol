@@ -42,6 +42,8 @@ from .origin import TestKey, make_key, manifest_json
 
 #: The Exchange a client is configured for.
 EXCHANGE_URL = "https://exchange.test"
+#: The Broker a BrokerClient is configured for.
+BROKER_URL = "https://broker.test"
 
 
 @dataclass(frozen=True)
@@ -92,6 +94,11 @@ def agent_config(**overrides: Any) -> ClientConfig:
     }
     base.update(overrides)
     return ClientConfig(**base)
+
+
+def broker_config(**overrides: Any) -> ClientConfig:
+    """``agent_config`` for ``BROKER_URL``."""
+    return agent_config(**{"base_url": BROKER_URL, **overrides})
 
 
 def account_config(reqs: Any = None, **overrides: Any) -> ClientConfig:

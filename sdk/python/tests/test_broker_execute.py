@@ -12,17 +12,19 @@ from __future__ import annotations
 
 import base64
 import json
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 from harness.client import (
     AGENT,
+    BROKER_URL,
     FACE_IDS,
     FACES,
     REQUESTER,
     Face,
     agent_config,
     agent_signer,
+    broker_config,
     offer_verifier,
     signed_offer,
     verified_offer,
@@ -35,14 +37,6 @@ from fora_sdk.core import (
     verify_offer_acceptance_jcs,
     verify_request_acceptance_jcs,
 )
-
-if TYPE_CHECKING:
-    from fora_sdk.client import ClientConfig
-
-
-def _broker_config(**overrides: Any) -> ClientConfig:
-    return agent_config(**{"base_url": "https://broker.test", **overrides})
-
 
 _MIXED_ANSWER: dict[str, Any] = {
     "ver": "1.0",
@@ -88,14 +82,12 @@ def test_a_mixed_batch_is_one_signed_request_and_the_combined_answer_decodes(fac
     peer = SignedPeer.answering(_MIXED_ANSWER)
 
     resp = face.run(
-        face.build("BrokerClient", _broker_config(), peer).execute(offers, idempotency_key="k-1")
+        face.build("BrokerClient", broker_config(), peer).execute(offers, idempotency_key="k-1")
     )
 
     received = peer.only()
     assert received.verdict.valid
-    assert (
-        str(received.request.url) == "https://broker.test/fora.v1.BrokerService/ExecuteTransaction"
-    )
+    assert str(received.request.url) == f"{BROKER_URL}/fora.v1.BrokerService/ExecuteTransaction"
     body = json.loads(received.request.content)
     assert body["ver"] == "1.0"
     assert body["idempotency_key"] == "k-1"
@@ -144,7 +136,7 @@ def test_a_single_offer_is_the_one_item_purchase(face: Face) -> None:
     peer = SignedPeer.answering({"ver": "1.0"})
 
     face.run(
-        face.build("BrokerClient", _broker_config(), peer).execute(
+        face.build("BrokerClient", broker_config(), peer).execute(
             [verified_offer(*signed_offer("exchange-a.test", "a1"))]
         )
     )
@@ -209,7 +201,7 @@ def test_every_precondition_is_refused_before_sending(
     peer = SignedPeer.for_agent()
 
     with pytest.raises(CallError) as caught:
-        face.run(face.build("BrokerClient", _broker_config(**overrides), peer).execute(offers))
+        face.run(face.build("BrokerClient", broker_config(**overrides), peer).execute(offers))
 
     assert caught.value.kind is kind
     assert peer.seen == [], "the Broker was contacted; this refusal must be local"
@@ -220,7 +212,7 @@ def test_an_explicit_443_and_case_in_the_requester_name_the_same_directory(face:
     # The requester check is the recipient-identity rule: case-folded, and an explicit
     # :443 the same as no port.
     peer = SignedPeer.answering({"ver": "1.0"})
-    config = _broker_config(requester={**REQUESTER, "domain": f"{REQUESTER['domain'].upper()}:443"})
+    config = broker_config(requester={**REQUESTER, "domain": f"{REQUESTER['domain'].upper()}:443"})
 
     face.run(
         face.build("BrokerClient", config, peer).execute(
@@ -245,7 +237,7 @@ def test_a_directory_that_is_not_an_origin_is_refused_locally(face: Face, direct
     # A Signature-Agent member is the ASCII serialization of an https origin, so the
     # signer refuses any other spelling and the call is malformed before it is sent.
     peer = SignedPeer.answering({"ver": "1.0"})
-    config = _broker_config(signer=agent_signer(directory))
+    config = broker_config(signer=agent_signer(directory))
 
     with pytest.raises(CallError) as caught:
         face.run(
@@ -282,7 +274,7 @@ def test_the_brokers_own_refusal_is_a_call_error_with_its_typed_reason(face: Fac
 
     with pytest.raises(CallError) as caught:
         face.run(
-            face.build("BrokerClient", _broker_config(), peer).execute(
+            face.build("BrokerClient", broker_config(), peer).execute(
                 [verified_offer(*signed_offer("exchange-a.test", "a1"))]
             )
         )

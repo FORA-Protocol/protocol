@@ -18,6 +18,7 @@ import httpx
 import pytest
 from harness.client import (
     AGENT,
+    BROKER_URL,
     FACE_IDS,
     FACES,
     REQUESTER,
@@ -25,6 +26,7 @@ from harness.client import (
     Face,
     Recorder,
     agent_config,
+    broker_config,
     discover_fails,
     offer_verifier,
     signed_offer,
@@ -581,9 +583,7 @@ def test_an_unaccepted_manifest_version_is_not_sent(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_broker_refuses_locally_with_no_requester(face: Face) -> None:
-    broker = face.build(
-        "BrokerClient", agent_config(requester=None, base_url="https://broker.test"), Recorder({})
-    )
+    broker = face.build("BrokerClient", broker_config(requester=None), Recorder({}))
     with pytest.raises(CallError) as excinfo:
         face.run(broker.resolve({}))
     assert excinfo.value.kind is CallErrorKind.MALFORMED
@@ -592,11 +592,11 @@ def test_the_broker_refuses_locally_with_no_requester(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_whole_call_absence_reason_is_an_answer_not_a_failure(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "absence_reason": "OFFER_ABSENCE_REASON_NOT_IN_CATALOG"})
-    broker = face.build("BrokerClient", agent_config(base_url="https://broker.test"), rec)
+    broker = face.build("BrokerClient", broker_config(), rec)
 
     result = face.run(broker.resolve({"uris": ["https://site.test/a"]}))
 
-    assert str(rec.seen[0].url) == "https://broker.test/fora.v1.BrokerService/Resolve"
+    assert str(rec.seen[0].url) == f"{BROKER_URL}/fora.v1.BrokerService/Resolve"
     assert result.absence_reason == "OFFER_ABSENCE_REASON_NOT_IN_CATALOG"
     assert result.groups == []
     # A DiscoveryResponse names no single Exchange; each offer carries its own.

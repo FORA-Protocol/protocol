@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from harness.client import Recorder, agent_config, agent_signer
+from harness.client import Recorder, agent_config, agent_signer, broker_config
 from harness.loopback import serve
 
 from fora_sdk import sync as blocking
@@ -177,7 +177,7 @@ def test_the_async_client_is_a_context_manager() -> None:
 
 def test_the_broker_client_is_a_context_manager() -> None:
     async def run() -> bool:
-        async with BrokerClient(agent_config(base_url="https://broker.test")) as broker:
+        async with BrokerClient(broker_config()) as broker:
             return broker is not None
 
     assert asyncio.run(run()) is True

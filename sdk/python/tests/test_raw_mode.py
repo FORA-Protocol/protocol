@@ -18,7 +18,7 @@ import json
 
 import httpx
 import pytest
-from harness.client import FACE_IDS, FACES, Face, agent_config, discover_fails
+from harness.client import FACE_IDS, FACES, Face, agent_config, broker_config, discover_fails
 from harness.signed_peer import SignedPeer
 from wire.models import TransactionResponse
 
@@ -116,7 +116,7 @@ def test_execute_takes_a_raw_purchase_and_decodes_the_answer(face: Face) -> None
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_broker_purchase_takes_a_raw_body(face: Face) -> None:
     peer = SignedPeer.answering({"ver": "1.0"})
-    client = face.build("BrokerClient", agent_config(base_url="https://broker.test"), peer)
+    client = face.build("BrokerClient", broker_config(), peer)
 
     face.run(client.execute(RawBody(b"{}")))
 
