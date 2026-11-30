@@ -198,8 +198,6 @@ func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
 // caller's request for a target the peer chose — after the endpoint check had
 // already passed, which is the window that check exists to close.
 func TestReportUsage_RefusesRedirectAndNeverContactsTheTarget(t *testing.T) {
-	sig := newSigningFixture(t)
-
 	var targetHits atomic.Int64
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		targetHits.Add(1)
@@ -211,18 +209,7 @@ func TestReportUsage_RefusesRedirectAndNeverContactsTheTarget(t *testing.T) {
 		http.Redirect(w, r, target.URL+"/stolen", http.StatusFound)
 	}))
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-
-	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange:      domain,
-		TransactionId: "txn-1",
-	})
+	err := reportUsage(context.Background(), t, &forav1.UsageReport{Exchange: domain, TransactionId: "txn-1"})
 	if err == nil {
 		t.Fatal("expected the redirect to be refused")
 	}
@@ -239,29 +226,13 @@ func TestReportUsage_RefusesRedirectAndNeverContactsTheTarget(t *testing.T) {
 // however it failed. Before this the same method returned two unrelated types
 // depending on where it failed.
 func TestReportUsage_PeerRefusalIsATypedCallError(t *testing.T) {
-	sig := newSigningFixture(t)
 	domain, _ := loopbackManifestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"code":"permission_denied","message":"no"}`))
 	}))
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-
-	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange:      domain,
-		TransactionId: "txn-1",
-	})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError on the send path too", err)
-	}
+	cerr, _ := reportUsageError(context.Background(), t, domain)
 	if cerr.Kind != foraconnect.CallRefused {
 		t.Errorf("kind = %v, want CallRefused for a peer that answered", cerr.Kind)
 	}

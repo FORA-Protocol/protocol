@@ -180,7 +180,7 @@ func TestWBAKeyResolver_fetchesOverHTTPSOnly(t *testing.T) {
 		writeSignedDirectory(w, r, body)
 	}))
 	defer plain.Close()
-	member := "https://" + strings.TrimPrefix(plain.URL, "http://")
+	member := "https://" + plain.Listener.Addr().String()
 	ctx := helpers.WithSignatureAgent(context.Background(), member)
 	_, err := profileResolver(plain.Client()).Resolve(ctx, mustThumbprint(t, priv.Public().(ed25519.PublicKey)))
 	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {

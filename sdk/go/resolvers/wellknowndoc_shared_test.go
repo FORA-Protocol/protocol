@@ -73,7 +73,7 @@ func TestWellKnownDoc_anOffSpecOptionalMemberDoesNotFailTheEndpointFace(t *testi
 					helpers.WellKnownManifestVersion, req.Host, tc.member)
 			}))
 			defer srv.Close()
-			host := hostOf(t, srv)
+			host := srv.Listener.Addr().String()
 
 			r := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
 				TTL: time.Hour, Scheme: "http", HTTP: http.DefaultClient,
@@ -118,13 +118,9 @@ func TestWellKnownDoc_anOffSpecOptionalMemberDoesNotFailTheKeyFace(t *testing.T)
 func TestWellKnownDoc_anOffSpecOptionalMemberReadsAsAbsent(t *testing.T) {
 	for _, tc := range offSpecMembers {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(literalManifest(fmt.Sprintf(
+			got, err := requirementsServed(t, literalManifest(fmt.Sprintf(
 				`{"ver":%q,"role":"ROLE_EXCHANGE","endpoint":"https://exchange.test",%s}`,
 				helpers.WellKnownManifestVersion, tc.member), nil))
-			defer srv.Close()
-
-			got, err := loopbackReader(nil).ResolveRegistrationRequirements(
-				context.Background(), hostOf(t, srv))
 			if err != nil {
 				t.Fatalf("resolve requirements: %v", err)
 			}
@@ -147,14 +143,10 @@ func TestWellKnownDoc_anOffSpecOptionalMemberReadsAsAbsent(t *testing.T) {
 // a good digest is still returned, and a good schema still compiles.
 func TestWellKnownDoc_toleranceDoesNotSwallowAConformantMember(t *testing.T) {
 	digest := "sha256:" + repeat64("cd")
-	srv := httptest.NewServer(literalManifest(fmt.Sprintf(
+	got, err := requirementsServed(t, literalManifest(fmt.Sprintf(
 		`{"ver":%q,"role":"ROLE_EXCHANGE","endpoint":"https://exchange.test","terms_digest":%q,`+
 			`"account_registration":{"data_schema":%s}}`,
 		helpers.WellKnownManifestVersion, digest, acceptedSchema), nil))
-	defer srv.Close()
-
-	got, err := loopbackReader(nil).ResolveRegistrationRequirements(
-		context.Background(), hostOf(t, srv))
 	if err != nil {
 		t.Fatalf("resolve requirements: %v", err)
 	}
@@ -178,7 +170,7 @@ func TestWellKnownDoc_aMissingManifestIsNotFoundOnEveryFace(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer srv.Close()
-	ctx, host := context.Background(), hostOf(t, srv)
+	ctx, host := context.Background(), srv.Listener.Addr().String()
 	for name, read := range map[string]func() error{
 		"key": func() error {
 			r := resolvers.NewWellKnownKeyResolver(srv.URL+helpers.WellKnownPath, resolvers.WellKnownOptions{TTL: time.Hour})

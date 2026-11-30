@@ -280,17 +280,9 @@ func TestEveryRPCFaceCarriesARefusalsHeaderFields(t *testing.T) {
 // takes: an Exchange the offer named, resolved from its own manifest, over the
 // guarded transport. Not parallel: the loopback posture is set in the environment.
 func TestTheOfferDerivedLegCarriesARefusalsHeaderFields(t *testing.T) {
-	sig := newSigningFixture(t)
 	domain, _ := loopbackManifestServer(t,
 		refusalHandler(http.StatusUnauthorized, "application/json", unauthenticatedEnvelope, acceptSignatureLine))
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
+	err := reportUsage(context.Background(), t, &forav1.UsageReport{
 		Exchange:      domain,
 		TransactionId: "txn-1",
 		Usage:         &forav1.Usage{Function: []string{"ai-input"}},

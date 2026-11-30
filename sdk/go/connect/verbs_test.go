@@ -580,7 +580,7 @@ func crossHost(t *testing.T, endpoint string) string {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ver": helpers.WellKnownManifestVersion, "endpoint": endpoint})
 	}))
 	t.Cleanup(srv.Close)
-	return strings.TrimPrefix(srv.URL, "http://")
+	return srv.Listener.Addr().String()
 }
 
 // allowLoopback opts this test out of the production dial posture the way a

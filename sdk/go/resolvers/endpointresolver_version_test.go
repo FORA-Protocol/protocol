@@ -45,7 +45,7 @@ func TestWellKnownEndpointResolver_acceptsASameMajorHigherMinor(t *testing.T) {
 		versionedManifestHandler(&ver, srv.URL+"/fora.v1.ExchangeService", nil).ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	got, err := newVersionTestResolver().ResolveEndpoint(context.Background(), hostOf(t, srv))
+	got, err := newVersionTestResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
 	if err != nil {
 		t.Fatalf("resolve failed: %v; a same-major manifest must be accepted", err)
 	}
@@ -66,7 +66,7 @@ func TestWellKnownEndpointResolver_refusesAnUnrecognisedMajorAndDoesNotCacheIt(t
 	}))
 	defer srv.Close()
 	r := newVersionTestResolver()
-	host := hostOf(t, srv)
+	host := srv.Listener.Addr().String()
 
 	got, err := r.ResolveEndpoint(context.Background(), host)
 	if err == nil {
@@ -96,7 +96,7 @@ func TestWellKnownEndpointResolver_refusesAManifestWithNoVersion(t *testing.T) {
 		versionedManifestHandler(nil, srv.URL+"/fora.v1.ExchangeService", nil).ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	got, err := newVersionTestResolver().ResolveEndpoint(context.Background(), hostOf(t, srv))
+	got, err := newVersionTestResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
 	if err == nil {
 		t.Fatalf("resolve returned %q; a manifest with no ver must be refused", got)
 	}
@@ -114,7 +114,7 @@ func TestWellKnownEndpointResolver_versionGatePrecedesEndpointGate(t *testing.T)
 	ver := "2.0"
 	srv := httptest.NewServer(versionedManifestHandler(&ver, "", nil))
 	defer srv.Close()
-	_, err := newVersionTestResolver().ResolveEndpoint(context.Background(), hostOf(t, srv))
+	_, err := newVersionTestResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
 	if !errors.Is(err, resolvers.ErrManifestVersionRefused) {
 		t.Fatalf("error = %v, want ErrManifestVersionRefused", err)
 	}
@@ -139,7 +139,7 @@ func TestWellKnownEndpointResolver_refusesANonStringVersionAsAVerdict(t *testing
 				_, _ = fmt.Fprintf(w, tc.doc, srv.URL+"/fora.v1.ExchangeService")
 			}))
 			defer srv.Close()
-			_, err := newVersionTestResolver().ResolveEndpoint(context.Background(), hostOf(t, srv))
+			_, err := newVersionTestResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
 			if !errors.Is(err, resolvers.ErrManifestVersionRefused) {
 				t.Fatalf("err = %v, want the version verdict: a non-string ver is absent, not a decode failure", err)
 			}

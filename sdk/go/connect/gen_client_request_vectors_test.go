@@ -32,7 +32,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -141,7 +140,7 @@ func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 		var seen capturedRequest
 		srv := recordingOrigin(t, &seen)
 		defer srv.Close()
-		host := strings.TrimPrefix(srv.URL, "http://")
+		host := srv.Listener.Addr().String()
 		opts := append(append([]foraconnect.ClientOption{}, baseOpts...),
 			foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: srv.URL}))
 		if err := run(foraconnect.NewClient(srv.URL, opts...), host); err != nil {
@@ -223,7 +222,7 @@ func catalogVectors(t *testing.T, baseOpts []foraconnect.ClientOption) []clientR
 		var seen capturedRequest
 		srv := recordingOrigin(t, &seen)
 		defer srv.Close()
-		host := strings.TrimPrefix(srv.URL, "http://")
+		host := srv.Listener.Addr().String()
 		if err := run(foraconnect.NewCatalogClient(srv.URL, baseOpts...), host); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

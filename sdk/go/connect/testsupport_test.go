@@ -11,15 +11,16 @@ package connect_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -80,7 +81,7 @@ func loopbackManifestServerWith(
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	origin = srv.URL
-	return strings.TrimPrefix(srv.URL, "http://"), &hits
+	return srv.Listener.Addr().String(), &hits
 }
 
 // memReplayStore is a minimal in-memory nonce store: SeenOrAdd reports whether a
@@ -131,4 +132,33 @@ func testRequester() *forav1.Requester {
 		Domain: vectorio.AgentHost,
 		Type:   forav1.RequesterType_REQUESTER_TYPE_AGENT,
 	}
+}
+
+// reportUsage is the error a client that signs as the test agent gets back for
+// report, sent under ctx.
+func reportUsage(ctx context.Context, t *testing.T, report *forav1.UsageReport) error {
+	t.Helper()
+	sig := newSigningFixture(t)
+	client := foraconnect.NewClient(
+		"http://home.invalid",
+		append(
+			allowLoopback(t),
+			foraconnect.WithSigner(sig.signer),
+			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		)...)
+	_, err := client.ReportUsage(ctx, report)
+	return err
+}
+
+// reportUsageError is the CallError a usage report addressed to exchange fails
+// with, and the error it wraps, from reportUsage; it fails the test when the
+// report does not fail with a CallError.
+func reportUsageError(ctx context.Context, t *testing.T, exchange string) (*foraconnect.CallError, error) {
+	t.Helper()
+	err := reportUsage(ctx, t, &forav1.UsageReport{Exchange: exchange, TransactionId: "txn-1"})
+	var cerr *foraconnect.CallError
+	if !errors.As(err, &cerr) {
+		t.Fatalf("error = %v, want a CallError", err)
+	}
+	return cerr, err
 }
