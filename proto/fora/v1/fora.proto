@@ -61,8 +61,8 @@ import "fora/v1/vocab.proto";
 //
 // Identity keys appear as JsonWebKey objects (with not_before/not_after time
 // bounds) in the WBA directory (WBAFile.keys), NOT in fora.json. Each key is
-// identified by its RFC 7638 thumbprint (the RFC 9421 keyid); a WBA directory
-// key carries no kid. Optional WBAFile.revocation_url publishes a
+// identified by its RFC 7638 thumbprint (the RFC 9421 keyid; see
+// JsonWebKey.kid). Optional WBAFile.revocation_url publishes a
 // thumbprint-list of emergency-revoked keys; consumers poll on a 300s cadence
 // (±10% jitter). How a verifier keeps a directory and refetches it on an
 // unknown thumbprint is the "Caching contract" under Well-Known Discovery.
@@ -1003,8 +1003,8 @@ message Offer {
   // own reporting policy.
   optional ReportingObligation reporting = 5;
 
-  // When this offer expires (ISO 8601). An offer for a gated term expires no
-  // later than the end of its covering entitlement (see LicenseTerm.scopes).
+  // When this offer expires (ISO 8601). For a gated term, see the offer bound
+  // on LicenseTerm.scopes.
   optional google.protobuf.Timestamp expires_at = 6;
 
   // Resource identity for cross-exchange deduplication.
@@ -3034,7 +3034,7 @@ enum DenialReason {
   // this reason, in the body, exactly as for the AgentRequestAcceptance: the item
   // is denied and the whole request is not refused.
   DENIAL_REASON_SIGNATURE_INVALID = 8;
-  DENIAL_REASON_QUOTA_EXCEEDED = 9;       // a term's own quota is exhausted for this window; a 1.1 Exchange does not count fora_quotas allowances, so an allowance never produces it
+  DENIAL_REASON_QUOTA_EXCEEDED = 9;       // a term's own quota is exhausted for this window (for fora_quotas allowances, see SubscriptionQuotaInfo)
   // On a gated item (profile 1.1): the request carries no delegation, its
   // delegation carries no presentation, or the Exchange ignores the delegation
   // because the presentation or a link fails a check (see Delegation).
@@ -3050,8 +3050,8 @@ enum DenialReason {
 
   // Entitlement family (profile 1.1) — a gated item that has no covering
   // entitlement (see LicenseTerm.scopes). The reason names the failure of an
-  // entitlement whose scopes cover the term, or is ENTITLEMENT_INVALID when none
-  // does. Finer-grained than DELEGATION_INVALID,
+  // entitlement whose scopes cover the term (see each value). Finer-grained
+  // than DELEGATION_INVALID,
   // which covers the presentation itself. Only the items without a covering
   // entitlement are denied, and the other items proceed. When several reasons
   // apply, any one of them conforms.
@@ -4006,15 +4006,16 @@ message RequestConstraints {
 //   and reads an expired copy again before it uses it, so a change to
 //   catalog_contributors takes effect within one hour. No last good list is
 //   kept: a failed read refuses the push, and a 404 erases the cached list for
-//   five minutes. At discovery and execution, a failed read is a discovery
-//   failure for every contributor issuer of that site: their gated terms are
-//   hidden, and their items are denied DENIAL_REASON_ENTITLEMENT_UNAVAILABLE.
+//   five minutes. At discovery and execution, a failed read leaves the
+//   contributor list unknown, so it is a discovery failure for every issuer of
+//   that site other than the publisher: the gated terms their entitlements
+//   would unlock are hidden, and those items are denied
+//   DENIAL_REASON_ENTITLEMENT_UNAVAILABLE.
 //
 // Redirects: no FORA well-known document (a key directory, a revocation list or
 // a /.well-known/fora.json) is fetched through a redirect. A redirect fails the
-// read like any status other than 200: for a key directory or a fora.json it is
-// a discovery failure, and for a revocation list it is a failed read (see
-// WBAFile.revocation_url). For revocation lists and fora.json the rule is new in
+// read like any status other than 200, with the outcome each document's rules
+// state. For revocation lists and fora.json the rule is new in
 // profile 1.1, and it replaces the five-redirect allowance of 1.0. A WBA
 // directory is served over https at
 // /.well-known/http-message-signatures-directory itself and answers 200 with the
@@ -4069,9 +4070,8 @@ enum Role {
 //
 // The RFC 9421 keyid is the RFC 7638 JWK Thumbprint, computed locally by the
 // verifier. A `kid` that could differ from the thumbprint was a drift surface
-// and was removed in 1.0. Profile 1.1 brings it back only where its value must
-// equal the thumbprint (an entitlement key directory), and a WBA verifier
-// ignores it, so it cannot drift.
+// and was removed in 1.0; profile 1.1 brings it back under the rule on `kid`,
+// which keeps it from drifting.
 message JsonWebKey {
   // The key's RFC 7638 thumbprint (RFC 7517 §4.5). In an entitlement key
   // directory it is REQUIRED, and a key whose `kid` is absent or is not its
@@ -4491,10 +4491,9 @@ message WellKnownManifest {
   // https, on the origin of an authorized issuer of this site (see the issuer
   // rule on LicenseTerm.scopes). A site with no entitlements names none. It is
   // discovery only. Agents ignore an endpoint on any other host, and that host
-  // gains no right to issue; the Exchange never matches against it. A missing
-  // endpoint removes only discovery: the
-  // publisher and its listed contributors can still issue, and their
-  // entitlements count when an agent gets one another way.
+  // gains no right to issue. A missing endpoint removes only discovery: who may
+  // issue is the issuer rule on LicenseTerm.scopes, and an entitlement an agent
+  // gets another way counts under it.
   optional string entitlement_endpoint = 32;
 
   // Exchange-only (profile 1.1). The most entitlements this Exchange accepts in
@@ -4597,12 +4596,11 @@ message KeyRevocationList {
 // {iss} is the entitlement's `iss`. Its keys are JsonWebKey entries, each with
 // the `kid` that JsonWebKey.kid requires here, and it differs from a WBA
 // directory in these ways: its media type is application/jwk-set+json, its
-// response is not signed, it must name a revocation_url, and a key with a
+// response is not signed, and it must name a revocation_url. A key with a
 // private key member such as `d` is never valid. The revocation list it names
 // follows WBAFile.revocation_url, and one list may serve both of an issuer's
 // directories, because thumbprints are unique. It is fetched under "Redirects"
-// and kept under the "Caching contract" (both under Well-Known Discovery), and
-// only for an `iss` that passes the issuer rule (see LicenseTerm.scopes).
+// and kept under the "Caching contract" (both under Well-Known Discovery).
 //
 // A discovery failure for one issuer leaves the other issuers' entitlements
 // unaffected. Besides the failures "Redirects" and WBAFile.revocation_url

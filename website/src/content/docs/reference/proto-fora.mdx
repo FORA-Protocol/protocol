@@ -417,7 +417,7 @@ The pure WBA directory, served at `/.well-known/http-message-signatures-director
 
 ### JsonWebKey
 
-Inline RFC 7517 JWK, Ed25519 only. Time bounds are RFC3339 strings; the validity window is half-open `[not_before, not_after)`. A key is identified by its RFC 7638 thumbprint (the RFC 9421 `keyid`); `kid` carries that thumbprint in an entitlement key directory and is absent from a WBA directory.
+Inline RFC 7517 JWK, Ed25519 only. Time bounds are RFC3339 strings; the validity window is half-open `[not_before, not_after)`. A key is identified by its RFC 7638 thumbprint (the RFC 9421 `keyid`).
 
 ::proto-message{name=JsonWebKey}
 

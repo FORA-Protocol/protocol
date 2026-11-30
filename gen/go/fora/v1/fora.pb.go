@@ -934,7 +934,7 @@ const (
 	// this reason, in the body, exactly as for the AgentRequestAcceptance: the item
 	// is denied and the whole request is not refused.
 	DenialReason_DENIAL_REASON_SIGNATURE_INVALID DenialReason = 8
-	DenialReason_DENIAL_REASON_QUOTA_EXCEEDED    DenialReason = 9 // a term's own quota is exhausted for this window; a 1.1 Exchange does not count fora_quotas allowances, so an allowance never produces it
+	DenialReason_DENIAL_REASON_QUOTA_EXCEEDED    DenialReason = 9 // a term's own quota is exhausted for this window (for fora_quotas allowances, see SubscriptionQuotaInfo)
 	// On a gated item (profile 1.1): the request carries no delegation, its
 	// delegation carries no presentation, or the Exchange ignores the delegation
 	// because the presentation or a link fails a check (see Delegation).
@@ -951,8 +951,8 @@ const (
 	DenialReason_DENIAL_REASON_SCOPE_INSUFFICIENT DenialReason = 11
 	// Entitlement family (profile 1.1) — a gated item that has no covering
 	// entitlement (see LicenseTerm.scopes). The reason names the failure of an
-	// entitlement whose scopes cover the term, or is ENTITLEMENT_INVALID when none
-	// does. Finer-grained than DELEGATION_INVALID,
+	// entitlement whose scopes cover the term (see each value). Finer-grained
+	// than DELEGATION_INVALID,
 	// which covers the presentation itself. Only the items without a covering
 	// entitlement are denied, and the other items proceed. When several reasons
 	// apply, any one of them conforms.
@@ -2972,8 +2972,8 @@ type Offer struct {
 	// not, and `endpoint` is the Exchange's. Otherwise the Exchange applies its
 	// own reporting policy.
 	Reporting *ReportingObligation `protobuf:"bytes,5,opt,name=reporting,proto3,oneof" json:"reporting,omitempty"`
-	// When this offer expires (ISO 8601). An offer for a gated term expires no
-	// later than the end of its covering entitlement (see LicenseTerm.scopes).
+	// When this offer expires (ISO 8601). For a gated term, see the offer bound
+	// on LicenseTerm.scopes.
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3,oneof" json:"expires_at,omitempty"`
 	// Resource identity for cross-exchange deduplication.
 	// Enables Brokers to recognize the same resource offered by
@@ -7985,9 +7985,8 @@ func (x *RequestConstraints) GetMaxHops() int32 {
 //
 // The RFC 9421 keyid is the RFC 7638 JWK Thumbprint, computed locally by the
 // verifier. A `kid` that could differ from the thumbprint was a drift surface
-// and was removed in 1.0. Profile 1.1 brings it back only where its value must
-// equal the thumbprint (an entitlement key directory), and a WBA verifier
-// ignores it, so it cannot drift.
+// and was removed in 1.0; profile 1.1 brings it back under the rule on `kid`,
+// which keeps it from drifting.
 type JsonWebKey struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The key's RFC 7638 thumbprint (RFC 7517 §4.5). In an entitlement key
@@ -8489,10 +8488,9 @@ type WellKnownManifest struct {
 	// https, on the origin of an authorized issuer of this site (see the issuer
 	// rule on LicenseTerm.scopes). A site with no entitlements names none. It is
 	// discovery only. Agents ignore an endpoint on any other host, and that host
-	// gains no right to issue; the Exchange never matches against it. A missing
-	// endpoint removes only discovery: the
-	// publisher and its listed contributors can still issue, and their
-	// entitlements count when an agent gets one another way.
+	// gains no right to issue. A missing endpoint removes only discovery: who may
+	// issue is the issuer rule on LicenseTerm.scopes, and an entitlement an agent
+	// gets another way counts under it.
 	EntitlementEndpoint *string `protobuf:"bytes,32,opt,name=entitlement_endpoint,json=entitlementEndpoint,proto3,oneof" json:"entitlement_endpoint,omitempty"`
 	// Exchange-only (profile 1.1). The most entitlements this Exchange accepts in
 	// one presentation; 5 when absent. Every party configures its own cap. The
@@ -8933,12 +8931,11 @@ func (x *KeyRevocationList) GetRevoked() []string {
 // {iss} is the entitlement's `iss`. Its keys are JsonWebKey entries, each with
 // the `kid` that JsonWebKey.kid requires here, and it differs from a WBA
 // directory in these ways: its media type is application/jwk-set+json, its
-// response is not signed, it must name a revocation_url, and a key with a
+// response is not signed, and it must name a revocation_url. A key with a
 // private key member such as `d` is never valid. The revocation list it names
 // follows WBAFile.revocation_url, and one list may serve both of an issuer's
 // directories, because thumbprints are unique. It is fetched under "Redirects"
-// and kept under the "Caching contract" (both under Well-Known Discovery), and
-// only for an `iss` that passes the issuer rule (see LicenseTerm.scopes).
+// and kept under the "Caching contract" (both under Well-Known Discovery).
 //
 // A discovery failure for one issuer leaves the other issuers' entitlements
 // unaffected. Besides the failures "Redirects" and WBAFile.revocation_url

@@ -258,7 +258,7 @@
           "type": "string"
         },
         "expires_at": {
-          "description": "When this offer expires (ISO 8601). An offer for a gated term expires no\n later than the end of its covering entitlement (see LicenseTerm.scopes).",
+          "description": "When this offer expires (ISO 8601). For a gated term, see the offer bound\n on LicenseTerm.scopes.",
           "format": "date-time",
           "type": "string"
         },
