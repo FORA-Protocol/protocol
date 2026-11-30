@@ -24,11 +24,26 @@ type vectorWire struct {
 	ContentDigest  string `json:"content_digest"`
 	SignatureInput string `json:"signature_input"`
 	Signature      string `json:"signature"`
-	// Entitlement, when non-empty, is set as the X-Entitlement-Token header.
+	// Entitlement, when non-empty, is set as the X-Entitlement-Token request
+	// header. The neg_entitlement_uncovered case carries it WITHOUT the signature
+	// covering x-entitlement-token, so a conformant server-verify must reject an
+	// unsigned entitlement claim (enforceEntitlementCoverage). Format-neutral: the
+	// token value stands in for any JWT/opaque capability token.
 	Entitlement string `json:"entitlement,omitempty"`
-	// OmitHeaders are deleted after the base headers are set: absent is not empty.
+	// OmitHeaders names the header fields the request does NOT carry, deleted after
+	// the base ones are set. ABSENT is not EMPTY: the base is rebuilt from the
+	// request that ARRIVED, so a covered name with no field line under it cannot be
+	// reconstructed at all, while an empty one reconstructs to the empty value the
+	// signer bound. It also pins the REJECT PRECEDENCE of a multi-signature request:
+	// the missing header is found while a signature's base is rebuilt, after the hop
+	// budget and the coverage check, so a request that is over budget or covers
+	// incompletely keeps ITS reason.
 	OmitHeaders []string `json:"omit_headers,omitempty"`
-	// ExtraHeaders are added after the base ones, beside them under the same name.
+	// ExtraHeaders are field lines ADDED after the base ones, never replacing them.
+	// A second line under a covered name joins with ", " before the base is rebuilt,
+	// which is how an unsigned token slipped in beside a signed one is refused. A
+	// replay's header map is keyed by string, so the spelling here MUST differ in
+	// case from the lowercased base key or the two lines collapse into one.
 	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
 }
 

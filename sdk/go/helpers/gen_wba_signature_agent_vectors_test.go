@@ -32,7 +32,6 @@ package helpers
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/hex"
 	"errors"
 	"net/http"
 	"os"
@@ -91,15 +90,13 @@ func classifyWBARefusal(err error) string {
 // corpora's shape, so a port replays it with the machinery it already has, plus
 // what WG-01 adds: the key directory URL, the identity and the outcome.
 type wbaSignatureAgentVector struct {
-	verifyRequestNegVector
-	// ExpectedReason hides the embedded column of the same name: this corpus states
-	// its decision once, in Outcome, so it writes no expected_reason. A refusal here
-	// is always a single-signature one, which a server reports under the reject
-	// reason "signature".
-	ExpectedReason struct{} `json:"expected_reason,omitzero"`
+	verifyRequestRow
+	// ExpectedAcceptSignature is the Accept-Signature value a refusal carries.
+	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
+	// ExpectedSignatureAgent is the key-directory origin an accepted signature names.
+	ExpectedSignatureAgent string `json:"expected_signature_agent,omitempty"`
 	// ExpectedKeyDirectory is the key directory URL an accepted signature names
 	// (VerifiedRequest.KeyDirectory), with a bare origin completed to it.
-	// ExpectedSignatureAgent is that directory's origin.
 	ExpectedKeyDirectory string `json:"expected_key_directory,omitempty"`
 	// ExpectedIdentity is the host of that URL, port included when there is one:
 	// the identity the signature proves, which Requester.domain must name.
@@ -152,7 +149,7 @@ func noEdit(*sigParams) {}
 // signWBACase signs the fixed verify request for c and returns its wire columns.
 // Field lines after the first are added beside it, as a proxy that splits the
 // field would send them.
-func signWBACase(t *testing.T, seed []byte, c wbaCase) verifyRequestNegVector {
+func signWBACase(t *testing.T, seed []byte, c wbaCase) verifyRequestRow {
 	t.Helper()
 	sign := signWBACaseByHand
 	if c.sdk != "" {
@@ -162,14 +159,7 @@ func signWBACase(t *testing.T, seed []byte, c wbaCase) verifyRequestNegVector {
 	if got := r.signatureAgent; got != c.lines[0] {
 		t.Fatalf("%s: the signed request carries Signature-Agent %q, the case %q", c.name, got, c.lines[0])
 	}
-	v := verifyRequestNegVector{
-		Name: c.name, Method: r.method, URL: r.url, BodyHex: hex.EncodeToString(r.body),
-		Authorization: r.authorization, SignatureAgent: r.signatureAgent,
-		ContentDigest: r.contentDigest, SignatureInput: r.sigInput, Signature: r.sig,
-		KeyID: negKeyID, ResolverKeyID: negKeyID,
-		ResolverPubkeyB64URL: b64urlNoPad(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)),
-		Now:                  negFreshNow,
-	}
+	v := negRow(c.name, r, b64urlNoPad(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)), negFreshNow)
 	switch len(c.lines) {
 	case 1:
 	case 2:
@@ -220,9 +210,9 @@ func signWBACaseByHand(t *testing.T, seed []byte, c wbaCase) negRequest {
 
 // wbaOracle runs v through the REAL Go verifier and returns every expectation the
 // corpus records for it.
-func wbaOracle(t *testing.T, v verifyRequestNegVector) (out wbaSignatureAgentVector) {
+func wbaOracle(t *testing.T, v verifyRequestRow) (out wbaSignatureAgentVector) {
 	t.Helper()
-	out.verifyRequestNegVector = v
+	out.verifyRequestRow = v
 	sigs, err := verifyNegRequest(t, v, resolverPubOf(t, v))
 	if err != nil {
 		out.ExpectedAcceptSignature, _ = AcceptSignatureFor(err)

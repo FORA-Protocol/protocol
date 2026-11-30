@@ -49,11 +49,7 @@ func recordOracleOutcome(t *testing.T, v *multisigChainVector) {
 // classified reject reason and the Accept-Signature value the refusal carries.
 func multisigOracleOutcome(t *testing.T, v multisigChainVector) (keyids, dirs []string, reason, accept string) {
 	t.Helper()
-	req, body := vectorWire{
-		Method: v.Method, URL: v.URL, BodyHex: v.BodyHex, Authorization: v.Authorization,
-		SignatureAgent: v.SignatureAgent, ContentDigest: v.ContentDigest, SignatureInput: v.SignatureInput,
-		Signature: v.Signature, OmitHeaders: v.OmitHeaders, ExtraHeaders: v.ExtraHeaders,
-	}.request(t, v.Name)
+	req, body := v.request(t, v.Name)
 	resolver := pairResolver{}
 	for _, h := range v.Hops {
 		raw, derr := base64.RawURLEncoding.DecodeString(h.PubkeyB64URL)

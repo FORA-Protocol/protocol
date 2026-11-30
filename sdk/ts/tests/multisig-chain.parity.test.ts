@@ -38,6 +38,7 @@ import {
 	hexToBytes,
 	importSigningKey,
 	rowRefusal,
+	type VerifyVectorColumns,
 	verifyVectorHeaders,
 } from "./wba-fixtures.ts";
 import { type Observe, signOutcome, verifyOutcome, wba01It, wba01Owns } from "./wba01-pending.ts";
@@ -51,18 +52,10 @@ type MultisigHop = {
 	cover_previous?: boolean;
 };
 
-type MultisigChainVector = {
+type MultisigChainVector = VerifyVectorColumns & {
 	name: string;
-	method: string;
-	url: string;
-	body_hex: string;
-	authorization: string;
-	signature_agent: string;
 	created: number;
 	expires: number;
-	content_digest: string;
-	signature_input: string;
-	signature: string;
 	hops: MultisigHop[];
 	max_signatures: number;
 	expected_verified: boolean;
@@ -71,8 +64,6 @@ type MultisigChainVector = {
 	expected_reason: string;
 	expected_accept_signature?: string;
 	outcome?: string; // accepted or refused:<token>, on the rows added for WG-01
-	omit_headers?: string[];
-	extra_headers?: Record<string, string>;
 };
 
 const hopResolver = (hops: MultisigHop[]) =>

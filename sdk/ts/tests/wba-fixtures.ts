@@ -97,8 +97,12 @@ export function memoryReplayStore(): ReplayStore {
 	};
 }
 
-/** The columns of a verify vector the header bag is built from. */
+/** The wire columns of a verify vector: the request it rebuilds, and the columns the
+ * header bag is built from. Every verify vector type extends it. */
 export type VerifyVectorColumns = {
+	method: string;
+	url: string;
+	body_hex: string;
 	content_digest: string;
 	signature_input: string;
 	signature: string;

@@ -63,19 +63,11 @@ type multisigHop struct {
 // header order for a positive, or the reject reason token for a negative
 // (hop_budget / broken_chain / signature).
 type multisigChainVector struct {
-	Name          string `json:"name"`
-	Method        string `json:"method"`
-	URL           string `json:"url"`
-	BodyHex       string `json:"body_hex"`
-	Authorization string `json:"authorization"`
-	// SignatureAgent is the Signature-Agent header value the request carries.
-	SignatureAgent string        `json:"signature_agent"`
-	Created        int64         `json:"created"`
-	Expires        int64         `json:"expires"`
-	ContentDigest  string        `json:"content_digest"`
-	SignatureInput string        `json:"signature_input"`
-	Signature      string        `json:"signature"`
-	Hops           []multisigHop `json:"hops"`
+	Name string `json:"name"`
+	vectorWire
+	Created int64         `json:"created"`
+	Expires int64         `json:"expires"`
+	Hops    []multisigHop `json:"hops"`
 	// MaxSignatures is the hop budget the verifier is pinned to (0 = unbounded).
 	MaxSignatures int `json:"max_signatures"`
 	// ExpectedVerified is the verdict; ExpectedKeyIDs and ExpectedDirectories are
@@ -91,17 +83,6 @@ type multisigChainVector struct {
 	// or misdirected signature does not, so a replay that asserts it cannot pass
 	// a tamper row on a Signature-Agent refusal.
 	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
-	// OmitHeaders names the header fields the request does NOT carry, deleted
-	// after the base ones are set. ABSENT is not EMPTY: the base is rebuilt from
-	// the request that arrived, so a covered name with no field line cannot be
-	// reconstructed. It also pins the REJECT PRECEDENCE: the missing header is
-	// found while a signature's base is rebuilt, after the hop budget and the
-	// coverage check, so a request that is over budget or covers incompletely
-	// keeps ITS reason.
-	OmitHeaders []string `json:"omit_headers,omitempty"`
-	// ExtraHeaders are field lines ADDED after the base ones, joined with the
-	// base line under the same name rather than overriding it.
-	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
 	// Outcome is "accepted", or "refused:<token>" with the reject reason. Only the
 	// rows added for WG-01 carry it (statesOutcome): they were added after the
 	// corpus contract, which holds a row added to a list to the outcome format, and
@@ -208,14 +189,16 @@ func signHopByHand(
 // mkMultisigVector templates a vector from a signed request's wire bytes.
 func mkMultisigVector(name string, req *http.Request, hops []multisigHop, body []byte, maxSig int) multisigChainVector {
 	return multisigChainVector{
-		Name: name, Method: msMethod, URL: msURL, BodyHex: hex.EncodeToString(body),
-		Authorization:  req.Header.Values("Authorization")[0],
-		SignatureAgent: req.Header.Get(SignatureAgentHeader),
-		Created:        msCreated, Expires: msExpires,
-		ContentDigest:  req.Header.Get("Content-Digest"),
-		SignatureInput: req.Header.Get("Signature-Input"),
-		Signature:      req.Header.Get("Signature"),
-		Hops:           hops, MaxSignatures: maxSig,
+		Name: name,
+		vectorWire: vectorWire{
+			Method: msMethod, URL: msURL, BodyHex: hex.EncodeToString(body),
+			Authorization:  req.Header.Values("Authorization")[0],
+			SignatureAgent: req.Header.Get(SignatureAgentHeader),
+			ContentDigest:  req.Header.Get("Content-Digest"),
+			SignatureInput: req.Header.Get("Signature-Input"),
+			Signature:      req.Header.Get("Signature"),
+		},
+		Created: msCreated, Expires: msExpires, Hops: hops, MaxSignatures: maxSig,
 	}
 }
 

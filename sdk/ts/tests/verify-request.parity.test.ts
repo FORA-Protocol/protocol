@@ -35,6 +35,7 @@ import {
 	hexToBytes,
 	importSigningKey,
 	memoryReplayStore,
+	type VerifyVectorColumns,
 	verifyVectorHeaders,
 } from "./wba-fixtures.ts";
 import { verifyOutcome, wba01It, wba01Owns } from "./wba01-pending.ts";
@@ -59,16 +60,8 @@ type SignRequestVector = {
 // A Go-emitted verify vector: a fully-formed request, the key the resolver serves for
 // resolver_keyid, the pinned clock, and the verdict. `signature_agent` is the
 // Signature-Agent HEADER value.
-type VerifyVector = {
+type VerifyVector = VerifyVectorColumns & {
 	name: string;
-	method: string;
-	url: string;
-	body_hex: string;
-	authorization: string;
-	signature_agent: string;
-	content_digest: string;
-	signature_input: string;
-	signature: string;
 	keyid: string;
 	resolver_keyid?: string;
 	resolver_pubkey_b64url?: string;
@@ -78,14 +71,6 @@ type VerifyVector = {
 	expected_signature_agent?: string;
 	// The same request is presented twice; the SECOND presentation must be "replay".
 	replay?: boolean;
-	// An X-Entitlement-Token value the signature does not cover.
-	entitlement?: string;
-	// Names the request does NOT carry — deleted after the base ones are set, so the face
-	// sees a covered name with no field line rather than an empty one.
-	omit_headers?: string[];
-	// Field lines ADDED beside the base ones, spelled in a different case so an object
-	// holds both; their values join before the base is rebuilt.
-	extra_headers?: Record<string, string>;
 };
 
 // A keyid-keyed resolver that records every call — the injected-boundary probe for the

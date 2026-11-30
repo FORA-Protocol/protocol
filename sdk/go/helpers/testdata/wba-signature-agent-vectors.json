@@ -144,14 +144,14 @@
       "content_digest": "sha-256=:pSx23M9GN/aTAKrW28T63jwIll86OG1oADLVexKgy/o=:",
       "signature_input": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created=1700000000;expires=1700000300;keyid=\"mcp.v1\";alg=\"ed25519\";tag=\"web-bot-auth\"",
       "signature": "sig1=:Sur0dYj4ennpquN7CsvgpU33hB4EWPWtd+6cDTPWDfwtiOfLdcbMIB9s6JeLTSHCawVk8VgNmCcL+LFSuszuAA==:",
+      "extra_headers": {
+        "Signature-Agent": "other=\"https://other.example/.well-known/http-message-signatures-directory\""
+      },
       "keyid": "mcp.v1",
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
       "expected_signature_agent": "https://agent.example",
-      "extra_headers": {
-        "Signature-Agent": "other=\"https://other.example/.well-known/http-message-signatures-directory\""
-      },
       "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory",
       "expected_identity": "agent.example",
       "outcome": "accepted"
@@ -166,14 +166,14 @@
       "content_digest": "sha-256=:pSx23M9GN/aTAKrW28T63jwIll86OG1oADLVexKgy/o=:",
       "signature_input": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created=1700000000;expires=1700000300;keyid=\"mcp.v1\";alg=\"ed25519\";tag=\"web-bot-auth\"",
       "signature": "sig1=:Sur0dYj4ennpquN7CsvgpU33hB4EWPWtd+6cDTPWDfwtiOfLdcbMIB9s6JeLTSHCawVk8VgNmCcL+LFSuszuAA==:",
+      "extra_headers": {
+        "Signature-Agent": "sig1=\"https://agent.example/.well-known/http-message-signatures-directory\""
+      },
       "keyid": "mcp.v1",
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
       "expected_signature_agent": "https://agent.example",
-      "extra_headers": {
-        "Signature-Agent": "sig1=\"https://agent.example/.well-known/http-message-signatures-directory\""
-      },
       "expected_key_directory": "https://agent.example/.well-known/http-message-signatures-directory",
       "expected_identity": "agent.example",
       "outcome": "accepted"
@@ -345,14 +345,14 @@
       "content_digest": "sha-256=:pSx23M9GN/aTAKrW28T63jwIll86OG1oADLVexKgy/o=:",
       "signature_input": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created=1700000000;expires=1700000300;keyid=\"mcp.v1\";alg=\"ed25519\";tag=\"web-bot-auth\"",
       "signature": "sig1=:ed7Sl9qqf9Ri1cnWEO/Uv0jDvPv9TP2LzI7LqqdbtxMTAqI1eFJUlEsu3suLcWoJtIn2Elkt79JOPQqnUBDqAA==:",
+      "extra_headers": {
+        "Signature-Agent": "sig1=\"https://agent.example/.well-known/http-message-signatures-directory\";type=directory"
+      },
       "keyid": "mcp.v1",
       "resolver_keyid": "mcp.v1",
       "resolver_pubkey_b64url": "8maX3DmN9ac27XK1RyyagkWLzGBgVz1IGHOC0LrN_cA",
       "now": 1700000100,
       "expected_accept_signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"",
-      "extra_headers": {
-        "Signature-Agent": "sig1=\"https://agent.example/.well-known/http-message-signatures-directory\";type=directory"
-      },
       "outcome": "refused:signature_agent_ignored"
     },
     {

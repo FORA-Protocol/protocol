@@ -1437,12 +1437,6 @@
     {
       "path": "sdk/ts/tests/multisig-chain.parity.test.ts",
       "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/signing-transport.parity.test.ts, fragment 5b666e799496f710",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/multisig-chain.parity.test.ts",
-      "rule": "clone",
       "message": "duplicated within this file, fragment 8f5447bd920466bb",
       "count": 1
     },

@@ -883,27 +883,7 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 // fields, injects resolver_pubkey for keyid, pins the clock to `now`, and asserts
 // the same rejection.
 type verifyRequestNegVector struct {
-	Name          string `json:"name"`
-	Method        string `json:"method"`
-	URL           string `json:"url"`
-	BodyHex       string `json:"body_hex"`
-	Authorization string `json:"authorization"`
-	// SignatureAgent is the Signature-Agent header value the request carries.
-	SignatureAgent string `json:"signature_agent"`
-	ContentDigest  string `json:"content_digest"`
-	SignatureInput string `json:"signature_input"`
-	Signature      string `json:"signature"`
-	// KeyID is the keyid the request's Signature-Input claims.
-	KeyID string `json:"keyid"`
-	// ResolverKeyID / ResolverPubkeyB64URL describe the key the injected resolver
-	// serves: for most cases resolver_keyid==keyid and the pubkey is the true
-	// signer key; for neg_wrong_key the resolver serves a DIFFERENT (wrong) key so
-	// the crypto check fails.
-	ResolverKeyID        string `json:"resolver_keyid"`
-	ResolverPubkeyB64URL string `json:"resolver_pubkey_b64url"`
-	// Now is the verifier clock the case is pinned to (inside the window except for
-	// neg_expired, which is post-expiry).
-	Now int64 `json:"now"`
+	verifyRequestRow
 	// ExpectedReason is RejectReason.String() for the Go rejection, "" for a
 	// request the verifier accepts (the accept corpus).
 	ExpectedReason string `json:"expected_reason"`
@@ -918,29 +898,42 @@ type verifyRequestNegVector struct {
 	// Replay marks the neg_replay case: the same request is presented twice; the
 	// SECOND presentation is the one that must be rejected as "replay".
 	Replay bool `json:"replay,omitempty"`
-	// Entitlement, when non-empty, is set as the X-Entitlement-Token request
-	// header. The neg_entitlement_uncovered case carries it WITHOUT the signature
-	// covering x-entitlement-token, so a conformant server-verify must reject an
-	// unsigned entitlement claim (enforceEntitlementCoverage). Format-neutral —
-	// the token value stands in for any JWT/opaque capability token.
-	Entitlement string `json:"entitlement,omitempty"`
-	// OmitHeaders names the header fields the request does NOT carry, deleted after
-	// the base ones are set. ABSENT is not EMPTY: the base is rebuilt from the
-	// request that ARRIVED, so a covered name with no field line under it cannot be
-	// reconstructed at all, while an empty one reconstructs to the empty value the
-	// signer bound. Reading these with Values rather than Get is what tells the two
-	// apart — a port defaulting an absent header to "" invents a value and accepts
-	// the request this case proves is refused.
-	OmitHeaders []string `json:"omit_headers,omitempty"`
-	// ExtraHeaders are field lines ADDED after the base ones, never replacing them.
-	// Header names are case-insensitive on the wire, so a second line under a name
-	// the signature covers belongs to that same covered name and joins with ", "
-	// before the base is rebuilt — it changes the covered value rather than
-	// overriding it, which is how an unsigned token slipped in beside a signed one
-	// is refused instead of honoured. A replay's header map is keyed by string, so
-	// the spelling here MUST differ in case from the lowercased base key or the two
-	// lines collapse into one and the case proves nothing.
-	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
+}
+
+// verifyRequestRow is the request part of every single-signature verify vector: its
+// name, the wire columns (vectorWire) and the key and clock the verifier is given.
+type verifyRequestRow struct {
+	Name string `json:"name"`
+	vectorWire
+	// KeyID is the keyid the request's Signature-Input claims.
+	KeyID string `json:"keyid"`
+	// ResolverKeyID / ResolverPubkeyB64URL describe the key the injected resolver
+	// serves: for most cases resolver_keyid==keyid and the pubkey is the true
+	// signer key; for neg_wrong_key the resolver serves a DIFFERENT (wrong) key so
+	// the crypto check fails.
+	ResolverKeyID        string `json:"resolver_keyid"`
+	ResolverPubkeyB64URL string `json:"resolver_pubkey_b64url"`
+	// Now is the verifier clock the case is pinned to (inside the window except for
+	// neg_expired, which is post-expiry).
+	Now int64 `json:"now"`
+}
+
+// negRow is the verify row for r under name, the single-signature corpora's fixed
+// key served under its own keyid, at the clock now.
+func negRow(name string, r negRequest, pubB64 string, now int64) verifyRequestRow {
+	return verifyRequestRow{
+		Name: name, vectorWire: r.wire(),
+		KeyID: negKeyID, ResolverKeyID: negKeyID, ResolverPubkeyB64URL: pubB64, Now: now,
+	}
+}
+
+// wire is the wire columns of the signed request r.
+func (r negRequest) wire() vectorWire {
+	return vectorWire{
+		Method: r.method, URL: r.url, BodyHex: hex.EncodeToString(r.body), Authorization: r.authorization,
+		SignatureAgent: r.signatureAgent, ContentDigest: r.contentDigest, SignatureInput: r.sigInput,
+		Signature: r.sig,
+	}
 }
 
 // negRequest is one signed request the negative emitter mutates into a reject case.
@@ -1064,16 +1057,6 @@ func negHandBaseWith(t *testing.T, seed []byte, authorization, agentHeader strin
 	return req, signer, requestSigParams(req, "sig1", signer, SignOptions{Created: negCreated, Expires: negExpires})
 }
 
-// negVectorRequest rebuilds the request a verify vector describes (vectorWire).
-func negVectorRequest(t *testing.T, v verifyRequestNegVector) (*http.Request, []byte) {
-	t.Helper()
-	return vectorWire{
-		Method: v.Method, URL: v.URL, BodyHex: v.BodyHex, Authorization: v.Authorization,
-		SignatureAgent: v.SignatureAgent, ContentDigest: v.ContentDigest, SignatureInput: v.SignatureInput,
-		Signature: v.Signature, Entitlement: v.Entitlement, OmitHeaders: v.OmitHeaders, ExtraHeaders: v.ExtraHeaders,
-	}.request(t, v.Name)
-}
-
 // verifyNegOutcome drives the REAL Go verify path (VerifyMultisigRequestResolved,
 // then the connectserver replay orchestration when replaySeen!=nil) over a
 // reconstructed request and returns the classified reject reason token and the
@@ -1085,7 +1068,7 @@ func verifyNegOutcome(
 	replaySeen map[string]bool,
 ) (reason, accept, directory string) {
 	t.Helper()
-	sigs, verr := verifyNegRequest(t, v, resolverPub)
+	sigs, verr := verifyNegRequest(t, v.verifyRequestRow, resolverPub)
 	if verr != nil {
 		accept, _ := AcceptSignatureFor(verr)
 		return classifyNegReason(verr), accept, ""
@@ -1109,11 +1092,11 @@ func verifyNegOutcome(
 // keyid, at v's clock.
 func verifyNegRequest(
 	t *testing.T,
-	v verifyRequestNegVector,
+	v verifyRequestRow,
 	resolverPub ed25519.PublicKey,
 ) ([]VerifiedRequest, error) {
 	t.Helper()
-	req, body := negVectorRequest(t, v)
+	req, body := v.request(t, v.Name)
 	resolver := NewStaticKeyResolver(map[string]ed25519.PublicKey{})
 	if resolverPub != nil {
 		resolver.Put(v.ResolverKeyID, resolverPub)
@@ -1153,17 +1136,11 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 	pub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
 	pubB64 := b64urlNoPad(pub)
 	base := signNegBase(t, seed)
-	bodyHex := hex.EncodeToString(base.body)
 
 	// mkFrom builds a vector template carrying r's (valid) artifacts; each case
 	// then overrides the field it mutates.
 	mkFrom := func(r negRequest, name string, now int64) verifyRequestNegVector {
-		return verifyRequestNegVector{
-			Name: name, Method: r.method, URL: r.url, BodyHex: bodyHex,
-			Authorization: r.authorization, SignatureAgent: r.signatureAgent,
-			ContentDigest: r.contentDigest, SignatureInput: r.sigInput, Signature: r.sig,
-			KeyID: negKeyID, ResolverKeyID: negKeyID, ResolverPubkeyB64URL: pubB64, Now: now,
-		}
+		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, now)}
 	}
 	mk := func(name string, now int64) verifyRequestNegVector { return mkFrom(base, name, now) }
 
@@ -1283,12 +1260,7 @@ func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 	seed := fixedSeed(0x77)
 	pubB64 := b64urlNoPad(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
 	mk := func(name string, r negRequest) verifyRequestNegVector {
-		return verifyRequestNegVector{
-			Name: name, Method: r.method, URL: r.url, BodyHex: hex.EncodeToString(r.body),
-			Authorization: r.authorization, SignatureAgent: r.signatureAgent,
-			ContentDigest: r.contentDigest, SignatureInput: r.sigInput, Signature: r.sig,
-			KeyID: negKeyID, ResolverKeyID: negKeyID, ResolverPubkeyB64URL: pubB64, Now: negFreshNow,
-		}
+		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, negFreshNow)}
 	}
 	member := `sig1="` + negAgent + `"`
 	out := []verifyRequestNegVector{
@@ -1355,7 +1327,7 @@ func assertExtraHeaderSpelling(t *testing.T, name string, extra map[string]strin
 // request, the directory — so the expectations are authoritative.
 func oracleNegOutcome(t *testing.T, v verifyRequestNegVector) (reason, accept, directory string) {
 	t.Helper()
-	resolverPub := resolverPubOf(t, v)
+	resolverPub := resolverPubOf(t, v.verifyRequestRow)
 	var seen map[string]bool
 	if v.Replay {
 		seen = map[string]bool{}
@@ -1364,7 +1336,7 @@ func oracleNegOutcome(t *testing.T, v verifyRequestNegVector) (reason, accept, d
 	return verifyNegOutcome(t, v, resolverPub, seen)
 }
 
-func resolverPubOf(t *testing.T, v verifyRequestNegVector) ed25519.PublicKey {
+func resolverPubOf(t *testing.T, v verifyRequestRow) ed25519.PublicKey {
 	t.Helper()
 	if v.ResolverPubkeyB64URL == "" {
 		return nil
@@ -1400,7 +1372,7 @@ func corruptSignatureLastByte(sig string) string {
 // expectations authoritative rather than hand-authored.
 func verifyNegVectorOutcome(t *testing.T, v verifyRequestNegVector) {
 	t.Helper()
-	resolverPub := resolverPubOf(t, v)
+	resolverPub := resolverPubOf(t, v.verifyRequestRow)
 	var seen map[string]bool
 	if v.Replay {
 		seen = map[string]bool{}
