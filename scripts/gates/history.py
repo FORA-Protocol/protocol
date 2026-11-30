@@ -1,12 +1,13 @@
-"""The gates' reads of the git history, the one place they run git log, show, merge-base,
-tag and archive: ratchet.py's --base-ref check, api_rules.py and api_diff.py.
+"""The gates' reads of the git history, the one place they run git rev-list, show,
+merge-base, tag and archive: ratchet.py's --base-ref check, api_rules.py and api_diff.py.
 
 The --base-ref check reads where HEAD's history left the ref (`merge_base`), what git
 sees renamed, copied and changed since that commit (`changes_since`), the paths of
 the files at it (`paths_at`), and a file as it was there (`git_show`). The API gates
-read the release tags (`release_tags`), a release's files (`archive`, `paths_at`,
-`git_show`) and the newest commit that changed a path on main's first-parent history
-(`newest_change`). Each runs git through scope.run. A git failure that leaves nothing
+read the release tags (`release_tags`) and a release's files (`archive`, `paths_at`,
+`git_show`); the TypeScript gate also reads HEAD (`head`), where its history left the
+ref (`merge_base`), and the first commit that changed a path on a first-parent history
+(`first_change`). Each runs git through scope.run. A git failure that leaves nothing
 to compare goes to the `fail` the caller passes, which does not return; `git_show`
 returns None when git cannot show the file, which includes a file that does not
 exist at the commit. The module needs only the Python standard library.
@@ -94,12 +95,20 @@ def merge_base(ref: str, fail: Callable[[str], NoReturn]) -> str:
     return base
 
 
-def newest_change(commit: str, path: str, fail: Callable[[str], NoReturn]) -> str | None:
-    """Return the newest commit on `commit`'s first-parent history that changed `path`, or
-    None if none did."""
-    return (
-        git(fail, "log", "--first-parent", "-1", "--format=%H", commit, "--", path).strip() or None
-    )
+def head(fail: Callable[[str], NoReturn]) -> str:
+    """Return the commit HEAD names."""
+    return git(fail, "rev-parse", "--verify", "HEAD").strip()
+
+
+def first_change(commit: str, path: str, fail: Callable[[str], NoReturn]) -> str | None:
+    """Return the first commit on `commit`'s first-parent history that changed `path`, or
+    None if none did.
+
+    On that history a merged branch is its merge, so the branch's own commits are not
+    read.
+    """
+    changed = git(fail, "rev-list", "--first-parent", commit, "--", path).split()
+    return changed[-1] if changed else None
 
 
 def release_tags(fail: Callable[[str], NoReturn]) -> list[str]:

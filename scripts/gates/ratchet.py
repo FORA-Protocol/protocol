@@ -40,7 +40,7 @@ Usage:
   ratchet.py record  --format FMT --baseline FILE [--base-ref REF --gate GATE] [TOOLS] -- CMD...
   TOOLS: --tool-file FILE[#PART], once for each file or part that decides what the tool reports.
   --base-ref-to-tool appends `--base-ref REF` to CMD when --base-ref is given, for a tool
-  that compares with the same ref (the TypeScript API gate's).
+  that reads the same ref (the TypeScript API gate's).
 
 The command may also follow the options, and `check` is the default, so a gate
 script passes its own arguments through unchanged: `gate-x.sh record` records and
@@ -357,7 +357,7 @@ def parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument(
         "--base-ref-to-tool",
         action="store_true",
-        help="also pass --base-ref REF to the tool command, for a tool that compares with it",
+        help="also pass --base-ref REF to the tool command, for a tool that reads it",
     )
     parser.add_argument(
         "--tool-file",

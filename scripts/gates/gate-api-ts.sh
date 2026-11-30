@@ -11,10 +11,11 @@
 # allowed. A major release is not compared. `python3 scripts/gates/api_diff.py ts
 # --update` rewrites the reports. scripts/gates/api_diff.py runs tsc and API
 # Extractor; the pinned API Extractor is checked by scripts/gates/node-tools.sh.
-# Until a release carries the reports, the newest commit that changed them on
-# main's first-parent history stands for the release, read from where HEAD left
-# --base-ref, which ratchet.py passes on to api_diff.py (--base-ref-to-tool); without
-# one the comparison is refused.
+# Until a release carries the reports, those of the commit where HEAD left --base-ref
+# stand for the release's, or, when that is HEAD itself, as on a release's run, those
+# of the first commit that changed them on --base-ref's first-parent history. ratchet.py
+# passes --base-ref on to api_diff.py (--base-ref-to-tool); without one the comparison
+# is refused.
 #
 # Usage:  scripts/gates/gate-api-ts.sh [--base-ref REF]          check the tree
 #         scripts/gates/gate-api-ts.sh record [--base-ref REF]   shrink the baseline

@@ -1,9 +1,10 @@
 # TypeScript SDK changelog
 
-The changes to the public API of the TypeScript SDK (the entry points of
-`sdk/ts/package.json`, and the hand-written ones of `gen/ts/package.json`, published
-together as `@fora-protocol/sdk`), by release. The
-protocol's own changes are in [`proto/CHANGELOG.md`](../../proto/CHANGELOG.md).
+What each major release of the TypeScript SDK breaks in its public API (the entry
+points of `sdk/ts/package.json`, and the hand-written ones of `gen/ts/package.json`,
+published together as `@fora-protocol/sdk`), for that release's reviewers. Every other
+change to it is in [`proto/CHANGELOG.md`](../../proto/CHANGELOG.md), as one entry for
+all the SDKs it touches.
 
 Within a major version the public API only grows: the TypeScript API gate
 (`scripts/gates/gate-api-ts.sh`) fails when a line that an entry point's API report
@@ -14,40 +15,7 @@ remove it in the next major version. A major release is not compared; list what 
 breaks under a `### Breaking` heading in its section below. The API report of each
 entry point is committed under `sdk/ts/api`;
 `python3 scripts/gates/api_diff.py ts --update` rewrites them after a change to the
-API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rule.
+API or its doc comments.
+[ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rule.
 
 ## Unreleased
-
-### Added
-
-- A trust parameter for every transport the SDK builds on Node: `TrustOptions` and
-  `TrustRoots` (`./resolvers`), the overloads `guardedFetchFromEnv(trust)` and
-  `ssrfGuard(trust)`, a `ca` member on the options of `readManifest`,
-  `readWBADirectory`, `readRevocationList`, `readLicenseDocument`,
-  `createWBAKeyResolver`, `createWellKnownKeyResolver`,
-  `createWellKnownEndpointResolver`, `createWellKnownRequirementsReader` and
-  `createWBAOfferDirectoryFetch`, and `ClientOptions.ca` (`./client`), which the client
-  applies to its home send, its guarded send, its default registration-requirements
-  reader and its delivery fetch. `ca` replaces Node's default certificate store with the
-  roots it names; without it, Node's default store applies as before. A `ca` that names
-  no certificate (an empty string or list, or a string with no PEM certificate block) is
-  refused, never read as Node's default store: it raises a `TypeError` when the
-  transport or the client is built.
-
-- The hand-written types that public signatures name are exported, each from at
-  least one entry point: `ParsedSignature` (`./core/verify-request` and
-  `./core/verify-multisig-request`), `Checked`, `ComponentParam`, `CoveredComponent`
-  and `Refusal` (`./core/verify-request`), `VerifyDirectoryResponseOptions`
-  (`./identity`), `CallErrorInit` and `Request` (`./client`), `FetchBodyReader`
-  (`./resolvers` and `./resolvers/edge`), `AnyZod` and `ZodDef`
-  (`./core/wire-canon`) and `Obj` (`./licenseterm`).
-
-### Changed
-
-- `createWellKnownKeyResolver`'s default transport dials an undici `Agent` instead of
-  Node's global `fetch`, which a Node release that supports `NODE_USE_ENV_PROXY` routes
-  through `HTTP_PROXY` when that is set. It now takes no proxy from the environment, like
-  every other transport the SDK builds. Each of its requests now also gives up after ten
-  seconds, the per-request timeout of the guarded transports; before, the 30-second
-  deadline of the whole document read was its only time bound, so a JWKS endpoint that
-  answers in 10 to 30 seconds now fails with `DirectoryUnavailable`.
