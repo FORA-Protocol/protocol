@@ -34,10 +34,11 @@ export function redact(cause: unknown): Error {
 // one place that happens. The shared corpus records `unreachable` for these rows, which is
 // what Go and Python already answered.
 //
-// The kind does not tell an address-pin refusal, a verdict about where this URL points that
-// will refuse identically forever, from a momentary blip. The SDK's own refusal token does:
-// redact keeps the guard's RefusalError (address_refused, scheme_refused) in the cause
-// chain, as Go and Python keep theirs, and refusalReason reads it.
+// The kind does not tell a guard refusal from any other dial that failed. The SDK's own
+// refusal token does: redact keeps the guard's RefusalError (address_refused,
+// scheme_refused) in the cause chain, as Go and Python keep theirs, and refusalReason reads
+// it. address_refused says the address check refused, not why: a host that did not resolve,
+// for a moment or for good, carries it as a reserved address does.
 export function dialFailure(op: string, cause: unknown): ForaCallError {
 	return new ForaCallError({
 		// A guard refusal is unreachable rather than not_sent, matching what Go answers for

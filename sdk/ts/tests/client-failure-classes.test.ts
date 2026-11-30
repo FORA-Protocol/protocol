@@ -36,8 +36,9 @@ describe("a dial the guard refused", () => {
 	// Its `reason` is empty, which is what the shared corpus records and what Go and Python
 	// already answered: `reason` holds the PEER's own refusal token, and a dial the guard
 	// refused reached no peer. This leg used to mint "ssrf_guard" here. The SDK's own
-	// verdict is the RefusalError in the cause chain, address_refused, as in Go and Python,
-	// which tells an address-pin refusal from a momentary blip.
+	// verdict is the RefusalError in the cause chain, address_refused, as in Go and Python.
+	// It says the address check refused the dial, not why: a host that did not resolve, for
+	// a moment or for good, carries it as a reserved address does.
 	it("is unreachable with no peer token, carries address_refused, and does not echo the credential", async () => {
 		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 		// Loopback is what the address pin refuses; the scheme gate is satisfied by https.
