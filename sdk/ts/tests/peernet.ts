@@ -11,13 +11,14 @@
 
 import type { RequestListener } from "node:http";
 import { createServer } from "node:https";
-import type { AddressInfo } from "node:net";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { type Content, type ContentFetchOptions, createContentFetch } from "../client/content.ts";
+import { type Client, type ClientOptions, createClient } from "../client/index.ts";
 import type { TrustOptions } from "../resolvers/index.ts";
-import { acceptedConnections } from "./loopback-harness.ts";
+import { agentKeys } from "./agent-keys.ts";
+import { acceptedConnections, listenLoopback } from "./loopback-harness.ts";
 import { guardedPeerAddress, leafName, tlsMaterial } from "./peer-material.ts";
 import { causedBy, manifestJson } from "./resolvers-harness.ts";
 
@@ -70,7 +71,7 @@ export async function servePeer(listener: RequestListener): Promise<Peer> {
 		listener(req, res);
 	});
 	const accepted = acceptedConnections(server);
-	await new Promise<void>((resolve) => server.listen(0, address, resolve));
+	const port = await listenLoopback(server, address);
 	onTestFinished(
 		() =>
 			new Promise<void>((resolve) => {
@@ -78,7 +79,7 @@ export async function servePeer(listener: RequestListener): Promise<Peer> {
 				server.close(() => resolve());
 			}),
 	);
-	const host = `${name}:${(server.address() as AddressInfo).port}`;
+	const host = `${name}:${port}`;
 	return {
 		name,
 		url: `https://${host}`,
@@ -113,10 +114,22 @@ export async function startPeer(answer: (path: string) => PeerAnswer | Promise<P
 	});
 }
 
-/** A fresh Ed25519 agent key pair, the one a delivery fetch's proof of possession is
+/** A client of the fixture agent, under a fresh key pair, whose delivery fetch trusts the
+ * run's test CA, with `opts` on top; and the key pair, the one its proofs of possession are
  * minted under. */
-export async function agentKeys(): Promise<CryptoKeyPair> {
-	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+export async function peerClient(
+	peer: Peer,
+	opts: ClientOptions = {},
+): Promise<{ client: Client; keys: CryptoKeyPair }> {
+	const keys = await agentKeys();
+	const client = createClient("https://exchange.test", {
+		signer: { privKey: keys.privateKey, keyid: "agent.v1" },
+		signatureAgent: "https://agent.test",
+		agentPublicKey: keys.publicKey,
+		ca: peer.ca,
+		...opts,
+	});
+	return { client, keys };
 }
 
 /** Fetches `path` from `peer` through the delivery fetch of a client that trusts the run's

@@ -20,9 +20,16 @@ export function toPlaintextLoopback(url: string): string {
 	return url.replace(HTTPS_LOOPBACK, "http://127.0.0.1:");
 }
 
-/** Start `server` on 127.0.0.1 and a free port, and return the port. */
-export async function listenLoopback(server: Server): Promise<number> {
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+/** Start `server` on `host`, 127.0.0.1 unless given, and `port`, a free one unless given,
+ * and return the port. A listen that fails rejects. */
+export async function listenLoopback(server: Server, host = "127.0.0.1", port = 0): Promise<number> {
+	await new Promise<void>((resolve, reject) => {
+		server.once("error", reject);
+		server.listen(port, host, () => {
+			server.off("error", reject);
+			resolve();
+		});
+	});
 	const address = server.address();
 	if (address === null || typeof address === "string") throw new Error("no port");
 	return address.port;

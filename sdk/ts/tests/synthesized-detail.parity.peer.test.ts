@@ -5,8 +5,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import { createClient, ForaCallError } from "../client/index.ts";
-import { agentKeys, JSON_TYPE, startPeer } from "./peernet.ts";
+import { ForaCallError } from "../client/index.ts";
+import { JSON_TYPE, peerClient, startPeer } from "./peernet.ts";
 import { edgeVectors, expectsRecordedDetail } from "./synthesized-detail-vectors.ts";
 
 /** Fetches from a live edge that refuses with `token`, through the client's own guarded
@@ -17,13 +17,7 @@ async function refusedByTheEdge(token: string): Promise<ForaCallError> {
 		body: JSON.stringify({ error: "denied", reason: token }),
 		headers: JSON_TYPE,
 	}));
-	const keys = await agentKeys();
-	const client = createClient("https://exchange.test", {
-		signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-		signatureAgent: "https://agent.test",
-		agentPublicKey: keys.publicKey,
-		ca: edge.ca,
-	});
+	const { client } = await peerClient(edge);
 	return (await client.fetch(`${edge.url}/doc`).catch((e: unknown) => e)) as ForaCallError;
 }
 

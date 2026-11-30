@@ -21,6 +21,7 @@ import { createBrokerClient, createCatalogClient, createClient, type UnaryReques
 import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
 import { signOffer } from "../src/offer-sign.ts";
+import { agentKeys } from "./agent-keys.ts";
 import { recordingSend } from "./recorders.ts";
 
 type ClientRequestVector = {
@@ -38,10 +39,6 @@ const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_A
 const ISSUER = "issuer.test";
 /** The one key the corpus records verbatim; a minted key is fresh per call. */
 const PINNED = "idem-pinned-1";
-
-async function agentKeys(): Promise<CryptoKeyPair> {
-	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-}
 
 async function verifiedOffer(): Promise<VerifiedOffer> {
 	const kp = await agentKeys();

@@ -14,7 +14,8 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
 import { type ClientOptions, createCatalogClient, ForaCallError } from "../client/index.ts";
 import { reason } from "../src/errordetail.ts";
-import { agentKeys, signedPeer } from "./signed-peer.ts";
+import { agentKeysWithRaw } from "./agent-keys.ts";
+import { signedPeer } from "./signed-peer.ts";
 
 const KEYID = "agent.v1";
 const PUSH_URL = "https://exchange.test/fora.v1.CatalogService/PushResources";
@@ -44,7 +45,7 @@ function push(): Record<string, unknown> {
 }
 
 async function fixture(answer?: Parameters<typeof signedPeer>[2]) {
-	const { keys, pub } = await agentKeys();
+	const { keys, pub } = await agentKeysWithRaw();
 	const peer = signedPeer(KEYID, pub, answer);
 	const client = (opts: ClientOptions = {}) =>
 		createCatalogClient("https://exchange.test", {

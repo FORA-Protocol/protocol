@@ -16,6 +16,7 @@ import {
 import { createVerifier } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { signOffer } from "../src/offer-sign.ts";
+import { agentKeys } from "./agent-keys.ts";
 import { recordingSend } from "./recorders.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
@@ -23,10 +24,6 @@ const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_A
 /** A send that records what it was given and answers a fixed body. */
 function bodyOf(req: UnaryRequest): Record<string, unknown> {
 	return JSON.parse(new TextDecoder().decode(req.body)) as Record<string, unknown>;
-}
-
-async function agentKeys(): Promise<CryptoKeyPair> {
-	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 }
 
 /** A signed offer plus the raw public key that verifies it. */

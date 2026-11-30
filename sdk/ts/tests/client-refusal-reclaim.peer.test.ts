@@ -13,7 +13,8 @@ import { describe, expect, it } from "vitest";
 
 import { createContentFetch } from "../client/content.ts";
 import { ssrfGuard } from "../resolvers/index.ts";
-import { agentKeys, servePeer } from "./peernet.ts";
+import { agentKeys } from "./agent-keys.ts";
+import { servePeer } from "./peernet.ts";
 import {
 	type Answer,
 	BIG,

@@ -5,10 +5,9 @@
 
 import { describe, expect, it } from "vitest";
 
-import { createClient } from "../client/index.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
 import { thumbprint } from "../src/thumbprint.ts";
-import { agentKeys, servePeer } from "./peernet.ts";
+import { peerClient, servePeer } from "./peernet.ts";
 
 /** Unpadded base64url, the encoding the agent-key header carries. */
 function base64url(bytes: Uint8Array): string {
@@ -21,9 +20,6 @@ describe("fetch", () => {
 	// any other key presents an identity the URL was not issued to and the edge refuses
 	// it. This drives a real fetch and reads the key the client actually presented.
 	it("proves possession of the SIGNER's key, not a second one", async () => {
-		const keys = await agentKeys();
-		const raw = new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey));
-
 		let presented: string | undefined;
 		let proof: Headers | undefined;
 		let target = "";
@@ -35,13 +31,10 @@ describe("fetch", () => {
 			res.end("body");
 		});
 
-		const client = createClient("https://exchange.test", {
+		const { client, keys } = await peerClient(edge, {
 			requester: { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" },
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: "https://agent.test",
-			agentPublicKey: keys.publicKey,
-			ca: edge.ca,
 		});
+		const raw = new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey));
 		await client.fetch(`${edge.url}/x`);
 
 		expect(presented, "no proof header reached the edge").toBeDefined();

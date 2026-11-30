@@ -14,7 +14,7 @@
 // proxy as the reason.
 
 import { createServer, type Socket } from "node:net";
-import { acceptedConnections, closeLoopback } from "./loopback-harness.ts";
+import { acceptedConnections, closeLoopback, listenLoopback } from "./loopback-harness.ts";
 import { guardedPeerAddress, leafName, proxyContract, tlsMaterial } from "./peer-material.ts";
 
 /** Listens on the proxy address for the whole run; the returned teardown fails when any
@@ -25,10 +25,7 @@ export default async function setup(): Promise<() => Promise<void>> {
 	const server = createServer();
 	const accepted = acceptedConnections(server);
 	server.on("connection", (socket: Socket) => socket.destroy());
-	await new Promise<void>((resolve, reject) => {
-		server.once("error", reject);
-		server.listen(port, host, resolve);
-	});
+	await listenLoopback(server, host, port);
 	return async () => {
 		await closeLoopback(server);
 		if (accepted.length > 0) {
