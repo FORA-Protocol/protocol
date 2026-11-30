@@ -117,8 +117,9 @@ test that must reach a private or plaintext peer injects its own transport: a re
 On the client legs that dial a peer another party named, the https check stays above an
 injected transport.
 
-The names and options this SDK deprecates in 1.x, for removal in 2.0, are listed in its
-[changelog](https://github.com/FORA-Protocol/protocol/blob/main/sdk/ts/CHANGELOG.md).
+The names and options this SDK deprecates in 1.x, for removal in 2.0, are listed in the
+protocol [changelog](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md),
+in the entry on the SSRF guard.
 
 An edge runtime (Cloudflare Workers, Fastly
 Compute, Deno) imports `@fora-protocol/sdk/resolvers/edge` instead. It exports the same

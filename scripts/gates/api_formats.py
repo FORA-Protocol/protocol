@@ -61,8 +61,8 @@ GRIFFE_LINE = re.compile(r"^(?P<path>[^:\s][^:]*):\d+: (?P<object>[^:\s]+): (?P<
 def parse_griffe(out: str) -> list[Reported]:
     """Read `griffe check -f oneline`: one breakage per line, its line number dropped.
 
-    For a removed object griffe prints line 0, and for any other an old line, so the
-    number would only move the finding.
+    For a removed object griffe prints line 0, and for any other its line in the tree,
+    which an edit above it would move.
     """
     findings = []
     for line in out.splitlines():

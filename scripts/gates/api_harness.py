@@ -226,6 +226,24 @@ class TsTestCase(LinkedToolsTestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.repo.git("add", "-A")
 
-    def ts_gate(self, *args: str) -> subprocess.CompletedProcess[str]:
-        """Commit the change, and run gate-api-ts.sh with `args`."""
-        return self.gate("api-ts", *args)
+    def tag_without_reports(self) -> None:
+        """Commit and tag a release that carries no API reports, as v1.2.1 carries none."""
+        self.repo.git("rm", "-q", "-r", "-f", "sdk/ts/api")
+        self.tag()
+
+    def commit_reports(self) -> str:
+        """Commit the tree with its API reports, and return the commit."""
+        self.update()
+        self.repo.commit("the reports")
+        return self.repo.head()
+
+    def ts_gate(self, *args: str, commit: bool = True) -> subprocess.CompletedProcess[str]:
+        """Commit the change unless `commit` is False, and run gate-api-ts.sh with `args`."""
+        return self.gate("api-ts", *args, commit=commit)
+
+    def release_gate(self) -> subprocess.CompletedProcess[str]:
+        """Tag the tree v1.3.0, and run gate-api-ts.sh as the run of a release tagged on
+        main does: its --base-ref is the tagged commit (ci-base-ref.sh)."""
+        self.manifests("1.3.0")
+        self.tag("v1.3.0")
+        return self.ts_gate("--base-ref", self.repo.head(), commit=False)
