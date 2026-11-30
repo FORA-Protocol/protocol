@@ -308,6 +308,10 @@ short:
 
 - The site and the proto comments state the protocol as it is. A change to
   behavior updates the page and the proto comment that describe it, and the
-  changelog entry (`proto/CHANGELOG.md` and the site changelog).
+  changelog entry (`proto/CHANGELOG.md` and the site changelog). A change to an
+  SDK's public API is recorded there too, as one entry that names the SDKs it
+  touches, tagged with its scope, for example
+  `(SDK API additions; no wire change)`. What a major release breaks is also listed
+  in that SDK's `CHANGELOG.md` ([SDK code](#sdk-code)).
 - Cite an external specification by its published name and section, at the
   version this repository implements.

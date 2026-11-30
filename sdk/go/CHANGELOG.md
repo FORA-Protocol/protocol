@@ -1,8 +1,10 @@
 # Go SDK changelog
 
-The changes to the public API of the Go module, by release: the SDK under `sdk/go`
-and the module's other packages that are written by hand. The protocol's own changes are in
-[`proto/CHANGELOG.md`](../../proto/CHANGELOG.md).
+What each major release of the Go module breaks in its public API (the SDK under
+`sdk/go` and the module's other packages that are written by hand), for that release's
+reviewers. Every other change to it is in
+[`proto/CHANGELOG.md`](../../proto/CHANGELOG.md), as one entry for all the SDKs it
+touches.
 
 Within a major version the module's public API only grows: the Go API gate
 (`scripts/gates/gate-api-go.sh`) runs apidiff against the last release, and an
@@ -14,9 +16,3 @@ in its section below.
 [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rule.
 
 ## Unreleased
-
-### Deprecated
-
-- `conformance/docgo/requestflows`: its page and example are retired. The package
-  keeps its v1.2.1 API, and `DiscoverResources` answers every call with
-  `CodeUnimplemented`; the next major version removes it.

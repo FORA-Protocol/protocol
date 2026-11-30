@@ -131,7 +131,10 @@ symbols in exactly that way.
    need the major's suffix (`/v2`), and v0 and v1 none. A release-preparation change raises the version, so
    every change merged after it, until the tag, goes into that release. The
    changelog of the SDK (`sdk/<sdk>/CHANGELOG.md`) lists what a major release
-   breaks, for its reviewers; the gate does not read it.
+   breaks, for its reviewers; the gate does not read it. Every other change to an
+   SDK's public API is in `proto/CHANGELOG.md` and the site changelog, as one entry
+   for all the SDKs it touches, and a major release's `Breaking against` section there
+   summarizes each SDK's list and links to it.
 5. Within a major version one change is allowed: a new value, with the same
    major and not empty, of a protocol or manifest version constant
    (`ProtocolVersion` and `WellKnownManifestVersion`: in Go, the re-exports in

@@ -1,8 +1,9 @@
 # Python SDK changelog
 
-The changes to the public API of the Python SDK (the `fora_sdk` package,
-published as `fora-protocol-sdk`), by release. The protocol's own changes are in
-[`proto/CHANGELOG.md`](../../proto/CHANGELOG.md).
+What each major release of the Python SDK breaks in its public API (the `fora_sdk`
+package, published as `fora-protocol-sdk`), for that release's reviewers. Every other
+change to it is in [`proto/CHANGELOG.md`](../../proto/CHANGELOG.md), as one entry for
+all the SDKs it touches.
 
 Within a major version the public API only grows: the Python API gate
 (`scripts/gates/gate-api-python.sh`) runs griffe against the last release, and a
