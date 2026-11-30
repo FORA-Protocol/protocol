@@ -36,5 +36,6 @@ below. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the r
 - No client or transport the SDK builds reads `SSL_CERT_FILE`, `SSL_CERT_DIR` or a proxy
   variable any more. Before, every guarded transport, and so every guarded client, took
   its roots from `SSL_CERT_FILE` or `SSL_CERT_DIR` when one was set, and the well-known key
-  resolver's default client also used the proxy variables. A deployment that set
+  resolver's default client took its roots from them too and also used the proxy
+  variables. A deployment that set
   `SSL_CERT_FILE` passes `verify=` instead.

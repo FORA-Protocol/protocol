@@ -1,7 +1,7 @@
 // The real in-process origin the resolver suites read from: a node:http server on
 // 127.0.0.1:0 serving the documents resolvers-harness.ts builds, with the key directory
-// signed by the keys that module minted. Kept out of resolvers-harness.ts so each module
-// stays under the file-length limit.
+// signed by the keys that module minted. It serves what resolvers-harness.ts builds;
+// building the documents and serving them are separate jobs, so they are separate modules.
 
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";

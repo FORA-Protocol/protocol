@@ -4,8 +4,8 @@
 
 **Each SDK takes one trust parameter, and no SDK takes a proxy from the environment
 (SDK change; no wire change).** Go's `RootCAs` fields and `connect.WithRootCAs`, Python's
-`verify=` and TypeScript's `ca` replace the runtime's default certificate store on every leg
-the SDK builds itself; without them Go and TypeScript use that default store, as before,
+`verify=` and TypeScript's `ca` replace the default certificate store (the runtime's in Go
+and TypeScript, certifi in Python) on every leg the SDK builds itself; without them Go and TypeScript use that default store, as before,
 and Python uses certifi. No transport the SDKs build takes a proxy from the environment,
 and the Python SDK no longer lets `SSL_CERT_FILE` or `SSL_CERT_DIR` replace the roots of
 any client it builds, its unguarded well-known key resolver included: a deployment with a
