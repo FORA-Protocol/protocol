@@ -10,42 +10,16 @@
 // Field errors are compared by PATH and never by text. The constraint prose comes from a
 // different validator library in each language and the contract calls it
 // non-authoritative, so pinning it here would pin an accident.
-import { createServer } from "node:http";
+//
+// The content leg's rows need a live edge, so they are replayed in
+// synthesized-detail.parity.peer.test.ts; the rows and the check both replays apply are in
+// tests/synthesized-detail-vectors.ts.
 import { describe, expect, it } from "vitest";
-import vectorsFile from "../../go/connect/testdata/synthesized-detail-vectors.json";
 import type { UnaryRequest, UnarySend } from "../client/index.ts";
 import { createClient, ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
-import { REASON_FIELDS, reason } from "../src/errordetail.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import { httpsLoopback, listenLoopback, loopbackDispatcher } from "./loopback-harness.ts";
-
-interface PrecheckVector {
-	name: string;
-	schema: string;
-	data: Record<string, unknown>;
-	domain: string;
-	message: string;
-	reason_field: string;
-	reason_enum: string;
-	field_error_paths: string[];
-	peer_message: string;
-}
-
-interface EdgeRefusalVector {
-	name: string;
-	reason_token: string;
-	domain: string;
-	message: string;
-	reason_field: string;
-	reason_enum: string;
-	peer_message: string;
-}
-
-const { registration_precheck: precheckVectors, edge_refusal: edgeVectors } = vectorsFile as unknown as {
-	registration_precheck: PrecheckVector[];
-	edge_refusal: EdgeRefusalVector[];
-};
+import { expectsRecordedDetail, precheckVectors } from "./synthesized-detail-vectors.ts";
 
 const ENDPOINT = "https://exchange.test";
 
@@ -53,33 +27,6 @@ function noSend(): UnarySend {
 	return async (_req: UnaryRequest) => {
 		throw new Error("the pre-check refusal must never reach the wire");
 	};
-}
-
-/** Assert the detail on `err` matches what the oracle recorded for `v`. */
-function expectsRecordedDetail(
-	err: ForaCallError,
-	v: {
-		domain: string;
-		message: string;
-		reason_field: string;
-		reason_enum: string;
-		peer_message: string;
-	},
-): void {
-	expect(err.detail).toBeDefined();
-	const detail = err.detail as NonNullable<typeof err.detail>;
-	expect(detail.domain ?? "").toBe(v.domain);
-	expect(detail.message ?? "").toBe(v.message);
-	// Exactly the recorded oneof member is populated, and only it.
-	const record = detail as unknown as Record<string, unknown>;
-	expect(REASON_FIELDS.filter((f) => record[f] != null)).toEqual([v.reason_field]);
-	const got = reason(detail);
-	expect(got?.field).toBe(v.reason_field);
-	expect(got?.value).toBe(v.reason_enum);
-	// Nothing this SDK wrote itself is attributed to a peer. Every detail in this corpus
-	// is one the SDK authored, so the recorded peer_message is empty on every row; this
-	// port once derived the field from whatever detail was at hand, including these.
-	expect(err.peerMessage ?? "").toBe(v.peer_message);
 }
 
 describe("the registration pre-check's synthesized detail", () => {
@@ -110,52 +57,6 @@ describe("the registration pre-check's synthesized detail", () => {
 			expectsRecordedDetail(err, v);
 			const paths = (err.detail?.registration_failure?.field_errors ?? []).map((f) => f.path ?? "");
 			expect(paths).toEqual(v.field_error_paths);
-		});
-	}
-});
-
-describe("the content leg's synthesized detail", () => {
-	/** One loopback edge that refuses with whatever token the path asks for, over a real
-	 * socket. The client reaches it through its delivery dispatcher, addressed over https:
-	 * the guarded default refuses a loopback edge and nothing turns that off. */
-	async function refusedByTheEdge(token: string): Promise<ForaCallError> {
-		const server = createServer((_req, res) => {
-			res.writeHead(403, { "content-type": "application/json" });
-			res.end(JSON.stringify({ error: "denied", reason: token }));
-		});
-		const port = await listenLoopback(server);
-
-		try {
-			const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-			const client = createClient("https://exchange.test", {
-				signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-				signatureAgent: "https://agent.test",
-				agentPublicKey: keys.publicKey,
-				contentDispatcher: loopbackDispatcher(),
-			});
-			return (await client.fetch(httpsLoopback(port, "/doc")).catch((e: unknown) => e)) as ForaCallError;
-		} finally {
-			server.close();
-		}
-	}
-
-	for (const v of edgeVectors) {
-		it(v.name, async () => {
-			const err = await refusedByTheEdge(v.reason_token);
-
-			expect(err).toBeInstanceOf(ForaCallError);
-			// The raw token reaches the caller either way; only the typed reason is at
-			// stake, so a row that records none must still carry the refusal.
-			expect(err.reasonOf()).toBe(v.reason_token);
-
-			if (v.reason_field === "") {
-				// The protocol records no reason for this token, or records two and so
-				// cannot say which check ran. Promoting one would attribute a failure the
-				// wire never attributed.
-				expect(err.detail).toBeUndefined();
-				return;
-			}
-			expectsRecordedDetail(err, v);
 		});
 	}
 });

@@ -9,15 +9,13 @@
 // and refusing it locally would lose the purchase answer.
 //
 // The purchase verbs run through the injected send, as the other execute tests do; fetch
-// dials a real loopback server.
-import { createServer, type IncomingHttpHeaders } from "node:http";
+// dials a live edge, in delivery-left-to-edge.peer.test.ts.
 import { describe, expect, it } from "vitest";
 
 import { type ClientOptions, createBrokerClient, createClient } from "../client/index.ts";
 import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
 import { signOffer } from "../src/offer-sign.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
-import { httpsLoopback, listenLoopback, loopbackDispatcher } from "./loopback-harness.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 const CLOUDFRONT_QUERY = "?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F";
@@ -114,31 +112,5 @@ describe("a purchase returns every delivery URL as issued", () => {
 
 		expect(result.items?.map((i) => i.retrieval_endpoint)).toEqual(urls);
 		expect(sent.count).toBe(1);
-	});
-});
-
-describe("fetch dials the URL as given with the agent's proof", () => {
-	it("sends a CloudFront URL to the edge, proof attached", async () => {
-		const seen: { url?: string | undefined; headers?: IncomingHttpHeaders } = {};
-		const server = createServer((req, res) => {
-			seen.url = req.url;
-			seen.headers = req.headers;
-			res.writeHead(200, { "content-type": "text/plain" });
-			res.end("body");
-		});
-		const port = await listenLoopback(server);
-		try {
-			const client = createClient("https://exchange.test", {
-				...(await options({}, { count: 0 })),
-				contentDispatcher: loopbackDispatcher(),
-			});
-			const content = await client.fetch(httpsLoopback(port, `/content/asset-2${CLOUDFRONT_QUERY}`));
-			expect(new TextDecoder().decode(content.body)).toBe("body");
-			expect(seen.url).toBe(`/content/asset-2${CLOUDFRONT_QUERY}`);
-			expect(seen.headers?.["x-fora-agent-key"]).toBeTruthy();
-			expect(seen.headers?.signature).toBeTruthy();
-		} finally {
-			server.close();
-		}
 	});
 });

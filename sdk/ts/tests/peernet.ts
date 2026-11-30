@@ -12,12 +12,14 @@
 import { X509Certificate } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { readFileSync } from "node:fs";
+import type { RequestListener } from "node:http";
 import { createServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { type Content, type ContentFetchOptions, createContentFetch } from "../client/content.ts";
 import { blockedAddress, type TrustOptions } from "../resolvers/index.ts";
 import { causedBy, manifestJson } from "./resolvers-harness.ts";
 
@@ -124,33 +126,19 @@ async function guardedPeerAddress(name: string): Promise<string> {
 }
 
 /**
- * startPeer serves `answer`, given each request's path, over TLS, with the run's leaf, on a
- * free port of the address the leaf's name resolves to. It must be called inside a test: the
- * peer closes when that test ends.
+ * servePeer serves `listener` over TLS, with the run's leaf, on a free port of the address
+ * the leaf's name resolves to, recording each request's path before `listener` sees it. It
+ * must be called inside a test: the peer closes when that test ends.
  */
-export async function startPeer(answer: (path: string) => PeerAnswer | Promise<PeerAnswer>): Promise<Peer> {
+export async function servePeer(listener: RequestListener): Promise<Peer> {
 	const tls = tlsMaterial();
 	const name = leafName(tls.cert);
 	const address = await guardedPeerAddress(name);
 	const paths: string[] = [];
 	let connections = 0;
 	const server = createServer({ cert: tls.cert, key: tls.key }, (req, res) => {
-		const path = (req.url ?? "").split("?")[0] ?? "";
-		paths.push(path);
-		// Drain the request body before answering, so a POST's bytes never reset the socket.
-		req.resume();
-		req.on("end", () => {
-			void Promise.resolve(answer(path)).then(
-				(reply) => {
-					res.writeHead(reply.status, reply.headers ?? {});
-					res.end(reply.body);
-				},
-				(err: unknown) => {
-					res.writeHead(500);
-					res.end(String(err));
-				},
-			);
-		});
+		paths.push((req.url ?? "").split("?")[0] ?? "");
+		listener(req, res);
 	});
 	server.on("connection", () => {
 		connections += 1;
@@ -172,6 +160,48 @@ export async function startPeer(answer: (path: string) => PeerAnswer | Promise<P
 		paths: () => paths,
 		connections: () => connections,
 	};
+}
+
+/**
+ * startPeer serves `answer`, given each request's path, as servePeer does. It must be
+ * called inside a test: the peer closes when that test ends.
+ */
+export async function startPeer(answer: (path: string) => PeerAnswer | Promise<PeerAnswer>): Promise<Peer> {
+	return servePeer((req, res) => {
+		const path = (req.url ?? "").split("?")[0] ?? "";
+		// Drain the request body before answering, so a POST's bytes never reset the socket.
+		req.resume();
+		req.on("end", () => {
+			void Promise.resolve(answer(path)).then(
+				(reply) => {
+					res.writeHead(reply.status, reply.headers ?? {});
+					res.end(reply.body);
+				},
+				(err: unknown) => {
+					res.writeHead(500);
+					res.end(String(err));
+				},
+			);
+		});
+	});
+}
+
+/** A fresh Ed25519 agent key pair, the one a delivery fetch's proof of possession is
+ * minted under. */
+export async function agentKeys(): Promise<CryptoKeyPair> {
+	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+}
+
+/** Fetches `path` from `peer` through the delivery fetch of a client that trusts the run's
+ * test CA (createContentFetch with `ca`), with a proof minted under a fresh agent key and
+ * `opts` on top. */
+export async function deliveredFrom(
+	peer: Peer,
+	path: string,
+	opts: Partial<ContentFetchOptions> = {},
+): Promise<Content> {
+	const fetch = createContentFetch({ ca: peer.ca });
+	return fetch(`${peer.url}${path}`, { keyPair: await agentKeys(), signatureAgent: "https://agent.test", ...opts });
 }
 
 /** The verification code Node reports when the peer's certificate does not chain to a

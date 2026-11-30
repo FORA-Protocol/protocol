@@ -19,9 +19,8 @@ import { createServer, type Server } from "node:http";
 import { describe, expect, it } from "vitest";
 
 import { ForaCallError } from "../client/errors.ts";
-import { createUnarySend } from "../client/send.ts";
-import { unaryCall } from "../client/transport.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
+import { discoverAt } from "./call-errors.ts";
 import { listenLoopback } from "./loopback-harness.ts";
 
 const SIGNATURE_AGENT_LOWER = SignatureAgentHeader.toLowerCase();
@@ -54,17 +53,9 @@ describe("an empty covered header survives the transport", () => {
 
 		try {
 			// The configured leg's default send, which dials the loopback listener as given.
-			await unaryCall({
-				op: "discover",
-				target: {
-					baseURL: `http://127.0.0.1:${port}`,
-					service: "fora.v1.ExchangeService",
-					method: "DiscoverResources",
-				},
-				message: {},
-				send: createUnarySend({ guarded: false }),
-				// No bearer token, so the covered authorization value is empty: the shape
-				// that never left the socket before.
+			// No bearer token, so the covered authorization value is empty: the shape that
+			// never left the socket before.
+			await discoverAt(port, {
 				signer: { privKey: keys.privateKey, keyid: "agent.test.v1", signatureAgent: "https://agent.test" },
 			});
 
@@ -87,17 +78,9 @@ describe("an empty covered header survives the transport", () => {
 		const [server, port, raw] = await recordingServer();
 		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 		try {
-			const err = await unaryCall({
-				op: "discover",
-				target: {
-					baseURL: `http://127.0.0.1:${port}`,
-					service: "fora.v1.ExchangeService",
-					method: "DiscoverResources",
-				},
-				message: {},
-				send: createUnarySend({ guarded: false }),
-				signer: { privKey: keys.privateKey, keyid: "agent.test.v1" },
-			}).catch((e: unknown) => e);
+			const err = await discoverAt(port, { signer: { privKey: keys.privateKey, keyid: "agent.test.v1" } }).catch(
+				(e: unknown) => e,
+			);
 			expect(err).toBeInstanceOf(ForaCallError);
 			expect((err as ForaCallError).kind).toBe("malformed");
 			expect(raw()).toEqual([]);

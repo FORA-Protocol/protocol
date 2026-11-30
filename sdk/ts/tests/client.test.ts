@@ -4,7 +4,6 @@
 // protocol behaviour — the URL, the envelope, the routing, the verification and the
 // failure taxonomy — not undici. The default dialing seam is exercised where its own
 // obligations live (redirects refused, the body bound), which is a different file's job.
-import { createServer } from "node:http";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -18,9 +17,6 @@ import {
 import { createVerifier } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { signOffer } from "../src/offer-sign.ts";
-import { verifyAgentBinding } from "../src/pop.ts";
-import { thumbprint } from "../src/thumbprint.ts";
-import { httpsLoopback, listenLoopback, loopbackDispatcher } from "./loopback-harness.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 
@@ -686,60 +682,4 @@ describe("fetch", () => {
 			kind: "not_signable",
 		});
 	});
-
-	// The protocol carries ONE agent identity: agent_identity_hash is the thumbprint of
-	// the request-signing key and the delivery URL is bound to it, so a proof minted under
-	// any other key presents an identity the URL was not issued to and the edge refuses
-	// it. This drives a real fetch and reads the key the client actually presented.
-	it("proves possession of the SIGNER's key, not a second one", async () => {
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-		const raw = new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey));
-
-		let presented: string | undefined;
-		let proof: Headers | undefined;
-		let target = "";
-		const server = createServer((req, res) => {
-			presented = req.headers["x-fora-agent-key"] as string | undefined;
-			proof = new Headers(req.headers as Record<string, string>);
-			target = `https://${req.headers.host}${req.url}`;
-			res.writeHead(200, { "content-type": "text/plain" });
-			res.end("body");
-		});
-		const port = await listenLoopback(server);
-
-		// The edge is a plaintext loopback listener, which the guarded default refuses: the
-		// client reaches it through its delivery dispatcher, addressed over https.
-		try {
-			const client = createClient("https://exchange.test", {
-				requester: REQUESTER,
-				signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-				signatureAgent: "https://agent.test",
-				agentPublicKey: keys.publicKey,
-				contentDispatcher: loopbackDispatcher(),
-			});
-			await client.fetch(httpsLoopback(port, "/x"));
-		} finally {
-			server.close();
-		}
-
-		expect(presented, "no proof header reached the edge").toBeDefined();
-		expect(presented).toBe(base64url(raw));
-
-		// The proof is a Web Bot Auth signature: it names the agent's directory, carries a
-		// 64-byte nonce, and verifies for the agent the URL is bound to.
-		expect(proof?.get("signature-agent")).toBe('sig1="https://agent.test"');
-		expect(/;nonce="([^"]*)"/.exec(proof?.get("signature-input") ?? "")?.[1]).toHaveLength(86);
-		const verdict = await verifyAgentBinding({
-			url: target,
-			method: "GET",
-			headers: proof ?? new Headers(),
-			agentId: await thumbprint(raw),
-		});
-		expect(verdict).toEqual({ ok: true, signatureAgent: "https://agent.test" });
-	});
 });
-
-/** Unpadded base64url, the encoding the agent-key header carries. */
-function base64url(bytes: Uint8Array): string {
-	return Buffer.from(bytes).toString("base64url");
-}

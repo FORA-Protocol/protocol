@@ -15,11 +15,10 @@
 import { createServer, type Server } from "node:http";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { fetchContent } from "../client/content.ts";
-import { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
-import { httpsLoopback, listenLoopback, loopbackDispatcher } from "./loopback-harness.ts";
+import { expectCodingRefused } from "./call-errors.ts";
+import { listenLoopback } from "./loopback-harness.ts";
 
 /** Serves what the test asks for, and records what the client negotiated. */
 async function serving(
@@ -47,23 +46,8 @@ function unaryRequest(url: string): UnaryRequest {
 }
 
 // The RPC cases dial through the configured leg's default send, which reaches the loopback
-// listener as given; the delivery cases address it over https and inject the routing
-// dispatcher, the way a deployment reaches a private edge.
-async function fetchFrom(port: number): Promise<unknown> {
-	const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-	return fetchContent(httpsLoopback(port, "/x"), {
-		keyPair: keys,
-		signatureAgent: "https://agent.test",
-		dispatcher: loopbackDispatcher(),
-	}).catch((e: unknown) => e);
-}
-
-/** A coding the client did not negotiate is refused as malformed, and says so. */
-function expectCodingRefused(failure: unknown): void {
-	expect(failure).toBeInstanceOf(ForaCallError);
-	expect((failure as ForaCallError).kind).toBe("malformed");
-	expect(String((failure as ForaCallError).cause ?? "")).toContain("content-encoding");
-}
+// listener as given. The delivery leg dials through the SSRF guard, so its cases run
+// against a live edge in client-content-encoding.peer.test.ts.
 
 describe("content coding", () => {
 	// Driven through unaryCall, which owns the header set: an injected send is handed the
@@ -84,14 +68,6 @@ describe("content coding", () => {
 		server.close();
 	});
 
-	// The delivery leg builds its own header set, so it is asserted separately.
-	it("the delivery leg asks for identity too", async () => {
-		const [server, port, negotiated] = await serving(Buffer.from("body"), {});
-		await fetchFrom(port);
-		expect(negotiated()).toBe("identity");
-		server.close();
-	});
-
 	it("a coding the client did not negotiate is refused", async () => {
 		// 200 MiB of gzip: undici would hand this back as raw octets, and no running total
 		// over them would say anything useful about the answer.
@@ -100,17 +76,6 @@ describe("content coding", () => {
 		const failure = await createUnarySend({ guarded: false })(unaryRequest(`http://127.0.0.1:${port}/x`)).catch(
 			(e: unknown) => e,
 		);
-		expectCodingRefused(failure);
-		server.close();
-	});
-
-	// The DELIVERY leg, which the cases above do not reach. Its refusal path carries the
-	// tightest bound in the client — 4 KiB — so it is the site an unnegotiated coding
-	// overshoots furthest, and it was the one with no test at all.
-	it("the delivery leg refuses one too", async () => {
-		const bomb = gzipSync(Buffer.alloc(64 * 1024 * 1024, 0x41));
-		const [server, port] = await serving(bomb, { "content-encoding": "gzip" });
-		const failure = await fetchFrom(port);
 		expectCodingRefused(failure);
 		server.close();
 	});

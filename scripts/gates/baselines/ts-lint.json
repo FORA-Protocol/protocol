@@ -519,16 +519,6 @@
       ]
     },
     {
-      "path": "sdk/ts/tests/client-refusal-reclaim.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"a refusal above the read\", () => {",
-      "count": 1,
-      "sizes": [
-        66
-      ]
-    },
-    {
       "path": "sdk/ts/tests/client-request.parity.test.ts",
       "rule": "lint/complexity/noExcessiveCognitiveComplexity",
       "message": "Excessive complexity of N detected (max: 15).",
@@ -566,16 +556,6 @@
       "count": 1,
       "sizes": [
         157
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/client.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"fetch\", () => {",
-      "count": 1,
-      "sizes": [
-        67
       ]
     },
     {

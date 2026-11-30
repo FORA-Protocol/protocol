@@ -10,7 +10,6 @@
 // gets a plain transport, the offer-derived leg gets NewGuardedTransport. The delivery leg
 // is always guarded — its host is always named by another party.
 import { createServer, type Server } from "node:http";
-import { Agent } from "undici";
 import { describe, expect, it } from "vitest";
 
 import { fetchContent } from "../client/content.ts";
@@ -171,23 +170,17 @@ describe("the delivery leg refuses plaintext", () => {
 		expect(minted, "a proof was minted for a URL that was never dialable").toBe(0);
 	});
 
-	// The client's delivery dispatcher replaces the address guard, never the https check:
-	// a plaintext delivery URL is refused before the injected dispatcher is reached.
-	it("and an injected delivery dispatcher is never reached over plaintext", async () => {
-		let dispatched = 0;
-		const recording = new Agent().compose((dispatch) => (opts, handler) => {
-			dispatched += 1;
-			return dispatch(opts, handler);
-		});
+	// The client's own delivery fetch states the same gate: a plaintext delivery URL is
+	// refused before anything is dialed, whatever the client was built with.
+	it("and the client's own fetch refuses it the same way", async () => {
 		const keys = (await keyPair) as CryptoKeyPair;
 		const client = createClient("https://exchange.test", {
 			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
 			signatureAgent: "https://agent.test",
 			agentPublicKey: keys.publicKey,
-			contentDispatcher: recording,
 		});
-		await refusalOf(() => client.fetch("http://edge.test/a?token=live-credential"));
-		expect(dispatched, "the injected dispatcher was reached over plaintext").toBe(0);
+		const failure = await refusalOf(() => client.fetch("http://edge.test/a?token=live-credential"));
+		expect(String(failure.cause ?? "")).toMatch(/scheme/i);
 	});
 
 	it("and does not echo the credential in its message", async () => {

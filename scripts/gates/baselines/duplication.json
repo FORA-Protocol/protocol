@@ -1015,12 +1015,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/client-scheme-guard.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/refusal-header.parity.test.ts, fragment 2bacee5cef8daac0",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/client.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment 3a2842463fabcb4f",
