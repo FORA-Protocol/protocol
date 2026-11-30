@@ -31,8 +31,9 @@ type wbaJoinReplayVector struct {
 }
 
 // requiredJoinLabels is the behavior the corpus MUST cover, stated here as the
-// contract so a thinner corpus fails this suite and not only the drift gate. The
-// Python and TypeScript replays carry the same list.
+// contract so a thinner corpus fails this suite and not only the drift gate. It is the
+// one copy: the Python and TypeScript replays read the same file, so this suite is what
+// fails for all three.
 var requiredJoinLabels = []string{
 	"empty-port",                    // the domain is dialled as it is
 	"plain-domain",                  // a port other than 443 is refused

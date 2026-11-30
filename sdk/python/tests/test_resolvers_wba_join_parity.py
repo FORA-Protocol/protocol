@@ -56,40 +56,15 @@ def _run(fetch: DirectoryFetch, domain: str) -> WBAFile | None:
 
 _CORPUS = load_json(GO_RESOLVERS_TESTDATA / "wba-join-vectors.json")
 
-# The corpus MUST cover exactly these behaviors (stated here as the contract so a
-# thinner corpus fails this suite, not just the corpus-contract gate):
-#   - empty-port          : the domain is dialled as it is
-#   - default-port        : "443", https's default, is accepted and adds nothing
-#   - domain-with-port-default-port : so a domain carrying its own port keeps it
-#   - plain-domain        : a port other than 443 is refused
-#   - bare-ipv6           : a port other than 443 is refused, for an IPv6 literal too
-#   - bracketed-ipv6      : and for a bracketed one
-#   - domain-with-port    : and for a domain that carries its own port
-#   - empty-port-bare-ipv6: a bare IPv6 literal does not form a URL
-# Each vector also carries ``outcome``: the fetcher's decision. An accepted row dials
-# https://expected_host; a refused one dials nothing and returns None.
-_REQUIRED_LABELS = frozenset(
-    {
-        "empty-port",
-        "default-port",
-        "domain-with-port-default-port",
-        "plain-domain",
-        "bare-ipv6",
-        "bracketed-ipv6",
-        "domain-with-port",
-        "empty-port-bare-ipv6",
-    }
-)
+# Each vector carries ``outcome``: the fetcher's decision. An accepted row dials
+# https://expected_host; a refused one dials nothing and returns None. Which behaviors the
+# corpus must cover is the Go oracle's list (``requiredJoinLabels`` in
+# ``sdk/go/resolvers/wba_join_corpus_test.go``): all three replays read this one file, so a
+# thinner corpus fails Go's suite.
 
 
 def test_wba_join_corpus_nonempty() -> None:
     assert len(_CORPUS["vectors"]) > 0
-
-
-def test_wba_join_corpus_covers_required_behaviors() -> None:
-    labels = {v["label"] for v in _CORPUS["vectors"]}
-    missing = _REQUIRED_LABELS - labels
-    assert not missing, f"corpus is missing required vectors: {sorted(missing)}"
 
 
 @pytest.fixture

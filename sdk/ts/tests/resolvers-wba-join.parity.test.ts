@@ -39,38 +39,15 @@ interface WbaJoinCorpus {
 
 const c = corpus as WbaJoinCorpus;
 
-// The corpus MUST cover exactly these behaviors (stated here as the contract so a
-// thinner corpus fails this suite, not just the corpus-contract gate):
-//   - empty-port           : the domain is dialled as it is
-//   - default-port         : "443", https's default, is accepted and adds nothing
-//   - domain-with-port-default-port : so a domain carrying its own port keeps it
-//   - plain-domain         : a port other than 443 is refused
-//   - bare-ipv6            : a port other than 443 is refused, for an IPv6 literal too
-//   - bracketed-ipv6       : and for a bracketed one
-//   - domain-with-port     : and for a domain that carries its own port
-//   - empty-port-bare-ipv6 : a bare IPv6 literal does not form a URL
-// Each vector also carries `outcome`: the fetcher's decision. An accepted row dials
-// https://expected_host; a refused one dials nothing and answers undefined.
-const REQUIRED_LABELS = [
-	"empty-port",
-	"default-port",
-	"domain-with-port-default-port",
-	"plain-domain",
-	"bare-ipv6",
-	"bracketed-ipv6",
-	"domain-with-port",
-	"empty-port-bare-ipv6",
-];
+// Each vector carries `outcome`: the fetcher's decision. An accepted row dials
+// https://expected_host; a refused one dials nothing and answers undefined. Which behaviors
+// the corpus must cover is the Go oracle's list (requiredJoinLabels in
+// sdk/go/resolvers/wba_join_corpus_test.go): all three replays read this one file, so a
+// thinner corpus fails Go's suite.
 
 describe("WBA fetcher host+port parity with the Go oracle", () => {
 	it("the corpus is non-empty", () => {
 		expect(c.vectors.length).toBeGreaterThan(0);
-	});
-
-	it("the corpus covers every required behavior", () => {
-		const labels = new Set(c.vectors.map((v) => v.label));
-		const missing = REQUIRED_LABELS.filter((l) => !labels.has(l));
-		expect(missing).toEqual([]);
 	});
 
 	for (const vec of c.vectors) {
