@@ -29,15 +29,14 @@ from harness.client import (
     agent_signer,
     broker_config,
     call_fails,
-    offer_verifier,
     signed_offer,
+    unaddressed_offer,
     verified_offer,
 )
 from harness.signed_peer import SignedPeer
 
 from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.core import (
-    Mode,
     verify_offer_acceptance_jcs,
     verify_request_acceptance_jcs,
 )
@@ -152,11 +151,6 @@ def test_a_single_offer_is_the_one_item_purchase(face: Face) -> None:
     assert "agent_request_acceptance" in body
 
 
-def _unaddressed() -> Any:
-    offer = {"offer_id": "x", "expires_at": "2099-01-01T00:00:00Z", "signature": "ab"}
-    return offer_verifier(mode=Mode.OFF).sort([offer]).verified[0]
-
-
 _LOCAL_REFUSALS: list[tuple[str, dict[str, Any], str, CallErrorKind]] = [
     (
         "requester domain is not the signing directory",
@@ -201,7 +195,7 @@ def test_every_precondition_is_refused_before_sending(
     offers = {
         "offers": [verified_offer(*signed_offer(EXCHANGE_A, "a1"))],
         "none": [],
-        "unaddressed": [_unaddressed()],
+        "unaddressed": [unaddressed_offer()],
     }[which]
     peer = SignedPeer.for_agent()
 

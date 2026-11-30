@@ -22,11 +22,10 @@ import base64
 from typing import Any
 
 import pytest
-from harness.client import AGENT, REQUESTER
+from harness.client import AGENT, EXCHANGE_HOST, REQUESTER, offer_verifier
 from harness.corpus import GO_TESTDATA, load_json
 
 from fora_sdk._wire_names import snake_from_json_name
-from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier
 
 _DOC = load_json(GO_TESTDATA / "wire-names-vectors.json")
 _SNAKE: list[dict[str, Any]] = _DOC["snake_from_json_name"]
@@ -56,13 +55,14 @@ def test_hex_decode(vector: dict[str, Any]) -> None:
     either way, which is how the TypeScript half of this replay stayed green while its
     decoder was lenient.
     """
-    verifier = Verifier(
-        mode=Mode.STRICT,
-        resolver=StaticOfferKeyResolver({"e.test": bytes(32)}),
-        now=lambda: 0,
-    )
-    result = verifier.sort(
-        [{"exchange": "e.test", "signature": vector["hex"], "expires_at": "2099-01-01T00:00:00Z"}]
+    result = offer_verifier(bytes(32)).sort(
+        [
+            {
+                "exchange": EXCHANGE_HOST,
+                "signature": vector["hex"],
+                "expires_at": "2099-01-01T00:00:00Z",
+            }
+        ]
     )
     assert not result.verified
     reason = result.rejected[0].reason

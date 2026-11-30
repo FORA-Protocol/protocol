@@ -25,16 +25,16 @@ import pytest
 from harness.client import (
     FACE_IDS,
     FACES,
-    OFFER_NOW,
     Face,
     Recorder,
     agent_config,
     call_fails,
     fetch_fails,
+    offer_verifier,
 )
 
 from fora_sdk.client.errors import CallErrorKind
-from fora_sdk.core import Mode, OfferKeyResolver, Verifier
+from fora_sdk.core import OfferKeyResolver
 from fora_sdk.errordetail import error_detail_from, reason
 from fora_sdk.wire import ProtocolVersion
 
@@ -76,7 +76,7 @@ def test_a_raising_key_resolver_rejects_one_offer_not_the_whole_answer() -> None
     # key endpoint hangs would otherwise deny the agent every offer in the response — and
     # as an untyped exception out of a call that promises a typed one. Go returns the
     # resolver's error as that offer's rejection reason and moves on.
-    verifier = Verifier(mode=Mode.STRICT, resolver=_Raising(), now=lambda: OFFER_NOW)
+    verifier = offer_verifier(resolver=_Raising())
     result = verifier.sort(
         [{"exchange": "a.test", "signature": "00"}, {"exchange": "b.test", "signature": "00"}]
     )

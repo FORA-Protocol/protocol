@@ -32,16 +32,14 @@ instead of rejecting it.
 from __future__ import annotations
 
 import time
+from typing import TYPE_CHECKING
 
 import pytest
-from harness.client import signed_offer
+from harness.client import offer_verifier, signed_offer
 from harness.origin import make_key
 
-from fora_sdk.core import (
-    Mode,
-    StaticOfferKeyResolver,
-    Verifier,
-)
+if TYPE_CHECKING:
+    from fora_sdk.core import Verifier
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -56,8 +54,6 @@ _NOW_UNIX: int = _PAST_EPOCH + 1  # one second after expiry
 # A safely-future timestamp: 2030-01-01T00:00:00Z (Unix 1893456000).
 _FUTURE_EPOCH: int = 1893456000
 
-_EXCHANGE = "test.example.com"
-
 # ---------------------------------------------------------------------------
 # Key pair — generated ONCE per test module (deterministic seed for stability).
 # A fixed seed means the signed offer bytes are reproducible across runs; it is
@@ -69,13 +65,12 @@ _PUB_RAW = make_key(_SEED, register=False).raw_pub
 
 def _make_offer(expires_at: str) -> dict[str, object]:
     """A minimal offer with the given ``expires_at`` string, signed by the module key."""
-    return signed_offer(_EXCHANGE, "test-expiry-tz-offer", seed=_SEED, expires_at=expires_at)[0]
+    return signed_offer(offer_id="test-expiry-tz-offer", seed=_SEED, expires_at=expires_at)[0]
 
 
 def _make_verifier() -> Verifier:
     """Return a STRICT Verifier with the module key and clock fixed at _NOW_UNIX."""
-    resolver = StaticOfferKeyResolver({_EXCHANGE: _PUB_RAW})
-    return Verifier(mode=Mode.STRICT, resolver=resolver, now=lambda: _NOW_UNIX)
+    return offer_verifier(_PUB_RAW, now=_NOW_UNIX)
 
 
 # ---------------------------------------------------------------------------

@@ -31,12 +31,10 @@ single happy path: minimal / struct_ext_multi_key (forces recursive JCS key-sort
 from __future__ import annotations
 
 import pytest
+from harness.client import offer_verifier
 from harness.corpus import GO_TESTDATA, load_json
 
 from fora_sdk.b64 import b64url_decode
-
-# RED: sdk/python/fora_sdk/core does not exist yet (TDD red).
-from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier
 
 # RED (also): the shared offer-verify vector matrix does not exist yet. The
 # implement step's Go emitter (JCS canonicalization) produces it; referencing it by
@@ -111,8 +109,7 @@ def test_verifier_sorts_offer_by_jcs_signature(vector: dict[str, object]) -> Non
     # Strict mode (fail-closed default): resolver knows exactly this exchange's
     # offer-signing key; the Verifier reproduces JCS(protojson(offer)) and
     # ed25519-verifies. Clock injected for the freshness gate.
-    resolver = StaticOfferKeyResolver({exchange: exchange_pub})
-    verifier = Verifier(mode=Mode.STRICT, resolver=resolver, now=lambda: now_unix)
+    verifier = offer_verifier(exchange_pub, exchange, now=now_unix)
 
     result = verifier.sort([vector["offer_json"]])
 

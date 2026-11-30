@@ -36,6 +36,7 @@ from harness.client import (
     fetch_fails,
     offer_verifier,
     signed_offer,
+    unaddressed_offer,
     verified_offer,
 )
 from harness.verbs import verb_answer
@@ -368,8 +369,7 @@ def test_execute_omits_request_acceptance_when_the_offer_names_no_exchange(face:
     # only for offers that bypass the strict checks — surfaced here the same way
     # the unsigned-offer test does, through a verification-off Verifier, with
     # request validation off for the same reason.
-    offer, _public = signed_offer(exchange="")
-    surfaced = offer_verifier(mode=Mode.OFF).sort([offer]).verified[0]
+    surfaced = unaddressed_offer()
     rec = Recorder({"ver": ProtocolVersion})
     client = face.client(agent_config(validation="off"), rec)
 
@@ -412,8 +412,7 @@ def test_execute_refuses_locally_without_a_requester_or_a_seed(face: Face) -> No
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_execute_refuses_an_unsigned_offer_that_verification_off_can_surface(face: Face) -> None:
-    off = offer_verifier(mode=Mode.OFF)
-    unsigned = off.sort([{"offer_id": "no-signature"}]).verified[0]
+    unsigned = verified_offer({"offer_id": "no-signature"}, mode=Mode.OFF)
     client = face.client(agent_config(), Recorder({}))
 
     err = call_fails(lambda: client.execute(unsigned), face)

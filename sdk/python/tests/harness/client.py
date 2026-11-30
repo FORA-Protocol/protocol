@@ -15,7 +15,14 @@ import pytest
 import fora_sdk.client as async_client
 import fora_sdk.sync as sync_client
 from fora_sdk.client import CallError, ClientConfig
-from fora_sdk.core import Mode, StaticOfferKeyResolver, VerifiedOffer, Verifier, sign_offer_jcs
+from fora_sdk.core import (
+    Mode,
+    OfferKeyResolver,
+    StaticOfferKeyResolver,
+    VerifiedOffer,
+    Verifier,
+    sign_offer_jcs,
+)
 from fora_sdk.keyresolver import StaticKeyResolver
 from fora_sdk.resolvers import RegistrationRequirements
 from fora_sdk.signing_transport import SigningTransport
@@ -131,20 +138,34 @@ def signed_offer(
 
 
 def offer_verifier(
-    public: bytes | None = None, exchange: str = EXCHANGE_HOST, mode: Mode = Mode.STRICT
+    public: bytes | None = None,
+    exchange: str = EXCHANGE_HOST,
+    mode: Mode = Mode.STRICT,
+    *,
+    resolver: OfferKeyResolver | None = None,
+    now: int = OFFER_NOW,
 ) -> Verifier:
-    """A verifier in ``mode`` at ``OFFER_NOW`` that resolves ``public``, when given, as
-    ``exchange``'s offer key."""
-    keys = {exchange: public} if public is not None else {}
-    return Verifier(mode=mode, resolver=StaticOfferKeyResolver(keys), now=lambda: OFFER_NOW)
+    """A verifier in ``mode`` at ``now`` that reads offer keys from ``resolver``, or else
+    resolves ``public``, when given, as ``exchange``'s offer key."""
+    if resolver is None:
+        resolver = StaticOfferKeyResolver({exchange: public} if public is not None else {})
+    return Verifier(mode=mode, resolver=resolver, now=lambda: now)
 
 
-def verified_offer(offer: dict[str, Any], public: bytes) -> VerifiedOffer:
-    """``offer`` as ``offer_verifier`` accepts it under ``public``; fails the test when it
-    does not."""
-    result = offer_verifier(public, offer["exchange"]).sort([offer])
+def verified_offer(
+    offer: dict[str, Any], public: bytes | None = None, mode: Mode = Mode.STRICT
+) -> VerifiedOffer:
+    """``offer`` as ``offer_verifier`` in ``mode`` accepts it under ``public``; fails the
+    test when it does not."""
+    result = offer_verifier(public, str(offer.get("exchange", "")), mode).sort([offer])
     assert result.verified, result.rejected[0].reason if result.rejected else "no offer"
     return result.verified[0]
+
+
+def unaddressed_offer() -> VerifiedOffer:
+    """A signed offer that names no Exchange, as a verifier with verification off accepts
+    it: no wire-valid offer has this shape."""
+    return verified_offer(signed_offer(exchange="")[0], mode=Mode.OFF)
 
 
 #: What an answerer records of each request it answers.
