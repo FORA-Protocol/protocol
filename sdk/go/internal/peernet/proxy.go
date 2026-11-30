@@ -2,10 +2,12 @@ package peernet
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
-	"net/url"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,8 +16,19 @@ import (
 // proxy counts the connections made to the address the proxy variables name. No leg
 // the SDK builds takes a proxy from the environment, so it must stay at zero.
 type proxy struct {
-	addr  string
-	count atomic.Int64
+	addr string
+	// variables names the proxy variables scripts/peer-suites.sh sets to addr.
+	variables []string
+	count     atomic.Int64
+}
+
+// proxyContract is /peer-tls/proxy.json, which scripts/peer-suites.sh writes: the
+// port of the proxy address on the container's own address, and the proxy variables
+// it sets to that address on the test process. The harness reads them from this file,
+// the channel the leaf and the test CA come through, and reads no environment.
+type proxyContract struct {
+	Port      int      `json:"port"`
+	Variables []string `json:"variables"`
 }
 
 var (
@@ -36,7 +49,7 @@ func watchProxy() (*proxy, error) {
 // listenProxy listens on the address proxyAddress returns and counts, then closes,
 // every connection it accepts.
 func listenProxy() (*proxy, error) {
-	addr, err := proxyAddress()
+	addr, variables, err := proxyAddress()
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +58,7 @@ func listenProxy() (*proxy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listen on the proxy address %s: %w", addr, err)
 	}
-	p := &proxy{addr: addr}
+	p := &proxy{addr: addr, variables: variables}
 	go func() {
 		for {
 			conn, err := ln.Accept()
@@ -59,28 +72,26 @@ func listenProxy() (*proxy, error) {
 	return p, nil
 }
 
-// proxyAddress returns the host and port of PEER_PROXY, the address
-// scripts/peer-suites.sh names in every proxy variable it sets. The script names
-// those variables in PEER_PROXY_VARIABLES, and each must hold PEER_PROXY: a test
-// process run without them would leave the listener unnamed.
-func proxyAddress() (string, error) {
-	want := os.Getenv("PEER_PROXY")
-	names := strings.Fields(os.Getenv("PEER_PROXY_VARIABLES"))
-	if want == "" || len(names) == 0 {
-		return "", fmt.Errorf("PEER_PROXY is %q and PEER_PROXY_VARIABLES names %v, want both set "+
-			"(run scripts/peer-suites.sh go)", want, names)
+// proxyAddress returns the address the proxy variables name, the peer's own address at
+// the port /peer-tls/proxy.json gives, and those variables' names.
+func proxyAddress() (string, []string, error) {
+	m, err := loadTLS()
+	if err != nil {
+		return "", nil, err
 	}
-	for _, name := range names {
-		if got := os.Getenv(name); got != want {
-			return "", fmt.Errorf("%s is %q, want PEER_PROXY, %q, in every one of %v "+
-				"(run scripts/peer-suites.sh go)", name, got, want, names)
-		}
+	raw, err := os.ReadFile(filepath.Join(tlsDir, "proxy.json"))
+	if err != nil {
+		return "", nil, fmt.Errorf("read the proxy contract (run scripts/peer-suites.sh go): %w", err)
 	}
-	u, err := url.Parse(want)
-	if err != nil || u.Scheme != "http" || u.Port() == "" {
-		return "", fmt.Errorf("PEER_PROXY is %q, want http://<address>:<port>", want)
+	var c proxyContract
+	if err := json.Unmarshal(raw, &c); err != nil || c.Port <= 0 || len(c.Variables) == 0 {
+		return "", nil, fmt.Errorf("%s/proxy.json is %q, want a port and the proxy variables", tlsDir, raw)
 	}
-	return u.Host, nil
+	addr, err := peerAddress(context.Background(), m.name)
+	if err != nil {
+		return "", nil, err
+	}
+	return net.JoinHostPort(addr.String(), strconv.Itoa(c.Port)), c.Variables, nil
 }
 
 // unused runs call and fails the test if the proxy listener accepted a connection
@@ -90,8 +101,8 @@ func (p *proxy) unused(t TB, call func() error) error {
 	before := p.count.Load()
 	err := call()
 	if n := p.count.Load() - before; n != 0 {
-		t.Fatalf("peernet: the leg made %d connections to the proxy at %s, which the environment names; "+
-			"want none (the leg returned %v)", n, p.addr, err)
+		t.Fatalf("peernet: the leg made %d connections to the proxy at %s, which %s name; "+
+			"want none (the leg returned %v)", n, p.addr, strings.Join(p.variables, ", "), err)
 	}
 	return err
 }

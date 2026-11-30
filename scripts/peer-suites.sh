@@ -25,11 +25,12 @@
 # process runs under `proxied`: every variable of PROXY_VARIABLES names port
 # PROXY_PORT of the container's own address, where the suite's harness listens and
 # requires that no connection arrives (and NODE_USE_ENV_PROXY=1 makes Node honour
-# them, so a leg that fell back to the global fetch would be proxied). The
-# container gets that address as PEER_PROXY and the variables' names as
-# PEER_PROXY_VARIABLES; each harness reads both and checks that every named
-# variable is set to PEER_PROXY, so the list is written here alone. The install
-# steps run without them, so a package manager is never pointed at that listener.
+# them, so a leg that fell back to the global fetch would be proxied). The mint step
+# writes PROXY_PORT and the variables' names into /peer-tls/proxy.json, the channel
+# the leaf and the test CA come through: each harness reads the port and the names
+# from it, listens on its own address at that port, and reads no environment, so the
+# list is written here alone. The install steps run without the variables, so a
+# package manager is never pointed at that listener.
 #
 # The suites select their peer tests explicitly and run nothing else, so the
 # in-process runs never run them and never skip them: Go by the build tag
@@ -67,17 +68,21 @@ host_of() {
 # The port of the container's own address the proxy variables name (see the header).
 PROXY_PORT=3128
 
-# The proxy variables a suite's test process gets, each naming PEER_PROXY: every one
-# that Go's http.ProxyFromEnvironment, httpx or Node under NODE_USE_ENV_PROXY reads.
+# The proxy variables a suite's test process gets, each naming the container's own
+# address at PROXY_PORT: every one that Go's http.ProxyFromEnvironment, httpx or Node
+# under NODE_USE_ENV_PROXY reads.
 PROXY_VARIABLES="HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy"
 
-# proxied runs its arguments with every variable PEER_PROXY_VARIABLES names set to
-# PEER_PROXY, which run_suite sets to the container's own address and PROXY_PORT.
-# The subshell keeps them off the commands that follow.
-PROXIED='proxied() (
-    for variable in $PEER_PROXY_VARIABLES; do export "$variable=$PEER_PROXY"; done
-    exec "$@"
-)'
+# proxied_for ADDRESS prints the shell function proxied, which runs its arguments with
+# every variable of PROXY_VARIABLES set to http://ADDRESS:PROXY_PORT. The subshell
+# keeps them off the commands that follow.
+proxied_for() {
+    local variable exports=""
+    for variable in $PROXY_VARIABLES; do
+        exports="$exports export $variable=http://$1:$PROXY_PORT;"
+    done
+    printf 'proxied() ( %s exec "$@" )\n' "$exports"
+}
 
 # The caches every run of this checkout reuses, one set per checkout.
 CACHE="fora-peer-$(printf '%s' "$ROOT" | cksum | cut -d' ' -f1)"
@@ -125,7 +130,18 @@ docker run --rm -v "$TLS_VOLUME:/peer-tls" -w /peer-tls "$GO_IMAGE" sh -euc '
     openssl rehash capath
     chmod 0644 ca.pem leaf.pem leaf.key capath/ca.pem
     chmod 0755 capath
-' mint "$PEER_NAME"
+    shift
+    printf "{\"port\": %s, \"variables\": [" "$1" > proxy.json
+    shift
+    first=1
+    for variable in "$@"; do
+        [ "$first" = 1 ] || printf ", " >> proxy.json
+        printf "\"%s\"" "$variable" >> proxy.json
+        first=0
+    done
+    printf "]}\n" >> proxy.json
+    chmod 0644 proxy.json
+' mint "$PEER_NAME" "$PROXY_PORT" $PROXY_VARIABLES
 
 # run_suite SUITE IMAGE COMMAND [docker-run-args...]
 run_suite() {
@@ -134,8 +150,7 @@ run_suite() {
     address="$PREFIX.$(host_of "$suite")"
     echo "==> peer suite: $suite at $address"
     docker run --rm --network "$NAME" --ip "$address" --add-host "$PEER_NAME:$address" \
-        -e "PEER_PROXY=http://$address:$PROXY_PORT" -e "PEER_PROXY_VARIABLES=$PROXY_VARIABLES" \
-        -v "$ROOT:/src" -v "$TLS_VOLUME:/peer-tls:ro" -w /src "$@" "$image" sh -euc "$PROXIED
+        -v "$ROOT:/src" -v "$TLS_VOLUME:/peer-tls:ro" -w /src "$@" "$image" sh -euc "$(proxied_for "$address")
 $command"
 }
 

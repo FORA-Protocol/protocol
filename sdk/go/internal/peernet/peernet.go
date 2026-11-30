@@ -201,17 +201,25 @@ func leafName(leaf *x509.Certificate) (string, error) {
 	return leaf.DNSNames[0], nil
 }
 
-// listen opens a listener on port 0 of the one address name resolves to, which must
-// be IPv4: the peer network is an IPv4 block.
-func listen(ctx context.Context, name string) (net.Listener, netip.Addr, error) {
+// peerAddress returns the one address name resolves to, which must be IPv4: the peer
+// network is an IPv4 block, and the hosts entry maps the name to the container itself.
+func peerAddress(ctx context.Context, name string) (netip.Addr, error) {
 	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", name)
 	if err != nil {
-		return nil, netip.Addr{}, fmt.Errorf("%s does not resolve (run scripts/peer-suites.sh go): %w", name, err)
+		return netip.Addr{}, fmt.Errorf("%s does not resolve (run scripts/peer-suites.sh go): %w", name, err)
 	}
 	if len(addrs) != 1 || !addrs[0].Unmap().Is4() {
-		return nil, netip.Addr{}, fmt.Errorf("%s resolves to %v, want the container's one IPv4 address", name, addrs)
+		return netip.Addr{}, fmt.Errorf("%s resolves to %v, want the container's one IPv4 address", name, addrs)
 	}
-	addr := addrs[0].Unmap()
+	return addrs[0].Unmap(), nil
+}
+
+// listen opens a listener on port 0 of the peer's address (peerAddress).
+func listen(ctx context.Context, name string) (net.Listener, netip.Addr, error) {
+	addr, err := peerAddress(ctx, name)
+	if err != nil {
+		return nil, netip.Addr{}, err
+	}
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", net.JoinHostPort(addr.String(), "0"))
 	if err != nil {
