@@ -40,9 +40,10 @@ def wba_directory_url(scheme: str, host: str) -> str:
     return f"{scheme}://{host}{WBA_DIRECTORY_PATH}"
 
 
-def manifest_url(scheme: str, host: str) -> str:
-    """The URL of ``host``'s well-known manifest. An empty ``scheme`` means https."""
-    return f"{scheme or 'https'}://{host}{WellKnownPath}"
+def manifest_url(host: str) -> str:
+    """The https URL of ``host``'s well-known manifest: the only scheme a manifest is
+    read over."""
+    return f"https://{host}{WellKnownPath}"
 
 
 def refuse_scheme_option(

@@ -149,7 +149,7 @@ class WellKnownRequirementsReader:
         # order mark, which the schema rules refuse and which must therefore survive to
         # reach them — and invalid UTF-8 reads as an undecodable manifest rather than
         # as a schema fault.
-        _fetched, body, doc = fetch_manifest(self._http, manifest_url("https", exchange))
+        _fetched, body, doc = fetch_manifest(self._http, manifest_url(exchange))
         # The document version gate, before any other member is read — the contract's own
         # ordering, and the same call the sibling endpoint face makes. A document that is
         # not an object carries no ``ver``, so it is refused here as an absent one rather
