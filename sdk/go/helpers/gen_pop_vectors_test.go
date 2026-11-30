@@ -347,7 +347,7 @@ func popOracle(t *testing.T, v popVector) (reason, accept, keyDirectory string) 
 // which is ignored, and every other URL, which is refused.
 func wba01PopSpecs(base popSpec, covered []CoveredComponent) []popSpec {
 	const origin = "https://agent.example"
-	wellKnown := origin + wbadir.Path
+	wellKnown := wbadir.URL(origin)
 	mk := func(name, directory, member string, valid bool) popSpec {
 		sp := base
 		sp.name, sp.directory, sp.member, sp.valid = name, directory, member, valid
@@ -360,6 +360,6 @@ func wba01PopSpecs(base popSpec, covered []CoveredComponent) []popSpec {
 		mk("member_other_path", origin+"/jwks.json", "", false),
 		mk("member_query", wellKnown+"?v=1", "", false),
 		mk("member_fragment", wellKnown+"#k", "", false),
-		mk("member_http_well_known_url", "http://agent.example"+wbadir.Path, "", false),
+		mk("member_http_well_known_url", wbadir.URL("http://agent.example"), "", false),
 	}
 }

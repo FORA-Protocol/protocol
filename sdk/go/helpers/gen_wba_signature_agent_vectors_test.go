@@ -113,7 +113,7 @@ type wbaSignatureAgentDoc struct {
 }
 
 // wbaWellKnown is the key directory URL served from negAgent.
-const wbaWellKnown = negAgent + wbadir.Path
+var wbaWellKnown = wbadir.URL(negAgent)
 
 // wbaCase is one verifier case as its author writes it: the Signature-Agent field
 // lines, how the signature covers the member, and the intended refusal.
@@ -257,7 +257,7 @@ func buildWBASignerVectors(t *testing.T) []wbacorpus.SignerRow {
 		{"no_value", "", wbaRefusalRequired},
 		{"http_origin", "http://agent.example", wbaRefusalNotHTTPSOrigin},
 		{"bare_host", "agent.example", wbaRefusalNotHTTPSOrigin},
-		{"http_well_known_url", "http://agent.example" + wbadir.Path, wbaRefusalNotHTTPSOrigin},
+		{"http_well_known_url", wbadir.URL("http://agent.example"), wbaRefusalNotHTTPSOrigin},
 		{"other_path", negAgent + "/jwks.json", wbaRefusalNotKeyDirectory},
 		{"query", wbaWellKnown + "?v=1", wbaRefusalNotKeyDirectory},
 		{"fragment", negAgent + "#k", wbaRefusalNotKeyDirectory},

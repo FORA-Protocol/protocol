@@ -14,7 +14,7 @@ func wbaMember(v string) string { return `sig1="` + v + `"` }
 // member a request may carry beside it.
 var (
 	wbaWellKnownMember = wbaMember(wbaWellKnown)
-	wbaOtherMember     = `other="https://other.example` + wbadir.Path + `"`
+	wbaOtherMember     = `other="` + wbadir.URL("https://other.example") + `"`
 )
 
 // wbaCases is every verifier case, in corpus order.
@@ -30,7 +30,7 @@ func wbaAcceptedCases() []wbaCase {
 		{name: "bare_origin_completed", lines: []string{wbaMember(negAgent)}, edit: noEdit},
 		{
 			name:  "well_known_url_with_port",
-			lines: []string{wbaMember("https://relay.example:8443" + wbadir.Path)},
+			lines: []string{wbaMember(wbadir.URL("https://relay.example:8443"))},
 			edit:  noEdit,
 		},
 		{
@@ -169,7 +169,7 @@ func wbaRefusedCases() []wbaCase {
 			refusal: wbaRefusalNotKeyDirectory,
 		},
 		{
-			name: "http_well_known_url", lines: []string{wbaMember("http://agent.example" + wbadir.Path)}, edit: noEdit,
+			name: "http_well_known_url", lines: []string{wbaMember(wbadir.URL("http://agent.example"))}, edit: noEdit,
 			refusal: wbaRefusalNotHTTPSOrigin,
 		},
 		{
@@ -179,11 +179,11 @@ func wbaRefusedCases() []wbaCase {
 			refusal: wbaRefusalNotHTTPSOrigin,
 		},
 		{
-			name: "credentials", lines: []string{wbaMember("https://user@agent.example" + wbadir.Path)}, edit: noEdit,
+			name: "credentials", lines: []string{wbaMember(wbadir.URL("https://user@agent.example"))}, edit: noEdit,
 			refusal: wbaRefusalNotHTTPSOrigin,
 		},
 		{
-			name: "uppercase_host", lines: []string{wbaMember("https://Agent.example" + wbadir.Path)}, edit: noEdit,
+			name: "uppercase_host", lines: []string{wbaMember(wbadir.URL("https://Agent.example"))}, edit: noEdit,
 			refusal: wbaRefusalNotHTTPSOrigin,
 		},
 		{name: "member_not_a_string", lines: []string{`sig1=agent`}, edit: noEdit, refusal: wbaRefusalForm},

@@ -84,7 +84,7 @@ var foraRPC = []string{"@method", "@target-uri", "content-digest", "authorizatio
 
 // tWellKnown is the key directory URL served from tAgent, the Signature-Agent
 // value a WG-01 signer sends.
-const tWellKnown = tAgent + wbadir.Path
+var tWellKnown = wbadir.URL(tAgent)
 
 // TestSignRequest_emitsTheProfile pins the bytes of one signature: the dictionary
 // Signature-Agent member, the covered set with that member last, and the
@@ -157,7 +157,7 @@ func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {
 			if err := helpers.SignRequest(context.Background(), req, []byte(tc.body), signer, opts); err != nil {
 				t.Fatal(err)
 			}
-			if got := req.Header.Get(helpers.SignatureAgentHeader); got != `sig1="`+tc.origin+wbadir.Path+`"` {
+			if got := req.Header.Get(helpers.SignatureAgentHeader); got != `sig1="`+wbadir.URL(tc.origin)+`"` {
 				t.Errorf("Signature-Agent = %q", got)
 			}
 			if got := req.Header.Get("Signature-Input"); got != tc.wantInput {

@@ -109,7 +109,7 @@ func TestMultisig_independentSignaturesEachResolveInTheirOwnDirectory(t *testing
 
 	if got := req.Header.Get(
 		helpers.SignatureAgentHeader,
-	); got != `sig1="`+tAgent+wbadir.Path+`", sig2="`+tBroker+wbadir.Path+`"` {
+	); got != `sig1="`+wbadir.URL(tAgent)+`", sig2="`+wbadir.URL(tBroker)+`"` {
 		t.Errorf("Signature-Agent = %q", got)
 	}
 	if strings.Contains(req.Header.Get("Signature-Input"), `"signature";key=`) {

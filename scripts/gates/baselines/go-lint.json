@@ -2613,20 +2613,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/core/transport_signature_agent_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := agent.RoundTrip(req); err != nil {",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/core/transport_signature_agent_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := relay.RoundTrip(signed); err != nil {",
-      "count": 1
-    },
-    {
       "path": "sdk/go/examples/agent/agent.go",
       "rule": "gosec",
       "message": "G115: integer overflow conversion int -> int32",

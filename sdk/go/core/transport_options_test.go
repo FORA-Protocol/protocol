@@ -25,6 +25,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // ---------------------------------------------------------------------------
@@ -247,7 +248,7 @@ func TestWithSignerSource_SignsAsTheSourcesIdentity(t *testing.T) {
 		if _, err := tr.RoundTrip(req); err != nil {
 			t.Fatalf("RoundTrip: %v", err)
 		}
-		if got := cap.req.Header.Get("Signature-Agent"); got != `sig1="`+wellKnown("https://alice.agents.example")+`"` {
+		if got := cap.req.Header.Get("Signature-Agent"); got != `sig1="`+wbadir.URL("https://alice.agents.example")+`"` {
 			t.Errorf("Signature-Agent = %q; want the source's directory", got)
 		}
 		if !strings.Contains(cap.req.Header.Get("Signature-Input"), `keyid="`+signer.KeyID()+`"`) {
@@ -257,6 +258,36 @@ func TestWithSignerSource_SignsAsTheSourcesIdentity(t *testing.T) {
 	}
 	if sigs[0] == sigs[1] {
 		t.Error("two identical requests in one second carry the same signature; the second is a replay")
+	}
+}
+
+// TestWithSignatureAgent_AppendsBesideTheEarlierMember pins that a second signer
+// adds its own member beside the agent's, which stays byte-for-byte untouched so
+// the agent's signature still verifies.
+func TestWithSignatureAgent_AppendsBesideTheEarlierMember(t *testing.T) {
+	t.Parallel()
+	cap := &captureTransport{}
+	agent := core.NewSigningTransport(testSigner(t), cap, core.WithSignatureAgent("https://agent.example.com"))
+	req := bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources")
+	if err := roundTrip(agent, req); err != nil {
+		t.Fatalf("agent RoundTrip: %v", err)
+	}
+	if cap.req == nil {
+		t.Fatal("the agent's request did not reach the base transport")
+	}
+	signed := cap.req.Clone(context.Background())
+	signed.Body = io.NopCloser(bytes.NewReader([]byte(`{"test":true}`)))
+	relay := core.NewSigningTransport(testSigner(t), cap, core.WithSignatureAgent("https://broker.example.com"))
+	if err := roundTrip(relay, signed); err != nil {
+		t.Fatalf("relay RoundTrip: %v", err)
+	}
+	want := `sig1="` + wbadir.URL(
+		"https://agent.example.com",
+	) + `", sig2="` + wbadir.URL(
+		"https://broker.example.com",
+	) + `"`
+	if got := cap.req.Header.Get("Signature-Agent"); got != want {
+		t.Errorf("Signature-Agent = %q; want %q", got, want)
 	}
 }
 
