@@ -1,47 +1,27 @@
 // The trust parameter sits under the address guard, never in its place.
 //
-// `ca` replaces the roots a leg trusts and nothing else. Every guarded leg that takes it
-// must still refuse a loopback target with the guard's own refusal, before it opens a
-// connection. The peer suite (scripts/peer-suites.sh) cannot show this: its peer has an
-// address the guard passes, so a leg that dropped the guard when `ca` is set would still
-// reach it. These are the guarded legs that take `ca`, each driven through its public face:
+// `ca` replaces the roots a leg trusts and nothing else. These cases drive every leg in
+// tests/trust-legs.ts, the inventory the peer suite drives too, at a plaintext origin on
+// 127.0.0.1 that counts the connections it accepts. A refusal before the dial makes none.
 //
-// - guardedFetchFromEnv(trust) and ssrfGuard(trust);
-// - the Node entry's readers and the endpoint resolver, requirements reader and offer
-//   directory fetch, each over a guardedFetchFromEnv built for it;
-// - createWBAKeyResolver, over the always-guarded transport built for its roots;
-// - the client's guarded send, default registration-requirements reader and delivery
-//   fetch, each built with the client over its roots.
+// With `ca` set to a well-formed root, every guarded leg must still refuse the loopback
+// target with the guard's own refusal, before it opens a connection. The peer suite
+// (scripts/peer-suites.sh) cannot show this: its peer has an address the guard passes, so a
+// leg that dropped the guard when `ca` is set would still reach it. A leg built without the
+// guard by design (marked `unguarded`) dials loopback, so for it the case checks that it
+// accepted the root and dialled.
 //
-// The target is a plaintext origin on 127.0.0.1 that counts the connections it accepts. A
-// leg that dialled it would make one, and then fail on the TLS handshake; a refusal by the
-// guard makes none. The unguarded legs (the client's home send, createWellKnownKeyResolver)
-// are not here: they dial loopback by design.
-//
-// A `ca` that names no certificate is refused with a TypeError when the transport or the
-// client is built, on every builder.
+// A `ca` that names no certificate is refused with a TypeError on every leg, when the
+// transport or the client is built, before any connection.
 
-import { Agent, request } from "undici";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { createClient } from "../client/index.ts";
-import {
-	createWBAKeyResolver,
-	createWBAOfferDirectoryFetch,
-	createWellKnownEndpointResolver,
-	createWellKnownKeyResolver,
-	createWellKnownRequirementsReader,
-	guardedFetchFromEnv,
-	readLicenseDocument,
-	readManifest,
-	readRevocationList,
-	readWBADirectory,
-	ssrfGuard,
-	type TrustRoots,
-} from "../resolvers/index.ts";
+import type { TrustRoots } from "../resolvers/index.ts";
 import { type Origin, startOrigin } from "./loopback-origin.ts";
+import { settle, type Target } from "./peernet.ts";
 import { refusedByGuard } from "./resolvers-harness.ts";
 import { isolateSsrfEnv } from "./ssrf-env.ts";
+import { TRUST_LEGS } from "./trust-legs.ts";
 
 isolateSsrfEnv();
 
@@ -61,98 +41,39 @@ ugOvDSerQL0zU5E7bnxsh20m
 -----END CERTIFICATE-----
 `;
 
-const agent = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+/** The origin as a leg's target: a leg takes https URLs, which the plaintext origin never
+ * answers, so only its connection count is read. */
+const target = (origin: Origin): Target => ({ name: "127.0.0.1", host: origin.host, url: `https://${origin.host}` });
 
-/** A client trusting `ca`, whose offer-derived leg routes every Exchange to `endpoint`. */
-function client(ca: TrustRoots, endpoint = "https://exchange.test") {
-	return createClient("https://exchange.test", {
-		requester: { id: "agent-1", domain: "agent.example", type: "REQUESTER_TYPE_AGENT" },
-		signer: { privKey: agent.privateKey, keyid: "agent-key" },
-		agentPublicKey: agent.publicKey,
-		signatureAgent: "https://agent.example",
-		endpointResolver: { resolveEndpoint: async () => endpoint },
-		ca,
-	});
-}
-
-/** One guarded leg, driven at the origin with `ca` set. A soft leg answers a failed read
- * with undefined instead of an error, so only the connection count can show its refusal. */
-interface GuardedLeg {
-	name: string;
-	drive: (origin: Origin, ca: TrustRoots) => Promise<unknown>;
-	soft?: true;
-}
-
-const https = (origin: Origin, path = "/x") => `https://${origin.host}${path}`;
-
-const LEGS: readonly GuardedLeg[] = [
-	{ name: "guardedFetchFromEnv", drive: (o, ca) => guardedFetchFromEnv({ ca })(https(o)) },
-	{
-		name: "ssrfGuard, under the caller's own Agent",
-		drive: async (o, ca) => {
-			const dispatcher = new Agent({ connect: ssrfGuard({ ca }) });
-			try {
-				return await request(https(o), { dispatcher });
-			} finally {
-				await dispatcher.close();
-			}
-		},
-	},
-	{ name: "readManifest", drive: (o, ca) => readManifest(o.host, { ca }) },
-	{ name: "readWBADirectory", drive: (o, ca) => readWBADirectory(o.host, { ca }) },
-	{ name: "readRevocationList", drive: (o, ca) => readRevocationList(https(o), { ca }) },
-	{
-		name: "readLicenseDocument",
-		drive: (o, ca) => readLicenseDocument({ uri: https(o), uri_digest: `sha256:${"0".repeat(64)}` }, { ca }),
-	},
-	{ name: "createWBAKeyResolver", drive: (o, ca) => createWBAKeyResolver({ ca }).resolve("tp", https(o, "")) },
-	{
-		name: "createWellKnownEndpointResolver",
-		drive: (o, ca) => createWellKnownEndpointResolver({ ca }).resolveEndpoint(o.host),
-	},
-	{
-		name: "createWellKnownRequirementsReader",
-		drive: (o, ca) => createWellKnownRequirementsReader({ ca }).resolveRegistrationRequirements(o.host),
-	},
-	{
-		name: "createWBAOfferDirectoryFetch",
-		drive: (o, ca) => createWBAOfferDirectoryFetch({ ca, port: new URL(https(o)).port })("127.0.0.1"),
-		soft: true,
-	},
-	{
-		name: "the client's guarded send",
-		drive: (o, ca) => client(ca, https(o, "")).reportUsage({ exchange: o.host, transaction_id: "t-1" }),
-	},
-	{
-		name: "the client's default registration-requirements reader",
-		drive: (o, ca) => client(ca).register({ exchange: o.host }),
-	},
-	{ name: "the client's delivery fetch", drive: (o, ca) => client(ca).fetch(https(o, "/content/a")) },
-];
-
-describe("a guarded leg with `ca` set", () => {
-	let origin: Origin;
-	beforeEach(async () => {
-		origin = await startOrigin();
-	});
-	afterEach(async () => {
+/** Drives `run` against a fresh origin, closed once the leg has settled. */
+async function atOrigin(run: (target: Target) => Promise<unknown>) {
+	const origin = await startOrigin();
+	try {
+		return { outcome: await settle(() => run(target(origin))), connections: origin.connections() };
+	} finally {
 		await origin.close();
-	});
+	}
+}
 
-	for (const leg of LEGS) {
+describe("a leg with `ca` set to a well-formed root", () => {
+	for (const leg of TRUST_LEGS) {
+		if (leg.unguarded === true) {
+			it(`${leg.name}, built without the guard by design, accepts the root and dials the target`, async () => {
+				const { connections } = await atOrigin((t) => leg.drive(t, { ca: UNUSED_CA }));
+				expect(connections, "the leg never dialled the target").toBeGreaterThan(0);
+			});
+			continue;
+		}
 		it(`${leg.name} still refuses a loopback target, before any connection`, async () => {
-			const outcome = await leg.drive(origin, UNUSED_CA).then(
-				(value) => ({ value }),
-				(error: unknown) => ({ error }),
-			);
+			const { outcome, connections } = await atOrigin((t) => leg.drive(t, { ca: UNUSED_CA }));
 			if (leg.soft === true) {
-				expect(outcome).toEqual({ value: undefined });
+				expect(outcome).toEqual({ ok: true, value: undefined });
 			} else {
-				expect(outcome, "the leg answered a loopback target").toHaveProperty("error");
-				const { error } = outcome as { error: unknown };
-				expect(refusedByGuard(error), `not the guard's refusal: ${String(error)}`).toBe(true);
+				expect(outcome.ok, "the leg answered a loopback target").toBe(false);
+				if (!outcome.ok)
+					expect(refusedByGuard(outcome.error), `not the guard's refusal: ${String(outcome.error)}`).toBe(true);
 			}
-			expect(origin.connections(), "the leg dialled the loopback target").toBe(0);
+			expect(connections, "the leg dialled the loopback target").toBe(0);
 		});
 	}
 });
@@ -167,37 +88,20 @@ const NO_CERTIFICATE: readonly [string, TrustRoots][] = [
 	["a list with one entry that is no certificate", [UNUSED_CA, ""]],
 ];
 
-/** Every builder that takes `ca`, built with it. */
-const BUILDERS: readonly [string, (ca: TrustRoots) => unknown][] = [
-	["guardedFetchFromEnv", (ca) => guardedFetchFromEnv({ ca })],
-	["ssrfGuard", (ca) => ssrfGuard({ ca })],
-	["createWBAKeyResolver", (ca) => createWBAKeyResolver({ ca })],
-	["createWellKnownKeyResolver", (ca) => createWellKnownKeyResolver("https://keys.example/jwks.json", { ca })],
-	["createWellKnownEndpointResolver", (ca) => createWellKnownEndpointResolver({ ca })],
-	["createClient", (ca) => client(ca)],
-];
-
 describe("a `ca` that names no certificate", () => {
-	for (const [builder, build] of BUILDERS) {
+	for (const leg of TRUST_LEGS) {
 		for (const [what, ca] of NO_CERTIFICATE) {
-			it(`${builder} refuses ${what} with a TypeError when it is built`, () => {
-				const thrown = (() => {
-					try {
-						build(ca);
-					} catch (err) {
-						return err;
-					}
-					return undefined;
-				})();
-				expect(thrown).toBeInstanceOf(TypeError);
-				expect((thrown as TypeError).message).toBe(
-					"ca names no certificate: each value must hold a PEM certificate block",
-				);
+			it(`${leg.name} refuses ${what} with a TypeError, before any connection`, async () => {
+				const { outcome, connections } = await atOrigin((t) => leg.drive(t, { ca }));
+				expect(outcome.ok, "the leg accepted a ca that names no certificate").toBe(false);
+				if (!outcome.ok) {
+					expect(outcome.error).toBeInstanceOf(TypeError);
+					expect((outcome.error as TypeError).message).toBe(
+						"ca names no certificate: each value must hold a PEM certificate block",
+					);
+				}
+				expect(connections, "the leg dialled before it refused the ca").toBe(0);
 			});
 		}
 	}
-
-	it("a well-formed root is accepted by every builder", () => {
-		for (const [, build] of BUILDERS) expect(() => build(UNUSED_CA)).not.toThrow();
-	});
 });

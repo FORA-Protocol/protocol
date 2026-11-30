@@ -34,14 +34,20 @@ export interface PeerAnswer {
 /** The content type of a JSON answer. */
 export const JSON_TYPE = { "content-type": "application/json" };
 
-/** A live TLS peer, closed when the test that started it ends. */
-export interface Peer {
-	/** The name the peer is served under: the one DNS name of the run's leaf. */
+/** What a leg is driven at: the peer in the peer suite, or an in-process target. */
+export interface Target {
+	/** The target's host name, without a port. */
 	name: string;
 	/** `https://<name>:<port>`. */
 	url: string;
 	/** `<name>:<port>`, the authority a bare-host face takes. */
 	host: string;
+}
+
+/** A live TLS peer, closed when the test that started it ends. */
+export interface Peer extends Target {
+	/** The name the peer is served under: the one DNS name of the run's leaf. */
+	name: string;
 	/** The run's test CA, as one PEM certificate: the value of an SDK `ca` parameter. */
 	ca: string;
 	/** The path of every request the peer received, without its query, in order. */
@@ -189,7 +195,8 @@ export function manifestAnswer(peer: Peer): PeerAnswer {
 	return { status: 200, body: manifestJson(peer.url), headers: JSON_TYPE };
 }
 
-/** One leg the SDK builds, as a private-CA test drives it. */
+/** One leg the SDK builds, as the private-CA cases (describeTrustLegs) and the in-process
+ * trust cases drive it. Every such leg is listed once, in tests/trust-legs.ts. */
 export interface Leg {
 	/** The leg, as the test names it. */
 	name: string;
@@ -197,11 +204,18 @@ export interface Leg {
 	path: string;
 	/** What the peer answers the request for each path with. */
 	answer(peer: Peer, path: string): PeerAnswer | Promise<PeerAnswer>;
-	/** Drives the leg through the public API, with `trust` as its trust parameter. */
-	drive(peer: Peer, trust: TrustOptions): Promise<unknown>;
+	/** Drives the leg at `target` through the public API, with `trust` as its trust
+	 * parameter. The peer suite drives it at the peer; the in-process cases drive it at a
+	 * loopback origin. */
+	drive(target: Target, trust: TrustOptions): Promise<unknown>;
 	/** Set for a leg that answers a failed read with undefined instead of an error: its
 	 * refusal is observed at the peer alone. */
 	soft?: true;
+	/** Set for a leg the SDK builds without the SSRF guard, by design: the client's home
+	 * send, to the base URL the caller configured, and the key resolver for a fixed,
+	 * operator-chosen URL. Such a leg dials a loopback target, so the in-process case that
+	 * checks the guard still refuses one observes the dial instead. */
+	unguarded?: true;
 	/** Checks what the leg returned once it reached the peer: these peers serve real
 	 * answers, so the leg's value is checked on top of the verdict. */
 	accepted(value: unknown, peer: Peer): void;
@@ -210,7 +224,9 @@ export interface Leg {
 /** What a leg's run came to: its value, or the error it threw. */
 type Settled = { ok: true; value: unknown } | { ok: false; error: unknown };
 
-async function settle(run: () => Promise<unknown>): Promise<Settled> {
+/** Runs `run` and reports what it came to, whether it threw before it returned a promise
+ * or the promise rejected. */
+export async function settle(run: () => Promise<unknown>): Promise<Settled> {
 	try {
 		return { ok: true, value: await run() };
 	} catch (error) {

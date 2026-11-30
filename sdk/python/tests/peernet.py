@@ -33,7 +33,7 @@ import threading
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlsplit
 
 import pytest
@@ -245,17 +245,39 @@ def _proxy() -> _Proxy:
     return _Proxy((url.hostname, url.port))
 
 
+class Target(Protocol):
+    """What a leg is driven at: the peer in the peer suite, or an in-process target."""
+
+    @property
+    def host(self) -> str:
+        """The authority a bare-host face takes, ``<name>:<port>``."""
+        ...
+
+    @property
+    def url(self) -> str:
+        """``https://<host>``."""
+        ...
+
+
 @dataclass(frozen=True)
 class Leg:
-    """One leg the SDK builds: how to drive it at a peer, the path of a request it sends,
-    and whether it is soft: a soft leg answers a failed read with ``None`` instead of an
-    exception (an offer-directory fetch contains every failure that way), so its refusal
-    is observed at the peer alone."""
+    """One leg the SDK builds, as the private-CA cases (``trust_tests``) and the in-process
+    trust cases drive it. Every such leg is listed once, in ``trust_legs.LEGS``.
+
+    ``drive`` drives the leg at a target through the public API, with a trust parameter;
+    ``path`` is the path of a request it sends. A soft leg answers a failed read with
+    ``None`` instead of an exception (an offer-directory fetch contains every failure that
+    way), so its refusal is observed at the peer alone. An unguarded leg is one the SDK
+    builds without the SSRF guard, by design: the client's home leg, to the base URL the
+    caller configured, and the key resolver for a fixed, operator-chosen JWKS URL. Such a
+    leg dials a loopback target, so an in-process case that observes the guard's refusal
+    observes the dial instead."""
 
     name: str
-    drive: Callable[[Peer, Verify], object]
+    drive: Callable[[Target, Verify], object]
     path: str
     soft: bool = False
+    unguarded: bool = False
 
 
 @dataclass(frozen=True)
@@ -266,10 +288,10 @@ class Outcome:
     raised: BaseException | None = None
 
 
-def drive(leg: Leg, peer: Peer, verify: Verify) -> Outcome:
-    """Drive ``leg`` at ``peer`` with ``verify`` as its trust parameter."""
+def drive(leg: Leg, target: Target, verify: Verify) -> Outcome:
+    """Drive ``leg`` at ``target`` with ``verify`` as its trust parameter."""
     try:
-        return Outcome(value=leg.drive(peer, verify))
+        return Outcome(value=leg.drive(target, verify))
     except Exception as exc:  # the verdict is read from the peer and the chain
         return Outcome(raised=exc)
 
