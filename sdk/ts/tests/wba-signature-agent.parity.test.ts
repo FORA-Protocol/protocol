@@ -22,14 +22,16 @@ import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.j
 import acceptVerifyVectors from "../../go/helpers/testdata/verify-request-accept-vectors.json";
 import corpus from "../../go/helpers/testdata/wba-signature-agent-vectors.json";
 import { parseSignatureHeaders } from "../core/multisig-parse.ts";
-import { createSigningTransport, type OutboundInit } from "../core/signing-transport.ts";
+import { createSigningTransport } from "../core/signing-transport.ts";
 import { verifyRequestServer } from "../core/verify-request.ts";
 import { signatureDirectory, WebBotAuthError } from "../core/wba.ts";
-import { wbaDirectoryURL } from "../resolvers/documents.ts";
 import {
 	b64urlToBytes,
+	capturingSend,
 	directoryResolver,
+	genSigner,
 	hexToBytes,
+	keyDirectoryOf,
 	memoryReplayStore,
 	rowRefusal,
 	verifyVectorHeaders,
@@ -121,11 +123,8 @@ async function replayVerifier(v: VerifierRow, observe: Observe): Promise<void> {
 		expect(verdict.valid, verdict.reason).toBe(true);
 		expect(verdict.signatureAgent).toBe(origin);
 		expect(resolver.calls).toEqual([[origin, keyid]]);
-		const identity = new URL(origin).host;
-		expect(identity).toBe(v.expected_identity);
-		// Computed by this test from the verified origin, not read from the verdict: the
-		// TypeScript verdict carries no key directory field until the port adds one.
-		expect(wbaDirectoryURL("https", identity)).toBe(v.expected_key_directory);
+		expect(new URL(origin).host).toBe(v.expected_identity);
+		expect(keyDirectoryOf(verdict.signatureAgent)).toBe(v.expected_key_directory);
 		return;
 	}
 	expect(verdict.valid).toBe(false);
@@ -152,15 +151,14 @@ const SIGNER_URL = "https://broker.example/fora.v1.BrokerService/Fetch";
 const SIGNER_WINDOW: [number, number] = [1_700_000_000, 1_700_000_060];
 
 async function replaySigner(v: SignerRow, observe: Observe): Promise<void> {
-	const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-	const privKey = keys.privateKey;
-	let sent: OutboundInit | undefined;
-	const transport = createSigningTransport(
-		async (_url: string, init: OutboundInit) => {
-			sent = init;
-		},
-		{ privKey, keyid: "agent.v1", signatureAgent: v.configured, window: () => SIGNER_WINDOW },
-	);
+	const { privKey, pub, keyid } = await genSigner(v.configured);
+	const { send, calls } = capturingSend();
+	const transport = createSigningTransport(send, {
+		privKey,
+		keyid,
+		signatureAgent: v.configured,
+		window: () => SIGNER_WINDOW,
+	});
 	const body = new TextEncoder().encode("{}") as Uint8Array<ArrayBuffer>;
 	const refusal = rowRefusal(v.outcome);
 	let thrown: unknown;
@@ -169,19 +167,19 @@ async function replaySigner(v: SignerRow, observe: Observe): Promise<void> {
 	} catch (err) {
 		thrown = err;
 	}
-	const headers = sent?.headers ?? {};
+	const headers = calls[0]?.init.headers ?? {};
 	observe(thrown === undefined ? signOutcome(headers["signature-agent"]) : raisedOutcome(thrown));
 	if (refusal !== "") {
 		expect(thrown).toBeInstanceOf(WebBotAuthError);
 		expect((thrown as WebBotAuthError).reason).toBe(refusal);
-		expect(sent).toBeUndefined();
+		expect(calls).toHaveLength(0);
 		return;
 	}
 	expect(thrown).toBeUndefined();
+	expect(calls).toHaveLength(1);
 	expect(headers["signature-agent"]).toBe(v.signature_agent);
 	// The request the transport sent verifies under the signer's key, in the directory
 	// its member names: a signer that wrote the right header over another base fails here.
-	const pub = new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey));
 	const verdict = await verifyRequestServer({
 		method: "POST",
 		url: SIGNER_URL,
@@ -193,13 +191,11 @@ async function replaySigner(v: SignerRow, observe: Observe): Promise<void> {
 			authorization: headers.authorization ?? "",
 			"signature-agent": headers["signature-agent"] ?? "",
 		},
-		resolve: { resolve: (keyid) => (keyid === "agent.v1" ? pub : undefined) },
+		resolve: { resolve: (k) => (k === keyid ? pub : undefined) },
 		now: () => SIGNER_WINDOW[0] + 10,
 	});
 	expect(verdict.valid, verdict.reason).toBe(true);
-	// Computed by this test from the verified origin, not read from the verdict: the
-	// TypeScript verdict carries no key directory field until the port adds one.
-	expect(wbaDirectoryURL("https", new URL(verdict.signatureAgent ?? "").host)).toBe(v.expected_key_directory);
+	expect(keyDirectoryOf(verdict.signatureAgent)).toBe(v.expected_key_directory);
 }
 
 describe("sdk/ts Signature-Agent reader and signer against the WG-01 Go oracle", () => {

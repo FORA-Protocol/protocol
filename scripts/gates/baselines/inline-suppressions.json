@@ -340,13 +340,6 @@
       "path": "sdk/python/tests/test_multisig_chain_parity.py",
       "rule": "type-ignore",
       "message": "inline suppression",
-      "source": "\"resolver\": _DirectoryKeyedResolver(v[\"hops\"]),  # type: ignore[arg-type]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
       "source": "**common,  # type: ignore[arg-type]",
       "count": 3
     },
@@ -390,13 +383,6 @@
       "rule": "type-ignore",
       "message": "inline suppression",
       "source": "omitted = \"Authorization\" in (v.get(\"omit_headers\") or [])  # type: ignore[operator]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "resolver = _DirectoryKeyedResolver(v[\"hops\"])  # type: ignore[arg-type]",
       "count": 1
     },
     {

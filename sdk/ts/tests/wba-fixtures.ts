@@ -8,6 +8,8 @@
 
 import type { OutboundInit } from "../core/signing-transport.ts";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../core/verify-request.ts";
+import { wbaDirectoryURL } from "../resolvers/index.ts";
+import { decodeBase64Url } from "../src/base64url.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
 
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
@@ -18,11 +20,11 @@ export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
 	return out;
 }
 
+/** b64urlToBytes decodes a corpus's base64url field through the SDK's own codec, and
+ * throws on a value it cannot decode, so a broken fixture fails where it is read. */
 export function b64urlToBytes(s: string): Uint8Array<ArrayBuffer> {
-	const pad = s.length % 4 === 0 ? "" : "=".repeat(4 - (s.length % 4));
-	const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + pad);
-	const out = new Uint8Array(bin.length);
-	for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+	const out = decodeBase64Url(s);
+	if (out === undefined) throw new Error(`not base64url: ${s}`);
 	return out;
 }
 
@@ -134,6 +136,14 @@ export function rowRefusal(outcome: string): string {
 	if (outcome === "accepted") return "";
 	if (!outcome.startsWith("refused:")) throw new Error(`outcome ${outcome} is neither accepted nor refused:<token>`);
 	return outcome.slice("refused:".length);
+}
+
+/** keyDirectoryOf is the key directory URL a verified Signature-Agent origin names. It is
+ * computed from the verdict's origin, not read from the verdict: the TypeScript verdict
+ * carries no key directory field until the port adds one, and then this one function
+ * changes to read it. */
+export function keyDirectoryOf(signatureAgent: string | undefined): string {
+	return wbaDirectoryURL("https", new URL(signatureAgent ?? "").host);
 }
 
 /** A freshly generated Ed25519 signer for transport tests that pin plumbing, not byte

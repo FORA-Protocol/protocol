@@ -34,7 +34,7 @@ from typing import cast
 
 import pytest
 from conftest import GO_TESTDATA, load_json
-from replay_harness import row_refusal, verify_vector_headers
+from replay_harness import RecordingResolver, row_refusal, verify_vector_headers
 from wba01_pending import (
     Wba01Observer,
     sign_outcome,
@@ -68,19 +68,15 @@ def _by_name(name: str) -> dict[str, object]:
     raise AssertionError(f"missing vector {name}")
 
 
-class _DirectoryKeyedResolver:
-    """A KeyResolver that answers only for the directory each key is published in."""
-
-    def __init__(self, hops: list[dict[str, object]]) -> None:
-        self._keys = {
+def _hop_resolver(v: dict[str, object]) -> RecordingResolver:
+    """The resolver that answers each hop's key only in that hop's own directory."""
+    hops = cast("list[dict[str, object]]", v["hops"])
+    return RecordingResolver(
+        by_directory={
             (str(h["directory"]), str(h["keyid"])): b64url_decode(str(h["pubkey_b64url"]))
             for h in hops
         }
-        self.calls: list[tuple[str, str | None]] = []
-
-    def resolve(self, keyid: str | None, directory: str) -> bytes | None:
-        self.calls.append((directory, keyid))
-        return self._keys.get((directory, str(keyid)))
+    )
 
 
 def test_vector_set_covers_the_positive_and_every_negative_case() -> None:
@@ -125,7 +121,7 @@ def _verify(v: dict[str, object], **overrides: object) -> MultisigVerdict:
         "url": str(v["url"]),
         "body": bytes.fromhex(str(v["body_hex"])),
         "headers": verify_vector_headers(v),
-        "resolver": _DirectoryKeyedResolver(v["hops"]),  # type: ignore[arg-type]
+        "resolver": _hop_resolver(v),
         "now": now,
         "max_signatures": int(v["max_signatures"]),  # type: ignore[call-overload]
     }
@@ -187,7 +183,7 @@ _COVERING_PAIRS = [
 @pytest.mark.parametrize("name", _COVERING_PAIRS)
 def test_each_key_is_resolved_in_its_own_signers_directory(name: str, wba01: Wba01Observer) -> None:
     v = _by_name(name)
-    resolver = _DirectoryKeyedResolver(v["hops"])  # type: ignore[arg-type]
+    resolver = _hop_resolver(v)
     verdict = _verify(v, resolver=resolver)
     wba01.observe(_outcome(verdict))
     assert verdict.valid is True

@@ -27,10 +27,9 @@ import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 // The vector files are produced by the Go golden emitter (helpers/gen_vectors_test.go).
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { signInbound } from "../core/sign.ts";
-import { wbaDirectoryURL } from "../resolvers/documents.ts";
 import { POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
-import { b64urlToBytes, importSigningKey, rowRefusal } from "./wba-fixtures.ts";
+import { b64urlToBytes, importSigningKey, keyDirectoryOf, rowRefusal } from "./wba-fixtures.ts";
 import { signOutcome, verifyOutcome, wba01It, wba01Owns } from "./wba01-pending.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
@@ -120,11 +119,7 @@ function expectVerdict(
 	// rows move to that column with the whole list.
 	if (v.outcome !== undefined) expect(rowRefusal(v.outcome)).toBe(res.reason ?? "");
 	expect(res.acceptSignature).toBe(v.expected_accept_signature);
-	if (res.ok) {
-		// Computed by this test from the verified origin, not read from the verdict: the
-		// TypeScript verdict carries no key directory field until the port adds one.
-		expect(wbaDirectoryURL("https", new URL(res.signatureAgent ?? "").host)).toBe(v.expected_key_directory);
-	}
+	if (res.ok) expect(keyDirectoryOf(res.signatureAgent)).toBe(v.expected_key_directory);
 }
 
 // The pending-list registrations for the two faces of pop-vectors.json.

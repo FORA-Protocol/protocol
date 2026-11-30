@@ -29,18 +29,15 @@ because the byte contract is the signature base, not the primitive.
 
 from __future__ import annotations
 
-from urllib.parse import urlsplit
-
 import pytest
 from conftest import GO_TESTDATA, load_json
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from replay_harness import row_refusal
+from replay_harness import key_directory_of, row_refusal
 from wba01_pending import Wba01Observer, verify_outcome, wba01_param
 
 # RED: sdk/python/fora_sdk/{signedurl,pop}.py do not exist yet (TDD red).
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.pop import PopResult, verify_agent_binding
-from fora_sdk.resolvers.documents import wba_directory_url
 from fora_sdk.signedurl import verify_ed25519_signed_url
 
 _SIGNEDURL_VECTORS = load_json(GO_TESTDATA / "signedurl-vectors.json")
@@ -112,10 +109,7 @@ def _assert_oracle_verdict(
     expected_accept = vector.get("expected_accept_signature") or None
     assert result.accept_signature == expected_accept
     if ok:
-        # Computed by this test from the verified origin, not read from the verdict:
-        # the Python verdict carries no key directory field until the port adds one.
-        host = urlsplit(str(result.signature_agent)).netloc
-        assert wba_directory_url("https", host) == vector["expected_key_directory"]
+        assert key_directory_of(result.signature_agent) == vector["expected_key_directory"]
 
 
 @pytest.mark.parametrize(

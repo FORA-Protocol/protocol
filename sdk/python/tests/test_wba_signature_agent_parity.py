@@ -24,9 +24,14 @@ from urllib.parse import urlsplit
 import pytest
 import wba01_pending
 from conftest import GO_TESTDATA, load_json
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from replay_harness import MemoryReplayStore, RecordingResolver, row_refusal, verify_vector_headers
+from replay_harness import (
+    MemoryReplayStore,
+    RecordingResolver,
+    ed25519_identity,
+    key_directory_of,
+    row_refusal,
+    verify_vector_headers,
+)
 from wba01_pending import (
     PENDING_WBA_01,
     Wba01Observer,
@@ -39,7 +44,6 @@ from wba01_pending import (
 from fora_sdk import wba
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import verify_request, verify_request_server
-from fora_sdk.resolvers.documents import wba_directory_url
 from fora_sdk.signing_transport import SigningTransport
 
 _CORPUS = "wba-signature-agent-vectors"
@@ -134,11 +138,8 @@ def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
         assert verdict.valid is True, verdict.reason
         assert verdict.signature_agent == row["expected_signature_agent"]
         assert resolver.calls == [(str(row["expected_signature_agent"]), keyid)]
-        identity = urlsplit(str(verdict.signature_agent)).netloc
-        assert identity == row["expected_identity"]
-        # Computed by this test from the verified origin, not read from the verdict:
-        # the Python verdict carries no key directory field until the port adds one.
-        assert wba_directory_url("https", identity) == row["expected_key_directory"]
+        assert urlsplit(str(verdict.signature_agent)).netloc == row["expected_identity"]
+        assert key_directory_of(verdict.signature_agent) == row["expected_key_directory"]
         return
     assert verdict.valid is False
     # Every refusal in this corpus is a single-signature one, which the server face
@@ -189,11 +190,7 @@ def test_signer_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
     wba01.observe(sign_outcome(signed.headers["signature-agent"]))
     assert refusal == "", f"signed what the oracle refuses as {refusal}"
     assert signed.headers["signature-agent"] == row["signature_agent"]
-    pub = (
-        Ed25519PrivateKey.from_private_bytes(_SIGNER_SEED)
-        .public_key()
-        .public_bytes(Encoding.Raw, PublicFormat.Raw)
-    )
+    _, pub = ed25519_identity(_SIGNER_SEED)
     verdict = verify_request(
         method="POST",
         url=_SIGNER_URL,
@@ -207,7 +204,4 @@ def test_signer_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
         signature_agent=signed.headers["signature-agent"],
     )
     assert verdict.valid is True, verdict.reason
-    identity = urlsplit(str(verdict.signature_agent)).netloc
-    # Computed by this test from the verified origin, not read from the verdict: the
-    # Python verdict carries no key directory field until the port adds one.
-    assert wba_directory_url("https", identity) == row["expected_key_directory"]
+    assert key_directory_of(verdict.signature_agent) == row["expected_key_directory"]
