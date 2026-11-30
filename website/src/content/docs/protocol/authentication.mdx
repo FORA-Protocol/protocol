@@ -598,7 +598,7 @@ Scopes decide which terms a requester sees. Three fields carry them:
 - An entitlement's `scope` claim lists the scopes an issuer granted, and each may use wildcards ([Subscription entitlements](#subscription-entitlements)).
 - `Requester.scopes` is **deprecated in profile 1.1**. It grants nothing, and the Exchange ignores it; the delegation carries the scopes. 2.0 removes it.
 
-A gated term is visible when at least one verified entitlement covers **any one** of its scopes. The scopes are alternatives, never combined with AND, so tiers are listed on the term: a term that either of two tiers unlocks lists both tiers' scopes, such as `news:basic` and `news:premium`. The **covering entitlement** is the first entitlement in presentation order that passes every entitlement check ([What the Exchange checks](#what-the-exchange-checks)), whose `iss` passes the [issuer rule](#who-may-issue-and-which-scopes-unlock-a-term) for the term's site, and whose scopes cover any of the term's scopes. The Exchange takes the period and the end of the rights from it.
+A gated term is visible when at least one verified entitlement covers **any one** of its scopes. The scopes are alternatives, never combined with AND, so tiers are listed on the term: a term that either of two tiers unlocks lists both tiers' scopes, such as `news:basic` and `news:premium`. The **covering entitlement** of a term is defined on [`LicenseTerm.scopes`](/reference/proto-fora/#licenseterm), the issuer rule included. The Exchange takes the period and the end of the rights from it.
 
 **Changed in profile 1.1.** In 1.0, `Requester.scopes` had to cover **all** of a term's scopes. In 1.1, a verified entitlement must cover any one of them, and only entitlements satisfy the rule. Every scoped term is therefore entitlement-gated, including a scope such as `dist:US` that an agent used to state for itself; the publisher or a listed contributor issues those scopes. The 1.0 statement that "a subscription term is `Pricing{model:FREE}` with `subscription:...` scopes" is deprecated: a gated term carries its own pricing like any other term.
 
@@ -610,7 +610,7 @@ An entitlement counts for a term only when its `iss` may issue for the term's si
 - The Exchange operator has not blocked that host. A publisher or contributor that the operator blocks from pushing has an invalid `iss` at that Exchange.
 - The Exchange never compares `iss` with `entitlement_endpoint` and never takes the list of issuers from the push body. `PushResources` and `CatalogEntry` are unchanged.
 
-The Exchange reads `catalog_contributors` from its copy of the publisher's `fora.json`. It keeps each copy for at most one hour, less when the file's `max-age` is shorter, and reads an expired copy again before it uses it, so a change to `catalog_contributors` takes effect within one hour. No last good list is kept: a failed read refuses the push, and a `404` erases the cached list for five minutes. At discovery and execution, a failed read leaves the contributor list unknown, so it is a discovery failure for every issuer of that site other than the publisher: the gated terms their entitlements would unlock are hidden, and those items are denied `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE`.
+The Exchange reads `catalog_contributors` from its copy of the publisher's `fora.json`. It keeps each copy for at most one hour, less when the file's `max-age` is shorter, and reads an expired copy again before it uses it, so a change to `catalog_contributors` takes effect within one hour. No last good list is kept: a failed read refuses the push, and a `404` erases the cached list for five minutes. At discovery and execution a failed read leaves the contributor list unknown, so an entitlement whose `iss` is not the site's publisher is a discovery failure for that site: the gated terms it would unlock are hidden, and their items are denied `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE`. The publisher's own entitlements are unaffected.
 
 In the example below, `news.example` and `music.example` both list `paywall.example` in `catalog_contributors`, neither lists the other, and no site lists `other.example`. The agent `bot.example` holds each entitlement.
 
@@ -681,7 +681,7 @@ A requester never learns that a gated term exists unless an entitlement covers i
 
 - **Any failure hides.** An ignored delegation, a skipped entitlement or a scope that no entitlement covers hides the affected gated terms as if they did not exist, and changes nothing else in the answer.
 - **A URI with no visible term (new in profile 1.1)** is answered with `OFFER_ABSENCE_REASON_NOT_IN_CATALOG`, exactly like a URI the Exchange does not know, whatever hid its terms. Any change to absence reasons keeps those two answers identical. Profile 1.0 answered such a URI with no absence reason, which told it apart from an unknown one.
-- **At purchase,** the checks run again ([What the Exchange checks](#what-the-exchange-checks)), and no [denial reason](#denial-reasons-at-execution) reveals a gated offer.
+- **At purchase,** the checks run again ([What the Exchange checks](#what-the-exchange-checks)).
 
 No `OfferAbsenceReason` or `DenialReason` value reports a hidden term. The two values that once reported a scope shortfall are deprecated and never sent, and a receiver treats them as unknown.
 

@@ -3005,8 +3005,8 @@ message Cost {
 // Logged as enum values, not strings. Enables automated processing
 // of denial patterns across the ecosystem.
 //
-// No value reveals a gated offer. The entitlement family below states when an
-// ENTITLEMENT_* reason applies.
+// The entitlement family below states when an ENTITLEMENT_* reason applies;
+// what no value may reveal is the existence-hiding rule (see LicenseTerm.scopes).
 enum DenialReason {
   DENIAL_REASON_UNSPECIFIED = 0;  // output enum; zero = not-applicable on TransactionResultItem.denial_reason, rejected (not_in:[0]) where set on TransactionDenial.reason
   DENIAL_REASON_ACCOUNT_INACTIVE = 1;     // the requester's account (the billing_ref minted at Register) exists but is not active — typically awaiting the Exchange operator's out-of-band activation; the remedy is to wait or contact the operator, NOT to register again
@@ -4006,11 +4006,12 @@ message RequestConstraints {
 //   and reads an expired copy again before it uses it, so a change to
 //   catalog_contributors takes effect within one hour. No last good list is
 //   kept: a failed read refuses the push, and a 404 erases the cached list for
-//   five minutes. At discovery and execution, a failed read leaves the
-//   contributor list unknown, so it is a discovery failure for every issuer of
-//   that site other than the publisher: the gated terms their entitlements
-//   would unlock are hidden, and those items are denied
-//   DENIAL_REASON_ENTITLEMENT_UNAVAILABLE.
+//   five minutes. At discovery and execution a failed read leaves the
+//   contributor list unknown, so an entitlement whose `iss` is not the site's
+//   publisher is a discovery failure for that site: the gated terms it would
+//   unlock are hidden, and their items are denied
+//   DENIAL_REASON_ENTITLEMENT_UNAVAILABLE. The publisher's own entitlements are
+//   unaffected.
 //
 // Redirects: no FORA well-known document (a key directory, a revocation list or
 // a /.well-known/fora.json) is fetched through a redirect. A redirect fails the

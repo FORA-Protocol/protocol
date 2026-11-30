@@ -901,8 +901,8 @@ func (ResourceMutability) EnumDescriptor() ([]byte, []int) {
 // Logged as enum values, not strings. Enables automated processing
 // of denial patterns across the ecosystem.
 //
-// No value reveals a gated offer. The entitlement family below states when an
-// ENTITLEMENT_* reason applies.
+// The entitlement family below states when an ENTITLEMENT_* reason applies;
+// what no value may reveal is the existence-hiding rule (see LicenseTerm.scopes).
 type DenialReason int32
 
 const (
