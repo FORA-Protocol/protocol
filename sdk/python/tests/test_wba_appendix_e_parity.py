@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from harness.acceptance import ed25519_verifies
 from harness.corpus import GO_TESTDATA, load_json
 
 from fora_sdk._sigbase import alg_accepted, build_signature_base, parse_all_signatures
@@ -65,7 +65,7 @@ def test_request_vector_base_and_signature(v: dict[str, Any]) -> None:
     assert base == v["expected_base"]
     if v["expected_signature"] == "verified":
         assert alg_accepted(p)
-        Ed25519PublicKey.from_public_bytes(_pubkey(v)).verify(sig_map[p.label], base.encode())
+        assert ed25519_verifies(_pubkey(v), sig_map[p.label], base.encode())
     else:
         assert v["expected_signature"] == "unsupported_alg"
         assert not alg_accepted(p)

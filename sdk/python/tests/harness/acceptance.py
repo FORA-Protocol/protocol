@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 from typing import TYPE_CHECKING, Any
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 if TYPE_CHECKING:
@@ -30,8 +31,21 @@ def request_input(row: Mapping[str, Any]) -> dict[str, Any]:
     return {"items": items, **_requester(row)}
 
 
+def ed25519_verifies(public: bytes, signature: bytes, message: bytes) -> bool:
+    """Whether ``signature`` is the Ed25519 signature of ``message`` under the raw public
+    key ``public``."""
+    try:
+        Ed25519PublicKey.from_public_bytes(public).verify(signature, message)
+    except (InvalidSignature, ValueError):
+        return False
+    return True
+
+
 def assert_recorded_signature_verifies(row: Mapping[str, Any]) -> None:
     """The row's recorded signature verifies over its recorded bytes, so a refusal of them
-    is a refusal of the requester alone. Raises InvalidSignature otherwise."""
-    public = Ed25519PublicKey.from_public_bytes(base64.b64decode(str(row["pubkey_b64"])))
-    public.verify(bytes.fromhex(str(row["signature_hex"])), str(row["canonical_jcs"]).encode())
+    is a refusal of the requester alone."""
+    assert ed25519_verifies(
+        base64.b64decode(str(row["pubkey_b64"])),
+        bytes.fromhex(str(row["signature_hex"])),
+        str(row["canonical_jcs"]).encode(),
+    )

@@ -27,7 +27,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from harness.acceptance import ed25519_verifies
 from harness.corpus import (
     GO_TESTDATA,
     cases,
@@ -137,14 +137,7 @@ def test_pop_verify_injected_primitive_matches_go_oracle(
     # Ed25519 verify primitive (the non-default-crypto path). The verdict MUST
     # match the default path — the byte contract is the signature base, not the
     # primitive.
-    def injected_verify(pub: bytes, sig: bytes, msg: bytes) -> bool:
-        try:
-            Ed25519PublicKey.from_public_bytes(pub).verify(sig, msg)
-            return True
-        except Exception:
-            return False
-
-    result = _verify_pop_vector(vector, verify_ed25519=injected_verify)
+    result = _verify_pop_vector(vector, verify_ed25519=ed25519_verifies)
     _assert_oracle_verdict(pointer, result, vector)
 
 
