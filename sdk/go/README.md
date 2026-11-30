@@ -312,10 +312,11 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
   directory fetch it runs on; give it `WBADirectoryFetcherOptions{Now: …}` with the
   cache's own clock, so the directory's response signatures and the key selection are
   judged at one time.
-- **SSRF-guarded client** — `NewGuardedClient` is the single construction path
-  every fetch uses; `NewGuardedTransport` composes the same guard over a caller's
-  own base transport, so application settings ride UNDER the guard rather than
-  replacing it; `SSRFGuard` / `SSRFCheckRedirect` are the injectable dial-time
+- **SSRF-guarded client** — `NewGuardedTransport` is the one guard composition
+  every leg dials through: the content fetch and the offer-derived connect legs
+  compose it over their base transport, so application settings ride UNDER the
+  guard rather than replacing it, and `NewGuardedClient` is the client over it
+  that the resolver faces default to; `SSRFGuard` / `SSRFCheckRedirect` are the injectable dial-time
   address guard and redirect re-vet for callers wiring their own `http.Client`.
 - **Content fetch** — `NewContentFetcher` retrieves the bytes a signed delivery URL
   names, presenting a proof of possession through the injected `ProofSigner` seam

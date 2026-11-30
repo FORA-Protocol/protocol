@@ -1,11 +1,13 @@
 package resolvers
 
-// The ONE SSRF-guarded HTTP client factory.
+// The SSRF-guarded transport, and the client over it.
 //
-// NewGuardedClient is the single public construction path every FORA
-// consumer uses for ANY third-party-influenceable fetch (WBA directory, content,
-// usage-report POST, well-known probe). Its policy has no switch: the client
-// refuses to dial a reserved or non-public address (SSRFGuard), and it dials
+// NewGuardedTransport is the one guard composition every leg the SDK builds for a
+// third-party-influenceable fetch dials through: the content fetch and the connect
+// client's offer-derived legs compose it over their base transport, and
+// NewGuardedClient, the client the resolver faces default to (WBA directory,
+// well-known probe, document reads), is a client over it. Its policy has no switch:
+// it refuses to dial a reserved or non-public address (SSRFGuard), and it dials
 // https only. Nothing it reads, the environment included, relaxes either check.
 //
 // A deployment or a test that must reach a private or plaintext peer injects its
