@@ -24,7 +24,7 @@ var (
 	// originMembers writes each member as its bare origin (hopSpec.inOriginForm).
 	originMembers = memberForm{signHops: signHopsInOriginForm, member: func(o string) string { return o }}
 	// keyDirectoryMembers writes each member as the well-known key directory URL,
-	// the form every SDK signer sends.
+	// the form the Go signers send.
 	keyDirectoryMembers = memberForm{
 		suffix: "_key_directory_url", signHops: signHopsOn, member: keyDirectoryURL, statesOutcome: true,
 	}
@@ -38,7 +38,7 @@ var (
 // then missing it, or carries a second line beside it in another spelling. Each is
 // emitted in both member forms: over bare origins, so a reader that has not moved
 // to WG-01 reaches the check each row tests, and over the well-known URL, so the
-// check is pinned behind the member every SDK signer sends.
+// check is pinned behind the member the Go signers send.
 func memberFormNegatives(t *testing.T, body []byte, agent, broker hopSpec, form memberForm) []multisigChainVector {
 	t.Helper()
 	sign := func(name string, authorization string, hops ...hopSpec) multisigChainVector {

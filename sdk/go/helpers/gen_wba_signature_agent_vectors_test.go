@@ -48,9 +48,10 @@ const wbaSignatureAgentVectorsFile = "wba-signature-agent-vectors.json"
 
 // The refusal tokens the corpus records, one per typed refusal the reader answers
 // with, as each row's outcome "refused:<token>". sdk/parity/reasons.json states what
-// each means. They are the names the Python and TypeScript SDKs already give these
-// refusals (the Python verify reason, the TypeScript WebBotAuthError reason), so a
-// replay compares the port's own name to the token without a translation table.
+// each means. Four are the names the Python and TypeScript SDKs already give these
+// refusals (the Python verify reason or error class, the TypeScript WebBotAuthError
+// reason). signature_agent_ignored and signature_agent_not_key_directory are new with
+// WG-01, and the ports take them when they move to it.
 const (
 	wbaRefusalIgnored          = "signature_agent_ignored"
 	wbaRefusalNotKeyDirectory  = "signature_agent_not_key_directory"
