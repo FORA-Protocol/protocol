@@ -1273,7 +1273,7 @@
       "ts": "RegistrationRequirements"
     },
     "resolvers.SSRFGuard": {
-      "allowlist_reason": null,
+      "allowlist_reason": "Python ssrf_guard(verify=) and TS ssrfGuard(trust) take the roots as an argument; Go's SSRFGuard takes them in its base transport's TLSClientConfig.RootCAs, which it keeps.",
       "python": "ssrf_guard",
       "ts": "ssrfGuard"
     },

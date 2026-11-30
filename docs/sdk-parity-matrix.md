@@ -12,7 +12,7 @@
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 201 symbols at cross-language parity · 29 documented divergences · 254 Go-idiomatic exclusions · 51 conformance corpora, each tri-replayed.
+**At a glance:** 200 symbols at cross-language parity · 30 documented divergences · 254 Go-idiomatic exclusions · 51 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -184,7 +184,6 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `ReadRevocationList` | `read_revocation_list` | `readRevocationList` |
 | `ReadWBADirectory` | `read_wba_directory` | `readWBADirectory` |
 | `RegistrationRequirements` | `RegistrationRequirements` | `RegistrationRequirements` |
-| `SSRFGuard` | `ssrf_guard` | `ssrfGuard` |
 | `WBADirectoryMediaType` | `WBA_DIRECTORY_MEDIA_TYPE` | `WBA_DIRECTORY_MEDIA_TYPE` |
 | `WBADirectoryPath` | `WBA_DIRECTORY_PATH` | `WBA_DIRECTORY_PATH` |
 | `WBADirectoryURL` | `wba_directory_url` | `wbaDirectoryURL` |
@@ -296,6 +295,7 @@ Deliberate, reason-backed asymmetries. The allowlist is **shrink-only** — a ne
 | `resolvers.NewWellKnownEndpointResolver` | — | `createWellKnownEndpointResolver` | Go NewWellKnownEndpointResolver factory folds into the Python class constructor (WellKnownEndpointResolver(...)); idiomatic Python exposes the class, not a separate factory symbol. TS keeps the createWellKnownEndpointResolver factory. |
 | `resolvers.NewWellKnownKeyResolver` | — | `createWellKnownKeyResolver` | Go NewWellKnownKeyResolver factory folds into the Python class constructor (WellKnownKeyResolver(...)); idiomatic Python exposes the class, not a separate factory symbol. TS keeps the createWellKnownKeyResolver factory. |
 | `resolvers.NewWellKnownRequirementsReader` | — | `createWellKnownRequirementsReader` | Go NewWellKnownRequirementsReader factory folds into the Python class constructor (WellKnownRequirementsReader(...)); idiomatic Python exposes the class, not a separate factory symbol. TS keeps the createWellKnownRequirementsReader factory. |
+| `resolvers.SSRFGuard` | `ssrf_guard` | `ssrfGuard` | Python ssrf_guard(verify=) and TS ssrfGuard(trust) take the roots as an argument; Go's SSRFGuard takes them in its base transport's TLSClientConfig.RootCAs, which it keeps. |
 | `resolvers.WBAKeyResolverOptions` | — | `WBAKeyResolverOptions` | Go options struct / TS options object folds into Python constructor keyword arguments (WBAKeyResolver(...)); idiomatic Python has no separate options type. Its RootCAs has no keyword: the constructor is at its argument limit, so Python passes http=guarded_client(verify=...). |
 | `resolvers.WellKnownOptions` | — | `WellKnownOptions` | Go options struct (shared by the well-known key/endpoint resolvers) / TS options object folds into Python constructor keyword arguments (WellKnownKeyResolver(...) / WellKnownEndpointResolver(...)); idiomatic Python has no separate options type. |
 

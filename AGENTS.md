@@ -126,7 +126,10 @@ NIST SP 500-235 recommends; cognitive complexity 15 is the default of the tools
 that measure it. Ruff measures no cognitive complexity and biome no cyclomatic
 complexity, so each language has the measures its tools provide. When a
 limit trips, split the function or the file along its responsibilities; do not
-move code around only to get under the number.
+move code around only to get under the number. When a change must grow a file
+that sits at its file-length entry, split the file along its responsibilities
+first, in a commit of its own; never shorten, reword or restyle text, or change
+an import style, to make room.
 
 The gates catch textual copies and limits. They cannot catch a copy that was
 rewritten instead of pasted: the same test in two languages, a short helper
@@ -215,9 +218,10 @@ runs the same gates on the same commit.
   builds itself: Go's `RootCAs` fields and `connect.WithRootCAs`, Python's
   `verify=` and TypeScript's `ca`. Without it each leg uses its default store:
   Go's system pool and Node's default store, which may consult their runtime's
-  standard variables, and certifi in Python, which reads none. The SDK's code
-  reads no environment variable for trust and takes no proxy from the
-  environment.
+  standard variables, and certifi in Python, which reads none. A trust value
+  that names no certificate is refused, never read as the default store. The
+  SDK's code reads no environment variable for trust and takes no proxy from
+  the environment.
 - Report a refusal as a typed error that carries a reason token, in all three
   languages, so a test and a corpus replay can compare the reason.
 - A public symbol added to Go is mapped in `sdk/parity/symbol-map.json` in the
@@ -290,7 +294,8 @@ short:
   fix once is not enough.
 - Put shared test code in the language's harness module
   (`sdk/python/tests/resolvers_harness.py`,
-  `sdk/ts/tests/resolvers-harness.ts` and `sdk/ts/tests/wba-fixtures.ts`):
+  `sdk/ts/tests/resolvers-harness.ts`, `sdk/ts/tests/loopback-origin.ts` and
+  `sdk/ts/tests/wba-fixtures.ts`):
   the signer, the capturing transport, the recording resolver, the replay
   store, the loopback origin and the reason matcher. Add to it; never write a
   second copy in a test file. Import the SDK's own codecs instead of copying
@@ -299,9 +304,9 @@ short:
   it in a container on a Docker network of public address space, so the peer
   has an address the SSRF guard passes and the SDK reaches it through its
   normal guarded path; the test trusts the run's test CA only through the
-  SDK's trust parameter. Select it explicitly (the Go build tag `peernet` and
-  a test name starting with `TestPeer`, the pytest marker `peer`, a
-  `*.peer.test.ts` file) and serve the peer with the language's peer harness:
+  SDK's trust parameter. Select it explicitly (the Go build tag `peernet`, a
+  test name starting with `TestPeer` and a file named `*_peer_test.go`, the
+  pytest marker `peer`, a `*.peer.test.ts` file) and serve the peer with the language's peer harness:
   `sdk/go/internal/peernet`, `sdk/python/tests/peernet.py` or
   `sdk/ts/tests/peernet.ts`. Never route a dial around the guard's address
   check to reach a peer.
