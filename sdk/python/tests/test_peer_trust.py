@@ -6,7 +6,8 @@ trust store holds. Every leg in ``trust_legs.LEGS`` is driven through the public
 accepted the connection, so the dial reached it (through the guard, on a guarded leg), and
 then no TLS handshake completed and no request arrived; a leg reports the untrusted
 issuer, and the offer-directory fetch, a soft leg, returns ``None``. With ``verify=`` set
-to the test CA, the peer receives a request for the path the leg reads.
+to the test CA, as a CA file and as the roots of a ``capath`` directory, the peer receives
+a request for the path the leg reads.
 """
 
 from __future__ import annotations

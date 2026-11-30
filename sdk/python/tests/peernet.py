@@ -13,7 +13,8 @@ serves and the name the certificate proves cannot disagree.
 the name resolves to exactly one address and puts that address, and every other address
 of its /16, through the SDK's own classifier, ``blocked_address``, which the guarded
 transports dial through. ``Peer.trust()`` is the test CA as the SDK's trust parameter
-takes it, an ``ssl.SSLContext`` for ``verify=``. Outside the peer network ``serve()``
+takes it, an ``ssl.SSLContext`` for ``verify=``, and ``Peer.capath_trust()`` is the same CA
+as the roots of a ``capath`` directory. Outside the peer network ``serve()``
 fails, and says to run ``scripts/peer-suites.sh python``.
 
 ``trust_tests()`` writes the two private-CA cases of a list of legs. A peer test module
@@ -50,6 +51,10 @@ _TLS = Path("/peer-tls")
 
 #: The run's test CA certificate, PEM.
 CA_FILE = str(_TLS / "ca.pem")
+
+#: A directory holding the run's test CA under the name OpenSSL looks a root up by, which
+#: ``scripts/peer-suites.sh`` writes with ``openssl rehash``.
+CA_PATH = str(_TLS / "capath")
 
 _LEAF_FILE = _TLS / "leaf.pem"
 _KEY_FILE = _TLS / "leaf.key"
@@ -115,6 +120,18 @@ class Peer:
     def trust(self) -> ssl.SSLContext:
         """The run's test CA, in the form the SDK's trust parameter (``verify=``) takes."""
         return ssl.create_default_context(cafile=CA_FILE)
+
+    def capath_trust(self) -> ssl.SSLContext:
+        """The run's test CA as the roots of a ``capath`` directory (``CA_PATH``), the
+        layout many Linux systems keep their roots in. OpenSSL reads such a directory only
+        when a handshake looks a root up, so the context holds no certificate until then;
+        one that does would not test that layout, and fails here."""
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_verify_locations(capath=CA_PATH)
+        loaded = context.cert_store_stats()["x509"]
+        if loaded != 0:
+            pytest.fail(f"a context over {CA_PATH} holds {loaded} certificates before a handshake")
+        return context
 
     def accepted(self) -> int:
         """How many TCP connections the peer accepted, whether or not TLS completed."""
@@ -305,6 +322,13 @@ def certificate_refused(exc: BaseException | None) -> bool:
     )
 
 
+#: The forms of the test CA the second private-CA case passes as the trust parameter.
+_TRUST_FORMS: dict[str, Callable[[Peer], ssl.SSLContext]] = {
+    "a CA file": Peer.trust,
+    "a capath directory": Peer.capath_trust,
+}
+
+
 def trust_tests(legs: list[Leg]) -> tuple[Callable[..., None], Callable[..., None]]:
     """The two private-CA cases of each leg, as two parametrized test functions for a
     peer test module to bind to its own ``test_`` names.
@@ -314,7 +338,10 @@ def trust_tests(legs: list[Leg]) -> tuple[Callable[..., None], Callable[..., Non
     no request arrived; a leg reports the untrusted issuer, and a soft leg returns
     ``None``. With the parameter set to the test CA, the peer receives a request for the
     leg's path, at any point in the sequence, whatever the leg then returns: the peer
-    answers 404. The proxy variables name a listener of the
+    answers 404. The second case runs with the test CA as a CA file and as the roots of a
+    ``capath`` directory, which the context loads only at the handshake: a leg that read a
+    context with no loaded certificate as certifi's bundle would refuse the peer there.
+    The proxy variables name a listener of the
     harness's own (``_proxy()``) throughout, and neither case may connect to it: no leg the
     SDK builds takes a proxy from the environment."""
     ids = [leg.name for leg in legs]
@@ -338,12 +365,13 @@ def trust_tests(legs: list[Leg]) -> tuple[Callable[..., None], Callable[..., Non
             else:
                 assert certificate_refused(outcome.raised), repr(outcome.raised)
 
+    @pytest.mark.parametrize("trust", _TRUST_FORMS.values(), ids=_TRUST_FORMS.keys())
     @pytest.mark.parametrize("leg", legs, ids=ids)
-    def reaches(leg: Leg) -> None:
+    def reaches(leg: Leg, trust: Callable[[Peer], ssl.SSLContext]) -> None:
         proxy = _proxy()
         before = proxy.connections()
         with serve() as peer:
-            outcome = drive(leg, peer, peer.trust())
+            outcome = drive(leg, peer, trust(peer))
 
             assert proxy.connections() == before, f"the leg used the proxy at {proxy.address}"
             assert leg.path in peer.paths(), (peer.paths(), outcome)

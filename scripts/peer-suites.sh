@@ -13,7 +13,9 @@
 # that address.
 #
 # Each run mints a test CA and one leaf, in a volume mounted read-only at
-# /peer-tls (ca.pem, leaf.pem, leaf.key). The leaf names PEER_NAME as its one
+# /peer-tls (ca.pem, leaf.pem, leaf.key), and puts the CA in capath/ under the
+# name OpenSSL looks a root up by (openssl rehash), for a trust parameter whose
+# roots are a directory. The leaf names PEER_NAME as its one
 # DNS name and no IP address, so a leg that checked the certificate against the
 # address it dialled instead of the name it was given fails; each harness reads
 # the name from the leaf. A suite trusts that CA only through its SDK's explicit
@@ -118,7 +120,11 @@ docker run --rm -v "$TLS_VOLUME:/peer-tls" -w /peer-tls "$GO_IMAGE" sh -euc '
     openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 1 \
         -extfile leaf.ext -out leaf.pem 2>/dev/null
     rm ca.key ca.srl leaf.csr leaf.ext
-    chmod 0644 ca.pem leaf.pem leaf.key
+    mkdir capath
+    cp ca.pem capath/ca.pem
+    openssl rehash capath
+    chmod 0644 ca.pem leaf.pem leaf.key capath/ca.pem
+    chmod 0755 capath
 ' mint "$PEER_NAME"
 
 # run_suite SUITE IMAGE COMMAND [docker-run-args...]
