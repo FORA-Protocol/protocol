@@ -9,10 +9,14 @@ scheme (SDK API additions and deprecations; no wire change).** All three SDKs us
 plaintext http. Neither is read any more, and a structural test in each SDK, which parses
 its library code with the language's own parser, fails if that code reads the environment
 again. Every guarded fetch refuses a reserved or non-public address and accepts https only.
-A deployment or a test that must reach a private or plaintext peer injects its own client or
-transport. On the offer-derived RPC legs and the delivery fetch the https check stays above
-the injected transport, so a signature or a proof of possession never travels over
-plaintext.
+A caller that must reach a private or plaintext peer through a reader or resolver injects
+its own client or transport, which the face uses as given. On the offer-derived RPC legs and
+the delivery fetch, Go takes only a base transport, which runs under both checks
+(`WithGuardedBaseTransport`), so those legs reach a public https peer only. In Python a
+client passed as `http=` carries both legs, and in TypeScript a `guardedSend` carries the
+offer-derived legs; each replaces the address check there, and the https check still runs
+above it, so a signature or a proof of possession never travels over plaintext. The
+TypeScript delivery fetch takes no transport.
 
 Removed, in all three SDKs:
 
@@ -58,13 +62,16 @@ Added:
   reserved address alike, as its message is one. Their scheme check, for a request and
   for every redirect hop, and the deprecated scheme options report `scheme_refused`. A URL
   that does not form a request reports `malformed_url`: a document read's URL in all three
-  SDKs, and in TypeScript also a guarded fetch's request URL and a redirect's `Location`. Go's
-  `NewWBADirectoryFetcher` reports `port_refused` for its deprecated port argument. The
-  Python and TypeScript offer-directory fetches contain every failure, a refused scheme
-  or port included, as `None` and `undefined`, so they report no token. In TypeScript the guard's
-  refusals are `SsrfBlockedError`s, and every refusal is the `RefusalError` in the
-  thrown error's `cause` chain; in Python the address and scheme refusals are `SsrfError`s
-  that are also `RefusalError`s, and a face's own error is raised from the refusal.
+  SDKs, and in TypeScript also a guarded fetch's request URL and a redirect's `Location`.
+  Go's `NewWBADirectoryFetcher` reports `port_refused` for its deprecated port argument.
+  The Python and TypeScript offer-directory fetches contain every failure, a refused
+  scheme or port included, as `None` and `undefined`, so they report no token. In
+  TypeScript the guard's address and scheme refusals are `SsrfBlockedError`s, and every
+  refusal is the `RefusalError` in the thrown error's `cause` chain; in Python the address
+  and scheme refusals are `SsrfError`s that are also `RefusalError`s. A refused deprecated
+  scheme option and a URL that does not form a request are a plain `RefusalError` in all
+  three SDKs, and a face that reports one through its own error carries it as that error's
+  cause.
 - Go: `resolvers.NewGuardedClient`, the guarded client.
 - TypeScript: `createGuardedFetch`, the guarded fetch factory (`./resolvers`), with the
   overload `createGuardedFetch(trust)`.
