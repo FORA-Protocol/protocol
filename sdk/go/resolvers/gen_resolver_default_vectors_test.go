@@ -1,4 +1,4 @@
-package resolvers
+package resolvers_test
 
 // Resolver default-transport golden-vector emitter.
 //
@@ -60,6 +60,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // The outcomes a row can record. A refusal is classified by which check refused, so a
@@ -97,17 +98,13 @@ const (
 	transportPlain   = "plain"
 )
 
-// The faces, by the name every replay maps to its own public constructor or reader.
+// The faces that read a URL given whole, by the name every replay maps to its own public
+// constructor or reader. The faces that read a host are hostFaces.
 const (
 	faceKeyResolver      = "wellknown_key_resolver"
-	faceEndpointResolver = "wellknown_endpoint_resolver"
-	faceRequirements     = "registration_requirements_reader"
-	faceManifestReader   = "manifest_reader"
-	faceDirectoryReader  = "wba_directory_reader"
 	faceRevocationReader = "revocation_list_reader"
 	faceLicenseReader    = "license_document_reader"
 	faceWBAKeyResolver   = "wba_key_resolver"
-	faceOfferDirectory   = "offer_directory_fetch"
 )
 
 // faceContainsFailures names the faces whose Python and TypeScript seams answer "no
@@ -152,40 +149,27 @@ var targets = map[string]targetSpec{
 // its URL from a host reads it over https and is not given the scheme; the deprecated
 // scheme options are deprecated-option-vectors.json's subject.
 func exerciseFace(ctx context.Context, face, scheme, host string, client *http.Client) error {
+	if read, ok := hostFaces[face]; ok {
+		return read(ctx, host, faceOptions{client: client})
+	}
 	base := scheme + "://" + host
 	switch face {
 	case faceKeyResolver:
-		_, err := NewWellKnownKeyResolver(base+"/.well-known/fora.json", WellKnownOptions{HTTP: client}).
-			Resolve(ctx, "ex.v1")
-		return err
-	case faceEndpointResolver:
-		_, err := NewWellKnownEndpointResolver(WellKnownOptions{HTTP: client}).ResolveEndpoint(ctx, host)
-		return err
-	case faceRequirements:
-		_, err := NewWellKnownRequirementsReader(WellKnownOptions{HTTP: client}).
-			ResolveRegistrationRequirements(ctx, host)
-		return err
-	case faceManifestReader:
-		_, err := ReadManifest(ctx, host, ReadOptions{Client: client})
-		return err
-	case faceDirectoryReader:
-		_, err := ReadWBADirectory(ctx, host, ReadOptions{Client: client})
+		_, err := resolvers.NewWellKnownKeyResolver(base+"/.well-known/fora.json",
+			resolvers.WellKnownOptions{HTTP: client}).Resolve(ctx, "ex.v1")
 		return err
 	case faceRevocationReader:
-		_, err := ReadRevocationList(ctx, base+"/revocation", ReadOptions{Client: client})
+		_, err := resolvers.ReadRevocationList(ctx, base+"/revocation", resolvers.ReadOptions{Client: client})
 		return err
 	case faceLicenseReader:
 		license := &forav1.License{
 			Uri: proto.String(base + "/license"), UriDigest: proto.String(defaultsLicenseDigest),
 		}
-		_, err := ReadLicenseDocument(ctx, license, ReadOptions{Client: client})
+		_, err := resolvers.ReadLicenseDocument(ctx, license, resolvers.ReadOptions{Client: client})
 		return err
 	case faceWBAKeyResolver:
-		_, err := NewWBAKeyResolver(WBAKeyResolverOptions{HTTP: client}).
+		_, err := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{HTTP: client}).
 			Resolve(helpers.WithSignatureAgent(ctx, base), "ex.v1")
-		return err
-	case faceOfferDirectory:
-		_, err := NewWBADirectoryFetcher(client, "", "")(ctx, host)
 		return err
 	}
 	return fmt.Errorf("unknown face %q", face)
@@ -198,9 +182,9 @@ func classifyRefusal(err error) string {
 		return "no error"
 	}
 	switch helpers.RefusalReason(err) {
-	case reasonSchemeRefused:
+	case "scheme_refused":
 		return outcomeRefusedScheme
-	case reasonAddressRefused:
+	case "address_refused":
 		return outcomeRefusedAddress
 	}
 	return "other: " + err.Error()
@@ -300,5 +284,5 @@ func TestGenerateResolverDefaultVectors(t *testing.T) {
 		"license_digest":    defaultsLicenseDigest,
 		"resolver_defaults": buildResolverDefaultVectors(t),
 	}
-	emitOrCheck(t, filepath.Join("testdata", "resolver-default-vectors.json"), doc)
+	resolvers.EmitOrCheck(t, filepath.Join("testdata", "resolver-default-vectors.json"), doc)
 }

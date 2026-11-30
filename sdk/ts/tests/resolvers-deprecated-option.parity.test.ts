@@ -15,15 +15,10 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/deprecated-option-vectors.json";
 import { createClient, ForaCallError } from "../client/index.ts";
 import type { FetchLike } from "../resolvers/fetch.ts";
-import {
-	createWBAOfferDirectoryFetch,
-	createWellKnownEndpointResolver,
-	createWellKnownRequirementsReader,
-	readManifest,
-	readWBADirectory,
-} from "../resolvers/index.ts";
+import { createWellKnownEndpointResolver, createWellKnownRequirementsReader } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { recordingFetch, urlsOf } from "./recorders.ts";
+import { type FaceOptions, HOST_FACES } from "./resolver-faces.ts";
 
 interface DeprecatedOptionVector {
 	name: string;
@@ -40,43 +35,41 @@ interface DeprecatedOptionVector {
 const VECTORS = (vectorsFile as { vectors: DeprecatedOptionVector[] }).vectors;
 const HOME = "https://home.example";
 
-/** The row's option as the field the face's options take. */
-function option(v: DeprecatedOptionVector): { scheme?: string; port?: string } {
-	return v.option === "port" ? { port: v.value } : { scheme: v.value };
+/** The options the row sets: the recording transport, its deprecated option, and its allow
+ * overlay, where "none" rejects every host and an empty allow sets none. */
+function optionsOf(v: DeprecatedOptionVector, fetch: FetchLike): FaceOptions & { fetch: FetchLike } {
+	const opts = v.option === "port" ? { fetch, port: v.value } : { fetch, scheme: v.value };
+	return v.allow === "none" ? { ...opts, allow: () => false } : opts;
 }
 
-/** The row's option and allow overlay as the fields a well-known face's options take:
- * allow "none" rejects every host, and an empty allow sets no overlay. */
-function wellKnown(v: DeprecatedOptionVector): { scheme?: string; allow?: (host: string) => boolean } {
-	return v.allow === "none" ? { ...option(v), allow: () => false } : option(v);
-}
-
-const FACES: Record<string, (v: DeprecatedOptionVector, fetch: FetchLike) => Promise<unknown>> = {
-	manifest_reader: (v, fetch) => readManifest(v.target, { fetch, ...option(v) }),
-	wba_directory_reader: (v, fetch) => readWBADirectory(v.target, { fetch, ...option(v) }),
-	wellknown_endpoint_resolver: (v, fetch) =>
-		createWellKnownEndpointResolver({ fetch, ...wellKnown(v) }).resolveEndpoint(v.target),
-	registration_requirements_reader: (v, fetch) =>
-		createWellKnownRequirementsReader({ fetch, ...wellKnown(v) }).resolveRegistrationRequirements(v.target),
-	offer_directory_fetch: (v, fetch) => createWBAOfferDirectoryFetch({ fetch, ...option(v) })(v.target),
+/** The two client rows drive the well-known faces through the client; every other row
+ * names a host face of the harness. */
+const CLIENT_FACES: Record<string, (v: DeprecatedOptionVector, fetch: FetchLike) => Promise<unknown>> = {
 	client_report_usage: (v, fetch) =>
 		createClient(HOME, {
-			endpointResolver: createWellKnownEndpointResolver({ fetch, ...wellKnown(v) }),
+			endpointResolver: createWellKnownEndpointResolver(optionsOf(v, fetch)),
 		}).reportUsage({ exchange: v.target }),
 	client_register: (v, fetch) =>
 		createClient(HOME, {
-			registrationRequirements: createWellKnownRequirementsReader({ fetch, ...wellKnown(v) }),
+			registrationRequirements: createWellKnownRequirementsReader(optionsOf(v, fetch)),
 		}).register({ exchange: v.target }),
 };
+
+/** Call the row's face with the options it sets. */
+function call(v: DeprecatedOptionVector, fetch: FetchLike): Promise<unknown> {
+	const clientFace = CLIENT_FACES[v.face];
+	if (clientFace !== undefined) return clientFace(v, fetch);
+	const hostFace = HOST_FACES[v.face];
+	if (hostFace === undefined) throw new Error(`unknown face ${v.face}`);
+	return hostFace(v.target, optionsOf(v, fetch));
+}
 
 /** Run the row's face through a recording transport: what it resolved with, what it
  * rejected with, and what it dialled. */
 async function run(v: DeprecatedOptionVector): Promise<{ result: unknown; err: unknown; dialled: string[] }> {
-	const face = FACES[v.face];
-	if (face === undefined) throw new Error(`unknown face ${v.face}`);
 	const { fetch, calls } = recordingFetch();
 	try {
-		return { result: await face(v, fetch), err: undefined, dialled: urlsOf(calls) };
+		return { result: await call(v, fetch), err: undefined, dialled: urlsOf(calls) };
 	} catch (err) {
 		return { result: undefined, err, dialled: urlsOf(calls) };
 	}

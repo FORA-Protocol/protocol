@@ -28,17 +28,13 @@ import vectorsFile from "../../go/resolvers/testdata/resolver-default-vectors.js
 import type { FetchLike } from "../resolvers/fetch.ts";
 import {
 	createWBAKeyResolver,
-	createWBAOfferDirectoryFetch,
-	createWellKnownEndpointResolver,
 	createWellKnownKeyResolver,
-	createWellKnownRequirementsReader,
 	readLicenseDocument,
-	readManifest,
 	readRevocationList,
-	readWBADirectory,
 } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { startOrigin } from "./loopback-origin.ts";
+import { HOST_FACES } from "./resolver-faces.ts";
 import { loopbackFetch } from "./resolvers-harness.ts";
 import { isolateSsrfEnv } from "./ssrf-env.ts";
 
@@ -59,34 +55,26 @@ const VECTORS = CORPUS.resolver_defaults;
 
 isolateSsrfEnv();
 
-/** Each face's DEFAULT construction, as a caller injecting nothing; `base` is scheme://host.
- * A face that builds its URL from a host reads it over https and is not given the scheme;
- * the deprecated scheme options are deprecated-option-vectors.json's subject. */
-const FACES: Record<string, (scheme: string, host: string, base: string) => Promise<unknown>> = {
-	wellknown_key_resolver: (_s, _h, base) =>
-		createWellKnownKeyResolver(`${base}/.well-known/fora.json`).resolve("ex.v1"),
-	wellknown_endpoint_resolver: (_s, host) => createWellKnownEndpointResolver().resolveEndpoint(host),
-	registration_requirements_reader: (_s, host) =>
-		createWellKnownRequirementsReader().resolveRegistrationRequirements(host),
-	manifest_reader: (_s, host) => readManifest(host),
-	wba_directory_reader: (_s, host) => readWBADirectory(host),
-	revocation_list_reader: (_s, _h, base) => readRevocationList(`${base}/revocation`),
-	license_document_reader: (_s, _h, base) =>
-		readLicenseDocument({ uri: `${base}/license`, uri_digest: CORPUS.license_digest }),
-	wba_key_resolver: (_s, _h, base) => createWBAKeyResolver().resolve("ex.v1", base),
-	offer_directory_fetch: (_s, host) => createWBAOfferDirectoryFetch()(host),
+/** The faces that read a URL given whole, called on `base`, which is scheme://host, as a
+ * caller injecting nothing. The faces that build their URL from a host are the harness's
+ * HOST_FACES; they read over https and are not given the scheme, which is
+ * deprecated-option-vectors.json's subject. */
+const URL_FACES: Record<string, (base: string) => Promise<unknown>> = {
+	wellknown_key_resolver: (base) => createWellKnownKeyResolver(`${base}/.well-known/fora.json`).resolve("ex.v1"),
+	revocation_list_reader: (base) => readRevocationList(`${base}/revocation`),
+	license_document_reader: (base) => readLicenseDocument({ uri: `${base}/license`, uri_digest: CORPUS.license_digest }),
+	wba_key_resolver: (base) => createWBAKeyResolver().resolve("ex.v1", base),
 };
 
 /** Run one face against `scheme://host` as a caller would: with its own default transport,
- * or with `fetch` injected. Only the offer-directory fetch has a control row. */
+ * or with `fetch` injected. Only a host face takes an injected transport here. */
 function exercise(face: string, scheme: string, host: string, fetch: FetchLike | undefined): Promise<unknown> {
-	if (fetch === undefined) {
-		const run = FACES[face];
-		if (run === undefined) throw new Error(`unknown face ${face}`);
-		return run(scheme, host, `${scheme}://${host}`);
-	}
-	if (face !== "offer_directory_fetch") throw new Error(`${face} takes no injected transport in this replay`);
-	return createWBAOfferDirectoryFetch({ fetch })(host);
+	const hostFace = HOST_FACES[face];
+	if (hostFace !== undefined) return hostFace(host, fetch === undefined ? {} : { fetch });
+	const urlFace = URL_FACES[face];
+	if (urlFace === undefined) throw new Error(`unknown face ${face}`);
+	if (fetch !== undefined) throw new Error(`${face} takes no injected transport in this replay`);
+	return urlFace(`${scheme}://${host}`);
 }
 
 /** The error a face rejected with, or undefined when it resolved. */

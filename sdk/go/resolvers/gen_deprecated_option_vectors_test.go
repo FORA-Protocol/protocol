@@ -56,15 +56,11 @@ type deprecatedOptionVector struct {
 	Outcome  string `json:"outcome"`
 }
 
-// The faces, by the name every replay maps to its own public constructor or reader.
+// The two faces that drive a well-known face through the connect client; every other
+// row names a host face (hostFaces).
 const (
-	optFaceManifest     = "manifest_reader"
-	optFaceDirectory    = "wba_directory_reader"
-	optFaceEndpoint     = "wellknown_endpoint_resolver"
-	optFaceRequirements = "registration_requirements_reader"
-	optFaceOffer        = "offer_directory_fetch"
-	optFaceReportUsage  = "client_report_usage"
-	optFaceRegister     = "client_register"
+	faceReportUsage = "client_report_usage"
+	faceRegister    = "client_register"
 )
 
 const (
@@ -89,39 +85,18 @@ type optionRow struct {
 // denyAll is the allow overlay of a row whose allow is "none": it rejects every host.
 func denyAll(string) bool { return false }
 
-// optionFaces calls each face the way a caller would, with the scheme and port options
-// of a row and the well-known options built from them, and returns the face's error.
-var optionFaces = map[string]func(ctx context.Context, target, scheme, port string,
-	wk resolvers.WellKnownOptions) error{
-	optFaceManifest: func(ctx context.Context, target, scheme, _ string, wk resolvers.WellKnownOptions) error {
-		_, err := resolvers.ReadManifest(ctx, target, resolvers.ReadOptions{Client: wk.HTTP, Scheme: scheme})
-		return err
-	},
-	optFaceDirectory: func(ctx context.Context, target, scheme, _ string, wk resolvers.WellKnownOptions) error {
-		_, err := resolvers.ReadWBADirectory(ctx, target, resolvers.ReadOptions{Client: wk.HTTP, Scheme: scheme})
-		return err
-	},
-	optFaceEndpoint: func(ctx context.Context, target, _, _ string, wk resolvers.WellKnownOptions) error {
-		_, err := resolvers.NewWellKnownEndpointResolver(wk).ResolveEndpoint(ctx, target)
-		return err
-	},
-	optFaceRequirements: func(ctx context.Context, target, _, _ string, wk resolvers.WellKnownOptions) error {
-		_, err := resolvers.NewWellKnownRequirementsReader(wk).ResolveRegistrationRequirements(ctx, target)
-		return err
-	},
-	optFaceOffer: func(ctx context.Context, target, scheme, port string, wk resolvers.WellKnownOptions) error {
-		_, err := resolvers.NewWBADirectoryFetcher(wk.HTTP, scheme, port)(ctx, target)
-		return err
-	},
-	optFaceReportUsage: func(ctx context.Context, target, _, _ string, wk resolvers.WellKnownOptions) error {
+// clientFaces calls each client face the way a caller would, with the well-known face
+// options a row sets, and returns the client's error.
+var clientFaces = map[string]func(ctx context.Context, target string, o faceOptions) error{
+	faceReportUsage: func(ctx context.Context, target string, o faceOptions) error {
 		c := foraconnect.NewClient("https://home.example",
-			foraconnect.WithEndpointResolver(resolvers.NewWellKnownEndpointResolver(wk)))
+			foraconnect.WithEndpointResolver(resolvers.NewWellKnownEndpointResolver(o.wellKnown())))
 		_, err := c.ReportUsage(ctx, &forav1.UsageReport{Exchange: target})
 		return err
 	},
-	optFaceRegister: func(ctx context.Context, target, _, _ string, wk resolvers.WellKnownOptions) error {
+	faceRegister: func(ctx context.Context, target string, o faceOptions) error {
 		c := foraconnect.NewClient("https://home.example",
-			foraconnect.WithRegistrationRequirements(resolvers.NewWellKnownRequirementsReader(wk)))
+			foraconnect.WithRegistrationRequirements(resolvers.NewWellKnownRequirementsReader(o.wellKnown())))
 		_, err := c.Register(ctx, &forav1.RegisterRequest{Exchange: target})
 		return err
 	},
@@ -130,19 +105,21 @@ var optionFaces = map[string]func(ctx context.Context, target, scheme, port stri
 // exerciseOption calls the row's face with its option set to its value through client,
 // and returns the face's error.
 func exerciseOption(ctx context.Context, r optionRow, client *http.Client) error {
-	scheme, port := r.value, ""
+	o := faceOptions{client: client, scheme: r.value}
 	if r.option == "port" {
-		scheme, port = "", r.value
+		o.scheme, o.port = "", r.value
 	}
-	wk := resolvers.WellKnownOptions{HTTP: client, Scheme: scheme}
 	if r.allow == "none" {
-		wk.Allow = denyAll
+		o.allow = denyAll
 	}
-	face, ok := optionFaces[r.face]
+	if face, ok := clientFaces[r.face]; ok {
+		return face(ctx, r.target, o)
+	}
+	face, ok := hostFaces[r.face]
 	if !ok {
 		return fmt.Errorf("unknown face %q", r.face)
 	}
-	return face(ctx, r.target, scheme, port, wk)
+	return face(ctx, r.target, o)
 }
 
 // optionOutcome renders the option check's verdict: the token of a refusal, or
@@ -166,7 +143,10 @@ func callKind(err error) string {
 
 // intendedOptionRows is the table the emitter holds the Go faces to.
 func intendedOptionRows() []optionRow {
-	schemeFaces := []string{optFaceManifest, optFaceDirectory, optFaceEndpoint, optFaceRequirements, optFaceOffer}
+	schemeFaces := []string{
+		faceManifestReader, faceDirectoryReader, faceEndpointResolver, faceRequirements,
+		faceOfferDirectory,
+	}
 	rows := make([]optionRow, 0, len(schemeFaces)*6+9)
 	for _, face := range schemeFaces {
 		for _, v := range acceptedSchemes {
@@ -177,21 +157,21 @@ func intendedOptionRows() []optionRow {
 		}
 	}
 	for _, v := range acceptedPorts {
-		rows = append(rows, optionRow{optFaceOffer, "port", v, optExchange, "", "accepted", ""})
+		rows = append(rows, optionRow{faceOfferDirectory, "port", v, optExchange, "", "accepted", ""})
 	}
 	for _, v := range refusedPorts {
-		rows = append(rows, optionRow{optFaceOffer, "port", v, optExchange, "", "refused:port_refused", ""})
+		rows = append(rows, optionRow{faceOfferDirectory, "port", v, optExchange, "", "refused:port_refused", ""})
 	}
 	rows = append(rows,
 		// A full URL carries its own scheme, so the directory reader does not read the
 		// option for it.
-		optionRow{optFaceDirectory, "scheme", "http", optDirectoryURL, "", "accepted", ""},
+		optionRow{faceDirectoryReader, "scheme", "http", optDirectoryURL, "", "accepted", ""},
 		// The option is checked before the allow overlay, so a host the overlay rejects
 		// is refused for the scheme.
-		optionRow{optFaceEndpoint, "scheme", "http", optExchange, "none", "refused:scheme_refused", ""},
-		optionRow{optFaceRequirements, "scheme", "http", optExchange, "none", "refused:scheme_refused", ""},
-		optionRow{optFaceReportUsage, "scheme", "http", optExchange, "", "refused:scheme_refused", "not_sent"},
-		optionRow{optFaceRegister, "scheme", "http", optExchange, "", "refused:scheme_refused", "not_sent"},
+		optionRow{faceEndpointResolver, "scheme", "http", optExchange, "none", "refused:scheme_refused", ""},
+		optionRow{faceRequirements, "scheme", "http", optExchange, "none", "refused:scheme_refused", ""},
+		optionRow{faceReportUsage, "scheme", "http", optExchange, "", "refused:scheme_refused", "not_sent"},
+		optionRow{faceRegister, "scheme", "http", optExchange, "", "refused:scheme_refused", "not_sent"},
 	)
 	return rows
 }

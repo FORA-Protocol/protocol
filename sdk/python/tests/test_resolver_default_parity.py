@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
-from resolver_faces import fetch_once
+from resolver_faces import HOST_FACES
 from resolvers_harness import Origin
 from tls_loopback import loopback_client
 from wire.models import License
@@ -38,14 +38,9 @@ from wire.models import License
 from fora_sdk import refusal_reason
 from fora_sdk.resolvers import (
     WBAKeyResolver,
-    WellKnownEndpointResolver,
     WellKnownKeyResolver,
-    WellKnownRequirementsReader,
-    create_wba_offer_directory_fetch,
     read_license_document,
-    read_manifest,
     read_revocation_list,
-    read_wba_directory,
 )
 
 if TYPE_CHECKING:
@@ -57,44 +52,31 @@ _CORPUS = load_json(GO_RESOLVERS_TESTDATA / "resolver-default-vectors.json")
 _VECTORS = _CORPUS["resolver_defaults"]
 
 
-def _offer_directory(host: str, http: httpx.Client | None = None) -> None:
-    fetch_once(create_wba_offer_directory_fetch(http=http), host)
-
-
 def _license(base: str) -> None:
     read_license_document(License(uri=f"{base}/license", uri_digest=_CORPUS["license_digest"]))
 
 
-# Each face's DEFAULT construction, as a caller injecting nothing: (scheme, host, base),
-# where base is scheme://host. A face that builds its URL from a host reads it over https
-# and is not given the scheme; the deprecated scheme arguments are
+# The faces that read a URL given whole, called on base, which is scheme://host, as a
+# caller injecting nothing. The faces that build their URL from a host are the harness's
+# HOST_FACES; they read over https and are not given the scheme, which is
 # deprecated-option-vectors.json's subject.
-_FACES: dict[str, Callable[[str, str, str], object]] = {
-    "wellknown_key_resolver": lambda _s, _h, base: WellKnownKeyResolver(
+_URL_FACES: dict[str, Callable[[str], object]] = {
+    "wellknown_key_resolver": lambda base: WellKnownKeyResolver(
         f"{base}/.well-known/fora.json"
     ).resolve("ex.v1"),
-    "wellknown_endpoint_resolver": lambda _s, h, _b: WellKnownEndpointResolver().resolve_endpoint(
-        h
-    ),
-    "registration_requirements_reader": lambda _s, h, _b: (
-        WellKnownRequirementsReader().resolve_registration_requirements(h)
-    ),
-    "manifest_reader": lambda _s, h, _b: read_manifest(h),
-    "wba_directory_reader": lambda _s, h, _b: read_wba_directory(h),
-    "revocation_list_reader": lambda _s, _h, base: read_revocation_list(f"{base}/revocation"),
-    "license_document_reader": lambda _s, _h, base: _license(base),
-    "wba_key_resolver": lambda _s, _h, base: WBAKeyResolver().resolve("ex.v1", base),
-    "offer_directory_fetch": lambda _s, h, _b: _offer_directory(h),
+    "revocation_list_reader": lambda base: read_revocation_list(f"{base}/revocation"),
+    "license_document_reader": _license,
+    "wba_key_resolver": lambda base: WBAKeyResolver().resolve("ex.v1", base),
 }
 
 
 def _exercise(face: str, scheme: str, host: str, http: httpx.Client | None) -> None:
     """Run one face against ``scheme://host`` as a caller would: with its own default
-    client, or with ``http`` injected. Only the offer-directory fetch has a control row."""
-    if http is None:
-        _FACES[face](scheme, host, f"{scheme}://{host}")
-    elif face == "offer_directory_fetch":
-        _offer_directory(host, http)
+    client, or with ``http`` injected. Only a host face takes an injected client here."""
+    if face in HOST_FACES:
+        HOST_FACES[face](host, **({} if http is None else {"http": http}))
+    elif http is None:
+        _URL_FACES[face](f"{scheme}://{host}")
     else:
         raise AssertionError(f"{face} takes no injected client in this replay")
 

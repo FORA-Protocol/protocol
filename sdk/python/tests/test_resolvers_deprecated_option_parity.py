@@ -20,19 +20,13 @@ import httpx
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 from recorder import Recorder
-from resolver_faces import fetch_once
+from resolver_faces import HOST_FACES
 
 from fora_sdk import refusal_reason
 from fora_sdk import sync as blocking
 from fora_sdk.client import ClientConfig
 from fora_sdk.client.errors import CallError
-from fora_sdk.resolvers import (
-    WellKnownEndpointResolver,
-    WellKnownRequirementsReader,
-    create_wba_offer_directory_fetch,
-    read_manifest,
-    read_wba_directory,
-)
+from fora_sdk.resolvers import WellKnownEndpointResolver, WellKnownRequirementsReader
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -41,54 +35,42 @@ _VECTORS = load_json(GO_RESOLVERS_TESTDATA / "deprecated-option-vectors.json")["
 _HOME = "https://home.example"
 
 
-def _allow(vector: dict[str, Any]) -> Callable[[str], bool] | None:
-    """The row's allow overlay: "none" rejects every host, and an empty allow sets none."""
-    return (lambda _host: False) if vector["allow"] == "none" else None
-
-
-def _endpoint_resolver(vector: dict[str, Any], http: httpx.Client) -> WellKnownEndpointResolver:
-    return WellKnownEndpointResolver(http=http, scheme=vector["value"], allow=_allow(vector))
-
-
-def _requirements_reader(vector: dict[str, Any], http: httpx.Client) -> WellKnownRequirementsReader:
-    return WellKnownRequirementsReader(http=http, scheme=vector["value"], allow=_allow(vector))
-
-
-def _offer_directory(vector: dict[str, Any], http: httpx.Client) -> object:
-    if vector["option"] == "port":
-        fetch = create_wba_offer_directory_fetch(http=http, port=vector["value"])
-    else:
-        fetch = create_wba_offer_directory_fetch(http=http, scheme=vector["value"])
-    return fetch_once(fetch, vector["target"])
+def _options(vector: dict[str, Any], http: httpx.Client) -> dict[str, Any]:
+    """The arguments the row sets: the recording client, its deprecated option, and its
+    allow overlay, where "none" rejects every host and an empty allow sets none."""
+    options: dict[str, Any] = {"http": http, vector["option"]: vector["value"]}
+    if vector["allow"] == "none":
+        options["allow"] = lambda _host: False
+    return options
 
 
 def _report_usage(vector: dict[str, Any], http: httpx.Client) -> object:
-    resolver = _endpoint_resolver(vector, http)
+    resolver = WellKnownEndpointResolver(**_options(vector, http))
     client = blocking.Client(ClientConfig(base_url=_HOME, endpoint_resolver=resolver))
     with client:
         return client.report_usage({"exchange": vector["target"]})
 
 
 def _register(vector: dict[str, Any], http: httpx.Client) -> object:
-    reader = _requirements_reader(vector, http)
+    reader = WellKnownRequirementsReader(**_options(vector, http))
     client = blocking.Client(ClientConfig(base_url=_HOME, registration_requirements=reader))
     with client:
         return client.register({"exchange": vector["target"]})
 
 
-_FACES: dict[str, Callable[[dict[str, Any], httpx.Client], object]] = {
-    "manifest_reader": lambda v, c: read_manifest(v["target"], http=c, scheme=v["value"]),
-    "wba_directory_reader": lambda v, c: read_wba_directory(v["target"], http=c, scheme=v["value"]),
-    "wellknown_endpoint_resolver": lambda v, c: _endpoint_resolver(v, c).resolve_endpoint(
-        v["target"]
-    ),
-    "registration_requirements_reader": lambda v, c: _requirements_reader(
-        v, c
-    ).resolve_registration_requirements(v["target"]),
-    "offer_directory_fetch": _offer_directory,
+# The two client rows drive the well-known faces through the client; every other row
+# names a host face of the harness.
+_CLIENT_FACES: dict[str, Callable[[dict[str, Any], httpx.Client], object]] = {
     "client_report_usage": _report_usage,
     "client_register": _register,
 }
+
+
+def _call(vector: dict[str, Any], http: httpx.Client) -> object:
+    face = vector["face"]
+    if face in _CLIENT_FACES:
+        return _CLIENT_FACES[face](vector, http)
+    return HOST_FACES[face](vector["target"], **_options(vector, http))
 
 
 def _run(vector: dict[str, Any]) -> tuple[object, BaseException | None, list[str]]:
@@ -96,7 +78,7 @@ def _run(vector: dict[str, Any]) -> tuple[object, BaseException | None, list[str
     recorder = Recorder(status=404)
     with recorder.sync() as client:
         try:
-            return _FACES[vector["face"]](vector, client), None, recorder.urls()
+            return _call(vector, client), None, recorder.urls()
         except Exception as exc:  # the refusal is compared, not handled
             return None, exc, recorder.urls()
 
