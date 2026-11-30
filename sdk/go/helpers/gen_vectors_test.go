@@ -1554,17 +1554,13 @@ func buildAcceptanceVectors(t *testing.T) []vectorio.OfferAcceptanceRow {
 	priv, pub := vectorio.SeedKey(t, acceptanceSeedHex)
 	pubB64 := base64.StdEncoding.EncodeToString(pub)
 
-	type spec struct {
-		name            string
-		offerSig        string
-		requesterID     string
-		requesterDomain string
-		idempotencyKey  string
-	}
 	// An empty requester id or domain is no longer a signable acceptance: those
 	// cases moved to buildRefusedAcceptanceVectors, which every SDK must refuse.
-	specs := []spec{
-		{"all_present", "ex-offer-sig-hex", "agent-1", "agent.example.com", "idem-1"},
+	specs := []vectorio.OfferAcceptanceRow{
+		{
+			Name: "all_present", OfferSig: "ex-offer-sig-hex", RequesterID: "agent-1",
+			RequesterDomain: "agent.example.com", IdempotencyKey: "idem-1",
+		},
 		// The one field the canonical form can still omit.
 		// TransactionRequest.idempotency_key carries min_len:1 so the wire rejects
 		// an empty one, but these accessors are the layer below that check and must
@@ -1572,38 +1568,29 @@ func buildAcceptanceVectors(t *testing.T) []vectorio.OfferAcceptanceRow {
 		// keys instead of inheriting EmitUnpopulated=false, so without this vector
 		// the omission guard can be dropped in either language with every gate
 		// still green.
-		{"empty_idempotency_key", "sig4deadbeef", "agent-4", "agent.example.com", ""},
+		{
+			Name: "empty_idempotency_key", OfferSig: "sig4deadbeef", RequesterID: "agent-4",
+			RequesterDomain: "agent.example.com",
+		},
 	}
-
-	out := make([]vectorio.OfferAcceptanceRow, 0, len(specs))
-	for _, s := range specs {
-		offer := &forav1.Offer{Signature: s.offerSig}
-		requester := &forav1.Requester{Id: s.requesterID, Domain: s.requesterDomain}
-		canon, err := CanonicalAcceptanceBytes(offer, requester, s.idempotencyKey)
+	for i := range specs {
+		s := &specs[i]
+		offer, requester := s.OfferInput()
+		canon, err := CanonicalAcceptanceBytes(offer, requester, s.IdempotencyKey)
 		if err != nil {
-			t.Fatalf("%s: canonical: %v", s.name, err)
+			t.Fatalf("%s: canonical: %v", s.Name, err)
 		}
-		sigHex, err := SignOfferAcceptance(priv, offer, requester, s.idempotencyKey)
+		sigHex, err := SignOfferAcceptance(priv, offer, requester, s.IdempotencyKey)
 		if err != nil {
-			t.Fatalf("%s: sign: %v", s.name, err)
+			t.Fatalf("%s: sign: %v", s.Name, err)
 		}
 		// Self-check: the oracle verifies its own signature.
-		if err := VerifyOfferAcceptance(offer, requester, s.idempotencyKey, sigHex, pub); err != nil {
-			t.Fatalf("%s: oracle rejected its own acceptance signature: %v", s.name, err)
+		if err := VerifyOfferAcceptance(offer, requester, s.IdempotencyKey, sigHex, pub); err != nil {
+			t.Fatalf("%s: oracle rejected its own acceptance signature: %v", s.Name, err)
 		}
-		out = append(out, vectorio.OfferAcceptanceRow{
-			Name:            s.name,
-			OfferSig:        s.offerSig,
-			RequesterID:     s.requesterID,
-			RequesterDomain: s.requesterDomain,
-			IdempotencyKey:  s.idempotencyKey,
-			CanonicalJCS:    string(canon),
-			SignatureHex:    sigHex,
-			PubkeyB64:       pubB64,
-			SeedHex:         acceptanceSeedHex,
-		})
+		s.CanonicalJCS, s.SignatureHex, s.PubkeyB64, s.SeedHex = string(canon), sigHex, pubB64, acceptanceSeedHex
 	}
-	return out
+	return specs
 }
 
 // buildRefusedAcceptanceVectors records one acceptance per requester field left

@@ -234,50 +234,17 @@ func byteCapPhrase(n int) string {
 	return strconv.Itoa(n)
 }
 
-// dataSchemaComment returns the leading // block above the data_schema field, read
-// from the proto SOURCE. The descriptor does not retain source comments, and the
-// comment is where these rules live — data_schema is a Struct, so no field-level
-// protovalidate rule can reach inside it.
-func fieldComment(t *testing.T, decl string) string {
-	t.Helper()
-	for _, src := range contractSources(t) {
-		path, lines := src.path, src.lines
-		for i, ln := range lines {
-			if !strings.HasPrefix(strings.TrimSpace(ln), decl) {
-				continue
-			}
-			var block []string
-			for j := i - 1; j >= 0; j-- {
-				trimmed := strings.TrimSpace(lines[j])
-				if !strings.HasPrefix(trimmed, "//") {
-					break
-				}
-				block = append([]string{strings.TrimSpace(strings.TrimPrefix(trimmed, "//"))}, block...)
-			}
-			if len(block) == 0 {
-				t.Fatalf("%s: %s carries no leading comment — the rules it is supposed to state are gone", path, decl)
-			}
-			// Joined with a space so a rule split across two comment lines is still
-			// one string to search; the source wraps at 80 columns and every phrase
-			// below is longer than the wrap is generous.
-			return strings.Join(block, " ")
-		}
-	}
-	t.Fatalf("no contract file declares %q — this guard would assert nothing", decl)
-	return ""
-}
-
 // dataSchemaComment and registrationDataComment name the two fields whose rules live
 // only in prose. Same extraction, different declaration — factored rather than copied
 // so a change to how a comment is read cannot apply to one field and not the other.
 func dataSchemaComment(t *testing.T) string {
 	t.Helper()
-	return fieldComment(t, "google.protobuf.Struct data_schema = 1")
+	return declComment(t, "google.protobuf.Struct data_schema = 1")
 }
 
 func registrationDataComment(t *testing.T) string {
 	t.Helper()
-	return fieldComment(t, "google.protobuf.Struct registration_data = 2")
+	return declComment(t, "google.protobuf.Struct registration_data = 2")
 }
 
 // TestDataSchemaCommentStatesTheRulesTheSDKEnforces is the source half.

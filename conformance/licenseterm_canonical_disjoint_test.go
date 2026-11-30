@@ -72,53 +72,18 @@ func canonicalDisjointFires(t *testing.T) bool {
 	return false
 }
 
-// declaring returns the source of the contract file that declares decl, and where in
-// it decl starts, failing the test when no contract file does.
-func declaring(t *testing.T, decl string) (contractSource, int) {
-	t.Helper()
-	for _, src := range contractSources(t) {
-		if at := strings.Index(src.text, decl); at >= 0 {
-			return src, at
-		}
-	}
-	t.Fatalf("no contract file declares %q — the declaration was renamed", decl)
-	return contractSource{}, 0
-}
-
 // messageBody returns the source text between a declaration's opening brace and the
 // first closing brace in column 1 — the whole body of a top-level message or service,
 // including the comments inside it.
 func messageBody(t *testing.T, decl string) string {
 	t.Helper()
-	src, at := declaring(t, decl)
-	rest := src.text[at:]
+	src, i := declaration(t, decl)
+	rest := strings.Join(src.lines[i:], "\n")
 	end := strings.Index(rest, "\n}\n")
 	if end < 0 {
 		t.Fatalf("%s: %q is never closed in column 1", src.path, decl)
 	}
 	return rest[:end]
-}
-
-// docComment returns the run of // lines immediately above a declaration.
-func docComment(t *testing.T, decl string) string {
-	t.Helper()
-	src, at := declaring(t, decl)
-	lines := strings.Split(src.text[:at], "\n")
-	// The declaration starts a line, so the split ends with the empty string before it.
-	// Dropping it is what makes the walk below start on the last comment line rather
-	// than stopping instantly on a non-comment.
-	if len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
-		lines = lines[:len(lines)-1]
-	}
-	var out []string
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(lines[i])
-		if !strings.HasPrefix(line, "//") {
-			break
-		}
-		out = append([]string{line}, out...)
-	}
-	return strings.Join(out, "\n")
 }
 
 func TestCanonicalDisjointRuleIsStatedByTheContract(t *testing.T) {
@@ -147,7 +112,7 @@ func TestCanonicalDisjointRuleIsStatedByTheContract(t *testing.T) {
 
 	// And the service comment, which is where a publisher reads what the Exchange
 	// will run, must carry the rule in its ingest-tier list.
-	catalog := docComment(t, "service CatalogService {")
+	catalog := declComment(t, "service CatalogService {")
 	for _, want := range []string{
 		canonicalDisjointRuleID,
 		"BOTH tiers assert",

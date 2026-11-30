@@ -70,7 +70,7 @@ func mustManifestVersionCases(t *testing.T) []manifestVersionCase {
 }
 
 // manifestVerComment is the comment block above WellKnownManifest.ver specifically.
-// `string ver = 1` appears on every message, so the shared fieldComment extractor
+// `string ver = 1` appears on every message, so the shared declComment extractor
 // (first match in file order) would return some other message's envelope comment;
 // this walk is message-scoped, the same way ver_field_contract_test.go attributes
 // each `ver` to its enclosing message.

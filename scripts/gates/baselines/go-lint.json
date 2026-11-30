@@ -1270,16 +1270,6 @@
     },
     {
       "path": "conformance/regschema_rule_test.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `fieldComment` is high (> 15)",
-      "source": "func fieldComment(t *testing.T, decl string) string {",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "conformance/regschema_rule_test.go",
       "rule": "prealloc",
       "message": "Consider preallocating checks with capacity 20 + len(want.PortableEsc)",
       "source": "checks := []struct {",
