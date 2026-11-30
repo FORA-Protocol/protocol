@@ -4,7 +4,7 @@
 // JWKS matrix.
 //
 // These are IO-bound faces, so every case drives a REAL node:http origin (the
-// shared harness) through the resolver's default global-fetch transport and
+// shared harness) through a real fetch the suite injects (resolvers-harness.ts) and
 // asserts the resolved key/endpoint back out. Only the clock is injected.
 //
 // RED CONTRACT: the faces live in ../resolvers/ (kept OUT of the IO-free
@@ -23,6 +23,7 @@ import {
 	ManifestVersionRefused,
 	NoEndpoint,
 } from "../resolvers/index.ts";
+import { type Origin, startOrigin } from "./loopback-origin.ts";
 import {
 	ANCHOR_MS,
 	HOUR_MS,
@@ -32,8 +33,6 @@ import {
 	loopbackFetch,
 	makeKey,
 	manifestJson,
-	type Origin,
-	startOrigin,
 } from "./resolvers-harness.ts";
 
 describe("createStaticKeyResolver", () => {

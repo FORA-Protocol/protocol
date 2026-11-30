@@ -25,9 +25,10 @@
 // that walks away from an unread stream holds the socket open until the peer hangs up,
 // and a peer that never does is the case the guard exists for. See reclaim.
 
-import { Agent, type Dispatcher, request as undiciRequest } from "undici";
+import { type Dispatcher, request as undiciRequest } from "undici";
 
-import { ssrfGuard } from "../resolvers/http.ts";
+import { dialAgent } from "../resolvers/http.ts";
+import { type TrustOptions, trustOf } from "../resolvers/trust.ts";
 import { ForaCallError } from "./errors.ts";
 import {
 	answerHeaders,
@@ -37,8 +38,9 @@ import {
 	type UnarySend,
 } from "./transport.ts";
 
-/** How the default send decides whether to dial through the SSRF guard. */
-export interface SendOptions {
+/** How the default send decides whether to dial through the SSRF guard, and the roots its
+ * dial trusts in place of Node's default store (TrustOptions). */
+export interface SendOptions extends TrustOptions {
 	/**
 	 * Whether the dial-time address guard is applied. It exists for the legs whose host
 	 * is chosen by a party on the network — the offer-derived Exchange and the delivery
@@ -58,7 +60,7 @@ export interface SendOptions {
 export function createUnarySend(opts: SendOptions): UnarySend {
 	// The address guard on every guarded leg; nothing turns it off. A caller that must reach
 	// a private peer injects its own send. The https check is unaryCall's, above the send.
-	const dispatcher: Dispatcher = opts.guarded ? new Agent({ connect: ssrfGuard() }) : new Agent();
+	const dispatcher: Dispatcher = dialAgent(opts.guarded ? "guarded" : "plain", trustOf(opts));
 	return async (req: UnaryRequest): Promise<UnaryResponse> => {
 		const response = await undiciRequest(req.url, {
 			method: "POST",

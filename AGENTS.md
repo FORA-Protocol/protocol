@@ -126,7 +126,10 @@ NIST SP 500-235 recommends; cognitive complexity 15 is the default of the tools
 that measure it. Ruff measures no cognitive complexity and biome no cyclomatic
 complexity, so each language has the measures its tools provide. When a
 limit trips, split the function or the file along its responsibilities; do not
-move code around only to get under the number.
+move code around only to get under the number. When a change must grow a file
+that sits at its file-length entry, split the file along its responsibilities
+first, in a commit of its own; never shorten, reword or restyle text, or change
+an import style, to make room.
 
 The gates catch textual copies and limits. They cannot catch a copy that was
 rewritten instead of pasted: the same test in two languages, a short helper
@@ -180,8 +183,8 @@ runs the same gates on the same commit.
   (see [SDK code](#sdk-code)); `FORA_UPDATE_VECTORS` is still to be removed (see
   [Conformance corpora](#conformance-corpora)). No change may add another.
 - **No duplication.** Before you write a helper, fixture or constant, search for
-  the one that exists. Shared test code has one home per language (see
-  [Test suites](#test-suites)). Data that several places need, such as a list of
+  the one that exists. Shared test code has its homes in each language's
+  harness (see [Test suites](#test-suites)). Data that several places need, such as a list of
   corpora or a set of labels, is written once and read everywhere else. The
   duplication gate catches textual copies; reviewers catch the rest.
 - **A comment is a claim.** A comment, docstring, changelog line or step name
@@ -217,6 +220,16 @@ runs the same gates on the same commit.
   of `createGuardedFetch()` itself, which takes no transport, routes Node's TLS
   dial to a public address to the listener instead. The language's harness
   holds the helper.
+- Trust comes from one explicit parameter per SDK, applied to every leg the SDK
+  builds itself: Go's `RootCAs` fields and `connect.WithRootCAs`, Python's
+  `verify=` and TypeScript's `ca`. Without it each leg uses its default store:
+  Go's system pool and Node's default store, which may consult their runtime's
+  standard variables, and certifi in Python, which reads none. A trust value
+  that names no certificate is never read as the default store: Go and
+  TypeScript refuse an empty pool or list, and a Python context with no roots
+  refuses every peer at the handshake. The
+  SDK's code reads no environment variable for trust and takes no proxy from
+  the environment.
 - Report a refusal as a typed error that carries a reason token, in all three
   languages, so a test and a corpus replay can compare the reason.
 - A public symbol added to Go is mapped in `sdk/parity/symbol-map.json` in the
@@ -305,6 +318,16 @@ short:
   `sdk/go/connectserver/nonce_test.go`). Add to the harness; never write
   another copy in a test file. Import the SDK's own codecs instead of copying
   them.
+- A test that needs a live peer is a peer test. `scripts/peer-suites.sh` runs
+  it in a container on a Docker network of public address space, so the peer
+  has an address the SSRF guard passes and the SDK reaches it through its
+  normal guarded path; the test trusts the run's test CA only through the
+  SDK's trust parameter. Select it explicitly (the Go build tag `peernet`, a
+  test name starting with `TestPeer` and a file named `*_peer_test.go`, the
+  pytest marker `peer`, a `*.peer.test.ts` file) and serve the peer with the language's peer harness:
+  `sdk/go/internal/peernet`, `sdk/python/tests/peernet.py` or
+  `sdk/ts/tests/peernet.ts`. Never route a dial around the guard's address
+  check to reach a peer.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
 

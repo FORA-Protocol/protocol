@@ -37,7 +37,8 @@ import {
 	readRevocationList,
 	readWBADirectory,
 } from "../resolvers/index.ts";
-import { loopbackFetch, startOrigin } from "./resolvers-harness.ts";
+import { startOrigin } from "./loopback-origin.ts";
+import { loopbackFetch } from "./resolvers-harness.ts";
 import { isolateSsrfEnv } from "./ssrf-env.ts";
 
 interface ResolverDefaultVector {

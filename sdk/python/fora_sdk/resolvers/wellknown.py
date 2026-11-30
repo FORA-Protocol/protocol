@@ -20,7 +20,8 @@ Each face's default client follows its URL's provenance, as the Go oracle's
 defaults to the plain :func:`~fora_sdk.resolvers._http.default_client`. The endpoint
 face's host is an ``Offer.exchange`` domain another party chose, so it defaults to the
 SSRF-guarded :func:`~fora_sdk.resolvers._http.guarded_client`. An ``http=`` client
-replaces either default and is used as given.
+replaces either default and is used as given; ``verify=`` replaces the TLS roots a default
+client trusts (certifi's), and is not applied to a client passed as ``http=``.
 """
 
 from __future__ import annotations
@@ -36,7 +37,8 @@ from fora_sdk._endpoint_rule import endpoint_refusal
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.b64 import b64url_decode_strict
 from fora_sdk.hosts import is_bare_host
-from fora_sdk.resolvers._http import default_client, fetch_strict, guarded_client
+from fora_sdk.resolvers._fetch import fetch_strict
+from fora_sdk.resolvers._http import default_client, guarded_client
 from fora_sdk.resolvers._urls import manifest_url, refuse_scheme_option
 from fora_sdk.resolvers.documents import fetch_manifest
 from fora_sdk.resolvers.errors import (
@@ -48,6 +50,8 @@ from fora_sdk.resolvers.errors import (
 from fora_sdk.wire import manifest_version_refusal
 
 if TYPE_CHECKING:
+    import ssl
+
     import httpx
 
 _ED25519_PUBLIC_KEY_BYTES = 32
@@ -97,7 +101,10 @@ def _extract_ed25519(entry: object) -> tuple[str, bytes] | None:
 
 
 class WellKnownKeyResolver:
-    """Lazily fetch the JWKS at ``url`` and cache resolved keys with a TTL."""
+    """Lazily fetch the JWKS at ``url`` and cache resolved keys with a TTL.
+
+    ``http`` defaults to :func:`~fora_sdk.resolvers._http.default_client`, built with
+    ``verify``."""
 
     def __init__(
         self,
@@ -107,11 +114,12 @@ class WellKnownKeyResolver:
         now: NowFn = _now_utc,
         http: httpx.Client | None = None,
         allow: AllowFn | None = None,
+        verify: ssl.SSLContext | None = None,
     ) -> None:
         self._url = url
         self._ttl = ttl if ttl > timedelta(0) else _DEFAULT_TTL
         self._now = now
-        self._http = http if http is not None else default_client()
+        self._http = http if http is not None else default_client(verify=verify)
         self._allow = allow
         self._lock = threading.Lock()
         self._cache: dict[str, bytes] = {}
@@ -159,8 +167,8 @@ class WellKnownEndpointResolver:
     """Host-keyed resolver of an Exchange domain to its self-advertised endpoint.
 
     ``http`` defaults to :func:`~fora_sdk.resolvers._http.guarded_client`, built once
-    for this resolver: the host is request-derived, so the SSRF address guard and the
-    https-only scheme guard apply unless the caller injects its own client.
+    for this resolver with ``verify``: the host is request-derived, so the SSRF address
+    guard and the https-only scheme guard apply unless the caller injects its own client.
     """
 
     @deprecated_arguments("scheme")
@@ -172,6 +180,7 @@ class WellKnownEndpointResolver:
         now: NowFn = _now_utc,
         http: httpx.Client | None = None,
         allow: AllowFn | None = None,
+        verify: ssl.SSLContext | None = None,
     ) -> None:
         self._ttl = ttl if ttl > timedelta(0) else _DEFAULT_TTL
         self._scheme = scheme or "https"
@@ -179,7 +188,7 @@ class WellKnownEndpointResolver:
         # Built ONCE per resolver, never per resolve: guarded_client constructs a
         # connection pool, so a per-resolve default would trade an unguarded dial for a
         # leaked pool.
-        self._http = http if http is not None else guarded_client()
+        self._http = http if http is not None else guarded_client(verify=verify)
         self._allow = allow
         self._cache_lock = threading.Lock()
         self._cache: dict[str, tuple[str, datetime]] = {}

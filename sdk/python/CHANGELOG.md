@@ -16,6 +16,30 @@ below. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the r
 
 ## Unreleased
 
+### Added
+
+- `verify=`, an `ssl.SSLContext` whose roots replace certifi's, on every client the SDK
+  builds: `guarded_client`, `guarded_async_client`, `ssrf_guard`, `async_ssrf_guard`,
+  `read_manifest`, `read_wba_directory`, `read_revocation_list`, `read_license_document`,
+  `WellKnownKeyResolver`, `WellKnownEndpointResolver`, `WellKnownRequirementsReader`,
+  `create_wba_offer_directory_fetch`, and the `Client`, `BrokerClient`, `CatalogClient` and
+  `AdminClient` of `fora_sdk.client` and `fora_sdk.sync`, which apply it to their home leg,
+  their guarded leg and their default registration-requirements reader. `WBAKeyResolver`
+  takes `http=guarded_client(verify=...)`. `verify=` replaces the roots and never turns
+  verification off: a value that is not an `ssl.SSLContext`, `False` included, raises
+  `TypeError`, and a context that is not `CERT_REQUIRED` with `check_hostname` on raises
+  `ValueError`. Its roots are never read as certifi's bundle: a context with no roots
+  refuses every peer at the handshake, and a `capath` context works as given.
+
+### Changed
+
+- No client or transport the SDK builds reads `SSL_CERT_FILE`, `SSL_CERT_DIR` or a proxy
+  variable any more. Before, every guarded transport, and so every guarded client, took
+  its roots from `SSL_CERT_FILE` or `SSL_CERT_DIR` when one was set, and the well-known key
+  resolver's default client took its roots from them too and also used the proxy
+  variables. A deployment that set
+  `SSL_CERT_FILE` passes `verify=` instead.
+
 ### Deprecated
 
 - The `scheme=` argument of `read_manifest`, `read_wba_directory`,

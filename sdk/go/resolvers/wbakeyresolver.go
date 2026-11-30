@@ -3,6 +3,7 @@ package resolvers
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -110,8 +111,8 @@ const (
 	// snapshot under the monotonic guard — the first-poll integrity bug.
 	wbaRevocationAsOfSkew = 300 * time.Second
 
-	// defaultWBAHTTPTimeout bounds the built-in guarded client's directory /
-	// revocation GETs so a slow origin cannot pin the poller or a Resolve call.
+	// defaultWBAHTTPTimeout bounds the default client of guardedclients.go and the
+	// JWKS default, so a slow origin cannot pin the WBA poller or a Resolve call.
 	defaultWBAHTTPTimeout = 10 * time.Second
 )
 
@@ -336,6 +337,11 @@ type WBAKeyResolverOptions struct {
 	// Signature-Agent member names; there is no option that fetches it any other
 	// way, so a test serves it with a TLS server and injects that server's client.
 	HTTP *http.Client
+	// RootCAs, when non-nil, is the only set of roots the default client verifies a
+	// directory's certificate chain against, in place of the system pool. It applies
+	// to the client the resolver builds; a client injected through HTTP is the
+	// caller's own and keeps its trust.
+	RootCAs *x509.CertPool
 	// TTL bounds how long a fetched directory is reused (≤0 → 1 hour).
 	TTL time.Duration
 	// PollInterval is the base revocation-poll cadence for Run (≤0 → 300s).
@@ -428,7 +434,7 @@ func NewWBAKeyResolver(opts WBAKeyResolverOptions) *WBAKeyResolver {
 	if client == nil {
 		// Safe by default: block SSRF to internal networks. A caller that needs a
 		// private directory (tests, on-prem) injects its own client via opts.HTTP.
-		client = NewGuardedClient()
+		client = guardedClient(opts.RootCAs)
 	}
 	ttl := opts.TTL
 	if ttl <= 0 {

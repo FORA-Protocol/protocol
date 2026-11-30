@@ -82,6 +82,7 @@ export interface Client {
 export interface ClientOptions {
     agentPublicKey?: CryptoKey;
     beforeSign?: BeforeSign;
+    ca?: TrustRoots;
     // (undocumented)
     callTimeoutMs?: number;
     contentDispatcher?: Dispatcher;

@@ -2,6 +2,7 @@ package resolvers
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/failure"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
 // The content leg: fetching the bytes a signed delivery URL names, presenting the
@@ -69,7 +71,9 @@ type ContentFetchOptions struct {
 	//
 	// A custom TLS dialer on this base is dropped rather than honoured: net/http
 	// would prefer it over the pinned dialer on https and the address check would
-	// never run. Configure TLS through TLSClientConfig, which is kept.
+	// never run. Configure TLS through TLSClientConfig, which is kept. A proxy on
+	// this base is dropped too: it would tunnel the dial past the address check, and
+	// the SDK honours none.
 	//
 	// The redirect policy is likewise a property of this profile rather than a
 	// detail a caller supplies. A caller that could inject a whole client would be
@@ -78,12 +82,19 @@ type ContentFetchOptions struct {
 	// A caller that must reach a private or plaintext edge sets Transport instead.
 	BaseTransport *http.Transport
 	// Transport, when set, is the round-tripper the fetch dials through IN PLACE of
-	// the guarded one, and BaseTransport is then unused. It is the injection point
-	// for a deployment or a test that must reach a private or plaintext edge: the
-	// injected transport owns where a request is dialed. The scheme check stays above
-	// it (RequireHTTPS), so a delivery URL that is not https is refused before the
-	// injected transport sees it, and the redirect refusal below is applied as well.
+	// the guarded one, and BaseTransport and RootCAs are then unused. It is the
+	// injection point for a deployment or a test that must reach a private or
+	// plaintext edge: the injected transport owns where a request is dialed. The
+	// scheme check stays above it (RequireHTTPS), so a delivery URL that is not https
+	// is refused before the injected transport sees it, and the redirect refusal
+	// below is applied as well.
 	Transport http.RoundTripper
+	// RootCAs, when non-nil, is the only set of roots a delivery edge's certificate
+	// chain is verified against, in place of the system pool. It replaces the root
+	// set of BaseTransport's TLSClientConfig, whose other settings are kept. Nil
+	// leaves the root set as BaseTransport has it, the system pool by default. It
+	// applies to the guarded transport the fetcher builds, not to Transport.
+	RootCAs *x509.CertPool
 	// Timeout bounds one fetch, proof minting included. Defaults to
 	// DefaultContentTimeout.
 	Timeout time.Duration
@@ -204,9 +215,11 @@ func NewContentFetcher(opts ContentFetchOptions) *ContentFetcher {
 	// The redirect policy is this profile's own, which is why the guarded CLIENT
 	// is not reused: it follows up to five hops, which is right for a public
 	// well-known document and wrong for anything carrying a credential.
-	transport := NewGuardedTransport(opts.BaseTransport)
+	var transport http.RoundTripper
 	if opts.Transport != nil {
 		transport = RequireHTTPS(opts.Transport)
+	} else {
+		transport = trust.Leg(opts.BaseTransport, opts.RootCAs, NewGuardedTransport)
 	}
 	timeout := opts.Timeout
 	if timeout <= 0 {

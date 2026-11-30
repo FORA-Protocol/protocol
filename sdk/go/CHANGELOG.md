@@ -21,6 +21,37 @@ in its section below.
   guarded transport of the legs that dial a peer another party named, with the https check
   kept above them by `resolvers.RequireHTTPS`. `resolvers.NewGuardedClient` is the guarded
   client.
+- `RootCAs *x509.CertPool` on `resolvers.ReadOptions`, `resolvers.WellKnownOptions`,
+  `resolvers.WBAKeyResolverOptions`, `resolvers.WBADirectoryFetcherOptions` and
+  `resolvers.ContentFetchOptions`, and `connect.WithRootCAs`: one root pool that
+  replaces the system pool on every leg the SDK builds itself. The connect clients
+  apply it to their home leg (when `WithHTTPClient` supplies no transport), and the
+  exchange client also to its offer-derived leg, delivery fetch, and default
+  endpoint resolver and registration-requirements reader. An injected client keeps
+  its own trust. A pool that holds no certificate is refused, never read as the
+  system pool: the constructors return no error, so every request on that leg fails
+  with an error that names the empty pool, before any dial.
+- `resolvers.NewGuardedClientWithRootCAs(pool)`: the guarded client of
+  `NewGuardedClient`, with `pool` as its only roots.
+
+### Changed
+
+- No transport the SDK builds takes a proxy from the environment. The fallbacks that
+  were `http.DefaultTransport` or `http.DefaultClient` (the signing transport's nil
+  base, the clients' home leg, `WellKnownKeyResolver`'s default client, and
+  `NewGuardedTransport`'s nil base) are now the SDK's own
+  transport: `Proxy` is nil, and the dial, connection-pool and timeout values are the
+  ones net/http gives `http.DefaultTransport`, written out in the SDK instead of read
+  from that global. A change another package makes to `http.DefaultTransport` (an
+  `InsecureSkipVerify`, a root set, a proxy) no longer reaches any leg the SDK builds.
+  The SDK's guarded default clients and `NewGuardedTransport(nil)` start from the same
+  transport.
+- A `Proxy` set on `ContentFetchOptions.BaseTransport`, on
+  `connect.WithGuardedBaseTransport`'s base or on a base passed to
+  `NewGuardedTransport` is no longer honoured.
+- `WellKnownKeyResolver`'s default client follows at most five redirects and gives up
+  after ten seconds, the bounds the SDK's other default clients apply. It followed
+  ten redirects and had no timeout.
 
 ### Deprecated
 

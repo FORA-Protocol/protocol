@@ -30,6 +30,18 @@ deprecates in 1.x for removal in 2.0: [Go](../sdk/go/CHANGELOG.md),
 [Python](../sdk/python/CHANGELOG.md) and [TypeScript](../sdk/ts/CHANGELOG.md). The pure URL
 builders `WBADirectoryURL`, `wba_directory_url` and `wbaDirectoryURL` are unchanged.
 
+**Each SDK takes one trust parameter, and no SDK takes a proxy from the environment
+(SDK change; no wire change).** Go's `RootCAs` fields and `connect.WithRootCAs`, Python's
+`verify=` and TypeScript's `ca` replace the default certificate store (the runtime's in Go
+and TypeScript, certifi in Python) on every leg the SDK builds itself; without them Go and TypeScript use that default store, as before,
+and Python uses certifi. No transport the SDKs build takes a proxy from the environment,
+and the Python SDK no longer lets `SSL_CERT_FILE` or `SSL_CERT_DIR` replace the roots of
+any client it builds, its unguarded well-known key resolver included: a deployment with a
+private CA passes it through the trust parameter. A trust value that names no certificate
+is never read as the default store: Go and TypeScript refuse an empty pool or list, and a
+Python context with no roots refuses every peer at the handshake. Each SDK's changelog
+lists the options it adds: [Go](../sdk/go/CHANGELOG.md), [Python](../sdk/python/CHANGELOG.md) and [TypeScript](../sdk/ts/CHANGELOG.md).
+
 **A signature lives exactly its window's TTL, at any request rate, and the Go signing
 transport takes a clock (SDK only; no wire change).** The signers keep `expires` at the
 clock's second plus the TTL and add no cap on top. The one-second bump per request that let

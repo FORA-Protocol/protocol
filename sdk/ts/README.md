@@ -110,7 +110,7 @@ with ajv, so that form needs a runtime that allows code generation.
 `@fora-protocol/sdk/resolvers` is the Node entry: its readers and resolvers default their
 transport to the SSRF-guarded undici client, which `createGuardedFetch()` builds, except
 `createWellKnownKeyResolver`, whose JWKS URL is fixed and chosen by the operator and which
-defaults to a plain fetch. The guarded client has no switch: nothing, the environment
+defaults to an unguarded undici client. The guarded client has no switch: nothing, the environment
 included, turns off its address guard or lets it dial plaintext http. A deployment or a
 test that must reach a private or plaintext peer injects its own transport: a resolver's `fetch`, the client's `send` and
 `guardedSend`, or the client's `contentDispatcher` for the delivery fetch. On the client
@@ -139,6 +139,21 @@ Ed25519, such as Fastly Compute; without it, every listed key of a directory rea
 unsigned there. The package is marked free of side effects, so a bundler keeps only what
 a Worker imports: importing one constant from the edge entry carries a few bytes, and a
 reader carries its own message's validator and Zod schema.
+
+Every transport the SDK builds on Node trusts Node's default certificate store, which the
+runtime extends with `NODE_EXTRA_CA_CERTS` when that is set. The `ca` option, one PEM
+certificate or a list of them, replaces that store with the roots it names, on every leg
+the SDK builds: `createGuardedFetch({ ca })` and `ssrfGuard({ ca })`; the Node entry's
+readers and resolvers, which pass it to the transport they default to; and
+`ClientOptions.ca`, which the client applies to its home send, its guarded send, its
+default registration-requirements reader and its delivery fetch. A `ca` that names no
+certificate (an empty string or list, or a string with no PEM certificate block) is
+refused, never read as Node's default store: it raises a `TypeError` when the transport or
+the client is built. On a guarded leg the
+roots sit under the address guard, which still checks every address. A `fetch`, `send`, `guardedSend` or
+reader the caller injects is the caller's own and does not take `ca`. The SDK reads no
+environment variable for its trust and takes no proxy from the environment on any leg:
+each one dials its own undici `Agent`, which reads no proxy variable.
 
 `@fora-protocol/sdk/discovery-hint` reads the edge discovery headers of a 403:
 `parseDiscoveryHint(status, headers)` returns each of `X-Content-Rules` and

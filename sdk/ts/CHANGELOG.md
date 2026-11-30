@@ -20,6 +20,21 @@ API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rul
 
 ### Added
 
+- A trust parameter for every transport the SDK builds on Node: `TrustOptions` and
+  `TrustRoots` (`./resolvers`), the overloads `createGuardedFetch(trust)`,
+  `guardedFetchFromEnv(trust)` (deprecated with its alias) and `ssrfGuard(trust)`, a
+  `ca` member on the options of `readManifest`, `readWBADirectory`,
+  `readRevocationList`, `readLicenseDocument`, `createWBAKeyResolver`,
+  `createWellKnownKeyResolver`, `createWellKnownEndpointResolver`,
+  `createWellKnownRequirementsReader` and `createWBAOfferDirectoryFetch`, and
+  `ClientOptions.ca` (`./client`), which the client applies to its home send, its
+  guarded send, its default registration-requirements reader and its delivery fetch.
+  `ca` replaces Node's default certificate store with the roots it names; without it,
+  Node's default store applies as before. A `ca` that names no certificate (an empty
+  string or list, or a string with no PEM certificate block) is refused, never read as
+  Node's default store: it raises a `TypeError` when the transport or the client is
+  built.
+
 - The hand-written types that public signatures name are exported, each from at
   least one entry point: `ParsedSignature` (`./core/verify-request` and
   `./core/verify-multisig-request`), `Checked`, `ComponentParam`, `CoveredComponent`
@@ -29,6 +44,16 @@ API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rul
   (`./core/wire-canon`) and `Obj` (`./licenseterm`).
 - `createGuardedFetch` is the guarded fetch factory (`./resolvers`), and
   `ClientOptions.contentDispatcher` (`./client`) injects the delivery leg's dispatcher.
+
+### Changed
+
+- `createWellKnownKeyResolver`'s default transport dials an undici `Agent` instead of
+  Node's global `fetch`, which a Node release that supports `NODE_USE_ENV_PROXY` routes
+  through `HTTP_PROXY` when that is set. It now takes no proxy from the environment, like
+  every other transport the SDK builds. Each of its requests now also gives up after ten
+  seconds, the per-request timeout of the guarded transports; before, the 30-second
+  deadline of the whole document read was its only time bound, so a JWKS endpoint that
+  answers in 10 to 30 seconds now fails with `DirectoryUnavailable`.
 
 ### Deprecated
 

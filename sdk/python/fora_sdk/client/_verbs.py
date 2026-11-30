@@ -24,15 +24,9 @@ from wire.models import (
     DisputeResponse,
     GetAccountStatusRequest,
     GetAccountStatusResponse,
-    PushResourcesRequest,
-    PushResourcesResponse,
-    RefreshCatalogRequest,
-    RefreshCatalogResponse,
     RegisterRequest,
     RegisterResponse,
     RegistrationFailureReason,
-    RemoveResourcesRequest,
-    RemoveResourcesResponse,
     ResourceQuery,
     ResourceResponse,
     TransactionRequest,
@@ -87,6 +81,7 @@ from .route import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from ssl import SSLContext
 
     import httpx
 
@@ -97,7 +92,6 @@ if TYPE_CHECKING:
 
 EXCHANGE_SERVICE = "fora.v1.ExchangeService"
 BROKER_SERVICE = "fora.v1.BrokerService"
-CATALOG_SERVICE = "fora.v1.CatalogService"
 
 
 #: A request a verb accepts: the generated wire model, the equivalent dict, or a
@@ -200,9 +194,9 @@ class _Owned:
             self.requirements.close()
 
 
-def _with_defaults(config: ClientConfig) -> tuple[ClientConfig, _Owned]:
-    """Fill in the default requirements reader ONCE, and report the transport that came
-    with it.
+def _with_defaults(config: ClientConfig, verify: SSLContext | None) -> tuple[ClientConfig, _Owned]:
+    """Fill in the default requirements reader ONCE, on a guarded client trusting the
+    client's ``verify``, and report the transport that came with it.
 
     Both client facades call this from their constructor, which is the tier Go resolves
     the same defaults at. Per CALL it would build an SSRF-guarded httpx client for every
@@ -216,7 +210,7 @@ def _with_defaults(config: ClientConfig) -> tuple[ClientConfig, _Owned]:
     """
     requirements: httpx.Client | None = None
     if config.registration_requirements is None:
-        requirements = guarded_client()
+        requirements = guarded_client(verify=verify)
         config = replace(
             config, registration_requirements=WellKnownRequirementsReader(http=requirements)
         )
@@ -972,76 +966,6 @@ def _plan_routed_keyless(cfg: ClientConfig, verb: _Routed, sent: dict[str, Any])
     # The manifest-derived leg, so the guarded transport: the caller named a domain, the
     # manifest it serves named this endpoint, and a signed call now goes there.
     return _plan(cfg, _Route(op, endpoint, EXCHANGE_SERVICE, verb.method), sent, guarded=True)
-
-
-# ---------------------------------------------------------------------------
-# catalog: push / remove / refresh
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class _CatalogVerb:
-    """One catalog verb: its name, its request model, and its RPC method."""
-
-    op: str
-    model: Any
-    method: str
-
-
-_PUSH_RESOURCES = _CatalogVerb("push resources", PushResourcesRequest, "PushResources")
-_REMOVE_RESOURCES = _CatalogVerb("remove resources", RemoveResourcesRequest, "RemoveResources")
-_REFRESH_CATALOG = _CatalogVerb("refresh catalog", RefreshCatalogRequest, "RefreshCatalog")
-
-
-def plan_push_resources(cfg: ClientConfig, request: RequestMessage) -> Plan:
-    """Assemble PushResources. See :func:`_plan_catalog` for the envelope rule."""
-    return _plan_catalog(cfg, _PUSH_RESOURCES, request)
-
-
-def finish_push_resources(plan: Plan, answer: Answer) -> PushResourcesResponse:
-    return decode_answer(plan, answer, PushResourcesResponse)
-
-
-def plan_remove_resources(cfg: ClientConfig, request: RequestMessage) -> Plan:
-    """Assemble RemoveResources. See :func:`_plan_catalog` for the envelope rule."""
-    return _plan_catalog(cfg, _REMOVE_RESOURCES, request)
-
-
-def finish_remove_resources(plan: Plan, answer: Answer) -> RemoveResourcesResponse:
-    return decode_answer(plan, answer, RemoveResourcesResponse)
-
-
-def plan_refresh_catalog(cfg: ClientConfig, request: RequestMessage) -> Plan:
-    """Assemble RefreshCatalog. See :func:`_plan_catalog` for the envelope rule."""
-    return _plan_catalog(cfg, _REFRESH_CATALOG, request)
-
-
-def finish_refresh_catalog(plan: Plan, answer: Answer) -> RefreshCatalogResponse:
-    return decode_answer(plan, answer, RefreshCatalogResponse)
-
-
-def _plan_catalog(cfg: ClientConfig, verb: _CatalogVerb, message: RequestMessage) -> Plan:
-    """The one shape all three catalog verbs share.
-
-    The request is CLONED before ``ver`` is stamped (fill-when-empty; the caller's value
-    is theirs); no idempotency key is stamped, because the messages carry none — a catalog
-    push is an upsert and naturally idempotent, so a key there would be ceremony.
-    ``exchange`` is the caller's to set, the bare domain of the Exchange the call is meant
-    for; a request that names none, or names something that is not a bare domain, is refused
-    before anything is signed or sent — a refusal to send, the verdict a report with no
-    routable recipient gets, not a malformed message.
-
-    The publisher chose the Exchange, so the origin is configuration and the leg runs on
-    the plain transport — the posture of the home Exchange, not of the offer-derived leg.
-    """
-    op = verb.op
-    route = _Route(op, cfg.base_url, CATALOG_SERVICE, verb.method)
-    if isinstance(message, RawBody):
-        return _plan(cfg, route, message)
-    sent = _stamp_ver(op, message, model=verb.model, strict_requests=cfg.strict_requests)
-    _require_recipient(op, _str_field(sent, "exchange"))
-    validate_request(op, sent, verb.model, cfg.validation, strict_requests=cfg.strict_requests)
-    return _plan(cfg, route, sent)
 
 
 def _stamp_ver(

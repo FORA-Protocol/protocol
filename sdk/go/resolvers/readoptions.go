@@ -1,6 +1,7 @@
 package resolvers
 
 import (
+	"crypto/x509"
 	"fmt"
 	"net/http"
 	"time"
@@ -9,11 +10,17 @@ import (
 // ReadOptions configures a document reader. The zero value reads over https
 // through the SDK's guarded client.
 type ReadOptions struct {
-	// Client dials the document. Nil builds NewGuardedClient: the dial-time
-	// SSRF guard refuses loopback, private and metadata addresses and the scheme
-	// guard refuses anything but https. A caller that must reach a private or
-	// plaintext origin injects its own client.
+	// Client dials the document. Nil builds NewGuardedClientWithRootCAs(RootCAs):
+	// the dial-time SSRF guard refuses loopback, private and metadata addresses and
+	// the scheme guard refuses anything but https. That client takes no proxy from
+	// the environment. A caller that must reach a private or plaintext origin
+	// injects its own client.
 	Client *http.Client
+	// RootCAs, when non-nil, is the only set of roots the default client verifies the
+	// server's certificate chain against, in place of the system pool. It applies
+	// only when Client is nil; an injected client is the caller's own and keeps its
+	// trust.
+	RootCAs *x509.CertPool
 	// Scheme is the scheme of a URL a reader builds from a domain. Only "" and
 	// "https" are accepted; any other value fails the read with
 	// ErrDirectoryUnavailable before anything is dialed.
@@ -31,7 +38,7 @@ func (o ReadOptions) client() *http.Client {
 	if o.Client != nil {
 		return o.Client
 	}
-	return NewGuardedClient()
+	return guardedClient(o.RootCAs)
 }
 
 func (o ReadOptions) now() time.Time {

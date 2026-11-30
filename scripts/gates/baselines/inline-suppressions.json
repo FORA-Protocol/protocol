@@ -904,13 +904,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/resolvers/http.ts",
-      "rule": "as-unknown-as",
-      "message": "inline suppression",
-      "source": "const body = await readBounded(r.body as unknown as AsyncIterable<Uint8Array> | null);",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/src/strict.ts",
       "rule": "as-unknown-as",
       "message": "inline suppression",

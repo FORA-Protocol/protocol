@@ -177,7 +177,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        522
+        514
       ]
     },
     {
@@ -204,7 +204,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1297
+        1303
       ]
     },
     {
@@ -222,7 +222,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        563
+        557
       ]
     },
     {
@@ -240,7 +240,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1253
+        1177
       ]
     },
     {
@@ -259,24 +259,6 @@
       "count": 1,
       "sizes": [
         1421
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/documents.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        517
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/wba.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        671
       ]
     },
     {
@@ -312,7 +294,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        532
+        410
       ]
     },
     {
@@ -321,7 +303,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        1187
+        1185
       ]
     },
     {
@@ -456,7 +438,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        628
+        627
       ]
     },
     {

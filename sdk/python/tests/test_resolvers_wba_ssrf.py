@@ -21,12 +21,8 @@ import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 from tls_loopback import loopback_client, start_tls_server
 
-from fora_sdk.resolvers._http import (
-    fetch_soft,
-    fetch_strict,
-    guarded_async_client,
-    guarded_client,
-)
+from fora_sdk.resolvers._fetch import fetch_soft, fetch_strict
+from fora_sdk.resolvers._http import guarded_async_client, guarded_client
 from fora_sdk.resolvers._ssrf import (
     SsrfError,
     allowed_scheme,

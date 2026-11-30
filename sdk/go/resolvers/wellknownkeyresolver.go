@@ -3,6 +3,7 @@ package resolvers
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/x509"
 	"fmt"
 	"net/http"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
 // WellKnownKeyResolver fetches a JWKS-shaped document from one fixed,
@@ -41,11 +43,19 @@ type WellKnownKeyResolver struct {
 type WellKnownOptions struct {
 	// HTTP overrides the client used to fetch. The nil-default differs by resolver
 	// because the URL's provenance differs: WellKnownKeyResolver fetches a
-	// fixed, operator-chosen JWKS URL, so it defaults to the unguarded
-	// http.DefaultClient; WellKnownEndpointResolver fetches a REQUEST-DERIVED
-	// Offer.exchange host, so it defaults to the SSRF-guarded
-	// NewGuardedClient (same threat shape as the WBA directory fetch).
+	// fixed, operator-chosen JWKS URL, so it defaults to a client with no address
+	// guard; WellKnownEndpointResolver and WellKnownRequirementsReader fetch a
+	// REQUEST-DERIVED or caller-named host, so they default to the SSRF-guarded
+	// client NewGuardedClient builds (same threat shape as the WBA directory
+	// fetch). No default client takes a proxy from the environment. Every default
+	// follows at most five redirects and gives up after ten seconds; the
+	// WellKnownKeyResolver's has no address guard but takes the same bounds.
 	HTTP *http.Client
+	// RootCAs, when non-nil, is the only set of roots the default client verifies the
+	// server's certificate chain against, in place of the system pool. It applies to
+	// the client a face builds; a client injected through HTTP is the caller's own
+	// and keeps its trust.
+	RootCAs *x509.CertPool
 	// TTL is how long a successful fetch is cached (≤0 → 5 minutes).
 	TTL time.Duration
 	// Now overrides the clock for cache freshness (nil → time.Now). Tests inject.
@@ -70,7 +80,11 @@ type WellKnownOptions struct {
 func NewWellKnownKeyResolver(url string, opts WellKnownOptions) *WellKnownKeyResolver {
 	client := opts.HTTP
 	if client == nil {
-		client = http.DefaultClient
+		client = &http.Client{
+			Timeout:       defaultWBAHTTPTimeout,
+			Transport:     trust.Leg(nil, opts.RootCAs, nil),
+			CheckRedirect: SSRFCheckRedirect,
+		}
 	}
 	ttl := opts.TTL
 	if ttl <= 0 {

@@ -200,15 +200,16 @@ type endpointEntry struct {
 // signature-covered Offer.exchange host and this resolver fetches that host's
 // /.well-known/fora.json. That is the same threat shape as the WBA directory
 // fetch — a caller-influenced host reached over the network — so the default
-// client is SSRF-guarded (NewGuardedClient), NOT the unguarded
-// http.DefaultClient. (The fixed-URL WellKnownKeyResolver stays on
-// http.DefaultClient: its URL is an operator-chosen constant, not request-derived.)
+// client is SSRF-guarded (NewGuardedClient, with opts.RootCAs as its roots when
+// set), NOT an unguarded one. (The fixed-URL WellKnownKeyResolver keeps a default
+// with no address guard: its URL is an operator-chosen constant, not
+// request-derived.)
 // A deployment that must reach a private/loopback exchange (tests, on-prem) injects
 // its own client via opts.HTTP.
 func NewWellKnownEndpointResolver(opts WellKnownOptions) *WellKnownEndpointResolver {
 	client := opts.HTTP
 	if client == nil {
-		client = NewGuardedClient()
+		client = guardedClient(opts.RootCAs)
 	}
 	ttl := opts.TTL
 	if ttl <= 0 {

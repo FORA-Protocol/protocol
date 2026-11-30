@@ -62,6 +62,10 @@ var exemptions = []exemption{
 	{regexp.MustCompile(`_test\.go$`), "the test files apply the SDK; they call t.Setenv to prove " +
 		"the retired variables change nothing, and the vector emitters read FORA_UPDATE_VECTORS, " +
 		"a separate inherited switch AGENTS.md tracks on its own"},
+	{regexp.MustCompile(`^internal/peernet/proxy\.go$`), "the peer harness, which only the peer tests " +
+		"import, reads the proxy variables scripts/peer-suites.sh sets, to check that no leg the SDK " +
+		"builds takes them; the Python and TypeScript guards read only library code, so their " +
+		"harnesses are outside them already"},
 }
 
 // readers returns each environment reader named in the Go source src, as
@@ -209,6 +213,8 @@ func TestTheExemptionsCoverOnlyTheirPaths(t *testing.T) {
 		"resolvers/guardedclient_test.go": true,
 		"resolvers/guardedclient.go":      false,
 		"resolvers/test.go":               false,
+		"internal/peernet/proxy.go":       true,
+		"internal/peernet/peernet.go":     false,
 	} {
 		if got := exempt(path) >= 0; got != want {
 			t.Errorf("exempt(%q) = %v, want %v", path, got, want)

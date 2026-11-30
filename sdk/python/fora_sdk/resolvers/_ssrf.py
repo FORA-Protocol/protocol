@@ -24,7 +24,7 @@ class SsrfError(OSError):
     """Raised when the guarded transport refuses to dial a non-public target.
 
     Subclasses :class:`OSError` so it flows through the transport-failure arms of
-    :func:`fora_sdk.resolvers._http.fetch_strict` / ``fetch_soft`` exactly like
+    :func:`fora_sdk.resolvers._fetch.fetch_strict` / ``fetch_soft`` exactly like
     any other dial failure (mapping to ``DirectoryUnavailableError`` / a dropped
     best-effort refresh) rather than surfacing as an uncaught exception.
     """

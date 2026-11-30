@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import os
 import re
+import tempfile
 import unittest
+from pathlib import Path
 
 from api_diff import GOAPI, SDK_TSCONFIG
 from ratchet_harness import GATES
 from scope import tracked
-from scope_coverage import go_files
+from scope_coverage import go_files, golangci_build_tags, golangci_exclusions, golangci_list
 from toolfiles import declared, tool_args, words
 
 # A tsconfig's `extends`: one path, or a list of them.
@@ -101,6 +103,83 @@ class GoLintModulesTest(unittest.TestCase):
     def test_the_lint_gate_reads_the_goapi_module(self) -> None:
         linted = go_files()["go-lint"]
         self.assertTrue(set(tracked(f"{GOAPI}/*.go")) <= linted)
+
+
+class GolangciListTest(unittest.TestCase):
+    """The scope gate lists Go files under the build tags golangci-lint is given, minus
+    its exclusion paths, both read by one reader of .golangci.yml's lists. The reader
+    exits on any other form of the key it is asked for, naming the line, instead of
+    returning a list that is wrong."""
+
+    def config(self, text: str) -> Path:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name) / ".golangci.yml"
+        path.write_text(text)
+        return path
+
+    def test_the_tags_under_run_are_read(self) -> None:
+        path = self.config(
+            'version: "2"\nrun:\n  timeout: 15m\n  build-tags:\n    - peernet\n    - "other"\n'
+        )
+        self.assertEqual(golangci_build_tags(path), ["peernet", "other"])
+
+    def test_a_list_elsewhere_is_not_a_tag(self) -> None:
+        path = self.config(
+            "run:\n  tests: true\nlinters:\n  build-tags:\n    - nope\n  enable:\n    - errcheck\n"
+        )
+        self.assertEqual(golangci_build_tags(path), [])
+
+    def test_the_list_ends_at_the_next_key(self) -> None:
+        path = self.config(
+            "run:\n  build-tags:\n    - peernet\n  tests: true\n  other:\n    - nope\n"
+        )
+        self.assertEqual(golangci_build_tags(path), ["peernet"])
+
+    def test_an_alias_reads_the_list_anchored_before_it(self) -> None:
+        path = self.config(
+            "linters:\n  exclusions:\n    paths: &gen\n      - '^gen/'\n      - '\\.pb\\.go$'\n"
+            "formatters:\n  exclusions:\n    paths: *gen\n"
+        )
+        found = {k: [p.pattern for p in v] for k, v in golangci_exclusions(path).items()}
+        want = ["^gen/", r"\.pb\.go$"]
+        self.assertEqual(found, {"linters": want, "formatters": want})
+
+    def test_each_form_it_cannot_read_exits_with_its_line(self) -> None:
+        refused = {
+            "a flow list": ("run:\n  build-tags: [peernet]\n", 2, "is not a block list"),
+            "a scalar": ("run:\n  build-tags: peernet\n", 2, "is not a block list"),
+            "a comment after an item": (
+                "run:\n  build-tags:\n    - peernet  # why\n",
+                3,
+                "the list item `- peernet  # why`",
+            ),
+            "an escape in double quotes": (
+                'run:\n  build-tags:\n    - "a\\tb"\n',
+                3,
+                "the list item",
+            ),
+            "a mapping item": ("run:\n  build-tags:\n    - name: peernet\n", 3, "the list item"),
+            "a nested item": ("run:\n  build-tags:\n    - - peernet\n", 3, "the list item"),
+            "a continued item": (
+                "run:\n  build-tags:\n    - peer\n      net\n",
+                4,
+                "the list item",
+            ),
+            "an alias of no anchor": ("run:\n  build-tags: *tags\n", 2, "aliases no list"),
+            "no items": ("run:\n  build-tags:\n  tests: true\n", 2, "has no list items"),
+            "the key twice": (
+                "run:\n  build-tags:\n    - a\n  build-tags:\n    - b\n",
+                4,
+                "is written twice",
+            ),
+        }
+        for form, (text, line, reason) in refused.items():
+            with self.subTest(form):
+                with self.assertRaises(SystemExit) as raised:
+                    golangci_list("run", "build-tags", self.config(text))
+                self.assertIn(f".golangci.yml:{line}: ", str(raised.exception))
+                self.assertIn(reason, str(raised.exception))
 
 
 class ApiGateToolFilesTest(TypeGateToolFilesTest):

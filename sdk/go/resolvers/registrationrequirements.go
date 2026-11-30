@@ -147,7 +147,7 @@ type WellKnownRequirementsReader struct {
 func NewWellKnownRequirementsReader(opts WellKnownOptions) *WellKnownRequirementsReader {
 	client := opts.HTTP
 	if client == nil {
-		client = NewGuardedClient()
+		client = guardedClient(opts.RootCAs)
 	}
 	return &WellKnownRequirementsReader{http: client, scheme: refuseSchemeOption(opts.Scheme), allow: opts.Allow}
 }

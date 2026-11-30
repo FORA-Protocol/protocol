@@ -3,9 +3,10 @@
 //
 // Per the FORA testing doctrine these resolvers are IO-BOUND, so the suites
 // exercise them against a REAL in-process node:http server on 127.0.0.1:0 — never
-// a mocked fetch. The resolvers use their default global-fetch transport; only
-// the clock (and the poll timer/seams) are injected for determinism. This module
-// stands up that real origin and mints real Ed25519 keys.
+// a mocked fetch. The suites inject a real fetch that reaches the loopback origin
+// (loopbackFetch, httpsToLoopback below); only the clock (and the poll timer/seams) are
+// injected for determinism. loopback-origin.ts
+// stands up that real origin, and this module mints real Ed25519 keys.
 //
 // A key directory is served under the Web Bot Auth profile: its own media type and a
 // response signed by every key it lists, for the authority it was fetched from. Every
@@ -13,13 +14,11 @@
 // served directory with the registered keys it lists. A listed key nobody registered
 // is left unsigned, which a resolver treats as absent.
 
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-
 import { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
 import { signDirectoryResponse } from "../core/directory-response.ts";
 import { WBA_DIRECTORY_MEDIA_TYPE } from "../resolvers/documents.ts";
 import type { FetchLike } from "../resolvers/fetch.ts";
+import { SsrfBlockedError } from "../resolvers/http.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import { WellKnownManifestVersion } from "../src/wire.ts";
@@ -167,142 +166,6 @@ export function manifestJson(endpoint?: string, ver: string | null = WellKnownMa
 	return JSON.stringify(doc);
 }
 
-interface OriginState {
-	wba?: string;
-	wbaSignedBy?: readonly string[] | undefined;
-	wbaStatus: number;
-	wbaHits: number;
-	rev?: string;
-	jwks?: string;
-	jwksStatus: number;
-	jwksHits: number;
-	manifest?: string;
-	manifestStatus: number;
-	manifestHits: number;
-}
-
-/** A real in-process origin serving the WBA directory, revocation snapshot,
- * JWKS key doc, and fora.json manifest. Each doc is independently settable so a
- * test can rotate keys, publish a new revocation snapshot, or force a 500. */
-export interface Origin {
-	url: string;
-	host: string;
-	/** Serve `body` as the key directory, signed by every listed registered key, or only
-	 * by those whose `x` is in `signedBy`. */
-	setWBA(body: string, signedBy?: readonly string[]): void;
-	setWBAStatus(code: number): void;
-	wbaHits(): number;
-	setRevocation(body: string): void;
-	setJwks(body: string): void;
-	setJwksStatus(code: number): void;
-	jwksHits(): number;
-	setManifest(body: string): void;
-	setManifestStatus(code: number): void;
-	manifestHits(): number;
-	/** How many TCP connections the origin has accepted. A refusal before the dial makes
-	 * none, so this, not a request count, tells a refused fetch from one that reached the
-	 * origin and then failed (on a TLS handshake, say). */
-	connections(): number;
-	revocationURL(): string;
-	close(): Promise<void>;
-}
-
-function route(state: OriginState, path: string): { code: number; body: string } | undefined {
-	if (path === WBA_DIR_PATH) {
-		state.wbaHits += 1;
-		if (state.wbaStatus !== 0) return { code: state.wbaStatus, body: "" };
-		if (state.wba === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.wba };
-	}
-	if (path === REVOCATION_PATH) {
-		if (state.rev === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.rev };
-	}
-	if (path === JWKS_PATH) {
-		state.jwksHits += 1;
-		if (state.jwksStatus !== 0) return { code: state.jwksStatus, body: "" };
-		if (state.jwks === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.jwks };
-	}
-	if (path === MANIFEST_PATH) {
-		state.manifestHits += 1;
-		if (state.manifestStatus !== 0) return { code: state.manifestStatus, body: "" };
-		if (state.manifest === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.manifest };
-	}
-	return undefined;
-}
-
-/** Start a real origin on 127.0.0.1:0. */
-export async function startOrigin(): Promise<Origin> {
-	const state: OriginState = {
-		wbaStatus: 0,
-		wbaHits: 0,
-		jwksStatus: 0,
-		jwksHits: 0,
-		manifestStatus: 0,
-		manifestHits: 0,
-	};
-	const server: Server = createServer((req, res) => {
-		const path = (req.url ?? "").split("?")[0] ?? "";
-		const hit = route(state, path);
-		if (hit === undefined) {
-			res.writeHead(404);
-			res.end();
-			return;
-		}
-		if (path !== WBA_DIR_PATH || hit.code !== 200) {
-			res.writeHead(hit.code, { "content-type": "application/json" });
-			res.end(hit.body);
-			return;
-		}
-		void signedDirectoryHeaders(req.headers.host ?? "", hit.body, state.wbaSignedBy).then((headers) => {
-			res.writeHead(200, headers);
-			res.end(hit.body);
-		});
-	});
-	let connections = 0;
-	server.on("connection", () => {
-		connections += 1;
-	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const addr = server.address() as AddressInfo;
-	const host = `127.0.0.1:${addr.port}`;
-	const url = `http://${host}`;
-	return {
-		url,
-		host,
-		setWBA: (b, signedBy) => {
-			state.wba = b;
-			state.wbaSignedBy = signedBy;
-		},
-		setWBAStatus: (c) => {
-			state.wbaStatus = c;
-		},
-		wbaHits: () => state.wbaHits,
-		setRevocation: (b) => {
-			state.rev = b;
-		},
-		setJwks: (b) => {
-			state.jwks = b;
-		},
-		setJwksStatus: (c) => {
-			state.jwksStatus = c;
-		},
-		jwksHits: () => state.jwksHits,
-		setManifest: (b) => {
-			state.manifest = b;
-		},
-		setManifestStatus: (c) => {
-			state.manifestStatus = c;
-		},
-		manifestHits: () => state.manifestHits,
-		connections: () => connections,
-		revocationURL: () => url + REVOCATION_PATH,
-		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-	};
-}
-
 // Time constants shared by the suites. The anchor sits well inside the validity
 // windows the active-key builders emit.
 export const HOUR_MS = 3_600_000;
@@ -383,4 +246,26 @@ export function activeJwk(x: string): Record<string, unknown> {
  * never window-active at ANCHOR. */
 export function expiredJwk(x: string): Record<string, unknown> {
 	return wbaJwk(x, iso(ANCHOR_MS - 2 * HOUR_MS), iso(ANCHOR_MS - HOUR_MS));
+}
+
+/** The first error in `err`'s cause chain, `err` included, that `match` accepts, or
+ * undefined. The chain follows `cause` while it holds an Error, and stops at a link it
+ * has seen, so a cycle ends it: the rule of Python's `caused_by`
+ * (sdk/python/tests/resolvers_harness.py). */
+export function causedBy(err: unknown, match: (e: Error) => boolean): Error | undefined {
+	const seen = new Set<Error>();
+	for (let e: unknown = err; e instanceof Error && !seen.has(e); e = e.cause) {
+		if (match(e)) return e;
+		seen.add(e);
+	}
+	return undefined;
+}
+
+/** The guard's refusal, as the delivery leg keeps it: that leg redacts its cause to a plain
+ * Error carrying the message alone, because a delivery URL holds a credential. */
+const GUARD_REFUSAL = /^SSRF guard: refusing to dial /;
+
+/** Reports whether `err`, or an error in its cause chain, is the guard's refusal. */
+export function refusedByGuard(err: unknown): boolean {
+	return causedBy(err, (e) => e instanceof SsrfBlockedError || GUARD_REFUSAL.test(e.message)) !== undefined;
 }

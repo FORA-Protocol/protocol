@@ -52,11 +52,11 @@ def load_json(path: pathlib.Path) -> Any:
 
 
 # What decides a resolver's transport outcome from the environment, and so what a test of
-# that outcome must not inherit from the shell that runs it. The guarded clients read no
-# variable: they set ``trust_env=False``, and the SDK reads no switch. The proxy variables
-# are read by the plain client (``default_client`` leaves httpx's ``trust_env`` on, and
-# httpx reads them through ``urllib.request.getproxies``, in either case), so a developer's
-# proxy could otherwise carry a plain-client request.
+# that outcome must not inherit from the shell that runs it. The SDK reads no switch, and
+# no client the SDK builds reads the proxy variables: each sets ``trust_env=False``. A
+# client a test injects, such as ``tls_loopback.loopback_client``, keeps httpx's default
+# ``trust_env=True`` and reads them through ``urllib.request.getproxies``, so a
+# developer's proxy could otherwise carry its request.
 SSRF_ENV = (
     "HTTP_PROXY",
     "HTTPS_PROXY",

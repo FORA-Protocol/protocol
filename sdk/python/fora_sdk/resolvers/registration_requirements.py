@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
@@ -47,6 +47,9 @@ from fora_sdk.resolvers.errors import (
 )
 from fora_sdk.resolvers.wellknown import AllowFn
 from fora_sdk.wire import manifest_version_refusal
+
+if TYPE_CHECKING:
+    import ssl
 
 __all__ = [
     "RegistrationRequirements",
@@ -85,7 +88,8 @@ class WellKnownRequirementsReader:
     """Read registration requirements from an Exchange's own well-known manifest.
 
     ``ttl`` and ``now`` are deliberately absent from the constructor: this face caches
-    nothing, so it has no freshness to compute.
+    nothing, so it has no freshness to compute. ``http`` defaults to
+    :func:`~fora_sdk.resolvers.guarded_client`, built with ``verify``.
     """
 
     @deprecated_arguments("scheme")
@@ -95,6 +99,7 @@ class WellKnownRequirementsReader:
         scheme: str = "https",
         http: httpx.Client | None = None,
         allow: AllowFn | None = None,
+        verify: ssl.SSLContext | None = None,
     ) -> None:
         self._scheme = scheme or "https"
         # The domain is CALLER-NAMED — an agent registers at whichever Exchange it
@@ -103,7 +108,7 @@ class WellKnownRequirementsReader:
         # SSRF-guarded transport; a fixed operator-chosen URL is what takes the plain
         # one. A deployment that must reach a private or loopback Exchange injects its
         # own client here.
-        self._http = http if http is not None else guarded_client()
+        self._http = http if http is not None else guarded_client(verify=verify)
         self._allow = allow
 
     def resolve_registration_requirements(self, exchange: str) -> RegistrationRequirements:

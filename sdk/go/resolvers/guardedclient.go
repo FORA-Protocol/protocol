@@ -13,22 +13,28 @@ package resolvers
 // owns that client's policy from then on.
 
 import (
+	"crypto/x509"
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
 // NewGuardedClient builds the guarded HTTP client: the dial-time address pin, the
 // https-only scheme check on the initial request and on every redirect, and the
-// shared redirect-depth cap. It dials through a no-proxy transport, so a set
-// HTTP(S)_PROXY cannot tunnel a private target past the address pin.
-func NewGuardedClient() *http.Client {
-	return &http.Client{
-		Timeout:       defaultWBAHTTPTimeout,
-		Transport:     NewGuardedTransport(nil),
-		CheckRedirect: schemeCheckRedirect,
-	}
-}
+// shared redirect-depth cap. It dials through a transport whose Proxy is nil, so a
+// set HTTP(S)_PROXY is never honoured and cannot tunnel a private target past the
+// address pin. A peer's certificate chain is verified against the system pool.
+func NewGuardedClient() *http.Client { return guardedClient(nil) }
+
+// NewGuardedClientWithRootCAs is NewGuardedClient with pool as the only roots a
+// peer's certificate chain is verified against: the same guards, the same timeout
+// and redirect policy, and no proxy from the environment. A nil pool keeps the
+// system pool, which is NewGuardedClient. A pool that holds no certificate is
+// refused, never read as the system pool: every request on the client fails with an
+// error that names the empty pool, before any dial.
+func NewGuardedClientWithRootCAs(pool *x509.CertPool) *http.Client { return guardedClient(pool) }
 
 // NewGuardedClientFromEnv returns NewGuardedClient(). It reads nothing from the
 // environment.
@@ -50,8 +56,11 @@ func refuseSchemeOption(scheme string) error {
 }
 
 // NewGuardedTransport returns the guarded round-tripper, the https-only scheme
-// check over the dial-time address pin, with base underneath it. A nil base gets
-// a fresh transport.
+// check over the dial-time address pin, with base underneath it. It starts from a
+// clone of base with its Proxy dropped, or, for a nil base, the SDK's own fresh
+// transport with the system pool, built from settings the SDK writes out and never
+// from http.DefaultTransport. So no proxy is honoured, whether it comes from the
+// environment or from base.
 //
 // base exists so a caller can carry its OWN transport settings (a tuned
 // connection pool, client certificates) UNDER the guard rather than instead of
@@ -59,13 +68,12 @@ func refuseSchemeOption(scheme string) error {
 // caller that must reach a private or plaintext peer passes its own client or
 // transport to the fetch instead, and owns that policy.
 //
-// SSRFGuard clones what it is given, so the caller's value is never mutated, and
-// drops the two settings that would route a dial around the address pin: a proxy,
-// which would tunnel a private target past it, and a custom TLS dialer, which
-// net/http prefers over the pinned dialer on https. TLSClientConfig is kept, so
-// client certificates and a pinned root set are carried the way the pin allows.
+// The caller's value is never mutated. SSRFGuard also drops the custom TLS dialer,
+// which net/http prefers over the pinned dialer on https; a proxy would likewise
+// tunnel a private target past the pin. TLSClientConfig is kept, so client
+// certificates and a pinned root set are carried the way the pin allows.
 func NewGuardedTransport(base *http.Transport) http.RoundTripper {
-	return RequireHTTPS(SSRFGuard(base))
+	return RequireHTTPS(SSRFGuard(trust.Transport(base, nil)))
 }
 
 // RequireHTTPS wraps base with the scheme check alone: a request whose scheme is
