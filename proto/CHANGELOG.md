@@ -3,7 +3,8 @@
 ## Unreleased
 
 **The Go SDK reads and sends Web Bot Auth -01 `Signature-Agent` values (Go SDK API additions and
-behavior, comments and docs; no wire change).** The Go SDK, the oracle the Python and TypeScript SDKs replay, moves from
+behavior, comments and docs; no wire change).** The Go SDK, the oracle the Python and
+TypeScript SDKs replay, moves from
 `draft-ietf-webbotauth-httpsig-protocol-00` (WG-00) to `-01` (WG-01), where a `Signature-Agent`
 member is the URL of the signer's key directory. Every signing path, the L1 helpers
 (`SignRequest`, `AppendSignature`, `SignAgentBinding`) as well as `core.WithSignatureAgent` and
