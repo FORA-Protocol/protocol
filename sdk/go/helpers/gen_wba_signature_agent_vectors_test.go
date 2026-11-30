@@ -19,11 +19,13 @@ package helpers
 //
 // The signer section pins what a signer configured with a value sends: every
 // signing path completes an origin to its well-known URL. core's corpus test
-// replays it through the real transport, and connect's through the client.
+// replays every row through the real transport, and connect's drives the refused
+// rows through the client.
 //
 // This table is the list of Signature-Agent reader and signer cases the three SDKs
 // replay. The delivery-proof tests still restate the member cases for
-// SignAgentBinding and VerifyAgentBinding, because Go reports no refusal token to
+// SignAgentBinding and VerifyAgentBinding, and connectserver's 401-message test
+// restates two for the message it pins, because Go reports no refusal token to
 // compare a row with; they move onto these rows with that token.
 //
 // Like TestGenerateVectors this test is a verification no-op by default (it asserts

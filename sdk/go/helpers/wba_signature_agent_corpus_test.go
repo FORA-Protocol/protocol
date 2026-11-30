@@ -4,7 +4,7 @@ package helpers_test
 // faces, the way the Python and TypeScript ports will: every row's request is
 // rebuilt from its columns alone, verified, and held to every column the corpus
 // records: the key directory URL, origin and identity of an accepted row; the
-// typed refusal, reject reason and Accept-Signature of a refused one.
+// typed refusal and Accept-Signature of a refused one.
 
 import (
 	"context"
@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
@@ -98,11 +97,6 @@ func replayWBARow(t *testing.T, r wbaCorpusRow) {
 		assertWBAAccepted(t, r, vr, err, resolvedIn)
 		return
 	}
-	// Every refusal in this corpus is a single-signature one, which a server
-	// reports under the reject reason "signature".
-	if got := rejectReason(err); got != "signature" {
-		t.Errorf("reject reason = %q, want signature", got)
-	}
 	assertWBARefusal(t, r, token, err)
 	if resolvedIn != "" {
 		t.Errorf("a refused signature still resolved a key in %q", resolvedIn)
@@ -167,13 +161,4 @@ func assertWBARefusal(t *testing.T, r wbaCorpusRow, token string, err error) {
 	if accept, _ := helpers.AcceptSignatureFor(err); accept != r.ExpectedAcceptSignature {
 		t.Errorf("Accept-Signature = %q, want %q", accept, r.ExpectedAcceptSignature)
 	}
-}
-
-// rejectReason is the reject reason token a server answers err with, "" when the
-// request verified: connectserver's public classification.
-func rejectReason(err error) string {
-	if err == nil {
-		return ""
-	}
-	return connectserver.ClassifyReject(err).String()
 }
