@@ -1,18 +1,22 @@
-// SSRF guard parity (TypeScript side) — the shared adversarial corpora are the
-// oracle: sdk/go emits them, every SDK consumes them, and this guard MUST fail
-// if a prefix, an IPv6 zone strip, or a v4-mapped/NAT64 unwrap is missing.
+// SSRF guard parity (TypeScript side): the shared adversarial corpora are the oracle.
+// sdk/go emits them and every SDK consumes them. This file holds the classifier and the
+// predicates to the rows a guarded fetch cannot replay; the refused address rows are
+// replayed through the guarded fetch (resolvers-guard-always-on.test.ts), as URL literals
+// and as a resolver's answer written exactly as the corpus writes it, and those replays
+// fail if a prefix, an IPv6 zone strip or a v4-mapped/NAT64 unwrap is missing.
 //
 //   sdk/go/resolvers/testdata/ssrf-address-vectors.json  {vectors:[{name,addr,outcome}]}
 //     hostile/benign resolved addresses (zoned IPv6, v4-mapped, NAT64, 6to4,
 //     IPv4-compatible, CGNAT, TEST-NETs) and the guard's outcome for each. The
 //     accepted rows are public addresses, which a guarded fetch would dial, so they
-//     are replayed here at blockedAddress; the refused rows are replayed through the
-//     guarded fetch by their token (resolvers-guard-always-on.test.ts).
+//     are replayed here at blockedAddress, which fails if a prefix refuses a public
+//     address.
 //   sdk/go/resolvers/testdata/ssrf-scheme-vectors.json   {vectors:[{name,scheme,allowed}]}
-//     deny-by-default scheme allowlist — only http/https may be dialed.
+//     deny-by-default scheme allowlist: only http/https may be dialed.
+//   sdk/go/resolvers/testdata/ssrf-redirect-vectors.json and ssrf-hostset-vectors.json
+//     the redirect-depth cap and the any-reserved rule over a host's addresses.
 //
-// Both corpora are read-only; do NOT edit them here. This file is the parity
-// guard that keeps blockedAddress/allowedScheme in lockstep with the Go oracle.
+// The corpora are read-only; do NOT edit them here.
 
 import { describe, expect, it } from "vitest";
 import addressVectorsFile from "../../go/resolvers/testdata/ssrf-address-vectors.json";

@@ -8,29 +8,18 @@
 // test_resolvers_wellknown_endpoint_guarded_default.py.
 //
 // Nothing in the SDK is mocked. The test replaces `lookup` from node:dns/promises, the
-// resolver the guard's connector calls, so a few .example names answer with reserved
-// addresses and no listener is needed on them; the fake records every name it is asked,
-// so a test can show the refusal came from the fake's answer and not from a name that does
-// not resolve. It also wraps undici's Agent to count the dispatchers built. Both are
-// libraries the SDK depends on, not the SDK.
+// resolver the guard's connector calls, with the harness's (dns-answers.ts), so a few
+// .example names answer with reserved addresses and no listener is needed on them; it
+// records every name it is asked, so a test can show the refusal came from its answer and
+// not from a name that does not resolve. The test also wraps undici's Agent to count the
+// dispatchers built. Both are libraries the SDK depends on, not the SDK.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { dnsAnswers, dnsAsked, agents } = vi.hoisted(() => ({
-	dnsAnswers: new Map<string, string>(),
-	dnsAsked: [] as string[],
-	agents: { built: 0 },
-}));
+const { agents } = vi.hoisted(() => ({ agents: { built: 0 } }));
 
-vi.mock("node:dns/promises", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("node:dns/promises")>();
-	const lookup = (async (host: string, opts?: unknown) => {
-		dnsAsked.push(host);
-		const address = dnsAnswers.get(host);
-		if (address === undefined) return actual.lookup(host, opts as never);
-		return [{ address, family: address.includes(":") ? 6 : 4 }];
-	}) as typeof actual.lookup;
-	return { ...actual, lookup, default: { ...actual, lookup } };
-});
+vi.mock("node:dns/promises", async (importOriginal) =>
+	(await import("./dns-answers.ts")).dnsModule(await importOriginal<typeof import("node:dns/promises")>()),
+);
 
 vi.mock("undici", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("undici")>();
@@ -45,6 +34,7 @@ vi.mock("undici", async (importOriginal) => {
 
 import { createWellKnownEndpointResolver, DirectoryUnavailable, SsrfBlockedError } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
+import { dnsAnswers, dnsAsked, resetDns } from "./dns-answers.ts";
 import { startOrigin } from "./loopback-origin.ts";
 import { recordingFetch, urlsOf } from "./recorders.ts";
 import { httpsToLoopback, manifestJson } from "./resolvers-harness.ts";
@@ -52,10 +42,7 @@ import { isolateSsrfEnv } from "./ssrf-env.ts";
 
 isolateSsrfEnv();
 
-beforeEach(() => {
-	dnsAnswers.clear();
-	dnsAsked.length = 0;
-});
+beforeEach(resetDns);
 
 /** The rejection a resolve ends in, asserted to be a guard refusal: a DirectoryUnavailable
  * (a failed read, the only retryable exit) caused by the guarded transport's
@@ -81,7 +68,7 @@ describe("createWellKnownEndpointResolver default transport", () => {
 	] as const) {
 		it(`refuses an Exchange whose name resolves to a ${name} address`, async () => {
 			// The default https scheme, so only the address guard can refuse.
-			dnsAnswers.set("exchange.example", address);
+			dnsAnswers.set("exchange.example", [address]);
 			const r = createWellKnownEndpointResolver();
 			const refusal = await expectGuardRefusal(r.resolveEndpoint("exchange.example"));
 			expect(refusalReason(refusal)).toBe("address_refused");
