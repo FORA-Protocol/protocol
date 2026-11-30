@@ -48,6 +48,12 @@ export function schemeGuardAllows(scheme: string): boolean {
 	return scheme.toLowerCase() === "https";
 }
 
+// The reason tokens of the refusals the guard's two checks and the URL parse report
+// (sdk/parity/reasons.json); refusalReason reads them from an error's cause chain.
+const SCHEME_REFUSED = "scheme_refused";
+const ADDRESS_REFUSED = "address_refused";
+const MALFORMED_URL = "malformed_url";
+
 /** A guard refusal: an SsrfBlockedError whose cause is the RefusalError carrying `reason`,
  * so refusalReason reads the token from it. The one shape every guard refusal takes. */
 export function guardRefusal(reason: string, message: string): SsrfBlockedError {
@@ -62,14 +68,14 @@ export function guardRefusal(reason: string, message: string): SsrfBlockedError 
  * token scheme_refused through the RefusalError in its cause chain. Mirrors Go's
  * schemeRefusal. */
 export function schemeRefusal(scheme: string): SsrfBlockedError {
-	return guardRefusal("scheme_refused", `SSRF guard: refusing to dial disallowed scheme ${scheme}`);
+	return guardRefusal(SCHEME_REFUSED, `SSRF guard: refusing to dial disallowed scheme ${scheme}`);
 }
 
 /** The one refusal of a URL that does not parse, so does not form a request, token
  * malformed_url. `detail` is the parser's complaint; neither carries the URL, whose query
  * may be a credential. Mirrors Go's malformedURL. */
 export function malformedURLRefusal(detail: string): SsrfBlockedError {
-	return guardRefusal("malformed_url", `SSRF guard: unparseable url: ${detail}`);
+	return guardRefusal(MALFORMED_URL, `SSRF guard: unparseable url: ${detail}`);
 }
 
 /** The one refusal of the dial-time address check, token address_refused. It is the same
@@ -78,7 +84,7 @@ export function malformedURLRefusal(detail: string): SsrfBlockedError {
  * token nor the message can serve as a DNS oracle against internal networks. Mirrors Go's
  * addressRefusal. */
 export function addressRefusal(host: string): SsrfBlockedError {
-	return guardRefusal("address_refused", `SSRF guard: refusing to dial ${host}`);
+	return guardRefusal(ADDRESS_REFUSED, `SSRF guard: refusing to dial ${host}`);
 }
 
 /** The class of the error a face refuses a deprecated option with. */
