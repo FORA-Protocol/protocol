@@ -116,6 +116,34 @@ func TestGuardedClient_TheRetiredSwitchesRelaxNothing(t *testing.T) {
 	}
 }
 
+// TestGuardedClientRefusesEveryAnswerAlike: the address check refuses a host with one
+// token and one message, whether its answer is a reserved address or there is no answer,
+// so the refusal tells a caller nothing about the host's DNS. localhost answers with
+// loopback addresses; a name under .invalid (RFC 6761) has no answer. The two errors are
+// compared with the host replaced, the only part a caller supplied. The reserved answer
+// is the origin's own address, so a check that let it through would reach the origin. Go
+// cannot give a name an answer with no address without a resolver of its own, which
+// nothing passes the guard, so that case is pinned in Python and TypeScript only.
+func TestGuardedClientRefusesEveryAnswerAlike(t *testing.T) {
+	origin := recorder.StartOrigin(t)
+	client := resolvers.NewGuardedClient()
+	const placeholder = "HOST"
+	var messages []string
+	for _, host := range []string{"localhost", "no-answer.invalid"} {
+		err := get(t, client, "https://"+host+":"+origin.Port()+"/")
+		if got := helpers.RefusalReason(err); got != "address_refused" {
+			t.Errorf("GET %s: refused as %q (%v), want address_refused", host, got, err)
+		}
+		messages = append(messages, strings.ReplaceAll(err.Error(), host, placeholder))
+	}
+	if messages[0] != messages[1] {
+		t.Errorf("a reserved answer and no answer are refused differently:\n%s\n%s", messages[0], messages[1])
+	}
+	if n := origin.Accepted(); n != 0 {
+		t.Errorf("the loopback origin accepted %d connections; a refused target is never dialed", n)
+	}
+}
+
 // TestGuardedClientNoProxyTunnel: a proxy does not take a dial around the address pin.
 // SSRFGuard drops a Proxy set on the transport it is given, and the transport it builds
 // has none, so it never consults HTTP(S)_PROXY (which net/http reads once per process,

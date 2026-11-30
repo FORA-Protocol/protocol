@@ -26,7 +26,7 @@ import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { createGuardedFetch, guardedFetch, guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
 import { createWBAKeyResolver } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
-import { dnsAnswers, dnsAsked, resetDns } from "./dns-answers.ts";
+import { type DnsAnswer, dnsAnswers, dnsAsked, resetDns } from "./dns-answers.ts";
 import { startOrigin } from "./loopback-origin.ts";
 import { RESERVED_ROWS, type ReservedRow, urlHost } from "./resolvers-harness.ts";
 
@@ -145,6 +145,31 @@ describe("the guarded fetch, on a resolver's answer", () => {
 			}
 			// Each name was asked, so each refusal is of its answer.
 			expect(dnsAsked).toEqual(answered.map(({ name }) => name));
+			expect(origin.connections(), "a refused target is never dialed").toBe(0);
+		} finally {
+			await origin.close();
+		}
+	});
+
+	// The address check refuses a name the same way whatever its answer: a reserved
+	// address, an answer with no address, or no answer at all. One token and one message,
+	// so the refusal tells a caller nothing about the name's DNS. The reserved answer is the
+	// origin's own address, so a check that let it through would reach the origin.
+	it("refuses a name with one token and one message for a reserved, an empty and no answer", async () => {
+		const name = "oracle.peer.example";
+		const answers: readonly DnsAnswer[] = [["127.0.0.1"], [], "unresolvable"];
+		const origin = await startOrigin();
+		try {
+			const refusals: unknown[] = [];
+			for (const answer of answers) {
+				dnsAnswers.set(name, answer);
+				refusals.push(await settle(createGuardedFetch(), `https://${name}:${origin.port}/`));
+			}
+			expect(dnsAsked).toEqual(answers.map(() => name));
+			for (const [i, refusal] of refusals.entries()) {
+				expect(refusalReason(refusal), String(answers[i])).toBe("address_refused");
+				expect(String(refusal), String(answers[i])).toBe(`SsrfBlockedError: SSRF guard: refusing to dial ${name}`);
+			}
 			expect(origin.connections(), "a refused target is never dialed").toBe(0);
 		} finally {
 			await origin.close();
