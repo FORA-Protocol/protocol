@@ -9,15 +9,20 @@ peer, in test_peer_fetch_deadline.py.
 
 from __future__ import annotations
 
+import asyncio
 import http.server
+from typing import TYPE_CHECKING
 
 import httpx
 import pytest
 from resolvers_listener import serve
 from tls_loopback import loopback_client
 
-from fora_sdk.resolvers._http import guarded_client
+from fora_sdk.resolvers._http import guarded_async_client, guarded_client
 from fora_sdk.resolvers._ssrf import MAX_REDIRECTS
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 class _RedirectChainHandler(http.server.BaseHTTPRequestHandler):
@@ -43,11 +48,23 @@ class _RedirectChainHandler(http.server.BaseHTTPRequestHandler):
         return
 
 
-def test_the_guarded_clients_carry_the_shared_redirect_cap() -> None:
-    """Both guarded factories configure the corpus's redirect cap, not httpx's default."""
-    with guarded_client() as client:
+@pytest.mark.parametrize("factory", [guarded_client, guarded_async_client])
+def test_the_guarded_clients_carry_the_shared_redirect_cap(
+    factory: Callable[[], httpx.Client | httpx.AsyncClient],
+) -> None:
+    """Each guarded factory, the sync one and the async one, builds its client to follow
+    redirects with the corpus's redirect cap, not httpx's default of 20. This reads the
+    built client's settings; the next test dials a redirect chain with the sync client's
+    cap."""
+    client = factory()
+    try:
         assert client.max_redirects == MAX_REDIRECTS
         assert client.follow_redirects is True
+    finally:
+        if isinstance(client, httpx.AsyncClient):
+            asyncio.run(client.aclose())
+        else:
+            client.close()
 
 
 def test_redirect_depth_cap_real_dial() -> None:
