@@ -31,11 +31,10 @@ the one its domain names breaks the third of those.
 from __future__ import annotations
 
 import json
-import threading
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -51,7 +50,7 @@ from resolvers_harness import (
     wba_file_json,
     wba_jwk,
 )
-from tls_loopback import serve_tls
+from resolvers_listener import serve
 
 from fora_sdk.b64 import b64url_nopad
 from fora_sdk.core import sign_offer_jcs
@@ -387,21 +386,15 @@ def fake_exchange(
     )
     state.serve_directory = serve_directory
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(state))
-    serve_tls(server)  # the SDK dials https only; loopback_client() trusts this identity
+    # The SDK dials https only; loopback_client() trusts this identity.
+    server = serve(_make_handler(state), tls=True)
     state.domain = f"127.0.0.1:{server.server_address[1]}"
-    state.url = f"https://{state.domain}"
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-
-    def shutdown() -> None:
-        server.shutdown()
-        server.server_close()
+    state.url = server.url
 
     return FakeExchange(
         domain=state.domain,
         url=state.url,
         content=state.content,
         seen=state.seen,
-        _shutdown=shutdown,
+        _shutdown=server.close,
     )

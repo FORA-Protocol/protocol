@@ -17,11 +17,11 @@ counts ``httpx.Client`` constructions. Both belong to libraries, not to the SDK.
 
 from __future__ import annotations
 
-import socket
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from dns_answers import answer_dns
 from resolvers_harness import Origin, manifest_json
 from tls_loopback import loopback_client
 
@@ -32,28 +32,6 @@ if TYPE_CHECKING:
 
 # Every test starts from a cleared SSRF environment (conftest.ssrf_env).
 pytestmark = pytest.mark.usefixtures("ssrf_env")
-
-_REAL_GETADDRINFO = socket.getaddrinfo
-
-
-def _answer_dns(monkeypatch: pytest.MonkeyPatch, answers: dict[str, str]) -> list[str]:
-    """Answer the names in ``answers`` with the given address and resolve the rest for
-    real. Returns the list of every name asked, in order."""
-    asked: list[str] = []
-
-    def getaddrinfo(host: Any, port: Any, *args: Any, **kwargs: Any) -> Any:
-        asked.append(host)
-        address = answers.get(host)
-        if address is None:
-            return _REAL_GETADDRINFO(host, port, *args, **kwargs)
-        if ":" in address:
-            return [
-                (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (address, port, 0, 0))
-            ]
-        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (address, port))]
-
-    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
-    return asked
 
 
 def _guard_refusal(resolve: Callable[[], object]) -> SsrfError:
@@ -81,7 +59,7 @@ def test_refuses_an_exchange_whose_name_resolves_to_a_reserved_address(
     address: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The default https scheme, so only the address guard can refuse.
-    asked = _answer_dns(monkeypatch, {"exchange.example": address})
+    asked = answer_dns(monkeypatch, {"exchange.example": address})
     r = WellKnownEndpointResolver()
     refusal = _guard_refusal(lambda: r.resolve_endpoint("exchange.example"))
     # The generic refusal: it names the host, never the address it resolved to.

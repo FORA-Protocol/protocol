@@ -22,11 +22,10 @@ from typing import Any
 
 import httpx
 import pytest
+from client_harness import FACE_IDS, FACES, Face, FixedEndpoint, Requirements, client_config
 from conftest import GO_CONNECT_TESTDATA, load_json
-from test_client import _IDS, FACES, Face, _config
+from recorder import Recorder
 
-import fora_sdk.sync as sync_client
-from fora_sdk.client import Client
 from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.errordetail import REASON_FIELDS, reason
 from fora_sdk.regschema import compile_registration_schema
@@ -37,19 +36,6 @@ _PRECHECK = _CORPUS["registration_precheck"]
 _EDGE = _CORPUS["edge_refusal"]
 
 _ENDPOINT = "https://exchange.test"
-
-
-class _Resolver:
-    def resolve_endpoint(self, _host: str) -> str:
-        return _ENDPOINT
-
-
-class _Requirements:
-    def __init__(self, reqs: RegistrationRequirements) -> None:
-        self._reqs = reqs
-
-    def resolve_registration_requirements(self, _exchange: str) -> RegistrationRequirements:
-        return self._reqs
 
 
 def _refuse(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
@@ -74,25 +60,21 @@ def _assert_recorded_detail(err: CallError, vector: dict[str, Any]) -> None:
     assert (err.peer_message or "") == vector["peer_message"]
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _PRECHECK, ids=[v["name"] for v in _PRECHECK])
 def test_the_registration_pre_check_detail_matches_the_oracle(
     vector: dict[str, Any], face: Face
 ) -> None:
     schema, verdict = compile_registration_schema(vector["schema"].encode())
     assert verdict == "accepted", "the row's own schema does not compile"
-    config = _config(
-        endpoint_resolver=_Resolver(),
-        registration_requirements=_Requirements(
+    config = client_config(
+        endpoint_resolver=FixedEndpoint(_ENDPOINT),
+        registration_requirements=Requirements(
             RegistrationRequirements(schema=schema, verdict=verdict)
         ),
     )
-    transport = httpx.MockTransport(_refuse)
-    client = (
-        Client(config, http=httpx.AsyncClient(transport=transport))
-        if face.name == "async"
-        else sync_client.Client(config, http=httpx.Client(transport=transport))
-    )
+    transport = Recorder(respond=_refuse)
+    client = face.client(config, transport)
 
     with pytest.raises(CallError) as caught:
         face.run(
@@ -106,7 +88,7 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
     assert [f.path or "" for f in failure.field_errors or []] == vector["field_error_paths"]
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _EDGE, ids=[v["name"] for v in _EDGE])
 def test_the_content_leg_detail_matches_the_oracle(vector: dict[str, Any], face: Face) -> None:
     token = vector["reason_token"]
@@ -114,13 +96,9 @@ def test_the_content_leg_detail_matches_the_oracle(vector: dict[str, Any], face:
     def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
         return httpx.Response(403, json={"error": "denied", "reason": token})
 
-    transport = httpx.MockTransport(respond)
-    config = _config()
-    client = (
-        Client(config, http=httpx.AsyncClient(transport=transport))
-        if face.name == "async"
-        else sync_client.Client(config, http=httpx.Client(transport=transport))
-    )
+    transport = Recorder(respond=respond)
+    config = client_config()
+    client = face.client(config, transport)
 
     with pytest.raises(CallError) as caught:
         face.run(client.fetch("https://edge.test/doc"))

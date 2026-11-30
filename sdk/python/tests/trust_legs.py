@@ -28,8 +28,8 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import peernet
+from client_harness import client_config
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from test_client import _config
 from wire.models import License
 
 import fora_sdk.sync as sync_client
@@ -92,7 +92,7 @@ def _wba_key(target: peernet.Target, verify: Verify) -> object:
 
 
 def _client(target: peernet.Target, verify: Verify, *, is_async: bool) -> Any:
-    config = _config(base_url=target.url)
+    config = client_config(base_url=target.url)
     if is_async:
         return Client(config, verify=verify)
     return sync_client.Client(config, verify=verify)

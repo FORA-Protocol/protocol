@@ -6,19 +6,24 @@ module centralizes the on-disk locations of those shared corpora so every suite
 resolves them the same way, mirroring the sdk/ts sibling's relative-path imports
 (`../../go/helpers/testdata/*.json`, `../../../conformance/corpus/crossfield.json`).
 
-MINIMAL by intent: this file exposes paths, a JSON loader and the one fixture that
-clears the SSRF environment (``ssrf_env``). It creates no package state and imports
-nothing from `fora_sdk`, so it never masks the module-missing red the suites are meant
-to surface.
+MINIMAL by intent: this file exposes paths, a JSON loader, the fixture that clears the
+SSRF environment (``ssrf_env``) and the one that closes, after every test, the loopback
+clients the test left open (``tls_loopback.close_loopback_clients``). It creates no
+package state and imports nothing from `fora_sdk`, so it never masks the module-missing
+red the suites are meant to surface.
 """
 
 from __future__ import annotations
 
 import json
 import pathlib
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from tls_loopback import close_loopback_clients
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 # sdk/python/tests/conftest.py -> repo root is parents[3]
 # (tests -> python -> sdk -> <repo root>).
@@ -74,3 +79,10 @@ def ssrf_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     for name in SSRF_ENV:
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
+
+
+@pytest.fixture(autouse=True)
+def _close_loopback_clients() -> Iterator[None]:
+    """Close, after every test, each loopback client the test built and left open."""
+    yield
+    close_loopback_clients()

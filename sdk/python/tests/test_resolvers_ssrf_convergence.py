@@ -13,7 +13,8 @@ import http.server
 
 import httpx
 import pytest
-from tls_loopback import loopback_client, start_tls_server
+from resolvers_listener import serve
+from tls_loopback import loopback_client
 
 from fora_sdk.resolvers._http import guarded_client
 from fora_sdk.resolvers._ssrf import MAX_REDIRECTS
@@ -57,19 +58,13 @@ def test_redirect_depth_cap_real_dial() -> None:
     the dial goes through an injected client that trusts the origin and takes its
     redirect settings from the guarded client itself; no classifier is patched.
     """
-    server, port = start_tls_server(_RedirectChainHandler)
-    _RedirectChainHandler.base = f"https://127.0.0.1:{port}"
     with guarded_client() as guarded:
         cap = guarded.max_redirects
-    client = loopback_client()
-    client.max_redirects = cap
-    try:
+    with serve(_RedirectChainHandler, tls=True) as server, loopback_client() as client:
+        _RedirectChainHandler.base = server.url
+        client.max_redirects = cap
         # Exactly at the cap: followed to the 200 terminal.
-        assert client.get(f"https://127.0.0.1:{port}/{MAX_REDIRECTS}").status_code == 200
+        assert client.get(f"{server.url}/{MAX_REDIRECTS}").status_code == 200
         # One hop over the cap: refused (httpx raises TooManyRedirects).
         with pytest.raises(httpx.TooManyRedirects):
-            client.get(f"https://127.0.0.1:{port}/{MAX_REDIRECTS + 1}")
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
+            client.get(f"{server.url}/{MAX_REDIRECTS + 1}")

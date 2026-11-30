@@ -21,93 +21,54 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
+from client_harness import (
+    HostEndpoint,
+    Requirements,
+    agent_signer,
+    client_config,
+    signed_offer,
+    verified_offer,
+)
 from conftest import GO_CONNECT_TESTDATA, load_json
+from recorder import Recorder
 
 from fora_sdk.client import BrokerClient, CatalogClient, Client, ClientConfig
-from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier, sign_offer_jcs
 from fora_sdk.idempotency import validate_idempotency_key
 from fora_sdk.resolvers import RegistrationRequirements
-from fora_sdk.signing_transport import SigningTransport
+
+if TYPE_CHECKING:
+    import httpx
 
 _VECTORS = load_json(GO_CONNECT_TESTDATA / "client-request-vectors.json")["vectors"]
 
-_AGENT_SEED = bytes(range(32))
-_EXCHANGE_SEED = bytes([7]) * 32
-_REQUESTER = {"id": "agent-1", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"}
 _ISSUER = "issuer.test"
-_NOW = 1_700_000_000
 #: The one key the corpus records verbatim; a minted key is fresh per call.
 _PINNED = "idem-pinned-1"
 
 
-class _Resolver:
-    def resolve_endpoint(self, host: str) -> str:
-        return f"https://api.{host}"
-
-
-def _capture() -> tuple[httpx.AsyncClient, list[httpx.Request]]:
-    seen: list[httpx.Request] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(200, json={"ver": "1.0", "exchange": "exchange.test"})
-
-    return httpx.AsyncClient(transport=httpx.MockTransport(respond)), seen
-
-
 def _config() -> ClientConfig:
-    return ClientConfig(
-        base_url="https://exchange.test",
-        requester=_REQUESTER,
-        signer=SigningTransport(
-            signer_seed=_AGENT_SEED,
-            keyid="agent.v1",
-            signature_agent="https://agent.test",
-        ),
-        endpoint_resolver=_Resolver(),
-        # Register reads an Exchange's published requirements before it signs. What this
-        # corpus records is the path and the envelope, so the read is stubbed to an
-        # Exchange that publishes neither a digest nor a schema — the ordinary
-        # pass-through case. Inert for every other verb.
-        registration_requirements=_PublishesNothing(),
+    # Register reads an Exchange's published requirements before it signs. What this
+    # corpus records is the path and the envelope, so the read is stubbed to an Exchange
+    # that publishes neither a digest nor a schema: the ordinary pass-through case. Inert
+    # for every other verb.
+    return client_config(
+        endpoint_resolver=HostEndpoint("https://api.{host}"),
+        registration_requirements=Requirements(RegistrationRequirements()),
     )
-
-
-class _PublishesNothing:
-    """An Exchange that publishes neither a terms digest nor a registration schema."""
-
-    def resolve_registration_requirements(self, _exchange: str) -> RegistrationRequirements:
-        return RegistrationRequirements()
 
 
 def _verified_offer() -> Any:
-    offer: dict[str, Any] = {
-        "offer_id": "offer-good",
-        "exchange": "exchange.test",
-        "expires_at": "2099-01-01T00:00:00Z",
-    }
-    signature, algorithm = sign_offer_jcs(seed=_EXCHANGE_SEED, offer=offer)
-    signed = {**offer, "signature": signature, "signature_algorithm": algorithm}
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    public = Ed25519PrivateKey.from_private_bytes(_EXCHANGE_SEED).public_key().public_bytes_raw()
-    verifier = Verifier(
-        mode=Mode.STRICT,
-        resolver=StaticOfferKeyResolver({"exchange.test": public}),
-        now=lambda: _NOW,
-    )
-    result = verifier.sort([signed])
-    assert result.verified, result.rejected[0].reason if result.rejected else "no offer"
-    return result.verified[0]
+    offer, public = signed_offer(offer_id="offer-good")
+    return verified_offer(public, offer)
 
 
 def _call(name: str) -> httpx.Request:
     """Run the verb a vector names and return what went on the wire."""
-    http, seen = _capture()
+    recorder = Recorder({"ver": "1.0", "exchange": "exchange.test"})
+    http, seen = recorder.async_(), recorder.seen
     config = _config()
     if name.startswith("discover"):
         query: dict[str, Any] = {"exchange": "exchange.test"}
@@ -145,9 +106,7 @@ def _call(name: str) -> httpx.Request:
     elif name.startswith("broker_execute"):
         # A Broker requires requester.domain to name the directory the request is signed
         # from, and the client refuses any other pairing before sending.
-        config.signer = SigningTransport(
-            signer_seed=_AGENT_SEED, keyid="agent.v1", signature_agent="https://agent.test"
-        )
+        config.signer = agent_signer()
         asyncio.run(
             BrokerClient(config, http=http).execute([_verified_offer()], idempotency_key=_PINNED)
         )

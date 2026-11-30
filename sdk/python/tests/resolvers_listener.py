@@ -1,11 +1,12 @@
-"""The loopback listener the resolver suites serve from.
+"""The loopback listener every in-process server of the Python suites is served from.
 
 ``listen`` builds a server on 127.0.0.1 and a free port that counts the connections it
 accepts (``CountingServer``), answering over TLS when asked with the self-signed identity
 for 127.0.0.1 that ``tls_loopback`` mints and ``tls_loopback.loopback_client()`` trusts, the
-way the Go suites use the client of an ``httptest.NewTLSServer``. Split from
-``resolvers_harness`` so each module stays under the file-length limit; it imports nothing
-from ``fora_sdk``.
+way the Go suites use the client of an ``httptest.NewTLSServer``. ``start`` serves a
+server on a daemon thread and ``serve`` does both; a started server is closed by
+``close()`` or by leaving its ``with`` block. Split from ``resolvers_harness`` so each
+module stays under the file-length limit; it imports nothing from ``fora_sdk``.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ class CountingServer(ThreadingHTTPServer):
 
     connections = 0
     handshakes = 0
+    #: The base URL ``listen`` serves the server at, ``http(s)://127.0.0.1:<port>``.
+    url = ""
 
     def __init__(
         self,
@@ -73,6 +76,20 @@ class CountingServer(ThreadingHTTPServer):
                 self.handshakes += 1
         super().finish_request(request, client_address)
 
+    def close(self) -> None:
+        """Stop serving and close the listening socket."""
+        self.shutdown()
+        self.server_close()
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+
+def start(server: CountingServer) -> CountingServer:
+    """Serve ``server`` on a daemon thread, and return it."""
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
 
 def listen(handler: type[BaseHTTPRequestHandler], *, tls: bool) -> CountingServer:
     """A server for ``handler`` on 127.0.0.1 and a free port, answering over TLS when
@@ -80,4 +97,10 @@ def listen(handler: type[BaseHTTPRequestHandler], *, tls: bool) -> CountingServe
     server = CountingServer(("127.0.0.1", 0), handler)
     if tls:
         serve_tls(server)
+    server.url = f"{'https' if tls else 'http'}://127.0.0.1:{server.server_address[1]}"
     return server
+
+
+def serve(handler: type[BaseHTTPRequestHandler], *, tls: bool) -> CountingServer:
+    """``listen`` for ``handler`` and ``start`` the server."""
+    return start(listen(handler, tls=tls))

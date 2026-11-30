@@ -989,13 +989,6 @@
     },
     {
       "path": "sdk/python/tests/test_client_request_parity.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_client_request_parity.py",
       "rule": "PLR0912",
       "message": "Too many branches (N > 12)",
       "source": "def _call(name: str) -> httpx.Request:",
@@ -1009,20 +1002,6 @@
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk import sync as blocking",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_client_url_refusals.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "from fora_sdk.client import ClientConfig",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_client_url_refusals.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "from fora_sdk.signing_transport import SigningTransport",
       "count": 1
     },
     {
@@ -1085,13 +1064,6 @@
       "path": "sdk/python/tests/test_hostile_response_data.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
-      "source": "from fora_sdk.client import ClientConfig",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_hostile_response_data.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk.client._call import decode",
       "count": 3
     },
@@ -1107,13 +1079,6 @@
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk.client.errors import CallError, CallErrorKind",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_hostile_response_data.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "from fora_sdk.signing_transport import SigningTransport",
       "count": 2
     },
     {

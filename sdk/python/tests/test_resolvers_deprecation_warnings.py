@@ -11,7 +11,7 @@ from __future__ import annotations
 import warnings
 
 import pytest
-from resolvers_harness import recording_client
+from recorder import Recorder
 
 from fora_sdk.resolvers import (
     WellKnownEndpointResolver,
@@ -26,7 +26,7 @@ from fora_sdk.resolvers.errors import DirectoryUnavailableError
 def test_each_argument_passed_with_its_default_value_still_warns() -> None:
     """A caller that passes the default explicitly is broken by the removal too, so the
     warning depends on whether the argument was passed, not on its value."""
-    client, _dialled = recording_client()
+    client = Recorder(status=404).sync()
     with pytest.warns(DeprecationWarning) as record, client:
         WellKnownEndpointResolver(scheme="https")
         WellKnownRequirementsReader(scheme="https")

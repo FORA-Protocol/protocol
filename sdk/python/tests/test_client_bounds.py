@@ -19,25 +19,23 @@ import asyncio
 import contextlib
 import gzip
 import http.server
-import socketserver
-import threading
 import time
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from tls_loopback import loopback_async_client, loopback_client, serve_tls
+from client_harness import AGENT_DIRECTORY, AGENT_KEYID, AGENT_SEED, client_config
+from resolvers_listener import serve
+from tls_loopback import loopback_async_client, loopback_client
 
 from fora_sdk import sync as blocking
-from fora_sdk.client import BrokerClient, Client, ClientConfig
+from fora_sdk.client import BrokerClient, Client
 from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.signing_transport import SigningTransport
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-_SEED = bytes(range(32))
-_REQUESTER = {"id": "agent-1", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"}
 
 #: Well past the 1 MiB RPC cap once expanded, and small on the wire.
 _EXPANDED = b"A" * (32 << 20)
@@ -87,57 +85,30 @@ class _GzipAnyway(_Handler):
     do_POST = _respond  # noqa: N815
 
 
-@contextlib.contextmanager
-def _serving(handler: type[_Handler], *, tls: bool = False) -> Iterator[str]:
-    """Serve ``handler`` on a loopback port and yield its base URL, over TLS when ``tls``
-    is set: the delivery leg dials https only."""
-    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), handler)
-    server.daemon_threads = True
-    if tls:
-        serve_tls(server)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        yield f"{'https' if tls else 'http'}://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
 @pytest.fixture
 def gzipping_rpc_server() -> Iterator[str]:
-    with _serving(_GzipAnyway) as url:
-        yield url
+    with serve(_GzipAnyway, tls=False) as server:
+        yield server.url
 
 
 @pytest.fixture
 def gzipping_server() -> Iterator[str]:
-    """The gzipping peer as a delivery edge, reached through ``loopback_client``."""
-    with _serving(_GzipAnyway, tls=True) as url:
-        yield url
+    """The gzipping peer as a delivery edge, reached through ``loopback_client``: over TLS,
+    since the delivery leg dials https only."""
+    with serve(_GzipAnyway, tls=True) as server:
+        yield server.url
 
 
 @pytest.fixture
 def oversized_server() -> Iterator[str]:
     _Handler.seen_accept_encoding = None
-    with _serving(_Handler) as url:
-        yield url
-
-
-def _config(base_url: str) -> ClientConfig:
-    return ClientConfig(
-        base_url=base_url,
-        requester=_REQUESTER,
-        signer=SigningTransport(
-            signer_seed=_SEED,
-            keyid="agent.v1",
-            signature_agent="https://agent.test",
-        ),
-    )
+    with serve(_Handler, tls=False) as server:
+        yield server.url
 
 
 def test_the_async_rpc_leg_refuses_an_oversized_answer(oversized_server: str) -> None:
     async def run() -> CallError:
-        async with Client(_config(oversized_server)) as client:
+        async with Client(client_config(base_url=oversized_server)) as client:
             with pytest.raises(CallError) as caught:
                 await client.discover({"exchange": "exchange.test"})
             return caught.value
@@ -147,7 +118,7 @@ def test_the_async_rpc_leg_refuses_an_oversized_answer(oversized_server: str) ->
 
 def test_the_blocking_rpc_leg_refuses_an_oversized_answer(oversized_server: str) -> None:
     with (
-        blocking.Client(_config(oversized_server)) as client,
+        blocking.Client(client_config(base_url=oversized_server)) as client,
         pytest.raises(CallError) as caught,
     ):
         client.discover({"exchange": "exchange.test"})
@@ -156,7 +127,7 @@ def test_the_blocking_rpc_leg_refuses_an_oversized_answer(oversized_server: str)
 
 def test_the_broker_leg_refuses_an_oversized_answer(oversized_server: str) -> None:
     with (
-        blocking.BrokerClient(_config(oversized_server)) as broker,
+        blocking.BrokerClient(client_config(base_url=oversized_server)) as broker,
         pytest.raises(CallError) as caught,
     ):
         broker.resolve({})
@@ -166,7 +137,10 @@ def test_the_broker_leg_refuses_an_oversized_answer(oversized_server: str) -> No
 def test_the_client_negotiates_identity(oversized_server: str) -> None:
     # httpx's own default is "gzip, deflate", so without an explicit identity the peer is
     # invited to send 200 KB that becomes 200 MB inside the client.
-    with blocking.Client(_config(oversized_server)) as client, pytest.raises(CallError):
+    with (
+        blocking.Client(client_config(base_url=oversized_server)) as client,
+        pytest.raises(CallError),
+    ):
         client.discover({"exchange": "exchange.test"})
     assert _Handler.seen_accept_encoding == "identity"
 
@@ -179,7 +153,7 @@ def test_a_coding_the_client_did_not_negotiate_is_refused(gzipping_rpc_server: s
     counted the memory is already spent.
     """
     with (
-        blocking.Client(_config(gzipping_rpc_server)) as client,
+        blocking.Client(client_config(base_url=gzipping_rpc_server)) as client,
         pytest.raises(CallError) as caught,
     ):
         client.discover({"exchange": "exchange.test"})
@@ -189,7 +163,7 @@ def test_a_coding_the_client_did_not_negotiate_is_refused(gzipping_rpc_server: s
 
 def test_the_async_face_refuses_it_too(gzipping_rpc_server: str) -> None:
     async def run() -> CallError:
-        async with Client(_config(gzipping_rpc_server)) as client:
+        async with Client(client_config(base_url=gzipping_rpc_server)) as client:
             with pytest.raises(CallError) as caught:
                 await client.discover({"exchange": "exchange.test"})
             return caught.value
@@ -199,14 +173,14 @@ def test_the_async_face_refuses_it_too(gzipping_rpc_server: str) -> None:
 
 def test_an_injected_client_is_not_closed_by_the_sdk(oversized_server: str) -> None:
     injected = httpx.Client(follow_redirects=False)
-    with blocking.Client(_config(oversized_server), http=injected):
+    with blocking.Client(client_config(base_url=oversized_server), http=injected):
         pass
     assert not injected.is_closed, "the SDK closed a transport it did not build"
     injected.close()
 
 
 def test_a_client_the_sdk_built_is_closed_with_it(oversized_server: str) -> None:
-    client = blocking.Client(_config(oversized_server))
+    client = blocking.Client(client_config(base_url=oversized_server))
     with client:
         pass
     assert client._http.is_closed
@@ -215,7 +189,7 @@ def test_a_client_the_sdk_built_is_closed_with_it(oversized_server: str) -> None
 
 def test_the_async_client_is_a_context_manager() -> None:
     async def run() -> bool:
-        async with Client(_config("https://exchange.test")) as client:
+        async with Client(client_config(base_url="https://exchange.test")) as client:
             return client is not None
 
     assert asyncio.run(run()) is True
@@ -223,7 +197,7 @@ def test_the_async_client_is_a_context_manager() -> None:
 
 def test_the_broker_client_is_a_context_manager() -> None:
     async def run() -> bool:
-        async with BrokerClient(_config("https://broker.test")) as broker:
+        async with BrokerClient(client_config(base_url="https://broker.test")) as broker:
             return broker is not None
 
     assert asyncio.run(run()) is True
@@ -246,11 +220,9 @@ def test_the_delivery_deadline_covers_proof_minting() -> None:
             time.sleep(0.3)
             return super().sign_agent_binding(url=url, window=window)
 
-    config = ClientConfig(
-        base_url="https://exchange.test",
-        requester=_REQUESTER,
+    config = client_config(
         signer=_SlowSigner(
-            signer_seed=_SEED, keyid="agent.v1", signature_agent="https://agent.test"
+            signer_seed=AGENT_SEED, keyid=AGENT_KEYID, signature_agent=AGENT_DIRECTORY
         ),
         content_timeout_sec=0.05,
     )
@@ -266,7 +238,9 @@ def test_the_delivery_deadline_covers_proof_minting() -> None:
 # and the client is handed one that trusts it, the way a deployment reaches a private edge.
 def test_the_delivery_leg_refuses_a_coding_it_did_not_negotiate(gzipping_server: str) -> None:
     with (
-        blocking.Client(_config("https://exchange.test"), http=loopback_client()) as client,
+        blocking.Client(
+            client_config(base_url="https://exchange.test"), http=loopback_client()
+        ) as client,
         pytest.raises(CallError) as caught,
     ):
         client.fetch(f"{gzipping_server}/x")
@@ -276,7 +250,10 @@ def test_the_delivery_leg_refuses_a_coding_it_did_not_negotiate(gzipping_server:
 
 def test_the_async_delivery_leg_refuses_it_too(gzipping_server: str) -> None:
     async def run() -> CallError:
-        async with Client(_config("https://exchange.test"), http=loopback_async_client()) as client:
+        async with (
+            loopback_async_client() as http,
+            Client(client_config(base_url="https://exchange.test"), http=http) as client,
+        ):
             with pytest.raises(CallError) as caught:
                 await client.fetch(f"{gzipping_server}/x")
             return caught.value
@@ -286,7 +263,9 @@ def test_the_async_delivery_leg_refuses_it_too(gzipping_server: str) -> None:
 
 def test_the_delivery_leg_negotiates_identity(gzipping_server: str) -> None:
     with (
-        blocking.Client(_config("https://exchange.test"), http=loopback_client()) as client,
+        blocking.Client(
+            client_config(base_url="https://exchange.test"), http=loopback_client()
+        ) as client,
         contextlib.suppress(CallError),
     ):
         client.fetch(f"{gzipping_server}/x")

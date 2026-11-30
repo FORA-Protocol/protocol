@@ -30,15 +30,16 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
+from recorder import Recorder
 
 from fora_sdk.resolvers import create_wba_offer_directory_fetch, wba_directory_url
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    import httpx
     from wire.models import WBAFile
 
     from fora_sdk.resolvers import DirectoryFetch
@@ -98,25 +99,13 @@ def test_wba_join_corpus_covers_required_behaviors() -> None:
     assert not missing, f"corpus is missing required vectors: {sorted(missing)}"
 
 
-class _Recorder:
-    """Captures the URL of every request the client actually dialled."""
-
-    def __init__(self) -> None:
-        self.urls: list[str] = []
-
-    def handle(self, request: httpx.Request) -> httpx.Response:
-        self.urls.append(str(request.url))
-        # An empty body is enough: the fetch's decode arm turns it into None, and
-        # this module asserts on the URL rather than on the decoded directory.
-        return httpx.Response(200, content=b"")
-
-
 @pytest.fixture
-def recorder() -> Iterator[tuple[_Recorder, httpx.Client]]:
-    rec = _Recorder()
-    client = httpx.Client(transport=httpx.MockTransport(rec.handle))
-    yield rec, client
-    client.close()
+def recorder() -> Iterator[tuple[Recorder, httpx.Client]]:
+    # An empty body is enough: the fetch's decode arm turns it into None, and this module
+    # asserts on the URL rather than on the decoded directory.
+    rec = Recorder()
+    with rec.sync() as client:
+        yield rec, client
 
 
 @pytest.mark.parametrize(
@@ -125,7 +114,7 @@ def recorder() -> Iterator[tuple[_Recorder, httpx.Client]]:
     ids=[v["label"] for v in _CORPUS["vectors"]],
 )
 def test_the_fetch_dials_the_host_the_go_oracle_joins(
-    vec: dict[str, Any], recorder: tuple[_Recorder, httpx.Client]
+    vec: dict[str, Any], recorder: tuple[Recorder, httpx.Client]
 ) -> None:
     """The fetch meets the row's outcome, and dials the shared builder applied to
     Go's joined host when the row is accepted.
@@ -151,14 +140,14 @@ def test_the_fetch_dials_the_host_the_go_oracle_joins(
     result = _run(fetch, vec["domain"])
 
     if vec["outcome"] != "accepted":
-        assert rec.urls == [], (
+        assert rec.urls() == [], (
             f"{vec['label']}: the row is {vec['outcome']} for domain={vec['domain']!r} "
-            f"port={vec['port']!r}, so the fetch must dial nothing, but it dialled {rec.urls}"
+            f"port={vec['port']!r}, so the fetch must dial nothing, but it dialled {rec.urls()}"
         )
         assert result is None, f"{vec['label']}: a refused fetch must be None, got {result!r}"
         return
 
-    assert rec.urls == [expected_url], (
-        f"{vec['label']}: the fetch dialled {rec.urls} for domain={vec['domain']!r} "
+    assert rec.urls() == [expected_url], (
+        f"{vec['label']}: the fetch dialled {rec.urls()} for domain={vec['domain']!r} "
         f"port={vec['port']!r}, but the Go oracle joins that to {vec['expected_host']!r}"
     )

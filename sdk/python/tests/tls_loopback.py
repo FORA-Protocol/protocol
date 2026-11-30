@@ -11,11 +11,9 @@ deployment uses to reach a private peer, the way the Go suites use the client of
 from __future__ import annotations
 
 import functools
-import http.server
 import ipaddress
 import ssl
 import tempfile
-import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -31,6 +29,9 @@ if TYPE_CHECKING:
     import socketserver
 
 _FETCH_TIMEOUT_S = 10.0
+
+#: Every client :func:`loopback_client` built that the current test has not seen closed.
+_OPEN: list[httpx.Client] = []
 
 
 @functools.cache
@@ -96,17 +97,6 @@ def serve_tls(server: socketserver.TCPServer) -> None:
     server.socket = ctx.wrap_socket(server.socket, server_side=True)
 
 
-def start_tls_server(
-    handler: type[http.server.BaseHTTPRequestHandler],
-) -> tuple[http.server.ThreadingHTTPServer, int]:
-    """Start ``handler`` on 127.0.0.1 over TLS, in a daemon thread, and return the server
-    and its port. The caller shuts it down."""
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    serve_tls(server)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server, server.server_address[1]
-
-
 def loopback_client() -> httpx.Client:
     """An UNGUARDED httpx.Client the resolver suites inject to reach the in-process
     origin.
@@ -119,12 +109,25 @@ def loopback_client() -> httpx.Client:
     guard, so 127.0.0.1 is reachable. It trusts the certificate a TLS origin serves
     (``Origin(tls=True)``, ``serve_tls``), the way the Go suites use the client of an
     ``httptest.NewTLSServer``.
+
+    A test may close the client itself; one it leaves open is closed when the test ends
+    (:func:`close_loopback_clients`, which ``conftest`` calls after every test), so a client
+    built inline, as an argument, is never left open.
     """
     verify = ssl.create_default_context(cafile=_tls_files()[0])
-    return httpx.Client(follow_redirects=True, timeout=_FETCH_TIMEOUT_S, verify=verify)
+    client = httpx.Client(follow_redirects=True, timeout=_FETCH_TIMEOUT_S, verify=verify)
+    _OPEN.append(client)
+    return client
+
+
+def close_loopback_clients() -> None:
+    """Close every client :func:`loopback_client` built since the last call."""
+    while _OPEN:
+        _OPEN.pop().close()
 
 
 def loopback_async_client() -> httpx.AsyncClient:
-    """The async twin of :func:`loopback_client`, for the async client faces."""
+    """The async twin of :func:`loopback_client`, for the async client faces. The caller
+    closes it, in the event loop that used it."""
     verify = ssl.create_default_context(cafile=_tls_files()[0])
     return httpx.AsyncClient(follow_redirects=True, timeout=_FETCH_TIMEOUT_S, verify=verify)

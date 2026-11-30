@@ -3,7 +3,7 @@ and ``port`` arguments is accepted or refused with.
 
 The Go oracle (``sdk/go/resolvers/gen_deprecated_option_vectors_test.go``) emits every row
 by driving its own face through a recording client. This replay drives the same face
-through this SDK's public API with the harness's ``recording_client``, and compares the
+through this SDK's public API with the harness's ``Recorder``, and compares the
 token :func:`fora_sdk.reason_of` reads from the face's error with the row's outcome, the
 URL the face requested with ``dials``, and, for the two client rows, the
 :class:`~fora_sdk.client.errors.CallError` kind with ``call_kind``.
@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
-from resolvers_harness import recording_client
+from recorder import Recorder
 
 from fora_sdk import reason_of
 from fora_sdk import sync as blocking
@@ -97,12 +97,12 @@ _FACES: dict[str, Callable[[dict[str, Any], httpx.Client], object]] = {
 
 def _run(vector: dict[str, Any]) -> tuple[object, BaseException | None, list[str]]:
     """The face's result, the exception it raised (or None), and what it dialled."""
-    client, dialled = recording_client()
-    with client:
+    recorder = Recorder(status=404)
+    with recorder.sync() as client:
         try:
-            return _FACES[vector["face"]](vector, client), None, dialled
+            return _FACES[vector["face"]](vector, client), None, recorder.urls()
         except Exception as exc:  # the refusal is compared, not handled
-            return None, exc, dialled
+            return None, exc, recorder.urls()
 
 
 @pytest.mark.parametrize(

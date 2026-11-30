@@ -17,7 +17,7 @@ from __future__ import annotations
 import queue
 import threading
 from datetime import timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import Any
 
 import pytest
@@ -31,7 +31,8 @@ from resolvers_harness import (
     signed_directory_headers,
     wba_file_json,
 )
-from tls_loopback import loopback_client, serve_tls
+from resolvers_listener import serve
+from tls_loopback import loopback_client
 
 from fora_sdk.resolvers import UnknownKeyError, WBAKeyResolver
 
@@ -80,11 +81,8 @@ class CountingOrigin:
             def log_message(self, *_args: Any) -> None:  # silence the test server
                 return
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        serve_tls(self._server)
-        self.url = f"https://127.0.0.1:{self._server.server_address[1]}"
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
-        self._thread.start()
+        self._server = serve(_Handler, tls=True)
+        self.url = self._server.url
 
     def _record_hit(self) -> None:
         with self._hits_lock:
@@ -98,8 +96,7 @@ class CountingOrigin:
         self._doc = body.encode()
 
     def close(self) -> None:
-        self._server.shutdown()
-        self._server.server_close()
+        self._server.close()
 
 
 def test_unknown_thumbprint_burst_debounced() -> None:

@@ -39,10 +39,9 @@ from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from typing import Any
 
-import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from resolvers_listener import listen
+from resolvers_listener import serve
 
 from fora_sdk.b64 import b64url_nopad
 from fora_sdk.directory_signature import sign_directory_response
@@ -306,14 +305,13 @@ class Origin:
             def log_message(self, *_args: Any) -> None:  # silence the test server
                 return
 
-        self._server = listen(_Handler, tls=tls)
-        self.host = f"127.0.0.1:{self._server.server_address[1]}"
+        self._server = serve(_Handler, tls=tls)
+        self.port: int = self._server.server_address[1]
+        self.host = f"127.0.0.1:{self.port}"
         self.url = f"{'https' if tls else 'http'}://{self.host}"
         #: The https origin a Signature-Agent member names for this origin's directory.
         #: Only an ``Origin(tls=True)`` answers it.
         self.origin = f"https://{self.host}"
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
-        self._thread.start()
 
     def set_wba(self, body: str) -> None:
         self._state.wba = body
@@ -368,8 +366,7 @@ class Origin:
         self._state.content_types[path] = value
 
     def close(self) -> None:
-        self._server.shutdown()
-        self._server.server_close()
+        self._server.close()
 
 
 class MutableClock:
@@ -466,15 +463,3 @@ def caused_by(exc: BaseException | None, kind: type[BaseException]) -> BaseExcep
         seen.add(id(exc))
         exc = exc.__cause__ or exc.__context__
     return None
-
-
-def recording_client() -> tuple[httpx.Client, list[str]]:
-    """A client that records the URL of each request it is handed and answers 404, and
-    the record. A test reads from the record whether, and where, a face dialled."""
-    dialled: list[str] = []
-
-    def record(request: httpx.Request) -> httpx.Response:
-        dialled.append(str(request.url))
-        return httpx.Response(404)
-
-    return httpx.Client(transport=httpx.MockTransport(record)), dialled

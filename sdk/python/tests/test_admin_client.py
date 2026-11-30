@@ -18,18 +18,13 @@ from typing import Any
 
 import httpx
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from client_harness import FACE_IDS, FACES, Face, agent_keys, client_config
+from recorder import Recorder
 from signed_peer import SignedPeer
-from test_client import AGENT_SEED, FACES, Face, _config
 from wire.models import SetTenantFeeRateRequest, TenantFeeRate
 
-import fora_sdk.sync as sync_client
-from fora_sdk.client import AdminClient, CallError, CallErrorKind, ClientConfig
-from fora_sdk.keyresolver import StaticKeyResolver
+from fora_sdk.client import CallError, CallErrorKind
 
-_IDS = [f.name for f in FACES]
-_KEYID = "agent.v1"
-_AGENT_PUBLIC = Ed25519PrivateKey.from_private_bytes(AGENT_SEED).public_key().public_bytes_raw()
 _ADMIN_PROTO = (
     Path(__file__).resolve().parents[3] / "proto" / "fora" / "admin" / "v1" / "admin.proto"
 )
@@ -82,15 +77,9 @@ def _admin_rpcs() -> list[str]:
     return re.findall(r"^\s*rpc (\w+)\(", service, flags=re.MULTILINE)
 
 
-def _client(face: Face, config: ClientConfig, peer: SignedPeer) -> Any:
-    if face.name == "async":
-        return AdminClient(config, http=peer.async_())
-    return sync_client.AdminClient(config, http=peer.sync())
-
-
 def _peer(answer: dict[str, Any]) -> SignedPeer:
     return SignedPeer(
-        keys=lambda _sa: StaticKeyResolver({_KEYID: _AGENT_PUBLIC}),
+        keys=agent_keys,
         answer=lambda _r: httpx.Response(200, content=json.dumps(answer).encode()),
     )
 
@@ -103,12 +92,12 @@ def test_every_admin_rpc_has_a_call_here() -> None:
     )
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("rpc", sorted(_CALLS))
 def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, rpc: str) -> None:
     method, request, answer, path = _CALLS[rpc]
     peer = _peer(answer)
-    client = _client(face, _config(base_url="https://admin.test"), peer)
+    client = face.admin(client_config(base_url="https://admin.test"), peer)
 
     result = face.run(getattr(client, method)(request))
 
@@ -120,10 +109,10 @@ def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, rpc: s
     assert result.model_dump(mode="json", exclude_unset=True) == answer
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_generated_model_is_accepted(face: Face) -> None:
     peer = _peer({"ver": "1.0", "rate": _FEE})
-    client = _client(face, _config(base_url="https://admin.test"), peer)
+    client = face.admin(client_config(base_url="https://admin.test"), peer)
     model = SetTenantFeeRateRequest(rate=TenantFeeRate(**_FEE))
 
     face.run(client.set_tenant_fee_rate(model))
@@ -131,14 +120,14 @@ def test_a_generated_model_is_accepted(face: Face) -> None:
     assert json.loads(peer.only().request.content) == {"ver": "1.0", "rate": _FEE}
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("method", ["request_domain_verification", "confirm_domain_verification"])
 @pytest.mark.parametrize("exchange", [None, "https://exchange.test"])
 def test_a_domain_request_with_no_bare_recipient_is_not_sent(
     face: Face, method: str, exchange: str | None
 ) -> None:
     peer = _peer({})
-    client = _client(face, _config(base_url="https://admin.test"), peer)
+    client = face.admin(client_config(base_url="https://admin.test"), peer)
     request: dict[str, Any] = {"domain": "publisher.example", "token": "tok-1"}
     if exchange is not None:
         request["exchange"] = exchange
@@ -150,10 +139,10 @@ def test_a_domain_request_with_no_bare_recipient_is_not_sent(
     assert peer.seen == []
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_request_the_service_could_only_refuse_is_not_sent(face: Face) -> None:
     peer = _peer({})
-    client = _client(face, _config(base_url="https://admin.test"), peer)
+    client = face.admin(client_config(base_url="https://admin.test"), peer)
 
     with pytest.raises(CallError) as caught:
         face.run(client.set_reporting_policy({"policy": {"required_fields": ["a", "a"]}}))
@@ -162,22 +151,12 @@ def test_a_request_the_service_could_only_refuse_is_not_sent(face: Face) -> None
     assert peer.seen == []
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_unsigned_admin_call_goes_out_unsigned(face: Face) -> None:
-    seen: list[httpx.Request] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(200, json={"ver": "1.0", "rate": _FEE})
-
-    transport = httpx.MockTransport(respond)
-    config = _config(base_url="https://admin.test", signer=None)
-    client = (
-        AdminClient(config, http=httpx.AsyncClient(transport=transport))
-        if face.name == "async"
-        else sync_client.AdminClient(config, http=httpx.Client(transport=transport))
-    )
+    transport = Recorder({"ver": "1.0", "rate": _FEE})
+    config = client_config(base_url="https://admin.test", signer=None)
+    client = face.admin(config, transport)
 
     face.run(client.set_tenant_fee_rate({"rate": _FEE}))
 
-    assert "signature" not in seen[0].headers
+    assert "signature" not in transport.seen[0].headers

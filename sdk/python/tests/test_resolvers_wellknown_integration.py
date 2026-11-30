@@ -23,11 +23,11 @@ import json
 import queue
 import threading
 from datetime import timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
+from recorder import Recorder
 from resolvers_harness import (
     ANCHOR,
     HOUR,
@@ -38,6 +38,7 @@ from resolvers_harness import (
     make_key,
     manifest_json,
 )
+from resolvers_listener import serve
 from tls_loopback import loopback_client
 
 # The static face already ships in fora_sdk.keyresolver; it is exercised here for
@@ -57,6 +58,8 @@ from fora_sdk.resolvers import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    import httpx
 
 
 @pytest.fixture
@@ -309,10 +312,8 @@ class _GatedJwksOrigin:
             def log_message(self, *_args: Any) -> None:  # silence the test server
                 return
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self.url = f"http://127.0.0.1:{self._server.server_address[1]}"
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
-        self._thread.start()
+        self._server = serve(_Handler, tls=False)
+        self.url = self._server.url
 
     def _record_hit(self) -> None:
         with self._hits_lock:
@@ -326,8 +327,7 @@ class _GatedJwksOrigin:
         self._doc = body.encode()
 
     def close(self) -> None:
-        self._server.shutdown()
-        self._server.server_close()
+        self._server.close()
 
 
 def test_wellknown_key_concurrent_refresh_singleflight() -> None:
@@ -454,21 +454,15 @@ def test_a_host_that_is_not_bare_never_reaches_the_network(loopback: httpx.Clien
 # overlay first, or built the URL and dialled, would satisfy every other case here.
 def test_a_host_that_is_not_bare_is_refused_before_the_overlay_and_the_network() -> None:
     asked: list[str] = []
-    fetched: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        fetched.append(str(request.url))
-        return httpx.Response(200, json={"endpoint": "http://a.example/v1"})
+    recorder = Recorder({"endpoint": "http://a.example/v1"})
 
     def allow(host: str) -> bool:
         asked.append(host)
         return True
 
-    r = WellKnownEndpointResolver(
-        allow=allow,
-        http=httpx.Client(transport=httpx.MockTransport(handler)),
-    )
-    with pytest.raises(ValueError, match="not a usable host"):
-        r.resolve_endpoint("a.example/.well-known/evil.json")
+    with recorder.sync() as client:
+        r = WellKnownEndpointResolver(allow=allow, http=client)
+        with pytest.raises(ValueError, match="not a usable host"):
+            r.resolve_endpoint("a.example/.well-known/evil.json")
     assert asked == []
-    assert fetched == []
+    assert recorder.seen == []

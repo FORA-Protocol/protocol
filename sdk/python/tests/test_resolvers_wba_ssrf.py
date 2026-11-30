@@ -13,13 +13,13 @@ from __future__ import annotations
 
 import asyncio
 import http.server
-import threading
 from typing import Any
 
 import httpx
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
-from tls_loopback import loopback_client, start_tls_server
+from resolvers_listener import serve
+from tls_loopback import loopback_client
 
 from fora_sdk.resolvers._fetch import fetch_soft, fetch_strict
 from fora_sdk.resolvers._http import guarded_async_client, guarded_client
@@ -141,16 +141,10 @@ def test_guarded_client_refuses_loopback() -> None:
     127.0.0.1, so a successful GET would prove the guard is absent. The refusal is
     an ``SsrfError`` (an ``OSError``) raised at the dial seam, mentioning the guard.
     """
-    server, port = _serve(_OkHandler)
-    client = guarded_client()
-    try:
+    with serve(_OkHandler, tls=False) as server, guarded_client() as client:
         with pytest.raises(SsrfError) as excinfo:
-            client.get(f"https://127.0.0.1:{port}/")
+            client.get(f"https://127.0.0.1:{server.server_address[1]}/")
         assert "SSRF" in str(excinfo.value)
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
 
 
 def test_guarded_async_client_refuses_loopback() -> None:
@@ -162,33 +156,15 @@ def test_guarded_async_client_refuses_loopback() -> None:
     closure of the DNS-rebinding window the async path previously lacked. Driven
     via ``asyncio.run`` so the suite needs no async-test plugin.
     """
-    server, port = _serve(_OkHandler)
+    with serve(_OkHandler, tls=False) as server:
 
-    async def _attempt() -> None:
-        client = guarded_async_client()
-        try:
-            await client.get(f"https://127.0.0.1:{port}/")
-        finally:
-            await client.aclose()
+        async def _attempt() -> None:
+            async with guarded_async_client() as client:
+                await client.get(f"https://127.0.0.1:{server.server_address[1]}/")
 
-    try:
         with pytest.raises(SsrfError) as excinfo:
             asyncio.run(_attempt())
         assert "SSRF" in str(excinfo.value)
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
-def _serve(
-    handler: type[http.server.BaseHTTPRequestHandler],
-) -> tuple[http.server.ThreadingHTTPServer, int]:
-    """Start an in-process HTTP server on 127.0.0.1; return (server, port)."""
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    return server, port
 
 
 def test_a_redirect_to_ftp_is_a_directory_outage() -> None:
@@ -207,18 +183,11 @@ def test_a_redirect_to_ftp_is_a_directory_outage() -> None:
         def log_message(self, *_a: object) -> None:
             return
 
-    server, port = start_tls_server(_RedirectHandler)
-    client = loopback_client()
-    url = f"https://127.0.0.1:{port}/"
-    try:
+    with serve(_RedirectHandler, tls=True) as server, loopback_client() as client:
         with pytest.raises(httpx.UnsupportedProtocol):
-            client.get(url)
+            client.get(server.url)
         with pytest.raises(DirectoryUnavailableError):
-            fetch_strict(client, url)
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
+            fetch_strict(client, server.url)
 
 
 def test_a_non_2xx_is_a_status_not_a_crash() -> None:
@@ -236,18 +205,11 @@ def test_a_non_2xx_is_a_status_not_a_crash() -> None:
         def log_message(self, *_a: object) -> None:
             return
 
-    server, port = start_tls_server(_NotFoundHandler)
-    url = f"https://127.0.0.1:{port}/"
-    client = loopback_client()
-    try:
-        assert client.get(url).status_code == 404
-        assert fetch_soft(client, url) is None
+    with serve(_NotFoundHandler, tls=True) as server, loopback_client() as client:
+        assert client.get(server.url).status_code == 404
+        assert fetch_soft(client, server.url) is None
         with pytest.raises(DirectoryUnavailableError):
-            fetch_strict(client, url)
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
+            fetch_strict(client, server.url)
 
 
 class _OkHandler(http.server.BaseHTTPRequestHandler):

@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import pytest
 from cryptography import x509
 from resolvers_harness import caused_by
-from resolvers_listener import CountingServer
+from resolvers_listener import CountingServer, start
 
 from fora_sdk.resolvers import blocked_address
 
@@ -223,14 +223,8 @@ def serve(
     context.load_cert_chain(str(_LEAF_FILE), str(_KEY_FILE))
     state = _State()
     server = CountingServer((_peer_address(name), 0), _handler(state, answer), context=context)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with start(server):
         yield Peer(name, server, state)
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join()
 
 
 class _Proxy:
