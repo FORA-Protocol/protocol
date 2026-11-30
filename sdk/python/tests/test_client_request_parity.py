@@ -31,11 +31,11 @@ from harness.client import (
     FixedRequirements,
     Recorder,
     agent_config,
-    sample_push,
     signed_offer,
     verified_offer,
 )
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.verbs import sample_push
 
 from fora_sdk.idempotency import validate_idempotency_key
 from fora_sdk.wire import ProtocolVersion

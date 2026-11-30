@@ -32,11 +32,11 @@ from harness.client import (
     agent_config,
     call_fails,
     offer_verifier,
-    sample_push,
     signed_offer,
 )
 from harness.corpus import GO_CONNECT_TESTDATA, load_json, row_named
 from harness.signed_peer import SignedPeer, envelope_response
+from harness.verbs import sample_push
 
 from fora_sdk.client import CallError, CallErrorKind, ClientConfig
 from fora_sdk.errordetail import reason

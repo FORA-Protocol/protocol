@@ -11,31 +11,14 @@ from urllib.parse import urlsplit
 
 import httpx
 import pytest
-from wire.models import (
-    DiscoveryRequest,
-    DisputeRequest,
-    GetAccountStatusRequest,
-    PushResourcesRequest,
-    RefreshCatalogRequest,
-    RegisterRequest,
-    RemoveResourcesRequest,
-    ResourceQuery,
-    UsageReport,
-)
 
+import fora_sdk.client as async_client
 import fora_sdk.sync as sync_client
-from fora_sdk.client import (
-    AdminClient,
-    BrokerClient,
-    CallError,
-    CatalogClient,
-    Client,
-    ClientConfig,
-)
+from fora_sdk.client import CallError, ClientConfig
 from fora_sdk.core import Mode, StaticOfferKeyResolver, VerifiedOffer, Verifier, sign_offer_jcs
 from fora_sdk.resolvers import RegistrationRequirements
 from fora_sdk.signing_transport import SigningTransport
-from fora_sdk.wire import ProtocolVersion, WellKnownManifestVersion
+from fora_sdk.wire import WellKnownManifestVersion
 
 from .loopback import CountingServer, serve_responder
 from .origin import TestKey, make_key, manifest_json
@@ -208,12 +191,11 @@ class Recorder(Answerer):
         return body
 
 
-#: Each client class by name, as its async class and its sync class.
+#: Each client class the SDK exports, by name, as its async class and its sync class.
 CLIENT_CLASSES: dict[str, tuple[Any, Any]] = {
-    "Client": (Client, sync_client.Client),
-    "BrokerClient": (BrokerClient, sync_client.BrokerClient),
-    "CatalogClient": (CatalogClient, sync_client.CatalogClient),
-    "AdminClient": (AdminClient, sync_client.AdminClient),
+    name: (getattr(async_client, name), getattr(sync_client, name))
+    for name in async_client.__all__
+    if name.endswith("Client")
 }
 
 
@@ -241,26 +223,6 @@ class Face:
 
 FACES = [Face("async", True), Face("sync", False)]
 FACE_IDS = [f.name for f in FACES]
-
-
-def sample_push() -> dict[str, Any]:
-    """A PushResources message listing one free resource."""
-    return {
-        "exchange": "exchange.test",
-        "tenant_id": "tenant-1",
-        "entries": [
-            {
-                "domain": "publisher.test",
-                "path": "/x",
-                "terms": [
-                    {
-                        "semantics": "TERM_SEMANTICS_ENUMERATED",
-                        "pricing": {"model": "PRICING_MODEL_FREE", "rate": "0"},
-                    }
-                ],
-            }
-        ],
-    }
 
 
 def manifest_answer(body: str) -> Recorder:
@@ -344,141 +306,3 @@ def fetch_fails(
     a client built from ``agent_config(**config)``; fails the test when it does not raise one."""
     client = face.client(agent_config(**config), answer)
     return call_fails(lambda: client.fetch(url), face)
-
-
-#: The verbs of the three client classes that take a VerifiedOffer or a URL instead of a
-#: request message, and why.
-NO_MESSAGE_VERBS = {
-    "execute": "takes a VerifiedOffer and builds the TransactionRequest itself",
-    "fetch": "takes a signed delivery URL",
-}
-
-
-@dataclass(frozen=True)
-class VerbCase:
-    """One verb, the client class that carries it, its request model, and a message.
-
-    The message is written in the model's field order, which is the order the generated
-    model renders in, so the dict and the model can be compared byte for byte. Each one
-    leaves at least one optional field unset, so a conversion that emitted declared
-    defaults would put a member on the wire the dict never had.
-    """
-
-    verb: str
-    face_class: str
-    model: Any
-    message: dict[str, Any]
-
-
-#: A terms digest of the form an Exchange publishes.
-TERMS_DIGEST = "sha256:" + "ab" * 32
-# A query and a discovery name their requester: the message is required. Its keys are
-# in the order the model renders them, so the dict and the model send the same bytes.
-_MODEL_ORDER_REQUESTER = {k: REQUESTER[k] for k in ("domain", "id", "type")}
-#: One case per verb of the three client classes that takes a request message.
-VERB_CASES = [
-    VerbCase(
-        "discover",
-        "Client",
-        ResourceQuery,
-        {
-            "exchange": "exchange.test",
-            "requester": _MODEL_ORDER_REQUESTER,
-            "uris": ["https://site.test/a"],
-        },
-    ),
-    VerbCase(
-        "discover",
-        "Client",
-        ResourceQuery,
-        {
-            "exchange": "exchange.test",
-            "requester": _MODEL_ORDER_REQUESTER,
-            "uris": ["https://site.test/a"],
-            "ver": "9.9",
-        },
-    ),
-    VerbCase(
-        "resolve",
-        "BrokerClient",
-        DiscoveryRequest,
-        {"query": "jazz", "requester": _MODEL_ORDER_REQUESTER, "uris": ["https://site.test/a"]},
-    ),
-    VerbCase(
-        "report_usage",
-        "Client",
-        UsageReport,
-        {
-            "billing_id": "bill-1",
-            "exchange": "exchange.test",
-            "idempotency_key": "idem-1",
-            "transaction_id": "t-1",
-        },
-    ),
-    VerbCase(
-        "dispute",
-        "Client",
-        DisputeRequest,
-        {
-            "description": "never arrived",
-            "exchange": "exchange.test",
-            "idempotency_key": "idem-2",
-            "reason": "DISPUTE_REASON_DELIVERY_FAILED",
-            "report_id": "r-1",
-            "transaction_id": "t-1",
-        },
-    ),
-    VerbCase(
-        "register",
-        "Client",
-        RegisterRequest,
-        {
-            "exchange": "exchange.test",
-            "registration_data": {"legal_entity": "Acme"},
-            "terms_digest": TERMS_DIGEST,
-        },
-    ),
-    VerbCase(
-        "get_account_status", "Client", GetAccountStatusRequest, {"exchange": "exchange.test"}
-    ),
-    VerbCase(
-        "push_resources",
-        "CatalogClient",
-        PushResourcesRequest,
-        {
-            "entries": [
-                {
-                    "domain": "publisher.test",
-                    "path": "/x",
-                    "terms": [
-                        {
-                            "pricing": {"model": "PRICING_MODEL_FREE", "rate": "0"},
-                            "semantics": "TERM_SEMANTICS_ENUMERATED",
-                        }
-                    ],
-                }
-            ],
-            "exchange": "exchange.test",
-            "tenant_id": "tenant-1",
-        },
-    ),
-    VerbCase(
-        "remove_resources",
-        "CatalogClient",
-        RemoveResourcesRequest,
-        {"exchange": "exchange.test", "paths": ["/x"]},
-    ),
-    VerbCase(
-        "refresh_catalog", "CatalogClient", RefreshCatalogRequest, {"exchange": "exchange.test"}
-    ),
-]
-
-
-def verb_answer() -> dict[str, Any]:
-    """One body every verb's response model accepts: unknown members are ignored."""
-    return {
-        "ver": ProtocolVersion,
-        "exchange": "exchange.test",
-        "billing_ref": "acct-1",
-        "report_id": "r-1",
-    }

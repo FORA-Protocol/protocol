@@ -18,81 +18,47 @@ requester, a reflected offer), a cross-field rule the model does not check, and
 
 from __future__ import annotations
 
-import inspect
 import json
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.client import (
-    CLIENT_CLASSES,
     EXCHANGE_URL,
     FACE_IDS,
     FACES,
-    NO_MESSAGE_VERBS,
     REQUESTER,
-    VERB_CASES,
     Face,
     Recorder,
-    VerbCase,
     account_config,
     agent_config,
     call_fails,
     signed_offer,
-    verb_answer,
     verified_offer,
+)
+from harness.verbs import (
+    NO_MESSAGE_VERBS,
+    VERB_CASE_IDS,
+    VERB_CASES,
+    VerbCase,
+    public_verbs,
+    verb_answer,
 )
 from wire.models import (
     DiscoveryRequest,
     DisputeRequest,
-    DomainVerificationConfirmation,
-    DomainVerificationRequest,
     GetAccountStatusRequest,
     PushResourcesRequest,
     RefreshCatalogRequest,
     ResourceQuery,
-    SetReportingPolicyRequest,
-    SetTenantFeeRateRequest,
 )
 
 from fora_sdk.client import CallErrorKind, ClientConfig, RawBody
 from fora_sdk.resolvers import RegistrationRequirements
-from fora_sdk.wire import ProtocolVersion
 
 if TYPE_CHECKING:
     import httpx
     from pydantic import BaseModel
-
-_FEE = {"tenant_id": "tenant-1", "fee_rate_bps": 250, "notes": "launch rate"}
-_POLICY = {
-    "tenant_id": "tenant-1",
-    "required_fields": ["consumed_quantity"],
-    "window_seconds": 3600,
-}
-_ADMIN_CASES = [
-    VerbCase("set_tenant_fee_rate", "AdminClient", SetTenantFeeRateRequest, {"rate": _FEE}),
-    VerbCase("set_reporting_policy", "AdminClient", SetReportingPolicyRequest, {"policy": _POLICY}),
-    VerbCase(
-        "request_domain_verification",
-        "AdminClient",
-        DomainVerificationRequest,
-        {"exchange": "exchange.test", "domain": "publisher.example"},
-    ),
-    VerbCase(
-        "confirm_domain_verification",
-        "AdminClient",
-        DomainVerificationConfirmation,
-        {"exchange": "exchange.test", "domain": "publisher.example", "token": "tok-1"},
-    ),
-]
-_ALL = [*VERB_CASES, *_ADMIN_CASES]
-_ALL_IDS = [f"{c.verb}-{i}" for i, c in enumerate(_ALL)]
-
-#: The admin setters answer the setting they stored, which their responses require. Every
-#: other verb reads the shared answer.
-_ANSWERS = {
-    "set_tenant_fee_rate": {"ver": ProtocolVersion, "rate": _FEE},
-    "set_reporting_policy": {"ver": ProtocolVersion, "policy": _POLICY},
-}
 
 _URIS = ["https://site.test/a"]
 #: The configured requester with a misspelled key, and how the refusal names it.
@@ -132,22 +98,10 @@ class _Probe:
         )
 
 
-def _recorder(verb: str) -> Recorder:
-    return Recorder(_ANSWERS.get(verb) or verb_answer())
-
-
-def _send(face: Face, case: VerbCase, message: Any, config: ClientConfig) -> Recorder:
-    rec = _recorder(case.verb)
-    face.run(getattr(face.build(case.face_class, config, rec), case.verb)(message))
-    return rec
-
-
 def _refused(face: Face, case: VerbCase, message: Any, config: ClientConfig) -> str:
     """The refusal's text, after checking it is MALFORMED and that nothing was sent."""
-    rec = _recorder(case.verb)
-    caught = call_fails(
-        lambda: getattr(face.build(case.face_class, config, rec), case.verb)(message), face
-    )
+    rec = case.recorder()
+    caught = call_fails(partial(case.send, face, config, message, rec))
     assert caught.kind is CallErrorKind.MALFORMED
     assert rec.seen == []
     return str(caught)
@@ -160,7 +114,7 @@ def _another(model: type[BaseModel]) -> BaseModel:
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-@pytest.mark.parametrize("case", _ALL, ids=_ALL_IDS)
+@pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
 def test_a_plain_dict_is_refused_before_anything_is_resolved_signed_or_sent(
     face: Face, case: VerbCase
 ) -> None:
@@ -175,12 +129,12 @@ def test_a_plain_dict_is_refused_before_anything_is_resolved_signed_or_sent(
     # The same dict with the switch off is signed and sent, so the probe's silence above
     # is the refusal's doing.
     control = _Probe()
-    assert len(_send(face, case, dict(case.message), control.config()).seen) == 1
+    assert len(case.send(face, control.config(), dict(case.message)).seen) == 1
     assert "sign" in control.reached
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-@pytest.mark.parametrize("case", _ALL, ids=_ALL_IDS)
+@pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
 def test_a_model_of_another_message_is_refused_the_same_way(face: Face, case: VerbCase) -> None:
     other = _another(case.model)
     probe = _Probe()
@@ -194,14 +148,14 @@ def test_a_model_of_another_message_is_refused_the_same_way(face: Face, case: Ve
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-@pytest.mark.parametrize("case", _ALL, ids=_ALL_IDS)
+@pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
 def test_the_model_sends_the_same_bytes_with_the_switch_on_as_off(
     face: Face, case: VerbCase
 ) -> None:
     model = case.model.model_validate(case.message)
 
-    on = _send(face, case, model, account_config(strict_requests=True))
-    off = _send(face, case, model, account_config())
+    on = case.send(face, account_config(strict_requests=True), model)
+    off = case.send(face, account_config(), model)
 
     assert len(on.seen) == len(off.seen) == 1
     assert on.seen[0].url == off.seen[0].url
@@ -209,13 +163,13 @@ def test_the_model_sends_the_same_bytes_with_the_switch_on_as_off(
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-@pytest.mark.parametrize("case", _ALL, ids=_ALL_IDS)
+@pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
 def test_a_raw_body_is_sent_exactly_as_given(face: Face, case: VerbCase) -> None:
     """Raw mode is how a test puts a message the SDK would never build on the wire, so the
     switch does not reach it: no member is checked and none is added."""
     body = json.dumps({**case.message, "not_a_member": True}).encode()
 
-    rec = _send(face, case, RawBody(body), account_config(strict_requests=True))
+    rec = case.send(face, account_config(strict_requests=True), RawBody(body))
 
     assert [r.content for r in rec.seen] == [body]
 
@@ -314,7 +268,7 @@ def test_a_cross_field_rule_the_model_does_not_check_is_refused(face: Face) -> N
         "strict_requests refused the request: cross-field rule(s) "
         "resource_entry.terms.pricing_required"
     )
-    assert len(_send(face, case, message, account_config()).seen) == 1
+    assert len(case.send(face, account_config(), message).seen) == 1
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -357,7 +311,7 @@ def test_a_keyword_the_model_does_not_declare_is_dropped_before_the_switch_sees_
         "transaction_id": "t-1",
     }
 
-    sent = _send(face, case, DisputeRequest(**misspelled), account_config(strict_requests=True))
+    sent = case.send(face, account_config(strict_requests=True), DisputeRequest(**misspelled))
 
     assert "descripton" not in sent.body()
     assert "description" not in sent.body()
@@ -365,14 +319,7 @@ def test_a_keyword_the_model_does_not_declare_is_dropped_before_the_switch_sees_
 
 @pytest.mark.parametrize("side", [0, 1], ids=["async", "sync"])
 def test_every_verb_that_takes_a_request_message_is_covered(side: int) -> None:
-    """A verb added to a client face without a case in VERB_CASES or _ADMIN_CASES would take
-    a plain dict under the switch untested. Every public verb has a case there or is named
-    in NO_MESSAGE_VERBS."""
-    public = {
-        name
-        for classes in CLIENT_CLASSES.values()
-        for name, member in vars(classes[side]).items()
-        if not name.startswith("_") and inspect.isfunction(member)
-    }
-
-    assert {case.verb for case in _ALL} | set(NO_MESSAGE_VERBS) == public
+    """A verb added to a client face without a case in VERB_CASES would take a plain dict
+    under the switch untested. Every public verb of every client class the SDK exports has a
+    case there or is named in NO_MESSAGE_VERBS."""
+    assert {case.verb for case in VERB_CASES} | set(NO_MESSAGE_VERBS) == public_verbs(side)

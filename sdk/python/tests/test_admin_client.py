@@ -14,11 +14,11 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
 
 import pytest
-from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config, call_fails
+from harness.client import FACE_IDS, FACES, Face, agent_config, call_fails
 from harness.signed_peer import SignedPeer
+from harness.verbs import VERB_CASES
 from wire.models import SetTenantFeeRateRequest, TenantFeeRate
 
 from fora_sdk.client import CallErrorKind
@@ -28,44 +28,24 @@ _ADMIN_PROTO = (
     Path(__file__).resolve().parents[3] / "proto" / "fora" / "admin" / "v1" / "admin.proto"
 )
 
-_FEE = {"tenant_id": "tenant-1", "fee_rate_bps": 250, "notes": "launch rate"}
-_POLICY = {
-    "tenant_id": "tenant-1",
-    "required_fields": ["consumed_quantity"],
-    "window_seconds": 3600,
-}
-
-#: One call per RPC: the client method, the request, the answer, and the path it must reach.
-_CALLS: dict[str, tuple[str, dict[str, Any], dict[str, Any], str]] = {
-    "SetTenantFeeRate": (
-        "set_tenant_fee_rate",
-        {"rate": _FEE},
-        {"ver": ProtocolVersion, "rate": _FEE},
-        "/fora.admin.v1.AdminService/SetTenantFeeRate",
-    ),
+#: Each RPC the client calls, the verb it is called through, and the path it must reach.
+_CALLS: dict[str, tuple[str, str]] = {
+    "SetTenantFeeRate": ("set_tenant_fee_rate", "/fora.admin.v1.AdminService/SetTenantFeeRate"),
     "SetReportingPolicy": (
         "set_reporting_policy",
-        {"policy": _POLICY},
-        {"ver": ProtocolVersion, "policy": _POLICY},
         "/fora.admin.v1.AdminService/SetReportingPolicy",
     ),
     "RequestDomainVerification": (
         "request_domain_verification",
-        {"exchange": "exchange.test", "domain": "publisher.example"},
-        {
-            "ver": ProtocolVersion,
-            "token": "tok-1",
-            "verification_url": "https://publisher.example/.well-known/fora-verify/tok-1",
-        },
         "/fora.v1.ExchangeService/RequestDomainVerification",
     ),
     "ConfirmDomainVerification": (
         "confirm_domain_verification",
-        {"exchange": "exchange.test", "domain": "publisher.example", "token": "tok-1"},
-        {"ver": ProtocolVersion, "key_id": "k-1"},
         "/fora.v1.ExchangeService/ConfirmDomainVerification",
     ),
 }
+#: The admin client's cases in the shared table, by verb.
+_CASES = {case.verb: case for case in VERB_CASES if case.face_class == "AdminClient"}
 
 
 def _admin_rpcs() -> list[str]:
@@ -87,29 +67,31 @@ def test_every_admin_rpc_has_a_call_here() -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("rpc", sorted(_CALLS))
 def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, rpc: str) -> None:
-    method, request, answer, path = _CALLS[rpc]
-    peer = SignedPeer.answering(answer)
+    method, path = _CALLS[rpc]
+    case = _CASES[method]
+    peer = SignedPeer.answering(case.reply)
     client = face.build("AdminClient", agent_config(base_url="https://admin.test"), peer)
 
-    result = face.run(getattr(client, method)(request))
+    result = face.run(getattr(client, method)(case.message))
 
     got = peer.only()
     assert got.request.url.path == path
     assert got.verdict.valid, "the request signature did not verify"
     sent = json.loads(got.request.content)
-    assert sent == {"ver": ProtocolVersion, **request}
-    assert result.model_dump(mode="json", exclude_unset=True) == answer
+    assert sent == {"ver": ProtocolVersion, **case.message}
+    assert result.model_dump(mode="json", exclude_unset=True) == case.reply
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_generated_model_is_accepted(face: Face) -> None:
-    peer = SignedPeer.answering({"ver": ProtocolVersion, "rate": _FEE})
+    case = _CASES["set_tenant_fee_rate"]
+    peer = SignedPeer.answering(case.reply)
     client = face.build("AdminClient", agent_config(base_url="https://admin.test"), peer)
-    model = SetTenantFeeRateRequest(rate=TenantFeeRate(**_FEE))
+    model = SetTenantFeeRateRequest(rate=TenantFeeRate(**case.message["rate"]))
 
     face.run(client.set_tenant_fee_rate(model))
 
-    assert json.loads(peer.only().request.content) == {"ver": ProtocolVersion, "rate": _FEE}
+    assert json.loads(peer.only().request.content) == {"ver": ProtocolVersion, **case.message}
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -120,7 +102,7 @@ def test_a_domain_request_with_no_bare_recipient_is_not_sent(
 ) -> None:
     peer = SignedPeer.answering({})
     client = face.build("AdminClient", agent_config(base_url="https://admin.test"), peer)
-    request: dict[str, Any] = {"domain": "publisher.example", "token": "tok-1"}
+    request = {k: v for k, v in _CASES[method].message.items() if k != "exchange"}
     if exchange is not None:
         request["exchange"] = exchange
 
@@ -145,10 +127,11 @@ def test_a_request_the_service_could_only_refuse_is_not_sent(face: Face) -> None
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_unsigned_admin_call_goes_out_unsigned(face: Face) -> None:
-    rec = Recorder({"ver": ProtocolVersion, "rate": _FEE})
+    case = _CASES["set_tenant_fee_rate"]
+    rec = case.recorder()
     config = agent_config(base_url="https://admin.test", signer=None)
     client = face.build("AdminClient", config, rec)
 
-    face.run(client.set_tenant_fee_rate({"rate": _FEE}))
+    face.run(client.set_tenant_fee_rate(case.message))
 
     assert "signature" not in rec.seen[0].headers

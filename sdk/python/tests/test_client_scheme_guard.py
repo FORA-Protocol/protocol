@@ -24,16 +24,8 @@ from __future__ import annotations
 import contextlib
 
 import pytest
-from harness.client import (
-    FACE_IDS,
-    FACES,
-    Face,
-    FixedEndpoint,
-    Recorder,
-    agent_config,
-    call_fails,
-    verb_answer,
-)
+from harness.client import FACE_IDS, FACES, Face, FixedEndpoint, Recorder, agent_config, call_fails
+from harness.verbs import verb_answer
 
 from fora_sdk import sync as blocking
 from fora_sdk.client.errors import CallError, CallErrorKind

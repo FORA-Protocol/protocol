@@ -15,7 +15,6 @@ from harness.client import (
     EXCHANGE_URL,
     FACE_IDS,
     FACES,
-    TERMS_DIGEST,
     Face,
     FixedEndpoint,
     FixedRequirements,
@@ -26,6 +25,7 @@ from harness.client import (
     manifest_answer,
 )
 from harness.origin import manifest_json
+from harness.verbs import TERMS_DIGEST
 
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.client import CallError, CallErrorKind

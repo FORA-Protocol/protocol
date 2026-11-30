@@ -18,24 +18,11 @@ message for a caller to pass. ``fetch`` takes a signed delivery URL, not a messa
 from __future__ import annotations
 
 import copy
-import inspect
 from functools import partial
-from typing import Any
 
 import pytest
-from harness.client import (
-    CLIENT_CLASSES,
-    FACE_IDS,
-    FACES,
-    NO_MESSAGE_VERBS,
-    VERB_CASES,
-    Face,
-    Recorder,
-    VerbCase,
-    account_config,
-    call_fails,
-    verb_answer,
-)
+from harness.client import FACE_IDS, FACES, Face, account_config, call_fails
+from harness.verbs import NO_MESSAGE_VERBS, VERB_CASE_IDS, VERB_CASES, VerbCase, public_verbs
 from wire.models import (
     GetAccountStatusRequest,
     RefreshCatalogRequest,
@@ -45,27 +32,15 @@ from wire.models import (
 import fora_sdk
 from fora_sdk.client import CallErrorKind
 
-_CASE_IDS = [f"{c.verb}-{i}" for i, c in enumerate(VERB_CASES)]
-
-
-def _send_into(face: Face, case: VerbCase, message: Any, rec: Recorder) -> None:
-    face.run(getattr(face.build(case.face_class, account_config(), rec), case.verb)(message))
-
-
-def _send(face: Face, case: VerbCase, message: Any) -> Recorder:
-    rec = Recorder(verb_answer())
-    _send_into(face, case, message, rec)
-    return rec
-
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-@pytest.mark.parametrize("case", VERB_CASES, ids=_CASE_IDS)
+@pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
 def test_the_model_and_the_equivalent_dict_send_the_same_bytes(face: Face, case: VerbCase) -> None:
-    from_dict = _send(face, case, copy.deepcopy(case.message))
+    from_dict = case.send(face, account_config(), copy.deepcopy(case.message))
     model = case.model.model_validate(case.message)
     before = model.model_copy(deep=True)
 
-    from_model = _send(face, case, model)
+    from_model = case.send(face, account_config(), model)
 
     assert len(from_dict.seen) == 1
     assert len(from_model.seen) == 1
@@ -76,7 +51,7 @@ def test_the_model_and_the_equivalent_dict_send_the_same_bytes(face: Face, case:
     assert model.model_fields_set == before.model_fields_set
 
 
-@pytest.mark.parametrize("case", VERB_CASES, ids=_CASE_IDS)
+@pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
 def test_to_wire_renders_only_the_fields_the_caller_set_under_proto_names(case: VerbCase) -> None:
     model = case.model.model_validate(case.message)
 
@@ -121,8 +96,8 @@ def test_a_model_is_refused_exactly_where_its_dict_is_and_nothing_is_sent(
     equivalent dict, before anything is signed."""
     refusals = []
     for message in (dict(case.message), case.model.model_construct(**case.message)):
-        rec = Recorder(verb_answer())
-        caught = call_fails(partial(_send_into, face, case, message, rec))
+        rec = case.recorder()
+        caught = call_fails(partial(case.send, face, account_config(), message, rec))
         assert rec.seen == []
         refusals.append((caught.kind, caught.op))
 
@@ -133,14 +108,9 @@ def test_a_model_is_refused_exactly_where_its_dict_is_and_nothing_is_sent(
 @pytest.mark.parametrize("side", [0, 1], ids=["async", "sync"])
 def test_every_verb_that_takes_a_request_message_is_covered(side: int) -> None:
     """A verb added to a client face without a case in VERB_CASES would accept a model
-    untested. Every public verb has a case there or is named in NO_MESSAGE_VERBS."""
-    public = {
-        name
-        for face_class in {case.face_class for case in VERB_CASES}
-        for name, member in vars(CLIENT_CLASSES[face_class][side]).items()
-        if not name.startswith("_") and inspect.isfunction(member)
-    }
+    untested. Every public verb of every client class the SDK exports has a case there or
+    is named in NO_MESSAGE_VERBS."""
     covered = {case.verb for case in VERB_CASES}
 
-    assert covered | set(NO_MESSAGE_VERBS) == public
+    assert covered | set(NO_MESSAGE_VERBS) == public_verbs(side)
     assert covered.isdisjoint(NO_MESSAGE_VERBS)
