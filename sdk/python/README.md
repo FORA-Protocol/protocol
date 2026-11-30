@@ -378,7 +378,9 @@ closed if **any** resolved address of a host is reserved.
 default roots, certifi's bundle, unless it is given `verify=`, an `ssl.SSLContext` whose
 roots replace them. It cannot turn verification off: a value that is not an
 `ssl.SSLContext`, `False` included, raises `TypeError`, and a context that is not
-`CERT_REQUIRED` with `check_hostname` on raises `ValueError`. Give the SDK a context of its
+`CERT_REQUIRED` with `check_hostname` on raises `ValueError`. A context that holds no
+certificate is refused, never read as certifi's bundle: it raises `ValueError` when the
+client is built. Give the SDK a context of its
 own: httpcore sets the ALPN protocols on the context at each connection, so a context
 another client also uses would have them overwritten. The guarded factories (`guarded_client`, `guarded_async_client`,
 `ssrf_guard`, `async_ssrf_guard`), the four document readers, `WellKnownKeyResolver`,

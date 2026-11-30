@@ -208,7 +208,7 @@ func NewContentFetcher(opts ContentFetchOptions) *ContentFetcher {
 	// The redirect policy is this profile's own, which is why the guarded CLIENT
 	// is not reused: it follows up to five hops, which is right for a public
 	// well-known document and wrong for anything carrying a credential.
-	transport := NewGuardedTransport(trust.Transport(opts.BaseTransport, opts.RootCAs))
+	transport := trust.Leg(opts.BaseTransport, opts.RootCAs, NewGuardedTransport)
 	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = DefaultContentTimeout

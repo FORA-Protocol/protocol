@@ -31,7 +31,8 @@ API. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the rul
   reader and its delivery fetch. `ca` replaces Node's default certificate store with the
   roots it names; without it, Node's default store applies as before. A `ca` that names
   no certificate (an empty string or list, or a string with no PEM certificate block) is
-  refused with a `TypeError` when the transport or the client is built.
+  refused, never read as Node's default store: it raises a `TypeError` when the
+  transport or the client is built.
 
 - The hand-written types that public signatures name are exported, each from at
   least one entry point: `ParsedSignature` (`./core/verify-request` and

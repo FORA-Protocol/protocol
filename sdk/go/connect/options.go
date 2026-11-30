@@ -368,14 +368,14 @@ func (c clientConfig) homeTransport() http.RoundTripper {
 	if c.httpClient.Transport != nil {
 		return c.httpClient.Transport
 	}
-	return trust.Transport(nil, c.rootCAs)
+	return trust.Leg(nil, c.rootCAs, nil)
 }
 
 // guardedTransport is the base of the offer-derived leg: the SSRF guard over
 // WithGuardedBaseTransport's base, or a fresh one, with no proxy and WithRootCAs's
 // pool as its roots when one is set.
 func (c clientConfig) guardedTransport() http.RoundTripper {
-	return resolvers.NewGuardedTransport(trust.Transport(c.guardedBase, c.rootCAs))
+	return trust.Leg(c.guardedBase, c.rootCAs, resolvers.NewGuardedTransport)
 }
 
 // resolveEndpointResolver returns the resolver an offer-derived call routes

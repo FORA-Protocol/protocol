@@ -6,8 +6,10 @@ nothing either, so each public entry point that takes ``verify=`` refuses them w
 builds its client: a value that is not a context with ``TypeError``, a context that is not
 ``CERT_REQUIRED`` with ``check_hostname`` on with ``ValueError``. No peer is needed,
 because the refusal comes before any dial. Go's ``RootCAs`` pool and TypeScript's ``ca``
-can only name roots, so neither has this case. The peer suite (``test_peer_trust.py``)
-proves that an accepted context is the one each leg trusts.
+can only name roots, so neither has this case. A context that holds no certificate names
+no root, and is refused with ``ValueError`` too: the rule all three SDKs apply to a trust
+value that names no certificate. The peer suite (``test_peer_trust.py``) proves that an
+accepted context is the one each leg trusts.
 """
 
 from __future__ import annotations
@@ -135,6 +137,14 @@ def test_a_context_that_does_not_check_the_peer_is_refused(
 ) -> None:
     with pytest.raises(ValueError, match="verify must check the peer"):
         entry(make())
+
+
+@pytest.mark.parametrize("entry", ENTRY_POINTS.values(), ids=ENTRY_POINTS.keys())
+def test_a_context_that_holds_no_certificate_is_refused(entry: Callable[[Any], Any]) -> None:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+    with pytest.raises(ValueError, match="verify names no certificate"):
+        entry(context)
 
 
 @pytest.mark.parametrize("entry", CONSTRUCTORS.values(), ids=CONSTRUCTORS.keys())

@@ -4,7 +4,8 @@ package resolvers
 // guarded client of the faces that fetch a host another party named, and the WBA
 // directory client, which keeps the address guard even under SKIP_SSRF. Each takes
 // the face's RootCAs pool and builds its transport through internal/trust, so no
-// proxy is honoured and a given pool is the only set of roots.
+// proxy is honoured, a given pool is the only set of roots, and a pool that holds no
+// certificate refuses every request.
 
 import (
 	"crypto/x509"
@@ -21,7 +22,7 @@ import (
 func guardedClient(pool *x509.CertPool) *http.Client {
 	return &http.Client{
 		Timeout:       defaultWBAHTTPTimeout,
-		Transport:     NewGuardedTransport(trust.Transport(nil, pool)),
+		Transport:     trust.Leg(nil, pool, NewGuardedTransport),
 		CheckRedirect: schemeCheckRedirect,
 	}
 }
@@ -53,7 +54,9 @@ func newGuardedWBAClient(pool *x509.CertPool) *http.Client {
 		// signature check — is the last one that should carry that escape hatch. So
 		// this client takes the scheme half of the env policy and keeps the
 		// stricter address half.
-		Transport: &schemeGuardRoundTripper{base: SSRFGuard(trust.Transport(nil, pool))},
+		Transport: trust.Leg(nil, pool, func(t *http.Transport) http.RoundTripper {
+			return &schemeGuardRoundTripper{base: SSRFGuard(t)}
+		}),
 		// schemeCheckRedirect over SSRFCheckRedirect: identical depth cap, and the
 		// stricter of the two scheme predicates, so a redirect cannot reach a
 		// plaintext hop the initial request would have been refused.

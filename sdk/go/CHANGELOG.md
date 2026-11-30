@@ -24,7 +24,9 @@ in its section below.
   apply it to their home leg (when `WithHTTPClient` supplies no transport), and the
   exchange client also to its offer-derived leg, delivery fetch, and default
   endpoint resolver and registration-requirements reader. An injected client keeps
-  its own trust.
+  its own trust. A pool that holds no certificate is refused, never read as the
+  system pool: the constructors return no error, so every request on that leg fails
+  with an error that names the empty pool, before any dial.
 - `resolvers.NewGuardedClientWithRootCAs(pool)`: the guarded client of
   `NewGuardedClientFromEnv`, with `pool` as its only roots.
 

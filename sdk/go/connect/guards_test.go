@@ -159,7 +159,12 @@ func TestFetch_GuardSurvivesACallerSuppliedTLSDialer(t *testing.T) {
 func TestNewClient_LeavesTheCallerSuppliedTransportUnchanged(t *testing.T) {
 	sig := newSigningFixture(t)
 	proxy, _ := url.Parse("http://proxy.invalid:3128")
+	// WithRootCAs's pool holds a certificate: a pool that holds none is refused before
+	// any transport is built, so it would leave the base untouched for another reason.
 	callerRoots, sdkRoots := x509.NewCertPool(), x509.NewCertPool()
+	issuer := httptest.NewTLSServer(http.NotFoundHandler())
+	issuer.Close()
+	sdkRoots.AddCert(issuer.Certificate())
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: callerRoots}
 	base := &http.Transport{Proxy: http.ProxyURL(proxy), TLSClientConfig: tlsCfg}
 

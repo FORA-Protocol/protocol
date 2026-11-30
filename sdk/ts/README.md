@@ -137,7 +137,8 @@ readers and resolvers, which pass it to the transport they default to; and
 `ClientOptions.ca`, which the client applies to its home send, its guarded send, its
 default registration-requirements reader and its delivery fetch. A `ca` that names no
 certificate (an empty string or list, or a string with no PEM certificate block) is
-refused with a `TypeError` when the transport or the client is built. On a guarded leg the
+refused, never read as Node's default store: it raises a `TypeError` when the transport or
+the client is built. On a guarded leg the
 roots sit under the address guard, which still checks every address. A `fetch`, `send`, `guardedSend` or
 reader the caller injects is the caller's own and does not take `ca`. The SDK reads no
 environment variable for its trust and takes no proxy from the environment on any leg:
