@@ -30,8 +30,8 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from fora_sdk.resolvers._http import _require_scheme
 from fora_sdk.resolvers._ssrf import SsrfError as _SsrfError
+from fora_sdk.resolvers._ssrf import require_https as _require_https
 
 from .errors import CallError, CallErrorKind
 
@@ -65,7 +65,7 @@ def require_dialable_scheme(op: str, url: str) -> None:
     RoundTripper.
     """
     try:
-        _require_scheme(httpx.URL(url).scheme)
+        _require_https(httpx.URL(url).scheme)
     except _SsrfError as exc:
         raise CallError(CallErrorKind.UNREACHABLE, op, cause=str(exc)) from exc
     except (ValueError, TypeError, httpx.InvalidURL) as exc:

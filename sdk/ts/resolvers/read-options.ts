@@ -8,9 +8,10 @@ export interface ReadDocumentOptions {
 	/** The transport. Required here; the Node entry's readers default it to
 	 * createGuardedFetch(), built for the call. */
 	fetch: FetchLike;
-	/** The scheme of a URL a reader builds from a domain. Only "https" is accepted, or
-	 * nothing; any other value fails the read with DirectoryUnavailable before anything
-	 * is dialled.
+	/** The scheme of a URL a reader builds from a domain. Only "https", in any letter
+	 * case, is accepted, or nothing; any other value fails the read with
+	 * DirectoryUnavailable, caused by the scheme refusal (reason scheme_refused), before
+	 * anything is dialled.
 	 * @deprecated A URL a reader builds is always https, so leave it unset. Removed in
 	 * 2.0. */
 	scheme?: string;

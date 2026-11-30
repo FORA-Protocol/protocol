@@ -149,14 +149,6 @@ def ssrf_guard(*, verify: ssl.SSLContext | None = None) -> httpx.HTTPTransport:
     return transport
 
 
-def _require_scheme(scheme: str) -> None:
-    """Enforce the scheme policy before a dial: https, and nothing else, plaintext
-    http included. A denied scheme raises the dial-time :class:`_ssrf.SsrfError`
-    (never reaching the transport)."""
-    if scheme.lower() != "https":
-        raise _ssrf.SsrfError(f"refusing to dial non-https scheme {scheme!r} (SSRF guard)")
-
-
 class _SchemeGuardTransport(httpx.BaseTransport):
     """Wraps a sync transport to gate the request scheme (initial AND each redirect
     hop, since httpx re-dispatches redirects through the same transport) before the
@@ -166,7 +158,7 @@ class _SchemeGuardTransport(httpx.BaseTransport):
         self._inner = inner
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        _require_scheme(request.url.scheme)
+        _ssrf.require_https(request.url.scheme)
         return self._inner.handle_request(request)
 
     def close(self) -> None:
@@ -259,7 +251,7 @@ class _AsyncSchemeGuardTransport(httpx.AsyncBaseTransport):
         self._inner = inner
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        _require_scheme(request.url.scheme)
+        _ssrf.require_https(request.url.scheme)
         return await self._inner.handle_async_request(request)
 
     async def aclose(self) -> None:

@@ -19,6 +19,11 @@ from __future__ import annotations
 
 import ipaddress
 
+from fora_sdk.refusal import RefusalError
+
+#: The reason token of :class:`SchemeRefusedError` (``sdk/parity/reasons.json``).
+SCHEME_REFUSED = "scheme_refused"
+
 
 class SsrfError(OSError):
     """Raised when the guarded transport refuses to dial a non-public target.
@@ -28,6 +33,28 @@ class SsrfError(OSError):
     any other dial failure (mapping to ``DirectoryUnavailableError`` / a dropped
     best-effort refresh) rather than surfacing as an uncaught exception.
     """
+
+
+class SchemeRefusedError(SsrfError, RefusalError):
+    """The one refusal of a scheme other than https, token ``scheme_refused``.
+
+    The scheme check raises it for a request and for every redirect hop, and the
+    deprecated ``scheme`` arguments raise their face's error from it, so each reports
+    the same token. An :class:`SsrfError` too, so a fetch handles it as it handles
+    every guard refusal. Port of the Go oracle's ``schemeRefusal``.
+    """
+
+    def __init__(self, scheme: str) -> None:
+        SsrfError.__init__(self, f"refusing to dial non-https scheme {scheme!r} (SSRF guard)")
+        self.reason = SCHEME_REFUSED
+
+
+def require_https(scheme: str) -> None:
+    """The scheme decision of every guarded request: https, in any letter case, and
+    nothing else, plaintext http included. Any other scheme raises
+    :class:`SchemeRefusedError`. Port of the Go oracle's ``schemeGuardAllows``."""
+    if scheme.lower() != "https":
+        raise SchemeRefusedError(scheme)
 
 
 # The shared redirect-depth cap. Deny-by-default and IDENTICAL across the three

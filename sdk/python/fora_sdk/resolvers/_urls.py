@@ -10,7 +10,7 @@ from __future__ import annotations
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.hosts import is_bare_host
 from fora_sdk.resolvers import _ssrf
-from fora_sdk.resolvers.errors import DirectoryUnavailableError
+from fora_sdk.resolvers.errors import DirectoryUnavailableError, ResolverError
 from fora_sdk.wire import WellKnownPath
 
 WBA_DIRECTORY_PATH = "/.well-known/http-message-signatures-directory"
@@ -45,18 +45,25 @@ def manifest_url(scheme: str, host: str) -> str:
     return f"{scheme or 'https'}://{host}{WellKnownPath}"
 
 
-def refuse_scheme_option(scheme: str) -> None:
+def refuse_scheme_option(
+    scheme: str, error: type[ResolverError] = DirectoryUnavailableError
+) -> None:
     """Refuse a deprecated ``scheme`` argument that names anything but https.
 
     The readers, the well-known resolvers and the offer-directory fetch still take a
-    ``scheme`` argument, deprecated and removed in 2.0. An empty value means https.
-    Any other value raises :class:`DirectoryUnavailableError`, caused by the scheme
-    guard's own :class:`_ssrf.SsrfError`, before anything is dialled, whatever client
-    was injected, so no value of it reaches a plaintext peer.
+    ``scheme`` argument, deprecated and removed in 2.0. An empty value means https, in
+    any letter case. Any other value raises ``error``, the face's own refusal
+    (:class:`DirectoryUnavailableError` for the readers, the error the face's allow
+    list raises for the two well-known faces), caused by the scheme guard's own
+    :class:`_ssrf.SchemeRefusedError`, before anything is dialled, whatever client was
+    injected, so no value of it reaches a plaintext peer.
     """
-    if scheme and scheme.lower() != "https":
-        refusal = _ssrf.SsrfError(f"refusing to dial non-https scheme {scheme!r} (SSRF guard)")
-        raise DirectoryUnavailableError(f"the scheme argument {scheme!r} is refused") from refusal
+    if not scheme:
+        return
+    try:
+        _ssrf.require_https(scheme)
+    except _ssrf.SchemeRefusedError as refusal:
+        raise error(f"the scheme argument {scheme!r} is refused") from refusal
 
 
 def wba_directory_target(url_or_domain: str, scheme: str) -> str:

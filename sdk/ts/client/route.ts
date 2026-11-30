@@ -87,18 +87,7 @@ export async function vetExchangeEndpoint(
 	try {
 		endpoint = await resolver.resolveEndpoint(exchangeDomain);
 	} catch (cause) {
-		// Classified by CAUSE, not by position. Reaching the manifest is a network
-		// operation, and a DNS blip or a 500 from an otherwise healthy Exchange is
-		// TRANSIENT — reporting it as a refusal would tell a caller "we declined to send
-		// this, do not retry" and permanently drop a usage report over a momentary outage.
-		// Only a verdict is a refusal: the value was not a usable host, the host was not
-		// allowed, the manifest was read and advertises no endpoint at all, or it
-		// advertises one the resolver will not hand back.
-		throw new ForaCallError({
-			kind: isVerdict(cause) ? "not_sent" : "unreachable",
-			op,
-			cause: new Error(`resolve exchange ${exchangeDomain}: ${cause instanceof Error ? cause.message : String(cause)}`),
-		});
+		throw resolverFailure(op, exchangeDomain, cause);
 	}
 
 	// Re-checked here even though the SDK's own resolver already refuses such an endpoint.
@@ -122,6 +111,24 @@ export async function vetExchangeEndpoint(
 		);
 	}
 	return endpoint;
+}
+
+/** The failure a resolver's error becomes, classified by CAUSE, not by position. Reaching
+ * the manifest is a network operation, and a DNS blip or a 500 from an otherwise healthy
+ * Exchange is TRANSIENT — reporting it as a refusal would tell a caller "we declined to
+ * send this, do not retry" and permanently drop a usage report over a momentary outage.
+ * Only a verdict is a refusal: the value was not a usable host, the host was not allowed,
+ * the manifest was read and advertises no endpoint at all, or it advertises one the
+ * resolver will not hand back. The resolver's error stays the cause of the one that names
+ * the exchange, so a refusal's reason token is read through the chain, as in Go and
+ * Python. */
+function resolverFailure(op: string, exchangeDomain: string, cause: unknown): ForaCallError {
+	const message = `resolve exchange ${exchangeDomain}: ${cause instanceof Error ? cause.message : String(cause)}`;
+	return new ForaCallError({
+		kind: isVerdict(cause) ? "not_sent" : "unreachable",
+		op,
+		cause: new Error(message, { cause }),
+	});
 }
 
 /** Whether a cause is the invalid-host refusal.

@@ -35,8 +35,9 @@ export interface WellKnownOptions {
 
 /** Options for the endpoint resolver. */
 export interface EndpointOptions extends WellKnownOptions {
-	/** The scheme of the manifest URL. Only "https" is accepted, or nothing; any other
-	 * value fails every resolve with DirectoryUnavailable before anything is dialled.
+	/** The scheme of the manifest URL. Only "https", in any letter case, is accepted, or
+	 * nothing; any other value fails every resolve with NoEndpoint, caused by the scheme
+	 * refusal (reason scheme_refused), before anything is dialled.
 	 * @deprecated The manifest is always read over https, so leave it unset. Removed in
 	 * 2.0. */
 	scheme?: string;
@@ -158,6 +159,11 @@ class EndpointResolverImpl implements WellKnownEndpointResolver {
 		if (!isBareHost(host)) {
 			throw invalidHost(host, "not a bare host");
 		}
+		// The deprecated scheme option accepts only https (removed in 2.0); any other
+		// value refuses every resolution, undialled, with the allow overlay's own verdict,
+		// which the client reports as not sent rather than retrying. Checked before the
+		// overlay, as Go and Python check it.
+		refuseSchemeOption(this.scheme, "resolve endpoint", NoEndpoint);
 		if (this.allow && !this.allow(host)) throw new NoEndpoint(`host ${host} not allowed`);
 		const hit = this.cached(host);
 		if (hit !== undefined) return hit;
@@ -184,7 +190,6 @@ class EndpointResolverImpl implements WellKnownEndpointResolver {
 		if (hit !== undefined) return hit; // filled while we queued behind the flight lock
 		// The manifest is read where every reader of it reads it, leniently: an unknown
 		// member is a newer minor version, not a reason to stop routing.
-		refuseSchemeOption(this.scheme, "resolve endpoint");
 		const { doc } = await fetchManifest(this.fetchFn, manifestURL("", host));
 		// The document version gate runs before the endpoint is so much as looked
 		// at, and never caches: the next resolve fetches again.

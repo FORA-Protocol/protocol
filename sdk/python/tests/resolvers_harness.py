@@ -39,6 +39,7 @@ from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from typing import Any
 
+import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from resolvers_listener import listen
@@ -465,3 +466,15 @@ def caused_by(exc: BaseException | None, kind: type[BaseException]) -> BaseExcep
         seen.add(id(exc))
         exc = exc.__cause__ or exc.__context__
     return None
+
+
+def recording_client() -> tuple[httpx.Client, list[str]]:
+    """A client that records the URL of each request it is handed and answers 404, and
+    the record. A test reads from the record whether, and where, a face dialled."""
+    dialled: list[str] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        dialled.append(str(request.url))
+        return httpx.Response(404)
+
+    return httpx.Client(transport=httpx.MockTransport(record)), dialled

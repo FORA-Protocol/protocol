@@ -19,10 +19,18 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import { Agent, buildConnector, type Dispatcher, request as undiciRequest } from "undici";
 
 import { type FetchLike, type FetchResponse, MAX_DOC_BYTES } from "./fetch.ts";
-import { allowedScheme, blockedAddress, redirectChainRefused, schemeGuardAllows } from "./ssrf.ts";
+import {
+	allowedScheme,
+	blockedAddress,
+	redirectChainRefused,
+	SsrfBlockedError,
+	schemeGuardAllows,
+	schemeRefusal,
+} from "./ssrf.ts";
 import { sharedUnlessRoots, type TrustOptions, tlsSettings } from "./trust.ts";
 
-// The transport contract and the document GET are edge-safe and live in fetch.ts; they
+// The transport contract and the document GET are edge-safe and live in fetch.ts, and
+// SsrfBlockedError in ssrf.ts, where the edge-safe faces build the scheme refusal; they
 // are re-exported here so every import of them through this module keeps working.
 export {
 	type Fetched,
@@ -34,6 +42,7 @@ export {
 	fetchStrict,
 	mediaTypeEssence,
 } from "./fetch.ts";
+export { SsrfBlockedError } from "./ssrf.ts";
 
 /** Bounds one GET of the default transports, guarded and plain, so a slow origin cannot
  * pin a Resolve call or the poller (Go: defaultWBAHTTPTimeout). A document read also carries
@@ -45,17 +54,6 @@ const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
 function requestSignal(caller: AbortSignal | undefined): AbortSignal {
 	const timeout = AbortSignal.timeout(DEFAULT_HTTP_TIMEOUT_MS);
 	return caller === undefined ? timeout : AbortSignal.any([caller, timeout]);
-}
-
-/** An SSRF error surfaced when the guarded transport refuses to dial a target.
- * fetchStrict/fetchSoft see it as an ordinary transport failure (fail-closed
- * DirectoryUnavailable / best-effort undefined), so the guard never resolves a
- * blocked host as a valid — merely empty — directory. */
-export class SsrfBlockedError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = "SsrfBlockedError";
-	}
 }
 
 /** The GENERIC dial-refusal the guard raises for EVERY refuse reason — an
@@ -193,7 +191,7 @@ async function requestBounded(
 	// Gate the scheme BEFORE any dial. URL.protocol carries a trailing colon ("https:").
 	const scheme = parsed.protocol.replace(/:$/, "");
 	if (!allowScheme(scheme)) {
-		throw new SsrfBlockedError(`SSRF guard: refusing disallowed scheme ${parsed.protocol}`);
+		throw schemeRefusal(scheme);
 	}
 	let resp: Awaited<ReturnType<typeof undiciRequest>>;
 	try {
@@ -254,8 +252,9 @@ export function requireScheme(url: string): void {
 		throw new SsrfBlockedError(`SSRF guard: unparseable url: ${String(err)}`);
 	}
 	// URL.protocol carries a trailing colon ("https:").
-	if (!schemeGuardAllows(parsed.protocol.replace(/:$/, ""))) {
-		throw new SsrfBlockedError(`SSRF guard: refusing disallowed scheme ${parsed.protocol}`);
+	const scheme = parsed.protocol.replace(/:$/, "");
+	if (!schemeGuardAllows(scheme)) {
+		throw schemeRefusal(scheme);
 	}
 }
 

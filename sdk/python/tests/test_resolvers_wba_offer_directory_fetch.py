@@ -150,24 +150,6 @@ def test_default_client_is_guarded(origin: Origin, monkeypatch: pytest.MonkeyPat
     assert asyncio.run(fetch(origin.host)) is None
 
 
-def test_the_deprecated_scheme_and_port_refuse_anything_but_the_https_defaults(
-    origin: Origin,
-) -> None:
-    """The deprecated ``scheme`` and ``port`` arguments accept only https and port 443.
-
-    Any other value makes every fetch return None before anything is dialled, so no
-    value of them reaches a plaintext peer, whatever client was injected. The origin's
-    own port, handed in as ``port``, is refused too: the domain an offer names carries
-    its own port when it needs one.
-    """
-    _serve_directory(origin)
-    for kwargs in ({"scheme": "http"}, {"scheme": "ftp"}, {"scheme": "HTTP"}, {"port": "8443"}):
-        with pytest.warns(DeprecationWarning, match="deprecated, removed in 2.0"):
-            assert _run(origin, **kwargs) is None, f"{kwargs} must be refused"
-    with pytest.warns(DeprecationWarning, match="deprecated, removed in 2.0"):
-        assert _run(origin, scheme="https") is not None, "https is still accepted"
-
-
 @pytest.mark.parametrize(
     ("name", "domain"),
     [

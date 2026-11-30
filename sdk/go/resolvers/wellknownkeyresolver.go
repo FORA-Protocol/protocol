@@ -66,9 +66,12 @@ type WellKnownOptions struct {
 	// rejected here before any fetch.
 	Allow func(id string) bool
 	// Scheme is the scheme of the manifest URL the WellKnownEndpointResolver and the
-	// WellKnownRequirementsReader build from a host. Only "" and "https" are
-	// accepted; any other value fails every resolution before anything is dialed. A
-	// caller that must reach a private or plaintext Exchange injects HTTP instead.
+	// WellKnownRequirementsReader build from a host. Only "" and "https", in any
+	// letter case, are accepted; any other value fails every resolution before
+	// anything is dialed, with ErrNoEndpoint from the endpoint resolver and
+	// ErrExchangeNotPermitted from the reader, each wrapping the scheme refusal
+	// (helpers.ReasonOf reports scheme_refused). A caller that must reach a private or
+	// plaintext Exchange injects HTTP instead.
 	// Unused by WellKnownKeyResolver, which is constructed with a full URL.
 	//
 	// Deprecated: the manifest is always read over https, so leave Scheme empty.

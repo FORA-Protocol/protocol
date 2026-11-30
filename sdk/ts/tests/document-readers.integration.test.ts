@@ -30,6 +30,7 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
+import { reasonOf } from "../src/refusal.ts";
 import { httpsToLoopback, registerSeed, signedDirectoryHeaders } from "./resolvers-harness.ts";
 import { hexToBytes } from "./wba-fixtures.ts";
 
@@ -159,7 +160,7 @@ describe("readManifest", () => {
 		docs.set(WBA_DIRECTORY_PATH, { body: JSON.stringify({ keys: [] }), contentType: WBA_DIRECTORY_MEDIA_TYPE });
 		const err = await readWBADirectory(`http://${host}${WBA_DIRECTORY_PATH}`).catch((e: unknown) => e);
 		expect(err).toBeInstanceOf(DirectoryUnavailable);
-		expect(String((err as Error).cause)).toMatch(/disallowed scheme/);
+		expect(reasonOf(err)).toBe("scheme_refused");
 	});
 });
 

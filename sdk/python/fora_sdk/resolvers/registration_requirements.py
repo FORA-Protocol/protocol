@@ -138,8 +138,9 @@ class WellKnownRequirementsReader:
         """
         if not is_bare_domain(exchange):
             raise _invalid_host(exchange, "not a bare domain")
-        # The deprecated ``scheme`` argument accepts only https (removed in 2.0).
-        refuse_scheme_option(self._scheme)
+        # The deprecated ``scheme`` argument accepts only https (removed in 2.0); any
+        # other value is refused with the allow list's own verdict, undialled.
+        refuse_scheme_option(self._scheme, ExchangeNotPermittedError)
         if self._allow is not None and not self._allow(exchange):
             raise ExchangeNotPermittedError(f"exchange {exchange} not permitted by policy")
         # The manifest is fetched and decoded where every reader of it does that, and

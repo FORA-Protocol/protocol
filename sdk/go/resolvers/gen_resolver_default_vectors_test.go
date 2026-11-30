@@ -54,6 +54,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -172,7 +173,9 @@ func startDefaultsListener(t *testing.T) *defaultsListener {
 }
 
 // exerciseFace runs one face against scheme://host, the way a caller would: with its
-// default transport when client is nil, else with client injected.
+// default transport when client is nil, else with client injected. A face that builds
+// its URL from a host reads it over https and is not given the scheme; the deprecated
+// scheme options are deprecated-option-vectors.json's subject.
 func exerciseFace(ctx context.Context, face, scheme, host string, client *http.Client) error {
 	base := scheme + "://" + host
 	switch face {
@@ -181,18 +184,17 @@ func exerciseFace(ctx context.Context, face, scheme, host string, client *http.C
 			Resolve(ctx, "ex.v1")
 		return err
 	case faceEndpointResolver:
-		_, err := NewWellKnownEndpointResolver(WellKnownOptions{Scheme: scheme, HTTP: client}).
-			ResolveEndpoint(ctx, host)
+		_, err := NewWellKnownEndpointResolver(WellKnownOptions{HTTP: client}).ResolveEndpoint(ctx, host)
 		return err
 	case faceRequirements:
-		_, err := NewWellKnownRequirementsReader(WellKnownOptions{Scheme: scheme, HTTP: client}).
+		_, err := NewWellKnownRequirementsReader(WellKnownOptions{HTTP: client}).
 			ResolveRegistrationRequirements(ctx, host)
 		return err
 	case faceManifestReader:
-		_, err := ReadManifest(ctx, host, ReadOptions{Scheme: scheme, Client: client})
+		_, err := ReadManifest(ctx, host, ReadOptions{Client: client})
 		return err
 	case faceDirectoryReader:
-		_, err := ReadWBADirectory(ctx, host, ReadOptions{Scheme: scheme, Client: client})
+		_, err := ReadWBADirectory(ctx, host, ReadOptions{Client: client})
 		return err
 	case faceRevocationReader:
 		_, err := ReadRevocationList(ctx, base+"/revocation", ReadOptions{Client: client})
@@ -208,18 +210,19 @@ func exerciseFace(ctx context.Context, face, scheme, host string, client *http.C
 			Resolve(helpers.WithSignatureAgent(ctx, base), "ex.v1")
 		return err
 	case faceOfferDirectory:
-		_, err := NewWBADirectoryFetcher(client, scheme, "")(ctx, host)
+		_, err := NewWBADirectoryFetcher(client, "", "")(ctx, host)
 		return err
 	}
 	return fmt.Errorf("unknown face %q", face)
 }
 
-// classifyRefusal names which check refused, from the error a face returned.
+// classifyRefusal names which check refused, from the error a face returned: the
+// scheme check by its token, the address guard by its message, which carries no token.
 func classifyRefusal(err error) string {
 	switch {
 	case err == nil:
 		return "no error"
-	case strings.Contains(err.Error(), "disallowed scheme") && strings.Contains(err.Error(), "SSRF guard"):
+	case helpers.ReasonOf(err) == "scheme_refused":
 		return outcomeRefusedScheme
 	case strings.Contains(err.Error(), "refusing to dial") && strings.Contains(err.Error(), "SSRF guard"):
 		return outcomeRefusedAddress
@@ -260,26 +263,29 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 	type row struct {
 		face, target, transport, want string
 	}
-	guardedFaces := []string{
-		faceEndpointResolver, faceRequirements,
-		faceManifestReader, faceDirectoryReader, faceRevocationReader, faceLicenseReader,
-	}
-	// Two key-resolver rows, four per guarded face, three Web Bot Auth rows.
-	rows := make([]row, 0, 2+4*len(guardedFaces)+3)
+	hostFaces := []string{faceEndpointResolver, faceRequirements, faceManifestReader, faceDirectoryReader}
+	urlFaces := []string{faceRevocationReader, faceLicenseReader}
+	// Two key-resolver rows, three per host face, four per URL face, three Web Bot Auth
+	// rows.
+	rows := make([]row, 0, 2+3*len(hostFaces)+4*len(urlFaces)+3)
 	// The plain key resolver gets only the targets a plain transport can reach without
 	// the network.
 	rows = append(rows,
 		row{faceKeyResolver, targetPlainHTTP, transportDefault, outcomeReached},
 		row{faceKeyResolver, targetLoopbackHTTPS, transportDefault, outcomeReached},
 	)
-	// Every guarded face that takes a scheme gets every target.
-	for _, face := range guardedFaces {
+	// Every guarded face gets every https target. A face that builds an https URL from
+	// a host has no plaintext target; a face that reads a URL it is given gets the
+	// plaintext one too, which its default transport's scheme check refuses.
+	for _, face := range append(hostFaces, urlFaces...) {
 		rows = append(rows,
 			row{face, targetPrivate, transportDefault, outcomeRefusedAddress},
 			row{face, targetLinkLocal, transportDefault, outcomeRefusedAddress},
-			row{face, targetPlainHTTP, transportDefault, outcomeRefusedScheme},
-			row{face, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress},
 		)
+		if slices.Contains(urlFaces, face) {
+			rows = append(rows, row{face, targetPlainHTTP, transportDefault, outcomeRefusedScheme})
+		}
+		rows = append(rows, row{face, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress})
 	}
 	// The two Web Bot Auth directory faces read over https, so they get the https
 	// target only. The offer-directory fetch contains its failures in the ports, so its

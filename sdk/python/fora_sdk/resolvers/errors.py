@@ -90,7 +90,14 @@ class RedirectRefusedError(DirectoryUnavailableError):
 
 
 class NoEndpointError(ResolverError):
-    """A manifest was fetched and decoded but advertises no endpoint."""
+    """A manifest was fetched and decoded but advertises no endpoint.
+
+    :class:`~fora_sdk.resolvers.WellKnownEndpointResolver` also raises it, before
+    anything is dialled, for a host its ``allow`` list rejects, and for every host when
+    its deprecated ``scheme`` argument names a scheme other than https; the second is
+    caused by the scheme refusal, a :class:`~fora_sdk.RefusalError` with the token
+    ``scheme_refused``. Both are final, so the client reports them as not sent.
+    """
 
 
 class EndpointRefusedError(ResolverError):
@@ -107,7 +114,9 @@ class EndpointRefusedError(ResolverError):
 
 class ExchangeNotPermittedError(ResolverError):
     """The deployment's allow overlay excluded this Exchange domain, before anything
-    was dialled.
+    was dialled, or the reader's deprecated ``scheme`` argument names a scheme other
+    than https (then caused by the scheme refusal, a :class:`~fora_sdk.RefusalError`
+    with the token ``scheme_refused``).
 
     It says nothing about whether the Exchange exists or answers, only that this
     deployment declined to ask, so the remedy is a configuration change rather than a

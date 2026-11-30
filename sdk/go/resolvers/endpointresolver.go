@@ -28,6 +28,12 @@ const maxWellKnownDocBytes = 1 << 20 // 1 MiB
 // decode failure: the manifest exists, the Exchange simply has not closed the
 // "defined-but-inert endpoint" gap. Callers can tell "Exchange unreachable" from
 // "Exchange reachable but not self-advertising an endpoint".
+//
+// WellKnownEndpointResolver also returns it for the two refusals this deployment's
+// own configuration decides before anything is dialled: a host the Allow overlay
+// rejects, and every host when the deprecated Scheme option names a scheme other
+// than https (wrapping the scheme refusal, token scheme_refused). Both are final, so
+// the client tier reports them as not sent rather than retrying them.
 var ErrNoEndpoint = errors.New("resolvers: well-known manifest has no endpoint")
 
 // ErrEndpointRefused signals that a manifest WAS read and advertises an endpoint
@@ -241,7 +247,7 @@ func (r *WellKnownEndpointResolver) admit(host string) error {
 		return fmt.Errorf("resolvers: %w: %q is not a bare host", helpers.ErrInvalidHost, host)
 	}
 	if r.scheme != nil {
-		return fmt.Errorf("resolvers: resolve endpoint: %w", r.scheme)
+		return fmt.Errorf("%w: resolve endpoint: %w", ErrNoEndpoint, r.scheme)
 	}
 	if r.allow != nil && !r.allow(host) {
 		return fmt.Errorf("%w: host %q not allowed", ErrNoEndpoint, host)

@@ -31,6 +31,12 @@ below. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the r
   `ValueError`. Its roots are never read as certifi's bundle: a context with no roots
   refuses every peer at the handshake, and a `capath` context works as given.
 
+- `fora_sdk.RefusalError`, which carries a refusal's reason token from the shared
+  vocabulary (`sdk/parity/reasons.json`) in `reason`, and `fora_sdk.reason_of`, which reads
+  the token from an exception's `__cause__` chain. The guarded clients' scheme refusal,
+  for a request and for every redirect hop, is a `RefusalError` with the reason
+  `scheme_refused`, and the deprecated `scheme=` arguments raise their error from it.
+
 ### Changed
 
 - No client or transport the SDK builds reads `SSL_CERT_FILE`, `SSL_CERT_DIR` or a proxy
@@ -45,7 +51,10 @@ below. [ADR-004](../../docs/architecture/adr-004-sdk-api-gates.md) records the r
 - The `scheme=` argument of `read_manifest`, `read_wba_directory`,
   `WellKnownEndpointResolver` and `WellKnownRequirementsReader`: omit it. Passing it warns
   `DeprecationWarning` whatever its value, only `"https"` is accepted, and anything else
-  raises `DirectoryUnavailableError`. `read_wba_directory` reads it only to build a bare
+  raises, before anything is dialled, `DirectoryUnavailableError` from the two readers,
+  and from the two well-known faces the error their `allow` list raises:
+  `NoEndpointError` and `ExchangeNotPermittedError`, which the client reports as
+  `NOT_SENT` rather than retrying. `read_wba_directory` reads it only to build a bare
   host's URL; given a full URL, it reads the URL as given, and still warns that the
   argument was passed.
 - The `scheme=` and `port=` arguments of `create_wba_offer_directory_fetch`: omit them.

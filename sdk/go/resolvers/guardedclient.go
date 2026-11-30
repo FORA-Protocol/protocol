@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
@@ -45,15 +46,33 @@ func NewGuardedClientFromEnv() *http.Client {
 	return NewGuardedClient()
 }
 
+// The reason tokens of the refusals the deprecated options and the scheme check
+// report (sdk/parity/reasons.json); helpers.ReasonOf reads them from an error chain.
+const (
+	reasonSchemeRefused = "scheme_refused"
+	reasonPortRefused   = "port_refused"
+)
+
+// schemeRefusal is the one refusal of a scheme other than https. The scheme check
+// returns it for a request and for a redirect target, and refuseSchemeOption for a
+// deprecated scheme option, so every one of them reports the token scheme_refused.
+func schemeRefusal(scheme string) error {
+	return &helpers.RefusalError{
+		Reason: reasonSchemeRefused,
+		Err:    fmt.Errorf("resolvers: refusing to dial disallowed scheme %q (SSRF guard)", scheme),
+	}
+}
+
 // refuseSchemeOption is the refusal for a deprecated scheme option that names a
-// scheme other than https: the same "SSRF guard" error the scheme check returns, so
-// a value that once reached a plaintext peer is refused before anything is dialed,
-// whatever client was injected. An empty option means https and is not refused.
+// scheme other than https: schemeRefusal, so a value that once reached a plaintext
+// peer is refused before anything is dialed, whatever client was injected. An empty
+// option means https and is not refused. Each face wraps it in the sentinel its
+// callers classify (ErrDirectoryUnavailable, ErrNoEndpoint, ErrExchangeNotPermitted).
 func refuseSchemeOption(scheme string) error {
 	if scheme == "" || schemeGuardAllows(scheme) {
 		return nil
 	}
-	return fmt.Errorf("resolvers: refusing to dial disallowed scheme %q (SSRF guard)", scheme)
+	return schemeRefusal(scheme)
 }
 
 // NewGuardedTransport returns the guarded round-tripper, the https-only scheme
@@ -87,8 +106,7 @@ type schemeGuardRoundTripper struct {
 
 func (g *schemeGuardRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !schemeGuardAllows(req.URL.Scheme) {
-		return nil, fmt.Errorf(
-			"resolvers: refusing to dial disallowed scheme %q (SSRF guard)", req.URL.Scheme)
+		return nil, schemeRefusal(req.URL.Scheme)
 	}
 	return g.base.RoundTrip(req)
 }
@@ -108,8 +126,7 @@ func schemeCheckRedirect(req *http.Request, via []*http.Request) error {
 		return fmt.Errorf("resolvers: too many redirects (SSRF guard)")
 	}
 	if !schemeGuardAllows(req.URL.Scheme) {
-		return fmt.Errorf(
-			"resolvers: refusing redirect to disallowed scheme %q (SSRF guard)", req.URL.Scheme)
+		return fmt.Errorf("resolvers: refusing redirect: %w", schemeRefusal(req.URL.Scheme))
 	}
 	return nil
 }

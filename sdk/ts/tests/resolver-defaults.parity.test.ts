@@ -37,6 +37,7 @@ import {
 	readRevocationList,
 	readWBADirectory,
 } from "../resolvers/index.ts";
+import { reasonOf } from "../src/refusal.ts";
 import { startOrigin } from "./loopback-origin.ts";
 import { loopbackFetch } from "./resolvers-harness.ts";
 import { isolateSsrfEnv } from "./ssrf-env.ts";
@@ -58,20 +59,22 @@ const VECTORS = CORPUS.resolver_defaults;
 
 isolateSsrfEnv();
 
-/** Each face's DEFAULT construction, as a caller injecting nothing; `base` is scheme://host. */
+/** Each face's DEFAULT construction, as a caller injecting nothing; `base` is scheme://host.
+ * A face that builds its URL from a host reads it over https and is not given the scheme;
+ * the deprecated scheme options are deprecated-option-vectors.json's subject. */
 const FACES: Record<string, (scheme: string, host: string, base: string) => Promise<unknown>> = {
 	wellknown_key_resolver: (_s, _h, base) =>
 		createWellKnownKeyResolver(`${base}/.well-known/fora.json`).resolve("ex.v1"),
-	wellknown_endpoint_resolver: (scheme, host) => createWellKnownEndpointResolver({ scheme }).resolveEndpoint(host),
-	registration_requirements_reader: (scheme, host) =>
-		createWellKnownRequirementsReader({ scheme }).resolveRegistrationRequirements(host),
-	manifest_reader: (scheme, host) => readManifest(host, { scheme }),
-	wba_directory_reader: (scheme, host) => readWBADirectory(host, { scheme }),
+	wellknown_endpoint_resolver: (_s, host) => createWellKnownEndpointResolver().resolveEndpoint(host),
+	registration_requirements_reader: (_s, host) =>
+		createWellKnownRequirementsReader().resolveRegistrationRequirements(host),
+	manifest_reader: (_s, host) => readManifest(host),
+	wba_directory_reader: (_s, host) => readWBADirectory(host),
 	revocation_list_reader: (_s, _h, base) => readRevocationList(`${base}/revocation`),
 	license_document_reader: (_s, _h, base) =>
 		readLicenseDocument({ uri: `${base}/license`, uri_digest: CORPUS.license_digest }),
 	wba_key_resolver: (_s, _h, base) => createWBAKeyResolver().resolve("ex.v1", base),
-	offer_directory_fetch: (scheme, host) => createWBAOfferDirectoryFetch({ scheme })(host),
+	offer_directory_fetch: (_s, host) => createWBAOfferDirectoryFetch()(host),
 };
 
 /** Run one face against `scheme://host` as a caller would: with its own default transport,
@@ -83,7 +86,7 @@ function exercise(face: string, scheme: string, host: string, fetch: FetchLike |
 		return run(scheme, host, `${scheme}://${host}`);
 	}
 	if (face !== "offer_directory_fetch") throw new Error(`${face} takes no injected transport in this replay`);
-	return createWBAOfferDirectoryFetch({ scheme, fetch })(host);
+	return createWBAOfferDirectoryFetch({ fetch })(host);
 }
 
 /** The error a face rejected with, or undefined when it resolved. */
@@ -96,16 +99,17 @@ async function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
 	}
 }
 
-/** Which check refused, by the Go oracle's classifyRefusal rule applied to the rejection's
- * message and the messages of its cause chain, as Go applies it to a wrapped error. */
+/** Which check refused, by the Go oracle's classifyRefusal rule: the scheme check by its
+ * token (reasonOf), and the address guard, whose refusal carries no token, by the messages
+ * of the rejection and its cause chain, as Go reads a wrapped error. */
 function classify(err: unknown): string {
 	if (err === undefined) return "no error";
+	if (reasonOf(err) === "scheme_refused") return "refused_scheme";
 	const messages: string[] = [];
 	for (let cur: unknown = err; cur !== undefined && cur !== null; cur = (cur as { cause?: unknown }).cause) {
 		messages.push(cur instanceof Error ? cur.message : String(cur));
 	}
 	const text = messages.join(": ");
-	if (text.includes("disallowed scheme") && text.includes("SSRF guard")) return "refused_scheme";
 	if (text.includes("refusing to dial") && text.includes("SSRF guard")) return "refused_address";
 	return `other: ${text}`;
 }

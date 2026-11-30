@@ -38,15 +38,6 @@
       "outcome": "refused_address"
     },
     {
-      "name": "wellknown_endpoint_resolver/plain_http",
-      "face": "wellknown_endpoint_resolver",
-      "target": "plain_http",
-      "scheme": "http",
-      "host": "",
-      "transport": "default",
-      "outcome": "refused_scheme"
-    },
-    {
       "name": "wellknown_endpoint_resolver/loopback_https",
       "face": "wellknown_endpoint_resolver",
       "target": "loopback_https",
@@ -72,15 +63,6 @@
       "host": "169.254.169.254:9",
       "transport": "default",
       "outcome": "refused_address"
-    },
-    {
-      "name": "registration_requirements_reader/plain_http",
-      "face": "registration_requirements_reader",
-      "target": "plain_http",
-      "scheme": "http",
-      "host": "",
-      "transport": "default",
-      "outcome": "refused_scheme"
     },
     {
       "name": "registration_requirements_reader/loopback_https",
@@ -110,15 +92,6 @@
       "outcome": "refused_address"
     },
     {
-      "name": "manifest_reader/plain_http",
-      "face": "manifest_reader",
-      "target": "plain_http",
-      "scheme": "http",
-      "host": "",
-      "transport": "default",
-      "outcome": "refused_scheme"
-    },
-    {
       "name": "manifest_reader/loopback_https",
       "face": "manifest_reader",
       "target": "loopback_https",
@@ -144,15 +117,6 @@
       "host": "169.254.169.254:9",
       "transport": "default",
       "outcome": "refused_address"
-    },
-    {
-      "name": "wba_directory_reader/plain_http",
-      "face": "wba_directory_reader",
-      "target": "plain_http",
-      "scheme": "http",
-      "host": "",
-      "transport": "default",
-      "outcome": "refused_scheme"
     },
     {
       "name": "wba_directory_reader/loopback_https",

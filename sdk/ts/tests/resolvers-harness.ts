@@ -269,3 +269,14 @@ const GUARD_REFUSAL = /^SSRF guard: refusing to dial /;
 export function refusedByGuard(err: unknown): boolean {
 	return causedBy(err, (e) => e instanceof SsrfBlockedError || GUARD_REFUSAL.test(e.message)) !== undefined;
 }
+
+/** A transport that records every URL it is handed and answers an empty 200, and the
+ * record. A test reads from the record whether, and where, a face dialled. */
+export function recordingFetch(): { fetch: FetchLike; dialled: string[] } {
+	const dialled: string[] = [];
+	const fetch: FetchLike = async (url) => {
+		dialled.push(url);
+		return { status: 200, text: async () => "" };
+	};
+	return { fetch, dialled };
+}

@@ -69,8 +69,9 @@ export interface WellKnownRequirementsOptions {
 	/** Trust allowlist consulted BEFORE the fetch. A domain it rejects never
 	 * reaches the network. */
 	allow?: (domain: string) => boolean;
-	/** The scheme of the manifest URL. Only "https" is accepted, or nothing; any other
-	 * value fails every read with DirectoryUnavailable before anything is dialled.
+	/** The scheme of the manifest URL. Only "https", in any letter case, is accepted, or
+	 * nothing; any other value fails every read with ExchangeNotPermitted, caused by the
+	 * scheme refusal (reason scheme_refused), before anything is dialled.
 	 * @deprecated The manifest is always read over https, so leave it unset. Removed in
 	 * 2.0. */
 	scheme?: string;
@@ -97,12 +98,12 @@ export function createWellKnownRequirementsReader(opts: WellKnownRequirementsOpt
 			if (!isBareDomain(exchange)) {
 				throw invalidHost(exchange, "not a bare domain");
 			}
+			refuseSchemeOption(scheme, "read registration requirements", ExchangeNotPermitted);
 			if (allow && !allow(exchange)) {
 				throw new ExchangeNotPermitted(`exchange ${exchange} not permitted by policy`);
 			}
 			// Fetched and decoded where every reader of the manifest does that; `body` is the
 			// text the member below is sliced out of, decoded once.
-			refuseSchemeOption(scheme, "read registration requirements");
 			const { text: body, doc } = await fetchManifest(fetchFn, manifestURL("", exchange));
 			// The document version gate, before any other member is read — the contract's own
 			// ordering, and the same call the sibling endpoint face makes. A document that is

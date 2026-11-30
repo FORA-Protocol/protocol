@@ -1,0 +1,35 @@
+"""The refusal that carries a reason token (port of the Go oracle's helpers.RefusalError).
+
+A token comes from the shared reason vocabulary (``sdk/parity/reasons.json`` in the
+protocol repository). Go and TypeScript report the same token for the same refusal, so a
+conformance corpus records it once and every SDK's replay compares it as it is.
+"""
+
+from __future__ import annotations
+
+
+class RefusalError(Exception):
+    """An operation refused, for the reason its ``reason`` token names.
+
+    A refusal that is also another error is a subclass of both, so an ``except`` for that
+    error still catches it. One that a face reports through its own error class is that
+    error's ``__cause__``.
+    """
+
+    reason: str
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+def reason_of(exc: BaseException | None) -> str:
+    """Return the reason token of the first :class:`RefusalError` in ``exc``'s cause chain
+    (``exc`` itself, then each ``__cause__``), or ``""`` when there is none. Port of the Go
+    oracle's ``helpers.ReasonOf``."""
+    cur = exc
+    while cur is not None:
+        if isinstance(cur, RefusalError):
+            return cur.reason
+        cur = cur.__cause__
+    return ""

@@ -11,10 +11,12 @@ import (
 )
 
 // ErrExchangeNotPermitted signals that the deployment's Allow overlay excluded
-// this domain. It is raised BEFORE anything is dialled, so it says nothing about
-// whether the Exchange exists or answers — only that this deployment declined to
-// ask. Distinct from a transport failure because the remedy is a configuration
-// change here, not a retry.
+// this domain, or that the reader was built with a deprecated Scheme option naming a
+// scheme other than https (it then wraps the scheme refusal, token scheme_refused).
+// It is raised BEFORE anything is dialled, so it says nothing about whether the
+// Exchange exists or answers — only that this deployment declined to ask. Distinct
+// from a transport failure because the remedy is a configuration change here, not a
+// retry.
 var ErrExchangeNotPermitted = errors.New("resolvers: exchange domain not permitted by policy")
 
 // ErrManifestNotExchange signals that the document served at the domain's
@@ -187,7 +189,8 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 			helpers.ErrInvalidHost, exchange)
 	}
 	if r.scheme != nil {
-		return RegistrationRequirements{}, fmt.Errorf("resolvers: registration requirements: %w", r.scheme)
+		return RegistrationRequirements{}, fmt.Errorf(
+			"%w: registration requirements: %w", ErrExchangeNotPermitted, r.scheme)
 	}
 	if r.allow != nil && !r.allow(exchange) {
 		return RegistrationRequirements{}, fmt.Errorf("%w: %q", ErrExchangeNotPermitted, exchange)

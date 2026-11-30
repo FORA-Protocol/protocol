@@ -35,6 +35,7 @@ from resolvers_harness import Origin
 from tls_loopback import loopback_client
 from wire.models import License
 
+from fora_sdk import reason_of
 from fora_sdk.resolvers import (
     WBAKeyResolver,
     WellKnownEndpointResolver,
@@ -56,8 +57,8 @@ _CORPUS = load_json(GO_RESOLVERS_TESTDATA / "resolver-default-vectors.json")
 _VECTORS = _CORPUS["resolver_defaults"]
 
 
-def _offer_directory(scheme: str, host: str, http: httpx.Client | None = None) -> None:
-    fetch = create_wba_offer_directory_fetch(scheme=scheme, http=http)
+def _offer_directory(host: str, http: httpx.Client | None = None) -> None:
+    fetch = create_wba_offer_directory_fetch(http=http)
 
     async def read() -> None:
         await fetch(host)
@@ -70,23 +71,25 @@ def _license(base: str) -> None:
 
 
 # Each face's DEFAULT construction, as a caller injecting nothing: (scheme, host, base),
-# where base is scheme://host.
+# where base is scheme://host. A face that builds its URL from a host reads it over https
+# and is not given the scheme; the deprecated scheme arguments are
+# deprecated-option-vectors.json's subject.
 _FACES: dict[str, Callable[[str, str, str], object]] = {
     "wellknown_key_resolver": lambda _s, _h, base: WellKnownKeyResolver(
         f"{base}/.well-known/fora.json"
     ).resolve("ex.v1"),
-    "wellknown_endpoint_resolver": lambda s, h, _b: WellKnownEndpointResolver(
-        scheme=s
-    ).resolve_endpoint(h),
-    "registration_requirements_reader": lambda s, h, _b: WellKnownRequirementsReader(
-        scheme=s
-    ).resolve_registration_requirements(h),
-    "manifest_reader": lambda s, h, _b: read_manifest(h, scheme=s),
-    "wba_directory_reader": lambda s, h, _b: read_wba_directory(h, scheme=s),
+    "wellknown_endpoint_resolver": lambda _s, h, _b: WellKnownEndpointResolver().resolve_endpoint(
+        h
+    ),
+    "registration_requirements_reader": lambda _s, h, _b: (
+        WellKnownRequirementsReader().resolve_registration_requirements(h)
+    ),
+    "manifest_reader": lambda _s, h, _b: read_manifest(h),
+    "wba_directory_reader": lambda _s, h, _b: read_wba_directory(h),
     "revocation_list_reader": lambda _s, _h, base: read_revocation_list(f"{base}/revocation"),
     "license_document_reader": lambda _s, _h, base: _license(base),
     "wba_key_resolver": lambda _s, _h, base: WBAKeyResolver().resolve("ex.v1", base),
-    "offer_directory_fetch": lambda s, h, _b: _offer_directory(s, h),
+    "offer_directory_fetch": lambda _s, h, _b: _offer_directory(h),
 }
 
 
@@ -96,27 +99,27 @@ def _exercise(face: str, scheme: str, host: str, http: httpx.Client | None) -> N
     if http is None:
         _FACES[face](scheme, host, f"{scheme}://{host}")
     elif face == "offer_directory_fetch":
-        _offer_directory(scheme, host, http)
+        _offer_directory(host, http)
     else:
         raise AssertionError(f"{face} takes no injected client in this replay")
 
 
 def _classify(exc: BaseException | None) -> str:
-    """Which check refused, by the Go oracle's ``classifyRefusal`` rule applied to the
-    exception's message and the messages of its ``__cause__`` chain, as Go applies it to
-    a wrapped error. Python words the scheme refusal "non-https scheme" where Go says
-    "disallowed scheme", and both Python refusals say "refusing to dial", so the scheme
-    phrase is checked first."""
+    """Which check refused, by the Go oracle's ``classifyRefusal`` rule: the scheme check
+    by its token (:func:`fora_sdk.reason_of`), and the address guard, whose refusal
+    carries no token, by the messages of the exception and its ``__cause__`` chain, as Go
+    reads a wrapped error. Both Python refusals say "refusing to dial", so the token is
+    checked first."""
     if exc is None:
         return "no error"
+    if reason_of(exc) == "scheme_refused":
+        return "refused_scheme"
     messages: list[str] = []
     cur: BaseException | None = exc
     while cur is not None:
         messages.append(str(cur))
         cur = cur.__cause__
     text = ": ".join(messages)
-    if "non-https scheme" in text and "SSRF guard" in text:
-        return "refused_scheme"
     if "refusing to dial" in text and "SSRF guard" in text:
         return "refused_address"
     return f"other: {text}"
@@ -137,9 +140,6 @@ def _run(vector: dict[str, Any], host: str) -> BaseException | None:
 
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
 @pytest.mark.usefixtures("ssrf_env")
-# The faces take the row's scheme through their deprecated scheme argument, as the Go
-# oracle passes its Scheme option, so each such call warns.
-@pytest.mark.filterwarnings(r"ignore:.*\(scheme=\.\.\.\) is deprecated:DeprecationWarning")
 def test_resolver_default_matches_the_oracle(vector: dict[str, Any]) -> None:
     if vector["host"]:
         got = _classify(_run(vector, vector["host"]))

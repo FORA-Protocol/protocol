@@ -30,6 +30,12 @@ in its section below.
   with an error that names the empty pool, before any dial.
 - `resolvers.NewGuardedClientWithRootCAs(pool)`: the guarded client of
   `NewGuardedClient`, with `pool` as its only roots.
+- `helpers.RefusalError`, which carries a refusal's reason token from the shared vocabulary
+  (`sdk/parity/reasons.json`) and wraps the error refused with, and `helpers.ReasonOf`,
+  which reads the token from an error chain. The guarded client's scheme check, for a
+  request and for a redirect target, and the deprecated scheme options report
+  `scheme_refused`; `NewWBADirectoryFetcher`'s deprecated port argument reports
+  `port_refused`.
 
 ### Changed
 
@@ -61,7 +67,10 @@ in its section below.
   anything else fails the read with `ErrDirectoryUnavailable`. `ReadWBADirectory` reads it
   only to build a bare host's URL; given a full URL, it reads the URL as given.
 - `resolvers.WellKnownOptions.Scheme`: leave it empty. Only `""` and `"https"` are
-  accepted, and anything else fails every resolution.
+  accepted, and anything else fails every resolution before anything is dialled:
+  `WellKnownEndpointResolver` with `ErrNoEndpoint` and `WellKnownRequirementsReader` with
+  `ErrExchangeNotPermitted`, the errors their `Allow` overlay returns, so the connect
+  client reports the refusal as `CallNotSent` rather than retrying it.
 - The `scheme` and `port` arguments of `resolvers.NewWBADirectoryFetcher`: pass `""` for
   each. Only `""` or `"https"`, and `""` or `"443"`, are accepted, and anything else fails
   every fetch with `ErrDirectoryUnavailable`. The domain an offer names carries its own

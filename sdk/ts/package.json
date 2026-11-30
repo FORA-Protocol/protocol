@@ -24,6 +24,7 @@
     "./hosts": "./src/hosts.ts",
     "./discovery-hint": "./src/discovery-hint.ts",
     "./regschema": "./src/regschema.ts",
+    "./refusal": "./src/refusal.ts",
     "./licenseterm": "./src/licenseterm.ts",
     "./music": "./src/music.ts",
     "./wire": "./src/wire.ts",

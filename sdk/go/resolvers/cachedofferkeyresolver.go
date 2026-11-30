@@ -10,6 +10,7 @@ import (
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/lrucache"
 )
 
@@ -164,9 +165,11 @@ func clampOfferKeyExpiry(now time.Time, ttl time.Duration, notAfter time.Time) t
 // domain is used as the offer names it, an optional port included. A caller that must reach a private or
 // plaintext directory injects a client that decides where the https URL is dialed.
 //
-// scheme and port are deprecated: scheme accepts only "" and "https", and port only
-// "" and "443". Any other value makes every fetch fail with ErrDirectoryUnavailable
-// before anything is dialed. Both are removed in 2.0; pass "" for each.
+// scheme and port are deprecated: scheme accepts only "" and "https", in any letter
+// case, and port only "" and "443". Any other value makes every fetch fail with
+// ErrDirectoryUnavailable before anything is dialed, wrapping a refusal whose token
+// (helpers.ReasonOf) is scheme_refused or port_refused. Both are removed in 2.0; pass
+// "" for each.
 //
 // Any failure wraps ErrDirectoryUnavailable. A 404 also wraps ErrDocumentNotFound,
 // a redirect ErrRedirectRefused, the wrong media type ErrMediaTypeRefused, and a
@@ -204,15 +207,18 @@ func NewWBADirectoryFetcher(
 }
 
 // refuseDirectoryOptions is the refusal of NewWBADirectoryFetcher's deprecated scheme
-// and port arguments: a scheme other than https, or a port other than https's
-// default. The domain an offer names carries its own port when it needs one.
+// and port arguments: a scheme other than https (the token scheme_refused), or a port
+// other than https's default (port_refused). The domain an offer names carries its
+// own port when it needs one.
 func refuseDirectoryOptions(scheme, port string) error {
 	if err := refuseSchemeOption(scheme); err != nil {
 		return fmt.Errorf("resolvers: WBA directory: %w: %w", ErrDirectoryUnavailable, err)
 	}
 	if port != "" && port != "443" {
-		return fmt.Errorf("resolvers: WBA directory: %w: refusing the port argument %q; "+
-			"the domain carries its own port", ErrDirectoryUnavailable, port)
+		return fmt.Errorf("resolvers: WBA directory: %w: %w", ErrDirectoryUnavailable, &helpers.RefusalError{
+			Reason: reasonPortRefused,
+			Err:    fmt.Errorf("refusing the port argument %q; the domain carries its own port", port),
+		})
 	}
 	return nil
 }

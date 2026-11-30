@@ -1,0 +1,30 @@
+// The refusal that carries a reason token (port of the Go oracle's helpers.RefusalError).
+//
+// A token comes from the shared reason vocabulary (sdk/parity/reasons.json in the protocol
+// repository). Go and Python report the same token for the same refusal, so a conformance
+// corpus records it once and every SDK's replay compares it as it is.
+
+/** An operation refused, for the reason its `reason` token names. A face that reports a
+ * refusal through its own error class carries the RefusalError as that error's `cause`,
+ * so `instanceof` against the face's class still matches. */
+export class RefusalError extends Error {
+	/** The reason token, from the shared vocabulary. */
+	readonly reason: string;
+
+	constructor(reason: string, message: string, options?: { cause?: unknown }) {
+		super(message, options);
+		this.name = "RefusalError";
+		this.reason = reason;
+	}
+}
+
+/** The reason token of the first RefusalError in `err`'s cause chain (`err` itself, then
+ * each `cause`), or "" when there is none. Port of the Go oracle's helpers.ReasonOf. */
+export function reasonOf(err: unknown): string {
+	let cur: unknown = err;
+	while (cur instanceof Error) {
+		if (cur instanceof RefusalError) return cur.reason;
+		cur = cur.cause;
+	}
+	return "";
+}
