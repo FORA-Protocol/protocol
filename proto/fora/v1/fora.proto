@@ -174,8 +174,8 @@ import "fora/v1/vocab.proto";
 // before sending. That is why the in-band field need not be a rejection gate.
 //
 // This is deliberately not a buf.validate rule. An exact-match rule would make
-// every peer reject a "1.1" message outright, contradicting the
-// reject-unrecognised-MAJOR-versions policy the manifest already states. A
+// every peer reject a message of any other minor version outright, contradicting
+// the reject-unrecognised-MAJOR-versions policy the manifest already states. A
 // major-version pattern would additionally make `ver` structurally required on
 // every message, a wire change no consumer has asked for. The invariant that IS
 // enforced is the one that can be: a source-level guard pins the single-constant

@@ -26,6 +26,7 @@ from wire.models import SetTenantFeeRateRequest, TenantFeeRate
 import fora_sdk.sync as sync_client
 from fora_sdk.client import AdminClient, CallError, CallErrorKind, ClientConfig
 from fora_sdk.keyresolver import StaticKeyResolver
+from fora_sdk.wire import ProtocolVersion
 
 _IDS = [f.name for f in FACES]
 _KEYID = "agent.v1"
@@ -116,7 +117,7 @@ def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, rpc: s
     assert got.request.url.path == path
     assert got.verdict.valid, "the request signature did not verify"
     sent = json.loads(got.request.content)
-    assert sent == {"ver": "1.1", **request}
+    assert sent == {"ver": ProtocolVersion, **request}
     assert result.model_dump(mode="json", exclude_unset=True) == answer
 
 
@@ -128,7 +129,7 @@ def test_a_generated_model_is_accepted(face: Face) -> None:
 
     face.run(client.set_tenant_fee_rate(model))
 
-    assert json.loads(peer.only().request.content) == {"ver": "1.1", "rate": _FEE}
+    assert json.loads(peer.only().request.content) == {"ver": ProtocolVersion, "rate": _FEE}
 
 
 @pytest.mark.parametrize("face", FACES, ids=_IDS)

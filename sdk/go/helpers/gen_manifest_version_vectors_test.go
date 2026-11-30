@@ -19,6 +19,8 @@ package helpers
 import (
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -43,7 +45,8 @@ func buildManifestVersionVectors(t *testing.T) []manifestVersionVector {
 		want    bool
 	}{
 		{"current", WellKnownManifestVersion, true, true},
-		{"same_major_next_minor", "1.1", true, true},
+		{"same_major_next_minor", adjacentMinor(t, WellKnownManifestVersion, 1), true, true},
+		{"same_major_previous_minor", adjacentMinor(t, WellKnownManifestVersion, -1), true, true},
 		{"same_major_large_minor", "1.99", true, true},
 		{"next_major", "2.0", true, false},
 		{"prerelease_major", "0.3", true, false},
@@ -68,6 +71,19 @@ func buildManifestVersionVectors(t *testing.T) []manifestVersionVector {
 		out = append(out, manifestVersionVector{Name: r.name, Ver: r.ver, Present: r.present, Accepted: got})
 	}
 	return out
+}
+
+// adjacentMinor is ver with its minor moved by delta, so the rows around the
+// current version move with the constant. It fails the emitter when the result
+// has no minor to stand on.
+func adjacentMinor(t *testing.T, ver string, delta int) string {
+	t.Helper()
+	major, minor, _ := strings.Cut(ver, ".")
+	n, err := strconv.Atoi(minor)
+	if err != nil || n+delta < 0 {
+		t.Fatalf("adjacentMinor(%q, %d): no such minor", ver, delta)
+	}
+	return major + "." + strconv.Itoa(n+delta)
 }
 
 // TestGenerateManifestVersionVectors emits testdata/manifest-version-vectors.json.

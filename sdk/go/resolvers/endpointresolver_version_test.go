@@ -39,7 +39,8 @@ func newVersionTestResolver() *resolvers.WellKnownEndpointResolver {
 // A manifest at the same major and a higher minor is accepted: a minor revision
 // of the manifest is additive, so a reader keeps reading.
 func TestWellKnownEndpointResolver_acceptsASameMajorHigherMinor(t *testing.T) {
-	ver := "1.1"
+	major, _, _ := strings.Cut(helpers.WellKnownManifestVersion, ".")
+	ver := major + ".999"
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		versionedManifestHandler(&ver, srv.URL+"/fora.v1.ExchangeService", nil).ServeHTTP(w, r)

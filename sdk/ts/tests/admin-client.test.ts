@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { type AdminClient, createAdminClient, ForaCallError, RawBody, type UnaryRequest } from "../client/index.ts";
+import { ProtocolVersion } from "../src/wire.ts";
 import { agentKeys, signedPeer } from "./signed-peer.ts";
 
 const PROTO = fileURLToPath(new URL("../../../proto/", import.meta.url));
@@ -82,7 +83,7 @@ describe("AdminClient", () => {
 				const received = peer.only();
 				expect(received.request.url).toBe(`https://admin.exchange.test/${service}/${rpc}`);
 				expect(received.valid).toBe(true);
-				expect(JSON.parse(received.body)).toEqual({ ver: "1.1", ...call.request });
+				expect(JSON.parse(received.body)).toEqual({ ver: ProtocolVersion, ...call.request });
 				expect(answer).toMatchObject(call.answer);
 			});
 		}

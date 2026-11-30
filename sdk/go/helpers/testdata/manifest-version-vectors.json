@@ -8,7 +8,13 @@
     },
     {
       "name": "same_major_next_minor",
-      "ver": "1.1",
+      "ver": "1.2",
+      "present": true,
+      "accepted": true
+    },
+    {
+      "name": "same_major_previous_minor",
+      "ver": "1.0",
       "present": true,
       "accepted": true
     },
