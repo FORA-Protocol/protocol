@@ -22,6 +22,7 @@ from conftest import GO_RESOLVERS_TESTDATA, load_json
 from resolvers_listener import serve
 from tls_loopback import loopback_client
 
+from fora_sdk import refusal_reason
 from fora_sdk.resolvers._fetch import fetch_soft, fetch_strict
 from fora_sdk.resolvers._http import guarded_async_client, guarded_client
 from fora_sdk.resolvers._ssrf import (
@@ -221,14 +222,17 @@ class _OkHandler(http.server.BaseHTTPRequestHandler):
 
 
 @pytest.mark.parametrize(
-    ("name", "domain"),
+    ("name", "domain", "token"),
     [
-        ("over_long_label", "a" * 64 + ".example"),
-        ("malformed_a_label", "xn--zz.example"),
+        ("over_long_label", "a" * 64 + ".example", "address_refused"),
+        ("malformed_a_label", "xn--zz.example", "malformed_url"),
     ],
 )
-def test_a_name_the_idna_codec_refuses_is_a_directory_outage(name: str, domain: str) -> None:
-    """``fetch_strict`` folds a name httpx cannot encode into DirectoryUnavailableError.
+def test_a_name_the_idna_codec_refuses_is_a_directory_outage(
+    name: str, domain: str, token: str
+) -> None:
+    """``fetch_strict`` folds a name httpx cannot encode into DirectoryUnavailableError,
+    caused by the refusal that names why.
 
     This is the SHARED fold, asserted at the shared layer rather than through a caller
     that contains everything anyway. Both WBA paths pass through here — the offer-key
@@ -238,16 +242,18 @@ def test_a_name_the_idna_codec_refuses_is_a_directory_outage(name: str, domain: 
     Both domains satisfy the ``Offer.exchange`` pattern in proto/fora/v1/fora.proto,
     which bounds the whole value and the character set but sets no per-label limit and
     cannot tell a valid ``xn--`` A-label from an invalid one. They fail in different
-    places: the over-long label inside ``socket.getaddrinfo``, which IDNA-encodes
-    before resolving, and the malformed A-label in ``URL.host`` while the request is
-    still being built. Neither raise is an ``OSError`` or an ``httpx.HTTPError``.
+    places. The malformed A-label fails in ``URL.host`` while the request is still being
+    built, so it does not form a request: ``malformed_url``. The over-long label builds,
+    and fails inside ``socket.getaddrinfo``, which IDNA-encodes before resolving, so the
+    guard refuses it as a name it cannot resolve: ``address_refused``.
     """
     client = guarded_client()
     try:
-        with pytest.raises(DirectoryUnavailableError):
+        with pytest.raises(DirectoryUnavailableError) as caught:
             fetch_strict(client, f"https://{domain}/.well-known/http-message-signatures-directory")
     finally:
         client.close()
+    assert refusal_reason(caught.value) == token, name
 
 
 @pytest.mark.parametrize(
