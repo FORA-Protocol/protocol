@@ -175,6 +175,15 @@ describe("the refusal token a read reports", () => {
 		expect(refusalReason(err)).toBe("scheme_refused");
 	});
 
+	// A Location that does not parse names no request, so the step refuses it with
+	// malformed_url, the token a URL that does not parse carries everywhere else.
+	it("refuses a redirect to an unparseable Location with malformed_url", async () => {
+		docs.set(MANIFEST_PATH, { body: "", status: 302, location: "https://[::1/" });
+		const err = await readManifest(host, plain).catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(DirectoryUnavailable);
+		expect(refusalReason(err)).toBe("malformed_url");
+	});
+
 	// A full URL is read as given, so one that does not form a request is refused with
 	// malformed_url before anything is dialled. No guard check runs, so the refusal is a
 	// plain RefusalError, as in Go and Python, and not a guard refusal.

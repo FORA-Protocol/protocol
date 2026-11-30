@@ -28,18 +28,10 @@ import { createWBAKeyResolver } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { type DnsAnswer, dnsAnswers, dnsAsked, resetDns } from "./dns-answers.ts";
 import { startOrigin } from "./loopback-origin.ts";
-import { RESERVED_ROWS, type ReservedRow, urlHost } from "./resolvers-harness.ts";
+import { expectReservedRefusal, RESERVED_ROWS, urlHost } from "./resolvers-harness.ts";
 
 /** The environment variables that used to relax the guard. */
 const RETIRED_SWITCHES = ["SKIP_SSRF", "ALLOW_INSECURE"];
-
-/** Assert that `outcome` refused the reserved `row` with the outcome its row records, or
- * the one the expected-failure file lists for it, by the token it carries. The file lists
- * the zoned literals, which the WHATWG URL parser refuses, so the guarded fetch refuses
- * them as malformed URLs and its address check never sees the zone. */
-function expectReservedRefusal(row: ReservedRow, outcome: unknown): void {
-	expect(`refused:${refusalReason(outcome)}`, row.name).toBe(row.expected ?? row.outcome);
-}
 
 /** GET `url` through `fetchFn` with a short deadline, answering with what it rejected
  * with, or the response. */

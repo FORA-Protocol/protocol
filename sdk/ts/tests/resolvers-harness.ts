@@ -14,6 +14,8 @@
 // served directory with the registered keys it lists. A listed key nobody registered
 // is left unsigned, which a resolver treats as absent.
 
+import { expect } from "vitest";
+
 import { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
 import addressVectorsFile from "../../go/resolvers/testdata/ssrf-address-vectors.json";
 import { signDirectoryResponse } from "../core/directory-response.ts";
@@ -290,6 +292,15 @@ const EXPECTED_ADDRESS_OUTCOMES = new Map(
 export const RESERVED_ROWS: readonly ReservedRow[] = addressVectorsFile.vectors
 	.filter((v) => v.outcome !== "accepted")
 	.map((v) => ({ ...v, expected: EXPECTED_ADDRESS_OUTCOMES.get(`ssrf-address#${v.name}`) }));
+
+/** Assert that `outcome` refused the reserved `row` with the outcome its row records, or
+ * the one the expected-failure file lists for it, by the token it carries. The file lists
+ * the zoned literals, which the WHATWG URL parser refuses, so a URL or a redirect's
+ * Location that carries one is refused as malformed and the address check never sees the
+ * zone. */
+export function expectReservedRefusal(row: ReservedRow, outcome: unknown): void {
+	expect(`refused:${refusalReason(outcome)}`, row.name).toBe(row.expected ?? row.outcome);
+}
 
 /** `addr` as the host of a URL: an IPv6 literal is bracketed, and a zone in it is written
  * the RFC 6874 way, its "%" escaped as "%25". */

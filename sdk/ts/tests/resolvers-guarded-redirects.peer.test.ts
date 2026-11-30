@@ -14,7 +14,7 @@ import { createGuardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { type Peer, type PeerAnswer, settle, startPeer } from "./peernet.ts";
-import { countdownLocation, RESERVED_ROWS, urlHost } from "./resolvers-harness.ts";
+import { countdownLocation, expectReservedRefusal, RESERVED_ROWS, urlHost } from "./resolvers-harness.ts";
 
 /** A peer whose answer to each path may name the peer itself. */
 async function peerAnswering(answer: (path: string, peer: Peer) => PeerAnswer | Promise<PeerAnswer>): Promise<Peer> {
@@ -97,32 +97,45 @@ describe("createGuardedFetch follows redirects through the document read's step"
 		expect(peer.paths(), "only the redirecting hop reached the peer").toEqual(["/start"]);
 	});
 
-	// Each other Location the step refuses, refused before the target is dialled.
+	// Each other Location the step refuses, refused before the target is dialled. These
+	// carry no token yet, so each is told apart by the step's message.
 	it.each([
 		["credentials in the Location", (p: Peer) => `https://user:secret@${p.host}/0`, "a redirect carrying credentials"],
-		["an unparseable Location", () => "https://[::1/", "a redirect to an unparseable Location"],
 		["no Location at all", () => "", "a redirect with no Location"],
 	])("refuses a redirect with %s without dialling it", async (_name, location, reason) => {
-		const peer = await peerAnswering((path, p) => (path === "/0" ? { status: 200, body: "" } : redirect(location(p))));
-		const url = `${peer.url}/start`;
-		const outcome = await settle(() => createGuardedFetch({ ca: peer.ca })(url));
-		expect(outcome.ok, "the refused redirect was followed").toBe(false);
-		if (!outcome.ok) {
-			expect(outcome.error).toBeInstanceOf(SsrfBlockedError);
-			expect((outcome.error as Error).message).toBe(stepRefusal(reason, url));
-		}
-		expect(peer.paths(), "only the redirecting hop reached the peer").toEqual(["/start"]);
+		const { error, url } = await refusedRedirect(location);
+		expect(error).toBeInstanceOf(SsrfBlockedError);
+		expect((error as Error).message).toBe(stepRefusal(reason, url));
+	});
+
+	// A Location that does not parse names no request: malformed_url, the token a request
+	// URL that does not parse carries.
+	it("refuses a redirect to an unparseable Location with malformed_url without dialling it", async () => {
+		const { error } = await refusedRedirect(() => "https://[::1/");
+		expect(refusalReason(error)).toBe("malformed_url");
 	});
 });
+
+/** GET /start at a peer that redirects it to `location` and answers /0, assert the redirect
+ * was refused with only the redirecting hop reaching the peer, and return the refusal and
+ * the URL asked for. */
+async function refusedRedirect(location: (p: Peer) => string): Promise<{ error: unknown; url: string }> {
+	const peer = await peerAnswering((path, p) => (path === "/0" ? { status: 200, body: "" } : redirect(location(p))));
+	const url = `${peer.url}/start`;
+	const outcome = await settle(() => createGuardedFetch({ ca: peer.ca })(url));
+	expect(peer.paths(), "only the redirecting hop reached the peer").toEqual(["/start"]);
+	if (outcome.ok) throw new Error("the refused redirect was followed");
+	return { error: outcome.error, url };
+}
 
 describe("createGuardedFetch re-checks the address of every hop", () => {
 	// The first hop is the peer, on an address the guard passes. Its answer redirects to a
 	// reserved address, so the refusal comes from the second hop's dial, through the same
-	// guarded dispatcher as the first. A row this port's expected-failure file lists (the
-	// zoned literals, which the WHATWG URL parser refuses) is no host a Location can name:
-	// the step refuses such a Location as unparseable, untyped, before any dial, so for
-	// those rows only the refusal and the absent second hop are asserted. A row whose entry
-	// is removed is held to its token here with no edit.
+	// guarded dispatcher as the first. Every row is held to its token, or to the outcome
+	// this port's expected-failure file lists for it: the zoned literals, which the WHATWG
+	// URL parser refuses, are no host a Location can name, so the step refuses such a
+	// Location as malformed_url before any dial. A row whose entry is removed is held to
+	// its own token here with no edit. An address refusal names the host it refused.
 	it("refuses a redirect into each reserved address of the corpus at the dial", async () => {
 		expect(RESERVED_ROWS.length, "the corpus has no reserved row").toBeGreaterThan(0);
 		const byPath = new Map(RESERVED_ROWS.map((row) => [`/to/${row.name}`, row]));
@@ -137,9 +150,8 @@ describe("createGuardedFetch re-checks the address of every hop", () => {
 			const outcome = await settle(() => fetchFn(`${peer.url}${path}`, { signal: AbortSignal.timeout(5000) }));
 			expect(outcome.ok, `${path} was followed into ${host}`).toBe(false);
 			if (!outcome.ok) {
-				expect(outcome.error, path).toBeInstanceOf(SsrfBlockedError);
+				expectReservedRefusal(row, outcome.error);
 				if (row.expected === undefined) {
-					expect(`refused:${refusalReason(outcome.error)}`, path).toBe(row.outcome);
 					expect((outcome.error as Error).message, path).toContain(
 						new URL(`https://${host}/`).hostname.replace(/^\[|\]$/g, ""),
 					);

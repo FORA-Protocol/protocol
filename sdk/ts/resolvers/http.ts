@@ -260,9 +260,11 @@ function gateScheme(url: string, allowScheme: (scheme: string) => boolean): void
  * answer's redirects with the document read's own step (redirectStep, redirect.ts): the
  * same statuses, the same Location rules and the same MAX_REDIRECTS cap. Each hop is its
  * own request through `hop`, so the scheme check and the address pin run on every hop. A
- * redirect the step refuses, the one past the cap included, raises SsrfBlockedError
- * naming the reason and the URL the call was asked for, and is never dialled; one refused
- * for its scheme raises the scheme refusal, whose cause carries the scheme_refused token.
+ * redirect the step refuses, the one past the cap included, is never dialled. It raises
+ * the step's typed refusal when it has one: the scheme refusal, whose cause carries the
+ * scheme_refused token, for a hop refused for its scheme, and the RefusalError
+ * malformed_url for a Location that does not parse. Any other raises SsrfBlockedError
+ * naming the reason and the URL the call was asked for.
  */
 async function followRedirects(hop: (url: string) => Promise<FetchResponse>, url: string): Promise<FetchResponse> {
 	let target = url;

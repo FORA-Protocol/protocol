@@ -3,7 +3,7 @@
   "reasons": {
     "port_refused": "A deprecated port option names a port other than https's default, 443; refused before anything is dialled. Go's offer-directory fetcher (NewWBADirectoryFetcher) reports it; the Python and TypeScript offer-directory fetches contain every failure, so they report no token for it.",
     "scheme_refused": "A URL, a redirect target or a deprecated scheme option names a scheme other than https; refused before anything is dialled.",
-    "malformed_url": "The URL built from the inputs does not form a request: its authority is not one a URL parser accepts, so nothing is dialled.",
+    "malformed_url": "A URL built from the inputs, or named by a redirect's Location, does not form a request: a URL parser does not accept it (its authority, for example), so nothing is dialled.",
     "address_refused": "The SSRF guard's address check refuses the target: its host does not resolve, resolves to no address, or resolves to (or is) an address in a reserved range (private, loopback, link-local, multicast, documentation and the rest, including one embedded in an IPv6 literal or carrying a zone). One token for all of these, like the one generic message, so neither tells which; nothing is dialled."
   }
 }

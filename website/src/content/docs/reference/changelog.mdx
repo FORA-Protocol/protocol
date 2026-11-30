@@ -34,10 +34,12 @@ Changed:
 - TypeScript: a call of `createGuardedFetch()`, `guardedFetch` or `defaultFetch` that does
   not ask for `redirect: "manual"` follows redirects with the policy of the document reads.
   It follows a 301, 302, 303, 307 or 308, the statuses Go's and Python's guarded clients
-  follow, and answers any other 3xx, a 300 included. It refuses, with `SsrfBlockedError` and
-  before dialling it, the redirect past the fifth, as Go and Python do, and a redirect with
-  no `Location`, one that does not parse, one out of http(s), one from https to plaintext
-  http, and one whose `Location` carries credentials. Before, undici's redirect handler
+  follow, and answers any other 3xx, a 300 included. It refuses, before dialling it, the
+  redirect past the fifth, as Go and Python do, and a redirect with no `Location`, one that
+  does not parse, one out of http(s), one from https to plaintext http, and one whose
+  `Location` carries credentials. A `Location` that does not parse is refused with
+  `malformed_url`, a scheme with `scheme_refused`, and the others with an
+  `SsrfBlockedError` that carries no token. Before, undici's redirect handler
   followed a 300, a step down to http and a `Location` with credentials, answered a
   redirect with no `Location`, or the one past the fifth, with its 3xx, and threw a
   `TypeError` for a `Location` that does not parse.
@@ -60,8 +62,9 @@ Added:
   through the new function. The guarded clients' address check reports
   `address_refused`, one token for a host that does not resolve, an empty answer and a
   reserved address alike, as its message is one. Their scheme check, for a request and
-  for every redirect hop, and the deprecated scheme options report `scheme_refused`. A
-  document read whose URL does not form a request reports `malformed_url`. Go's
+  for every redirect hop, and the deprecated scheme options report `scheme_refused`. A URL
+  that does not form a request reports `malformed_url`: a document read's URL in all three
+  SDKs, and in TypeScript also a guarded fetch's request URL and a redirect's `Location`. Go's
   `NewWBADirectoryFetcher` reports `port_refused` for its deprecated port argument. The
   Python and TypeScript offer-directory fetches contain every failure, a refused scheme
   or port included, as `None` and `undefined`, so they report no token. In TypeScript the guard's
