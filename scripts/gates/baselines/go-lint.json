@@ -2888,56 +2888,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/directory_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "{\"authority compared case-insensitively\", \"Research.Acme.com\", sign(\"research.acme.com\", 1790812200, 1790815800), keys, body, true, nil},",
-      "count": 1,
-      "sizes": [
-        139
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/directory_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "{\"body changed\", \"research.acme.com\", sign(\"research.acme.com\", 1790812200, 1790815800), keys, append([]byte(\"x\"), body...), false, helpers.ErrDigestMismatch},",
-      "count": 1,
-      "sizes": [
-        161
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/directory_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "{\"created in the future\", \"research.acme.com\", sign(\"research.acme.com\", 1790822200, 1790825800), keys, body, false, nil},",
-      "count": 1,
-      "sizes": [
-        124
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/directory_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "{\"signed for another host\", \"research.acme.com\", sign(\"evil.example\", 1790812200, 1790815800), keys, body, false, nil},",
-      "count": 1,
-      "sizes": [
-        121
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/directory_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "{\"unsigned\", \"research.acme.com\", http.Header{\"Content-Digest\": {helpers.ContentDigest(body)}}, keys, body, false, helpers.ErrDirectoryResponseUnsigned},",
-      "count": 1,
-      "sizes": [
-        155
-      ]
-    },
-    {
       "path": "sdk/go/helpers/discoveryhint_test.go",
       "rule": "errcheck",
       "message": "Error return value of `resp.Body.Close` is not checked",

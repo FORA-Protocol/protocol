@@ -53,12 +53,15 @@ type DocExample struct {
 	Body                   string
 }
 
+// DocAgentHost is the host of the agent in the page's single-hop example.
+const DocAgentHost = "research.acme.com"
+
 // DocTarget is the URL both documented examples are posted to.
 const DocTarget = ExchangeURL + forav1connect.ExchangeServiceDiscoverResourcesProcedure
 
 // docQuery is the query both documented examples send, without its closing brace.
 const docQuery = `{"ver":"1.0","exchange":"` + ExchangeHost + `",` +
-	`"requester":{"id":"research-bot-42","domain":"research.acme.com","type":"REQUESTER_TYPE_AGENT"},` +
+	`"requester":{"id":"research-bot-42","domain":"` + DocAgentHost + `","type":"REQUESTER_TYPE_AGENT"},` +
 	`"uris":["https://publisher.example/premium/ai-funding-roundup"]`
 
 // The page's single-hop example, signed by the agent with the RFC 8037 key, and its
@@ -66,7 +69,7 @@ const docQuery = `{"ver":"1.0","exchange":"` + ExchangeHost + `",` +
 // 9421 key.
 var (
 	DocSingleHop = DocExample{
-		SeedHex: RFC8037SeedHex, Origin: "https://research.acme.com",
+		SeedHex: RFC8037SeedHex, Origin: "https://" + DocAgentHost,
 		Nonce:   "TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg",
 		Created: 1790812800, Expires: 1790813100,
 		Body: docQuery + `}`,

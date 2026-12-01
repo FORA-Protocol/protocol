@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,7 +35,7 @@ func rfc8037Signer(t *testing.T) (helpers.Signer, ed25519.PublicKey) {
 // directory response and requires its exact headers, then verifies it.
 func TestSignDirectoryResponse_reproducesTheDocumentedExample(t *testing.T) {
 	signer, pub := rfc8037Signer(t)
-	got, err := helpers.SignDirectoryResponse(context.Background(), "research.acme.com",
+	got, err := helpers.SignDirectoryResponse(context.Background(), vectorio.DocAgentHost,
 		[]byte(docDirectoryBody), []helpers.Signer{signer}, 1790812200, 1790815800)
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +50,7 @@ func TestSignDirectoryResponse_reproducesTheDocumentedExample(t *testing.T) {
 	}
 	h := http.Header{}
 	got.Apply(h)
-	verified, err := helpers.VerifyDirectoryResponse("research.acme.com", h, []byte(docDirectoryBody),
+	verified, err := helpers.VerifyDirectoryResponse(vectorio.DocAgentHost, h, []byte(docDirectoryBody),
 		[]ed25519.PublicKey{pub}, time.Unix(1790812300, 0))
 	if err != nil || !verified[signer.KeyID()] {
 		t.Fatalf("verify: %v %v", verified, err)
@@ -82,6 +83,9 @@ func TestVerifyDirectoryResponse_judgesEachSignature(t *testing.T) {
 	}
 	now := time.Unix(1790812300, 0)
 	keys := []ed25519.PublicKey{pub}
+	const host = vectorio.DocAgentHost
+	fresh := sign(host, 1790812200, 1790815800)
+	unsigned := http.Header{"Content-Digest": {helpers.ContentDigest(body)}}
 	for _, tc := range []struct {
 		name      string
 		authority string
@@ -91,14 +95,14 @@ func TestVerifyDirectoryResponse_judgesEachSignature(t *testing.T) {
 		want      bool
 		wantErr   error
 	}{
-		{"valid", "research.acme.com", sign("research.acme.com", 1790812200, 1790815800), keys, body, true, nil},
-		{"authority compared case-insensitively", "Research.Acme.com", sign("research.acme.com", 1790812200, 1790815800), keys, body, true, nil},
-		{"signed for another host", "research.acme.com", sign("evil.example", 1790812200, 1790815800), keys, body, false, nil},
-		{"expired", "research.acme.com", sign("research.acme.com", 1790800000, 1790810000), keys, body, false, nil},
-		{"created in the future", "research.acme.com", sign("research.acme.com", 1790822200, 1790825800), keys, body, false, nil},
-		{"key not listed", "research.acme.com", sign("research.acme.com", 1790812200, 1790815800), nil, body, false, nil},
-		{"body changed", "research.acme.com", sign("research.acme.com", 1790812200, 1790815800), keys, append([]byte("x"), body...), false, helpers.ErrDigestMismatch},
-		{"unsigned", "research.acme.com", http.Header{"Content-Digest": {helpers.ContentDigest(body)}}, keys, body, false, helpers.ErrDirectoryResponseUnsigned},
+		{"valid", host, fresh, keys, body, true, nil},
+		{"authority compared case-insensitively", strings.ToUpper(host), fresh, keys, body, true, nil},
+		{"signed for another host", host, sign("evil.example", 1790812200, 1790815800), keys, body, false, nil},
+		{"expired", host, sign(host, 1790800000, 1790810000), keys, body, false, nil},
+		{"created in the future", host, sign(host, 1790822200, 1790825800), keys, body, false, nil},
+		{"key not listed", host, fresh, nil, body, false, nil},
+		{"body changed", host, fresh, keys, append([]byte("x"), body...), false, helpers.ErrDigestMismatch},
+		{"unsigned", host, unsigned, keys, body, false, helpers.ErrDirectoryResponseUnsigned},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			verified, err := helpers.VerifyDirectoryResponse(tc.authority, tc.header, tc.body, tc.keys, now)
