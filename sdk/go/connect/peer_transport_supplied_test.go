@@ -7,6 +7,7 @@ package connect_test
 
 import (
 	"context"
+	"crypto/x509"
 	"net/http"
 	"slices"
 	"testing"
@@ -100,5 +101,40 @@ func TestFetch_DialsTheSuppliedPeerTransportToo(t *testing.T) {
 	}
 	if got := rt.URLs(); !slices.Equal(got, []string{"https://edge.example/doc?agent_id=tp"}) {
 		t.Errorf("supplied transport saw %q, want the one delivery URL", got)
+	}
+}
+
+// A supplied transport wins over WithGuardedBaseTransport and WithRootCAs on both legs:
+// a client built with all three sends the usage report and the delivery fetch through
+// the supplied transport. The roots are a pool that holds no certificate, so a leg the
+// client built itself instead would refuse its request with trust's empty-pool error,
+// before any dial; nothing here opens a socket either way.
+func TestPeerTransport_WinsOverTheBaseAndTheRoots(t *testing.T) {
+	report := reportAnswer(t)
+	rt := &recorder.Transport{Answer: func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host == "issuer.example" {
+			return report.Answer(req)
+		}
+		return recorder.Reply(http.StatusOK, nil, "licensed")(req)
+	}}
+	client := agentClient(newSigningFixture(t),
+		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "https://issuer.example"}),
+		foraconnect.WithGuardedBaseTransport(&http.Transport{}),
+		foraconnect.WithRootCAs(x509.NewCertPool()),
+		foraconnect.WithPeerTransport(rt),
+	)
+
+	if _, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
+		Exchange: "issuer.example", TransactionId: "txn-1",
+	}); err != nil {
+		t.Fatalf("report with all three options set: %v; want it sent through the supplied transport", err)
+	}
+	const target = "https://edge.example/doc?agent_id=tp"
+	if _, err := client.Fetch(context.Background(), target); err != nil {
+		t.Fatalf("fetch with all three options set: %v; want it sent through the supplied transport", err)
+	}
+	want := []string{"https://issuer.example/fora.v1.ExchangeService/ReportUsage", target}
+	if got := rt.URLs(); !slices.Equal(got, want) {
+		t.Fatalf("supplied transport saw %q, want %q", got, want)
 	}
 }

@@ -23,6 +23,7 @@ import { agentKeys } from "./agent-keys.ts";
 import { listenLoopback } from "./loopback-harness.ts";
 import { recordingSend } from "./recorders.ts";
 import { recordingDispatcher } from "./recording-dispatcher.ts";
+import { UNUSED_CA } from "./unused-ca.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
 
@@ -209,6 +210,18 @@ describe("the delivery leg over https", () => {
 		const { client } = await agentClient({ contentDispatcher: dispatcher });
 		const content = await client.fetch("https://edge.test/a?token=t");
 		expect(urls).toEqual(["https://edge.test/a?token=t"]);
+		expect(new TextDecoder().decode(content.body)).toBe("licensed");
+	});
+
+	// A supplied dispatcher wins over `ca`, which applies only to the dispatcher the client
+	// builds. The delivery URL names a reserved address, so the client's own guarded
+	// dispatcher would refuse it before any dial; the supplied one answers it. Nothing here
+	// opens a socket either way.
+	it("dials through the supplied contentDispatcher when ca is set too", async () => {
+		const { dispatcher, urls } = recordingDispatcher("https://192.0.2.10", "licensed");
+		const { client } = await agentClient({ ca: UNUSED_CA, contentDispatcher: dispatcher });
+		const content = await client.fetch("https://192.0.2.10/a?token=t");
+		expect(urls, "the supplied dispatcher was not the one dialled").toEqual(["https://192.0.2.10/a?token=t"]);
 		expect(new TextDecoder().decode(content.body)).toBe("licensed");
 	});
 });

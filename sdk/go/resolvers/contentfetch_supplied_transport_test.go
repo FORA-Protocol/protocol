@@ -6,6 +6,7 @@ package resolvers_test
 
 import (
 	"context"
+	"crypto/x509"
 	"net/http"
 	"slices"
 	"testing"
@@ -51,5 +52,26 @@ func TestContentFetcher_RefusesPlaintextAboveASuppliedTransport(t *testing.T) {
 	}
 	if got := rt.URLs(); len(got) != 0 {
 		t.Errorf("supplied transport saw %q; a plaintext URL must never reach it", got)
+	}
+}
+
+// A supplied Transport wins over BaseTransport and RootCAs: a fetcher built with all
+// three dials the supplied transport. RootCAs is a pool that holds no certificate, so the
+// transport the fetcher builds itself would refuse the request with trust's empty-pool
+// error, before any dial; nothing here opens a socket either way.
+func TestContentFetcher_ASuppliedTransportWinsOverTheBaseAndTheRoots(t *testing.T) {
+	rt := suppliedEdge()
+	fetcher := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{
+		Transport:     rt,
+		BaseTransport: &http.Transport{},
+		RootCAs:       x509.NewCertPool(),
+	})
+	const target = "https://edge.example/doc?agent_id=tp"
+
+	if _, err := fetcher.Fetch(context.Background(), target, newPopSigner(t)); err != nil {
+		t.Fatalf("fetch with all three options set: %v; want it sent through the supplied transport", err)
+	}
+	if got := rt.URLs(); !slices.Equal(got, []string{target}) {
+		t.Fatalf("supplied transport saw %q, want exactly %q", got, target)
 	}
 }
