@@ -442,15 +442,6 @@
       ]
     },
     {
-      "path": "sdk/ts/tests/resolvers-wba.integration.test.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        581
-      ]
-    },
-    {
       "path": "sdk/ts/tests/wba-profile.test.ts",
       "rule": "file-length",
       "message": "over the limit of 400 lines",
