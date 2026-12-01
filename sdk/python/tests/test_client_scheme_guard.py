@@ -118,6 +118,7 @@ def test_an_injected_client_cannot_carry_a_signed_report_over_plaintext(face: Fa
     with pytest.raises(CallError) as caught:
         face.run(client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"}))
     assert caught.value.kind is CallErrorKind.UNREACHABLE
+    assert refusal_reason(caught.value) == "scheme_refused"
     assert recorder.seen == [], "the injected client was reached over plaintext"
 
 
@@ -128,6 +129,7 @@ def test_an_injected_client_cannot_carry_a_delivery_proof_over_plaintext(face: F
     with pytest.raises(CallError) as caught:
         face.run(client.fetch("http://edge.test/a?token=live-credential"))
     assert caught.value.kind is CallErrorKind.UNREACHABLE
+    assert refusal_reason(caught.value) == "scheme_refused"
     assert recorder.seen == []
     # The refusal reaches a log; a delivery URL's query is the credential.
     assert "live-credential" not in str(caught.value)

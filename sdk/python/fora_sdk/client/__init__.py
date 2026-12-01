@@ -127,6 +127,12 @@ class _Face:
     not: it refused a home Exchange Go and TypeScript reach, and injecting a client to get
     that back disarmed the guard on the leg that needed it.
 
+    A client passed as ``http`` carries every leg and is used as given: the address guard
+    and ``verify`` apply only to the clients this face builds, and a client the caller
+    supplies is the caller's responsibility, SSRF protection included. The https check on
+    the offer-derived legs and the delivery fetch still runs above it, as a protocol rule:
+    a signature or a proof of possession never travels over plaintext.
+
     A client the SDK built is closed with it; one a caller injected is theirs to close.
     ``verify`` replaces the TLS roots (certifi's by default) of the home leg, the guarded leg
     (offer-derived calls, delivery fetch) and the default requirements reader. None reads a
