@@ -8,7 +8,7 @@ import { createWBAKeyResolver, type WBAKeyResolver, type WBAKeyResolverOptions }
 import { encodeBase64Url } from "../../src/base64url.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../../src/wire.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
-import { fetchAnswering, listenLoopback } from "./loopback.ts";
+import { fetchAnswering, JSON_TYPE, listenLoopback } from "./loopback.ts";
 import { fixedClock } from "./requests.ts";
 
 // Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
@@ -249,7 +249,7 @@ export async function startOrigin(): Promise<Origin> {
 			return;
 		}
 		if (path !== WBA_DIRECTORY_PATH || hit.code !== 200) {
-			res.writeHead(hit.code, { "content-type": "application/json" });
+			res.writeHead(hit.code, JSON_TYPE);
 			res.end(hit.body);
 			return;
 		}
