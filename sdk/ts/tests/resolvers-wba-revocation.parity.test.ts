@@ -17,9 +17,8 @@
 // so the harness registers the same seed. B lists no key, so it has nothing to sign.
 import { afterEach, describe, expect, it } from "vitest";
 import vector from "../../go/resolvers/testdata/revocation-membership-vectors.json";
-import { createWBAKeyResolver } from "../resolvers/index.ts";
 import {
-	httpsToLoopback,
+	anchoredResolver,
 	type Origin,
 	registerSeed,
 	revocationJson,
@@ -77,10 +76,7 @@ describe("sdk/ts revoked() matches the sdk/go revocation-membership oracle", () 
 			origin.setRevocation(revocationJson(vec.as_of, d.revoked));
 		}
 
-		const r = createWBAKeyResolver({
-			fetch: httpsToLoopback,
-			now: fixedClock(Date.parse(vec.as_of)),
-		});
+		const r = anchoredResolver({ now: fixedClock(Date.parse(vec.as_of)) });
 		// Load every directory's list, in the vector's order, by resolving its prime
 		// thumbprint. A keyless directory resolves nothing, yet its list still loads.
 		for (const d of vec.directories) {

@@ -165,38 +165,39 @@ describe("createWBAKeyResolver.resolve", () => {
 		expect(await r.resolve(k2.tp, origin.url)).toEqual(k2.rawPub);
 	});
 
+	/** A key revoked as of ANCHOR_MS on a fresh origin, and a resolver that has refused it
+	 * once, whose clock reads ANCHOR_MS until expireTtl moves it two hours on. */
+	async function revokedAtAnchor() {
+		const k = await makeKey();
+		const served = await startOrigin();
+		origin = served;
+		served.setWBA(wbaFileJson([longJwk(k.x)], served.revocationURL()));
+		served.setRevocation(revocationJson(iso(ANCHOR_MS), [k.tp]));
+		let now = ANCHOR_MS;
+		const r = anchoredResolver({ ttlMs: HOUR_MS, now: () => now });
+		await expect(r.resolve(k.tp, served.url)).rejects.toBeInstanceOf(KeyRevoked);
+		const expireTtl = () => {
+			now = ANCHOR_MS + 2 * HOUR_MS;
+		};
+		return { k, r, served, expireTtl };
+	}
+
 	// Test 6 — monotonic guard: an older-as_of snapshot must NOT un-revoke.
 	// Runs via Resolve + TTL-expiry (no poller).
 	it("ignores a rolled-back (older as_of) revocation snapshot", async () => {
-		const k = await makeKey();
-		origin = await startOrigin();
-		origin.setWBA(wbaFileJson([longJwk(k.x)], origin.revocationURL()));
-		origin.setRevocation(revocationJson(iso(ANCHOR_MS), [k.tp]));
-
-		let now = ANCHOR_MS;
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, ttlMs: HOUR_MS, now: () => now });
-		await expect(r.resolve(k.tp, origin.url)).rejects.toBeInstanceOf(KeyRevoked);
-
+		const { k, r, served, expireTtl } = await revokedAtAnchor();
 		// Publish a rolled-back (older as_of) snapshot that drops the revocation.
-		origin.setRevocation(revocationJson(iso(ANCHOR_MS - HOUR_MS), []));
-		now = ANCHOR_MS + 2 * HOUR_MS; // expire TTL → re-fetch + revocation refresh
-		await expect(r.resolve(k.tp, origin.url)).rejects.toBeInstanceOf(KeyRevoked);
+		served.setRevocation(revocationJson(iso(ANCHOR_MS - HOUR_MS), []));
+		expireTtl(); // → re-fetch + revocation refresh
+		await expect(r.resolve(k.tp, served.url)).rejects.toBeInstanceOf(KeyRevoked);
 	});
 
 	// Test 7 — forward progress: a strictly-newer empty snapshot DOES un-revoke.
 	it("applies a strictly-newer empty snapshot and un-revokes the key", async () => {
-		const k = await makeKey();
-		origin = await startOrigin();
-		origin.setWBA(wbaFileJson([longJwk(k.x)], origin.revocationURL()));
-		origin.setRevocation(revocationJson(iso(ANCHOR_MS), [k.tp]));
-
-		let now = ANCHOR_MS;
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, ttlMs: HOUR_MS, now: () => now });
-		await expect(r.resolve(k.tp, origin.url)).rejects.toBeInstanceOf(KeyRevoked);
-
-		origin.setRevocation(revocationJson(iso(ANCHOR_MS + HOUR_MS), []));
-		now = ANCHOR_MS + 2 * HOUR_MS; // expire TTL
-		expect(await r.resolve(k.tp, origin.url)).toEqual(k.rawPub);
+		const { k, r, served, expireTtl } = await revokedAtAnchor();
+		served.setRevocation(revocationJson(iso(ANCHOR_MS + HOUR_MS), []));
+		expireTtl();
+		expect(await r.resolve(k.tp, served.url)).toEqual(k.rawPub);
 	});
 
 	// Test 8 — a far-future first as_of is clamped to now+skew so a later honest
@@ -208,7 +209,7 @@ describe("createWBAKeyResolver.resolve", () => {
 		origin.setRevocation(revocationJson(iso(ANCHOR_MS + 10000 * HOUR_MS), []));
 
 		let now = ANCHOR_MS;
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, ttlMs: HOUR_MS, now: () => now });
+		const r = anchoredResolver({ ttlMs: HOUR_MS, now: () => now });
 		expect(await r.resolve(k.tp, origin.url)).toEqual(k.rawPub); // prime
 
 		now = ANCHOR_MS + 2 * HOUR_MS;
@@ -224,7 +225,7 @@ describe("createWBAKeyResolver.resolve", () => {
 		origin.setWBA(wbaFileJson([longJwk(k1.x)]));
 
 		let now = ANCHOR_MS;
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, ttlMs: HOUR_MS, now: () => now });
+		const r = anchoredResolver({ ttlMs: HOUR_MS, now: () => now });
 		expect(await r.resolve(k1.tp, origin.url)).toEqual(k1.rawPub);
 
 		origin.setWBA(wbaFileJson([longJwk(k2.x)])); // drop k1
@@ -337,8 +338,7 @@ describe("createWBAKeyResolver.run poller", () => {
 		const armed = makeSignal();
 		const cycled = makeSignal();
 
-		const r = createWBAKeyResolver({
-			fetch: httpsToLoopback,
+		const r = anchoredResolver({
 			ttlMs: 100 * HOUR_MS, // never expires during the test → isolate the poller
 			pollIntervalMs,
 			now: clk.now,
