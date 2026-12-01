@@ -125,7 +125,7 @@ func TestVerifyDirectoryResponse_eachKeySignsForItself(t *testing.T) {
 	body := []byte(`{"keys":[]}`)
 	d, err := helpers.SignDirectoryResponse(
 		context.Background(),
-		"agent.example",
+		vectorio.AgentHost,
 		body,
 		[]helpers.Signer{a},
 		1790812200,
@@ -137,7 +137,7 @@ func TestVerifyDirectoryResponse_eachKeySignsForItself(t *testing.T) {
 	h := http.Header{}
 	d.Apply(h)
 	verified, err := helpers.VerifyDirectoryResponse(
-		"agent.example",
+		vectorio.AgentHost,
 		h,
 		body,
 		[]ed25519.PublicKey{aPub, bPub},
