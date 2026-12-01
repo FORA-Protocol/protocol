@@ -13,7 +13,7 @@ import { type VerifyRequestHeaders, verifyRequestServer } from "../core/verify-r
 import { ProtocolVersion } from "../src/wire.ts";
 import { agentSigner, EXCHANGE_HOST, EXCHANGE_URL, HOME_URL, recordingClient } from "./harness/client.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
-import { capturingSend, memoryReplayStore } from "./harness/requests.ts";
+import { capturingSend, headersFor, memoryReplayStore } from "./harness/requests.ts";
 
 const URL = `${EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources`;
 const BODY = new Uint8Array(new TextEncoder().encode('{"ver":"1"}')) as Uint8Array<ArrayBuffer>;
@@ -125,15 +125,7 @@ describe("signing transport nonce", () => {
 			expires: EXPIRES,
 		});
 		expect(signed.signatureInput).not.toContain("nonce");
-		expect(
-			await f.verify({
-				"content-digest": signed.contentDigest,
-				"signature-input": signed.signatureInput,
-				signature: signed.signature,
-				authorization: "",
-				"signature-agent": signed.signatureAgent,
-			}),
-		).toMatchObject({ valid: true });
+		expect(await f.verify(headersFor(signed))).toMatchObject({ valid: true });
 	});
 
 	it("rejects and sends nothing when random generation fails", async () => {

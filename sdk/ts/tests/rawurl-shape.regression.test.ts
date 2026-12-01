@@ -37,6 +37,7 @@ import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
 import { AGENT, agentSigner } from "./harness/client.ts";
 import { ed25519Identity, importVerifyKey } from "./harness/keys.ts";
+import { headersFor } from "./harness/requests.ts";
 
 // A "tricky" URL whose WHATWG-normalized form differs from its verbatim bytes:
 // mixed-case host, explicit default :443, and a %20 in the path. If the SDK ever
@@ -148,8 +149,7 @@ describe("signed-URL SIGN accepts a Fastly-like URL-like object (verbatim bytes 
 
 describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => {
 	it("URL-object url reaches the SAME verdict as the string url (round-trip through signRequest)", async () => {
-		const { privKey: priv, pub: pubRaw } = await agentSigner();
-		const keyid = "req-key-1";
+		const { privKey: priv, pub: pubRaw, keyid } = await agentSigner();
 		const body = new Uint8Array(0) as Uint8Array<ArrayBuffer>;
 		const url = `${TRICKY_PREFIX}/resource`;
 
@@ -163,13 +163,7 @@ describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => 
 			created: NOW_SEC,
 			expires: NOW_SEC + 300,
 		});
-		const headers = {
-			"content-digest": signed.contentDigest,
-			"signature-input": signed.signatureInput,
-			signature: signed.signature,
-			authorization: "",
-			"signature-agent": signed.signatureAgent,
-		};
+		const headers = headersFor(signed);
 		const resolve = {
 			resolve: (kid: string) => (kid === keyid ? pubRaw : undefined),
 		};

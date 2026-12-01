@@ -30,7 +30,14 @@ import {
 } from "../core/verify-request.ts";
 import { AGENT, BROKER_URL } from "./harness/client.ts";
 import { b64urlToBytes, ed25519Identity, hexToBytes } from "./harness/keys.ts";
-import { directoryResolver, fixedClock, headersFor, keyidResolver, memoryReplayStore } from "./harness/requests.ts";
+import {
+	directoryResolver,
+	fixedClock,
+	headersFor,
+	keyidResolver,
+	memoryReplayStore,
+	type SignedHeaderColumns,
+} from "./harness/requests.ts";
 
 type SignRequestVector = {
 	name: string;
@@ -52,16 +59,11 @@ type SignRequestVector = {
 // A Go-emitted verify vector: a fully-formed request, the key the resolver serves for
 // resolver_keyid, the pinned clock, and the verdict. `signature_agent` is the
 // Signature-Agent HEADER value.
-type VerifyVector = {
+type VerifyVector = SignedHeaderColumns & {
 	name: string;
 	method: string;
 	url: string;
 	body_hex: string;
-	authorization: string;
-	signature_agent: string;
-	content_digest: string;
-	signature_input: string;
-	signature: string;
 	keyid: string;
 	resolver_keyid?: string;
 	resolver_pubkey_b64url?: string;
@@ -71,14 +73,6 @@ type VerifyVector = {
 	expected_signature_agent?: string;
 	// The same request is presented twice; the SECOND presentation must be "replay".
 	replay?: boolean;
-	// An X-Entitlement-Token value the signature does not cover.
-	entitlement?: string;
-	// Names the request does NOT carry — deleted after the base ones are set, so the face
-	// sees a covered name with no field line rather than an empty one.
-	omit_headers?: string[];
-	// Field lines ADDED beside the base ones, spelled in a different case so an object
-	// holds both; their values join before the base is rebuilt.
-	extra_headers?: Record<string, string>;
 };
 
 function requestFor(v: VerifyVector, resolve: RequestKeyResolver, replayStore: ReplayStore) {
@@ -155,13 +149,7 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 				method: v.method,
 				url: v.url,
 				body: hexToBytes(v.body_hex),
-				headers: {
-					"content-digest": v.content_digest,
-					"signature-input": v.signature_input,
-					signature: v.signature,
-					authorization: v.authorization,
-					"signature-agent": v.emitted_headers["signature-agent"]?.[0] ?? "",
-				},
+				headers: headersFor({ ...v, signature_agent: v.emitted_headers["signature-agent"]?.[0] ?? "" }),
 				resolve: resolver,
 				replayStore: memoryReplayStore(),
 				now: fixedClock(Math.floor((v.created + v.expires) / 2)),
@@ -217,13 +205,7 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 			created,
 			expires,
 		});
-		const headers: VerifyRequestHeaders = {
-			"content-digest": signed.contentDigest,
-			"signature-input": signed.signatureInput,
-			signature: signed.signature,
-			authorization: signed.authorization,
-			"signature-agent": signed.signatureAgent,
-		};
+		const headers: VerifyRequestHeaders = headersFor(signed);
 		return { body, headers };
 	}
 

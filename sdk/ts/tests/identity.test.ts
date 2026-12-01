@@ -14,20 +14,21 @@ import { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
 import type { UnaryRequest } from "../client/index.ts";
 import {
 	DEFAULT_KEY_VALIDITY_MS,
+	type DirectoryResponseSigner,
 	directoryDocument,
 	generateKey,
-	signDirectoryResponse,
 	signingTransportFor,
 	verifyDirectoryResponse,
 	type WBAFile,
 } from "../core/identity.ts";
 import type { OutboundInit } from "../core/signing-transport.ts";
-import { createWBAKeyResolver, WBA_DIRECTORY_MEDIA_TYPE } from "../resolvers/index.ts";
+import { createWBAKeyResolver } from "../resolvers/index.ts";
 import { WBA_DIRECTORY_PATH } from "../resolvers/wba.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { AGENT, agentOptions, EXCHANGE_HOST, EXCHANGE_URL, recordingClient } from "./harness/client.ts";
 import { b64urlToBytes, ed25519Identity } from "./harness/keys.ts";
 import { fetchServing } from "./harness/loopback.ts";
+import { signedDirectoryHeaders } from "./harness/origin.ts";
 import { serverVerdict } from "./harness/signed-peer.ts";
 
 const DIRECTORY_URL = `${AGENT.directory}${WBA_DIRECTORY_PATH}`;
@@ -37,25 +38,11 @@ const created = () => Math.floor(Date.now() / 1000) - 60;
 /** One served directory: the document, signed by `signers` for the directory's host. */
 async function served(
 	doc: WBAFile,
-	signers: Array<{ privKey: CryptoKey; keyid: string }>,
+	signers: DirectoryResponseSigner[],
 ): Promise<{ body: string; headers: Record<string, string> }> {
 	const body = JSON.stringify(doc);
-	const sig = await signDirectoryResponse(
-		AUTHORITY,
-		new TextEncoder().encode(body) as Uint8Array<ArrayBuffer>,
-		signers,
-		created(),
-		created() + 3600,
-	);
-	return {
-		body,
-		headers: {
-			"content-type": WBA_DIRECTORY_MEDIA_TYPE,
-			"content-digest": sig.contentDigest,
-			"signature-input": sig.signatureInput,
-			signature: sig.signature,
-		},
-	};
+	const window = { created: created(), expires: created() + 3600 };
+	return { body, headers: await signedDirectoryHeaders(AUTHORITY, body, signers, window) };
 }
 
 /** A verifier that resolves the caller's key from the directory its signature names. */

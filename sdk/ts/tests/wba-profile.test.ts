@@ -8,6 +8,7 @@ import {
 	acceptSignature,
 	buildSignatureBase,
 	checkHttpsOrigin,
+	contentDigest,
 	MAX_SIGNATURE_LIFETIME,
 	requestComponentValue,
 	signatureInputInner,
@@ -133,9 +134,8 @@ async function rawSigned(opts: {
 }): Promise<VerifyVerdict> {
 	const label = opts.label ?? "sig1";
 	const covered = opts.covered ?? [...FORA_RPC, keyed("signature-agent", "sig1")];
-	const digest = `sha-256=:${stdBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", BODY)))}:`;
 	const headers: Record<string, string> = {
-		"content-digest": digest,
+		"content-digest": await contentDigest(BODY),
 		authorization: "",
 		"signature-agent": opts.agentHeader,
 	};
@@ -373,7 +373,7 @@ describe("the legacy String form is accepted on one signature only", () => {
 	it("refuses two signatures covering the legacy form as plain signature-agent, and asks for the dictionary", async () => {
 		const covered = [...FORA_RPC, plain("signature-agent")];
 		const legacy = `"${AGENT.directory}"`;
-		const digest = `sha-256=:${stdBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", BODY)))}:`;
+		const digest = await contentDigest(BODY);
 		const fields: Record<string, string> = { "content-digest": digest, authorization: "", "signature-agent": legacy };
 		const priv = await importSigningKey(SEED);
 		const sign = async (label: string) => {

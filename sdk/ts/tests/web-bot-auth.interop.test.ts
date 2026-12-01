@@ -29,7 +29,7 @@ import { AGENT, EXCHANGE_URL } from "./harness/client.ts";
 import { namedCases } from "./harness/corpus.ts";
 import { b64urlToBytes, ed25519Identity, hexToBytes } from "./harness/keys.ts";
 import { ed25519Jwk } from "./harness/origin.ts";
-import { directoryResolver } from "./harness/requests.ts";
+import { directoryResolver, headersFor } from "./harness/requests.ts";
 
 const URL_ = `${EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources`;
 const CREATED = 1_790_812_801;
@@ -74,13 +74,7 @@ describe("web-bot-auth verifies what the TS SDK signs", () => {
 		const request = new Request(URL_, {
 			method: "POST",
 			body: BODY,
-			headers: {
-				"content-digest": signed.contentDigest,
-				authorization: signed.authorization,
-				"signature-agent": signed.signatureAgent,
-				"signature-input": signed.signatureInput,
-				signature: signed.signature,
-			},
+			headers: headersFor(signed),
 		});
 		const verified = await wbaVerify(request, jwk.x ?? "", keyid, CREATED + 10);
 		expect(verified.keyid).toBe(keyid);
@@ -142,13 +136,12 @@ describe("the TS verifier accepts what web-bot-auth signs", () => {
 			method: "POST",
 			url: URL_,
 			body: BODY,
-			headers: {
-				"content-digest": digest,
+			headers: headersFor({
+				contentDigest: digest,
 				authorization: "",
-				"signature-agent": `sig1="${AGENT.directory}"`,
-				"signature-input": fields.signatureInput,
-				signature: fields.signature,
-			},
+				signatureAgent: `sig1="${AGENT.directory}"`,
+				...fields,
+			}),
 			resolve: directoryResolver([{ directory: AGENT.directory, keyid, pub: b64urlToBytes(jwk.x ?? "") }]),
 			now: () => CREATED + 10,
 		});

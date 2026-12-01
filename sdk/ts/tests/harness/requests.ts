@@ -1,5 +1,6 @@
 // The collaborators and row types the request-signature and signed-URL replays share.
 
+import type { SignedRequest } from "@fora-protocol/sdk-l1/core/sign-request";
 import type { OutboundInit, OutboundSend } from "@fora-protocol/sdk-l1/core/signing-transport";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../../core/verify-request.ts";
 import { type VerifyDeps, type VerifyResult, verifyEd25519SignedUrl } from "../../src/verify.ts";
@@ -68,12 +69,29 @@ export interface SignedHeaderColumns {
 	extra_headers?: Record<string, string>;
 }
 
-/** The header bag a vector describes: the base five, minus what the request does not
- * carry, plus any extra field line spelled in another case. The omitted names are
- * deleted after the base ones are set, so a face sees a covered name with no field line
- * rather than an empty one; the extras land after the base ones, so the join order
- * matches the order the oracle added them. */
-export function headersFor(v: SignedHeaderColumns): VerifyRequestHeaders {
+/** A request's signature fields as a signer returns them: a SignedRequest, or the same
+ * fields from another signer. */
+export type SignedFields = Pick<
+	SignedRequest,
+	"contentDigest" | "signatureInput" | "signature" | "authorization" | "signatureAgent"
+>;
+
+/** The header bag a vector or a signer's fields describe: the base five, minus what the
+ * request does not carry, plus any extra field line spelled in another case. The omitted
+ * names are deleted after the base ones are set, so a face sees a covered name with no
+ * field line rather than an empty one; the extras land after the base ones, so the join
+ * order matches the order the oracle added them. */
+export function headersFor(signed: SignedHeaderColumns | SignedFields): VerifyRequestHeaders {
+	const v: SignedHeaderColumns =
+		"contentDigest" in signed
+			? {
+					content_digest: signed.contentDigest,
+					signature_input: signed.signatureInput,
+					signature: signed.signature,
+					authorization: signed.authorization,
+					signature_agent: signed.signatureAgent,
+				}
+			: signed;
 	const headers: VerifyRequestHeaders = {
 		"content-digest": v.content_digest,
 		"signature-input": v.signature_input,

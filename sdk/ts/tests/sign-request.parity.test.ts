@@ -23,6 +23,7 @@ import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.j
 import { appendSignature, type SignedRequest, signRequest } from "../core/sign-request.ts";
 import { ed25519Verify } from "../core/verify-request.ts";
 import { b64urlToBytes, hexToBytes, importSigningKey } from "./harness/keys.ts";
+import { headersFor } from "./harness/requests.ts";
 
 type SignRequestVector = {
 	name: string;
@@ -85,13 +86,7 @@ describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", 
 
 		it(`${v.name}: the emitted header set is the oracle's`, async () => {
 			const result = await sign(v);
-			const emitted: Record<string, string[]> = {
-				authorization: [result.authorization],
-				"content-digest": [result.contentDigest],
-				signature: [result.signature],
-				"signature-agent": [result.signatureAgent],
-				"signature-input": [result.signatureInput],
-			};
+			const emitted = Object.fromEntries(Object.entries(headersFor(result)).map(([name, value]) => [name, [value]]));
 			expect(emitted).toEqual(v.emitted_headers);
 		});
 

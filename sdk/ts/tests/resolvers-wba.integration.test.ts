@@ -50,6 +50,7 @@ import {
 	wbaFileJson,
 	wbaJwk,
 } from "./harness/origin.ts";
+import { headersFor } from "./harness/requests.ts";
 
 // A deterministic clock: now() is a mutable instant; after(ms) resolves when
 // advance() moves the clock to or past the scheduled instant. It is the port of
@@ -540,13 +541,7 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 		const verify = (signatureAgent: string) =>
 			verifyMultisigRequestServer({
 				...base,
-				headers: {
-					"content-digest": sig2.contentDigest,
-					"signature-input": sig2.signatureInput,
-					signature: sig2.signature,
-					authorization: "",
-					"signature-agent": signatureAgent,
-				},
+				headers: headersFor({ ...sig2, signatureAgent }),
 				resolve,
 				now: () => created + 10,
 			});

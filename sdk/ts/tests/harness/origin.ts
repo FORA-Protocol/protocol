@@ -1,7 +1,7 @@
 // A real in-process origin for the resolver suites, and the keys and documents it serves.
 
 import { WBAFileSchema } from "../../../../gen/ts/wire/schemas.ts";
-import { signDirectoryResponse } from "../../core/directory-response.ts";
+import { type DirectoryResponseSigner, signDirectoryResponse } from "../../core/directory-response.ts";
 import { WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH } from "../../resolvers/documents.ts";
 import type { FetchLike } from "../../resolvers/fetch.ts";
 import { encodeBase64Url } from "../../src/base64url.ts";
@@ -49,30 +49,38 @@ export async function registerSeed(seed: Uint8Array): Promise<TestKey> {
 const RESPONSE_CREATED = 1;
 const RESPONSE_EXPIRES = 2 ** 40;
 
-/** The headers a key directory response carries: the profile's media type and a
- * response signature by each listed key the harness registered (all of them, or only
- * those whose `x` is in `signedBy`), for `authority`. The signatures' window is the wide
- * default unless `window` gives one: a test of the clock a read judges them at signs for
- * a narrow one (unix seconds). */
-export async function signedDirectoryHeaders(
-	authority: string,
-	body: string,
-	signedBy?: readonly string[],
-	window: { created: number; expires: number } = { created: RESPONSE_CREATED, expires: RESPONSE_EXPIRES },
-): Promise<Record<string, string>> {
-	const headers: Record<string, string> = { "content-type": WBA_DIRECTORY_MEDIA_TYPE };
+/** The registered keys `body` lists, all of them or only those whose `x` is in `signedBy`. */
+function listedSigners(body: string, signedBy?: readonly string[]): DirectoryResponseSigner[] {
 	let listed: string[] = [];
 	try {
 		const doc = JSON.parse(body) as { keys?: Array<{ x?: string }> };
 		listed = (doc.keys ?? []).map((k) => k.x ?? "");
 	} catch {
-		return headers;
+		return [];
 	}
-	const signers = listed
+	return listed
 		.filter((x) => signedBy === undefined || signedBy.includes(x))
 		.map((x) => registered.get(x))
 		.filter((k): k is TestKey => k !== undefined)
 		.map((k) => ({ privKey: k.privKey, keyid: k.tp }));
+}
+
+/** The headers a key directory response carries: the profile's media type and a
+ * response signature for `authority` by each listed key the harness registered (all of
+ * them, or only those whose `x` is in `signedBy`), or by exactly the signers `signedBy`
+ * gives. The signatures' window is the wide default unless `window` gives one: a test of
+ * the clock a read judges them at signs for a narrow one (unix seconds). */
+export async function signedDirectoryHeaders(
+	authority: string,
+	body: string,
+	signedBy?: readonly string[] | readonly DirectoryResponseSigner[],
+	window: { created: number; expires: number } = { created: RESPONSE_CREATED, expires: RESPONSE_EXPIRES },
+): Promise<Record<string, string>> {
+	const headers: Record<string, string> = { "content-type": WBA_DIRECTORY_MEDIA_TYPE };
+	const signers =
+		signedBy !== undefined && typeof signedBy[0] === "object"
+			? (signedBy as readonly DirectoryResponseSigner[])
+			: listedSigners(body, signedBy as readonly string[] | undefined);
 	if (signers.length === 0) return headers;
 	const sig = await signDirectoryResponse(
 		authority,
