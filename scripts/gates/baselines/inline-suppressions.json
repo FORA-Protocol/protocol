@@ -669,6 +669,13 @@
       "path": "sdk/ts/tests/rawurl-shape.regression.test.ts",
       "rule": "as-unknown-as",
       "message": "inline suppression",
+      "source": "const objectResult = await verifyEd25519SignedUrl(new FastlyLikeUrl(signed) as unknown as string, deps);",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/tests/rawurl-shape.regression.test.ts",
+      "rule": "as-unknown-as",
+      "message": "inline suppression",
       "source": "url: new FastlyLikeUrl(url) as unknown as string,",
       "count": 2
     },

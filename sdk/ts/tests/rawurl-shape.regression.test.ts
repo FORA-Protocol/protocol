@@ -34,9 +34,10 @@ import { signRequest } from "../core/sign-request.ts";
 import { ed25519Verify, verifyRequestServer } from "../core/verify-request.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
+import { verifyEd25519SignedUrl } from "../src/verify.ts";
 import { AGENT, agentSigner } from "./harness/client.ts";
 import { ed25519Identity, importVerifyKey } from "./harness/keys.ts";
-import { fixedClock, headersFor, verifySignedUrlUnder } from "./harness/requests.ts";
+import { fixedClock, headersFor, signedUrlDepsUnder, verifySignedUrlUnder } from "./harness/requests.ts";
 
 // A "tricky" URL whose WHATWG-normalized form differs from its verbatim bytes:
 // mixed-case host, explicit default :443, and a %20 in the path. If the SDK ever
@@ -71,7 +72,8 @@ describe("signed-URL verify accepts a Fastly-like URL-like object (verbatim byte
 
 		// The URL-OBJECT shape MUST reach the identical verdict. On a revert of the
 		// boundary coercion, canonicalUrl's string ops throw on this non-string input.
-		const objectResult = await verifySignedUrlUnder(new FastlyLikeUrl(signed), "k1", pub, NOW_SEC * 1000);
+		const deps = signedUrlDepsUnder("k1", pub, NOW_SEC * 1000);
+		const objectResult = await verifyEd25519SignedUrl(new FastlyLikeUrl(signed) as unknown as string, deps);
 		expect(objectResult).toEqual(stringResult);
 		expect(objectResult.valid).toBe(true);
 	});

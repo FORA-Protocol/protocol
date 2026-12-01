@@ -171,19 +171,19 @@ export function recordingKeyResolver<K>(answer: (kid: string | undefined) => K |
 	};
 }
 
-/** verifyEd25519SignedUrl of `signedUrl` at `nowMs`, through a resolver that answers
- * `key` for `kid` alone. `signedUrl` may be an object that stringifies to the URL, as an
- * edge runtime's request URL is; the SDK coerces it at its boundary. */
+/** The verify deps at `nowMs` whose resolver answers `key` for `kid` alone. */
+export function signedUrlDepsUnder(kid: string, key: CryptoKey, nowMs: number): VerifyDeps<CryptoKey> {
+	return { now: fixedClock(nowMs), resolveKey: async (asked) => (asked === kid ? key : undefined) };
+}
+
+/** verifyEd25519SignedUrl of `signedUrl` under signedUrlDepsUnder(kid, key, nowMs). */
 export function verifySignedUrlUnder(
-	signedUrl: string | { toString(): string },
+	signedUrl: string,
 	kid: string,
 	key: CryptoKey,
 	nowMs: number,
 ): Promise<VerifyResult> {
-	return verifyEd25519SignedUrl(signedUrl as string, {
-		now: fixedClock(nowMs),
-		resolveKey: async (asked) => (asked === kid ? key : undefined),
-	});
+	return verifyEd25519SignedUrl(signedUrl, signedUrlDepsUnder(kid, key, nowMs));
 }
 
 /** verifySignedUrlUnder of a signed-URL corpus row's URL at `nowMs`, with the row's key
