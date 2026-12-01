@@ -166,11 +166,15 @@ $command"
 # never happened. -p 1: Go reads the proxy variables once per process, so each
 # package's harness binds the one proxy port for its whole run, and two packages
 # must not run at once. The modules are downloaded before the proxy variables are
-# set.
+# set. go list runs with -buildvcs=false: the checkout is mounted from the host, so
+# the container's user need not own it, git then refuses to read it, and VCS stamping
+# would fail every listing. A failed listing stops the step instead of reading as an
+# empty list.
 GO_PEER_COMMAND='
 built() {
-    go list "$@" -f "{{range .TestGoFiles}}{{\$.Dir}}/{{.}} {{end}}{{range .XTestGoFiles}}{{\$.Dir}}/{{.}} {{end}}" \
-        ./sdk/go/... | tr " " "\n" | grep . | sort
+    go list -buildvcs=false "$@" -f "{{range .TestGoFiles}}{{\$.Dir}}/{{.}} {{end}}{{range .XTestGoFiles}}{{\$.Dir}}/{{.}} {{end}}" \
+        ./sdk/go/... > /tmp/listed || { echo "peer-suites: go list $* failed" >&2; exit 1; }
+    tr " " "\n" < /tmp/listed | grep . | sort
 }
 all="$(find "$PWD/sdk/go" -name "*_peer_test.go" | sort)"
 [ -n "$all" ] || { echo "peer-suites: no *_peer_test.go file under sdk/go" >&2; exit 1; }
