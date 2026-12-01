@@ -6,16 +6,15 @@
 (additive wire change).** `Delegation` gains `presentation` (field 12), the agent's
 `fora-presentation+jwt`, which packs its issuers' `fora-entitlement+jwt` tokens intact in
 `fora_ent` and names one recipient in `aud`, and `links` (field 13), the `fora-link+jwt` tokens
-a Broker appends when it hands the query to another Broker. The 1.0 delegation-chain fields (1 to
-11) are deprecated: a 1.1 verifier ignores them, and 2.0 removes them. The whole serialized
+a Broker appends when it hands the query to another Broker. The 1.0 delegation-chain fields (1
+to 11) are deprecated: a 1.1 verifier ignores them, and 2.0 removes them. The whole serialized
 delegation is at most 32768 bytes, checked before parsing. Two rules are new in 1.1: the caller
 of a request with several signatures is the outermost signer, the one no other signature covers,
 and every comparison that decides whether two hosts name the same party uses the Request
-recipient rule. A Broker forwards the
-presentation unchanged in each query and purchase it signs. The authentication page's new
-"Subscription entitlements" section states the token types, header rules, the strict claim lists
-of the presentation and the link, the entitlement claims, the recipient rule and the Broker's
-duties; its 1.0 "Delegation" section is marked deprecated.
+recipient rule. A Broker forwards the presentation unchanged in each query and purchase it
+signs. The authentication page's new "Subscription entitlements" section states the token types,
+header rules, the strict claim lists of the presentation and the link, the entitlement claims,
+the recipient rule and the Broker's duties; its 1.0 "Delegation" section is marked deprecated.
 
 **Profile 1.1: issuers publish entitlement keys at a fixed path, and every key directory,
 revocation list and manifest is read without a redirect (additive wire change; narrower fetch
@@ -41,23 +40,23 @@ directory" section and states these rules under Emergency Revocation, Fetching d
 Who may issue.
 
 **Profile 1.1: one verified entitlement that covers any one of a term's scopes unlocks it (rule
-change; one new field constraint).** The `LicenseTerm.scopes` comment states the change. In 1.0, `Requester.scopes` had to cover all of a term's scopes. In
-1.1, a verified entitlement must cover any one of them, and only entitlements satisfy the rule:
-`Requester.scopes` is deprecated, grants nothing, and is ignored. It carries no `deprecated`
-option, because with it the Go lint gate reports the SDK helper that still sets the field; 2.0
-removes it. The scope-matching rule moves from its comment to the `LicenseTerm.scopes` comment.
-An entitlement counts for a term only when its `iss` is the term's publisher or a host the
-publisher's `fora.json` lists in `catalog_contributors`, under the push authorization check, and
-not blocked at that Exchange. The comment also states the scope limits (64 per term, 64 per
-entitlement, 255 characters per scope); the 255-character limit on a term's scope is new in 1.1
-and enforced on the field, and an entitlement over a limit fails Format. It states the
-scope-spelling convention, and the covering
-entitlement: the first in presentation order that passes every entitlement check, whose issuer
-the site authorizes, and that covers the term; an entitlement ends at the earliest of its `exp`,
-its period end and its key's `not_after`. One hiding rule is new in 1.1: a URI with no term
-visible to the requester is answered with `OFFER_ABSENCE_REASON_NOT_IN_CATALOG`, exactly like an
-unknown URI, where 1.0 answered it with no absence reason. The authentication page's Scope-Based
-Access section and the reference page state the new rules.
+change; one new field constraint).** The `LicenseTerm.scopes` comment states the change. In 1.0,
+`Requester.scopes` had to cover all of a term's scopes. In 1.1, a verified entitlement must
+cover any one of them, and only entitlements satisfy the rule: `Requester.scopes` is deprecated,
+grants nothing, and is ignored. It carries no `deprecated` option, because with it the Go lint
+gate reports the SDK helper that still sets the field; 2.0 removes it. The scope-matching rule
+moves from its comment to the `LicenseTerm.scopes` comment. An entitlement counts for a term
+only when its `iss` is the term's publisher or a host the publisher's `fora.json` lists in
+`catalog_contributors`, under the push authorization check, and not blocked at that Exchange.
+The comment also states the scope limits (64 per term, 64 per entitlement, 255 characters per
+scope); the 255-character limit on a term's scope is new in 1.1 and enforced on the field, and
+an entitlement over a limit fails Format. It states the scope-spelling convention, and the
+covering entitlement: the first in presentation order that passes every entitlement check, whose
+issuer the site authorizes, and that covers the term; an entitlement ends at the earliest of its
+`exp`, its period end and its key's `not_after`. One hiding rule is new in 1.1: a URI with no
+term visible to the requester is answered with `OFFER_ABSENCE_REASON_NOT_IN_CATALOG`, exactly
+like an unknown URI, where 1.0 answered it with no absence reason. The authentication page's
+Scope-Based Access section and the reference page state the new rules.
 
 **Profile 1.1: the manifest names a publisher's entitlement endpoint and an Exchange's
 presentation cap (additive wire change).** `WellKnownManifest` gains `entitlement_endpoint`
@@ -70,25 +69,26 @@ in one presentation, 5 when absent; agents and Brokers never pack above the reci
 **Profile 1.1: issuers serve `EntitlementService` (additive wire change).** A new service,
 served at the publisher's `entitlement_endpoint` on the issuer's origin, has two RPCs that the
 agent signs with its request signature, which is the identity. `IssueEntitlements` names no
-scopes and answers OK with an `IssuanceStatus`: `ISSUED` with the entitlements, `ENROLLMENT_REQUIRED`
-with an `Enrollment` (`enroll_uri`, `user_code`), or `PENDING`, with `renew_after` and optional
-`ScopeLabel` entries. `GetSubscriptionStatus` mints nothing and returns the agent's `Subscription`
-entries, each with an issuer `reference`, scopes, the current `EntitlementPeriod`, a
-`SubscriptionStatus` (`ACTIVE`, `PENDING`, `PAST_DUE`, `ENDING`, `ENDED`), and optional
-`renews_at`, `ends_at` and `manage_uri`. Both requests name their recipient in `issuer`, under
-the Request recipient rule. Refusals use the Connect codes `permission_denied`, `unavailable`,
-`unauthenticated` (with `request_auth_failure`, as on every signed RPC), `resource_exhausted` and
-`invalid_argument` (a mis-addressed request, a broken field rule or an unknown critical
-extension), except that an unknown agent gets an empty subscription list.
+scopes and answers OK with an `IssuanceStatus`: `ISSUED` with the entitlements,
+`ENROLLMENT_REQUIRED` with an `Enrollment` (`enroll_uri`, `user_code`), or `PENDING`, with
+`renew_after` and optional `ScopeLabel` entries. `GetSubscriptionStatus` mints nothing and
+returns the agent's `Subscription` entries, each with an issuer `reference`, scopes, the current
+`EntitlementPeriod`, a `SubscriptionStatus` (`ACTIVE`, `PENDING`, `PAST_DUE`, `ENDING`,
+`ENDED`), and optional `renews_at`, `ends_at` and `manage_uri`. Both requests name their
+recipient in `issuer`, under the Request recipient rule. Refusals use the Connect codes
+`permission_denied`, `unavailable`, `unauthenticated` (with `request_auth_failure`, as on every
+signed RPC), `resource_exhausted` and `invalid_argument` (a mis-addressed request, a broken
+field rule or an unknown critical extension), except that an unknown agent gets an empty
+subscription list.
 
 **Profile 1.1: offers and results carry the covering entitlement's period and the end of the
 rights, and the 1.0 subscription fields are deprecated (additive wire change).** `Offer` gains
-`entitlement_period` (field 20), and `TransactionResultItem` gains `entitlement_period` (field 15)
-and `license_ends_at` (field 16): every term lasts its `license_duration_months` from the purchase,
-or forever, and a gated term that is not `PRICING_MODEL_FLAT`, bought under an entitlement with a
-period, ends at that period's end when it comes first. A gated offer expires no later than its covering
-entitlement. `DenialReason` gains `DENIAL_REASON_ENTITLEMENT_INVALID` (21) and
-`DENIAL_REASON_ENTITLEMENT_UNAVAILABLE` (22); the reused reasons 12 to 15 and
+`entitlement_period` (field 20), and `TransactionResultItem` gains `entitlement_period` (field
+15) and `license_ends_at` (field 16): every term lasts its `license_duration_months` from the
+purchase, or forever, and a gated term that is not `PRICING_MODEL_FLAT`, bought under an
+entitlement with a period, ends at that period's end when it comes first. A gated offer expires
+no later than its covering entitlement. `DenialReason` gains `DENIAL_REASON_ENTITLEMENT_INVALID`
+(21) and `DENIAL_REASON_ENTITLEMENT_UNAVAILABLE` (22); the reused reasons 12 to 15 and
 `DELEGATION_INVALID` get their 1.1 meanings, and `SUBSCRIPTION_LAPSED` and
 `ENTITLEMENT_NOT_GRANTED` are deprecated. Also deprecated, for removal in 2.0:
 `Offer.subscription_id`, `TransactionResultItem.subscription_id` and `subscription_unit_value`,
@@ -99,8 +99,8 @@ period, quota and end-of-rights rules, the denial reasons at execution, and a li
 that change for existing readers and the rules new in profile 1.1.
 
 **Profile 1.1: the protocol and manifest versions move to 1.1.** The
-`(fora.v1.protocol_version)` and `(fora.v1.well_known_manifest_version)` options are `"1.1"`,
-so every generated `ProtocolVersion` and `WellKnownManifestVersion`, and the SDK constants that
+`(fora.v1.protocol_version)` and `(fora.v1.well_known_manifest_version)` options are `"1.1"`, so
+every generated `ProtocolVersion` and `WellKnownManifestVersion`, and the SDK constants that
 re-export them, are `"1.1"`. Both numbers move because profile 1.1 adds manifest fields. A
 receiver still accepts a `"1.0"` message: `ver` is advisory, and a minor revision is never
 rejected. The committed corpora that stamp `ver` are regenerated.

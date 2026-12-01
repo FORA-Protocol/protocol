@@ -3973,9 +3973,9 @@ message RequestConstraints {
 //
 // Caching contract:
 //   /.well-known/fora.json MAY be cached by consumers and CDNs for routine
-//   periods (minutes to hours), except where the paragraph below bounds a
-//   publisher's fora.json: for every cache in front of it, and for the
-//   Exchange's copy. How long a verifier keeps a key directory is stated below
+//   periods (minutes to hours), except where the "A publisher's fora.json"
+//   paragraph below bounds a publisher's fora.json: for every cache in front
+//   of it, and for the Exchange's copy. How long a verifier keeps a key directory is stated below
 //   too. The WBAFile.revocation_url body, by contrast,
 //   SHOULD be served with a short or zero freshness lifetime (e.g.
 //   Cache-Control: max-age=60, or no-store) so the 300s consumer poll is not
