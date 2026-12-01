@@ -313,7 +313,7 @@ func TestTheDeliveryFetchCarriesTheEdgesRefusalFields(t *testing.T) {
 	})
 
 	t.Run("a 403 names where the terms are", func(t *testing.T) {
-		const rules, exchange = "https://publisher.test/.well-known/fora.json", "exchange.test"
+		const rules, exchange = "https://publisher.test/.well-known/fora.json", vectorio.ExchangeHost
 		edge := refusalAnswer(t, http.StatusForbidden, "application/json", `{"error":"forbidden"}`,
 			fieldLine{helpers.ContentRulesHeader, rules}, fieldLine{helpers.ExchangeHeader, exchange})
 		cerr := fetch(t, edge)

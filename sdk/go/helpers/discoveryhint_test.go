@@ -103,7 +103,7 @@ func TestDiscoveryHint_ZeroValueIsNothingToActOn(t *testing.T) {
 	if hint.ContentRulesState != helpers.HintAbsent || hint.ExchangeState != helpers.HintAbsent {
 		t.Fatalf("zero DiscoveryHint states = %s/%s, want absent", hint.ContentRulesState, hint.ExchangeState)
 	}
-	if got := helpers.ReconcileDiscoveryHint(hint, []string{"exchange.example"}); got != helpers.HintNoExchange {
+	if got := helpers.ReconcileDiscoveryHint(hint, []string{vectorio.ExchangeHost}); got != helpers.HintNoExchange {
 		t.Fatalf("zero hint reconciles to %s, want no_exchange", got)
 	}
 }

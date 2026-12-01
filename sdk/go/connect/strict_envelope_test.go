@@ -21,6 +21,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // denialValue is a valid binary ErrorDetail, base64 as connect-go writes it.
@@ -57,7 +58,7 @@ func discoverAgainst(t *testing.T, status int, body []byte, gzipped bool) *forac
 	}))
 	t.Cleanup(srv.Close)
 	_, err := foraconnect.NewClient(srv.URL, foraconnect.WithStrictDecoding()).Discover(
-		context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
+		context.Background(), &forav1.ResourceQuery{Exchange: vectorio.ExchangeHost})
 	var callErr *foraconnect.CallError
 	if !errors.As(err, &callErr) {
 		t.Fatalf("no typed failure: %v", err)

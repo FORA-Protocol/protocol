@@ -42,7 +42,7 @@ func validOffer() *forav1.Offer {
 	}
 	return &forav1.Offer{
 		OfferId:  "of_valid_1",
-		Exchange: "exchange.example",
+		Exchange: vectorio.ExchangeHost,
 		Pricing:  free,
 		// terms is bounded to exactly one: an offer sells a single licensing
 		// arrangement, so a valid offer always carries the term it sells. The
