@@ -123,18 +123,6 @@ func timestampProto(t time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(t)
 }
 
-// testRequester is the agent identity the execute path requires. A purchase
-// carries a detached acceptance covering the requester, so a client that has not
-// been told who it is cannot buy — these tests supply one the way an application
-// would.
-func testRequester() *forav1.Requester {
-	return &forav1.Requester{
-		Id:     vectorio.AgentDirectory,
-		Domain: vectorio.AgentHost,
-		Type:   forav1.RequesterType_REQUESTER_TYPE_AGENT,
-	}
-}
-
 // reportUsage is the error a client that signs as the test agent gets back for
 // report, sent under ctx.
 func reportUsage(ctx context.Context, t *testing.T, report *forav1.UsageReport) error {
@@ -177,7 +165,7 @@ func onEachRPCFace(t *testing.T, r refusal, check func(t *testing.T, err error))
 			return err
 		}},
 		{"the Broker", func(baseURL string) error {
-			_, err := foraconnect.NewBrokerClient(baseURL, foraconnect.WithRequester(testRequester())).
+			_, err := foraconnect.NewBrokerClient(baseURL, foraconnect.WithRequester(vectorio.Requester())).
 				Resolve(ctx, &forav1.DiscoveryRequest{})
 			return err
 		}},

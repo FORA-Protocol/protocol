@@ -238,11 +238,7 @@ func TestServerVerify_ReExecuteWithSameKeyAndWindowPassesGate(t *testing.T) {
 		foraconnect.WithOfferKey(off.exchangePub),
 		// A purchase carries a detached acceptance covering the requester, so a
 		// client that has not been told who it is cannot buy.
-		foraconnect.WithRequester(&forav1.Requester{
-			Id:     vectorio.AgentDirectory,
-			Domain: vectorio.AgentHost,
-			Type:   forav1.RequesterType_REQUESTER_TYPE_AGENT,
-		}),
+		foraconnect.WithRequester(vectorio.Requester()),
 	)
 	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {

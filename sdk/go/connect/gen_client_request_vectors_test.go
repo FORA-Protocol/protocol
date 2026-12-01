@@ -104,9 +104,7 @@ func recordingOrigin(t *testing.T, seen *capturedRequest) *httptest.Server {
 
 func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 	t.Helper()
-	requester := &forav1.Requester{
-		Id: vectorio.AgentRequesterID, Domain: vectorio.AgentHost, Type: forav1.RequesterType_REQUESTER_TYPE_AGENT,
-	}
+	requester := vectorio.Requester()
 	// The offer-derived leg dials a loopback recorder here. That leg exists precisely
 	// because the address comes off a signed message rather than configuration, and its
 	// rule has its own corpus next door; what this one records is the path and the

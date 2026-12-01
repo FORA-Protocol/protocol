@@ -53,9 +53,9 @@ func (offAlgSigner) Sign(context.Context, []byte) ([]byte, error) { return nil, 
 var (
 	signedOffer   = &forav1.Offer{Signature: "sig", Exchange: "one.example"}
 	unsignedOffer = &forav1.Offer{Exchange: "one.example"}
-	named         = &forav1.Requester{Id: "agent-1", Domain: "agent.example"}
-	noID          = &forav1.Requester{Domain: "agent.example"}
-	noDomain      = &forav1.Requester{Id: "agent-1"}
+	named         = vectorio.Requester()
+	noID          = &forav1.Requester{Domain: vectorio.AgentHost}
+	noDomain      = &forav1.Requester{Id: vectorio.AgentRequesterID}
 )
 
 const (
@@ -119,20 +119,18 @@ func TestRequestAcceptanceRefusals(t *testing.T) {
 	payloadOf := func(q *forav1.TransactionRequest) func() error {
 		return func() error { _, err := helpers.RequestAcceptancePayload(q); return err }
 	}
-	payload := func(id, domain string, items ...*forav1.AgentRequestAcceptanceItem) *forav1.AgentRequestAcceptancePayload {
-		return &forav1.AgentRequestAcceptancePayload{
-			Items: items, RequesterId: id, RequesterDomain: domain, IdempotencyKey: "idem",
-		}
+	payload := func(id, domain string, items ...vectorio.RequestAcceptanceItem) *forav1.AgentRequestAcceptancePayload {
+		return vectorio.RequestAcceptanceRow{
+			Items: items, RequesterID: id, RequesterDomain: domain, IdempotencyKey: "idem",
+		}.Payload()
 	}
-	accepted := func(sig, exchange string) *forav1.AgentRequestAcceptanceItem {
-		return &forav1.AgentRequestAcceptanceItem{OfferSig: sig, Exchange: exchange}
-	}
+	signedItem := vectorio.RequestAcceptanceItem{OfferSig: "sig", Exchange: "one.example"}
 	canonical := func(p *forav1.AgentRequestAcceptancePayload) func() error {
 		return func() error { _, err := helpers.CanonicalRequestAcceptanceBytes(p); return err }
 	}
-	tooMany := make([]*forav1.AgentRequestAcceptanceItem, helpers.MaxRequestAcceptanceItemsForTest+1)
+	tooMany := make([]vectorio.RequestAcceptanceItem, helpers.MaxRequestAcceptanceItemsForTest+1)
 	for i := range tooMany {
-		tooMany[i] = accepted("sig", "one.example")
+		tooMany[i] = signedItem
 	}
 	sign := func(k ed25519.PrivateKey, q *forav1.TransactionRequest) func() error {
 		return func() error { _, err := helpers.SignRequestAcceptance(k, q); return err }
@@ -179,41 +177,43 @@ func TestRequestAcceptanceRefusals(t *testing.T) {
 		{"canonical: nil payload", canonical(nil), "helpers: request-acceptance payload is nil", nil},
 		{
 			"canonical: no requester id",
-			canonical(payload("", "agent.example", accepted("sig", "one.example"))),
+			canonical(payload("", vectorio.AgentHost, signedItem)),
 			msgNoID,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
 		{
 			"canonical: no requester domain",
-			canonical(payload("agent-1", "", accepted("sig", "one.example"))),
+			canonical(payload(vectorio.AgentRequesterID, "", signedItem)),
 			msgNoDomain,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
 		{
 			"canonical: no items",
-			canonical(payload("agent-1", "agent.example")),
+			canonical(payload(vectorio.AgentRequesterID, vectorio.AgentHost)),
 			"helpers: request-acceptance payload has no items",
 			nil,
 		},
 		{
 			"canonical: an empty requester before no items",
-			canonical(payload("", "agent.example")),
+			canonical(payload("", vectorio.AgentHost)),
 			msgNoID,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
 		{
-			"canonical: too many items", canonical(payload("agent-1", "agent.example", tooMany...)),
+			"canonical: too many items", canonical(payload(vectorio.AgentRequesterID, vectorio.AgentHost, tooMany...)),
 			"helpers: request-acceptance payload has 257 items, the maximum is 256", nil,
 		},
 		{
 			"canonical: an item with no offer signature",
-			canonical(payload("agent-1", "agent.example", accepted("", "one.example"))),
+			canonical(payload(vectorio.AgentRequesterID, vectorio.AgentHost,
+				vectorio.RequestAcceptanceItem{Exchange: "one.example"})),
 			"helpers: request-acceptance item 0 offer signature is empty",
 			nil,
 		},
 		{
 			"canonical: an item naming no exchange",
-			canonical(payload("agent-1", "agent.example", accepted("sig", ""))),
+			canonical(payload(vectorio.AgentRequesterID, vectorio.AgentHost,
+				vectorio.RequestAcceptanceItem{OfferSig: "sig"})),
 			"helpers: request-acceptance item 0 exchange is empty",
 			nil,
 		},

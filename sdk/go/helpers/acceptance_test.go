@@ -7,13 +7,13 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/proto"
 )
 
 func acceptanceFixture() (*forav1.Offer, *forav1.Requester, string) {
 	offer := &forav1.Offer{OfferId: "of_1", Signature: "ex-offer-sig-hex", SignatureAlgorithm: "EdDSA"}
-	requester := &forav1.Requester{Id: "agent-1", Domain: "agent.example.com"}
-	return offer, requester, "idem-1"
+	return offer, vectorio.Requester(), "idem-1"
 }
 
 // signedAcceptance signs acceptanceFixture's acceptance with a fresh key.
@@ -79,7 +79,7 @@ func TestVerifyOfferAcceptance_economicsRebound(t *testing.T) {
 	// offer_sig; this proves the full real-signature chain.)
 	exPub, exPriv, _ := ed25519.GenerateKey(nil) // Exchange offer-signing key
 	agentPub, agentPriv, _ := ed25519.GenerateKey(nil)
-	requester := &forav1.Requester{Id: "agent-1", Domain: "agent.example.com"}
+	requester := vectorio.Requester()
 	const idem = "idem-econ"
 	_ = exPub
 

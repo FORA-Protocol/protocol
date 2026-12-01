@@ -236,11 +236,7 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 	// One key signs the transport, the acceptance and any later fetch proof — the
 	// protocol carries a single agent identity, so the test uses a single key and
 	// verifies the acceptance against its public half.
-	client := foraconnect.NewClient(srv.URL,
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithOfferKey(offers.exchangePub),
-		foraconnect.WithRequester(testRequester()),
-	)
+	client := sig.agentClient(srv.URL, foraconnect.WithOfferKey(offers.exchangePub))
 	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
@@ -249,17 +245,14 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 
 	execOrigin := &recordingExecute{}
 	execSrv := serveExchange(t, sig, execOrigin)
-	execClient := foraconnect.NewClient(execSrv.URL,
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-	)
+	execClient := sig.agentClient(execSrv.URL)
 	if _, err = execClient.Execute(context.Background(), verified,
 		foraconnect.WithIdempotencyKey("pinned-key")); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 
 	got := execOrigin.req
-	if got.GetRequester().GetId() != testRequester().GetId() {
+	if got.GetRequester().GetId() != vectorio.Requester().GetId() {
 		t.Errorf("requester = %+v, want the configured identity", got.GetRequester())
 	}
 	item := got.GetItems()[0]
@@ -305,14 +298,7 @@ func TestExecute_SkipsRequestAcceptanceWhenTheOfferNamesNoExchange(t *testing.T)
 	offer.Signature = offerSig
 	offer.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
 
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-	)
+	client := sig.agentClient(srv.URL)
 	if _, err := client.Execute(context.Background(),
 		core.RejectedOffer{Offer: offer}.Unsafe()); err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -335,9 +321,9 @@ func TestExecute_FailsClosedWithoutSendingAnything(t *testing.T) {
 	signedOffer := core.RejectedOffer{Offer: offers.good}.Unsafe()
 	// Every acceptance names the requester, so a requester missing either half
 	// cannot buy.
-	noID := testRequester()
+	noID := vectorio.Requester()
 	noID.Id = ""
-	noDomain := testRequester()
+	noDomain := vectorio.Requester()
 	noDomain.Domain = ""
 
 	tests := map[string]struct {
@@ -357,7 +343,7 @@ func TestExecute_FailsClosedWithoutSendingAnything(t *testing.T) {
 					sig.signer,
 				),
 				foraconnect.WithSignatureAgent("https://agent.test"),
-				foraconnect.WithRequester(testRequester()),
+				foraconnect.WithRequester(vectorio.Requester()),
 			},
 			unsigned,
 		},
@@ -432,7 +418,7 @@ func TestBrokerResolve_SplitsThroughTheSameVerifier(t *testing.T) {
 		),
 		foraconnect.WithSignatureAgent("https://agent.test"),
 		foraconnect.WithOfferKey(offers.exchangePub),
-		foraconnect.WithRequester(testRequester()),
+		foraconnect.WithRequester(vectorio.Requester()),
 	)
 	res, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
@@ -467,7 +453,7 @@ func TestBrokerResolve_WholeCallRefusalIsAnAnswer(t *testing.T) {
 		srv.URL,
 		foraconnect.WithSigner(sig.signer),
 		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
+		foraconnect.WithRequester(vectorio.Requester()),
 	)
 	res, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
@@ -847,7 +833,7 @@ func TestWithSignatureAgent_ReachesTheWireCovered(t *testing.T) {
 
 	client := foraconnect.NewClient(srv.URL,
 		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(dir),
-		foraconnect.WithRequester(testRequester()))
+		foraconnect.WithRequester(vectorio.Requester()))
 
 	// The call must SUCCEED: the header participates in the signature, so a value
 	// that reached the wire without being covered correctly would fail here.
@@ -886,7 +872,7 @@ func TestWithSignatureAgent_BrokerClientStampsItToo(t *testing.T) {
 
 	broker := foraconnect.NewBrokerClient(srv.URL,
 		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(dir),
-		foraconnect.WithRequester(testRequester()))
+		foraconnect.WithRequester(vectorio.Requester()))
 	if _, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion}); err != nil {
 		t.Fatalf("Resolve: %v", err)

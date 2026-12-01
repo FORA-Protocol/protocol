@@ -87,14 +87,7 @@ func TestExecute_ReturnsEveryDeliveryURLAsIssued(t *testing.T) {
 	sig := newSigningFixture(t)
 	want := []string{unverifiableURL(t), cloudFrontURL}
 	srv := serveExchange(t, sig, &issuingExchange{urls: want})
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		foraconnect.WithRequester(testRequester()),
-	)
+	client := sig.agentClient(srv.URL)
 	offers := []core.VerifiedOffer{
 		signedOfferAt(t, "offer-1", vectorio.ExchangeHost, "USD"),
 		signedOfferAt(t, "offer-2", vectorio.ExchangeHost, "USD"),

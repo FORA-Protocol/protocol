@@ -4,89 +4,110 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"testing"
 
 	"buf.build/go/protovalidate"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 func requestAcceptanceFixture() *forav1.TransactionRequest {
-	return &forav1.TransactionRequest{
-		IdempotencyKey: "idem-1",
-		Requester:      &forav1.Requester{Id: "agent-1", Domain: "agent.example"},
-		Items: []*forav1.TransactionItem{
-			{Offer: &forav1.Offer{Signature: "sig-a", Exchange: "one.example"}},
-			{Offer: &forav1.Offer{Signature: "sig-b", Exchange: "two.example"}},
-			{Offer: &forav1.Offer{Signature: "sig-c", Exchange: "one.example"}},
-		},
+	return vectorio.TransactionRequest(vectorio.Requester(), "idem-1",
+		&forav1.Offer{Signature: "sig-a", Exchange: "one.example"},
+		&forav1.Offer{Signature: "sig-b", Exchange: "two.example"},
+		&forav1.Offer{Signature: "sig-c", Exchange: "one.example"},
+	)
+}
+
+// signedRequestAcceptance is a request acceptance and the public half of the key that signed it.
+type signedRequestAcceptance struct {
+	pub        ed25519.PublicKey
+	acceptance *forav1.AgentRequestAcceptance
+}
+
+// signedFixture is the acceptance a fresh key signs for req.
+func signedFixture(t *testing.T, req *forav1.TransactionRequest) signedRequestAcceptance {
+	t.Helper()
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	acceptance, err := helpers.SignRequestAcceptance(priv, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signedRequestAcceptance{pub, acceptance}
+}
+
+// offersOf is the offer each item of req carries, in order.
+func offersOf(req *forav1.TransactionRequest) []*forav1.Offer {
+	offers := make([]*forav1.Offer, 0, len(req.GetItems()))
+	for _, it := range req.GetItems() {
+		offers = append(offers, it.GetOffer())
+	}
+	return offers
+}
+
+// projection is original's requester and idempotency key over offers.
+func projection(original *forav1.TransactionRequest, offers ...*forav1.Offer) *forav1.TransactionRequest {
+	return vectorio.TransactionRequest(original.GetRequester(), original.GetIdempotencyKey(), offers...)
+}
+
+// wantRefusedProjection fails the test, naming the case what, unless the projection
+// req verified against signed for the Exchange self is refused as an invalid acceptance.
+func wantRefusedProjection(
+	t *testing.T,
+	what string,
+	req *forav1.TransactionRequest,
+	signed signedRequestAcceptance,
+	self string,
+) {
+	t.Helper()
+	_, err := helpers.VerifyRequestAcceptanceProjection(req, signed.acceptance, self, signed.pub)
+	if !errors.Is(err, helpers.ErrRequestAcceptanceSignatureInvalid) {
+		t.Fatalf("%s: expected invalid request acceptance, got %v", what, err)
 	}
 }
 
 func TestRequestAcceptanceProjection_roundTrip(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
 	original := requestAcceptanceFixture()
-	acceptance, err := helpers.SignRequestAcceptance(priv, original)
-	if err != nil {
-		t.Fatal(err)
-	}
-	projected := &forav1.TransactionRequest{
-		IdempotencyKey: original.GetIdempotencyKey(),
-		Requester:      original.GetRequester(),
-		Items:          []*forav1.TransactionItem{original.GetItems()[0], original.GetItems()[2]},
-	}
-	if _, err := helpers.VerifyRequestAcceptanceProjection(projected, acceptance, "one.example", pub); err != nil {
+	signed := signedFixture(t, original)
+	o := offersOf(original)
+	projected := projection(original, o[0], o[2])
+	if _, err := helpers.VerifyRequestAcceptanceProjection(
+		projected,
+		signed.acceptance,
+		"one.example",
+		signed.pub,
+	); err != nil {
 		t.Fatalf("verify exact projection: %v", err)
 	}
 }
 
 func TestRequestAcceptanceProjection_membershipAndOrderAreClosed(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
 	original := requestAcceptanceFixture()
-	acceptance, err := helpers.SignRequestAcceptance(priv, original)
-	if err != nil {
-		t.Fatal(err)
+	signed := signedFixture(t, original)
+	o := offersOf(original)
+	cases := map[string][]*forav1.Offer{
+		"removed":   {o[0]},
+		"reordered": {o[2], o[0]},
+		"appended":  {o[0], o[2], o[0]},
 	}
-	cases := map[string][]*forav1.TransactionItem{
-		"removed":   {original.GetItems()[0]},
-		"reordered": {original.GetItems()[2], original.GetItems()[0]},
-		"appended":  {original.GetItems()[0], original.GetItems()[2], original.GetItems()[0]},
-	}
-	for name, items := range cases {
+	for name, offers := range cases {
 		t.Run(name, func(t *testing.T) {
-			projected := &forav1.TransactionRequest{
-				IdempotencyKey: original.GetIdempotencyKey(),
-				Requester:      original.GetRequester(),
-				Items:          items,
-			}
-			if _, err := helpers.VerifyRequestAcceptanceProjection(
-				projected,
-				acceptance,
-				"one.example",
-				pub,
-			); !errors.Is(
-				err,
-				helpers.ErrRequestAcceptanceSignatureInvalid,
-			) {
-				t.Fatalf("expected invalid request acceptance, got %v", err)
-			}
+			wantRefusedProjection(t, name, projection(original, offers...), signed, "one.example")
 		})
 	}
 }
 
 func TestRequestAcceptance_tamperRejected(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
 	req := requestAcceptanceFixture()
-	acceptance, err := helpers.SignRequestAcceptance(priv, req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	acceptance.Payload.Items[0].Exchange = "evil.example"
+	signed := signedFixture(t, req)
+	signed.acceptance.Payload.Items[0].Exchange = "evil.example"
 	if _, err := helpers.VerifyRequestAcceptance(
 		req,
-		acceptance,
-		pub,
+		signed.acceptance,
+		signed.pub,
 	); !errors.Is(
 		err,
 		helpers.ErrRequestAcceptanceSignatureInvalid,
@@ -100,45 +121,23 @@ func TestRequestAcceptance_tamperRejected(t *testing.T) {
 // iterations, and without the guard a request addressed to nobody would report
 // a verified projection.
 func TestRequestAcceptanceProjection_emptySubrequestRejected(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
 	original := requestAcceptanceFixture()
-	acceptance, err := helpers.SignRequestAcceptance(priv, original)
-	if err != nil {
-		t.Fatal(err)
-	}
-	empty := &forav1.TransactionRequest{
-		IdempotencyKey: original.GetIdempotencyKey(),
-		Requester:      original.GetRequester(),
-	}
+	signed := signedFixture(t, original)
 	// "three.example" is absent from the signed set, so its projection is also
 	// empty — the exact shape the guard exists to refuse.
-	if _, err := helpers.VerifyRequestAcceptanceProjection(
-		empty,
-		acceptance,
-		"three.example",
-		pub,
-	); !errors.Is(
-		err,
-		helpers.ErrRequestAcceptanceSignatureInvalid,
-	) {
-		t.Fatalf("expected invalid request acceptance, got %v", err)
-	}
+	wantRefusedProjection(t, "empty subrequest", projection(original), signed, "three.example")
 }
 
 // mixedSpellingFixture spells one Exchange identity three ways the SDK treats
 // as equal — bare, upper-cased, and with the HTTPS-default port written out —
 // plus one genuinely different party.
 func mixedSpellingFixture() *forav1.TransactionRequest {
-	return &forav1.TransactionRequest{
-		IdempotencyKey: "idem-1",
-		Requester:      &forav1.Requester{Id: "agent-1", Domain: "agent.example"},
-		Items: []*forav1.TransactionItem{
-			{Offer: &forav1.Offer{Signature: "sig-a", Exchange: "one.example"}},
-			{Offer: &forav1.Offer{Signature: "sig-b", Exchange: "ONE.EXAMPLE"}},
-			{Offer: &forav1.Offer{Signature: "sig-c", Exchange: "one.example:443"}},
-			{Offer: &forav1.Offer{Signature: "sig-d", Exchange: "two.example"}},
-		},
-	}
+	return vectorio.TransactionRequest(vectorio.Requester(), "idem-1",
+		&forav1.Offer{Signature: "sig-a", Exchange: "one.example"},
+		&forav1.Offer{Signature: "sig-b", Exchange: "ONE.EXAMPLE"},
+		&forav1.Offer{Signature: "sig-c", Exchange: "one.example:443"},
+		&forav1.Offer{Signature: "sig-d", Exchange: "two.example"},
+	)
 }
 
 // Projection membership uses the CheckAudience identity rule, not raw string
@@ -146,19 +145,11 @@ func mixedSpellingFixture() *forav1.TransactionRequest {
 // equivalent ways verifies, whichever accepted spelling the verifier holds as
 // its own identity.
 func TestRequestAcceptanceProjection_equivalentSpellingsVerify(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
 	original := mixedSpellingFixture()
-	acceptance, err := helpers.SignRequestAcceptance(priv, original)
-	if err != nil {
-		t.Fatal(err)
-	}
-	projected := &forav1.TransactionRequest{
-		IdempotencyKey: original.GetIdempotencyKey(),
-		Requester:      original.GetRequester(),
-		Items:          original.GetItems()[:3],
-	}
+	signed := signedFixture(t, original)
+	projected := projection(original, offersOf(original)[:3]...)
 	for _, self := range []string{"one.example", "One.Example:443"} {
-		if _, err := helpers.VerifyRequestAcceptanceProjection(projected, acceptance, self, pub); err != nil {
+		if _, err := helpers.VerifyRequestAcceptanceProjection(projected, signed.acceptance, self, signed.pub); err != nil {
 			t.Fatalf("verify mixed-spelling projection as %q: %v", self, err)
 		}
 	}
@@ -169,99 +160,45 @@ func TestRequestAcceptanceProjection_equivalentSpellingsVerify(t *testing.T) {
 // the identity rule, dropping ANY of the three equivalent items is an
 // incomplete projection and is refused.
 func TestRequestAcceptanceProjection_equivalentSpellingRemovalRejected(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
 	original := mixedSpellingFixture()
-	acceptance, err := helpers.SignRequestAcceptance(priv, original)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signed := signedFixture(t, original)
+	o := offersOf(original)
 	for drop := 0; drop < 3; drop++ {
-		items := make([]*forav1.TransactionItem, 0, 2)
-		for i, item := range original.GetItems()[:3] {
+		kept := make([]*forav1.Offer, 0, 2)
+		for i, offer := range o[:3] {
 			if i != drop {
-				items = append(items, item)
+				kept = append(kept, offer)
 			}
 		}
-		projected := &forav1.TransactionRequest{
-			IdempotencyKey: original.GetIdempotencyKey(),
-			Requester:      original.GetRequester(),
-			Items:          items,
-		}
-		if _, err := helpers.VerifyRequestAcceptanceProjection(
-			projected,
-			acceptance,
-			"one.example",
-			pub,
-		); !errors.Is(
-			err,
-			helpers.ErrRequestAcceptanceSignatureInvalid,
-		) {
-			t.Fatalf("dropped item %d: expected invalid request acceptance, got %v", drop, err)
-		}
+		wantRefusedProjection(t, fmt.Sprintf("dropped item %d", drop), projection(original, kept...),
+			signed, "one.example")
 	}
 	// The sharpest cut: forward only the item whose spelling raw-equals the
 	// verifier's own. Under raw equality the shrunken filter count would match
 	// and this would pass; under the identity rule the projection is three
 	// items and one is an incomplete forward.
-	rawOnly := &forav1.TransactionRequest{
-		IdempotencyKey: original.GetIdempotencyKey(),
-		Requester:      original.GetRequester(),
-		Items:          original.GetItems()[:1],
-	}
-	if _, err := helpers.VerifyRequestAcceptanceProjection(
-		rawOnly,
-		acceptance,
-		"one.example",
-		pub,
-	); !errors.Is(
-		err,
-		helpers.ErrRequestAcceptanceSignatureInvalid,
-	) {
-		t.Fatalf("raw-equal subset: expected invalid request acceptance, got %v", err)
-	}
+	wantRefusedProjection(t, "raw-equal subset", projection(original, o[0]), signed, "one.example")
 }
 
 // The identity rule folds only the HTTPS-default port, and a value that is not
 // a bare domain names nobody — neither may fail open.
 func TestRequestAcceptanceProjection_portsAndMalformedValuesStayClosed(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
-
 	t.Run("port 80 is a different identity", func(t *testing.T) {
-		original := &forav1.TransactionRequest{
-			IdempotencyKey: "idem-1",
-			Requester:      &forav1.Requester{Id: "agent-1", Domain: "agent.example"},
-			Items: []*forav1.TransactionItem{
-				{Offer: &forav1.Offer{Signature: "sig-a", Exchange: "one.example"}},
-				{Offer: &forav1.Offer{Signature: "sig-b", Exchange: "one.example:80"}},
-			},
-		}
-		acceptance, err := helpers.SignRequestAcceptance(priv, original)
-		if err != nil {
-			t.Fatal(err)
-		}
+		original := vectorio.TransactionRequest(vectorio.Requester(), "idem-1",
+			&forav1.Offer{Signature: "sig-a", Exchange: "one.example"},
+			&forav1.Offer{Signature: "sig-b", Exchange: "one.example:80"},
+		)
+		signed := signedFixture(t, original)
 		// Forwarding both items to one.example must fail: the :80 item belongs
 		// to a different identity, so the projection for one.example is one item.
-		if _, err := helpers.VerifyRequestAcceptanceProjection(
-			original,
-			acceptance,
-			"one.example",
-			pub,
-		); !errors.Is(
-			err,
-			helpers.ErrRequestAcceptanceSignatureInvalid,
-		) {
-			t.Fatalf("expected invalid request acceptance, got %v", err)
-		}
+		wantRefusedProjection(t, "port 80", original, signed, "one.example")
 	})
 
 	t.Run("malformed projection exchange is an error", func(t *testing.T) {
 		original := requestAcceptanceFixture()
-		acceptance, err := helpers.SignRequestAcceptance(priv, original)
-		if err != nil {
-			t.Fatal(err)
-		}
+		signed := signedFixture(t, original)
 		for _, self := range []string{"", "https://one.example"} {
-			if _, err := helpers.VerifyRequestAcceptanceProjection(original, acceptance, self, pub); err == nil {
+			if _, err := helpers.VerifyRequestAcceptanceProjection(original, signed.acceptance, self, signed.pub); err == nil {
 				t.Fatalf("projection exchange %q: expected an error", self)
 			}
 		}
@@ -269,46 +206,23 @@ func TestRequestAcceptanceProjection_portsAndMalformedValuesStayClosed(t *testin
 
 	t.Run("malformed forwarded offer exchange is refused", func(t *testing.T) {
 		original := requestAcceptanceFixture()
-		acceptance, err := helpers.SignRequestAcceptance(priv, original)
-		if err != nil {
-			t.Fatal(err)
-		}
-		projected := &forav1.TransactionRequest{
-			IdempotencyKey: original.GetIdempotencyKey(),
-			Requester:      original.GetRequester(),
-			Items: []*forav1.TransactionItem{
-				{Offer: &forav1.Offer{Signature: "sig-a", Exchange: "https://one.example"}},
-				{Offer: &forav1.Offer{Signature: "sig-c", Exchange: "one.example"}},
-			},
-		}
-		if _, err := helpers.VerifyRequestAcceptanceProjection(
-			projected,
-			acceptance,
-			"one.example",
-			pub,
-		); !errors.Is(
-			err,
-			helpers.ErrRequestAcceptanceSignatureInvalid,
-		) {
-			t.Fatalf("expected invalid request acceptance, got %v", err)
-		}
+		signed := signedFixture(t, original)
+		projected := projection(original,
+			&forav1.Offer{Signature: "sig-a", Exchange: "https://one.example"},
+			&forav1.Offer{Signature: "sig-c", Exchange: "one.example"},
+		)
+		wantRefusedProjection(t, "malformed forwarded exchange", projected, signed, "one.example")
 	})
 }
 
 // oversizedFixture returns a request carrying n items, every one signed-offer
 // shaped, so payload construction succeeds and only the cap can refuse it.
 func oversizedFixture(n int) *forav1.TransactionRequest {
-	items := make([]*forav1.TransactionItem, n)
-	for i := range items {
-		items[i] = &forav1.TransactionItem{
-			Offer: &forav1.Offer{Signature: "sig", Exchange: "one.example"},
-		}
+	offers := make([]*forav1.Offer, n)
+	for i := range offers {
+		offers[i] = &forav1.Offer{Signature: "sig", Exchange: "one.example"}
 	}
-	return &forav1.TransactionRequest{
-		IdempotencyKey: "idem-1",
-		Requester:      &forav1.Requester{Id: "agent-1", Domain: "agent.example"},
-		Items:          items,
-	}
+	return vectorio.TransactionRequest(vectorio.Requester(), "idem-1", offers...)
 }
 
 // The canonicalization cap: a payload at the maximum still signs and verifies,
@@ -353,19 +267,15 @@ func TestRequestAcceptance_itemCapEnforcedBeforeCanonicalization(t *testing.T) {
 // winning proves the cheap check ran first, so a caller whose signature cannot
 // possibly verify never buys the canonical rendering of a large payload.
 func TestRequestAcceptance_signatureCheckedBeforeCanonicalization(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
 	req := requestAcceptanceFixture()
-	acceptance, err := helpers.SignRequestAcceptance(priv, req)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signed := signedFixture(t, req)
 
 	badHex := &forav1.AgentRequestAcceptance{
-		Payload:            acceptance.GetPayload(),
+		Payload:            signed.acceptance.GetPayload(),
 		Signature:          "not-hex",
-		SignatureAlgorithm: acceptance.GetSignatureAlgorithm(),
+		SignatureAlgorithm: signed.acceptance.GetSignatureAlgorithm(),
 	}
-	if _, err := helpers.VerifyRequestAcceptance(req, badHex, pub); err == nil {
+	if _, err := helpers.VerifyRequestAcceptance(req, badHex, signed.pub); err == nil {
 		t.Fatal("expected malformed signature hex to be refused")
 	}
 
@@ -377,12 +287,12 @@ func TestRequestAcceptance_signatureCheckedBeforeCanonicalization(t *testing.T) 
 	truncated := &forav1.AgentRequestAcceptance{
 		Payload:            overPayload,
 		Signature:          "abcd", // valid hex, 2 bytes — not an Ed25519 signature
-		SignatureAlgorithm: acceptance.GetSignatureAlgorithm(),
+		SignatureAlgorithm: signed.acceptance.GetSignatureAlgorithm(),
 	}
 	if _, err := helpers.VerifyRequestAcceptance(
 		overReq,
 		truncated,
-		pub,
+		signed.pub,
 	); !errors.Is(
 		err,
 		helpers.ErrRequestAcceptanceSignatureInvalid,
@@ -395,7 +305,6 @@ func TestRequestAcceptance_signatureCheckedBeforeCanonicalization(t *testing.T) 
 // requester or idempotency key differs is refused before the signature is even
 // checked, so an acceptance cannot be transplanted onto another request.
 func TestRequestAcceptance_envelopeMismatchRejected(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
 	cases := map[string]func(*forav1.TransactionRequest){
 		"different requester id":     func(r *forav1.TransactionRequest) { r.Requester.Id = "agent-2" },
 		"different requester domain": func(r *forav1.TransactionRequest) { r.Requester.Domain = "other.example" },
@@ -404,15 +313,12 @@ func TestRequestAcceptance_envelopeMismatchRejected(t *testing.T) {
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
 			req := requestAcceptanceFixture()
-			acceptance, err := helpers.SignRequestAcceptance(priv, req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			signed := signedFixture(t, req)
 			mutate(req)
 			if _, err := helpers.VerifyRequestAcceptance(
 				req,
-				acceptance,
-				pub,
+				signed.acceptance,
+				signed.pub,
 			); !errors.Is(
 				err,
 				helpers.ErrRequestAcceptanceSignatureInvalid,
@@ -427,14 +333,10 @@ func TestRequestAcceptance_envelopeMismatchRejected(t *testing.T) {
 // does not name the one supported scheme, so a caller cannot smuggle a
 // differently-signed envelope past a verifier that assumes Ed25519.
 func TestRequestAcceptance_wrongAlgorithmRejected(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
 	req := requestAcceptanceFixture()
-	acceptance, err := helpers.SignRequestAcceptance(priv, req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	acceptance.SignatureAlgorithm = "RS256"
-	if _, err := helpers.VerifyRequestAcceptance(req, acceptance, pub); err == nil {
+	signed := signedFixture(t, req)
+	signed.acceptance.SignatureAlgorithm = "RS256"
+	if _, err := helpers.VerifyRequestAcceptance(req, signed.acceptance, signed.pub); err == nil {
 		t.Fatal("expected a refusal for a non-EdDSA algorithm")
 	}
 }

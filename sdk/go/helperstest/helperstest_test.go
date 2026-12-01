@@ -182,21 +182,19 @@ func TestEveryOtherRefusalIsKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	named := &forav1.Requester{Id: "agent-1", Domain: "agent.example"}
-	noID := &forav1.Requester{Domain: "agent.example"}
+	named := vectorio.Requester()
+	noID := &forav1.Requester{Domain: vectorio.AgentHost}
 	signed := &forav1.Offer{Signature: "sig", Exchange: "one.example"}
 	unsigned := &forav1.Offer{Exchange: "one.example"}
 	req := vectorio.TransactionRequest
-	payload := func(items ...*forav1.AgentRequestAcceptanceItem) *forav1.AgentRequestAcceptancePayload {
-		return &forav1.AgentRequestAcceptancePayload{
-			Items:           items,
-			RequesterId:     "agent-1",
-			RequesterDomain: "agent.example",
-		}
+	payload := func(items ...vectorio.RequestAcceptanceItem) *forav1.AgentRequestAcceptancePayload {
+		return vectorio.RequestAcceptanceRow{
+			Items: items, RequesterID: vectorio.AgentRequesterID, RequesterDomain: vectorio.AgentHost,
+		}.Payload()
 	}
-	tooMany := make([]*forav1.AgentRequestAcceptanceItem, 257)
+	tooMany := make([]vectorio.RequestAcceptanceItem, 257)
 	for i := range tooMany {
-		tooMany[i] = &forav1.AgentRequestAcceptanceItem{OfferSig: "sig", Exchange: "one.example"}
+		tooMany[i] = vectorio.RequestAcceptanceItem{OfferSig: "sig", Exchange: "one.example"}
 	}
 
 	offerBytes := func(o *forav1.Offer, r *forav1.Requester) (func() error, func() error) {
@@ -234,12 +232,12 @@ func TestEveryOtherRefusalIsKept(t *testing.T) {
 		{"too many items", func() (func() error, func() error) { return requestBytes(payload(tooMany...)) }, ""},
 		{
 			"an item with no signature", func() (func() error, func() error) {
-				return requestBytes(payload(&forav1.AgentRequestAcceptanceItem{Exchange: "one.example"}))
+				return requestBytes(payload(vectorio.RequestAcceptanceItem{Exchange: "one.example"}))
 			}, "",
 		},
 		{
 			"an item naming no exchange", func() (func() error, func() error) {
-				return requestBytes(payload(&forav1.AgentRequestAcceptanceItem{OfferSig: "sig"}))
+				return requestBytes(payload(vectorio.RequestAcceptanceItem{OfferSig: "sig"}))
 			}, "",
 		},
 		{

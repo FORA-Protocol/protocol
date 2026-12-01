@@ -103,7 +103,7 @@ func brokerClient(srvURL string, sig signingFixture, extra ...foraconnect.Client
 	opts := append([]foraconnect.ClientOption{
 		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithSignatureAgent(agentDirectory),
-		foraconnect.WithRequester(testRequester()),
+		foraconnect.WithRequester(vectorio.Requester()),
 	}, extra...)
 	return foraconnect.NewBrokerClient(srvURL, opts...)
 }
@@ -151,7 +151,7 @@ func TestBrokerExecute_RelaysAMixedBatchAndDecodesTheCombinedAnswer(t *testing.T
 	if got.GetVer() != helpers.ProtocolVersion || got.GetIdempotencyKey() != "relay-key" {
 		t.Errorf("envelope ver=%q key=%q", got.GetVer(), got.GetIdempotencyKey())
 	}
-	if !proto.Equal(got.GetRequester(), testRequester()) {
+	if !proto.Equal(got.GetRequester(), vectorio.Requester()) {
 		t.Errorf("requester = %+v, want the configured identity", got.GetRequester())
 	}
 	if len(got.GetItems()) != len(offers) {
@@ -230,11 +230,11 @@ func TestBrokerExecute_RefusesLocallyWithoutSending(t *testing.T) {
 	good := []core.VerifiedOffer{signedOfferAt(t, "offer-a", "exchange-a.test", "USD")}
 	unaddressed := signedOfferAt(t, "offer-x", "exchange-a.test", "USD")
 	unaddressed.Offer().Exchange = ""
-	otherDomain := testRequester()
+	otherDomain := vectorio.Requester()
 	otherDomain.Domain = "someone-else.test"
-	noID := testRequester()
+	noID := vectorio.Requester()
 	noID.Id = ""
-	noDomain := testRequester()
+	noDomain := vectorio.Requester()
 	noDomain.Domain = ""
 
 	tests := map[string]struct {
@@ -247,7 +247,7 @@ func TestBrokerExecute_RefusesLocallyWithoutSending(t *testing.T) {
 		},
 		"no signature agent": {
 			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSigner(sig.signer),
-				foraconnect.WithRequester(testRequester())), good, foraconnect.CallMalformed,
+				foraconnect.WithRequester(vectorio.Requester())), good, foraconnect.CallMalformed,
 		},
 		"no requester": {
 			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSigner(sig.signer),
@@ -261,7 +261,7 @@ func TestBrokerExecute_RefusesLocallyWithoutSending(t *testing.T) {
 		},
 		"no signer": {
 			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSignatureAgent(agentDirectory),
-				foraconnect.WithRequester(testRequester())), good, foraconnect.CallNotSignable,
+				foraconnect.WithRequester(vectorio.Requester())), good, foraconnect.CallNotSignable,
 		},
 		"no offers": {brokerClient(srv.URL, sig), nil, foraconnect.CallMalformed},
 		"offer names no exchange": {
@@ -303,14 +303,7 @@ func TestExecuteBatch_OneExchangeOnly(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingExecute{}
 	srv := serveExchange(t, sig, origin)
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		foraconnect.WithRequester(testRequester()),
-	)
+	client := sig.agentClient(srv.URL)
 
 	same := []core.VerifiedOffer{
 		signedOfferAt(t, "offer-1", vectorio.ExchangeHost, "USD"),

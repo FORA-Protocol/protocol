@@ -60,7 +60,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        662
+        562
       ]
     },
     {
@@ -78,7 +78,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        962
+        948
       ]
     },
     {
@@ -151,15 +151,6 @@
       "count": 1,
       "sizes": [
         618
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/request_acceptance_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        507
       ]
     },
     {

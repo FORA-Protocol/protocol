@@ -1724,26 +1724,6 @@
       ]
     },
     {
-      "path": "sdk/go/connect/client_verify_test.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function TestDiscover_RejectsOfferWhoseTermCarriesPricing is N, max is 10",
-      "source": "func TestDiscover_RejectsOfferWhoseTermCarriesPricing(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/go/connect/client_verify_test.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `TestDiscover_RejectsOfferWhoseTermCarriesPricing` is high (> 10)",
-      "source": "func TestDiscover_RejectsOfferWhoseTermCarriesPricing(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
       "path": "sdk/go/connect/connect_error_corpus_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestConnectErrorCorpusReplay is N, max is 10",
@@ -1787,7 +1767,7 @@
       "source": "func buildClientRequestVectors(t *testing.T) []clientRequestVector {",
       "count": 1,
       "sizes": [
-        85
+        83
       ]
     },
     {
@@ -4584,7 +4564,7 @@
       "source": "func TestEveryOtherRefusalIsKept(t *testing.T) {",
       "count": 1,
       "sizes": [
-        97
+        95
       ]
     },
     {

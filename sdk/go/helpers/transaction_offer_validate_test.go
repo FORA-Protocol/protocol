@@ -5,6 +5,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // Regression test for the items-only collapse.
@@ -52,22 +53,10 @@ func validOffer() *forav1.Offer {
 	}
 }
 
-// validRequester is a valid Requester; a purchase names one, since the message is
-// required.
-func validRequester() *forav1.Requester {
-	return &forav1.Requester{Id: "agent-1", Domain: "agent.example", Type: forav1.RequesterType_REQUESTER_TYPE_AGENT}
-}
-
 // TestTransactionRequest_items_valid pins the happy path: a request whose items
 // each carry a valid offer passes validation (a single offer is a 1-item list).
 func TestTransactionRequest_items_valid(t *testing.T) {
-	req := &forav1.TransactionRequest{
-		IdempotencyKey: "idem-items-1",
-		Requester:      validRequester(),
-		Items: []*forav1.TransactionItem{
-			{Offer: validOffer()},
-		},
-	}
+	req := vectorio.TransactionRequest(vectorio.Requester(), "idem-items-1", validOffer())
 	if err := helpers.Validate(req); err != nil {
 		t.Fatalf("items-only TransactionRequest (one item with an offer) must validate; got %v", err)
 	}
@@ -77,9 +66,7 @@ func TestTransactionRequest_items_valid(t *testing.T) {
 // with no items is rejected (single-offer mode is gone — there is no other way to
 // commit an offer).
 func TestTransactionRequest_emptyItems_rejected(t *testing.T) {
-	req := &forav1.TransactionRequest{
-		IdempotencyKey: "idem-empty-1",
-	}
+	req := vectorio.TransactionRequest(nil, "idem-empty-1")
 	err := helpers.Validate(req)
 	if err == nil {
 		t.Fatalf("TransactionRequest with empty items must be rejected by repeated.min_items=1")
@@ -90,12 +77,8 @@ func TestTransactionRequest_emptyItems_rejected(t *testing.T) {
 // TestTransactionItem_missingOffer_rejected pins case: a TransactionItem with
 // no offer violates the field-level `required` rule on TransactionItem.offer.
 func TestTransactionItem_missingOffer_rejected(t *testing.T) {
-	req := &forav1.TransactionRequest{
-		IdempotencyKey: "idem-item-missing-1",
-		Items: []*forav1.TransactionItem{
-			{}, // no offer — must fail the field-required rule
-		},
-	}
+	// One item with no offer — must fail the field-required rule.
+	req := vectorio.TransactionRequest(nil, "idem-item-missing-1", nil)
 	err := helpers.Validate(req)
 	if err == nil {
 		t.Fatalf("TransactionItem with no offer must be rejected (offer is field-required)")
@@ -105,14 +88,7 @@ func TestTransactionItem_missingOffer_rejected(t *testing.T) {
 // TestTransactionRequest_multiItem_valid guards the Core Invariant: a multi-item
 // request — each item carries a valid offer — passes validation.
 func TestTransactionRequest_multiItem_valid(t *testing.T) {
-	req := &forav1.TransactionRequest{
-		IdempotencyKey: "idem-multi-1",
-		Requester:      validRequester(),
-		Items: []*forav1.TransactionItem{
-			{Offer: validOffer()},
-			{Offer: validOffer()},
-		},
-	}
+	req := vectorio.TransactionRequest(vectorio.Requester(), "idem-multi-1", validOffer(), validOffer())
 	if err := helpers.Validate(req); err != nil {
 		t.Fatalf("multi-item TransactionRequest (each item with an offer) must validate; got %v", err)
 	}

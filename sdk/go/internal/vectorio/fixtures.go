@@ -21,6 +21,12 @@ const (
 	AgentRequesterID = "agent-1"
 )
 
+// Requester is the test agent as a requester: its requester id, its host and the agent
+// type. Each call returns a new message, so a test may change a field of its own.
+func Requester() *forav1.Requester {
+	return &forav1.Requester{Id: AgentRequesterID, Domain: AgentHost, Type: forav1.RequesterType_REQUESTER_TYPE_AGENT}
+}
+
 // The Exchange the SDK tests address: its host and its origin.
 const (
 	ExchangeHost = "exchange.example"

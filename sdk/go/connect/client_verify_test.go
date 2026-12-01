@@ -73,6 +73,31 @@ func newSigningFixture(t *testing.T) signingFixture {
 	}
 }
 
+// agentClient is a client of baseURL that signs with f's key as the test agent and
+// names the test agent as its requester, built with opts after those.
+func (f signingFixture) agentClient(baseURL string, opts ...foraconnect.ClientOption) *foraconnect.Client {
+	return foraconnect.NewClient(baseURL, append([]foraconnect.ClientOption{
+		foraconnect.WithSigner(f.signer),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		foraconnect.WithRequester(vectorio.Requester()),
+	}, opts...)...)
+}
+
+// discoverServed is the client agentClient builds with opts for a verifying server
+// that answers offers, and what its discover returns; it fails the test when the
+// discover fails.
+func (f signingFixture) discoverServed(
+	t *testing.T, offers []*forav1.Offer, opts ...foraconnect.ClientOption,
+) (*foraconnect.Client, core.DiscoveryResult) {
+	t.Helper()
+	client := f.agentClient(newVerifyingServer(t, f, newMemReplayStore(), offers).URL, opts...)
+	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	return client, res
+}
+
 // offerFixture is a discovery-scenario worth of offers: an offer signed by the
 // exchange's genuine offer-signing key (good) and one signed by a foreign key
 // (doctored). The server returns both; the SDK Verifier must sort them.
@@ -263,24 +288,10 @@ func newVerifyingServerStub(
 // round-trip, every leg.
 func TestClientSign_RoundTripsThroughServerVerify(t *testing.T) {
 	t.Parallel()
-	sig := newSigningFixture(t)
-	replay := newMemReplayStore()
-	srv := newVerifyingServer(t, sig, replay, nil)
-
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-	)
-
 	// Execute needs a VerifiedOffer; but this test only asserts transport
 	// acceptance, so a discover round-trip (empty offer set) is the minimal
 	// signed call. It must be accepted (no Unauthenticated).
-	_, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("signed client Discover must be accepted by the verify face, got: %v", err)
-	}
+	newSigningFixture(t).discoverServed(t, nil)
 }
 
 // TestClientSign_NakedClientRejected pins the negative path: a client with NO
@@ -316,23 +327,8 @@ func TestDiscover_SortsVerifiedAndRejected(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
 	off := newOfferFixture(t)
-	replay := newMemReplayStore()
-	srv := newVerifyingServer(t, sig, replay, []*forav1.Offer{off.good, off.doctored})
-
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithOfferKey(off.exchangePub), // exchange offer-verifying key
-	)
-
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
+	// The client holds the exchange's offer-verifying key.
+	_, res := sig.discoverServed(t, []*forav1.Offer{off.good, off.doctored}, foraconnect.WithOfferKey(off.exchangePub))
 	if len(res.Verified()) != 1 {
 		t.Fatalf("want exactly 1 verified offer, got %d", len(res.Verified()))
 	}
@@ -369,25 +365,11 @@ func TestDiscover_MeteredOfferEstimateOptionalButPositive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate exchange offer key: %v", err)
 	}
-	srv := newVerifyingServer(t, sig, newMemReplayStore(), []*forav1.Offer{
+	_, res := sig.discoverServed(t, []*forav1.Offer{
 		signedMeteredOffer(t, exPriv, "offer-estimated", proto.Int32(2500)),
 		signedMeteredOffer(t, exPriv, "offer-unestimated", nil),
 		signedMeteredOffer(t, exPriv, "offer-zero-estimate", proto.Int32(0)),
-	})
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithOfferKey(exPub),
-	)
-
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
+	}, foraconnect.WithOfferKey(exPub))
 	verified := map[string]bool{}
 	for _, v := range res.Verified() {
 		verified[v.Offer().GetOfferId()] = true
@@ -439,21 +421,7 @@ func TestDiscover_RejectsOfferWhoseTermCarriesPricing(t *testing.T) {
 	priced.Signature = hex.EncodeToString(ed25519.Sign(exPriv, payload))
 	priced.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
 
-	srv := newVerifyingServer(t, sig, newMemReplayStore(), []*forav1.Offer{unpriced, priced})
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithOfferKey(exPub),
-	)
-
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
+	_, res := sig.discoverServed(t, []*forav1.Offer{unpriced, priced}, foraconnect.WithOfferKey(exPub))
 	if len(res.Verified()) != 1 || res.Verified()[0].Offer().GetOfferId() != "offer-unpriced-term" {
 		t.Fatalf("want only offer-unpriced-term verified, got %d verified", len(res.Verified()))
 	}
@@ -472,23 +440,7 @@ func TestExecute_AcceptsVerifiedOffer(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
 	off := newOfferFixture(t)
-	replay := newMemReplayStore()
-	srv := newVerifyingServer(t, sig, replay, []*forav1.Offer{off.good})
-
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithOfferKey(off.exchangePub),
-	)
-
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
+	client, res := sig.discoverServed(t, []*forav1.Offer{off.good}, foraconnect.WithOfferKey(off.exchangePub))
 	if len(res.Verified()) != 1 {
 		t.Fatalf("want 1 verified offer, got %d", len(res.Verified()))
 	}
@@ -514,15 +466,7 @@ func TestExecute_StampsProtocolVersion(t *testing.T) {
 	off := newOfferFixture(t)
 	srv, origin := newVerifyingServerStub(t, sig, newMemReplayStore(), []*forav1.Offer{off.good})
 
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithOfferKey(off.exchangePub),
-	)
+	client := sig.agentClient(srv.URL, foraconnect.WithOfferKey(off.exchangePub))
 
 	// Discover sends the caller's query unmodified, so this test is the sender for
 	// the discovery leg and stamps ver from the constant, as the contract requires.
@@ -561,23 +505,7 @@ func TestRejectedOffer_RequiresUnsafeToExecute(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
 	off := newOfferFixture(t)
-	replay := newMemReplayStore()
-	srv := newVerifyingServer(t, sig, replay, []*forav1.Offer{off.doctored})
-
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithOfferKey(off.exchangePub),
-	)
-
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
+	client, res := sig.discoverServed(t, []*forav1.Offer{off.doctored}, foraconnect.WithOfferKey(off.exchangePub))
 	if len(res.Rejected()) != 1 {
 		t.Fatalf("want 1 rejected offer, got %d", len(res.Rejected()))
 	}
@@ -601,22 +529,9 @@ func TestWithVerification_StrictRejectsUnverifiable(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
 	off := newOfferFixture(t)
-	replay := newMemReplayStore()
-	srv := newVerifyingServer(t, sig, replay, []*forav1.Offer{off.good})
-
 	// No WithOfferKey → the client cannot resolve the exchange offer key, so even
 	// the genuinely-signed offer is UNVERIFIABLE and must be rejected under Strict.
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-	)
-
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
+	_, res := sig.discoverServed(t, []*forav1.Offer{off.good})
 	if len(res.Verified()) != 0 {
 		t.Fatalf("Strict with no resolvable offer key must verify nothing, got %d verified", len(res.Verified()))
 	}
@@ -633,23 +548,8 @@ func TestWithVerification_OffSurfacesUnverified(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
 	off := newOfferFixture(t)
-	replay := newMemReplayStore()
-	srv := newVerifyingServer(t, sig, replay, []*forav1.Offer{off.good})
-
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithVerification(core.Off), // loud, named opt-out
-	)
-
-	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
+	// WithVerification(Off) is the loud, named opt-out.
+	_, res := sig.discoverServed(t, []*forav1.Offer{off.good}, foraconnect.WithVerification(core.Off))
 	if len(res.Verified()) != 1 {
 		t.Fatalf(
 			"WithVerification(Off) must surface the offer without verification, got %d verified",
