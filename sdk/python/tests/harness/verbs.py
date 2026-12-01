@@ -50,10 +50,13 @@ def sample_push() -> dict[str, Any]:
     }
 
 
-#: The client verbs that take a VerifiedOffer or a URL instead of a request message, and why.
+_TAKES_AN_OFFER = "takes a VerifiedOffer and builds the TransactionRequest itself"
+#: The verbs, each as (client class, verb), that take a VerifiedOffer or a URL instead of
+#: a request message, and why.
 NO_MESSAGE_VERBS = {
-    "execute": "takes a VerifiedOffer and builds the TransactionRequest itself",
-    "fetch": "takes a signed delivery URL",
+    ("Client", "execute"): _TAKES_AN_OFFER,
+    ("BrokerClient", "execute"): _TAKES_AN_OFFER,
+    ("Client", "fetch"): "takes a signed delivery URL",
 }
 
 
@@ -88,10 +91,11 @@ class VerbCase:
         return rec
 
 
-def public_verbs(face: Face) -> set[str]:
-    """The public verbs of ``face``'s class of each client in ``CLIENT_CLASSES``."""
+def public_verbs(face: Face) -> set[tuple[str, str]]:
+    """The public verbs of ``face``'s class of each client in ``CLIENT_CLASSES``, each as
+    (client class, verb)."""
     return {
-        name
+        (face_class, name)
         for face_class in CLIENT_CLASSES
         for name, member in vars(face.client_class(face_class)).items()
         if not name.startswith("_") and inspect.isfunction(member)
@@ -110,7 +114,8 @@ _POLICY = {
 #: The token an Exchange issues for a domain, and the request that asks it to verify one.
 _ISSUED = "tok-1"
 _DOMAIN = {"domain": "publisher.example", "exchange": EXCHANGE_HOST}
-#: One case per client verb that takes a request message.
+#: The cases of the verbs that take a request message: at least one per verb of each
+#: client class, and two for discover.
 VERB_CASES = [
     VerbCase(
         "discover",

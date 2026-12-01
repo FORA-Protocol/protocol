@@ -106,9 +106,9 @@ def test_a_model_is_refused_exactly_where_its_dict_is_and_nothing_is_sent(
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_every_verb_that_takes_a_request_message_is_covered(face: Face) -> None:
     """A verb added to a client face without a case in VERB_CASES would accept a model
-    untested. Every public verb of every client class the SDK exports has a case there or
-    is named in NO_MESSAGE_VERBS."""
-    covered = {case.verb for case in VERB_CASES}
+    untested. Each (client class, public verb) pair of the client classes the SDK exports
+    has a case there or is named in NO_MESSAGE_VERBS."""
+    covered = {(case.face_class, case.verb) for case in VERB_CASES}
 
     assert covered | set(NO_MESSAGE_VERBS) == public_verbs(face)
     assert covered.isdisjoint(NO_MESSAGE_VERBS)
