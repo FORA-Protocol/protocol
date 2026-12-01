@@ -4,6 +4,7 @@
 
 ```ts
 
+import type { Dispatcher } from 'undici';
 import { ValidateFunction } from 'ajv/dist/2020.js';
 import { z } from 'zod';
 
@@ -84,6 +85,7 @@ export interface ClientOptions {
     ca?: TrustRoots;
     // (undocumented)
     callTimeoutMs?: number;
+    contentDispatcher?: Dispatcher;
     // (undocumented)
     contentTimeoutMs?: number;
     endpointResolver?: EndpointResolver;

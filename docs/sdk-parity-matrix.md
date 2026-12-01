@@ -332,7 +332,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `connect.WithKeyResolver` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithMaxContentBytes` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithOfferKey` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
-| `connect.WithPeerTransport` | Go functional-option builder; py/ts pass options via kwargs/options objects (Python Client(http=), TypeScript ClientOptions.guardedSend). |
+| `connect.WithPeerTransport` | Go functional-option builder; py/ts pass options via kwargs/options objects (Python Client(http=), TypeScript ClientOptions.guardedSend and contentDispatcher). |
 | `connect.WithProofWindow` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithRegistrationRequirements` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithRequestIDFunc` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
@@ -546,7 +546,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.VerifyRequestResolved` | Go resolver-injected VerifyRequest overload; py/ts expose a single verify entry point. |
 | `helpers.WithSignatureAgent` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `resolvers.ActiveKeyScanOptions` | Go scan-options struct; py/ts pass scan options inline. |
-| `resolvers.ContentFetchOptions` | Go options struct for the content-download leg; Python takes its values as ClientConfig fields, its roots as Client(verify=) and its client as Client(http=), TS through ClientOptions (contentTimeoutMs, maxContentBytes, ca). |
+| `resolvers.ContentFetchOptions` | Go options struct for the content-download leg; Python takes its values as ClientConfig fields, its roots as Client(verify=) and its client as Client(http=), TS through ClientOptions (contentTimeoutMs, maxContentBytes, ca, contentDispatcher). |
 | `resolvers.ContentFetcher` | Go value that owns the content-download leg; py/ts fold it into the client's fetch verb, which is the only caller either has. |
 | `resolvers.FetchError` | Go typed error for the content leg; py/ts report a delivery failure through the client's own CallError, so a caller branches on one failure type for every verb. |
 | `resolvers.FetchFailure` | Go failure-class enum for the content leg; py/ts fold the same classes into CallErrorKind rather than carrying a second, parallel taxonomy. |

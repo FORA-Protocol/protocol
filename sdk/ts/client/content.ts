@@ -77,15 +77,16 @@ export interface ContentFetchOptions {
 	timeoutMs?: number;
 	maxBytes?: number;
 	requestId?: () => string;
-	/** The dialing seam, guarded by default. An edge runtime with no undici injects its
-	 * own; the same obligations come with it — no redirects, the address pin, and a body
-	 * whose socket is released even when this leg refuses without reading it. */
+	/** The dialing seam, guarded by default. A dispatcher the caller supplies (the client's
+	 * `contentDispatcher`) is used as given, and the address guard and the roots apply only
+	 * to the one this leg builds. The https check runs before any dispatcher; the request
+	 * still asks for no redirect, and a refused body's socket is released. */
 	dispatcher?: Dispatcher;
 }
 
 // The delivery leg's dispatcher, built here and nowhere else, over the client's roots. It
 // always composes the address guard: a delivery URL names a host chosen by another party.
-// An Agent holds a connection pool, so one per fetch would discard every kept-alive
+// A caller's own dispatcher replaces it and is used as given. An Agent holds a connection pool, so one per fetch would discard every kept-alive
 // connection and re-dial for each item of a batch; a client that names no roots shares
 // one, and a client that names roots holds its own. The https check in vetDialable runs
 // above whichever dials.

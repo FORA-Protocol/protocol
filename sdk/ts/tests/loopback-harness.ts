@@ -8,8 +8,10 @@
 // The host, and so every signature's @authority and @target-uri, is left as the SDK built
 // it; only the dial is plaintext.
 //
-// A leg that takes no transport in place of the guard, the client's delivery fetch and
-// createGuardedFetch() itself, is reached only from a peer test (tests/peernet.ts).
+// createGuardedFetch() itself takes no transport, and the client's delivery fetch is
+// reached through its own guarded dispatcher, so both are reached only from a peer test
+// (tests/peernet.ts). A test supplies the client's contentDispatcher only to show that a
+// supplied dispatcher is used as given, with an in-memory recorder (recorders.ts).
 
 import type { Server, Socket } from "node:net";
 

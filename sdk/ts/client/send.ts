@@ -8,16 +8,17 @@
 // fresh one for it. A 3xx is an answer to report, never a hop to take.
 //
 // The address pin is composed here rather than accepted already built: this factory takes
-// what sits UNDER it, never what replaces it. It matters most on the offer-derived leg,
-// where the caller names a domain, the manifest it serves names an endpoint, and a signed
-// call then goes there — without the pin one hop down, that is a signed request aimed at
-// an arbitrary internal address.
+// only the roots. It matters most on the offer-derived leg, where the caller names a
+// domain, the manifest it serves names an endpoint, and a signed call then goes there —
+// without the pin one hop down, that is a signed request aimed at an arbitrary internal
+// address.
 //
-// A caller CAN replace this whole factory, by passing their own UnarySend to the client.
-// That takes the address pin with it, which is the same latitude the Python client gives
-// an injected httpx client and more than Go gives at all. What it does NOT take is the
-// scheme gate: that lives in unaryCall, above the send, so no injected dial reaches a
-// plaintext endpoint carrying a signature.
+// A caller CAN replace this whole factory, by passing their own UnarySend to the client,
+// as the Python client takes an httpx client and the Go client a transport. A supplied
+// send is used as given and takes the address pin with it: it is the caller's
+// responsibility (AGENTS.md, "SDK code"). What it does NOT take is the scheme gate: that
+// lives in unaryCall, above the send, so no supplied dial reaches a plaintext endpoint
+// carrying a signature.
 //
 // An edge runtime with no undici injects its own send. That is the same escape hatch the
 // resolver tier offers, and the same obligations come with it: no redirects, no reading

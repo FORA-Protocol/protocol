@@ -20,7 +20,7 @@ import { type UnaryRequest, unaryCall } from "../client/transport.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { agentKeys } from "./agent-keys.ts";
 import { listenLoopback } from "./loopback-harness.ts";
-import { recordingSend } from "./recorders.ts";
+import { recordingDispatcher, recordingSend } from "./recorders.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
 
@@ -184,11 +184,46 @@ describe("the delivery leg refuses plaintext", () => {
 		expect(refusalReason(failure)).toBe("scheme_refused");
 	});
 
+	// A dispatcher the caller supplies is used as given, and the https check still runs
+	// before it: the dispatcher decides how a request is dialed, never whether a proof of
+	// possession may travel over plaintext.
+	it("and a supplied contentDispatcher is never handed a plaintext URL", async () => {
+		const keys = (await keyPair) as CryptoKeyPair;
+		const { dispatcher, urls } = recordingDispatcher("http://edge.test", "licensed");
+		const client = createClient("https://exchange.test", {
+			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
+			signatureAgent: "https://agent.test",
+			agentPublicKey: keys.publicKey,
+			contentDispatcher: dispatcher,
+		});
+		const failure = await refusalOf(() => client.fetch("http://edge.test/a?token=live-credential"));
+		expect(refusalReason(failure)).toBe("scheme_refused");
+		expect(urls, "the supplied dispatcher was handed a plaintext URL").toEqual([]);
+	});
+
 	it("and does not echo the credential in its message", async () => {
 		const err = (await fetchContent("http://edge.test/a?token=live-credential", {
 			keyPair: (await keyPair) as CryptoKeyPair,
 			signatureAgent: "https://agent.test",
 		}).catch((e: unknown) => e)) as ForaCallError;
 		expect(String(err.cause ?? "")).not.toContain("live-credential");
+	});
+});
+
+// The other half of the supplied-dispatcher case: over https the supplied dispatcher is the
+// transport, used as given.
+describe("the delivery leg over https", () => {
+	it("dials an https delivery URL through the supplied contentDispatcher", async () => {
+		const keys = await agentKeys();
+		const { dispatcher, urls } = recordingDispatcher("https://edge.test", "licensed");
+		const client = createClient("https://exchange.test", {
+			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
+			signatureAgent: "https://agent.test",
+			agentPublicKey: keys.publicKey,
+			contentDispatcher: dispatcher,
+		});
+		const content = await client.fetch("https://edge.test/a?token=t");
+		expect(urls).toEqual(["https://edge.test/a?token=t"]);
+		expect(new TextDecoder().decode(content.body)).toBe("licensed");
 	});
 });

@@ -111,11 +111,14 @@ with ajv, so that form needs a runtime that allows code generation.
 transport to the SSRF-guarded undici client, which `createGuardedFetch()` builds, except
 `createWellKnownKeyResolver`, whose JWKS URL is fixed and chosen by the operator and which
 defaults to an unguarded undici client. The guarded client has no switch: nothing, the environment
-included, turns off its address guard or lets it dial plaintext http. A deployment or a
-test that must reach a private or plaintext peer injects its own transport: a resolver's `fetch`, or the client's `send` and
-`guardedSend`. The client's delivery fetch takes none: it always dials through the guard.
-On the client legs that dial a peer another party named, the https check stays above an
-injected transport.
+included, turns off its address guard or lets it dial plaintext http. Every leg also
+takes your own transport, and uses one you supply as given: a resolver's or reader's
+`fetch`, and the client's `send` (home leg), `guardedSend` (offer-derived legs) and
+`contentDispatcher` (delivery fetch). The address guard and `ca` apply only to the
+transports the SDK builds; a transport you supply is your responsibility, SSRF protection
+included. On the offer-derived legs and the delivery fetch the https check stays above any
+transport: it is a protocol rule, not SSRF protection, and keeps a signature and a proof
+of possession off plaintext whatever dials them.
 
 The names and options this SDK deprecates in 1.x, for removal in 2.0, are listed in the
 protocol [changelog](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md),

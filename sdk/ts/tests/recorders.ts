@@ -3,8 +3,11 @@
 // Each records every call it is handed, then answers it, so a test reads from the record
 // whether, where and what a face sent. `recording` records a fetch-shaped call, and
 // recordingFetch and capturingSend are it typed as a resolver's FetchLike and as a
-// signing transport's send; recordingSend records the client's UnarySend. Two recorders
-// that differ only in their answer are one recorder with a different answer.
+// signing transport's send; recordingSend records the client's UnarySend, and
+// recordingDispatcher an undici dispatcher that opens no socket. Two recorders that differ
+// only in their answer are one recorder with a different answer.
+
+import { type Dispatcher, MockAgent } from "undici";
 
 import type { UnaryRequest, UnarySend } from "../client/index.ts";
 import type { OutboundInit } from "../core/signing-transport.ts";
@@ -72,4 +75,22 @@ export function recordingSend(answer: unknown, status = 200): { send: UnarySend;
 		return { status, body: JSON.stringify(answer) };
 	};
 	return { send, seen };
+}
+
+/** An undici dispatcher that opens no socket: it records the URL of every GET it is handed
+ * for `origin`, then answers it with a 200 carrying `body` as text/plain. Its network
+ * connections are disabled, so a request for any other origin is refused unrecorded. */
+export function recordingDispatcher(origin: string, body: string): { dispatcher: Dispatcher; urls: string[] } {
+	const agent = new MockAgent();
+	agent.disableNetConnect();
+	const urls: string[] = [];
+	agent
+		.get(origin)
+		.intercept({ path: () => true, method: "GET" })
+		.reply((opts) => {
+			urls.push(`${origin}${opts.path}`);
+			return { statusCode: 200, data: body, responseOptions: { headers: { "content-type": "text/plain" } } };
+		})
+		.persist();
+	return { dispatcher: agent, urls };
 }
