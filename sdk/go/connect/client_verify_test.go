@@ -63,8 +63,7 @@ func newSigningFixture(t *testing.T) signingFixture {
 	// keyid IS the RFC 7638 thumbprint: it is the anchor of the three-way identity
 	// an edge checks on a bound fetch, and the value an Exchange binds a delivery
 	// URL to. A fixture that used an opaque label could never mint a fetch proof.
-	signer, keyID, priv := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
-	pub := priv.Public().(ed25519.PublicKey)
+	signer, keyID, _, pub := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
 	return signingFixture{
 		signer:   signer,
 		resolver: helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub}),

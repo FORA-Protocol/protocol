@@ -61,7 +61,7 @@ func bodiedRequest(t *testing.T, path string) *http.Request {
 // testSigner returns the signer over a fresh key, under its thumbprint keyid.
 func testSigner(t *testing.T) helpers.Signer {
 	t.Helper()
-	signer, _, _ := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
+	signer, _, _, _ := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
 	return signer
 }
 

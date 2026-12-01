@@ -133,7 +133,7 @@ type appendixESource struct {
 // appendixEdPub is the RFC 9421 Appendix B.1.4 Ed25519 public key, the key the
 // draft's Ed25519 vectors are signed with, base64url without padding.
 func appendixEdPub() string {
-	return seedPublicB64(rfc9421Seed)
+	return seedPublicB64(vectorio.SeedBytes(vectorio.RFC9421SeedHex))
 }
 
 // withEd25519Outcome states what an Ed25519 request vector must reach: its
@@ -236,7 +236,7 @@ func appendixEDirectory() directoryResponseVector {
 		SignatureInput: "binding=" + inner,
 		Signature:      "binding=:l6P8R67tm3kujAxbHWio7ll01qrEZ0dKD/WWlGhNYEmTnFZM8Wt0VQ9zqGfvo7T/UMkBxsigzChM1Gpz7gOVBg==:",
 		Keys:           []string{appendixEdPub()},
-		SignerSeedsHex: []string{hexOf(rfc9421Seed)},
+		SignerSeedsHex: []string{vectorio.RFC9421SeedHex},
 		Created:        created, Expires: expires, Now: appendixENow,
 		ExpectedBase: `"@authority";req: signature-agent.test` + "\n" +
 			`"content-digest": ` + digest + "\n" +

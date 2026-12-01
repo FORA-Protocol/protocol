@@ -13,24 +13,22 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-func rfc8037Signer(t *testing.T) (helpers.Signer, ed25519.PublicKey) {
+// seedSigner is a signer over the key the hex seed seedHex derives, under the key's
+// RFC 7638 thumbprint, and the key's public half.
+func seedSigner(t *testing.T, seedHex string) (helpers.Signer, ed25519.PublicKey) {
 	t.Helper()
-	priv, pub := vectorio.SeedKey(t, vectorio.RFC8037SeedHex)
+	_, pub := vectorio.SeedKey(t, seedHex)
 	tp, err := helpers.Thumbprint(pub)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := helpers.NewEd25519Signer(tp, priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return signer, pub
+	return signerFor(t, seedHex, tp)
 }
 
 // TestSignDirectoryResponse_reproducesTheDocumentedExample signs the page's
 // directory response and requires its exact headers, then verifies it.
 func TestSignDirectoryResponse_reproducesTheDocumentedExample(t *testing.T) {
-	signer, pub := rfc8037Signer(t)
+	signer, pub := seedSigner(t, vectorio.RFC8037SeedHex)
 	got, err := helpers.SignDirectoryResponse(context.Background(), vectorio.DocAgentHost,
 		[]byte(vectorio.DocDirectoryBody), []helpers.Signer{signer}, 1790812200, 1790815800)
 	if err != nil {
@@ -58,7 +56,7 @@ func TestSignDirectoryResponse_reproducesTheDocumentedExample(t *testing.T) {
 // directory tag, and only for a key the body lists. A body that does not match its
 // Content-Digest, or a response carrying no signature, fails as a whole.
 func TestVerifyDirectoryResponse_judgesEachSignature(t *testing.T) {
-	signer, pub := rfc8037Signer(t)
+	signer, pub := seedSigner(t, vectorio.RFC8037SeedHex)
 	body := []byte(vectorio.DocDirectoryBody)
 	sign := func(authority string, created, expires int64) http.Header {
 		t.Helper()
@@ -115,7 +113,7 @@ func TestVerifyDirectoryResponse_judgesEachSignature(t *testing.T) {
 // TestVerifyDirectoryResponse_eachKeySignsForItself: with two listed keys, a
 // response signed by only one verifies only that one.
 func TestVerifyDirectoryResponse_eachKeySignsForItself(t *testing.T) {
-	a, aPub := rfc8037Signer(t)
+	a, aPub := seedSigner(t, vectorio.RFC8037SeedHex)
 	_, bPriv, _ := ed25519.GenerateKey(nil)
 	bPub := bPriv.Public().(ed25519.PublicKey)
 	body := []byte(`{"keys":[]}`)

@@ -123,15 +123,7 @@ func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			priv, pub := vectorio.SeedKey(t, tc.ex.SeedHex)
-			keyID, err := helpers.Thumbprint(pub)
-			if err != nil {
-				t.Fatal(err)
-			}
-			signer, err := helpers.NewEd25519Signer(keyID, priv)
-			if err != nil {
-				t.Fatal(err)
-			}
+			signer, _ := seedSigner(t, tc.ex.SeedHex)
 			req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, vectorio.DocTarget, nil)
 			if err != nil {
 				t.Fatal(err)

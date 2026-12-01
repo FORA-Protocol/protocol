@@ -2236,7 +2236,7 @@
       "source": "func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {",
       "count": 1,
       "sizes": [
-        141
+        138
       ]
     },
     {
@@ -4316,7 +4316,7 @@
       "source": "func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {",
       "count": 1,
       "sizes": [
-        22
+        16
       ]
     },
     {

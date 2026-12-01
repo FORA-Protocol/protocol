@@ -382,23 +382,8 @@ const (
 	nonce64D = "wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t_g4eLj5OXm5-jp6uvs7e7v8PHy8_T19vf4-fr7_P3-_w"
 )
 
-// The seeds of the published Ed25519 test keys: RFC 8037 Appendix A (the agent) and
-// RFC 9421 Appendix B.1.4 (the Broker).
-var (
-	rfc8037Seed = mustHex(vectorio.RFC8037SeedHex)
-	rfc9421Seed = mustHex(vectorio.RFC9421SeedHex)
-)
-
 func mustB64URL(s string) []byte {
 	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil {
-		panic(err)
-	}
-	return b
-}
-
-func mustHex(s string) []byte {
-	b, err := hex.DecodeString(s)
 	if err != nil {
 		panic(err)
 	}
@@ -838,7 +823,7 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 		created, expires int64
 	}
 	doc := func(name string, ex vectorio.DocExample) spec {
-		seed := mustHex(ex.SeedHex)
+		seed := vectorio.SeedBytes(ex.SeedHex)
 		return spec{
 			name: name, method: "POST", url: vectorio.DocTarget, body: []byte(ex.Body),
 			signatureAgent: ex.Origin, nonce: ex.Nonce,

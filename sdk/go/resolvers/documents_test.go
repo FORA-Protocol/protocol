@@ -188,8 +188,7 @@ const readerJWK = `{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","x":"1
 
 func init() {
 	// The private half of readerJWK, the RFC 8037 Appendix A test key.
-	seed, _ := hex.DecodeString(vectorio.RFC8037SeedHex)
-	priv, _ := vectorio.KeyFromSeed(seed)
+	priv, _ := vectorio.KeyFromSeed(vectorio.SeedBytes(vectorio.RFC8037SeedHex))
 	registerDirectoryKey(priv)
 }
 

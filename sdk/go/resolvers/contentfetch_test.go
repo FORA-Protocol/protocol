@@ -43,9 +43,9 @@ func (p popSigner) SignFetch(ctx context.Context, target string) (helpers.AgentB
 
 func newPopSigner(t *testing.T) popSigner {
 	t.Helper()
-	signer, _, priv := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
+	signer, _, _, pub := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
 	now := time.Now().Unix()
-	return popSigner{signer: signer, pub: priv.Public().(ed25519.PublicKey), created: now, expires: now + 30}
+	return popSigner{signer: signer, pub: pub, created: now, expires: now + 30}
 }
 
 // verifyProofLikeTheEdge reproduces the offline three-way identity check a

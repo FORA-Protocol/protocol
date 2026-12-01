@@ -126,11 +126,11 @@ type serverFixture struct {
 
 func newServerFixture(t *testing.T) serverFixture {
 	t.Helper()
-	signer, keyID, priv := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
+	signer, keyID, _, pub := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
 	return serverFixture{
 		signer:   signer,
 		keyID:    keyID,
-		resolver: helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: priv.Public().(ed25519.PublicKey)}),
+		resolver: helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub}),
 		origin:   &echoExchange{},
 	}
 }

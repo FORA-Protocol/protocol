@@ -103,11 +103,29 @@ var (
 // when seedHex is not hex.
 func SeedKey(tb testing.TB, seedHex string) (ed25519.PrivateKey, ed25519.PublicKey) {
 	tb.Helper()
-	seed, err := hex.DecodeString(seedHex)
+	seed, err := decodeSeed(seedHex)
 	if err != nil {
-		tb.Fatalf("decode seed %q: %v", seedHex, err)
+		tb.Fatal(err)
 	}
 	return KeyFromSeed(seed)
+}
+
+// SeedBytes is the seed the hex constant seedHex encodes, for a caller with no
+// testing.TB. It panics when seedHex is not hex.
+func SeedBytes(seedHex string) []byte {
+	seed, err := decodeSeed(seedHex)
+	if err != nil {
+		panic(err)
+	}
+	return seed
+}
+
+func decodeSeed(seedHex string) ([]byte, error) {
+	seed, err := hex.DecodeString(seedHex)
+	if err != nil {
+		return nil, fmt.Errorf("decode seed %q: %w", seedHex, err)
+	}
+	return seed, nil
 }
 
 // KeyFromSeed is the Ed25519 key pair seed derives.
@@ -118,14 +136,14 @@ func KeyFromSeed(seed []byte) (ed25519.PrivateKey, ed25519.PublicKey) {
 
 // FreshSigner is a fresh Ed25519 key, from generate, signing under the RFC 7638
 // thumbprint generate gives as its keyid: the signer newSigner builds over it, that
-// keyid, and the key. The caller passes helpers.GenerateKey and
-// helpers.NewEd25519Signer; vectorio cannot import helpers, whose tests import
+// keyid, the private key and its public key. The caller passes helpers.GenerateKey
+// and helpers.NewEd25519Signer; vectorio cannot import helpers, whose tests import
 // vectorio. It fails tb when either returns an error.
 func FreshSigner[S any](
 	tb testing.TB,
 	generate func() (ed25519.PrivateKey, string, error),
 	newSigner func(string, ed25519.PrivateKey) (S, error),
-) (S, string, ed25519.PrivateKey) {
+) (S, string, ed25519.PrivateKey, ed25519.PublicKey) {
 	tb.Helper()
 	priv, keyID, err := generate()
 	if err != nil {
@@ -135,7 +153,7 @@ func FreshSigner[S any](
 	if err != nil {
 		tb.Fatalf("new signer: %v", err)
 	}
-	return signer, keyID, priv
+	return signer, keyID, priv, priv.Public().(ed25519.PublicKey)
 }
 
 // KeyUnder is a generate for FreshSigner that names the fresh key keyID instead of

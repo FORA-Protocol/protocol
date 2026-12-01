@@ -59,7 +59,7 @@ func buildDirectoryResponseVectors(t *testing.T) []directoryResponseVector {
 		docHost = vectorio.DocAgentHost
 		docBody = vectorio.DocDirectoryBody
 	)
-	agent := rfc8037Seed
+	agent := vectorio.SeedBytes(vectorio.RFC8037SeedHex)
 	second := fixedSeed(0xA1)
 	twoKeyBody := `{"keys":[{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + seedPublicB64(agent) +
 		`"},{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + seedPublicB64(second) + `"}]}`
