@@ -96,8 +96,9 @@ describe("guardedFetch (default transport)", () => {
 		});
 		const port = await listenLoopback(server);
 		try {
-			await expect(guardedFetch(`http://127.0.0.1:${port}/.well-known/x`)).rejects.toBeInstanceOf(SsrfBlockedError);
-			await expect(guardedFetch(`http://127.0.0.1:${port}/.well-known/x`)).rejects.toThrow(/SSRF/);
+			// https, so the scheme check passes the URL and the address check is what refuses it.
+			await expect(guardedFetch(`https://127.0.0.1:${port}/.well-known/x`)).rejects.toBeInstanceOf(SsrfBlockedError);
+			await expect(guardedFetch(`https://127.0.0.1:${port}/.well-known/x`)).rejects.toThrow(/SSRF/);
 		} finally {
 			await closeLoopback(server);
 		}
