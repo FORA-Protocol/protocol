@@ -127,16 +127,12 @@ class _Face:
     not: it refused a home Exchange Go and TypeScript reach, and injecting a client to get
     that back disarmed the guard on the leg that needed it.
 
-    A client passed as ``http`` carries every leg and is used as given: the address guard
-    and ``verify`` apply only to the clients this face builds, and a client the caller
-    supplies is the caller's responsibility, SSRF protection included. The https check on
-    the offer-derived legs and the delivery fetch still runs above it, as a protocol rule:
-    a signature or a proof of possession never travels over plaintext.
-
-    A client the SDK built is closed with it; one a caller injected is theirs to close.
-    ``verify`` replaces the TLS roots (certifi's by default) of the home leg, the guarded leg
-    (offer-derived calls, delivery fetch) and the default requirements reader. None reads a
-    trust, proxy or switch variable.
+    A client passed as ``http`` carries every leg, used as given and closed by whoever built
+    it: the address guard and ``verify`` apply only to clients this face builds, and a supplied
+    one is the caller's responsibility, SSRF protection included. The https check of the
+    offer-derived legs and the delivery fetch runs above it. ``verify`` sets the TLS roots
+    (certifi's by default) of the home leg, the guarded leg (which the delivery fetch shares)
+    and the default requirements reader; none reads a trust, proxy or switch variable.
     """
 
     def __init__(
@@ -150,9 +146,7 @@ class _Face:
         self._http = (
             http if http is not None else plain_async_client(verify, follow_redirects=False)
         )
-        # An injected client carries BOTH legs: a caller that replaced the transport
-        # replaced it, and quietly routing half the calls somewhere else would make the
-        # injection a lie.
+        # An injected client carries BOTH legs, as the class docstring says.
         self._guarded = (
             self._http
             if not self._owns
