@@ -168,14 +168,15 @@ export function recordingKeyResolver<K>(answer: (kid: string | undefined) => K |
 }
 
 /** verifyEd25519SignedUrl of `signedUrl` at `nowMs`, through a resolver that answers
- * `key` for `kid` alone. */
+ * `key` for `kid` alone. `signedUrl` may be an object that stringifies to the URL, as an
+ * edge runtime's request URL is; the SDK coerces it at its boundary. */
 export function verifySignedUrlUnder(
-	signedUrl: string,
+	signedUrl: string | { toString(): string },
 	kid: string,
 	key: CryptoKey,
 	nowMs: number,
 ): Promise<VerifyResult> {
-	return verifyEd25519SignedUrl(signedUrl, {
+	return verifyEd25519SignedUrl(signedUrl as string, {
 		now: fixedClock(nowMs),
 		resolveKey: async (asked) => (asked === kid ? key : undefined),
 	});

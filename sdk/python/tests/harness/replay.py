@@ -65,13 +65,18 @@ class RecordingKeyResolver:
         return self._answer(kid)
 
 
-def verify_signedurl_row(row: Mapping[str, Any], now: int) -> SignedUrlResult:
-    """Return ``verify_ed25519_signed_url`` of the row's URL at ``now``, through a
-    ``RecordingKeyResolver`` that answers the row's key for the row's kid."""
-    pub = b64url_decode(str(row["pub_b64url"]))
-    kid = row["kid"]
+def verify_signedurl_under(url: str, kid: str, pub: bytes, now: int) -> SignedUrlResult:
+    """Return ``verify_ed25519_signed_url`` of ``url`` at ``now``, through a
+    ``RecordingKeyResolver`` that answers ``pub`` for ``kid`` and nothing else."""
     resolver = RecordingKeyResolver(lambda claimed: pub if claimed == kid else None)
-    return verify_ed25519_signed_url(str(row["signed_url"]), now=now, resolve_key=resolver)
+    return verify_ed25519_signed_url(url, now=now, resolve_key=resolver)
+
+
+def verify_signedurl_row(row: Mapping[str, Any], now: int) -> SignedUrlResult:
+    """Return ``verify_signedurl_under`` of the row's URL, kid and key at ``now``."""
+    return verify_signedurl_under(
+        str(row["signed_url"]), str(row["kid"]), b64url_decode(str(row["pub_b64url"])), now
+    )
 
 
 #: Each base header of a signed message, and the vector column it is read from.
