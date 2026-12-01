@@ -290,33 +290,45 @@ short:
   fix once is not enough.
 - Put shared test code in the language's harness module:
   `sdk/python/tests/harness/`, `sdk/ts/tests/harness/` or
-  `sdk/go/internal/vectorio`. The table below lists where it holds what. Add
-  to it; never write a second copy in a test file. Search for the call a helper wraps, not only its name.
+  `sdk/go/internal/vectorio`. vectorio cannot import a package whose own tests
+  import it, nor any package's test code, so a Go helper shared by the tests of
+  one package only sits in a shared test file of that package and serves that
+  package alone: `connect/testsupport_test.go`,
+  `connectserver/server_verify_test.go` and `helpers/vectorfixtures_test.go`,
+  under `sdk/go/`. `conformance/` cannot import vectorio, which is internal to
+  `sdk/go`; its shared test helpers are in `conformance/lookup_test.go` and
+  `conformance/protosource_test.go`.
+- For each responsibility the table below names, it lists the files that hold
+  it. Look there before writing a helper, add a row for a responsibility it does
+  not name, and never write a second copy in a test file. Search for the call a
+  helper wraps, not only its name.
   Import the SDK's own codecs, types and functions instead of copying them.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
 
-| Responsibility | Python, under `sdk/python/tests/` | TypeScript, under `sdk/ts/tests/` | Go, under `sdk/go/internal/vectorio/` |
+| Responsibility | Python, under `sdk/python/tests/` | TypeScript, under `sdk/ts/tests/` | Go, under `sdk/go/` |
 |---|---|---|---|
-| Corpus locations and reader, row pointers, outcomes | `harness/corpus.py` | `harness/corpus.ts` | `vectorio.go`, `corpusrows.go` |
+| Corpus locations and reader, row pointers, outcomes | `harness/corpus.py` | `harness/corpus.ts` | `internal/vectorio/vectorio.go`, `internal/vectorio/corpusrows.go` |
 | A port's expected failures | `harness/corpus.py` | `harness/corpus.ts` | |
-| Acceptance-corpus rows as SDK inputs | `harness/acceptance.py` | `harness/acceptance.ts` | `acceptancerows.go` |
-| Keys and bytes | `harness/origin.py` (`make_key`) | `harness/keys.ts` | `fixtures.go` (`SeedKey` and `KeyFromSeed`, `FreshSigner` and `KeyUnder`, the RFC 8037 and RFC 9421 seeds, the authentication page's example requests) |
+| Acceptance-corpus rows as SDK inputs, and a request to accept | `harness/acceptance.py` | `harness/acceptance.ts` | `internal/vectorio/acceptancerows.go`, `internal/vectorio/fixtures.go` (`TransactionRequest`) |
+| Keys and bytes, and an Ed25519 check of raw bytes | `harness/origin.py` (`make_key`, `ed25519_verifies`) | `harness/keys.ts`; the check is the SDK's own `ed25519Verify` | `internal/vectorio/fixtures.go` (`SeedKey`, `SeedBytes` and `KeyFromSeed`, `FreshSigner` and `KeyUnder`, the RFC 8037 and RFC 9421 seeds, the authentication page's example requests), `helpers/vectorfixtures_test.go` (`seedPublicB64`) |
 | Key resolvers, replay store, header bag | `harness/replay.py` | `harness/requests.ts` | |
-| Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |
-| Client faces, agent, config, signed offer, the test Exchange's host and URL | `harness/client.py` | `harness/client.ts` | `fixtures.go` (the agent and its `Requester`, the Exchange's host and URL) |
+| Test clocks: a fixed instant, an instant the test moves, the poller's clock | `harness/origin.py` (`MutableClock`, `DeterministicClock`) | `harness/requests.ts` (`fixedClock`) | |
+| A signed URL verified under one key, and a signed-URL row | `harness/replay.py` (`verify_signedurl_under`, `verify_signedurl_row`) | `harness/requests.ts` (`verifySignedUrlUnder`, `verifySignedUrlRow`) | |
+| Reason check | `harness/replay.py` | `harness/corpus.ts` | `internal/vectorio/fixtures.go` |
+| Client faces, agent, config, signed offer, the test Exchange's host and URL | `harness/client.py` | `harness/client.ts` | `internal/vectorio/fixtures.go` (the agent and its `Requester`, the Exchange's host and URL), `connect/testsupport_test.go` (`agentOptions`, `agentClient`) |
 | A client over a send that records, on its configured leg and its routed one | `harness/client.py` (`Face.client` over a `Recorder`) | `harness/client.ts` (`recordingFace` for any client face, `withoutRequester`, `recordingClient`, `signingClient`) | |
 | Sample requests and answers for the client verbs | `harness/verbs.py` | `harness/client.ts` (`samplePush`) | |
-| The failure a call ends in | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`) | `harness/client.ts` (`rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`) | |
+| The failure a call ends in | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`) | `harness/client.ts` (`rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`) | `connect/testsupport_test.go` (`callErrorFrom`, `wantCallError`, `discoverError`) |
 | A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | |
 | Loopback server: its start, host, URL and stop | `harness/loopback.py` | `harness/loopback.ts` | |
-| A fixed answer to every request, recording each one, for a resolver's transport or on a loopback server | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`fetchAnswering`, `listenAnswering`) | |
-| Served well-known documents and their keys | `harness/origin.py` | `harness/origin.ts` | |
+| A fixed answer to every request, recording each one, for a resolver's transport or on a loopback server | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`fetchAnswering`, `listenAnswering`, `listenJson`) | |
+| Served well-known documents and their keys | `harness/origin.py` | `harness/origin.ts` | `connect/testsupport_test.go` (`loopbackManifestServer`) |
 | Peer that verifies each request | `harness/signed_peer.py` | `harness/signed-peer.ts` | |
 | In-process Exchange | `harness/exchange.py` | | |
 | SSRF environment | `conftest.py` (`ssrf_env`) | `harness/ssrf-env.ts` | |
 | Edge runtime sandbox | | `harness/edge-sandbox.ts` | |
-| Paths in the SDK tree, and its source files | `harness/corpus.py` (`REPO_ROOT`) | `harness/paths.ts` | |
+| Paths in the repository and the SDK tree, and the SDK's source files | `harness/corpus.py` (`REPO_ROOT`, `TS_SDK`, `TS_PACKAGE`, `SYMBOL_MAP`, `PARITY_MATRIX`); no reader of the SDK's source files | `harness/paths.ts` (`here`, `REPO_ROOT`, `repoJson`, `sourceText`, `sourcesUnder`) | |
 
 ## Release scripts
 

@@ -1,12 +1,6 @@
 package connect_test
 
-// Shared test support for the sdk/go L2 connect suite: an in-memory ReplayStore
-// test-double and a timestamp helper. The ReplayStore double implements the SDK's
-// injected core.ReplayStore interface — it is an APPLICATION-supplied dependency
-// the SDK orchestrates over (the KeyResolver-shaped middle), NOT a mock of the
-// code under test. The SDK owns the replay-check control-flow; the app owns the
-// store and its TTL policy (ADR-020 §3 / Core Invariant). Relocated verbatim from
-// sdk/go/fora on the core/connect split (fora.ReplayStore → core.ReplayStore).
+// The test helpers the connect_test package's files share.
 
 import (
 	"context"
@@ -87,7 +81,9 @@ func loopbackManifestServerWith(
 
 // memReplayStore is a minimal in-memory nonce store: SeenOrAdd reports whether a
 // nonce has been observed and records it if not. It ignores TTL expiry (a test
-// double); the SDK owns WHEN SeenOrAdd is called in fail-closed verification.
+// double); the SDK owns WHEN SeenOrAdd is called in fail-closed verification. It
+// implements the SDK's injected core.ReplayStore, a dependency the application
+// supplies, so it stands in for the application's store, not for the code under test.
 type memReplayStore struct {
 	mu   sync.Mutex
 	seen map[string]struct{}
