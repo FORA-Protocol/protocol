@@ -13,11 +13,9 @@ network: a refusal for the wrong reason fails offline.
 
 from __future__ import annotations
 
-import asyncio
 import re
 from typing import TYPE_CHECKING
 
-import httpx
 import pytest
 from address_corpus import RESERVED_ROWS, url_host
 from corpus_outcome import outcome_of
@@ -25,10 +23,10 @@ from dns_answers import NO_ADDRESS, NO_ANSWER, answer_dns
 from guarded_gets import GETS
 from resolvers_harness import Origin
 
-from fora_sdk.resolvers import SsrfError, guarded_async_client, guarded_client
+from fora_sdk.resolvers import SsrfError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Iterator
 
     from guarded_gets import Get
 
@@ -54,44 +52,28 @@ def _assert_refused(exc: BaseException, outcome: str) -> None:
     assert outcome_of(exc) == outcome, f"want {outcome}, got {exc!r}"
 
 
-def test_the_sync_client_relaxes_nothing(listener: Origin) -> None:
+@pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
+def test_each_factory_relaxes_nothing(get: Get, listener: Origin) -> None:
     """Every reserved row is refused for its address and a plaintext URL for its scheme.
     The plaintext URL names an address the address check also refuses, so only the token
     tells the two checks apart, and no case needs a network."""
     assert _RESERVED, "the address corpus has no reserved row"
-    with guarded_client(timeout=2.0) as client:
-        for row in RESERVED_ROWS:
-            with pytest.raises(SsrfError) as caught:
-                client.get(f"https://{url_host(row['addr'])}:{listener.port}/")
-            _assert_refused(caught.value, row["outcome"])
+    for row in RESERVED_ROWS:
         with pytest.raises(SsrfError) as caught:
-            client.get(f"{listener.url}/")
-        _assert_refused(caught.value, "refused:scheme_refused")
+            get(f"https://{url_host(row['addr'])}:{listener.port}/")
+        _assert_refused(caught.value, row["outcome"])
+    with pytest.raises(SsrfError) as caught:
+        get(f"{listener.url}/")
+    _assert_refused(caught.value, "refused:scheme_refused")
     assert listener.connections() == 0, "a refused target is never dialed"
 
 
-def test_the_async_client_relaxes_nothing(listener: Origin) -> None:
-    assert _RESERVED, "the address corpus has no reserved row"
-
-    async def run() -> None:
-        async with guarded_async_client(timeout=2.0) as client:
-            for row in RESERVED_ROWS:
-                with pytest.raises(SsrfError) as caught:
-                    await client.get(f"https://{url_host(row['addr'])}:{listener.port}/")
-                _assert_refused(caught.value, row["outcome"])
-            with pytest.raises(SsrfError) as caught:
-                await client.get(f"{listener.url}/")
-            _assert_refused(caught.value, "refused:scheme_refused")
-
-    asyncio.run(run())
-    assert listener.connections() == 0, "a refused target is never dialed"
-
-
+@pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
 def test_every_reserved_row_as_a_resolver_answer_is_refused(
-    listener: Origin, monkeypatch: pytest.MonkeyPatch
+    get: Get, listener: Origin, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every reserved row, the zoned ones included, is refused when the resolver answers
-    a name with it, by the sync and the async client.
+    a name with it, by each factory.
 
     The resolver answers, so only the address check can refuse: a check that let a zoned
     address through would hand it to the dial, and the request would fail with a
@@ -103,21 +85,11 @@ def test_every_reserved_row_as_a_resolver_answer_is_refused(
     asked = answer_dns(monkeypatch, dict(zip(names, _RESERVED, strict=True)))
     assert any("%" in addr for addr in _RESERVED), "the corpus has no zoned row"
 
-    async def run_async() -> None:
-        async with guarded_async_client(timeout=2.0) as client:
-            for name in names:
-                with pytest.raises(SsrfError) as caught:
-                    await client.get(f"https://{name}:{listener.port}/")
-                _assert_refused(caught.value, "refused:address_refused")
-
-    with guarded_client(timeout=2.0) as client:
-        for name in names:
-            with pytest.raises(SsrfError) as caught:
-                client.get(f"https://{name}:{listener.port}/")
-            _assert_refused(caught.value, "refused:address_refused")
-    asyncio.run(run_async())
-    # Each name was asked once by the sync client, then once by the async one.
-    assert asked == names + names
+    for name in names:
+        with pytest.raises(SsrfError) as caught:
+            get(f"https://{name}:{listener.port}/")
+        _assert_refused(caught.value, "refused:address_refused")
+    assert asked == names, "each name is asked once"
     assert listener.connections() == 0, "a refused target is never dialed"
 
 
@@ -160,10 +132,8 @@ def test_a_name_too_long_to_resolve_is_refused_as_one_that_does_not(
     assert listener.connections() == 0, "a refused target is never dialed"
 
 
-@pytest.mark.parametrize("factory", [guarded_client, guarded_async_client])
-def test_proxy_env_does_not_tunnel_past_guard(
-    monkeypatch: pytest.MonkeyPatch, factory: Callable[..., httpx.Client | httpx.AsyncClient]
-) -> None:
+@pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
+def test_proxy_env_does_not_tunnel_past_guard(get: Get, monkeypatch: pytest.MonkeyPatch) -> None:
     """A set HTTP(S)_PROXY does not take a dial around the address guard.
 
     A client that honoured the proxy would dial the proxy, and the guard would refuse the
@@ -174,14 +144,5 @@ def test_proxy_env_does_not_tunnel_past_guard(
     for name in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY"):
         monkeypatch.setenv(name, "http://127.0.0.1:3128")
 
-    async def get_async(client: httpx.AsyncClient) -> None:
-        async with client:
-            await client.get("https://10.0.0.1/")
-
-    client = factory(timeout=2.0)
     with pytest.raises(SsrfError, match=re.escape("refusing to dial '10.0.0.1'")):
-        if isinstance(client, httpx.AsyncClient):
-            asyncio.run(get_async(client))
-        else:
-            with client:
-                client.get("https://10.0.0.1/")
+        get("https://10.0.0.1/")

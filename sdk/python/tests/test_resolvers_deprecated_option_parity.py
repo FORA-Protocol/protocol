@@ -26,6 +26,7 @@ from conftest import GO_RESOLVERS_TESTDATA, load_json
 from corpus_outcome import outcome_of
 from recorder import Recorder
 from resolver_faces import HOST_FACES
+from resolvers_harness import caused_by
 
 from fora_sdk import sync as blocking
 from fora_sdk.client import ClientConfig
@@ -77,15 +78,6 @@ def _call(vector: dict[str, Any], http: httpx.Client) -> object:
     return HOST_FACES[face](vector["target"], **_options(vector, http))
 
 
-def _has_guard_refusal(exc: BaseException | None) -> bool:
-    """Whether a guard refusal, an :class:`SsrfError`, is in ``exc``'s cause chain."""
-    while exc is not None:
-        if isinstance(exc, SsrfError):
-            return True
-        exc = exc.__cause__
-    return False
-
-
 def _run(vector: dict[str, Any]) -> tuple[object, BaseException | None, list[str]]:
     """The face's result, the exception it raised (or None), and what it dialled."""
     recorder = Recorder(status=404)
@@ -112,7 +104,7 @@ def test_deprecated_option_matches_the_oracle(vector: dict[str, Any]) -> None:
             assert result is None
         return
     assert outcome_of(exc) == vector["outcome"], f"error: {exc!r}"
-    assert not _has_guard_refusal(exc), f"error: {exc!r}"
+    assert caused_by(exc, SsrfError) is None, f"error: {exc!r}"
     if vector["call_kind"]:
         assert isinstance(exc, CallError)
         assert exc.kind.value == vector["call_kind"]
