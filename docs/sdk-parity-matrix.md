@@ -12,7 +12,7 @@
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 203 symbols at cross-language parity · 29 documented divergences · 255 Go-idiomatic exclusions · 52 conformance corpora, each tri-replayed.
+**At a glance:** 203 symbols at cross-language parity · 29 documented divergences · 257 Go-idiomatic exclusions · 52 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -332,6 +332,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `connect.WithKeyResolver` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithMaxContentBytes` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithOfferKey` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
+| `connect.WithPeerTransport` | Go functional-option builder; py/ts pass options via kwargs/options objects (Python Client(http=), TypeScript ClientOptions.guardedSend). |
 | `connect.WithProofWindow` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithRegistrationRequirements` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `connect.WithRequestIDFunc` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
@@ -545,7 +546,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.VerifyRequestResolved` | Go resolver-injected VerifyRequest overload; py/ts expose a single verify entry point. |
 | `helpers.WithSignatureAgent` | Go functional-option builder; py/ts pass options via kwargs/options objects. |
 | `resolvers.ActiveKeyScanOptions` | Go scan-options struct; py/ts pass scan options inline. |
-| `resolvers.ContentFetchOptions` | Go options struct for the content-download leg; Python takes its values as ClientConfig fields and its roots as Client(verify=), TS through ClientOptions (contentTimeoutMs, maxContentBytes, ca). |
+| `resolvers.ContentFetchOptions` | Go options struct for the content-download leg; Python takes its values as ClientConfig fields, its roots as Client(verify=) and its client as Client(http=), TS through ClientOptions (contentTimeoutMs, maxContentBytes, ca). |
 | `resolvers.ContentFetcher` | Go value that owns the content-download leg; py/ts fold it into the client's fetch verb, which is the only caller either has. |
 | `resolvers.FetchError` | Go typed error for the content leg; py/ts report a delivery failure through the client's own CallError, so a caller branches on one failure type for every verb. |
 | `resolvers.FetchFailure` | Go failure-class enum for the content leg; py/ts fold the same classes into CallErrorKind rather than carrying a second, parallel taxonomy. |
@@ -560,6 +561,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `resolvers.NewGuardedTransport` | Go constructor composing the SSRF guard over a caller's base transport; py/ts expose their guarded fetch as a single factory with no separable base. |
 | `resolvers.ProofSigner` | Go interface seam that keeps key custody out of the dialing tier; py/ts inject a signing callable instead of a named interface. |
 | `resolvers.ReadOptions` | Go options struct for the document readers; Python takes the same values as keyword arguments (http=, scheme=, now=, verify=) and TS as an options object (ReadDocumentOptions). |
+| `resolvers.RequireHTTPS` | Go composes the https-only check as an http.RoundTripper wrapper over a supplied transport. Python and TypeScript apply the same check inside the client legs that dial a peer another party named (Python client._read.require_dialable_scheme, TypeScript unaryCall and the delivery fetch), above a supplied client, and have no round-tripper type to compose. |
 | `resolvers.SSRFCheckRedirect` | Go redirect-policy hook; py/ts fold redirect checks into the guard (async_ssrf_guard / the guarded fetch). |
 | `resolvers.WBADirectoryFetcherOptions` | Go options struct for NewWBADirectoryFetcher's optional trailing argument; Python takes the same values as keyword arguments (now=, verify=) and TS as a member of WBAOfferDirectoryFetchOptions. |
 

@@ -326,19 +326,26 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 **Redirects: the guarded client follows, a signed leg and a key directory refuse.**
 Following five hops is right for a revocation list or a `fora.json` manifest — the
 address is re-pinned and the scheme re-vetted on each. It is wrong for anything
-carrying a credential, so the content fetch and the RPC legs take only the guarded
-`.Transport` and install their own refusal: following a redirect either replays a
+carrying a credential, so the content fetch and the RPC legs take the guarded
+transport, not the guarded client, and install their own refusal, whichever transport
+dials: following a redirect either replays a
 proof bound to the old URL, or hands a fresh proof of possession of the agent's key to
 whatever host the first hop named. A key directory refuses a redirect too: its address
 is the origin the signer committed to in its covered `Signature-Agent` member.
 
 The guard has no switch: nothing, the environment included, turns off the address
-pin or permits plaintext http. A deployment or a test that must reach a private or
-plaintext peer injects its own client through the option of the reader or resolver it
-configures (`ReadOptions.Client`, `WellKnownOptions.HTTP`, `WBAKeyResolverOptions.HTTP`).
-The content fetch and the offer-derived RPC legs take no client or transport in place
-of the guard, only a base transport under it, so a signature or a proof of possession
-never travels to a private address or over plaintext. The transport caps redirect depth at 5, caps
+pin or permits plaintext http. Every leg also takes your own client or transport, and
+uses one you supply as given: `ReadOptions.Client`, `WellKnownOptions.HTTP`,
+`WBAKeyResolverOptions.HTTP`, `WithHTTPClient` for the home leg, and, for the
+offer-derived RPC legs and the content fetch, `WithPeerTransport` and
+`ContentFetchOptions.Transport`. The SSRF guard and the trust parameter apply only to
+the clients and transports the SDK builds; a client or transport you supply is your
+responsibility, SSRF protection included. `WithGuardedBaseTransport` and
+`ContentFetchOptions.BaseTransport` are different: they carry your transport settings
+under the guard, and a supplied transport wins when both are set. On the offer-derived
+RPC legs and the content fetch the https check stays above any transport
+(`RequireHTTPS`): it is a protocol rule, not SSRF protection, and keeps a signature and
+a proof of possession off plaintext whatever dials them. The transport caps redirect depth at 5, caps
 well-known/JWKS bodies at 1 MiB, and fails closed if **any** resolved address of a
 host is reserved. The address/scheme decisions are corpus-locked
 (`resolvers/testdata/ssrf-*-vectors.json`).

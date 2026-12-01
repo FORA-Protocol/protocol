@@ -67,9 +67,9 @@ func TestReportUsage_GuardRefusesAPrivateEndpoint(t *testing.T) {
 	}
 }
 
-// A caller-supplied transport goes UNDER the guard, never in place of it. Passing
-// one must not reopen the address guard — that coupling is the whole reason the
-// seam takes a base rather than a whole round-tripper.
+// A base supplied through WithGuardedBaseTransport goes UNDER the guard. Passing one
+// must not reopen the address guard: that is what tells it from WithPeerTransport,
+// which supplies a whole round-tripper in place of the guarded one.
 //
 // The TLS-dialer case is the one that matters: net/http prefers a transport's own
 // TLS dialer over DialContext on https, which is every FORA leg, so a base

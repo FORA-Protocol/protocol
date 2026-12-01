@@ -67,7 +67,7 @@ type ContentFetchOptions struct {
 	// connection pool, client certificates via TLSClientConfig — UNDERNEATH the
 	// SSRF guard. It is never a replacement for the guard: a delivery URL names a
 	// host chosen by another party, so the address pin and the https-only scheme
-	// check are applied in every case. Nil means a fresh transport under the guard.
+	// check are applied over it. Nil means a fresh transport under the guard.
 	//
 	// A custom TLS dialer on this base is dropped rather than honoured: net/http
 	// would prefer it over the pinned dialer on https and the address check would
@@ -76,16 +76,24 @@ type ContentFetchOptions struct {
 	// the SDK honours none.
 	//
 	// The redirect policy is likewise a property of this profile rather than a
-	// detail a caller supplies. A caller that could inject a whole client would be
-	// asserting against its own policy instead of the one production runs.
+	// detail a caller supplies: redirects are refused whichever transport dials.
 	//
-	// No option replaces the guard, so the fetch never reaches a private or
-	// plaintext edge.
+	// Transport, when set, wins over BaseTransport, which is then unused.
 	BaseTransport *http.Transport
+	// Transport, when set, is the caller's own round-tripper, which the fetch dials
+	// through IN PLACE of the guarded one it builds; BaseTransport and RootCAs are
+	// then unused. It is used as given: the address guard and the trust parameter
+	// apply only to the transport the SDK builds, and a supplied one is the caller's
+	// responsibility, SSRF protection included (AGENTS.md, "SDK code"). The https
+	// check stays above it (RequireHTTPS), so a delivery URL that is not https is
+	// refused with scheme_refused before Transport sees it, and redirects are refused
+	// as on the default. Nil keeps the guarded transport.
+	Transport http.RoundTripper
 	// RootCAs, when non-nil, is the only set of roots a delivery edge's certificate
 	// chain is verified against, in place of the system pool. It replaces the root
 	// set of BaseTransport's TLSClientConfig, whose other settings are kept. Nil
-	// leaves the root set as BaseTransport has it, the system pool by default.
+	// leaves the root set as BaseTransport has it, the system pool by default. It
+	// applies to the guarded transport the fetcher builds, not to Transport.
 	RootCAs *x509.CertPool
 	// Timeout bounds one fetch, proof minting included. Defaults to
 	// DefaultContentTimeout.
@@ -202,13 +210,18 @@ type ContentFetcher struct {
 // the SSRF-guarded transport, a 30-second bound, an 8 MiB body cap, and redirects
 // refused.
 func NewContentFetcher(opts ContentFetchOptions) *ContentFetcher {
-	// The guard is composed here and cannot be handed in already-built: a caller
-	// supplies what sits UNDER it, never what replaces it.
+	// The guard is composed here over BaseTransport, unless the caller supplied its
+	// own Transport, which is used as given under the https check.
 	//
 	// The redirect policy is this profile's own, which is why the guarded CLIENT
 	// is not reused: it follows up to five hops, which is right for a public
 	// well-known document and wrong for anything carrying a credential.
-	transport := trust.Leg(opts.BaseTransport, opts.RootCAs, NewGuardedTransport)
+	var transport http.RoundTripper
+	if opts.Transport != nil {
+		transport = RequireHTTPS(opts.Transport)
+	} else {
+		transport = trust.Leg(opts.BaseTransport, opts.RootCAs, NewGuardedTransport)
+	}
 	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = DefaultContentTimeout

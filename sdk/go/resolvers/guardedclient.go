@@ -10,10 +10,12 @@ package resolvers
 // it refuses to dial a reserved or non-public address (SSRFGuard), and it dials
 // https only. Nothing it reads, the environment included, relaxes either check.
 //
-// A deployment or a test that must reach a private or plaintext peer injects its
-// own client through the option of a reader or resolver that takes one, and owns
-// that client's policy from then on. The content fetch and the connect client's
-// offer-derived legs take none in place of the guard, only a base transport under it.
+// Every leg also takes the caller's own client or transport through a public option,
+// and uses one it is given as given: the guard and the trust parameter apply only to
+// the clients the SDK builds, and a supplied client is the caller's responsibility,
+// SSRF protection included (AGENTS.md, "SDK code"). On the content fetch and the
+// connect client's offer-derived legs the https check stays above a supplied
+// transport (RequireHTTPS), as a protocol rule rather than SSRF protection.
 
 import (
 	"crypto/x509"
@@ -113,15 +115,26 @@ func refuseSchemeOption(scheme string) error {
 // base exists so a caller can carry its OWN transport settings (a tuned
 // connection pool, client certificates) UNDER the guard rather than instead of
 // it. Handing over a base is the way to customise the dial and keep the guard; a
-// caller that must reach a private or plaintext peer passes its own client to a
-// reader or resolver that takes one instead, and owns that policy.
+// caller that wants its own policy supplies its own client or transport to the leg
+// instead, and owns that policy.
 //
 // The caller's value is never mutated. SSRFGuard also drops the custom TLS dialer,
 // which net/http prefers over the pinned dialer on https; a proxy would likewise
 // tunnel a private target past the pin. TLSClientConfig is kept, so client
 // certificates and a pinned root set are carried the way the pin allows.
 func NewGuardedTransport(base *http.Transport) http.RoundTripper {
-	return &schemeGuardRoundTripper{base: SSRFGuard(trust.Transport(base, nil))}
+	return RequireHTTPS(SSRFGuard(trust.Transport(base, nil)))
+}
+
+// RequireHTTPS wraps base with the scheme check alone: a request whose scheme is
+// not https is refused before base sees it, with the scheme_refused refusal
+// NewGuardedTransport returns. The content fetch and the connect client's
+// offer-derived legs put it ABOVE a transport the caller supplies, which is
+// otherwise used as given. It is a protocol rule, not SSRF protection: those legs
+// carry a signature or a proof of possession, and neither may travel over
+// plaintext, whatever transport dials the request.
+func RequireHTTPS(base http.RoundTripper) http.RoundTripper {
+	return &schemeGuardRoundTripper{base: base}
 }
 
 // schemeGuardRoundTripper enforces the scheme policy on the INITIAL request
