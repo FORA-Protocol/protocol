@@ -21,7 +21,7 @@ import { buildSignatureBase, requestComponentValue } from "../core/sign-request.
 import { ed25519Verify, verifiableRequest, verifyRequestServer } from "../core/verify-request.ts";
 import { utf8Bytes } from "../src/base64url.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
-import { fixedClock } from "./harness/requests.ts";
+import { fixedClock, headersFor } from "./harness/requests.ts";
 
 type RequestVector = {
 	name: string;
@@ -44,12 +44,6 @@ const directories = (directoryVectors as { vectors: { section?: string }[] }).ve
 
 const EMPTY = new Uint8Array(0) as Uint8Array<ArrayBuffer>;
 
-function headersOf(v: RequestVector): Record<string, string> {
-	const h: Record<string, string> = { "signature-input": v.signature_input, signature: v.signature };
-	if (v.signature_agent !== undefined) h["signature-agent"] = v.signature_agent;
-	return h;
-}
-
 function firstSignature(v: RequestVector): ParsedSignature {
 	const parsed = parseSignatureHeaders(v.signature_input, v.signature);
 	if (!parsed.ok) throw new Error(`parse refused: ${parsed.refusal.kind}`);
@@ -69,7 +63,7 @@ describe("request vectors replay against the Go oracle", () => {
 	for (const v of corpus.request_vectors) {
 		const title = `${v.name} (${v.section}): base, ${v.expected_signature}, refused ${v.expected_verify_request_refusal}`;
 		it(title, async () => {
-			const req = verifiableRequest(v.method, v.url, EMPTY, headersOf(v));
+			const req = verifiableRequest(v.method, v.url, EMPTY, headersFor(v));
 			const sig = firstSignature(v);
 			const base = buildSignatureBase(sig.covered, requestComponentValue(req), sig.rawInner);
 			expect(base).toBe(v.expected_base);
@@ -88,7 +82,7 @@ describe("request vectors replay against the Go oracle", () => {
 				method: v.method,
 				url: v.url,
 				body: EMPTY,
-				headers: headersOf(v),
+				headers: headersFor(v),
 				resolve: { resolve: () => pub },
 				now: fixedClock(v.now),
 			});

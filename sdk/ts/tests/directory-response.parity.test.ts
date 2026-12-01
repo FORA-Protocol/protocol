@@ -17,15 +17,16 @@ import { utf8Bytes } from "../src/base64url.ts";
 import { rejection } from "./harness/client.ts";
 import { namedCases } from "./harness/corpus.ts";
 import { b64urlToBytes, ed25519Identity } from "./harness/keys.ts";
+import { headersFor } from "./harness/requests.ts";
 
 type DirectoryVector = {
 	name: string;
 	section?: string;
 	authority: string;
 	body: string;
-	content_digest: string;
-	signature_input: string;
-	signature: string;
+	content_digest?: string;
+	signature_input?: string;
+	signature?: string;
 	keys: string[];
 	signer_seeds_hex: string[] | null;
 	created?: number;
@@ -38,14 +39,6 @@ type DirectoryVector = {
 
 const vectors = (directoryVectors as { vectors: DirectoryVector[] }).vectors;
 const [{ row: DOC_EXAMPLE }] = namedCases("directory-response", vectors, ["doc_directory_example"]);
-
-function headersOf(v: DirectoryVector): Record<string, string> {
-	const h: Record<string, string> = {};
-	if (v.content_digest !== "") h["content-digest"] = v.content_digest;
-	if (v.signature_input !== "") h["signature-input"] = v.signature_input;
-	if (v.signature !== "") h.signature = v.signature;
-	return h;
-}
 
 async function signerOf(seedHex: string): Promise<{ privKey: CryptoKey; keyid: string }> {
 	const { keyPair, thumbprint } = await ed25519Identity(seedHex);
@@ -82,7 +75,7 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 			const bases: string[] = [];
 			const run = verifyDirectoryResponse(
 				v.authority,
-				headersOf(v),
+				headersFor(v),
 				utf8Bytes(v.body),
 				v.keys.map(b64urlToBytes),
 				v.now,
@@ -107,7 +100,7 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 		const v = DOC_EXAMPLE;
 		const verified = await verifyDirectoryResponse(
 			"evil.example",
-			headersOf(v),
+			headersFor(v),
 			utf8Bytes(v.body),
 			v.keys.map(b64urlToBytes),
 			v.now,
@@ -120,7 +113,7 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 	// corrupted flips one byte of every signature the Signature header carries, so the
 	// WebCrypto default refuses each.
 	function corrupted(v: DirectoryVector): Record<string, string> {
-		const h = headersOf(v);
+		const h = headersFor(v);
 		const sig = h.signature as string;
 		const flip = (b64: string): string => (b64.startsWith("A") ? `B${b64.slice(1)}` : `A${b64.slice(1)}`);
 		return { ...h, signature: sig.replace(/:([^:]+):/g, (_m, b64: string) => `:${flip(b64)}:`) };
@@ -162,7 +155,7 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 		const v = DOC_EXAMPLE;
 		const verified = await verifyDirectoryResponse(
 			v.authority,
-			headersOf(v),
+			headersFor(v),
 			utf8Bytes(v.body),
 			v.keys.map(b64urlToBytes),
 			v.now,

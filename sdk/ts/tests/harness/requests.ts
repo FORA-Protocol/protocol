@@ -76,13 +76,22 @@ export type SignedFields = Pick<
 	"contentDigest" | "signatureInput" | "signature" | "authorization" | "signatureAgent"
 >;
 
-/** The header bag a vector or a signer's fields describe: the base five, minus what the
- * request does not carry, plus any extra field line spelled in another case. The omitted
- * names are deleted after the base ones are set, so a face sees a covered name with no
- * field line rather than an empty one; the extras land after the base ones, so the join
- * order matches the order the oracle added them. */
-export function headersFor(signed: SignedHeaderColumns | SignedFields): VerifyRequestHeaders {
-	const v: SignedHeaderColumns =
+/** Each base header of a signed message, and the vector column it is read from. */
+const BASE_HEADERS = [
+	["content-digest", "content_digest"],
+	["signature-input", "signature_input"],
+	["signature", "signature"],
+	["authorization", "authorization"],
+	["signature-agent", "signature_agent"],
+] as const;
+
+/** The header bag a vector or a signer's fields describe: each base header whose column
+ * the vector has, minus what the request does not carry, plus any extra field line
+ * spelled in another case. The omitted names are deleted after the base ones are set, so
+ * a face sees a covered name with no field line rather than an empty one; the extras land
+ * after the base ones, so the join order matches the order the oracle added them. */
+export function headersFor(signed: Partial<SignedHeaderColumns> | SignedFields): VerifyRequestHeaders {
+	const v: Partial<SignedHeaderColumns> =
 		"contentDigest" in signed
 			? {
 					content_digest: signed.contentDigest,
@@ -92,15 +101,10 @@ export function headersFor(signed: SignedHeaderColumns | SignedFields): VerifyRe
 					signature_agent: signed.signatureAgent,
 				}
 			: signed;
-	const headers: VerifyRequestHeaders = {
-		"content-digest": v.content_digest,
-		"signature-input": v.signature_input,
-		signature: v.signature,
-		authorization: v.authorization,
-		"signature-agent": v.signature_agent,
-	};
-	if (v.entitlement) headers["x-entitlement-token"] = v.entitlement;
+	const headers: VerifyRequestHeaders = {};
 	const bag = headers as Record<string, string | undefined>;
+	for (const [name, column] of BASE_HEADERS) if (v[column] !== undefined) bag[name] = v[column];
+	if (v.entitlement) headers["x-entitlement-token"] = v.entitlement;
 	for (const name of v.omit_headers ?? []) delete bag[name.toLowerCase()];
 	for (const [name, value] of Object.entries(v.extra_headers ?? {})) bag[name] = value;
 	return headers;
