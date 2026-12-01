@@ -32,7 +32,7 @@ import {
 } from "../resolvers/index.ts";
 import { RefusalError, refusalReason } from "../src/refusal.ts";
 import { closeLoopback, listenLoopback } from "./loopback-harness.ts";
-import { recordingFetch } from "./recorders.ts";
+import { recordingFetch, urlsOf } from "./recorders.ts";
 import { httpsToLoopback, registerSeed, signedDirectoryHeaders } from "./resolvers-harness.ts";
 import { hexToBytes } from "./wba-fixtures.ts";
 
@@ -186,12 +186,15 @@ describe("the refusal token a read reports", () => {
 	});
 
 	// A Location that does not parse names no request, so the step refuses it with
-	// malformed_url, the token a URL that does not parse carries everywhere else.
+	// malformed_url, the token a URL that does not parse carries everywhere else. The step
+	// runs above whatever fetch the read is given, so an in-memory one that answers the
+	// redirect shows it, and nothing past the first request is handed to it.
 	it("refuses a redirect to an unparseable Location with malformed_url", async () => {
-		docs.set(MANIFEST_PATH, { body: "", status: 302, location: "https://[::1/" });
-		const err = await readManifest(host, plain).catch((e: unknown) => e);
+		const recorder = recordingFetch(() => new Response(null, { status: 302, headers: { location: "https://[::1/" } }));
+		const err = await readManifest("publisher.example", { fetch: recorder.fetch }).catch((e: unknown) => e);
 		expect(err).toBeInstanceOf(DirectoryUnavailable);
 		expect(refusalReason(err)).toBe("malformed_url");
+		expect(urlsOf(recorder.calls)).toEqual([`https://publisher.example${MANIFEST_PATH}`]);
 	});
 
 	// A full URL is read as given, so one that does not form a request is refused with
