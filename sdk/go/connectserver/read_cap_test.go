@@ -14,7 +14,6 @@ package connectserver_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"fmt"
 	"io"
 	"net/http"
@@ -117,22 +116,7 @@ func gzipCatalogClient(
 	t *testing.T, origin *catalogEcho, opts ...foraserver.ServerOption,
 ) *foraconnect.CatalogClient {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("keygen: %v", err)
-	}
-	const keyID = "publisher.v1"
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatalf("signer: %v", err)
-	}
-	srv := mountCatalog(t, origin, append([]foraserver.ServerOption{
-		foraserver.WithKeyResolver(helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub})),
-		foraserver.WithReplayStore(newCountingReplayStore()),
-	}, opts...)...)
-	return foraconnect.NewCatalogClient(srv.URL,
-		foraconnect.WithSigner(signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		foraconnect.WithClientOptions(connectrpc.WithSendGzip()))
+	return newServerFixture(t).catalogClient(t, origin, opts, foraconnect.WithClientOptions(connectrpc.WithSendGzip()))
 }
 
 // inflatingPush is a CONFORMANT push — 256 entries, the wire maximum, each with a

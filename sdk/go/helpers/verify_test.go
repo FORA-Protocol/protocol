@@ -40,14 +40,7 @@ func signResolvedFixture(t *testing.T, body []byte, keyID, signatureAgent string
 	*http.Request, helpers.KeyResolver, func() string,
 ) {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer, pub, _ := mustSigner(t, keyID)
 	req, err := http.NewRequest(http.MethodPost,
 		"https://exchange.example/fora.v1.ExchangeService/Execute", strings.NewReader(string(body)))
 	if err != nil {
@@ -70,14 +63,7 @@ func signResolvedFixture(t *testing.T, body []byte, keyID, signatureAgent string
 
 func signFixture(t *testing.T, body []byte, mutate func(*http.Request)) (*http.Request, ed25519.PublicKey) {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := helpers.NewEd25519Signer(vectorio.AgentKeyID, priv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
 	req, err := http.NewRequest(
 		http.MethodPost,
 		"https://exchange.example/fora.v1.ExchangeService/Execute",

@@ -7,20 +7,16 @@ package helpers_test
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"net/http"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 func TestSignHelpers_RejectNonceOutsideBase64url(t *testing.T) {
-	_, priv, _ := ed25519.GenerateKey(nil)
-	signer, err := helpers.NewEd25519Signer("agent.test.v1", priv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer, _, _ := mustSigner(t, vectorio.AgentKeyID)
 	sign := map[string]func(context.Context, *http.Request, []byte, helpers.Signer, helpers.SignOptions) error{
 		"SignRequest":     helpers.SignRequest,
 		"AppendSignature": helpers.AppendSignature,

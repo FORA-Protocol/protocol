@@ -9,7 +9,6 @@ package connectserver_test
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -71,6 +70,19 @@ func mountCatalog(
 	return srv
 }
 
+// catalogClient is a client that signs with f's key, followed by clientOpts, for a
+// catalog server answered by origin that verifies with f's resolver and a counting
+// replay store, followed by serverOpts.
+func (f serverFixture) catalogClient(
+	t *testing.T, origin *catalogEcho, serverOpts []foraserver.ServerOption, clientOpts ...foraconnect.ClientOption,
+) *foraconnect.CatalogClient {
+	t.Helper()
+	srv := mountCatalog(t, origin, append([]foraserver.ServerOption{
+		foraserver.WithKeyResolver(f.resolver), foraserver.WithReplayStore(newCountingReplayStore()),
+	}, serverOpts...)...)
+	return foraconnect.NewCatalogClient(srv.URL, f.clientOptions(clientOpts...)...)
+}
+
 func validPush() *forav1.PushResourcesRequest {
 	return &forav1.PushResourcesRequest{
 		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
@@ -83,21 +95,17 @@ func validPush() *forav1.PushResourcesRequest {
 
 func TestServerVerify_CatalogHandlerRejectsUnsigned(t *testing.T) {
 	t.Parallel()
-	pub, _, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("keygen: %v", err)
-	}
-	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{"publisher.v1": pub})
+	f := newServerFixture(t)
 	origin := &catalogEcho{}
 	srv := mountCatalog(
 		t,
 		origin,
-		foraserver.WithKeyResolver(resolver),
+		foraserver.WithKeyResolver(f.resolver),
 		foraserver.WithReplayStore(alwaysReplayStore{}),
 	)
 
 	raw := forav1connect.NewCatalogServiceClient(&http.Client{}, srv.URL)
-	_, err = raw.PushResources(context.Background(), connectrpc.NewRequest(validPush()))
+	_, err := raw.PushResources(context.Background(), connectrpc.NewRequest(validPush()))
 	if err == nil {
 		t.Fatal("unsigned push must be rejected by the catalog server face")
 	}
@@ -111,29 +119,9 @@ func TestServerVerify_CatalogHandlerRejectsUnsigned(t *testing.T) {
 
 func TestServerVerify_CatalogHandlerProvesTheSignerToTheOrigin(t *testing.T) {
 	t.Parallel()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("keygen: %v", err)
-	}
-	const keyID = "publisher.v1"
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatalf("signer: %v", err)
-	}
-	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub})
+	f := newServerFixture(t)
 	origin := &catalogEcho{}
-	srv := mountCatalog(
-		t,
-		origin,
-		foraserver.WithKeyResolver(resolver),
-		foraserver.WithReplayStore(newCountingReplayStore()),
-	)
-
-	client := foraconnect.NewCatalogClient(
-		srv.URL,
-		foraconnect.WithSigner(signer),
-		foraconnect.WithSignatureAgent("https://agent.example"),
-	)
+	client := f.catalogClient(t, origin, nil)
 	resp, err := client.PushResources(context.Background(), validPush())
 	if err != nil {
 		t.Fatalf("PushResources: %v", err)
@@ -142,8 +130,8 @@ func TestServerVerify_CatalogHandlerProvesTheSignerToTheOrigin(t *testing.T) {
 		t.Errorf("accepted = %d, want 1", resp.GetAccepted())
 	}
 	hits, callers := origin.snapshot()
-	if hits != 1 || len(callers) != 1 || callers[0] != keyID {
-		t.Errorf("origin saw hits=%d callers=%v, want one call proven as %q", hits, callers, keyID)
+	if hits != 1 || len(callers) != 1 || callers[0] != f.keyID {
+		t.Errorf("origin saw hits=%d callers=%v, want one call proven as %q", hits, callers, f.keyID)
 	}
 }
 
@@ -152,31 +140,16 @@ func TestServerVerify_CatalogHandlerProvesTheSignerToTheOrigin(t *testing.T) {
 // tier of the two-tier check, applied at the seam as the contract states.
 func TestServerVerify_CatalogHandlerValidatesTheEnvelope(t *testing.T) {
 	t.Parallel()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("keygen: %v", err)
-	}
-	const keyID = "publisher.v1"
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatalf("signer: %v", err)
-	}
-	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub})
+	f := newServerFixture(t)
 	origin := &catalogEcho{}
-	srv := mountCatalog(t, origin,
-		foraserver.WithKeyResolver(resolver),
-		foraserver.WithReplayStore(newCountingReplayStore()),
-		foraserver.WithValidation(foraconnect.ValidationStrict),
-	)
-
-	client := foraconnect.NewCatalogClient(
-		srv.URL,
-		foraconnect.WithSigner(signer),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+	client := f.catalogClient(
+		t,
+		origin,
+		[]foraserver.ServerOption{foraserver.WithValidation(foraconnect.ValidationStrict)},
 	)
 	bad := validPush()
 	bad.Entries[0].Path = "no-leading-slash"
-	_, err = client.PushResources(context.Background(), bad)
+	_, err := client.PushResources(context.Background(), bad)
 	if err == nil {
 		t.Fatal("a malformed entry must be refused")
 	}
@@ -197,27 +170,9 @@ func TestServerVerify_CatalogHandlerValidatesTheEnvelope(t *testing.T) {
 // this is what makes the two move together.
 func TestServerVerify_CatalogHandlerDoesNotValidateByDefault(t *testing.T) {
 	t.Parallel()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("keygen: %v", err)
-	}
-	const keyID = "publisher.v1"
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatalf("signer: %v", err)
-	}
-	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub})
+	f := newServerFixture(t)
 	origin := &catalogEcho{}
-	srv := mountCatalog(t, origin,
-		foraserver.WithKeyResolver(resolver),
-		foraserver.WithReplayStore(newCountingReplayStore()),
-	)
-
-	client := foraconnect.NewCatalogClient(
-		srv.URL,
-		foraconnect.WithSigner(signer),
-		foraconnect.WithSignatureAgent("https://agent.example"),
-	)
+	client := f.catalogClient(t, origin, nil)
 	bad := validPush()
 	bad.Entries[0].Path = "no-leading-slash"
 	if _, err := client.PushResources(context.Background(), bad); err != nil {

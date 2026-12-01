@@ -355,13 +355,8 @@ func (notEd25519Signer) Sign(context.Context, []byte) ([]byte, error) {
 // it must produce an acceptance the verifier accepts, and refuse a signer whose
 // algorithm is not Ed25519 before asking it to sign anything.
 func TestSignRequestAcceptanceWith_roundTripAndAlgorithmGate(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
 	req := requestAcceptanceFixture()
-
-	signer, err := helpers.NewEd25519Signer(vectorio.AgentKeyID, priv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
 	acceptance, err := helpers.SignRequestAcceptanceWith(context.Background(), signer, req)
 	if err != nil {
 		t.Fatalf("SignRequestAcceptanceWith: %v", err)

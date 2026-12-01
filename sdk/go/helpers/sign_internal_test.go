@@ -14,14 +14,8 @@ import (
 
 func newSignedReq(t *testing.T, body []byte, mutate func(*http.Request)) (*http.Request, ed25519.PublicKey, sigParams) {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := NewEd25519Signer(vectorio.AgentKeyID, priv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer, _, priv := vectorio.FreshSigner(t, vectorio.KeyUnder(vectorio.AgentKeyID), NewEd25519Signer)
+	pub := priv.Public().(ed25519.PublicKey)
 	req, err := http.NewRequest(
 		http.MethodPost,
 		"https://broker.example/fora.v1.BrokerService/Resolve",

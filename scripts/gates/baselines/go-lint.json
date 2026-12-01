@@ -2233,7 +2233,7 @@
       "source": "func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {",
       "count": 1,
       "sizes": [
-        25
+        23
       ]
     },
     {
@@ -2243,7 +2243,7 @@
       "source": "func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {",
       "count": 1,
       "sizes": [
-        149
+        141
       ]
     },
     {
@@ -2253,7 +2253,7 @@
       "source": "func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {",
       "count": 1,
       "sizes": [
-        38
+        36
       ]
     },
     {
@@ -2263,15 +2263,8 @@
       "source": "func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {",
       "count": 1,
       "sizes": [
-        25
+        23
       ]
-    },
-    {
-      "path": "sdk/go/connectserver/nonce_test.go",
-      "rule": "staticcheck",
-      "message": "SA1019: helpers.BrokerKeyIDPrefix is deprecated: a keyid is the RFC 7638 thumbprint of the signing key, and every signature's key is resolved in the directory its own Signature-Agent member names, so nothing reads a relay prefix any more. ",
-      "source": "broker, err := helpers.NewEd25519Signer(helpers.BrokerKeyIDPrefix+\"test.v1\", brokerPriv)",
-      "count": 1
     },
     {
       "path": "sdk/go/connectserver/read_cap_test.go",

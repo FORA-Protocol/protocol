@@ -32,15 +32,8 @@ func appendReq(t *testing.T, target string, body []byte, auth string) *http.Requ
 // and private halves.
 func mustSigner(t *testing.T, keyID string) (helpers.Signer, ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("gen key: %v", err)
-	}
-	s, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatalf("signer: %v", err)
-	}
-	return s, pub, priv
+	s, _, priv := vectorio.FreshSigner(t, vectorio.KeyUnder(keyID), helpers.NewEd25519Signer)
+	return s, priv.Public().(ed25519.PublicKey), priv
 }
 
 // TestAppendSignature_EmptyHeaders: appending to a request with no existing

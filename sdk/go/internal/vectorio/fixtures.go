@@ -118,6 +118,15 @@ func FreshSigner[S any](
 	return signer, keyID, priv
 }
 
+// KeyUnder is a generate for FreshSigner that names the fresh key keyID instead of
+// its thumbprint.
+func KeyUnder(keyID string) func() (ed25519.PrivateKey, string, error) {
+	return func() (ed25519.PrivateKey, string, error) {
+		_, priv, err := ed25519.GenerateKey(nil)
+		return priv, keyID, err
+	}
+}
+
 // TransactionRequest is the request the acceptance tests of more than one package
 // build: requester r, idempotency key key, and one item per offer, in order. A nil
 // offer is an item that carries no offer.

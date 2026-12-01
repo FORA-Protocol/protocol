@@ -259,24 +259,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/connectserver/catalog_handler_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/connectserver/read_cap_test.go, fragment d8fe0345a6f86799",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connectserver/catalog_handler_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 8680891acbfd49c7",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connectserver/catalog_handler_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment ee14ffb3b8d45de4",
-      "count": 1
-    },
-    {
       "path": "sdk/go/connectserver/codec.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment 054d99b35c9fcc5c",
@@ -376,12 +358,6 @@
       "path": "sdk/go/helpers/sign.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment 8b597e2696ca426d",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/verify_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/helpers/verify_wireorder_test.go, fragment 124457a261fab540",
       "count": 1
     },
     {

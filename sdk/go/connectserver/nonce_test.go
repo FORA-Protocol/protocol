@@ -100,19 +100,11 @@ func send(t *testing.T, rt http.RoundTripper, s sentRequest, edit func(http.Head
 }
 
 func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {
-	agentPub, agentPriv, _ := ed25519.GenerateKey(nil)
-	brokerPub, brokerPriv, _ := ed25519.GenerateKey(nil)
-	agent, err := helpers.NewEd25519Signer(vectorio.AgentKeyID, agentPriv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	broker, err := helpers.NewEd25519Signer(helpers.BrokerKeyIDPrefix+"test.v1", brokerPriv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	agent, agentKeyID, agentPriv := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
+	broker, brokerKeyID, brokerPriv := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
 	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{
-		agent.KeyID():  agentPub,
-		broker.KeyID(): brokerPub,
+		agentKeyID:  agentPriv.Public().(ed25519.PublicKey),
+		brokerKeyID: brokerPriv.Public().(ed25519.PublicKey),
 	})
 	rejects := &rejectRecorder{}
 	srv := serveHandlerWithOpts(t, &echoExchange{}, resolver, newCountingReplayStore(),
