@@ -159,7 +159,7 @@ func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {
 // signature names an https origin and lives at most five minutes, and its label
 // is a structured-field key.
 func TestSignRequest_refusesWhatNoProfileSignatureCarries(t *testing.T) {
-	signer, _, _ := mustSigner(t, "agent.v1")
+	signer, _, _ := mustSigner(t, vectorio.AgentKeyID)
 	ok := helpers.SignOptions{Created: tCreated, Expires: tExpires, SignatureAgent: tAgent}
 	for _, tc := range []struct {
 		name string
@@ -218,7 +218,7 @@ func TestCheckHTTPSOrigin(t *testing.T) {
 // TestVerifyRequest_acceptsWhatWG00Permits: the forms other Web Bot Auth signers
 // send, which a FORA verifier accepts although the SDK never emits them.
 func TestVerifyRequest_acceptsWhatWG00Permits(t *testing.T) {
-	signer, pub, _ := mustSigner(t, "agent.v1")
+	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
 	body := []byte("x")
 	member := `sig1="https://agent.example"`
 	for _, tc := range []struct {
@@ -262,7 +262,7 @@ func TestVerifyRequest_acceptsWhatWG00Permits(t *testing.T) {
 // and the ones a Web Bot Auth library can fix by signing differently are answered
 // with Accept-Signature.
 func TestVerifyRequest_refusesWhatTheProfileDoesNot(t *testing.T) {
-	signer, pub, _ := mustSigner(t, "agent.v1")
+	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
 	body := []byte("x")
 	member := `sig1="https://agent.example"`
 	plainAgent := func(r *helpers.RawSignature) { r.Covered = plainCovered(append(foraRPC, "signature-agent")...) }
@@ -355,14 +355,14 @@ func TestAcceptSignature_value(t *testing.T) {
 // TestVerifyRequestResolved_resolvesInTheMemberDirectory: the resolver is handed
 // the origin of the member the signature covers, never another member's.
 func TestVerifyRequestResolved_resolvesInTheMemberDirectory(t *testing.T) {
-	signer, pub, _ := mustSigner(t, "agent.v1")
+	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
 	body := []byte("x")
 	req := profileRequest(t, body, `other="https://other.example", sig1="https://agent.example"`)
 	rawSign(t, req, signer, nil)
 
 	var captured string
 	spy := &signatureAgentSpyResolver{
-		delegate:  helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{"agent.v1": pub}),
+		delegate:  helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{vectorio.AgentKeyID: pub}),
 		onResolve: func(ctx context.Context, _ string) { captured = helpers.SignatureAgentFromContext(ctx) },
 	}
 	if _, err := helpers.VerifyRequestResolved(
@@ -383,7 +383,7 @@ func TestVerifyRequestResolved_resolvesInTheMemberDirectory(t *testing.T) {
 // clamp independent of the signer's five-minute limit: a verifier may accept a
 // longer window from another signer unless it sets MaxSignatureAge.
 func TestVerifyRequest_maxSignatureAgeUnchanged(t *testing.T) {
-	signer, pub, _ := mustSigner(t, "agent.v1")
+	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
 	body := []byte("x")
 	req := profileRequest(t, body, `sig1="https://agent.example"`)
 	rawSign(t, req, signer, func(r *helpers.RawSignature) { r.Expires = r.Created + 3600 })

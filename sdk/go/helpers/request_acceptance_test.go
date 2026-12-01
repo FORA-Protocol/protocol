@@ -358,7 +358,7 @@ func TestSignRequestAcceptanceWith_roundTripAndAlgorithmGate(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	req := requestAcceptanceFixture()
 
-	signer, err := helpers.NewEd25519Signer("agent.v1", priv)
+	signer, err := helpers.NewEd25519Signer(vectorio.AgentKeyID, priv)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 const (
@@ -73,7 +74,7 @@ func signFixture(t *testing.T, body []byte, mutate func(*http.Request)) (*http.R
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := helpers.NewEd25519Signer("agent.v1", priv)
+	signer, err := helpers.NewEd25519Signer(vectorio.AgentKeyID, priv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +103,7 @@ func TestVerifyRequest_roundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyRequest: %v", err)
 	}
-	if vr.KeyID != "agent.v1" || vr.Algorithm != helpers.AlgEd25519 {
+	if vr.KeyID != vectorio.AgentKeyID || vr.Algorithm != helpers.AlgEd25519 {
 		t.Errorf("metadata = %q %q", vr.KeyID, vr.Algorithm)
 	}
 	if vr.Created != tCreated || vr.Expires != tExpires {

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 func newSignedReq(t *testing.T, body []byte, mutate func(*http.Request)) (*http.Request, ed25519.PublicKey, sigParams) {
@@ -16,7 +18,7 @@ func newSignedReq(t *testing.T, body []byte, mutate func(*http.Request)) (*http.
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := NewEd25519Signer("agent.v1", priv)
+	signer, err := NewEd25519Signer(vectorio.AgentKeyID, priv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +38,7 @@ func newSignedReq(t *testing.T, body []byte, mutate func(*http.Request)) (*http.
 		t.Fatalf("SignRequest: %v", err)
 	}
 	params := sigParams{
-		Label: "sig1", Covered: coveredFor(req, "sig1"), KeyID: "agent.v1",
+		Label: "sig1", Covered: coveredFor(req, "sig1"), KeyID: vectorio.AgentKeyID,
 		Alg: AlgEd25519, Created: 1700000000, Expires: 1700000300, Tag: WBATag,
 	}
 	return req, pub, params
@@ -50,7 +52,7 @@ func TestSignRequest_producesVerifiableSignature(t *testing.T) {
 		t.Errorf("Content-Digest = %q, want %q", got, ContentDigest(body))
 	}
 	si := req.Header.Get("Signature-Input")
-	if !strings.HasPrefix(si, "sig1=(") || !strings.Contains(si, `keyid="agent.v1"`) ||
+	if !strings.HasPrefix(si, "sig1=(") || !strings.Contains(si, `keyid="`+vectorio.AgentKeyID+`"`) ||
 		!strings.Contains(si, `alg="ed25519"`) || !strings.Contains(si, "created=1700000000") ||
 		!strings.Contains(si, "expires=1700000300") {
 		t.Errorf("Signature-Input malformed: %q", si)
