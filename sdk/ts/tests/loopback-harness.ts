@@ -11,7 +11,7 @@
 // createGuardedFetch() itself takes no transport, and the client's delivery fetch is
 // reached through its own guarded dispatcher, so both are reached only from a peer test
 // (tests/peernet.ts). A test supplies the client's contentDispatcher only to show that a
-// supplied dispatcher is used as given, with an in-memory recorder (recorders.ts).
+// supplied dispatcher is used as given, with an in-memory recorder (recording-dispatcher.ts).
 
 import type { Server, Socket } from "node:net";
 

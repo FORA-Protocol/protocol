@@ -20,7 +20,8 @@ import { type UnaryRequest, unaryCall } from "../client/transport.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { agentKeys } from "./agent-keys.ts";
 import { listenLoopback } from "./loopback-harness.ts";
-import { recordingDispatcher, recordingSend } from "./recorders.ts";
+import { recordingSend } from "./recorders.ts";
+import { recordingDispatcher } from "./recording-dispatcher.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
 
