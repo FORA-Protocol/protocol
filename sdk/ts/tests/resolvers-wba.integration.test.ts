@@ -167,18 +167,24 @@ describe("createWBAKeyResolver.resolve", () => {
 
 	/** A key revoked as of ANCHOR_MS on a fresh origin, and a resolver that has refused it
 	 * once, whose clock reads ANCHOR_MS until expireTtl moves it two hours on. */
+	// An hour-TTL resolver at ANCHOR_MS, and the step that moves its clock past the TTL.
+	function hourResolverAtAnchor() {
+		let now = ANCHOR_MS;
+		const r = anchoredResolver({ ttlMs: HOUR_MS, now: () => now });
+		const expireTtl = () => {
+			now = ANCHOR_MS + 2 * HOUR_MS;
+		};
+		return { r, expireTtl };
+	}
+
 	async function revokedAtAnchor() {
 		const k = await makeKey();
 		const served = await startOrigin();
 		origin = served;
 		served.setWBA(wbaFileJson([longJwk(k.x)], served.revocationURL()));
 		served.setRevocation(revocationJson(iso(ANCHOR_MS), [k.tp]));
-		let now = ANCHOR_MS;
-		const r = anchoredResolver({ ttlMs: HOUR_MS, now: () => now });
+		const { r, expireTtl } = hourResolverAtAnchor();
 		await expect(r.resolve(k.tp, served.url)).rejects.toBeInstanceOf(KeyRevoked);
-		const expireTtl = () => {
-			now = ANCHOR_MS + 2 * HOUR_MS;
-		};
 		return { k, r, served, expireTtl };
 	}
 
@@ -208,11 +214,10 @@ describe("createWBAKeyResolver.resolve", () => {
 		origin.setWBA(wbaFileJson([longJwk(k.x)], origin.revocationURL()));
 		origin.setRevocation(revocationJson(iso(ANCHOR_MS + 10000 * HOUR_MS), []));
 
-		let now = ANCHOR_MS;
-		const r = anchoredResolver({ ttlMs: HOUR_MS, now: () => now });
+		const { r, expireTtl } = hourResolverAtAnchor();
 		expect(await r.resolve(k.tp, origin.url)).toEqual(k.rawPub); // prime
 
-		now = ANCHOR_MS + 2 * HOUR_MS;
+		expireTtl();
 		origin.setRevocation(revocationJson(iso(ANCHOR_MS + 2 * HOUR_MS), [k.tp]));
 		await expect(r.resolve(k.tp, origin.url)).rejects.toBeInstanceOf(KeyRevoked);
 	});
@@ -224,12 +229,11 @@ describe("createWBAKeyResolver.resolve", () => {
 		origin = await startOrigin();
 		origin.setWBA(wbaFileJson([longJwk(k1.x)]));
 
-		let now = ANCHOR_MS;
-		const r = anchoredResolver({ ttlMs: HOUR_MS, now: () => now });
+		const { r, expireTtl } = hourResolverAtAnchor();
 		expect(await r.resolve(k1.tp, origin.url)).toEqual(k1.rawPub);
 
 		origin.setWBA(wbaFileJson([longJwk(k2.x)])); // drop k1
-		now = ANCHOR_MS + 2 * HOUR_MS; // expire TTL → re-fetch k1-less directory
+		expireTtl(); // re-fetch the k1-less directory
 		// Removal is fall-through (undefined), never a thrown KeyRevoked.
 		expect(await r.resolve(k1.tp, origin.url)).toBeUndefined();
 	});
