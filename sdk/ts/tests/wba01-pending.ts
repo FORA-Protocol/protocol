@@ -87,7 +87,7 @@ const SIGN_REQUEST_ORIGINS: Array<[string, string]> = [
 	["post_with_nonce", "https://agent.example"],
 	["post_empty_authorization_bound_with_nonce", "https://agent.example:8443"],
 	["append_relay_leg_with_nonce", "https://relay.example"],
-	["doc_single_hop_example", "https://research.acme.example"],
+	["doc_single_hop_example", "https://research.example"],
 	["doc_broker_example", "https://broker.example"],
 ];
 

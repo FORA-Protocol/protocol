@@ -577,45 +577,45 @@ The edge still verifies offline. The fetcher also presents its raw public key in
 Agents in the field run many WBA libraries and some send earlier forms of the protocol. A FORA verifier accepts the following:
 
 - **The well-known key directory URL, or a bare https origin read as naming it.** A member `https://{host}/.well-known/http-message-signatures-directory` names that key directory, and its host is the signer's identity. A member that is a bare https origin, `https://{host}` with an empty path and no query or fragment, names the same directory: the form FORA signers sent before WG-01 and other agents may still send. Reading it this way is one of the places FORA departs from WG-01 ([Where FORA departs from WG-01](#where-fora-departs-from-wg-01)). The path is compared byte for byte.
-- **The legacy `Signature-Agent` form, on a direct single-hop call only**, which WG-01 §5.2.1 lets a verifier accept. A bare structured-field String (`Signature-Agent: "https://research.acme.example/.well-known/http-message-signatures-directory"`), covered as plain `"signature-agent"`. The verifier treats it as a dictionary with one member whose key is the label of the signature covering it, and the member rules apply to it. A party that forwards a request unchanged refuses this form, because it has to append its own member to the agent's `Signature-Agent` header and a String cannot take a second member; it answers with `Accept-Signature` asking for the dictionary form, as in the `Accept-Signature` example above. FORA signers never send this form.
+- **The legacy `Signature-Agent` form, on a direct single-hop call only**, which WG-01 §5.2.1 lets a verifier accept. A bare structured-field String (`Signature-Agent: "https://research.example/.well-known/http-message-signatures-directory"`), covered as plain `"signature-agent"`. The verifier treats it as a dictionary with one member whose key is the label of the signature covering it, and the member rules apply to it. A party that forwards a request unchanged refuses this form, because it has to append its own member to the agent's `Signature-Agent` header and a String cannot take a second member; it answers with `Accept-Signature` asking for the dictionary form, as in the `Accept-Signature` example above. FORA signers never send this form.
 - **A member key different from the signature label.** Signers use a member key equal to the label, but when a signature covers one `Signature-Agent` member the verifier follows that member, `"signature-agent";key="<member>"`, whatever the label is called.
 - **No `nonce`.** WG-01 sets no nonce requirement (WG-01 §5.2.3).
 - **No `alg`.** WG-01 does not require it. The key decides the algorithm (RFC 9421 §3.2, step 6.3): every key a FORA verifier resolves is Ed25519, and nothing a signer sends at run time selects the algorithm (RFC 9421 §7.3.6). An `alg` that is present must name `ed25519`, in any letter case.
 
 A member that carries any parameter, `type=directory` included, is ignored, as WG-01 §5.2.1 requires. A signature whose covered member is ignored names no key directory and is refused, with `Accept-Signature`, because signing again with a member that carries no parameters fixes it.
 
-A FORA verifier refuses a signature whose `alg` is present but is not `ed25519`, an empty `alg` included, and a signature with no `tag` or a `tag` other than `web-bot-auth`. It refuses a covered `Signature-Agent` member that names any other URL: a JWK Set at another path, which WG-01 allows, the origin with a trailing `/`, the well-known path in another letter case, and a value with a query or a fragment. It refuses a member whose scheme is not `https`, or whose authority is not a lowercase ASCII origin without credentials or a default port. It refuses a bare unquoted `Signature-Agent` value such as `https://research.acme.example`, which is neither a dictionary nor a String. There is no transition window for that last form.
+A FORA verifier refuses a signature whose `alg` is present but is not `ed25519`, an empty `alg` included, and a signature with no `tag` or a `tag` other than `web-bot-auth`. It refuses a covered `Signature-Agent` member that names any other URL: a JWK Set at another path, which WG-01 allows, the origin with a trailing `/`, the well-known path in another letter case, and a value with a query or a fragment. It refuses a member whose scheme is not `https`, or whose authority is not a lowercase ASCII origin without credentials or a default port. It refuses a bare unquoted `Signature-Agent` value such as `https://research.example`, which is neither a dictionary nor a String. There is no transition window for that last form.
 
 A verifier that refuses a signature for a missing component, or for a `Signature-Agent` form or value it does not accept, answers with `Accept-Signature` naming what it requires (WG-01 §5.3); a refusal for `alg` carries none, because no covered component would fix it. `Accept-Signature` asks for the dictionary form but cannot say which URL FORA accepts, so the refusal's message names the rule that refused the member: an ignored member, a URL that is not the well-known key directory, or a value that is not an https origin. On the wire the typed reason is `REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID`, as for any signature that does not verify.
 
 ### Single-Hop Example
 
-A complete FORA request, in the WG-01 form. An agent whose key directory is served from `https://research.acme.example` calls `DiscoverResources` on an Exchange directly. Every value is real: the request is signed with the Ed25519 key from RFC 8037 Appendix A, so a reader can recompute the digest and verify the signature. Production verifiers refuse published test keys (WG-01 §6.8).
+A complete FORA request, in the WG-01 form. An agent whose key directory is served from `https://research.example` calls `DiscoverResources` on an Exchange directly. Every value is real: the request is signed with the Ed25519 key from RFC 8037 Appendix A, so a reader can recompute the digest and verify the signature. Production verifiers refuse published test keys (WG-01 §6.8).
 
 ```http
 POST /fora.v1.ExchangeService/DiscoverResources HTTP/1.1
 Host: exchange.example
 Content-Type: application/json
-Content-Length: 207
-Content-Digest: sha-256=:7eXSlVpkH7SG8Y7AmE8iLFrymn6ynMmC0vReYVU3A9k=:
+Content-Length: 202
+Content-Digest: sha-256=:2lJIPny3ccfbek56izNymLKpmaa7is/JwiTKgcKay94=:
 Authorization:
-Signature-Agent: sig1="https://research.acme.example/.well-known/http-message-signatures-directory"
+Signature-Agent: sig1="https://research.example/.well-known/http-message-signatures-directory"
 Signature-Input: sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812800;expires=1790813100;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";nonce="TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg";tag="web-bot-auth"
-Signature: sig1=:ihNHCCvnsIp6Y2GVx7V0TS7R15a+rLMazLSSNOBoyxFscB1lapjdTHBFAe/HFIFyjGN0HMYkLDbrD5yNnP+aDA==:
+Signature: sig1=:aULb8FS7RPjIIqkdeKtlStcLXJX4lPVgj2ua6xCJLFua1TmlzUsN6nqdgAUV0rz9w6QCkf5mZbZUD/EDP3JaDQ==:
 ```
 
-The body is these 207 bytes, with no trailing newline:
+The body is these 202 bytes, with no trailing newline:
 
 {/* fora-validate: ResourceQuery */}
 ```json
-{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.acme.example","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"]}
+{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.example","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"]}
 ```
 
 The `Signature-Input` header declares:
 - **Label**: `sig1`. It identifies this signature among several, and it is also the key of the agent's `Signature-Agent` member
 - **Covered components**: `@method` (POST), `@target-uri` (the RPC URL), `content-digest` (body hash), `authorization` (bound even when empty, as above), and the `signature-agent` member keyed `sig1` (the key directory)
 - **created / expires**: a 300-second validity window, 2026-10-01T00:00:00Z to 00:05:00Z. Both are required, and a signature outside its window is refused
-- **keyid**: the RFC 7638 thumbprint of the agent's key, resolved in the directory at `https://research.acme.example/.well-known/http-message-signatures-directory`
+- **keyid**: the RFC 7638 thumbprint of the agent's key, resolved in the directory at `https://research.example/.well-known/http-message-signatures-directory`
 - **alg**: `ed25519`
 - **nonce**: 64 random bytes, base64url without padding
 - **tag**: `web-bot-auth`
@@ -625,9 +625,9 @@ The signature base the agent signed, and the verifier rebuilds, is:
 ```
 "@method": POST
 "@target-uri": https://exchange.example/fora.v1.ExchangeService/DiscoverResources
-"content-digest": sha-256=:7eXSlVpkH7SG8Y7AmE8iLFrymn6ynMmC0vReYVU3A9k=:
+"content-digest": sha-256=:2lJIPny3ccfbek56izNymLKpmaa7is/JwiTKgcKay94=:
 "authorization": 
-"signature-agent";key="sig1": "https://research.acme.example/.well-known/http-message-signatures-directory"
+"signature-agent";key="sig1": "https://research.example/.well-known/http-message-signatures-directory"
 "@signature-params": ("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812800;expires=1790813100;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";nonce="TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg";tag="web-bot-auth"
 ```
 
@@ -643,19 +643,19 @@ A request a Broker sent to an Exchange: here a Broker-led `DiscoverResources` qu
 POST /fora.v1.ExchangeService/DiscoverResources HTTP/1.1
 Host: exchange.example
 Content-Type: application/json
-Content-Length: 225
-Content-Digest: sha-256=:ZEsq0XYLZQ7p6Fv4YmU2UMBgnrRUbVmN9SiwdkCatik=:
+Content-Length: 220
+Content-Digest: sha-256=:/+f8QSgGQeoc3wku/AixsVdkFoRJNMWLbbGyB7c16q0=:
 Authorization:
 Signature-Agent: sig1="https://broker.example/.well-known/http-message-signatures-directory"
 Signature-Input: sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812801;expires=1790813101;keyid="poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U";alg="ed25519";nonce="7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg";tag="web-bot-auth"
-Signature: sig1=:fR9tdjLPIb2KBezZbLSADHlHtC2h5zlDU4uwxBAXjhrgQGcDhu42t8w99hjx5SsdKqZ1bJ883Zw5uW7VA/D+Dw==:
+Signature: sig1=:UxLUQx12bkE64vcjKd7SPWf2KH373Y43g+zchO7W9HPLx9DEBWXOQf1CE8dqcN6E6+cITXiBgUZ5mDaO6HZzDg==:
 ```
 
-The body is these 225 bytes, with no trailing newline:
+The body is these 220 bytes, with no trailing newline:
 
 {/* fora-validate: ResourceQuery */}
 ```json
-{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.acme.example","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"],"deadline":"0.4s"}
+{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.example","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"],"deadline":"0.4s"}
 ```
 
 The Exchange verifies `sig1` against the key its `keyid` selects in the directory the `sig1` member names, and authenticates the caller as the Broker. A re-packaged execute request looks the same in its headers; the agent's identity and consent travel in each item's `agent_acceptance`. The signature base the Broker signed is:
@@ -663,7 +663,7 @@ The Exchange verifies `sig1` against the key its `keyid` selects in the director
 ```
 "@method": POST
 "@target-uri": https://exchange.example/fora.v1.ExchangeService/DiscoverResources
-"content-digest": sha-256=:ZEsq0XYLZQ7p6Fv4YmU2UMBgnrRUbVmN9SiwdkCatik=:
+"content-digest": sha-256=:/+f8QSgGQeoc3wku/AixsVdkFoRJNMWLbbGyB7c16q0=:
 "authorization": 
 "signature-agent";key="sig1": "https://broker.example/.well-known/http-message-signatures-directory"
 "@signature-params": ("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812801;expires=1790813101;keyid="poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U";alg="ed25519";nonce="7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg";tag="web-bot-auth"
@@ -711,7 +711,7 @@ A research bot queries a public Exchange. No delegation token, no special scopes
   "exchange": "exchange.example",
   "requester": {
     "id": "research-bot-42",
-    "domain": "research.acme.example",
+    "domain": "research.example",
     "type": "REQUESTER_TYPE_AGENT",
     "name": "Acme Research Assistant",
     "scopes": []
@@ -725,7 +725,7 @@ A research bot queries a public Exchange. No delegation token, no special scopes
 }
 ```
 
-The Exchange verifies the signature by fetching the key directory at `https://research.acme.example/.well-known/http-message-signatures-directory` (the origin in the `Signature-Agent` member the signature covers) and selecting the key whose RFC 7638 thumbprint matches the `keyid`, then returns all publicly available offers for the requested URI.
+The Exchange verifies the signature by fetching the key directory at `https://research.example/.well-known/http-message-signatures-directory` (the origin in the `Signature-Agent` member the signature covers) and selecting the key whose RFC 7638 thumbprint matches the `keyid`, then returns all publicly available offers for the requested URI.
 
 ### Subscription Agent (MarketData JWT)
 
@@ -892,7 +892,7 @@ A complete directory response for the agent in the [Single-Hop Example](#single-
 
 ```http
 GET /.well-known/http-message-signatures-directory HTTP/1.1
-Host: research.acme.example
+Host: research.example
 Accept: application/http-message-signatures-directory+json
 ```
 
@@ -900,9 +900,9 @@ Accept: application/http-message-signatures-directory+json
 HTTP/1.1 200 OK
 Content-Type: application/http-message-signatures-directory+json
 Cache-Control: max-age=3600
-Content-Digest: sha-256=:42lr4GiKiJK9tk/oA4H0w+EAuTDKfnGCJX7/uLs/tIQ=:
+Content-Digest: sha-256=:790zBSpytdqSLeC++/y/q72IapdMYR4jZR2Fh6mUBLs=:
 Signature-Input: sig1=("@authority";req "content-digest");created=1790812200;expires=1790815800;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";tag="http-message-signatures-directory"
-Signature: sig1=:oNe5fmnn4tziOEs8aRMpdN3HUXFBrRSg/PG91o9X5ESsX3gHP9hhU6sgDC9/0VPJH46lXNsiCtDrgO9k0OlVDQ==:
+Signature: sig1=:SNFe3M2pICeaejohTpUXWW670ZQlOzSTUfCY7noxMcupP/auNzVakY8LR4mqzKfJAXOFL2IX6X3uURyGdMbEAg==:
 
 {
   "keys": [
@@ -916,15 +916,15 @@ Signature: sig1=:oNe5fmnn4tziOEs8aRMpdN3HUXFBrRSg/PG91o9X5ESsX3gHP9hhU6sgDC9/0VP
       "not_after": "2027-01-01T00:00:00Z"
     }
   ],
-  "revocation_url": "https://research.acme.example/.well-known/fora-invalidations.json"
+  "revocation_url": "https://research.example/.well-known/fora-invalidations.json"
 }
 ```
 
 The response signature base is:
 
 ```
-"@authority";req: research.acme.example
-"content-digest": sha-256=:42lr4GiKiJK9tk/oA4H0w+EAuTDKfnGCJX7/uLs/tIQ=:
+"@authority";req: research.example
+"content-digest": sha-256=:790zBSpytdqSLeC++/y/q72IapdMYR4jZR2Fh6mUBLs=:
 "@signature-params": ("@authority";req "content-digest");created=1790812200;expires=1790815800;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";tag="http-message-signatures-directory"
 ```
 

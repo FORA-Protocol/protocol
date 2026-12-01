@@ -123,14 +123,14 @@ func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {
 			nonce:     "TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg",
 			body:      helpers.DocSingleHopBodyForTest,
 			wantInput: `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812800;expires=1790813100;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";nonce="TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg";tag="web-bot-auth"`,
-			wantSig:   "sig1=:ihNHCCvnsIp6Y2GVx7V0TS7R15a+rLMazLSSNOBoyxFscB1lapjdTHBFAe/HFIFyjGN0HMYkLDbrD5yNnP+aDA==:",
+			wantSig:   "sig1=:aULb8FS7RPjIIqkdeKtlStcLXJX4lPVgj2ua6xCJLFua1TmlzUsN6nqdgAUV0rz9w6QCkf5mZbZUD/EDP3JaDQ==:",
 		},
 		{
 			name: "broker", seed: brokerSeed, origin: "https://broker.example", created: 1790812801,
 			nonce:     "7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg",
 			body:      helpers.DocBrokerBodyForTest,
 			wantInput: `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812801;expires=1790813101;keyid="poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U";alg="ed25519";nonce="7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg";tag="web-bot-auth"`,
-			wantSig:   "sig1=:fR9tdjLPIb2KBezZbLSADHlHtC2h5zlDU4uwxBAXjhrgQGcDhu42t8w99hjx5SsdKqZ1bJ883Zw5uW7VA/D+Dw==:",
+			wantSig:   "sig1=:UxLUQx12bkE64vcjKd7SPWf2KH373Y43g+zchO7W9HPLx9DEBWXOQf1CE8dqcN6E6+cITXiBgUZ5mDaO6HZzDg==:",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

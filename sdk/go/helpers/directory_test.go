@@ -48,9 +48,9 @@ func TestSignDirectoryResponse_reproducesTheDocumentedExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := helpers.DirectoryResponseSignature{
-		ContentDigest:  "sha-256=:42lr4GiKiJK9tk/oA4H0w+EAuTDKfnGCJX7/uLs/tIQ=:",
+		ContentDigest:  "sha-256=:790zBSpytdqSLeC++/y/q72IapdMYR4jZR2Fh6mUBLs=:",
 		SignatureInput: `sig1=("@authority";req "content-digest");created=1790812200;expires=1790815800;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";tag="http-message-signatures-directory"`,
-		Signature:      "sig1=:oNe5fmnn4tziOEs8aRMpdN3HUXFBrRSg/PG91o9X5ESsX3gHP9hhU6sgDC9/0VPJH46lXNsiCtDrgO9k0OlVDQ==:",
+		Signature:      "sig1=:SNFe3M2pICeaejohTpUXWW670ZQlOzSTUfCY7noxMcupP/auNzVakY8LR4mqzKfJAXOFL2IX6X3uURyGdMbEAg==:",
 	}
 	if got != want {
 		t.Fatalf("directory response\n got %+v\nwant %+v", got, want)
@@ -101,7 +101,7 @@ func TestVerifyDirectoryResponse_judgesEachSignature(t *testing.T) {
 	}{
 		{"valid", docAuthority, sign(docAuthority, 1790812200, 1790815800), keys, body, true, nil},
 		{
-			"authority compared case-insensitively", "Research.Acme.Example",
+			"authority compared case-insensitively", "Research.Example",
 			sign(docAuthority, 1790812200, 1790815800), keys, body, true, nil,
 		},
 		{"signed for another host", docAuthority, sign("evil.example", 1790812200, 1790815800), keys, body, false, nil},

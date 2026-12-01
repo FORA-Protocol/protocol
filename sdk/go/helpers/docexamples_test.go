@@ -6,7 +6,7 @@ package helpers
 
 // docAuthority is the host the documented agent signs as and serves its key
 // directory from.
-const docAuthority = "research.acme.example"
+const docAuthority = "research.example"
 
 // docQuery is the request body the single-hop and Broker examples share, without
 // its closing brace.
