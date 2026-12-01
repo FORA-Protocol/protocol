@@ -4004,27 +4004,33 @@ message RequestConstraints {
 //   A publisher's fora.json (profile 1.1). The publisher serves it with an
 //   explicit freshness lifetime of at most one hour for every cache in front of
 //   it, a CDN included: Cache-Control max-age of 3600 or less, an s-maxage, if
-//   present, of 3600 or less, and must-revalidate, or no-store. A targeted
-//   cache field such as CDN-Cache-Control, which a cache that implements it
-//   reads in place of Cache-Control, carries the same bounds or is absent (RFC
-//   9213 §2.2). A shared cache then takes its lifetime from those directives,
-//   uses no heuristic lifetime, and serves no stale copy; no-store keeps it
-//   from storing one (RFC 9111 §4.2.1, §4.2.2, §4.2.4, §5.2.2.1, §5.2.2.2,
-//   §5.2.2.5, §5.2.2.10). A cache in front of the file that removes Age or
-//   resets Date (RFC 9213 §2.3) is the publisher's to configure so that no copy
-//   it serves is older than one hour. The Exchange reads catalog_contributors
-//   from its copy of the file. It computes the freshness lifetime as a shared
-//   cache does (s-maxage first), keeps a copy only while the response is fresh,
-//   its freshness lifetime greater than its current age, which counts the Age a
-//   cache reports (RFC 9111 §4.2.1, §4.2, §4.2.3), and never longer than one
-//   hour, and it reads an expired copy again before it uses it. A copy that is
-//   already stale when it arrives serves the request that read it and is not
-//   kept. A change to catalog_contributors therefore takes effect within one
-//   hour. No last good list is kept: a failed read refuses the push, and a 404
-//   erases the cached list for five minutes. At discovery and execution a
-//   failed read leaves the contributor list unknown, so an entitlement whose
-//   `iss` is not the site's publisher is a discovery failure for that site: the
-//   gated terms it would unlock are hidden, and their items are denied
+//   present, of 3600 or less, and must-revalidate; or no-cache; or no-store. A
+//   targeted cache field such as CDN-Cache-Control, which a cache that
+//   implements it reads in place of Cache-Control, carries the same bounds or
+//   is absent (RFC 9213 §2.2). A shared cache then takes its lifetime from
+//   those directives, uses no heuristic lifetime, and serves no stale copy;
+//   no-cache makes it revalidate the file before each use, and no-store keeps
+//   it from storing one (RFC 9111 §4.2.1, §4.2.2, §4.2.4, §5.2.2.1, §5.2.2.2,
+//   §5.2.2.4, §5.2.2.5, §5.2.2.10). A cache in front of the file that removes
+//   Age or resets Date (RFC 9213 §2.3) is the publisher's to configure so that
+//   no copy it serves is older than one hour. The Exchange reads
+//   catalog_contributors from its copy of the file. It computes the freshness
+//   lifetime as a shared cache does (s-maxage first), keeps a copy only while
+//   the response is fresh, its freshness lifetime greater than its current age,
+//   which it computes in the conservative form, with corrected_initial_age =
+//   max(apparent_age, corrected_age_value), so it counts the Age a cache
+//   reports and also an age the Date reveals when a cache drops Age (RFC 9111
+//   §4.2.1, §4.2, §4.2.3), and never longer than one hour, and it reads an
+//   expired copy again before it uses it. A copy that is already stale when it
+//   arrives serves the request that read it and is not kept; under no-cache or
+//   no-store the Exchange keeps no copy it may reuse, so it reads the file, a
+//   conditional request under no-cache, at each use. A change to
+//   catalog_contributors therefore takes effect within one hour. No last good
+//   list is kept: a failed read refuses the push, and a 404 erases the cached
+//   list for five minutes. At discovery and execution a failed read leaves the
+//   contributor list unknown, so an entitlement whose `iss` is not the site's
+//   publisher is a discovery failure for that site: the gated terms it would
+//   unlock are hidden, and their items are denied
 //   DENIAL_REASON_ENTITLEMENT_UNAVAILABLE. The publisher's own entitlements are
 //   unaffected.
 //

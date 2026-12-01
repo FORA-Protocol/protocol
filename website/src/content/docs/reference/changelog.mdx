@@ -36,11 +36,12 @@ failed poll leaves the last list in force. A directory that names an invalid `re
 a discovery failure. A verifier keeps every key directory for one hour, refetches it once for an
 unknown key ID (at most once every 5 seconds per host), and stops counting a removed key when
 the copy that held it expires. A publisher serves its `fora.json` with a freshness lifetime of
-at most one hour for every cache in front of it, and the Exchange keeps its copy only while it
-is fresh and never longer than one hour, reads an expired copy again before use, and keeps no
-last good list: a failed read refuses the push; at discovery and execution an entitlement whose
-`iss` is not the site's publisher is then a discovery failure for that site, and the publisher's
-own entitlements are unaffected. No read of `/.well-known/fora.json` follows a redirect, which
+at most one hour for every cache in front of it, or with `no-cache` or `no-store`, and the
+Exchange keeps its copy only while it is fresh, with its age computed in RFC 9111's conservative
+form, and never longer than one hour, reads an expired copy again before use, and keeps no last
+good list: a failed read refuses the push; at discovery and execution an entitlement whose `iss`
+is not the site's publisher is then a discovery failure for that site, and the publisher's own
+entitlements are unaffected. No read of `/.well-known/fora.json` follows a redirect, which
 replaces the five-redirect allowance. The authentication page gains an "Entitlement key
 directory" section and states these rules under Emergency Revocation, Fetching directories and
 Who may issue.
