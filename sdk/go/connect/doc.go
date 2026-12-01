@@ -40,8 +40,8 @@
 // guard, signing transport, ReplayStore) and on resolvers for the one thing this
 // package must not do itself — dial. The content fetch and the offer-derived RPC
 // leg both run on the resolvers tier's guarded transport, or on the caller's own
-// (WithPeerTransport) under the resolvers tier's https check; core and helpers stay
-// Connect-free (ADR-020 §2/§3).
+// (WithPeerTransport) under the https check, one rule for both legs
+// (internal/peerleg); core and helpers stay Connect-free (ADR-020 §2/§3).
 //
 // The SERVER binding is a SEPARATE package, sdk/go/connectserver
 // (NewExchangeServiceHandler + the verify http-seam + AsConnectError / reject→code).

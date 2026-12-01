@@ -11,19 +11,17 @@ package resolvers
 // https only. Nothing it reads, the environment included, relaxes either check.
 //
 // Every leg also takes the caller's own client or transport through a public option,
-// and uses one it is given as given: the guard and the trust parameter apply only to
-// the clients the SDK builds, and a supplied client is the caller's responsibility,
-// SSRF protection included (AGENTS.md, "SDK code"). On the content fetch and the
-// connect client's offer-derived legs the https check stays above a supplied
-// transport (RequireHTTPS), as a protocol rule rather than SSRF protection.
+// and uses one it is given as given (AGENTS.md, "SDK code"). On the content fetch and
+// the connect client's offer-derived legs the https check stays above it
+// (internal/peerleg).
 
 import (
 	"crypto/x509"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
@@ -50,12 +48,12 @@ func NewGuardedClientFromEnv() *http.Client {
 	return NewGuardedClient()
 }
 
-// The reason tokens of the refusals the guard's two checks, the request build and the
-// deprecated options report (sdk/parity/reasons.json); helpers.RefusalReason reads them
-// from an error chain.
+// The reason tokens of the refusals the address check, the request build and the
+// deprecated port option report (sdk/parity/reasons.json); helpers.RefusalReason reads
+// them from an error chain. The scheme check's token, scheme_refused, is
+// peerleg.ReasonSchemeRefused, with the check and its refusal.
 const (
 	reasonAddressRefused = "address_refused"
-	reasonSchemeRefused  = "scheme_refused"
 	reasonPortRefused    = "port_refused"
 	reasonMalformedURL   = "malformed_url"
 )
@@ -79,28 +77,19 @@ func addressRefusal(host string) error {
 	}
 }
 
-// schemeRefusal is the refusal of a scheme other than https by the scheme check, for a
-// request and for a redirect target. It and refuseSchemeOption's refusal of a deprecated
-// scheme option report the same token, scheme_refused.
-func schemeRefusal(scheme string) error {
-	return &helpers.RefusalError{
-		Reason: reasonSchemeRefused,
-		Err:    fmt.Errorf("resolvers: refusing to dial disallowed scheme %q (SSRF guard)", scheme),
-	}
-}
-
 // refuseSchemeOption is the refusal for a deprecated scheme option that names a
-// scheme other than https, token scheme_refused, so a value that once reached a
-// plaintext peer is refused before anything is dialed, whatever client was injected.
-// Its message names the option, since no dial and no guard is involved. An empty
+// scheme other than https, token scheme_refused (peerleg.ReasonSchemeRefused, the
+// scheme check's own), so a value that once reached a plaintext peer is refused before
+// anything is dialed, whatever client was injected. Its message names the option,
+// since no dial and no guard is involved. An empty
 // option means https and is not refused. Each face wraps it in the sentinel its
 // callers classify (ErrDirectoryUnavailable, ErrNoEndpoint, ErrExchangeNotPermitted).
 func refuseSchemeOption(scheme string) error {
-	if scheme == "" || schemeGuardAllows(scheme) {
+	if scheme == "" || peerleg.Allows(scheme) {
 		return nil
 	}
 	return &helpers.RefusalError{
-		Reason: reasonSchemeRefused,
+		Reason: peerleg.ReasonSchemeRefused,
 		Err:    fmt.Errorf("the scheme option %q is refused; the SDK dials https only", scheme),
 	}
 }
@@ -123,40 +112,7 @@ func refuseSchemeOption(scheme string) error {
 // tunnel a private target past the pin. TLSClientConfig is kept, so client
 // certificates and a pinned root set are carried the way the pin allows.
 func NewGuardedTransport(base *http.Transport) http.RoundTripper {
-	return RequireHTTPS(SSRFGuard(trust.Transport(base, nil)))
-}
-
-// RequireHTTPS wraps base with the scheme check alone: a request whose scheme is
-// not https is refused before base sees it, with the scheme_refused refusal
-// NewGuardedTransport returns. The content fetch and the connect client's
-// offer-derived legs put it ABOVE a transport the caller supplies, which is
-// otherwise used as given. It is a protocol rule, not SSRF protection: those legs
-// carry a signature or a proof of possession, and neither may travel over
-// plaintext, whatever transport dials the request.
-func RequireHTTPS(base http.RoundTripper) http.RoundTripper {
-	return &schemeGuardRoundTripper{base: base}
-}
-
-// schemeGuardRoundTripper enforces the scheme policy on the INITIAL request
-// before any dial: https is allowed, every other scheme denied, plaintext http
-// included. A denied scheme is refused up front with an "SSRF guard" error, so an
-// http target never reaches the transport.
-type schemeGuardRoundTripper struct {
-	base http.RoundTripper
-}
-
-func (g *schemeGuardRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	if !schemeGuardAllows(req.URL.Scheme) {
-		return nil, schemeRefusal(req.URL.Scheme)
-	}
-	return g.base.RoundTrip(req)
-}
-
-// schemeGuardAllows is the scheme decision: https, and nothing else (a scheme
-// denylist is unwinnable: http, ftp, ftps, telnet, gopher, file, data, dict, ...).
-// Case-insensitive per RFC 3986.
-func schemeGuardAllows(scheme string) bool {
-	return strings.EqualFold(scheme, "https")
+	return peerleg.RequireHTTPS(SSRFGuard(trust.Transport(base, nil)))
 }
 
 // schemeCheckRedirect bounds redirect depth and re-vets every redirect target's
@@ -166,8 +122,8 @@ func schemeCheckRedirect(req *http.Request, via []*http.Request) error {
 	if redirectChainRefused(len(via)) {
 		return fmt.Errorf("resolvers: too many redirects (SSRF guard)")
 	}
-	if !schemeGuardAllows(req.URL.Scheme) {
-		return fmt.Errorf("resolvers: refusing redirect: %w", schemeRefusal(req.URL.Scheme))
+	if !peerleg.Allows(req.URL.Scheme) {
+		return fmt.Errorf("resolvers: refusing redirect: %w", peerleg.SchemeRefusal(req.URL.Scheme))
 	}
 	return nil
 }

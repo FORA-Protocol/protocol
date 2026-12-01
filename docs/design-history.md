@@ -2766,9 +2766,9 @@ apply only to the clients the SDK builds. Go's `connect.WithPeerTransport` and
 `resolvers.ContentFetchOptions.Transport`, and TypeScript's `ClientOptions.contentDispatcher`,
 are that way for the legs that dial a peer another party named; Python's `http=` and
 TypeScript's `guardedSend` already were. On the offer-derived RPC legs and the delivery fetch
-the https check stays above a supplied transport (`resolvers.RequireHTTPS` in Go), because
-those legs carry a signature or a proof of possession: the check is a protocol rule, not SSRF
-protection. For a while during this change those options were removed instead, under a rule
+the https check stays above a supplied transport (in Go one constructor,
+`sdk/go/internal/peerleg`, builds both legs), because those legs carry a signature or a proof
+of possession: the check is a protocol rule, not SSRF protection. For a while during this change those options were removed instead, under a rule
 that a caller supplies only what sits under the guard, never what replaces it. That rule is
 withdrawn for SDK users and kept for the SDK's own tests: a test never supplies a client to
 get past the guard. A test that needs a live peer is a peer test, run on a Docker network of

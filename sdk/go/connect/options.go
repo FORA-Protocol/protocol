@@ -13,6 +13,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -306,13 +307,10 @@ func WithGuardedBaseTransport(base *http.Transport) ClientOption {
 // builds. WithGuardedBaseTransport and WithRootCAs are then unused on those two legs.
 // Nil keeps the guarded default.
 //
-// The transport is used as given. The SSRF guard and WithRootCAs apply only to the
-// transports the client builds; a supplied one is the caller's responsibility, SSRF
-// protection included (AGENTS.md, "SDK code"). The https-only scheme check stays
-// ABOVE it (resolvers.RequireHTTPS), as a protocol rule rather than SSRF protection:
-// a signed call or a proof of possession is never sent to a URL that is not https,
-// whatever the transport does. The redirect refusal and the call deadline of those
-// legs apply as well.
+// The transport is used as given and is the caller's responsibility; the https check
+// stays above it (AGENTS.md, "SDK code"), so a URL that is not https is refused with
+// scheme_refused before the transport sees it. The redirect refusal and the call
+// deadline of those legs apply as well.
 func WithPeerTransport(rt http.RoundTripper) ClientOption {
 	return func(c *clientConfig) { c.peerTransport = rt }
 }
@@ -409,12 +407,10 @@ func (c clientConfig) homeTransport() http.RoundTripper {
 // peerRoundTripper is the base of the offer-derived leg: the caller's
 // WithPeerTransport under the https-only check, or else the SSRF guard over
 // WithGuardedBaseTransport's base, or a fresh one, with no proxy and WithRootCAs's
-// pool as its roots when one is set.
+// pool as its roots when one is set. It is peerleg.New over the same three options
+// contentFetchOptions hands the delivery leg, so both legs follow one rule.
 func (c clientConfig) peerRoundTripper() http.RoundTripper {
-	if c.peerTransport != nil {
-		return resolvers.RequireHTTPS(c.peerTransport)
-	}
-	return trust.Leg(c.guardedBase, c.rootCAs, resolvers.NewGuardedTransport)
+	return peerleg.New(c.peerTransport, c.guardedBase, c.rootCAs, resolvers.NewGuardedTransport)
 }
 
 // resolveEndpointResolver returns the resolver an offer-derived call routes

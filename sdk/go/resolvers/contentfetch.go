@@ -16,7 +16,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/failure"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
 )
 
 // The content leg: fetching the bytes a signed delivery URL names, presenting the
@@ -82,12 +82,10 @@ type ContentFetchOptions struct {
 	BaseTransport *http.Transport
 	// Transport, when set, is the caller's own round-tripper, which the fetch dials
 	// through IN PLACE of the guarded one it builds; BaseTransport and RootCAs are
-	// then unused. It is used as given: the address guard and the trust parameter
-	// apply only to the transport the SDK builds, and a supplied one is the caller's
-	// responsibility, SSRF protection included (AGENTS.md, "SDK code"). The https
-	// check stays above it (RequireHTTPS), so a delivery URL that is not https is
-	// refused with scheme_refused before Transport sees it, and redirects are refused
-	// as on the default. Nil keeps the guarded transport.
+	// then unused. It is used as given and is the caller's responsibility; the https
+	// check stays above it (AGENTS.md, "SDK code"), so a delivery URL that is not
+	// https is refused with scheme_refused before Transport sees it. Redirects are
+	// refused as on the default. Nil keeps the guarded transport.
 	Transport http.RoundTripper
 	// RootCAs, when non-nil, is the only set of roots a delivery edge's certificate
 	// chain is verified against, in place of the system pool. It replaces the root
@@ -210,18 +208,14 @@ type ContentFetcher struct {
 // the SSRF-guarded transport, a 30-second bound, an 8 MiB body cap, and redirects
 // refused.
 func NewContentFetcher(opts ContentFetchOptions) *ContentFetcher {
-	// The guard is composed here over BaseTransport, unless the caller supplied its
-	// own Transport, which is used as given under the https check.
+	// The leg is the caller's Transport under the https check, or else the guard over
+	// BaseTransport (peerleg.New, the one rule the connect client's offer-derived legs
+	// use too).
 	//
 	// The redirect policy is this profile's own, which is why the guarded CLIENT
 	// is not reused: it follows up to five hops, which is right for a public
 	// well-known document and wrong for anything carrying a credential.
-	var transport http.RoundTripper
-	if opts.Transport != nil {
-		transport = RequireHTTPS(opts.Transport)
-	} else {
-		transport = trust.Leg(opts.BaseTransport, opts.RootCAs, NewGuardedTransport)
-	}
+	transport := peerleg.New(opts.Transport, opts.BaseTransport, opts.RootCAs, NewGuardedTransport)
 	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = DefaultContentTimeout

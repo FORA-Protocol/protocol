@@ -80,10 +80,9 @@ Added:
   scheme option and a URL that does not form a request are a plain `RefusalError` in all
   three SDKs, and a face that reports one through its own error carries it as that error's
   cause.
-- Go: `resolvers.NewGuardedClient`, the guarded client; `connect.WithPeerTransport` and
+- Go: `resolvers.NewGuardedClient`, the guarded client; and `connect.WithPeerTransport` and
   `resolvers.ContentFetchOptions.Transport`, the caller's own transport for the
-  offer-derived RPC legs and the delivery fetch; and `resolvers.RequireHTTPS`, the https
-  check those legs keep above it.
+  offer-derived RPC legs and the delivery fetch.
 - TypeScript: `createGuardedFetch`, the guarded fetch factory (`./resolvers`), with the
   overload `createGuardedFetch(trust)`; and `ClientOptions.contentDispatcher` (`./client`),
   the caller's own dispatcher for the delivery fetch.

@@ -343,8 +343,8 @@ the clients and transports the SDK builds; a client or transport you supply is y
 responsibility, SSRF protection included. `WithGuardedBaseTransport` and
 `ContentFetchOptions.BaseTransport` are different: they carry your transport settings
 under the guard, and a supplied transport wins when both are set. On the offer-derived
-RPC legs and the content fetch the https check stays above any transport
-(`RequireHTTPS`): it is a protocol rule, not SSRF protection, and keeps a signature and
+RPC legs and the content fetch the https check stays above any transport: it is a
+protocol rule, not SSRF protection, and keeps a signature and
 a proof of possession off plaintext whatever dials them. The transport caps redirect depth at 5, caps
 well-known/JWKS bodies at 1 MiB, and fails closed if **any** resolved address of a
 host is reserved. The address/scheme decisions are corpus-locked

@@ -175,7 +175,7 @@ export async function unaryCall(opts: UnaryCallOptions): Promise<unknown> {
 	// The scheme, before anything is built for this call. It sits ABOVE the send because
 	// `send` is an injectable option: a caller that supplies one replaces the dial, and a
 	// gate living inside the default send would leave with it. Go keeps the same check
-	// above a supplied transport (resolvers.RequireHTTPS), and the delivery leg gates
+	// above a supplied transport (sdk/go/internal/peerleg), and the delivery leg gates
 	// before its dispatcher for the same reason.
 	//
 	// Converted HERE rather than left to the catch below, because it runs before the try:
