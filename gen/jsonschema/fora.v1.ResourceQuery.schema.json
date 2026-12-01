@@ -91,7 +91,7 @@
         },
         "principal_id": {
           "default": "",
-          "description": "Principal's identifier (e.g., \"user@acme.example\", \"marketdata.example.com\").\n Informational; not read by the verifier.",
+          "description": "Principal's identifier (e.g., \"user@thistlecomb.example\", \"marketdata.example.com\").\n Informational; not read by the verifier.",
           "type": "string"
         },
         "quota_period": {
@@ -158,7 +158,7 @@
           "type": "string"
         },
         "name": {
-          "description": "Human-readable name (e.g., \"Acme Research Assistant\").",
+          "description": "Human-readable name (e.g., \"Thistlecomb Research Assistant\").",
           "type": "string"
         },
         "scopes": {

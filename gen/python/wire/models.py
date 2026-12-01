@@ -171,7 +171,7 @@ class Delegation(WireModel):
     )
     principal_id: str | None = Field(
         '',
-        description='Principal\'s identifier (e.g., "user@acme.example", "marketdata.example.com").\n Informational; not read by the verifier.',
+        description='Principal\'s identifier (e.g., "user@thistlecomb.example", "marketdata.example.com").\n Informational; not read by the verifier.',
     )
     quota_period: str | None = Field(
         None,
@@ -1443,7 +1443,8 @@ class Requester(WireModel):
         description='REQUIRED. A free label the agent chooses for attribution (e.g.\n "agent-research-bot-001"), 1 to 255 characters. Use it to tell apart the\n sub-agents or end customers that share one key directory. It is never\n identity: no verifier finds keys from it, and no party trusts it for an\n authentication or authorization decision. The requester\'s identity is\n `domain` together with the key that verifies. The acceptance signatures\n cover this label (see AgentAcceptancePayload), so a relaying Broker cannot\n rewrite it, but its value is still only what the agent says.',
     )
     name: str | None = Field(
-        None, description='Human-readable name (e.g., "Acme Research Assistant").'
+        None,
+        description='Human-readable name (e.g., "Thistlecomb Research Assistant").',
     )
     scopes: list[str] | None = Field(
         None,

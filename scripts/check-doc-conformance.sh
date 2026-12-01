@@ -365,13 +365,19 @@ fi
 # and docs. The list is the recast's, so it holds companies only. The registries
 # and public bodies the docs cite where the text is about them (arXiv, Crossref,
 # a patent office, an official journal) are not actors and are not listed, nor is
-# a host the docs still cite as a real article's source. A match is case-blind and
-# may start a line. Each pattern is built from two pieces, like the guards above,
+# a host the docs still cite as a real article's source. The patterns built on
+# the name a company's examples used refuse the forms the recast replaced: its
+# hosts, its company names, and the ids, scopes and namespaces built on the name.
+# They do not refuse the bare word, because ACME is also the RFC 8555 protocol the
+# proto cites, and a host-rule test uses it after an underscore. A match is
+# case-blind and may start a line. Each pattern is built from two pieces, like the guards above,
 # so this script scans its own file too; the history files are left out, as in
 # section 1.
 replaced_hosts=(
   'dn''b\.com' 'true''pic\.com' 'kirk''land\.com' 'wolters''kluwer\.com' 'tci''a\.org'
   'cancerimaging''archive\.net' '(research|agents?|iam|fora-internal)\.acm''e\.com'
+  'acm''e[ -](ai|corp|gmbh|research)' '(^|[^_a-z])acm''e\.(example|internal)'
+  '[-_:/"]acm''e([-_/":<]|$)'
   'anthro''pic\.com' 'clau''de\.ai' 'apne''ws\.com' '(^|[^a-z])a''p\.org' 'arstech''nica\.com'
   'digi''cert\.com' 'double''verify\.com' 'elsev''ier\.com' 'gum''gum\.com' 'hea''rst\.com'
   'integral''ads\.com' '(^|[^a-z])natu''re\.com' 'np''r\.org' 'nyti''mes\.com' 'pod''trac\.com'

@@ -333,7 +333,7 @@ The `report_id` enables the dispute chain: if the agent needs to dispute this tr
 
 ## Scenario B: Subscription Access (MarketData Earnings Transcript)
 
-A hedge fund's AI agent wants an Acme Corp earnings call transcript from MarketData. The hedge fund has an enterprise MarketData subscription. The agent carries a delegation JWT that proves its entitlement — without MarketData needing to be online at request time.
+A hedge fund's AI agent wants a Tavisport Corp earnings call transcript from MarketData. The hedge fund has an enterprise MarketData subscription. The agent carries a delegation JWT that proves its entitlement — without MarketData needing to be online at request time.
 
 ### Step 1 — Discovery
 
@@ -372,7 +372,7 @@ Here is where v1.0's `Requester` + `Delegation` model shows its power. The agent
   "ver": "1.0",
   "exchange": "exchange.marketdata.example.com",
   "uris": [
-    "https://marketdata.example.com/earnings/ACME/2026-Q1-transcript"
+    "https://marketdata.example.com/earnings/TAVISPORT/2026-Q1-transcript"
   ],
   "acceptable_restrictions": [
     { "axis": "RESTRICTION_KIND_FUNCTION", "values": ["ai-input"] }
@@ -421,7 +421,7 @@ The Exchange verifies the chain as [Verification](/protocol/authentication/#veri
 4. **Effective expiry** — the verifier returns the token's `exp` as the effective expiry, and the subscription offer expires no later than it.
 5. **No network call to MarketData** — delegation tokens are offline-verifiable. MarketData does not need to be online or queried. This is the key property that makes delegation scale.
 
-**Narrowing the grant**: If the hedge fund wanted to restrict its agent further (e.g., limit to ACME earnings only, for a shorter time), it issues a child token — signed by the principal key named in the root's `cnf`, bound to the agent's key, carrying the complete root in `fora_parent` — without going back to MarketData:
+**Narrowing the grant**: If the hedge fund wanted to restrict its agent further (e.g., limit to TAVISPORT earnings only, for a shorter time), it issues a child token — signed by the principal key named in the root's `cnf`, bound to the agent's key, carrying the complete root in `fora_parent` — without going back to MarketData:
 
 ```json
 // child token — protected header carries the principal's public key
@@ -431,7 +431,7 @@ The Exchange verifies the chain as [Verification](/protocol/authentication/#veri
 {
   "iss": "<thumbprint of the principal's key>",
   "aud": ["exchange.marketdata.example.com"],
-  "scope": "earnings:ACME",
+  "scope": "earnings:TAVISPORT",
   "exp": 1790000000,
   "cnf": { "jkt": "<thumbprint of the agent's key>" },
   "fora_parent": "<the complete root token>"
@@ -448,14 +448,14 @@ The Exchange verifies the JWT chain, confirms that the stated and the granted sc
   "exchange": "exchange.marketdata.example.com",
   "offer_groups": [
     {
-      "uri": "https://marketdata.example.com/earnings/ACME/2026-Q1-transcript",
+      "uri": "https://marketdata.example.com/earnings/TAVISPORT/2026-Q1-transcript",
       "offers": [
         {
           "offer_id": "c2301145-0f74-43af-be4e-eb8cd2a988be",
           "exchange": "exchange.marketdata.example.com",
-          "title": "Acme Corp Q1 2026 Earnings Call Transcript",
+          "title": "Tavisport Corp Q1 2026 Earnings Call Transcript",
           "ext": {
-            "comp.package_id": "PKG-MD-ACME-Q1-TRANSCRIPT",
+            "comp.package_id": "PKG-MD-TAVISPORT-Q1-TRANSCRIPT",
             "comp.seller": "marketdata.example.com",
             "comp.citation_required": true,
             "comp.retrieval_type": ["RETRIEVAL_TYPE_HTML"]
@@ -476,7 +476,7 @@ The Exchange verifies the JWT chain, confirms that the stated and the granted sc
             "required_fields": ["transaction_id", "function", "consumed_quantity"]
           },
           "identity": {
-            "canonical_url": "https://marketdata.example.com/earnings/ACME/2026-Q1-transcript",
+            "canonical_url": "https://marketdata.example.com/earnings/TAVISPORT/2026-Q1-transcript",
             "content_hash": "sha256:3c7d8a2b1e9f4c6d5a0b7e8f2d1c3a4b5e6f7890abcdef1234567890abcdef12",
             "hash_method": "sha256",
             "resource_mutability": "RESOURCE_MUTABILITY_STATIC"
@@ -486,7 +486,7 @@ The Exchange verifies the JWT chain, confirms that the stated and the granted sc
               "verifier": "marketdata.example.com",
               "keyid": "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k",
               "attested_at": "2026-03-18T08:00:00Z",
-              "uri": "https://marketdata.example.com/earnings/ACME/2026-Q1-transcript",
+              "uri": "https://marketdata.example.com/earnings/TAVISPORT/2026-Q1-transcript",
               "claims": {
                 "estimated_quantity": 18500,
                 "word_count": 14200,
@@ -542,7 +542,7 @@ The remaining steps follow the same pattern as Scenario A, with one key differen
       "offer_id": "c2301145-0f74-43af-be4e-eb8cd2a988be",
       "transaction_id": "txn-bb-001",
       "billing_id": "bill-bb-sub-001",
-      "retrieval_endpoint": "https://cdn.marketdata.example.com/earnings/ACME/2026-Q1-transcript.html?agent_id=8b4f9d2e...&exp=1742404200&kid=vJ3xR1mQ...&sig=a7b8c9...",
+      "retrieval_endpoint": "https://cdn.marketdata.example.com/earnings/TAVISPORT/2026-Q1-transcript.html?agent_id=8b4f9d2e...&exp=1742404200&kid=vJ3xR1mQ...&sig=a7b8c9...",
       "cost": {
         "amount": "0",
         "currency": "USD"

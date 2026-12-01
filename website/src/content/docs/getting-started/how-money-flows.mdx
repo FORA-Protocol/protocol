@@ -141,14 +141,14 @@ Here is a concrete transaction with dollar amounts.
 - Article: "AI Regulation: What Providers Need to Know" (2,500 words, ~3,300 tokens)
 - The Daily Meridian's RSL license: $0.08 per crawl
 - Exchange Alpha's price for the article: $0.05
-- Requester: Acme AI, whose agent has a registered account at Exchange Alpha (account handle `RegisterResponse.billing_ref`, here `acct_7f3e21c9` — an opaque value minted by the Exchange at registration, meaningless on its own)
-- Acme AI has an annual subscription to The Daily Meridian through Exchange Alpha
+- Requester: Thistlecomb AI, whose agent has a registered account at Exchange Alpha (account handle `RegisterResponse.billing_ref`, here `acct_7f3e21c9` — an opaque value minted by the Exchange at registration, meaningless on its own)
+- Thistlecomb AI has an annual subscription to The Daily Meridian through Exchange Alpha
 
 **What happens:**
 
 | Step | Action | Cost |
 |---|---|---|
-| 1 | Acme AI's agent queries Exchange Alpha via `DiscoverResources`, signed with its own key and carrying its delegation from Acme AI | $0 |
+| 1 | Thistlecomb AI's agent queries Exchange Alpha via `DiscoverResources`, signed with its own key and carrying its delegation from Thistlecomb AI | $0 |
 | 2 | Exchange Alpha returns two offers: per-access ($0.05) and subscription ($0.00) | -- |
 | 3 | The agent selects the subscription offer (zero marginal cost) | $0.00 |
 | 4 | `ExecuteTransaction` -- Exchange Alpha verifies the delegation chain; the price is zero, so no Billing Adapter call and no `billing_id` | $0.00 |
@@ -157,7 +157,7 @@ Here is a concrete transaction with dollar amounts.
 
 **Financial attribution:**
 - `cost.amount`: $0.00 (subscription)
-- The annual subscription fee is settled off-protocol between Acme AI and Exchange Alpha
+- The annual subscription fee is settled off-protocol between Thistlecomb AI and Exchange Alpha
 
 **Without the subscription**, the per-request path would have charged $0.05 for this article, with a `unit_cost` of $0.00001515 per token.
 

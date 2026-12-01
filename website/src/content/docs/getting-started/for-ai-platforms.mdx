@@ -17,7 +17,7 @@ agent.Fetch("pharmalattice://ddi?drugs=DB00682,DB00331")   → $0.50
 agent.Fetch("pacer://case/1:24-cv-01234/doc/42")      → $0.30
 agent.Fetch("eli:reg/2024/1689/oj")                   → $0.00
 agent.Fetch("https://dailymeridian.example/2026/03/19/tech.html") → $0.05
-agent.Fetch("internal://crm/account/ACME-001")        → $0.00 (cost allocation)
+agent.Fetch("internal://crm/account/TAVISPORT-001")   → $0.00 (cost allocation)
 ```
 
 Same protocol. Same budget. Same audit trail. 100ms each.
@@ -103,7 +103,7 @@ FORA doesn't replace your enterprise IAM — the Broker integrates with it. This
 | **Authentication** | Broker | Integrates with Azure AD, Okta, SAML. Maps user identity → FORA identity and scopes (entitlement); cost attribution follows the verified agent identity (or a `budget_scope`) |
 | **Authorization (RBAC)** | Broker | "Analysts can query credit and legal. Only compliance team can access medical." Enforced before forwarding to Exchange |
 | **Data classification** | Broker + Exchange | Internal Exchange tags resources with classification levels. Broker enforces "Confidential resources only to authorized roles" |
-| **Cost allocation** | Broker | `budget_scope: "dept:engineering"` or `"deal:acme-acquisition"`. Maps to cost centers in your ERP |
+| **Cost allocation** | Broker | `budget_scope: "dept:engineering"` or `"deal:tavisport-acquisition"`. Maps to cost centers in your ERP |
 | **Audit trail** | Protocol-native | Every FORA transaction is Ed25519-signed. `UsageReport` records who accessed what, when, for what purpose. Immutable evidence chain |
 
 ### Identity Model for Platform Agents
@@ -124,8 +124,8 @@ Your internal Exchange serves company resources through the same FORA protocol:
 
 ```json
 {
-  "name": "Acme Corp Internal Exchange",
-  "domain": "fora-internal.acme.example",
+  "name": "Thistlecomb Internal Exchange",
+  "domain": "fora-internal.thistlecomb.example",
   "supported_profiles": [],
   "base_currency": "USD",
   "pricing_models_supported": ["free", "per_unit", "flat"],

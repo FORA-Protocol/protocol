@@ -461,7 +461,7 @@ func buildDelegationChains(t *testing.T) []chainCase {
 		c(
 			"child_iss_wrong",
 			"signature and jwk linkage are valid but iss is not the signing key's thumbprint",
-			mint(2, "quote:*", tokenSpec{}, tokenSpec{claims: map[string]any{"iss": "acme"}}),
+			mint(2, "quote:*", tokenSpec{}, tokenSpec{claims: map[string]any{"iss": "thistlecomb"}}),
 			fail(DelegationChildIssuerMismatch, 2),
 		),
 		c(

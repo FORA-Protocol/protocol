@@ -30,6 +30,9 @@ MISSING = re.compile(
 REPLACED = re.compile(r"^::error::a real company the example cast replaced is back: ", re.MULTILINE)
 REMOVED = re.compile(r"^::error::removed/renamed identifier still present: ", re.MULTILINE)
 ACME = "research.acme" + ".com"
+# The name a company's examples used, in the forms the recast replaced, and the
+# forms of the same word the docs check leaves alone.
+NAME = "Acm" + "e"
 AP = "ap" + ".org"
 NYT = "nytimes" + ".com"
 PRODUCT = "clau" + "de.ai"
@@ -78,6 +81,31 @@ class ReplacedHostsTest(RepoTestCase):
                 ],
             ),
         )
+
+    def test_the_recast_name_comes_back_in_each_form_the_recast_replaced(self) -> None:
+        self.repo.write("docs/a.md", f"the subscriber, {NAME} AI\n")
+        self.repo.write("docs/b.md", f"legal_name: {NAME} GmbH\n")
+        self.repo.write("docs/c.md", f"signed by iam.{NAME.lower()}.example\n")
+        self.repo.write("docs/d.md", f"aud: exchange.{NAME.lower()}.internal\n")
+        self.repo.write("docs/e.md", f'unit: "{NAME.lower()}:widgets"\n')
+        self.repo.write("docs/f.md", f'legal_entity: "{NAME}"\n')
+        self.repo.write("docs/g.md", f"budget_scope: deal:{NAME.lower()}-acquisition\n")
+        self.repo.write("docs/h.md", f"internal://crm/account/{NAME.upper()}-001\n")
+        self.assertEqual(
+            self.reported(),
+            (1, [f"docs/{c}.md:1" for c in "abcdefgh"]),
+        )
+
+    def test_the_protocol_an_underscore_host_and_a_generator_comment_are_not_the_name(
+        self,
+    ) -> None:
+        self.repo.write("docs/a.md", f"Follows the {NAME.upper()} HTTP-01 pattern\n")
+        self.repo.write("docs/b.md", f"an {NAME.upper()}-style challenge\n")
+        self.repo.write("docs/c.md", f'"_{NAME.lower()}.example", // underscores\n')
+        self.repo.write(
+            "docs/d.md", f"http://api.{NAME.lower()}.com or https://{NAME.lower()}.com/grpc\n"
+        )
+        self.assertEqual(self.reported(), (0, []))
 
     def test_a_history_file_is_left_out_by_its_path_not_by_its_name_in_a_line(self) -> None:
         self.repo.write("docs/design-history.md", f"the example once used {NYT}\n")

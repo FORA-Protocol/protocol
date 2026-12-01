@@ -7,9 +7,9 @@ description: "End-to-end FORA v1.0 walkthrough: provider setup, agent request, s
 
 ## Scenario
 
-**Agent**: Acme AI's assistant (`acme-ai.example`), running the FORA Agent SDK
-**Broker**: Acme AI's hosted Broker (`broker.acme-ai.example`)
-**Subscription**: Acme AI has an annual deal with The Daily Meridian via Exchange Alpha
+**Agent**: Thistlecomb AI's assistant (`thistlecomb.example`), running the FORA Agent SDK
+**Broker**: Thistlecomb AI's hosted Broker (`broker.thistlecomb.example`)
+**Subscription**: Thistlecomb AI has an annual deal with The Daily Meridian via Exchange Alpha
 **Request**: The assistant needs an article about AI regulation originally published by The Daily Meridian (`dailymeridian.example`), syndicated to The Harbor Ledger (`harborledger.example`) via Exchange Beta
 **Extension Profiles**: Both Exchanges declare `supported_profiles: ["fora-news-v1"]` in their manifests. The Broker forwards `supported_profiles` from the agent to enable profile-aware metadata in offers (e.g., `news.iptc_guid`, `news.correction_status`).
 
@@ -60,10 +60,10 @@ Before any agent request, providers configure their domains and Exchanges ingest
 
 ### 0b. Agent Key Announcement
 
-Acme AI publishes its agent's Ed25519 public key in its WBA directory (the JWK Set at `/.well-known/http-message-signatures-directory`):
+Thistlecomb AI publishes its agent's Ed25519 public key in its WBA directory (the JWK Set at `/.well-known/http-message-signatures-directory`):
 
 ```json
-// GET https://acme-ai.example/.well-known/http-message-signatures-directory
+// GET https://thistlecomb.example/.well-known/http-message-signatures-directory
 // Content-Type: application/http-message-signatures-directory+json
 {
   "keys": [
@@ -77,26 +77,26 @@ Acme AI publishes its agent's Ed25519 public key in its WBA directory (the JWK S
       "not_after": "2026-12-31T23:59:59Z"
     }
   ],
-  "revocation_url": "https://acme-ai.example/.well-known/fora-invalidations.json"
+  "revocation_url": "https://thistlecomb.example/.well-known/fora-invalidations.json"
 }
 ```
 
 The `fora.json` manifest still declares the role and contact, but the keys live in the WBA directory:
 
 ```json
-// GET https://acme-ai.example/.well-known/fora.json
+// GET https://thistlecomb.example/.well-known/fora.json
 {
   "ver": "1.0",
   "role": "ROLE_AGENT",
-  "domain": "acme-ai.example",
-  "contact": "legal@acme-ai.example"
+  "domain": "thistlecomb.example",
+  "contact": "legal@thistlecomb.example"
 }
 ```
 
 The Broker announces its key in its own WBA directory the same way:
 
 ```json
-// GET https://broker.acme-ai.example/.well-known/http-message-signatures-directory
+// GET https://broker.thistlecomb.example/.well-known/http-message-signatures-directory
 // Content-Type: application/http-message-signatures-directory+json
 {
   "keys": [
@@ -110,7 +110,7 @@ The Broker announces its key in its own WBA directory the same way:
       "not_after": "2026-12-31T23:59:59Z"
     }
   ],
-  "revocation_url": "https://broker.acme-ai.example/.well-known/fora-invalidations.json"
+  "revocation_url": "https://broker.thistlecomb.example/.well-known/fora-invalidations.json"
 }
 ```
 
@@ -168,11 +168,11 @@ Exchange Alpha's Resource Ingestion Pipeline runs in the background:
 7. Compile into radix trie -> serialize to catalog.bin -> Exchange loads via atomic pointer swap
 ```
 
-Exchange Alpha also knows about Acme AI's subscription, looked up by Acme AI's account handle (minted at registration):
+Exchange Alpha also knows about Thistlecomb AI's subscription, looked up by Thistlecomb AI's account handle (minted at registration):
 
 ```
 BillingAdapter.CheckSubscription("acct_7f3e21c9", "daily-meridian")
-  -> { subscription_id: "SUB-ACME-MERIDIAN-2026", active: true, quota_remaining: 850000 }
+  -> { subscription_id: "SUB-THISTLECOMB-MERIDIAN-2026", active: true, quota_remaining: 850000 }
 ```
 
 ### 0d. The Harbor Ledger Syndication via Exchange Beta
@@ -204,7 +204,7 @@ BillingAdapter.CheckSubscription("acct_7f3e21c9", "daily-meridian")
        resource_mutability: RESOURCE_MUTABILITY_STATIC
      }
    - Attestations: [{ verifier: "sablecheck.example", claims: { estimated_quantity: 3100, word_count: 2350 } }]
-   - Acme AI has NO subscription with Exchange Beta
+   - Thistlecomb AI has NO subscription with Exchange Beta
 ```
 
 ---
@@ -231,18 +231,18 @@ Step 2: ExchangeRegistry lookup
   - Caches: dailymeridian.example -> [exchange.alpha.example]
 
 Step 3: Prepare RFC 9421 HTTP Message Signature (alg=ed25519)
-  - requester.id = "acme-agent-001"
-  - requester.domain = "acme-ai.example"
+  - requester.id = "thistlecomb-agent-001"
+  - requester.domain = "thistlecomb.example"
   - Sign the HTTP request per RFC 9421 under the Web Bot Auth profile: the
     SDK adds Content-Digest, an empty Authorization, Signature-Agent
-    (sig1="https://acme-ai.example"), Signature-Input and Signature. The signature
+    (sig1="https://thistlecomb.example"), Signature-Input and Signature. The signature
     covers @method, @target-uri, content-digest, authorization and
     "signature-agent";key="sig1", with created, expires, keyid, nonce and
     tag="web-bot-auth"
   - Authentication is asymmetric:
     the agent signs with its Ed25519 private key (never leaves the agent),
     the Exchange verifies with the public key fetched from the WBA
-    directory at acme-ai.example/.well-known/http-message-signatures-directory
+    directory at thistlecomb.example/.well-known/http-message-signatures-directory
 ```
 
 **Key insight**: The SDK discovers Exchanges from the provider's `fora.json`. It only finds the authorized Exchange for THAT domain. Cross-provider discovery (same article on different domains) requires either a hosted Broker that has crawled multiple providers' `fora.json`, or the agent explicitly requesting multiple URLs across providers.
@@ -259,8 +259,8 @@ The SDK sends `DiscoverResources` to Exchange Alpha — `POST https://exchange.a
   "ver": "1.0",
   "exchange": "exchange.alpha.example",
   "requester": {
-    "id": "acme-agent-001",
-    "domain": "acme-ai.example",
+    "id": "thistlecomb-agent-001",
+    "domain": "thistlecomb.example",
     "type": "REQUESTER_TYPE_AGENT",
     "scopes": ["*"]
   },
@@ -276,9 +276,9 @@ The SDK sends `DiscoverResources` to Exchange Alpha — `POST https://exchange.a
 1. Validate request (proto validation) -> pass
 2. Verify the RFC 9421 HTTP Message Signature (alg=ed25519) on the request:
    a. Read the Signature-Agent member the signature covers
-      -> agent="https://acme-ai.example"
+      -> agent="https://thistlecomb.example"
    b. Fetch the key directory at
-      https://acme-ai.example/.well-known/http-message-signatures-directory,
+      https://thistlecomb.example/.well-known/http-message-signatures-directory,
       select the key whose RFC 7638 thumbprint matches the keyid
    c. Verify the signature against public key -> pass
 3. Resolve tenant: dailymeridian.example -> Daily Meridian tenant
@@ -287,7 +287,7 @@ The SDK sends `DiscoverResources` to Exchange Alpha — `POST https://exchange.a
    agent's key directory, which the RFC 9421 signature authenticated in step 2;
    requester.id is only a label and never selects the account):
    BillingAdapter.CheckSubscription("acct_7f3e21c9", "daily-meridian")
-     -> { subscription_id: "SUB-ACME-MERIDIAN-2026",
+     -> { subscription_id: "SUB-THISTLECOMB-MERIDIAN-2026",
           active: true,
           quota_remaining: 850000 }
    850000 > 3300 estimated tokens -> quota sufficient
@@ -321,13 +321,13 @@ The SDK sends `DiscoverResources` to Exchange Alpha — `POST https://exchange.a
      offer_id: "4f155204-a53e-42aa-8471-154f87d7d3d5"
      pricing: { model: PRICING_MODEL_FREE, rate: "0", currency: "USD",
                 unit_cost: "0", estimated_quantity: 3300 }
-     subscription_id: "SUB-ACME-MERIDIAN-2026"
+     subscription_id: "SUB-THISTLECOMB-MERIDIAN-2026"
      identity: { same as Offer A }
      attestations: { same as Offer A }
      terms: [
        { semantics: TERM_SEMANTICS_ENUMERATED,
          restrictions: [ same as Offer A ],
-         scopes: ["subscription:SUB-ACME-MERIDIAN-2026"] }
+         scopes: ["subscription:SUB-THISTLECOMB-MERIDIAN-2026"] }
      ]
      delivery_method: DELIVERY_METHOD_INSTRUCTIONS
      reporting: { required: true, window: "86400s",
@@ -399,7 +399,7 @@ The SDK sends `DiscoverResources` to Exchange Alpha — `POST https://exchange.a
         "estimated_quantity": 3300
       },
       "delivery_method": "DELIVERY_METHOD_INSTRUCTIONS",
-      "subscription_id": "SUB-ACME-MERIDIAN-2026",
+      "subscription_id": "SUB-THISTLECOMB-MERIDIAN-2026",
       "reporting": {
         "required": true,
         "window": "86400s",
@@ -431,7 +431,7 @@ The SDK sends `DiscoverResources` to Exchange Alpha — `POST https://exchange.a
               "prohibited": ["ai-train"]
             }
           ],
-          "scopes": ["subscription:SUB-ACME-MERIDIAN-2026"]
+          "scopes": ["subscription:SUB-THISTLECOMB-MERIDIAN-2026"]
         }
       ],
       "signature": "base64-ed25519-sig-B...",
@@ -445,15 +445,15 @@ The SDK sends `DiscoverResources` to Exchange Alpha — `POST https://exchange.a
 
 ## Phase 2b: Cross-Provider via Broker (Broker-Signed Queries, OfferGroups, SimHash)
 
-If Acme AI uses its hosted Broker instead of the SDK directly, the Broker provides cross-provider intelligence. The agent sends a `DiscoveryRequest` to the Broker with multiple URIs (`BrokerService.Resolve` is discovery-only — it returns offers grouped by URI; execution happens later via a separate `ExecuteTransaction` call). Agent → Broker:
+If Thistlecomb AI uses its hosted Broker instead of the SDK directly, the Broker provides cross-provider intelligence. The agent sends a `DiscoveryRequest` to the Broker with multiple URIs (`BrokerService.Resolve` is discovery-only — it returns offers grouped by URI; execution happens later via a separate `ExecuteTransaction` call). Agent → Broker:
 
 {/* fora-validate: DiscoveryRequest */}
 ```json
 {
   "ver": "1.0",
   "requester": {
-    "id": "acme-agent-001",
-    "domain": "acme-ai.example",
+    "id": "thistlecomb-agent-001",
+    "domain": "thistlecomb.example",
     "type": "REQUESTER_TYPE_AGENT",
     "scopes": ["*"]
   },
@@ -466,7 +466,7 @@ If Acme AI uses its hosted Broker instead of the SDK directly, the Broker provid
     "preferred_exchanges": ["exchange.alpha.example"],
     "max_unit_cost": "0.00005",
     "reporting_capable": true,
-    "budget_scope": "team:acme-rag",
+    "budget_scope": "team:thistlecomb-rag",
     "period_budget": { "amount": "500.00", "currency": "USD" },
     "budget_period": "2592000s"
   }
@@ -476,7 +476,7 @@ If Acme AI uses its hosted Broker instead of the SDK directly, the Broker provid
 ### Broker Fans Out with Its Own Signed Queries
 
 Discovery through the Broker is Broker-led: the agent asked the Broker, and the Broker chooses which Exchanges to query. For each Exchange, the Broker originates its own query (here it batches the URIs and sets its own `deadline`) and:
-1. Carries the agent's `requester` message, naming as `requester.domain` the host of the directory the agent's signature verified against (`acme-ai.example`, as the agent sent it)
+1. Carries the agent's `requester` message, naming as `requester.domain` the host of the directory the agent's signature verified against (`thistlecomb.example`, as the agent sent it)
 2. Signs the query alone, with its own labeled RFC 9421 HTTP Message Signature covering its own request components and only its own `Signature-Agent` member. The query carries no agent signature headers
 
 Broker → Exchange Alpha (multi-URI batch query) — `POST https://exchange.alpha.example/fora/v1/fora.v1.ExchangeService/DiscoverResources`:
@@ -487,8 +487,8 @@ Broker → Exchange Alpha (multi-URI batch query) — `POST https://exchange.alp
   "ver": "1.0",
   "exchange": "exchange.alpha.example",
   "requester": {
-    "id": "acme-agent-001",
-    "domain": "acme-ai.example",
+    "id": "thistlecomb-agent-001",
+    "domain": "thistlecomb.example",
     "type": "REQUESTER_TYPE_AGENT",
     "scopes": ["*"]
   },
@@ -531,7 +531,7 @@ Exchange Alpha returns `offer_groups` (batch mode -- multiple URIs in query):
           "offer_id": "4f155204-a53e-42aa-8471-154f87d7d3d5",
           "exchange": "exchange.alpha.example",
           "pricing": { "model": "PRICING_MODEL_FREE", "rate": "0", "currency": "USD", "unit_cost": "0", "estimated_quantity": 3300 },
-          "subscription_id": "SUB-ACME-MERIDIAN-2026",
+          "subscription_id": "SUB-THISTLECOMB-MERIDIAN-2026",
           "identity": { "canonical_url": "https://dailymeridian.example/premium/ai-regulation-2026.html", "iptc_guid": "urn:newsml:dailymeridian.example:20260315:ai-reg-001", "content_hash": "a1b2c3d4e5f6...", "hash_method": "simhash-v1" },
           "attestations": [{ "verifier": "sablecheck.example", "claims": { "estimated_quantity": 3300, "word_count": 2500 }, "signature": "..." }],
           "reporting": { "required": true, "window": "86400s", "required_fields": ["transaction_id", "function", "consumed_quantity"] },
@@ -618,7 +618,7 @@ Step 3: Order within the content group
   Price is not part of the order. The agent compares the packages itself.
 
 Step 4: Budget filter (applied before the offers are returned)
-  - Spend so far for scope "team:acme-rag", as this Broker counts it: $142.50
+  - Spend so far for scope "team:thistlecomb-rag", as this Broker counts it: $142.50
     of the $500.00 period budget. Resolve never charges.
   - An offer that would take spend past $500.00 is dropped from the result.
     All three offers fit, so none is dropped. If none had fitted, the URI would
@@ -644,10 +644,10 @@ The agent commits to the subscription offer, directly with the SDK or through th
 ```json
 {
   "ver": "1.0",
-  "idempotency_key": "tx-acme-001",
+  "idempotency_key": "tx-thistlecomb-001",
   "requester": {
-    "id": "acme-agent-001",
-    "domain": "acme-ai.example",
+    "id": "thistlecomb-agent-001",
+    "domain": "thistlecomb.example",
     "type": "REQUESTER_TYPE_AGENT",
     "scopes": ["*"]
   },
@@ -665,7 +665,7 @@ The agent commits to the subscription offer, directly with the SDK or through th
           "estimated_quantity": 3300
         },
         "delivery_method": "DELIVERY_METHOD_INSTRUCTIONS",
-        "subscription_id": "SUB-ACME-MERIDIAN-2026",
+        "subscription_id": "SUB-THISTLECOMB-MERIDIAN-2026",
         "expires_at": "2026-03-15T14:00:00Z",
         "identity": {
           "canonical_url": "https://dailymeridian.example/premium/ai-regulation-2026.html",
@@ -701,10 +701,10 @@ The agent sends the purchase to the Broker, `POST https://broker.example/fora.v1
 ```json
 {
   "ver": "1.0",
-  "idempotency_key": "tx-acme-001",
+  "idempotency_key": "tx-thistlecomb-001",
   "requester": {
-    "id": "acme-agent-001",
-    "domain": "acme-ai.example",
+    "id": "thistlecomb-agent-001",
+    "domain": "thistlecomb.example",
     "type": "REQUESTER_TYPE_AGENT",
     "scopes": ["*"]
   },
@@ -722,7 +722,7 @@ The agent sends the purchase to the Broker, `POST https://broker.example/fora.v1
           "estimated_quantity": 3300
         },
         "delivery_method": "DELIVERY_METHOD_INSTRUCTIONS",
-        "subscription_id": "SUB-ACME-MERIDIAN-2026",
+        "subscription_id": "SUB-THISTLECOMB-MERIDIAN-2026",
         "expires_at": "2026-03-15T14:00:00Z",
         "identity": {
           "canonical_url": "https://dailymeridian.example/premium/ai-regulation-2026.html",
@@ -748,7 +748,7 @@ The agent sends the purchase to the Broker, `POST https://broker.example/fora.v1
 }
 ```
 
-The sub-request body carries Exchange Alpha's items exactly as the agent signed them, with the agent's `agent_acceptance` on each item, its `agent_request_acceptance`, its `requester` and its `idempotency_key` unchanged. The Broker re-packaged this request for Exchange Alpha and signs it alone, with its own labeled RFC 9421 signature covering its own request components and only its own `Signature-Agent` member. The Exchange authenticates the caller as the Broker (its public key selected by `keyid` thumbprint in the directory the Broker's `Signature-Agent` member names). The agent's identity and consent are verified from the body: each `agent_acceptance` is a detached Ed25519 signature over `{offer_sig, requester_id, requester_domain, idempotency_key}`, which the Exchange verifies against the agent's registered key, resolved from `requester.domain` (`acme-ai.example/.well-known/http-message-signatures-directory`), and the request acceptance proves these items are the complete in-order set addressed to Exchange Alpha. That key also gives the delivery-URL binding, and a delegation's `cnf.jkt` would be checked against it. The Broker returns Exchange Alpha's answer to the agent inside a `BrokerTransactionResponse`, alongside the results of any other Exchange in the same purchase.
+The sub-request body carries Exchange Alpha's items exactly as the agent signed them, with the agent's `agent_acceptance` on each item, its `agent_request_acceptance`, its `requester` and its `idempotency_key` unchanged. The Broker re-packaged this request for Exchange Alpha and signs it alone, with its own labeled RFC 9421 signature covering its own request components and only its own `Signature-Agent` member. The Exchange authenticates the caller as the Broker (its public key selected by `keyid` thumbprint in the directory the Broker's `Signature-Agent` member names). The agent's identity and consent are verified from the body: each `agent_acceptance` is a detached Ed25519 signature over `{offer_sig, requester_id, requester_domain, idempotency_key}`, which the Exchange verifies against the agent's registered key, resolved from `requester.domain` (`thistlecomb.example/.well-known/http-message-signatures-directory`), and the request acceptance proves these items are the complete in-order set addressed to Exchange Alpha. That key also gives the delivery-URL binding, and a delegation's `cnf.jkt` would be checked against it. The Broker returns Exchange Alpha's answer to the agent inside a `BrokerTransactionResponse`, alongside the results of any other Exchange in the same purchase.
 
 ### Inside Exchange Alpha
 
@@ -761,19 +761,19 @@ The sub-request body carries Exchange Alpha's items exactly as the agent signed 
    - Ed25519 verify -> pass; the caller is the Broker
 2b. Verify the agent's agent_acceptance on each item against the agent's
    registered key, resolved from requester.domain
-   (acme-ai.example/.well-known/http-message-signatures-directory) -> pass
+   (thistlecomb.example/.well-known/http-message-signatures-directory) -> pass
 2c. Verify `agent_request_acceptance` when the request carries it (this example
    omits the optional field): Ed25519 verify the signed request set against the
    requester's published agent key, then require this request's items to be the
    complete in-order projection addressed to this Exchange. This runs before
    the idempotency check — see
    [Projected execute requests](/protocol/authentication/#projected-execute-requests)
-3. Check idempotency: tx-acme-001 not seen before -> proceed
+3. Check idempotency: tx-thistlecomb-001 not seen before -> proceed
 4. Verify offer signature:
    - Ed25519 verify exchange_signature on offer -> pass
    - Reconstruct offer data from signed token (stateless, no offer storage)
 5. subscription_id present on offer -> SKIP billing.Authorize (already paid under subscription)
-6. Quota check, on the agent's account: the purchase is Acme AI's, resolved
+6. Quota check, on the agent's account: the purchase is Thistlecomb AI's, resolved
    from requester.domain once the agent_acceptance verified in step 2b, never
    the Broker's:
    - BillingAdapter.CheckSubscription("acct_7f3e21c9", "daily-meridian")
@@ -794,7 +794,7 @@ The sub-request body carries Exchange Alpha's items exactly as the agent signed 
      transaction_id: "txn-alpha-001",
      billing_id: "bill-sub-alpha-001",
      offer_id: "4f155204-a53e-42aa-8471-154f87d7d3d5",
-     subscription_id: "SUB-ACME-MERIDIAN-2026",
+     subscription_id: "SUB-THISTLECOMB-MERIDIAN-2026",
      amount: "0",
      agent_identity_hash: "NzbLsXh8...",
      offer_snapshot_json: "<full offer at transaction time, including exchange_signature>",
@@ -830,7 +830,7 @@ The sub-request body carries Exchange Alpha's items exactly as the agent signed 
       "retrieval_endpoint": "https://cdn.dailymeridian.example/server/premium/ai-regulation-2026.html?agent_id=NzbLsXh8...&exp=1710517800&kid=vJ3xR1mQ...&sig=k7Qm2xR9vT4nB8aL...",
       "cost": { "amount": "0", "currency": "USD", "unit_cost": "0" },
       "delivery_method": "DELIVERY_METHOD_INSTRUCTIONS",
-      "subscription_id": "SUB-ACME-MERIDIAN-2026",
+      "subscription_id": "SUB-THISTLECOMB-MERIDIAN-2026",
       "subscription_unit_value": { "amount": "0.05", "currency": "USD", "unit_cost": "0.00001515" },
       "reporting_obligation": {
         "required": true,
@@ -843,7 +843,7 @@ The sub-request body carries Exchange Alpha's items exactly as the agent signed 
 }
 ```
 
-The `subscription_unit_value` field carries the per-unit cost ($0.05) even though `cost.amount` is 0. This enables financial attribution under ASC 606 prepaid drawdown accounting: Acme AI can track the value of content consumed against the subscription's total prepaid amount.
+The `subscription_unit_value` field carries the per-unit cost ($0.05) even though `cost.amount` is 0. This enables financial attribution under ASC 606 prepaid drawdown accounting: Thistlecomb AI can track the value of content consumed against the subscription's total prepaid amount.
 
 ---
 
@@ -856,7 +856,7 @@ Agent -> CDN: GET https://cdn.dailymeridian.example/server/premium/ai-regulation
               &kid=vJ3xR1mQ...
               &sig=k7Qm2xR9vT4nB8aL...
               Header: X-FORA-Agent-Key: <agent public key, base64url>
-              Header: Signature-Agent: sig1="https://acme-ai.example"
+              Header: Signature-Agent: sig1="https://thistlecomb.example"
               Header: Signature-Input: sig1=("@method" "@target-uri" "signature-agent";key="sig1");created=...;expires=...;keyid=...;alg="ed25519";nonce=...;tag="web-bot-auth"
               Header: Signature: sig1=:<standard base64>:
 
@@ -892,7 +892,7 @@ The SDK auto-submits a usage report (background, non-blocking). Usage reporting 
 {
   "ver": "1.0",
   "exchange": "exchange.alpha.example",
-  "idempotency_key": "ur-acme-001",
+  "idempotency_key": "ur-thistlecomb-001",
   "transaction_id": "txn-alpha-001",
   "billing_id": "bill-sub-alpha-001",
   "usage": {
@@ -951,13 +951,13 @@ Three independent records that must agree:
 
 2. Exchange transaction log (Exchange Alpha controls):
    - txn-alpha-001: signed_url_hash=9f2c7a4e... (the join key to the log above)
-   - subscription SUB-ACME-MERIDIAN-2026, amount=$0
+   - subscription SUB-THISTLECOMB-MERIDIAN-2026, amount=$0
    - subscription_unit_value: $0.05 (value of the access for accounting)
    - offer_snapshot: article "AI Regulation...", 3300 est tokens
    - offer_snapshot includes exchange_signature (Ed25519, non-repudiable)
    - reporting_deadline: 2026-03-16T15:00:00Z
 
-3. Usage report (Acme AI filed):
+3. Usage report (Thistlecomb AI filed):
    - txn-alpha-001: 3150 actual tokens, function=ai-input, citation=yes
    - Filed at 15:30:00, within reporting window
 ```
@@ -995,7 +995,7 @@ Response includes signed Offer snapshots for every transaction:
         "offer_id": "4f155204-a53e-42aa-8471-154f87d7d3d5",
         "exchange": "exchange.alpha.example",
         "pricing": { "model": "PRICING_MODEL_FREE", "rate": "0", "currency": "USD" },
-        "subscription_id": "SUB-ACME-MERIDIAN-2026",
+        "subscription_id": "SUB-THISTLECOMB-MERIDIAN-2026",
         "terms": [
           {
             "semantics": "TERM_SEMANTICS_ENUMERATED"
@@ -1024,7 +1024,7 @@ Response includes signed Offer snapshots for every transaction:
 ### What The Daily Meridian Sees (Subscription Summary)
 
 ```
-Under subscription SUB-ACME-MERIDIAN-2026, Acme AI consumed
+Under subscription SUB-THISTLECOMB-MERIDIAN-2026, Thistlecomb AI consumed
 3,150 tokens from "AI Regulation: What Providers Need to Know"
 for RAG/grounding. Citation was included. Value: $0.05 per article.
 ```
@@ -1032,7 +1032,7 @@ for RAG/grounding. Citation was included. Value: $0.05 per article.
 This data feeds into The Daily Meridian's subscription renewal negotiation:
 
 ```
-"Acme AI consumed 2.3M tokens from The Daily Meridian last quarter under
+"Thistlecomb AI consumed 2.3M tokens from The Daily Meridian last quarter under
 the current deal at $0.05/article. Given our RSL ceiling of $0.08
 and the volume, we want to renegotiate to $0.06 for next year."
 ```
@@ -1092,7 +1092,7 @@ Three-tier resolution: Tier 1 automated (&lt;1s, auto-disputable claims like CDN
 
 **Without Broker (SDK only)**: the agent found the article via Exchange Alpha (from `fora.json`) and got the subscription deal. It never knew The Harbor Ledger also had the article at $0.07 via Exchange Beta.
 
-**With Broker**: the Broker queried both Exchanges, matched the same article via iptc_guid (confirmed by SimHash similarity) and returned every offer with its attestation data. The agent still chose the subscription offer -- but now Acme AI has intelligence:
+**With Broker**: the Broker queried both Exchanges, matched the same article via iptc_guid (confirmed by SimHash similarity) and returned every offer with its attestation data. The agent still chose the subscription offer -- but now Thistlecomb AI has intelligence:
 
 ```
 "This article is available from two sources:

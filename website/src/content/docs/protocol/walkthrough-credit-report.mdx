@@ -9,11 +9,11 @@ description: "DYNAMIC content mutability, multi-tier pricing offers, entity reso
 
 **Agent**: `due-diligence-bot` at `legalcorp.example` — a corporate due diligence agent evaluating a potential acquisition target
 **Broker**: `broker.legalcorp.example` — routes credit data requests to Ledgerline's Exchange
-**Content**: Ledgerline Credit business credit report for "Acme Corp."
+**Content**: Ledgerline Credit business credit report for "Tavisport Corp."
 **Subscription**: None — the agent pays per report
 **Extension Profile**: `fora-credit-v1` (D-U-N-S business entity identifiers, credit scoring metadata)
 
-The agent knows the company name ("Acme Corp.") but not the D-U-N-S number. The Broker handles entity resolution before querying the Exchange. The credit report is **DYNAMIC** — it changes as new trade data arrives.
+The agent knows the company name ("Tavisport Corp.") but not the D-U-N-S number. The Broker handles entity resolution before querying the Exchange. The credit report is **DYNAMIC** — it changes as new trade data arrives.
 
 ---
 
@@ -24,7 +24,7 @@ Before any FORA interaction, the Broker must convert the company name to a D-U-N
 The Broker queries Ledgerline's entity resolution API:
 
 ```bash
-curl -s "https://api.ledgerline.example/v1/entities/match?name=Acme+Corp&country=US" \
+curl -s "https://api.ledgerline.example/v1/entities/match?name=Tavisport+Corp&country=US" \
   -H "Authorization: Bearer ledgerline-api-token..."
 ```
 
@@ -34,9 +34,9 @@ curl -s "https://api.ledgerline.example/v1/entities/match?name=Acme+Corp&country
     {
       "organization": {
         "duns": "123456789",
-        "primaryName": "ACME CORPORATION",
+        "primaryName": "TAVISPORT CORPORATION",
         "addressCountry": { "isoAlpha2Code": "US" },
-        "tradeStyleNames": [{ "name": "Acme Corp" }]
+        "tradeStyleNames": [{ "name": "Tavisport Corp" }]
       },
       "matchQualityInformation": {
         "confidenceCode": 10,
@@ -135,7 +135,7 @@ The Exchange returns an `OfferGroup` with **three tiered offers** for the same r
         {
           "offer_id": "4f95d9cf-0d9a-4660-b279-a52d5019916d",
           "exchange": "exchange.ledgerline.example",
-          "title": "Acme Corporation — Basic Credit Summary",
+          "title": "Tavisport Corporation — Basic Credit Summary",
           "pricing": {
             "model": "PRICING_MODEL_PER_UNIT",
             "rate": "2.00",
@@ -157,7 +157,7 @@ The Exchange returns an `OfferGroup` with **three tiered offers** for the same r
             "resource_mutability": "RESOURCE_MUTABILITY_DYNAMIC",
             "ext": {
               "duns": "123456789",
-              "entity_name": "ACME CORPORATION",
+              "entity_name": "TAVISPORT CORPORATION",
               "country": "US"
             }
           },
@@ -204,7 +204,7 @@ The Exchange returns an `OfferGroup` with **three tiered offers** for the same r
         {
           "offer_id": "e9e870c9-1855-4c0a-b90e-8914ba6ebfd3",
           "exchange": "exchange.ledgerline.example",
-          "title": "Acme Corporation — Standard Credit Report",
+          "title": "Tavisport Corporation — Standard Credit Report",
           "pricing": {
             "model": "PRICING_MODEL_PER_UNIT",
             "rate": "61.99",
@@ -226,7 +226,7 @@ The Exchange returns an `OfferGroup` with **three tiered offers** for the same r
             "resource_mutability": "RESOURCE_MUTABILITY_DYNAMIC",
             "ext": {
               "duns": "123456789",
-              "entity_name": "ACME CORPORATION",
+              "entity_name": "TAVISPORT CORPORATION",
               "country": "US"
             }
           },
@@ -275,7 +275,7 @@ The Exchange returns an `OfferGroup` with **three tiered offers** for the same r
         {
           "offer_id": "247d1081-0f57-40b9-902d-3407b6a641c6",
           "exchange": "exchange.ledgerline.example",
-          "title": "Acme Corporation — Comprehensive Credit Report with Financials",
+          "title": "Tavisport Corporation — Comprehensive Credit Report with Financials",
           "pricing": {
             "model": "PRICING_MODEL_PER_UNIT",
             "rate": "150.00",
@@ -297,7 +297,7 @@ The Exchange returns an `OfferGroup` with **three tiered offers** for the same r
             "resource_mutability": "RESOURCE_MUTABILITY_DYNAMIC",
             "ext": {
               "duns": "123456789",
-              "entity_name": "ACME CORPORATION",
+              "entity_name": "TAVISPORT CORPORATION",
               "country": "US"
             }
           },
@@ -410,7 +410,7 @@ The agent selects the **standard tier** ($61.99) — sufficient depth for due di
       "offer": {
         "offer_id": "e9e870c9-1855-4c0a-b90e-8914ba6ebfd3",
         "exchange": "exchange.ledgerline.example",
-        "title": "Acme Corporation — Standard Credit Report",
+        "title": "Tavisport Corporation — Standard Credit Report",
         "pricing": {
           "model": "PRICING_MODEL_PER_UNIT",
           "rate": "61.99",
@@ -466,8 +466,8 @@ Response:
   "agent_identity_hash": "9c5f0d3e...",
   "items": [
     {
-      "transaction_id": "txn-ledgerline-acme-001",
-      "billing_id": "bill-ledgerline-acme-001",
+      "transaction_id": "txn-ledgerline-tavisport-001",
+      "billing_id": "bill-ledgerline-tavisport-001",
       "retrieval_endpoint": "https://api.ledgerline.example/fora/deliver/123456789/standard?agent_id=9c5f0d3e...&exp=1742475900&kid=hT4nR8yK...&sig=pQ7wF2sN9xC5tH1e...",
       "cost": {
         "amount": "61.99",
@@ -508,7 +508,7 @@ The agent receives the credit report as JSON:
 ```json
 {
   "duns": "123456789",
-  "primaryName": "ACME CORPORATION",
+  "primaryName": "TAVISPORT CORPORATION",
   "payment_index": {
     "score": 72,
     "tradeCount": 47,
@@ -545,8 +545,8 @@ Usage reporting is mandatory. The agent reports actual consumption:
   "ver": "1.0",
   "exchange": "exchange.ledgerline.example",
   "idempotency_key": "ur-ledgerline-001",
-  "transaction_id": "txn-ledgerline-acme-001",
-  "billing_id": "bill-ledgerline-acme-001",
+  "transaction_id": "txn-ledgerline-tavisport-001",
+  "billing_id": "bill-ledgerline-tavisport-001",
   "usage": {
     "function": ["ai-input"],
     "consumed_quantity": 1,
@@ -558,7 +558,7 @@ Usage reporting is mandatory. The agent reports actual consumption:
   "assets": [
     {
       "uri": "duns:123456789",
-      "title": "Acme Corporation — Standard Credit Report",
+      "title": "Tavisport Corporation — Standard Credit Report",
       "package_id": "PKG-LDL-123456789-STD"
     }
   ]
@@ -569,7 +569,7 @@ Response:
 
 ```json
 {
-  "report_id": "rpt-ledgerline-acme-001"
+  "report_id": "rpt-ledgerline-tavisport-001"
 }
 ```
 
@@ -598,7 +598,7 @@ FORA's `OfferGroup` naturally supports multiple offers for the same resource at 
 
 ### Entity Resolution as Broker Concern
 
-FORA is URI-centric — it accesses resources by known identifier. Converting "Acme Corp." to `duns:123456789` is the Broker's job, with its own cost ($0.50), failure modes (ambiguous matches), and API credentials. This separation is by design: FORA handles the metered content transaction, not the discovery and resolution that precedes it.
+FORA is URI-centric — it accesses resources by known identifier. Converting "Tavisport Corp." to `duns:123456789` is the Broker's job, with its own cost ($0.50), failure modes (ambiguous matches), and API credentials. This separation is by design: FORA handles the metered content transaction, not the discovery and resolution that precedes it.
 
 ### Redistribution Restrictions
 

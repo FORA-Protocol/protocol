@@ -11,8 +11,8 @@ description: "Broker decomposes entity-based intent into 6 exchange queries with
 |---|---|
 | **Agent** | `dd-analyst` at `lawfirm.example` |
 | **Broker** | `broker.lawfirm.example` |
-| **Target** | Acme Corp (D-U-N-S 123456789) |
-| **Budget** | $1,500 per deal (`deal:acme-acquisition`) |
+| **Target** | Tavisport Corp (D-U-N-S 123456789) |
+| **Budget** | $1,500 per deal (`deal:tavisport-acquisition`) |
 | **Resource types** | Credit report, court filings, property records, SEC filings, news articles, patents |
 | **Exchanges** | 4+ (Credit, Legal, Property, SEC/free) |
 
@@ -27,7 +27,7 @@ The agent does not know individual document URIs — it knows a company name and
 | 3 | Deedmark property records (5 properties) | `exchange.propertydata.example` | PER_UNIT ($2.50/record) | STATIC | $12.50 |
 | 4 | EDGAR SEC filings (4 10-K/10-Q) | `exchange.secdata.example` | FREE | STATIC | $0.00 |
 | 5 | News articles (8 recent) | `exchange.newsagg.example` | PER_UNIT ($0.05/access) | STATIC | $0.40 |
-| 6 | Patents citing Acme tech (2 patents) | `exchange.secdata.example` | FREE | STATIC | $0.00 |
+| 6 | Patents citing Tavisport tech (2 patents) | `exchange.secdata.example` | FREE | STATIC | $0.00 |
 
 **Total estimated: $85.39 out of $1,500 budget**
 
@@ -54,7 +54,7 @@ The agent sends a single high-level request to its Broker. The key field is `bud
     { "axis": "RESTRICTION_KIND_FUNCTION", "values": ["ai-input"] }
   ],
   "constraints": {
-    "budget_scope": "deal:acme-acquisition",
+    "budget_scope": "deal:tavisport-acquisition",
     "period_budget": {
       "amount": "1500.00",
       "currency": "USD"
@@ -63,7 +63,7 @@ The agent sends a single high-level request to its Broker. The key field is `bud
     "reporting_capable": true
   },
   "ext": {
-    "entity_name": "Acme Corp",
+    "entity_name": "Tavisport Corp",
     "entity_duns": "123456789",
     "dd_resource_types": [
       "credit_report",
@@ -88,15 +88,15 @@ The `ext` field carries domain-specific metadata (entity identifiers, requested 
 The Broker is the intelligence layer. It takes the entity-based intent and decomposes it into 6 exchange-specific queries. This decomposition logic is Broker-internal — the protocol does not prescribe it.
 
 ```
-Input:  "Due diligence on Acme Corp (DUNS: 123456789)"
+Input:  "Due diligence on Tavisport Corp (DUNS: 123456789)"
 
 Broker decomposition:
 ├── Credit Exchange     → Ledgerline report for DUNS 123456789
-├── Legal Exchange      → PACER search: party="Acme Corp" + CIK from SEC
-├── Property Exchange   → Deedmark: owner="Acme Corp" + known addresses
+├── Legal Exchange      → PACER search: party="Tavisport Corp" + CIK from SEC
+├── Property Exchange   → Deedmark: owner="Tavisport Corp" + known addresses
 ├── SEC Exchange        → EDGAR: CIK 0001234567 (resolved from DUNS)
-├── News Exchange       → Entity search: "Acme Corp" last 90 days
-└── SEC Exchange (reuse)→ USPTO: assignee="Acme Corp"
+├── News Exchange       → Entity search: "Tavisport Corp" last 90 days
+└── SEC Exchange (reuse)→ USPTO: assignee="Tavisport Corp"
 ```
 
 The Broker resolves entity identifiers using domain-specific APIs (SEC EDGAR full-text search for CIK, Ledgerline API for DUNS lookup, etc.) **before** making FORA queries. Once it has specific resource URIs, it fans out `ResourceQuery` requests to each Exchange.
@@ -206,7 +206,7 @@ Each Exchange returns offers in its domain-specific pricing model. The Broker ag
         {
           "offer_id": "42ca26c7-7a24-4864-bbee-80b5763f1ec7",
           "exchange": "exchange.ledgerline.example",
-          "title": "Ledgerline Comprehensive Business Report — Acme Corp",
+          "title": "Ledgerline Comprehensive Business Report — Tavisport Corp",
           "pricing": {
             "model": "PRICING_MODEL_PER_UNIT",
             "rate": "61.99",
@@ -256,7 +256,7 @@ Each Exchange returns offers in its domain-specific pricing model. The Broker ag
           "signature": "base64-ed25519-credit-offer-sig...",
           "signature_algorithm": "EdDSA",
           "ext": {
-            "comp.package_id": "PKG-LDL-ACME-FULL",
+            "comp.package_id": "PKG-LDL-TAVISPORT-FULL",
             "comp.seller": "ledgerline.example",
             "comp.citation_required": true,
             "comp.retrieval_type": ["RETRIEVAL_TYPE_JSON"]
@@ -283,7 +283,7 @@ Each Exchange returns offers in its domain-specific pricing model. The Broker ag
         {
           "offer_id": "e94e65fc-293e-48bd-9f35-8b38345944d1",
           "exchange": "exchange.legaldata.example",
-          "title": "Acme Corp v. Widget Inc — Complete Docket",
+          "title": "Tavisport Corp v. Widget Inc — Complete Docket",
           "pricing": {
             "model": "PRICING_MODEL_PER_UNIT",
             "rate": "0.10",
@@ -343,7 +343,7 @@ Each Exchange returns offers in its domain-specific pricing model. The Broker ag
         {
           "offer_id": "b570b9a9-3bd8-47ed-a580-c3245981a573",
           "exchange": "exchange.legaldata.example",
-          "title": "State of CA v. Acme Corp — Environmental Complaint",
+          "title": "State of CA v. Tavisport Corp — Environmental Complaint",
           "pricing": {
             "model": "PRICING_MODEL_PER_UNIT",
             "rate": "0.10",
@@ -376,7 +376,7 @@ Each Exchange returns offers in its domain-specific pricing model. The Broker ag
         {
           "offer_id": "a37467da-1ba4-4490-9072-75d7194882ea",
           "exchange": "exchange.legaldata.example",
-          "title": "Acme Corp v. Former CTO — IP Dispute",
+          "title": "Tavisport Corp v. Former CTO — IP Dispute",
           "pricing": {
             "model": "PRICING_MODEL_PER_UNIT",
             "rate": "0.10",
@@ -422,7 +422,7 @@ Each Exchange returns offers in its domain-specific pricing model. The Broker ag
         {
           "offer_id": "03c04bbf-7366-407c-9391-62b92b6d27e5",
           "exchange": "exchange.secdata.example",
-          "title": "Acme Corp 10-K Annual Report FY2025",
+          "title": "Tavisport Corp 10-K Annual Report FY2025",
           "pricing": {
             "model": "PRICING_MODEL_FREE",
             "rate": "0",
@@ -451,7 +451,7 @@ Each Exchange returns offers in its domain-specific pricing model. The Broker ag
           "signature": "base64-ed25519-sec-offer-sig-10k-2025...",
           "signature_algorithm": "EdDSA",
           "ext": {
-            "comp.package_id": "PKG-SEC-ACME-10K-2025",
+            "comp.package_id": "PKG-SEC-TAVISPORT-10K-2025",
             "comp.seller": "filings.example",
             "comp.retrieval_type": ["RETRIEVAL_TYPE_HTML"]
           }
@@ -486,8 +486,8 @@ The Broker collects all 6 `ResourceResponse` results and builds an aggregate cos
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│  Due Diligence Package — Acme Corp (DUNS: 123456789)               │
-│  Budget Scope: deal:acme-acquisition                               │
+│  Due Diligence Package — Tavisport Corp (DUNS: 123456789)          │
+│  Budget Scope: deal:tavisport-acquisition                          │
 │  Budget: $1,500.00 | Prior Spend: $0.00 | Available: $1,500.00    │
 ├────────────────────┬────────────┬───────────┬───────────┬──────────┤
 │ Resource           │ Exchange│ Model     │ Items     │ Est Cost │
@@ -539,7 +539,7 @@ The agent buys every selected offer in one call to the Broker, `BrokerService.Ex
       "offer": {
         "offer_id": "42ca26c7-7a24-4864-bbee-80b5763f1ec7",
         "exchange": "exchange.ledgerline.example",
-        "title": "Ledgerline Comprehensive Business Report — Acme Corp",
+        "title": "Ledgerline Comprehensive Business Report — Tavisport Corp",
         "pricing": {
           "model": "PRICING_MODEL_PER_UNIT",
           "rate": "61.99",
@@ -588,7 +588,7 @@ The agent buys every selected offer in one call to the Broker, `BrokerService.Ex
       "offer": {
         "offer_id": "e94e65fc-293e-48bd-9f35-8b38345944d1",
         "exchange": "exchange.legaldata.example",
-        "title": "Acme Corp v. Widget Inc — Complete Docket",
+        "title": "Tavisport Corp v. Widget Inc — Complete Docket",
         "pricing": {
           "model": "PRICING_MODEL_PER_UNIT",
           "rate": "0.10",
@@ -618,7 +618,7 @@ The agent buys every selected offer in one call to the Broker, `BrokerService.Ex
       "offer": {
         "offer_id": "b570b9a9-3bd8-47ed-a580-c3245981a573",
         "exchange": "exchange.legaldata.example",
-        "title": "State of CA v. Acme Corp — Environmental Complaint",
+        "title": "State of CA v. Tavisport Corp — Environmental Complaint",
         "pricing": {
           "model": "PRICING_MODEL_PER_UNIT",
           "rate": "0.10",
@@ -643,7 +643,7 @@ The agent buys every selected offer in one call to the Broker, `BrokerService.Ex
       "offer": {
         "offer_id": "a37467da-1ba4-4490-9072-75d7194882ea",
         "exchange": "exchange.legaldata.example",
-        "title": "Acme Corp v. Former CTO — IP Dispute",
+        "title": "Tavisport Corp v. Former CTO — IP Dispute",
         "pricing": {
           "model": "PRICING_MODEL_PER_UNIT",
           "rate": "0.10",
@@ -758,12 +758,12 @@ The agent files a `UsageReport` for every transaction, itself, with each Exchang
   "assets": [
     {
       "uri": "https://ledgerline.example/reports/duns/123456789",
-      "title": "Ledgerline Comprehensive Business Report — Acme Corp",
-      "package_id": "PKG-LDL-ACME-FULL"
+      "title": "Ledgerline Comprehensive Business Report — Tavisport Corp",
+      "package_id": "PKG-LDL-TAVISPORT-FULL"
     }
   ],
   "ext": {
-    "budget_scope": "deal:acme-acquisition"
+    "budget_scope": "deal:tavisport-acquisition"
   }
 }
 ```
@@ -791,12 +791,12 @@ The agent files a `UsageReport` for every transaction, itself, with each Exchang
   "assets": [
     {
       "uri": "https://pacer.uscourts.gov/case/2:24-cv-01234",
-      "title": "Acme Corp v. Widget Inc — Complete Docket",
+      "title": "Tavisport Corp v. Widget Inc — Complete Docket",
       "package_id": "PKG-PACER-24CV01234"
     }
   ],
   "ext": {
-    "budget_scope": "deal:acme-acquisition"
+    "budget_scope": "deal:tavisport-acquisition"
   }
 }
 ```
@@ -805,11 +805,11 @@ The agent files a `UsageReport` for every transaction, itself, with each Exchang
 
 ### Broker Budget Ledger (Post-Transaction)
 
-The Broker maintains a running budget ledger for `deal:acme-acquisition`, from the totals of the purchases it relayed:
+The Broker maintains a running budget ledger for `deal:tavisport-acquisition`, from the totals of the purchases it relayed:
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ Budget Scope: deal:acme-acquisition                      │
+│ Budget Scope: deal:tavisport-acquisition                 │
 │ Period Budget: $1,500.00                                 │
 ├─────────────────────┬─────────────┬──────────────────────┤
 │ Exchange            │ Actual Cost │ Report IDs           │
@@ -860,7 +860,7 @@ The same `ResourceIdentity` message handles both — the `resource_mutability` f
 
 ### 4. Cross-Exchange Budget Tracking
 
-The `budget_scope: "deal:acme-acquisition"` field in `RequestConstraints` enables deal-level spend tracking across all Exchanges. The Broker:
+The `budget_scope: "deal:tavisport-acquisition"` field in `RequestConstraints` enables deal-level spend tracking across all Exchanges. The Broker:
 1. Filters offers at discovery: `BrokerService.Resolve` drops any offer that would take the scope's spend past `period_budget`. When no offer for a URI remains, that URI comes back with `OFFER_ABSENCE_REASON_BUDGET_EXCEEDED`, a successful "no result" rather than an error
 2. Counts the scope's spend in its own way; the protocol leaves the computation to the Broker. Discovery never charges
 3. Records spend per Exchange from each `BrokerTransactionResponse.totals`, while the agent's own usage reports carry the scope in `UsageReport.ext.budget_scope`

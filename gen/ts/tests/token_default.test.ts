@@ -8,7 +8,7 @@ import * as schemas from "../wire/schemas.ts";
 // wrongly failed safeParse.
 describe("Delegation.token (bytes) tolerates omission", () => {
 	it("parses a Delegation with token omitted", () => {
-		const res = schemas.DelegationSchema.safeParse({ principal_id: "user@acme.example" });
+		const res = schemas.DelegationSchema.safeParse({ principal_id: "user@thistlecomb.example" });
 		expect(res.success).toBe(true);
 	});
 });

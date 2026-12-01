@@ -4554,7 +4554,7 @@ type Requester struct {
 	Domain string `protobuf:"bytes,2,opt,name=domain,proto3" json:"domain,omitempty"`
 	// What kind of entity is making this request.
 	Type RequesterType `protobuf:"varint,3,opt,name=type,proto3,enum=fora.v1.RequesterType" json:"type,omitempty"`
-	// Human-readable name (e.g., "Acme Research Assistant").
+	// Human-readable name (e.g., "Thistlecomb Research Assistant").
 	Name *string `protobuf:"bytes,4,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// Entitlement scopes: the requester's own statement of what it is entitled
 	// to. On a query a Broker originated, they are the Broker's statement for the
@@ -4737,7 +4737,7 @@ type Delegation struct {
 	// Mirror of the ROOT token's `iss`, the configured trust anchor's identity.
 	// Informational: no key is looked up from it, and it establishes no trust.
 	PrincipalDomain string `protobuf:"bytes,1,opt,name=principal_domain,json=principalDomain,proto3" json:"principal_domain,omitempty"`
-	// Principal's identifier (e.g., "user@acme.example", "marketdata.example.com").
+	// Principal's identifier (e.g., "user@thistlecomb.example", "marketdata.example.com").
 	// Informational; not read by the verifier.
 	PrincipalId string `protobuf:"bytes,2,opt,name=principal_id,json=principalId,proto3" json:"principal_id,omitempty"`
 	// Mirror of the terminal token's effective scopes. In the chain, each

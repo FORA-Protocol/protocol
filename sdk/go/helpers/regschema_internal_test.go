@@ -29,7 +29,7 @@ func TestTheTwoDepthCountersCountTheSameThing(t *testing.T) {
 		`{"a":[[1],[2]]}`,
 		`{"a":[{"b":"x"}]}`,
 		`{"a":"x","b":{"c":{"d":1}}}`,
-		`{"legal_name":"Acme GmbH","address":{"city":"Berlin","postal_code":"10115"}}`,
+		`{"legal_name":"Thistlecomb GmbH","address":{"city":"Berlin","postal_code":"10115"}}`,
 	} {
 		var m map[string]any
 		if err := json.Unmarshal([]byte(doc), &m); err != nil {

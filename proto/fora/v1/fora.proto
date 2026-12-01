@@ -2288,7 +2288,7 @@ message Requester {
   RequesterType type = 3 [(buf.validate.field).enum = {not_in: [0]}];
 
 
-  // Human-readable name (e.g., "Acme Research Assistant").
+  // Human-readable name (e.g., "Thistlecomb Research Assistant").
   optional string name = 4;
 
   // Entitlement scopes: the requester's own statement of what it is entitled
@@ -2409,7 +2409,7 @@ message Delegation {
   // Informational: no key is looked up from it, and it establishes no trust.
   string principal_domain = 1;
 
-  // Principal's identifier (e.g., "user@acme.example", "marketdata.example.com").
+  // Principal's identifier (e.g., "user@thistlecomb.example", "marketdata.example.com").
   // Informational; not read by the verifier.
   string principal_id = 2;
 
