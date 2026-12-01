@@ -2,11 +2,14 @@
 // decoding of the Go-emitted vectors' hex and base64url fields too. It holds that
 // decoding, importing a vector's Ed25519 seed as a signing key, a resolver keyed by
 // (directory, keyid) so a signature resolved through the wrong Signature-Agent member
-// finds no key, and, for the signing-transport suites, a throwaway signer, a capturing
-// send, the emitted Signature-Agent spelling and a byte comparison.
+// finds no key, an in-memory replay store, the header bag a verify vector describes,
+// and, for the signing-transport suites, a throwaway signer, a capturing send, the
+// emitted Signature-Agent spelling and a byte comparison. rowRefusal reads a corpus
+// row's outcome, and keyDirectoryOf names an accepted verdict's key directory.
 
 import type { OutboundInit } from "../core/signing-transport.ts";
-import type { RequestKeyResolver } from "../core/verify-request.ts";
+import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../core/verify-request.ts";
+import { wbaDirectoryURL } from "../resolvers/edge.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
 
@@ -83,6 +86,88 @@ export function directoryResolver(
 
 /** The agent directory most live-signed fixtures sign as. */
 export const AGENT_DIRECTORY = "https://agent.example";
+
+/** An in-test replay store the SDK orchestrates over (seenNonce / seenOrAdd). The SDK
+ * ships no default store, so replay state lives entirely here. */
+export function memoryReplayStore(): ReplayStore {
+	const seen = new Set<string>();
+	return {
+		async seenNonce(nonce) {
+			return seen.has(nonce);
+		},
+		async seenOrAdd(nonce) {
+			if (seen.has(nonce)) return true;
+			seen.add(nonce);
+			return false;
+		},
+	};
+}
+
+/** The wire columns of a verify vector: the request it rebuilds, and the columns the
+ * header bag is built from. Every verify vector type extends it. */
+export type VerifyVectorColumns = {
+	method: string;
+	url: string;
+	body_hex: string;
+	content_digest: string;
+	signature_input: string;
+	signature: string;
+	authorization: string;
+	signature_agent: string;
+	entitlement?: string;
+	omit_headers?: string[];
+	extra_headers?: Record<string, string>;
+};
+
+/** The request part of a single-signature verify vector: its name, the wire columns,
+ * and the key and clock the verifier is given (Go's verifyRequestRow). */
+export type VerifyRequestRow = VerifyVectorColumns & {
+	name: string;
+	keyid: string;
+	resolver_keyid: string;
+	resolver_pubkey_b64url: string;
+	now: number;
+};
+
+/** verifyVectorHeaders is the header bag a verify vector describes: the base five from
+ * the scalar columns, the entitlement header when the vector carries one, a name in
+ * omit_headers dropped (absent is not empty), and each extra field line added AFTER the
+ * base ones, so the join order is the order the oracle added them. The
+ * repeated_field_lines_* rows test exactly that order, so every replay builds the bag
+ * here. */
+export function verifyVectorHeaders(v: VerifyVectorColumns): VerifyRequestHeaders {
+	const headers: VerifyRequestHeaders = {
+		"content-digest": v.content_digest,
+		"signature-input": v.signature_input,
+		signature: v.signature,
+		authorization: v.authorization,
+		"signature-agent": v.signature_agent,
+	};
+	if (v.entitlement) headers["x-entitlement-token"] = v.entitlement;
+	const bag = headers as Record<string, string | undefined>;
+	for (const name of v.omit_headers ?? []) delete bag[name.toLowerCase()];
+	for (const [name, value] of Object.entries(v.extra_headers ?? {})) bag[name] = value;
+	return headers;
+}
+
+/** rowRefusal is the refusal token a corpus row's outcome records: "" for "accepted",
+ * the token for "refused:<token>". ADR-002 holds the format. */
+export function rowRefusal(outcome: string): string {
+	if (outcome === "accepted") return "";
+	const token = outcome.slice("refused:".length);
+	if (!outcome.startsWith("refused:") || token === "") {
+		throw new Error(`outcome ${outcome} is neither accepted nor refused:<token>`);
+	}
+	return token;
+}
+
+/** keyDirectoryOf is the key directory URL an accepted verdict names, computed from its
+ * signatureAgent origin: the TypeScript verdicts carry no key directory field until the
+ * port adds one, and then this one function changes to read it; its callers pass the
+ * verdict. */
+export function keyDirectoryOf(verdict: { signatureAgent?: string }): string {
+	return wbaDirectoryURL("https", new URL(verdict.signatureAgent ?? "").host);
+}
 
 /** A freshly generated Ed25519 signer for transport tests that pin plumbing, not byte
  * parity: any real key works. pub is the raw public key, for a verifier's resolver. */

@@ -12,7 +12,7 @@
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 200 symbols at cross-language parity · 29 documented divergences · 262 Go-idiomatic exclusions · 51 conformance corpora, each tri-replayed.
+**At a glance:** 200 symbols at cross-language parity · 29 documented divergences · 264 Go-idiomatic exclusions · 52 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -451,6 +451,8 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.ErrProofOfPossessionMismatch` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
 | `helpers.ErrRequestAcceptanceSignatureInvalid` | Go errors.Is sentinel; py/ts return false for a request-acceptance mismatch rather than exporting a sentinel. |
 | `helpers.ErrSignatureAgentForm` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
+| `helpers.ErrSignatureAgentIgnored` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
+| `helpers.ErrSignatureAgentNotKeyDirectory` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
 | `helpers.ErrSignatureAgentNotOrigin` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
 | `helpers.ErrSignatureAgentRequired` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
 | `helpers.ErrSignatureLabel` | Go errors.Is sentinel; py/ts express verification failures via typed failure unions / exception classes, not per-reason named sentinels. |
@@ -539,8 +541,8 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.URLMissingSignature` | Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export. |
 | `helpers.URLSignatureMismatch` | Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export. |
 | `helpers.Validate` | Go protovalidate wrapper; TS/Python ship no validation interceptor (matrix SERVER-role validation row: TS/Py absent). |
-| `helpers.VerifiedAgentBinding` | Go result struct for VerifyAgentBinding; py/ts return the PopResult verdict, which carries the same signature_agent / signatureAgent. |
-| `helpers.VerifiedRequest` | Go verified-request result value type; py/ts return language-native verdict objects. |
+| `helpers.VerifiedAgentBinding` | Go result struct for VerifyAgentBinding; py/ts return the PopResult verdict, which carries the same signature_agent / signatureAgent (the directory origin) but not yet the KeyDirectory URL; their pop-vectors.json replays compute expected_key_directory from the origin until the ports add the field. |
+| `helpers.VerifiedRequest` | Go verified-request result value type; py/ts return language-native verdict objects, which carry the signature_agent / signatureAgent origin but not yet the KeyDirectory URL; their wba-signature-agent-vectors.json replays compute expected_key_directory from the origin until the ports add the field. |
 | `helpers.VerifiedURL` | Go verified-URL result value type (PoP via CheckProofOfPossession); py/ts expose verify_agent_binding/verifyAgentBinding. |
 | `helpers.VerifyMultisigRequestResolved` | Go resolver-injected multisig-verify overload; py/ts expose a single multisig-verify entry point. |
 | `helpers.VerifyOffer` | Go low-level offer-signature verify; py/ts route offer verification through the Verifier face (core.Verifier). |
@@ -605,6 +607,7 @@ Go emits each corpus the registry `sdk/parity/corpora.json` lists; Python and TS
 | `sdk/go/helpers/testdata/verify-request-accept-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/verify-request-neg-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/wba-appendix-e-vectors.json` | ✅ | ✅ | ✅ |
+| `sdk/go/helpers/testdata/wba-signature-agent-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/wire-canonical-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/wire-constants-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/helpers/testdata/wire-names-vectors.json` | ✅ | ✅ | ✅ |
