@@ -660,7 +660,7 @@
       "source": "describe(\"sdk/ts multi-signature append+verify mirrors the Go oracle\", () => {",
       "count": 1,
       "sizes": [
-        148
+        141
       ]
     },
     {
@@ -840,16 +840,6 @@
       "count": 1,
       "sizes": [
         86
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/signedurl-pop.parity.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vectors\", () => {",
-      "count": 1,
-      "sizes": [
-        69
       ]
     },
     {

@@ -26,7 +26,8 @@ import { ed25519Verify } from "../core/verify-request.ts";
 import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./harness/corpus.ts";
 import { importSigningKey, importVerifyKey } from "./harness/keys.ts";
-import { fixedClock, verifySignedUrlRow } from "./harness/requests.ts";
+import { fixedClock, keyDirectoryOf, verifySignedUrlRow } from "./harness/requests.ts";
+import { signOutcome, verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
 // The TS verify (fed the injected resolveKey that returns the vector's public key) must
@@ -66,6 +67,39 @@ describe("sdk/ts signed-URL verify matches the Go signer vectors", () => {
 	}
 });
 
+// headersFor writes a vector's request headers: the presented key and, when the
+// vector carries them, the three signature headers ("" means absent).
+function headersFor(v: PopVector): Headers {
+	const h = new Headers();
+	h.set(AGENT_KEY_HEADER, v.presented_key_b64url);
+	if (v.signature_input !== "") h.set("signature-input", v.signature_input);
+	if (v.signature !== "") h.set("signature", v.signature);
+	if (v.signature_agent !== "") h.set("signature-agent", v.signature_agent);
+	return h;
+}
+
+// The vector's whole verdict: the outcome and the Accept-Signature, and the key
+// directory an accepted proof names. The verdict's outcome is reported to the pending
+// list first. A row this port lists as an expected failure records only its outcome, so
+// its other columns are not compared.
+function expectVerdict(
+	pointer: string,
+	v: PopVector,
+	res: Awaited<ReturnType<typeof verifyAgentBinding>>,
+	observe: (outcome: string) => void,
+): void {
+	observe(verifyOutcome(res.ok, res.reason, res.acceptSignature));
+	expect(outcomeOf(res.ok, res.reason)).toBe(expectedOutcome(pointer, v.outcome));
+	if (!ownResultApplies(pointer)) return;
+	expect(res.acceptSignature).toBe(v.expected_accept_signature);
+	if (v.expected_accept_signature !== undefined) expect(res.acceptSignature).toBe(POP_ACCEPT_SIGNATURE);
+	if (res.ok) expect(keyDirectoryOf(res)).toBe(v.expected_key_directory);
+}
+
+// The pending-list registrations for the two faces of pop-vectors.json.
+const verifyRow = (row: string) => wba01It("pop-vectors", row, "verify");
+const signRow = (row: string) => wba01It("pop-vectors", row, "sign");
+
 describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vectors", () => {
 	const vectors: readonly PopVector[] = popVectors;
 
@@ -77,26 +111,6 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 		expect(vectors.filter((v) => v.expected_accept_signature !== undefined).length).toBeGreaterThan(0);
 	});
 
-	// headersFor writes a vector's request headers: the presented key and, when the
-	// vector carries them, the three signature headers ("" means absent).
-	function headersFor(v: PopVector): Headers {
-		const h = new Headers();
-		h.set(AGENT_KEY_HEADER, v.presented_key_b64url);
-		if (v.signature_input !== "") h.set("signature-input", v.signature_input);
-		if (v.signature !== "") h.set("signature", v.signature);
-		if (v.signature_agent !== "") h.set("signature-agent", v.signature_agent);
-		return h;
-	}
-
-	// The vector's whole verdict: the outcome and the Accept-Signature. A row this port
-	// lists as an expected failure records only its outcome, so its Accept-Signature is not compared.
-	function expectVerdict(pointer: string, v: PopVector, res: Awaited<ReturnType<typeof verifyAgentBinding>>): void {
-		expect(outcomeOf(res.ok, res.reason)).toBe(expectedOutcome(pointer, v.outcome));
-		if (!ownResultApplies(pointer)) return;
-		expect(res.acceptSignature).toBe(v.expected_accept_signature);
-		if (v.expected_accept_signature !== undefined) expect(res.acceptSignature).toBe(POP_ACCEPT_SIGNATURE);
-	}
-
 	// The DEFAULT primitive is verifyAgentBinding's built-in WebCrypto Ed25519 verify; the
 	// INJECTED one is a caller-supplied primitive (the Fastly-style non-WebCrypto path). The
 	// verdict MUST be the same on both: the byte contract is the signature base, not the
@@ -107,7 +121,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 	] as const;
 	for (const [primitive, verify] of primitives) {
 		for (const { pointer, row: v } of cases("pop", vectors)) {
-			it(`[${primitive}] ${pointer} -> ${expectedOutcome(pointer, v.outcome)}`, async () => {
+			verifyRow(v.name)(`[${primitive}] ${pointer} -> ${expectedOutcome(pointer, v.outcome)}`, async (observe) => {
 				const res = await verifyAgentBinding({
 					method: v.method,
 					url: v.url,
@@ -116,7 +130,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 					now: fixedClock(v.now_unix * 1000),
 					...verify,
 				});
-				expectVerdict(pointer, v, res);
+				expectVerdict(pointer, v, res, observe);
 				if (res.ok) expect(res.signatureAgent).toBe(v.agent_directory);
 			});
 		}
@@ -126,7 +140,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 	// reproduces the Go signer's Signature-Agent, Signature-Input and Signature byte for
 	// byte, for the RESIGNED rows.
 	for (const { pointer, row: v } of namedCases("pop", vectors, RESIGNED)) {
-		it(`[re-sign] ${pointer}: signInbound reproduces the Go proof`, async () => {
+		signRow(v.name)(`[re-sign] ${pointer}: signInbound reproduces the Go proof`, async (observe) => {
 			const created = Number(/;created=(\d+)/.exec(v.signature_input)?.[1]);
 			const expires = Number(/;expires=(\d+)/.exec(v.signature_input)?.[1]);
 			const keyPair = await vectorKeyPair(v);
@@ -135,6 +149,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 				...(v.nonce !== undefined ? { nonce: v.nonce } : {}),
 				window: () => [created, expires],
 			});
+			observe(signOutcome(req.headers.get("signature-agent")));
 			expect(req.headers.get("signature-agent")).toBe(v.signature_agent);
 			expect(req.headers.get("signature-input")).toBe(v.signature_input);
 			expect(req.headers.get("signature")).toBe(v.signature);
@@ -151,3 +166,6 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 		});
 	}
 });
+
+wba01Owns("pop-vectors", "verify");
+wba01Owns("pop-vectors", "sign");

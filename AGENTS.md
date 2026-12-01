@@ -304,10 +304,11 @@ short:
 | Responsibility | Python, under `sdk/python/tests/` | TypeScript, under `sdk/ts/tests/` | Go, under `sdk/go/internal/vectorio/` |
 |---|---|---|---|
 | Corpus locations and reader, row pointers, outcomes | `harness/corpus.py` | `harness/corpus.ts` | `vectorio.go`, `corpusrows.go` |
-| A port's expected failures | `harness/corpus.py` | `harness/corpus.ts` | |
+| A port's expected failures | `harness/corpus.py`; the Web Bot Auth -01 rows, `harness/wba01_pending.py` | `harness/corpus.ts`; the Web Bot Auth -01 rows, `harness/wba01-pending.ts` | |
 | Acceptance-corpus rows as SDK inputs, and a request to accept | `harness/acceptance.py` | `harness/acceptance.ts` | `acceptancerows.go`, `fixtures.go` (`TransactionRequest`) |
 | Keys and bytes, and an Ed25519 check of raw bytes | `harness/origin.py` (`make_key`, `ed25519_verifies`) | `harness/keys.ts`; the check is the SDK's own `ed25519Verify` | `fixtures.go` (`SeedKey`, `SeedBytes` and `KeyFromSeed`, `FreshSigner` and `KeyUnder`, the RFC 8037 and RFC 9421 seeds, the authentication page's example requests) |
 | Key resolvers, replay store, header bag | `harness/replay.py` | `harness/requests.ts` | |
+| The identity and the key directory URL an accepted verdict names | `harness/replay.py` (`identity_of`, `key_directory_of`) | `harness/requests.ts` (`keyDirectoryOf`) | |
 | Test clocks: a fixed instant, an instant the test moves, the poller's clock | `harness/origin.py` (`MutableClock`, `DeterministicClock`) | `harness/requests.ts` (`fixedClock`) | |
 | A signed URL verified under one key, and a signed-URL row | `harness/replay.py` (`verify_signedurl_under`, `verify_signedurl_row`) | `harness/requests.ts` (`verifySignedUrlUnder`, `verifySignedUrlRow`) | |
 | Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |

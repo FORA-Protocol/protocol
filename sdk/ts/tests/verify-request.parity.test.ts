@@ -36,8 +36,9 @@ import {
 	headersFor,
 	keyidResolver,
 	memoryReplayStore,
-	type SignedHeaderColumns,
+	type VerifyRequestRow,
 } from "./harness/requests.ts";
+import { verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
 type SignRequestVector = {
 	name: string;
@@ -59,15 +60,7 @@ type SignRequestVector = {
 // A Go-emitted verify vector: a fully-formed request, the key the resolver serves for
 // resolver_keyid, the pinned clock, and the verdict. `signature_agent` is the
 // Signature-Agent HEADER value.
-type VerifyVector = SignedHeaderColumns & {
-	name: string;
-	method: string;
-	url: string;
-	body_hex: string;
-	keyid: string;
-	resolver_keyid?: string;
-	resolver_pubkey_b64url?: string;
-	now: number;
+type VerifyVector = VerifyRequestRow & {
 	expected_reason: RejectReason | "";
 	expected_accept_signature?: string;
 	expected_signature_agent?: string;
@@ -100,6 +93,9 @@ const LIVE_URL = `${BROKER_URL}/fora.v1.BrokerService/Fetch`;
 async function liveResolver(directory = AGENT.directory) {
 	return directoryResolver([{ directory, keyid: AGENT.keyid, pub: (await ed25519Identity(LIVE_SEED)).pub }]);
 }
+
+// The pending-list registration for the verify face of sign-request-vectors.json.
+const verifyRow = (row: string) => wba01It("sign-request-vectors", row, "verify");
 
 describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", () => {
 	const signDoc = signRequestVectors as { vectors: SignRequestVector[] };
@@ -141,7 +137,7 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 	// POSITIVE: every sign-request vector verifies when its key is published in the
 	// directory its member names, and the verdict reports that directory.
 	for (const v of signDoc.vectors) {
-		it(`${v.name}: oracle-signed request verifies and reports its directory`, async () => {
+		verifyRow(v.name)(`${v.name}: oracle-signed request verifies and reports its directory`, async (observe) => {
 			const resolver = directoryResolver([
 				{ directory: v.signature_agent, keyid: v.keyid, pub: b64urlToBytes(v.pubkey_b64url) },
 			]);
@@ -154,11 +150,11 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 				replayStore: memoryReplayStore(),
 				now: fixedClock(Math.floor((v.created + v.expires) / 2)),
 			});
+			observe(verifyOutcome(verdict.valid, verdict.reason, verdict.acceptSignature));
 			expect(verdict).toEqual({ valid: true, keyid: v.keyid, signatureAgent: v.signature_agent });
 			expect(resolver.calls).toEqual([[v.signature_agent, v.keyid]]);
 		});
 	}
-
 	// POSITIVE: the forms WG-00 permits that the SDK never emits.
 	for (const v of acceptDoc.vectors) {
 		it(`${v.name}: verifies and reports ${v.expected_signature_agent}`, async () => {
@@ -276,3 +272,5 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 		});
 	});
 });
+
+wba01Owns("sign-request-vectors", "verify");

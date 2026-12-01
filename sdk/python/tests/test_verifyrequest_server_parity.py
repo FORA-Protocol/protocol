@@ -42,6 +42,7 @@ from harness.replay import (
     vector_keyid,
     vector_resolver,
 )
+from harness.wba01_pending import Wba01Observer, verify_outcome, wba01_param
 
 from fora_sdk.b64 import b64url_decode
 
@@ -104,8 +105,13 @@ def test_neg_vector_set_covers_every_single_sig_reject_case() -> None:
     } <= names
 
 
-@pytest.mark.parametrize("vector", _SIGN_VECTORS, ids=[v["name"] for v in _SIGN_VECTORS])
-def test_oracle_signed_request_verifies_through_server_face(vector: dict[str, object]) -> None:
+@pytest.mark.parametrize(
+    "vector",
+    [wba01_param(v, "sign-request-vectors", str(v["name"]), "verify") for v in _SIGN_VECTORS],
+)
+def test_oracle_signed_request_verifies_through_server_face(
+    vector: dict[str, object], wba01: Wba01Observer
+) -> None:
     # POSITIVE round-trip: an oracle-signed request verifies (valid=True) when its
     # key is injected via the resolver and its window via the clock. The keyid is
     # resolved ONLY through the injected resolver.
@@ -125,6 +131,7 @@ def test_oracle_signed_request_verifies_through_server_face(vector: dict[str, ob
         replay_store=store,
         now=now,
     )
+    wba01.observe(verify_outcome(verdict.valid, verdict.reason, verdict.accept_signature))
 
     assert verdict.valid is True
     assert verdict.signature_agent == str(vector["signature_agent"])
@@ -220,8 +227,9 @@ def test_replay_uses_the_injected_store_only() -> None:
         replay_store=store,
         now=int(replay["now"]),
     )
-    # The nonce landed in OUR store — the SDK held none of it.
-    assert len(store.seen) == 1
+    # The nonce landed in OUR store — the SDK held none of it — kept for the server
+    # face's default replay TTL.
+    assert list(store.seen.values()) == [300]
 
 
 def _live_signed_call(

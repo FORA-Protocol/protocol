@@ -1,5 +1,11 @@
 package vectorio
 
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+)
+
 // The signed-URL and proof-of-possession corpora: each one's file under
 // sdk/go/helpers/testdata and its registry id in sdk/parity/corpora.json.
 const (
@@ -47,9 +53,10 @@ type PopRow struct {
 	// against the stored Signature (the same self-contained-oracle shape
 	// acceptance-vectors.json uses via seed_hex).
 	SignerSeedHex string `json:"signer_seed_hex"`
-	// AgentDirectory is the https origin the proof names as the agent's key
-	// directory, and Nonce the nonce it signed with ("" for none): the inputs a
-	// sign-face port needs beyond the seed to reproduce the stored bytes.
+	// AgentDirectory is the value the proof names as the agent's key directory
+	// (the configured value of a signer-made proof, the member value of a
+	// hand-signed one), and Nonce the nonce it signed with ("" for none): the
+	// inputs a sign-face port needs beyond the seed to reproduce the stored bytes.
 	AgentDirectory string `json:"agent_directory"`
 	Nonce          string `json:"nonce,omitempty"`
 	// SignatureAgent is the Signature-Agent header the fetch carries.
@@ -62,4 +69,47 @@ type PopRow struct {
 	// Accept-Signature value the refusal carries ("" for none).
 	Outcome                 string `json:"outcome"`
 	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
+	// ExpectedKeyDirectory is the key directory URL an accepted proof names
+	// (VerifiedAgentBinding.KeyDirectory), a bare origin completed to it; "" for
+	// a refused proof.
+	ExpectedKeyDirectory string `json:"expected_key_directory,omitempty"`
+}
+
+// WBASignatureAgentFile is the Web Bot Auth -01 Signature-Agent corpus under
+// sdk/go/helpers/testdata. Its signer list is the one corpus list the tests of more
+// than one package read: the helpers emitter renders it, and the connect and core
+// replays read it through WBASigners.
+const WBASignatureAgentFile = "wba-signature-agent-vectors.json"
+
+// WBASignerRow is one signer case of WBASignatureAgentFile: the value a signer is
+// configured with, and the Signature-Agent it sends or the refusal it signs nothing
+// with.
+type WBASignerRow struct {
+	Name       string `json:"name"`
+	Configured string `json:"configured"`
+	// SignatureAgent is the Signature-Agent header of the signed request.
+	SignatureAgent       string `json:"signature_agent,omitempty"`
+	ExpectedKeyDirectory string `json:"expected_key_directory,omitempty"`
+	// Outcome is "accepted", or "refused:<token>" when the signer signs nothing.
+	Outcome string `json:"outcome"`
+}
+
+// WBASigners reads the signer list of WBASignatureAgentFile in dir, the helpers
+// testdata directory. A list with no row is an error: a replay over it would check
+// nothing.
+func WBASigners(dir fs.FS) ([]WBASignerRow, error) {
+	raw, err := fs.ReadFile(dir, WBASignatureAgentFile)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Signer []WBASignerRow `json:"signer"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	if len(doc.Signer) == 0 {
+		return nil, errors.New("vectorio: the Signature-Agent corpus has no signer rows")
+	}
+	return doc.Signer, nil
 }

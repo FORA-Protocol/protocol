@@ -1,0 +1,159 @@
+package helpers_test
+
+// Replays testdata/wba-signature-agent-vectors.json through the public verify
+// faces, the way the Python and TypeScript ports will: every row's request is
+// rebuilt from its columns alone, verified, and held to every column the corpus
+// records: the key directory URL, origin and identity of an accepted row; the
+// typed refusal and Accept-Signature of a refused one.
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+)
+
+type wbaCorpus struct {
+	Draft   string                         `json:"draft"`
+	Vectors []helpers.WBASignatureAgentRow `json:"vectors"`
+}
+
+// wbaRefusalErrors binds each cross-language refusal token to the Go sentinel a
+// caller matches it with: Go names a refusal by its error value, not a string.
+var wbaRefusalErrors = map[string]error{
+	"signature_agent_ignored":           helpers.ErrSignatureAgentIgnored,
+	"signature_agent_not_key_directory": helpers.ErrSignatureAgentNotKeyDirectory,
+	"signature_agent_not_origin":        helpers.ErrSignatureAgentNotOrigin,
+	"signature_agent_form":              helpers.ErrSignatureAgentForm,
+	"missing_component":                 helpers.ErrMissingRequiredComponent,
+	"signature_agent_required":          helpers.ErrSignatureAgentRequired,
+}
+
+// wbaFormToken is the token for ErrSignatureAgentForm, which the more specific
+// ErrSignatureAgentIgnored wraps.
+const wbaFormToken = "signature_agent_form"
+
+func loadWBACorpus(t *testing.T) wbaCorpus {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", vectorio.WBASignatureAgentFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c wbaCorpus
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Vectors) == 0 {
+		t.Fatal("the corpus has no vectors")
+	}
+	return c
+}
+
+func TestWBASignatureAgentCorpus_Replay(t *testing.T) {
+	c := loadWBACorpus(t)
+	if c.Draft != "draft-ietf-webbotauth-httpsig-protocol-01" {
+		t.Fatalf("draft = %q", c.Draft)
+	}
+	for _, r := range c.Vectors {
+		t.Run(r.Name, func(t *testing.T) { replayWBARow(t, r) })
+	}
+}
+
+// replayWBARow holds one row to every column the corpus records for it.
+func replayWBARow(t *testing.T, r helpers.WBASignatureAgentRow) {
+	t.Helper()
+	if !strings.Contains(r.SignatureInput, `;keyid="`+r.KeyID+`"`) {
+		t.Errorf("signature_input %q does not declare keyid %q", r.SignatureInput, r.KeyID)
+	}
+	vr, resolvedIn, err := verifyWBARow(t, r)
+	token, perr := vectorio.RefusalOf(r.Outcome)
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	if token == "" {
+		assertWBAAccepted(t, r, vr, err, resolvedIn)
+		return
+	}
+	assertWBARefusal(t, r, token, err)
+	if resolvedIn != "" {
+		t.Errorf("a refused signature still resolved a key in %q", resolvedIn)
+	}
+}
+
+// verifyWBARow verifies a row's request through VerifyRequestResolved with a
+// resolver that records the directory origin it was handed.
+func verifyWBARow(
+	t *testing.T,
+	r helpers.WBASignatureAgentRow,
+) (vr *helpers.VerifiedRequest, resolvedIn string, err error) {
+	t.Helper()
+	pub, err := base64.RawURLEncoding.DecodeString(r.ResolverPubkeyB64URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spy := &signatureAgentSpyResolver{
+		delegate:  helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{r.ResolverKeyID: pub}),
+		onResolve: func(ctx context.Context, _ string) { resolvedIn = helpers.SignatureAgentFromContext(ctx) },
+	}
+	req, body := helpers.WBARowRequestForTest(t, r)
+	vr, err = helpers.VerifyRequestResolved(context.Background(), req, body, spy,
+		helpers.VerifyOptions{Now: time.Unix(r.Now, 0)})
+	return vr, resolvedIn, err
+}
+
+// assertWBAAccepted holds an accepted row to its key directory URL, origin and
+// identity, and to the origin the resolver was handed.
+func assertWBAAccepted(
+	t *testing.T,
+	r helpers.WBASignatureAgentRow,
+	vr *helpers.VerifiedRequest,
+	err error,
+	resolvedIn string,
+) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("VerifyRequestResolved: %v", err)
+	}
+	identity, err := helpers.HostOf(vr.KeyDirectory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vr.KeyDirectory != r.ExpectedKeyDirectory || vr.SignatureAgent != r.ExpectedSignatureAgent ||
+		identity != r.ExpectedIdentity {
+		t.Errorf("verified (%q, %q, %q), want (%q, %q, %q)", vr.KeyDirectory, vr.SignatureAgent, identity,
+			r.ExpectedKeyDirectory, r.ExpectedSignatureAgent, r.ExpectedIdentity)
+	}
+	if resolvedIn != r.ExpectedSignatureAgent {
+		t.Errorf("the resolver was handed %q, want the directory origin %q", resolvedIn, r.ExpectedSignatureAgent)
+	}
+}
+
+// assertWBARefusal holds a refusal to the recorded token and Accept-Signature. A
+// "form" row must not match any of the more specific Signature-Agent sentinels.
+func assertWBARefusal(t *testing.T, r helpers.WBASignatureAgentRow, token string, err error) {
+	t.Helper()
+	want := wbaRefusalErrors[token]
+	if want == nil {
+		t.Fatalf("unknown refusal token %q", token)
+	}
+	if !errors.Is(err, want) {
+		t.Fatalf("err = %v, want %v", err, want)
+	}
+	for name, other := range wbaRefusalErrors {
+		if name != token && name != wbaFormToken && errors.Is(err, other) {
+			t.Errorf("err = %v also matches %s", err, name)
+		}
+	}
+	if accept, _ := helpers.AcceptSignatureFor(err); accept != r.ExpectedAcceptSignature {
+		t.Errorf("Accept-Signature = %q, want %q", accept, r.ExpectedAcceptSignature)
+	}
+}

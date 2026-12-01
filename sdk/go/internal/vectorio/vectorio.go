@@ -14,14 +14,39 @@ import (
 	"testing"
 )
 
-// GotSuffix names the file Check writes beside a corpus its emitter no longer matches.
-const GotSuffix = ".got"
-
 // Accepted is the corpus outcome of a call that did not refuse.
 const Accepted = "accepted"
 
 // refusedPrefix starts the corpus outcome of a call that refused; the token follows.
 const refusedPrefix = "refused:"
+
+// Outcome is a corpus row's outcome in the one format every corpus states its
+// decision in (ADR-002 rule 3): Accepted for an empty refusal token, otherwise
+// "refused:<token>". A caller that holds an error passes the token the SDK reports for
+// it (helpers.ReasonOf), and refuses an error that carries none, which this format
+// cannot state.
+func Outcome(token string) string {
+	if token == "" {
+		return Accepted
+	}
+	return refusedPrefix + token
+}
+
+// RefusalOf reads an outcome Outcome wrote: the refusal token of "refused:<token>",
+// "" for Accepted, and an error for any other value.
+func RefusalOf(outcome string) (string, error) {
+	if outcome == Accepted {
+		return "", nil
+	}
+	token, ok := strings.CutPrefix(outcome, refusedPrefix)
+	if !ok || token == "" {
+		return "", fmt.Errorf("outcome %q is neither accepted nor refused:<token>", outcome)
+	}
+	return token, nil
+}
+
+// GotSuffix names the file Check writes beside a corpus its emitter no longer matches.
+const GotSuffix = ".got"
 
 // gotPerm is the mode of a .got file: a local, untracked rendering.
 const gotPerm = 0o600
@@ -34,23 +59,6 @@ func Marshal(v any) ([]byte, error) {
 		return nil, err
 	}
 	return append(b, '\n'), nil
-}
-
-// Outcome renders the outcome of a call in the one corpus format (ADR-002 rule 3):
-// "accepted" when err is nil, and "refused:" + reason otherwise, where reason is the
-// token the SDK reports for err (helpers.ReasonOf). A refusal without a token renders
-// as "refused:", which the corpus-contract gate refuses.
-func Outcome(err error, reason string) string {
-	if err == nil {
-		return Accepted
-	}
-	return refusedPrefix + reason
-}
-
-// Refusal returns the token of a refused corpus outcome, and false for an outcome that
-// is not a refusal. It is the inverse of Outcome.
-func Refusal(outcome string) (string, bool) {
-	return strings.CutPrefix(outcome, refusedPrefix)
 }
 
 // Pointer names a row in the one pointer format (ADR-002 rule 5): the corpus's registry

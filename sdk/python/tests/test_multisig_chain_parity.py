@@ -34,15 +34,23 @@ from typing import Any
 
 import pytest
 from harness.client import AGENT
-from harness.corpus import GO_TESTDATA, cases, load_json, row_named
+from harness.corpus import GO_TESTDATA, load_json, row_named, row_refusal
 from harness.replay import RecordingResolver, vector_headers
+from harness.wba01_pending import (
+    Wba01Observer,
+    sign_outcome,
+    verify_outcome,
+    wba01_cases,
+)
 
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import append_signature, sign_request
 from fora_sdk.server_verify import MultisigVerdict, verify_multisig_request_server
 from fora_sdk.wba import SignatureAgentFormError, SignatureLabelError
 
-_VECTORS = load_json(GO_TESTDATA / "multisig-chain-vectors.json")["vectors"]
+_FILE = "multisig-chain-vectors.json"
+_CORPUS = _FILE.removesuffix(".json")
+_VECTORS = load_json(GO_TESTDATA / _FILE)["vectors"]
 
 #: The vectors the oracle built only by signing and appending, hop by hop, so a port
 #: re-signing the hops in order must reproduce them byte for byte. The others were
@@ -116,37 +124,74 @@ def _verify(v: dict[str, object], **overrides: object) -> MultisigVerdict:
     return verify_multisig_request_server(**kwargs)  # type: ignore[arg-type]
 
 
-_NEGATIVE = cases("multisig-chain", [v for v in _VECTORS if not v["expected_verified"]])
-_POSITIVE = cases("multisig-chain", [v for v in _VECTORS if v["expected_verified"]])
+_NEGATIVE = wba01_cases(
+    "multisig-chain", [v for v in _VECTORS if not v["expected_verified"]], _CORPUS, "verify"
+)
+_POSITIVE = wba01_cases(
+    "multisig-chain", [v for v in _VECTORS if v["expected_verified"]], _CORPUS, "verify"
+)
 
 
 @pytest.mark.parametrize(("pointer", "v"), _NEGATIVE)
-def test_negative_case_rejects_with_go_reason(pointer: str, v: dict[str, Any]) -> None:
+def test_negative_case_rejects_with_go_reason(
+    pointer: str, v: dict[str, Any], wba01: Wba01Observer
+) -> None:
     # NEGATIVE: each Go-emitted reject case rejects with the exact taxonomy token,
     # honoring the hop_budget → broken_chain → signature precedence in the vectors.
     verdict = _verify(v)
+    wba01.observe(_outcome(verdict))
     assert verdict.valid is False
     assert verdict.reason == str(v["expected_reason"]), pointer
+    # The rows added for WG-01 also state their decision as ``outcome``; the list's older
+    # rows move to that column with the whole list.
+    if "outcome" in v:
+        assert row_refusal(v) == verdict.reason
+    # A refusal of a Signature-Agent form carries Accept-Signature, a tampered or
+    # misdirected signature does not, so a tamper row cannot pass on a form refusal.
+    expected_accept = v.get("expected_accept_signature") or None
+    assert verdict.accept_signature == expected_accept
 
 
 @pytest.mark.parametrize(("pointer", "v"), _POSITIVE)
 def test_positive_case_verifies_with_go_keyids_and_directories(
-    pointer: str, v: dict[str, Any]
+    pointer: str, v: dict[str, Any], wba01: Wba01Observer
 ) -> None:
     # POSITIVE: every Go-emitted set the oracle ACCEPTS verifies here too, returning the
     # same keyids and the same directories in header order. The rejects above cannot
     # stand in for this: a face that refuses everything passes all of them.
     verdict = _verify(v)
+    wba01.observe(_outcome(verdict))
     assert verdict.valid is True, f"{pointer}: {verdict.reason}"
+    # The rows added for WG-01 also state their decision as ``outcome``; the list's older
+    # rows move to that column with the whole list.
+    if "outcome" in v:
+        assert row_refusal(v) == ""
     assert list(verdict.keyids) == list(v["expected_keyids"])
     assert list(verdict.directories) == list(v["expected_directories"])
 
 
-def test_each_key_is_resolved_in_its_own_signers_directory() -> None:
-    v = row_named(_VECTORS, "positive_covering_two")
+#: The covering pair the per-signature tests run over: the WG-01 set, pending until the
+#: reader moves, and the same chain over bare-origin members, which the reader verifies
+#: today, so the checks below run now.
+_COVERING_PAIRS = wba01_cases(
+    "multisig-chain",
+    [
+        row_named(_VECTORS, n)
+        for n in ("positive_covering_two", "positive_covering_two_origin_form")
+    ],
+    _CORPUS,
+    "verify",
+)
+
+
+@pytest.mark.parametrize(("pointer", "v"), _COVERING_PAIRS)
+def test_each_key_is_resolved_in_its_own_signers_directory(
+    pointer: str, v: dict[str, Any], wba01: Wba01Observer
+) -> None:
     resolver = _hop_resolver(v)
     verdict = _verify(v, resolver=resolver)
-    assert verdict.valid is True
+    wba01.observe(_outcome(verdict))
+    assert verdict.valid is True, pointer
     assert resolver.calls == [(str(h["directory"]), str(h["keyid"])) for h in v["hops"]]
 
 
@@ -187,15 +232,19 @@ def _resign(v: dict[str, object]) -> tuple[str, str, str]:
 
 
 @pytest.mark.parametrize(
-    ("pointer", "v"), cases("multisig-chain", [v for v in _VECTORS if v["name"] in _RESIGNABLE])
+    ("pointer", "v"),
+    wba01_cases(
+        "multisig-chain", [v for v in _VECTORS if v["name"] in _RESIGNABLE], _CORPUS, "sign"
+    ),
 )
 def test_append_signature_reproduces_the_go_set_byte_identically(
-    pointer: str, v: dict[str, Any]
+    pointer: str, v: dict[str, Any], wba01: Wba01Observer
 ) -> None:
     # BYTE-IDENTITY: re-signing the hops live reproduces the Go-emitted Signature-Input,
     # Signature and Signature-Agent byte for byte — the cross-language contract for the
     # member each hop adds and for a complete coverage of the hop before it.
     signature_input, signature, signature_agent = _resign(v)
+    wba01.observe(sign_outcome(signature_agent))
     assert signature_input == str(v["signature_input"])
     assert signature == str(v["signature"])
     assert signature_agent == str(v["signature_agent"]), pointer
@@ -274,49 +323,68 @@ def test_append_refuses_a_signature_agent_that_is_not_a_dictionary(legacy: str) 
         )
 
 
-def _positive_two_call(
-    *, extra_headers: dict[str, str] | None = None, max_signature_age: int = 0
+def _outcome(verdict: MultisigVerdict) -> str:
+    """The verify face's outcome, as the pending list records it."""
+    return verify_outcome(verdict.valid, verdict.reason, verdict.accept_signature)
+
+
+def _covering_pair_call(
+    v: dict[str, Any], *, extra_headers: dict[str, str] | None = None, max_signature_age: int = 0
 ) -> MultisigVerdict:
-    v = row_named(_VECTORS, "positive_covering_two")
     headers = vector_headers(v)
     headers.update(extra_headers or {})
     return _verify(v, headers=headers, max_signature_age=max_signature_age)
 
 
-def test_multisig_uncovered_entitlement_header_is_rejected_per_signature() -> None:
+@pytest.mark.parametrize(("pointer", "v"), _COVERING_PAIRS)
+def test_multisig_uncovered_entitlement_header_is_rejected_per_signature(
+    pointer: str, v: dict[str, Any], wba01: Wba01Observer
+) -> None:
     # A request carrying an uncovered X-Entitlement-Token is REJECTED with reason
     # "signature": neither signature covers it, so an unsigned entitlement token
-    # cannot be slipped under them. The refusal names what the verifier requires.
-    verdict = _positive_two_call(
-        extra_headers={"X-Entitlement-Token": "jwt:demo-unsigned-entitlement-token"}
+    # cannot be slipped under them. The refusal names what the verifier requires. The
+    # set first verifies without the header, so the refusal is the header's.
+    control = _covering_pair_call(v)
+    wba01.observe(_outcome(control))
+    assert control.valid is True, pointer
+    verdict = _covering_pair_call(
+        v, extra_headers={"X-Entitlement-Token": "jwt:demo-unsigned-entitlement-token"}
     )
     assert verdict.valid is False
     assert verdict.reason == "signature"
     assert "x-entitlement-token" in (verdict.accept_signature or "")
 
 
-def test_multisig_covered_entitlement_absent_header_still_verifies() -> None:
-    # CONTROL: without the entitlement header, the set verifies.
-    verdict = _positive_two_call()
-    assert verdict.valid is True
-
-
-def test_multisig_signature_within_max_age_bound_verifies() -> None:
+@pytest.mark.parametrize(("pointer", "v"), _COVERING_PAIRS)
+def test_multisig_signature_within_max_age_bound_verifies(
+    pointer: str, v: dict[str, Any], wba01: Wba01Observer
+) -> None:
     # Lifetime clamp — WITHIN the bound: the declared window is 300s; 400s admits it.
-    assert _positive_two_call(max_signature_age=400).valid is True
+    verdict = _covering_pair_call(v, max_signature_age=400)
+    wba01.observe(_outcome(verdict))
+    assert verdict.valid is True, pointer
 
 
-def test_multisig_signature_equal_to_max_age_bound_verifies() -> None:
-    # Lifetime clamp — EQUAL to the bound (inclusive), as Go's `> maxAge` reject.
-    assert _positive_two_call(max_signature_age=300).valid is True
-
-
-def test_multisig_signature_exceeding_max_age_bound_is_rejected() -> None:
-    # Lifetime clamp — EXCEEDING the bound: a 200s clamp rejects the 300s window.
-    verdict = _positive_two_call(max_signature_age=200)
+@pytest.mark.parametrize(("pointer", "v"), _COVERING_PAIRS)
+def test_multisig_signature_exceeding_max_age_bound_is_rejected(
+    pointer: str, v: dict[str, Any], wba01: Wba01Observer
+) -> None:
+    # Lifetime clamp — EQUAL to the bound is accepted (inclusive, as Go's `> maxAge`
+    # reject), and one second below it the set is refused. The control comes first, so
+    # the refusal can only come from the clamp: a reader that refused the set for any
+    # other reason fails it.
+    at_bound = _covering_pair_call(v, max_signature_age=300)
+    wba01.observe(_outcome(at_bound))
+    assert at_bound.valid is True, pointer
+    verdict = _covering_pair_call(v, max_signature_age=299)
     assert verdict.valid is False
     assert verdict.reason == "signature"
 
 
-def test_multisig_unbounded_max_age_default_verifies() -> None:
-    assert _positive_two_call(max_signature_age=0).valid is True
+@pytest.mark.parametrize(("pointer", "v"), _COVERING_PAIRS)
+def test_multisig_unbounded_max_age_default_verifies(
+    pointer: str, v: dict[str, Any], wba01: Wba01Observer
+) -> None:
+    verdict = _covering_pair_call(v, max_signature_age=0)
+    wba01.observe(_outcome(verdict))
+    assert verdict.valid is True, pointer

@@ -132,12 +132,12 @@ func TestRequireReportsEveryStaleCorpusAndGoesOn(t *testing.T) {
 	}
 }
 
-func TestRefusalReadsBackWhatOutcomeRenders(t *testing.T) {
-	if token, ok := vectorio.Refusal(vectorio.Outcome(errors.New("refused"), "expired")); !ok || token != "expired" {
-		t.Errorf("Refusal(Outcome(err, expired)) = %q, %v; want expired, true", token, ok)
+func TestRefusalOfReadsBackWhatOutcomeRenders(t *testing.T) {
+	if token, err := vectorio.RefusalOf(vectorio.Outcome("expired")); err != nil || token != "expired" {
+		t.Errorf("RefusalOf(Outcome(expired)) = %q, %v; want expired, nil", token, err)
 	}
-	if token, ok := vectorio.Refusal(vectorio.Outcome(nil, "")); ok || token != vectorio.Accepted {
-		t.Errorf("Refusal(accepted) = %q, %v; want the outcome back and false", token, ok)
+	if token, err := vectorio.RefusalOf(vectorio.Outcome("")); err != nil || token != "" {
+		t.Errorf("RefusalOf(accepted) = %q, %v; want no token and nil", token, err)
 	}
 }
 

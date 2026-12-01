@@ -75,6 +75,17 @@ def outcome_of(accepted: bool, reason: str | None) -> str:
     return ACCEPTED if accepted else f"refused:{reason or ''}"
 
 
+def row_refusal(row: Mapping[str, Any]) -> str:
+    """The refusal token a corpus row's ``outcome`` records: "" for ``accepted``, the
+    token for ``refused:<token>``. ADR-002 holds the format."""
+    outcome = str(row["outcome"])
+    if outcome == ACCEPTED:
+        return ""
+    token = outcome.removeprefix("refused:")
+    assert outcome.startswith("refused:") and token, outcome
+    return token
+
+
 def cases(corpus: str, rows: Sequence[Mapping[str, Any]]) -> list[Any]:
     """Return one ``pytest.param(pointer, row)`` per row of ``corpus``, a registry id,
     with the pointer as the test id, so the test id and the lookup key are one value.

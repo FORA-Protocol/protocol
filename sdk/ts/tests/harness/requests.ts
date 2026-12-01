@@ -3,6 +3,7 @@
 import type { SignedRequest } from "@fora-protocol/sdk-l1/core/sign-request";
 import type { OutboundInit, OutboundSend } from "@fora-protocol/sdk-l1/core/signing-transport";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../../core/verify-request.ts";
+import { wbaDirectoryURL } from "../../resolvers/edge.ts";
 import { type VerifyDeps, type VerifyResult, verifyEd25519SignedUrl } from "../../src/verify.ts";
 import { SignatureAgentHeader } from "../../src/wire.ts";
 import { importVerifyKey } from "./keys.ts";
@@ -69,6 +70,20 @@ export interface SignedHeaderColumns {
 	extra_headers?: Record<string, string>;
 }
 
+/** The request part of a single-signature verify vector: its name, the request it
+ * rebuilds, its header columns, and the key and clock the verifier is given (Go's
+ * verifyRequestRow). */
+export type VerifyRequestRow = SignedHeaderColumns & {
+	name: string;
+	method: string;
+	url: string;
+	body_hex: string;
+	keyid: string;
+	resolver_keyid: string;
+	resolver_pubkey_b64url: string;
+	now: number;
+};
+
 /** A request's signature fields as a signer returns them: a SignedRequest, or the same
  * fields from another signer. */
 export type SignedFields = Pick<
@@ -134,6 +149,9 @@ export type MultisigChainVector = SignedHeaderColumns & {
 	expected_keyids: string[] | null;
 	expected_directories: string[] | null;
 	expected_reason: string;
+	expected_accept_signature?: string;
+	/** accepted or refused:<token>, on the rows added for WG-01. */
+	outcome?: string;
 };
 
 /** One call a capturing send was handed. */
@@ -193,4 +211,12 @@ export async function verifySignedUrlRow(
 	nowMs: number,
 ): Promise<VerifyResult> {
 	return verifySignedUrlUnder(row.signed_url, row.kid, await importVerifyKey(row.pub_b64url), nowMs);
+}
+
+/** keyDirectoryOf is the key directory URL an accepted verdict names, computed from its
+ * signatureAgent origin: the TypeScript verdicts carry no key directory field until the
+ * port adds one, and then this one function changes to read it; its callers pass the
+ * verdict. */
+export function keyDirectoryOf(verdict: { signatureAgent?: string }): string {
+	return wbaDirectoryURL("https", new URL(verdict.signatureAgent ?? "").host);
 }

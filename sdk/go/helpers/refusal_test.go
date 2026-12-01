@@ -31,7 +31,11 @@ func refusedSignedURLRows(t *testing.T) []vectorio.SignedURLRow {
 	t.Helper()
 	var refused []vectorio.SignedURLRow
 	for _, r := range readCorpusRows[vectorio.SignedURLRow](t, vectorio.SignedURLFile) {
-		if _, ok := vectorio.Refusal(r.Outcome); ok {
+		token, err := vectorio.RefusalOf(r.Outcome)
+		if err != nil {
+			t.Fatalf("%s: %v", vectorio.SignedURLPointer(r.Name), err)
+		}
+		if token != "" {
 			refused = append(refused, r)
 		}
 	}
@@ -90,7 +94,7 @@ func urlFailureValues(t *testing.T, spec *ast.ValueSpec) []helpers.URLFailure {
 func TestRefusalError_SignedURLRowsKeepTheirSentinel(t *testing.T) {
 	seen := map[helpers.URLFailure]bool{}
 	for _, row := range refusedSignedURLRows(t) {
-		reason, _ := vectorio.Refusal(row.Outcome)
+		reason, _ := vectorio.RefusalOf(row.Outcome)
 		token := helpers.URLFailure(reason)
 		seen[token] = true
 		t.Run(vectorio.SignedURLPointer(row.Name), func(t *testing.T) { assertSignedURLRefusal(t, row, token) })

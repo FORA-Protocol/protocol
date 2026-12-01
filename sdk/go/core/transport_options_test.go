@@ -1,11 +1,11 @@
 package core_test
 
-// The SigningTransport options and the sigwindow constructors.
+// The SigningTransport options. The sigwindow constructors are tested in
+// sigwindow_test.go.
 //
 // Behavioral expectations are ported from:
 //   - internal/signingtransport/transport.go  (WithAppendSigner, Signature-Agent
 //     set-if-absent, path predicate, window injection)
-//   - internal/sigwindow/window.go             (ClockWindow, MonotonicWindow)
 //
 // Transport-neutrality rule (TestCoreConnectrpcFree): this file imports NO
 // connectrpc.com/* — core must stay Connect-free.
@@ -25,6 +25,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // ---------------------------------------------------------------------------
@@ -192,75 +193,6 @@ func TestWithAppendSigner_AppendsSigOnFreshRequest(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// (c) WithSignatureAgent — every signature's own Signature-Agent member.
-// ---------------------------------------------------------------------------
-
-// TestWithSignatureAgent_StampsTheSignersMember pins that the directory becomes
-// the signature's own dictionary member, covered by it.
-func TestWithSignatureAgent_StampsTheSignersMember(t *testing.T) {
-	t.Parallel()
-	cap := &captureTransport{}
-	const dir = "https://broker.example.com"
-	tr := core.NewSigningTransport(testSigner(t), cap, core.WithSignatureAgent(dir))
-
-	req := bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources")
-	if _, err := tr.RoundTrip(req); err != nil {
-		t.Fatalf("RoundTrip: %v", err)
-	}
-	if got := cap.req.Header.Get("Signature-Agent"); got != `sig1="`+dir+`"` {
-		t.Errorf("Signature-Agent = %q; want the one-member dictionary", got)
-	}
-	if got := cap.req.Header.Get("Signature-Input"); !strings.Contains(got, `"signature-agent";key="sig1"`) ||
-		!strings.Contains(got, `tag="web-bot-auth"`) {
-		t.Errorf("Signature-Input = %q; want the member covered and the Web Bot Auth tag", got)
-	}
-}
-
-// TestWithSignatureAgent_AppendsBesideTheEarlierMember pins that a second signer
-// adds its own member beside the agent's, which stays byte-for-byte untouched so
-// the agent's signature still verifies.
-func TestWithSignatureAgent_AppendsBesideTheEarlierMember(t *testing.T) {
-	t.Parallel()
-	cap := &captureTransport{}
-	agent := core.NewSigningTransport(testSigner(t), cap, core.WithSignatureAgent("https://agent.example.com"))
-	req := bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources")
-	if _, err := agent.RoundTrip(req); err != nil {
-		t.Fatalf("agent RoundTrip: %v", err)
-	}
-	signed := cap.req.Clone(context.Background())
-	signed.Body = io.NopCloser(bytes.NewReader([]byte(`{"test":true}`)))
-	relay := core.NewSigningTransport(testSigner(t), cap, core.WithSignatureAgent("https://broker.example.com"))
-	if _, err := relay.RoundTrip(signed); err != nil {
-		t.Fatalf("relay RoundTrip: %v", err)
-	}
-	want := `sig1="https://agent.example.com", sig2="https://broker.example.com"`
-	if got := cap.req.Header.Get("Signature-Agent"); got != want {
-		t.Errorf("Signature-Agent = %q; want %q", got, want)
-	}
-}
-
-// TestSigningTransport_RefusesWithoutADirectory pins that a request is never
-// sent with a signature naming no directory: the transport returns the error and
-// the base transport is not reached.
-func TestSigningTransport_RefusesWithoutADirectory(t *testing.T) {
-	t.Parallel()
-	cap := &captureTransport{}
-	for name, tr := range map[string]http.RoundTripper{
-		"no directory": core.NewSigningTransport(testSigner(t), cap),
-		"not an https origin": core.NewSigningTransport(testSigner(t), cap,
-			core.WithSignatureAgent("http://agent.example.com")),
-	} {
-		_, err := tr.RoundTrip(bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources"))
-		if !errors.Is(err, helpers.ErrSignatureAgentRequired) && !errors.Is(err, helpers.ErrSignatureAgentNotOrigin) {
-			t.Errorf("%s: RoundTrip error = %v; want a Signature-Agent refusal", name, err)
-		}
-	}
-	if cap.req != nil {
-		t.Error("a refused request reached the base transport")
-	}
-}
-
 // TestSigningTransport_NonceIs64Bytes pins the nonce length widely deployed Web
 // Bot Auth verifiers require: 64 random bytes, 86 base64url characters.
 func TestSigningTransport_NonceIs64Bytes(t *testing.T) {
@@ -303,7 +235,7 @@ func TestWithSignerSource_SignsAsTheSourcesIdentity(t *testing.T) {
 		if _, err := tr.RoundTrip(req); err != nil {
 			t.Fatalf("RoundTrip: %v", err)
 		}
-		if got := cap.req.Header.Get("Signature-Agent"); got != `sig1="https://alice.agents.example"` {
+		if got := cap.req.Header.Get("Signature-Agent"); got != `sig1="`+wbadir.URL("https://alice.agents.example")+`"` {
 			t.Errorf("Signature-Agent = %q; want the source's directory", got)
 		}
 		if !strings.Contains(cap.req.Header.Get("Signature-Input"), `keyid="`+signer.KeyID()+`"`) {
@@ -313,6 +245,36 @@ func TestWithSignerSource_SignsAsTheSourcesIdentity(t *testing.T) {
 	}
 	if sigs[0] == sigs[1] {
 		t.Error("two identical requests in one second carry the same signature; the second is a replay")
+	}
+}
+
+// TestWithSignatureAgent_AppendsBesideTheEarlierMember pins that a second signer
+// adds its own member beside the agent's, which stays byte-for-byte untouched so
+// the agent's signature still verifies.
+func TestWithSignatureAgent_AppendsBesideTheEarlierMember(t *testing.T) {
+	t.Parallel()
+	cap := &captureTransport{}
+	agent := core.NewSigningTransport(testSigner(t), cap, core.WithSignatureAgent("https://agent.example.com"))
+	req := bodiedRequest(t, "/fora.exchange.v1.ExchangeService/DiscoverResources")
+	if err := roundTrip(agent, req); err != nil {
+		t.Fatalf("agent RoundTrip: %v", err)
+	}
+	if cap.req == nil {
+		t.Fatal("the agent's request did not reach the base transport")
+	}
+	signed := cap.req.Clone(context.Background())
+	signed.Body = io.NopCloser(bytes.NewReader([]byte(`{"test":true}`)))
+	relay := core.NewSigningTransport(testSigner(t), cap, core.WithSignatureAgent("https://broker.example.com"))
+	if err := roundTrip(relay, signed); err != nil {
+		t.Fatalf("relay RoundTrip: %v", err)
+	}
+	want := `sig1="` + wbadir.URL(
+		"https://agent.example.com",
+	) + `", sig2="` + wbadir.URL(
+		"https://broker.example.com",
+	) + `"`
+	if got := cap.req.Header.Get("Signature-Agent"); got != want {
+		t.Errorf("Signature-Agent = %q; want %q", got, want)
 	}
 }
 
@@ -434,46 +396,5 @@ func TestDefaultBehavior_SignsBodiedRequest(t *testing.T) {
 	}
 	if got := cap.req.Header.Get("Signature-Input"); got == "" {
 		t.Error("Signature-Input must be present on a bodied request with the default (no-option) transport")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// (e) ClockWindow / MonotonicWindow semantics.
-// ---------------------------------------------------------------------------
-
-// TestClockWindow_TTLArithmetic pins that ClockWindow(now, ttl) returns
-// created = now.Unix() and expires = now.Unix()+ttl.Seconds() — both derived
-// from a single clock reading so created <= expires.
-func TestClockWindow_TTLArithmetic(t *testing.T) {
-	t.Parallel()
-	const ttl = 5 * time.Minute
-	fixed := time.Unix(1_700_000_000, 0)
-	w := core.ClockWindow(func() time.Time { return fixed }, ttl)
-
-	created, expires := w()
-	if created != fixed.Unix() {
-		t.Errorf("created = %d; want %d (now.Unix)", created, fixed.Unix())
-	}
-	wantExpires := fixed.Unix() + int64(ttl.Seconds())
-	if expires != wantExpires {
-		t.Errorf("expires = %d; want %d (now.Unix + ttl)", expires, wantExpires)
-	}
-}
-
-// TestMonotonicWindow_NeverStampsAheadOfTheClock pins the fix for the forward
-// shift: a burst of a thousand calls inside one frozen second stamps every one at
-// the clock's time, so no signature is created in the future, and each window is
-// exactly ttl. Uniqueness comes from the nonce, not from the window.
-func TestMonotonicWindow_NeverStampsAheadOfTheClock(t *testing.T) {
-	t.Parallel()
-	const ttl = 5 * time.Minute
-	frozen := time.Unix(1_700_000_000, 0)
-	w := core.MonotonicWindow(func() time.Time { return frozen }, ttl)
-	for i := range 1000 {
-		created, expires := w()
-		if created != frozen.Unix() || expires != frozen.Unix()+int64(ttl.Seconds()) {
-			t.Fatalf("call %d = (%d, %d); want (%d, %d) — a signature stamped ahead of the clock",
-				i, created, expires, frozen.Unix(), frozen.Unix()+int64(ttl.Seconds()))
-		}
 	}
 }

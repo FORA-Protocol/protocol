@@ -349,12 +349,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/helpers/sign.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 8b597e2696ca426d",
-      "count": 1
-    },
-    {
       "path": "sdk/go/profiles/music/filters_schema_test.go",
       "rule": "clone",
       "message": "duplicated in sdk/go/profiles/music/schema_test.go, fragment 3e636cc8a50b2b83",

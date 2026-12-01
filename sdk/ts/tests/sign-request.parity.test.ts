@@ -24,6 +24,7 @@ import { appendSignature, type SignedRequest, signRequest } from "../core/sign-r
 import { ed25519Verify } from "../core/verify-request.ts";
 import { b64urlToBytes, hexToBytes, importSigningKey } from "./harness/keys.ts";
 import { headersFor } from "./harness/requests.ts";
+import { signOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
 type SignRequestVector = {
 	name: string;
@@ -76,16 +77,29 @@ describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", 
 	});
 
 	for (const v of doc.vectors) {
-		it(`${v.name}: signature base, Signature-Input and Signature are byte-identical to the Go oracle`, async () => {
-			const result = await sign(v);
-			expect(result.signatureBase).toBe(v.signature_base);
-			expect(result.contentDigest).toBe(v.content_digest);
-			expect(result.signatureInput).toBe(v.signature_input);
-			expect(result.signature).toBe(v.signature);
-		});
+		wba01It(
+			"sign-request-vectors",
+			v.name,
+			"sign",
+		)(
+			`${v.name}: signature base, Signature-Input and Signature are byte-identical to the Go oracle`,
+			async (observe) => {
+				const result = await sign(v);
+				observe(signOutcome(result.signatureAgent));
+				expect(result.signatureBase).toBe(v.signature_base);
+				expect(result.contentDigest).toBe(v.content_digest);
+				expect(result.signatureInput).toBe(v.signature_input);
+				expect(result.signature).toBe(v.signature);
+			},
+		);
 
-		it(`${v.name}: the emitted header set is the oracle's`, async () => {
+		wba01It(
+			"sign-request-vectors",
+			v.name,
+			"sign",
+		)(`${v.name}: the emitted header set is the oracle's`, async (observe) => {
 			const result = await sign(v);
+			observe(signOutcome(result.signatureAgent));
 			const emitted = Object.fromEntries(Object.entries(headersFor(result)).map(([name, value]) => [name, [value]]));
 			expect(emitted).toEqual(v.emitted_headers);
 		});
@@ -97,4 +111,5 @@ describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", 
 			expect(await ed25519Verify(b64urlToBytes(v.pubkey_b64url), sig, utf8Bytes(result.signatureBase))).toBe(true);
 		});
 	}
+	wba01Owns("sign-request-vectors", "sign");
 });

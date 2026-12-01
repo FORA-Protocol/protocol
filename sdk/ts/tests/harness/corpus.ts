@@ -15,6 +15,17 @@ export function outcomeOf(accepted: boolean, reason?: string): string {
 	return accepted ? ACCEPTED : `refused:${reason ?? ""}`;
 }
 
+/** rowRefusal is the refusal token a corpus row's outcome records: "" for "accepted",
+ * the token for "refused:<token>". ADR-002 holds the format. */
+export function rowRefusal(outcome: string): string {
+	if (outcome === ACCEPTED) return "";
+	const token = outcome.slice("refused:".length);
+	if (!outcome.startsWith("refused:") || token === "") {
+		throw new Error(`outcome ${outcome} is neither accepted nor refused:<token>`);
+	}
+	return token;
+}
+
 /** Expected-failure entries: row pointer -> the outcome the port produces today. */
 export type ExpectedFailures = ReadonlyMap<string, string>;
 
