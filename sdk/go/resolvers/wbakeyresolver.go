@@ -331,11 +331,10 @@ type WBAKeyResolverOptions struct {
 	// the resolver installs a safe-by-default SSRF-guarded client (see
 	// NewGuardedClient): the directory host is derived from request input (the
 	// Signature-Agent header) and fetched before the ed25519 check, so the default
-	// refuses private/link-local/loopback targets. Inject a client only to REACH a
-	// private directory (tests, on-prem) or to apply a custom dialer/timeout. A
+	// refuses private/link-local/loopback targets. A client the caller supplies is
+	// used as given and is the caller's responsibility (AGENTS.md, "SDK code"). A
 	// directory is always fetched over https from the origin the signature's
-	// Signature-Agent member names; there is no option that fetches it any other
-	// way, so a test serves it with a TLS server and injects that server's client.
+	// Signature-Agent member names; there is no option that fetches it any other way.
 	HTTP *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies a
 	// directory's certificate chain against, in place of the system pool. It applies

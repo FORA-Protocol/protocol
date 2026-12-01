@@ -128,11 +128,11 @@ class _Face:
     that back disarmed the guard on the leg that needed it.
 
     A client passed as ``http`` carries every leg, used as given and closed by whoever built
-    it: the address guard and ``verify`` apply only to clients this face builds, and a supplied
-    one is the caller's responsibility, SSRF protection included. The https check of the
-    offer-derived legs and the delivery fetch runs above it. ``verify`` sets the TLS roots
-    (certifi's by default) of the home leg, the guarded leg (which the delivery fetch shares)
-    and the default requirements reader; none reads a trust, proxy or switch variable.
+    it. It is the caller's responsibility, and the https check of the offer-derived legs and
+    the delivery fetch runs above it (AGENTS.md, "SDK code"). ``verify`` sets the TLS roots
+    (certifi's by default) of the clients this face builds: the home leg, the guarded leg
+    (which the delivery fetch shares) and the default requirements reader; none reads a
+    trust, proxy or switch variable.
     """
 
     def __init__(

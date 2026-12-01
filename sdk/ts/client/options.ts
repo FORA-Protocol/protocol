@@ -130,24 +130,21 @@ export interface ClientOptions {
 	proofWindow?: Window;
 	/** Mints the X-Request-ID correlation value. Absent sends no header. */
 	requestId?: () => string;
-	/** The dialing seam for the configured (home Exchange / Broker) leg. */
+	/** The dialing seam for the configured (home Exchange / Broker) leg. A send the caller
+	 * supplies is used as given and is the caller's responsibility (AGENTS.md, "SDK code"). */
 	send?: UnarySend;
-	/** The dialing seam for the OFFER-DERIVED leg. Defaults to the SSRF-guarded send,
-	 * because the caller names a domain, the manifest it serves names an endpoint, and a
-	 * signed call then goes there. A send the caller supplies is used as given: the address
-	 * guard and `ca` apply only to the send the client builds, and a supplied one is the
-	 * caller's responsibility, SSRF protection included. The https check runs above it
-	 * whatever is supplied, as a protocol rule: a signed call never goes to a URL that is
-	 * not https. */
+	/** The dialing seam for the OFFER-DERIVED leg. Defaults to the SSRF-guarded send over
+	 * `ca`, because the caller names a domain, the manifest it serves names an endpoint, and
+	 * a signed call then goes there. A send the caller supplies is used as given and is the
+	 * caller's responsibility, and the https check runs above it (AGENTS.md, "SDK code"),
+	 * so a URL that is not https is refused with scheme_refused before it is called. */
 	guardedSend?: UnarySend;
 	/** The dispatcher of the DELIVERY fetch. Defaults to one whose connector is the SSRF
 	 * guard over `ca`, because a delivery URL names a host another party chose. A
-	 * dispatcher the caller supplies is used as given: the address guard and `ca` apply
-	 * only to the dispatcher the client builds, and a supplied one is the caller's
-	 * responsibility, SSRF protection included. The https check runs before any
-	 * dispatcher, as a protocol rule: a proof of possession never goes to a URL that is
-	 * not https. The fetch still asks it to follow no redirect, and releases a refused
-	 * body's socket. */
+	 * dispatcher the caller supplies is used as given and is the caller's responsibility,
+	 * and the https check runs before it (AGENTS.md, "SDK code"), so a URL that is not
+	 * https is refused with scheme_refused before it is called. The fetch still asks it to
+	 * follow no redirect, and releases a refused body's socket. */
 	contentDispatcher?: Dispatcher;
 	maxRPCReadBytes?: number;
 	callTimeoutMs?: number;

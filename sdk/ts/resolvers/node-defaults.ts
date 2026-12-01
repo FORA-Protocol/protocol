@@ -46,39 +46,46 @@ import type {
 } from "./wellknown.ts";
 import * as wellknown from "./wellknown.ts";
 
-/** How a document reader dials. `fetch` defaults to createGuardedFetch(), built for
- * the call over the roots `ca` names. */
+/** How a document reader dials. `fetch` defaults to createGuardedFetch(), built for the
+ * call over the roots `ca` names. A `fetch` the caller supplies is used as given and is
+ * the caller's responsibility (AGENTS.md, "SDK code"). */
 export type ReadDocumentOptions = Omit<BaseReadDocumentOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
 
 /** Options for the WBA resolver. `fetch` defaults to the SSRF-guarded transport: the
- * directory host comes from the request-supplied Signature-Agent and is fetched
- * pre-auth (matches the Go oracle). */
+ * directory host comes from the request-supplied Signature-Agent and is fetched pre-auth
+ * (matches the Go oracle). A `fetch` the caller supplies is used as given and is the
+ * caller's responsibility (AGENTS.md, "SDK code"). */
 export type WBAKeyResolverOptions = Omit<BaseWBAKeyResolverOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
 
 /** Options for the well-known key resolver. `fetch` defaults to the plain transport
- * (defaultFetch); the endpoint resolver's defaults to a guarded one (EndpointOptions). */
+ * (defaultFetch); the endpoint resolver's defaults to a guarded one (EndpointOptions). A
+ * `fetch` the caller supplies is used as given and is the caller's responsibility
+ * (AGENTS.md, "SDK code"). */
 export type WellKnownOptions = Omit<BaseWellKnownOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
 
 /** Options for the endpoint resolver. `fetch` defaults to the SSRF-guarded
- * createGuardedFetch(), built once per resolver. */
+ * createGuardedFetch(), built once per resolver. A `fetch` the caller supplies is used as
+ * given and is the caller's responsibility (AGENTS.md, "SDK code"). */
 export type EndpointOptions = Omit<BaseEndpointOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
 
-/** Options for the registration-requirements reader. `fetch` defaults to the
- * SSRF-guarded createGuardedFetch(), built once per reader. */
+/** Options for the registration-requirements reader. `fetch` defaults to the SSRF-guarded
+ * createGuardedFetch(), built once per reader. A `fetch` the caller supplies is used as
+ * given and is the caller's responsibility (AGENTS.md, "SDK code"). */
 export type WellKnownRequirementsOptions = Omit<BaseWellKnownRequirementsOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;
 
 /** Options for createWBAOfferDirectoryFetch. `fetch` defaults to the SSRF-guarded
- * createGuardedFetch(), built once per fetcher. */
+ * createGuardedFetch(), built once per fetcher. A `fetch` the caller supplies is used as
+ * given and is the caller's responsibility (AGENTS.md, "SDK code"). */
 export type WBAOfferDirectoryFetchOptions = Omit<BaseWBAOfferDirectoryFetchOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;

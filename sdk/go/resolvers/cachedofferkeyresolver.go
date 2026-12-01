@@ -161,8 +161,8 @@ func clampOfferKeyExpiry(now time.Time, ttl time.Duration, notAfter time.Time) t
 // client nil installs NewGuardedClientWithRootCAs with the RootCAs option, the
 // same SSRF-guarded default WBAKeyResolver uses — the exchange domain is
 // signature-covered but attacker-influenceable, so the guard costs nothing. The
-// domain is used as the offer names it, an optional port included. A caller that must reach a private or
-// plaintext directory injects a client that decides where the https URL is dialed.
+// domain is used as the offer names it, an optional port included. A client the caller
+// supplies is used as given and is the caller's responsibility (AGENTS.md, "SDK code").
 //
 // scheme and port are deprecated: scheme accepts only "" and "https", in any letter
 // case, and port only "" and "443". Any other value makes every fetch fail with

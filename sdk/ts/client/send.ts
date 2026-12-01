@@ -15,10 +15,9 @@
 //
 // A caller CAN replace this whole factory, by passing their own UnarySend to the client,
 // as the Python client takes an httpx client and the Go client a transport. A supplied
-// send is used as given and takes the address pin with it: it is the caller's
-// responsibility (AGENTS.md, "SDK code"). What it does NOT take is the scheme gate: that
-// lives in unaryCall, above the send, so no supplied dial reaches a plaintext endpoint
-// carrying a signature.
+// send is used as given, takes the address pin with it and is the caller's
+// responsibility; the scheme gate stays, in unaryCall above the send (AGENTS.md, "SDK
+// code").
 //
 // An edge runtime with no undici injects its own send. That is the same escape hatch the
 // resolver tier offers, and the same obligations come with it: no redirects, no reading

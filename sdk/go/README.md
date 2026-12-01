@@ -338,14 +338,12 @@ pin or permits plaintext http. Every leg also takes your own client or transport
 uses one you supply as given: `ReadOptions.Client`, `WellKnownOptions.HTTP`,
 `WBAKeyResolverOptions.HTTP`, `WithHTTPClient` for the home leg, and, for the
 offer-derived RPC legs and the content fetch, `WithPeerTransport` and
-`ContentFetchOptions.Transport`. The SSRF guard and the trust parameter apply only to
-the clients and transports the SDK builds; a client or transport you supply is your
-responsibility, SSRF protection included. `WithGuardedBaseTransport` and
-`ContentFetchOptions.BaseTransport` are different: they carry your transport settings
-under the guard, and a supplied transport wins when both are set. On the offer-derived
-RPC legs and the content fetch the https check stays above any transport: it is a
-protocol rule, not SSRF protection, and keeps a signature and
-a proof of possession off plaintext whatever dials them. The transport caps redirect depth at 5, caps
+`ContentFetchOptions.Transport`. A client or transport you supply is your
+responsibility, and on the offer-derived RPC legs and the content fetch the https check
+stays above it; the protocol [changelog entry on the SSRF guard](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md) states both rules.
+`WithGuardedBaseTransport` and `ContentFetchOptions.BaseTransport` are different: they
+carry your transport settings under the guard, and a supplied transport wins when both are
+set. The transport caps redirect depth at 5, caps
 well-known/JWKS bodies at 1 MiB, and fails closed if **any** resolved address of a
 host is reserved. The address/scheme decisions are corpus-locked
 (`resolvers/testdata/ssrf-*-vectors.json`).

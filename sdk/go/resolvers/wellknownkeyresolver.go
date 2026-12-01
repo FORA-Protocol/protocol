@@ -49,7 +49,9 @@ type WellKnownOptions struct {
 	// client NewGuardedClient builds (same threat shape as the WBA directory
 	// fetch). No default client takes a proxy from the environment. Every default
 	// follows at most five redirects and gives up after ten seconds; the
-	// WellKnownKeyResolver's has no address guard but takes the same bounds.
+	// WellKnownKeyResolver's has no address guard but takes the same bounds. A client
+	// the caller supplies is used as given and is the caller's responsibility
+	// (AGENTS.md, "SDK code").
 	HTTP *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies the
 	// server's certificate chain against, in place of the system pool. It applies to

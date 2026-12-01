@@ -13,8 +13,8 @@ type ReadOptions struct {
 	// Client dials the document. Nil builds NewGuardedClientWithRootCAs(RootCAs):
 	// the dial-time SSRF guard refuses loopback, private and metadata addresses and
 	// the scheme guard refuses anything but https. That client takes no proxy from
-	// the environment. A caller that must reach a private or plaintext origin
-	// injects its own client.
+	// the environment. A client the caller supplies is used as given and is the
+	// caller's responsibility (AGENTS.md, "SDK code").
 	Client *http.Client
 	// RootCAs, when non-nil, is the only set of roots the default client verifies the
 	// server's certificate chain against, in place of the system pool. It applies

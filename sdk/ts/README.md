@@ -114,11 +114,9 @@ defaults to an unguarded undici client. The guarded client has no switch: nothin
 included, turns off its address guard or lets it dial plaintext http. Every leg also
 takes your own transport, and uses one you supply as given: a resolver's or reader's
 `fetch`, and the client's `send` (home leg), `guardedSend` (offer-derived legs) and
-`contentDispatcher` (delivery fetch). The address guard and `ca` apply only to the
-transports the SDK builds; a transport you supply is your responsibility, SSRF protection
-included. On the offer-derived legs and the delivery fetch the https check stays above any
-transport: it is a protocol rule, not SSRF protection, and keeps a signature and a proof
-of possession off plaintext whatever dials them.
+`contentDispatcher` (delivery fetch). A transport you supply is your responsibility, and
+on the offer-derived legs and the delivery fetch the https check stays above it; the
+protocol [changelog entry on the SSRF guard](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md) states both rules.
 
 The names and options this SDK deprecates in 1.x, for removal in 2.0, are listed in the
 protocol [changelog](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md),

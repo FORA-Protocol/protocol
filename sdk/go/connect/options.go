@@ -96,9 +96,10 @@ func WithValidation(v Validation) ClientOption {
 	return func(c *clientConfig) { c.validation = v }
 }
 
-// WithHTTPClient injects a custom *http.Client (proxy, mTLS, pooling). The SDK
-// composes its signing RoundTripper onto the client's transport, so a custom
-// transport is preserved as the base. A client with no Transport of its own gets a
+// WithHTTPClient injects a custom *http.Client (proxy, mTLS, pooling) for the home
+// leg. The SDK composes its signing RoundTripper onto the client's transport, so a
+// custom transport is preserved as the base, used as given and the caller's
+// responsibility (AGENTS.md, "SDK code"). A client with no Transport of its own gets a
 // fresh one with no proxy, trusting WithRootCAs's pool when one is set.
 func WithHTTPClient(h *http.Client) ClientOption {
 	return func(c *clientConfig) { c.httpClient = h }

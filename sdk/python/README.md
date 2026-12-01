@@ -320,9 +320,8 @@ whose host another party chose dials through one SSRF-guarded HTTP client by def
 The only face that defaults to a plain client is `WellKnownKeyResolver`, because its JWKS
 URL is fixed and chosen by the operator. Any face takes `http=` to replace its default,
 and so do the clients of `fora_sdk.client` and `fora_sdk.sync`, whose `http=` carries the
-home leg, the offer-derived legs and the delivery fetch. A client you
-pass is used as given: the SSRF guard and `verify=` apply only to the clients the SDK
-builds, and a client you pass is your responsibility, SSRF protection included.
+home leg, the offer-derived legs and the delivery fetch. A client you pass is used as
+given and is your responsibility; the protocol [changelog entry on the SSRF guard](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md) states that rule.
 
 - **Key resolvers** — `WellKnownKeyResolver` (well-known JWKS, TTL-cached) and
   `WBAKeyResolver` (Web Bot Auth directory, revocation- and expiry-aware, with a
@@ -597,9 +596,9 @@ The SDK reads no environment variable, and no setting turns the address guard of
 permits plaintext. A local Exchange is reached the way any private peer is: serve it over
 TLS, and pass every face a client that trusts that certificate and dials the address you
 choose, as `http=` to the resolvers and the document readers and to `Client`. The
-offer-derived RPC legs and the delivery fetch check that a URL is https ABOVE the
-transport, as a protocol rule whatever client you pass, so the URLs stay https even when
-the client you inject dials a loopback listener.
+offer-derived RPC legs and the delivery fetch check that a URL is https above any client
+you pass (see the same changelog entry), so the URLs stay https even when the client you
+inject dials a loopback listener.
 
 ---
 
