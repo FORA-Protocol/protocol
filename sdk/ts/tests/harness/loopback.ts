@@ -3,7 +3,7 @@
 import { createServer, type IncomingMessage, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import type { FetchLike } from "../../resolvers/fetch.ts";
+import type { FetchInit } from "../../resolvers/fetch.ts";
 
 /** What the guarded fetch's address guard says when it refuses to dial 127.0.0.1. */
 export const LOOPBACK_REFUSAL = "SSRF guard: refusing to dial 127.0.0.1";
@@ -70,20 +70,45 @@ export async function listenAnswering(
 	return { ...loopback, seen };
 }
 
-/** A fetch that answers every request with `status`, `body` and `headers`, and keeps the URL
- * of each request it answered in `seen`. An empty body is no body, as a 304 or a 3xx carries. */
-export function fetchAnswering(
-	status: number,
-	body: string | Uint8Array<ArrayBuffer> = "",
-	headers: Fields = {},
-): { fetch: FetchLike; seen: string[] } {
+/** A fetch answering WHATWG Responses, as a runtime's own fetch does; it is a FetchLike. */
+export type ResponseFetch = (url: string, init?: FetchInit) => Promise<Response>;
+
+/** A fetch that answers each request with what `route` answers for its URL and init, and keeps
+ * each request's URL in `seen` and its URL and init in `calls`. */
+export function fetchRouting(route: (url: string, init?: FetchInit) => Response | Promise<Response>): {
+	fetch: ResponseFetch;
+	seen: string[];
+	calls: { url: string; init: FetchInit | undefined }[];
+} {
 	const seen: string[] = [];
+	const calls: { url: string; init: FetchInit | undefined }[] = [];
+	const fetch: ResponseFetch = async (url, init) => {
+		seen.push(url);
+		calls.push({ url, init });
+		return route(url, init);
+	};
+	return { fetch, seen, calls };
+}
+
+/** A Response with `status`, `body` and `headers`. An empty body is no body, as a 304 or a
+ * 3xx carries. */
+function answer(status: number, body: string | Uint8Array<ArrayBuffer>, headers: Fields): Response {
 	const lines = Object.entries(headers).flatMap(([name, value]) =>
 		(Array.isArray(value) ? value : [value]).map((v): [string, string] => [name, v]),
 	);
-	const fetch: FetchLike = async (url) => {
-		seen.push(url);
-		return new Response(body.length === 0 ? null : body, { status, headers: lines });
-	};
-	return { fetch, seen };
+	return new Response(body.length === 0 ? null : body, { status, headers: lines });
+}
+
+/** fetchRouting, answering every request with `status`, `body` and `headers`. */
+export function fetchAnswering(status: number, body: string | Uint8Array<ArrayBuffer> = "", headers: Fields = {}) {
+	return fetchRouting(() => answer(status, body, headers));
+}
+
+/** fetchRouting, answering each URL in `docs` with its body and header fields, and every other
+ * URL with a 404. */
+export function fetchServing(docs: Record<string, { body: string; headers?: Fields }>) {
+	return fetchRouting((url) => {
+		const doc = docs[url];
+		return doc === undefined ? answer(404, "", {}) : answer(200, doc.body, doc.headers ?? {});
+	});
 }

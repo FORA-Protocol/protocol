@@ -16,6 +16,7 @@ import type { FetchLike } from "../resolvers/http.ts";
 import { createWellKnownEndpointResolver, ManifestVersionRefused } from "../resolvers/index.ts";
 import { manifestVersionRefusal, WellKnownManifestVersion } from "../src/wire.ts";
 import { EXCHANGE_HOST, EXCHANGE_URL } from "./harness/client.ts";
+import { fetchRouting } from "./harness/loopback.ts";
 import { manifestFetch, manifestJson } from "./harness/origin.ts";
 
 type ManifestVersionVector = { name: string; ver: string; present: boolean; accepted: boolean };
@@ -80,15 +81,11 @@ describe("manifest-version corpus", () => {
 
 	it("a refusal is not cached", async () => {
 		let served = "2.0";
-		let hits = 0;
-		const fetchFn: FetchLike = async () => {
-			hits += 1;
-			return { status: 200, text: async () => manifestJson(ENDPOINT, served) };
-		};
-		const r = resolverOver(fetchFn);
+		const { fetch, seen } = fetchRouting(() => new Response(manifestJson(ENDPOINT, served)));
+		const r = resolverOver(fetch);
 		await expect(r.resolveEndpoint(EXCHANGE_HOST)).rejects.toBeInstanceOf(ManifestVersionRefused);
 		served = WellKnownManifestVersion;
 		await expect(r.resolveEndpoint(EXCHANGE_HOST)).resolves.toBe(ENDPOINT);
-		expect(hits).toBe(2);
+		expect(seen).toHaveLength(2);
 	});
 });

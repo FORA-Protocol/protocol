@@ -26,11 +26,11 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
-import { WellKnownManifestVersion, WellKnownPath } from "../src/wire.ts";
+import { WellKnownPath } from "../src/wire.ts";
 import { EXCHANGE_URL, rejection, TERMS_DIGEST, thrown } from "./harness/client.ts";
 import { hexToBytes, sha256Digest } from "./harness/keys.ts";
 import { type Loopback, listenLoopback } from "./harness/loopback.ts";
-import { registerSeed, signedDirectoryHeaders, wbaJwk } from "./harness/origin.ts";
+import { manifestJson, registerSeed, signedDirectoryHeaders, wbaJwk } from "./harness/origin.ts";
 import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -88,11 +88,7 @@ const plain = { scheme: "http" };
 describe("readManifest", () => {
 	it("returns the parsed manifest and its media type", async () => {
 		docs.set(WellKnownPath, {
-			body: JSON.stringify({
-				ver: WellKnownManifestVersion,
-				role: "ROLE_EXCHANGE",
-				endpoint: `${EXCHANGE_URL}/rpc`,
-			}),
+			body: manifestJson(`${EXCHANGE_URL}/rpc`),
 			contentType: "application/json; charset=utf-8",
 		});
 		const doc = await readManifest(host, plain);
@@ -105,26 +101,19 @@ describe("readManifest", () => {
 	it.each([
 		[
 			"an unknown member",
-			{ body: '{"ver":"1.0","role":"ROLE_EXCHANGE","endpoints":[]}', contentType: "application/json" },
+			{ body: manifestJson(undefined, undefined, { endpoints: [] }), contentType: "application/json" },
 			StrictViolation,
 		],
 		[
 			"a broken cross-field rule",
-			{
-				body: `{"ver":"1.0","role":"ROLE_EXCHANGE","terms_digest":"${TERMS_DIGEST}"}`,
-				contentType: "application/json",
-			},
+			{ body: manifestJson(undefined, undefined, { terms_digest: TERMS_DIGEST }), contentType: "application/json" },
 			StrictViolation,
 		],
-		[
-			"the wrong media type",
-			{ body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "text/plain" },
-			MediaTypeRefused,
-		],
-		["no media type", { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}' }, MediaTypeRefused],
+		["the wrong media type", { body: manifestJson(), contentType: "text/plain" }, MediaTypeRefused],
+		["no media type", { body: manifestJson() }, MediaTypeRefused],
 		[
 			"a version read before the rest",
-			{ body: '{"ver":"2.0","role":"ROLE_EXCHANGE","endpoints":[]}', contentType: "application/json" },
+			{ body: manifestJson(undefined, "2.0", { endpoints: [] }), contentType: "application/json" },
 			ManifestVersionRefused,
 		],
 		["a document that is not published", { body: "", contentType: "application/json", status: 404 }, DocumentNotFound],
@@ -144,13 +133,13 @@ describe("readManifest", () => {
 
 	it("dials through the address guard", async () => {
 		vi.stubEnv("SKIP_SSRF", "");
-		docs.set(WellKnownPath, { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "application/json" });
+		docs.set(WellKnownPath, { body: manifestJson(), contentType: "application/json" });
 		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 
 	it("dials through the scheme guard", async () => {
 		vi.stubEnv("ALLOW_INSECURE", "");
-		docs.set(WellKnownPath, { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "application/json" });
+		docs.set(WellKnownPath, { body: manifestJson(), contentType: "application/json" });
 		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 });

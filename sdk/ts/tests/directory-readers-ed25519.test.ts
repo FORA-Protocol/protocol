@@ -17,6 +17,7 @@ import {
 	readWBADirectory,
 } from "../resolvers/edge.ts";
 import type { Ed25519Verify } from "../src/pop.ts";
+import { fetchServing } from "./harness/loopback.ts";
 import { HOUR_MS, iso, makeKey, signedDirectoryHeaders, type TestKey, wbaFileJson, wbaJwk } from "./harness/origin.ts";
 
 const AUTHORITY = "pub.example";
@@ -42,9 +43,7 @@ async function serve(corrupt: boolean): Promise<Served> {
 			(_m, b64: string) => `:${b64.startsWith("A") ? "B" : "A"}${b64.slice(1)}:`,
 		);
 	}
-	const fetch: FetchLike = async (url) =>
-		url === DIRECTORY_URL ? new Response(body, { headers }) : new Response("", { status: 404 });
-	return { key, fetch };
+	return { key, fetch: fetchServing({ [DIRECTORY_URL]: { body, headers } }).fetch };
 }
 
 function recording(answer: boolean): { verify: Ed25519Verify; calls: () => number } {

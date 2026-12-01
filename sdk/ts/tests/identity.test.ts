@@ -22,11 +22,12 @@ import {
 	type WBAFile,
 } from "../core/identity.ts";
 import type { OutboundInit } from "../core/signing-transport.ts";
-import { createWBAKeyResolver, type FetchLike, WBA_DIRECTORY_MEDIA_TYPE } from "../resolvers/index.ts";
+import { createWBAKeyResolver, WBA_DIRECTORY_MEDIA_TYPE } from "../resolvers/index.ts";
 import { WBA_DIRECTORY_PATH } from "../resolvers/wba.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { AGENT, agentOptions, EXCHANGE_HOST, EXCHANGE_URL, recordingClient } from "./harness/client.ts";
 import { b64urlToBytes, ed25519Identity } from "./harness/keys.ts";
+import { fetchServing } from "./harness/loopback.ts";
 import { serverVerdict } from "./harness/signed-peer.ts";
 
 const DIRECTORY_URL = `${AGENT.directory}${WBA_DIRECTORY_PATH}`;
@@ -62,15 +63,7 @@ async function verifies(
 	documents: Record<string, { body: string; headers: Record<string, string> }>,
 	req: { url: string; body: Uint8Array<ArrayBuffer>; headers: Record<string, string> },
 ): Promise<boolean> {
-	const fetch: FetchLike = async (url) => {
-		const doc = documents[url];
-		return {
-			status: doc === undefined ? 404 : 200,
-			text: async () => doc?.body ?? "",
-			headers: { get: (name: string) => doc?.headers[name] ?? null },
-		};
-	};
-	const resolver = createWBAKeyResolver({ fetch });
+	const resolver = createWBAKeyResolver({ fetch: fetchServing(documents).fetch });
 	const verdict = await serverVerdict(req, {
 		resolve: async (keyid, directory) => {
 			const key = await resolver.resolve(keyid, directory);

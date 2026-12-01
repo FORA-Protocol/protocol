@@ -12,6 +12,7 @@ import {
 	type FetchLike,
 	readWBADirectory,
 } from "../resolvers/edge.ts";
+import { fetchServing } from "./harness/loopback.ts";
 import { HOUR_MS, iso, makeKey, signedDirectoryHeaders, type TestKey, wbaFileJson, wbaJwk } from "./harness/origin.ts";
 
 const AUTHORITY = "pub.example";
@@ -26,9 +27,7 @@ async function serve(): Promise<{ key: TestKey; fetch: FetchLike }> {
 	const key = await makeKey();
 	const body = wbaFileJson([wbaJwk(key.x, iso(IN_WINDOW_MS - HOUR_MS), iso(IN_WINDOW_MS + HOUR_MS))]);
 	const headers = await signedDirectoryHeaders(AUTHORITY, body, undefined, { created: CREATED, expires: EXPIRES });
-	const fetch: FetchLike = async (url) =>
-		url === DIRECTORY_URL ? new Response(body, { headers }) : new Response("", { status: 404 });
-	return { key, fetch };
+	return { key, fetch: fetchServing({ [DIRECTORY_URL]: { body, headers } }).fetch };
 }
 
 describe("readWBADirectory", () => {

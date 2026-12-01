@@ -817,18 +817,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 8897f22bca5974f6",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 8d7fba784d44d3cb",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/resolvers-wba.integration.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment 537b4b97045b5007",

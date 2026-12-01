@@ -163,25 +163,27 @@ describe("activeEd25519KeyWithExpiry", () => {
 	it("returns the selected key and its exact not_after", async () => {
 		const k1 = await makeKey();
 		const k2 = await makeKey();
-		const dir = directory([activeJwk(k1.x), activeJwk(k2.x)]);
+		const first = activeJwk(k1.x);
+		const dir = directory([first, activeJwk(k2.x)]);
 		const result = activeEd25519KeyWithExpiry(dir, ANCHOR_MS);
 		expect(result).not.toBeNull();
 		expect(result?.key).toEqual(k1.rawPub);
-		expect(result?.notAfter).toBe(ANCHOR_MS + HOUR_MS); // activeJwk's not_after
+		expect(result?.notAfter).toBe(Date.parse(String(first.not_after)));
 	});
 
 	it("skips inactive/malformed keys and returns the next active key's not_after", async () => {
 		const future = await makeKey();
 		const selected = await makeKey();
+		const long = longJwk(selected.x);
 		const dir = directory([
 			expiredJwk((await makeKey()).x),
 			futureJwk(future.x),
 			activeJwk("!!!!"), // active window but x is undecodable base64url
-			longJwk(selected.x),
+			long,
 		]);
 		const result = activeEd25519KeyWithExpiry(dir, ANCHOR_MS);
 		expect(result?.key).toEqual(selected.rawPub);
-		expect(result?.notAfter).toBe(ANCHOR_MS + 1000 * HOUR_MS); // longJwk's not_after
+		expect(result?.notAfter).toBe(Date.parse(String(long.not_after)));
 	});
 
 	it("returns null when no key qualifies", async () => {

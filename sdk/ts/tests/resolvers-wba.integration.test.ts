@@ -32,7 +32,7 @@ import {
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
 import { EXCHANGE_URL, rejection } from "./harness/client.ts";
-import { fetchAnswering, listenAnswering } from "./harness/loopback.ts";
+import { fetchAnswering, fetchRouting, listenAnswering } from "./harness/loopback.ts";
 import {
 	ANCHOR_MS,
 	activeJwk,
@@ -377,23 +377,15 @@ describe("createWBAKeyResolver.run poller", () => {
 // guards, with a stub transport recording which URLs were actually requested.
 describe("the WBA revocation anchor wrapper", () => {
 	async function polled(directory: string, revocationURL: string): Promise<string[]> {
-		const seen: string[] = [];
-		const fetch: FetchLike = async (url) => {
-			seen.push(url);
-			if (url.includes(WBA_DIRECTORY_PATH)) {
-				// Listing no key, the directory has nothing to sign; it still carries the
-				// profile's media type.
-				return {
-					status: 200,
-					text: async () => JSON.stringify({ keys: [], revocation_url: revocationURL }),
-					headers: { get: (name: string) => (name === "content-type" ? WBA_DIRECTORY_MEDIA_TYPE : null) },
-				};
-			}
-			return {
-				status: 200,
-				text: async () => JSON.stringify({ as_of: "2026-01-01T00:00:00Z", revoked: [] }),
-			};
-		};
+		const { fetch, seen } = fetchRouting((url) =>
+			url.includes(WBA_DIRECTORY_PATH)
+				? // Listing no key, the directory has nothing to sign; it still carries the
+					// profile's media type.
+					new Response(JSON.stringify({ keys: [], revocation_url: revocationURL }), {
+						headers: { "content-type": WBA_DIRECTORY_MEDIA_TYPE },
+					})
+				: new Response(revocationJson("2026-01-01T00:00:00Z", [])),
+		);
 		const r = createWBAKeyResolver({ fetch });
 		await r.resolve("unknown-thumbprint", directory).catch(() => undefined);
 		// De-duplicated: the unknown-thumbprint force-refresh re-reads the directory,
@@ -475,11 +467,10 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 	it("refuses a directory served under another media type, application/jwk-set+json included", async () => {
 		const k = await makeKey();
 		const body = wbaFileJson([activeJwk(k.x)]);
-		const fetch: FetchLike = async (url) => {
+		const { fetch } = fetchRouting(async (url) => {
 			const headers = await signedDirectoryHeaders(new URL(url).host, body);
-			headers["content-type"] = "application/jwk-set+json";
-			return { status: 200, text: async () => body, headers: { get: (n: string) => headers[n] ?? null } };
-		};
+			return new Response(body, { headers: { ...headers, "content-type": "application/jwk-set+json" } });
+		});
 		const r = createWBAKeyResolver({ fetch, now: () => ANCHOR_MS });
 		await expect(r.resolve(k.tp, "a.example")).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});

@@ -766,20 +766,10 @@
       "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"the document read ends at its deadline\", () => {",
-      "count": 1,
-      "sizes": [
-        74
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
       "source": "describe(\"the document read follows redirects itself\", () => {",
       "count": 1,
       "sizes": [
-        96
+        89
       ]
     },
     {
@@ -789,7 +779,7 @@
       "source": "describe.each(RUNTIMES)(\"on $name\", ({ abort }) => {",
       "count": 1,
       "sizes": [
-        211
+        176
       ]
     },
     {
@@ -809,7 +799,7 @@
       "source": "describe(\"createWBAKeyResolver under the Web Bot Auth profile\", () => {",
       "count": 1,
       "sizes": [
-        125
+        124
       ]
     },
     {

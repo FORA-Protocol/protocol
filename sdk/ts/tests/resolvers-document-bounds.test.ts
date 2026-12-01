@@ -17,7 +17,6 @@ import { readRevocationList } from "../resolvers/edge.ts";
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused } from "../resolvers/errors.ts";
 import {
 	DOCUMENT_READ_TIMEOUT_MS,
-	type FetchInit,
 	type FetchLike,
 	type FetchResponse,
 	fetchDocument,
@@ -27,22 +26,9 @@ import {
 import { guardedFetchFromEnv } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
 import { rejection } from "./harness/client.ts";
-import { listenAnswering, listenRedirectChain } from "./harness/loopback.ts";
+import { fetchRouting, listenAnswering, listenRedirectChain } from "./harness/loopback.ts";
 import { stalledBody } from "./harness/origin.ts";
 import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
-
-/** A fetch answering from `route`, recording every URL and init it was handed. */
-function recordingFetch(route: (url: string) => Response | Promise<Response>): {
-	fetch: FetchLike;
-	calls: { url: string; init: FetchInit | undefined }[];
-} {
-	const calls: { url: string; init: FetchInit | undefined }[] = [];
-	const fetch: FetchLike = async (url, init) => {
-		calls.push({ url, init });
-		return route(url);
-	};
-	return { fetch, calls };
-}
 
 const ok = (body: BodyInit, contentType = "application/json"): Response =>
 	new Response(body, { status: 200, headers: { "content-type": contentType } });
@@ -51,8 +37,8 @@ const redirect = (location: string, status = 302): Response => new Response(null
 
 /** A redirect chain on https://doc.example: /n answers a relative redirect to /(n-1),
  * and /0 is the document. */
-function chain(): ReturnType<typeof recordingFetch> {
-	return recordingFetch((url) => {
+function chain(): ReturnType<typeof fetchRouting> {
+	return fetchRouting((url) => {
 		const n = Number.parseInt(new URL(url).pathname.slice(1), 10);
 		return n > 0 ? redirect(`/${n - 1}`) : ok("{}");
 	});
@@ -89,10 +75,10 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 
 	describe("the document read bounds the body", () => {
 		it("accepts a body of exactly MAX_DOC_BYTES and refuses one byte more", async () => {
-			const exact = recordingFetch(() => ok(new Uint8Array(MAX_DOC_BYTES)));
+			const exact = fetchRouting(() => ok(new Uint8Array(MAX_DOC_BYTES)));
 			expect((await fetchDocument(exact.fetch, "https://doc.example/d")).body.byteLength).toBe(MAX_DOC_BYTES);
 
-			const over = recordingFetch(() => ok(new Uint8Array(MAX_DOC_BYTES + 1)));
+			const over = fetchRouting(() => ok(new Uint8Array(MAX_DOC_BYTES + 1)));
 			await expect(fetchDocument(over.fetch, "https://doc.example/d")).rejects.toBeInstanceOf(DirectoryUnavailable);
 			expect(over.calls).toHaveLength(1);
 		});
@@ -106,7 +92,7 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 					controller.enqueue(chunk);
 				},
 			});
-			const { fetch } = recordingFetch(() => ok(endless));
+			const { fetch } = fetchRouting(() => ok(endless));
 			await expect(fetchDocument(fetch, "https://doc.example/d")).rejects.toBeInstanceOf(DirectoryUnavailable);
 			// The cap is 16 chunks; the read takes the one that crosses it and stops.
 			expect(pulls).toBeGreaterThan(MAX_DOC_BYTES / chunk.byteLength);
@@ -114,7 +100,7 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 		});
 
 		it("refuses an over-cap body through an edge reader, and fetchSoft reads it as absent", async () => {
-			const { fetch, calls } = recordingFetch(() => ok(new Uint8Array(MAX_DOC_BYTES + 1)));
+			const { fetch, calls } = fetchRouting(() => ok(new Uint8Array(MAX_DOC_BYTES + 1)));
 			await expect(readRevocationList("https://doc.example/rev", { fetch })).rejects.toBeInstanceOf(
 				DirectoryUnavailable,
 			);
@@ -124,23 +110,14 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 	});
 
 	describe("the document read follows redirects itself", () => {
-		it.runIf(abort)("asks the transport not to follow, and hands it the read's signal", async () => {
+		it(`asks the transport not to follow, and hands it ${abort ? "the read's signal" : "no signal"}`, async () => {
 			const { fetch, calls } = chain();
 			await fetchDocument(fetch, "https://doc.example/2");
 			expect(calls).toHaveLength(3);
 			for (const call of calls) {
 				expect(call.init?.redirect).toBe("manual");
-				expect(call.init?.signal).toBeInstanceOf(AbortSignal);
-			}
-		});
-
-		it.runIf(!abort)("asks the transport not to follow, and hands it no signal", async () => {
-			const { fetch, calls } = chain();
-			await fetchDocument(fetch, "https://doc.example/2");
-			expect(calls).toHaveLength(3);
-			for (const call of calls) {
-				expect(call.init?.redirect).toBe("manual");
-				expect(Object.keys(call.init ?? {})).toEqual(["redirect"]);
+				if (abort) expect(call.init?.signal).toBeInstanceOf(AbortSignal);
+				else expect(Object.keys(call.init ?? {})).toEqual(["redirect"]);
 			}
 		});
 
@@ -163,7 +140,7 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 			["credentials in the Location", "https://user:secret@doc.example/next"],
 			["no Location at all", ""],
 		])("refuses a redirect with %s", async (_name, location) => {
-			const { fetch, calls } = recordingFetch((url) =>
+			const { fetch, calls } = fetchRouting((url) =>
 				url === "https://doc.example/start" ? redirect(location) : ok("{}"),
 			);
 			// A hop a follow read will not take is an unavailable document, not a refused
@@ -174,9 +151,9 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 		});
 
 		it("reads a followed redirect that ends at a 404 as a missing document", async () => {
-			const moved = recordingFetch((url) => (url === "https://doc.example/start" ? redirect("/list") : ok("{}")));
+			const moved = fetchRouting((url) => (url === "https://doc.example/start" ? redirect("/list") : ok("{}")));
 			expect((await fetchDocument(moved.fetch, "https://doc.example/start")).url).toBe("https://doc.example/start");
-			const gone = recordingFetch((url) =>
+			const gone = fetchRouting((url) =>
 				url === "https://doc.example/start" ? redirect("/gone") : new Response(null, { status: 404 }),
 			);
 			const err = await rejection(fetchDocument(gone.fetch, "https://doc.example/start"), DocumentNotFound);
@@ -185,19 +162,19 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 		});
 
 		it("follows http to http, where the read started in plaintext", async () => {
-			const { fetch } = recordingFetch((url) =>
+			const { fetch } = fetchRouting((url) =>
 				url === "http://doc.example/start" ? redirect("http://doc.example/next") : ok("{}"),
 			);
 			expect((await fetchDocument(fetch, "http://doc.example/start")).body.byteLength).toBe(2);
 		});
 
 		it("refuses a 3xx that names no new location, and any 3xx for a key directory", async () => {
-			const notModified = recordingFetch(() => new Response(null, { status: 300 }));
+			const notModified = fetchRouting(() => new Response(null, { status: 300 }));
 			const plain = await rejection(fetchDocument(notModified.fetch, "https://doc.example/d"), DirectoryUnavailable);
 			expect(plain).not.toBeInstanceOf(RedirectRefused);
 			expect(notModified.calls).toHaveLength(1);
 
-			const directory = recordingFetch(() => redirect("https://doc.example/elsewhere"));
+			const directory = fetchRouting(() => redirect("https://doc.example/elsewhere"));
 			const refused = await rejection(
 				fetchDocument(directory.fetch, "https://doc.example/dir", { noRedirect: true }),
 				RedirectRefused,
@@ -211,13 +188,13 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 			// The read sees the status before it looks at the Location, so this is a refused
 			// redirect here. Go's and Python's HTTP clients reject that answer before their
 			// reads see its status, and report an unavailable document.
-			const { fetch, calls } = recordingFetch(() => redirect("http://[::1"));
+			const { fetch, calls } = fetchRouting(() => redirect("http://[::1"));
 			await rejection(fetchDocument(fetch, "https://doc.example/dir", { noRedirect: true }), RedirectRefused);
 			expect(calls).toHaveLength(1);
 		});
 
 		it("refuses a response the transport followed although it was asked not to", async () => {
-			const { fetch, calls } = recordingFetch(() => {
+			const { fetch, calls } = fetchRouting(() => {
 				const followed = ok("{}");
 				Object.defineProperty(followed, "redirected", { value: true });
 				return followed;
@@ -229,40 +206,20 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 		});
 
 		it("never fetches a URL that is not http(s)", async () => {
-			const { fetch, calls } = recordingFetch(() => ok("{}"));
+			const { fetch, calls } = fetchRouting(() => ok("{}"));
 			await expect(fetchDocument(fetch, "data:application/json,{}")).rejects.toBeInstanceOf(DirectoryUnavailable);
 			expect(calls).toHaveLength(0);
 		});
 	});
 
 	describe("the document read ends at its deadline", () => {
-		it.runIf(abort)("gives up when the transport never answers, and aborts the signal it passed", async () => {
+		it(`gives up when the transport never answers, ${abort ? "and aborts the signal it passed" : "though it could hand it no signal"}`, async () => {
 			vi.useFakeTimers();
-			let seen: AbortSignal | undefined;
-			const fetch: FetchLike = (_url, init) => {
-				seen = init?.signal;
-				return new Promise(() => undefined);
-			};
-			const read = fetchDocument(fetch, "https://doc.example/slow");
-			const refused = expect(read).rejects.toBeInstanceOf(DirectoryUnavailable);
-			await vi.advanceTimersByTimeAsync(DOCUMENT_READ_TIMEOUT_MS);
-			await refused;
-			expect(seen?.aborted).toBe(true);
-		});
-
-		it.runIf(!abort)("gives up when the transport never answers, though it could hand it no signal", async () => {
-			vi.useFakeTimers();
-			const seen: (FetchInit | undefined)[] = [];
-			const fetch: FetchLike = (_url, init) => {
-				seen.push(init);
-				return new Promise(() => undefined);
-			};
-			const read = fetchDocument(fetch, "https://doc.example/slow");
-			const refused = expect(read).rejects.toBeInstanceOf(DirectoryUnavailable);
-			await vi.advanceTimersByTimeAsync(DOCUMENT_READ_TIMEOUT_MS);
-			await refused;
-			expect(seen).toHaveLength(1);
-			expect(Object.keys(seen[0] ?? {})).toEqual(["redirect"]);
+			const { fetch, calls } = fetchRouting(() => new Promise(() => undefined));
+			await refusedAtTheDeadline(fetch);
+			expect(calls).toHaveLength(1);
+			if (abort) expect(calls[0]?.init?.signal?.aborted).toBe(true);
+			else expect(Object.keys(calls[0]?.init ?? {})).toEqual(["redirect"]);
 		});
 
 		it("reports its deadline even when the transport gives up as its signal aborts", async () => {
@@ -270,33 +227,23 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 			// A transport that honours the signal, as undici does: it fails the moment the
 			// signal aborts. The read's own refusal must still be the one reported. Where there
 			// is no signal to honour, it never answers.
-			const seen: number[] = [];
-			const fetch: FetchLike = (_url, init) => {
-				seen.push(1);
-				return new Promise((_resolve, reject) => {
-					init?.signal?.addEventListener("abort", () => reject(new Error("aborted by the read")), { once: true });
-				});
-			};
+			const { fetch, calls } = fetchRouting(
+				(_url, init) =>
+					new Promise((_resolve, reject) => {
+						init?.signal?.addEventListener("abort", () => reject(new Error("aborted by the read")), { once: true });
+					}),
+			);
 			await refusedAtTheDeadline(fetch);
-			expect(seen).toHaveLength(1);
-		});
-
-		it("gives up on a body that stalls, and cancels it", async () => {
-			vi.useFakeTimers();
-			const body = stalledBody();
-			const { fetch, calls } = recordingFetch(() => ok(body.stream));
-			const read = fetchDocument(fetch, "https://doc.example/slow");
-			const refused = expect(read).rejects.toBeInstanceOf(DirectoryUnavailable);
-			await vi.advanceTimersByTimeAsync(DOCUMENT_READ_TIMEOUT_MS);
-			await refused;
 			expect(calls).toHaveLength(1);
-			expect(body.cancelled()).toBe(true);
 		});
 
-		it("refuses a body cut off at the deadline, and never returns it short", async () => {
+		it.each([
+			["gives up on a body that stalls, and cancels it", undefined],
+			["refuses a body cut off at the deadline, and never returns it short", new Uint8Array(10)],
+		])("%s", async (_title, sent) => {
 			vi.useFakeTimers();
-			const body = stalledBody(new Uint8Array(10));
-			const { fetch, calls } = recordingFetch(() => ok(body.stream));
+			const body = stalledBody(sent);
+			const { fetch, calls } = fetchRouting(() => ok(body.stream));
 			await refusedAtTheDeadline(fetch);
 			expect(calls).toHaveLength(1);
 			expect(body.cancelled()).toBe(true);
@@ -306,16 +253,13 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 			vi.useFakeTimers();
 			const body = stalledBody();
 			let answer: ((resp: Response) => void) | undefined;
-			const { fetch, calls } = recordingFetch(
+			const { fetch, calls } = fetchRouting(
 				() =>
 					new Promise<Response>((resolve) => {
 						answer = resolve;
 					}),
 			);
-			const read = fetchDocument(fetch, "https://doc.example/late");
-			const refused = expect(read).rejects.toBeInstanceOf(DirectoryUnavailable);
-			await vi.advanceTimersByTimeAsync(DOCUMENT_READ_TIMEOUT_MS);
-			await refused;
+			await refusedAtTheDeadline(fetch);
 			expect(calls).toHaveLength(1);
 			answer?.(ok(body.stream));
 			await vi.advanceTimersByTimeAsync(0);
@@ -339,7 +283,7 @@ describe("every failure of a document read is a DirectoryUnavailable, its cause 
 				}
 			},
 		);
-		const { fetch, calls } = recordingFetch(() => ok("{}"));
+		const { fetch, calls } = fetchRouting(() => ok("{}"));
 		const err = await rejection(fetchDocument(fetch, "https://doc.example/d"), DirectoryUnavailable);
 		expect(err.cause).toBe(boom);
 		expect(calls).toHaveLength(0);

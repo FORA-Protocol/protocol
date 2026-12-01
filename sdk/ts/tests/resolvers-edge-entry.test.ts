@@ -7,38 +7,20 @@
 import { describe, expect, it } from "vitest";
 import * as edge from "../resolvers/edge.ts";
 import * as node from "../resolvers/index.ts";
-import { WellKnownManifestVersion, WellKnownPath } from "../src/wire.ts";
+import { WellKnownPath } from "../src/wire.ts";
 import { EXCHANGE_HOST, EXCHANGE_URL } from "./harness/client.ts";
 import { sha256Digest } from "./harness/keys.ts";
+import { fetchServing } from "./harness/loopback.ts";
+import { manifestJson } from "./harness/origin.ts";
 
-const MANIFEST = JSON.stringify({
-	ver: WellKnownManifestVersion,
-	role: "ROLE_EXCHANGE",
-	endpoint: `${EXCHANGE_URL}/rpc`,
-});
+const MANIFEST = manifestJson(`${EXCHANGE_URL}/rpc`);
 const MANIFEST_URL = `${EXCHANGE_URL}${WellKnownPath}`;
 const LICENSE_TEXT = "Licensed for retrieval-augmented answers, attribution required.\n";
 
-// serving answers each URL in `docs` with its body and content type, records every URL
-// asked for, and answers 404 for anything else.
-function serving(docs: Record<string, { body: string; contentType?: string }>): {
-	fetch: edge.FetchLike;
-	seen: string[];
-} {
-	const seen: string[] = [];
-	const fetch: edge.FetchLike = async (url) => {
-		seen.push(url);
-		const doc = docs[url];
-		if (doc === undefined) return new Response("", { status: 404 });
-		return new Response(doc.body, { headers: doc.contentType ? { "content-type": doc.contentType } : {} });
-	};
-	return { fetch, seen };
-}
-
 describe("the edge resolvers entry", () => {
 	it("reads a manifest through the injected fetch", async () => {
-		const { fetch, seen } = serving({
-			[MANIFEST_URL]: { body: MANIFEST, contentType: "application/json" },
+		const { fetch, seen } = fetchServing({
+			[MANIFEST_URL]: { body: MANIFEST, headers: { "content-type": "application/json" } },
 		});
 		const doc = await edge.readManifest(EXCHANGE_HOST, { fetch });
 		expect(doc.message.endpoint).toBe(`${EXCHANGE_URL}/rpc`);
@@ -62,15 +44,15 @@ describe("the edge resolvers entry", () => {
 	});
 
 	it("refuses a manifest the injected fetch serves under the wrong media type", async () => {
-		const { fetch } = serving({
-			[MANIFEST_URL]: { body: MANIFEST, contentType: "text/plain" },
+		const { fetch } = fetchServing({
+			[MANIFEST_URL]: { body: MANIFEST, headers: { "content-type": "text/plain" } },
 		});
 		await expect(edge.readManifest(EXCHANGE_HOST, { fetch })).rejects.toBeInstanceOf(edge.MediaTypeRefused);
 	});
 
 	it("verifies a license document's digest with WebCrypto, and refuses bytes that do not match it", async () => {
 		const uri = "https://publisher.example/terms";
-		const { fetch } = serving({ [uri]: { body: LICENSE_TEXT } });
+		const { fetch } = fetchServing({ [uri]: { body: LICENSE_TEXT } });
 		const ok = await edge.readLicenseDocument({ uri, uri_digest: await sha256Digest(LICENSE_TEXT) }, { fetch });
 		expect(ok.digest).toBe(await sha256Digest(LICENSE_TEXT));
 		await expect(
@@ -79,8 +61,8 @@ describe("the edge resolvers entry", () => {
 	});
 
 	it("resolves an Exchange endpoint through the injected fetch, and reports an outage when it fails", async () => {
-		const { fetch } = serving({
-			[MANIFEST_URL]: { body: MANIFEST, contentType: "application/json" },
+		const { fetch } = fetchServing({
+			[MANIFEST_URL]: { body: MANIFEST, headers: { "content-type": "application/json" } },
 		});
 		expect(await edge.createWellKnownEndpointResolver({ fetch }).resolveEndpoint(EXCHANGE_HOST)).toBe(
 			`${EXCHANGE_URL}/rpc`,
@@ -100,8 +82,8 @@ describe("the edge resolvers entry", () => {
 
 describe("the Node resolvers entry", () => {
 	it("passes an injected fetch through to the edge-safe reader", async () => {
-		const { fetch, seen } = serving({
-			[MANIFEST_URL]: { body: MANIFEST, contentType: "application/json" },
+		const { fetch, seen } = fetchServing({
+			[MANIFEST_URL]: { body: MANIFEST, headers: { "content-type": "application/json" } },
 		});
 		const doc = await node.readManifest(EXCHANGE_HOST, { fetch });
 		expect(doc.message.role).toBe("ROLE_EXCHANGE");
