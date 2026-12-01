@@ -106,6 +106,11 @@ def broker_config(**overrides: Any) -> ClientConfig:
     return agent_config(**{"base_url": BROKER_URL, **overrides})
 
 
+def admin_config(**overrides: Any) -> ClientConfig:
+    """``agent_config`` for ``ADMIN_URL``."""
+    return agent_config(**{"base_url": ADMIN_URL, **overrides})
+
+
 def account_config(reqs: Any = None, **overrides: Any) -> ClientConfig:
     """``agent_config`` for the verbs routed by their request's ``exchange``: every
     exchange resolves to ``EXCHANGE_URL``, and the registration requirements are ``reqs``,

@@ -15,7 +15,7 @@ import json
 import re
 
 import pytest
-from harness.client import ADMIN_URL, EXCHANGE_URL, FACE_IDS, FACES, Face, agent_config, call_fails
+from harness.client import EXCHANGE_URL, FACE_IDS, FACES, Face, admin_config, call_fails
 from harness.corpus import REPO_ROOT
 from harness.signed_peer import SignedPeer
 from harness.verbs import VERB_CASES
@@ -64,7 +64,7 @@ def test_every_admin_rpc_has_a_call_here() -> None:
 def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, verb: str) -> None:
     case = _CASES[verb]
     peer = SignedPeer.answering(case.reply)
-    client = face.build("AdminClient", agent_config(base_url=ADMIN_URL), peer)
+    client = face.build("AdminClient", admin_config(), peer)
 
     result = face.run(getattr(client, verb)(case.message))
 
@@ -80,7 +80,7 @@ def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, verb: 
 def test_a_generated_model_is_accepted(face: Face) -> None:
     case = _CASES["set_tenant_fee_rate"]
     peer = SignedPeer.answering(case.reply)
-    client = face.build("AdminClient", agent_config(base_url=ADMIN_URL), peer)
+    client = face.build("AdminClient", admin_config(), peer)
     model = SetTenantFeeRateRequest(rate=TenantFeeRate(**case.message["rate"]))
 
     face.run(client.set_tenant_fee_rate(model))
@@ -95,7 +95,7 @@ def test_a_domain_request_with_no_bare_recipient_is_not_sent(
     face: Face, method: str, exchange: str | None
 ) -> None:
     peer = SignedPeer.answering({})
-    client = face.build("AdminClient", agent_config(base_url=ADMIN_URL), peer)
+    client = face.build("AdminClient", admin_config(), peer)
     request = {k: v for k, v in _CASES[method].message.items() if k != "exchange"}
     if exchange is not None:
         request["exchange"] = exchange
@@ -109,7 +109,7 @@ def test_a_domain_request_with_no_bare_recipient_is_not_sent(
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_request_the_service_could_only_refuse_is_not_sent(face: Face) -> None:
     peer = SignedPeer.answering({})
-    client = face.build("AdminClient", agent_config(base_url=ADMIN_URL), peer)
+    client = face.build("AdminClient", admin_config(), peer)
 
     caught = call_fails(
         lambda: client.set_reporting_policy({"policy": {"required_fields": ["a", "a"]}}), face
@@ -123,7 +123,7 @@ def test_a_request_the_service_could_only_refuse_is_not_sent(face: Face) -> None
 def test_an_unsigned_admin_call_goes_out_unsigned(face: Face) -> None:
     case = _CASES["set_tenant_fee_rate"]
     rec = case.recorder()
-    config = agent_config(base_url=ADMIN_URL, signer=None)
+    config = admin_config(signer=None)
     client = face.build("AdminClient", config, rec)
 
     face.run(client.set_tenant_fee_rate(case.message))

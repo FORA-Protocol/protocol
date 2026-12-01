@@ -42,6 +42,8 @@ from fora_sdk.resolvers import (
 )
 from fora_sdk.wire import ProtocolVersion, WellKnownManifestVersion
 
+#: The answer an Exchange gives a register call.
+_REGISTERED = {"ver": ProtocolVersion, "billing_ref": "acct-1"}
 _SCHEMA = (
     b'{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}'
 )
@@ -61,7 +63,7 @@ def _refused_by_the_schema(face: Face, schema_source: bytes, payload: dict[str, 
     schema, verdict = compile_registration_schema(schema_source)
     assert verdict == "accepted"
     reqs = FixedRequirements(RegistrationRequirements(schema=schema, verdict=verdict))
-    rec = Recorder({"ver": ProtocolVersion, "billing_ref": "acct-1"})
+    rec = Recorder(_REGISTERED)
 
     caught = call_fails(
         lambda: face.client(account_config(reqs), rec).register(
@@ -76,7 +78,7 @@ def _refused_by_the_schema(face: Face, schema_source: bytes, payload: dict[str, 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_addresses_the_rpc_and_stamps_ver(face: Face) -> None:
-    rec = Recorder({"ver": ProtocolVersion, "billing_ref": "acct-1", "active": True})
+    rec = Recorder({**_REGISTERED, "active": True})
     client = face.client(account_config(), rec)
     resp = face.run(
         client.register({"exchange": EXCHANGE_HOST, "registration_data": {"legal_entity": "Acme"}})
@@ -92,7 +94,7 @@ def test_register_addresses_the_rpc_and_stamps_ver(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_echoes_the_freshly_fetched_digest(face: Face) -> None:
-    rec = Recorder({"ver": ProtocolVersion, "billing_ref": "acct-1"})
+    rec = Recorder(_REGISTERED)
     reqs = FixedRequirements(RegistrationRequirements(terms_digest=TERMS_DIGEST))
     request: dict[str, Any] = {"exchange": EXCHANGE_HOST}
     face.run(face.client(account_config(reqs), rec).register(request))
@@ -104,7 +106,7 @@ def test_register_echoes_the_freshly_fetched_digest(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_a_caller_supplied_digest_suppresses_the_read(face: Face) -> None:
-    rec = Recorder({"ver": ProtocolVersion, "billing_ref": "acct-1"})
+    rec = Recorder(_REGISTERED)
     # The reader raises if it is consulted at all, which is how this asserts the read
     # does not happen.
     reqs = FixedRequirements(AssertionError("the requirements read must not happen"))
@@ -126,7 +128,7 @@ def test_register_pre_checks_the_published_schema(face: Face) -> None:
     # The conforming payload goes through against the same schema.
     schema, verdict = compile_registration_schema(_SCHEMA)
     reqs = FixedRequirements(RegistrationRequirements(schema=schema, verdict=verdict))
-    rec = Recorder({"ver": ProtocolVersion, "billing_ref": "acct-1"})
+    rec = Recorder(_REGISTERED)
     face.run(
         face.client(account_config(reqs), rec).register(
             {"exchange": EXCHANGE_HOST, "registration_data": {"legal_entity": "Acme"}}
@@ -174,7 +176,7 @@ def test_register_an_unusable_schema_does_not_block_the_send(face: Face) -> None
     )
     assert schema is None
     assert verdict == "wrong_dialect"
-    rec = Recorder({"ver": ProtocolVersion, "billing_ref": "acct-1"})
+    rec = Recorder(_REGISTERED)
     reqs = FixedRequirements(RegistrationRequirements(schema=schema, verdict=verdict))
     face.run(
         face.client(account_config(reqs), rec).register(
@@ -257,7 +259,7 @@ def test_account_verbs_refuse_an_unaddressed_request(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_account_verbs_caller_ver_wins(face: Face) -> None:
-    rec = Recorder({"ver": ProtocolVersion, "billing_ref": "acct-1"})
+    rec = Recorder(_REGISTERED)
     client = face.client(account_config(), rec)
     face.run(client.register({"exchange": EXCHANGE_HOST, "ver": "9.9"}))
     assert rec.body(0)["ver"] == "9.9"
@@ -456,7 +458,7 @@ def test_client_builds_one_requirements_transport_and_closes_it() -> None:
     assert cfg.registration_requirements is None
     client = SyncClient(
         cfg,
-        http=Recorder({"ver": ProtocolVersion, "billing_ref": "acct-1"}).sync(),
+        http=Recorder(_REGISTERED).sync(),
     )
     try:
         # Filled in once, on a COPY: a caller may hold its config and reuse it.
