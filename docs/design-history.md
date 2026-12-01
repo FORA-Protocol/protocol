@@ -2107,7 +2107,10 @@ injectable dial far more than Go does, whose `httptest` seam is a `*http.Transpo
 is a real difference and it is why the scheme gate does not live in the dial. It sits above
 it, in `unaryCall` and in the content leg's own pre-flight, so no injected send reaches a
 plaintext endpoint carrying a signature. A signature over plaintext is not a latitude any
-of the three offers.
+of the three offers. The difference in latitude is gone: Go now takes a caller's transport
+in place of the guard on those legs too (`connect.WithPeerTransport`,
+`resolvers.ContentFetchOptions.Transport`), under the https check, as "The SSRF guard has
+no switch" records.
 
 **The two JSON clients bound how deep an answer may nest; Go does not.** A response body
 is refused past 32 nested containers in TypeScript and Python — the number the protocol
@@ -2754,14 +2757,26 @@ inject a client that trusts them, and the TypeScript suites inject a fetch that 
 https URL to the origin's plaintext listener, so a test exercises the production code path
 and not a relaxed one.
 
-No option replaces the guard on Go's content fetch or its offer-derived RPC legs, the two
-legs that carry a signature or a proof of possession: each takes only a base transport under
-the guard, and the TypeScript client's delivery fetch takes no dispatcher of its own. A test
-that must reach a live peer on those legs is a peer test: it runs on a Docker network of
-public address space, where the SDK reaches the peer through its guarded path and trusts the
-run's test CA through its trust parameter (`scripts/peer-suites.sh`). Python's `http=` and
-TypeScript's `guardedSend` predate this rule and still replace the guard on the
-offer-derived leg; the rule applies to them too, and removing them is separate work.
+Every network leg keeps a public way to supply the caller's own client or transport, in
+all three SDKs (AGENTS.md, "SDK code"). The SDK takes care of all protection on the clients
+it builds, SSRF included, but it cannot foresee every deployment, so a user may substitute
+whatever networking library fits, even one without the SDK's SSRF protection. A supplied
+client is used as given and is the user's responsibility; the guard and the trust parameter
+apply only to the clients the SDK builds. Go's `connect.WithPeerTransport` and
+`resolvers.ContentFetchOptions.Transport`, and TypeScript's `ClientOptions.contentDispatcher`,
+are that way for the legs that dial a peer another party named; Python's `http=` and
+TypeScript's `guardedSend` already were. On the offer-derived RPC legs and the delivery fetch
+the https check stays above a supplied transport (`resolvers.RequireHTTPS` in Go), because
+those legs carry a signature or a proof of possession: the check is a protocol rule, not SSRF
+protection. For a while during this change those options were removed instead, under a rule
+that a caller supplies only what sits under the guard, never what replaces it. That rule is
+withdrawn for SDK users and kept for the SDK's own tests: a test never supplies a client to
+get past the guard. A test that needs a live peer is a peer test, run on a Docker network of
+public address space where the SDK reaches the peer through its guarded path and trusts the
+run's test CA through its trust parameter (`scripts/peer-suites.sh`), and a test whose
+subject is a supplied client supplies an in-memory recorder that opens no socket. The
+loopback suites described above predate that test rule; moving them to the peer suites is
+separate work.
 
 The scheme and port options that existed so a test could reach a plaintext loopback peer are
 deprecated: they accept only https and its default port, and anything else is refused before

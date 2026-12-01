@@ -178,7 +178,8 @@ runs the same gates on the same commit.
   branch, option or field may exist so that a test can relax a check, exported
   or not. A parameter that production code never sets is such a switch even when
   it is an argument. A test that needs different behavior supplies its own
-  client, resolver, clock or key through the public API. This repository
+  client, resolver, clock or key through the public API, never a client that
+  gets it past the SSRF guard (see [SDK code](#sdk-code)). This repository
   inherited three such variables. `SKIP_SSRF` and `ALLOW_INSECURE` are removed
   (see [SDK code](#sdk-code)); `FORA_UPDATE_VECTORS` is still to be removed (see
   [Conformance corpora](#conformance-corpora)). No change may add another.
@@ -205,8 +206,31 @@ runs the same gates on the same commit.
   layering: a dial-free trust core, a vetted-client I/O tier" and "SSRF-guarded
   fetch: two flags, a corpus-locked transport". The second section's two flags
   are superseded by the rule below, as its own note says.
-- Route every outbound fetch through the SSRF-guarded transport by default. A
-  caller may pass its own client. Never add a way to turn the guard off. The SDK
+- **A caller may substitute its own networking.** An SDK has two layers: the
+  types and primitives, which have no dependencies, with the parts that dial
+  nothing, such as crypto verification; and the network calls, where the SDK
+  takes care of all protection, SSRF included. The SDK cannot foresee every
+  deployment, so every network leg in all three SDKs also keeps a public way to
+  supply the caller's own client or transport, even one without the SDK's SSRF
+  protection: in Go a reader's or resolver's client option, `WithHTTPClient`,
+  `WithPeerTransport` and `ContentFetchOptions.Transport`; in Python `http=`; in
+  TypeScript `fetch`, `send`, `guardedSend` and `contentDispatcher`. The guard
+  and the trust parameter apply to the clients the SDK builds. A client the
+  caller supplies is used as given and is the caller's responsibility, and each
+  option's documentation says so. One check stays above any supplied client: on
+  the offer-derived RPC legs and the delivery fetch a URL must be https. That is
+  a protocol rule, not SSRF protection: those legs carry a signature or a proof
+  of possession, which never travels over plaintext, whatever client dials it.
+- **Our tests never supply a client to get past the guard.** A test that needs
+  a live peer is a peer test (see [Test suites](#test-suites)). A test whose
+  subject is that a supplied client is used exactly as given may supply an
+  in-memory recorder that opens no socket. Suites written before this rule
+  still reach a loopback origin through a supplied client that trusts it (the
+  harness's `sdk/go/internal/tlsloopback`, `sdk/python/tests/tls_loopback.py`
+  and `httpsToLoopback` in `sdk/ts/tests/resolvers-harness.ts`); no new test
+  may, and moving those tests to the peer suites is separate work.
+- Route every outbound fetch through the SSRF-guarded transport by default.
+  Never add a way to turn the guard off. The SDK
   library code names no environment reader, and a structural test per SDK fails
   if it starts to (`sdk/go/internal/envguard`,
   `sdk/python/tests/test_guards_no_environment_reads.py`,
@@ -243,16 +267,7 @@ runs the same gates on the same commit.
   test could replace or empty. TypeScript cannot do the same: an ES module
   import is a live binding, and `vi.mock` replaces the module before the module
   that imports it loads, so binding at construction would hold the replacement.
-  In TypeScript the patch guard is the control. A test that
-  must reach a loopback peer injects its own client or transport through the
-  SDK's public options, where the face it drives takes one: the Go and Python
-  suites serve the peer over TLS and inject a client that trusts it, and the
-  TypeScript suites inject a transport that routes the https URL to the peer's
-  plaintext listener. A leg that takes no client or transport in place of the
-  guard (Go's content fetch and offer-derived RPC legs, TypeScript's
-  `createGuardedFetch()` and the client's delivery fetch) is reached only from a
-  peer test (see [Test suites](#test-suites)). The language's harness holds the
-  helper.
+  In TypeScript the patch guard is the control.
 - Trust comes from one explicit parameter per SDK, applied to every leg the SDK
   builds itself: Go's `RootCAs` fields and `connect.WithRootCAs`, Python's
   `verify=` and TypeScript's `ca`. Without it each leg uses its default store:
