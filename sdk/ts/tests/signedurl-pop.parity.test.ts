@@ -26,7 +26,7 @@ import { ed25519Verify } from "../core/verify-request.ts";
 import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./harness/corpus.ts";
 import { importSigningKey, importVerifyKey } from "./harness/keys.ts";
-import { verifySignedUrlRow } from "./harness/requests.ts";
+import { fixedClock, verifySignedUrlRow } from "./harness/requests.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
 // The TS verify (fed the injected resolveKey that returns the vector's public key) must
@@ -113,7 +113,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 					url: v.url,
 					headers: headersFor(v),
 					agentId: v.agent_id,
-					now: () => v.now_unix * 1000,
+					now: fixedClock(v.now_unix * 1000),
 					...verify,
 				});
 				expectVerdict(pointer, v, res);

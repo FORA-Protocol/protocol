@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { signInbound } from "../core/sign.ts";
 import { AGENT } from "./harness/client.ts";
 import { ed25519Identity } from "./harness/keys.ts";
+import { fixedClock } from "./harness/requests.ts";
 
 const TARGET = "https://edge.example/fora.v1/resource";
 // A fractional-millisecond now: floor(1_700_000_000_500 / 1000) = 1_700_000_000.
@@ -26,7 +27,7 @@ describe("signInbound signature window survives the Window refactor byte-identic
 
 		const req = await signInbound(kp, TARGET, {
 			signatureAgent: AGENT.directory,
-			now: () => NOW_MS,
+			now: fixedClock(NOW_MS),
 			ttlSec: TTL_SEC,
 		});
 		const sigInput = req.headers.get("signature-input");
@@ -39,13 +40,13 @@ describe("signInbound signature window survives the Window refactor byte-identic
 	it("refuses a window longer than MAX_SIGNATURE_LIFETIME", async () => {
 		const { keyPair: kp } = await ed25519Identity();
 		await expect(
-			signInbound(kp, TARGET, { signatureAgent: AGENT.directory, now: () => NOW_MS, ttlSec: 600 }),
+			signInbound(kp, TARGET, { signatureAgent: AGENT.directory, now: fixedClock(NOW_MS), ttlSec: 600 }),
 		).rejects.toMatchObject({ reason: "signature_lifetime" });
 	});
 
 	it("is byte-deterministic for a fixed key + fixed now (identical signature)", async () => {
 		const { keyPair: kp } = await ed25519Identity();
-		const opts = { signatureAgent: AGENT.directory, now: () => NOW_MS, ttlSec: TTL_SEC };
+		const opts = { signatureAgent: AGENT.directory, now: fixedClock(NOW_MS), ttlSec: TTL_SEC };
 		const a = await signInbound(kp, TARGET, opts);
 		const b = await signInbound(kp, TARGET, opts);
 		expect(a.headers.get("signature-input")).toBe(b.headers.get("signature-input"));

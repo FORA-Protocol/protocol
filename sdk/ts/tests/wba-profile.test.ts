@@ -22,6 +22,7 @@ import { encodeBase64Url, stdBase64 } from "../src/base64url.ts";
 import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
 import { AGENT, EXCHANGE_URL, thrown } from "./harness/client.ts";
 import { b64urlToBytes, type Ed25519Identity, ed25519Identity, importSigningKey } from "./harness/keys.ts";
+import { directoryResolver, fixedClock } from "./harness/requests.ts";
 
 const SEED = "55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374";
 // The public half of SEED, as the sign-request vectors record it.
@@ -160,14 +161,13 @@ async function rawSigned(opts: {
 	const raw = await crypto.subtle.sign("Ed25519", await importSigningKey(SEED), new TextEncoder().encode(base));
 	headers["signature-input"] = `${label}=${inner}`;
 	headers.signature = `${label}=:${stdBase64(new Uint8Array(raw))}:`;
-	const pub = b64urlToBytes(PUB);
 	return verifyRequestServer({
 		method: "POST",
 		url: URL_,
 		body: BODY,
 		headers,
-		resolve: { resolve: (keyid, dir) => (keyid === AGENT.keyid && dir === AGENT.directory ? pub : undefined) },
-		now: () => CREATED + 100,
+		resolve: directoryResolver([{ directory: AGENT.directory, keyid: AGENT.keyid, pub: b64urlToBytes(PUB) }]),
+		now: fixedClock(CREATED + 100),
 	});
 }
 
@@ -282,7 +282,7 @@ async function proofFor(
 	const proof = await rawProof(id, url, covered, signed);
 	const headers = new Headers({ ...signed, "signature-input": proof.input, signature: proof.signature });
 	alter(headers);
-	return verifyAgentBinding({ url, method: "GET", headers, agentId, now: () => (CREATED + 10) * 1000 });
+	return verifyAgentBinding({ url, method: "GET", headers, agentId, now: fixedClock((CREATED + 10) * 1000) });
 }
 
 describe("verifyAgentBinding accepts a covered set that includes the profile's", () => {
@@ -401,10 +401,8 @@ describe("the legacy String form is accepted on one signature only", () => {
 			url: URL_,
 			body: BODY,
 			headers: { ...fields, "signature-input": `${a.input}, ${b.input}`, signature: `${a.signature}, ${b.signature}` },
-			resolve: {
-				resolve: (keyid, dir) => (keyid === AGENT.keyid && dir === AGENT.directory ? b64urlToBytes(PUB) : undefined),
-			},
-			now: () => CREATED + 100,
+			resolve: directoryResolver([{ directory: AGENT.directory, keyid: AGENT.keyid, pub: b64urlToBytes(PUB) }]),
+			now: fixedClock(CREATED + 100),
 		});
 		expect(verdict).toEqual({ valid: false, reason: "signature", acceptSignature: acceptSignature(false) });
 	});

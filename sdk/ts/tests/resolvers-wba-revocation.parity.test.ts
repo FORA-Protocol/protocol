@@ -27,6 +27,7 @@ import {
 	wbaFileJson,
 	wbaJwk,
 } from "./harness/origin.ts";
+import { fixedClock } from "./harness/requests.ts";
 
 interface RevMembershipDirectory {
 	directory: string;
@@ -78,7 +79,7 @@ describe("sdk/ts revoked() matches the sdk/go revocation-membership oracle", () 
 
 		const r = createWBAKeyResolver({
 			fetch: httpsToLoopback,
-			now: () => Date.parse(vec.as_of),
+			now: fixedClock(Date.parse(vec.as_of)),
 		});
 		// Load every directory's list, in the vector's order, by resolving its prime
 		// thumbprint. A keyless directory resolves nothing, yet its list still loads.

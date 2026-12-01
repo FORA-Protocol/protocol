@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
 import { ACCEPTED, casesWithOutcome, outcomeOf } from "./harness/corpus.ts";
-import { recordingKeyResolver, verifySignedUrlRow } from "./harness/requests.ts";
+import { fixedClock, recordingKeyResolver, verifySignedUrlRow } from "./harness/requests.ts";
 
 const accepted = casesWithOutcome("signedurl", signedUrlVectors, ACCEPTED);
 const expired = casesWithOutcome("signedurl", signedUrlVectors, "refused:expired");
@@ -45,7 +45,7 @@ describe("sdk/ts signed-URL verify: the verdict on corpus URLs", () => {
 		it(`an expired URL whose kid resolves to no key is a signature_mismatch (URL of ${pointer})`, async () => {
 			const resolver = recordingKeyResolver<CryptoKey>(() => undefined);
 			const res = await verifyEd25519SignedUrl(v.signed_url, {
-				now: () => v.now_unix * 1000,
+				now: fixedClock(v.now_unix * 1000),
 				resolveKey: resolver.resolveKey,
 			});
 			expect(resolver.asked).toEqual([v.kid]);
@@ -59,7 +59,7 @@ describe("sdk/ts signed-URL verify: the verdict on corpus URLs", () => {
 				throw down;
 			});
 			const call = verifyEd25519SignedUrl(v.signed_url, {
-				now: () => v.now_unix * 1000,
+				now: fixedClock(v.now_unix * 1000),
 				resolveKey: resolver.resolveKey,
 			});
 			await expect(call).rejects.toBe(down);

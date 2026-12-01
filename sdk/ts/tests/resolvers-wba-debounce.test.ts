@@ -21,6 +21,7 @@ import {
 	startOrigin,
 	wbaFileJson,
 } from "./harness/origin.ts";
+import { fixedClock } from "./harness/requests.ts";
 
 describe("createWBAKeyResolver unknown-thumbprint debounce", () => {
 	let origin: Origin | undefined;
@@ -72,7 +73,7 @@ describe("createWBAKeyResolver unknown-thumbprint debounce", () => {
 		const r = createWBAKeyResolver({
 			fetch: httpsToLoopback,
 			ttlMs: HOUR_MS,
-			now: () => ANCHOR_MS,
+			now: fixedClock(ANCHOR_MS),
 		});
 
 		const burst = 12;

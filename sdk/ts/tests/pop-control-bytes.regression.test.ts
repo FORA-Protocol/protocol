@@ -15,8 +15,9 @@ import { describe, expect, it } from "vitest";
 import { signInbound } from "../core/sign.ts";
 import { AGENT } from "./harness/client.ts";
 import { ed25519Identity } from "./harness/keys.ts";
+import { fixedClock } from "./harness/requests.ts";
 
-const now = () => 1_700_000_000_000;
+const now = fixedClock(1_700_000_000_000);
 
 describe("signInbound refuses control bytes in the target URI", () => {
 	const cases: Record<string, string> = {

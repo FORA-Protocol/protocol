@@ -13,7 +13,7 @@ import { type VerifyRequestHeaders, verifyRequestServer } from "../core/verify-r
 import { ProtocolVersion } from "../src/wire.ts";
 import { agentSigner, EXCHANGE_HOST, EXCHANGE_URL, HOME_URL, recordingClient } from "./harness/client.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
-import { capturingSend, headersFor, memoryReplayStore } from "./harness/requests.ts";
+import { capturingSend, fixedClock, headersFor, memoryReplayStore } from "./harness/requests.ts";
 
 const URL = `${EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources`;
 const BODY = new Uint8Array(new TextEncoder().encode('{"ver":"1"}')) as Uint8Array<ArrayBuffer>;
@@ -32,7 +32,7 @@ async function fixture() {
 			headers: headers as VerifyRequestHeaders,
 			resolve: { resolve: (k) => (k === keyid ? pub : undefined) },
 			replayStore: store,
-			now: () => CREATED + 10,
+			now: fixedClock(CREATED + 10),
 			maxSignatureAge: EXPIRES - CREATED,
 		});
 	const { send, calls } = capturingSend();
@@ -216,7 +216,7 @@ describe("client verbs sign with a fresh nonce", () => {
 					headers: req.headers as VerifyRequestHeaders,
 					resolve: { resolve: (k) => (k === f.keyid ? f.pub : undefined) },
 					replayStore: f.store,
-					now: () => CREATED + 10,
+					now: fixedClock(CREATED + 10),
 					maxSignatureAge: EXPIRES - CREATED,
 				}),
 			);

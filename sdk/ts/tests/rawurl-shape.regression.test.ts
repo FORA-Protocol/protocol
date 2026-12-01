@@ -37,7 +37,7 @@ import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { verifyEd25519SignedUrl } from "../src/verify.ts";
 import { AGENT, agentSigner } from "./harness/client.ts";
 import { ed25519Identity, importVerifyKey } from "./harness/keys.ts";
-import { headersFor } from "./harness/requests.ts";
+import { fixedClock, headersFor } from "./harness/requests.ts";
 
 // A "tricky" URL whose WHATWG-normalized form differs from its verbatim bytes:
 // mixed-case host, explicit default :443, and a %20 in the path. If the SDK ever
@@ -45,7 +45,7 @@ import { headersFor } from "./harness/requests.ts";
 // signature over it breaks.
 const TRICKY_PREFIX = "https://Example.COM:443/a%20b/c";
 const NOW_SEC = 1_800_000_000;
-const nowMs = () => NOW_SEC * 1000;
+const nowMs = fixedClock(NOW_SEC * 1000);
 
 /**
  * A Fastly-like URL-like object: NOT a primitive string, but stringifies to the
@@ -172,7 +172,7 @@ describe("RFC 9421 request verify accepts a Fastly-like URL-like object", () => 
 			body,
 			headers,
 			resolve,
-			now: () => NOW_SEC,
+			now: fixedClock(NOW_SEC),
 		};
 
 		const stringVerdict = await verifyRequestServer({ ...base, url });

@@ -4,10 +4,12 @@ import { WBAFileSchema } from "../../../../gen/ts/wire/schemas.ts";
 import { type DirectoryResponseSigner, signDirectoryResponse } from "../../core/directory-response.ts";
 import { WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH } from "../../resolvers/documents.ts";
 import type { FetchLike } from "../../resolvers/fetch.ts";
+import { createWBAKeyResolver, type WBAKeyResolver, type WBAKeyResolverOptions } from "../../resolvers/wba.ts";
 import { encodeBase64Url } from "../../src/base64url.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../../src/wire.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
 import { fetchAnswering, listenLoopback } from "./loopback.ts";
+import { fixedClock } from "./requests.ts";
 
 // Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
 // WellKnownPath. The JWKS key doc sits apart from the endpoint manifest so the key
@@ -325,6 +327,12 @@ export const httpsToLoopback: FetchLike = (url, init) =>
 		url.replace(/^https:\/\/127\.0\.0\.1:/, "http://127.0.0.1:"),
 		init?.redirect === "manual" ? { redirect: "manual" } : {},
 	);
+
+/** A WBA key resolver over httpsToLoopback whose clock reads ANCHOR_MS, with `opts`
+ * on top. */
+export function anchoredResolver(opts: Partial<WBAKeyResolverOptions> = {}): WBAKeyResolver {
+	return createWBAKeyResolver({ fetch: httpsToLoopback, now: fixedClock(ANCHOR_MS), ...opts });
+}
 
 /** A served body that yields `first`, when given, and then never another chunk, recording
  * whether its reader cancelled it: what a document read meets from an origin that stops

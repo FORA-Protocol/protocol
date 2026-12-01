@@ -36,6 +36,7 @@ import { fetchAnswering, fetchRouting, listenAnswering } from "./harness/loopbac
 import {
 	ANCHOR_MS,
 	activeJwk,
+	anchoredResolver,
 	expiredJwk,
 	HOUR_MS,
 	httpsToLoopback,
@@ -47,10 +48,11 @@ import {
 	revocationJson,
 	signedDirectoryHeaders,
 	startOrigin,
+	type TestKey,
 	wbaFileJson,
 	wbaJwk,
 } from "./harness/origin.ts";
-import { headersFor } from "./harness/requests.ts";
+import { fixedClock, headersFor } from "./harness/requests.ts";
 
 // A deterministic clock: now() is a mutable instant; after(ms) resolves when
 // advance() moves the clock to or past the scheduled instant. It is the port of
@@ -107,34 +109,33 @@ describe("createWBAKeyResolver.resolve", () => {
 		extra = undefined;
 	});
 
-	// Test 1 — Active happy path.
-	it("resolves an active key by thumbprint", async () => {
+	// A fresh key, listed by `jwk` in the directory a new origin serves, and that origin's URL.
+	async function servedKey(jwk: (x: string) => Record<string, unknown>): Promise<{ k: TestKey; url: string }> {
 		const k = await makeKey();
 		origin = await startOrigin();
-		origin.setWBA(wbaFileJson([activeJwk(k.x)]));
+		origin.setWBA(wbaFileJson([jwk(k.x)]));
+		return { k, url: origin.url };
+	}
 
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
-		expect(await r.resolve(k.tp, origin.url)).toEqual(k.rawPub);
+	// Test 1 — Active happy path.
+	it("resolves an active key by thumbprint", async () => {
+		const { k, url } = await servedKey(activeJwk);
+		const r = anchoredResolver();
+		expect(await r.resolve(k.tp, url)).toEqual(k.rawPub);
 	});
 
 	// Test 2 — key outside its validity window → KeyExpired.
 	it("throws KeyExpired for a key outside its validity window", async () => {
-		const k = await makeKey();
-		origin = await startOrigin();
-		origin.setWBA(wbaFileJson([expiredJwk(k.x)]));
-
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
-		await expect(r.resolve(k.tp, origin.url)).rejects.toBeInstanceOf(KeyExpired);
+		const { k, url } = await servedKey(expiredJwk);
+		const r = anchoredResolver();
+		await expect(r.resolve(k.tp, url)).rejects.toBeInstanceOf(KeyExpired);
 	});
 
 	// Test 3 — thumbprint absent from the directory → unknown (undefined).
 	it("returns undefined for a thumbprint absent from the directory", async () => {
-		const k = await makeKey();
-		origin = await startOrigin();
-		origin.setWBA(wbaFileJson([activeJwk(k.x)]));
-
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
-		expect(await r.resolve("absent-thumbprint", origin.url)).toBeUndefined();
+		const { url } = await servedKey(activeJwk);
+		const r = anchoredResolver();
+		expect(await r.resolve("absent-thumbprint", url)).toBeUndefined();
 	});
 
 	// Test 4 — thumbprint in the revocation snapshot → KeyRevoked.
@@ -144,7 +145,7 @@ describe("createWBAKeyResolver.resolve", () => {
 		origin.setWBA(wbaFileJson([activeJwk(k.x)], origin.revocationURL()));
 		origin.setRevocation(revocationJson(iso(ANCHOR_MS), [k.tp]));
 
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
+		const r = anchoredResolver();
 		await expect(r.resolve(k.tp, origin.url)).rejects.toBeInstanceOf(KeyRevoked);
 	});
 
@@ -155,8 +156,7 @@ describe("createWBAKeyResolver.resolve", () => {
 		origin = await startOrigin();
 		origin.setWBA(wbaFileJson([activeJwk(k1.x)])); // prime: only k1
 
-		const now = ANCHOR_MS;
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, ttlMs: HOUR_MS, now: () => now });
+		const r = anchoredResolver({ ttlMs: HOUR_MS });
 		expect(await r.resolve(k1.tp, origin.url)).toEqual(k1.rawPub);
 
 		origin.setWBA(wbaFileJson([activeJwk(k1.x), activeJwk(k2.x)])); // rotate k2 in
@@ -242,7 +242,7 @@ describe("createWBAKeyResolver.resolve", () => {
 		origin = await startOrigin();
 		origin.setWBA(wbaFileJson([activeJwk(k.x)], extra.revocationURL())); // cross-host
 
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
+		const r = anchoredResolver();
 		// Not anchored → not polled → key resolves.
 		expect(await r.resolve(k.tp, origin.url)).toEqual(k.rawPub);
 	});
@@ -262,15 +262,11 @@ describe("createWBAKeyResolver.resolve", () => {
 		origin.setWBA(wbaFileJson([activeJwk(k.x)], extra.revocationURL()));
 
 		// Default (best-effort): resolves despite the unevaluated revocation channel.
-		const best = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
+		const best = anchoredResolver();
 		expect(await best.resolve(k.tp, origin.url)).toEqual(k.rawPub);
 
 		// requireRevocation: fail closed — revocation_url declared, no snapshot.
-		const strict = createWBAKeyResolver({
-			fetch: httpsToLoopback,
-			requireRevocation: true,
-			now: () => ANCHOR_MS,
-		});
+		const strict = anchoredResolver({ requireRevocation: true });
 		const rejects = expect(strict.resolve(k.tp, origin.url)).rejects;
 		await rejects.toBeInstanceOf(RevocationUnevaluated);
 		// Unevaluated must be distinct from revoked.
@@ -279,7 +275,7 @@ describe("createWBAKeyResolver.resolve", () => {
 
 	// Test 12 — no directory (empty Signature-Agent) → unknown (undefined).
 	it("returns undefined when no directory is supplied", async () => {
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
+		const r = anchoredResolver();
 		expect(await r.resolve("any-thumbprint", "")).toBeUndefined();
 	});
 
@@ -287,7 +283,7 @@ describe("createWBAKeyResolver.resolve", () => {
 	// (undefined), DISTINCT from a fetch failure. Malformed cannot name a
 	// directory, so it is fall-through, not a fail-closed halt.
 	it("returns undefined for a malformed directory reference", async () => {
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
+		const r = anchoredResolver();
 		expect(await r.resolve("any-thumbprint", "http://")).toBeUndefined();
 	});
 
@@ -297,7 +293,7 @@ describe("createWBAKeyResolver.resolve", () => {
 		origin = await startOrigin();
 		origin.setWBA(wbaFileJson([wbaJwk(k.x, iso(ANCHOR_MS - HOUR_MS), iso(ANCHOR_MS + 10 * HOUR_MS))]));
 
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, ttlMs: HOUR_MS, now: () => ANCHOR_MS });
+		const r = anchoredResolver({ ttlMs: HOUR_MS });
 		expect(await r.resolve(k.tp, origin.url)).toEqual(k.rawPub);
 
 		origin.setWBAStatus(500); // origin now fails; cached hit must still succeed
@@ -310,7 +306,7 @@ describe("createWBAKeyResolver.resolve", () => {
 		origin = await startOrigin();
 		origin.setWBAStatus(500);
 
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
+		const r = anchoredResolver();
 		// Directory outage is a thrown halt, never an undefined fall-through.
 		const outage = await rejection(r.resolve("any-thumbprint", origin.url), DirectoryUnavailable);
 		expect(outage).not.toBeInstanceOf(DocumentNotFound);
@@ -320,7 +316,7 @@ describe("createWBAKeyResolver.resolve", () => {
 		origin = await startOrigin();
 		origin.setWBAStatus(404);
 
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
+		const r = anchoredResolver();
 		const missing = await rejection(r.resolve("any-thumbprint", origin.url), DocumentNotFound);
 		expect(missing).toBeInstanceOf(DirectoryUnavailable);
 	});
@@ -436,7 +432,7 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 		origins.push(origin);
 		origin.setWBA(wbaFileJson([activeJwk(signed.x), activeJwk(unsigned.x)]), [signed.x]);
 
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
+		const r = anchoredResolver();
 		expect(await r.resolve(signed.tp, origin.host)).toEqual(signed.rawPub);
 		expect(await r.resolve(unsigned.tp, origin.host)).toBeUndefined();
 	});
@@ -461,7 +457,7 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 		const origin = await startOrigin();
 		origins.push(origin);
 		origin.setWBA(wbaFileJson([activeJwk(k.x)]), []);
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
+		const r = anchoredResolver();
 		await expect(r.resolve(k.tp, origin.host)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 
@@ -472,7 +468,7 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 			const headers = await signedDirectoryHeaders(new URL(url).host, body);
 			return new Response(body, { headers: { ...headers, "content-type": "application/jwk-set+json" } });
 		});
-		const r = createWBAKeyResolver({ fetch, now: () => ANCHOR_MS });
+		const r = anchoredResolver({ fetch });
 		await expect(r.resolve(k.tp, "a.example")).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 
@@ -486,14 +482,14 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 		const { host } = redirecting;
 
 		// The global fetch honours redirect: "manual" and answers the 302 itself.
-		const honouring = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
+		const honouring = anchoredResolver();
 		await expect(honouring.resolve(k.tp, host)).rejects.toBeInstanceOf(RedirectRefused);
 
 		// A transport that follows anyway is caught by the response it reports. It is
 		// httpsToLoopback without the "manual" it is asked for, so the read meets a response
 		// marked redirected.
 		const following: FetchLike = (url) => httpsToLoopback(url);
-		const ignoring = createWBAKeyResolver({ fetch: following, now: () => ANCHOR_MS });
+		const ignoring = anchoredResolver({ fetch: following });
 		await expect(ignoring.resolve(k.tp, host)).rejects.toBeInstanceOf(RedirectRefused);
 	});
 
@@ -530,7 +526,7 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 			keyid: brokerKey.tp,
 		});
 
-		const r = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });
+		const r = anchoredResolver();
 		const asked: string[] = [];
 		const resolve = {
 			resolve: async (keyid: string, directory: string) => {
@@ -543,7 +539,7 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 				...base,
 				headers: headersFor({ ...sig2, signatureAgent }),
 				resolve,
-				now: () => created + 10,
+				now: fixedClock(created + 10),
 			});
 		expect(await verify(sig2.signatureAgent)).toEqual({
 			valid: true,

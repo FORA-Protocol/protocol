@@ -679,12 +679,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/resolvers-wba.integration.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment f0f7f7bec7f90564",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/resolvers-wellknown.integration.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment a4340d5b10721a71",
@@ -718,12 +712,6 @@
       "path": "sdk/ts/tests/signature-nonce.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment e06e992b5b01c123",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/signedurl-verbatim.guard.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/verify-injectable-verifier.test.ts, fragment 31a5f00d391f352f",
       "count": 1
     },
     {

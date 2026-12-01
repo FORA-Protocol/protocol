@@ -28,6 +28,7 @@ import {
 } from "../resolvers/offer-key-cache.ts";
 import { EXCHANGE_HOST } from "./harness/client.ts";
 import { ANCHOR_MS, activeJwk, directory, expiredJwk, HOUR_MS, makeKey, type WBAFile } from "./harness/origin.ts";
+import { fixedClock } from "./harness/requests.ts";
 
 const MINUTE_MS = 60_000;
 
@@ -54,7 +55,7 @@ describe("CachedOfferKeyResolver", () => {
 		// `var _ helpers.KeyResolver = (*CachedOfferKeyResolver)(nil)` compile-assert.
 		const resolver: OfferKeyResolver = createCachedOfferKeyResolver({
 			fetch,
-			now: () => ANCHOR_MS,
+			now: fixedClock(ANCHOR_MS),
 		});
 		expect(typeof resolver.resolve).toBe("function");
 	});
@@ -67,7 +68,7 @@ describe("CachedOfferKeyResolver", () => {
 		const resolver = createCachedOfferKeyResolver({
 			fetch,
 			ttlMs: MINUTE_MS,
-			now: () => ANCHOR_MS,
+			now: fixedClock(ANCHOR_MS),
 		});
 
 		expect(await resolver.resolve(EXCHANGE_HOST)).toEqual(key.rawPub);
@@ -134,7 +135,7 @@ describe("CachedOfferKeyResolver", () => {
 		const asked: string[] = [];
 		const resolver = createCachedOfferKeyResolver({
 			fetch,
-			now: () => ANCHOR_MS,
+			now: fixedClock(ANCHOR_MS),
 			revoked: (tp, exchange) => {
 				asked.push(exchange);
 				return tp === revoked.tp;
@@ -153,7 +154,7 @@ describe("CachedOfferKeyResolver", () => {
 		// TS is fail-closed by ABSENCE — resolve() returns undefined, never throws.
 		// This is the confirmed API-shape decision (OfferKeyResolver contract).
 		const { fetch, calls } = countingFetch({}); // EXCHANGE_HOST absent → undefined
-		const resolver = createCachedOfferKeyResolver({ fetch, now: () => ANCHOR_MS });
+		const resolver = createCachedOfferKeyResolver({ fetch, now: fixedClock(ANCHOR_MS) });
 
 		await expect(resolver.resolve(EXCHANGE_HOST)).resolves.toBeUndefined();
 		expect(calls()).toBe(1);
@@ -166,7 +167,7 @@ describe("CachedOfferKeyResolver", () => {
 		const { fetch } = countingFetch({
 			[EXCHANGE_HOST]: directory([expiredJwk(key.x)]),
 		});
-		const resolver = createCachedOfferKeyResolver({ fetch, now: () => ANCHOR_MS });
+		const resolver = createCachedOfferKeyResolver({ fetch, now: fixedClock(ANCHOR_MS) });
 
 		await expect(resolver.resolve(EXCHANGE_HOST)).resolves.toBeUndefined();
 	});
@@ -193,7 +194,7 @@ describe("CachedOfferKeyResolver", () => {
 			await gate; // hold the flight open so both resolves observe it in-flight
 			return dir;
 		};
-		const resolver = createCachedOfferKeyResolver({ fetch, now: () => ANCHOR_MS });
+		const resolver = createCachedOfferKeyResolver({ fetch, now: fixedClock(ANCHOR_MS) });
 
 		const p1 = resolver.resolve(EXCHANGE_HOST);
 		const p2 = resolver.resolve(EXCHANGE_HOST);
@@ -217,7 +218,7 @@ describe("CachedOfferKeyResolver", () => {
 			};
 			const resolver = createCachedOfferKeyResolver({
 				fetch: boom,
-				now: () => ANCHOR_MS,
+				now: fixedClock(ANCHOR_MS),
 			});
 
 			await expect(resolver.resolve(EXCHANGE_HOST)).resolves.toBeUndefined();
@@ -230,7 +231,7 @@ describe("CachedOfferKeyResolver", () => {
 			});
 			const resolver = createCachedOfferKeyResolver({
 				fetch,
-				now: () => ANCHOR_MS,
+				now: fixedClock(ANCHOR_MS),
 				revoked: () => {
 					throw new Error("revocation channel exploded");
 				},

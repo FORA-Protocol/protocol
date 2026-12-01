@@ -14,6 +14,7 @@ import {
 } from "../resolvers/edge.ts";
 import { fetchServing } from "./harness/loopback.ts";
 import { HOUR_MS, iso, makeKey, signedDirectoryHeaders, type TestKey, wbaFileJson, wbaJwk } from "./harness/origin.ts";
+import { fixedClock } from "./harness/requests.ts";
 
 const AUTHORITY = "pub.example";
 const DIRECTORY_URL = `https://${AUTHORITY}/.well-known/http-message-signatures-directory`;
@@ -33,7 +34,7 @@ async function serve(): Promise<{ key: TestKey; fetch: FetchLike }> {
 describe("readWBADirectory", () => {
 	it("judges the response signatures at `now`, and at the wall clock by default", async () => {
 		const { key, fetch } = await serve();
-		const doc = await readWBADirectory(AUTHORITY, { fetch, now: () => IN_WINDOW_MS });
+		const doc = await readWBADirectory(AUTHORITY, { fetch, now: fixedClock(IN_WINDOW_MS) });
 		expect(doc.message.keys?.map((k) => k.x)).toEqual([key.x]);
 		await expect(readWBADirectory(AUTHORITY, { fetch })).rejects.toBeInstanceOf(DirectoryResponseUnsigned);
 	});

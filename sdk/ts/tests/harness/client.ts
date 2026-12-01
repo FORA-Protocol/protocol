@@ -16,6 +16,7 @@ import { createUnarySend } from "../../client/send.ts";
 import { type UnaryCallOptions, unaryCall } from "../../client/transport.ts";
 import { ProtocolVersion } from "../../src/wire.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
+import { fixedClock } from "./requests.ts";
 import { type SsrfFlag, withLoopback } from "./ssrf-env.ts";
 
 /** The Exchange a client is configured for: its host, and its URL. */
@@ -279,7 +280,7 @@ export async function signedOffer(
  * for it. */
 export function strictVerifier(key: Uint8Array<ArrayBuffer> | undefined | VerifierOptions["resolve"]): Verifier {
 	const resolve = typeof key === "function" ? key : async () => key;
-	return createVerifier("strict", { resolve, now: () => Date.parse("2024-01-01T00:00:00Z") });
+	return createVerifier("strict", { resolve, now: fixedClock(Date.parse("2024-01-01T00:00:00Z")) });
 }
 
 /** The VerifiedOffer `verifier` surfaces for `offer`; throws when it rejects it. */
@@ -294,7 +295,7 @@ async function surfacedBy(verifier: Verifier, offer: Record<string, unknown>): P
 
 /** `offer` as verification off surfaces it, whatever it carries. */
 export function unverifiedOffer(offer: Record<string, unknown>): Promise<VerifiedOffer> {
-	return surfacedBy(createVerifier("off", { resolve: async () => undefined, now: () => 0 }), offer);
+	return surfacedBy(createVerifier("off", { resolve: async () => undefined, now: fixedClock(0) }), offer);
 }
 
 /** signedOffer's offer, and the same offer as strictVerifier verifies it. */

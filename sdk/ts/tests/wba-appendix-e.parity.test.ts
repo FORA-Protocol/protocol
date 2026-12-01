@@ -21,6 +21,7 @@ import { buildSignatureBase, requestComponentValue } from "../core/sign-request.
 import { ed25519Verify, verifiableRequest, verifyRequestServer } from "../core/verify-request.ts";
 import { utf8Bytes } from "../src/base64url.ts";
 import { b64urlToBytes } from "./harness/keys.ts";
+import { fixedClock } from "./harness/requests.ts";
 
 type RequestVector = {
 	name: string;
@@ -89,7 +90,7 @@ describe("request vectors replay against the Go oracle", () => {
 				body: EMPTY,
 				headers: headersOf(v),
 				resolve: { resolve: () => pub },
-				now: () => v.now,
+				now: fixedClock(v.now),
 			});
 			expect(verdict.valid).toBe(false);
 			expect(verdict.reason).toBe("signature");

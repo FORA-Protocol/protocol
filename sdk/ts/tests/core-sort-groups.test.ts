@@ -13,13 +13,14 @@
 import { describe, expect, it } from "vitest";
 import { createVerifier, type DiscoveryResult, type Mode, rejectedOffers, verifiedOffers } from "../core/verifier.ts";
 import { EXCHANGE_HOST } from "./harness/client.ts";
+import { fixedClock } from "./harness/requests.ts";
 
 const NOW = 1_700_000_000_000;
 
 // An EMPTY key map: under "strict" nothing resolves, so every offer is rejected
 // fail-closed. That is what makes "the group's offers went through the Verifier"
 // observable without any key material.
-const verifier = (mode: Mode) => createVerifier(mode, { resolve: async () => undefined, now: () => NOW });
+const verifier = (mode: Mode) => createVerifier(mode, { resolve: async () => undefined, now: fixedClock(NOW) });
 
 const group = (uri: string, rest: Record<string, unknown> = {}) => ({ uri, ...rest });
 

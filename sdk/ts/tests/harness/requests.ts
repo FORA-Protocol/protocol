@@ -51,8 +51,8 @@ export function memoryReplayStore(): ReplayStore {
 	};
 }
 
-/** A clock that always reads `nowUnix` (seconds). */
-export const fixedClock = (nowUnix: number) => () => nowUnix;
+/** A clock that always reads `now`, in the unit its reader takes (seconds or milliseconds). */
+export const fixedClock = (now: number) => () => now;
 
 /** The header columns of a request-signature vector. */
 export interface SignedHeaderColumns {
@@ -167,13 +167,25 @@ export function recordingKeyResolver<K>(answer: (kid: string | undefined) => K |
 	};
 }
 
-/** verifyEd25519SignedUrl of a signed-URL corpus row's URL at `nowMs`, through a
- * recordingKeyResolver that answers the row's key for the row's kid. */
+/** verifyEd25519SignedUrl of `signedUrl` at `nowMs`, through a resolver that answers
+ * `key` for `kid` alone. */
+export function verifySignedUrlUnder(
+	signedUrl: string,
+	kid: string,
+	key: CryptoKey,
+	nowMs: number,
+): Promise<VerifyResult> {
+	return verifyEd25519SignedUrl(signedUrl, {
+		now: fixedClock(nowMs),
+		resolveKey: async (asked) => (asked === kid ? key : undefined),
+	});
+}
+
+/** verifySignedUrlUnder of a signed-URL corpus row's URL at `nowMs`, with the row's key
+ * for the row's kid. */
 export async function verifySignedUrlRow(
 	row: { signed_url: string; pub_b64url: string; kid: string },
 	nowMs: number,
 ): Promise<VerifyResult> {
-	const pub = await importVerifyKey(row.pub_b64url);
-	const resolver = recordingKeyResolver((kid) => (kid === row.kid ? pub : undefined));
-	return verifyEd25519SignedUrl(row.signed_url, { now: () => nowMs, resolveKey: resolver.resolveKey });
+	return verifySignedUrlUnder(row.signed_url, row.kid, await importVerifyKey(row.pub_b64url), nowMs);
 }

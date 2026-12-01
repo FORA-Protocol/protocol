@@ -36,6 +36,7 @@ import {
 	type Origin,
 	startOrigin,
 } from "./harness/origin.ts";
+import { fixedClock } from "./harness/requests.ts";
 
 describe("createStaticKeyResolver", () => {
 	it("resolves a seeded key and returns undefined for an unknown keyid", async () => {
@@ -114,7 +115,7 @@ describe("createWellKnownKeyResolver", () => {
 
 		const r = createWellKnownKeyResolver(`${origin.url}/keys.json`, {
 			ttlMs: HOUR_MS,
-			now: () => ANCHOR_MS,
+			now: fixedClock(ANCHOR_MS),
 			fetch: loopbackFetch,
 		});
 
