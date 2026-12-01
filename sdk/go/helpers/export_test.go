@@ -3,6 +3,7 @@ package helpers
 import (
 	"context"
 	"net/http"
+	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -71,3 +72,14 @@ func SignRawForTest(req *http.Request, signer Signer, raw RawSignature, appendMo
 // FORACovered is the covered set the shipped signer gives a FORA RPC signature
 // labelled label on req.
 func FORACovered(req *http.Request, label string) []CoveredComponent { return coveredFor(req, label) }
+
+// WBASignatureAgentRow is one verifier row of wba-signature-agent-vectors.json, the
+// type its emitter writes, for the external replay. Declared in a _test.go file, so
+// it never reaches the API-parity gate.
+type WBASignatureAgentRow = wbaSignatureAgentVector
+
+// WBARowRequestForTest rebuilds the request r describes, as the emitters do.
+func WBARowRequestForTest(t *testing.T, r WBASignatureAgentRow) (*http.Request, []byte) {
+	t.Helper()
+	return r.request(t, r.Name)
+}
