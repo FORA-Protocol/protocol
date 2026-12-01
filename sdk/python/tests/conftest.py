@@ -6,8 +6,11 @@ module centralizes the on-disk locations of those shared corpora so every suite
 resolves them the same way, mirroring the sdk/ts sibling's relative-path imports
 (`../../go/helpers/testdata/*.json`, `../../../conformance/corpus/crossfield.json`).
 
-MINIMAL by intent: this file exposes paths, a JSON loader and the one fixture that
-clears the SSRF environment (``ssrf_env``). It creates no package state and imports
+MINIMAL by intent: this file exposes paths, a JSON loader, the one fixture that clears
+the SSRF environment (``ssrf_env``) and the ``wba01`` fixture through which a test over a
+Web Bot Auth -01 row reports its outcome (wba01_pending.py); pytest discovers a shared
+fixture only from a conftest.py. The rest of the shared test code is in
+resolvers_harness.py and replay_harness.py. It creates no package state and imports
 nothing from `fora_sdk`, so it never masks the module-missing red the suites are meant
 to surface.
 """
@@ -16,9 +19,13 @@ from __future__ import annotations
 
 import json
 import pathlib
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from wba01_pending import Wba01Observer, check_marked_items_request_the_fixture
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 # sdk/python/tests/conftest.py -> repo root is parents[3]
 # (tests -> python -> sdk -> <repo root>).
@@ -77,3 +84,19 @@ def ssrf_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     for name in SSRF_ENV:
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
+
+
+@pytest.fixture
+def wba01(request: pytest.FixtureRequest) -> Iterator[Wba01Observer]:
+    """The observer a test over a Web Bot Auth -01 row reports its outcome to."""
+    observer = Wba01Observer.for_node(request.node)
+    yield observer
+    observer.check_observed()
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line("markers", "wba01(key): a test over a pending Web Bot Auth -01 row")
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    check_marked_items_request_the_fixture(items)

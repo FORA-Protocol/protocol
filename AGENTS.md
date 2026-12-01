@@ -287,7 +287,7 @@ short:
   each way the test claims to catch, and watch it fail each time. Reverting the
   fix once is not enough.
 - Put shared test code in the language's harness module
-  (`sdk/python/tests/resolvers_harness.py`,
+  (`sdk/python/tests/resolvers_harness.py`, `sdk/python/tests/replay_harness.py`,
   `sdk/ts/tests/resolvers-harness.ts` and `sdk/ts/tests/wba-fixtures.ts`):
   the signer, the capturing transport, the recording resolver, the replay
   store, the loopback origin and the reason matcher. Add to it; never write a

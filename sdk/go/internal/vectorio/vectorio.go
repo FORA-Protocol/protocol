@@ -19,8 +19,31 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 )
+
+// Outcome is a corpus row's outcome in the one format every corpus states its
+// decision in: "accepted" for an empty refusal token, otherwise "refused:<token>".
+func Outcome(token string) string {
+	if token == "" {
+		return "accepted"
+	}
+	return "refused:" + token
+}
+
+// RefusalOf reads an outcome Outcome wrote: the refusal token of "refused:<token>",
+// "" for "accepted", and an error for any other value.
+func RefusalOf(outcome string) (string, error) {
+	if outcome == "accepted" {
+		return "", nil
+	}
+	token, ok := strings.CutPrefix(outcome, "refused:")
+	if !ok || token == "" {
+		return "", fmt.Errorf("outcome %q is neither accepted nor refused:<token>", outcome)
+	}
+	return token, nil
+}
 
 // GotSuffix names the file Check writes beside a corpus its emitter no longer matches.
 const GotSuffix = ".got"
