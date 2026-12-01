@@ -25,12 +25,6 @@
       "count": 1
     },
     {
-      "path": "conformance/domain_constraint_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 96ba9e775f3d8a79",
-      "count": 1
-    },
-    {
       "path": "conformance/requiredgen/main.go",
       "rule": "clone",
       "message": "duplicated in conformance/uniquegen/main.go, fragment 5c5a431e206a0569",
