@@ -31,8 +31,8 @@ and the manifest may follow up to five redirects.
 Every fetch goes through the SDK's guarded client by default, the same one the
 resolvers use for an address another party chose: the dial-time SSRF guard refuses
 loopback, private and metadata addresses, and the scheme guard refuses anything but
-https. Nothing relaxes them; a caller that must reach a private or plaintext origin
-passes its own client as ``http=``. A body is capped at 1 MiB and refused, never
+https. Nothing relaxes them. A client passed as ``http=`` is used as given and is the
+caller's responsibility (AGENTS.md, "SDK code"). A body is capped at 1 MiB and refused, never
 truncated, past it.
 """
 
@@ -316,7 +316,8 @@ def read_manifest(
     :class:`~fora_sdk.strict.StrictViolationError`.
 
     ``http`` defaults to :func:`~fora_sdk.resolvers.guarded_client`, built for this call
-    with ``verify`` and closed after it. A client passed in is used as it is and left open.
+    with ``verify`` and closed after it. A client passed in is used as given, left open, and
+    is the caller's responsibility (AGENTS.md, "SDK code").
 
     ``scheme`` is deprecated (removed in 2.0): passing it warns, whatever its value, and
     any value but https then raises :class:`DirectoryUnavailableError` before anything

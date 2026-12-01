@@ -392,10 +392,10 @@ another client also uses would have them overwritten. The guarded factories (`gu
 `http=guarded_client(verify=context)`, the SDK's own guarded client with those roots. The
 clients of `fora_sdk.client` and `fora_sdk.sync` take `verify=` too and apply it to every
 leg they build: the home leg, the guarded leg (the offer-derived calls and the delivery
-fetch) and the default registration-requirements reader. Besides the two flags above, the
+fetch) and the default registration-requirements reader. The
 SDK reads no environment variable for a client it builds: `SSL_CERT_FILE`, `SSL_CERT_DIR`
 and the proxy variables are ignored, so no proxy is ever used. A client passed as `http=`
-is the caller's own and is used as given, `verify=` included.
+is used as given, `verify=` included, and is the caller's responsibility (see AGENTS.md, "SDK code").
 
 ---
 

@@ -25,9 +25,8 @@ with no second lookup a rebinding DNS could steer). TLS ``server_hostname`` stay
 the original name, so cert/SNI validation is unaffected. A redirect into a
 non-http(s) scheme has no httpx transport and is refused
 (``httpx.UnsupportedProtocol``); an http(s) redirect re-pins through the same
-guarded backend. A deployment that must reach a private directory (tests, on-prem)
-injects its own ``httpx.Client`` via the ``http`` seam — the escape hatch,
-mirroring the Go client injection. As in the Go oracle, every request-derived host
+guarded backend. A client a caller passes as ``http`` is used as given and is the
+caller's responsibility (AGENTS.md, "SDK code"). As in the Go oracle, every request-derived host
 defaults to :func:`guarded_client`; only the well-known key resolver, whose JWKS URL the
 operator fixes, defaults to the plain :func:`default_client`.
 """
@@ -212,8 +211,8 @@ def guarded_client(*, verify: ssl.SSLContext | None = None, **httpx_kwargs: Any)
     """The ONE public sync guarded-client factory — every consumer's sync client
     for any third-party-influenceable fetch. It has no switch: the dial-time address
     guard is always on and https is the only scheme, and nothing it reads, the
-    environment included, relaxes either. A caller that must reach a private or
-    plaintext peer passes its own client to the fetch instead. httpx consults no
+    environment included, relaxes either. A client a caller passes to a fetch instead is
+    used as given and is the caller's responsibility (AGENTS.md, "SDK code"). httpx consults no
     HTTP(S)_PROXY for a client given its own transport, and the client and its transport
     both take ``trust_env=False``, so a set proxy cannot tunnel a private target past the
     dial guard. ``verify`` is as for :func:`ssrf_guard`. Extra kwargs pass to

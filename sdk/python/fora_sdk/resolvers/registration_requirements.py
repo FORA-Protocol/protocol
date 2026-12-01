@@ -89,7 +89,8 @@ class WellKnownRequirementsReader:
 
     ``ttl`` and ``now`` are deliberately absent from the constructor: this face caches
     nothing, so it has no freshness to compute. ``http`` defaults to
-    :func:`~fora_sdk.resolvers.guarded_client`, built with ``verify``.
+    :func:`~fora_sdk.resolvers.guarded_client`, built with ``verify``. A client passed as
+    ``http`` is used as given and is the caller's responsibility (AGENTS.md, "SDK code").
     """
 
     @deprecated_arguments("scheme")

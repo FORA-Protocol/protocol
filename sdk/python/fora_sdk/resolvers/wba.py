@@ -426,8 +426,8 @@ def _directory_base(ref: str) -> tuple[str, str] | None:
 
     A bare host is prefixed with ``https://``, and an origin keeps the scheme it names,
     so a Signature-Agent member, always an https origin, is fetched over https. There is
-    no option to fetch it in plaintext: a test or a sandbox serves its directory over TLS
-    and injects an ``http=`` client that trusts it."""
+    no option to fetch it in plaintext. A client passed as ``http=`` is used as given and is
+    the caller's responsibility (AGENTS.md, "SDK code")."""
     candidate = ref if "://" in ref else f"https://{ref}"
     parts = urllib.parse.urlsplit(candidate)
     if not parts.netloc:

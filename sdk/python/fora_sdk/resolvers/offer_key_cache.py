@@ -191,8 +191,8 @@ def create_wba_offer_directory_fetch(
     built with ``verify`` (TLS roots replacing certifi's; not applied to an ``http=`` client).
     Which default a fetch takes follows its URL's PROVENANCE: the exchange domain
     arrives inside an offer, so the party choosing the address is not the party running
-    the process. A caller that must reach a private directory injects its own client,
-    the same escape hatch the other resolver faces expose. The URL is built by
+    the process. A client passed as ``http`` is used as given and is the caller's
+    responsibility (AGENTS.md, "SDK code"). The URL is built by
     :func:`~fora_sdk.resolvers.wba.wba_directory_url`, so it is the exact string the
     tri-language ``wba-url-vectors.json`` corpus pins.
 

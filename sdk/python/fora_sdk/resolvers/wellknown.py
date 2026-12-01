@@ -20,7 +20,8 @@ Each face's default client follows its URL's provenance, as the Go oracle's
 defaults to the plain :func:`~fora_sdk.resolvers._http.default_client`. The endpoint
 face's host is an ``Offer.exchange`` domain another party chose, so it defaults to the
 SSRF-guarded :func:`~fora_sdk.resolvers._http.guarded_client`. An ``http=`` client
-replaces either default and is used as given; ``verify=`` replaces the TLS roots a default
+replaces either default, is used as given and is the caller's responsibility
+(AGENTS.md, "SDK code"); ``verify=`` replaces the TLS roots a default
 client trusts (certifi's), and is not applied to a client passed as ``http=``.
 """
 
@@ -104,7 +105,8 @@ class WellKnownKeyResolver:
     """Lazily fetch the JWKS at ``url`` and cache resolved keys with a TTL.
 
     ``http`` defaults to :func:`~fora_sdk.resolvers._http.default_client`, built with
-    ``verify``."""
+    ``verify``. A client passed as ``http`` is used as given and is the caller's
+    responsibility (AGENTS.md, "SDK code")."""
 
     def __init__(
         self,
@@ -168,7 +170,8 @@ class WellKnownEndpointResolver:
 
     ``http`` defaults to :func:`~fora_sdk.resolvers._http.guarded_client`, built once
     for this resolver with ``verify``: the host is request-derived, so the SSRF address
-    guard and the https-only scheme guard apply unless the caller injects its own client.
+    guard and the https-only scheme guard apply to that default. A client passed as ``http``
+    is used as given and is the caller's responsibility (AGENTS.md, "SDK code").
     """
 
     @deprecated_arguments("scheme")
