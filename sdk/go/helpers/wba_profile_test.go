@@ -114,12 +114,12 @@ func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {
 		{
 			name: "single hop", ex: vectorio.DocSingleHop,
 			wantInput: `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812800;expires=1790813100;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";nonce="TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg";tag="web-bot-auth"`,
-			wantSig:   "sig1=:pDSMjqSLlVFpCP9YsWvGE0AcqsU1JEWhq1fRryL9tC/SF42A4KIxItxZG5evIcQjraFVROW/zOdW2UhSXdjFBQ==:",
+			wantSig:   "sig1=:CVLnp9XY9aviqDnG74JyPZEINz+7CvXHsmo+HzuQgX4r1hktnZiyZ/0hH6wg5G6lZYaSCfKXnirKB0audNOaDA==:",
 		},
 		{
 			name: "broker", ex: vectorio.DocBroker,
 			wantInput: `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812801;expires=1790813101;keyid="poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U";alg="ed25519";nonce="7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg";tag="web-bot-auth"`,
-			wantSig:   "sig1=:TVAmOQwm7x09EoMAUGPifHsGEGOxV7hqN9CF12Wb7SsWp2Kx2BxAKu8N+8fjprpL3ipAxkGk2rhonqMxW8XIBg==:",
+			wantSig:   "sig1=:xMbJOyAWeUA4gcuJwcJMY+9yOhLiamiW3nfHLKVxpO1jZ2/vSzg0yPaIi2bVFsIZleDKu5ia/eG8J6eLOXuIBA==:",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

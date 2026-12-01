@@ -2871,16 +2871,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/directory_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "const docDirectoryBody = \"{\\n  \\\"keys\\\": [\\n    {\\n      \\\"kty\\\": \\\"OKP\\\",\\n      \\\"crv\\\": \\\"Ed25519\\\",\\n      \\\"use\\\": \\\"sig\\\",\\n      \\\"alg\\\": \\\"EdDSA\\\",\\n      \\\"x\\\": \\\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\\\",\\n      \\\"not_before\\\": \\\"2026-07-01T00:00:00Z\\\",\\n      \\\"not_after\\\": \\\"2027-01-01T00:00:00Z\\\"\\n    }\\n  ],\\n  \\\"revocation_url\\\": \\\"https://research.acme.com/.well-known/fora-invalidations.json\\\"\\n}\"",
-      "count": 1,
-      "sizes": [
-        420
-      ]
-    },
-    {
       "path": "sdk/go/helpers/discoveryhint_test.go",
       "rule": "errcheck",
       "message": "Error return value of `resp.Body.Close` is not checked",
@@ -3076,7 +3066,7 @@
       "source": "func buildDirectoryResponseVectors(t *testing.T) []directoryResponseVector {",
       "count": 1,
       "sizes": [
-        107
+        100
       ]
     },
     {
@@ -3087,16 +3077,6 @@
       "count": 1,
       "sizes": [
         11
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_directory_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "const docBody = \"{\\n  \\\"keys\\\": [\\n    {\\n      \\\"kty\\\": \\\"OKP\\\",\\n      \\\"crv\\\": \\\"Ed25519\\\",\\n      \\\"use\\\": \\\"sig\\\",\\n      \\\"alg\\\": \\\"EdDSA\\\",\\n      \\\"x\\\": \\\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\\\",\\n      \\\"not_before\\\": \\\"2026-07-01T00:00:00Z\\\",\\n      \\\"not_after\\\": \\\"2027-01-01T00:00:00Z\\\"\\n    }\\n  ],\\n  \\\"revocation_url\\\": \\\"https://research.acme.com/.well-known/fora-invalidations.json\\\"\\n}\"",
-      "count": 1,
-      "sizes": [
-        412
       ]
     },
     {

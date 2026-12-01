@@ -54,7 +54,24 @@ type DocExample struct {
 }
 
 // DocAgentHost is the host of the agent in the page's single-hop example.
-const DocAgentHost = "research.acme.com"
+const DocAgentHost = "research.example"
+
+// DocDirectoryBody is the page's Key Directory example: the directory of the agent in
+// the single-hop example, which lists the RFC 8037 test key.
+const DocDirectoryBody = `{
+  "keys": [
+    {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "use": "sig",
+      "alg": "EdDSA",
+      "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+      "not_before": "2026-07-01T00:00:00Z",
+      "not_after": "2027-01-01T00:00:00Z"
+    }
+  ],
+  "revocation_url": "https://` + DocAgentHost + `/.well-known/fora-invalidations.json"
+}`
 
 // DocTarget is the URL both documented examples are posted to.
 const DocTarget = ExchangeURL + forav1connect.ExchangeServiceDiscoverResourcesProcedure

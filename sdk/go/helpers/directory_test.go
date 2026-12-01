@@ -13,10 +13,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// The authentication page's Key Directory example: the directory of the agent in
-// the single-hop example, signed with the RFC 8037 test key.
-const docDirectoryBody = "{\n  \"keys\": [\n    {\n      \"kty\": \"OKP\",\n      \"crv\": \"Ed25519\",\n      \"use\": \"sig\",\n      \"alg\": \"EdDSA\",\n      \"x\": \"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\",\n      \"not_before\": \"2026-07-01T00:00:00Z\",\n      \"not_after\": \"2027-01-01T00:00:00Z\"\n    }\n  ],\n  \"revocation_url\": \"https://research.acme.com/.well-known/fora-invalidations.json\"\n}"
-
 func rfc8037Signer(t *testing.T) (helpers.Signer, ed25519.PublicKey) {
 	t.Helper()
 	priv, pub := vectorio.SeedKey(t, vectorio.RFC8037SeedHex)
@@ -36,21 +32,21 @@ func rfc8037Signer(t *testing.T) (helpers.Signer, ed25519.PublicKey) {
 func TestSignDirectoryResponse_reproducesTheDocumentedExample(t *testing.T) {
 	signer, pub := rfc8037Signer(t)
 	got, err := helpers.SignDirectoryResponse(context.Background(), vectorio.DocAgentHost,
-		[]byte(docDirectoryBody), []helpers.Signer{signer}, 1790812200, 1790815800)
+		[]byte(vectorio.DocDirectoryBody), []helpers.Signer{signer}, 1790812200, 1790815800)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := helpers.DirectoryResponseSignature{
-		ContentDigest:  "sha-256=:pwF1biF3JgznD+stgQ9rVYn9igU31Egz7PG2yK0+g1E=:",
+		ContentDigest:  "sha-256=:790zBSpytdqSLeC++/y/q72IapdMYR4jZR2Fh6mUBLs=:",
 		SignatureInput: `sig1=("@authority";req "content-digest");created=1790812200;expires=1790815800;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";tag="http-message-signatures-directory"`,
-		Signature:      "sig1=:5UyPR4rbxeGrlooo3uc0y43hNHzRX9O0EsegyHPf8XYyqy6q7/6Kkub2rFN2Jzsv+4yTdGygDdRE0iaRucg6DQ==:",
+		Signature:      "sig1=:SNFe3M2pICeaejohTpUXWW670ZQlOzSTUfCY7noxMcupP/auNzVakY8LR4mqzKfJAXOFL2IX6X3uURyGdMbEAg==:",
 	}
 	if got != want {
 		t.Fatalf("directory response\n got %+v\nwant %+v", got, want)
 	}
 	h := http.Header{}
 	got.Apply(h)
-	verified, err := helpers.VerifyDirectoryResponse(vectorio.DocAgentHost, h, []byte(docDirectoryBody),
+	verified, err := helpers.VerifyDirectoryResponse(vectorio.DocAgentHost, h, []byte(vectorio.DocDirectoryBody),
 		[]ed25519.PublicKey{pub}, time.Unix(1790812300, 0))
 	if err != nil || !verified[signer.KeyID()] {
 		t.Fatalf("verify: %v %v", verified, err)
@@ -63,7 +59,7 @@ func TestSignDirectoryResponse_reproducesTheDocumentedExample(t *testing.T) {
 // Content-Digest, or a response carrying no signature, fails as a whole.
 func TestVerifyDirectoryResponse_judgesEachSignature(t *testing.T) {
 	signer, pub := rfc8037Signer(t)
-	body := []byte(docDirectoryBody)
+	body := []byte(vectorio.DocDirectoryBody)
 	sign := func(authority string, created, expires int64) http.Header {
 		t.Helper()
 		d, err := helpers.SignDirectoryResponse(

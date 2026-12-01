@@ -130,7 +130,7 @@ const ENG_VERIFY = [
 ];
 const ENG_FORA = [
   h("FORA signs the profile of draft -00, the one the working group adopted on September 1, 2026. A -00 verifier checks a FORA signature without knowing FORA, and ignores the members FORA adds to its directory [4, 5]."),
-  h("Its <code>Signature-Agent</code> is a dictionary naming the signer's https origin, such as <code>sig1=\"https://research.acme.com\"</code>, covered with the <code>key</code> parameter. Cloudflare's verifier rejects that form [5, 12]."),
+  h("Its <code>Signature-Agent</code> is a dictionary naming the signer's https origin, such as <code>sig1=\"https://research.example\"</code>, covered with the <code>key</code> parameter. Cloudflare's verifier rejects that form [5, 12]."),
   h("On every FORA call the signature also covers <code>@method</code>, <code>@target-uri</code>, <code>content-digest</code> and <code>authorization</code>, sent empty when there's no token. It carries a fresh 64-byte random <code>nonce</code> [5]."),
   h("The lifetime is \"a few minutes\", and the docs' example uses 300 seconds. A FORA verifier that keeps a replay store refuses a signature it has already accepted [5]."),
   h("A FORA directory must be signed. Each key is Ed25519 and carries <code>not_before</code> and <code>not_after</code>. A FORA verifier follows only members of -00's default <code>directory</code> type, so it ignores a <code>jwks_uri</code> or <code>cimd</code> member [5]."),
