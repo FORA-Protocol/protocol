@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from conftest import GO_TESTDATA, load_json
 from corpus_harness import ACCEPTED, cases_with_outcome, outcome_of
-from resolvers_harness import RecordingKeyResolver, verify_signedurl_row
+from replay_harness import RecordingKeyResolver, verify_signedurl_row
 
 from fora_sdk.signedurl import verify_ed25519_signed_url
 

@@ -121,7 +121,7 @@ func TestVerifyURLEd25519_KeepsARefusalBeforeExpiryPastExp(t *testing.T) {
 	}
 	checked := map[helpers.URLFailure]bool{}
 	for _, row := range refusedSignedURLRows(t) {
-		reason, _ := vectorio.Refusal(row.Outcome)
+		reason, _ := vectorio.RefusalOf(row.Outcome)
 		token := helpers.URLFailure(reason)
 		if token == helpers.URLExpired {
 			continue

@@ -22,11 +22,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,247 +83,6 @@ func innerWithAlg(p sigParams, a sigAlg) string {
 		p.Alg = AlgEd25519
 	}
 	return signatureInputInner(p)
-}
-
-// popSpec names one agent-binding proof: the inputs to the shipped signer, or, for
-// a proof the signer refuses to make, the covered set and parameters to sign by
-// hand.
-type popSpec struct {
-	name, url      string
-	seed           []byte
-	keyID          string
-	directory      string
-	nonce          string
-	signatureAgent string             // header value; "" means the signer's own sig1="<directory>"
-	covered        []CoveredComponent // nil means the shipped signer
-	tag            string
-	alg            sigAlg            // the alg of a proof signed by hand
-	presented      ed25519.PublicKey // nil means the signing key's public half
-	unsigned       bool              // no Signature-Input, Signature or Signature-Agent at all
-	now            int64
-	valid          bool
-}
-
-// signEdgePoP produces a positive PoP proof through the SHIPPED signer, so the
-// goldens the other two languages replay are the bytes production emits rather
-// than a second implementation living in a test.
-func signEdgePoP(t *testing.T, priv ed25519.PrivateKey, sp popSpec, created, expires int64) AgentBinding {
-	t.Helper()
-	signer, err := NewEd25519Signer(sp.keyID, priv)
-	if err != nil {
-		t.Fatalf("%s: build agent-binding signer: %v", sp.name, err)
-	}
-	binding, err := SignAgentBinding(context.Background(), signer, priv.Public().(ed25519.PublicKey), PoPOptions{
-		URL: sp.url, KeyID: sp.keyID, Created: created, Expires: expires, Method: http.MethodGet,
-		SignatureAgent: sp.directory, Nonce: sp.nonce,
-	})
-	if err != nil {
-		t.Fatalf("%s: sign agent binding: %v", sp.name, err)
-	}
-	return binding
-}
-
-// signEdgePoPByHand builds a proof the shipped signer refuses to make — a keyid
-// that is not the signing key's thumbprint, no tag, a covered set the profile does
-// not allow — over the verbatim URL. It reproduces what a hostile or outdated
-// fetcher would actually put on the wire, which is what the edge verifier has to
-// reject (or, for the legacy String form, accept).
-func signEdgePoPByHand(priv ed25519.PrivateKey, sp popSpec, created, expires int64) (sigInput, sig string) {
-	p := sigParams{
-		Covered: sp.covered, KeyID: sp.keyID,
-		Created: created, Expires: expires, Nonce: sp.nonce, Tag: sp.tag,
-	}
-	inner := innerWithAlg(p, sp.alg)
-	lines := make([]string, 0, len(sp.covered)+1)
-	for _, c := range sp.covered {
-		switch {
-		case c.Name == "@method":
-			lines = append(lines, `"@method": GET`)
-		case c.Name == "@target-uri":
-			lines = append(lines, `"@target-uri": `+sp.url)
-		case c.Name == "@authority":
-			lines = append(lines, `"@authority": cdn.example`)
-		case c.Name == "x-fora-agent-key":
-			lines = append(lines, `"x-fora-agent-key": `+b64urlNoPad(priv.Public().(ed25519.PublicKey)))
-		case len(c.Params) == 0:
-			lines = append(lines, `"signature-agent": `+sp.signatureAgent)
-		default:
-			lines = append(lines, renderComponent(c)+`: "`+sp.directory+`"`)
-		}
-	}
-	base := strings.Join(append(lines, `"@signature-params": `+inner), "\n")
-	raw := ed25519.Sign(priv, []byte(base))
-	return popLabel + "=" + inner, popLabel + "=:" + base64.StdEncoding.EncodeToString(raw) + ":"
-}
-
-func buildPopVectors(t *testing.T) []popVector {
-	t.Helper()
-	const (
-		created   = int64(1_700_000_000)
-		expires   = int64(1_700_000_300)
-		freshNow  = int64(1_700_000_100)
-		staleNow  = int64(1_700_000_400) // after expires
-		directory = "https://agent.example"
-		nonce     = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw"
-	)
-	agentSeed := fixedSeed(0x33)
-	agentPub := ed25519.NewKeyFromSeed(agentSeed).Public().(ed25519.PublicKey)
-	agentTP, err := Thumbprint(agentPub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The agent_id lives in the URL query (agent_id=<thumbprint>); the edge
-	// @target-uri is the full URL including that param, so the signer signs the
-	// same string the verifier reconstructs.
-	url := "https://cdn.example/doc?agent_id=" + agentTP
-	member := signatureAgentComponent(popLabel)
-	wbaCovered := []CoveredComponent{{Name: "@method"}, {Name: "@target-uri"}, member}
-	base := popSpec{url: url, seed: agentSeed, keyID: agentTP, directory: directory, nonce: nonce, now: freshNow}
-	with := func(name string, edit func(*popSpec)) popSpec {
-		sp := base
-		sp.name = name
-		edit(&sp)
-		return sp
-	}
-	specs := []popSpec{
-		with("valid", func(sp *popSpec) { sp.valid = true }),
-		// Verifiers do not require a nonce: WG-00 sets no nonce requirement.
-		with("valid_no_nonce", func(sp *popSpec) { sp.nonce = ""; sp.valid = true }),
-		with("expired", func(sp *popSpec) { sp.now = staleNow }),
-		// An actor presents a DIFFERENT key + a self-signature naming the agent's
-		// thumbprint. Its thumbprint != agent_id, so the 3-way identity check rejects it.
-		with("wrong_key_thumbprint_mismatch", func(sp *popSpec) {
-			sp.seed = fixedSeed(0x44)
-			sp.covered = wbaCovered
-			sp.tag = WBATag
-		}),
-		// The v1.0.8 proof: @method and @target-uri only, no Signature-Agent member,
-		// no tag. Not a Web Bot Auth signature, so refused.
-		with("v108_method_and_target_uri_only", func(sp *popSpec) {
-			sp.covered = plainComponents("@method", "@target-uri")
-			sp.signatureAgent = "-"
-		}),
-		with("missing_tag", func(sp *popSpec) { sp.covered = wbaCovered }),
-		with("wrong_tag", func(sp *popSpec) { sp.covered = wbaCovered; sp.tag = "other" }),
-		// The bare unquoted value the v1.0.8 SDKs sent, covered as plain
-		// signature-agent: neither a dictionary nor a String.
-		with("bare_signature_agent", func(sp *popSpec) {
-			sp.covered = append(plainComponents("@method", "@target-uri"), CoveredComponent{Name: signatureAgentLower})
-			sp.tag = WBATag
-			sp.signatureAgent = directory
-		}),
-		// The legacy String form, covered as plain signature-agent: accepted on a
-		// direct single-hop call, which a delivery fetch is.
-		with("legacy_string_signature_agent", func(sp *popSpec) {
-			sp.covered = append(plainComponents("@method", "@target-uri"), CoveredComponent{Name: signatureAgentLower})
-			sp.tag = WBATag
-			sp.signatureAgent = `"` + directory + `"`
-			sp.valid = true
-		}),
-		// A member that names a plaintext origin is not a key directory.
-		with("member_not_https_origin", func(sp *popSpec) {
-			sp.covered = wbaCovered
-			sp.tag = WBATag
-			sp.directory = "http://agent.example"
-		}),
-		// A proof covers AT LEAST the profile's components: a Web Bot Auth library
-		// that also covers @authority, or a header, makes a proof that verifies.
-		with("superset_authority", func(sp *popSpec) {
-			sp.covered = append(append([]CoveredComponent{}, wbaCovered...), CoveredComponent{Name: "@authority"})
-			sp.tag = WBATag
-			sp.valid = true
-		}),
-		with("superset_authority_first_and_agent_key", func(sp *popSpec) {
-			sp.covered = []CoveredComponent{
-				{Name: "@authority"}, {Name: "@target-uri"}, {Name: "@method"}, member, {Name: "x-fora-agent-key"},
-			}
-			sp.tag = WBATag
-			sp.valid = true
-		}),
-		// The superset rule still requires every profile component.
-		with("superset_without_method", func(sp *popSpec) {
-			sp.covered = []CoveredComponent{{Name: "@authority"}, {Name: "@target-uri"}, member}
-			sp.tag = WBATag
-		}),
-		// A fetch that carries no signature at all.
-		with("unsigned", func(sp *popSpec) { sp.unsigned = true }),
-		// A proof with no alg verifies: the key, which is Ed25519, decides the
-		// algorithm. An alg that is present must name ed25519, so an empty one and
-		// another algorithm are refused.
-		with("valid_no_alg", func(sp *popSpec) {
-			sp.covered, sp.tag, sp.alg, sp.valid = wbaCovered, WBATag, algOmitted, true
-		}),
-		with("empty_alg", func(sp *popSpec) { sp.covered, sp.tag, sp.alg = wbaCovered, WBATag, algEmpty }),
-		with("unsupported_alg", func(sp *popSpec) { sp.covered, sp.tag, sp.alg = wbaCovered, WBATag, algOther }),
-	}
-	out := make([]popVector, 0, len(specs))
-	for _, sp := range specs {
-		out = append(out, emitPopVector(t, sp, created, expires))
-	}
-	return out
-}
-
-// emitPopVector signs sp (through the shipped signer, or by hand when it names a
-// covered set) and records the vector.
-func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
-	t.Helper()
-	priv := ed25519.NewKeyFromSeed(sp.seed)
-	presented := sp.presented
-	if presented == nil {
-		presented = priv.Public().(ed25519.PublicKey)
-	}
-	var sigInput, sig, agentHeader string
-	if sp.unsigned {
-		// Nothing but the presented key.
-	} else if sp.covered == nil {
-		b := signEdgePoP(t, priv, sp, created, expires)
-		sigInput, sig, agentHeader = b.SignatureInput, b.Signature, b.SignatureAgent
-	} else {
-		sigInput, sig = signEdgePoPByHand(priv, sp, created, expires)
-		agentHeader = sp.signatureAgent
-		if agentHeader == "" {
-			agentHeader = signatureAgentMember(popLabel, sp.directory)
-		}
-		if agentHeader == "-" {
-			agentHeader = ""
-		}
-	}
-	v := popVector{
-		Name: sp.name, Method: http.MethodGet, URL: sp.url, AgentID: sp.keyID,
-		PresentedKeyB64URL: b64urlNoPad(presented), SignerSeedHex: hex.EncodeToString(sp.seed),
-		AgentDirectory: sp.directory, Nonce: sp.nonce, SignatureAgent: agentHeader,
-		SignatureInput: sigInput, Signature: sig, NowUnix: sp.now,
-	}
-	v.Outcome, v.ExpectedAcceptSignature = popOracle(t, v)
-	if (v.Outcome == vectorio.Accepted) != sp.valid {
-		t.Fatalf("%s: the oracle answered %q, want valid=%v", corpusrow.PopPointer(sp.name), v.Outcome, sp.valid)
-	}
-	return v
-}
-
-// popOracle runs the REAL Go VerifyAgentBinding over a pop vector, returning its
-// outcome ("accepted", or "refused:" and the PoPFailure token) and the refusal's
-// Accept-Signature value.
-func popOracle(t *testing.T, v popVector) (string, string) {
-	t.Helper()
-	h := http.Header{}
-	h.Set(AgentKeyHeader, v.PresentedKeyB64URL)
-	for name, value := range map[string]string{
-		SignatureAgentHeader: v.SignatureAgent, "Signature-Input": v.SignatureInput, "Signature": v.Signature,
-	} {
-		if value != "" {
-			h.Set(name, value)
-		}
-	}
-	_, err := VerifyAgentBinding(v.Method, v.URL, h, v.AgentID, PoPVerifyOptions{Now: time.Unix(v.NowUnix, 0)})
-	if err == nil {
-		return vectorio.Accepted, ""
-	}
-	var perr *PoPError
-	if !errors.As(err, &perr) {
-		t.Fatalf("%s: not a PoPError: %v", corpusrow.PopPointer(v.Name), err)
-	}
-	return vectorio.Outcome(err, ReasonOf(err)), perr.AcceptSignature
 }
 
 // signRequestVector mirrors the SignRequestVector shape the py parity test reads.
@@ -1028,27 +785,7 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 // fields, injects resolver_pubkey for keyid, pins the clock to `now`, and asserts
 // the same rejection.
 type verifyRequestNegVector struct {
-	Name          string `json:"name"`
-	Method        string `json:"method"`
-	URL           string `json:"url"`
-	BodyHex       string `json:"body_hex"`
-	Authorization string `json:"authorization"`
-	// SignatureAgent is the Signature-Agent header value the request carries.
-	SignatureAgent string `json:"signature_agent"`
-	ContentDigest  string `json:"content_digest"`
-	SignatureInput string `json:"signature_input"`
-	Signature      string `json:"signature"`
-	// KeyID is the keyid the request's Signature-Input claims.
-	KeyID string `json:"keyid"`
-	// ResolverKeyID / ResolverPubkeyB64URL describe the key the injected resolver
-	// serves: for most cases resolver_keyid==keyid and the pubkey is the true
-	// signer key; for neg_wrong_key the resolver serves a DIFFERENT (wrong) key so
-	// the crypto check fails.
-	ResolverKeyID        string `json:"resolver_keyid"`
-	ResolverPubkeyB64URL string `json:"resolver_pubkey_b64url"`
-	// Now is the verifier clock the case is pinned to (inside the window except for
-	// neg_expired, which is post-expiry).
-	Now int64 `json:"now"`
+	verifyRequestRow
 	// ExpectedReason is RejectReason.String() for the Go rejection, "" for a
 	// request the verifier accepts (the accept corpus).
 	ExpectedReason string `json:"expected_reason"`
@@ -1063,30 +800,37 @@ type verifyRequestNegVector struct {
 	// Replay marks the neg_replay case: the same request is presented twice; the
 	// SECOND presentation is the one that must be rejected as "replay".
 	Replay bool `json:"replay,omitempty"`
-	// Entitlement, when non-empty, is set as the X-Entitlement-Token request
-	// header. The neg_entitlement_uncovered case carries it WITHOUT the signature
-	// covering x-entitlement-token, so a conformant server-verify must reject an
-	// unsigned entitlement claim (enforceEntitlementCoverage). Format-neutral —
-	// the token value stands in for any JWT/opaque capability token.
-	Entitlement string `json:"entitlement,omitempty"`
-	// OmitHeaders names the header fields the request does NOT carry, deleted after
-	// the base ones are set. ABSENT is not EMPTY: the base is rebuilt from the
-	// request that ARRIVED, so a covered name with no field line under it cannot be
-	// reconstructed at all, while an empty one reconstructs to the empty value the
-	// signer bound. Reading these with Values rather than Get is what tells the two
-	// apart — a port defaulting an absent header to "" invents a value and accepts
-	// the request this case proves is refused.
-	OmitHeaders []string `json:"omit_headers,omitempty"`
-	// ExtraHeaders are field lines ADDED after the base ones, never replacing them.
-	// Header names are case-insensitive on the wire, so a second line under a name
-	// the signature covers belongs to that same covered name and joins with ", "
-	// before the base is rebuilt — it changes the covered value rather than
-	// overriding it, which is how an unsigned token slipped in beside a signed one
-	// is refused instead of honoured. A replay's header map is keyed by string, so
-	// the spelling here MUST differ in case from the lowercased base key or the two
-	// lines collapse into one and the case proves nothing.
-	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
 }
+
+// verifyRequestRow is the request part of every single-signature verify vector: its
+// name, the wire columns (vectorWire) and the key and clock the verifier is given.
+type verifyRequestRow struct {
+	Name string `json:"name"`
+	vectorWire
+	// KeyID is the keyid the request's Signature-Input claims.
+	KeyID string `json:"keyid"`
+	// ResolverKeyID / ResolverPubkeyB64URL describe the key the injected resolver
+	// serves: for most cases resolver_keyid==keyid and the pubkey is the true
+	// signer key; for neg_wrong_key the resolver serves a DIFFERENT (wrong) key so
+	// the crypto check fails.
+	ResolverKeyID        string `json:"resolver_keyid"`
+	ResolverPubkeyB64URL string `json:"resolver_pubkey_b64url"`
+	// Now is the verifier clock the case is pinned to (inside the window except for
+	// neg_expired, which is post-expiry).
+	Now int64 `json:"now"`
+}
+
+// negRow is the verify row for r under name, the single-signature corpora's fixed
+// key served under its own keyid, at the clock now.
+func negRow(name string, r negRequest, pubB64 string, now int64) verifyRequestRow {
+	return verifyRequestRow{
+		Name: name, vectorWire: r.wire(),
+		KeyID: negKeyID, ResolverKeyID: negKeyID, ResolverPubkeyB64URL: pubB64, Now: now,
+	}
+}
+
+// wire is the wire columns of the signed request r.
+func (r negRequest) wire() vectorWire { return signedWire(r.req, r.body) }
 
 // negRequest is one signed request the negative emitter mutates into a reject case.
 type negRequest struct {
@@ -1124,19 +868,17 @@ func signNegBase(t *testing.T, seed []byte) negRequest {
 
 // signNegBaseWith is signNegBase over an explicit Authorization value, so a base
 // can be signed with the EMPTY value an agent holding no token binds.
+//
+// The base is the production signature in every parameter, but its member names
+// the bare origin, sig1="https://agent.example": the form SDK v1.2 and earlier
+// sent, which every FORA verifier still accepts and completes to the well-known
+// key directory URL, signed by hand (negHandBaseWith). That keeps these verifier
+// corpora byte-identical for the Python and TypeScript replays;
+// wba-signature-agent-vectors.json carries the URL form.
 func signNegBaseWith(t *testing.T, seed []byte, authorization string) negRequest {
 	t.Helper()
-	req, err := http.NewRequest(negMethod, negURL, nil)
-	if err != nil {
-		t.Fatalf("neg base: new request: %v", err)
-	}
-	req.Header.Set("Authorization", authorization)
-	signer, err := NewEd25519SignerFromSeed(negKeyID, seed)
-	if err != nil {
-		t.Fatalf("neg base: signer: %v", err)
-	}
-	opts := SignOptions{Created: negCreated, Expires: negExpires, SignatureAgent: negAgent}
-	if err := SignRequest(context.Background(), req, negBody, signer, opts); err != nil {
+	req, signer, p := negHandBaseWith(t, seed, authorization, signatureAgentMember("sig1", negAgent))
+	if err := signWithParams(context.Background(), req, p, signer, sigWriteSet); err != nil {
 		t.Fatalf("neg base: sign: %v", err)
 	}
 	return negFrom(req, authorization)
@@ -1191,11 +933,17 @@ func signNegByHandAlg(t *testing.T, seed []byte, agentHeader string, a sigAlg) n
 // vector starts from, under the Signature-Agent header agentHeader.
 func negHandBase(t *testing.T, seed []byte, agentHeader string) (*http.Request, Signer, sigParams) {
 	t.Helper()
-	req, err := http.NewRequest(negMethod, negURL, nil)
+	return negHandBaseWith(t, seed, "", agentHeader)
+}
+
+// negHandBaseWith is negHandBase over an explicit Authorization value.
+func negHandBaseWith(t *testing.T, seed []byte, authorization, agentHeader string) (*http.Request, Signer, sigParams) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), negMethod, negURL, nil)
 	if err != nil {
 		t.Fatalf("neg by hand: new request: %v", err)
 	}
-	req.Header.Set("Authorization", "")
+	req.Header.Set("Authorization", authorization)
 	req.Header.Set("Content-Digest", ContentDigest(negBody))
 	req.Header.Set(SignatureAgentHeader, agentHeader)
 	signer, err := NewEd25519SignerFromSeed(negKeyID, seed)
@@ -1216,40 +964,7 @@ func verifyNegOutcome(
 	replaySeen map[string]bool,
 ) (reason, accept, directory string) {
 	t.Helper()
-	body, err := hex.DecodeString(v.BodyHex)
-	if err != nil {
-		t.Fatalf("%s: decode body: %v", v.Name, err)
-	}
-	req, err := http.NewRequest(v.Method, v.URL, nil)
-	if err != nil {
-		t.Fatalf("%s: new request: %v", v.Name, err)
-	}
-	setIfPresent := func(name, value string) {
-		req.Header.Set(name, value)
-	}
-	setIfPresent("Content-Digest", v.ContentDigest)
-	setIfPresent("Authorization", v.Authorization)
-	setIfPresent(SignatureAgentHeader, v.SignatureAgent)
-	setIfPresent("Signature-Input", v.SignatureInput)
-	setIfPresent("Signature", v.Signature)
-	if v.Entitlement != "" {
-		req.Header.Set(entitlementHeader, v.Entitlement)
-	}
-	for _, name := range v.OmitHeaders {
-		req.Header.Del(name)
-	}
-	// Add, not Set: the point of an extra line is that it lands BESIDE the base one
-	// under the same covered name. Sorted so the emitted vector is deterministic —
-	// Go map iteration is not.
-	for _, name := range slices.Sorted(maps.Keys(v.ExtraHeaders)) {
-		req.Header.Add(name, v.ExtraHeaders[name])
-	}
-	resolver := NewStaticKeyResolver(map[string]ed25519.PublicKey{})
-	if resolverPub != nil {
-		resolver.Put(v.ResolverKeyID, resolverPub)
-	}
-	opts := VerifyOptions{Now: time.Unix(v.Now, 0)}
-	sigs, verr := VerifyMultisigRequestResolved(context.Background(), req, body, resolver, opts)
+	sigs, verr := verifyNegRequest(t, v.verifyRequestRow, resolverPub)
 	if verr != nil {
 		accept, _ := AcceptSignatureFor(verr)
 		return classifyNegReason(verr), accept, ""
@@ -1266,6 +981,29 @@ func verifyNegOutcome(
 		}
 	}
 	return "", "", sigs[0].SignatureAgent
+}
+
+// verifyNegRequest runs the REAL VerifyMultisigRequestResolved over the request v
+// describes, with a resolver serving resolverPub (nil: no key) under v's resolver
+// keyid, at v's clock.
+func verifyNegRequest(
+	t *testing.T,
+	v verifyRequestRow,
+	resolverPub ed25519.PublicKey,
+) ([]VerifiedRequest, error) {
+	t.Helper()
+	req, body := v.request(t, v.Name)
+	resolver := NewStaticKeyResolver(map[string]ed25519.PublicKey{})
+	if resolverPub != nil {
+		resolver.Put(v.ResolverKeyID, resolverPub)
+	}
+	return VerifyMultisigRequestResolved(
+		context.Background(),
+		req,
+		body,
+		resolver,
+		VerifyOptions{Now: time.Unix(v.Now, 0)},
+	)
 }
 
 // classifyNegReason mirrors connectserver.ClassifyReject over the helpers
@@ -1294,17 +1032,11 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 	pub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
 	pubB64 := b64urlNoPad(pub)
 	base := signNegBase(t, seed)
-	bodyHex := hex.EncodeToString(base.body)
 
 	// mkFrom builds a vector template carrying r's (valid) artifacts; each case
 	// then overrides the field it mutates.
 	mkFrom := func(r negRequest, name string, now int64) verifyRequestNegVector {
-		return verifyRequestNegVector{
-			Name: name, Method: r.method, URL: r.url, BodyHex: bodyHex,
-			Authorization: r.authorization, SignatureAgent: r.signatureAgent,
-			ContentDigest: r.contentDigest, SignatureInput: r.sigInput, Signature: r.sig,
-			KeyID: negKeyID, ResolverKeyID: negKeyID, ResolverPubkeyB64URL: pubB64, Now: now,
-		}
+		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, now)}
 	}
 	mk := func(name string, now int64) verifyRequestNegVector { return mkFrom(base, name, now) }
 
@@ -1414,22 +1146,17 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 }
 
 // buildVerifyRequestAcceptVectors emits the forms a FORA verifier must ACCEPT
-// although the shipped signer never makes them, because WG-00 permits them and
+// although the shipped signer never makes them, because WG-01 permits them and
 // other Web Bot Auth signers send them: the legacy String Signature-Agent on a
-// single-signature request, a member key that differs from the label, a
-// type=directory member parameter, no nonce, a foreign parameter order, and no alg.
-// Same shape as the negative corpus, with expected_reason "".
+// single-signature request, a member key that differs from the label, no nonce, a
+// foreign parameter order, and no alg. Same shape as the negative corpus, with
+// expected_reason "".
 func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 	t.Helper()
 	seed := fixedSeed(0x77)
 	pubB64 := b64urlNoPad(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
 	mk := func(name string, r negRequest) verifyRequestNegVector {
-		return verifyRequestNegVector{
-			Name: name, Method: r.method, URL: r.url, BodyHex: hex.EncodeToString(r.body),
-			Authorization: r.authorization, SignatureAgent: r.signatureAgent,
-			ContentDigest: r.contentDigest, SignatureInput: r.sigInput, Signature: r.sig,
-			KeyID: negKeyID, ResolverKeyID: negKeyID, ResolverPubkeyB64URL: pubB64, Now: negFreshNow,
-		}
+		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, negFreshNow)}
 	}
 	member := `sig1="` + negAgent + `"`
 	out := []verifyRequestNegVector{
@@ -1443,8 +1170,6 @@ func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 		mk("accept_member_key_differs_from_label", signNegByHand(t, seed, `agent="`+negAgent+`"`, func(p *sigParams) {
 			p.Covered = append(plainComponents(requiredCoveredComponents...), signatureAgentComponent("agent"))
 		})),
-		mk("accept_member_type_directory", signNegByHand(t, seed, member+`;type="directory"`, func(*sigParams) {})),
-		mk("accept_member_type_directory_token", signNegByHand(t, seed, member+`;type=directory`, func(*sigParams) {})),
 		mk("accept_no_nonce", signNegByHand(t, seed, member, func(p *sigParams) { p.Nonce = "" })),
 		mk(
 			"accept_other_members_beside",
@@ -1498,7 +1223,7 @@ func assertExtraHeaderSpelling(t *testing.T, name string, extra map[string]strin
 // request, the directory — so the expectations are authoritative.
 func oracleNegOutcome(t *testing.T, v verifyRequestNegVector) (reason, accept, directory string) {
 	t.Helper()
-	resolverPub := resolverPubOf(t, v)
+	resolverPub := resolverPubOf(t, v.verifyRequestRow)
 	var seen map[string]bool
 	if v.Replay {
 		seen = map[string]bool{}
@@ -1507,7 +1232,7 @@ func oracleNegOutcome(t *testing.T, v verifyRequestNegVector) (reason, accept, d
 	return verifyNegOutcome(t, v, resolverPub, seen)
 }
 
-func resolverPubOf(t *testing.T, v verifyRequestNegVector) ed25519.PublicKey {
+func resolverPubOf(t *testing.T, v verifyRequestRow) ed25519.PublicKey {
 	t.Helper()
 	if v.ResolverPubkeyB64URL == "" {
 		return nil
@@ -1543,7 +1268,7 @@ func corruptSignatureLastByte(sig string) string {
 // expectations authoritative rather than hand-authored.
 func verifyNegVectorOutcome(t *testing.T, v verifyRequestNegVector) {
 	t.Helper()
-	resolverPub := resolverPubOf(t, v)
+	resolverPub := resolverPubOf(t, v.verifyRequestRow)
 	var seen map[string]bool
 	if v.Replay {
 		seen = map[string]bool{}

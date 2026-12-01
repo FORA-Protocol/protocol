@@ -1,11 +1,7 @@
 """Shared test harness of the Python SDK suites.
 
-It holds the served-directory origin the resolver integration suites read, and the
-helpers the signing and verify suites share: ``MemoryReplayStore``, the replay store a
-verifier test passes in, which records the TTL of each entry, ``RecordingKeyResolver``,
-the signed-URL key resolver that records each kid it is asked for,
-``verify_signedurl_row``, which verifies a signed-URL corpus row at a clock, and
-``ed25519_identity``, the keyid and public key of a test seed.
+It holds the served-directory origin the resolver integration suites read. What the
+signing and verify replays share is in ``replay_harness``.
 
 Per the FORA testing doctrine the ported resolver faces are IO-BOUND, so the
 suites drive them against a REAL in-process ``http.server.ThreadingHTTPServer``
@@ -24,9 +20,9 @@ https origin and ``WBAKeyResolver`` always fetches it over https, so a WBA suite
 ``loopback_client()`` trusts, and ``Origin.origin`` is the member. The listener and that
 certificate are in ``resolvers_listener``.
 
-This module imports the byte-parity-pinned SDK primitives (``thumbprint``,
-``b64url_nopad``, ``b64url_decode``, the directory response signer, the signed-URL
-verifier) and never the ``fora_sdk.resolvers`` faces.
+This module imports ONLY the byte-parity-pinned SDK primitives (``thumbprint``,
+``b64url_nopad``, the directory response signer) and never the ``fora_sdk.resolvers``
+faces, so a RED run points at the faces rather than at this fixture.
 """
 
 from __future__ import annotations
@@ -35,7 +31,7 @@ import json
 import queue
 import ssl
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
@@ -46,9 +42,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from resolvers_listener import listen, tls_files
 
-from fora_sdk.b64 import b64url_decode, b64url_nopad
+from fora_sdk.b64 import b64url_nopad
 from fora_sdk.directory_signature import sign_directory_response
-from fora_sdk.signedurl import ResolveKey, SignedUrlResult, verify_ed25519_signed_url
 from fora_sdk.thumbprint import thumbprint
 from fora_sdk.wire import WellKnownManifestVersion
 
@@ -146,52 +141,6 @@ def make_key() -> TestKey:
     raw = priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     x = b64url_nopad(raw)
     return TestKey(raw_pub=raw, x=x, tp=thumbprint(raw))
-
-
-def ed25519_identity(seed: bytes) -> tuple[str, bytes]:
-    """The RFC 7638 thumbprint keyid and the raw public key of a 32-byte Ed25519 seed."""
-    pub = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
-    return thumbprint(pub), pub
-
-
-class MemoryReplayStore:
-    """An in-test replay store the SDK's verifiers orchestrate over (seen_nonce, then
-    seen_or_add). The SDK ships no default store, so replay state lives here. It never
-    forgets, and ``seen`` records the TTL each entry was added with."""
-
-    def __init__(self) -> None:
-        self.seen: dict[str, int] = {}
-
-    def seen_nonce(self, nonce: str) -> bool:
-        return nonce in self.seen
-
-    def seen_or_add(self, nonce: str, ttl_seconds: int) -> bool:
-        if nonce in self.seen:
-            return True
-        self.seen[nonce] = ttl_seconds
-        return False
-
-
-class RecordingKeyResolver:
-    """A signed-URL key resolver that records each kid it is asked for in ``asked``, then
-    returns what ``answer`` returns for it, or raises what ``answer`` raises."""
-
-    def __init__(self, answer: ResolveKey) -> None:
-        self.asked: list[str | None] = []
-        self._answer = answer
-
-    def __call__(self, kid: str | None) -> bytes | None:
-        self.asked.append(kid)
-        return self._answer(kid)
-
-
-def verify_signedurl_row(row: Mapping[str, Any], now: int) -> SignedUrlResult:
-    """Return ``verify_ed25519_signed_url`` of the row's URL at ``now``, through a
-    ``RecordingKeyResolver`` that answers the row's key for the row's kid."""
-    pub = b64url_decode(str(row["pub_b64url"]))
-    kid = row["kid"]
-    resolver = RecordingKeyResolver(lambda claimed: pub if claimed == kid else None)
-    return verify_ed25519_signed_url(str(row["signed_url"]), now=now, resolve_key=resolver)
 
 
 def rfc3339(instant: datetime) -> str:

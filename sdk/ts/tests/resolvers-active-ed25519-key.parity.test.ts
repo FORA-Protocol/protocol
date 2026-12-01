@@ -24,6 +24,7 @@ import {
 	activeEd25519KeyWithExpiryScreened,
 } from "../resolvers/index.ts";
 import { decodeBase64UrlStrict } from "../src/base64url.ts";
+import { rowRefusal } from "./wba-fixtures.ts";
 
 interface ActiveKeyJwk {
 	kty: string;
@@ -41,6 +42,7 @@ interface ActiveKeyVector {
 	expected_index: number;
 	expected_pub: string;
 	expected_not_after: string;
+	outcome?: string; // "accepted" for a selected key, on the rows added for WG-01
 }
 interface ActiveKeyCorpus {
 	now: string;
@@ -102,6 +104,12 @@ describe("sdk/ts activeEd25519Key matches the sdk/go active-key oracle", () => {
 				expect(withExpiry).toEqual(selectWithExpiry(dir, v));
 			}
 
+			// The rows added for WG-01 also state their decision as outcome, "accepted" for
+			// a selected key; the list's older rows move to that column with the whole list.
+			if (v.outcome !== undefined) {
+				expect(rowRefusal(v.outcome)).toBe("");
+				expect(result).not.toBeNull();
+			}
 			if (v.expected_index === -1) {
 				expect(result).toBeNull();
 				expect(withExpiry).toBeNull();

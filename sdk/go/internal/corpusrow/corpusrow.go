@@ -53,9 +53,10 @@ type Pop struct {
 	// against the stored Signature (the same self-contained-oracle shape
 	// acceptance-vectors.json uses via seed_hex).
 	SignerSeedHex string `json:"signer_seed_hex"`
-	// AgentDirectory is the https origin the proof names as the agent's key
-	// directory, and Nonce the nonce it signed with ("" for none): the inputs a
-	// sign-face port needs beyond the seed to reproduce the stored bytes.
+	// AgentDirectory is the value the proof names as the agent's key directory
+	// (the configured value of a signer-made proof, the member value of a
+	// hand-signed one), and Nonce the nonce it signed with ("" for none): the
+	// inputs a sign-face port needs beyond the seed to reproduce the stored bytes.
 	AgentDirectory string `json:"agent_directory"`
 	Nonce          string `json:"nonce,omitempty"`
 	// SignatureAgent is the Signature-Agent header the fetch carries.
@@ -68,4 +69,8 @@ type Pop struct {
 	// Accept-Signature value the refusal carries ("" for none).
 	Outcome                 string `json:"outcome"`
 	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
+	// ExpectedKeyDirectory is the key directory URL an accepted proof names
+	// (VerifiedAgentBinding.KeyDirectory), a bare origin completed to it; "" for
+	// a refused proof.
+	ExpectedKeyDirectory string `json:"expected_key_directory,omitempty"`
 }

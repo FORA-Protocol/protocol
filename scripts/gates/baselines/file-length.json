@@ -132,7 +132,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1808
+        1533
       ]
     },
     {
@@ -168,7 +168,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        606
+        558
       ]
     },
     {
@@ -199,21 +199,12 @@
       ]
     },
     {
-      "path": "sdk/go/resolvers/gen_active_key_vectors_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        569
-      ]
-    },
-    {
       "path": "sdk/go/resolvers/wbakeyresolver.go",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1330
+        1329
       ]
     },
     {
