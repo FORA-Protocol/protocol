@@ -31,6 +31,10 @@ GO_CONNECT_TESTDATA = REPO_ROOT / "sdk" / "go" / "connect" / "testdata"
 # from sdk/go/core. Fourth home, same rules.
 GO_CORE_TESTDATA = REPO_ROOT / "sdk" / "go" / "core" / "testdata"
 CONFORMANCE_CORPUS = REPO_ROOT / "conformance" / "corpus"
+TS_SDK = REPO_ROOT / "sdk" / "ts"
+TS_PACKAGE = TS_SDK / "package.json"
+SYMBOL_MAP = REPO_ROOT / "sdk" / "parity" / "symbol-map.json"
+PARITY_MATRIX = REPO_ROOT / "docs" / "sdk-parity-matrix.md"
 
 
 def load_json(path: pathlib.Path) -> Any:

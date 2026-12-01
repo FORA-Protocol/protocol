@@ -20,16 +20,15 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import cases from "../../../conformance/corpus/cases.json";
 import { EXCHANGE_HOST } from "./harness/client.ts";
-import { here } from "./harness/paths.ts";
+import { REPO_ROOT, repoJson } from "./harness/paths.ts";
 
-const repo = here("../../../");
-const pkgName = (JSON.parse(readFileSync(join(repo, "package.json"), "utf8")) as { name: string }).name;
+const pkgName = (repoJson("package.json") as { name: string }).name;
 
 // A consumer project with the repo installed as its dependency, as `npm install
 // <git url>` lays it out.
 const consumer = mkdtempSync(join(tmpdir(), "fora-jsonschema-"));
 mkdirSync(join(consumer, "node_modules", ...pkgName.split("/").slice(0, -1)), { recursive: true });
-symlinkSync(repo, join(consumer, "node_modules", pkgName), "dir");
+symlinkSync(REPO_ROOT, join(consumer, "node_modules", pkgName), "dir");
 const consumerRequire = createRequire(join(consumer, "index.js"));
 afterAll(() => rmSync(consumer, { recursive: true, force: true }));
 
@@ -64,7 +63,7 @@ const RR = "fora.v1.ResourceResponse";
 
 describe("the published JSON Schemas", () => {
 	it("resolve through the package export path", () => {
-		expect(resolveSchema(RR, true)).toBe(join(repo, "gen/jsonschema", `${RR}.schema.strict.json`));
+		expect(resolveSchema(RR, true)).toBe(join(REPO_ROOT, "gen/jsonschema", `${RR}.schema.strict.json`));
 		expect(() => resolveSchema("fora.v1.NoSuchMessage", true)).toThrow();
 	});
 

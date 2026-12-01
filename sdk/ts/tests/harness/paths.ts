@@ -6,6 +6,14 @@ import { fileURLToPath } from "node:url";
 /** The absolute path of `p`, relative to sdk/ts/tests: how a probe names its imports. */
 export const here = (p: string): string => fileURLToPath(new URL(p, new URL("../", import.meta.url)));
 
+/** The repository root, with a trailing separator. */
+export const REPO_ROOT = here("../../../");
+
+/** The parsed JSON file at `rel`, relative to the repository root. */
+export function repoJson(rel: string): unknown {
+	return JSON.parse(readFileSync(`${REPO_ROOT}${rel}`, "utf8"));
+}
+
 /** The text of the file at `rel`, relative to sdk/ts. */
 export function sourceText(rel: string): string {
 	return readFileSync(here(`../${rel}`), "utf8");

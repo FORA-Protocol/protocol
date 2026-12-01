@@ -1,11 +1,10 @@
 // What a corpus replay compares with (ADR-002), read through the registry, sdk/parity/corpora.json.
 
-import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { type ErrorDetail, REASON_FIELDS, reason } from "@fora-protocol/sdk-l1/errordetail";
 import { expect } from "vitest";
 import registry from "../../../parity/corpora.json";
-import { here } from "./paths.ts";
+import { repoJson } from "./paths.ts";
 
 /** The outcome of a call that did not refuse. */
 export const ACCEPTED = "accepted";
@@ -16,14 +15,10 @@ export function outcomeOf(accepted: boolean, reason?: string): string {
 	return accepted ? ACCEPTED : `refused:${reason ?? ""}`;
 }
 
-function readRepoJson(path: string): unknown {
-	return JSON.parse(readFileSync(here(`../../../${path}`), "utf8"));
-}
-
 /** Expected-failure entries: row pointer -> the outcome the port produces today. */
 export type ExpectedFailures = ReadonlyMap<string, string>;
 
-const expectedFailuresFile = readRepoJson(registry.expected_failures.ts) as {
+const expectedFailuresFile = repoJson(registry.expected_failures.ts) as {
 	entries: { row: string; outcome: string }[];
 };
 const expectedFailures: ExpectedFailures = new Map(expectedFailuresFile.entries.map((e) => [e.row, e.outcome]));
@@ -34,7 +29,7 @@ export type CorpusId = keyof typeof registry.corpora;
 /** The rows of `corpus`, read from the file and list the registry names, keyed by its row key. */
 function registeredRows(corpus: CorpusId): Map<string, unknown> {
 	const { file, list, row_key: rowKey } = registry.corpora[corpus];
-	const doc = readRepoJson(file) as Record<string, unknown> | Record<string, unknown>[];
+	const doc = repoJson(file) as Record<string, unknown> | Record<string, unknown>[];
 	const rows = (list === "" ? doc : (doc as Record<string, unknown>)[list]) as Record<string, unknown>[];
 	return new Map(rows.map((row) => [String(row[rowKey]), row]));
 }

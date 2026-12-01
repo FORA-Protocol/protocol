@@ -50,7 +50,6 @@ import is what remains of that step.
 
 from __future__ import annotations
 
-import json
 import pathlib
 
 import pytest
@@ -86,7 +85,7 @@ def test_from_wire_offer_go_oracle_parity() -> None:
     A divergence here means from_wire_offer diverges from the Go oracle and every
     genuine offer signature would fail to verify in the Python shim.
     """
-    wire = json.loads((_FIXTURES / "offer_wire_camel.json").read_text())
+    wire = load_json(_FIXTURES / "offer_wire_camel.json")
     assert "signature" not in wire and "signatureAlgorithm" not in wire
     want = (_FIXTURES / "offer_canonical_go.json").read_text().strip()
 

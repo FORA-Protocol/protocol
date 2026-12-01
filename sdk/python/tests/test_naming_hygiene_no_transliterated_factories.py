@@ -13,11 +13,9 @@ from __future__ import annotations
 
 import re
 
-from harness.corpus import REPO_ROOT
+from harness.corpus import TS_PACKAGE, TS_SDK, load_json
 
 import fora_sdk
-
-_TS = REPO_ROOT / "sdk" / "ts"
 
 # The old TS public names the sweep must eliminate (object factories + one PascalCase
 # + the idempotency value generator). Each is a public export; none may survive.
@@ -36,12 +34,11 @@ _FORBIDDEN_TS = (
 
 def _ts_public_export_text() -> str:
     """Concatenated source of every module reachable via package.json exports."""
-    import json
 
-    exports = json.loads((_TS / "package.json").read_text("utf-8")).get("exports", {})
+    exports = load_json(TS_PACKAGE).get("exports", {})
     blob = []
     for target in exports.values():
-        p = (_TS / str(target).lstrip("./")).resolve()
+        p = (TS_SDK / str(target).lstrip("./")).resolve()
         if p.is_file():
             blob.append(p.read_text("utf-8"))
     return "\n".join(blob)

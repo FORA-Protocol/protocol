@@ -32,13 +32,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import REPO_ROOT, load_json
+from harness.corpus import REPO_ROOT, TS_PACKAGE, load_json
 
 if TYPE_CHECKING:
     import pathlib
 
 _ROOT_PKG = REPO_ROOT / "package.json"
-_SDK_TS_PKG = REPO_ROOT / "sdk" / "ts" / "package.json"
 
 # Root values are the sdk/ts value with this prefix: "./src/wire.ts" -> "./sdk/ts/src/wire.ts".
 _PREFIX = "./sdk/ts/"
@@ -74,7 +73,7 @@ _DEPENDENCY_KEYS = ("dependencies", "peerDependencies", "peerDependenciesMeta")
 
 @pytest.fixture(scope="module")
 def maps() -> tuple[dict[str, str], dict[str, str]]:
-    root, sdk = _exports(_ROOT_PKG), _exports(_SDK_TS_PKG)
+    root, sdk = _exports(_ROOT_PKG), _exports(TS_PACKAGE)
     assert sdk, "sdk/ts/package.json declares no exports — the gate would pass vacuously"
     assert root, "root package.json declares no exports — the gate would pass vacuously"
     return root, sdk
@@ -149,7 +148,7 @@ def test_the_two_manifests_agree_on_what_a_declared_module_needs(key: str) -> No
     the map, and ``peerDependenciesMeta`` is part of it — a peer marked optional in one
     manifest and required in the other changes whether an install succeeds at all.
     """
-    root, sdk = _manifest(_ROOT_PKG), _manifest(_SDK_TS_PKG)
+    root, sdk = _manifest(_ROOT_PKG), _manifest(TS_PACKAGE)
     theirs, ours = sdk.get(key, {}), root.get(key, {})
     missing = {k: v for k, v in theirs.items() if k not in ours}
     differing = {k: (v, ours[k]) for k, v in theirs.items() if k in ours and ours[k] != v}

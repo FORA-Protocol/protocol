@@ -24,10 +24,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import REPO_ROOT, load_json
-
-_MATRIX = REPO_ROOT / "docs" / "sdk-parity-matrix.md"
-_MAP = REPO_ROOT / "sdk" / "parity" / "symbol-map.json"
+from harness.corpus import PARITY_MATRIX, SYMBOL_MAP, load_json
 
 #: The client symbols that must carry a face in BOTH languages. Not the whole client
 #: surface — the API-surface gate owns completeness — but the ones whose absence WAS the
@@ -45,13 +42,13 @@ _MUST_BE_MAPPED = (
 
 @pytest.fixture(scope="module")
 def symbols() -> dict[str, Any]:
-    symbols: dict[str, Any] = load_json(_MAP)["symbols"]
+    symbols: dict[str, Any] = load_json(SYMBOL_MAP)["symbols"]
     return symbols
 
 
 @pytest.fixture(scope="module")
 def exclusions() -> dict[str, Any]:
-    exclusions: dict[str, Any] = load_json(_MAP)["go_exclusions"]
+    exclusions: dict[str, Any] = load_json(SYMBOL_MAP)["go_exclusions"]
     return exclusions
 
 
@@ -80,7 +77,7 @@ def test_the_client_is_not_recorded_as_a_go_only_exclusion(exclusions: dict[str,
 
 def test_no_open_connect_client_decision_survives_in_the_matrix() -> None:
     """The matrix is generated, so a stale bullet means a stale reason in the map."""
-    lowered = _MATRIX.read_text(encoding="utf-8").lower()
+    lowered = PARITY_MATRIX.read_text(encoding="utf-8").lower()
     for bullet in lowered.split("\n"):
         if not bullet.startswith("- **decision"):
             continue
@@ -92,7 +89,7 @@ def test_no_open_connect_client_decision_survives_in_the_matrix() -> None:
 
 def test_the_matrix_names_the_client_at_parity() -> None:
     """A reader must be able to see the resolution without opening the symbol map."""
-    text = _MATRIX.read_text(encoding="utf-8")
+    text = PARITY_MATRIX.read_text(encoding="utf-8")
     assert "| `Client` | `Client` | `Client` |" in text, (
         "the generated parity table no longer lists the client as mapped in all three languages"
     )

@@ -1068,13 +1068,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_naming_hygiene_no_transliterated_factories.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "import json",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_offer_sign_parity.py",
       "rule": "RUF043",
       "message": "Pattern passed to `match=` contains metacharacters but is neither escaped nor raw",
