@@ -15,8 +15,9 @@ import { createServer } from "node:https";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { type Content, type ContentFetchOptions, createContentFetch } from "../client/content.ts";
-import { type Client, type ClientOptions, createClient } from "../client/index.ts";
+import type { Client, ClientOptions } from "../client/index.ts";
 import type { TrustOptions } from "../resolvers/index.ts";
+import { agentClient } from "./agent-client.ts";
 import { agentKeys } from "./agent-keys.ts";
 import { acceptedConnections, listenLoopback } from "./loopback-harness.ts";
 import { guardedPeerAddress, leafName, tlsMaterial } from "./peer-material.ts";
@@ -117,19 +118,8 @@ export async function startPeer(answer: (path: string) => PeerAnswer | Promise<P
 /** A client of the fixture agent, under a fresh key pair, whose delivery fetch trusts the
  * run's test CA, with `opts` on top; and the key pair, the one its proofs of possession are
  * minted under. */
-export async function peerClient(
-	peer: Peer,
-	opts: ClientOptions = {},
-): Promise<{ client: Client; keys: CryptoKeyPair }> {
-	const keys = await agentKeys();
-	const client = createClient("https://exchange.test", {
-		signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-		signatureAgent: "https://agent.test",
-		agentPublicKey: keys.publicKey,
-		ca: peer.ca,
-		...opts,
-	});
-	return { client, keys };
+export function peerClient(peer: Peer, opts: ClientOptions = {}): Promise<{ client: Client; keys: CryptoKeyPair }> {
+	return agentClient({ ca: peer.ca, ...opts });
 }
 
 /** Fetches `path` from `peer` through the delivery fetch of a client that trusts the run's
