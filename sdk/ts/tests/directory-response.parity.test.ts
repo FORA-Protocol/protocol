@@ -15,6 +15,7 @@ import { DirectoryResponseError, signDirectoryResponse, verifyDirectoryResponse 
 import { ed25519Verify } from "../core/verify-request.ts";
 import { utf8Bytes } from "../src/base64url.ts";
 import { rejection } from "./harness/client.ts";
+import { namedCases } from "./harness/corpus.ts";
 import { b64urlToBytes, ed25519Identity } from "./harness/keys.ts";
 
 type DirectoryVector = {
@@ -36,6 +37,7 @@ type DirectoryVector = {
 };
 
 const vectors = (directoryVectors as { vectors: DirectoryVector[] }).vectors;
+const [{ row: DOC_EXAMPLE }] = namedCases("directory-response", vectors, ["doc_directory_example"]);
 
 function headersOf(v: DirectoryVector): Record<string, string> {
 	const h: Record<string, string> = {};
@@ -102,7 +104,7 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 	}
 
 	it("a response signature names the authority it was served under: another host verifies nothing", async () => {
-		const v = vectors.find((x) => x.name === "doc_directory_example") as DirectoryVector;
+		const v = DOC_EXAMPLE;
 		const verified = await verifyDirectoryResponse(
 			"evil.example",
 			headersOf(v),
@@ -115,8 +117,6 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 });
 
 describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive", () => {
-	const doc = (): DirectoryVector => vectors.find((x) => x.name === "doc_directory_example") as DirectoryVector;
-
 	// corrupted flips one byte of every signature the Signature header carries, so the
 	// WebCrypto default refuses each.
 	function corrupted(v: DirectoryVector): Record<string, string> {
@@ -127,7 +127,7 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 	}
 
 	it("the default primitive refuses a corrupted signature", async () => {
-		const v = doc();
+		const v = DOC_EXAMPLE;
 		const verified = await verifyDirectoryResponse(
 			v.authority,
 			corrupted(v),
@@ -139,7 +139,7 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 	});
 
 	it("an injected primitive that always answers true accepts the corrupted signature", async () => {
-		const v = doc();
+		const v = DOC_EXAMPLE;
 		const calls: number[] = [];
 		const verified = await verifyDirectoryResponse(
 			v.authority,
@@ -159,7 +159,7 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 	});
 
 	it("an injected primitive that always answers false refuses the documented example", async () => {
-		const v = doc();
+		const v = DOC_EXAMPLE;
 		const verified = await verifyDirectoryResponse(
 			v.authority,
 			headersOf(v),

@@ -101,10 +101,9 @@ describe("web-bot-auth verifies what the TS SDK signs", () => {
 });
 
 describe("web-bot-auth verifies the Go-emitted vectors", () => {
-	type SignVector = (typeof signRequestVectors.vectors)[number];
-	for (const name of ["doc_single_hop_example", "doc_broker_example"]) {
-		it(`accepts the sign-request vector ${name}`, async () => {
-			const v = signRequestVectors.vectors.find((x) => x.name === name) as SignVector;
+	const docExamples = ["doc_single_hop_example", "doc_broker_example"] as const;
+	for (const { row: v } of namedCases("sign-request", signRequestVectors.vectors, docExamples)) {
+		it(`accepts the sign-request vector ${v.name}`, async () => {
 			const headers = new Headers();
 			for (const [k, values] of Object.entries(v.emitted_headers)) for (const x of values) headers.append(k, x);
 			const request = new Request(v.url, { method: v.method, headers, body: hexToBytes(v.body_hex) });

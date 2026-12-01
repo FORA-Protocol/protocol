@@ -555,7 +555,7 @@
       "source": "describe(\"sdk/ts reads a Connect error envelope the way the sdk/go oracle does\", () => {",
       "count": 1,
       "sizes": [
-        80
+        74
       ]
     },
     {

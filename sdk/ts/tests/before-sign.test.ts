@@ -16,14 +16,16 @@ import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
 import { type ClientOptions, createCatalogClient } from "../client/index.ts";
 import { reason } from "../src/errordetail.ts";
 import { callError, EXCHANGE_HOST, EXCHANGE_URL, jsonAnswer, recordingFace, samplePush } from "./harness/client.ts";
+import { namedCases } from "./harness/corpus.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
 const PUSH_URL = `${EXCHANGE_URL}/fora.v1.CatalogService/PushResources`;
 
-const CATALOG_REJECTION = (
-	vectorsFile as { vectors: { name: string; http_status: number; envelope: unknown }[] }
-).vectors.find((v) => v.name === "catalog_rejection");
-if (CATALOG_REJECTION === undefined) throw new Error("corpus has no catalog_rejection row");
+const [{ row: CATALOG_REJECTION }] = namedCases(
+	"connect-error",
+	(vectorsFile as { vectors: { name: string; http_status: number; envelope: unknown }[] }).vectors,
+	["catalog_rejection"],
+);
 
 async function fixture(answer?: Parameters<typeof agentPeer>[0]) {
 	const { peer, signing } = await agentPeer(answer);

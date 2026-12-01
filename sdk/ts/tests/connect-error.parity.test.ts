@@ -30,6 +30,7 @@ import type { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { errorDetailFrom, reason } from "../src/errordetail.ts";
 import { jsonAnswer, thrownCallError } from "./harness/client.ts";
+import { expectRecordedReason } from "./harness/corpus.ts";
 
 type ConnectErrorVector = {
 	name: string;
@@ -127,14 +128,7 @@ describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does",
 			// generated schema, so declared defaults are filled on each alike.
 			expect(got).toEqual(ErrorDetailSchema.parse(v.expect.detail));
 
-			const typed = reason(got);
-			if (v.expect.reason_field === "") {
-				expect(typed).toBeNull();
-				return;
-			}
-			expect(typed).not.toBeNull();
-			expect(typed?.field).toBe(v.expect.reason_field);
-			expect(typed?.value).toBe(v.expect.reason_enum);
+			expectRecordedReason(got, v.expect);
 		});
 	}
 

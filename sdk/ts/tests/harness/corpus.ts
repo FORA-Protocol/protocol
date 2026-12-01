@@ -133,11 +133,17 @@ export type ErrorDetailVector = {
 export type ErrorDetailVectorsFile = { canonicalization: string; vectors: ErrorDetailVector[] };
 
 /** Exactly the row's `reason_field` member of `detail` is populated, and its typed
- * reason is the row's `reason_enum`. */
+ * reason is the row's `reason_enum`; for a row whose `reason_field` is empty, no member
+ * is populated and `detail` has no typed reason. */
 export function expectRecordedReason(detail: ErrorDetail, row: { reason_field: string; reason_enum: string }): void {
 	const record = detail as Record<string, unknown>;
-	expect(REASON_FIELDS.filter((f) => record[f] != null)).toEqual([row.reason_field]);
 	const got = reason(detail);
+	if (row.reason_field === "") {
+		expect(REASON_FIELDS.filter((f) => record[f] != null)).toEqual([]);
+		expect(got).toBeNull();
+		return;
+	}
+	expect(REASON_FIELDS.filter((f) => record[f] != null)).toEqual([row.reason_field]);
 	expect(got).not.toBeNull();
 	expect(got?.field).toBe(row.reason_field);
 	expect(got?.value).toBe(row.reason_enum);

@@ -18,7 +18,7 @@
 // A divergence in TS's ErrorDetail decoding fails here, at the replay boundary.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/error-detail-vectors.json";
-import { errorDetailFrom, parseErrorDetail, REASON_FIELDS, reason } from "../src/errordetail.ts";
+import { errorDetailFrom, parseErrorDetail } from "../src/errordetail.ts";
 import { type ErrorDetailVectorsFile, expectRecordedReason } from "./harness/corpus.ts";
 
 const vectors = (vectorsFile as ErrorDetailVectorsFile).vectors;
@@ -37,13 +37,7 @@ describe("sdk/ts ErrorDetail reader matches the sdk/go oracle vectors", () => {
 			// metadata is an unordered map; an absent map and an empty map are equal.
 			expect(detail.metadata ?? {}).toEqual(v.metadata ?? {});
 
-			if (v.reason_field === "") {
-				const record = detail as Record<string, unknown>;
-				expect(REASON_FIELDS.filter((f) => record[f] != null)).toEqual([]);
-				expect(reason(detail)).toBeNull();
-			} else {
-				expectRecordedReason(detail, v);
-			}
+			expectRecordedReason(detail, v);
 
 			// The RegistrationFailure per-member detail, positionally. The empty path
 			// is the boundary a decoder most plausibly gets wrong: proto3 omits an
@@ -72,7 +66,7 @@ describe("sdk/ts ErrorDetail reader matches the sdk/go oracle vectors", () => {
 		const detail = errorDetailFrom(connectError);
 		expect(detail).not.toBeNull();
 		expect(detail?.domain).toBe(v?.domain);
-		expect(reason(detail as NonNullable<typeof detail>)?.value).toBe(v?.reason_enum);
+		expectRecordedReason(detail as NonNullable<typeof detail>, v as NonNullable<typeof v>);
 	});
 
 	it("errorDetailFrom returns null when no FORA detail is present", () => {
