@@ -25,7 +25,12 @@ const ReasonSchemeRefused = "scheme_refused"
 // caller's own transport, used as given under the https check (RequireHTTPS); base and
 // pool are then unused. Otherwise it is guard over base with pool as its trust parameter
 // (trust.Leg), which is the transport the SDK builds.
-func New(supplied http.RoundTripper, base *http.Transport, pool *x509.CertPool, guard func(*http.Transport) http.RoundTripper) http.RoundTripper {
+func New(
+	supplied http.RoundTripper,
+	base *http.Transport,
+	pool *x509.CertPool,
+	guard func(*http.Transport) http.RoundTripper,
+) http.RoundTripper {
 	if supplied != nil {
 		return RequireHTTPS(supplied)
 	}
