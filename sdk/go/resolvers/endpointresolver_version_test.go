@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
@@ -30,12 +29,6 @@ func versionedManifestHandler(ver *string, endpoint string, hits *int) http.Hand
 	})
 }
 
-func newVersionTestResolver() *resolvers.WellKnownEndpointResolver {
-	return resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
-		TTL: time.Hour, Scheme: "http", HTTP: http.DefaultClient,
-	})
-}
-
 // A manifest at the same major and a higher minor is accepted: a minor revision
 // of the manifest is additive, so a reader keeps reading.
 func TestWellKnownEndpointResolver_acceptsASameMajorHigherMinor(t *testing.T) {
@@ -45,7 +38,7 @@ func TestWellKnownEndpointResolver_acceptsASameMajorHigherMinor(t *testing.T) {
 		versionedManifestHandler(&ver, srv.URL+"/fora.v1.ExchangeService", nil).ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	got, err := newVersionTestResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
+	got, err := loopbackEndpointResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
 	if err != nil {
 		t.Fatalf("resolve failed: %v; a same-major manifest must be accepted", err)
 	}
@@ -65,7 +58,7 @@ func TestWellKnownEndpointResolver_refusesAnUnrecognisedMajorAndDoesNotCacheIt(t
 		versionedManifestHandler(&ver, srv.URL+"/fora.v1.ExchangeService", &hits).ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	r := newVersionTestResolver()
+	r := loopbackEndpointResolver()
 	host := srv.Listener.Addr().String()
 
 	got, err := r.ResolveEndpoint(context.Background(), host)
@@ -96,7 +89,7 @@ func TestWellKnownEndpointResolver_refusesAManifestWithNoVersion(t *testing.T) {
 		versionedManifestHandler(nil, srv.URL+"/fora.v1.ExchangeService", nil).ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	got, err := newVersionTestResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
+	got, err := loopbackEndpointResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
 	if err == nil {
 		t.Fatalf("resolve returned %q; a manifest with no ver must be refused", got)
 	}
@@ -112,9 +105,7 @@ func TestWellKnownEndpointResolver_refusesAManifestWithNoVersion(t *testing.T) {
 // advertises no endpoint reports the version, because no other member is read.
 func TestWellKnownEndpointResolver_versionGatePrecedesEndpointGate(t *testing.T) {
 	ver := "2.0"
-	srv := httptest.NewServer(versionedManifestHandler(&ver, "", nil))
-	defer srv.Close()
-	_, err := newVersionTestResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
+	_, err := resolveServed(t, versionedManifestHandler(&ver, "", nil))
 	if !errors.Is(err, resolvers.ErrManifestVersionRefused) {
 		t.Fatalf("error = %v, want ErrManifestVersionRefused", err)
 	}
@@ -139,7 +130,7 @@ func TestWellKnownEndpointResolver_refusesANonStringVersionAsAVerdict(t *testing
 				_, _ = fmt.Fprintf(w, tc.doc, srv.URL+"/fora.v1.ExchangeService")
 			}))
 			defer srv.Close()
-			_, err := newVersionTestResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
+			_, err := loopbackEndpointResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
 			if !errors.Is(err, resolvers.ErrManifestVersionRefused) {
 				t.Fatalf("err = %v, want the version verdict: a non-string ver is absent, not a decode failure", err)
 			}

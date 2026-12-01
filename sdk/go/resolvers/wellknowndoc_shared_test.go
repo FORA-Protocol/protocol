@@ -76,10 +76,7 @@ func TestWellKnownDoc_anOffSpecOptionalMemberDoesNotFailTheEndpointFace(t *testi
 			defer srv.Close()
 			host := srv.Listener.Addr().String()
 
-			r := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
-				TTL: time.Hour, Scheme: "http", HTTP: http.DefaultClient,
-			})
-			got, err := r.ResolveEndpoint(context.Background(), host)
+			got, err := loopbackEndpointResolver().ResolveEndpoint(context.Background(), host)
 			if err != nil {
 				t.Fatalf("resolve endpoint: %v", err)
 			}
@@ -179,10 +176,7 @@ func TestWellKnownDoc_aMissingManifestIsNotFoundOnEveryFace(t *testing.T) {
 			return err
 		},
 		"endpoint": func() error {
-			r := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
-				TTL: time.Hour, Scheme: "http", HTTP: http.DefaultClient,
-			})
-			_, err := r.ResolveEndpoint(ctx, host)
+			_, err := loopbackEndpointResolver().ResolveEndpoint(ctx, host)
 			return err
 		},
 		"requirements": func() error {

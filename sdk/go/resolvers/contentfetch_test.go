@@ -272,9 +272,7 @@ func TestContentFetcher_UnsignableProofSendsNothing(t *testing.T) {
 // An oversized body is DETECTED, not truncated: content that looks whole but is
 // not is worse than a refusal, because it has been paid for.
 func TestContentFetcher_OversizedBodyIsDetectedNotTruncated(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write(make([]byte, 64))
-	}))
+	srv := httptest.NewServer(writing(string(make([]byte, 64))))
 	defer srv.Close()
 
 	_, err := plainFetcher(t, resolvers.ContentFetchOptions{MaxBytes: 16}).
@@ -287,9 +285,7 @@ func TestContentFetcher_OversizedBodyIsDetectedNotTruncated(t *testing.T) {
 
 // A body exactly at the cap is served, so the boundary is inclusive.
 func TestContentFetcher_BodyAtTheCapIsServed(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write(make([]byte, 16))
-	}))
+	srv := httptest.NewServer(writing(string(make([]byte, 16))))
 	defer srv.Close()
 
 	got, err := plainFetcher(t, resolvers.ContentFetchOptions{MaxBytes: 16}).

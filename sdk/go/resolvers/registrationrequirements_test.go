@@ -191,10 +191,7 @@ func TestRequirements_refusesAManifestThatIsNotAnExchange(t *testing.T) {
 			name = "no role at all"
 		}
 		t.Run(name, func(t *testing.T) {
-			srv := httptest.NewServer(requirementsManifest(role, nil, nil, nil))
-			defer srv.Close()
-			_, err := loopbackReader(nil).ResolveRegistrationRequirements(
-				context.Background(), srv.Listener.Addr().String())
+			_, err := requirementsServed(t, requirementsManifest(role, nil, nil, nil))
 			if !errors.Is(err, resolvers.ErrManifestNotExchange) {
 				t.Fatalf("err = %v, want ErrManifestNotExchange", err)
 			}
