@@ -91,7 +91,7 @@ describe("createGuardedFetch follows redirects through the document read's step"
 		expect(outcome.ok, "the refused redirect was followed").toBe(false);
 		if (!outcome.ok) {
 			expect(outcome.error).toBeInstanceOf(SsrfBlockedError);
-			expect((outcome.error as Error).message).toBe(`SSRF guard: refusing to dial disallowed scheme ${scheme}`);
+			expect((outcome.error as Error).message).toBe(`refusing to dial disallowed scheme ${scheme}`);
 			expect(refusalReason(outcome.error)).toBe("scheme_refused");
 		}
 		expect(peer.paths(), "only the redirecting hop reached the peer").toEqual(["/start"]);

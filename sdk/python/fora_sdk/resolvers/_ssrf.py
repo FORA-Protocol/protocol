@@ -42,8 +42,9 @@ class SsrfError(OSError):
 class SchemeRefusedError(SsrfError, RefusalError):
     """The one refusal of a scheme other than https, token ``scheme_refused``.
 
-    The scheme check raises it for a request and for every redirect hop, so each
-    reports the same token. An :class:`SsrfError` too, so a fetch handles it as it
+    The scheme check raises it for a request and for every redirect hop, and the client
+    raises it above a supplied client on the offer-derived legs and the delivery fetch, so
+    each reports the same token and the same message, which does not name the SSRF guard. An :class:`SsrfError` too, so a fetch handles it as it
     handles every guard refusal. Port of the Go oracle's ``schemeRefusal``. A refused
     deprecated ``scheme`` argument reports the same token through a plain
     :class:`~fora_sdk.refusal.RefusalError` instead
@@ -51,7 +52,7 @@ class SchemeRefusedError(SsrfError, RefusalError):
     """
 
     def __init__(self, scheme: str) -> None:
-        SsrfError.__init__(self, f"refusing to dial non-https scheme {scheme!r} (SSRF guard)")
+        SsrfError.__init__(self, f"refusing to dial non-https scheme {scheme!r}")
         self.reason = SCHEME_REFUSED
 
 

@@ -63,10 +63,12 @@ export function guardRefusal(reason: string, message: string): SsrfBlockedError 
 
 /** The one refusal of a scheme other than https (`scheme` without its colon): the
  * guarded fetch's scheme check throws it for a request and for every redirect hop, and
- * each reports the token scheme_refused through the RefusalError in its cause chain.
- * Mirrors Go's schemeRefusal. */
+ * requireScheme above a supplied send or dispatcher, and each reports the token
+ * scheme_refused through the RefusalError in its cause chain. Its message is the same
+ * wherever it is thrown, and does not name the SSRF guard. Mirrors Go's
+ * peerleg.SchemeRefusal. */
 export function schemeRefusal(scheme: string): SsrfBlockedError {
-	return guardRefusal(SCHEME_REFUSED, `SSRF guard: refusing to dial disallowed scheme ${scheme}`);
+	return guardRefusal(SCHEME_REFUSED, `refusing to dial disallowed scheme ${scheme}`);
 }
 
 /** The one refusal of a URL that does not parse, so does not form a request, token

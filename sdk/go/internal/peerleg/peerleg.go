@@ -57,10 +57,11 @@ func Allows(scheme string) bool {
 
 // SchemeRefusal is the one refusal of a scheme other than https, token scheme_refused,
 // wherever the check fires: above a supplied transport, in the guarded transport, and on
-// a guarded client's redirect target.
+// a guarded client's redirect target. Its message is the same in each place, and does not
+// call it the SSRF guard's: above a supplied transport no guard runs.
 func SchemeRefusal(scheme string) error {
 	return &helpers.RefusalError{
 		Reason: ReasonSchemeRefused,
-		Err:    fmt.Errorf("resolvers: refusing to dial disallowed scheme %q (SSRF guard)", scheme),
+		Err:    fmt.Errorf("refusing to dial disallowed scheme %q", scheme),
 	}
 }
