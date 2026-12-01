@@ -3,7 +3,6 @@ package connect_test
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -548,17 +547,12 @@ func selfAdvertisingExchangeWith(
 // anchoring compares hostnames, and every httptest server shares 127.0.0.1, so
 // two local servers are the same host by the rule under test. A refusal must be
 // driven by a genuinely different NAME, which is also the production shape.
-func crossHost(t *testing.T, endpoint string) string {
+func crossHost(t *testing.T) string {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/.well-known/fora.json" {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"ver": helpers.WellKnownManifestVersion, "endpoint": endpoint})
-	}))
-	t.Cleanup(srv.Close)
-	return srv.Listener.Addr().String()
+	domain, _ := loopbackManifestServerWith(t, http.NotFoundHandler(), func() map[string]any {
+		return map[string]any{"endpoint": "http://evil.invalid/v1"}
+	})
+	return domain
 }
 
 // allowLoopback opts this test out of the production dial posture the way a
@@ -630,8 +624,6 @@ func TestReportUsage_RoutesThroughTheIssuingExchangesOwnManifest(t *testing.T) {
 // Every routing refusal happens before anything is sent, and says so: a caller
 // must be able to tell "we refused to dial it" from "it did not answer".
 func TestReportUsage_RefusesUnroutableAddressesWithoutSending(t *testing.T) {
-	sig := newSigningFixture(t)
-
 	tests := map[string]string{
 		"no exchange on the report": "",
 		"scheme is not a bare host": "https://exchange.test",
@@ -639,22 +631,11 @@ func TestReportUsage_RefusesUnroutableAddressesWithoutSending(t *testing.T) {
 		"query is not a bare host":  "exchange.test?x=1",
 		"trailing colon":            "exchange.test:",
 		// A manifest advertising an unrelated host — the case anchoring exists for.
-		"endpoint on another host": crossHost(t, "http://evil.invalid/v1"),
+		"endpoint on another host": crossHost(t),
 	}
 	for name, domain := range tests {
 		t.Run(name, func(t *testing.T) {
-			client := foraconnect.NewClient(
-				"http://home.invalid",
-				append(
-					allowLoopback(t),
-					foraconnect.WithSigner(sig.signer),
-					foraconnect.WithSignatureAgent("https://agent.test"),
-				)...)
-			report := &forav1.UsageReport{TransactionId: "txn-1"}
-			if domain != "" {
-				report.Exchange = domain
-			}
-			_, err := client.ReportUsage(context.Background(), report)
+			err := reportUsage(context.Background(), t, &forav1.UsageReport{Exchange: domain, TransactionId: "txn-1"})
 			if err == nil {
 				t.Fatal("expected a refusal")
 			}

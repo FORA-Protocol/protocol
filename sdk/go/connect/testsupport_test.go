@@ -123,18 +123,20 @@ func timestampProto(t time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(t)
 }
 
-// reportUsage is the error a client that signs as the test agent gets back for
-// report, sent under ctx.
-func reportUsage(ctx context.Context, t *testing.T, report *forav1.UsageReport) error {
+// reportUsage is the error a client that signs as the test agent, built with opts
+// after its own options, gets back for report, sent under ctx.
+func reportUsage(
+	ctx context.Context, t *testing.T, report *forav1.UsageReport, opts ...foraconnect.ClientOption,
+) error {
 	t.Helper()
 	sig := newSigningFixture(t)
 	client := foraconnect.NewClient(
 		"http://home.invalid",
-		append(
+		append(append(
 			allowLoopback(t),
 			foraconnect.WithSigner(sig.signer),
 			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		)...)
+		), opts...)...)
 	_, err := client.ReportUsage(ctx, report)
 	return err
 }

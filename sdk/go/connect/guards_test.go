@@ -157,20 +157,11 @@ func TestFetch_GuardSurvivesACallerSuppliedTLSDialer(t *testing.T) {
 // agent's own signature. The resolver refuses this; so must the client, because
 // the resolver is a seam a caller can replace.
 func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
-	sig := newSigningFixture(t)
-	client := foraconnect.NewClient("http://home.invalid",
-		append(allowLoopback(t),
-			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-			// Anchored to the domain, so only the userinfo arm can refuse it.
-			foraconnect.WithEndpointResolver(fixedEndpoint{
-				endpoint: "http://agent:s3cret@" + vectorio.ExchangeHost,
-			}),
-		)...)
-
-	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange:      vectorio.ExchangeHost,
-		TransactionId: "txn-1",
-	})
+	err := reportUsage(context.Background(), t,
+		&forav1.UsageReport{Exchange: vectorio.ExchangeHost, TransactionId: "txn-1"},
+		// Anchored to the domain, so only the userinfo arm can refuse it.
+		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "http://agent:s3cret@" + vectorio.ExchangeHost}),
+	)
 	if err == nil {
 		t.Fatal("a signed report to an endpoint carrying credentials must be refused")
 	}

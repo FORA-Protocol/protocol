@@ -117,12 +117,6 @@
     {
       "path": "sdk/go/connect/account_test.go",
       "rule": "clone",
-      "message": "duplicated within this file, fragment a6972dfef71f15bc",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/account_test.go",
-      "rule": "clone",
       "message": "duplicated within this file, fragment cfdc2fa108d1d262",
       "count": 1
     },

@@ -7,7 +7,6 @@ package connect_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -175,10 +174,7 @@ func TestAdminClient_DomainVerification(t *testing.T) {
 	}
 
 	_, err = client.RequestDomainVerification(ctx, &forav1.DomainVerificationRequest{Domain: "publisher.test"})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSent {
-		t.Fatalf("an unaddressed request = %v, want CallNotSent", err)
-	}
+	wantCallError(t, err, foraconnect.CallNotSent)
 	if _, ok := plane.seen["RequestDomainVerification"]; !ok {
 		t.Fatal("the addressed request never reached the Exchange")
 	}
