@@ -9,6 +9,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/lrucache"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // defaultOfferKeyTTL bounds how long a fetched offer-signing key is served from the
@@ -185,7 +186,7 @@ func NewWBADirectoryFetcher(
 		now = opts[0].Now
 	}
 	return func(ctx context.Context, domain string) (*forav1.WBAFile, error) {
-		return fetchWBAFile(ctx, client, scheme+"://"+joinDirectoryHost(domain, port), now())
+		return fetchWBAFile(ctx, client, wbadir.URL(scheme+"://"+joinDirectoryHost(domain, port)), now())
 	}
 }
 

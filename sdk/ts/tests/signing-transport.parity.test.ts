@@ -43,6 +43,7 @@ import {
 	importSigningKey,
 	SIGNATURE_AGENT_EMITTED,
 } from "./wba-fixtures.ts";
+import { type Observe, signOutcome, wba01It } from "./wba01-pending.ts";
 
 // ---------------------------------------------------------------------------
 // Vector shapes (shared Go emitter output — the sole oracle).
@@ -135,6 +136,20 @@ async function expectForwardedAsVector(fwd: Captured, v: SignRequestVector, body
 	expect(h["content-digest"]).toBe(`sha-256=:${btoa(String.fromCharCode(...fwdDigest))}:`);
 }
 
+// The pending-list registrations for the sign face of the two corpora replayed here.
+const signRequestRow = (row: string) => wba01It("sign-request-vectors", row, "sign");
+const multisigRow = (row: string) => wba01It("multisig-chain-vectors", row, "sign");
+
+// forwardedOnce returns the one request the transport forwarded and its headers, and
+// reports the Signature-Agent it carries to the pending list.
+function forwardedOnce(calls: Captured[], observe: Observe): { fwd: Captured; h: Record<string, string> } {
+	expect(calls.length).toBe(1);
+	const fwd = calls[0] as Captured;
+	const h = fwd.init.headers ?? {};
+	observe(signOutcome(h[SIGNATURE_AGENT_EMITTED]));
+	return { fwd, h };
+}
+
 // ---------------------------------------------------------------------------
 // (a)+(b) PARITY + BODY-INTEGRITY through the transport.
 // ---------------------------------------------------------------------------
@@ -150,36 +165,39 @@ describe("createSigningTransport replays the shared Go sign-request vectors byte
 	// The transport refuses to sign without a nonce, so it replays only the
 	// vectors signed with one; the signRequest parity tests replay every vector.
 	for (const v of doc.vectors.filter((x) => x.nonce !== undefined)) {
-		it(`${v.name}: transport stamps Content-Digest/Signature-Input/Signature === Go oracle AND forwards the body unmodified`, async () => {
-			const { send, calls } = capturingSend();
-			const priv = await importSigningKey(v.signer_seed_hex);
+		signRequestRow(v.name)(
+			`${v.name}: transport stamps Content-Digest/Signature-Input/Signature === Go oracle AND forwards the body unmodified`,
+			async (observe) => {
+				const { send, calls } = capturingSend();
+				const priv = await importSigningKey(v.signer_seed_hex);
 
-			// FIXED window per vector: reproduce the vector's created/expires;
-			// the default clockWindow(now) would drift the base.
-			const signing = createSigningTransport(send, {
-				privKey: priv,
-				keyid: v.keyid,
-				window: () => [v.created, v.expires] as [number, number],
-				// The transport mints a random nonce per signature; pin it to the vector's.
-				nonce: () => v.nonce ?? "",
-				signatureAgent: v.signature_agent,
-				appendOnly: v.append_only ?? false,
-			});
+				// FIXED window per vector: reproduce the vector's created/expires;
+				// the default clockWindow(now) would drift the base.
+				const signing = createSigningTransport(send, {
+					privKey: priv,
+					keyid: v.keyid,
+					window: () => [v.created, v.expires] as [number, number],
+					// The transport mints a random nonce per signature; pin it to the vector's.
+					nonce: () => v.nonce ?? "",
+					signatureAgent: v.signature_agent,
+					appendOnly: v.append_only ?? false,
+				});
 
-			const body = hexToBytes(v.body_hex);
-			await signing(v.url, {
-				method: v.method,
-				// Spelled the CONVENTIONAL HTTP way, deliberately differing in case from the
-				// lowercase key the signer emits. Every test here used to pass the one spelling
-				// that cannot collide, which is why a signed key landing BESIDE a caller's rather
-				// than replacing it went unseen through a whole green suite.
-				headers: { Authorization: v.authorization },
-				body,
-			});
+				const body = hexToBytes(v.body_hex);
+				await signing(v.url, {
+					method: v.method,
+					// Spelled the CONVENTIONAL HTTP way, deliberately differing in case from the
+					// lowercase key the signer emits. Every test here used to pass the one spelling
+					// that cannot collide, which is why a signed key landing BESIDE a caller's rather
+					// than replacing it went unseen through a whole green suite.
+					headers: { Authorization: v.authorization },
+					body,
+				});
 
-			expect(calls.length).toBe(1);
-			await expectForwardedAsVector(calls[0] as Captured, v, body);
-		});
+				const { fwd } = forwardedOnce(calls, observe);
+				await expectForwardedAsVector(fwd, v, body);
+			},
+		);
 	}
 });
 
@@ -194,7 +212,7 @@ describe("signOutbound returns the RFC 9421 header set byte-identical to the Go 
 	// The transport refuses to sign without a nonce, so it replays only the
 	// vectors signed with one; the signRequest parity tests replay every vector.
 	for (const v of doc.vectors.filter((x) => x.nonce !== undefined)) {
-		it(`${v.name}: header core matches the oracle and returns the body unchanged`, async () => {
+		signRequestRow(v.name)(`${v.name}: header core matches the oracle, body returned unchanged`, async (observe) => {
 			const priv = await importSigningKey(v.signer_seed_hex);
 			const body = hexToBytes(v.body_hex);
 			const out = await signOutbound({
@@ -209,6 +227,7 @@ describe("signOutbound returns the RFC 9421 header set byte-identical to the Go 
 				nonce: () => v.nonce ?? "",
 				appendOnly: v.append_only ?? false,
 			});
+			observe(signOutcome(out.headers[SIGNATURE_AGENT_EMITTED]));
 
 			expect(out.headers["content-digest"]).toBe(v.content_digest);
 			expect(out.headers["signature-input"]).toBe(v.signature_input);
@@ -250,7 +269,7 @@ describe("createSigningTransport append path mirrors the Go multi-signature vect
 	// The transport refuses to sign without a nonce, so only the vector whose hops were
 	// signed with one is replayed through it.
 	for (const name of ["positive_covering_two_nonce"]) {
-		it(`${name}: the second signer's appendOnly transport reproduces the Go headers`, async () => {
+		multisigRow(name)(`${name}: the second signer's appendOnly transport matches the Go headers`, async (observe) => {
 			const v = byName(name);
 			const h1 = v.hops[0] as MultisigHop;
 			const h2 = v.hops[1] as MultisigHop;
@@ -292,9 +311,7 @@ describe("createSigningTransport append path mirrors the Go multi-signature vect
 				body,
 			});
 
-			expect(calls.length).toBe(1);
-			const fwd = calls[0] as Captured;
-			const h = fwd.init.headers ?? {};
+			const { fwd, h } = forwardedOnce(calls, observe);
 			// The agent's member is untouched and the second signer's is appended beside it.
 			expect(h[SIGNATURE_AGENT_EMITTED]).toBe(v.signature_agent);
 			expect(h["signature-input"]).toBe(v.signature_input);

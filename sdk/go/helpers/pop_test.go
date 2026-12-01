@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // The agent-binding sign face: a Web Bot Auth signature plus @method and
@@ -42,6 +43,8 @@ type popVector struct {
 	// ExpectedReason and ExpectedAcceptSignature are the verify face's refusal.
 	ExpectedReason          string `json:"expected_reason"`
 	ExpectedAcceptSignature string `json:"expected_accept_signature"`
+	// ExpectedKeyDirectory is the key directory URL an accepted proof names.
+	ExpectedKeyDirectory string `json:"expected_key_directory"`
 }
 
 func loadPopVectors(t *testing.T) []popVector {
@@ -269,6 +272,21 @@ func TestSignAgentBinding_RefusesBadPreconditions(t *testing.T) {
 		{"six-minute window", signer, pub, withWindow(ok, created, created+360), helpers.ErrSignatureLifetime},
 		{"no Signature-Agent", signer, pub, withAgent(ok, ""), helpers.ErrSignatureAgentRequired},
 		{"plaintext origin", signer, pub, withAgent(ok, "http://agent.example"), helpers.ErrSignatureAgentNotOrigin},
+		// A value that names no key directory: the signer would otherwise write a
+		// member every FORA verifier refuses.
+		{
+			"a key set at another path", signer, pub, withAgent(ok, "https://agent.example/jwks.json"),
+			helpers.ErrSignatureAgentNotKeyDirectory,
+		},
+		{
+			"the well-known URL with a query", signer, pub,
+			withAgent(ok, wbadir.URL("https://agent.example")+"?v=1"),
+			helpers.ErrSignatureAgentNotKeyDirectory,
+		},
+		{
+			"an origin with a fragment", signer, pub, withAgent(ok, "https://agent.example#k"),
+			helpers.ErrSignatureAgentNotKeyDirectory,
+		},
 		{"nonce outside base64url", signer, pub, withNonce(ok, "a+b/"), helpers.ErrInvalidNonce},
 		{"keyid is not the presented key's thumbprint", otherSigner, otherPub, ok, helpers.ErrKeyIDMismatch},
 		// Both values are written verbatim into a line-delimited signature base,
