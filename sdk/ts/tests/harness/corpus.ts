@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { type ErrorDetail, REASON_FIELDS, reason } from "@fora-protocol/sdk-l1/errordetail";
 import { expect } from "vitest";
 import registry from "../../../parity/corpora.json";
+import { here } from "./paths.ts";
 
 /** The outcome of a call that did not refuse. */
 export const ACCEPTED = "accepted";
@@ -15,10 +16,8 @@ export function outcomeOf(accepted: boolean, reason?: string): string {
 	return accepted ? ACCEPTED : `refused:${reason ?? ""}`;
 }
 
-const repoRoot = new URL("../../../../", import.meta.url);
-
 function readRepoJson(path: string): unknown {
-	return JSON.parse(readFileSync(new URL(path, repoRoot), "utf8"));
+	return JSON.parse(readFileSync(here(`../../../${path}`), "utf8"));
 }
 
 /** Expected-failure entries: row pointer -> the outcome the port produces today. */

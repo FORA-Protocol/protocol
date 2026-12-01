@@ -811,12 +811,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/no-direct-parse.guard.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/resolvers-io-leaf.guard.test.ts, fragment 20de0825cd977316",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/resolvers-wba.integration.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment 537b4b97045b5007",

@@ -316,6 +316,7 @@ short:
 | In-process Exchange | `harness/exchange.py` | | |
 | SSRF environment | `conftest.py` (`ssrf_env`) | `harness/ssrf-env.ts` | |
 | Edge runtime sandbox | | `harness/edge-sandbox.ts` | |
+| Paths in the SDK tree, and its source files | `harness/corpus.py` (`REPO_ROOT`) | `harness/paths.ts` | |
 
 ## Release scripts
 

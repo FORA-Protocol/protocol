@@ -15,14 +15,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import { afterAll, describe, expect, it } from "vitest";
 
 import cases from "../../../conformance/corpus/cases.json";
 import { EXCHANGE_HOST } from "./harness/client.ts";
+import { here } from "./harness/paths.ts";
 
-const repo = fileURLToPath(new URL("../../../", import.meta.url));
+const repo = here("../../../");
 const pkgName = (JSON.parse(readFileSync(join(repo, "package.json"), "utf8")) as { name: string }).name;
 
 // A consumer project with the repo installed as its dependency, as `npm install

@@ -876,7 +876,7 @@
       "source": "describe(\"the test signers stay out of the SDK\", () => {",
       "count": 1,
       "sizes": [
-        70
+        64
       ]
     },
     {

@@ -4,9 +4,7 @@
 // the check", answer exactly as the signers they twin for every other input, produce
 // nothing the SDK's verifiers accept, and stay out of the SDK: no source file imports
 // them. Mirrors sdk/python/tests/test_testing_any_requester.py.
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import acceptanceVectors from "../../go/helpers/testdata/acceptance-vectors.json";
@@ -34,6 +32,7 @@ import {
 } from "./harness/acceptance.ts";
 import { REQUESTER, thrown } from "./harness/client.ts";
 import { importSigningKey, importVerifyKey } from "./harness/keys.ts";
+import { here, sourcesUnder, sourceText } from "./harness/paths.ts";
 
 type OfferRow = AcceptanceRequester & AcceptanceSigned & { name: string; empty?: string; offer_sig: string };
 type RequestRow = AcceptanceRequester &
@@ -140,7 +139,7 @@ describe("the test signers stay out of the SDK", () => {
 	// languages' parsers. So an extensionless or .js specifier, the package's own name and
 	// a literal import() are all caught, and a comment or a string that merely names the
 	// module is not. Only an import() of a computed string is beyond a static check.
-	const root = fileURLToPath(new URL("..", import.meta.url));
+	const root = here("..");
 	const tsconfig = ts.parseJsonConfigFileContent(
 		ts.readConfigFile(join(root, "tsconfig.json"), ts.sys.readFile).config,
 		ts.sys,
@@ -156,15 +155,8 @@ describe("the test signers stay out of the SDK", () => {
 			return resolved !== undefined && resolve(resolved.resolvedFileName) === module;
 		});
 
-	const sources = (dir: string): string[] =>
-		readdirSync(join(root, dir)).flatMap((name) => {
-			const path = join(root, dir, name);
-			if (statSync(path).isDirectory()) return sources(relative(root, path));
-			return name.endsWith(".ts") ? [relative(root, path)] : [];
-		});
-	const files = ["src", "core", "client", "resolvers", "hono"].flatMap(sources);
-	const importsOf = (file: string, module: string): boolean =>
-		imports(join(root, file), readFileSync(join(root, file), "utf8"), module);
+	const files = ["src", "core", "client", "resolvers", "hono"].flatMap(sourcesUnder);
+	const importsOf = (file: string, module: string): boolean => imports(join(root, file), sourceText(file), module);
 
 	it("no source file imports ./testing", () => {
 		expect(tsconfig.errors).toEqual([]);

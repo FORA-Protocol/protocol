@@ -5,14 +5,14 @@
 // AdminService fails this suite until the client has a verb for it. Each verb is driven
 // through the injected send against a peer that verifies the signature.
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { type AdminClient, createAdminClient, RawBody, type UnaryRequest } from "../client/index.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { ADMIN_URL, callError, EXCHANGE_HOST, EXCHANGE_URL, jsonAnswer, recordingFace } from "./harness/client.ts";
+import { here } from "./harness/paths.ts";
 import { agentPeer } from "./harness/signed-peer.ts";
 
-const PROTO = fileURLToPath(new URL("../../../proto/", import.meta.url));
+const PROTO = here("../../../proto/");
 
 /** The RPC names a service declares in a proto file. */
 function rpcsOf(file: string, service: string): string[] {

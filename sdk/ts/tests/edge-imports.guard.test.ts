@@ -1,10 +1,10 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { bundleSource, FASTLY_GLOBAL_NAMES, WORKERS_CONDITIONS } from "./harness/edge-sandbox.ts";
+import { here, sourcesUnder, sourceText } from "./harness/paths.ts";
 
 // Structural guard for the edge-safe surface.
 //
@@ -32,7 +32,7 @@ import { bundleSource, FASTLY_GLOBAL_NAMES, WORKERS_CONDITIONS } from "./harness
 // (resolvers/index.ts), which must reach undici, to show the walk follows re-exports at
 // all.
 
-const root = fileURLToPath(new URL("../", import.meta.url));
+const root = here("../");
 
 const NODE_BUILTINS = new Set(builtinModules);
 
@@ -86,18 +86,9 @@ function walk(entry: string): string[] {
 	return offenders;
 }
 
-function tsFilesUnder(dir: string): string[] {
-	const out: string[] = [];
-	for (const e of readdirSync(join(root, dir), { withFileTypes: true })) {
-		if (e.isDirectory()) out.push(...tsFilesUnder(`${dir}/${e.name}`));
-		else if (e.isFile() && e.name.endsWith(".ts") && !e.name.endsWith(".test.ts")) out.push(`${dir}/${e.name}`);
-	}
-	return out;
-}
-
 // The globals the Workers types declare, which the workers typecheck admits in the
 // edge-safe surface, less those Fastly Compute's JavaScript runtime declares.
-const WORKERS_TYPES = readFileSync(join(root, "node_modules/@cloudflare/workers-types/index.d.ts"), "utf8");
+const WORKERS_TYPES = sourceText("node_modules/@cloudflare/workers-types/index.d.ts");
 const FASTLY_ABSENT = [
 	...new Set(
 		[
@@ -138,7 +129,7 @@ async function fastlyAbsentGlobals(source: string): Promise<string[]> {
 // The edge-safe surface as one module: the edge entry and every file of the pure trees, each
 // re-exported whole so nothing in it is shaken out.
 function edgeSafeSurface(): string {
-	const files = ["resolvers/edge.ts", ...["src", "core", "hono"].flatMap(tsFilesUnder)];
+	const files = ["resolvers/edge.ts", ...["src", "core", "hono"].flatMap(sourcesUnder)];
 	return files.map((file, i) => `export * as m${i} from ${JSON.stringify(join(root, file))};`).join("\n");
 }
 
@@ -149,7 +140,7 @@ describe("edge-safe import graph", () => {
 
 	for (const dir of ["src", "core", "hono"]) {
 		it(`no file under ${dir}/ reaches undici, a Node built-in or a Node global`, () => {
-			const files = tsFilesUnder(dir);
+			const files = sourcesUnder(dir);
 			expect(files.length).toBeGreaterThan(0);
 			expect(files.flatMap(walk)).toEqual([]);
 		});
@@ -160,7 +151,7 @@ describe("edge-safe import graph", () => {
 	}, 60_000);
 
 	it("the edge entry is published as ./resolvers/edge", () => {
-		const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { exports: Record<string, string> };
+		const pkg = JSON.parse(sourceText("package.json")) as { exports: Record<string, string> };
 		expect(pkg.exports["./resolvers/edge"]).toBe("./resolvers/edge.ts");
 	});
 

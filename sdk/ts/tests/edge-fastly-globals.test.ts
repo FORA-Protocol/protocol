@@ -19,9 +19,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { DOCUMENT_READ_TIMEOUT_MS, MAX_DOC_BYTES } from "../resolvers/fetch.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { bundleProbe, FASTLY_CONDITIONS, fastlyGlobals, here, sandbox } from "./harness/edge-sandbox.ts";
+import { bundleProbe, FASTLY_CONDITIONS, fastlyGlobals, sandbox } from "./harness/edge-sandbox.ts";
 import { fetchRouting, type ResponseFetch } from "./harness/loopback.ts";
 import { stalledBody } from "./harness/origin.ts";
+import { here } from "./harness/paths.ts";
 
 const PROBE = `
 import {

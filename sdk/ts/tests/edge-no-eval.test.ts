@@ -15,7 +15,8 @@
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 
-import { bundleProbe, here, sandbox, WORKERS_CONDITIONS, workersGlobals } from "./harness/edge-sandbox.ts";
+import { bundleProbe, sandbox, WORKERS_CONDITIONS, workersGlobals } from "./harness/edge-sandbox.ts";
+import { here } from "./harness/paths.ts";
 
 // The probe a Worker would run: each reader against a fetch answering one document.
 const PROBE = `

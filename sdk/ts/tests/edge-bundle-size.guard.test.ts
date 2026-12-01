@@ -8,7 +8,8 @@
 // three programs and checks what each one carries.
 
 import { describe, expect, it } from "vitest";
-import { type Bundle, bundle, here, WORKERS_CONDITIONS } from "./harness/edge-sandbox.ts";
+import { type Bundle, bundle, WORKERS_CONDITIONS } from "./harness/edge-sandbox.ts";
+import { here } from "./harness/paths.ts";
 
 const EDGE = JSON.stringify(here("../resolvers/edge.ts"));
 
