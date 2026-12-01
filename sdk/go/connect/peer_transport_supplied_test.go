@@ -8,6 +8,7 @@ package connect_test
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -57,12 +58,11 @@ func TestReportUsage_DialsASuppliedPeerTransportAsGiven(t *testing.T) {
 	if err != nil {
 		t.Fatalf("report through the supplied transport: %v", err)
 	}
-	seen := rt.Seen()
 	const want = "https://issuer.example/fora.v1.ExchangeService/ReportUsage"
-	if len(seen) != 1 || seen[0].Request.URL.String() != want {
-		t.Fatalf("supplied transport saw %d requests, want exactly one for %s", len(seen), want)
+	if got := rt.URLs(); !slices.Equal(got, []string{want}) {
+		t.Fatalf("supplied transport saw %q, want exactly %q", got, want)
 	}
-	if seen[0].Request.Header.Get("Signature") == "" {
+	if rt.Last().Request.Header.Get("Signature") == "" {
 		t.Error("the request the supplied transport saw carries no signature")
 	}
 	if resp.GetReportId() != "r-1" {
@@ -77,43 +77,28 @@ func TestReportUsage_RefusesPlaintextAboveASuppliedPeerTransport(t *testing.T) {
 	rt := reportAnswer(t)
 
 	_, err := reportThrough(t, rt, "http://issuer.example")
-	callErrorFrom(t, err)
+	if cerr := callErrorFrom(t, err); cerr.Kind != foraconnect.CallUnreachable {
+		t.Errorf("Kind = %v, want CallUnreachable: a refused scheme is a dial that did not happen", cerr.Kind)
+	}
 	if reason := helpers.RefusalReason(err); reason != "scheme_refused" {
 		t.Fatalf("error = %v (%q), want the https check's scheme_refused", err, reason)
 	}
-	if seen := rt.Seen(); len(seen) != 0 {
-		t.Errorf("supplied transport saw %d requests; a plaintext endpoint must never reach it", len(seen))
+	if got := rt.URLs(); len(got) != 0 {
+		t.Errorf("supplied transport saw %q; a plaintext endpoint must never reach it", got)
 	}
 }
 
-// The delivery fetch takes the same transport, through the same option.
-func TestFetch_DialsASuppliedPeerTransportAsGiven(t *testing.T) {
+// The delivery fetch dials the same supplied transport. Its https check is the content
+// fetcher's own, which resolvers' supplied-transport tests drive.
+func TestFetch_DialsTheSuppliedPeerTransportToo(t *testing.T) {
 	rt := suppliedPeer("text/plain", "licensed")
-	sig := newSigningFixture(t)
-	const target = "https://edge.example/doc?agent_id=tp"
+	client := agentClient(newSigningFixture(t), foraconnect.WithPeerTransport(rt))
 
-	got, err := agentClient(sig, foraconnect.WithPeerTransport(rt)).Fetch(context.Background(), target)
-	if err != nil {
-		t.Fatalf("fetch through the supplied transport: %v", err)
+	content, err := client.Fetch(context.Background(), "https://edge.example/doc?agent_id=tp")
+	if err != nil || string(content.Body) != "licensed" {
+		t.Fatalf("Fetch = %q, %v; want the supplied transport's answer", content.Body, err)
 	}
-	if seen := rt.Seen(); len(seen) != 1 || seen[0].Request.URL.String() != target {
-		t.Fatalf("supplied transport saw %d requests, want exactly one for %s", len(seen), target)
-	}
-	if string(got.Body) != "licensed" {
-		t.Errorf("body = %q, want the supplied transport's answer", got.Body)
-	}
-}
-
-func TestFetch_RefusesPlaintextAboveASuppliedPeerTransport(t *testing.T) {
-	rt := suppliedPeer("text/plain", "licensed")
-	sig := newSigningFixture(t)
-
-	_, err := agentClient(sig, foraconnect.WithPeerTransport(rt)).
-		Fetch(context.Background(), "http://edge.example/doc?agent_id=tp")
-	if reason := helpers.RefusalReason(err); reason != "scheme_refused" {
-		t.Fatalf("error = %v (%q), want the https check's scheme_refused", err, reason)
-	}
-	if seen := rt.Seen(); len(seen) != 0 {
-		t.Errorf("supplied transport saw %d requests; a plaintext URL must never reach it", len(seen))
+	if got := rt.URLs(); !slices.Equal(got, []string{"https://edge.example/doc?agent_id=tp"}) {
+		t.Errorf("supplied transport saw %q, want the one delivery URL", got)
 	}
 }

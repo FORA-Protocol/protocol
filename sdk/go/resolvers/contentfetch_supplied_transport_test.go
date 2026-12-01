@@ -7,6 +7,7 @@ package resolvers_test
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -29,8 +30,8 @@ func TestContentFetcher_DialsASuppliedTransportAsGiven(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fetch through the supplied transport: %v", err)
 	}
-	if seen := rt.Seen(); len(seen) != 1 || seen[0].Request.URL.String() != target {
-		t.Fatalf("supplied transport saw %d requests, want exactly one for %s", len(seen), target)
+	if got := rt.URLs(); !slices.Equal(got, []string{target}) {
+		t.Fatalf("supplied transport saw %q, want exactly %q", got, target)
 	}
 	if string(got.Body) != "licensed" {
 		t.Errorf("body = %q, want the supplied transport's answer", got.Body)
@@ -48,7 +49,7 @@ func TestContentFetcher_RefusesPlaintextAboveASuppliedTransport(t *testing.T) {
 	if reason := helpers.RefusalReason(err); reason != "scheme_refused" {
 		t.Fatalf("error = %v (%q), want the https check's scheme_refused", err, reason)
 	}
-	if seen := rt.Seen(); len(seen) != 0 {
-		t.Errorf("supplied transport saw %d requests; a plaintext URL must never reach it", len(seen))
+	if got := rt.URLs(); len(got) != 0 {
+		t.Errorf("supplied transport saw %q; a plaintext URL must never reach it", got)
 	}
 }
