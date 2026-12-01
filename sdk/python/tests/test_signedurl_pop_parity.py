@@ -27,7 +27,6 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.acceptance import ed25519_verifies
 from harness.corpus import (
     GO_TESTDATA,
     cases,
@@ -37,6 +36,7 @@ from harness.corpus import (
     own_result_applies,
     row_named,
 )
+from harness.origin import ed25519_verifies
 from harness.replay import verify_signedurl_row
 
 from fora_sdk.pop import AGENT_KEY_HEADER, Ed25519Verify, PopResult, verify_agent_binding

@@ -5,8 +5,7 @@ from __future__ import annotations
 import base64
 from typing import TYPE_CHECKING, Any
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from .origin import ed25519_verifies
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -29,16 +28,6 @@ def request_input(row: Mapping[str, Any]) -> dict[str, Any]:
     """The request-acceptance arguments a row of request-acceptance-vectors.json describes."""
     items = [(str(item["offer_sig"]), str(item["exchange"])) for item in row["items"]]
     return {"items": items, **_requester(row)}
-
-
-def ed25519_verifies(public: bytes, signature: bytes, message: bytes) -> bool:
-    """Whether ``signature`` is the Ed25519 signature of ``message`` under the raw public
-    key ``public``."""
-    try:
-        Ed25519PublicKey.from_public_bytes(public).verify(signature, message)
-    except (InvalidSignature, ValueError):
-        return False
-    return True
 
 
 def assert_recorded_signature_verifies(row: Mapping[str, Any]) -> None:

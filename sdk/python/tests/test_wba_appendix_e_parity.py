@@ -19,8 +19,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.acceptance import ed25519_verifies
 from harness.corpus import GO_TESTDATA, load_json
+from harness.origin import ed25519_verifies
 from harness.replay import vector_headers
 
 from fora_sdk._sigbase import alg_accepted, build_signature_base, parse_all_signatures
