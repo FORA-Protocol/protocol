@@ -85,13 +85,13 @@ type chainCase struct {
 
 func buildDelegationChains(t *testing.T) []chainCase {
 	t.Helper()
-	issuerPub, issuer := delegationTestKey(0xA1)
-	principalPub, principal := delegationTestKey(0xA2)
-	agentPub, agent := delegationTestKey(0xA3)
-	subPub, sub := delegationTestKey(0xA4)
-	holderPub, _ := delegationTestKey(0xA5)
-	otherPub, other := delegationTestKey(0xA6)
-	issuer2Pub, issuer2 := delegationTestKey(0xA7) // the replacement key for iss
+	issuer, issuerPub := vectorio.KeyFromSeed(fixedSeed(0xA1))
+	principal, principalPub := vectorio.KeyFromSeed(fixedSeed(0xA2))
+	agent, agentPub := vectorio.KeyFromSeed(fixedSeed(0xA3))
+	sub, subPub := vectorio.KeyFromSeed(fixedSeed(0xA4))
+	_, holderPub := vectorio.KeyFromSeed(fixedSeed(0xA5))
+	other, otherPub := vectorio.KeyFromSeed(fixedSeed(0xA6))
+	issuer2, issuer2Pub := vectorio.KeyFromSeed(fixedSeed(0xA7)) // the replacement key for iss
 	_ = subPub
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 	exp := float64(now.Add(time.Hour).Unix())
@@ -714,14 +714,14 @@ func documentedChains(t *testing.T) []chainCase {
 			Depth:      depth,
 		}
 	}
-	marketPub, market := delegationTestKey(0xB0)
-	finbotPub, _ := delegationTestKey(0xB1)
-	iamPub, iam := delegationTestKey(0xB2)
-	legalPub, legal := delegationTestKey(0xB3)
-	subAgentPub, _ := delegationTestKey(0xB4)
-	hedgePub, _ := delegationTestKey(0xB5)
-	stanfordPub, stanford := delegationTestKey(0xB6)
-	litrevPub, _ := delegationTestKey(0xB7)
+	market, marketPub := vectorio.KeyFromSeed(fixedSeed(0xB0))
+	_, finbotPub := vectorio.KeyFromSeed(fixedSeed(0xB1))
+	iam, iamPub := vectorio.KeyFromSeed(fixedSeed(0xB2))
+	legal, legalPub := vectorio.KeyFromSeed(fixedSeed(0xB3))
+	_, subAgentPub := vectorio.KeyFromSeed(fixedSeed(0xB4))
+	_, hedgePub := vectorio.KeyFromSeed(fixedSeed(0xB5))
+	stanford, stanfordPub := vectorio.KeyFromSeed(fixedSeed(0xB6))
+	_, litrevPub := vectorio.KeyFromSeed(fixedSeed(0xB7))
 
 	hour := now.Add(time.Hour)
 	yearEnd := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)

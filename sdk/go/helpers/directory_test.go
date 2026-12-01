@@ -3,13 +3,13 @@ package helpers_test
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"errors"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // The authentication page's Key Directory example: the directory of the agent in
@@ -18,12 +18,7 @@ const docDirectoryBody = "{\n  \"keys\": [\n    {\n      \"kty\": \"OKP\",\n    
 
 func rfc8037Signer(t *testing.T) (helpers.Signer, ed25519.PublicKey) {
 	t.Helper()
-	seed, err := base64.RawURLEncoding.DecodeString("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-	if err != nil {
-		t.Fatal(err)
-	}
-	priv := ed25519.NewKeyFromSeed(seed)
-	pub := priv.Public().(ed25519.PublicKey)
+	priv, pub := vectorio.SeedKey(t, vectorio.RFC8037SeedHex)
 	tp, err := helpers.Thumbprint(pub)
 	if err != nil {
 		t.Fatal(err)

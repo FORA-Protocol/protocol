@@ -15,12 +15,12 @@ import (
 // sub-agent and the agent's holder key, all from fixed seeds, verified at a
 // fixed clock. exp is one hour after that clock.
 var (
-	dIssuerPub, dIssuerPriv   = delegationTestKey(0xD1)
-	dPrincipalPub, dPrincipal = delegationTestKey(0xD2)
-	dAgentPub, dAgent         = delegationTestKey(0xD3)
-	dSubPub, dSub             = delegationTestKey(0xD4)
-	dHolderPub, _             = delegationTestKey(0xD5)
-	dOtherPub, dOther         = delegationTestKey(0xD6)
+	dIssuerPriv, dIssuerPub   = vectorio.KeyFromSeed(fixedSeed(0xD1))
+	dPrincipal, dPrincipalPub = vectorio.KeyFromSeed(fixedSeed(0xD2))
+	dAgent, _                 = vectorio.KeyFromSeed(fixedSeed(0xD3))
+	dSub, _                   = vectorio.KeyFromSeed(fixedSeed(0xD4))
+	_, dHolderPub             = vectorio.KeyFromSeed(fixedSeed(0xD5))
+	dOther, dOtherPub         = vectorio.KeyFromSeed(fixedSeed(0xD6))
 	dNow                      = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 	dExp                      = float64(dNow.Add(time.Hour).Unix())
 	dAud                      = []string{vectorio.ExchangeHost}

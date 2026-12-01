@@ -133,7 +133,7 @@ type appendixESource struct {
 // appendixEdPub is the RFC 9421 Appendix B.1.4 Ed25519 public key, the key the
 // draft's Ed25519 vectors are signed with, base64url without padding.
 func appendixEdPub() string {
-	return b64urlNoPad(ed25519.NewKeyFromSeed(rfc9421Seed).Public().(ed25519.PublicKey))
+	return seedPublicB64(rfc9421Seed)
 }
 
 // withEd25519Outcome states what an Ed25519 request vector must reach: its

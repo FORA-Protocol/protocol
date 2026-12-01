@@ -2865,20 +2865,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/delegation_test.go",
-      "rule": "unused",
-      "message": "var dAgentPub is unused",
-      "source": "dAgentPub, dAgent         = delegationTestKey(0xD3)",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/delegation_test.go",
-      "rule": "unused",
-      "message": "var dSubPub is unused",
-      "source": "dSubPub, dSub             = delegationTestKey(0xD4)",
-      "count": 1
-    },
-    {
       "path": "sdk/go/helpers/directory.go",
       "rule": "revive",
       "message": "argument-limit: maximum number of arguments per function exceeded; max 5 but got N",
@@ -3154,7 +3140,7 @@
       "source": "func buildDirectoryResponseVectors(t *testing.T) []directoryResponseVector {",
       "count": 1,
       "sizes": [
-        110
+        107
       ]
     },
     {
@@ -3401,7 +3387,7 @@
       "source": "func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {",
       "count": 1,
       "sizes": [
-        167
+        166
       ]
     },
     {
@@ -3421,7 +3407,7 @@
       "source": "func buildSignRequestVectors(t *testing.T) []signRequestVector {",
       "count": 1,
       "sizes": [
-        136
+        135
       ]
     },
     {
@@ -3431,7 +3417,7 @@
       "source": "func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {",
       "count": 1,
       "sizes": [
-        57
+        56
       ]
     },
     {

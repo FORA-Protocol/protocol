@@ -2,7 +2,6 @@ package resolvers_test
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -190,7 +189,8 @@ const readerJWK = `{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","x":"1
 func init() {
 	// The private half of readerJWK, the RFC 8037 Appendix A test key.
 	seed, _ := hex.DecodeString(vectorio.RFC8037SeedHex)
-	registerDirectoryKey(ed25519.NewKeyFromSeed(seed))
+	priv, _ := vectorio.KeyFromSeed(seed)
+	registerDirectoryKey(priv)
 }
 
 func TestReadWBADirectoryByDomainAndByURL(t *testing.T) {

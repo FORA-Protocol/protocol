@@ -168,7 +168,7 @@ func buildPopVectors(t *testing.T) []popVector {
 		nonce     = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw"
 	)
 	agentSeed := fixedSeed(0x33)
-	agentPub := ed25519.NewKeyFromSeed(agentSeed).Public().(ed25519.PublicKey)
+	_, agentPub := vectorio.KeyFromSeed(agentSeed)
 	agentTP, err := Thumbprint(agentPub)
 	if err != nil {
 		t.Fatal(err)
@@ -268,7 +268,7 @@ func buildPopVectors(t *testing.T) []popVector {
 // covered set) and records the vector.
 func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 	t.Helper()
-	priv := ed25519.NewKeyFromSeed(sp.seed)
+	priv, _ := vectorio.KeyFromSeed(sp.seed)
 	presented := sp.presented
 	if presented == nil {
 		presented = priv.Public().(ed25519.PublicKey)
@@ -409,7 +409,8 @@ func mustHex(s string) []byte {
 // Web Bot Auth signature names.
 func seedThumbprint(t *testing.T, seed []byte) string {
 	t.Helper()
-	tp, err := Thumbprint(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
+	_, pub := vectorio.KeyFromSeed(seed)
+	tp, err := Thumbprint(pub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,8 +485,7 @@ func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {
 		expUnix  = int64(1_700_000_900) // after now → not expired
 	)
 	exSeed := fixedSeed(0x66)
-	exPriv := ed25519.NewKeyFromSeed(exSeed)
-	exPub := exPriv.Public().(ed25519.PublicKey)
+	exPriv, exPub := vectorio.KeyFromSeed(exSeed)
 	pubB64URL := b64urlNoPad(exPub)
 
 	// signVerdict signs offer in place and records the verdict the real verifier
@@ -952,12 +952,11 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 		for name := range req.Header {
 			emitted[strings.ToLower(name)] = req.Header.Values(name)
 		}
-		pub := ed25519.NewKeyFromSeed(sSeed).Public().(ed25519.PublicKey)
 		out = append(out, signRequestVector{
 			Name: s.name, Method: s.method, URL: s.url, BodyHex: hex.EncodeToString(s.body),
 			Authorization: s.authorization, SignatureAgent: s.signatureAgent, AppendOnly: s.appendOnly,
 			KeyID: sKeyID, Created: sCreated, Expires: sExpires, Nonce: s.nonce,
-			SignerSeedHex: hex.EncodeToString(sSeed), PubkeyB64URL: b64urlNoPad(pub),
+			SignerSeedHex: hex.EncodeToString(sSeed), PubkeyB64URL: seedPublicB64(sSeed),
 			ContentDigest: req.Header.Get("Content-Digest"), SignatureBase: base,
 			SignatureInput: req.Header.Get("Signature-Input"), Signature: req.Header.Get("Signature"),
 			EmittedHeaders: emitted,
@@ -1231,8 +1230,7 @@ func classifyNegReason(err error) string {
 func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 	t.Helper()
 	seed := fixedSeed(0x77)
-	pub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
-	pubB64 := b64urlNoPad(pub)
+	pubB64 := seedPublicB64(seed)
 	base := signNegBase(t, seed)
 	bodyHex := hex.EncodeToString(base.body)
 
@@ -1259,7 +1257,7 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 
 	// The resolver serves a DIFFERENT key (seed 0x78) for the keyid.
 	wrongKey := mk("neg_wrong_key", negFreshNow)
-	wrongKey.ResolverPubkeyB64URL = b64urlNoPad(ed25519.NewKeyFromSeed(fixedSeed(0x78)).Public().(ed25519.PublicKey))
+	wrongKey.ResolverPubkeyB64URL = seedPublicB64(fixedSeed(0x78))
 
 	tampered := mk("neg_tampered_authorization", negFreshNow)
 	tampered.Authorization = base.authorization + "-tampered"
@@ -1362,7 +1360,7 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 	t.Helper()
 	seed := fixedSeed(0x77)
-	pubB64 := b64urlNoPad(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
+	pubB64 := seedPublicB64(seed)
 	mk := func(name string, r negRequest) verifyRequestNegVector {
 		return verifyRequestNegVector{
 			Name: name, Method: r.method, URL: r.url, BodyHex: hex.EncodeToString(r.body),

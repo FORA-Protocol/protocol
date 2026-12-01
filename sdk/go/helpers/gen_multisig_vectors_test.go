@@ -119,7 +119,7 @@ func (h hopSpec) keyID(t *testing.T) string { return seedThumbprint(t, fixedSeed
 func (h hopSpec) record(t *testing.T) multisigHop {
 	seed := fixedSeed(h.seedByte)
 	return multisigHop{
-		KeyID: h.keyID(t), PubkeyB64URL: b64urlNoPad(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)),
+		KeyID: h.keyID(t), PubkeyB64URL: seedPublicB64(seed),
 		SeedHex: hex.EncodeToString(seed), Directory: h.directory, Nonce: h.nonce, CoverPrevious: h.cover,
 	}
 }

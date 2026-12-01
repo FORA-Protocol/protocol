@@ -87,6 +87,11 @@ func SeedKey(tb testing.TB, seedHex string) (ed25519.PrivateKey, ed25519.PublicK
 	if err != nil {
 		tb.Fatalf("decode seed %q: %v", seedHex, err)
 	}
+	return KeyFromSeed(seed)
+}
+
+// KeyFromSeed is the Ed25519 key pair seed derives.
+func KeyFromSeed(seed []byte) (ed25519.PrivateKey, ed25519.PublicKey) {
 	priv := ed25519.NewKeyFromSeed(seed)
 	return priv, priv.Public().(ed25519.PublicKey)
 }

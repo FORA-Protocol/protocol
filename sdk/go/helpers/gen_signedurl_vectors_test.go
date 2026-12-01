@@ -39,11 +39,10 @@ func buildSignedURLVectors(t *testing.T) []signedURLVector {
 		staleNow = int64(1_700_000_400) // after expiry
 	)
 	exSeed := fixedSeed(0x11)
-	exPriv := ed25519.NewKeyFromSeed(exSeed)
-	exPub := exPriv.Public().(ed25519.PublicKey)
+	exPriv, exPub := vectorio.KeyFromSeed(exSeed)
 
 	// An agent key, so one vector is agent-bound (agent_id present).
-	agentPub := ed25519.NewKeyFromSeed(fixedSeed(0x22)).Public().(ed25519.PublicKey)
+	_, agentPub := vectorio.KeyFromSeed(fixedSeed(0x22))
 	agentTP, err := Thumbprint(agentPub)
 	if err != nil {
 		t.Fatal(err)

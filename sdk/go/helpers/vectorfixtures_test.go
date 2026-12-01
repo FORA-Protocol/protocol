@@ -5,7 +5,15 @@ import (
 	"encoding/hex"
 	"net/http"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
+
+// seedPublicB64 is the public key seed derives, base64url without padding.
+func seedPublicB64(seed []byte) string {
+	_, pub := vectorio.KeyFromSeed(seed)
+	return b64urlNoPad(pub)
+}
 
 // vectorRequest decodes the body of the vector called name and builds its request,
 // with no header set.

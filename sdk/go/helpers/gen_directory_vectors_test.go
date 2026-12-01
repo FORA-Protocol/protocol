@@ -60,11 +60,8 @@ func buildDirectoryResponseVectors(t *testing.T) []directoryResponseVector {
 	)
 	agent := rfc8037Seed
 	second := fixedSeed(0xA1)
-	pubOf := func(seed []byte) string {
-		return b64urlNoPad(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
-	}
-	twoKeyBody := `{"keys":[{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + pubOf(agent) +
-		`"},{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + pubOf(second) + `"}]}`
+	twoKeyBody := `{"keys":[{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + seedPublicB64(agent) +
+		`"},{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + seedPublicB64(second) + `"}]}`
 
 	signed := func(name, authority, body string, seeds [][]byte, keys []string, c, e int64) directoryResponseVector {
 		signers := make([]Signer, 0, len(seeds))
@@ -87,8 +84,8 @@ func buildDirectoryResponseVectors(t *testing.T) []directoryResponseVector {
 			Keys: keys, SignerSeedsHex: hexSeeds, Created: c, Expires: e, Now: now,
 		}
 	}
-	one := []string{pubOf(agent)}
-	both := []string{pubOf(agent), pubOf(second)}
+	one := []string{seedPublicB64(agent)}
+	both := []string{seedPublicB64(agent), seedPublicB64(second)}
 	out := []directoryResponseVector{
 		// The authentication page's Key Directory example, byte for byte.
 		signed("doc_directory_example", "research.acme.com", docBody, [][]byte{agent}, one, created, expires),
@@ -189,7 +186,7 @@ func signedDirectoryByHand(
 	keys []string, created, expires, now int64, alg sigAlg,
 ) directoryResponseVector {
 	t.Helper()
-	priv := ed25519.NewKeyFromSeed(seed)
+	priv, _ := vectorio.KeyFromSeed(seed)
 	p := sigParams{
 		Label: "sig1", Covered: covered, KeyID: seedThumbprint(t, seed),
 		Created: created, Expires: expires, Tag: tag,
