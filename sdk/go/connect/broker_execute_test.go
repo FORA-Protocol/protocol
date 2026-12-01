@@ -30,10 +30,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// agentDirectory is the WBA directory the test agent signs as; testRequester's
-// domain is its host, which is what a Broker requires.
-const agentDirectory = vectorio.AgentDirectory
-
 // relayBroker records the purchase it received and answers with a canned
 // combined response, or with a refusal of its own.
 type relayBroker struct {
@@ -99,13 +95,9 @@ func signedOfferAt(t *testing.T, id, exchange, currency string) core.VerifiedOff
 	return core.RejectedOffer{Offer: offer}.Unsafe()
 }
 
+// brokerClient is a Broker client of srvURL built with sig's agent options, then extra.
 func brokerClient(srvURL string, sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.BrokerClient {
-	opts := append([]foraconnect.ClientOption{
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		foraconnect.WithSignatureAgent(agentDirectory),
-		foraconnect.WithRequester(vectorio.Requester()),
-	}, extra...)
-	return foraconnect.NewBrokerClient(srvURL, opts...)
+	return foraconnect.NewBrokerClient(srvURL, sig.agentOptions(extra...)...)
 }
 
 // A purchase across two Exchanges is one request whose every item carries a
@@ -251,7 +243,7 @@ func TestBrokerExecute_RefusesLocallyWithoutSending(t *testing.T) {
 		},
 		"no requester": {
 			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSigner(sig.signer),
-				foraconnect.WithSignatureAgent(agentDirectory)), good, foraconnect.CallMalformed,
+				foraconnect.WithSignatureAgent(vectorio.AgentDirectory)), good, foraconnect.CallMalformed,
 		},
 		"requester with no id": {
 			brokerClient(srv.URL, sig, foraconnect.WithRequester(noID)), good, foraconnect.CallMalformed,
@@ -260,7 +252,7 @@ func TestBrokerExecute_RefusesLocallyWithoutSending(t *testing.T) {
 			brokerClient(srv.URL, sig, foraconnect.WithRequester(noDomain)), good, foraconnect.CallMalformed,
 		},
 		"no signer": {
-			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSignatureAgent(agentDirectory),
+			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 				foraconnect.WithRequester(vectorio.Requester())), good, foraconnect.CallNotSignable,
 		},
 		"no offers": {brokerClient(srv.URL, sig), nil, foraconnect.CallMalformed},

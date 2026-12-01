@@ -229,16 +229,11 @@ func oversizedFixture(n int) *forav1.TransactionRequest {
 // one past it is refused before any canonical rendering happens, and the Go
 // constant cannot drift from the wire rule.
 func TestRequestAcceptance_itemCapEnforcedBeforeCanonicalization(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
-
-	atCap, err := helpers.SignRequestAcceptance(priv, oversizedFixture(helpers.MaxRequestAcceptanceItemsForTest))
-	if err != nil {
-		t.Fatalf("a payload at the maximum must sign: %v", err)
-	}
+	atCap := signedFixture(t, oversizedFixture(helpers.MaxRequestAcceptanceItemsForTest))
 	if _, err := helpers.VerifyRequestAcceptance(
 		oversizedFixture(helpers.MaxRequestAcceptanceItemsForTest),
-		atCap,
-		pub,
+		atCap.acceptance,
+		atCap.pub,
 	); err != nil {
 		t.Fatalf("a payload at the maximum must verify: %v", err)
 	}

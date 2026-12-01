@@ -123,6 +123,21 @@ func timestampProto(t time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(t)
 }
 
+// agentOptions are the options of a client that signs with f's key as the test agent
+// and names the test agent as its requester, followed by opts.
+func (f signingFixture) agentOptions(opts ...foraconnect.ClientOption) []foraconnect.ClientOption {
+	return append([]foraconnect.ClientOption{
+		foraconnect.WithSigner(f.signer),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		foraconnect.WithRequester(vectorio.Requester()),
+	}, opts...)
+}
+
+// agentClient is a client of baseURL built with f's agent options, then opts.
+func (f signingFixture) agentClient(baseURL string, opts ...foraconnect.ClientOption) *foraconnect.Client {
+	return foraconnect.NewClient(baseURL, f.agentOptions(opts...)...)
+}
+
 // reportUsage is the error a client that signs as the test agent, built with opts
 // after its own options, gets back for report, sent under ctx.
 func reportUsage(

@@ -72,16 +72,6 @@ func newSigningFixture(t *testing.T) signingFixture {
 	}
 }
 
-// agentClient is a client of baseURL that signs with f's key as the test agent and
-// names the test agent as its requester, built with opts after those.
-func (f signingFixture) agentClient(baseURL string, opts ...foraconnect.ClientOption) *foraconnect.Client {
-	return foraconnect.NewClient(baseURL, append([]foraconnect.ClientOption{
-		foraconnect.WithSigner(f.signer),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		foraconnect.WithRequester(vectorio.Requester()),
-	}, opts...)...)
-}
-
 // discoverServed is the client agentClient builds with opts for a verifying server
 // that answers offers, and what its discover returns; it fails the test when the
 // discover fails.
