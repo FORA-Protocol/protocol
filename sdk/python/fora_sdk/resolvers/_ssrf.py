@@ -42,11 +42,13 @@ class SsrfError(OSError):
 class SchemeRefusedError(SsrfError, RefusalError):
     """The one refusal of a scheme other than https, token ``scheme_refused``.
 
-    The scheme check raises it for a request and for every redirect hop, and the client
-    raises it above a supplied client on the offer-derived legs and the delivery fetch, so
-    each reports the same token and the same message, which does not name the SSRF guard. An :class:`SsrfError` too, so a fetch handles it as it
-    handles every guard refusal. Port of the Go oracle's ``schemeRefusal``. A refused
-    deprecated ``scheme`` argument reports the same token through a plain
+    The scheme check raises it for a request and for every redirect hop, and the client's
+    https check raises it above a supplied client on the offer-derived legs and the
+    delivery fetch, as the cause of its ``CallError``. Each reports the same token and the
+    same message, which does not name the SSRF guard.
+    An :class:`SsrfError` too, so a fetch handles it as it handles every guard refusal.
+    Port of the Go oracle's ``peerleg.SchemeRefusal``. A refused deprecated ``scheme``
+    argument reports the same token through a plain
     :class:`~fora_sdk.refusal.RefusalError` instead
     (:func:`~fora_sdk.resolvers._urls.refuse_scheme_option`), since no guard check runs.
     """
@@ -68,7 +70,7 @@ def malformed_url(exc: Exception) -> RefusalError:
 def require_https(scheme: str) -> None:
     """The scheme decision of every guarded request: https, in any letter case, and
     nothing else, plaintext http included. Any other scheme raises
-    :class:`SchemeRefusedError`. Port of the Go oracle's ``schemeGuardAllows``."""
+    :class:`SchemeRefusedError`. Port of the Go oracle's ``peerleg.Allows``."""
     if scheme.lower() != "https":
         raise SchemeRefusedError(scheme)
 

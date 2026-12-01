@@ -1,10 +1,10 @@
 // The client tier refuses a scheme it will not dial — the gate the SSRF connector cannot
 // make, because by the time a connector runs the URL is already a host and a port.
 //
-// Go states the same rule in resolvers.NewGuardedTransport's schemeGuardRoundTripper and
-// Python in resolvers._http._SchemeGuardTransport, both wrapping the transport so it holds
-// for whatever base a caller injected. TypeScript dials undici directly on these two legs,
-// so it needs the gate stated at the dial.
+// Go states the same rule in peerleg.RequireHTTPS, which resolvers.NewGuardedTransport
+// composes, and Python in resolvers._http._SchemeGuardTransport, both wrapping the
+// transport so it holds for whatever base a caller injected. TypeScript dials undici
+// directly on these two legs, so it needs the gate stated at the dial.
 //
 // The RPC leg is gated only when guarded. That mirrors Go: the configured home Exchange
 // gets a plain transport, the offer-derived leg gets NewGuardedTransport. The delivery leg

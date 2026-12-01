@@ -224,7 +224,7 @@ export function undiciHeaderFields(record: Record<string, string | string[] | un
  * allowed to resolve to, and it never sees the scheme, because by then the URL has already
  * been reduced to a host and a port. So a dispatcher built from it alone will happily carry
  * an RFC 9421 signature, or a proof of possession, over plaintext http. The scheme is a
- * separate decision and needs a separate gate: Go states it in schemeGuardRoundTripper and
+ * separate decision and needs a separate gate: Go states it in peerleg.RequireHTTPS and
  * Python in _SchemeGuardTransport, both wrapping the transport so it applies to whatever
  * base a caller injected. This is the same gate for the callers that dial undici directly.
  *
