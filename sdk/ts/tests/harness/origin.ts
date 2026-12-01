@@ -2,7 +2,7 @@
 
 import { WBAFileSchema } from "../../../../gen/ts/wire/schemas.ts";
 import { type DirectoryResponseSigner, signDirectoryResponse } from "../../core/directory-response.ts";
-import { WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH } from "../../resolvers/documents.ts";
+import { MANIFEST_MEDIA_TYPE, WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH } from "../../resolvers/documents.ts";
 import type { FetchLike } from "../../resolvers/fetch.ts";
 import { createWBAKeyResolver, type WBAKeyResolver, type WBAKeyResolverOptions } from "../../resolvers/wba.ts";
 import { encodeBase64Url } from "../../src/base64url.ts";
@@ -155,10 +155,13 @@ export function manifestJson(
 	return JSON.stringify({ ...doc, ...extra });
 }
 
+/** The headers a manifest is served with: the SDK's manifest media type. */
+export const MANIFEST_HEADERS: Readonly<Record<string, string>> = { "content-type": MANIFEST_MEDIA_TYPE };
+
 /** A fetch that answers every request with the manifest manifestJson renders for `endpoint`
- * and `ver`. */
+ * and `ver`, under MANIFEST_HEADERS. */
 export function manifestFetch(endpoint?: string, ver: string | null = WellKnownManifestVersion): FetchLike {
-	return fetchAnswering(200, manifestJson(endpoint, ver), { "content-type": "application/json" }).fetch;
+	return fetchAnswering(200, manifestJson(endpoint, ver), MANIFEST_HEADERS).fetch;
 }
 
 interface OriginState {

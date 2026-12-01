@@ -9,7 +9,7 @@ import {
 import { WellKnownManifestVersion } from "../src/wire.ts";
 import { EXCHANGE_HOST, EXCHANGE_URL, EXCHANGE_WITH_PATH, rejection, TERMS_DIGEST } from "./harness/client.ts";
 import { fetchAnswering } from "./harness/loopback.ts";
-import { manifestJson } from "./harness/origin.ts";
+import { MANIFEST_HEADERS, manifestJson } from "./harness/origin.ts";
 
 const SCHEMA = `{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}`;
 
@@ -18,7 +18,7 @@ function manifest(extra: Record<string, unknown> = {}, role: unknown = "ROLE_EXC
 }
 
 const reader = (body: string, allow?: (d: string) => boolean) => {
-	const { fetch, seen } = fetchAnswering(200, body, { "content-type": "application/json" });
+	const { fetch, seen } = fetchAnswering(200, body, MANIFEST_HEADERS);
 	return {
 		r: createWellKnownRequirementsReader({
 			fetch,

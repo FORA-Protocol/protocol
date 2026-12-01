@@ -89,7 +89,7 @@ describe("readManifest", () => {
 	it("returns the parsed manifest and its media type", async () => {
 		docs.set(WellKnownPath, {
 			body: manifestJson(`${EXCHANGE_URL}/rpc`),
-			contentType: "application/json; charset=utf-8",
+			contentType: `${MANIFEST_MEDIA_TYPE}; charset=utf-8`,
 		});
 		const doc = await readManifest(host, plain);
 		expect(doc.message.role).toBe("ROLE_EXCHANGE");
@@ -101,19 +101,19 @@ describe("readManifest", () => {
 	it.each([
 		[
 			"an unknown member",
-			{ body: manifestJson(undefined, undefined, { endpoints: [] }), contentType: "application/json" },
+			{ body: manifestJson(undefined, undefined, { endpoints: [] }), contentType: MANIFEST_MEDIA_TYPE },
 			StrictViolation,
 		],
 		[
 			"a broken cross-field rule",
-			{ body: manifestJson(undefined, undefined, { terms_digest: TERMS_DIGEST }), contentType: "application/json" },
+			{ body: manifestJson(undefined, undefined, { terms_digest: TERMS_DIGEST }), contentType: MANIFEST_MEDIA_TYPE },
 			StrictViolation,
 		],
 		["the wrong media type", { body: manifestJson(), contentType: "text/plain" }, MediaTypeRefused],
 		["no media type", { body: manifestJson() }, MediaTypeRefused],
 		[
 			"a version read before the rest",
-			{ body: manifestJson(undefined, "2.0", { endpoints: [] }), contentType: "application/json" },
+			{ body: manifestJson(undefined, "2.0", { endpoints: [] }), contentType: MANIFEST_MEDIA_TYPE },
 			ManifestVersionRefused,
 		],
 		["a document that is not published", { body: "", contentType: "application/json", status: 404 }, DocumentNotFound],
@@ -133,13 +133,13 @@ describe("readManifest", () => {
 
 	it("dials through the address guard", async () => {
 		vi.stubEnv("SKIP_SSRF", "");
-		docs.set(WellKnownPath, { body: manifestJson(), contentType: "application/json" });
+		docs.set(WellKnownPath, { body: manifestJson(), contentType: MANIFEST_MEDIA_TYPE });
 		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 
 	it("dials through the scheme guard", async () => {
 		vi.stubEnv("ALLOW_INSECURE", "");
-		docs.set(WellKnownPath, { body: manifestJson(), contentType: "application/json" });
+		docs.set(WellKnownPath, { body: manifestJson(), contentType: MANIFEST_MEDIA_TYPE });
 		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 });

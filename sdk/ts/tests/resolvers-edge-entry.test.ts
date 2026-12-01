@@ -11,17 +11,17 @@ import { WellKnownPath } from "../src/wire.ts";
 import { EXCHANGE_HOST, EXCHANGE_URL } from "./harness/client.ts";
 import { sha256Digest } from "./harness/keys.ts";
 import { fetchServing } from "./harness/loopback.ts";
-import { manifestJson } from "./harness/origin.ts";
+import { MANIFEST_HEADERS, manifestJson } from "./harness/origin.ts";
 
 const MANIFEST = manifestJson(`${EXCHANGE_URL}/rpc`);
 const MANIFEST_URL = `${EXCHANGE_URL}${WellKnownPath}`;
+/** The test Exchange's manifest at its well-known URL, as fetchServing serves it. */
+const SERVING_MANIFEST = { [MANIFEST_URL]: { body: MANIFEST, headers: MANIFEST_HEADERS } };
 const LICENSE_TEXT = "Licensed for retrieval-augmented answers, attribution required.\n";
 
 describe("the edge resolvers entry", () => {
 	it("reads a manifest through the injected fetch", async () => {
-		const { fetch, seen } = fetchServing({
-			[MANIFEST_URL]: { body: MANIFEST, headers: { "content-type": "application/json" } },
-		});
+		const { fetch, seen } = fetchServing(SERVING_MANIFEST);
 		const doc = await edge.readManifest(EXCHANGE_HOST, { fetch });
 		expect(doc.message.endpoint).toBe(`${EXCHANGE_URL}/rpc`);
 		expect(seen).toEqual([MANIFEST_URL]);
@@ -61,9 +61,7 @@ describe("the edge resolvers entry", () => {
 	});
 
 	it("resolves an Exchange endpoint through the injected fetch, and reports an outage when it fails", async () => {
-		const { fetch } = fetchServing({
-			[MANIFEST_URL]: { body: MANIFEST, headers: { "content-type": "application/json" } },
-		});
+		const { fetch } = fetchServing(SERVING_MANIFEST);
 		expect(await edge.createWellKnownEndpointResolver({ fetch }).resolveEndpoint(EXCHANGE_HOST)).toBe(
 			`${EXCHANGE_URL}/rpc`,
 		);
@@ -82,9 +80,7 @@ describe("the edge resolvers entry", () => {
 
 describe("the Node resolvers entry", () => {
 	it("passes an injected fetch through to the edge-safe reader", async () => {
-		const { fetch, seen } = fetchServing({
-			[MANIFEST_URL]: { body: MANIFEST, headers: { "content-type": "application/json" } },
-		});
+		const { fetch, seen } = fetchServing(SERVING_MANIFEST);
 		const doc = await node.readManifest(EXCHANGE_HOST, { fetch });
 		expect(doc.message.role).toBe("ROLE_EXCHANGE");
 		expect(seen).toEqual([MANIFEST_URL]);
