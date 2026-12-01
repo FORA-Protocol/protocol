@@ -159,28 +159,17 @@ def serve(handler: type[BaseHTTPRequestHandler], *, tls: bool = False) -> Counti
 
 
 def serve_redirect_chain() -> CountingServer:
-    """Start a server, as ``serve`` does, whose ``/<n>`` answers a 302 to ``/<n-1>`` and
+    """Start a ``serve_responder`` server whose ``/<n>`` answers a 302 to ``/<n-1>`` and
     whose ``/0``, or any path that is not a number, answers 200 with ``{}``."""
 
-    class _Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            step = self.path.lstrip("/")
-            n = int(step) if step.isdigit() else 0
-            if n > 0:
-                self.send_response(302)
-                self.send_header("location", f"/{n - 1}")
-                self.end_headers()
-                return
-            self.send_response(200)
-            self.send_header("content-type", "application/json")
-            self.send_header("content-length", "2")
-            self.end_headers()
-            self.wfile.write(b"{}")
+    def respond(request: httpx.Request) -> httpx.Response:
+        step = request.url.path.lstrip("/")
+        n = int(step) if step.isdigit() else 0
+        if n > 0:
+            return httpx.Response(302, headers={"location": f"/{n - 1}"})
+        return httpx.Response(200, json={})
 
-        def log_message(self, *_args: object) -> None:
-            return
-
-    return serve(_Handler)
+    return serve_responder(respond)
 
 
 def serve_responder(

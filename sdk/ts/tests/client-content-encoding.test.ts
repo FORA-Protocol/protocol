@@ -18,15 +18,12 @@ import { describe, expect, it } from "vitest";
 import type { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
-import { ContentTypeJSON } from "../src/wire.ts";
+import { ProtocolVersion } from "../src/wire.ts";
 import { callError, deliveryAt, discoverAt } from "./harness/client.ts";
-import { listenAnswering } from "./harness/loopback.ts";
+import { JSON_TYPE, listenAnswering, listenJson } from "./harness/loopback.ts";
 import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
-
-/** The answer's Content-Type. */
-const JSON_TYPE = { "content-type": ContentTypeJSON };
 
 /** What the client negotiated on the last request `seen` holds. */
 const negotiated = (seen: IncomingMessage[]): string | string[] | undefined => seen.at(-1)?.headers["accept-encoding"];
@@ -52,7 +49,7 @@ describe("content coding", () => {
 	// Driven through unaryCall, which owns the header set: an injected send is handed the
 	// headers this tier built, so the negotiation reaches the wire either way.
 	it("the client asks for identity rather than sending nothing", async () => {
-		const { url, seen, stop } = await listenAnswering(200, "{}", JSON_TYPE);
+		const { url, seen, stop } = await listenJson();
 		await discoverAt(url);
 		expect(negotiated(seen)).toBe("identity");
 		await stop();
@@ -89,7 +86,7 @@ describe("content coding", () => {
 
 	it("an identity coding, and no coding at all, are both fine", async () => {
 		for (const headers of [{ "content-encoding": "identity" }, {}]) {
-			const { url, stop } = await listenAnswering(200, '{"ver":"1.0"}', { ...JSON_TYPE, ...headers });
+			const { url, stop } = await listenJson({ ver: ProtocolVersion }, headers);
 			const response = await withLoopback(() => createUnarySend({ guarded: true })(unaryRequest(`${url}/x`)));
 			expect(response.status).toBe(200);
 			await stop();

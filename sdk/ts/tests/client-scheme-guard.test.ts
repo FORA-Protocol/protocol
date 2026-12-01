@@ -17,7 +17,7 @@ import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { AGENT, callError, deliveryAt, discoverAt, recordingClient } from "./harness/client.ts";
-import { listenAnswering } from "./harness/loopback.ts";
+import { listenJson } from "./harness/loopback.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
 
@@ -53,7 +53,7 @@ describe("the guarded RPC leg refuses plaintext", () => {
 	// default dial would leave with it — see the injected-send case below.
 
 	it("does not dial http, and nothing reaches the listener", async () => {
-		const { server, url, stop } = await listenAnswering(200, "{}", { "content-type": "application/json" });
+		const { server, url, stop } = await listenJson();
 		let hits = 0;
 		server.on("request", () => {
 			hits += 1;
@@ -82,7 +82,7 @@ describe("the guarded RPC leg refuses plaintext", () => {
 	});
 
 	it("but the configured home Exchange keeps its plain transport, as in Go", async () => {
-		const { url, stop } = await listenAnswering(200, "{}", { "content-type": "application/json" });
+		const { url, stop } = await listenJson();
 		const response = await createUnarySend({ guarded: false })(unaryRequest(`${url}${RPC_PATH}`));
 		expect(response.status).toBe(200);
 		await stop();

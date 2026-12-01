@@ -17,17 +17,14 @@
 // from here.
 import { describe, expect, it } from "vitest";
 
-import { ContentTypeJSON, SignatureAgentHeader } from "../src/wire.ts";
+import { SignatureAgentHeader } from "../src/wire.ts";
 import { AGENT, agentOptions, agentSigner, callError, discoverAt } from "./harness/client.ts";
-import { listenAnswering } from "./harness/loopback.ts";
+import { listenJson } from "./harness/loopback.ts";
 import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
 
 const SIGNATURE_AGENT_LOWER = SignatureAgentHeader.toLowerCase();
-
-/** A loopback server that answers `{}` to every request, and keeps each one as received. */
-const answeringEmpty = () => listenAnswering(200, "{}", { "content-type": ContentTypeJSON });
 
 /** rawHeaders is a flat [name, value, name, value, …] list; collect every line under one name. */
 function linesFor(raw: string[], name: string): string[] {
@@ -40,7 +37,7 @@ function linesFor(raw: string[], name: string): string[] {
 
 describe("an empty covered header survives the transport", () => {
 	it("the empty authorization arrives present-and-empty, and every covered name exactly once", async () => {
-		const { url, seen, stop } = await answeringEmpty();
+		const { url, seen, stop } = await listenJson();
 		const agent = await agentSigner();
 
 		try {
@@ -64,7 +61,7 @@ describe("an empty covered header survives the transport", () => {
 	});
 
 	it("a signer with no key directory is refused as malformed and nothing leaves the socket", async () => {
-		const { url, seen, stop } = await answeringEmpty();
+		const { url, seen, stop } = await listenJson();
 		const agent = await agentSigner();
 		try {
 			const err = await callError(discoverAt(url, { signer: agentOptions(agent).signer }));
