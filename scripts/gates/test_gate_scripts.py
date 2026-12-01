@@ -2,7 +2,7 @@
 
 The scripts under test are the tool helpers (go-tools.sh, python-tools.sh and
 node-tools.sh, with their shared tool-helper.sh), tsc-projects.sh and
-jscpd-report.sh. Each test copies them into a throwaway repository and runs them
+jscpd-report.sh. Each test copies them into a throwaway repository (script_harness.py) and runs them
 with a PATH that holds only the system tools they use and the stubs the test
 writes, so a tool installed on the developer's machine cannot change the outcome.
 A stub stands in for golangci-lint, uv, npm, tsc or jscpd: they are external
@@ -14,16 +14,10 @@ Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 from __future__ import annotations
 
 import json
-import shutil
-import tempfile
 import unittest
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from ratchet_harness import GateRepo
-
-if TYPE_CHECKING:
-    import subprocess
+from script_harness import ScriptTestCase
 
 SCRIPTS = (
     "tool-helper.sh",
@@ -35,67 +29,14 @@ SCRIPTS = (
     "npm_installed.py",
 )
 
-# The system tools the scripts run. Nothing else is on PATH.
-SYSTEM_TOOLS = (
-    "bash",
-    "cat",
-    "cksum",
-    "cut",
-    "dirname",
-    "env",
-    "git",
-    "grep",
-    "mktemp",
-    "python3",
-    "rm",
-    "sh",
-)
+
+class GateScriptTestCase(ScriptTestCase):
+    """A test case on a repository holding the gate shell scripts."""
+
+    COPIES = tuple(f"scripts/gates/{name}" for name in SCRIPTS)
 
 
-class ToolRepo(GateRepo):
-    """A throwaway repository with the gate shell scripts and a PATH of its own."""
-
-    def __init__(self, root: Path) -> None:
-        super().__init__(root)
-        self.copy(*SCRIPTS)
-        self.bin = root / "bin"
-        self.bin.mkdir()
-        for tool in SYSTEM_TOOLS:
-            found = shutil.which(tool)
-            if found is None:
-                raise unittest.SkipTest(f"{tool} is not installed")
-            (self.bin / tool).symlink_to(found)
-
-    def stub(self, name: str, body: str) -> None:
-        """Put an executable `name` on PATH that runs the sh `body`."""
-        path = self.bin / name
-        path.write_text(f"#!/bin/sh\n{body}\n")
-        path.chmod(0o755)
-
-    def sh(self, script: str, *args: str) -> subprocess.CompletedProcess[str]:
-        """Run the copied scripts/gates/`script` with this repository's PATH."""
-        return self.run_command(
-            [str(self.bin / "bash"), f"scripts/gates/{script}", *args],
-            env={"PATH": str(self.bin), "HOME": str(self.root)},
-        )
-
-
-class ScriptTestCase(unittest.TestCase):
-    def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = ToolRepo(Path(tmp))
-
-    def assert_exit(
-        self, proc: subprocess.CompletedProcess[str], code: int, *expected: str
-    ) -> None:
-        """Assert that `proc` exited `code` and printed each of `expected`."""
-        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
-        for text in expected:
-            self.assertIn(text, proc.stdout + proc.stderr)
-
-
-class GoToolsTest(ScriptTestCase):
+class GoToolsTest(GateScriptTestCase):
     def test_each_module_runs_the_command_in_each_go_module_with_the_worst_exit_code(self) -> None:
         listed = self.repo.sh("go-tools.sh", "modules")
         self.assert_exit(listed, 0)
@@ -172,7 +113,7 @@ class GoToolsTest(ScriptTestCase):
         self.assert_exit(proc, 0)
 
 
-class PythonToolsTest(ScriptTestCase):
+class PythonToolsTest(GateScriptTestCase):
     def test_a_missing_uv_is_refused_with_the_uv_installer(self) -> None:
         proc = self.repo.sh("python-tools.sh", "check")
         self.assert_exit(proc, 1)
@@ -210,7 +151,7 @@ class PythonToolsTest(ScriptTestCase):
         self.assert_exit(self.repo.sh("python-tools.sh", "check"), 0)
 
 
-class NodeToolsTest(ScriptTestCase):
+class NodeToolsTest(GateScriptTestCase):
     def test_a_missing_npm_is_refused(self) -> None:
         proc = self.repo.sh("node-tools.sh", "check")
         self.assert_exit(
@@ -239,7 +180,7 @@ class NodeToolsTest(ScriptTestCase):
 STRICT_JS = '{"compilerOptions": {"strict": true, "allowJs": true, "checkJs": true}}'
 
 
-class TscProjectsTest(ScriptTestCase):
+class TscProjectsTest(GateScriptTestCase):
     """tsc-projects.sh against a stub tsc whose exit and output each test sets."""
 
     def stub_tsc(self, body: str, config: str = STRICT_JS) -> None:
@@ -400,7 +341,7 @@ class TscProjectsTest(ScriptTestCase):
         self.assert_exit(self.repo.sh("tsc-projects.sh", "tsc"), 2, "usage: ")
 
 
-class JscpdReportTest(ScriptTestCase):
+class JscpdReportTest(GateScriptTestCase):
     """jscpd-report.sh against a stub jscpd that writes a report, or none."""
 
     def setUp(self) -> None:
