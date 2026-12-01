@@ -200,6 +200,15 @@
       "outcome": "refused:address_refused"
     },
     {
+      "name": "wba_key_resolver/private",
+      "face": "wba_key_resolver",
+      "target": "private",
+      "scheme": "https",
+      "host": "10.0.0.5:9",
+      "transport": "default",
+      "outcome": "refused:address_refused"
+    },
+    {
       "name": "wba_key_resolver/loopback_https",
       "face": "wba_key_resolver",
       "target": "loopback_https",

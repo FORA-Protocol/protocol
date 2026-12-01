@@ -213,9 +213,9 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 	}
 	hostFaceNames := []string{faceEndpointResolver, faceRequirements, faceManifestReader, faceDirectoryReader}
 	urlFaces := []string{faceRevocationReader, faceLicenseReader}
-	// Two key-resolver rows, three per host face, four per URL face, three Web Bot Auth
+	// Two key-resolver rows, three per host face, four per URL face, four Web Bot Auth
 	// rows.
-	rows := make([]row, 0, 2+3*len(hostFaceNames)+4*len(urlFaces)+3)
+	rows := make([]row, 0, 2+3*len(hostFaceNames)+4*len(urlFaces)+4)
 	// The plain key resolver gets only the targets a plain transport can reach without
 	// the network.
 	rows = append(rows,
@@ -235,10 +235,13 @@ func buildResolverDefaultVectors(t *testing.T) []resolverDefaultVector {
 		}
 		rows = append(rows, row{face, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress})
 	}
-	// The two Web Bot Auth directory faces read over https, so they get the https
-	// target only. The offer-directory fetch's control row injects a plain client to show
-	// the same input reaches the listener.
+	// The two Web Bot Auth directory faces read over https, so they get https targets
+	// only. The key resolver's directory fetch reads the origin a request's
+	// Signature-Agent member names, so a member naming a loopback or an internal host is
+	// refused before any connection. The offer-directory fetch's control row injects a
+	// plain client to show the same input reaches the listener.
 	rows = append(rows,
+		row{faceWBAKeyResolver, targetPrivate, transportDefault, outcomeRefusedAddress},
 		row{faceWBAKeyResolver, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress},
 		row{faceOfferDirectory, targetLoopbackHTTPS, transportDefault, outcomeRefusedAddress},
 		row{faceOfferDirectory, targetLoopbackHTTPS, transportPlain, outcomeAccepted},
