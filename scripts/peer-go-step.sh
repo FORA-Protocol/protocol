@@ -61,8 +61,11 @@ if grep -n "^func Test" $all | grep -v ":func TestPeer" >&2; then
     echo "peer-suites: the tests above, in peer test files, are not named TestPeer..." >&2
     exit 1
 fi
-names="$(grep -ho "^func TestPeer[A-Za-z0-9_]*" $all | cut -c6- | sort -u || true)"
-[ -n "$names" ] || { echo "peer-suites: the peer test files declare no TestPeer... test" >&2; exit 1; }
+# Each TestPeer... name the peer files declare, after the number of its declarations
+# (one per package that declares it), read once: the verdict below compares this count
+# with the name's top-level passes.
+declared="$(grep -ho "^func TestPeer[A-Za-z0-9_]*" $all | cut -c6- | sort | uniq -c || true)"
+[ -n "$declared" ] || { echo "peer-suites: the peer test files declare no TestPeer... test" >&2; exit 1; }
 go mod download
 status=0
 proxied go test -v -p 1 -count=1 -tags peernet -run "^TestPeer" $(for f in $all; do dirname "$f"; done | sort -u) \
@@ -70,11 +73,12 @@ proxied go test -v -p 1 -count=1 -tags peernet -run "^TestPeer" $(for f in $all;
 cat "$work/run"
 [ "$status" -eq 0 ] || { echo "peer-suites: go test failed (exit $status)" >&2; exit "$status"; }
 missing=""
-for name in $names; do
-    declared="$(grep -h "^func $name(" $all | grep -c .)"
+while read -r count name; do
     passed="$(grep -c "^--- PASS: $name (" "$work/run" || true)"
-    [ "$passed" -ge "$declared" ] || missing="$missing $name"
-done
+    [ "$passed" -ge "$count" ] || missing="$missing $name"
+done <<EOF
+$declared
+EOF
 [ -z "$missing" ] || {
     echo "peer-suites: go test exited 0, but these peer tests did not pass at the top level:$missing" >&2
     exit 1
