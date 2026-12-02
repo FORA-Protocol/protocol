@@ -9,8 +9,11 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
-import { guardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
+import { guardedFetchFor, SsrfBlockedError } from "../resolvers/http.ts";
 import { blockedAddress } from "../resolvers/ssrf.ts";
+
+/** The shared guarded transport: guardedFetchFor with no roots. */
+const guardedFetch = guardedFetchFor({});
 
 // The FULL reserved set the Go oracle rejects (ssrfBlockedPrefixes) — one
 // representative address per prefix, INCLUDING the ranges an IsPrivate/

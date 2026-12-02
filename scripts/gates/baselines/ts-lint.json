@@ -849,7 +849,7 @@
       "source": "describe(\"guardedFetch transport wiring\", () => {",
       "count": 1,
       "sizes": [
-        70
+        68
       ]
     },
     {

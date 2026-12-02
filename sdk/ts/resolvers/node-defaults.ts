@@ -4,7 +4,7 @@
 // default transport is chosen, so the Node-only undici client stays out of the edge
 // entry's import graph.
 //
-// Which default a resolver takes follows its URL's PROVENANCE (see defaultFetch in
+// Which default a resolver takes follows its URL's PROVENANCE (see defaultFetchFor in
 // http.ts): a fixed, operator-chosen address takes the plain transport, a host another
 // party named takes a guarded one.
 //
@@ -60,7 +60,7 @@ export type WBAKeyResolverOptions = Omit<BaseWBAKeyResolverOptions, "fetch"> & {
 } & TrustOptions;
 
 /** Options for the well-known key resolver. `fetch` defaults to the plain transport
- * (defaultFetch); the endpoint resolver's defaults to a guarded one (EndpointOptions). */
+ * (defaultFetchFor); the endpoint resolver's defaults to a guarded one (EndpointOptions). */
 export type WellKnownOptions = Omit<BaseWellKnownOptions, "fetch"> & {
 	fetch?: FetchLike;
 } & TrustOptions;

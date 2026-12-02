@@ -1,4 +1,4 @@
-// Transport-WIRING coverage for the SSRF-guarded default transport (guardedFetch).
+// Transport-WIRING coverage for the SSRF-guarded default transport (guardedFetchFor).
 // The ADDRESS decision is corpus-locked in resolvers-ssrf.parity.test.ts; this
 // file proves the non-address wiring the corpus can't express as data: a non-2xx
 // is surfaced as a status (not a crash / misclassification), and — now that the
@@ -17,8 +17,7 @@
 // The guard blocks loopback, so — to exercise the wiring against a live in-process
 // origin — blockedAddress is mocked (a reconfigurable spy). allowedScheme stays
 // REAL, so the deny-by-default scheme allowlist is still genuinely enforced.
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer } from "node:http";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -32,18 +31,15 @@ vi.mock("../resolvers/ssrf.ts", async (importOriginal) => {
 });
 
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
-import { fetchSoft, fetchStrict, guardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
+import { fetchSoft, fetchStrict, guardedFetchFor, SsrfBlockedError } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
+import { close, listen } from "./loopback-origin.ts";
 
-async function listen(server: Server): Promise<string> {
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const { port } = server.address() as AddressInfo;
-	return `http://127.0.0.1:${port}/.well-known/x`;
-}
+/** The path every origin in this file is read at. */
+const WELL_KNOWN = "/.well-known/x";
 
-async function close(server: Server): Promise<void> {
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-}
+/** The shared guarded transport: guardedFetchFor with no roots. */
+const guardedFetch = guardedFetchFor({});
 
 beforeEach(() => {
 	blockedAddressMock.mockReset();
@@ -60,7 +56,7 @@ describe("guardedFetch transport wiring", () => {
 			res.writeHead(404);
 			res.end("nope");
 		});
-		const url = await listen(server);
+		const url = await listen(server, WELL_KNOWN);
 		try {
 			const resp = await guardedFetch(url);
 			expect(resp.status).toBe(404);
@@ -83,7 +79,7 @@ describe("guardedFetch transport wiring", () => {
 			});
 			res.end();
 		});
-		const url = await listen(server);
+		const url = await listen(server, WELL_KNOWN);
 		try {
 			await expect(guardedFetch(url)).rejects.toBeInstanceOf(SsrfBlockedError);
 			await expect(fetchStrict(guardedFetch, url)).rejects.toBeInstanceOf(DirectoryUnavailable);
@@ -109,9 +105,7 @@ describe("guardedFetch transport wiring", () => {
 			res.writeHead(302, { location: `${base}/${n - 1}` });
 			res.end();
 		});
-		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-		const { port } = server.address() as AddressInfo;
-		base = `http://127.0.0.1:${port}`;
+		base = await listen(server, "");
 		try {
 			// Exactly at the cap: followed to the 200 terminal.
 			expect((await guardedFetch(`${base}/${MAX_REDIRECTS}`)).status).toBe(200);
@@ -132,7 +126,7 @@ describe("guardedFetch transport wiring", () => {
 			res.writeHead(302, { location: "ftp://ftp.example.com/secret" });
 			res.end();
 		});
-		const url = await listen(server);
+		const url = await listen(server, WELL_KNOWN);
 		try {
 			await expect(fetchStrict(guardedFetch, url)).rejects.toBeInstanceOf(DirectoryUnavailable);
 		} finally {

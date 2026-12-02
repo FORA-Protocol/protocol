@@ -236,18 +236,15 @@ export function undiciHeaderFields(record: Record<string, string | string[] | un
 /** The always-guarded transport over `trust`'s roots, shared when it names none. */
 const wbaTransport = sharedUnlessRoots((trust) => transport(dialAgent("always-guarded", trust), allowedScheme));
 
-/** The SSRF-guarded default transport. The directory host is derived from a
- * caller-supplied Signature-Agent and the fetch runs BEFORE the ed25519 check,
- * so an unguarded default would be a pre-auth SSRF lever. Runs on undici through
+/** The SSRF-guarded default transport, with `trust`'s roots. The directory host is
+ * derived from a caller-supplied Signature-Agent and the fetch runs BEFORE the ed25519
+ * check, so an unguarded default would be a pre-auth SSRF lever. Runs on undici through
  * the guarded connector (see ssrfGuard): the initial URL's scheme is vetted
  * deny-by-default, every dial (initial + each redirect hop) is address-checked and
  * pinned, the redirect chain is bounded to MAX_REDIRECTS, and undici owns
- * status/redirect/1xx so a non-2xx is an ordinary response, never a crash. One
- * Agent backs it, shared by every resolver that takes it. */
-export const guardedFetch: FetchLike = wbaTransport({})();
-
-/** guardedFetch's transport with `trust`'s roots: guardedFetch itself when `trust` names
- * none, else a transport of its own, built for the caller and held by it. */
+ * status/redirect/1xx so a non-2xx is an ordinary response, never a crash. When `trust`
+ * names no roots, one Agent backs it, shared by every resolver that takes it; when it
+ * names roots, the transport is the caller's own, built for it and held by it. */
 export function guardedFetchFor(trust: TrustOptions): FetchLike {
 	return wbaTransport(trust)();
 }
@@ -334,7 +331,7 @@ export function guardedFetchFromEnv(trust: TrustOptions = {}): FetchLike {
 const plainTransport = sharedUnlessRoots((trust) => transport(dialAgent("plain", trust), allowedScheme));
 
 /** Default transport for a resolver whose URL is a FIXED, operator-chosen address
- * (the well-known JWKS): NOT SSRF-guarded. An on-prem JWKS may legitimately be
+ * (the well-known JWKS), with `trust`'s roots: NOT SSRF-guarded. An on-prem JWKS may legitimately be
  * private, and the operator rather than an attacker chose it.
  *
  * Which default a resolver takes follows its URL's PROVENANCE, and that is the
@@ -352,11 +349,9 @@ const plainTransport = sharedUnlessRoots((trust) => transport(dialAgent("plain",
  * names when that is set; an Agent takes no proxy from the environment. Like the
  * guarded transport, it bounds the body to MAX_DOC_BYTES, follows at most
  * MAX_REDIRECTS redirects and gives up on a request after DEFAULT_HTTP_TIMEOUT_MS
- * (10 seconds), inside the whole read's own deadline. */
-export const defaultFetch: FetchLike = plainTransport({})();
-
-/** defaultFetch's transport with `trust`'s roots: defaultFetch itself when `trust` names
- * none, else a transport of its own, built for the caller and held by it. */
+ * (10 seconds), inside the whole read's own deadline. When `trust` names no roots, one
+ * Agent backs it, shared by every resolver that takes it; when it names roots, the
+ * transport is the caller's own, built for it and held by it. */
 export function defaultFetchFor(trust: TrustOptions): FetchLike {
 	return plainTransport(trust)();
 }
