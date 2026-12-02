@@ -9,9 +9,9 @@ package connect_test
 // Without WithRootCAs it trusts the system pool, so the TLS handshake fails against
 // the test CA and the peer receives no request. With WithRootCAs holding the test CA
 // it reaches the peer. The peer serves an Exchange manifest naming itself and
-// answers anything else 404; what is asserted is whether the request arrived. With
-// WithRootCAs holding no certificate the leg refuses with trust.ErrEmptyPool before
-// any dial.
+// answers anything else 404; what is asserted is whether the request arrived. The
+// case of WithRootCAs holding no certificate needs no peer, so
+// TestEveryClientLegKeepsTheGuardUnderRootCAs drives it in process.
 
 import (
 	"net/http"

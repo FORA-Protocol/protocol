@@ -304,11 +304,17 @@ short:
   module of an SDK's test tree that is not itself a test: in Python a module
   under `sdk/python/tests` whose name does not start with `test_`, in
   TypeScript a file under `sdk/ts/tests` not named `*.test.ts`, and in Go a
-  package under `sdk/go/internal` that only tests import, or a `_test.go` file
+  package under `sdk/go/internal` that only tests and other harness packages
+  import, or a `_test.go` file
   that declares no test. Search it before you write a helper, add to it, and
   never write a second copy in a test file. No module imports a test module:
   biome's `noRestrictedImports` (`biome.jsonc`) refuses one in TypeScript and
-  `sdk/python/tests/test_harness_boundary.py` in Python. Import the SDK's own
+  `sdk/python/tests/test_harness_boundary.py` in Python. In Go, where the
+  files of a package share one scope, a helper that more than one file of a
+  package uses lives in a `_test.go` file that declares no test;
+  `sdk/go/internal/harnessboundary` refuses such a file that names a
+  declaration of a test file, and reviewers check the rest.
+  Import the SDK's own
   codecs instead of copying them.
 - A test that needs a live peer is a peer test. `scripts/peer-suites.sh` runs
   it in a container on a Docker network of public address space, so the peer

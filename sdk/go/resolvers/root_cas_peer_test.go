@@ -9,9 +9,9 @@ package resolvers_test
 // trusts the system pool, so the TLS handshake fails against the test CA and the
 // peer receives no request. With RootCAs holding the test CA it reaches the peer.
 // The peer answers 404, so a face that reached it may still return an error; what is
-// asserted is whether the request arrived. With RootCAs holding no certificate the
-// face refuses with trust.ErrEmptyPool before any dial; the SSRFGuard leg, whose
-// roots sit in its own base, is not driven that way.
+// asserted is whether the request arrived. The case of RootCAs holding no
+// certificate needs no peer, so TestEveryResolverLegKeepsTheGuardUnderRootCAs drives
+// it in process.
 
 import (
 	"testing"

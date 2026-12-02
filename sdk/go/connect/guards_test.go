@@ -23,15 +23,6 @@ import (
 // of the production dial posture to reach a loopback server. The point here is the
 // opposite: leave the guard installed and prove it bites.
 
-// fixedEndpoint is an EndpointResolver that answers with one endpoint, so a test
-// can drive the dial without standing up a manifest server. It is the seam's
-// stated purpose.
-type fixedEndpoint struct{ endpoint string }
-
-func (f fixedEndpoint) ResolveEndpoint(_ context.Context, _ string) (string, error) {
-	return f.endpoint, nil
-}
-
 // A private address is refused at DIAL time even when it passes every routing
 // check — the endpoint is anchored to the domain that advertised it, so the
 // same-host rule is satisfied and only the address guard stands between a signed

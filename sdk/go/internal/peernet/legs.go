@@ -2,10 +2,8 @@ package peernet
 
 import (
 	"crypto/x509"
-	"errors"
 	"net/http"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trustlegs"
 )
 
@@ -13,9 +11,8 @@ import (
 // a fresh peer serving handler(peer). Without the trust parameter the leg's TLS check
 // refuses the test CA, so no request reaches the peer (Peer.Refused). With the
 // parameter set to the test CA, the peer receives a request for the leg's Path
-// (Peer.Reached), whatever the leg then returns. With the parameter set to a pool
-// that holds no certificate, the leg refuses the request with trust.ErrEmptyPool and
-// the peer receives nothing: an empty pool is never read as the system pool. The
+// (Peer.Reached), whatever the leg then returns. The case of a pool that holds no
+// certificate needs no peer, so trustlegs.KeepGuard drives it in process. The
 // proxy variables name a listener of the harness's own (watchProxy) throughout, and
 // neither the first nor the second case may connect to it: no leg the SDK builds
 // takes a proxy from the environment. Before the first leg, the listener's canary
@@ -36,17 +33,6 @@ func TrustLegs[T trustlegs.Runner[T]](t T, handler func(*Peer) http.Handler, leg
 			peer.Refused(t, err)
 			err = proxy.unused(t, func() error { return drive(peer.RootCAs) })
 			peer.Reached(t, leg.Path, err)
-			if leg.RootsInOwnBase {
-				return
-			}
-			before := len(peer.Paths())
-			err = drive(x509.NewCertPool())
-			if !errors.Is(err, trust.ErrEmptyPool) {
-				t.Fatalf("peernet: with an empty pool, err = %v, want %v", err, trust.ErrEmptyPool)
-			}
-			if paths := peer.Paths(); len(paths) != before {
-				t.Fatalf("peernet: with an empty pool the peer received %v, want nothing", paths[before:])
-			}
 		})
 	}
 }

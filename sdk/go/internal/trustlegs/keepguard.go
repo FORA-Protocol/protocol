@@ -6,11 +6,13 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"math/big"
 	"strings"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
 // guardRefusal is what every refusal of the SDK's SSRF guard names, at the dial
@@ -30,28 +32,60 @@ const guardRefusal = "SSRF guard"
 // design (Leg.Unguarded) dials loopback, so for it the subtest checks that it accepted
 // the pool and opened a connection. That is also the check that the server counts the
 // connections it is sent.
+//
+// The subtest then sets the trust parameter to a pool that holds no certificate. The
+// leg must refuse with trust.ErrEmptyPool and open no connection, guarded or not: an
+// empty pool is never read as the system pool. A leg whose roots sit in its own base
+// (Leg.RootsInOwnBase) takes no trust parameter, so it is not driven that way. This
+// case needs no peer, so the peer suite does not repeat it.
 func KeepGuard[T Runner[T]](t T, legs []Leg[T]) {
 	t.Helper()
 	roots := unpresentedRoots(t)
 	for _, leg := range legs {
 		t.Run(leg.Name, func(t T) {
-			origin, target := serveTLS(t)
-			err := leg.Drive(Call[T]{T: t, Target: target, Roots: roots})
-			accepted := origin.Accepted()
-			if leg.Unguarded {
-				if accepted == 0 {
-					t.Fatalf("trustlegs: the leg, built without the guard, never dialled %s (it returned %v)",
-						target.Host, err)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), guardRefusal) {
-				t.Fatalf("trustlegs: err = %v, want the %s's refusal of %s", err, guardRefusal, target.Host)
-			}
-			if accepted != 0 {
-				t.Fatalf("trustlegs: the leg opened %d connections to %s, want none", accepted, target.Host)
+			keepsGuard(t, leg, roots)
+			if !leg.RootsInOwnBase {
+				refusesEmptyPool(t, leg)
 			}
 		})
+	}
+}
+
+// keepsGuard drives leg with roots at a fresh loopback origin: a guarded leg must
+// refuse it with the guard's refusal and open no connection, and an unguarded leg
+// must dial it.
+func keepsGuard[T TB](t T, leg Leg[T], roots *x509.CertPool) {
+	t.Helper()
+	origin, target := serveTLS(t)
+	err := leg.Drive(Call[T]{T: t, Target: target, Roots: roots})
+	accepted := origin.Accepted()
+	if leg.Unguarded {
+		if accepted == 0 {
+			t.Fatalf("trustlegs: the leg, built without the guard, never dialled %s (it returned %v)",
+				target.Host, err)
+		}
+		return
+	}
+	if err == nil || !strings.Contains(err.Error(), guardRefusal) {
+		t.Fatalf("trustlegs: err = %v, want the %s's refusal of %s", err, guardRefusal, target.Host)
+	}
+	if accepted != 0 {
+		t.Fatalf("trustlegs: the leg opened %d connections to %s, want none", accepted, target.Host)
+	}
+}
+
+// refusesEmptyPool drives leg with a pool that holds no certificate at a fresh
+// loopback origin: the leg must refuse with trust.ErrEmptyPool and open no connection.
+func refusesEmptyPool[T TB](t T, leg Leg[T]) {
+	t.Helper()
+	origin, target := serveTLS(t)
+	err := leg.Drive(Call[T]{T: t, Target: target, Roots: x509.NewCertPool()})
+	if !errors.Is(err, trust.ErrEmptyPool) {
+		t.Fatalf("trustlegs: with an empty pool, err = %v, want %v", err, trust.ErrEmptyPool)
+	}
+	if accepted := origin.Accepted(); accepted != 0 {
+		t.Fatalf("trustlegs: with an empty pool the leg opened %d connections to %s, want none",
+			accepted, target.Host)
 	}
 }
 

@@ -3,7 +3,9 @@
 // leg that refuses its target opens no connection, and one that dials is counted even
 // when it then refuses the server's certificate or answer.
 //
-// It is test support, imported only by _test.go files, and it does not import testing.
+// It is test support: only _test.go files and another test-support package under
+// sdk/go/internal (trustlegs) import it, so no SDK build links it. It does not import
+// testing.
 package loopback
 
 import (

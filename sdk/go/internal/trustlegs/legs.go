@@ -8,7 +8,8 @@
 // the peer harness (peernet), so a test file that imports it is not a peer test file
 // and runs in the ordinary `go test` build.
 //
-// It is test support, imported only by _test.go files. Like peernet it does not import
+// It is test support: only _test.go files and the peer harness (peernet), itself test
+// support, import it, so no SDK build links it. Like peernet it does not import
 // testing: its drivers take the few methods of testing.TB they use.
 package trustlegs
 
@@ -45,8 +46,7 @@ type Leg[T any] struct {
 	Drive func(c Call[T]) error
 	// RootsInOwnBase marks a leg that carries the roots in a base transport the test
 	// builds itself, not through the SDK's trust parameter. The empty-pool rule covers
-	// the parameter only, so peernet.TrustLegs does not drive such a leg with an empty
-	// pool.
+	// the parameter only, so KeepGuard does not drive such a leg with an empty pool.
 	RootsInOwnBase bool
 	// Unguarded marks a leg the SDK builds without the SSRF guard by design: a
 	// client's home leg, which dials the base URL its caller configured, and the
