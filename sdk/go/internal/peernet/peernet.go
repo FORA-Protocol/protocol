@@ -14,7 +14,9 @@
 //
 // It is test support, imported only by _test.go files. Like vectorio and
 // importclosure it does not import testing: Serve and TrustLegs take the few methods
-// of testing.TB they use.
+// of testing.TB they use (trustlegs.TB). The legs TrustLegs drives are declared in
+// files both builds read, with the types of package trustlegs, whose KeepGuard drives
+// the same legs in process.
 package peernet
 
 import (
@@ -36,6 +38,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/trustlegs"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -46,28 +49,14 @@ const tlsDir = "/peer-tls"
 // scripts/peer-suites.sh runs it.
 const outside = "the peer suite runs only on the peer network; run scripts/peer-suites.sh go"
 
-// TB is the part of testing.TB that Serve uses.
-type TB interface {
-	Helper()
-	Errorf(format string, args ...any)
-	Fatalf(format string, args ...any)
-	Cleanup(f func())
-	Context() context.Context
-}
-
 // Peer is a TLS server on the address its name resolves to, serving the run's leaf.
 type Peer struct {
 	// Name is the one DNS name of the run's leaf, which the container's hosts entry
 	// maps to its own address.
 	Name string
-	// URL is the peer's origin, https://<Name>:<port>.
-	URL string
-	// Host is the peer's host and port, <Name>:<port>: what an offer's exchange field
-	// or a bare-domain face takes.
-	Host string
-	// RootCAs holds the run's test CA alone: the value of the SDK's RootCAs fields
-	// and of connect.WithRootCAs that makes a leg trust this peer.
-	RootCAs *x509.CertPool
+	// Target is the peer as a leg's target: its origin https://<Name>:<port>, its host
+	// and port <Name>:<port>, and as its RootCAs the run's test CA alone.
+	trustlegs.Target
 
 	mu    sync.Mutex
 	paths []string
@@ -84,7 +73,7 @@ func (p *Peer) Paths() []string {
 // Refused fails the test unless err is the TLS verification failure of a client
 // that does not trust the run's test CA (x509.UnknownAuthorityError, reachable
 // through errors.As), and the peer received no request.
-func (p *Peer) Refused(t TB, err error) {
+func (p *Peer) Refused(t trustlegs.TB, err error) {
 	t.Helper()
 	var unknown x509.UnknownAuthorityError
 	if !errors.As(err, &unknown) {
@@ -99,7 +88,7 @@ func (p *Peer) Refused(t TB, err error) {
 // in the sequence: that is the verdict of a leg that reaches the peer. err is what the
 // leg returned, reported with the failure: the peer may answer in a way the leg
 // refuses, so it is not itself the verdict.
-func (p *Peer) Reached(t TB, path string, err error) {
+func (p *Peer) Reached(t trustlegs.TB, path string, err error) {
 	t.Helper()
 	paths := p.Paths()
 	if !slices.Contains(paths, path) {
@@ -124,7 +113,7 @@ func (p *Peer) record(next http.Handler) http.Handler {
 // guard refuses fails here, naming the address, rather than in every leg's test.
 // Outside the peer network, with no /peer-tls, it fails and says how to run the suite;
 // it never skips.
-func Serve(t TB, handler func(*Peer) http.Handler) *Peer {
+func Serve(t trustlegs.TB, handler func(*Peer) http.Handler) *Peer {
 	t.Helper()
 	m, err := loadTLS()
 	if err != nil {
@@ -139,7 +128,7 @@ func Serve(t TB, handler func(*Peer) http.Handler) *Peer {
 		_ = ln.Close()
 		t.Fatalf("peernet: %s resolves to %s: %v", m.name, addr, err)
 	}
-	p := &Peer{Name: m.name, URL: "https://" + host, Host: host, RootCAs: m.roots}
+	p := &Peer{Name: m.name, Target: trustlegs.Target{URL: "https://" + host, Host: host, RootCAs: m.roots}}
 	srv := &http.Server{
 		Handler:           p.record(handler(p)),
 		ReadHeaderTimeout: 10 * time.Second,

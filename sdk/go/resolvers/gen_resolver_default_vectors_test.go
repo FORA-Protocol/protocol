@@ -50,18 +50,16 @@ package resolvers
 import (
 	"context"
 	"fmt"
-	"net"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
 )
 
 // The outcomes a row can record. A refusal is classified by which check refused, so a
@@ -154,25 +152,14 @@ var targets = map[string]targetSpec{
 	targetLoopbackHTTPS: {"https", "", false},
 }
 
-// defaultsListener is the loopback origin. It counts accepted connections, which is
-// the observable that separates a refusal before the dial from everything else. It
-// serves nothing: no row's outcome depends on a body.
-type defaultsListener struct {
-	srv   *httptest.Server
-	conns atomic.Int64
-}
-
-func startDefaultsListener(t *testing.T) *defaultsListener {
+// startDefaultsListener starts the loopback origin, in plaintext. It counts accepted
+// connections, which is the observable that separates a refusal before the dial from
+// everything else. It serves nothing: no row's outcome depends on a body.
+func startDefaultsListener(t *testing.T) *loopback.Origin {
 	t.Helper()
-	l := &defaultsListener{}
-	l.srv = httptest.NewUnstartedServer(http.NotFoundHandler())
-	l.srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
-		if s == http.StateNew {
-			l.conns.Add(1)
-		}
-	}
-	l.srv.Start()
-	t.Cleanup(l.srv.Close)
+	l := loopback.NewOrigin()
+	l.Start()
+	t.Cleanup(l.Close)
 	return l
 }
 
@@ -253,10 +240,10 @@ func runDefaultsRow(t *testing.T, v resolverDefaultVector) string {
 		return classifyRefusal(exerciseFace(ctx, v.Face, v.Scheme, v.Host, client))
 	}
 	l := startDefaultsListener(t)
-	err := exerciseFace(ctx, v.Face, v.Scheme, strings.TrimPrefix(l.srv.URL, "http://"), client)
+	err := exerciseFace(ctx, v.Face, v.Scheme, strings.TrimPrefix(l.URL, "http://"), client)
 	got := classifyRefusal(err)
 	switch {
-	case l.conns.Load() > 0:
+	case l.Accepted() > 0:
 		return outcomeReached
 	case faceContainsFailures[v.Face] && got == outcomeRefusedAddress:
 		return outcomeNotReached
