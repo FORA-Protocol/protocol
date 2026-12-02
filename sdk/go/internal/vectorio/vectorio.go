@@ -23,22 +23,31 @@ import (
 	"testing"
 )
 
+// Accepted is the corpus outcome of a call that did not refuse.
+const Accepted = "accepted"
+
+// refusedPrefix starts the corpus outcome of a call that refused; the token follows.
+const refusedPrefix = "refused:"
+
 // Outcome is a corpus row's outcome in the one format every corpus states its
-// decision in: "accepted" for an empty refusal token, otherwise "refused:<token>".
+// decision in (ADR-002 rule 3): Accepted for an empty refusal token, otherwise
+// "refused:<token>". A caller that holds an error passes the token the SDK reports for
+// it (helpers.RefusalReason), and refuses an error that carries none, which this format
+// cannot state.
 func Outcome(token string) string {
 	if token == "" {
-		return "accepted"
+		return Accepted
 	}
-	return "refused:" + token
+	return refusedPrefix + token
 }
 
 // RefusalOf reads an outcome Outcome wrote: the refusal token of "refused:<token>",
-// "" for "accepted", and an error for any other value.
+// "" for Accepted, and an error for any other value.
 func RefusalOf(outcome string) (string, error) {
-	if outcome == "accepted" {
+	if outcome == Accepted {
 		return "", nil
 	}
-	token, ok := strings.CutPrefix(outcome, "refused:")
+	token, ok := strings.CutPrefix(outcome, refusedPrefix)
 	if !ok || token == "" {
 		return "", fmt.Errorf("outcome %q is neither accepted nor refused:<token>", outcome)
 	}
@@ -59,6 +68,12 @@ func Marshal(v any) ([]byte, error) {
 		return nil, err
 	}
 	return append(b, '\n'), nil
+}
+
+// Pointer names a row in the one pointer format (ADR-002 rule 5): the corpus's registry
+// id, "#", and the row's value of the registry's row key.
+func Pointer(corpus, row string) string {
+	return corpus + "#" + row
 }
 
 // Check compares the corpus committed at path with what v renders to.

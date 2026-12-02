@@ -5,8 +5,7 @@ reads every corpus through the registry and enforces:
 
 - rule 1 as far as a scan of the source text can: each SDK names the corpus file in
   a string literal, and names every column the file declares. A quoted mention in a
-  comment still counts; no replay names its corpus by registry id yet, which would
-  close that, and a shared replay module per language is to add it;
+  comment still counts;
 - rule 2, except that no other file lists corpus locations by hand and that a corpus
   outside the file-name convention is registered, which review enforces; every
   fixture is held by the gate's baseline, so a new one fails;
@@ -19,7 +18,7 @@ reads every corpus through the registry and enforces:
 - of rule 6, the expected-failure entries themselves.
 
 Each migrated replay enforces the rest of rules 3, 4 and 6: it compares the token
-the SDK's public error reports with the row's outcome, or with the port's
+the SDK's public API reports with the row's outcome, or with the port's
 expected-failure entry. Rule 7 is enforced by each emitter's comparison, by the
 corpusgen drift step in `scripts/ci-local.sh` for the corpora under
 `conformance/corpus`, by forbidigo in the Go lint gate (`.golangci.yml`), and by
@@ -103,15 +102,22 @@ its own conventions:
 4. Reason tokens come from one vocabulary, `sdk/parity/reasons.json`, which maps
    each token (`[a-z][a-z0-9_]*`) to its meaning. A token is added in the change
    that first records it in a corpus, and removed when no row records it. All
-   three SDKs report the token through their public errors, so a replay compares
-   tokens directly, with no translation table and no substring match. Each SDK
-   has one public refusal error type that carries the token, under one name:
-   `helpers.RefusalError` with a `Reason` field in Go, `fora_sdk.RefusalError`
-   with a `reason` attribute in Python, and `RefusalError` with a `reason`
-   property in TypeScript, exported as `@fora-protocol/sdk-l1/refusal`. The
-   change that migrates a group of corpora adds the refusals its SDK functions
-   need; an existing boolean or error return keeps working, and the refusal is
-   reported beside it.
+   three SDKs report the token through their public API, so a replay compares
+   tokens directly, with no translation table and no substring match. A function
+   that refuses with an error reports the token through one public refusal type,
+   under one name: `helpers.RefusalError` with a `Reason` field in Go, with a
+   `reason` attribute in Python, and `RefusalError` with a `reason` property in
+   TypeScript. The refusal wraps the error the function refused with, so
+   `errors.Is` still matches a sentinel and `errors.As` still finds a typed error
+   such as Go's `PoPError`; `helpers.RefusalReason(err)` reads the token from an
+   error chain. A function whose public result is a verdict
+   reports the token in the verdict's `reason` field instead, as Python's and
+   TypeScript's signed-URL and delivery-proof verifiers do. The change that
+   migrates a group of corpora adds the refusals its SDK functions need. An
+   existing boolean return keeps working, and the token is reported beside it.
+   In Go the refusal wraps an existing error return, so `errors.Is` and
+   `errors.As` still match it, but `==` and a type assertion no longer do; that
+   change's changelog entry says so.
 5. A row is named by one pointer format, `<corpus>#<row>`, everywhere a row is
    referenced: supersession records (a row's `supersedes` list), expected-failure
    entries and test names. `<corpus>` is the registry id and `<row>` the value of

@@ -1,10 +1,11 @@
-// Shared fixtures for the Web Bot Auth profile suites: decoding the Go-emitted vectors'
-// hex and base64url fields, importing a vector's Ed25519 seed as a signing key, a
-// resolver keyed by (directory, keyid) so a signature resolved through the wrong
-// Signature-Agent member finds no key, an in-memory replay store, the header bag a verify
-// vector describes, and, for the signing-transport suites, a throwaway signer, a capturing
-// send, the emitted Signature-Agent spelling and a byte comparison. rowRefusal reads a
-// corpus row's outcome, and keyDirectoryOf names an accepted verdict's key directory.
+// Shared fixtures for the Web Bot Auth profile suites. Other parity suites use its
+// decoding of the Go-emitted vectors' hex and base64url fields too. It holds that
+// decoding, importing a vector's Ed25519 seed as a signing key, a resolver keyed by
+// (directory, keyid) so a signature resolved through the wrong Signature-Agent member
+// finds no key, an in-memory replay store, the header bag a verify vector describes,
+// and, for the signing-transport suites, a throwaway signer, a capturing send, the
+// emitted Signature-Agent spelling and a byte comparison. rowRefusal reads a corpus
+// row's outcome, and keyDirectoryOf names an accepted verdict's key directory.
 
 import type { OutboundInit } from "../core/signing-transport.ts";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../core/verify-request.ts";
@@ -20,12 +21,12 @@ export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
 	return out;
 }
 
-/** b64urlToBytes decodes a corpus's base64url field through the SDK's own codec, and
- * throws on a value it cannot decode, so a broken fixture fails where it is read. */
+/** Decode a vector's base64url field with the SDK's own codec; a field that does not
+ * decode is a broken fixture, so it throws. */
 export function b64urlToBytes(s: string): Uint8Array<ArrayBuffer> {
-	const out = decodeBase64Url(s);
-	if (out === undefined) throw new Error(`not base64url: ${s}`);
-	return out;
+	const bytes = decodeBase64Url(s);
+	if (bytes === undefined) throw new Error(`fixture field is not base64url: ${s}`);
+	return bytes;
 }
 
 // The fixed PKCS8 DER prefix for an Ed25519 private key; the 32-byte seed follows.
@@ -45,10 +46,15 @@ export async function importSigningKey(seedHex: string, extractable = false): Pr
 	return crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, extractable, ["sign"]);
 }
 
-/** Import a standard-base64 raw 32-byte Ed25519 public key as a verify key. */
-export async function importVerifyKey(pubB64: string): Promise<CryptoKey> {
-	const raw = Uint8Array.from(atob(pubB64), (c) => c.charCodeAt(0));
-	return crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, false, ["verify"]);
+/** Import a raw 32-byte Ed25519 public key as a verify key; extractable when a test hands
+ * it to a signer that exports it. */
+export async function importVerifyKeyBytes(raw: Uint8Array<ArrayBuffer>, extractable = false): Promise<CryptoKey> {
+	return crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, extractable, ["verify"]);
+}
+
+/** Import a base64 (standard or url alphabet) raw 32-byte Ed25519 public key as a verify key. */
+export async function importVerifyKey(pubB64: string, extractable = false): Promise<CryptoKey> {
+	return importVerifyKeyBytes(b64urlToBytes(pubB64), extractable);
 }
 
 /** The verify key that matches a 32-byte Ed25519 seed (hex). WebCrypto has no
