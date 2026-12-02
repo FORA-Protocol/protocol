@@ -306,8 +306,10 @@ short:
   TypeScript a file under `sdk/ts/tests` not named `*.test.ts`, and in Go a
   package under `sdk/go/internal` that only tests import, or a `_test.go` file
   that declares no test. Search it before you write a helper, add to it, and
-  never write a second copy in a test file. Import the SDK's own codecs instead
-  of copying them.
+  never write a second copy in a test file. No module imports a test module:
+  biome's `noRestrictedImports` (`biome.jsonc`) refuses one in TypeScript and
+  `sdk/python/tests/test_harness_boundary.py` in Python. Import the SDK's own
+  codecs instead of copying them.
 - A test that needs a live peer is a peer test. `scripts/peer-suites.sh` runs
   it in a container on a Docker network of public address space, so the peer
   has an address the SSRF guard passes and the SDK reaches it through its
