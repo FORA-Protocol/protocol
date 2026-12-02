@@ -8,8 +8,8 @@
 // requested with `dials`, and, for the two client rows, the ForaCallError kind with
 // `call_kind`.
 //
-// The offer-directory fetch answers undefined for every failure, so a refusal cannot be
-// read through it: its refused rows are replayed as undefined with nothing dialled.
+// The offer-directory fetch answers undefined for every failure of a fetch, but refuses a
+// deprecated option when it is built, so its refused rows are compared by token too.
 //
 // A refused option dials nothing and runs no guard check, so its refusal is a plain
 // RefusalError, as in Go and Python, and no SsrfBlockedError appears in its cause chain.
@@ -71,15 +71,16 @@ function call(v: DeprecatedOptionVector, fetch: FetchLike): Promise<unknown> {
 	return hostFace(v.target, optionsOf(v, fetch));
 }
 
-/** Run the row's face through a recording transport: what it resolved with, what it
- * rejected with, and what it dialled. */
-async function run(v: DeprecatedOptionVector): Promise<{ result: unknown; err: unknown; dialled: string[] }> {
+/** Run the row's face through a recording transport: what it rejected with, and what it
+ * dialled. */
+async function run(v: DeprecatedOptionVector): Promise<{ err: unknown; dialled: string[] }> {
 	const { fetch, calls } = recordingFetch();
 	try {
-		return { result: await call(v, fetch), err: undefined, dialled: urlsOf(calls) };
+		await call(v, fetch);
 	} catch (err) {
-		return { result: undefined, err, dialled: urlsOf(calls) };
+		return { err, dialled: urlsOf(calls) };
 	}
+	return { err: undefined, dialled: urlsOf(calls) };
 }
 
 /** Report whether an SsrfBlockedError, a guard refusal, is in `err`'s cause chain. */
@@ -93,12 +94,8 @@ function hasGuardRefusal(err: unknown): boolean {
 describe("deprecated-option-vectors.json", () => {
 	for (const v of VECTORS) {
 		it(`deprecated-option#${v.name}`, async () => {
-			const { result, err, dialled } = await run(v);
+			const { err, dialled } = await run(v);
 			expect(dialled, String(err)).toEqual(v.dials === "" ? [] : [v.dials]);
-			if (v.face === "offer_directory_fetch") {
-				if (v.outcome !== "accepted") expect(result).toBeUndefined();
-				return;
-			}
 			expect(outcomeOf(err), String(err)).toBe(v.outcome);
 			expect(hasGuardRefusal(err), String(err)).toBe(false);
 			if (v.call_kind !== "") {

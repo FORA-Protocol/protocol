@@ -1,7 +1,8 @@
-"""The URLs the resolvers build from a host, and the refusal of a deprecated scheme.
+"""The URLs the resolvers build from a host, and the refusals of a deprecated scheme or port.
 
-Pure string functions, apart from :func:`refuse_scheme_option` and
-:func:`wba_directory_target`, which raise. They sit apart from the fetch and decode code
+Pure string functions, apart from :func:`refuse_scheme_option`,
+:func:`refuse_port_option` and :func:`wba_directory_target`, which raise.
+They sit apart from the fetch and decode code
 that reads the documents these URLs name.
 """
 
@@ -15,6 +16,13 @@ from fora_sdk.resolvers.errors import DirectoryUnavailableError, ResolverError
 from fora_sdk.wire import WellKnownPath
 
 WBA_DIRECTORY_PATH = "/.well-known/http-message-signatures-directory"
+
+#: The reason token of :func:`refuse_port_option` (``sdk/parity/reasons.json``).
+PORT_REFUSED = "port_refused"
+
+_DEFAULT_PORTS = ("", "443")
+"""The values of the deprecated ``port`` argument :func:`refuse_port_option` accepts:
+empty and ``"443"``, https's default."""
 
 
 def wba_directory_url(scheme: str, host: str) -> str:
@@ -73,6 +81,22 @@ def refuse_scheme_option(
         return
     message = f"the scheme argument {scheme!r} is refused; the SDK dials https only"
     raise error(message) from RefusalError(_ssrf.SCHEME_REFUSED, message)
+
+
+def refuse_port_option(port: str) -> None:
+    """Refuse a deprecated ``port`` argument that names a port other than https's default.
+
+    The offer-directory fetch still takes a ``port`` argument, deprecated and removed in
+    2.0; the domain an offer names carries its own port when it needs one. An empty value
+    or ``"443"`` is accepted. Any other value raises :class:`DirectoryUnavailableError`
+    before anything is dialled, caused by a plain :class:`~fora_sdk.refusal.RefusalError`
+    whose token is ``port_refused``. Port of the port arm of the Go oracle's
+    ``refuseDirectoryOptions``.
+    """
+    if port in _DEFAULT_PORTS:
+        return
+    message = f"the port argument {port!r} is refused; the domain carries its own port"
+    raise DirectoryUnavailableError(message) from RefusalError(PORT_REFUSED, message)
 
 
 def wba_directory_target(url_or_domain: str, scheme: str) -> str:

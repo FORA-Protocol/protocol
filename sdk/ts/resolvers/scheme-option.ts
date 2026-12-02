@@ -1,8 +1,9 @@
 // The deprecated `scheme` option every face that builds a URL from a host still takes,
-// and its refusal. Edge-safe. The option names no check that runs: nothing is dialled
-// when it is refused, and no guard is involved, so its refusal is a plain RefusalError
-// with a message that names the option, not a guard refusal (Go's refuseSchemeOption,
-// Python's refuse_scheme_option).
+// the deprecated `port` option of the offer-directory fetch, and their refusals.
+// Edge-safe. Neither option names a check that runs: nothing is dialled when one is
+// refused, and no guard is involved, so its refusal is a plain RefusalError with a
+// message that names the option, not a guard refusal (Go's refuseSchemeOption and
+// refuseDirectoryOptions, Python's refuse_scheme_option and refuse_port_option).
 
 import { RefusalError } from "../src/refusal.ts";
 import { DirectoryUnavailable, type ResolverError } from "./errors.ts";
@@ -10,7 +11,7 @@ import { SCHEME_REFUSED, schemeGuardAllows } from "./ssrf.ts";
 
 /** Report whether a deprecated `scheme` option is accepted: unset, empty, or "https" in
  * any letter case. */
-export function schemeOptionAccepted(scheme: string | undefined): boolean {
+function schemeOptionAccepted(scheme: string | undefined): boolean {
 	return scheme === undefined || scheme === "" || schemeGuardAllows(scheme);
 }
 
@@ -30,4 +31,18 @@ export function refuseSchemeOption(
 	if (schemeOptionAccepted(scheme)) return;
 	const cause = new RefusalError(SCHEME_REFUSED, `the scheme option "${scheme}" is refused; the SDK dials https only`);
 	throw new refusal(`${op}: ${cause.message}`, { cause });
+}
+
+/** The reason token of refusePortOption's refusal (sdk/parity/reasons.json). */
+const PORT_REFUSED = "port_refused";
+
+/** Refuse a deprecated `port` option that names a port other than https's default, before
+ * anything is dialled: unset, empty and "443" are accepted. The domain an offer names
+ * carries its own port when it needs one. It throws DirectoryUnavailable, caused by the
+ * RefusalError whose token is port_refused. Mirrors the port arm of Go's
+ * refuseDirectoryOptions. */
+export function refusePortOption(port: string | undefined, op: string): void {
+	if (port === undefined || port === "" || port === "443") return;
+	const cause = new RefusalError(PORT_REFUSED, `the port option "${port}" is refused; the domain carries its own port`);
+	throw new DirectoryUnavailable(`${op}: ${cause.message}`, { cause });
 }

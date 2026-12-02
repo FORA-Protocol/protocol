@@ -30,7 +30,7 @@ import type { OfferKeyResolver } from "../core/verifier.ts";
 import type { Ed25519Verify } from "../src/pop.ts";
 import { fetchWBAFile, type WBAFile, wbaDirectoryURL } from "./documents.ts";
 import type { FetchLike } from "./fetch.ts";
-import { schemeOptionAccepted } from "./scheme-option.ts";
+import { refusePortOption, refuseSchemeOption } from "./scheme-option.ts";
 import { activeEd25519KeyWithExpiryScreened } from "./wba.ts";
 
 /** Default per-domain cache TTL (5 min), matching the Go/Python resolver. */
@@ -174,27 +174,18 @@ export function createCachedOfferKeyResolver(opts: CachedOfferKeyResolverOptions
 	return new CachedOfferKeyResolverImpl(opts);
 }
 
-/** Report whether the offer-directory fetch's deprecated options refuse every fetch: a
- * scheme schemeOptionAccepted does not accept, or a port other than https's default,
- * unset, empty or "443". The domain an offer names carries its own port when it needs
- * one. The fetch answers undefined for every failure, so it builds no refusal for these,
- * which no caller could read; Go's refuseDirectoryOptions returns one, with the token
- * scheme_refused or port_refused. */
-function directoryOptionsRefused(scheme: string | undefined, port: string | undefined): boolean {
-	return !schemeOptionAccepted(scheme) || !(port === undefined || port === "" || port === "443");
-}
-
 /** Wires a {@link createWBAOfferDirectoryFetch}. */
 export interface WBAOfferDirectoryFetchOptions {
 	fetch: FetchLike;
-	/** Only "https", in any letter case, is accepted, or nothing; any other value makes
-	 * every fetch answer undefined before anything is dialled.
+	/** Only "https", in any letter case, is accepted, or nothing; for any other value
+	 * createWBAOfferDirectoryFetch throws DirectoryUnavailable, caused by the RefusalError
+	 * scheme_refused, before anything is dialled.
 	 * @deprecated The directory is always fetched over https, so leave it unset. Removed
 	 * in 2.0. */
 	scheme?: string;
-	/** Only "443" is accepted, or nothing; any other value makes every fetch answer
-	 * undefined before anything is dialled. The domain an offer names carries its own
-	 * port when it needs one.
+	/** Only "443" is accepted, or nothing; for any other value createWBAOfferDirectoryFetch
+	 * throws DirectoryUnavailable, caused by the RefusalError port_refused, before anything
+	 * is dialled. The domain an offer names carries its own port when it needs one.
 	 * @deprecated Leave it unset. Removed in 2.0. */
 	port?: string;
 	/** The Ed25519 verify primitive the directory's response signatures are checked with,
@@ -214,6 +205,10 @@ export interface WBAOfferDirectoryFetchOptions {
  * returning `undefined` on ANY transport/status/media-type/signature/decode failure so
  * the default fetcher itself upholds the undefined-not-throw seam contract.
  *
+ * A refused deprecated `scheme` or `port` option is the caller's configuration error, not
+ * a failure of a fetch, so this function throws for it, as described on those options,
+ * and builds no fetch.
+ *
  * `opts.fetch` is required here. The Node entry's factory defaults it to the
  * SSRF-guarded transport (createGuardedFetch): the exchange domain is
  * signature-covered but attacker-influenceable and the fetch runs before the offer
@@ -222,10 +217,10 @@ export interface WBAOfferDirectoryFetchOptions {
  * fetch wrapping their shared well-known client.
  */
 export function createWBAOfferDirectoryFetch(opts: WBAOfferDirectoryFetchOptions): OfferDirectoryFetch {
+	refuseSchemeOption(opts.scheme, "WBA directory");
+	refusePortOption(opts.port, "WBA directory");
 	const fetchFn = opts.fetch;
-	const refused = directoryOptionsRefused(opts.scheme, opts.port);
 	return async (domain: string) => {
-		if (refused) return undefined;
 		try {
 			return await fetchWBAFile(fetchFn, wbaDirectoryURL("", domain), {
 				now: opts.now?.(),

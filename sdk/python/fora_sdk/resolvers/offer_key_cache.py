@@ -30,7 +30,7 @@ from wire.models import WBAFile
 
 from fora_sdk._deprecation import deprecated_arguments
 from fora_sdk.resolvers._http import guarded_client
-from fora_sdk.resolvers._urls import scheme_option_accepted, wba_directory_url
+from fora_sdk.resolvers._urls import refuse_port_option, refuse_scheme_option, wba_directory_url
 from fora_sdk.resolvers.documents import fetch_wba_directory
 from fora_sdk.resolvers.wba import active_ed25519_key_with_expiry_screened
 
@@ -152,21 +152,6 @@ class CachedOfferKeyResolver:
         return out
 
 
-_DEFAULT_PORTS = ("", "443")
-"""The values of the deprecated ``port`` argument :func:`create_wba_offer_directory_fetch`
-accepts: empty and ``"443"``, https's default."""
-
-
-def _directory_options_refused(scheme: str, port: str) -> bool:
-    """Whether :func:`create_wba_offer_directory_fetch`'s deprecated arguments refuse every
-    fetch: a scheme other than https (:func:`scheme_option_accepted`), or a port other than
-    https's default. The domain an offer names carries its own port when it needs one. The
-    fetch contains every failure as None, so it builds no refusal for these, which no
-    caller could read; the Go oracle's ``refuseDirectoryOptions`` returns one, with the
-    token ``scheme_refused`` or ``port_refused``."""
-    return not scheme_option_accepted(scheme) or port not in _DEFAULT_PORTS
-
-
 @deprecated_arguments("scheme", "port")
 def create_wba_offer_directory_fetch(
     *,
@@ -198,15 +183,18 @@ def create_wba_offer_directory_fetch(
 
     ``scheme`` and ``port`` are deprecated and removed in 2.0. Passing either warns,
     whatever its value. Only an empty value or ``"https"``, in any letter case, is accepted
-    for ``scheme``, and only an empty value or ``"443"`` for ``port``; any other value makes
-    every fetch return None before anything is dialled. The domain an offer names carries
-    its own port when it needs one, and the URL is built from it as it is.
+    for ``scheme``, and only an empty value or ``"443"`` for ``port``. Any other value is
+    the caller's configuration error, not a failure of a fetch, so this function raises
+    :class:`~fora_sdk.resolvers.DirectoryUnavailableError` for it before anything is
+    dialled, caused by a :class:`~fora_sdk.RefusalError` whose token is ``scheme_refused``
+    or ``port_refused``. The domain an offer names carries its own port when it needs one,
+    and the URL is built from it as it is.
 
     ``now`` is the clock the directory's response signatures are judged against, read on
     every fetch; ``None`` is the wall clock. Pass the clock the
     :class:`CachedOfferKeyResolver` selects keys with, so the two agree.
 
-    **Every failure is contained as None and none is raised.** That is
+    **Every failure of a fetch is contained as None and none is raised.** That is
     :data:`DirectoryFetch`'s contract rather than a preference: every caller of the seam
     reads ``None`` as an unresolvable exchange, which is then simply absent from the
     map, and the Verifier rejects that exchange's offers fail-closed.
@@ -221,13 +209,11 @@ def create_wba_offer_directory_fetch(
     :func:`~fora_sdk.resolvers._fetch.fetch_strict` already applies — a hand-written
     ``await client.get(...)`` has neither.
     """
+    refuse_scheme_option(scheme)
+    refuse_port_option(port)
     client = http if http is not None else guarded_client(verify=verify)
 
-    refused = _directory_options_refused(scheme, port)
-
     async def fetch(domain: str) -> WBAFile | None:
-        if refused:
-            return None
         url = wba_directory_url("https", domain)
         try:
             at = None if now is None else int(now().timestamp())

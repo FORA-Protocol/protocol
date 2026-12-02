@@ -8,8 +8,8 @@ token :func:`fora_sdk.refusal_reason` reads from the face's error with the row's
 URL the face requested with ``dials``, and, for the two client rows, the
 :class:`~fora_sdk.client.errors.CallError` kind with ``call_kind``.
 
-The offer-directory fetch answers ``None`` for every failure, so a refusal cannot be read
-through it: its refused rows are replayed as ``None`` with nothing dialled.
+The offer-directory fetch contains every failure of a fetch as ``None``, but refuses a
+deprecated argument when it is built, so its refused rows are compared by token too.
 
 A refused argument dials nothing and runs no guard check, so its refusal is a plain
 :class:`~fora_sdk.RefusalError`, as in Go and TypeScript, and no
@@ -78,14 +78,15 @@ def _call(vector: dict[str, Any], http: httpx.Client) -> object:
     return HOST_FACES[face](vector["target"], **_options(vector, http))
 
 
-def _run(vector: dict[str, Any]) -> tuple[object, BaseException | None, list[str]]:
-    """The face's result, the exception it raised (or None), and what it dialled."""
+def _run(vector: dict[str, Any]) -> tuple[BaseException | None, list[str]]:
+    """The exception the face raised (or None), and what it dialled."""
     recorder = Recorder(status=404)
     with recorder.sync() as client:
         try:
-            return _call(vector, client), None, recorder.urls()
+            _call(vector, client)
         except Exception as exc:  # the refusal is compared, not handled
-            return None, exc, recorder.urls()
+            return exc, recorder.urls()
+        return None, recorder.urls()
 
 
 @pytest.mark.parametrize(
@@ -94,15 +95,11 @@ def _run(vector: dict[str, Any]) -> tuple[object, BaseException | None, list[str
 # Every row passes its deprecated argument, so every call warns.
 @pytest.mark.filterwarnings(r"ignore:.*\((scheme|port)=\.\.\.\) is deprecated:DeprecationWarning")
 def test_deprecated_option_matches_the_oracle(vector: dict[str, Any]) -> None:
-    result, exc, dialled = _run(vector)
+    exc, dialled = _run(vector)
     # Read through httpx.URL, which drops a default port as the request's URL already
     # has, so https://exchange.example:443/ names the URL the face requested.
     want_dials = [str(httpx.URL(vector["dials"]))] if vector["dials"] else []
     assert dialled == want_dials, f"dialled {dialled}, want {want_dials} (error: {exc!r})"
-    if vector["face"] == "offer_directory_fetch":
-        if vector["outcome"] != "accepted":
-            assert result is None
-        return
     assert outcome_of(exc) == vector["outcome"], f"error: {exc!r}"
     assert caused_by(exc, SsrfError) is None, f"error: {exc!r}"
     if vector["call_kind"]:

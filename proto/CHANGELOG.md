@@ -65,9 +65,9 @@ Added:
   for every redirect hop, and the deprecated scheme options report `scheme_refused`. A URL
   that does not form a request reports `malformed_url`: a document read's URL in all three
   SDKs, and in TypeScript also a guarded fetch's request URL and a redirect's `Location`.
-  Go's `NewWBADirectoryFetcher` reports `port_refused` for its deprecated port argument.
-  The Python and TypeScript offer-directory fetches contain every failure, a refused
-  scheme or port included, as `None` and `undefined`, so they report no token. In
+  The offer-directory fetch reports `port_refused` for its deprecated port argument. The
+  Python and TypeScript offer-directory fetches contain every failure of a fetch as `None`
+  and `undefined`, so a fetch reports no token there. In
   TypeScript the guard's address and scheme refusals are `SsrfBlockedError`s, and every
   refusal is the `RefusalError` in the thrown error's `cause` chain; in Python the address
   and scheme refusals are `SsrfError`s that are also `RefusalError`s. A refused deprecated
@@ -109,9 +109,10 @@ Deprecated in 1.x, for removal in 2.0:
   options of `createWBAOfferDirectoryFetch` (omit them; Python warns
   `DeprecationWarning` when either is passed). Only an empty value or `https`, in any
   letter case, is accepted for the scheme, and only an empty value or `443` for the port.
-  Anything else fails every fetch before anything is dialled: Go with
-  `ErrDirectoryUnavailable`, Python by returning `None`, and TypeScript by answering
-  `undefined`. The domain an offer names carries its own port when it needs one, so a port
+  Anything else fails before anything is dialled: in Go every fetch fails with
+  `ErrDirectoryUnavailable`, and in Python and TypeScript building the fetch fails with
+  `DirectoryUnavailableError` and `DirectoryUnavailable`, which carry `scheme_refused` or
+  `port_refused`. The domain an offer names carries its own port when it needs one, so a port
   has nothing left to add. An accepted `"443"` is not joined onto the domain, so a domain
   that names its own port keeps it.
 
