@@ -23,10 +23,9 @@ from typing import Any
 import httpx
 import pytest
 from conftest import GO_CONNECT_TESTDATA, load_json
-from test_client import _IDS, FACES, Face, _config
+from exchange_harness import client_config
+from test_client import _IDS, FACES, Face, Responder
 
-import fora_sdk.sync as sync_client
-from fora_sdk.client import Client
 from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.errordetail import REASON_FIELDS, reason
 from fora_sdk.regschema import compile_registration_schema
@@ -81,18 +80,13 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
 ) -> None:
     schema, verdict = compile_registration_schema(vector["schema"].encode())
     assert verdict == "accepted", "the row's own schema does not compile"
-    config = _config(
+    config = client_config(
         endpoint_resolver=_Resolver(),
         registration_requirements=_Requirements(
             RegistrationRequirements(schema=schema, verdict=verdict)
         ),
     )
-    transport = httpx.MockTransport(_refuse)
-    client = (
-        Client(config, http=httpx.AsyncClient(transport=transport))
-        if face.name == "async"
-        else sync_client.Client(config, http=httpx.Client(transport=transport))
-    )
+    client = face.client(config, Responder(_refuse))
 
     with pytest.raises(CallError) as caught:
         face.run(
@@ -114,13 +108,7 @@ def test_the_content_leg_detail_matches_the_oracle(vector: dict[str, Any], face:
     def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
         return httpx.Response(403, json={"error": "denied", "reason": token})
 
-    transport = httpx.MockTransport(respond)
-    config = _config()
-    client = (
-        Client(config, http=httpx.AsyncClient(transport=transport))
-        if face.name == "async"
-        else sync_client.Client(config, http=httpx.Client(transport=transport))
-    )
+    client = face.client(client_config(), Responder(respond))
 
     with pytest.raises(CallError) as caught:
         face.run(client.fetch("https://edge.test/doc"))

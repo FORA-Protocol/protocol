@@ -15,11 +15,11 @@
 // mirroring resolvers-http-wiring.test.ts.
 
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
+import { close, listen } from "./loopback-origin.ts";
 
 const ENV_SKIP_SSRF = "SKIP_SSRF";
 const ENV_ALLOW_INSECURE = "ALLOW_INSECURE";
@@ -41,16 +41,6 @@ afterEach(() => {
 		else process.env[k] = saved[k];
 	}
 });
-
-async function listen(server: Server): Promise<string> {
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const { port } = server.address() as AddressInfo;
-	return `http://127.0.0.1:${port}/`;
-}
-
-async function close(server: Server): Promise<void> {
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-}
 
 function okServer(): Server {
 	return createServer((_req, res) => {

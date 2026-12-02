@@ -18,13 +18,13 @@ from typing import Any
 
 import httpx
 import pytest
+from exchange_harness import client_config
 from test_call_error_code import _Answer, _discover_fails
-from test_client import _IDS, FACES, Face, _config
+from test_client import _IDS, FACES, Face, Responder
 from wire.models import ResourceResponse
 
-import fora_sdk.sync as sync_client
 from fora_sdk import AcceptSignatureHeader, parse_discovery_hint
-from fora_sdk.client import CallError, CallErrorKind, Client
+from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.client._call import decode
 from fora_sdk.pop import POP_ACCEPT_SIGNATURE
 from fora_sdk.wba import accept_signature
@@ -206,13 +206,7 @@ def _fetch_fails(face: Face, response: httpx.Response) -> CallError:
     def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
         return response
 
-    transport = httpx.MockTransport(respond)
-    config = _config()
-    client: Any = (
-        Client(config, http=httpx.AsyncClient(transport=transport))
-        if face.name == "async"
-        else sync_client.Client(config, http=httpx.Client(transport=transport))
-    )
+    client: Any = face.client(client_config(), Responder(respond))
     with pytest.raises(CallError) as caught:
         face.run(client.fetch("https://edge.test/doc"))
     return caught.value

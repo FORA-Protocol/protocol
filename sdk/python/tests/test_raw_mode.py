@@ -20,8 +20,9 @@ from typing import Any
 import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from exchange_harness import AGENT_SEED, client_config
 from signed_peer import SignedPeer
-from test_client import AGENT_SEED, FACES, Face, _config
+from test_client import FACES, Face
 from wire.models import TransactionResponse
 
 import fora_sdk.sync as sync_client
@@ -85,7 +86,7 @@ _MALFORMED = b'{ "exchange": "exchange.test", "uris": "not-a-list", "surprise": 
 @pytest.mark.parametrize("face", FACES, ids=_IDS)
 def test_raw_bytes_are_sent_and_signed_unchanged(face: Face) -> None:
     peer = _answering({"ver": "1.0", "exchange": "exchange.test"})
-    client = _face(face, "client", _config(), peer)
+    client = _face(face, "client", client_config(), peer)
 
     face.run(client.discover(RawBody(_MALFORMED)))
 
@@ -101,7 +102,7 @@ def test_raw_bytes_are_sent_and_signed_unchanged(face: Face) -> None:
 def test_a_json_value_is_serialized_once_and_nothing_is_filled_in(face: Face) -> None:
     peer = _answering({"ver": "1.0", "exchange": "exchange.test"})
     # A requester is configured, and still not stamped: raw mode fills in nothing.
-    client = _face(face, "client", _config(), peer)
+    client = _face(face, "client", client_config(), peer)
 
     face.run(client.discover(RawBody({"exchange": "exchange.test"})))
 
@@ -111,7 +112,7 @@ def test_a_json_value_is_serialized_once_and_nothing_is_filled_in(face: Face) ->
 @pytest.mark.parametrize("face", FACES, ids=_IDS)
 def test_a_string_is_sent_as_its_utf8_bytes(face: Face) -> None:
     peer = _answering({"ver": "1.0"})
-    client = _face(face, "catalog", _config(), peer)
+    client = _face(face, "catalog", client_config(), peer)
 
     face.run(client.push_resources(RawBody('{"exchange":"exchange.test","note":"é"}')))
 
@@ -122,14 +123,16 @@ def test_a_string_is_sent_as_its_utf8_bytes(face: Face) -> None:
 def test_local_refusals_about_the_message_are_skipped(face: Face) -> None:
     # A catalog push naming no recipient is refused locally as not sent — unless raw.
     peer = _answering({"ver": "1.0"})
-    client = _face(face, "catalog", _config(), peer)
+    client = _face(face, "catalog", client_config(), peer)
     body = b'{"entries":[]}'
 
     face.run(client.push_resources(RawBody(body)))
 
     assert peer.only().request.content == body
     with pytest.raises(CallError) as caught:
-        face.run(_face(face, "catalog", _config(), _answering({})).push_resources({"entries": []}))
+        face.run(
+            _face(face, "catalog", client_config(), _answering({})).push_resources({"entries": []})
+        )
     assert caught.value.kind is CallErrorKind.NOT_SENT
 
 
@@ -137,7 +140,7 @@ def test_local_refusals_about_the_message_are_skipped(face: Face) -> None:
 def test_execute_takes_a_raw_purchase_and_decodes_the_answer(face: Face) -> None:
     answer = {"ver": "1.0", "items": [{"offer_id": "o-1", "transaction_id": "tx-1"}]}
     peer = _answering(answer)
-    client = _face(face, "client", _config(), peer)
+    client = _face(face, "client", client_config(), peer)
     body = b'{"items":[]}'
 
     result = face.run(client.execute(RawBody(body)))
@@ -151,7 +154,7 @@ def test_execute_takes_a_raw_purchase_and_decodes_the_answer(face: Face) -> None
 @pytest.mark.parametrize("face", FACES, ids=_IDS)
 def test_the_broker_purchase_takes_a_raw_body(face: Face) -> None:
     peer = _answering({"ver": "1.0"})
-    client = _face(face, "broker", _config(base_url="https://broker.test"), peer)
+    client = _face(face, "broker", client_config(base_url="https://broker.test"), peer)
 
     face.run(client.execute(RawBody(b"{}")))
 
@@ -162,7 +165,7 @@ def test_the_broker_purchase_takes_a_raw_body(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=_IDS)
 def test_a_routed_verb_still_reads_its_destination_from_the_body(face: Face) -> None:
     peer = _answering({"ver": "1.0", "report_id": "r-1"})
-    client = _face(face, "client", _config(endpoint_resolver=_Resolver()), peer)
+    client = _face(face, "client", client_config(endpoint_resolver=_Resolver()), peer)
     body = b'{"exchange":"exchange.test","transaction_id":7}'
 
     face.run(client.report_usage(RawBody(body)))
@@ -176,7 +179,7 @@ def test_a_routed_verb_still_reads_its_destination_from_the_body(face: Face) -> 
 @pytest.mark.parametrize("body", [b"{}", b"not json", b'{"exchange": 5}'])
 def test_a_routed_raw_body_with_no_usable_exchange_is_not_sent(face: Face, body: bytes) -> None:
     peer = _answering({})
-    client = _face(face, "client", _config(endpoint_resolver=_Resolver()), peer)
+    client = _face(face, "client", client_config(endpoint_resolver=_Resolver()), peer)
 
     with pytest.raises(CallError) as caught:
         face.run(client.dispute(RawBody(body)))
@@ -194,7 +197,7 @@ def test_before_sign_still_runs_on_a_raw_body(face: Face) -> None:
         seen.append(request.read())
         return request
 
-    client = _face(face, "admin", _config(before_sign=hook), peer)
+    client = _face(face, "admin", client_config(before_sign=hook), peer)
     face.run(client.set_tenant_fee_rate(RawBody(b'{"rate":{}}')))
 
     assert seen == [b'{"rate":{}}']
@@ -211,11 +214,11 @@ def test_the_answer_to_a_raw_call_is_decoded_as_usual(face: Face) -> None:
         ),
     )
     with pytest.raises(CallError) as caught:
-        face.run(_face(face, "client", _config(), peer).discover(RawBody(b"{}")))
+        face.run(_face(face, "client", client_config(), peer).discover(RawBody(b"{}")))
     assert caught.value.kind is CallErrorKind.REFUSED
     assert caught.value.code == "invalid_argument"
 
     camel = _answering({"ver": "1.0", "rateLimit": {}})
     with pytest.raises(CallError) as caught:
-        face.run(_face(face, "client", _config(), camel).discover(RawBody(b"{}")))
+        face.run(_face(face, "client", client_config(), camel).discover(RawBody(b"{}")))
     assert caught.value.kind is CallErrorKind.MALFORMED

@@ -18,11 +18,10 @@ from typing import Any
 import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from exchange_harness import client_config
 from test_broker_execute import _broker_config, _offer
-from test_client import FACES, Face, Recorder, _config, _signed_offer, _verified
+from test_client import FACES, Face, Recorder, Responder, _signed_offer, _verified
 
-import fora_sdk.sync as sync_client
-from fora_sdk.client import Client
 from fora_sdk.pop import AGENT_KEY_HEADER
 from fora_sdk.signedurl import sign_ed25519_signed_url
 
@@ -59,7 +58,7 @@ def _answer(*urls: str) -> dict[str, Any]:
 def test_execute_hands_back_every_url_as_issued(face: Face) -> None:
     offer, public = _signed_offer()
     rec = Recorder(_answer(_UNVERIFIABLE, _CLOUDFRONT))
-    client = face.client(_config(), rec)
+    client = face.client(client_config(), rec)
 
     result = face.run(client.execute(_verified(public, offer)))
 
@@ -96,12 +95,7 @@ def test_fetch_dials_the_url_as_given_with_the_agent_proof(face: Face, url: str)
         seen.append(request)
         return httpx.Response(200, content=b"bytes", headers={"content-type": "text/plain"})
 
-    transport = httpx.MockTransport(edge)
-    client: Any = (
-        Client(_config(), http=httpx.AsyncClient(transport=transport))
-        if face.name == "async"
-        else sync_client.Client(_config(), http=httpx.Client(transport=transport))
-    )
+    client: Any = face.client(client_config(), Responder(edge))
 
     content = face.run(client.fetch(url))
 

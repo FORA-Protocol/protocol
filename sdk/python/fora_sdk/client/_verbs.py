@@ -12,7 +12,7 @@ it hands back.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
@@ -52,7 +52,6 @@ from fora_sdk.resolvers import (
     ManifestNotExchangeError,
     ManifestUnusableError,
     WellKnownRequirementsReader,
-    guarded_client,
 )
 from fora_sdk.window import Window
 from fora_sdk.wire import ProtocolVersion, to_wire
@@ -81,9 +80,6 @@ from .route import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
-    from ssl import SSLContext
-
-    import httpx
 
     from fora_sdk.signing_transport import SigningTransport
     from fora_sdk.window import Window
@@ -181,40 +177,6 @@ class ClientConfig:
         if self.verifier is not None:
             return self.verifier
         return _NULL_VERIFIER
-
-
-@dataclass(frozen=True)
-class _Owned:
-    """The transports a client built for the defaults it filled in, and so must close."""
-
-    requirements: httpx.Client | None = None
-
-    def close(self) -> None:
-        if self.requirements is not None:
-            self.requirements.close()
-
-
-def _with_defaults(config: ClientConfig, verify: SSLContext | None) -> tuple[ClientConfig, _Owned]:
-    """Fill in the default requirements reader ONCE, on a guarded client trusting the
-    client's ``verify``, and report the transport that came with it.
-
-    Both client facades call this from their constructor, which is the tier Go resolves
-    the same defaults at. Per CALL it would build an SSRF-guarded httpx client for every
-    registration and close none of them; per CLIENT it is one pooled transport, with an
-    owner that can close it.
-
-    The caller's config is never mutated — a caller may hold it, reuse it across
-    clients, or read it back — so the filled-in default rides on a copy. The second
-    return is the transport this client OWNS: none for a seam the caller injected,
-    because then the transport inside it is theirs.
-    """
-    requirements: httpx.Client | None = None
-    if config.registration_requirements is None:
-        requirements = guarded_client(verify=verify)
-        config = replace(
-            config, registration_requirements=WellKnownRequirementsReader(http=requirements)
-        )
-    return config, _Owned(requirements=requirements)
 
 
 class _NullOfferKeyResolver:

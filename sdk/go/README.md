@@ -342,7 +342,8 @@ host is reserved. The address/scheme decisions are corpus-locked
 the peer's certificate against Go's system pool. Set a pool and it is the only set of
 roots that leg trusts: `RootCAs *x509.CertPool` on `ReadOptions`, `WellKnownOptions`,
 `WBAKeyResolverOptions`, `WBADirectoryFetcherOptions` and `ContentFetchOptions`,
-`resolvers.NewGuardedClientWithRootCAs` for the guarded client, and
+`resolvers.NewGuardedClientWithRootCAs` for the guarded client,
+`resolvers.NewGuardedTransportWithRootCAs` for the guarded transport, and
 `connect.WithRootCAs` on the clients, which applies it to the home leg of every
 client (when `WithHTTPClient` supplies no transport of its own) and to the exchange
 client's offer-derived leg, delivery fetch, and default endpoint resolver and

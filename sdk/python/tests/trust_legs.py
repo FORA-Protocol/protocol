@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import peernet
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from test_client import _config
+from exchange_harness import DISCOVER_PATH, client_config
 from wire.models import License
 
 import fora_sdk.sync as sync_client
@@ -92,7 +92,7 @@ def _wba_key(target: peernet.Target, verify: Verify) -> object:
 
 
 def _client(target: peernet.Target, verify: Verify, *, is_async: bool) -> Any:
-    config = _config(base_url=target.url)
+    config = client_config(base_url=target.url)
     if is_async:
         return Client(config, verify=verify)
     return sync_client.Client(config, verify=verify)
@@ -137,7 +137,7 @@ def _client_legs(*, is_async: bool) -> list[Leg]:
         leg(
             "home",
             lambda c, p: c.discover({"exchange": p.host, "uris": ["https://pub.example/a"]}),
-            "/fora.v1.ExchangeService/DiscoverResources",
+            DISCOVER_PATH,
             unguarded=True,
         ),
         leg("guarded", lambda c, p: c.fetch(_signed_content_url(p)), "/content/asset"),

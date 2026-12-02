@@ -1142,20 +1142,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_before_sign.py",
-      "rule": "arg-type",
-      "message": "Argument 2 to \"client\" of \"Face\" has incompatible type \"SignedPeer\"; expected \"Recorder\"",
-      "source": "client = face.client(_hooked(hook, verifier=_verifier(public)), peer)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_call_error_code.py",
-      "rule": "arg-type",
-      "message": "Argument 2 to \"client\" of \"Face\" has incompatible type \"_Answer\"; expected \"Recorder\"",
-      "source": "client = face.client(_config(**config), answer)",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_catalog_recipient_redaction.py",
       "rule": "arg-type",
       "message": "Argument \"http\" to \"CatalogClient\" has incompatible type \"_NeverSends\"; expected \"AsyncClient | None\"",
@@ -1258,13 +1244,6 @@
       "rule": "arg-type",
       "message": "Argument \"resolver\" to \"Verifier\" has incompatible type \"_Raising\"; expected \"OfferKeyResolver\"",
       "source": "verifier = Verifier(mode=Mode.STRICT, resolver=_Raising(), now=lambda: 1_700_000_000)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_identity_helpers.py",
-      "rule": "arg-type",
-      "message": "Argument 2 to \"client\" of \"Face\" has incompatible type \"SignedPeer\"; expected \"Recorder\"",
-      "source": "face.client(config, peer).discover({\"exchange\": \"exchange.test\", \"requester\": requester})",
       "count": 1
     },
     {

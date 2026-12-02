@@ -19,8 +19,9 @@ from typing import Any
 import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from exchange_harness import AGENT_SEED, client_config
 from signed_peer import SignedPeer
-from test_client import AGENT_SEED, FACES, Face, _config
+from test_client import FACES, Face
 from wire.models import SetTenantFeeRateRequest, TenantFeeRate
 
 import fora_sdk.sync as sync_client
@@ -108,7 +109,7 @@ def test_every_admin_rpc_has_a_call_here() -> None:
 def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, rpc: str) -> None:
     method, request, answer, path = _CALLS[rpc]
     peer = _peer(answer)
-    client = _client(face, _config(base_url="https://admin.test"), peer)
+    client = _client(face, client_config(base_url="https://admin.test"), peer)
 
     result = face.run(getattr(client, method)(request))
 
@@ -123,7 +124,7 @@ def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, rpc: s
 @pytest.mark.parametrize("face", FACES, ids=_IDS)
 def test_a_generated_model_is_accepted(face: Face) -> None:
     peer = _peer({"ver": "1.0", "rate": _FEE})
-    client = _client(face, _config(base_url="https://admin.test"), peer)
+    client = _client(face, client_config(base_url="https://admin.test"), peer)
     model = SetTenantFeeRateRequest(rate=TenantFeeRate(**_FEE))
 
     face.run(client.set_tenant_fee_rate(model))
@@ -138,7 +139,7 @@ def test_a_domain_request_with_no_bare_recipient_is_not_sent(
     face: Face, method: str, exchange: str | None
 ) -> None:
     peer = _peer({})
-    client = _client(face, _config(base_url="https://admin.test"), peer)
+    client = _client(face, client_config(base_url="https://admin.test"), peer)
     request: dict[str, Any] = {"domain": "publisher.example", "token": "tok-1"}
     if exchange is not None:
         request["exchange"] = exchange
@@ -153,7 +154,7 @@ def test_a_domain_request_with_no_bare_recipient_is_not_sent(
 @pytest.mark.parametrize("face", FACES, ids=_IDS)
 def test_a_request_the_service_could_only_refuse_is_not_sent(face: Face) -> None:
     peer = _peer({})
-    client = _client(face, _config(base_url="https://admin.test"), peer)
+    client = _client(face, client_config(base_url="https://admin.test"), peer)
 
     with pytest.raises(CallError) as caught:
         face.run(client.set_reporting_policy({"policy": {"required_fields": ["a", "a"]}}))
@@ -171,7 +172,7 @@ def test_an_unsigned_admin_call_goes_out_unsigned(face: Face) -> None:
         return httpx.Response(200, json={"ver": "1.0", "rate": _FEE})
 
     transport = httpx.MockTransport(respond)
-    config = _config(base_url="https://admin.test", signer=None)
+    config = client_config(base_url="https://admin.test", signer=None)
     client = (
         AdminClient(config, http=httpx.AsyncClient(transport=transport))
         if face.name == "async"

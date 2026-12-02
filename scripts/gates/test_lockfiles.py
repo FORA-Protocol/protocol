@@ -13,8 +13,9 @@ from __future__ import annotations
 import json
 import unittest
 
+from lockfile_harness import npm_entry, npm_lock, npm_text, uv_entry, uv_lock
 from lockfiles import split, tool_name
-from ratchet_harness import npm_entry, npm_lock, npm_text, replace_once, uv_entry, uv_lock
+from ratchet_harness import replace_once
 
 NPM = "sdk/package-lock.json"
 UV = "sdk/uv.lock"

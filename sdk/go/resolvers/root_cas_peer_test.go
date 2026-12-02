@@ -17,6 +17,8 @@ package resolvers_test
 //     root set trusts nothing, so RootCAs must replace that root set and keep the
 //     base's other TLS settings (peernet.UntrustingBase);
 //   - NewGuardedClientWithRootCAs: the guarded client;
+//   - NewGuardedTransportWithRootCAs: the guarded transport, also over a
+//     BaseTransport whose own root set trusts nothing (peernet.UntrustingBase);
 //   - SSRFGuard, which takes no pool: a caller gives it roots in its base
 //     transport's TLSClientConfig, which it keeps, so the leg's base carries them.
 //
@@ -124,6 +126,13 @@ func resolverLegs() []leg {
 		}},
 		{Name: "NewGuardedClientWithRootCAs", Path: "/guarded", Drive: func(c call) error {
 			return getGuarded(c, resolvers.NewGuardedClientWithRootCAs(c.Roots))
+		}},
+		{Name: "NewGuardedTransportWithRootCAs", Path: "/guarded", Drive: func(c call) error {
+			return getGuarded(c, &http.Client{Transport: resolvers.NewGuardedTransportWithRootCAs(nil, c.Roots)})
+		}},
+		{Name: "NewGuardedTransportWithRootCAs over a base transport", Path: "/guarded", Drive: func(c call) error {
+			transport := resolvers.NewGuardedTransportWithRootCAs(peernet.UntrustingBase(c), c.Roots)
+			return getGuarded(c, &http.Client{Transport: transport})
 		}},
 		{Name: "SSRFGuard over a base carrying the roots", Path: "/guarded", RootsInOwnBase: true, Drive: func(c call) error {
 			base := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: c.Roots, MinVersion: tls.VersionTLS12}}

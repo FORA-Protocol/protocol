@@ -129,7 +129,9 @@ limit trips, split the function or the file along its responsibilities; do not
 move code around only to get under the number. When a change must grow a file
 that sits at its file-length entry, split the file along its responsibilities
 first, in a commit of its own; never shorten, reword or restyle text, or change
-an import style, to make room.
+an import style, to make room. A type or an import spelled differently from its
+siblings to save a line (`SSLContext` where the sibling modules write
+`ssl.SSLContext`) is the same shortcut.
 
 The gates catch textual copies and limits. They cannot catch a copy that was
 rewritten instead of pasted: the same test in two languages, a short helper

@@ -225,13 +225,6 @@
       "count": 2
     },
     {
-      "path": "sdk/python/tests/test_client.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "return ClientConfig(**base)  # type: ignore[arg-type]",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_client_bounds.py",
       "rule": "noqa",
       "message": "inline suppression",

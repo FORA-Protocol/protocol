@@ -1217,6 +1217,11 @@
       "python": "guarded_client",
       "ts": "guardedFetchFromEnv"
     },
+    "resolvers.NewGuardedTransportWithRootCAs": {
+      "allowlist_reason": null,
+      "python": "ssrf_guard",
+      "ts": "ssrfGuard"
+    },
     "resolvers.NewWBADirectoryFetcher": {
       "allowlist_reason": null,
       "python": "create_wba_offer_directory_fetch",

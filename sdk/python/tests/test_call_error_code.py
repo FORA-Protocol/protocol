@@ -21,10 +21,10 @@ from typing import Any
 import httpx
 import pytest
 from conftest import GO_CONNECT_TESTDATA, load_json
-from test_client import _IDS, FACES, Face, _config
+from exchange_harness import client_config
+from test_client import _IDS, FACES, Face
 
-import fora_sdk.sync as sync_client
-from fora_sdk.client import CallError, CallErrorKind, Client
+from fora_sdk.client import CallError, CallErrorKind
 
 _ENVELOPES = load_json(GO_CONNECT_TESTDATA / "connect-error-vectors.json")["vectors"]
 _GATEWAYS = load_json(GO_CONNECT_TESTDATA / "transport-failure-vectors.json")["transport_failures"]
@@ -54,7 +54,7 @@ class _Answer:
 def _discover_fails(
     face: Face, answer: _Answer, query: dict[str, Any] | None = None, **config: Any
 ) -> CallError:
-    client = face.client(_config(**config), answer)
+    client = face.client(client_config(**config), answer)
     with pytest.raises(CallError) as caught:
         face.run(client.discover(dict(_QUERY) if query is None else query))
     return caught.value
@@ -166,12 +166,7 @@ def test_an_edge_refusal_on_the_content_leg_carries_no_code(face: Face) -> None:
         json.dumps({"error": "denied", "reason": "expired"}).encode(),
         {"content-type": "application/json"},
     )
-    config = _config()
-    client = (
-        Client(config, http=answer.async_())
-        if face.name == "async"
-        else sync_client.Client(config, http=answer.sync())
-    )
+    client = face.client(client_config(), answer)
 
     with pytest.raises(CallError) as caught:
         face.run(client.fetch("https://edge.test/x"))

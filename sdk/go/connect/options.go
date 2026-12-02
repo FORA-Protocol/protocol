@@ -375,7 +375,7 @@ func (c clientConfig) homeTransport() http.RoundTripper {
 // WithGuardedBaseTransport's base, or a fresh one, with no proxy and WithRootCAs's
 // pool as its roots when one is set.
 func (c clientConfig) guardedTransport() http.RoundTripper {
-	return trust.Leg(c.guardedBase, c.rootCAs, resolvers.NewGuardedTransport)
+	return resolvers.NewGuardedTransportWithRootCAs(c.guardedBase, c.rootCAs)
 }
 
 // resolveEndpointResolver returns the resolver an offer-derived call routes

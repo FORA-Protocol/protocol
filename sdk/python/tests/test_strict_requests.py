@@ -24,8 +24,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from exchange_harness import REQUESTER, client_config
 from test_account import _account_config
-from test_client import _IDS, FACES, REQUESTER, Face, Recorder, _config, _verified
+from test_client import _IDS, FACES, Face, Recorder, _verified
 from test_typed_inputs import _ASYNC, _CASES, _OUTSIDE_THE_CLAUSE, _SYNC, _answer, _Case
 from wire.models import (
     DiscoveryRequest,
@@ -114,7 +115,7 @@ class _Probe:
         return request
 
     def config(self, **overrides: Any) -> ClientConfig:
-        return _config(
+        return client_config(
             endpoint_resolver=self,
             registration_requirements=self,
             before_sign=self.before_sign,
@@ -238,14 +239,14 @@ def test_an_unknown_member_of_the_configured_requester_is_refused_and_named(
     rec = Recorder(_answer())
     with pytest.raises(CallError) as caught:
         _call_naming_the_requester(
-            face, verb, _config(requester=_MISSPELLED, strict_requests=True), rec
+            face, verb, client_config(requester=_MISSPELLED, strict_requests=True), rec
         )
     assert caught.value.kind is CallErrorKind.MALFORMED
     assert str(caught.value).endswith(_NAMED)
     assert rec.seen == []
     # With the switch off the model ignores the key, and it goes out on the wire.
     rec = Recorder(_answer())
-    _call_naming_the_requester(face, verb, _config(requester=_MISSPELLED), rec)
+    _call_naming_the_requester(face, verb, client_config(requester=_MISSPELLED), rec)
     assert rec.body()["requester"]["domian"] == "agent.test"
 
 
@@ -276,7 +277,9 @@ def test_a_reflected_offer_carrying_a_member_this_sdk_does_not_know_is_refused(
     rec = Recorder(_answer())
     with pytest.raises(CallError) as caught:
         face.run(
-            face.client(_config(strict_requests=True), rec).execute(verified, idempotency_key="i")
+            face.client(client_config(strict_requests=True), rec).execute(
+                verified, idempotency_key="i"
+            )
         )
     assert caught.value.kind is CallErrorKind.MALFORMED
     assert str(caught.value).endswith(
@@ -286,7 +289,7 @@ def test_a_reflected_offer_carrying_a_member_this_sdk_does_not_know_is_refused(
     assert rec.seen == []
     # With the switch off it is reflected as received, which is what a purchase does.
     rec = Recorder(_answer())
-    face.run(face.client(_config(), rec).execute(verified, idempotency_key="i"))
+    face.run(face.client(client_config(), rec).execute(verified, idempotency_key="i"))
     assert rec.body()["items"][0]["offer"]["future_member"] == "x"
 
 

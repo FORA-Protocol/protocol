@@ -95,6 +95,17 @@ func NewGuardedTransport(base *http.Transport) http.RoundTripper {
 	return &schemeGuardRoundTripper{base: SSRFGuard(base)} // dial-time address pin
 }
 
+// NewGuardedTransportWithRootCAs is NewGuardedTransport with pool as the only roots a
+// peer's certificate chain is verified against. The pool replaces the root set of
+// base's TLSClientConfig, whose other settings are kept, and base itself is never
+// mutated. A nil pool is no trust parameter: the result is NewGuardedTransport(base).
+// A pool that holds no certificate names no root, so no transport is built: every
+// request on the returned round-tripper fails, before any dial, with an error that
+// names the empty pool.
+func NewGuardedTransportWithRootCAs(base *http.Transport, pool *x509.CertPool) http.RoundTripper {
+	return trust.Leg(base, pool, NewGuardedTransport)
+}
+
 // schemeGuardRoundTripper enforces the scheme policy on the INITIAL request
 // before any dial: https is always allowed, plaintext http only under
 // ALLOW_INSECURE, every other scheme denied. A denied scheme is refused up front

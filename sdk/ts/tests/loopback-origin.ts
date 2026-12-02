@@ -2,6 +2,7 @@
 // 127.0.0.1:0 serving the documents resolvers-harness.ts builds, with the key directory
 // signed by the keys that module minted. It serves what resolvers-harness.ts builds;
 // building the documents and serving them are separate jobs, so they are separate modules.
+// A test that runs a server of its own starts it with listen and stops it with close.
 
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -13,6 +14,18 @@ import {
 	signedDirectoryHeaders,
 	WBA_DIR_PATH,
 } from "./resolvers-harness.ts";
+
+/** Start `server` on an ephemeral port of 127.0.0.1 and return the URL of `path` on it. */
+export async function listen(server: Server, path = "/"): Promise<string> {
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const { port } = server.address() as AddressInfo;
+	return `http://127.0.0.1:${port}${path}`;
+}
+
+/** Close `server` and wait until it has closed. */
+export async function close(server: Server): Promise<void> {
+	await new Promise<void>((resolve) => server.close(() => resolve()));
+}
 
 interface OriginState {
 	wba?: string;

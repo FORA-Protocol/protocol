@@ -6,7 +6,9 @@ there on purpose — its docstring pins the constraint that it imports only
 byte-parity-guarded primitives so a red run points at a missing resolver face. An
 Exchange needs more: POST routing, a JCS-signed offer, an Ed25519 signed delivery URL
 and a delivery leg that checks the proof of possession. That belongs in its own module,
-which imports the shared document builders rather than restating them.
+which imports the shared document builders rather than restating them. The agent that
+addresses it is here too: ``REQUESTER``, ``AGENT_SEED`` and ``client_config``, the
+configuration every client test signs with.
 
 **Everything it answers is really signed, and everything an agent sends is really
 checked.** The offer carries a signature the strict Verifier resolves against the key
@@ -53,10 +55,12 @@ from resolvers_harness import (
 )
 
 from fora_sdk.b64 import b64url_nopad
+from fora_sdk.client import ClientConfig
 from fora_sdk.core import sign_offer_jcs
 from fora_sdk.pop import verify_agent_binding
 from fora_sdk.server_verify import verify_request_server
 from fora_sdk.signedurl import sign_ed25519_signed_url, verify_ed25519_signed_url
+from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.thumbprint import thumbprint
 
 if TYPE_CHECKING:
@@ -66,6 +70,10 @@ DISCOVER_PATH = "/fora.v1.ExchangeService/DiscoverResources"
 EXECUTE_PATH = "/fora.v1.ExchangeService/ExecuteTransaction"
 REPORT_PATH = "/fora.v1.ExchangeService/ReportUsage"
 CONTENT_PATH = "/content/asset-1"
+
+#: The agent a client test signs as: the requester it names and the seed of its key.
+REQUESTER = {"id": "agent-1", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"}
+AGENT_SEED = bytes(range(32))
 
 #: How far the published key window and the delivery URL's expiry sit from now. Every
 #: clock in this harness is the REAL one — nothing injects a clock into the example
@@ -89,6 +97,24 @@ class FakeExchange:
 
     def close(self) -> None:
         self._shutdown()
+
+
+def client_config(**overrides: Any) -> ClientConfig:
+    """The test agent's client configuration, addressed at ``https://exchange.test``.
+
+    Each keyword replaces the field of that name.
+    """
+    base: dict[str, Any] = {
+        "base_url": "https://exchange.test",
+        "requester": REQUESTER,
+        "signer": SigningTransport(
+            signer_seed=AGENT_SEED,
+            keyid="agent.v1",
+            signature_agent="https://agent.test",
+        ),
+    }
+    base.update(overrides)
+    return ClientConfig(**base)
 
 
 def _signed_offer(*, seed: bytes, exchange: str, uri: str) -> dict[str, Any]:

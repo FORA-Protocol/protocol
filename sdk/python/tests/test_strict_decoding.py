@@ -20,8 +20,9 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from exchange_harness import AGENT_SEED, client_config
 from signed_peer import SignedPeer
-from test_client import AGENT_SEED, FACES, Face, _config
+from test_client import FACES, Face
 from wire.models import ResourceResponse
 
 import fora_sdk.sync as sync_client
@@ -43,7 +44,7 @@ def _client(face: Face, answer: Any, *, strict: bool, **overrides: Any) -> Any:
         keys=lambda _sa: StaticKeyResolver({_KEYID: _AGENT_PUBLIC}),
         answer=lambda _r: httpx.Response(200, content=json.dumps(answer).encode()),
     )
-    config = _config(strict=strict, **overrides)
+    config = client_config(strict=strict, **overrides)
     if face.name == "async":
         return Client(config, http=peer.async_())
     return sync_client.Client(config, http=peer.sync())
@@ -142,7 +143,7 @@ def _client_answering(face: Face, status: int, body: bytes, *, strict: bool) -> 
         keys=lambda _sa: StaticKeyResolver({_KEYID: _AGENT_PUBLIC}),
         answer=lambda _r: httpx.Response(status, content=body),
     )
-    config = _config(strict=strict)
+    config = client_config(strict=strict)
     if face.name == "async":
         return Client(config, http=peer.async_())
     return sync_client.Client(config, http=peer.sync())
