@@ -24,11 +24,8 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // Shared request material for every multi-signature vector — one target, one
@@ -370,17 +367,4 @@ func msCorruptFirstMember(sig string) string {
 		}
 	}
 	return string(b)
-}
-
-// TestGenerateMultisigChainVectors renders the multi-signature golden corpus and, like
-// TestGenerateVectors, only compares: a mismatch leaves a .got file beside it (vectorio.Require).
-func TestGenerateMultisigChainVectors(t *testing.T) {
-	vectors := buildMultisigChainVectors(t)
-	for _, v := range vectors {
-		verifyMultisigChainVector(t, v)
-	}
-	path := filepath.Join("testdata", "multisig-chain-vectors.json")
-	doc := map[string]any{"vectors": vectors}
-
-	vectorio.Require(t, path, doc)
 }

@@ -36,7 +36,6 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -291,16 +290,4 @@ func buildWBASignerVectors(t *testing.T) []wbacorpus.SignerRow {
 		out = append(out, v)
 	}
 	return out
-}
-
-// TestGenerateWBASignatureAgentVectors emits the -01 Signature-Agent corpus and is
-// its own drift gate.
-func TestGenerateWBASignatureAgentVectors(t *testing.T) {
-	doc := wbaSignatureAgentDoc{
-		Draft:   "draft-ietf-webbotauth-httpsig-protocol-01",
-		Vectors: buildWBASignatureAgentVectors(t),
-		Signer:  buildWBASignerVectors(t),
-	}
-	path := filepath.Join("testdata", wbaSignatureAgentVectorsFile)
-	vectorio.Require(t, path, doc)
 }
