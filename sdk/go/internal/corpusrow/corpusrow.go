@@ -32,7 +32,7 @@ type SignedURL struct {
 	SignedURL string `json:"signed_url"`
 	NowUnix   int64  `json:"now_unix"`
 	// Outcome is what the REAL Go VerifyURLEd25519 answers at NowUnix, in the corpus
-	// outcome format: "accepted", or "refused:" and the ReasonOf token.
+	// outcome format: "accepted", or "refused:" and the RefusalReason token.
 	Outcome string `json:"outcome"`
 	// --- SIGN-parity additions ---
 	SignerSeedHex string `json:"signer_seed_hex"`
