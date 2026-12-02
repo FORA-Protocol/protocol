@@ -24,8 +24,11 @@
 # No transport an SDK builds takes a proxy from the environment. Each suite's test
 # process runs under `proxied`: every variable of PROXY_VARIABLES names port
 # PROXY_PORT of the container's own address, where the suite's harness listens and
-# requires that no connection arrives (and NODE_USE_ENV_PROXY=1 makes Node honour
-# them, so a leg that fell back to the global fetch would be proxied). The mint step
+# requires that no connection arrives from a leg (and NODE_USE_ENV_PROXY=1 makes Node
+# honour them, so a leg that fell back to the global fetch would be proxied). Before
+# the first leg, each harness sends one request through its runtime's own
+# proxy-aware client, and fails unless the listener counts it: a test process run
+# without `proxied`, or without NODE_USE_ENV_PROXY=1, fails there. The mint step
 # writes PROXY_PORT and the variables' names into /peer-tls/proxy.json, the channel
 # the leaf and the test CA come through: each harness reads the port and the names
 # from it, listens on its own address at that port, and reads no environment, so the
@@ -51,8 +54,9 @@ GO_IMAGE="golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b
 # The uv image's tag names the uv .github/actions/setup-uv pins;
 # sdk/python/tests/test_peer_network_addresses.py checks that the two agree.
 PYTHON_IMAGE="ghcr.io/astral-sh/uv:0.12.11-python3.12-trixie-slim@sha256:5c3dfb9213dc91565ee6a14ad42ebaf2821d25f1d18ebcbaf70c65a2dbc4a8c7"
-# Node honours NODE_USE_ENV_PROXY from 22.21 on; an older Node ignores it, and the
-# TypeScript suite's proxy check would then hold whatever the SDK did.
+# Node honours NODE_USE_ENV_PROXY from 22.21 on; an older Node ignores it, so its
+# global fetch never reaches the proxy listener and the TypeScript harness's canary
+# fails.
 NODE_IMAGE="node:22.21.1-bookworm-slim@sha256:25b3eb23a00590b7499f2a2ce939322727fcce1b15fdd69754fcd09536a3ae2c"
 
 # Each suite's static host number, in the upper half of the /24 (see peer-net.sh).
