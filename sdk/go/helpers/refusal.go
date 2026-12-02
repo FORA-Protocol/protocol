@@ -7,9 +7,8 @@ import "errors"
 // TypeScript report the same token for the same refusal, so a conformance corpus
 // records it once and every SDK's replay compares it as it is.
 //
-// Err is the error the operation refused with. Error and Unwrap pass it through, so
-// errors.Is against a sentinel, and the message, are what they would be without the
-// token. A RefusalError with no Err reads as its token.
+// Err is the error the operation refused with. Unwrap returns it, and Error returns its
+// message unchanged.
 type RefusalError struct {
 	Reason string
 	Err    error
@@ -17,7 +16,7 @@ type RefusalError struct {
 
 func (e *RefusalError) Error() string {
 	if e.Err == nil {
-		return e.Reason
+		return "helpers: refused: " + e.Reason
 	}
 	return e.Err.Error()
 }
