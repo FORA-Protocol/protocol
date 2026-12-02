@@ -290,7 +290,22 @@ class RatchetRepo(GateRepo):
         self.baseline.write_text(json.dumps({"findings": entries}, indent=2) + "\n")
 
 
-class RepoTestCase(unittest.TestCase):
+class CommandTestCase(unittest.TestCase):
+    """A test case that runs commands and asserts how each one exited."""
+
+    def assert_fails(
+        self, proc: subprocess.CompletedProcess[str], *expected: str, code: int = 1
+    ) -> None:
+        """Assert that `proc` exited `code` and printed each of `expected`."""
+        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
+        for text in expected:
+            self.assertIn(text, proc.stdout + proc.stderr)
+
+    def assert_passes(self, proc: subprocess.CompletedProcess[str]) -> None:
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+
+class RepoTestCase(CommandTestCase):
     """A test case with a fresh throwaway repository in `self.repo`, with the planted
     sources unless `planted` is False."""
 
@@ -314,17 +329,6 @@ class RepoTestCase(unittest.TestCase):
         proc = self.repo.run("record", rows)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertTrue(self.repo.baseline.exists())
-
-    def assert_fails(
-        self, proc: subprocess.CompletedProcess[str], *expected: str, code: int = 1
-    ) -> None:
-        """Assert that `proc` exited `code` and printed each of `expected`."""
-        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
-        for text in expected:
-            self.assertIn(text, proc.stdout + proc.stderr)
-
-    def assert_passes(self, proc: subprocess.CompletedProcess[str]) -> None:
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
 
 # The tool-change tests (test_ratchet_tool_change.py and test_ratchet_lock_tools.py).
