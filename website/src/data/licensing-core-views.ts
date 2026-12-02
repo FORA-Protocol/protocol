@@ -447,9 +447,9 @@ export const VIEWS: Record<string, Record<Standard["id"], View>> = {
 		},
 		comp: {
 			file: `{
-  "id": "acme-ai-2027-archive",
+  "id": "thistlecomb-2027-archive",
   "seller": "news.example",
-  "licenseurl": "https://news.example/deals/acme-ai-2027.pdf",
+  "licenseurl": "https://news.example/deals/thistlecomb-2027.pdf",
   "reporturl": "https://news.example/deals/reports",
   "scope": {
     "scope": 0,

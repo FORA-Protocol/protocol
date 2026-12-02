@@ -3,9 +3,9 @@ package core_test
 // The SigningTransport options. The sigwindow constructors are tested in
 // sigwindow_test.go.
 //
-// Behavioral expectations are ported from:
-//   - internal/signingtransport/transport.go  (WithAppendSigner, Signature-Agent
-//     set-if-absent, path predicate, window injection)
+// The tests cover each option (the signing window, the clock, which a set window
+// overrides, appending a signature, the Signature-Agent member, the signer source,
+// covering an earlier signature and the sign predicate) and the default behavior.
 //
 // Transport-neutrality rule (TestCoreConnectrpcFree): this file imports NO
 // connectrpc.com/* — core must stay Connect-free.

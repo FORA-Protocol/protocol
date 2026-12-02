@@ -253,7 +253,7 @@ func licensingCases() []validationCase {
 			"pricing unit vendor ok",
 			&forav1.Pricing{
 				Model: forav1.PricingModel_PRICING_MODEL_PER_UNIT,
-				Unit:  proto.String("acme:widgets"),
+				Unit:  proto.String("thistlecomb:widgets"),
 				Rate:  "1",
 			},
 			true,
@@ -515,7 +515,7 @@ func licensingCases() []validationCase {
 		},
 		{
 			"quota metric vendor ok",
-			&forav1.Quota{Metric: "acme:frames", Limit: 1, Window: forav1.QuotaWindow_QUOTA_WINDOW_DAILY},
+			&forav1.Quota{Metric: "thistlecomb:frames", Limit: 1, Window: forav1.QuotaWindow_QUOTA_WINDOW_DAILY},
 			true,
 			"",
 		},

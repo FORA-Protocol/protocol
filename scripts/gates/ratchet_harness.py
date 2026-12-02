@@ -1,10 +1,11 @@
-"""Shared fixtures for the gate tests: a throwaway repository and its test case.
+"""Shared fixtures for the gate tests: a throwaway repository and its test cases.
 
 Each test copies the gate modules (MODULES) into a throwaway git repository, so
 each script finds that repository as its root exactly as it finds this one, and
-the --base-ref check reads real commits. A RepoTestCase's repository also holds
-the planted sources the recorded tool samples point at (testdata/planted/),
-because the ratchet reads the line each finding points at. git runs without the
+the --base-ref check reads real commits. A RepoTestCase prepares its repository
+in prepare(); by default that plants the sources the recorded tool samples point
+at (testdata/planted/), because the ratchet reads the line each finding points
+at, and a subclass that runs a scanner instead copies that scanner. git runs without the
 developer's global and system config, so a setting there, such as commit signing,
 cannot change a test's outcome. It also runs without any GIT_* variable of the
 process that started the tests: a hook or `git rebase -x` exports GIT_DIR,
@@ -23,7 +24,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scope import lines
+from formats import row
+from scope import REPO_ROOT, lines
 from toolfiles import declared
 
 GATES = Path(__file__).parent
@@ -35,6 +37,7 @@ MODULES = (
     "carry.py",
     "exclusions.py",
     "formats.py",
+    "golangci_formats.py",
     "history.py",
     "lockfiles.py",
     "api_diff.py",
@@ -63,14 +66,6 @@ BASELINE = "scripts/gates/baselines/gate.json"
 F = "func f() { g() }"
 H = "func h() { k() }"
 A_GO = f"package a\n\n{F}\n{H}\n"
-
-
-def row(
-    path: str, rule: str, message: str, size: int | None = None, *, line: int | None = None
-) -> str:
-    """Return one row of the `lines` format; with no `line`, the finding is about the file."""
-    at = "-" if line is None else line
-    return f"{path}\t{at}\t{rule}\t{'-' if size is None else size}\t{message}"
 
 
 def entry(
@@ -127,13 +122,23 @@ class GateRepo:
             env=GIT_ENV,
         ).stdout
 
-    def write(self, path: str, text: str, *, stage: bool = True) -> None:
-        """Write `text` to `path` under the root, and stage it unless `stage` is False."""
+    def write(self, path: str, text: str | bytes, *, stage: bool = True) -> None:
+        """Write `text`, or bytes, to `path` under the root; stage it unless `stage` is False."""
         f = self.root / path
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(text)
+        if isinstance(text, bytes):
+            f.write_bytes(text)
+        else:
+            f.write_text(text)
         if stage:
             self.git("add", path)
+
+    def symlink(self, path: str, target: str) -> None:
+        """Make `path` under the root a symbolic link to `target`, and stage it."""
+        f = self.root / path
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.symlink_to(target)
+        self.git("add", path)
 
     def commit(self, message: str) -> None:
         self.git("add", "-A")
@@ -158,13 +163,16 @@ class GateRepo:
         """Copy more of scripts/gates/ (by name) into the repository, keeping their mode."""
         self.copy_paths(*(f"scripts/gates/{name}" for name in names))
 
-    def copy_paths(self, *paths: str) -> None:
-        """Copy each of `paths`, from the repository root, from this checkout into the
-        repository at the same path, keeping its mode."""
+    def copy_paths(self, *paths: str, stage: bool = False) -> None:
+        """Copy files of the repository under test, by path, to the same paths here.
+
+        Each copy keeps its file mode, and is staged when `stage` is True.
+        """
         for path in paths:
-            target = self.root / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(GATES.parent.parent / path, target)
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO_ROOT / path, self.root / path)
+        if stage and paths:
+            self.git("add", *paths)
 
     def copy_script(self, name: str) -> None:
         """Copy scripts/`name` into the repository, keeping its mode."""
@@ -310,15 +318,15 @@ class ProcessTestCase(unittest.TestCase):
 
 
 class RepoTestCase(ProcessTestCase):
-    """A test case with a fresh throwaway repository in `self.repo`, with the planted
-    sources unless `planted` is False."""
-
-    planted = True
+    """A test case with a fresh throwaway repository in `self.repo`, set up by `prepare`."""
 
     def setUp(self) -> None:
         self.repo = RatchetRepo(self.tempdir())
-        if self.planted:
-            self.repo.plant()
+        self.prepare()
+
+    def prepare(self) -> None:
+        """Plant the sources the ratchet tests read."""
+        self.repo.plant()
 
     def record(self, fmt: str, out: str, tool_exit: int = 1) -> None:
         """Record a baseline from a tool that prints `out`, and assert that it worked."""

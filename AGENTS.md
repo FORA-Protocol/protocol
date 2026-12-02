@@ -101,8 +101,11 @@ The generated code is declared in one place, `GENERATED` in
 `scripts/gates/scope.py`, and each entry there names the generator that writes
 it; a generated file also says so in its first lines (`Code generated ... DO NOT
 EDIT.`). The scope gate (`scripts/gates/gate-scope.sh`) fails when a hand-written
-file is not read by every gate of its language, or when a gate reads generated
-code. So a new generator adds its output to `GENERATED` in the same change, and
+file is not read by every gate of its language, or when a gate of a language
+reads generated code. The private-reference gate is not a gate of a language: it
+reads every tracked text file and path, generated code included, because a
+generated file can carry a reference from the proto comment it was made from. So
+a new generator adds its output to `GENERATED` in the same change, and
 a tool's config never leaves a hand-written file out. No hand-written path is
 excluded: `EXCLUDED` in `scope.py` is empty, and it only shrinks. The
 documentation site (`website/`) is gated like every other tree: its TypeScript,
@@ -188,7 +191,19 @@ runs the same gates on the same commit.
   commit it, and re-check every such sentence your change makes false.
 - **This repository is public.** Tracked files never name an issue-tracker key,
   a private repository, a developer's local path or a customer. Describe the
-  behavior or the reason instead.
+  behavior or the reason instead. The one exception is the private-reference
+  gate's own pattern list, `scripts/gates/private_references.py`, and its tests:
+  a list that refuses the private repositories has to name them, as a
+  `.gitignore` names what it ignores, and the names are already in this
+  repository's history. The private-reference gate
+  (`scripts/gates/gate-private-references.sh`) fails on such a reference in any
+  tracked text file or path. The kinds it refuses are listed once, in the
+  docstring of `scripts/gates/private_references.py`. It has no exception list
+  and no inline form, and its baseline stays empty, so a reported line is
+  rewritten. A customer's name has no pattern, so review
+  catches it. Examples use a fictional cast on `.example` domains, never a real
+  company as an actor, and `scripts/check-doc-conformance.sh` refuses the hosts
+  and identifiers of the companies that cast replaced.
 - **Commits** use the subject form `Area: sentence` (for example
   `Go SDK: refuse a Signature-Agent member with parameters`), one change per
   commit.
