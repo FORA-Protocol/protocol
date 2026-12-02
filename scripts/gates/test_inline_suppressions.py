@@ -99,7 +99,7 @@ class InlineSuppressionsTest(SuppressionsTestCase):
 
     def test_javascript_has_the_comment_forms_and_not_the_angle_bracket_cast(self) -> None:
         comment_kinds = {f.kind for f in KINDS["javascript"] if f.reads == "comment"}
-        self.plant("scripts/d.mjs", [f for f in TS_FORMS if f[1] in comment_kinds])
+        self.plant("scripts/d.mjs", [text for text, kind in TS_FORMS if kind in comment_kinds])
         self.assertEqual({kind for _, kind, _ in self.rows()}, comment_kinds)
         self.assertNotIn("unknown-assertion", {f.kind for f in KINDS["javascript"]})
 
@@ -154,7 +154,7 @@ class InlineSuppressionsTest(SuppressionsTestCase):
             "website/src/S.astro": [f"{FENCE}\nconst g = \"it's\" + '{TS_NOCHECK}';\n{FENCE}"],
         }
         for path, texts in literals.items():
-            self.repo.write(path, "".join(text + "\n" for text in texts))
+            self.plant(path, texts)
         self.assertEqual(self.rows(), [])
 
     def test_a_comment_directive_right_after_a_closing_quote_is_a_suppression(self) -> None:

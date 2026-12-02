@@ -12,10 +12,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from lexers import GO_LEXER_DIR, TS_LEXER_NAME
-from ratchet_harness import GATES, GateRepo
+from ratchet_harness import GateRepo
 from scope import GATES as LANGUAGE_GATES
 from scope import lines
+from tool_harness import NPM_CHECK, gate_tool_files, link
 
 SLASHES = "/" * 2
 HASH = "#"
@@ -127,22 +127,12 @@ ASTRO_FORMS = [
 
 
 def add_comment_readers(repo: GateRepo) -> None:
-    """Copy into `repo` the Go and TypeScript comment readers inline_suppressions.py runs
-    and the manifest and lock that pin the TypeScript parser, and link this checkout's npm
-    packages of the gates, which hold it."""
-    repo.copy_paths(f"{GO_LEXER_DIR}/main.go", f"{GO_LEXER_DIR}/go.mod")
-    repo.copy(
-        TS_LEXER_NAME,
-        "package.json",
-        "package-lock.json",
-        "node-tools.sh",
-        "tool-helper.sh",
-        "npm_installed.py",
-    )
-    modules = "scripts/gates/node_modules"
-    (repo.root / modules).symlink_to(GATES / "node_modules")
-    with (repo.root / ".gitignore").open("a") as ignore:
-        ignore.write(f"/{modules}\n")
+    """Copy into `repo` the files gate-inline-suppressions.sh declares as its tools, the
+    comment readers and the manifest and lock that pin their compilers, and what its
+    npm check runs, and link this checkout's npm packages of the gates."""
+    repo.copy_paths(*gate_tool_files("inline-suppressions", parts=True))
+    repo.copy("node-tools.sh", *NPM_CHECK)
+    link(repo, "scripts/gates/node_modules")
 
 
 def counted(text: str) -> str:
@@ -171,16 +161,15 @@ class SuppressionsTestCase(unittest.TestCase):
             rows.append((path, kind, text.strip()))
         return rows
 
-    def plant(self, path: str, forms: list[tuple[str, str]]) -> None:
-        """Write `path` with the text of each planted (text, kind) form, each on lines of its
-        own."""
-        self.repo.write(path, "".join(text + "\n" for text, _ in forms))
+    def plant(self, path: str, texts: list[str]) -> None:
+        """Write `path` with each of `texts` on lines of its own."""
+        self.repo.write(path, "".join(text + "\n" for text in texts))
 
     def assert_files(self, files: dict[str, list[tuple[str, str]]]) -> None:
         """Plant the forms of each file of `files`, and assert that the scanner reports each
         form, with its kind, in path and line order."""
         for path, forms in files.items():
-            self.plant(path, forms)
+            self.plant(path, [text for text, _ in forms])
         expected = [
             (path, kind, counted(text).strip())
             for path, forms in sorted(files.items())
