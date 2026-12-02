@@ -238,18 +238,18 @@ runs the same gates on the same commit.
 ## Conformance corpora
 
 A behavior that more than one SDK implements is pinned by a corpus: a JSON file
-of rows that the Go emitter writes and Python and TypeScript replay. The rules
-are in
+of rows that Go renders, or that ADR-002 rule 7 names as written by hand, and
+that Python and TypeScript replay. The rules are in
 [ADR-002: Conformance corpora](docs/architecture/adr-002-conformance-corpora.md).
 In short:
 
-- Go renders every corpus: `conformance/corpusgen` writes the validation
-  corpora under `conformance/corpus`, and every other corpus has a Go emitter
-  (`gen_*_test.go`) that only compares: `go test` fails when the committed file
-  differs from the rendering, and leaves the rendering beside the corpus as
-  `<corpus>.got` (gitignored). Never edit a corpus by hand: run
-  `scripts/vectors.sh`, which runs corpusgen and the emitters, moves every `.got`
-  file over its corpus and runs the tests again, and commit the result.
+- Go renders corpora in two ways: `conformance/corpusgen` writes the validation
+  corpora under `conformance/corpus`, and every other rendered corpus has a Go
+  emitter (`gen_*_test.go`) that only compares: `go test` fails when the
+  committed file differs from the rendering, and leaves the rendering beside the
+  corpus as `<corpus>.got` (gitignored). Never edit a rendered corpus by hand:
+  run `scripts/vectors.sh`, which runs corpusgen and the emitters, moves every
+  `.got` file over its corpus and runs the tests again, and commit the result.
   `sdk/go/internal/vectorio` holds the comparison. forbidigo refuses, in the Go
   SDK's tests and in `vectorio.go`, the switch reads its forbid entries in
   `.golangci.yml` name, and `scripts/check-tree-unchanged.sh` fails the Go tests
