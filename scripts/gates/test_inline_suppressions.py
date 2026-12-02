@@ -145,9 +145,21 @@ class InlineSuppressionsTest(unittest.TestCase):
             rows.append((path, kind, text.strip()))
         return rows
 
-    def assert_forms(self, path: str, forms: list[tuple[str, str]]) -> None:
+    def plant(self, path: str, forms: list[tuple[str, str]]) -> None:
+        """Write `path` with the text of each planted (text, kind) form, one per line."""
         self.repo.write(path, "".join(text + "\n" for text, _ in forms))
-        self.assertEqual(self.rows(), [(path, kind, text.strip()) for text, kind in forms])
+
+    def assert_files(self, files: dict[str, list[tuple[str, str]]]) -> None:
+        """Plant the forms of each file of `files`, and assert that the scanner reports each
+        form, with its kind, in path and line order."""
+        for path, forms in files.items():
+            self.plant(path, forms)
+        expected = [
+            (path, kind, text.strip())
+            for path, forms in sorted(files.items())
+            for text, kind in forms
+        ]
+        self.assertEqual(self.rows(), expected)
 
     def test_each_pattern_has_a_planted_form(self) -> None:
         planted = {
@@ -165,16 +177,16 @@ class InlineSuppressionsTest(unittest.TestCase):
                 self.assertTrue(any(pattern.search(t) for t in texts), f"{language} {kind}")
 
     def test_each_go_form_is_found_with_its_line(self) -> None:
-        self.assert_forms("sdk/go/a.go", GO_FORMS)
+        self.assert_files({"sdk/go/a.go": GO_FORMS})
 
     def test_each_python_form_is_found_with_its_line(self) -> None:
-        self.assert_forms("sdk/python/b.py", PYTHON_FORMS)
+        self.assert_files({"sdk/python/b.py": PYTHON_FORMS})
 
     def test_each_typescript_form_is_found_with_its_line(self) -> None:
-        self.assert_forms("sdk/ts/c.ts", TS_FORMS)
+        self.assert_files({"sdk/ts/c.ts": TS_FORMS})
 
     def test_each_astro_form_is_found_with_its_line(self) -> None:
-        self.assert_forms("website/src/components/A.astro", ASTRO_FORMS)
+        self.assert_files({"website/src/components/A.astro": ASTRO_FORMS})
 
     def test_an_html_comment_is_a_form_only_in_astro(self) -> None:
         self.repo.write("website/src/a.ts", f"const s = 1; {ASTRO_FORMS[-2][0]}\n")
@@ -185,14 +197,13 @@ class InlineSuppressionsTest(unittest.TestCase):
         read = languages_read_by("duplication")
         self.assertEqual(languages_read_by("inline-suppressions"), read)
         self.assertIn("shell", read)
-        paths = sorted(f"scripts/m{suffix}" for suffix, lang in LANGUAGES.items() if lang in read)
-        for path in paths:
-            self.repo.write(path, "".join(text + "\n" for text in JSCPD_FORMS))
-        expected = [(path, "jscpd-ignore", text) for path in paths for text in JSCPD_FORMS]
-        self.assertEqual(self.rows(), expected)
+        forms = [(text, "jscpd-ignore") for text in JSCPD_FORMS]
+        self.assert_files(
+            {f"scripts/m{suffix}": forms for suffix, lang in LANGUAGES.items() if lang in read}
+        )
 
     def test_javascript_has_the_comment_forms_and_not_the_angle_bracket_cast(self) -> None:
-        self.repo.write("scripts/d.mjs", "".join(text + "\n" for text, _ in TS_FORMS))
+        self.plant("scripts/d.mjs", TS_FORMS)
         kinds = {kind for _, kind, _ in self.rows()}
         self.assertEqual(kinds, {kind for _, kind in TS_FORMS} - {"unknown-assertion"})
 
@@ -236,10 +247,7 @@ class InlineSuppressionsTest(unittest.TestCase):
             ],
             "sdk/ts/e.ts": [(f"const a = `b`{TS_IGNORE}", "ts-ignore")],
         }
-        for path, forms in files.items():
-            self.repo.write(path, "".join(text + "\n" for text, _ in forms))
-        expected = [(path, kind, text) for path, forms in files.items() for text, kind in forms]
-        self.assertEqual(sorted(self.rows()), sorted(expected))
+        self.assert_files(files)
 
     def test_a_marker_a_generator_writes_into_a_template_is_built_from_parts(self) -> None:
         generator = (GATES.parent / "sdk-types" / "gen_strict_validators.mjs").read_text()
