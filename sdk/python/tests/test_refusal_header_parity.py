@@ -13,9 +13,10 @@ from typing import Any
 
 import httpx
 import pytest
+from client_harness import FACE_IDS, FACES, Face
 from conftest import GO_CONNECT_TESTDATA, load_json
 from exchange_harness import client_config
-from test_client import _IDS, FACES, Face, Responder
+from responders import Responder
 
 from fora_sdk import parse_discovery_hint
 from fora_sdk.client import CallError
@@ -50,7 +51,7 @@ def _failure(face: Face, row: dict[str, Any]) -> CallError:
     return caught.value
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("row", _ROWS, ids=[r["name"] for r in _ROWS])
 def test_a_failure_carries_what_the_corpus_records(face: Face, row: dict[str, Any]) -> None:
     failure = _failure(face, row)

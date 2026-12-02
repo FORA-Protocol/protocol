@@ -1051,30 +1051,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/signed_peer.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/tests/test_client.py, fragment eb42bc2b1c416aff",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_account.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 3e25f0bd9cc6baa6",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_broker_execute.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/tests/test_strict_decoding.py, fragment 0f72069a505f592c",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_call_error_code.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/tests/test_client.py, fragment e2e8681cf87adf0d",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_client.py",
       "rule": "clone",
       "message": "duplicated within this file, fragment 06f4dfe73f1b2d7e",

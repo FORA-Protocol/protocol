@@ -10,8 +10,10 @@ from typing import Any
 
 import httpx
 import pytest
+from account_harness import FixedEndpoint, Requirements, account_config
+from client_harness import FACE_IDS, FACES, Face
 from exchange_harness import client_config
-from test_client import _IDS, FACES, Face, Recorder
+from responders import Recorder
 
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.client import CallError, CallErrorKind
@@ -23,7 +25,6 @@ from fora_sdk.resolvers import (
     RegistrationRequirements,
 )
 
-_ENDPOINT = "https://exchange.test"
 _DIGEST = "sha256:" + "ab" * 32
 _SCHEMA = (
     b'{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}'
@@ -38,58 +39,32 @@ _BOTH_SHAPES_SCHEMA = (
 )
 
 
-class _Resolver:
-    def resolve_endpoint(self, _host: str) -> str:
-        return _ENDPOINT
-
-
-class _Requirements:
-    """A reader that answers a fixed set of requirements, or raises."""
-
-    def __init__(self, reqs: RegistrationRequirements | Exception) -> None:
-        self._reqs = reqs
-        self.calls = 0
-
-    def resolve_registration_requirements(self, _exchange: str) -> RegistrationRequirements:
-        self.calls += 1
-        if isinstance(self._reqs, Exception):
-            raise self._reqs
-        return self._reqs
-
-
-def _account_config(reqs: Any = None, **overrides: Any) -> Any:
-    return client_config(
-        endpoint_resolver=_Resolver(),
-        registration_requirements=reqs
-        if reqs is not None
-        else _Requirements(RegistrationRequirements()),
-        **overrides,
-    )
+def _registering(face: Face, schema_source: bytes) -> tuple[Any, Recorder]:
+    """A client whose Exchange publishes ``schema_source`` as its registration schema, and
+    the recorder behind it."""
+    schema, verdict = compile_registration_schema(schema_source)
+    assert verdict == "accepted"
+    reqs = Requirements(RegistrationRequirements(schema=schema, verdict=verdict))
+    rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
+    return face.client(account_config(reqs), rec), rec
 
 
 def _refused_by_the_schema(face: Face, schema_source: bytes, payload: dict[str, Any]) -> CallError:
     """Drive a pre-check refusal against ``schema_source``, so the tests below share one
     arrangement and differ only in what they read off the failure."""
-    schema, verdict = compile_registration_schema(schema_source)
-    assert verdict == "accepted"
-    reqs = _Requirements(RegistrationRequirements(schema=schema, verdict=verdict))
-    rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
+    client, rec = _registering(face, schema_source)
 
     with pytest.raises(CallError) as caught:
-        face.run(
-            face.client(_account_config(reqs), rec).register(
-                {"exchange": "exchange.test", "registration_data": payload}
-            )
-        )
+        face.run(client.register({"exchange": "exchange.test", "registration_data": payload}))
     assert caught.value.kind is CallErrorKind.MALFORMED
     assert rec.seen == []
     return caught.value
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_addresses_the_rpc_and_stamps_ver(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "billing_ref": "acct-1", "active": True})
-    client = face.client(_account_config(), rec)
+    client = face.client(account_config(), rec)
     resp = face.run(
         client.register(
             {"exchange": "exchange.test", "registration_data": {"legal_entity": "Acme"}}
@@ -104,27 +79,27 @@ def test_register_addresses_the_rpc_and_stamps_ver(face: Face) -> None:
     assert "idempotency_key" not in body
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_echoes_the_freshly_fetched_digest(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
-    reqs = _Requirements(RegistrationRequirements(terms_digest=_DIGEST))
+    reqs = Requirements(RegistrationRequirements(terms_digest=_DIGEST))
     request: dict[str, Any] = {"exchange": "exchange.test"}
-    face.run(face.client(_account_config(reqs), rec).register(request))
+    face.run(face.client(account_config(reqs), rec).register(request))
     assert rec.body()["terms_digest"] == _DIGEST
     assert reqs.calls == 1
     # The caller's message crossed a boundary as an argument, not as a buffer to fill.
     assert "terms_digest" not in request
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_a_caller_supplied_digest_suppresses_the_read(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
     # The reader raises if it is consulted at all, which is how this asserts the read
     # does not happen.
-    reqs = _Requirements(AssertionError("the requirements read must not happen"))
+    reqs = Requirements(AssertionError("the requirements read must not happen"))
     mine = "sha256:" + "cd" * 32
     face.run(
-        face.client(_account_config(reqs), rec).register(
+        face.client(account_config(reqs), rec).register(
             {"exchange": "exchange.test", "terms_digest": mine}
         )
     )
@@ -132,33 +107,22 @@ def test_register_a_caller_supplied_digest_suppresses_the_read(face: Face) -> No
     assert reqs.calls == 0
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_pre_checks_the_published_schema(face: Face) -> None:
-    schema, verdict = compile_registration_schema(_SCHEMA)
-    assert verdict == "accepted"
-    reqs = _Requirements(RegistrationRequirements(schema=schema, verdict=verdict))
-    rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
-
-    with pytest.raises(CallError) as caught:
-        face.run(
-            face.client(_account_config(reqs), rec).register(
-                {"exchange": "exchange.test", "registration_data": {"trading_name": "Acme"}}
-            )
-        )
-    assert caught.value.kind is CallErrorKind.MALFORMED
-    assert "legal_entity" in str(caught.value)
-    assert rec.seen == []
+    refused = _refused_by_the_schema(face, _SCHEMA, {"trading_name": "Acme"})
+    assert "legal_entity" in str(refused)
 
     # The conforming payload goes through against the same schema.
+    client, rec = _registering(face, _SCHEMA)
     face.run(
-        face.client(_account_config(reqs), rec).register(
+        client.register(
             {"exchange": "exchange.test", "registration_data": {"legal_entity": "Acme"}}
         )
     )
     assert len(rec.seen) == 1
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_pre_check_refusal_carries_its_field_errors(face: Face) -> None:
     """What the pre-check computed is what the caller gets. An Exchange attaches this same
     list, from this same validator, when it refuses the same payload — so a consumer that
@@ -176,7 +140,7 @@ def test_register_pre_check_refusal_carries_its_field_errors(face: Face) -> None
     assert [f.path or "" for f in failure.field_errors or []] == ["", "/vat_id"]
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_renders_a_whole_object_violation_with_no_member_name(face: Face) -> None:
     """An empty path addresses the whole object, which is how a missing required member is
     reported. Rendering a bare ``": ..."`` there would read as a member with no name."""
@@ -188,7 +152,7 @@ def test_register_renders_a_whole_object_violation_with_no_member_name(face: Fac
     assert "/vat_id: " in str(err)
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_an_unusable_schema_does_not_block_the_send(face: Face) -> None:
     """Refusing locally would turn a rule about reading a third party's document into a
     denial of service against the caller's own user."""
@@ -198,24 +162,24 @@ def test_register_an_unusable_schema_does_not_block_the_send(face: Face) -> None
     assert schema is None
     assert verdict == "wrong_dialect"
     rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
-    reqs = _Requirements(RegistrationRequirements(schema=schema, verdict=verdict))
+    reqs = Requirements(RegistrationRequirements(schema=schema, verdict=verdict))
     face.run(
-        face.client(_account_config(reqs), rec).register(
+        face.client(account_config(reqs), rec).register(
             {"exchange": "exchange.test", "registration_data": {"anything": "goes"}}
         )
     )
     assert len(rec.seen) == 1
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_refuses_an_out_of_bounds_payload_before_the_read(face: Face) -> None:
     """A limit that exists to stop work runs before the work it would stop."""
     rec = Recorder({})
-    reqs = _Requirements(AssertionError("the bound must run before the read"))
+    reqs = Requirements(AssertionError("the bound must run before the read"))
     too_many = {f"m{i}": "v" for i in range(65)}
     with pytest.raises(CallError) as caught:
         face.run(
-            face.client(_account_config(reqs), rec).register(
+            face.client(account_config(reqs), rec).register(
                 {"exchange": "exchange.test", "registration_data": too_many}
             )
         )
@@ -224,7 +188,7 @@ def test_register_refuses_an_out_of_bounds_payload_before_the_read(face: Face) -
     assert reqs.calls == 0
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_classifies_a_refused_requirements_read_as_final(face: Face) -> None:
     rec = Recorder({})
     for raised, kind in (
@@ -247,7 +211,7 @@ def test_register_classifies_a_refused_requirements_read_as_final(face: Face) ->
     ):
         with pytest.raises(CallError) as caught:
             face.run(
-                face.client(_account_config(_Requirements(raised)), rec).register(
+                face.client(account_config(Requirements(raised)), rec).register(
                     {"exchange": "exchange.test"}
                 )
             )
@@ -255,11 +219,11 @@ def test_register_classifies_a_refused_requirements_read_as_final(face: Face) ->
     assert rec.seen == []
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_get_account_status_reads_an_accountless_answer_as_normal(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "billing_ref": "", "active": False})
     resp = face.run(
-        face.client(_account_config(), rec).get_account_status({"exchange": "exchange.test"})
+        face.client(account_config(), rec).get_account_status({"exchange": "exchange.test"})
     )
     assert resp.billing_ref == ""
     assert resp.active is False
@@ -267,10 +231,10 @@ def test_get_account_status_reads_an_accountless_answer_as_normal(face: Face) ->
     assert rec.body()["ver"] == "1.0"
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_account_verbs_refuse_an_unaddressed_request(face: Face) -> None:
     rec = Recorder({})
-    client = face.client(_account_config(), rec)
+    client = face.client(account_config(), rec)
     for exchange in ("", "https://exchange.test", "exchange.test/path", "ex_change.test"):
         for call in (
             lambda e=exchange: client.register({"exchange": e}),
@@ -283,10 +247,10 @@ def test_account_verbs_refuse_an_unaddressed_request(face: Face) -> None:
     assert rec.seen == []
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_account_verbs_caller_ver_wins(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
-    client = face.client(_account_config(), rec)
+    client = face.client(account_config(), rec)
     face.run(client.register({"exchange": "exchange.test", "ver": "9.9"}))
     assert rec.body(0)["ver"] == "9.9"
     face.run(client.get_account_status({"exchange": "exchange.test", "ver": "9.9"}))
@@ -316,7 +280,7 @@ def test_peer_message_stays_empty_for_a_detail_the_sdk_synthesized() -> None:
     assert err.peer_message == ""
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_peer_message_stays_empty_for_a_pre_check_detail(face: Face) -> None:
     """The registration pre-check is the same rule with no peer involved at all: the
     request never left the process, so there is no remote party whose words this field
@@ -328,7 +292,7 @@ def test_peer_message_stays_empty_for_a_pre_check_detail(face: Face) -> None:
     assert err.peer_message == ""
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_peer_message_carries_the_typed_reason_and_nothing_else(face: Face) -> None:
     """The peer's own sentence reaches a caller as a VALUE, and only when the answer
     carried a typed reason: transport-synthesised text is the transport's, not the
@@ -353,7 +317,7 @@ def test_peer_message_carries_the_typed_reason_and_nothing_else(face: Face) -> N
         412,
     )
     with pytest.raises(CallError) as caught:
-        face.run(face.client(_account_config(), typed).register({"exchange": "exchange.test"}))
+        face.run(face.client(account_config(), typed).register({"exchange": "exchange.test"}))
     assert caught.value.peer_message == "terms have moved"
     # The token stays a token: prose never leaks into the field a caller branches on.
     assert " " not in (caught.value.reason or "")
@@ -361,9 +325,7 @@ def test_peer_message_carries_the_typed_reason_and_nothing_else(face: Face) -> N
     untyped = Recorder({"code": "unavailable", "message": "draining"}, 503)
     with pytest.raises(CallError) as caught:
         face.run(
-            face.client(_account_config(), untyped).get_account_status(
-                {"exchange": "exchange.test"}
-            )
+            face.client(account_config(), untyped).get_account_status({"exchange": "exchange.test"})
         )
     assert caught.value.peer_message == ""
 
@@ -380,7 +342,7 @@ def test_peer_message_carries_the_typed_reason_and_nothing_else(face: Face) -> N
 def test_client_builds_one_requirements_transport_and_closes_it() -> None:
     from fora_sdk.sync import Client as SyncClient
 
-    cfg = client_config(endpoint_resolver=_Resolver())
+    cfg = client_config(endpoint_resolver=FixedEndpoint())
     assert cfg.registration_requirements is None
     client = SyncClient(
         cfg,
@@ -407,9 +369,9 @@ def test_client_leaves_an_injected_reader_alone() -> None:
     builds nothing and closes nothing — the same rule the two RPC legs follow."""
     from fora_sdk.sync import Client as SyncClient
 
-    injected = _Requirements(RegistrationRequirements())
+    injected = Requirements(RegistrationRequirements())
     client = SyncClient(
-        _account_config(injected),
+        account_config(injected),
         http=httpx.Client(
             transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"ver": "1.0"}))
         ),
