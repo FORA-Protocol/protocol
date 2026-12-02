@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 #
-# Regenerate the committed conformance corpora.
+# Regenerate the committed conformance corpora that Go renders. ADR-002 rule 7 names
+# the ones written by hand, which no program renders; this script leaves them as
+# they are, and its last run includes Go's replays of them.
 #
-# Two kinds of Go program render them. conformance/corpusgen, a `go run` program,
-# writes the validation corpora under conformance/corpus. Every other corpus has an
-# emitter, a test that only compares: when the committed file differs from what the
-# emitter renders, vectorio.Require leaves the rendering beside it as <corpus>.got,
-# fails the test and goes on, so one run leaves a .got file beside every stale corpus
-# (sdk/go/internal/vectorio).
+# Two kinds of Go program render corpora. conformance/corpusgen, a `go run` program,
+# writes the validation corpora under conformance/corpus. Every other rendered corpus
+# has an emitter, a test that only compares: when the committed file differs from
+# what the emitter renders, vectorio.Require leaves the rendering beside it as
+# <corpus>.got, fails the test and goes on, so one run leaves a .got file beside
+# every stale corpus (sdk/go/internal/vectorio).
 #
 # This script runs corpusgen, runs the Go SDK's tests once, moves every .got file over
 # its corpus, and runs the tests again with the conformance tests. A .got file left
@@ -16,7 +18,7 @@
 # the last run fails.
 #
 # Usage:  scripts/vectors.sh
-# Exit:   0 = every corpus matches the program that renders it; 1 = otherwise.
+# Exit:   0 = every rendered corpus matches its renderer; 1 = otherwise.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -49,7 +51,7 @@ status=0
 go test -count=1 ./sdk/go/... ./conformance/... || status=$?
 if [ -n "$(gots -print -quit)" ]; then
   echo "vectors: these emitters render something new on every run;" \
-    "a non-deterministic emitter writes a different corpus each time:" >&2
+    "a non-deterministic emitter renders a different corpus each time:" >&2
   gots -print >&2
   exit 1
 fi
