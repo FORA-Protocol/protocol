@@ -12,9 +12,6 @@ import { guardedFetchFor, SsrfBlockedError } from "../resolvers/http.ts";
 import { blockedAddress } from "../resolvers/ssrf.ts";
 import { withServer } from "./loopback-listener.ts";
 
-/** The shared guarded transport: guardedFetchFor with no roots. */
-const guardedFetch = guardedFetchFor({});
-
 // The FULL reserved set the Go oracle rejects (ssrfBlockedPrefixes) — one
 // representative address per prefix, INCLUDING the ranges an IsPrivate/
 // IsLinkLocal heuristic misses (100.64/10 CGNAT, 0.0.0.0/8, the TEST-NETs,
@@ -89,7 +86,7 @@ describe("blockedAddress", () => {
 	});
 });
 
-describe("guardedFetch (default transport)", () => {
+describe("guardedFetchFor (default transport)", () => {
 	it("refuses to dial a loopback (127.0.0.1) origin with an SSRF error", async () => {
 		// A REAL loopback origin: the guard must refuse to CONNECT to it, proving the
 		// default transport closes the pre-auth SSRF lever even against a live server.
@@ -98,12 +95,12 @@ describe("guardedFetch (default transport)", () => {
 			res.end("{}");
 		});
 		await withServer(server, "/.well-known/x", async (url) => {
-			await expect(guardedFetch(url)).rejects.toBeInstanceOf(SsrfBlockedError);
-			await expect(guardedFetch(url)).rejects.toThrow(/SSRF/);
+			await expect(guardedFetchFor({})(url)).rejects.toBeInstanceOf(SsrfBlockedError);
+			await expect(guardedFetchFor({})(url)).rejects.toThrow(/SSRF/);
 		});
 	});
 
 	it("refuses an IPv6 loopback ([::1]) target", async () => {
-		await expect(guardedFetch("http://[::1]:80/x")).rejects.toBeInstanceOf(SsrfBlockedError);
+		await expect(guardedFetchFor({})("http://[::1]:80/x")).rejects.toBeInstanceOf(SsrfBlockedError);
 	});
 });
