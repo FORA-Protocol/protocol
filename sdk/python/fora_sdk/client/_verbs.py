@@ -504,9 +504,8 @@ def plan_broker_execute(
     Refused here, with nothing sent: no signer (NOT_SIGNABLE); no requester, or one with an
     empty ``id`` or ``domain``; no Signature-Agent on the signer, one that names no usable
     host, or a ``requester.domain`` that is not the host of the directory the signer signs
-    as; no offers, an item that carries no offer, an offer that names no exchange, and an
-    unsigned offer (all MALFORMED). Which one a request with several faults is refused for
-    is not part of the contract. The ``requester.domain`` check
+    as; no offers, an item that carries no offer, an offer naming no exchange, an unsigned
+    offer (all MALFORMED). The one a request with several faults gets is not contractual. The ``requester.domain`` check
     mirrors the Broker's own, which it refuses with ``request_auth_failure``
     SIGNATURE_INVALID. Each refusal's ``cause`` is a ``RefusalError`` naming its token.
     """

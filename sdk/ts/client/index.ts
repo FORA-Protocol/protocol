@@ -417,10 +417,9 @@ async function execute(
  * an empty id or domain; no signatureAgent, one that names no usable host, or a
  * requester.domain that is not the host of the directory this client signs as; no offers,
  * an item that carries no offer, an offer that names no exchange, and an unsigned offer
- * (all malformed). Which one a request with several faults is refused for is not part of
- * the contract. The requester.domain check mirrors the Broker's own, which it refuses
- * with request_auth_failure SIGNATURE_INVALID. Each
- * refusal's cause is a RefusalError naming its reason token.
+ * (all malformed), each with a RefusalError cause naming its token; which one a request
+ * with several faults gets is not part of the contract. The requester.domain check
+ * mirrors the Broker's own (request_auth_failure SIGNATURE_INVALID).
  *
  * An Exchange that refused the Broker's whole sub-request is NOT an error here: the call
  * succeeds, and each affected item carries the refusal in `refusal` while the other
