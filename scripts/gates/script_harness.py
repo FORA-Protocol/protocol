@@ -1,35 +1,35 @@
-"""A throwaway repository for testing the repository's shell scripts through their
-command lines.
+"""Shared fixtures for the tests of shell scripts: a throwaway repository whose PATH
+holds only the system tools a script uses and the stubs a test writes.
 
 The self-tests of the repository scripts CI runs live in scripts/gates/, whatever
 directory the script is in, because scripts/gates/run.sh discovers tests there. Such a
-test copies its script by the script's path from the root: test_peer_go_step.py copies
-scripts/peer-go-step.sh. A check that needs an SDK lives in that SDK's suite instead,
-together with the checks that share its readers: the peer network's layout and uv-pin
-checks sit beside its classifier check in sdk/python/tests/test_peer_network_addresses.py.
+test copies its script into the throwaway repository at the script's path from the root
+and runs it from there: test_peer_go_step.py copies scripts/peer-go-step.sh. A check
+that needs an SDK lives in that SDK's suite instead, together with the checks that share
+its readers: the peer network's layout and uv-pin checks sit beside its classifier check
+in sdk/python/tests/test_peer_network_addresses.py.
 
-A test copies the scripts it runs into the repository and runs them with a PATH that
-holds only the system tools its test case names in TOOLS and the stubs it writes, so a
-tool installed on the developer's machine cannot change the outcome. A stub stands in
-for an external tool (go, golangci-lint, uv, npm, tsc, jscpd): the tests are about what
-the scripts do with its answers.
+Each test case names the system tools its scripts run in TOOLS, so a tool installed on
+the developer's machine cannot change the outcome. A stub stands in for an external
+tool: the tests are about what the scripts do with its answers.
+
+Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 """
 
 from __future__ import annotations
 
 import shutil
-import tempfile
 import unittest
-from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
-from ratchet_harness import CommandTestCase, GateRepo
+from ratchet_harness import GateRepo, ProcessTestCase
 
 if TYPE_CHECKING:
     import subprocess
+    from pathlib import Path
 
-# The system tools on a test case's PATH unless it names others in TOOLS: the ones the
-# gate scripts run. A test case whose scripts run more adds them in its own TOOLS.
+# The system tools the gate scripts run. A test case whose script runs more adds them to
+# these in its own TOOLS.
 SYSTEM_TOOLS = (
     "bash",
     "cat",
@@ -47,46 +47,47 @@ SYSTEM_TOOLS = (
 
 
 class ToolRepo(GateRepo):
-    """A throwaway repository with the scripts under test and a PATH of its own."""
+    """A GateRepo whose PATH holds only the system `tools` it is given and the stubs a
+    test writes, so a tool installed on the developer's machine cannot change the outcome."""
 
-    def __init__(self, root: Path, paths: tuple[str, ...], tools: tuple[str, ...]) -> None:
+    def __init__(self, root: Path, tools: tuple[str, ...]) -> None:
         super().__init__(root)
-        self.copy_paths(*paths)
         self.bin = root / "bin"
         self.bin.mkdir()
         for tool in tools:
-            found = shutil.which(tool)
-            if found is None:
-                raise unittest.SkipTest(f"{tool} is not installed")
-            (self.bin / tool).symlink_to(found)
+            self.link(tool)
 
-    def stub(self, name: str, body: str) -> None:
-        """Put an executable `name` on PATH that runs the sh `body`."""
+    def link(self, tool: str) -> None:
+        """Put the system's `tool` on this PATH."""
+        found = shutil.which(tool)
+        if found is None:
+            raise unittest.SkipTest(f"{tool} is not installed")
+        (self.bin / tool).symlink_to(found)
+
+    def stub(self, name: str, body: str, interpreter: str = "/bin/sh") -> None:
+        """Put an executable `name` on PATH that runs `body` with `interpreter`."""
         path = self.bin / name
-        path.write_text(f"#!/bin/sh\n{body}\n")
+        path.write_text(f"#!{interpreter}\n{body}\n")
         path.chmod(0o755)
 
-    def run_with_path(self, *argv: str) -> subprocess.CompletedProcess[str]:
-        """Run `argv` from the root, its program taken from this repository's PATH."""
+    def run_tool(
+        self, tool: str, *args: str, env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        """Run this PATH's `tool` with `args` from the root, with only this PATH and
+        `env` added."""
         return self.run_command(
-            [str(self.bin / argv[0]), *argv[1:]],
-            env={"PATH": str(self.bin), "HOME": str(self.root)},
+            [str(self.bin / tool), *args],
+            env={"PATH": str(self.bin), "HOME": str(self.root), **(env or {})},
         )
 
-    def shell(self, path: str, *args: str) -> subprocess.CompletedProcess[str]:
-        """Run the copied script at `path`, from the root, with bash and this repository's
-        PATH."""
-        return self.run_with_path("bash", path, *args)
 
+class ToolTestCase(ProcessTestCase):
+    """A test case with a fresh ToolRepo, holding the system TOOLS, in `self.repo`."""
 
-class ScriptTestCase(CommandTestCase):
-    """A test case on a fresh ToolRepo holding the scripts COPIES names, with the system
-    tools TOOLS names on its PATH."""
-
-    COPIES: ClassVar[tuple[str, ...]] = ()
-    TOOLS: ClassVar[tuple[str, ...]] = SYSTEM_TOOLS
+    TOOLS: ClassVar[tuple[str, ...]] = ()
 
     def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = ToolRepo(Path(tmp), self.COPIES, self.TOOLS)
+        self.repo = self.make_repo(self.tempdir())
+
+    def make_repo(self, root: Path) -> ToolRepo:
+        return ToolRepo(root, self.TOOLS)

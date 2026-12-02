@@ -8,12 +8,14 @@ something, and which values in its messages measure a size; `measure` turns a
 reported message into the message a finding's identity holds, with its size kept
 apart. ratchet.py runs the tool, checks the run against those, adds the text of
 the line each finding points at, and compares the findings against the gate's
-baseline (baseline.py); it reads FORMATS, and the API gates' formats in
-api_formats.py, by the name a gate passes as --format.
+baseline (baseline.py); it reads FORMATS, golangci-lint's formats in
+golangci_formats.py and the API gates' formats in api_formats.py, by the name a gate
+passes as --format.
 
 Each tool's Format here has a test in its own test_ratchet_<tool>.py that reads a real
 sample of that tool's output, recorded by testdata/record.sh; test_ratchet.py covers the
-`lines` format of this repository's own scanners. test_api_compare*.py run the API
+`lines` format of this repository's own scanners, and test_ratchet_go.py the formats
+of golangci_formats.py. test_api_compare*.py run the API
 gates' Formats (api_formats.py) with each SDK's real tool. A parser refuses output it
 cannot read with a ValueError, so a tool that wrote something else fails its gate
 instead of reading as a run with no findings. It needs only the Python standard library.
@@ -184,13 +186,13 @@ LINE_FIELDS = 5
 LINE_ROW = "path<TAB>line<TAB>rule<TAB>size<TAB>message"
 
 
-def _whole_or_none(field: str) -> int | None:
-    """Return `field` as a whole number, None for `-`, or refuse anything else."""
-    if field == "-":
+def _whole_or_none(text: str) -> int | None:
+    """Return a field's `text` as a whole number, None for `-`, or refuse anything else."""
+    if text == field(None):
         return None
-    if not field.isdigit():
-        raise ValueError(f"not a whole number or -: {field!r}")
-    return int(field)
+    if not text.isdigit():
+        raise ValueError(f"not a whole number or -: {text!r}")
+    return int(text)
 
 
 def parse_lines(out: str) -> list[Reported]:
@@ -213,53 +215,16 @@ def parse_lines(out: str) -> list[Reported]:
     return findings
 
 
-# golangci-lint's formatters. `golangci-lint run` reports their findings next to
-# the linters'; the lint gate drops them, because the format gate reports them.
-GOLANGCI_FORMATTERS = frozenset({"gci", "gofmt", "gofumpt", "goimports", "golines", "swaggo"})
+def field(number: int | None) -> str:
+    """Return a line or size field of the `lines` format: the number, or `-` for none."""
+    return "-" if number is None else str(number)
 
 
-def parse_golangci_json(out: str) -> list[Reported]:
-    """Read `golangci-lint run --output.json.path=stdout` per Go module: one report per line."""
-    if not (reports := [line for line in out.splitlines() if line.strip()]):
-        raise ValueError("golangci-lint printed no report")
-    found = []
-    for line in reports:
-        report = load_json(line, "golangci-lint")
-        issues = report.get("Issues", False) if isinstance(report, dict) else False
-        if issues is not None and not isinstance(issues, list):
-            raise ValueError(f"not a golangci-lint report with an Issues list: {line[:200]!r}")
-        found += [
-            Reported(
-                relpath(i["Pos"]["Filename"]),
-                i["FromLinter"],
-                i["Text"],
-                line_number(i["Pos"]["Line"]),
-            )
-            for i in issues or []
-        ]
-    return found
-
-
-GOLANGCI_FMT_FILE = re.compile(r"^diff (\S+)\.orig (\S+)$")
-DIFF_LINE = re.compile(r"^(?:--- |\+\+\+ |@@ |[ +\-\\]|$)")
-
-
-def parse_golangci_fmt_diff(out: str) -> list[Reported]:
-    """Read `golangci-lint fmt --diff`: one finding for each file it would rewrite.
-
-    Each file's diff opens with a `diff FILE.orig FILE` line. Any line that is
-    neither that nor a line of a unified diff is refused.
-    """
-    findings = []
-    for line in out.splitlines():
-        m = GOLANGCI_FMT_FILE.match(line)
-        if m:
-            findings.append(
-                Reported(relpath(m.group(2)), "golangci-lint fmt", "file is not formatted")
-            )
-        elif not findings or not DIFF_LINE.match(line):
-            raise ValueError(f"not a line of golangci-lint fmt --diff output: {line!r}")
-    return findings
+def row(
+    path: str, rule: str, message: str, size: int | None = None, *, line: int | None = None
+) -> str:
+    """Return one row of ratchet.py's `lines` format; with no `line`, it is about the file."""
+    return f"{path}\t{field(line)}\t{rule}\t{field(size)}\t{message}"
 
 
 def parse_ruff(out: str) -> list[Reported]:
@@ -433,30 +398,17 @@ def parse_jscpd(out: str) -> list[Reported]:
     return findings
 
 
-def _size(pattern: str, *, lower_is_worse: bool = False) -> Size:
+def size_pattern(pattern: str, *, lower_is_worse: bool = False) -> Size:
     return Size(re.compile(pattern), lower_is_worse)
 
 
 # `(N > M)`: the measured value and the limit it exceeded, as ruff and funlen write them.
-OVER_LIMIT = _size(r"\((?P<size>\d+) > \d+\)")
-
-GOLANGCI_SIZES = (
-    OVER_LIMIT,  # funlen
-    _size(r"\bThe line is (?P<size>\d+) characters\b"),  # lll
-    _size(r"\bcomplexity (?P<size>\d+) of func\b"),  # gocognit, gocyclo
-    _size(r"\bcomplexity for function \S+ is (?P<size>\d+),"),  # cyclop
-    _size(r"\(complexity: (?P<size>\d+)\)"),  # nestif
-    _size(r"\bmax \d+ but got (?P<size>\d+)\b"),  # revive argument-limit
-    _size(r"\bMaintainability Index: (?P<size>\d+)\b", lower_is_worse=True),  # maintidx
-)
-# maintidx also prints the two values its index is computed from; the index is
-# the one the baseline holds.
-GOLANGCI_UNSTABLE = (re.compile(r"\b(?:Cyclomatic Complexity|Halstead Volume): (?P<drop>[\d.]+)"),)
+OVER_LIMIT = size_pattern(r"\((?P<size>\d+) > \d+\)")
 
 BIOME_SIZES = (
-    _size(r"\btoo many lines \((?P<size>\d+)\)"),  # noExcessiveLinesPerFunction
-    _size(r"\bFunction has (?P<size>\d+) parameters\b"),  # useMaxParams
-    _size(r"\bExcessive complexity of (?P<size>\d+) detected\b"),  # cognitive complexity
+    size_pattern(r"\btoo many lines \((?P<size>\d+)\)"),  # noExcessiveLinesPerFunction
+    size_pattern(r"\bFunction has (?P<size>\d+) parameters\b"),  # useMaxParams
+    size_pattern(r"\bExcessive complexity of (?P<size>\d+) detected\b"),  # cognitive complexity
 )
 
 # This repository's scanners exit 0 whatever they find; any other exit is a crash.
@@ -467,18 +419,6 @@ FORMATS: dict[str, Format] = {
     # The suppression scanner's rows, read as `lines`; carry.py moves their entries
     # differently.
     "suppressions": LINES,
-    # golangci-lint exits 1 when it reports an issue; any other non-zero code is a
-    # failed run. The lint gate leaves the formatters' issues to the format gate.
-    "golangci-lint": Format(
-        parse_golangci_json,
-        ran=frozenset({0}),
-        found=frozenset({1}),
-        keep=lambda r: r.rule not in GOLANGCI_FORMATTERS,
-        sizes=GOLANGCI_SIZES,
-        unstable=GOLANGCI_UNSTABLE,
-    ),
-    # `golangci-lint fmt --diff` exits 1 when it prints a diff.
-    "golangci-lint-fmt": Format(parse_golangci_fmt_diff, ran=frozenset({0}), found=frozenset({1})),
     # Ruff exits 0 with no findings, 1 with findings, and 2 when it fails itself.
     "ruff": Format(parse_ruff, ran=frozenset({0}), found=frozenset({1}), sizes=(OVER_LIMIT,)),
     # Mypy exits 0 with no errors, 1 with errors, and 2 when it fails itself.

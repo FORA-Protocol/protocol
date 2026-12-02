@@ -101,8 +101,11 @@ The generated code is declared in one place, `GENERATED` in
 `scripts/gates/scope.py`, and each entry there names the generator that writes
 it; a generated file also says so in its first lines (`Code generated ... DO NOT
 EDIT.`). The scope gate (`scripts/gates/gate-scope.sh`) fails when a hand-written
-file is not read by every gate of its language, or when a gate reads generated
-code. So a new generator adds its output to `GENERATED` in the same change, and
+file is not read by every gate of its language, or when a gate of a language
+reads generated code. The private-reference gate is not a gate of a language: it
+reads every tracked text file and path, generated code included, because a
+generated file can carry a reference from the proto comment it was made from. So
+a new generator adds its output to `GENERATED` in the same change, and
 a tool's config never leaves a hand-written file out. No hand-written path is
 excluded: `EXCLUDED` in `scope.py` is empty, and it only shrinks. The
 documentation site (`website/`) is gated like every other tree: its TypeScript,
@@ -174,6 +177,39 @@ skipped. The one place the gates do not run is the proto-ci workflow, which sets
 `FORA_CI_SKIP_GATES=1` for `scripts/ci-local.sh` only because the gates workflow
 runs the same gates on the same commit.
 
+## Make the wrong way not exist
+
+Prefer a design in which the wrong form cannot be written over a check that
+finds it afterwards. A check written by hand catches the forms its author
+listed. A form that cannot be written leaves no form to miss. Take the first of
+these that fits:
+
+1. **Types and construction.** One place states a fact, everything else derives
+   from it, and construction refuses a second statement.
+2. **A static refusal by an existing tool**, where types cannot express the
+   rule: a name ban per concern (`depguard` or `forbidigo` in Go, ruff TID251 in
+   Python, biome's `noRestrictedImports` or `noRestrictedGlobals` in
+   TypeScript), or a structural ban for a call or a composition that a name ban
+   cannot see (ast-grep). Where such a rule does not fit some paths, exclude
+   them for that rule in the tool's config, as [Gates](#gates) says. A new rule
+   also says in its config why it exists.
+3. **A check written by hand**, only when a change asks for one. It is a check,
+   not a refusal. A new check covers every form that the tool whose input it
+   reads accepts, taken from that tool's documentation at its pinned version. A
+   check that is a test is proven as [Test suites](#test-suites) says. A form
+   such a test does not catch yet is a known limit: record it next to the rule
+   the test enforces, in this file or in the rule's ADR, not in the test's
+   comment, because a test's comment states only what the test checks
+   ([ADR-003](docs/architecture/adr-003-sdk-test-suites.md), decision 7).
+
+When a review finding exists because the wrong way was the easy way, the fix
+removes the easy wrong way where that fits the change. When it does not fit, fix
+the instance and open an issue for the structural fix.
+
+When you describe how a rule is enforced, name only what the tooling enforces
+today. Such a sentence is a claim, and [Every change](#every-change) applies to
+it as it does to a comment.
+
 ## Every change
 
 - **No test-only switch.** No environment variable, package variable, build-tag
@@ -181,10 +217,8 @@ runs the same gates on the same commit.
   or not. A parameter that production code never sets is such a switch even when
   it is an argument. A test that needs different behavior supplies its own
   client, resolver, clock or key through the public API. This repository
-  inherited three such variables, `SKIP_SSRF`, `ALLOW_INSECURE` and
-  `FORA_UPDATE_VECTORS` (see [SDK code](#sdk-code) and
-  [Conformance corpora](#conformance-corpora)); they are to be removed, and no
-  change may add another.
+  inherited two such variables, `SKIP_SSRF` and `ALLOW_INSECURE` (see
+  [SDK code](#sdk-code)); they are to be removed, and no change may add another.
 - **No duplication.** Before you write a helper, fixture or constant, search for
   the one that exists. Shared test code lives in the language's test harness
   (see [Test suites](#test-suites)). Data that several places need, such as a list of
@@ -195,7 +229,19 @@ runs the same gates on the same commit.
   commit it, and re-check every such sentence your change makes false.
 - **This repository is public.** Tracked files never name an issue-tracker key,
   a private repository, a developer's local path or a customer. Describe the
-  behavior or the reason instead.
+  behavior or the reason instead. The one exception is the private-reference
+  gate's own pattern list, `scripts/gates/private_references.py`, and its tests:
+  a list that refuses the private repositories has to name them, as a
+  `.gitignore` names what it ignores, and the names are already in this
+  repository's history. The private-reference gate
+  (`scripts/gates/gate-private-references.sh`) fails on such a reference in any
+  tracked text file or path. The kinds it refuses are listed once, in the
+  docstring of `scripts/gates/private_references.py`. It has no exception list
+  and no inline form, and its baseline stays empty, so a reported line is
+  rewritten. A customer's name has no pattern, so review
+  catches it. Examples use a fictional cast on `.example` domains, never a real
+  company as an actor, and `scripts/check-doc-conformance.sh` refuses the hosts
+  and identifiers of the companies that cast replaced.
 - **Commits** use the subject form `Area: sentence` (for example
   `Go SDK: refuse a Signature-Agent member with parameters`), one change per
   commit.
@@ -226,8 +272,10 @@ runs the same gates on the same commit.
   refuses every peer at the handshake. The
   SDK's code reads no environment variable for trust and takes no proxy from
   the environment.
-- Report a refusal as a typed error that carries a reason token, in all three
-  languages, so a test and a corpus replay can compare the reason.
+- Report a refusal with a reason token, in all three languages, so a test and a
+  corpus replay can compare the reason: through the language's one refusal error
+  type when the function refuses with an error, or in the verdict's `reason` when
+  it returns a verdict (ADR-002 rule 4).
 - A public symbol added to Go is mapped in `sdk/parity/symbol-map.json` in the
   same change, with its Python and TypeScript names or the reason it has none.
 - Within a major version an SDK's public API only grows. The API gates
@@ -255,25 +303,28 @@ runs the same gates on the same commit.
 ## Conformance corpora
 
 A behavior that more than one SDK implements is pinned by a corpus: a JSON file
-of rows that the Go emitter writes and Python and TypeScript replay. The rules
-are in
+of rows that Go renders, or that ADR-002 rule 7 names as written by hand, and
+that Python and TypeScript replay. The rules are in
 [ADR-002: Conformance corpora](docs/architecture/adr-002-conformance-corpora.md).
 In short:
 
-- The Go emitter (`gen_*_vectors_test.go`) writes its corpus and is its drift
-  check: `go test` fails when the committed file differs from what the emitter
-  writes. Never edit a corpus by hand. Today an emitter rewrites its file when
-  `FORA_UPDATE_VECTORS=1` is set (`FORA_UPDATE_VECTORS=1 go test ./sdk/go/...`),
-  and it then returns before its comparison. That variable is an inherited
-  violation of the no-test-switch rule: regeneration is to move to a generator
-  command, after which the `_test.go` file only compares. Until then, regenerate
-  with it and commit the output.
+- Go renders corpora in two ways: `conformance/corpusgen` writes the validation
+  corpora under `conformance/corpus`, and every other rendered corpus has a Go
+  emitter (`gen_*_test.go`) that only compares: `go test` fails when the
+  committed file differs from the rendering, and leaves the rendering beside the
+  corpus as `<corpus>.got` (gitignored). Never edit a rendered corpus by hand:
+  run `scripts/vectors.sh`, which runs corpusgen and the emitters, moves every
+  `.got` file over its corpus and runs the tests again, and commit the result.
+  `sdk/go/internal/vectorio` holds the comparison. forbidigo refuses, in the Go
+  SDK's tests and in `vectorio.go`, the switch reads its forbid entries in
+  `.golangci.yml` name, and `scripts/check-tree-unchanged.sh` fails the Go tests
+  when they leave the tree changed.
 - List every corpus in the registry, `sdk/parity/corpora.json`, one entry per
   case list. Every gate that enumerates corpora reads it; never list corpus
   locations anywhere else.
 - Record every row's outcome in its `outcome` column: `accepted`, or
   `refused:<token>` with a token from the vocabulary, `sdk/parity/reasons.json`.
-  Make the replay compare the token the SDK's public error reports, so a row
+  Make the replay compare the token the SDK's public API reports, so a row
   that is refused for a different reason fails.
 - Name a row by its pointer, `<corpus>#<row>`, wherever you reference it.
 - Drive the replay through the SDK's public API, the same entry point a user

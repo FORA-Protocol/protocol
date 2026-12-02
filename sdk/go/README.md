@@ -1,6 +1,6 @@
 # FORA SDK — Go
 
-Layered protocol libraries co-located with the contract (ADR-020). The SDK is
+Layered protocol libraries co-located with the contract (reference-implementation ADR-020). The SDK is
 consumed off-commit from this repo; it imports the generated L0 wire types
 directly with no `replace` directive.
 
@@ -26,7 +26,7 @@ connect-free guards of helpers and core scan their packages' closures the same w
 ## L1 — `helpers`
 
 Stateless, **no network IO** (no HTTP client, no dial), no secret custody, no state.
-The same code the Broker, Exchange, MCP, Edge, and external implementors build on.
+The same code the Go services and external Go implementors build on.
 (The well-known JWKS, WBA-directory, and `fora.json` endpoint fetches moved one tier
 up into `sdk/go/resolvers`; `helpers` keeps only the pure `KeyResolver` interface and
 the static resolver.)
@@ -38,8 +38,10 @@ import "github.com/FORA-Protocol/protocol/sdk/go/helpers"
 **RFC 9421 request signing / verification, under the Web Bot Auth profile** — the
 `Signer` interface signs the SDK-built signature base, so a KMS/HSM signer never exposes
 its key. Every signature names its signer's key directory as its own `Signature-Agent`
-dictionary member, `sig1="https://agent.example"`, covered as
-`"signature-agent";key="sig1"`, and carries `tag="web-bot-auth"`. A FORA RPC signature
+dictionary member, the directory's well-known URL
+`sig1="https://agent.example/.well-known/http-message-signatures-directory"` (WG-01; a
+configured origin is completed to it), covered as `"signature-agent";key="sig1"`, and
+carries `tag="web-bot-auth"`. A FORA RPC signature
 also covers `@method`, `@target-uri`, `content-digest` and `authorization`, and lives at
 most five minutes:
 
@@ -61,7 +63,7 @@ vr, err = helpers.VerifyRequestResolved(ctx, req, body, resolver, helpers.Verify
 A party that adds a signature to a request already signed uses
 `helpers.AppendSignature`: the new signature gets its own label and member and covers
 only its own request, unless `SignOptions.CoverPrevious` makes it cover the earlier
-signature completely (WG-00 §5.2.2), which only a party forwarding the request unchanged
+signature completely (WG-01 §5.2.2), which only a party forwarding the request unchanged
 may do. `helpers.VerifyMultisigRequestResolved` verifies every signature on its own,
 counts them against `VerifyOptions.MaxSignatures`, and refuses a partial coverage. A
 refusal for a missing component or a refused form is answered with
@@ -90,7 +92,7 @@ the SDK closes); the signature covers `pricing`, `terms`, and `expires_at`:
 err := helpers.VerifyOffer(offer, offer.GetSignature(), exchangePub)
 ```
 
-**Signed delivery URLs + proof-of-possession** (ADR-013), byte-identical with the
+**Signed delivery URLs + proof-of-possession** (reference-implementation ADR-013), byte-identical with the
 edge worker:
 
 ```go
@@ -123,7 +125,7 @@ rejects one.
 if err := helpers.Validate(req); err != nil { /* helpers.ValidationRuleIDs(err) */ }
 ```
 
-**Agent-binding proof of possession** (ADR-013) — the SIGN face of the headers a
+**Agent-binding proof of possession** (reference-implementation ADR-013) — the SIGN face of the headers a
 bound delivery fetch presents: a Web Bot Auth signature plus `@method` and
 `@target-uri`, and the agent's public key in `X-FORA-Agent-Key`. A GET has no body to
 digest, and the signed URL is itself the credential. The key arrives as a `Signer` plus
@@ -253,7 +255,7 @@ one through the same code, and a structured list on one side and a sentence on t
 other would read as two different problems. Its `domain` names the client rather than
 the Exchange, which never saw the request.
 
-**Also:** RFC 7638 `Thumbprint`, ADR-019 `ErrorDetail` constructors +
+**Also:** RFC 7638 `Thumbprint`, reference-implementation ADR-019 `ErrorDetail` constructors +
 `AsConnectError`/`ErrorDetailFrom`/`Reason`, `NewIdempotencyKey`, scope helpers,
 `RedactURL` (a signed URL carries its credential in the query — never log it raw),
 and `RetrievalAuthFailureReasonFromToken` (the delivery edge's refusal vocabulary,
@@ -439,7 +441,7 @@ response or re-implements signing:
 ## Guarantees
 
 - **Relocation, not rewrite.** The RFC 9421 / 7638 crypto is byte-identical with
-  the service-internal implementations it replaces (ADR-020 §8).
+  the service-internal implementations it replaces (reference-implementation ADR-020 §8).
 - **Cross-field CEL is pinned** to `conformance/corpus/crossfield.json`, generated
   by the same protovalidate oracle the rest of the conformance suite uses.
 - Covered by the repo gate: `go build/vet/test ./...` via `scripts/ci-local.sh`.

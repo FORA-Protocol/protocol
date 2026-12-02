@@ -2,9 +2,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// Structural guard for the raw-URL runtime-shape divergence. The
-// sweep-verify atom requires a class-level counter-measure so a future edit
-// cannot silently re-introduce the disease the fix eliminated: a URL-consuming
+// Structural guard for the raw-URL runtime-shape divergence, so a future edit
+// cannot silently re-introduce what the fix removed: a URL-consuming
 // SDK boundary that feeds its RAW url parameter into a string-op / @target-uri
 // sink (canonicalMessage/new URL/the signature-base component resolver) instead of the
 // opaqueUrl-coerced
@@ -19,8 +18,8 @@ import { describe, expect, it } from "vitest";
 // primitive string.
 //
 // The behavioral guard is rawurl-shape.regression.test.ts (drives a Fastly-like
-// URL-like object through every face). This file adds the source-level guard the
-// sweep atom asks for: it pins that the boundary coercion stays in place.
+// URL-like object through every face). This file adds a source-level guard beside
+// it: it pins that the boundary coercion stays in place.
 //
 // The detector is REGEX-based and whitespace-tolerant on purpose: a naive
 // substring like "url: input.url" silently stops matching

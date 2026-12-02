@@ -47,8 +47,8 @@ NPM_DIRS = helper_lines("node-tools.sh", "dirs")
 class ApiTestCase(RepoTestCase):
     """A RepoTestCase whose repository has the release manifests and the release tooling."""
 
-    # The other gates' samples are not this repository's API.
-    planted = False
+    def prepare(self) -> None:
+        """Plant nothing: the other gates' samples are not this repository's API."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -86,8 +86,7 @@ class ApiTestCase(RepoTestCase):
 
     def from_checkout(self, *paths: str) -> None:
         """Copy each of `paths` from this checkout, keeping its mode, and stage it."""
-        self.repo.copy_paths(*paths)
-        self.repo.git("add", *paths)
+        self.repo.copy_paths(*paths, stage=True)
 
     def gate_tool_files(self, name: str) -> list[str]:
         """Return the whole files gate-`name`.sh and its helper pass as tool files."""

@@ -15,7 +15,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1289
+        1288
       ]
     },
     {
@@ -69,7 +69,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        544
+        531
       ]
     },
     {
@@ -105,7 +105,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        975
+        970
       ]
     },
     {
@@ -114,7 +114,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1007
+        1001
       ]
     },
     {
@@ -123,7 +123,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1543
+        1538
       ]
     },
     {
@@ -132,7 +132,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1984
+        1518
       ]
     },
     {
@@ -168,7 +168,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        606
+        558
       ]
     },
     {
@@ -199,21 +199,12 @@
       ]
     },
     {
-      "path": "sdk/go/resolvers/gen_active_key_vectors_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        597
-      ]
-    },
-    {
       "path": "sdk/go/resolvers/wbakeyresolver.go",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1303
+        1302
       ]
     },
     {
@@ -474,7 +465,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        2464
+        2088
       ]
     },
     {

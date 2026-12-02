@@ -2,7 +2,7 @@ package connect_test
 
 // Connect error-envelope cross-language golden-vector emitter.
 //
-// The ADR-019 ErrorDetail corpus (sdk/go/helpers/testdata/error-detail-vectors.json)
+// The reference-implementation ADR-019 ErrorDetail corpus (sdk/go/helpers/testdata/error-detail-vectors.json)
 // pins the DETAIL's own proto-JSON. It says nothing about the ENVELOPE the detail
 // arrives in, and the envelope is where the JSON SDKs actually read from: the detail's
 // `value` (the binary ErrorDetail, base64), and Connect's `debug` projection when no
@@ -56,9 +56,9 @@ package connect_test
 // well-formed detail. The column is declared here, not derived from Go's own strict run,
 // so the Go replay is held to it like the other two.
 //
-// Like the other emitters this test is a verification no-op by default (it asserts the
-// committed file matches a fresh emit) and (re)writes it under FORA_UPDATE_VECTORS=1.
-// It is TEST INFRASTRUCTURE, not the code under test.
+// Like the other emitters this test only compares (it asserts the committed file matches a
+// fresh emit) and a mismatch leaves a .got file beside the corpus (vectorio.Check). It is
+// TEST INFRASTRUCTURE, not the code under test.
 
 import (
 	"context"
@@ -68,7 +68,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
@@ -87,7 +86,7 @@ import (
 const connectErrorVectorsPath = "testdata/connect-error-vectors.json"
 
 // exchangeDomain is the service domain every vector's detail names. A stable grouping
-// key for tooling, and the value the ADR-019 builders take first.
+// key for tooling, and the value the reference-implementation ADR-019 builders take first.
 const exchangeDomain = "fora.v1.ExchangeService"
 
 // connectErrorVector is one captured envelope plus what every SDK must read out of it.
@@ -267,19 +266,7 @@ func TestGenerateConnectErrorVectors(t *testing.T) {
 			"detail, or read exactly as the lenient client reads it.",
 		"vectors": buildConnectErrorVectors(t),
 	}
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		if err := vectorio.Write(connectErrorVectorsPath, doc); err != nil {
-			t.Fatalf("write %s: %v", connectErrorVectorsPath, err)
-		}
-		return
-	}
-	stale, err := vectorio.Stale(connectErrorVectorsPath, doc)
-	if err != nil {
-		t.Fatalf("read %s: %v", connectErrorVectorsPath, err)
-	}
-	if stale {
-		t.Fatalf("%s is stale; re-run with FORA_UPDATE_VECTORS=1 to regenerate", connectErrorVectorsPath)
-	}
+	vectorio.Require(t, connectErrorVectorsPath, doc)
 }
 
 func buildConnectErrorVectors(t *testing.T) []connectErrorVector {

@@ -1,13 +1,13 @@
-"""Lockfile builders for the gate tests that read lockfiles (test_lockfiles.py and
-test_ratchet_lock_tools.py)."""
+"""Small lockfiles, in the formats npm and uv write, for the lockfile tests.
+
+Each is a lockfile of a project `proj` that requires `app` and the tool `lint`. lint
+and app both need `shared`, and lint brings packages of its own: two platform
+binaries (npm), or `lint-util` (uv).
+"""
 
 from __future__ import annotations
 
 import json
-
-# Small lockfiles, in the formats npm and uv write, of a project `proj` that requires
-# `app` and the tool `lint`. lint and app both need `shared`, and lint brings packages
-# of its own: two platform binaries (npm), or `lint-util` (uv).
 
 
 def npm_entry(version: str = "1.0.0", **fields: dict[str, str]) -> dict[str, object]:

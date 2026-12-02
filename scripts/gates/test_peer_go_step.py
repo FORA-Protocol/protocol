@@ -25,7 +25,7 @@ from __future__ import annotations
 import unittest
 from typing import TYPE_CHECKING
 
-from script_harness import SYSTEM_TOOLS, ScriptTestCase
+from script_harness import SYSTEM_TOOLS, ToolTestCase
 
 if TYPE_CHECKING:
     import subprocess
@@ -37,26 +37,27 @@ TOP_LEVEL_OK = "--- PASS: TestPeerA (0.01s)\n"
 # The runner's own `proxied` only sets the proxy variables; here it only runs its command.
 RUN_AS_THE_RUNNER = 'proxied() { "$@"; }\n. scripts/peer-go-step.sh'
 
-# The stub go. It records each call on one line of $HOME/calls: GOFLAGS, then each
-# argument, separated by tabs. `go list` prints, from $HOME/inprocess or (with -tags)
-# $HOME/tagged, each repository path there as go lists a test file: absolute, followed
-# by a space. `go test` prints $HOME/test-output and exits with $HOME/test-exit.
+# The stub go, run from the repository root as the step runs it. It records each call on
+# one line of the root's `calls` file: GOFLAGS, then each argument, separated by tabs.
+# `go list` prints, from `inprocess` or (with -tags) `tagged`, each repository path there
+# as go lists a test file: absolute, followed by a space. `go test` prints `test-output`
+# and exits with the status in `test-exit`.
 GO_STUB = r"""
-printf "%s" "$GOFLAGS" >> "$HOME/calls"
-for a in "$@"; do printf "\t%s" "$a" >> "$HOME/calls"; done
-printf "\n" >> "$HOME/calls"
+printf "%s" "$GOFLAGS" >> "$PWD/calls"
+for a in "$@"; do printf "\t%s" "$a" >> "$PWD/calls"; done
+printf "\n" >> "$PWD/calls"
 case "$1" in
     list)
-        if [ -e "$HOME/list-fails" ]; then
+        if [ -e "$PWD/list-fails" ]; then
             echo "go: planted listing failure" >&2
             exit 1
         fi
-        if [ "$2" = -tags ]; then listing="$HOME/tagged"; else listing="$HOME/inprocess"; fi
+        if [ "$2" = -tags ]; then listing="$PWD/tagged"; else listing="$PWD/inprocess"; fi
         while read -r f; do printf "%s/%s " "$PWD" "$f"; done < "$listing"
         ;;
     test)
-        cat "$HOME/test-output"
-        exit "$(cat "$HOME/test-exit")"
+        cat "$PWD/test-output"
+        exit "$(cat "$PWD/test-exit")"
         ;;
 esac
 """
@@ -67,12 +68,12 @@ def peer_file(*tests: str) -> str:
     return '//go:build peernet\n\npackage pkg\n\nimport "testing"\n\n' + "".join(tests)
 
 
-class PeerGoStepTest(ScriptTestCase):
-    COPIES = ("scripts/peer-go-step.sh",)
+class PeerGoStepTest(ToolTestCase):
     TOOLS = (*SYSTEM_TOOLS, "find", "sort", "tr", "uniq")
 
     def setUp(self) -> None:
         super().setUp()
+        self.repo.copy_script("peer-go-step.sh")
         self.repo.stub("go", GO_STUB)
         self.repo.write(PEER_FILE, peer_file(PEER_TEST), stage=False)
 
@@ -91,7 +92,7 @@ class PeerGoStepTest(ScriptTestCase):
         self.repo.write("tagged", "".join(f"{f}\n" for f in tagged), stage=False)
         self.repo.write("test-output", output, stage=False)
         self.repo.write("test-exit", f"{status}\n", stage=False)
-        return self.repo.run_with_path("sh", "-euc", RUN_AS_THE_RUNNER)
+        return self.repo.run_tool("sh", "-euc", RUN_AS_THE_RUNNER)
 
     def calls(self) -> list[tuple[str, list[str]]]:
         """Every go call the step made: its GOFLAGS and its arguments."""

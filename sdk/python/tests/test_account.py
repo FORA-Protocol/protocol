@@ -66,7 +66,7 @@ def test_register_addresses_the_rpc_and_stamps_ver(face: Face) -> None:
     client = face.client(account_config(), rec)
     resp = face.run(
         client.register(
-            {"exchange": "exchange.test", "registration_data": {"legal_entity": "Acme"}}
+            {"exchange": "exchange.test", "registration_data": {"legal_entity": "Thistlecomb"}}
         )
     )
     assert resp.billing_ref == "acct-1"
@@ -108,14 +108,14 @@ def test_register_a_caller_supplied_digest_suppresses_the_read(face: Face) -> No
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_pre_checks_the_published_schema(face: Face) -> None:
-    refused = _refused_by_the_schema(face, _SCHEMA, {"trading_name": "Acme"})
+    refused = _refused_by_the_schema(face, _SCHEMA, {"trading_name": "Thistlecomb"})
     assert "legal_entity" in str(refused)
 
     # The conforming payload goes through against the same schema.
     client, rec = _registering(face, _SCHEMA)
     face.run(
         client.register(
-            {"exchange": "exchange.test", "registration_data": {"legal_entity": "Acme"}}
+            {"exchange": "exchange.test", "registration_data": {"legal_entity": "Thistlecomb"}}
         )
     )
     assert len(rec.seen) == 1
@@ -285,7 +285,7 @@ def test_peer_message_stays_empty_for_a_pre_check_detail(face: Face) -> None:
     request never left the process, so there is no remote party whose words this field
     could hold. A detail is present because the schema failures are worth carrying; the
     sentence around them is ours."""
-    err = _refused_by_the_schema(face, _SCHEMA, {"trading_name": "Acme"})
+    err = _refused_by_the_schema(face, _SCHEMA, {"trading_name": "Thistlecomb"})
 
     assert err.detail is not None
     assert err.peer_message == ""

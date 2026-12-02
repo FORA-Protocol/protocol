@@ -1,21 +1,14 @@
 package helpers
 
-// Golden-vector emitter for the cross-language parity corpus (ADR-020 §8).
-//
-// The sdk/ts and sdk/python L1 helpers assert byte-parity against the sdk/go
-// oracle for the signed-URL and RFC 9421 GET-PoP schemes. Rather than
-// hand-author vectors (which would silently defeat the "no re-sort on verify"
-// guard — see signedurl.go), this emitter signs with the REAL Go signer and
-// writes the vectors to committed JSON, exactly as testdata/thumbprint-vectors.json
-// pins the thumbprint scheme.
+// Golden-vector emitter for the cross-language parity corpus (reference-implementation ADR-020 §8).
 //
 // DETERMINISM: every key is derived from a FIXED hardcoded Ed25519 seed and
 // every created/expires/now is a FIXED unix timestamp — never time.Now() or a
 // random source — so re-running the emitter reproduces byte-identical files
 // (drift-gated in CI alongside the generated artifacts).
 //
-// Default `go test` behaviour is a no-op unless FORA_UPDATE_VECTORS=1 is set;
-// the vectors are committed, and CI regenerates + diffs them. Living in
+// `go test` compares the committed vectors with a fresh emit, and a mismatch leaves
+// a .got file beside each stale corpus for scripts/vectors.sh to move into place. Living in
 // package helpers (internal test) lets the emitter reuse the unexported
 // signature-base machinery (buildSignatureBase / sigParams / plainComponents /
 // signatureInputInner) so the PoP vectors carry the exact bytes the edge
@@ -29,17 +22,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/gowebpki/jcs"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -48,132 +40,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// signedURLVector mirrors the SignedUrlVector shape the TS/py parity tests read.
-// The SIGN-parity fields (SignerSeedHex, SourceURL, AgentID, ExpUnix) let a
-// TS/python port re-sign the exact SOURCE under the oracle's seed and reproduce
-// the emitted SignedURL string byte-for-byte.
-type signedURLVector struct {
-	Name          string `json:"name"`
-	PubB64URL     string `json:"pub_b64url"`
-	KID           string `json:"kid"`
-	SignedURL     string `json:"signed_url"`
-	NowUnix       int64  `json:"now_unix"`
-	ExpectedValid bool   `json:"expected_valid"`
-	// --- SIGN-parity additions ---
-	SignerSeedHex string `json:"signer_seed_hex"`
-	SourceURL     string `json:"source_url"`
-	AgentID       string `json:"agent_id"`
-	ExpUnix       int64  `json:"exp_unix"`
-}
-
-// popVector mirrors the PopVector shape the TS/py parity tests read.
-type popVector struct {
-	Name               string `json:"name"`
-	Method             string `json:"method"`
-	URL                string `json:"url"`
-	AgentID            string `json:"agent_id"`
-	PresentedKeyB64URL string `json:"presented_key_b64url"`
-	// SignerSeedHex is the raw Ed25519 seed of the key that PRODUCED the
-	// vector's signature, so a sign-face port can re-sign and byte-compare
-	// against the stored Signature (the same self-contained-oracle shape
-	// acceptance-vectors.json uses via seed_hex).
-	SignerSeedHex string `json:"signer_seed_hex"`
-	// AgentDirectory is the https origin the proof names as the agent's key
-	// directory, and Nonce the nonce it signed with ("" for none): the inputs a
-	// sign-face port needs beyond the seed to reproduce the stored bytes.
-	AgentDirectory string `json:"agent_directory"`
-	Nonce          string `json:"nonce,omitempty"`
-	// SignatureAgent is the Signature-Agent header the fetch carries.
-	SignatureAgent string `json:"signature_agent"`
-	SignatureInput string `json:"signature_input"`
-	Signature      string `json:"signature"`
-	NowUnix        int64  `json:"now_unix"`
-	ExpectedValid  bool   `json:"expected_valid"`
-	// ExpectedReason is the PoPFailure token the REAL Go VerifyAgentBinding refuses
-	// the proof with ("" when it verifies), and ExpectedAcceptSignature the
-	// Accept-Signature value the refusal carries ("" for none).
-	ExpectedReason          string `json:"expected_reason"`
-	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
-}
+// popVector is a row of the pop corpus, which the Go replays in helpers_test read too.
+type popVector = corpusrow.Pop
 
 func b64urlNoPad(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
-
-// buildSignedURLVectors signs a set of URLs with the real signer and records
-// the verdict the real verifier reaches for each (against the pinned clock).
-func buildSignedURLVectors(t *testing.T) []signedURLVector {
-	t.Helper()
-	const (
-		kid      = "ex.v1"
-		expUnix  = int64(1_700_000_300)
-		freshNow = int64(1_700_000_100) // before expiry
-		staleNow = int64(1_700_000_400) // after expiry
-	)
-	exSeed := fixedSeed(0x11)
-	exPriv := ed25519.NewKeyFromSeed(exSeed)
-	exPub := exPriv.Public().(ed25519.PublicKey)
-
-	// An agent key, so one vector is agent-bound (agent_id present).
-	agentPub := ed25519.NewKeyFromSeed(fixedSeed(0x22)).Public().(ed25519.PublicKey)
-	agentTP, err := Thumbprint(agentPub)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	expiry := time.Unix(expUnix, 0)
-	exSeedHex := hex.EncodeToString(exSeed)
-	pub := b64urlNoPad(exPub)
-
-	signOrFail := func(rawURL, agentID string) SignedURL {
-		su, err := SignURLEd25519(exPriv, kid, rawURL, agentID, expiry)
-		if err != nil {
-			t.Fatalf("sign %s: %v", rawURL, err)
-		}
-		return su
-	}
-
-	// emit signs `source` and records everything a sign-face port needs to
-	// reproduce the exact `signed_url` string (source, agent_id, exp, signer seed).
-	emit := func(name, source, agentID string, now int64, valid bool) signedURLVector {
-		return signedURLVector{
-			Name: name, PubB64URL: pub, KID: kid,
-			SignedURL: signOrFail(source, agentID).URL,
-			NowUnix:   now, ExpectedValid: valid,
-			SignerSeedHex: exSeedHex, SourceURL: source, AgentID: agentID, ExpUnix: expUnix,
-		}
-	}
-
-	// Tampered: flip a byte in the signed valid URL's path so verify fails. Its
-	// stored signed_url no longer matches a fresh sign of any source, so it is
-	// NOT exercised by the positive (re-sign) parity loop (expected_valid=false).
-	tampered := replaceFirst(signOrFail("https://cdn.example/a?doc=1&z=9&a=2", "").URL, "/a?", "/x?")
-
-	return []signedURLVector{
-		emit("valid_bearer_sorted_query", "https://cdn.example/a?doc=1&z=9&a=2", "", freshNow, true),
-		emit("valid_agent_bound", "https://cdn.example/b?doc=7", agentTP, freshNow, true),
-		emit("expired", "https://cdn.example/c", "", staleNow, false),
-		{
-			Name: "tampered_path", PubB64URL: pub, KID: kid, SignedURL: tampered,
-			NowUnix: freshNow, ExpectedValid: false,
-			SignerSeedHex: exSeedHex, SourceURL: "https://cdn.example/a?doc=1&z=9&a=2", AgentID: "", ExpUnix: expUnix,
-		},
-		// TRICKY vectors — the cases a `new URL()`/urlsplit-normalizing sign face
-		// gets WRONG: mixed-case host, an explicit default :443, and a raw space or
-		// percent in the PATH. Signed as OPAQUE BYTES, they MUST round-trip verbatim.
-		emit("tricky_mixed_case_host", "https://CDN.Example/Doc?x=1", "", freshNow, true),
-		emit("tricky_explicit_default_port", "https://cdn.example:443/doc?x=1", "", freshNow, true),
-		emit("tricky_space_in_path", "https://cdn.example/a path/doc?x=1", "", freshNow, true),
-		emit("tricky_percent_in_path", "https://cdn.example/Doc%2Fpart?z=9&a=2", "", freshNow, true),
-	}
-}
-
-func replaceFirst(s, old, new string) string {
-	for i := 0; i+len(old) <= len(s); i++ {
-		if s[i:i+len(old)] == old {
-			return s[:i] + new + s[i+len(old):]
-		}
-	}
-	return s
-}
 
 // sigAlg says what a hand-signed vector puts in its alg signature parameter. The
 // zero value is what every shipped signer sends, so a case that does not set it
@@ -204,252 +74,6 @@ func innerWithAlg(p sigParams, a sigAlg) string {
 		p.Alg = AlgEd25519
 	}
 	return signatureInputInner(p)
-}
-
-// popSpec names one agent-binding proof: the inputs to the shipped signer, or, for
-// a proof the signer refuses to make, the covered set and parameters to sign by
-// hand.
-type popSpec struct {
-	name, url      string
-	seed           []byte
-	keyID          string
-	directory      string
-	nonce          string
-	signatureAgent string             // header value; "" means the signer's own sig1="<directory>"
-	covered        []CoveredComponent // nil means the shipped signer
-	tag            string
-	alg            sigAlg            // the alg of a proof signed by hand
-	presented      ed25519.PublicKey // nil means the signing key's public half
-	unsigned       bool              // no Signature-Input, Signature or Signature-Agent at all
-	now            int64
-	valid          bool
-}
-
-// signEdgePoP produces a positive PoP proof through the SHIPPED signer, so the
-// goldens the other two languages replay are the bytes production emits rather
-// than a second implementation living in a test.
-func signEdgePoP(t *testing.T, priv ed25519.PrivateKey, sp popSpec, created, expires int64) AgentBinding {
-	t.Helper()
-	signer, err := NewEd25519Signer(sp.keyID, priv)
-	if err != nil {
-		t.Fatalf("%s: build agent-binding signer: %v", sp.name, err)
-	}
-	binding, err := SignAgentBinding(context.Background(), signer, priv.Public().(ed25519.PublicKey), PoPOptions{
-		URL: sp.url, KeyID: sp.keyID, Created: created, Expires: expires, Method: http.MethodGet,
-		SignatureAgent: sp.directory, Nonce: sp.nonce,
-	})
-	if err != nil {
-		t.Fatalf("%s: sign agent binding: %v", sp.name, err)
-	}
-	return binding
-}
-
-// signEdgePoPByHand builds a proof the shipped signer refuses to make — a keyid
-// that is not the signing key's thumbprint, no tag, a covered set the profile does
-// not allow — over the verbatim URL. It reproduces what a hostile or outdated
-// fetcher would actually put on the wire, which is what the edge verifier has to
-// reject (or, for the legacy String form, accept).
-func signEdgePoPByHand(priv ed25519.PrivateKey, sp popSpec, created, expires int64) (sigInput, sig string) {
-	p := sigParams{
-		Covered: sp.covered, KeyID: sp.keyID,
-		Created: created, Expires: expires, Nonce: sp.nonce, Tag: sp.tag,
-	}
-	inner := innerWithAlg(p, sp.alg)
-	lines := make([]string, 0, len(sp.covered)+1)
-	for _, c := range sp.covered {
-		switch {
-		case c.Name == "@method":
-			lines = append(lines, `"@method": GET`)
-		case c.Name == "@target-uri":
-			lines = append(lines, `"@target-uri": `+sp.url)
-		case c.Name == "@authority":
-			lines = append(lines, `"@authority": cdn.example`)
-		case c.Name == "x-fora-agent-key":
-			lines = append(lines, `"x-fora-agent-key": `+b64urlNoPad(priv.Public().(ed25519.PublicKey)))
-		case len(c.Params) == 0:
-			lines = append(lines, `"signature-agent": `+sp.signatureAgent)
-		default:
-			lines = append(lines, renderComponent(c)+`: "`+sp.directory+`"`)
-		}
-	}
-	base := strings.Join(append(lines, `"@signature-params": `+inner), "\n")
-	raw := ed25519.Sign(priv, []byte(base))
-	return popLabel + "=" + inner, popLabel + "=:" + base64.StdEncoding.EncodeToString(raw) + ":"
-}
-
-func buildPopVectors(t *testing.T) []popVector {
-	t.Helper()
-	const (
-		created   = int64(1_700_000_000)
-		expires   = int64(1_700_000_300)
-		freshNow  = int64(1_700_000_100)
-		staleNow  = int64(1_700_000_400) // after expires
-		directory = "https://agent.example"
-		nonce     = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw"
-	)
-	agentSeed := fixedSeed(0x33)
-	agentPub := ed25519.NewKeyFromSeed(agentSeed).Public().(ed25519.PublicKey)
-	agentTP, err := Thumbprint(agentPub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The agent_id lives in the URL query (agent_id=<thumbprint>); the edge
-	// @target-uri is the full URL including that param, so the signer signs the
-	// same string the verifier reconstructs.
-	url := "https://cdn.example/doc?agent_id=" + agentTP
-	member := signatureAgentComponent(popLabel)
-	wbaCovered := []CoveredComponent{{Name: "@method"}, {Name: "@target-uri"}, member}
-	base := popSpec{url: url, seed: agentSeed, keyID: agentTP, directory: directory, nonce: nonce, now: freshNow}
-	with := func(name string, edit func(*popSpec)) popSpec {
-		sp := base
-		sp.name = name
-		edit(&sp)
-		return sp
-	}
-	specs := []popSpec{
-		with("valid", func(sp *popSpec) { sp.valid = true }),
-		// Verifiers do not require a nonce: WG-00 sets no nonce requirement.
-		with("valid_no_nonce", func(sp *popSpec) { sp.nonce = ""; sp.valid = true }),
-		with("expired", func(sp *popSpec) { sp.now = staleNow }),
-		// An actor presents a DIFFERENT key + a self-signature naming the agent's
-		// thumbprint. Its thumbprint != agent_id, so the 3-way identity check rejects it.
-		with("wrong_key_thumbprint_mismatch", func(sp *popSpec) {
-			sp.seed = fixedSeed(0x44)
-			sp.covered = wbaCovered
-			sp.tag = WBATag
-		}),
-		// The v1.0.8 proof: @method and @target-uri only, no Signature-Agent member,
-		// no tag. Not a Web Bot Auth signature, so refused.
-		with("v108_method_and_target_uri_only", func(sp *popSpec) {
-			sp.covered = plainComponents("@method", "@target-uri")
-			sp.signatureAgent = "-"
-		}),
-		with("missing_tag", func(sp *popSpec) { sp.covered = wbaCovered }),
-		with("wrong_tag", func(sp *popSpec) { sp.covered = wbaCovered; sp.tag = "other" }),
-		// The bare unquoted value the v1.0.8 SDKs sent, covered as plain
-		// signature-agent: neither a dictionary nor a String.
-		with("bare_signature_agent", func(sp *popSpec) {
-			sp.covered = append(plainComponents("@method", "@target-uri"), CoveredComponent{Name: signatureAgentLower})
-			sp.tag = WBATag
-			sp.signatureAgent = directory
-		}),
-		// The legacy String form, covered as plain signature-agent: accepted on a
-		// direct single-hop call, which a delivery fetch is.
-		with("legacy_string_signature_agent", func(sp *popSpec) {
-			sp.covered = append(plainComponents("@method", "@target-uri"), CoveredComponent{Name: signatureAgentLower})
-			sp.tag = WBATag
-			sp.signatureAgent = `"` + directory + `"`
-			sp.valid = true
-		}),
-		// A member that names a plaintext origin is not a key directory.
-		with("member_not_https_origin", func(sp *popSpec) {
-			sp.covered = wbaCovered
-			sp.tag = WBATag
-			sp.directory = "http://agent.example"
-		}),
-		// A proof covers AT LEAST the profile's components: a Web Bot Auth library
-		// that also covers @authority, or a header, makes a proof that verifies.
-		with("superset_authority", func(sp *popSpec) {
-			sp.covered = append(append([]CoveredComponent{}, wbaCovered...), CoveredComponent{Name: "@authority"})
-			sp.tag = WBATag
-			sp.valid = true
-		}),
-		with("superset_authority_first_and_agent_key", func(sp *popSpec) {
-			sp.covered = []CoveredComponent{
-				{Name: "@authority"}, {Name: "@target-uri"}, {Name: "@method"}, member, {Name: "x-fora-agent-key"},
-			}
-			sp.tag = WBATag
-			sp.valid = true
-		}),
-		// The superset rule still requires every profile component.
-		with("superset_without_method", func(sp *popSpec) {
-			sp.covered = []CoveredComponent{{Name: "@authority"}, {Name: "@target-uri"}, member}
-			sp.tag = WBATag
-		}),
-		// A fetch that carries no signature at all.
-		with("unsigned", func(sp *popSpec) { sp.unsigned = true }),
-		// A proof with no alg verifies: the key, which is Ed25519, decides the
-		// algorithm. An alg that is present must name ed25519, so an empty one and
-		// another algorithm are refused.
-		with("valid_no_alg", func(sp *popSpec) {
-			sp.covered, sp.tag, sp.alg, sp.valid = wbaCovered, WBATag, algOmitted, true
-		}),
-		with("empty_alg", func(sp *popSpec) { sp.covered, sp.tag, sp.alg = wbaCovered, WBATag, algEmpty }),
-		with("unsupported_alg", func(sp *popSpec) { sp.covered, sp.tag, sp.alg = wbaCovered, WBATag, algOther }),
-	}
-	out := make([]popVector, 0, len(specs))
-	for _, sp := range specs {
-		out = append(out, emitPopVector(t, sp, created, expires))
-	}
-	return out
-}
-
-// emitPopVector signs sp (through the shipped signer, or by hand when it names a
-// covered set) and records the vector.
-func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
-	t.Helper()
-	priv := ed25519.NewKeyFromSeed(sp.seed)
-	presented := sp.presented
-	if presented == nil {
-		presented = priv.Public().(ed25519.PublicKey)
-	}
-	var sigInput, sig, agentHeader string
-	if sp.unsigned {
-		// Nothing but the presented key.
-	} else if sp.covered == nil {
-		b := signEdgePoP(t, priv, sp, created, expires)
-		sigInput, sig, agentHeader = b.SignatureInput, b.Signature, b.SignatureAgent
-	} else {
-		sigInput, sig = signEdgePoPByHand(priv, sp, created, expires)
-		agentHeader = sp.signatureAgent
-		if agentHeader == "" {
-			agentHeader = signatureAgentMember(popLabel, sp.directory)
-		}
-		if agentHeader == "-" {
-			agentHeader = ""
-		}
-	}
-	v := popVector{
-		Name: sp.name, Method: http.MethodGet, URL: sp.url, AgentID: sp.keyID,
-		PresentedKeyB64URL: b64urlNoPad(presented), SignerSeedHex: hex.EncodeToString(sp.seed),
-		AgentDirectory: sp.directory, Nonce: sp.nonce, SignatureAgent: agentHeader,
-		SignatureInput: sigInput, Signature: sig, NowUnix: sp.now, ExpectedValid: sp.valid,
-	}
-	v.ExpectedReason, v.ExpectedAcceptSignature = popOracle(t, v)
-	if (v.ExpectedReason == "") != sp.valid {
-		t.Fatalf(
-			"pop vector %s: the oracle answered %q, the case expects valid=%v",
-			sp.name,
-			v.ExpectedReason,
-			sp.valid,
-		)
-	}
-	return v
-}
-
-// popOracle runs the REAL Go VerifyAgentBinding over a pop vector, returning the
-// refusal's PoPFailure token ("" when the proof verifies) and its
-// Accept-Signature value.
-func popOracle(t *testing.T, v popVector) (string, string) {
-	t.Helper()
-	h := http.Header{}
-	h.Set(AgentKeyHeader, v.PresentedKeyB64URL)
-	for name, value := range map[string]string{
-		SignatureAgentHeader: v.SignatureAgent, "Signature-Input": v.SignatureInput, "Signature": v.Signature,
-	} {
-		if value != "" {
-			h.Set(name, value)
-		}
-	}
-	_, err := VerifyAgentBinding(v.Method, v.URL, h, v.AgentID, PoPVerifyOptions{Now: time.Unix(v.NowUnix, 0)})
-	if err == nil {
-		return "", ""
-	}
-	var perr *PoPError
-	if !errors.As(err, &perr) {
-		t.Fatalf("pop vector %s: not a PoPError: %v", v.Name, err)
-	}
-	return string(perr.Reason), perr.AcceptSignature
 }
 
 // signRequestVector mirrors the SignRequestVector shape the py parity test reads.
@@ -757,7 +381,7 @@ func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {
 			o.Pricing.Rate = "999.00" // mutate AFTER signing → signature invalid
 		}),
 
-		// --- Freshness dimension (M-7): every port must agree token-for-token on
+		// --- Freshness dimension: every port must agree token-for-token on
 		// the expires_at verdict against the injected clock. These lock the
 		// fail-closed contract so a port cannot silently regress to fail-open. ---
 
@@ -850,7 +474,7 @@ func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {
 		}, nil),
 
 		// missing_expires_at: valid signature, NO expires_at. Fail-closed → rejected.
-		// This is the exact fail-open hole M-7 flagged: a port that returns "fresh"
+		// This is the fail-open hole the freshness rows close: a port that returns "fresh"
 		// on a missing bound admits an unbounded bearer offer and breaks here.
 		emit("missing_expires_at", &forav1.Offer{
 			OfferId: "offer-no-expiry",
@@ -1003,12 +627,6 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 		keyid            string
 		created, expires int64
 	}
-	docBody := []byte(
-		`{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.acme.com","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"]}`,
-	)
-	docBrokerBody := []byte(
-		`{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.acme.com","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"],"deadline":"0.4s"}`,
-	)
 	specs := []spec{
 		{
 			name:           "post_with_authorization",
@@ -1075,7 +693,7 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 			// format.
 			name: "doc_single_hop_example", method: "POST",
 			url:  "https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
-			body: docBody, authorization: "", signatureAgent: "https://research.acme.com",
+			body: []byte(docSingleHopBody), authorization: "", signatureAgent: "https://" + docAuthority,
 			nonce: "TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg",
 			seed:  rfc8037Seed, keyid: seedThumbprint(t, rfc8037Seed), created: 1790812800, expires: 1790813100,
 		},
@@ -1084,7 +702,7 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 			// signed alone, with the RFC 9421 Appendix B.1.4 test key.
 			name: "doc_broker_example", method: "POST",
 			url:  "https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
-			body: docBrokerBody, authorization: "", signatureAgent: "https://broker.example",
+			body: []byte(docBrokerBody), authorization: "", signatureAgent: "https://broker.example",
 			nonce: "7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg",
 			seed:  rfc9421Seed, keyid: seedThumbprint(t, rfc9421Seed), created: 1790812801, expires: 1790813101,
 		},
@@ -1152,27 +770,7 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 // fields, injects resolver_pubkey for keyid, pins the clock to `now`, and asserts
 // the same rejection.
 type verifyRequestNegVector struct {
-	Name          string `json:"name"`
-	Method        string `json:"method"`
-	URL           string `json:"url"`
-	BodyHex       string `json:"body_hex"`
-	Authorization string `json:"authorization"`
-	// SignatureAgent is the Signature-Agent header value the request carries.
-	SignatureAgent string `json:"signature_agent"`
-	ContentDigest  string `json:"content_digest"`
-	SignatureInput string `json:"signature_input"`
-	Signature      string `json:"signature"`
-	// KeyID is the keyid the request's Signature-Input claims.
-	KeyID string `json:"keyid"`
-	// ResolverKeyID / ResolverPubkeyB64URL describe the key the injected resolver
-	// serves: for most cases resolver_keyid==keyid and the pubkey is the true
-	// signer key; for neg_wrong_key the resolver serves a DIFFERENT (wrong) key so
-	// the crypto check fails.
-	ResolverKeyID        string `json:"resolver_keyid"`
-	ResolverPubkeyB64URL string `json:"resolver_pubkey_b64url"`
-	// Now is the verifier clock the case is pinned to (inside the window except for
-	// neg_expired, which is post-expiry).
-	Now int64 `json:"now"`
+	verifyRequestRow
 	// ExpectedReason is RejectReason.String() for the Go rejection, "" for a
 	// request the verifier accepts (the accept corpus).
 	ExpectedReason string `json:"expected_reason"`
@@ -1187,30 +785,37 @@ type verifyRequestNegVector struct {
 	// Replay marks the neg_replay case: the same request is presented twice; the
 	// SECOND presentation is the one that must be rejected as "replay".
 	Replay bool `json:"replay,omitempty"`
-	// Entitlement, when non-empty, is set as the X-Entitlement-Token request
-	// header. The neg_entitlement_uncovered case carries it WITHOUT the signature
-	// covering x-entitlement-token, so a conformant server-verify must reject an
-	// unsigned entitlement claim (enforceEntitlementCoverage). Format-neutral —
-	// the token value stands in for any JWT/opaque capability token.
-	Entitlement string `json:"entitlement,omitempty"`
-	// OmitHeaders names the header fields the request does NOT carry, deleted after
-	// the base ones are set. ABSENT is not EMPTY: the base is rebuilt from the
-	// request that ARRIVED, so a covered name with no field line under it cannot be
-	// reconstructed at all, while an empty one reconstructs to the empty value the
-	// signer bound. Reading these with Values rather than Get is what tells the two
-	// apart — a port defaulting an absent header to "" invents a value and accepts
-	// the request this case proves is refused.
-	OmitHeaders []string `json:"omit_headers,omitempty"`
-	// ExtraHeaders are field lines ADDED after the base ones, never replacing them.
-	// Header names are case-insensitive on the wire, so a second line under a name
-	// the signature covers belongs to that same covered name and joins with ", "
-	// before the base is rebuilt — it changes the covered value rather than
-	// overriding it, which is how an unsigned token slipped in beside a signed one
-	// is refused instead of honoured. A replay's header map is keyed by string, so
-	// the spelling here MUST differ in case from the lowercased base key or the two
-	// lines collapse into one and the case proves nothing.
-	ExtraHeaders map[string]string `json:"extra_headers,omitempty"`
 }
+
+// verifyRequestRow is the request part of every single-signature verify vector: its
+// name, the wire columns (vectorWire) and the key and clock the verifier is given.
+type verifyRequestRow struct {
+	Name string `json:"name"`
+	vectorWire
+	// KeyID is the keyid the request's Signature-Input claims.
+	KeyID string `json:"keyid"`
+	// ResolverKeyID / ResolverPubkeyB64URL describe the key the injected resolver
+	// serves: for most cases resolver_keyid==keyid and the pubkey is the true
+	// signer key; for neg_wrong_key the resolver serves a DIFFERENT (wrong) key so
+	// the crypto check fails.
+	ResolverKeyID        string `json:"resolver_keyid"`
+	ResolverPubkeyB64URL string `json:"resolver_pubkey_b64url"`
+	// Now is the verifier clock the case is pinned to (inside the window except for
+	// neg_expired, which is post-expiry).
+	Now int64 `json:"now"`
+}
+
+// negRow is the verify row for r under name, the single-signature corpora's fixed
+// key served under its own keyid, at the clock now.
+func negRow(name string, r negRequest, pubB64 string, now int64) verifyRequestRow {
+	return verifyRequestRow{
+		Name: name, vectorWire: r.wire(),
+		KeyID: negKeyID, ResolverKeyID: negKeyID, ResolverPubkeyB64URL: pubB64, Now: now,
+	}
+}
+
+// wire is the wire columns of the signed request r.
+func (r negRequest) wire() vectorWire { return signedWire(r.req, r.body) }
 
 // negRequest is one signed request the negative emitter mutates into a reject case.
 type negRequest struct {
@@ -1248,19 +853,17 @@ func signNegBase(t *testing.T, seed []byte) negRequest {
 
 // signNegBaseWith is signNegBase over an explicit Authorization value, so a base
 // can be signed with the EMPTY value an agent holding no token binds.
+//
+// The base is the production signature in every parameter, but its member names
+// the bare origin, sig1="https://agent.example": the form SDK v1.2 and earlier
+// sent, which every FORA verifier still accepts and completes to the well-known
+// key directory URL, signed by hand (negHandBaseWith). That keeps these verifier
+// corpora byte-identical for the Python and TypeScript replays;
+// wba-signature-agent-vectors.json carries the URL form.
 func signNegBaseWith(t *testing.T, seed []byte, authorization string) negRequest {
 	t.Helper()
-	req, err := http.NewRequest(negMethod, negURL, nil)
-	if err != nil {
-		t.Fatalf("neg base: new request: %v", err)
-	}
-	req.Header.Set("Authorization", authorization)
-	signer, err := NewEd25519SignerFromSeed(negKeyID, seed)
-	if err != nil {
-		t.Fatalf("neg base: signer: %v", err)
-	}
-	opts := SignOptions{Created: negCreated, Expires: negExpires, SignatureAgent: negAgent}
-	if err := SignRequest(context.Background(), req, negBody, signer, opts); err != nil {
+	req, signer, p := negHandBaseWith(t, seed, authorization, signatureAgentMember("sig1", negAgent))
+	if err := signWithParams(context.Background(), req, p, signer, sigWriteSet); err != nil {
 		t.Fatalf("neg base: sign: %v", err)
 	}
 	return negFrom(req, authorization)
@@ -1315,11 +918,17 @@ func signNegByHandAlg(t *testing.T, seed []byte, agentHeader string, a sigAlg) n
 // vector starts from, under the Signature-Agent header agentHeader.
 func negHandBase(t *testing.T, seed []byte, agentHeader string) (*http.Request, Signer, sigParams) {
 	t.Helper()
-	req, err := http.NewRequest(negMethod, negURL, nil)
+	return negHandBaseWith(t, seed, "", agentHeader)
+}
+
+// negHandBaseWith is negHandBase over an explicit Authorization value.
+func negHandBaseWith(t *testing.T, seed []byte, authorization, agentHeader string) (*http.Request, Signer, sigParams) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), negMethod, negURL, nil)
 	if err != nil {
 		t.Fatalf("neg by hand: new request: %v", err)
 	}
-	req.Header.Set("Authorization", "")
+	req.Header.Set("Authorization", authorization)
 	req.Header.Set("Content-Digest", ContentDigest(negBody))
 	req.Header.Set(SignatureAgentHeader, agentHeader)
 	signer, err := NewEd25519SignerFromSeed(negKeyID, seed)
@@ -1340,40 +949,7 @@ func verifyNegOutcome(
 	replaySeen map[string]bool,
 ) (reason, accept, directory string) {
 	t.Helper()
-	body, err := hex.DecodeString(v.BodyHex)
-	if err != nil {
-		t.Fatalf("%s: decode body: %v", v.Name, err)
-	}
-	req, err := http.NewRequest(v.Method, v.URL, nil)
-	if err != nil {
-		t.Fatalf("%s: new request: %v", v.Name, err)
-	}
-	setIfPresent := func(name, value string) {
-		req.Header.Set(name, value)
-	}
-	setIfPresent("Content-Digest", v.ContentDigest)
-	setIfPresent("Authorization", v.Authorization)
-	setIfPresent(SignatureAgentHeader, v.SignatureAgent)
-	setIfPresent("Signature-Input", v.SignatureInput)
-	setIfPresent("Signature", v.Signature)
-	if v.Entitlement != "" {
-		req.Header.Set(entitlementHeader, v.Entitlement)
-	}
-	for _, name := range v.OmitHeaders {
-		req.Header.Del(name)
-	}
-	// Add, not Set: the point of an extra line is that it lands BESIDE the base one
-	// under the same covered name. Sorted so the emitted vector is deterministic —
-	// Go map iteration is not.
-	for _, name := range slices.Sorted(maps.Keys(v.ExtraHeaders)) {
-		req.Header.Add(name, v.ExtraHeaders[name])
-	}
-	resolver := NewStaticKeyResolver(map[string]ed25519.PublicKey{})
-	if resolverPub != nil {
-		resolver.Put(v.ResolverKeyID, resolverPub)
-	}
-	opts := VerifyOptions{Now: time.Unix(v.Now, 0)}
-	sigs, verr := VerifyMultisigRequestResolved(context.Background(), req, body, resolver, opts)
+	sigs, verr := verifyNegRequest(t, v.verifyRequestRow, resolverPub)
 	if verr != nil {
 		accept, _ := AcceptSignatureFor(verr)
 		return classifyNegReason(verr), accept, ""
@@ -1390,6 +966,29 @@ func verifyNegOutcome(
 		}
 	}
 	return "", "", sigs[0].SignatureAgent
+}
+
+// verifyNegRequest runs the REAL VerifyMultisigRequestResolved over the request v
+// describes, with a resolver serving resolverPub (nil: no key) under v's resolver
+// keyid, at v's clock.
+func verifyNegRequest(
+	t *testing.T,
+	v verifyRequestRow,
+	resolverPub ed25519.PublicKey,
+) ([]VerifiedRequest, error) {
+	t.Helper()
+	req, body := v.request(t, v.Name)
+	resolver := NewStaticKeyResolver(map[string]ed25519.PublicKey{})
+	if resolverPub != nil {
+		resolver.Put(v.ResolverKeyID, resolverPub)
+	}
+	return VerifyMultisigRequestResolved(
+		context.Background(),
+		req,
+		body,
+		resolver,
+		VerifyOptions{Now: time.Unix(v.Now, 0)},
+	)
 }
 
 // classifyNegReason mirrors connectserver.ClassifyReject over the helpers
@@ -1418,17 +1017,11 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 	pub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
 	pubB64 := b64urlNoPad(pub)
 	base := signNegBase(t, seed)
-	bodyHex := hex.EncodeToString(base.body)
 
 	// mkFrom builds a vector template carrying r's (valid) artifacts; each case
 	// then overrides the field it mutates.
 	mkFrom := func(r negRequest, name string, now int64) verifyRequestNegVector {
-		return verifyRequestNegVector{
-			Name: name, Method: r.method, URL: r.url, BodyHex: bodyHex,
-			Authorization: r.authorization, SignatureAgent: r.signatureAgent,
-			ContentDigest: r.contentDigest, SignatureInput: r.sigInput, Signature: r.sig,
-			KeyID: negKeyID, ResolverKeyID: negKeyID, ResolverPubkeyB64URL: pubB64, Now: now,
-		}
+		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, now)}
 	}
 	mk := func(name string, now int64) verifyRequestNegVector { return mkFrom(base, name, now) }
 
@@ -1538,22 +1131,17 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 }
 
 // buildVerifyRequestAcceptVectors emits the forms a FORA verifier must ACCEPT
-// although the shipped signer never makes them, because WG-00 permits them and
+// although the shipped signer never makes them, because WG-01 permits them and
 // other Web Bot Auth signers send them: the legacy String Signature-Agent on a
-// single-signature request, a member key that differs from the label, a
-// type=directory member parameter, no nonce, a foreign parameter order, and no alg.
-// Same shape as the negative corpus, with expected_reason "".
+// single-signature request, a member key that differs from the label, no nonce, a
+// foreign parameter order, and no alg. Same shape as the negative corpus, with
+// expected_reason "".
 func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 	t.Helper()
 	seed := fixedSeed(0x77)
 	pubB64 := b64urlNoPad(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
 	mk := func(name string, r negRequest) verifyRequestNegVector {
-		return verifyRequestNegVector{
-			Name: name, Method: r.method, URL: r.url, BodyHex: hex.EncodeToString(r.body),
-			Authorization: r.authorization, SignatureAgent: r.signatureAgent,
-			ContentDigest: r.contentDigest, SignatureInput: r.sigInput, Signature: r.sig,
-			KeyID: negKeyID, ResolverKeyID: negKeyID, ResolverPubkeyB64URL: pubB64, Now: negFreshNow,
-		}
+		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, negFreshNow)}
 	}
 	member := `sig1="` + negAgent + `"`
 	out := []verifyRequestNegVector{
@@ -1567,8 +1155,6 @@ func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 		mk("accept_member_key_differs_from_label", signNegByHand(t, seed, `agent="`+negAgent+`"`, func(p *sigParams) {
 			p.Covered = append(plainComponents(requiredCoveredComponents...), signatureAgentComponent("agent"))
 		})),
-		mk("accept_member_type_directory", signNegByHand(t, seed, member+`;type="directory"`, func(*sigParams) {})),
-		mk("accept_member_type_directory_token", signNegByHand(t, seed, member+`;type=directory`, func(*sigParams) {})),
 		mk("accept_no_nonce", signNegByHand(t, seed, member, func(p *sigParams) { p.Nonce = "" })),
 		mk(
 			"accept_other_members_beside",
@@ -1622,7 +1208,7 @@ func assertExtraHeaderSpelling(t *testing.T, name string, extra map[string]strin
 // request, the directory — so the expectations are authoritative.
 func oracleNegOutcome(t *testing.T, v verifyRequestNegVector) (reason, accept, directory string) {
 	t.Helper()
-	resolverPub := resolverPubOf(t, v)
+	resolverPub := resolverPubOf(t, v.verifyRequestRow)
 	var seen map[string]bool
 	if v.Replay {
 		seen = map[string]bool{}
@@ -1631,7 +1217,7 @@ func oracleNegOutcome(t *testing.T, v verifyRequestNegVector) (reason, accept, d
 	return verifyNegOutcome(t, v, resolverPub, seen)
 }
 
-func resolverPubOf(t *testing.T, v verifyRequestNegVector) ed25519.PublicKey {
+func resolverPubOf(t *testing.T, v verifyRequestRow) ed25519.PublicKey {
 	t.Helper()
 	if v.ResolverPubkeyB64URL == "" {
 		return nil
@@ -1667,7 +1253,7 @@ func corruptSignatureLastByte(sig string) string {
 // expectations authoritative rather than hand-authored.
 func verifyNegVectorOutcome(t *testing.T, v verifyRequestNegVector) {
 	t.Helper()
-	resolverPub := resolverPubOf(t, v)
+	resolverPub := resolverPubOf(t, v.verifyRequestRow)
 	var seen map[string]bool
 	if v.Replay {
 		seen = map[string]bool{}
@@ -1866,28 +1452,6 @@ func buildRefusedAcceptanceVectors(t *testing.T) []refusedAcceptanceVector {
 	return specs
 }
 
-// verifySignedURLVector runs the vector through the real Go verifier so the
-// recorded verdict is exactly what the oracle returns (self-consistency guard).
-func verifySignedURLVector(t *testing.T, v signedURLVector) {
-	t.Helper()
-	pubBytes, err := base64.RawURLEncoding.DecodeString(v.PubB64URL)
-	if err != nil {
-		t.Fatalf("%s: decode pub: %v", v.Name, err)
-	}
-	_, err = VerifyURLEd25519(v.SignedURL, ed25519.PublicKey(pubBytes), time.Unix(v.NowUnix, 0))
-	got := err == nil
-	if got != v.ExpectedValid {
-		t.Fatalf("signed-url vector %s: oracle verdict=%v, recorded=%v (err=%v)", v.Name, got, v.ExpectedValid, err)
-	}
-}
-
-func writeJSON(t *testing.T, path string, v any) {
-	t.Helper()
-	if err := vectorio.Write(path, v); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-}
-
 func readFile(t *testing.T, path string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -1897,15 +1461,11 @@ func readFile(t *testing.T, path string) []byte {
 	return b
 }
 
-// TestGenerateVectors emits the signed-URL and PoP golden vectors. It is a
-// verification no-op by default (asserts the committed files match what the
-// emitter would produce right now); with FORA_UPDATE_VECTORS=1 it (re)writes
-// them. This makes the emitter both the generator and its own drift gate.
+// TestGenerateVectors renders the PoP, request-signing, acceptance,
+// offer-verify and wire-canonical corpora and requires each committed file to match. A
+// mismatch leaves the rendering beside the corpus as a .got file (vectorio.Check), which
+// scripts/vectors.sh moves into place.
 func TestGenerateVectors(t *testing.T) {
-	signedURLVectors := buildSignedURLVectors(t)
-	for _, v := range signedURLVectors {
-		verifySignedURLVector(t, v)
-	}
 	popVectors := buildPopVectors(t)
 
 	signRequestVectors := buildSignRequestVectors(t)
@@ -1925,8 +1485,7 @@ func TestGenerateVectors(t *testing.T) {
 	offerVerifyVectors := buildOfferVerifyVectors(t)
 	wireCanonicalVectors := buildWireCanonicalVectors(t)
 
-	signedURLPath := filepath.Join("testdata", "signedurl-vectors.json")
-	popPath := filepath.Join("testdata", "pop-vectors.json")
+	popPath := filepath.Join("testdata", corpusrow.PopFile)
 	signRequestPath := filepath.Join("testdata", "sign-request-vectors.json")
 	verifyNegPath := filepath.Join("testdata", "verify-request-neg-vectors.json")
 	verifyAcceptPath := filepath.Join("testdata", "verify-request-accept-vectors.json")
@@ -1949,36 +1508,11 @@ func TestGenerateVectors(t *testing.T) {
 	offerVerifyDocValue := offerVerifyDoc{Canonicalization: "jcs", Vectors: offerVerifyVectors}
 	wireCanonicalDoc := map[string]any{"canonicalization": "jcs", "vectors": wireCanonicalVectors}
 
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		writeJSON(t, signedURLPath, signedURLVectors)
-		writeJSON(t, popPath, popVectors)
-		writeJSON(t, signRequestPath, signRequestDoc)
-		writeJSON(t, verifyNegPath, verifyNegDoc)
-		writeJSON(t, verifyAcceptPath, verifyAcceptDoc)
-		writeJSON(t, acceptancePath, acceptanceDoc)
-		writeJSON(t, offerVerifyPath, offerVerifyDocValue)
-		writeJSON(t, wireCanonicalPath, wireCanonicalDoc)
-		return
-	}
-
-	// Default run: assert the committed files are byte-identical to a fresh emit.
-	assertMatches(t, signedURLPath, signedURLVectors)
-	assertMatches(t, popPath, popVectors)
-	assertMatches(t, signRequestPath, signRequestDoc)
-	assertMatches(t, verifyNegPath, verifyNegDoc)
-	assertMatches(t, verifyAcceptPath, verifyAcceptDoc)
-	assertMatches(t, acceptancePath, acceptanceDoc)
-	assertMatches(t, offerVerifyPath, offerVerifyDocValue)
-	assertMatches(t, wireCanonicalPath, wireCanonicalDoc)
-}
-
-func assertMatches(t *testing.T, path string, v any) {
-	t.Helper()
-	stale, err := vectorio.Stale(path, v)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	if stale {
-		t.Fatalf("%s is stale; re-run with FORA_UPDATE_VECTORS=1 to regenerate", path)
-	}
+	vectorio.Require(t, popPath, popVectors)
+	vectorio.Require(t, signRequestPath, signRequestDoc)
+	vectorio.Require(t, verifyNegPath, verifyNegDoc)
+	vectorio.Require(t, verifyAcceptPath, verifyAcceptDoc)
+	vectorio.Require(t, acceptancePath, acceptanceDoc)
+	vectorio.Require(t, offerVerifyPath, offerVerifyDocValue)
+	vectorio.Require(t, wireCanonicalPath, wireCanonicalDoc)
 }

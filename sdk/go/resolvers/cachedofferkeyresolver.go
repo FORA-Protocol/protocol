@@ -10,6 +10,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/lrucache"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // defaultOfferKeyTTL bounds how long a fetched offer-signing key is served from the
@@ -60,8 +61,8 @@ type CachedOfferKeyResolverConfig struct {
 // CachedOfferKeyResolver resolves an exchange DOMAIN to that exchange's active
 // Ed25519 offer-signing key, caching per domain with a TTL and folding revocation
 // screening into selection. It is the SDK home of the per-domain-cache + active-key
-// selection + not_after clamp that the Broker (offerkeys.Resolver) and the MCP shim
-// (ExchangeOfferKeyCache) each re-implemented — so the clamp, the off-by-one-prone
+// selection + not_after clamp that the Broker and an agent-side MCP adapter each
+// implemented for itself — so the clamp, the off-by-one-prone
 // min(now+ttl, not_after), lives and is fixed once. It implements helpers.KeyResolver
 // keyed by domain (Offer.exchange), the same shape core.Verifier resolves offer keys
 // through, so a Broker or MCP client Verifier can inject the SAME cache.
@@ -191,7 +192,7 @@ func NewWBADirectoryFetcher(
 		now = o.Now
 	}
 	return func(ctx context.Context, domain string) (*forav1.WBAFile, error) {
-		return fetchWBAFile(ctx, client, scheme+"://"+joinDirectoryHost(domain, port), now())
+		return fetchWBAFile(ctx, client, wbadir.URL(scheme+"://"+joinDirectoryHost(domain, port)), now())
 	}
 }
 
