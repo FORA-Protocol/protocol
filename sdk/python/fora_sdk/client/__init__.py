@@ -34,7 +34,7 @@ from fora_sdk.resolvers._trust import plain_async_client
 from fora_sdk.strict import StrictViolationError, check_strict
 from fora_sdk.window import clock_window
 
-from . import _admin, _catalog, _verbs
+from . import _admin, _catalog, _defaults, _verbs
 from ._call import (
     DEFAULT_CALL_TIMEOUT_SEC,
     DEFAULT_MAX_RPC_READ_BYTES,
@@ -51,7 +51,7 @@ from ._read import (
     require_dialable_scheme,
     rpc_headers,
 )
-from ._verbs import ClientConfig, _with_defaults
+from ._verbs import ClientConfig
 from .content import (
     DEFAULT_CONTENT_TIMEOUT_SEC,
     DEFAULT_MAX_CONTENT_BYTES,
@@ -152,7 +152,7 @@ class _Face:
             if not self._owns
             else guarded_async_client(verify=verify, follow_redirects=False)
         )
-        self._config, self._owned = _with_defaults(config, verify)
+        self._config, self._owned = _defaults._with_defaults(config, verify)
         #: The requirements reader's transport when this client built it; kept by name
         #: because a test proves it is closed with the client.
         self._requirements_http = self._owned.requirements
