@@ -499,9 +499,9 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.PoPThumbprintMismatch` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPUnsupportedAlg` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPVerifyOptions` | Go options struct for VerifyAgentBinding; py/ts pass now (and the injectable verify primitive) as arguments. |
-| `helpers.ReasonOf` | Go errors.As accessor for the reason token of a refusal in an error chain; Python and TypeScript read the token as an attribute of the verdict or the error. |
 | `helpers.RedactURL` | Go query-stripping helper for a signed URL headed to a log; py/ts redact inline at the log site. |
 | `helpers.RefusalError` | Go typed error carrying a refusal's reason token (ADR-002 rule 4). The Python and TypeScript signed-URL and delivery-proof verifiers return a verdict and report the token on it (Python SignedUrlResult.reason and PopResult.reason, TypeScript VerifyResult.reason and PopResult.reason), which the signedurl and pop replays compare row by row; ADR-002 names the Python and TypeScript RefusalError for a function that refuses by raising, and none of those corpora needs it yet. |
+| `helpers.RefusalReason` | Go errors.As accessor for the reason token of a refusal in an error chain; Python and TypeScript read the token as an attribute of the verdict or the error. |
 | `helpers.RegistrationDataAccepted` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
 | `helpers.RegistrationDataNoVerdict` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
 | `helpers.RegistrationDataTooDeep` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
@@ -571,7 +571,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 
 ## Cross-language conformance-vector replay
 
-Go emits each corpus the registry `sdk/parity/corpora.json` lists; Python and TS replay it. The corpus-contract gate holds the un-replayed count at **zero with no exemption mechanism**, so every corpus below is referenced by all three trees.
+Go renders each corpus the registry `sdk/parity/corpora.json` lists, except the ones ADR-002 rule 7 names as written by hand; Python and TS replay every one. The corpus-contract gate holds the un-replayed count at **zero with no exemption mechanism**, so every corpus below is referenced by all three trees.
 
 | Corpus | go | python | ts |
 |---|---|---|---|

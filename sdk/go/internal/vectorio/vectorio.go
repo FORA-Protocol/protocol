@@ -32,7 +32,7 @@ const refusedPrefix = "refused:"
 // Outcome is a corpus row's outcome in the one format every corpus states its
 // decision in (ADR-002 rule 3): Accepted for an empty refusal token, otherwise
 // "refused:<token>". A caller that holds an error passes the token the SDK reports for
-// it (helpers.ReasonOf), and refuses an error that carries none, which this format
+// it (helpers.RefusalReason), and refuses an error that carries none, which this format
 // cannot state.
 func Outcome(token string) string {
 	if token == "" {
@@ -60,7 +60,7 @@ const GotSuffix = ".got"
 // gotPerm is the mode of a .got file: a local, untracked rendering.
 const gotPerm = 0o600
 
-// Marshal renders v the way every committed corpus is written: two-space indent and
+// Marshal renders v the way every corpus Go renders is written: two-space indent and
 // exactly one trailing newline.
 func Marshal(v any) ([]byte, error) {
 	b, err := json.MarshalIndent(v, "", "  ")
