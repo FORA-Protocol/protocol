@@ -59,15 +59,14 @@ if TYPE_CHECKING:
 Leg = peernet.Leg
 Verify = peernet.Verify
 
+#: The faces the guarded factories' legs run on: an async factory's client on the async
+#: face, a sync one's on the sync face.
+_ASYNC, _SYNC = FACES
 
-def _get(client: httpx.Client, target: peernet.Target) -> None:
-    with client:
-        client.get(f"{target.url}/leg")
 
-
-async def _aget(client: httpx.AsyncClient, target: peernet.Target) -> None:
-    async with client:
-        await client.get(f"{target.url}/leg")
+def _get_leg(target: peernet.Target) -> Callable[[Any], Any]:
+    """The call a guarded factory's leg makes on its client: one GET of ``/leg``."""
+    return lambda client: client.get(f"{target.url}/leg")
 
 
 def _license(target: peernet.Target, verify: Verify) -> object:
@@ -127,18 +126,22 @@ def _client_legs(face: Face) -> list[Leg]:
 LEGS = [
     Leg(
         "ssrf_guard",
-        lambda p, v: _get(httpx.Client(transport=ssrf_guard(verify=v)), p),
+        lambda p, v: _SYNC.closing(httpx.Client(transport=ssrf_guard(verify=v)), _get_leg(p)),
         "/leg",
     ),
     Leg(
         "async_ssrf_guard",
-        lambda p, v: asyncio.run(_aget(httpx.AsyncClient(transport=async_ssrf_guard(verify=v)), p)),
+        lambda p, v: _ASYNC.closing(
+            httpx.AsyncClient(transport=async_ssrf_guard(verify=v)), _get_leg(p)
+        ),
         "/leg",
     ),
-    Leg("guarded_client", lambda p, v: _get(guarded_client(verify=v), p), "/leg"),
+    Leg(
+        "guarded_client", lambda p, v: _SYNC.closing(guarded_client(verify=v), _get_leg(p)), "/leg"
+    ),
     Leg(
         "guarded_async_client",
-        lambda p, v: asyncio.run(_aget(guarded_async_client(verify=v), p)),
+        lambda p, v: _ASYNC.closing(guarded_async_client(verify=v), _get_leg(p)),
         "/leg",
     ),
     Leg("read_manifest", lambda p, v: read_manifest(p.host, verify=v), WellKnownPath),

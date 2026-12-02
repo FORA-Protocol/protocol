@@ -11,13 +11,13 @@ and (2) that the guarded default transport refuses a loopback target.
 
 from __future__ import annotations
 
-import asyncio
 import http.server
 import threading
 from typing import Any
 
 import httpx
 import pytest
+from client_harness import FACES
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 
 from fora_sdk.resolvers import _ssrf
@@ -158,20 +158,14 @@ def test_guarded_async_client_refuses_loopback() -> None:
     listens on 127.0.0.1, so a successful GET would prove the guard is absent. The
     refusal is an ``SsrfError`` raised at the connect seam — the connect-time
     closure of the DNS-rebinding window the async path previously lacked. Driven
-    via ``asyncio.run`` so the suite needs no async-test plugin.
+    through the async face's ``closing``, which runs it under ``asyncio.run``, so the
+    suite needs no async-test plugin.
     """
     server, port = _serve(_OkHandler)
-
-    async def _attempt() -> None:
-        client = guarded_async_client()
-        try:
-            await client.get(f"http://127.0.0.1:{port}/")
-        finally:
-            await client.aclose()
-
+    async_face, _ = FACES
     try:
         with pytest.raises(SsrfError) as excinfo:
-            asyncio.run(_attempt())
+            async_face.closing(guarded_async_client(), lambda c: c.get(f"http://127.0.0.1:{port}/"))
         assert "SSRF" in str(excinfo.value)
     finally:
         server.shutdown()
