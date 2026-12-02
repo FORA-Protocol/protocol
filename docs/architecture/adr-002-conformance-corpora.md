@@ -20,9 +20,16 @@ reads every corpus through the registry and enforces:
 
 Each migrated replay enforces the rest of rules 3, 4 and 6: it compares the token
 the SDK's public error reports with the row's outcome, or with the port's
-expected-failure entry. Rule 7 is enforced by each emitter's own drift check. Rule 8,
-the pointer as a test name in rule 5, and one operation per row in rule 3 are
-enforced by review.
+expected-failure entry. Rule 7 is enforced by each emitter's comparison, by the
+corpusgen drift step in `scripts/ci-local.sh` for the corpora under
+`conformance/corpus`, by forbidigo in the Go lint gate (`.golangci.yml`), and by
+`scripts/check-tree-unchanged.sh` around the Go tests, except a switch read that no
+forbid entry names or that sits outside the files forbidigo checks, a write a test
+undoes before it ends, a write to a file that matches `.gitignore` and was staged
+with `git add -f` but never committed, and a corpus no program renders that rule 7
+does not name, which review enforces. Rule 8, the
+pointer as a test name in rule 5, and one operation per row in rule 3 are enforced
+by review.
 
 The gate's baseline holds the case lists that do not state their outcomes in the
 one format yet, each at its number of such rows. Like every gate baseline it only
@@ -118,13 +125,31 @@ its own conventions:
    fails differently. The gate refuses an entry whose pointer names no row, whose
    row records no outcome, whose outcome is the row's own, or that lists a row
    twice. Go is the oracle and has no such file.
-7. Corpora are written only by their Go emitter. An emitter is also the drift
-   check: `go test` fails when the committed file differs from what the emitter
-   writes. Regeneration moves to a generator command (`go generate`, or a small
-   `go run` program), and the `_test.go` file only compares. Today an emitter
-   rewrites its file when `FORA_UPDATE_VECTORS=1` is set and skips its
-   comparison; that variable is an inherited violation of the no-test-switch
-   rule (ADR-003 decision 2) and goes when the generator command exists.
+7. Corpora are rendered only by Go, except those written by hand:
+   `scope-match-vectors.json` and `thumbprint-vectors.json` in
+   `sdk/go/helpers/testdata`. No program renders these, so a change to one is
+   made by hand, and the replays of all three SDKs, Go's included, check it.
+   The validation corpora under `conformance/corpus` are written by
+   `conformance/corpusgen`, a `go run` program. Every other corpus has a Go
+   emitter, a test that only compares:
+   `go test` fails when the committed file differs from what the emitter renders,
+   and `vectorio.Require` (`sdk/go/internal/vectorio`) then writes the rendering
+   beside the corpus as `<corpus>.got`, which git ignores, and goes on to the
+   emitter's next corpus. Regeneration is its own command, `scripts/vectors.sh`:
+   it runs corpusgen, runs the emitters once, moves every `.got` file over its
+   corpus, and runs the tests again. Nothing a test reads chooses between
+   comparing and writing, which is what the no-test-switch rule (ADR-003 decision
+   2) requires; the `FORA_UPDATE_VECTORS` variable that once did is gone. Two
+   checks hold this. forbidigo in the Go lint gate refuses, in every test under
+   `sdk/go` and in `vectorio.go`, the switch reads its forbid entries in
+   `.golangci.yml` name, also under a renamed import or as a function value; a
+   switch read in other files, or of another shape, is left to review.
+   `scripts/ci-local.sh` runs the Go tests through `scripts/check-tree-unchanged.sh`,
+   which fails when they leave a file git does not ignore changed, created or
+   removed, so a test that leaves a committed corpus changed fails whatever it
+   writes through. A write the test undoes before it ends is not seen, nor one to a
+   file that matches `.gitignore` and was staged with `git add -f` but never
+   committed.
 8. A replay drives the SDK's public API, the same entry point a user calls.
 
 ## Consequences
@@ -133,5 +158,6 @@ its own conventions:
 - Adding a corpus means adding it to the registry; every gate then checks it.
 - Migrating the existing corpora to one outcome format and one vocabulary changes
   the corpus files, their replays and the SDK errors behind them once, one group
-  of corpora at a time. The Go emitters regenerate the files, and each group's
-  change shrinks the gate's baseline.
+  of corpora at a time. `scripts/vectors.sh` regenerates the files Go renders,
+  the ones rule 7 names are edited by hand, and each group's change shrinks the
+  gate's baseline.

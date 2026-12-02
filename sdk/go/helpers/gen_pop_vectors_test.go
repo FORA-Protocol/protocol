@@ -4,7 +4,8 @@ package helpers
 // pop-vectors.json, the proofs the sdk/ts and sdk/python verify faces replay.
 // Positive proofs are made by the SHIPPED SignAgentBinding; the shapes it refuses
 // to make are signed by hand over the verbatim URL. Every expectation is taken
-// from the REAL VerifyAgentBinding. TestGenerateVectors writes and drift-gates it.
+// from the REAL VerifyAgentBinding. TestGenerateVectors renders it and requires the
+// committed file to match.
 
 import (
 	"context"

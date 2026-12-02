@@ -28,15 +28,14 @@ package helpers
 // restates two for the message it pins, because Go reports no refusal token to
 // compare a row with; they move onto these rows with that token.
 //
-// Like TestGenerateVectors this test is a verification no-op by default (it asserts
-// the committed file matches a fresh emit) and (re)writes under FORA_UPDATE_VECTORS=1.
+// Like TestGenerateVectors this test only compares: a mismatch leaves a .got file beside
+// the stale corpus (vectorio.Require).
 
 import (
 	"context"
 	"crypto/ed25519"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -303,9 +302,5 @@ func TestGenerateWBASignatureAgentVectors(t *testing.T) {
 		Signer:  buildWBASignerVectors(t),
 	}
 	path := filepath.Join("testdata", wbaSignatureAgentVectorsFile)
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		writeJSON(t, path, doc)
-		return
-	}
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }

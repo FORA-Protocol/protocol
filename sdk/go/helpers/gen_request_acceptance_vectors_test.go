@@ -5,12 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 type requestAcceptanceVectorItem struct {
@@ -85,11 +85,7 @@ func TestGenerateRequestAcceptanceVectors(t *testing.T) {
 		"refused":          buildRefusedRequestAcceptanceVectors(t, priv),
 	}
 	path := filepath.Join("testdata", "request-acceptance-vectors.json")
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		writeJSON(t, path, doc)
-		return
-	}
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }
 
 // refusedRequestAcceptanceVector is a request acceptance whose payload names an

@@ -17,13 +17,12 @@ package connect_test
 // core.VerifiedOffer{}, in the ports the escape a VerifiedOffer with no offer comes
 // from.
 //
-// Verification no-op by default; (re)writes under FORA_UPDATE_VECTORS=1. TEST
+// It only compares; a mismatch leaves a .got file beside the corpus (vectorio.Check). TEST
 // INFRASTRUCTURE.
 
 import (
 	"context"
 	"errors"
-	"os"
 	"regexp"
 	"strconv"
 	"testing"
@@ -84,20 +83,7 @@ func TestGeneratePurchaseRefusalVectors(t *testing.T) {
 			"before anything is signed.",
 		"vectors": buildPurchaseRefusalVectors(t),
 	}
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		if err := vectorio.Write(purchaseRefusalVectorsPath, doc); err != nil {
-			t.Fatalf("write %s: %v", purchaseRefusalVectorsPath, err)
-		}
-		return
-	}
-	stale, err := vectorio.Stale(purchaseRefusalVectorsPath, doc)
-	if err != nil {
-		t.Fatalf("read %s: %v", purchaseRefusalVectorsPath, err)
-	}
-	if stale {
-		t.Fatalf("%s is stale; re-run with FORA_UPDATE_VECTORS=1 to regenerate",
-			purchaseRefusalVectorsPath)
-	}
+	vectorio.Require(t, purchaseRefusalVectorsPath, doc)
 }
 
 // purchaseRefusalCase is a row's input; the emitter fills in what the client did.
