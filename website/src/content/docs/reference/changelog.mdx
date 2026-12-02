@@ -40,6 +40,16 @@ what the type guarantees, and the comments that called it unforgeable refer to i
 literal that sets the offer does not compile, while the zero value, which carries no offer, is
 refused by the purchase verbs before sending.
 
+**Every SDK refuses a signed URL at its `exp`, and checks expiry last (SDK behaviour change; no wire
+change).** The Go verifier accepted a signed URL at exactly its `exp`; it now refuses it as
+`expired`, as the Python and TypeScript verifiers did. Expiry is now checked last in all three, so
+`expired` means every other check passed. The signed-URL verification page lists the shared checks
+in the order they run. `signedurl#expired_at_exp` pins the boundary, and
+`signedurl#expired_and_tampered` pins that the signature is checked before expiry. In TypeScript the
+expired result now also carries `kid` and `agentId`, as the Python one does. The TypeScript and
+Python verifiers now resolve an expired URL's key before refusing it, so a resolver that throws
+makes the call fail, which the edge answers as `verify_unavailable`.
+
 **Signed-URL and delivery-proof refusals carry their reason token in Go (SDK only; no wire
 change).** `VerifyURLEd25519` and `VerifyAgentBinding` refuse with the new
 `helpers.RefusalError`, which carries the token, and `helpers.RefusalReason` reads it from
@@ -3171,7 +3181,7 @@ offending `registration_data` members alongside the reason — variadic in Go, a
 trailing argument in Python and TS, so the six reasons that carry no per-member detail keep
 their three-argument call. Without this a service refusing a non-conforming registration had
 to build the `ErrorDetail` by hand or mutate the builder's result, defeating the rule these
-helpers exist for: one place per language where the ADR-019 envelope is constructed. This is
+helpers exist for: one place per language where the reference-implementation ADR-019 envelope is constructed. This is
 the only `*Detail` builder that reaches past the reason enum — the schema refusal is useless
 without naming what failed, whereas the sibling detail lists
 (`TransactionDenial.restriction_mismatches`, `CatalogRejection.rejected_paths`) stay

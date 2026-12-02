@@ -79,9 +79,9 @@ symbols in exactly that way.
      kind of object, a removed base class, a moved, removed or newly required
      parameter, a parameter added as required, a changed parameter kind or default,
      and a removed return annotation. The pinned griffe compares no annotation with
-     another and no attribute values: its `_internal/diff.py` marks both "TODO:
-     Support annotation breaking changes". So a change of a parameter's, a return
-     value's or an attribute's type alone passes.
+     another and no attribute values: its `griffe/_internal/diff.py` marks both
+     "TODO: Support annotation breaking changes". So a change of a parameter's, a
+     return value's or an attribute's type alone passes.
    - For TypeScript the gate compares the committed reports with those of the last
      release, as text: a declaration line of a report at the release that the
      tree's report no longer has is a finding. The comparison reads the `.api.md`

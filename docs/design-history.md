@@ -584,8 +584,9 @@ alternatives are conspicuously absent:
   baking each requester's self-declared attributes into a trust boundary.
 
 The full message-level specification and the membership/validation rules live in
-ADR-014 (Universal Licensing Core) in the deployment repository; this entry
-records only the wire-shaping reasoning.
+reference-implementation ADR-014 (Universal Licensing Core), which the index in
+[`architecture/README.md`](architecture/README.md) links; this entry records only the
+wire-shaping reasoning.
 
 ## `license_id` → `billing_ref`: identity is the signature, not a field
 
@@ -1169,9 +1170,11 @@ the legs whose host an offer named. The pure trees (`core`, `src`, the top-level
 that: `sdk/ts/tests/resolvers-io-leaf.guard.test.ts`,
 `sdk/python/tests/test_guards_resolvers_io_leaf.py`.
 
-Worth stating here because this file is where it is stated. ADR-020, cited throughout this
-repo for the L0/L1/L2 layering, lives in the reference implementation's repository rather
-than this one, so a reader who has only this checkout has this document and nothing else.
+Worth stating here because this file is where it is stated. Reference-implementation
+ADR-020, cited throughout this repo for the L0/L1/L2 layering, lives in the reference
+implementation's repository rather than this one (the index in
+[`architecture/README.md`](architecture/README.md) links it), so a reader who has only
+this checkout has this document and nothing else.
 
 The reasoning is a threat boundary, not an aesthetic one. The host a resolver fetches
 is caller-supplied and reached **before** any signature is checked, so the fetch
@@ -2650,7 +2653,7 @@ One was proposed, so that the service publishing a list and the verifier reading
 hold the same value. But the verifier holds no value: it reads the pointer. A constant
 next to `WBADirectoryPath` would read as a second protocol path, which is the shape that
 invites a verifier to build the URL itself, and it would fail the first condition of the
-SDK's inclusion test (ADR-020 §3): that the thing be defined by the protocol. What the two
+SDK's inclusion test (reference-implementation ADR-020 §3): that the thing be defined by the protocol. What the two
 sides do share is the anchoring, and that already has one definition, `HostAnchored`, held
 to the same verdicts in all three languages by the host-rule corpus. The path a deployment
 serves its list at is that deployment's own constant. The SDK's test origins pick one path

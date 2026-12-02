@@ -13,9 +13,9 @@ import (
 	"time"
 )
 
-// Ed25519 signed delivery URLs (ADR-013). The Exchange issues a URL signed over
-// the canonical message "GET\n<url>"; the edge worker (src/edge/src/verify.ts)
-// and this SDK verify it identically. The signature covers the URL as OPAQUE
+// Ed25519 signed delivery URLs (reference-implementation ADR-013). The Exchange issues a URL signed over
+// the canonical message "GET\n<url>"; the edge worker that guards the
+// publisher's origin and this SDK verify it identically. The signature covers the URL as OPAQUE
 // BYTES: neither signer nor verifier re-normalizes
 // scheme/host/path — a mixed-case host, an explicit default port, and a raw
 // space or percent in the path are all preserved verbatim. The ONLY transform is
@@ -215,9 +215,9 @@ func SignURLEd25519(priv ed25519.PrivateKey, keyID, rawURL, agentID string, expi
 	return SignedURL{URL: signed, Expiry: expiry, Hash: HashURL(signed)}, nil
 }
 
-// VerifyURLEd25519 verifies a signed URL against pub, then checks expiry against
-// now. On success it returns the bound agent_id (if any), kid, and expiry. It
-// verifies the signature before trusting expiry (both are covered by the sig).
+// VerifyURLEd25519 verifies a signed URL against pub at now. Expiry is checked last:
+// the URL is refused at or after its exp. On success it returns the bound agent_id
+// (if any), kid, and expiry.
 //
 // Each check on the URL's parameters and signature refuses with a *RefusalError
 // whose Reason is a URLFailure, wrapping the sentinel. A public key of the wrong
@@ -266,7 +266,7 @@ func VerifyURLEd25519(rawURL string, pub ed25519.PublicKey, now time.Time) (Veri
 
 	expUnix := int64(expDigits)
 	expiry := time.Unix(expUnix, 0)
-	if expiry.Before(now) {
+	if !now.Before(expiry) {
 		return VerifiedURL{}, refusedFor(URLExpired, fmt.Errorf("%w: exp=%d now=%d", ErrURLExpired, expUnix, now.Unix()))
 	}
 	return VerifiedURL{AgentID: q[AgentIDParam], KeyID: q[urlKIDParam], Expiry: expiry}, nil

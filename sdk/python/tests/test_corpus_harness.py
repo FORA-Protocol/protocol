@@ -8,7 +8,14 @@ from __future__ import annotations
 
 import pytest
 from conftest import GO_TESTDATA, load_json
-from corpus_harness import ACCEPTED, cases, expected_outcome, outcome_of, own_result_applies
+from corpus_harness import (
+    ACCEPTED,
+    cases,
+    cases_with_outcome,
+    expected_outcome,
+    outcome_of,
+    own_result_applies,
+)
 
 _ENTRIES = {"signedurl#expired": "refused:signature_mismatch"}
 
@@ -37,6 +44,14 @@ def test_cases_names_each_row_by_its_pointer() -> None:
     rows = load_json(GO_TESTDATA / "signedurl-vectors.json")
     pointers = [p.values[0] for p in cases("signedurl", rows)]
     assert pointers == [f"signedurl#{row['name']}" for row in rows]
+
+
+def test_cases_with_outcome_keeps_the_unlisted_rows_with_that_outcome() -> None:
+    rows = load_json(GO_TESTDATA / "signedurl-vectors.json")
+    refused_expired = [f"signedurl#{r['name']}" for r in rows if r["outcome"] == "refused:expired"]
+    assert "signedurl#expired" in refused_expired
+    kept = [p.values[0] for p in cases_with_outcome("signedurl", rows, "refused:expired", _ENTRIES)]
+    assert kept == [p for p in refused_expired if p != "signedurl#expired"]
 
 
 def test_cases_refuses_a_row_of_another_corpus_under_a_shared_name() -> None:

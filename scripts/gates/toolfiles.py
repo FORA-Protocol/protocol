@@ -18,11 +18,12 @@ tool's report:
   (`sdk/python/uv.lock#package.ruff`): the package, the packages only the gate's
   tools bring, and the entries that record the project's pin of it (lockfiles.py);
 - the reader of the gate's format, a tool file of every gate, as
-  `scripts/gates/formats.py#FORMAT`, or `scripts/gates/api_formats.py#FORMAT` for an
-  API gate's: the code of that module that reading the format runs, without
-  comments and docstrings, so a comment or another format's reader is not a change
-  to it. An API reader's part holds only api_formats.py's code: formats.py's
-  `measure` and `Format`, which it uses, are the ratchet's own code there.
+  `scripts/gates/formats.py#FORMAT`, `scripts/gates/golangci_formats.py#FORMAT` for
+  a Go lint or format gate's, or `scripts/gates/api_formats.py#FORMAT` for an API
+  gate's: the code of that module that reading the format runs, without comments
+  and docstrings, so a comment or another format's reader is not a change to it.
+  A reader's part in golangci_formats.py or api_formats.py holds only that module's
+  code: what it uses from formats.py is the ratchet's own code there.
 
 `tool_edits` tells a change's edits to the tool from its other edits. The rest of a
 file named only in part, outside its parts, is not the tool: the rest of a manifest
@@ -56,10 +57,16 @@ BASELINE_PATH = re.compile(r"scripts/gates/baselines/[\w.-]+\.json")
 # The helper a gate script runs its tool through.
 RUNNER_PATH = re.compile(r"scripts/gates/[\w.-]+\.sh")
 # The modules that read the tools' output into findings, each with the table of its
-# readers by format: formats.py for the gates' tools, api_formats.py for the API gates.
+# readers by format: formats.py for the gates' tools, golangci_formats.py for
+# golangci-lint, api_formats.py for the API gates.
 FORMATS_FILE = "scripts/gates/formats.py"
+GOLANGCI_FORMATS_FILE = "scripts/gates/golangci_formats.py"
 API_FORMATS_FILE = "scripts/gates/api_formats.py"
-READER_TABLES = {FORMATS_FILE: "FORMATS", API_FORMATS_FILE: "API_FORMATS"}
+READER_TABLES = {
+    FORMATS_FILE: "FORMATS",
+    GOLANGCI_FORMATS_FILE: "GOLANGCI_FORMATS",
+    API_FORMATS_FILE: "API_FORMATS",
+}
 TOOL_FILE = "--tool-file"
 # A shell comment: a `#` at the start of a line or after a blank, to the line's end.
 COMMENT = re.compile(r"(?m)(?:^|(?<=[ \t]))#.*$")

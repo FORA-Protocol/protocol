@@ -75,6 +75,24 @@ def cases(corpus: str, rows: Sequence[Mapping[str, Any]]) -> list[Any]:
     return params
 
 
+def cases_with_outcome(
+    corpus: str,
+    rows: Sequence[Mapping[str, Any]],
+    outcome: str,
+    entries: Mapping[str, str] | None = None,
+) -> list[Any]:
+    """Return the :func:`cases` of ``rows`` whose ``outcome`` is ``outcome`` and for which
+    :func:`own_result_applies` holds with ``entries``.
+
+    A row this port lists as an expected failure is therefore left out of its sign
+    parity too."""
+    return [
+        case
+        for case in cases(corpus, rows)
+        if case.values[1]["outcome"] == outcome and own_result_applies(case.values[0], entries)
+    ]
+
+
 def expected_outcome(pointer: str, outcome: str, entries: Mapping[str, str] | None = None) -> str:
     """Return the outcome a replay asserts for the row at ``pointer``: the outcome the
     expected-failure ``entries`` record for it, or else the row's own ``outcome``. So a

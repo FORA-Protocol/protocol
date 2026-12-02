@@ -4,7 +4,7 @@ package conformance
 //
 // `domain` is the one field of ErrorDetail the contract leaves open. It carries no
 // protovalidate rule, the proto describes it only as "Stable grouping for the failing
-// surface, e.g. fora.v1.ExchangeService", and ADR-019 hedges the same way — an example,
+// surface, e.g. fora.v1.ExchangeService", and reference-implementation ADR-019 hedges the same way — an example,
 // never a closed set. That is the right call for a field whose whole job is grouping for
 // generic tooling: a rule enumerating legal values would have to move every time a tier
 // does.

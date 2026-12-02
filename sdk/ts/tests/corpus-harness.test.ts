@@ -5,7 +5,15 @@
 import { describe, expect, it } from "vitest";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
-import { ACCEPTED, cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./corpus-harness.ts";
+import {
+	ACCEPTED,
+	cases,
+	casesWithOutcome,
+	expectedOutcome,
+	namedCases,
+	outcomeOf,
+	ownResultApplies,
+} from "./corpus-harness.ts";
 
 const entries = new Map([["signedurl#expired", "refused:signature_mismatch"]]);
 
@@ -38,6 +46,16 @@ describe("the corpus harness", () => {
 			"pop#valid",
 		]);
 		expect(() => namedCases("pop", popVectors, ["no_such_row"])).toThrow("pop#no_such_row is not a row");
+	});
+
+	it("casesWithOutcome keeps the unlisted rows with that outcome", () => {
+		const refusedExpired = signedUrlVectors
+			.filter((v) => v.outcome === "refused:expired")
+			.map((v) => `signedurl#${v.name}`);
+		expect(refusedExpired).toContain("signedurl#expired");
+		expect(casesWithOutcome("signedurl", signedUrlVectors, "refused:expired", entries).map((c) => c.pointer)).toEqual(
+			refusedExpired.filter((p) => p !== "signedurl#expired"),
+		);
 	});
 
 	it("cases refuses a row of another corpus under a shared name", () => {

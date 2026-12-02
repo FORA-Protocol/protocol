@@ -89,6 +89,20 @@ export function namedCases<R extends Record<string, unknown>>(
 	});
 }
 
+/** The cases() of `rows` whose `outcome` is `outcome` and for which ownResultApplies holds
+ * with `entries`. A row this port lists as an expected failure is therefore left out of its
+ * sign parity too. */
+export function casesWithOutcome<R extends Record<string, unknown> & { outcome: string }>(
+	corpus: CorpusId,
+	rows: readonly R[],
+	outcome: string,
+	entries: ExpectedFailures = expectedFailures,
+): { pointer: string; row: R }[] {
+	return cases(corpus, rows).filter(
+		({ pointer, row }) => row.outcome === outcome && ownResultApplies(pointer, entries),
+	);
+}
+
 /** The outcome a replay asserts for the row at `pointer`: the outcome the expected-failure
  * `entries` record for it, or else the row's own. So a listed row fails when it starts
  * passing and when it fails differently. `entries` defaults to this port's file. */

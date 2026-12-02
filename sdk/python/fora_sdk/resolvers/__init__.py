@@ -1,4 +1,4 @@
-"""FORA SDK fetching resolver faces (ADR-020 §4).
+"""FORA SDK fetching resolver faces (reference-implementation ADR-020 §4).
 
 These are the FIRST IO in the Python SDK, so they live OUTSIDE ``fora_sdk.core``
 (which keeps its httpx-ban / IO-free guard green) in this dedicated package. Three

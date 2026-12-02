@@ -1,4 +1,4 @@
-// Money (ADR-020) — TS port of the sdk/go oracle (helpers/money.go). FORA money
+// Money (reference-implementation ADR-020) — TS port of the sdk/go oracle (helpers/money.go). FORA money
 // fields (Pricing.rate, Cost.amount, *.unit_cost) are exact decimal strings —
 // never floats — constrained by protovalidate to the wire pattern below:
 // non-negative, no sign, no exponent, optional fractional part, empty string

@@ -1,12 +1,7 @@
 // Signed-URL + Web Bot Auth delivery-proof byte-parity (TypeScript side).
 //
 // The Core Invariant for these two helpers is byte-identical output to the
-// sdk/go oracle. Per the user-decided parity contract ("Go golden-emitter ->
-// shared testdata"), the implement step adds a Go golden
-// emitter under sdk/go/helpers that signs with the REAL Go signer and writes:
-//
-//   sdk/go/helpers/testdata/signedurl-vectors.json
-//   sdk/go/helpers/testdata/pop-vectors.json        (Web Bot Auth delivery-proof output)
+// sdk/go oracle.
 //
 // This test asserts sdk/ts verify reaches the recorded outcome for each vector:
 // "accepted", or "refused:" and the token its verdict reports. The pop vectors'
@@ -25,13 +20,17 @@
 // default path, not merely asserted in prose) AND an injected-primitive case.
 import { describe, expect, it } from "vitest";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
-// The vector files are produced by the Go golden emitter (helpers/gen_vectors_test.go).
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { signInbound } from "../core/sign.ts";
 import { POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
-import { verifyEd25519SignedUrl } from "../src/verify.ts";
 import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./corpus-harness.ts";
-import { importSigningKey, importVerifyKey, importVerifyKeyBytes, keyDirectoryOf } from "./wba-fixtures.ts";
+import {
+	importSigningKey,
+	importVerifyKey,
+	importVerifyKeyBytes,
+	keyDirectoryOf,
+	verifySignedUrlRow,
+} from "./wba-fixtures.ts";
 import { signOutcome, verifyOutcome, wba01It, wba01Owns } from "./wba01-pending.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
@@ -66,11 +65,7 @@ describe("sdk/ts signed-URL verify matches the Go signer vectors", () => {
 
 	for (const { pointer, row: v } of cases("signedurl", vectors)) {
 		it(`${pointer} -> ${expectedOutcome(pointer, v.outcome)}`, async () => {
-			const pub = await importVerifyKey(v.pub_b64url);
-			const res = await verifyEd25519SignedUrl(v.signed_url, {
-				now: () => v.now_unix * 1000,
-				resolveKey: async (kid: string | undefined) => (kid === v.kid ? pub : undefined),
-			});
+			const res = await verifySignedUrlRow(v, v.now_unix * 1000);
 			expect(outcomeOf(res.valid, res.reason)).toBe(expectedOutcome(pointer, v.outcome));
 		});
 	}

@@ -7,17 +7,17 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Validation (ADR-014 / ADR-019, fora-sdk-api.md "Wire-encoding reality"). The
-// SDK validates messages against the proto's protovalidate rules — including the
+// Validation (reference-implementation ADR-014 and ADR-019). The SDK validates
+// messages against the proto's protovalidate rules — including the
 // cross-field message-level CEL (FREE⇒rate 0, REFERENCE_ONLY⇒uri, PER_UNIT⇒unit,
 // one-restriction-per-kind, …) — so a client catches a violation before the
 // round-trip and a server re-checks on the way in.
 //
 // In Go, protovalidate-go IS the requirement's executable form (the same engine
 // the conformance corpus uses as its oracle), so the Go L1 validator wraps it
-// rather than re-authoring the rules — zero drift by construction. The
-// hand-authored cross-field rules called for in the api doc are the TS/Python L1
-// concern (those clients lack protovalidate); their oracle is
+// rather than re-authoring the rules — zero drift by construction. Hand-written
+// cross-field rules are the TS/Python L1 concern (those clients lack
+// protovalidate); their oracle is
 // conformance/corpus/crossfield.json, which this same engine generated.
 
 var sharedValidator = sync.OnceValues(func() (protovalidate.Validator, error) {

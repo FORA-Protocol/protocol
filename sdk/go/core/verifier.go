@@ -29,7 +29,7 @@ const (
 
 // ErrOfferExpired signals an offer whose expires_at is in the past. Verification
 // is fail-closed on freshness as well as signature: an expired offer is rejected
-// even if its signature is genuine (ADR-020 §4 "verify everything").
+// even if its signature is genuine (reference-implementation ADR-020 §4 "verify everything").
 var ErrOfferExpired = errors.New("fora: offer expires_at is in the past")
 
 // VerifiedOffer wraps an Offer that has passed the SDK's fail-closed verification
@@ -41,8 +41,7 @@ var ErrOfferExpired = errors.New("fora: offer expires_at is in the past")
 //     composite literal that sets the offer does not compile: a VerifiedOffer that
 //     carries an offer comes only from the SDK verify path or the explicit .Unsafe()
 //     escape. Client.Execute, ExecuteBatch and BrokerClient.Execute take nothing
-//     else, which is the compile guard (ADR-020 §4, fora-sdk-api.md compile-time
-//     guard).
+//     else, which is the compile guard (reference-implementation ADR-020 §4).
 //   - Its zero value, core.VerifiedOffer{}, is legal Go and carries no offer. Go
 //     cannot refuse a zero value at compile time, so the purchase verbs refuse it
 //     before sending ("item N carries no offer").
@@ -86,8 +85,8 @@ func (r RejectedOffer) Unsafe() VerifiedOffer { return VerifiedOffer{offer: clon
 
 // Result is the fail-closed {verified, rejected} contract every discover/resolve
 // call returns. Neither list is silently dropped: a caller can act on Verified and
-// inspect Rejected (count + reason). It is the canonical cross-language shape
-// (fora-sdk-api.md); Go/TS add the VerifiedOffer compile guard on top.
+// inspect Rejected (count + reason). It is the shape all three SDKs return; Go
+// and TypeScript add the VerifiedOffer compile guard on top.
 type Result struct {
 	Verified []VerifiedOffer
 	Rejected []RejectedOffer

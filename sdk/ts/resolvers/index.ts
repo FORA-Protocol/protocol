@@ -1,4 +1,4 @@
-// Public surface of the FORA SDK resolver faces (ADR-020 §4), the Node entry (package
+// Public surface of the FORA SDK resolver faces (reference-implementation ADR-020 §4), the Node entry (package
 // export "./resolvers"). These are the FIRST IO in the TS SDK, so they live OUTSIDE the
 // IO-free core/src tree (exported via package.json `exports`) to keep the
 // transport-neutrality invariant on core green. Four faces port the Go oracle: a static

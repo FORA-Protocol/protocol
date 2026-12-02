@@ -1,6 +1,6 @@
 package helpers
 
-// Registration-schema golden-vector emitter (ADR-020 §5).
+// Registration-schema golden-vector emitter.
 //
 // A published data_schema is read by two parties that must agree — the Exchange
 // enforcing it and a client pre-checking against it — and soon by three languages.
@@ -233,7 +233,7 @@ func buildRegDataVectors(t *testing.T) []regDataVector {
 		{
 			"a_realistic_registration",
 			map[string]any{
-				"legal_name":           "Acme GmbH",
+				"legal_name":           "Thistlecomb GmbH",
 				"vat_id":               "DE12345",
 				"jurisdiction_country": "DE",
 				"address": map[string]any{
@@ -452,8 +452,8 @@ func buildRegSchemaMatchVectors(t *testing.T) []matchVector {
 		{"hex_escape_refuses_another_letter", `^\x41$`, "B", false},
 
 		// Ordinary matching, so the dimension is not only about the edge cases.
-		{"class_range", "^[a-z0-9-]+$", "acme-gmbh", true},
-		{"class_range_refuses_uppercase", "^[a-z0-9-]+$", "Acme", false},
+		{"class_range", "^[a-z0-9-]+$", "thistlecomb-gmbh", true},
+		{"class_range_refuses_uppercase", "^[a-z0-9-]+$", "Thistlecomb", false},
 		{"alternation_first", "^(cat|dog)$", "cat", true},
 		{"alternation_second", "^(cat|dog)$", "dog", true},
 		{"alternation_neither", "^(cat|dog)$", "fox", false},
@@ -979,28 +979,28 @@ func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 		{
 			name:   "a_conforming_payload",
 			schema: basic,
-			data:   map[string]any{"legal_name": "Acme GmbH", "vat_id": "DE12345"},
+			data:   map[string]any{"legal_name": "Thistlecomb GmbH", "vat_id": "DE12345"},
 		},
 		{
 			// A missing member is reported at the OBJECT that requires it, not at the
 			// member that is not there — there is no pointer to something absent.
 			name:         "a_missing_required_member",
 			schema:       basic,
-			data:         map[string]any{"legal_name": "Acme GmbH"},
+			data:         map[string]any{"legal_name": "Thistlecomb GmbH"},
 			wantPaths:    []string{""},
 			wantKeywords: []string{"required"},
 		},
 		{
 			name:         "a_member_of_the_wrong_type",
 			schema:       basic,
-			data:         map[string]any{"legal_name": "Acme GmbH", "vat_id": 42.0},
+			data:         map[string]any{"legal_name": "Thistlecomb GmbH", "vat_id": 42.0},
 			wantPaths:    []string{"/vat_id"},
 			wantKeywords: []string{"type"},
 		},
 		{
 			name:         "a_member_failing_its_pattern",
 			schema:       basic,
-			data:         map[string]any{"legal_name": "Acme GmbH", "vat_id": "not-a-vat"},
+			data:         map[string]any{"legal_name": "Thistlecomb GmbH", "vat_id": "not-a-vat"},
 			wantPaths:    []string{"/vat_id"},
 			wantKeywords: []string{"pattern"},
 		},
@@ -1009,7 +1009,7 @@ func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 			name:   "a_nested_member",
 			schema: basic,
 			data: map[string]any{
-				"legal_name": "Acme GmbH",
+				"legal_name": "Thistlecomb GmbH",
 				"vat_id":     "DE12345",
 				"address":    map[string]any{"postal_code": "1"},
 			},
@@ -1019,7 +1019,7 @@ func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 		{
 			name:         "a_nested_missing_member",
 			schema:       basic,
-			data:         map[string]any{"legal_name": "Acme GmbH", "vat_id": "DE12345", "address": map[string]any{}},
+			data:         map[string]any{"legal_name": "Thistlecomb GmbH", "vat_id": "DE12345", "address": map[string]any{}},
 			wantPaths:    []string{"/address"},
 			wantKeywords: []string{"required"},
 		},
@@ -1036,7 +1036,7 @@ func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 			// A whole-object failure belonging to no single member: the empty pointer.
 			name:         "a_whole_object_failure",
 			schema:       `{"type":"object","minProperties":2}`,
-			data:         map[string]any{"legal_name": "Acme GmbH"},
+			data:         map[string]any{"legal_name": "Thistlecomb GmbH"},
 			wantPaths:    []string{""},
 			wantKeywords: []string{"minProperties"},
 		},
@@ -1092,7 +1092,7 @@ func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 			// is where a port that passed them through unfiltered goes red.
 			name:         "a_oneOf_where_every_branch_failed_the_same_way",
 			schema:       `{"type":"object","oneOf":[{"required":["vat_id"]},{"required":["tax_id"]}]}`,
-			data:         map[string]any{"legal_name": "Acme GmbH"},
+			data:         map[string]any{"legal_name": "Thistlecomb GmbH"},
 			wantPaths:    []string{""},
 			wantKeywords: []string{"required"},
 		},
@@ -1101,7 +1101,7 @@ func buildRegSchemaValidateVectors(t *testing.T) []validateVector {
 			// are genuinely distinct and both survive.
 			name:         "a_oneOf_whose_branches_failed_differently",
 			schema:       `{"type":"object","oneOf":[{"required":["vat_id"]},{"minProperties":3}]}`,
-			data:         map[string]any{"legal_name": "Acme GmbH"},
+			data:         map[string]any{"legal_name": "Thistlecomb GmbH"},
 			wantPaths:    []string{"", ""},
 			wantKeywords: []string{"minProperties", "required"},
 		},

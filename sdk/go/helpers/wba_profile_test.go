@@ -119,18 +119,18 @@ func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {
 		created                                       int64
 	}{
 		{
-			name: "single hop", seed: agentSeed, origin: "https://research.acme.com", created: 1790812800,
+			name: "single hop", seed: agentSeed, origin: "https://" + helpers.DocAuthorityForTest, created: 1790812800,
 			nonce:     "TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg",
-			body:      `{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.acme.com","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"]}`,
+			body:      helpers.DocSingleHopBodyForTest,
 			wantInput: `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812800;expires=1790813100;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";nonce="TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg";tag="web-bot-auth"`,
-			wantSig:   "sig1=:o/OT4XmHp9zpsYFylY38YmM/JxvhuZI3u8hqDCF3XaXyuUDV6Gc9UkL943i5GXs4TX0ThzQ0v5LQgRHtn7R7CQ==:",
+			wantSig:   "sig1=:aULb8FS7RPjIIqkdeKtlStcLXJX4lPVgj2ua6xCJLFua1TmlzUsN6nqdgAUV0rz9w6QCkf5mZbZUD/EDP3JaDQ==:",
 		},
 		{
 			name: "broker", seed: brokerSeed, origin: "https://broker.example", created: 1790812801,
 			nonce:     "7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg",
-			body:      `{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.acme.com","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"],"deadline":"0.4s"}`,
+			body:      helpers.DocBrokerBodyForTest,
 			wantInput: `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812801;expires=1790813101;keyid="poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U";alg="ed25519";nonce="7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg";tag="web-bot-auth"`,
-			wantSig:   "sig1=:BPJqTgF5/PzShooldlRQcahgiCwdKhFLJdy3yN0uxGbh8wDFVlPyLTn+V1jCiKIxQFJ7sQIDrcq649SllVbYBw==:",
+			wantSig:   "sig1=:UxLUQx12bkE64vcjKd7SPWf2KH373Y43g+zchO7W9HPLx9DEBWXOQf1CE8dqcN6E6+cITXiBgUZ5mDaO6HZzDg==:",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

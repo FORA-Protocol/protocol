@@ -213,31 +213,31 @@
       "name": "doc_single_hop_example",
       "method": "POST",
       "url": "https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
-      "body_hex": "7b22766572223a22312e30222c2265786368616e6765223a2265786368616e67652e6578616d706c65222c22726571756573746572223a7b226964223a2272657365617263682d626f742d3432222c22646f6d61696e223a2272657365617263682e61636d652e636f6d222c2274797065223a225245515545535445525f545950455f4147454e54227d2c2275726973223a5b2268747470733a2f2f7075626c69736865722e6578616d706c652f7072656d69756d2f61692d66756e64696e672d726f756e647570225d7d",
+      "body_hex": "7b22766572223a22312e30222c2265786368616e6765223a2265786368616e67652e6578616d706c65222c22726571756573746572223a7b226964223a2272657365617263682d626f742d3432222c22646f6d61696e223a2272657365617263682e6578616d706c65222c2274797065223a225245515545535445525f545950455f4147454e54227d2c2275726973223a5b2268747470733a2f2f7075626c69736865722e6578616d706c652f7072656d69756d2f61692d66756e64696e672d726f756e647570225d7d",
       "authorization": "",
-      "signature_agent": "https://research.acme.com",
+      "signature_agent": "https://research.example",
       "keyid": "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k",
       "created": 1790812800,
       "expires": 1790813100,
       "nonce": "TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg",
       "signer_seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
       "pubkey_b64url": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
-      "content_digest": "sha-256=:9D9PY/hvL0Rukm8JVOveoHYVBWp5iAhJcGnCSuyJlPo=:",
-      "signature_base": "\"@method\": POST\n\"@target-uri\": https://exchange.example/fora.v1.ExchangeService/DiscoverResources\n\"content-digest\": sha-256=:9D9PY/hvL0Rukm8JVOveoHYVBWp5iAhJcGnCSuyJlPo=:\n\"authorization\": \n\"signature-agent\";key=\"sig1\": \"https://research.acme.com/.well-known/http-message-signatures-directory\"\n\"@signature-params\": (\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created=1790812800;expires=1790813100;keyid=\"kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k\";alg=\"ed25519\";nonce=\"TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg\";tag=\"web-bot-auth\"",
+      "content_digest": "sha-256=:2lJIPny3ccfbek56izNymLKpmaa7is/JwiTKgcKay94=:",
+      "signature_base": "\"@method\": POST\n\"@target-uri\": https://exchange.example/fora.v1.ExchangeService/DiscoverResources\n\"content-digest\": sha-256=:2lJIPny3ccfbek56izNymLKpmaa7is/JwiTKgcKay94=:\n\"authorization\": \n\"signature-agent\";key=\"sig1\": \"https://research.example/.well-known/http-message-signatures-directory\"\n\"@signature-params\": (\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created=1790812800;expires=1790813100;keyid=\"kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k\";alg=\"ed25519\";nonce=\"TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg\";tag=\"web-bot-auth\"",
       "signature_input": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created=1790812800;expires=1790813100;keyid=\"kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k\";alg=\"ed25519\";nonce=\"TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg\";tag=\"web-bot-auth\"",
-      "signature": "sig1=:o/OT4XmHp9zpsYFylY38YmM/JxvhuZI3u8hqDCF3XaXyuUDV6Gc9UkL943i5GXs4TX0ThzQ0v5LQgRHtn7R7CQ==:",
+      "signature": "sig1=:aULb8FS7RPjIIqkdeKtlStcLXJX4lPVgj2ua6xCJLFua1TmlzUsN6nqdgAUV0rz9w6QCkf5mZbZUD/EDP3JaDQ==:",
       "emitted_headers": {
         "authorization": [
           ""
         ],
         "content-digest": [
-          "sha-256=:9D9PY/hvL0Rukm8JVOveoHYVBWp5iAhJcGnCSuyJlPo=:"
+          "sha-256=:2lJIPny3ccfbek56izNymLKpmaa7is/JwiTKgcKay94=:"
         ],
         "signature": [
-          "sig1=:o/OT4XmHp9zpsYFylY38YmM/JxvhuZI3u8hqDCF3XaXyuUDV6Gc9UkL943i5GXs4TX0ThzQ0v5LQgRHtn7R7CQ==:"
+          "sig1=:aULb8FS7RPjIIqkdeKtlStcLXJX4lPVgj2ua6xCJLFua1TmlzUsN6nqdgAUV0rz9w6QCkf5mZbZUD/EDP3JaDQ==:"
         ],
         "signature-agent": [
-          "sig1=\"https://research.acme.com/.well-known/http-message-signatures-directory\""
+          "sig1=\"https://research.example/.well-known/http-message-signatures-directory\""
         ],
         "signature-input": [
           "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created=1790812800;expires=1790813100;keyid=\"kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k\";alg=\"ed25519\";nonce=\"TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg\";tag=\"web-bot-auth\""
@@ -248,7 +248,7 @@
       "name": "doc_broker_example",
       "method": "POST",
       "url": "https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
-      "body_hex": "7b22766572223a22312e30222c2265786368616e6765223a2265786368616e67652e6578616d706c65222c22726571756573746572223a7b226964223a2272657365617263682d626f742d3432222c22646f6d61696e223a2272657365617263682e61636d652e636f6d222c2274797065223a225245515545535445525f545950455f4147454e54227d2c2275726973223a5b2268747470733a2f2f7075626c69736865722e6578616d706c652f7072656d69756d2f61692d66756e64696e672d726f756e647570225d2c22646561646c696e65223a22302e3473227d",
+      "body_hex": "7b22766572223a22312e30222c2265786368616e6765223a2265786368616e67652e6578616d706c65222c22726571756573746572223a7b226964223a2272657365617263682d626f742d3432222c22646f6d61696e223a2272657365617263682e6578616d706c65222c2274797065223a225245515545535445525f545950455f4147454e54227d2c2275726973223a5b2268747470733a2f2f7075626c69736865722e6578616d706c652f7072656d69756d2f61692d66756e64696e672d726f756e647570225d2c22646561646c696e65223a22302e3473227d",
       "authorization": "",
       "signature_agent": "https://broker.example",
       "keyid": "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U",
@@ -257,19 +257,19 @@
       "nonce": "7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg",
       "signer_seed_hex": "9f8362f87a484a954e6e740c5b4c0e84229139a20aa8ab56ff66586f6a7d29c5",
       "pubkey_b64url": "JrQLj5P_89iXES9-vFgrIy29clF9CC_oPPsw3c5D0bs",
-      "content_digest": "sha-256=:FKKQPDds8rayE2fEUjhwSCgsyuVv4pmrHLM6S0MiZQM=:",
-      "signature_base": "\"@method\": POST\n\"@target-uri\": https://exchange.example/fora.v1.ExchangeService/DiscoverResources\n\"content-digest\": sha-256=:FKKQPDds8rayE2fEUjhwSCgsyuVv4pmrHLM6S0MiZQM=:\n\"authorization\": \n\"signature-agent\";key=\"sig1\": \"https://broker.example/.well-known/http-message-signatures-directory\"\n\"@signature-params\": (\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created=1790812801;expires=1790813101;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg\";tag=\"web-bot-auth\"",
+      "content_digest": "sha-256=:/+f8QSgGQeoc3wku/AixsVdkFoRJNMWLbbGyB7c16q0=:",
+      "signature_base": "\"@method\": POST\n\"@target-uri\": https://exchange.example/fora.v1.ExchangeService/DiscoverResources\n\"content-digest\": sha-256=:/+f8QSgGQeoc3wku/AixsVdkFoRJNMWLbbGyB7c16q0=:\n\"authorization\": \n\"signature-agent\";key=\"sig1\": \"https://broker.example/.well-known/http-message-signatures-directory\"\n\"@signature-params\": (\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created=1790812801;expires=1790813101;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg\";tag=\"web-bot-auth\"",
       "signature_input": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created=1790812801;expires=1790813101;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg\";tag=\"web-bot-auth\"",
-      "signature": "sig1=:BPJqTgF5/PzShooldlRQcahgiCwdKhFLJdy3yN0uxGbh8wDFVlPyLTn+V1jCiKIxQFJ7sQIDrcq649SllVbYBw==:",
+      "signature": "sig1=:UxLUQx12bkE64vcjKd7SPWf2KH373Y43g+zchO7W9HPLx9DEBWXOQf1CE8dqcN6E6+cITXiBgUZ5mDaO6HZzDg==:",
       "emitted_headers": {
         "authorization": [
           ""
         ],
         "content-digest": [
-          "sha-256=:FKKQPDds8rayE2fEUjhwSCgsyuVv4pmrHLM6S0MiZQM=:"
+          "sha-256=:/+f8QSgGQeoc3wku/AixsVdkFoRJNMWLbbGyB7c16q0=:"
         ],
         "signature": [
-          "sig1=:BPJqTgF5/PzShooldlRQcahgiCwdKhFLJdy3yN0uxGbh8wDFVlPyLTn+V1jCiKIxQFJ7sQIDrcq649SllVbYBw==:"
+          "sig1=:UxLUQx12bkE64vcjKd7SPWf2KH373Y43g+zchO7W9HPLx9DEBWXOQf1CE8dqcN6E6+cITXiBgUZ5mDaO6HZzDg==:"
         ],
         "signature-agent": [
           "sig1=\"https://broker.example/.well-known/http-message-signatures-directory\""
