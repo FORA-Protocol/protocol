@@ -30,9 +30,7 @@ from fora_sdk.pop import POP_ACCEPT_SIGNATURE
 from fora_sdk.wba import accept_signature
 from fora_sdk.wire import ContentRulesHeader, ExchangeHeader
 
-_UNAUTHENTICATED = json.dumps(
-    {"code": "unauthenticated", "message": "the request is not signed"}
-).encode()
+_UNAUTHENTICATED = {"code": "unauthenticated", "message": "the request is not signed"}
 _JSON = {"content-type": "application/json"}
 #: A value no message carries by accident, so its absence from ``str(err)`` is evidence.
 _PROBE = "probe-6c1f0e"
@@ -91,7 +89,7 @@ def test_the_fields_are_never_rendered() -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_envelope_refusal_names_what_the_verifier_requires(face: Face) -> None:
-    answer = Recorder(_UNAUTHENTICATED, 401, {**_JSON, AcceptSignatureHeader: accept_signature()})
+    answer = Recorder(_UNAUTHENTICATED, 401, {AcceptSignatureHeader: accept_signature()})
 
     failure = discover_fails(face, answer)
 
@@ -112,10 +110,8 @@ def test_a_draining_gateway_says_when_to_come_back(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_strictly_refused_envelope_keeps_its_fields(face: Face) -> None:
-    envelope = json.dumps(
-        {"code": "unauthenticated", "message": "not signed", "bogus": True}
-    ).encode()
-    answer = Recorder(envelope, 401, {**_JSON, AcceptSignatureHeader: accept_signature()})
+    envelope = {"code": "unauthenticated", "message": "not signed", "bogus": True}
+    answer = Recorder(envelope, 401, {AcceptSignatureHeader: accept_signature()})
 
     failure = discover_fails(face, answer, strict=True)
 
@@ -181,9 +177,9 @@ def test_a_2xx_that_is_not_json_carries_no_fields(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_strictly_refused_success_carries_no_fields(face: Face) -> None:
-    body = json.dumps({"ver": "1.0", "bogus": 1}).encode()
+    body = {"ver": "1.0", "bogus": 1}
 
-    failure = discover_fails(face, Recorder(body, 200, {**_JSON, "x-probe": _PROBE}), strict=True)
+    failure = discover_fails(face, Recorder(body, 200, {"x-probe": _PROBE}), strict=True)
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert dict(failure.headers) == {}
@@ -191,7 +187,7 @@ def test_a_strictly_refused_success_carries_no_fields(face: Face) -> None:
 
 def test_decode_still_takes_its_positional_arguments() -> None:
     with pytest.raises(CallError) as caught:
-        decode("discover", 401, _UNAUTHENTICATED.decode(), ResourceResponse)
+        decode("discover", 401, json.dumps(_UNAUTHENTICATED), ResourceResponse)
 
     assert caught.value.status == 401
     assert dict(caught.value.headers) == {}

@@ -15,7 +15,6 @@ captured from a real connect-go client and handler.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest
@@ -40,11 +39,7 @@ _GATEWAYS = load_json(GO_CONNECT_TESTDATA / "transport-failure-vectors.json")["t
 def test_a_connect_envelope_sets_code_to_its_connect_code(
     face: Face, vector: dict[str, Any]
 ) -> None:
-    answer = Recorder(
-        json.dumps(vector["envelope"]).encode(),
-        vector["http_status"],
-        {"content-type": "application/json"},
-    )
+    answer = Recorder(vector["envelope"], vector["http_status"])
 
     failure = discover_fails(face, answer)
 
@@ -79,9 +74,7 @@ def test_an_answer_not_from_the_service_sets_the_code_its_status_implies(
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
 def test_a_refused_redirect_carries_no_code(face: Face, status: int) -> None:
     answer = Recorder(
-        json.dumps({"code": "permission_denied"}).encode(),
-        status,
-        {"location": "https://elsewhere.test/"},
+        {"code": "permission_denied"}, status, {"location": "https://elsewhere.test/"}
     )
 
     failure = discover_fails(face, answer)
@@ -131,11 +124,7 @@ def test_a_signature_that_could_not_be_made_carries_no_code(face: Face) -> None:
 def test_an_edge_refusal_on_the_content_leg_carries_no_code(face: Face) -> None:
     """The edge answers in its own vocabulary. "expired" is its token, carried in
     ``reason``; it is not a Connect code and must not appear as one."""
-    answer = Recorder(
-        json.dumps({"error": "denied", "reason": "expired"}).encode(),
-        403,
-        {"content-type": "application/json"},
-    )
+    answer = Recorder({"error": "denied", "reason": "expired"}, 403)
     client = face.client(client_config(), answer)
 
     with pytest.raises(CallError) as caught:

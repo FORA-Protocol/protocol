@@ -94,28 +94,29 @@ class Face:
         return asyncio.run(call) if self._async else call
 
 
-FACES = [
-    Face(
-        "async",
-        True,
-        {
-            "Client": Client,
-            "BrokerClient": BrokerClient,
-            "CatalogClient": CatalogClient,
-            "AdminClient": AdminClient,
-        },
-    ),
-    Face(
-        "sync",
-        False,
-        {
-            "Client": sync_client.Client,
-            "BrokerClient": sync_client.BrokerClient,
-            "CatalogClient": sync_client.CatalogClient,
-            "AdminClient": sync_client.AdminClient,
-        },
-    ),
-]
+#: The async face: the ``fora_sdk.client`` classes, each call run under ``asyncio.run``.
+ASYNC_FACE = Face(
+    "async",
+    True,
+    {
+        "Client": Client,
+        "BrokerClient": BrokerClient,
+        "CatalogClient": CatalogClient,
+        "AdminClient": AdminClient,
+    },
+)
+#: The blocking face: the ``fora_sdk.sync`` classes, each call run as it is.
+SYNC_FACE = Face(
+    "sync",
+    False,
+    {
+        "Client": sync_client.Client,
+        "BrokerClient": sync_client.BrokerClient,
+        "CatalogClient": sync_client.CatalogClient,
+        "AdminClient": sync_client.AdminClient,
+    },
+)
+FACES = [ASYNC_FACE, SYNC_FACE]
 FACE_IDS = [f.name for f in FACES]
 
 

@@ -17,7 +17,6 @@ identity, a WBA directory resolver for one that mints its own.
 
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -102,10 +101,3 @@ class SignedPeer(Responder):
         """The single request this peer received; fails the test on any other count."""
         assert len(self.seen) == 1, f"expected exactly one request, peer saw {len(self.seen)}"
         return self.seen[0]
-
-
-def envelope_response(status: int, envelope: dict[str, Any]) -> httpx.Response:
-    """A Connect error answer carrying ``envelope`` verbatim."""
-    return httpx.Response(
-        status, content=json.dumps(envelope).encode(), headers={"content-type": "application/json"}
-    )

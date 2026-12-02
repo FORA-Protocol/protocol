@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import peernet
-from client_harness import FACES, Face
+from client_harness import ASYNC_FACE, FACES, SYNC_FACE, Face
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from exchange_harness import DISCOVER_PATH, client_config
 from wire.models import License
@@ -58,10 +58,6 @@ if TYPE_CHECKING:
 
 Leg = peernet.Leg
 Verify = peernet.Verify
-
-#: The faces the guarded factories' legs run on: an async factory's client on the async
-#: face, a sync one's on the sync face.
-_ASYNC, _SYNC = FACES
 
 
 def _get_leg(target: peernet.Target) -> Callable[[Any], Any]:
@@ -126,22 +122,24 @@ def _client_legs(face: Face) -> list[Leg]:
 LEGS = [
     Leg(
         "ssrf_guard",
-        lambda p, v: _SYNC.closing(httpx.Client(transport=ssrf_guard(verify=v)), _get_leg(p)),
+        lambda p, v: SYNC_FACE.closing(httpx.Client(transport=ssrf_guard(verify=v)), _get_leg(p)),
         "/leg",
     ),
     Leg(
         "async_ssrf_guard",
-        lambda p, v: _ASYNC.closing(
+        lambda p, v: ASYNC_FACE.closing(
             httpx.AsyncClient(transport=async_ssrf_guard(verify=v)), _get_leg(p)
         ),
         "/leg",
     ),
     Leg(
-        "guarded_client", lambda p, v: _SYNC.closing(guarded_client(verify=v), _get_leg(p)), "/leg"
+        "guarded_client",
+        lambda p, v: SYNC_FACE.closing(guarded_client(verify=v), _get_leg(p)),
+        "/leg",
     ),
     Leg(
         "guarded_async_client",
-        lambda p, v: _ASYNC.closing(guarded_async_client(verify=v), _get_leg(p)),
+        lambda p, v: ASYNC_FACE.closing(guarded_async_client(verify=v), _get_leg(p)),
         "/leg",
     ),
     Leg("read_manifest", lambda p, v: read_manifest(p.host, verify=v), WellKnownPath),

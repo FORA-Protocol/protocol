@@ -29,7 +29,7 @@ from client_harness import (
     verify_offer,
 )
 from exchange_harness import AGENT_PUBLIC, REQUESTER, client_config
-from responders import Recorder, Responder
+from responders import Recorder
 
 from fora_sdk.client import NOT_CANONICAL_WIRE_NAMING
 from fora_sdk.client.errors import CallError, CallErrorKind
@@ -627,18 +627,14 @@ def test_fetch_refuses_without_the_key_the_url_is_bound_to(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_fetch_presents_the_proof_and_returns_the_bytes(face: Face) -> None:
-    def respond(request: httpx.Request) -> httpx.Response:
-        assert request.headers["x-fora-agent-key"]
-        assert request.headers["signature-input"].startswith("sig1=")
-        return httpx.Response(
-            200,
-            content=b"the bytes",
-            headers={"content-type": "text/plain; charset=utf-8"},
-        )
-
-    client = face.client(client_config(), Responder(respond))
+    edge = Recorder(b"the bytes", 200, {"content-type": "text/plain; charset=utf-8"})
+    client = face.client(client_config(), edge)
 
     content = face.run(client.fetch("https://edge.test/x?sig=abc"))
+
+    (request,) = edge.seen
+    assert request.headers["x-fora-agent-key"]
+    assert request.headers["signature-input"].startswith("sig1=")
 
     assert content.body == b"the bytes"
     # The charset belongs to whoever decodes the bytes; the content carries the media type.

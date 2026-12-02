@@ -29,8 +29,8 @@ from exchange_harness import (
     agent_keys,
     client_config,
 )
-from responders import Recorder
-from signed_peer import SignedPeer, envelope_response
+from responders import Recorder, fixed
+from signed_peer import SignedPeer
 
 from fora_sdk.client import CallError, CallErrorKind, ClientConfig
 from fora_sdk.errordetail import reason
@@ -226,9 +226,7 @@ def test_a_patched_request_refused_by_the_peer_surfaces_the_typed_refusal(
     def refuse_malformed_entries(request: httpx.Request) -> httpx.Response:
         entry = json.loads(request.content)["entries"][0]
         if not entry["path"].startswith("/"):
-            return envelope_response(
-                _CATALOG_REJECTION["http_status"], _CATALOG_REJECTION["envelope"]
-            )
+            return fixed(_CATALOG_REJECTION["envelope"], _CATALOG_REJECTION["http_status"])(request)
         return httpx.Response(200, json={"ver": "1.0"})
 
     peer = SignedPeer(keys=agent_keys, answer=refuse_malformed_entries)

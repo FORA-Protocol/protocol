@@ -7,8 +7,8 @@ one handler, and every other answer here is a ``Responder``: ``Recorder`` keeps 
 was handed and answers each request with one fixed response. ``signed_peer.SignedPeer`` is
 one too, with a handler that verifies the request first.
 
-``fixed`` is the one handler that ignores its request: it holds the rule for what a fixed
-answer's body is, and ``Recorder`` and ``SignedPeer.answering`` are both built on it.
+``fixed`` is the harness's one handler that ignores its request: it holds the rule for what
+a fixed answer's body is, and ``Recorder`` and ``SignedPeer.answering`` are both built on it.
 """
 
 from __future__ import annotations

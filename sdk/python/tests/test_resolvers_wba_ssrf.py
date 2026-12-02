@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx
 import pytest
-from client_harness import FACES
+from client_harness import ASYNC_FACE, SYNC_FACE
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 
 from fora_sdk.resolvers import _ssrf
@@ -140,13 +140,11 @@ def test_guarded_client_refuses_loopback() -> None:
     an ``SsrfError`` (an ``OSError``) raised at the dial seam, mentioning the guard.
     """
     server, port = _serve(_OkHandler)
-    client = guarded_client()
     try:
         with pytest.raises(SsrfError) as excinfo:
-            client.get(f"http://127.0.0.1:{port}/")
+            SYNC_FACE.closing(guarded_client(), lambda c: c.get(f"http://127.0.0.1:{port}/"))
         assert "SSRF" in str(excinfo.value)
     finally:
-        client.close()
         server.shutdown()
         server.server_close()
 
@@ -162,10 +160,9 @@ def test_guarded_async_client_refuses_loopback() -> None:
     suite needs no async-test plugin.
     """
     server, port = _serve(_OkHandler)
-    async_face, _ = FACES
     try:
         with pytest.raises(SsrfError) as excinfo:
-            async_face.closing(guarded_async_client(), lambda c: c.get(f"http://127.0.0.1:{port}/"))
+            ASYNC_FACE.closing(guarded_async_client(), lambda c: c.get(f"http://127.0.0.1:{port}/"))
         assert "SSRF" in str(excinfo.value)
     finally:
         server.shutdown()
