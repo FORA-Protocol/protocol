@@ -30,6 +30,7 @@ import { guardedFetchFromEnv } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
 import { close, listen } from "./loopback-listener.ts";
 import { stalledBody } from "./resolvers-harness.ts";
+import { FLAGS, stubFlags } from "./ssrf-env.ts";
 
 /** A fetch answering from `route`, recording every URL and init it was handed. */
 function recordingFetch(route: (url: string) => Response | Promise<Response>): {
@@ -389,8 +390,7 @@ describe("the Node default transport under the reader's bounds", () => {
 
 	it("refuses an over-cap body and follows a plaintext chain up to the cap", async () => {
 		// A loopback origin over plaintext is what the two deployment flags admit.
-		vi.stubEnv("SKIP_SSRF", "true");
-		vi.stubEnv("ALLOW_INSECURE", "true");
+		stubFlags(FLAGS);
 		const base = await serve((req, res) => {
 			const path = req.url ?? "/";
 			if (path === "/big") {

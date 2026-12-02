@@ -22,7 +22,7 @@
 // takes the guarded one. Changing a row obliges a check of the License.uri SSRF guards
 // in proto/fora/v1/fora.proto and Licensing Terms (/protocol/licensing-terms/), which say
 // what a consumer must apply before it fetches a URL another party named.
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import vectorsFile from "../../go/resolvers/testdata/resolver-default-vectors.json";
 import type { FetchLike } from "../resolvers/fetch.ts";
@@ -39,7 +39,7 @@ import {
 } from "../resolvers/index.ts";
 import { startOrigin } from "./loopback-origin.ts";
 import { loopbackFetch } from "./resolvers-harness.ts";
-import { isolateSsrfEnv } from "./ssrf-env.ts";
+import { isolateSsrfEnv, stubFlags } from "./ssrf-env.ts";
 
 interface ResolverDefaultVector {
 	name: string;
@@ -133,7 +133,7 @@ describe("resolver default transports match the Go oracle", () => {
 
 	for (const v of VECTORS) {
 		it(v.name, async () => {
-			if (v.allow_insecure) vi.stubEnv("ALLOW_INSECURE", "1");
+			if (v.allow_insecure) stubFlags(["ALLOW_INSECURE"]);
 
 			const got = v.host !== "" ? classify(await run(v, v.host)) : await runAgainstOrigin(v);
 
