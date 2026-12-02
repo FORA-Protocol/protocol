@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
+import activeKeyVectors from "../../go/resolvers/testdata/active-ed25519-key-vectors.json";
 import { ACCEPTED, cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./corpus-harness.ts";
 
 const entries = new Map([["signedurl#expired", "refused:signature_mismatch"]]);
@@ -29,6 +30,15 @@ describe("the corpus harness", () => {
 	it("cases names each row by its pointer", () => {
 		expect(cases("signedurl", signedUrlVectors).map((c) => c.pointer)).toEqual(
 			signedUrlVectors.map((v) => `signedurl#${v.name}`),
+		);
+	});
+
+	it("cases names a row by the registry's row key when that key is not name", () => {
+		// active-ed25519-key rows carry no name: the registry keys them by label.
+		const rows = activeKeyVectors.vectors;
+		expect(rows.some((v) => "name" in v)).toBe(false);
+		expect(cases("active-ed25519-key", rows).map((c) => c.pointer)).toEqual(
+			rows.map((v) => `active-ed25519-key#${v.label}`),
 		);
 	});
 

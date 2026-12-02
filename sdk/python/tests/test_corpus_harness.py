@@ -7,7 +7,7 @@ outcome; if it compared a listed row's own result columns, a correct entry would
 from __future__ import annotations
 
 import pytest
-from conftest import GO_TESTDATA, load_json
+from conftest import GO_RESOLVERS_TESTDATA, GO_TESTDATA, load_json
 from corpus_harness import ACCEPTED, cases, expected_outcome, outcome_of, own_result_applies
 
 _ENTRIES = {"signedurl#expired": "refused:signature_mismatch"}
@@ -37,6 +37,14 @@ def test_cases_names_each_row_by_its_pointer() -> None:
     rows = load_json(GO_TESTDATA / "signedurl-vectors.json")
     pointers = [p.values[0] for p in cases("signedurl", rows)]
     assert pointers == [f"signedurl#{row['name']}" for row in rows]
+
+
+def test_cases_names_a_row_by_the_registry_row_key_when_that_key_is_not_name() -> None:
+    # active-ed25519-key rows carry no name: the registry keys them by label.
+    rows = load_json(GO_RESOLVERS_TESTDATA / "active-ed25519-key-vectors.json")["vectors"]
+    assert not any("name" in row for row in rows)
+    pointers = [p.values[0] for p in cases("active-ed25519-key", rows)]
+    assert pointers == [f"active-ed25519-key#{row['label']}" for row in rows]
 
 
 def test_cases_refuses_a_row_of_another_corpus_under_a_shared_name() -> None:
