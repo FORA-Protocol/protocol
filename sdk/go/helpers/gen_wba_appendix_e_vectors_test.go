@@ -46,13 +46,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 const (
@@ -421,9 +422,9 @@ func checkAppendixERefusal(t *testing.T, v appendixERequestVector, req *http.Req
 		v.ExpectedVerifyRequestRefusal, v.ExpectedMissingComponent)
 }
 
-// TestGenerateWBAAppendixEVectors emits the Appendix E corpus: a verification
-// no-op by default (asserts the committed file matches a fresh emit), rewritten
-// under FORA_UPDATE_VECTORS=1. The Go SDK must reach every stated outcome first.
+// TestGenerateWBAAppendixEVectors emits the Appendix E corpus: it only compares (it
+// asserts the committed file matches a fresh emit), and a mismatch leaves a .got file
+// beside the corpus (vectorio.Check). The Go SDK must reach every stated outcome first.
 func TestGenerateWBAAppendixEVectors(t *testing.T) {
 	requests := append(appendixERequests(), appendixF3Requests(t)...)
 	rsaKey := appendixRSAKey(t)
@@ -445,9 +446,5 @@ func TestGenerateWBAAppendixEVectors(t *testing.T) {
 		"request_vectors": requests,
 	}
 	path := filepath.Join("testdata", "wba-appendix-e-vectors.json")
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		writeJSON(t, path, doc)
-		return
-	}
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }
