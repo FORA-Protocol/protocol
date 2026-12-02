@@ -30,12 +30,11 @@ single happy path: minimal / struct_ext_multi_key (forces recursive JCS key-sort
 
 from __future__ import annotations
 
-import base64
-
 import pytest
 from conftest import GO_TESTDATA, load_json
 
 # RED: sdk/python/fora_sdk/core does not exist yet (TDD red).
+from fora_sdk.b64 import b64url_decode
 from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier
 
 # RED (also): the shared offer-verify vector matrix does not exist yet. The
@@ -54,7 +53,7 @@ _REQUIRED_MATRIX = {
     "tamper_negative",
 }
 
-# The freshness dimension (M-7): the port must agree with the Go oracle on the
+# The freshness dimension: the port must agree with the Go oracle on the
 # expires_at verdict, including the fail-closed cases. Pinned so a regenerated
 # corpus that silently drops the missing/expired vectors fails loudly here — a
 # port cannot revert to fail-open (missing expires_at ⇒ "fresh") undetected.
@@ -77,11 +76,6 @@ _REQUIRED_METERED = {
 }
 
 
-def _b64url_nopad_decode(s: str) -> bytes:
-    pad = "" if len(s) % 4 == 0 else "=" * (4 - len(s) % 4)
-    return base64.urlsafe_b64decode(s + pad)
-
-
 def test_offer_verify_vector_matrix_is_nonempty() -> None:
     assert len(_VECTORS) > 0
 
@@ -94,7 +88,7 @@ def test_offer_verify_matrix_covers_the_hard_jcs_encodings() -> None:
 
 
 def test_offer_verify_matrix_covers_the_freshness_dimension() -> None:
-    # Guards M-7: the fail-closed expires_at contract must stay exercised across
+    # The fail-closed expires_at contract must stay exercised across
     # ports. If the corpus loses these, this suite goes red before a fail-open
     # regression can ship.
     names = {str(v["name"]) for v in _VECTORS}
@@ -109,7 +103,7 @@ def test_offer_verify_matrix_covers_the_metered_estimate_dimension() -> None:
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
 def test_verifier_sorts_offer_by_jcs_signature(vector: dict[str, object]) -> None:
     exchange = str(vector["exchange"])
-    exchange_pub = _b64url_nopad_decode(str(vector["exchange_pub_b64url"]))
+    exchange_pub = b64url_decode(str(vector["exchange_pub_b64url"]))
     now_unix = int(vector["now_unix"])  # type: ignore[call-overload]
     expected_verified = bool(vector["expected_verified"])
 

@@ -6,11 +6,9 @@
 // The purity guards of sdk/go/helpers and sdk/go/core therefore scan every package of
 // the module their package imports, directly or through another, as Walk computes it.
 //
-// It is test support, imported only by _test.go files. Like vectorio it takes no
-// *testing.T and returns errors instead of failing, because a non-test package that
-// imports testing registers the -test.* flags on every binary that links it. It reads
-// import specs with go/parser rather than running the go command, so a guard needs
-// nothing but the source tree.
+// It is test support, imported only by _test.go files. It takes no *testing.T and
+// returns errors instead of failing. It reads import specs with go/parser rather than
+// running the go command, so a guard needs nothing but the source tree.
 package importclosure
 
 import (

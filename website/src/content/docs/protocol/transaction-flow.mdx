@@ -21,7 +21,7 @@ After discovery the agent buys its selected offers one of two ways: directly, ca
 
 ## Who Signs a Request
 
-Nothing about a request's route is carried in the message body: the party that sends a request signs it with one labeled [RFC 9421](https://www.rfc-editor.org/rfc/rfc9421) signature in the HTTP headers, a conformant [Web Bot Auth](/protocol/authentication/#the-web-bot-auth-profile) signature with its own `Signature-Agent` member naming its own key directory. FORA's Broker never forwards an agent's request unchanged, so it never covers an agent's signature. Discovery through the Broker is Broker-led: the agent does not know the Exchange at discovery time, so the Broker chooses the Exchanges and originates its own `DiscoverResources` queries, signed by the Broker alone. Execute through the Broker is re-packaged: the Broker builds a fresh `TransactionRequest` per Exchange and signs it alone. In both cases the Broker's signature covers its own request and only its own `Signature-Agent` member, and the Exchange authenticates the caller as the Broker. On a relayed purchase, the agent's identity and consent come from the `AgentAcceptance`, a detached Ed25519 signature over `{offer_sig, requester_id, requester_domain, idempotency_key}` verified against the agent's registered key; that key also gives the delivery-URL binding. The rules, including the general WG-00 rule for a party that forwards a request unchanged, are specified once, in [Multi-hop forwarding](/protocol/authentication/#multi-hop-forwarding).
+Nothing about a request's route is carried in the message body: the party that sends a request signs it with one labeled [RFC 9421](https://www.rfc-editor.org/rfc/rfc9421) signature in the HTTP headers, a conformant [Web Bot Auth](/protocol/authentication/#the-web-bot-auth-profile) signature with its own `Signature-Agent` member naming its own key directory. FORA's Broker never forwards an agent's request unchanged, so it never covers an agent's signature. Discovery through the Broker is Broker-led: the agent does not know the Exchange at discovery time, so the Broker chooses the Exchanges and originates its own `DiscoverResources` queries, signed by the Broker alone. Execute through the Broker is re-packaged: the Broker builds a fresh `TransactionRequest` per Exchange and signs it alone. In both cases the Broker's signature covers its own request and only its own `Signature-Agent` member, and the Exchange authenticates the caller as the Broker. On a relayed purchase, the agent's identity and consent come from the `AgentAcceptance`, a detached Ed25519 signature over `{offer_sig, requester_id, requester_domain, idempotency_key}` verified against the agent's registered key; that key also gives the delivery-URL binding. The rules, including the general WG-01 rule for a party that forwards a request unchanged, are specified once, in [Multi-hop forwarding](/protocol/authentication/#multi-hop-forwarding).
 
 **Signature cap.** `WellKnownManifest.max_intermediary_hops` is the most signatures an Exchange accepts on a request. Every signature counts, whether or not it covers another, and a request signed only by the party that sent it carries one. The Exchange counts them before it verifies any, and refuses a request carrying more with the Connect code `resource_exhausted` (HTTP 429) and no typed reason. `RequestConstraints.max_hops` rides only on the agent's `DiscoveryRequest`, which ends at the Broker, so no party receives or enforces it in this version; it is kept for multi-hop Broker discovery.
 
@@ -77,7 +77,7 @@ Key fields:
       "exchange": "exchange.example",
       "title": "The Future of AI Infrastructure",
       "ext": {
-        "comp.package_id": "PKG-TC-AI-INFRA",
+        "comp.package_id": "PKG-DM-AI-INFRA",
         "comp.seller": "cdn.fora-protocol.org",
         "comp.citation_required": true,
         "comp.content_types": ["CONTENT_TYPE_TEXT"],
@@ -99,7 +99,7 @@ Key fields:
       },
       "identity": {
         "canonical_url": "https://cdn.fora-protocol.org/premium/ai-infrastructure.html",
-        "iptc_guid": "urn:newsml:ap.org:20260310:ai-infra-001"
+        "iptc_guid": "urn:newsml:tidewaterwire.example:20260310:ai-infra-001"
       },
       "terms": [
         {
@@ -184,7 +184,7 @@ When requesting multiple URIs, the response uses `offer_groups` instead of `offe
       ]
     },
     {
-      "uri": "https://cdn.fora-protocol.org/premium/openai-funding.html",
+      "uri": "https://cdn.fora-protocol.org/premium/ai-funding.html",
       "offers": []
     }
   ]
@@ -622,7 +622,7 @@ Content-Type: application/json
   "assets": [{
     "uri": "https://cdn.fora-protocol.org/premium/ai-infrastructure.html",
     "title": "The Future of AI Infrastructure",
-    "package_id": "PKG-TC-AI-INFRA"
+    "package_id": "PKG-DM-AI-INFRA"
   }]
 }
 ```
@@ -812,17 +812,17 @@ message Preview {
 {
   "offer_id": "9bb01145-326e-42a9-b2ac-058e3114bdfc",
   "exchange": "exchange.example",
-  "title": "Climate Summit Photo - Reuters",
+  "title": "Climate Summit Photo - Tidewater Wire",
   "pricing": { "model": "PRICING_MODEL_PER_UNIT", "rate": "0.50", "currency": "USD", "estimated_quantity": 1, "unit": "accesses" },
   "previews": [
     {
-      "url": "https://cdn.reuters.com/preview/150/climate-summit.jpg",
+      "url": "https://cdn.tidewaterwire.example/preview/150/climate-summit.jpg",
       "media_type": "image/jpeg",
       "width": 150, "height": 100,
       "size": "thumbnail"
     },
     {
-      "url": "https://cdn.reuters.com/preview/450/climate-summit.jpg?sig=abc&exp=300",
+      "url": "https://cdn.tidewaterwire.example/preview/450/climate-summit.jpg?sig=abc&exp=300",
       "media_type": "image/jpeg",
       "width": 450, "height": 300,
       "size": "preview"

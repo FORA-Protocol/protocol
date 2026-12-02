@@ -15,7 +15,7 @@ import (
 	"github.com/FORA-Protocol/protocol/gen/go/vocab/usertypes"
 )
 
-// License-term canonicalisation and the ingest-tier checks (ADR-014; the
+// License-term canonicalisation and the ingest-tier checks (reference-implementation ADR-014; the
 // CatalogService contract in fora.proto).
 //
 // A pushed entry passes two tiers at the Exchange. The wire tier is

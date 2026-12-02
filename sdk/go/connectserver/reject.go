@@ -122,7 +122,7 @@ func WriteReject(w http.ResponseWriter, code connectrpc.Code, err error) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if code == connectrpc.CodeUnauthenticated {
-		// WG-00 §5.3: a refusal for a missing component or a form the profile does
+		// WG-01 §5.3: a refusal for a missing component or a form the profile does
 		// not accept names what the verifier requires, so a Web Bot Auth library
 		// can add the components and sign again.
 		if accept, ok := helpers.AcceptSignatureFor(err); ok {
@@ -198,7 +198,7 @@ func requestAuthFailureReason(err error) forav1.RequestAuthFailureReason {
 }
 
 // AsConnectError builds a *connect.Error of the given Code with detail attached
-// as a typed error detail (the ADR-019 transport mechanism). The detail's
+// as a typed error detail (the reference-implementation ADR-019 transport mechanism). The detail's
 // Message becomes the error string. It lives in the SERVER binding (the emit
 // direction: a server EMITS a typed error detail) — not the transport-neutral L1
 // helpers — so a non-Connect consumer of helpers/core compiles zero connectrpc; the

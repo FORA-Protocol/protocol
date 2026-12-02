@@ -1,10 +1,11 @@
-"""Shared fixtures for the gate tests: a throwaway repository and its test case.
+"""Shared fixtures for the gate tests: a throwaway repository and its test cases.
 
 Each test copies the gate modules (MODULES) into a throwaway git repository, so
 each script finds that repository as its root exactly as it finds this one, and
-the --base-ref check reads real commits. A RepoTestCase's repository also holds
-the planted sources the recorded tool samples point at (testdata/planted/),
-because the ratchet reads the line each finding points at. git runs without the
+the --base-ref check reads real commits. A RepoTestCase prepares its repository
+in prepare(); by default that plants the sources the recorded tool samples point
+at (testdata/planted/), because the ratchet reads the line each finding points
+at, and a subclass that runs a scanner instead copies that scanner. git runs without the
 developer's global and system config, so a setting there, such as commit signing,
 cannot change a test's outcome. It also runs without any GIT_* variable of the
 process that started the tests: a hook or `git rebase -x` exports GIT_DIR,
@@ -23,7 +24,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scope import lines
+from formats import row
+from scope import REPO_ROOT, lines
 from toolfiles import declared
 
 GATES = Path(__file__).parent
@@ -35,6 +37,7 @@ MODULES = (
     "carry.py",
     "exclusions.py",
     "formats.py",
+    "golangci_formats.py",
     "history.py",
     "lockfiles.py",
     "api_diff.py",
@@ -63,14 +66,6 @@ BASELINE = "scripts/gates/baselines/gate.json"
 F = "func f() { g() }"
 H = "func h() { k() }"
 A_GO = f"package a\n\n{F}\n{H}\n"
-
-
-def row(
-    path: str, rule: str, message: str, size: int | None = None, *, line: int | None = None
-) -> str:
-    """Return one row of the `lines` format; with no `line`, the finding is about the file."""
-    at = "-" if line is None else line
-    return f"{path}\t{at}\t{rule}\t{'-' if size is None else size}\t{message}"
 
 
 def entry(
@@ -103,81 +98,6 @@ def replace_once(text: str, old: str, new: str) -> str:
     return text.replace(old, new)
 
 
-# Small lockfiles, in the formats npm and uv write, of a project `proj` that requires
-# `app` and the tool `lint`. lint and app both need `shared`, and lint brings packages
-# of its own: two platform binaries (npm), or `lint-util` (uv).
-
-
-def npm_entry(version: str = "1.0.0", **fields: dict[str, str]) -> dict[str, object]:
-    """Return an npm package entry at `version`; `fields` are its dependency maps."""
-    return {"version": version, **fields}
-
-
-def npm_lock(lint: str = "2.0.0", /, **extra: dict[str, object]) -> dict[str, dict[str, object]]:
-    """Return the packages of proj's npm lockfile, with lint and its binaries at `lint`.
-
-    `extra` adds or replaces packages by install path, in which `~` is `node_modules/`.
-    """
-    binaries = {"lint-x64": lint, "lint-arm64": lint}
-    project: dict[str, object] = {
-        "name": "proj",
-        "dependencies": {"app": "^1"},
-        "devDependencies": {"lint": lint},
-    }
-    packages: dict[str, dict[str, object]] = {
-        "": project,
-        "node_modules/lint": npm_entry(
-            lint, optionalDependencies=binaries, dependencies={"shared": "^1"}
-        ),
-        **{f"node_modules/{name}": npm_entry(lint) for name in binaries},
-        "node_modules/app": npm_entry(dependencies={"shared": "^1"}),
-        "node_modules/shared": npm_entry(),
-    }
-    return {**packages, **{path.replace("~", "node_modules/"): e for path, e in extra.items()}}
-
-
-def npm_text(packages: dict[str, dict[str, object]]) -> str:
-    """Return the text of an npm lockfile (lockfileVersion 3) holding `packages`."""
-    return json.dumps({"name": "proj", "lockfileVersion": 3, "packages": packages}, indent=2)
-
-
-UV_REGISTRY = 'registry = "https://pypi.org/simple"'
-
-
-def uv_entry(name: str, version: str, *deps: str, source: str = UV_REGISTRY) -> str:
-    """Return a uv.lock package entry; each of `deps` is the body of a dependency's table."""
-    needed = ", ".join(f"{{ {d} }}" for d in deps)
-    return (
-        f'[[package]]\nname = "{name}"\nversion = "{version}"\n'
-        f"source = {{ {source} }}\ndependencies = [{needed}]\n"
-    )
-
-
-def uv_lock(*entries: str, tail: str = "", **versions: str) -> str:
-    """Return proj's uv.lock, with `entries` after its packages and `tail` at its end.
-
-    `versions` sets the version of proj, app, lint, lint_util (lint-util) or shared.
-    proj requires lint in its `gates` group; the lockfile records that twice.
-    """
-    v = {"proj": "1.0.0", "app": "1.0.0", "lint": "2.0.0", "lint_util": "1.0.0", **versions}
-    project = (
-        f'[[package]]\nname = "proj"\nversion = "{v["proj"]}"\nsource = {{ editable = "." }}\n'
-        'dependencies = [{ name = "app" }]\n\n'
-        '[package.dev-dependencies]\ngates = [{ name = "lint" }]\n\n'
-        '[package.metadata]\nrequires-dist = [{ name = "app", specifier = ">=1" }]\n\n'
-        "[package.metadata.requires-dev]\n"
-        f'gates = [{{ name = "lint", specifier = "=={v["lint"]}" }}]\n'
-    )
-    base = (
-        project,
-        uv_entry("app", v["app"], 'name = "shared"'),
-        uv_entry("lint", v["lint"], 'name = "lint-util"', 'name = "shared"'),
-        uv_entry("lint-util", v["lint_util"]),
-        uv_entry("shared", v.get("shared", "1.0.0")),
-    )
-    return "version = 1\nrevision = 3\n\n" + "\n".join((*base, *entries)) + tail
-
-
 class GateRepo:
     """A throwaway git repository holding a copy of the gate modules."""
 
@@ -202,13 +122,23 @@ class GateRepo:
             env=GIT_ENV,
         ).stdout
 
-    def write(self, path: str, text: str, *, stage: bool = True) -> None:
-        """Write `text` to `path` under the root, and stage it unless `stage` is False."""
+    def write(self, path: str, text: str | bytes, *, stage: bool = True) -> None:
+        """Write `text`, or bytes, to `path` under the root; stage it unless `stage` is False."""
         f = self.root / path
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(text)
+        if isinstance(text, bytes):
+            f.write_bytes(text)
+        else:
+            f.write_text(text)
         if stage:
             self.git("add", path)
+
+    def symlink(self, path: str, target: str) -> None:
+        """Make `path` under the root a symbolic link to `target`, and stage it."""
+        f = self.root / path
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.symlink_to(target)
+        self.git("add", path)
 
     def commit(self, message: str) -> None:
         self.git("add", "-A")
@@ -233,18 +163,26 @@ class GateRepo:
         """Copy more of scripts/gates/ (by name) into the repository, keeping their mode."""
         self.copy_paths(*(f"scripts/gates/{name}" for name in names))
 
-    def copy_paths(self, *paths: str) -> None:
-        """Copy each of `paths`, from the repository root, from this checkout into the
-        repository at the same path, keeping its mode."""
+    def copy_paths(self, *paths: str, stage: bool = False) -> None:
+        """Copy files of the repository under test, by path, to the same paths here.
+
+        Each copy keeps its file mode, and is staged when `stage` is True.
+        """
         for path in paths:
-            target = self.root / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(GATES.parent.parent / path, target)
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO_ROOT / path, self.root / path)
+        if stage and paths:
+            self.git("add", *paths)
+
+    def copy_script(self, name: str) -> None:
+        """Copy scripts/`name` into the repository, keeping its mode."""
+        self.copy_paths(f"scripts/{name}")
 
     def run_command(
         self, argv: list[str], env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
-        """Run `argv` from the root, with git kept out of the developer's config and `env` added."""
+        """Run `argv` from the root, with git kept out of the developer's config and `env`
+        added."""
         return subprocess.run(
             argv,
             cwd=self.root,
@@ -365,18 +303,30 @@ class RatchetRepo(GateRepo):
         self.baseline.write_text(json.dumps({"findings": entries}, indent=2) + "\n")
 
 
-class RepoTestCase(unittest.TestCase):
-    """A test case with a fresh throwaway repository in `self.repo`, with the planted
-    sources unless `planted` is False."""
+class ProcessTestCase(unittest.TestCase):
+    def tempdir(self) -> Path:
+        """Return a new directory that is removed when the test ends."""
+        return Path(self.enterContext(tempfile.TemporaryDirectory()))
 
-    planted = True
+    def assert_exit(
+        self, proc: subprocess.CompletedProcess[str], code: int, *expected: str
+    ) -> None:
+        """Assert that `proc` exited `code` and printed each of `expected`."""
+        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
+        for text in expected:
+            self.assertIn(text, proc.stdout + proc.stderr)
+
+
+class RepoTestCase(ProcessTestCase):
+    """A test case with a fresh throwaway repository in `self.repo`, set up by `prepare`."""
 
     def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = RatchetRepo(Path(tmp))
-        if self.planted:
-            self.repo.plant()
+        self.repo = RatchetRepo(self.tempdir())
+        self.prepare()
+
+    def prepare(self) -> None:
+        """Plant the sources the ratchet tests read."""
+        self.repo.plant()
 
     def record(self, fmt: str, out: str, tool_exit: int = 1) -> None:
         """Record a baseline from a tool that prints `out`, and assert that it worked."""
@@ -394,12 +344,10 @@ class RepoTestCase(unittest.TestCase):
         self, proc: subprocess.CompletedProcess[str], *expected: str, code: int = 1
     ) -> None:
         """Assert that `proc` exited `code` and printed each of `expected`."""
-        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
-        for text in expected:
-            self.assertIn(text, proc.stdout + proc.stderr)
+        self.assert_exit(proc, code, *expected)
 
     def assert_passes(self, proc: subprocess.CompletedProcess[str]) -> None:
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assert_exit(proc, 0)
 
 
 # The tool-change tests (test_ratchet_tool_change.py and test_ratchet_lock_tools.py).

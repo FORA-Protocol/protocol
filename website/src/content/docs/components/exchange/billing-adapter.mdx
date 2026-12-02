@@ -9,7 +9,7 @@ FORA Server includes three adapters, and `FORA_BILLING_ADAPTER` selects one at b
 
 ## Adapter contract
 
-The interface is `billing.Adapter`, in the [`adapter.go` file](https://github.com/FORA-Protocol/reference-implementation/blob/main/src/exchange/internal/billing/adapter.go) of the FORA Server repository. The adapter represents money as an exact decimal, never as a floating-point number.
+The interface is `billing.Adapter`, in the [`adapter.go` file](https://github.com/FORA-Protocol/reference-implementation/blob/v1.1.0/src/exchange/internal/billing/adapter.go) of the FORA Server repository. The adapter represents money as an exact decimal, never as a floating-point number.
 
 The following list describes each method:
 
@@ -44,7 +44,7 @@ The three ledgers differ as follows:
 | **Fee split** | No | No | Yes |
 | **Revenue totals** | No | No | Yes |
 
-If the value is unknown, the Exchange logs a warning and uses `free`. If `tigerbeetle` is selected and the Exchange cannot reach the ledger at boot, the Exchange does not start. The [billing section of the configuration reference](https://github.com/FORA-Protocol/reference-implementation/blob/main/src/exchange/CONFIGURATION.md#25-billing) lists every billing variable, with its format and its default.
+If the value is unknown, the Exchange logs a warning and uses `free`. If `tigerbeetle` is selected and the Exchange cannot reach the ledger at boot, the Exchange does not start. The [billing section of the configuration reference](https://github.com/FORA-Protocol/reference-implementation/blob/v1.1.0/src/exchange/CONFIGURATION.md#25-billing) lists every billing variable, with its format and its default.
 
 With `tigerbeetle`, a charge is a two-phase transfer. `Authorize` creates a pending transfer from the agent's account, `Record` posts it, and `Release` voids it. A pending transfer that nobody posts or voids expires by itself, and the funds return to the agent. The timeout is the delivery URL's lifetime (5 minutes) plus `EXCHANGE_BILLING_HOLD_GRACE` (1 minute by default).
 
@@ -119,7 +119,7 @@ An adapter reports a refusal in one of two ways:
 
 The Exchange does not retry an adapter call. When the Exchange cannot reach the ledger, `/readyz` answers `503`, and `/healthz` stays `200`.
 
-`Record` is best effort. When `Record` fails, the purchase still succeeds, and the Exchange logs `billing_record_failed_best_effort`. The charge is then not settled, and nothing repairs it automatically. With `tigerbeetle`, the reservation expires, and the agent is not charged. The Exchange logs a failed `Release` as `release_hold_failed`. With `tigerbeetle`, that reservation also expires. To find charges that are not settled, see the [troubleshooting section of the runbook](https://github.com/FORA-Protocol/reference-implementation/blob/main/src/exchange/RUNBOOK.md#3-troubleshooting).
+`Record` is best effort. When `Record` fails, the purchase still succeeds, and the Exchange logs `billing_record_failed_best_effort`. The charge is then not settled, and nothing repairs it automatically. With `tigerbeetle`, the reservation expires, and the agent is not charged. The Exchange logs a failed `Release` as `release_hold_failed`. With `tigerbeetle`, that reservation also expires. To find charges that are not settled, see the [troubleshooting section of the runbook](https://github.com/FORA-Protocol/reference-implementation/blob/v1.1.0/src/exchange/RUNBOOK.md#3-troubleshooting).
 
 ## Related pages
 
