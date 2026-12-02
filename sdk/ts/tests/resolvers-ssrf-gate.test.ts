@@ -20,7 +20,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
 import { withServer } from "./loopback-listener.ts";
-import { isolateSsrfEnv } from "./ssrf-env.ts";
+import { isolateSsrfEnv, stubFlags } from "./ssrf-env.ts";
 
 isolateSsrfEnv();
 
@@ -35,7 +35,7 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 	it("guarded fetch blocks loopback by default", async () => {
 		// Pillar 1: address guard on (SKIP_SSRF unset); ALLOW_INSECURE set so the http
 		// scheme is not the refuser — the ADDRESS guard is isolated.
-		vi.stubEnv("ALLOW_INSECURE", "true");
+		stubFlags(["ALLOW_INSECURE"]);
 		await withServer(okServer(), "/", async (url) => {
 			const fetchFn = guardedFetchFromEnv();
 			await expect(fetchFn(url)).rejects.toBeInstanceOf(SsrfBlockedError);
@@ -45,7 +45,7 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 	it("refuses http by default", async () => {
 		// Pillar 3: ALLOW_INSECURE unset → https-only refuses http for scheme;
 		// SKIP_SSRF set so the address guard cannot be the refuser.
-		vi.stubEnv("SKIP_SSRF", "true");
+		stubFlags(["SKIP_SSRF"]);
 		// The URL is http://127.0.0.1:<port>/.
 		await withServer(okServer(), "/", async (url) => {
 			const fetchFn = guardedFetchFromEnv();
@@ -59,8 +59,7 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 		// covers both: SKIP_SSRF drops the address guard, and ALLOW_INSECURE permits the
 		// http scheme. Pillar 1 shows the address guard refusing without SKIP_SSRF, and
 		// pillar 3 the scheme check refusing without ALLOW_INSECURE.
-		vi.stubEnv("SKIP_SSRF", "true");
-		vi.stubEnv("ALLOW_INSECURE", "true");
+		stubFlags(["SKIP_SSRF", "ALLOW_INSECURE"]);
 		await withServer(okServer(), "/", async (url) => {
 			const resp = await guardedFetchFromEnv()(url);
 			expect(resp.status).toBe(200);
@@ -71,7 +70,7 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 		// Mirror of Go TestGuardedClientNoProxyTunnel: address guard on + proxy set;
 		// ALLOW_INSECURE set so the http scheme reaches the transport and the
 		// address/proxy dimension is isolated.
-		vi.stubEnv("ALLOW_INSECURE", "true");
+		stubFlags(["ALLOW_INSECURE"]);
 		vi.stubEnv("HTTP_PROXY", "http://127.0.0.1:9");
 		vi.stubEnv("HTTPS_PROXY", "http://127.0.0.1:9");
 		await withServer(okServer(), "/", async (url) => {

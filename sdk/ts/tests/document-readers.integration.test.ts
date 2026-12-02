@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { checkStrict, StrictViolation } from "../client/index.ts";
 import {
@@ -31,7 +31,7 @@ import {
 } from "../resolvers/index.ts";
 import { close, listen } from "./loopback-listener.ts";
 import { registerSeed, signedDirectoryHeaders } from "./resolvers-harness.ts";
-import { isolateSsrfEnv } from "./ssrf-env.ts";
+import { FLAGS, isolateSsrfEnv, OFF, stubFlags } from "./ssrf-env.ts";
 import { hexToBytes } from "./wba-fixtures.ts";
 
 const MANIFEST_PATH = "/.well-known/fora.json";
@@ -66,8 +66,7 @@ let docs: Map<string, Served>;
 isolateSsrfEnv();
 
 beforeEach(async () => {
-	vi.stubEnv("SKIP_SSRF", "true");
-	vi.stubEnv("ALLOW_INSECURE", "true");
+	stubFlags(FLAGS);
 	docs = new Map();
 	server = createServer((req, res) => {
 		const doc = docs.get((req.url ?? "").split("?")[0] ?? "");
@@ -154,13 +153,13 @@ describe("readManifest", () => {
 	});
 
 	it("dials through the address guard", async () => {
-		vi.stubEnv("SKIP_SSRF", undefined);
+		stubFlags(["SKIP_SSRF"], OFF);
 		docs.set(MANIFEST_PATH, { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "application/json" });
 		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 
 	it("dials through the scheme guard", async () => {
-		vi.stubEnv("ALLOW_INSECURE", undefined);
+		stubFlags(["ALLOW_INSECURE"], OFF);
 		docs.set(MANIFEST_PATH, { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "application/json" });
 		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
