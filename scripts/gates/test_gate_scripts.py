@@ -96,6 +96,21 @@ class ScriptTestCase(unittest.TestCase):
 
 
 class GoToolsTest(ScriptTestCase):
+    def test_each_module_runs_the_command_in_each_go_module_with_the_worst_exit_code(self) -> None:
+        listed = self.repo.sh("go-tools.sh", "modules")
+        self.assert_exit(listed, 0)
+        modules = listed.stdout.split()
+        self.assertEqual(modules[0], ".")
+        for module in modules:
+            self.repo.write(f"{module}/here", module)
+        # Each run appends the module it ran in; the root's run, the first, exits 1 and
+        # the others 7, so the highest code is not the first one.
+        ran = self.repo.root / "ran"
+        command = f'cat here >>"{ran}"; [ "$(cat here)" = . ] && exit 1; exit 7'
+        proc = self.repo.sh("go-tools.sh", "each-module", "sh", "-c", command)
+        self.assert_exit(proc, 7)
+        self.assertEqual(ran.read_text(), "".join(modules))
+
     def test_a_missing_golangci_lint_is_refused_on_stderr_with_the_install_command(self) -> None:
         proc = self.repo.sh("go-tools.sh", "check")
         self.assert_exit(proc, 1)
@@ -122,6 +137,16 @@ class GoToolsTest(ScriptTestCase):
         )
         self.assert_exit(proc, 1, "golangci-lint is not installed")
         self.assertFalse((self.repo.root / "ran.txt").exists())
+
+    def test_the_api_gate_s_ratchet_runs_without_golangci_lint(self) -> None:
+        # No golangci-lint is on PATH: the step reaches ratchet.py, which ratchet's
+        # check refuses before.
+        tool = ["--", "sh", "-c", "exit 0"]
+        proc = self.repo.sh(
+            "go-tools.sh", "ratchet-api", "scripts/gates/gate-x.sh", "lines", "b.json", *tool
+        )
+        self.assertNotIn("golangci-lint is not installed", proc.stderr)
+        self.assertIn("ratchet.py", proc.stderr)
 
     def test_ratchet_without_its_arguments_is_a_usage_error(self) -> None:
         self.repo.stub("golangci-lint", "echo 2.12.2")

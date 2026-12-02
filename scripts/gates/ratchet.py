@@ -39,6 +39,8 @@ Usage:
   ratchet.py [check] --format FMT --baseline FILE [--base-ref REF --gate GATE] [TOOLS] -- CMD...
   ratchet.py record  --format FMT --baseline FILE [--base-ref REF --gate GATE] [TOOLS] -- CMD...
   TOOLS: --tool-file FILE[#PART], once for each file or part that decides what the tool reports.
+  --base-ref-to-tool appends `--base-ref REF` to CMD when --base-ref is given, for a tool
+  that reads the same ref (the TypeScript API gate's).
 
 The command may also follow the options, and `check` is the default, so a gate
 script passes its own arguments through unchanged: `gate-x.sh record` records and
@@ -58,7 +60,8 @@ allows. Stage new files first, so git sees them.
 
 The gate script and the helper it runs pass, with --tool-file, each file, or part
 of one (toolfiles.py), that decides what the tool reports: its version pin, its
-config, its scanner. The reader of the gate's format in formats.py is one too.
+config, its scanner. The reader of the gate's format, in formats.py or
+api_formats.py, is one too.
 The --base-ref commands re-key the baseline when one of the tool files the
 scripts declared at the merge base changed since, and the change edits nothing
 else but baselines, nor a file named in part beyond the part: the findings of
@@ -69,17 +72,18 @@ type checker, a duplication finder) can report a finding in one file that an edi
 to another, or a dependency's new version, caused. A tool file first declared in
 the same change unlocks nothing.
 
-This script runs the tool and git and reads and writes the files; baseline.py
-holds the baseline model and its comparisons, carry.py the rules that carry an
-entry to where its finding went, formats.py the finding model and each tool's
-reader, and toolfiles.py what a gate script declares. The script needs only the
-Python standard library.
+This script runs the tool and reads and writes the files; history.py reads the
+git history the --base-ref check compares with, baseline.py holds the baseline
+model and its comparisons, carry.py the rules that carry an entry to where its
+finding went, formats.py the finding model and each tool's reader, api_formats.py
+the API gates' readers, and toolfiles.py what a gate script declares. The script
+needs only the Python standard library.
 """
 
 from __future__ import annotations
 
 import argparse
-import subprocess
+import importlib
 import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -100,9 +104,18 @@ from baseline import (
 )
 from carry import Carried, Changes, Policy, carry, policy_of
 from exclusions import left_since, with_inherited
-from formats import FORMATS, Finding, Format, measure, relpath
-from scope import REPO_ROOT, lines
-from toolfiles import Declared, declare, path_of, reader_spec, tool_edits, unreadable
+from formats import Finding, Format, measure, relpath
+from history import changes_since, git_show, merge_base, paths_at
+from scope import REPO_ROOT, ToolError, lines, run
+from toolfiles import (
+    READER_TABLES,
+    Declared,
+    declare,
+    path_of,
+    reader_spec,
+    tool_edits,
+    unreadable,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -110,6 +123,29 @@ if TYPE_CHECKING:
 
 # How many of the edits beyond the tool a tool change's message names.
 LISTED = 5
+
+
+def readers(tables: Mapping[str, Mapping[str, Format]]) -> dict[str, tuple[str, Format]]:
+    """Return every reader of `tables` (each reader module's table of formats, by the
+    module's path) by its format's name, with its module; a name in two tables is
+    refused."""
+    found: dict[str, tuple[str, Format]] = {}
+    for module, table in tables.items():
+        for name, fmt in table.items():
+            if name in found:
+                raise ValueError(f"the format {name} is read in {found[name][0]} and {module}")
+            found[name] = (module, fmt)
+    return found
+
+
+# Every tool's reader, by the name a gate passes as --format, with the module that
+# holds it: each module toolfiles.READER_TABLES names, and the table it names there.
+READERS = readers(
+    {
+        path: getattr(importlib.import_module(Path(path).stem), table)
+        for path, table in READER_TABLES.items()
+    }
+)
 
 
 def fail(message: str) -> NoReturn:
@@ -151,7 +187,10 @@ class Sources:
 
 def run_tool(fmt: Format, cmd: list[str]) -> State:
     """Run `cmd` from the repository root, check that it ran, and measure its findings."""
-    proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, check=False)
+    try:
+        proc = run(cmd, ok=None)
+    except ToolError as exc:
+        fail(str(exc))
     sys.stderr.write(proc.stderr)
     name, code = cmd[0], proc.returncode
     if code not in fmt.ran | fmt.found:
@@ -176,18 +215,6 @@ def run_tool(fmt: Format, cmd: list[str]) -> State:
             Finding(r.path, r.rule, message, source), size if r.size is None else r.size, lower
         )
     return state
-
-
-def git(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", *args], cwd=REPO_ROOT, capture_output=True, text=True, check=False
-    )
-
-
-def git_show(commit: str, rel: str) -> str | None:
-    """Return the file `rel` as of `commit`, or None if it does not exist there."""
-    proc = git("show", f"{commit}:{rel}")
-    return proc.stdout if proc.returncode == 0 else None
 
 
 def read_now(rel: str) -> str | None:
@@ -225,62 +252,6 @@ def gate_at(commit: str, gate: str, renames: Mapping[str, str]) -> str | None:
         return text
     old = next((old for old, new in renames.items() if new == gate), None)
     return None if old is None else git_show(commit, old)
-
-
-def paths_at(commit: str) -> frozenset[str]:
-    """Return the paths of the files in `commit`."""
-    proc = git("ls-tree", "-r", "-z", "--name-only", commit)
-    if proc.returncode != 0:
-        fail(f"git ls-tree of {commit[:12]} failed: {proc.stderr.strip()}")
-    return frozenset(p for p in proc.stdout.split("\0") if p)
-
-
-def changes_since(commit: str) -> Changes:
-    """Return what git sees renamed, copied and changed between `commit` and the tree now.
-
-    The tree includes uncommitted edits to tracked files; a new file counts once
-    it is staged.
-    """
-    proc = git("diff", "--name-status", "-z", "-M", "-C", "--no-color", "--no-ext-diff", commit)
-    if proc.returncode != 0:
-        fail(f"git diff against {commit[:12]} failed: {proc.stderr.strip()}")
-    fields = proc.stdout.split("\0")
-    renames: dict[str, str] = {}
-    copies: list[tuple[str, str]] = []
-    changed: set[str] = set()
-    i = 0
-    while i + 1 < len(fields):
-        status, path = fields[i], fields[i + 1]
-        if status[:1] not in ("R", "C"):
-            changed.add(path)
-            i += 2
-            continue
-        new = fields[i + 2]
-        if status[0] == "R":
-            renames[path] = new
-            changed.add(path)
-        else:
-            copies.append((path, new))
-        changed.add(new)
-        i += 3
-    return Changes(renames, tuple(copies), frozenset(changed))
-
-
-def merge_base(ref: str) -> str:
-    """Return the commit where HEAD's history left `ref`'s: their merge base.
-
-    Comparing there, rather than with the tip of `ref`, holds a change to what it
-    added: a branch behind `ref` is not failed for an entry that `ref` dropped
-    after the branch left it. The commit is named on stderr.
-    """
-    commit = git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").stdout.strip()
-    if not commit:
-        fail(f"--base-ref {ref} does not name a commit here (fetch it, or check its spelling)")
-    base = git("merge-base", commit, "HEAD").stdout.strip()
-    if not base:
-        fail(f"--base-ref {ref} has no history in common with HEAD here (fetch the full history)")
-    sys.stderr.write(f"ratchet: comparing with {ref} at its merge base with HEAD, {base[:12]}\n")
-    return base
 
 
 @dataclass(frozen=True)
@@ -323,7 +294,7 @@ def tool_change(ref: str, commit: str, changes: Changes, specs: frozenset[str]) 
         f"ratchet: the gate's tool changed since {ref} ({named}), and this change edits "
         "nothing else: the findings of each file are re-keyed at their sizes now\n"
     )
-    return replace(changes, tool_changed=True, at_base=paths_at(commit))
+    return replace(changes, tool_changed=True, at_base=paths_at(commit, fail))
 
 
 def earlier(ref: str, gate: str, fmt: str) -> Earlier | None:
@@ -333,9 +304,10 @@ def earlier(ref: str, gate: str, fmt: str) -> Earlier | None:
     introduced; that returns None. Anything else that cannot be read there fails,
     so that the check never passes without comparing.
     """
-    commit = merge_base(ref)
+    commit = merge_base(ref, fail)
+    sys.stderr.write(f"ratchet: comparing with {ref} at its merge base with HEAD, {commit[:12]}\n")
     left = left_since(lambda rel: git_show(commit, rel), ref, fail)
-    changes = changes_since(commit)
+    changes = changes_since(commit, fail)
     old_gate = gate_at(commit, gate, changes.renames)
     if old_gate is None:
         sys.stderr.write(
@@ -351,7 +323,9 @@ def earlier(ref: str, gate: str, fmt: str) -> Earlier | None:
     old_text = git_show(commit, old)
     if old_text is None:
         fail(f"{gate} {at} names the baseline {old}, which does not exist there")
-    changes = tool_change(ref, commit, changes, named.tool_files | {reader_spec(fmt)})
+    changes = tool_change(
+        ref, commit, changes, named.tool_files | {reader_spec(fmt, READERS[fmt][0])}
+    )
     return Earlier(ref, read_baseline(old_text, f"{old} {at}"), changes, left)
 
 
@@ -376,10 +350,15 @@ def parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
     """Return the options before `--`, and the tool command after it."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("command", nargs="?", default="check", choices=["check", "record"])
-    parser.add_argument("--format", required=True, choices=sorted(FORMATS))
+    parser.add_argument("--format", required=True, choices=sorted(READERS))
     parser.add_argument("--baseline", required=True, type=Path)
     parser.add_argument("--base-ref", help="git ref whose baseline this one may not exceed")
     parser.add_argument("--gate", type=Path, help="the gate script; required with --base-ref")
+    parser.add_argument(
+        "--base-ref-to-tool",
+        action="store_true",
+        help="also pass --base-ref REF to the tool command, for a tool that reads it",
+    )
     parser.add_argument(
         "--tool-file",
         action="append",
@@ -401,6 +380,8 @@ def parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
         refusal = refuse_tool_file(tool, args)
         if refusal:
             parser.error(f"--tool-file {tool} {refusal}")
+    if args.base_ref_to_tool and args.base_ref is not None:
+        cmd = [*cmd, "--base-ref", args.base_ref]
     return args, cmd
 
 
@@ -482,7 +463,7 @@ def baseline_path(args: argparse.Namespace) -> Path:
 def main(argv: list[str]) -> int:
     """Run the `check` or `record` command; return the process exit code."""
     args, cmd = parse(argv)
-    current = run_tool(FORMATS[args.format], cmd)
+    current = run_tool(READERS[args.format][1], cmd)
     policy = policy_of(args.format)
     path = baseline_path(args)
     rel = relpath(str(path))
