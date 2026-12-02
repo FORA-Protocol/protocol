@@ -72,10 +72,10 @@
 				"useMaxParams": { "level": "error", "options": { "max": 5 } },
 				"noExcessiveLinesPerFunction": { "level": "error", "options": { "maxLines": 60 } }
 			},
-			// A test module never imports another test module: shared test code lives in
-			// the harness, every module of an SDK's test tree that is not itself a test
-			// (ADR-003 rule 5). The patterns match an import of a `*.test` module, with or
-			// without its extension.
+			// No module imports a test module: shared test code lives in the harness, every
+			// module of an SDK's test tree that is not itself a test (ADR-003 rule 5). The
+			// patterns match an import of a `*.test` module from any file, with or without
+			// its extension, static or dynamic.
 			"style": {
 				"noRestrictedImports": {
 					"level": "error",
@@ -83,7 +83,7 @@
 						"patterns": [
 							{
 								"group": ["**/*.test", "**/*.test.ts", "**/*.test.mts", "**/*.test.js", "**/*.test.mjs"],
-								"message": "A test module imports another test module. Move the shared code into the harness, a module of the test tree that is not a test (ADR-003 rule 5)."
+								"message": "This module imports a test module. Move the shared code into the harness, a module of the test tree that is not a test (ADR-003 rule 5)."
 							}
 						]
 					}
