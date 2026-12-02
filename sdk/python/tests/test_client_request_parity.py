@@ -26,6 +26,7 @@ from typing import Any
 import httpx
 import pytest
 from conftest import GO_CONNECT_TESTDATA, load_json
+from exchange_harness import AGENT_SEED, client_config
 
 from fora_sdk.client import BrokerClient, CatalogClient, Client, ClientConfig
 from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier, sign_offer_jcs
@@ -35,9 +36,7 @@ from fora_sdk.signing_transport import SigningTransport
 
 _VECTORS = load_json(GO_CONNECT_TESTDATA / "client-request-vectors.json")["vectors"]
 
-_AGENT_SEED = bytes(range(32))
 _EXCHANGE_SEED = bytes([7]) * 32
-_REQUESTER = {"id": "agent-1", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"}
 _ISSUER = "issuer.test"
 _NOW = 1_700_000_000
 #: The one key the corpus records verbatim; a minted key is fresh per call.
@@ -60,14 +59,7 @@ def _capture() -> tuple[httpx.AsyncClient, list[httpx.Request]]:
 
 
 def _config() -> ClientConfig:
-    return ClientConfig(
-        base_url="https://exchange.test",
-        requester=_REQUESTER,
-        signer=SigningTransport(
-            signer_seed=_AGENT_SEED,
-            keyid="agent.v1",
-            signature_agent="https://agent.test",
-        ),
+    return client_config(
         endpoint_resolver=_Resolver(),
         # Register reads an Exchange's published requirements before it signs. What this
         # corpus records is the path and the envelope, so the read is stubbed to an
@@ -146,7 +138,7 @@ def _call(name: str) -> httpx.Request:
         # A Broker requires requester.domain to name the directory the request is signed
         # from, and the client refuses any other pairing before sending.
         config.signer = SigningTransport(
-            signer_seed=_AGENT_SEED, keyid="agent.v1", signature_agent="https://agent.test"
+            signer_seed=AGENT_SEED, keyid="agent.v1", signature_agent="https://agent.test"
         )
         asyncio.run(
             BrokerClient(config, http=http).execute([_verified_offer()], idempotency_key=_PINNED)
