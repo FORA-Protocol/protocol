@@ -7,11 +7,10 @@ The client verbs that use it are in ``test_account.py``.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
-from responders import Responder
+from responders import Recorder, Responder
 
 from fora_sdk.resolvers import (
     ExchangeNotPermittedError,
@@ -22,21 +21,16 @@ from fora_sdk.resolvers import (
 )
 from fora_sdk.wire import WellKnownManifestVersion
 
+if TYPE_CHECKING:
+    import httpx
+
 _ENDPOINT = "https://exchange.test"
 _DIGEST = "sha256:" + "ab" * 32
 
 
-def _manifest_reader(body: str) -> tuple[WellKnownRequirementsReader, list[int]]:
-    hits = [0]
-
-    def respond(_request: httpx.Request) -> httpx.Response:
-        hits[0] += 1
-        return httpx.Response(
-            200, content=body.encode(), headers={"content-type": "application/json"}
-        )
-
-    http = Responder(respond).sync()
-    return WellKnownRequirementsReader(scheme="http", http=http), hits
+def _manifest_reader(body: str) -> tuple[WellKnownRequirementsReader, Recorder]:
+    manifest = Recorder(body.encode(), 200, {"content-type": "application/json"})
+    return WellKnownRequirementsReader(scheme="http", http=manifest.sync()), manifest
 
 
 def _manifest(**extra: Any) -> str:
@@ -50,10 +44,10 @@ def _manifest(**extra: Any) -> str:
 
 
 def test_reader_fetches_afresh_on_every_read() -> None:
-    reader, hits = _manifest_reader(_manifest(terms_digest=_DIGEST))
+    reader, manifest = _manifest_reader(_manifest(terms_digest=_DIGEST))
     assert reader.resolve_registration_requirements("exchange.test").terms_digest == _DIGEST
     reader.resolve_registration_requirements("exchange.test")
-    assert hits[0] == 2
+    assert len(manifest.seen) == 2
 
 
 def test_reader_refuses_a_manifest_that_is_not_an_exchange() -> None:
@@ -105,10 +99,10 @@ def test_reader_refuses_a_document_version_it_cannot_classify(name: str, body: s
 
 
 def test_reader_refuses_before_dialling() -> None:
-    reader, hits = _manifest_reader(_manifest())
+    reader, manifest = _manifest_reader(_manifest())
     with pytest.raises(ValueError):
         reader.resolve_registration_requirements("exchange.test/path")
-    assert hits[0] == 0
+    assert manifest.seen == []
 
     def respond(_request: httpx.Request) -> httpx.Response:  # pragma: no cover - never called
         raise AssertionError("the allow overlay must run before the fetch")

@@ -22,7 +22,7 @@ import pytest
 from client_harness import FACE_IDS, FACES, Face, discover_fails
 from conftest import GO_CONNECT_TESTDATA, load_json
 from exchange_harness import client_config
-from responders import RawRecorder
+from responders import Recorder
 
 from fora_sdk.client import CallError, CallErrorKind
 
@@ -40,9 +40,9 @@ _GATEWAYS = load_json(GO_CONNECT_TESTDATA / "transport-failure-vectors.json")["t
 def test_a_connect_envelope_sets_code_to_its_connect_code(
     face: Face, vector: dict[str, Any]
 ) -> None:
-    answer = RawRecorder(
-        vector["http_status"],
+    answer = Recorder(
         json.dumps(vector["envelope"]).encode(),
+        vector["http_status"],
         {"content-type": "application/json"},
     )
 
@@ -61,7 +61,7 @@ def test_an_answer_not_from_the_service_sets_the_code_its_status_implies(
 ) -> None:
     """A gateway's HTML page, an empty body, an envelope with no code: connect-go derives
     the code from the status in each case, and so does this client."""
-    answer = RawRecorder(vector["status"], vector["body"].encode())
+    answer = Recorder(vector["body"].encode(), vector["status"])
 
     failure = discover_fails(face, answer)
 
@@ -78,9 +78,9 @@ def test_an_answer_not_from_the_service_sets_the_code_its_status_implies(
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
 def test_a_refused_redirect_carries_no_code(face: Face, status: int) -> None:
-    answer = RawRecorder(
-        status,
+    answer = Recorder(
         json.dumps({"code": "permission_denied"}).encode(),
+        status,
         {"location": "https://elsewhere.test/"},
     )
 
@@ -93,7 +93,7 @@ def test_a_refused_redirect_carries_no_code(face: Face, status: int) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_2xx_that_is_not_json_carries_no_code(face: Face) -> None:
-    failure = discover_fails(face, RawRecorder(200, b"<html>not json</html>"))
+    failure = discover_fails(face, Recorder(b"<html>not json</html>"))
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert failure.code is None
@@ -101,7 +101,7 @@ def test_a_2xx_that_is_not_json_carries_no_code(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_request_refused_before_sending_carries_no_code(face: Face) -> None:
-    answer = RawRecorder(200, b"{}")
+    answer = Recorder(b"{}")
 
     # No recipient: the generated schema refuses the message before it is signed.
     failure = discover_fails(face, answer, query={})
@@ -118,7 +118,7 @@ class _FailingSigner:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_signature_that_could_not_be_made_carries_no_code(face: Face) -> None:
-    answer = RawRecorder(200, b"{}")
+    answer = Recorder(b"{}")
 
     failure = discover_fails(face, answer, signer=_FailingSigner())
 
@@ -131,9 +131,9 @@ def test_a_signature_that_could_not_be_made_carries_no_code(face: Face) -> None:
 def test_an_edge_refusal_on_the_content_leg_carries_no_code(face: Face) -> None:
     """The edge answers in its own vocabulary. "expired" is its token, carried in
     ``reason``; it is not a Connect code and must not appear as one."""
-    answer = RawRecorder(
-        403,
+    answer = Recorder(
         json.dumps({"error": "denied", "reason": "expired"}).encode(),
+        403,
         {"content-type": "application/json"},
     )
     client = face.client(client_config(), answer)

@@ -21,10 +21,9 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import httpx
 import pytest
 from exchange_harness import REQUESTER, client_config
-from responders import Responder
+from responders import Recorder
 
 from fora_sdk.core import Mode, Verifier
 from fora_sdk.errordetail import error_detail_from, reason
@@ -204,11 +203,8 @@ def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token() -> None
     hostile = ('{"reason":"url_expired","x":' + "[" * depth + "]" * depth + "}").encode()
     assert len(hostile) < 4 << 10, "the point is that the size cap does not bound the nesting"
 
-    def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-        return httpx.Response(403, content=hostile)
-
     config = client_config(requester={**REQUESTER, "id": "a"})
-    client = blocking.Client(config, http=Responder(respond).sync())
+    client = blocking.Client(config, http=Recorder(hostile, 403).sync())
     with pytest.raises(CallError) as caught:
         client.fetch("https://edge.test/x")
     # The edge said no, so the class is the SDK's own — and the token, which is the one part

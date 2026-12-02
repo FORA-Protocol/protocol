@@ -181,14 +181,16 @@ def verify_offer(public: bytes, offer: dict[str, Any]) -> Any:
     return result.verified[0]
 
 
-def exchange_seed(exchange: str) -> bytes:
-    """The seed of ``exchange``'s own offer key: the SHA-256 of its name, so two Exchanges
+def issued(offer_id: str, exchange: str) -> tuple[Any, bytes]:
+    """An offer issued by ``exchange`` and verified, with the public key that signed it:
+    ``exchange``'s own offer key, seeded from the SHA-256 of its name, so two Exchanges
     get two keys."""
-    return hashlib.sha256(exchange.encode()).digest()
+    seed = hashlib.sha256(exchange.encode()).digest()
+    offer, public = signed_offer(exchange, offer_id=offer_id, seed=seed)
+    return verify_offer(public, offer), public
 
 
 def issued_offer(offer_id: str, exchange: str) -> Any:
-    """An offer issued by ``exchange``, signed by its own key (``exchange_seed``) and
-    verified."""
-    offer, public = signed_offer(exchange, offer_id=offer_id, seed=exchange_seed(exchange))
-    return verify_offer(public, offer)
+    """The offer of :func:`issued`, without its key."""
+    offer, _public = issued(offer_id, exchange)
+    return offer

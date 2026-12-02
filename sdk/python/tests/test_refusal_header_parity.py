@@ -11,12 +11,11 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
 import pytest
 from client_harness import FACE_IDS, FACES, Face, discover_fails
 from conftest import GO_CONNECT_TESTDATA, load_json
 from exchange_harness import client_config
-from responders import Responder
+from responders import Recorder
 
 from fora_sdk import parse_discovery_hint
 from fora_sdk.client import CallError
@@ -26,16 +25,12 @@ _ROWS: list[dict[str, Any]] = load_json(GO_CONNECT_TESTDATA / "refusal-header-ve
 ]
 
 
-def _serving(row: dict[str, Any]) -> Responder:
+def _serving(row: dict[str, Any]) -> Recorder:
     """An answer of exactly the row's status, content type, body and field lines."""
-
-    def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-        fields = [("content-type", row["content_type"])] + [
-            (name, value) for name, value in row["headers"]
-        ]
-        return httpx.Response(row["status"], headers=fields, content=row["body"].encode())
-
-    return Responder(respond)
+    fields = [("content-type", row["content_type"])] + [
+        (name, value) for name, value in row["headers"]
+    ]
+    return Recorder(row["body"].encode(), row["status"], fields)
 
 
 def _failure(face: Face, row: dict[str, Any]) -> CallError:

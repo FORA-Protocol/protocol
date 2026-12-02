@@ -20,9 +20,8 @@ from client_harness import (
     FACES,
     Face,
     broker_config,
-    exchange_seed,
+    issued,
     issued_offer,
-    signed_offer,
     unverified_offer,
 )
 from exchange_harness import (
@@ -77,9 +76,12 @@ _MIXED_ANSWER: dict[str, Any] = {
 
 
 def test_the_exchanges_of_a_mixed_batch_sign_with_keys_of_their_own() -> None:
-    _, public_a = signed_offer("exchange-a.test", seed=exchange_seed("exchange-a.test"))
-    _, public_b = signed_offer("exchange-b.test", seed=exchange_seed("exchange-b.test"))
-    assert public_a != public_b
+    # The keys are written out, not derived again here, so a harness that seeds both
+    # Exchanges alike, or seeds them any other way, fails this test.
+    _, public_a = issued("a1", "exchange-a.test")
+    _, public_b = issued("b1", "exchange-b.test")
+    assert public_a.hex() == "530a0f80d0741d7f0141877beca8e071e1afb5b41650e95d00cd4620cc41e088"
+    assert public_b.hex() == "69f1a2215e09bd1d625ba15cac16213ff1c879844e3bfcab547e775b4a641dbd"
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)

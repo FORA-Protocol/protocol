@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 from exchange_harness import agent_keys
-from responders import Responder
+from responders import Responder, fixed
 
 from fora_sdk.server_verify import verify_request_server
 
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 #: What a peer answers a verified request with when the test supplies no answer of its
 #: own. Both ResourceResponse and every catalog response validate against it.
 DEFAULT_ANSWER: dict[str, Any] = {"ver": "1.0", "exchange": "exchange.test"}
+_ANSWERS_DEFAULT = fixed(DEFAULT_ANSWER)
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,7 @@ class SignedPeer(Responder):
     """
 
     keys: Callable[[str], KeyResolver]
-    answer: Callable[[httpx.Request], httpx.Response] | None = None
+    answer: Callable[[httpx.Request], httpx.Response] = _ANSWERS_DEFAULT
     seen: list[Received] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -75,11 +76,9 @@ class SignedPeer(Responder):
         *,
         keys: Callable[[str], KeyResolver] = agent_keys,
     ) -> SignedPeer:
-        """A peer that answers every verified request with ``body`` under ``status``: a
-        JSON body, or ``bytes`` sent as they are. By default it verifies the test agent."""
-        if isinstance(body, bytes):
-            return cls(keys=keys, answer=lambda _r: httpx.Response(status, content=body))
-        return cls(keys=keys, answer=lambda _r: httpx.Response(status, json=body))
+        """A peer that answers every verified request with ``fixed(body, status)``. By
+        default it verifies the test agent."""
+        return cls(keys=keys, answer=fixed(body, status))
 
     def _respond(self, request: httpx.Request) -> httpx.Response:
         request.read()
@@ -97,9 +96,7 @@ class SignedPeer(Responder):
             return httpx.Response(
                 401, json={"code": "unauthenticated", "message": verdict.reason or "signature"}
             )
-        if self.answer is not None:
-            return self.answer(request)
-        return httpx.Response(200, json=DEFAULT_ANSWER)
+        return self.answer(request)
 
     def only(self) -> Received:
         """The single request this peer received; fails the test on any other count."""
