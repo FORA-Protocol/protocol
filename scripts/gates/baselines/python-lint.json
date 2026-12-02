@@ -411,13 +411,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/fora_sdk/client/_verbs.py",
-      "rule": "TID252",
-      "message": "Prefer absolute imports over relative imports from parent modules",
-      "source": "from ..hosts import check_audience, host_of, is_bare_domain",
-      "count": 3
-    },
-    {
       "path": "sdk/python/fora_sdk/client/errors.py",
       "rule": "PLR0913",
       "message": "Too many arguments in function definition (N > 6)",

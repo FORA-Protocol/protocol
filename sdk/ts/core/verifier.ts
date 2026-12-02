@@ -22,6 +22,7 @@
 import canonicalize from "canonicalize";
 
 import { utf8Bytes } from "../src/base64url.ts";
+import { hexToBytes } from "../src/hex.ts";
 import { checkMeteredEstimate, checkOfferTermsUnpriced } from "../src/money.ts";
 
 // OFFER_SIGNATURE_ALGORITHM is the JOSE/JWA algorithm identifier advertised on
@@ -235,26 +236,6 @@ function stringOr<T extends string | undefined>(value: unknown, fallback: T): st
 // nothing.
 function stringList(value: unknown): string[] {
 	return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
-}
-
-// hexToBytes decodes a hex string (the Offer.signature encoding) to bytes.
-//
-// Strict about what a hex digit is. Number.parseInt accepts a sign, leading whitespace and
-// a trailing tail — "-1", "+f" and " a" all produce a number — so a signature carrying any
-// of them would decode to bytes rather than being refused, where Go's hex.DecodeString and
-// Python's bytes.fromhex refuse it. The value comes from a peer, so the three languages
-// have to agree on what is a signature and what is garbage.
-const HEX_PAIR = /^[0-9a-fA-F]{2}$/;
-
-function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | undefined {
-	if (hex.length % 2 !== 0) return undefined;
-	const out = new Uint8Array(hex.length / 2);
-	for (let i = 0; i < out.length; i += 1) {
-		const pair = hex.slice(i * 2, i * 2 + 2);
-		if (!HEX_PAIR.test(pair)) return undefined;
-		out[i] = Number.parseInt(pair, 16);
-	}
-	return out;
 }
 
 /**

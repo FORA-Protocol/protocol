@@ -426,6 +426,16 @@ describe("execute", () => {
 	});
 });
 
+/** A client that buys as agent.v1 with privKey, sending through send. */
+function buyingClient(privKey: CryptoKey, send: UnarySend) {
+	return createClient("https://exchange.test", {
+		requester: REQUESTER,
+		signer: { privKey, keyid: "agent.v1" },
+		signatureAgent: "https://agent.test",
+		send,
+	});
+}
+
 describe("a verified offer", () => {
 	it("sends a verified offer as it was minted, whatever happens to the offers it came from or hands out", async () => {
 		const { offer, publicKey } = await signedOffer();
@@ -436,22 +446,16 @@ describe("a verified offer", () => {
 			["Verifier.sort", await verifiedOffer(publicKey, offer), offer, offer.offer_id],
 			["RejectedOffer.unsafe", escaped, escapedSource, escapedSource.offer_id],
 		];
-		const keys = await agentKeys();
+		const { send, seen } = recordingSend({ ver: "1.0" });
+		const client = buyingClient((await agentKeys()).privateKey, send);
 		for (const [name, verified, source, want] of minted) {
 			if (verified === undefined) throw new Error(`${name}: nothing was minted`);
 			source.offer_id = "changed-at-the-source";
 			(verified.offer as Record<string, unknown>).offer_id = "changed-through-offer";
 			expect((verified.offer as Record<string, unknown>).offer_id, name).toBe(want);
 
-			const { send, seen } = recordingSend({ ver: "1.0" });
-			const client = createClient("https://exchange.test", {
-				requester: REQUESTER,
-				signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-				signatureAgent: "https://agent.test",
-				send,
-			});
 			await client.execute(verified);
-			const items = bodyOf(seen[0] as UnaryRequest).items as Array<{ offer: Record<string, unknown> }>;
+			const items = bodyOf(seen.at(-1) as UnaryRequest).items as Array<{ offer: Record<string, unknown> }>;
 			expect(items[0]?.offer.offer_id, name).toBe(want);
 		}
 	});

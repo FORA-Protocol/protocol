@@ -98,13 +98,12 @@ func signedOfferAt(t *testing.T, id, exchange, currency string) core.VerifiedOff
 	return core.RejectedOffer{Offer: offer}.Unsafe()
 }
 
-func brokerClient(srvURL string, sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.BrokerClient {
-	opts := append([]foraconnect.ClientOption{
+func brokerClient(srvURL string, sig signingFixture) *foraconnect.BrokerClient {
+	return foraconnect.NewBrokerClient(srvURL,
 		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
 		foraconnect.WithSignatureAgent(agentDirectory),
 		foraconnect.WithRequester(testRequester()),
-	}, extra...)
-	return foraconnect.NewBrokerClient(srvURL, opts...)
+	)
 }
 
 // A purchase across two Exchanges is one request whose every item carries a

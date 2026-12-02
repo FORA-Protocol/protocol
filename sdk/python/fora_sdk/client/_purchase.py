@@ -1,0 +1,253 @@
+"""Building a purchase: the TransactionRequest every purchase verb sends, and the local
+refusals that stop one before anything is signed or sent.
+
+The verbs that buy (``execute`` and ``BrokerClient.execute``) differ in which offers they
+admit and where the request goes, never in how the request is built, so the building and
+the checks live here once. Each refusal is MALFORMED (no signer: NOT_SIGNABLE) and carries a
+``RefusalError`` naming its token, as the Go oracle's do; the purchase-refusal corpus
+records them.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, TypeAlias
+
+from fora_sdk._hostref import _redact_userinfo as redact_userinfo
+from fora_sdk.core import ACCEPTANCE_SIGNATURE_ALGORITHM
+from fora_sdk.hosts import check_audience, host_of
+from fora_sdk.idempotency import generate_idempotency_key
+from fora_sdk.refusal import RefusalError
+from fora_sdk.wire import ProtocolVersion
+
+from ._fields import _str_field
+from .errors import CallError, CallErrorKind, malformed
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from fora_sdk.core import VerifiedOffer
+
+    from ._verbs import ClientConfig
+
+
+def _refused(op: str, reason: str, message: str) -> CallError:
+    """A purchase's local refusal: MALFORMED, nothing sent, the reason named by its token
+    from the conformance vocabulary (the Go oracle's tokens)."""
+    return malformed(op, RefusalError(reason, message))
+
+
+#: A verb's own rule on the offers it accepts, run on their wire forms.
+_Admit: TypeAlias = "Callable[[str, list[dict[str, Any]]], None]"
+
+
+def _admit_offers(op: str, offers: list[VerifiedOffer], admit: _Admit) -> list[dict[str, Any]]:
+    """Run every check on the offers of a purchase, in one order for every verb: the list
+    is not empty, each item carries an offer, then the verb's own rule. Returns the offers'
+    wire forms. The unsigned-offer check follows in ``_build_transaction``.
+
+    An item carries an offer when its offer is a mapping; anything else (``None`` from
+    ``RejectedOffer(None, ...).unsafe()``, or a value that is not an offer) carries none,
+    the counterpart of the Go oracle's zero ``VerifiedOffer``.
+    """
+    if not offers:
+        raise _refused(op, "no_offers", "no offers to buy")
+    wires: list[dict[str, Any]] = []
+    for i, item in enumerate(offers):
+        wire = item.offer
+        if not isinstance(wire, dict):
+            raise _refused(
+                op,
+                "no_offer",
+                f"item {i} carries no offer; a VerifiedOffer comes from Verifier.sort or "
+                "RejectedOffer.unsafe, and one minted from no offer carries none",
+            )
+        wires.append(wire)
+    admit(op, wires)
+    return wires
+
+
+def _build_transaction(
+    cfg: ClientConfig,
+    op: str,
+    offers: list[VerifiedOffer],
+    idempotency_key: str | None,
+    admit: _Admit,
+) -> dict[str, Any]:
+    """Build and sign the TransactionRequest every purchase verb sends.
+
+    Each item reflects its signed Offer back exactly as received at discovery and carries the
+    agent's detached acceptance of that one offer. The request acceptance over the complete
+    ordered set is attached when every offer names its Exchange; an item without one cannot
+    appear in that payload, which requires a recipient per item. Every acceptance covers the
+    offer, the requester and the idempotency key, so a retry that pins the same key
+    reproduces byte-identical acceptance bytes. That is the deliberate-replay semantic, not
+    an accident.
+    """
+    if cfg.requester is None:
+        raise _refused(
+            op,
+            "no_requester",
+            "no requester configured; the party that sells resolves who is buying",
+        )
+    _require_named_requester(op, cfg.requester)
+    if cfg.signer is None:
+        # NOT_SIGNABLE, matching what fetch answers for the same missing holder: a caller
+        # branching on the kind sees one condition under one class, whichever verb met it
+        # first.
+        raise CallError(
+            CallErrorKind.NOT_SIGNABLE,
+            op,
+            cause=RefusalError(
+                "no_signer",
+                "no signer configured; a purchase carries a detached acceptance signed "
+                "with the agent's own key — the same key the request is signed with",
+            ),
+        )
+    wires = _admit_offers(op, offers, admit)
+    offer_sigs: list[str] = []
+    for i, wire in enumerate(wires):
+        offer_sig = wire.get("signature")
+        # An acceptance floating free of a concrete offer is meaningless, and an unsigned
+        # offer is reachable here: Mode.OFF and RejectedOffer.unsafe() both mint a
+        # VerifiedOffer without a signature check.
+        if not isinstance(offer_sig, str) or offer_sig == "":
+            raise _refused(op, "unsigned_offer", f"cannot accept an unsigned offer (item {i})")
+        offer_sigs.append(offer_sig)
+    key = idempotency_key or generate_idempotency_key()
+    requester_id = _str_field(cfg.requester, "id")
+    requester_domain = _str_field(cfg.requester, "domain")
+    request_items = [
+        (sig, _str_field(w, "exchange")) for sig, w in zip(offer_sigs, wires, strict=True)
+    ]
+    items: list[dict[str, Any]] = []
+    request_acceptance: dict[str, Any] | None = None
+    try:
+        for wire, offer_sig in zip(wires, offer_sigs, strict=True):
+            signature, _algorithm = cfg.signer.sign_offer_acceptance(
+                offer_sig=offer_sig,
+                requester_id=requester_id,
+                requester_domain=requester_domain,
+                idempotency_key=key,
+            )
+            items.append(
+                {
+                    "offer": wire,
+                    "agent_acceptance": {
+                        "signature": signature,
+                        "signature_algorithm": ACCEPTANCE_SIGNATURE_ALGORITHM,
+                    },
+                }
+            )
+        if all(exchange != "" for _sig, exchange in request_items):
+            request_signature, _request_algorithm = cfg.signer.sign_request_acceptance(
+                items=request_items,
+                requester_id=requester_id,
+                requester_domain=requester_domain,
+                idempotency_key=key,
+            )
+            request_acceptance = {
+                "payload": {
+                    "items": [
+                        {"offer_sig": sig, "exchange": exchange} for sig, exchange in request_items
+                    ],
+                    "requester_id": requester_id,
+                    "requester_domain": requester_domain,
+                    "idempotency_key": key,
+                },
+                "signature": request_signature,
+                "signature_algorithm": ACCEPTANCE_SIGNATURE_ALGORITHM,
+            }
+    except Exception as exc:  # custody can fail any way it likes
+        raise CallError(CallErrorKind.NOT_SIGNABLE, op, cause=exc) from exc
+    # Items-only wire shape: a single offer is the degenerate 1-element items list. The
+    # authoritative identity is the reflected offer; the optional top-level offer_id
+    # correlation scalar is left unset.
+    sent: dict[str, Any] = {
+        "ver": ProtocolVersion,
+        "idempotency_key": key,
+        "requester": cfg.requester,
+        "items": items,
+    }
+    if request_acceptance is not None:
+        sent["agent_request_acceptance"] = request_acceptance
+    return sent
+
+
+def _require_named_requester(op: str, requester: dict[str, Any]) -> None:
+    """Refuse a requester with an empty ``id`` or ``domain`` as MALFORMED.
+
+    Every acceptance a purchase carries names the requester, and the protocol requires both
+    fields, so the signer would refuse anyway; refusing here reports the configuration
+    fault as MALFORMED rather than as a custody failure (NOT_SIGNABLE).
+    """
+    for key in ("id", "domain"):
+        if _str_field(requester, key) == "":
+            raise _refused(
+                op,
+                "unnamed_requester",
+                f"requester.{key} is empty; a purchase's acceptances name the requester, and "
+                "both requester.id and requester.domain are required",
+            )
+
+
+def _require_one_exchange(op: str, offers: list[dict[str, Any]]) -> None:
+    """Refuse a direct purchase whose offers were issued by more than one Exchange."""
+    first = _str_field(offers[0], "exchange")
+    for i, wire in enumerate(offers[1:], start=1):
+        other = _str_field(wire, "exchange")
+        if other != first:
+            raise _refused(
+                op,
+                "mixed_exchanges",
+                f"item {i} is issued by {other!r} and item 0 by {first!r}; a direct purchase "
+                "goes to one Exchange (buy across Exchanges with BrokerClient.execute)",
+            )
+
+
+def _require_routable(op: str, offers: list[dict[str, Any]]) -> None:
+    """Refuse a relayed purchase carrying an offer that names no Exchange: a Broker routes
+    each item to the Exchange its offer names."""
+    for i, wire in enumerate(offers):
+        if _str_field(wire, "exchange") == "":
+            raise _refused(
+                op,
+                "unaddressed_offer",
+                f"item {i} names no exchange; a Broker routes each item to the Exchange its "
+                "offer names",
+            )
+
+
+def _require_requester_is_signer(op: str, requester: dict[str, Any], signature_agent: str) -> None:
+    """Refuse a request whose ``requester.domain`` is not the host of the WBA directory the
+    signer signs as.
+
+    A Broker verifies the request signature against the key it resolves from the covered
+    Signature-Agent directory and requires ``requester.domain`` to name that directory:
+    every Exchange it relays to resolves the agent's acceptance keys from requester.domain.
+    The comparison is the recipient-identity rule — exact, case-folded, an explicit :443
+    the same as no port. An empty Signature-Agent names no directory, so it fails too.
+    """
+    if signature_agent == "":
+        raise _refused(
+            op,
+            "signature_agent_required",
+            "no Signature-Agent configured; a Broker checks that requester.domain names the "
+            "directory the request is signed from (set signature_agent on the signer)",
+        )
+    try:
+        host = host_of(signature_agent)
+        verdict = check_audience(host, _str_field(requester, "domain"))
+    except ValueError as exc:
+        raise _refused(
+            op,
+            "requester_not_signer",
+            f"signature agent {redact_userinfo(signature_agent)!r} names no usable host",
+        ) from exc
+    if verdict != "accepted":
+        raise _refused(
+            op,
+            "requester_not_signer",
+            f"requester.domain {_str_field(requester, 'domain')!r} is not {host!r}, the host "
+            "of the directory this client signs as; a Broker refuses the request "
+            "(request_auth_failure SIGNATURE_INVALID)",
+        )

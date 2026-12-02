@@ -64,16 +64,6 @@
     },
     {
       "path": "sdk/ts/client/index.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "async function buildTransaction(",
-      "count": 1,
-      "sizes": [
-        76
-      ]
-    },
-    {
-      "path": "sdk/ts/client/index.ts",
       "rule": "lint/complexity/useMaxParams",
       "message": "Function has N parameters, but only 5 are allowed.",
       "source": "async function catalogCall<T>(",
@@ -100,6 +90,16 @@
       "count": 1,
       "sizes": [
         8
+      ]
+    },
+    {
+      "path": "sdk/ts/client/purchase.ts",
+      "rule": "lint/complexity/noExcessiveLinesPerFunction",
+      "message": "This function has too many lines (N). Maximum allowed is 60.",
+      "source": "async function buildTransaction(",
+      "count": 1,
+      "sizes": [
+        75
       ]
     },
     {
@@ -515,7 +515,7 @@
       "source": "describe(\"BrokerClient.execute\", () => {",
       "count": 1,
       "sizes": [
-        185
+        142
       ]
     },
     {
@@ -585,7 +585,7 @@
       "source": "describe(\"execute\", () => {",
       "count": 1,
       "sizes": [
-        157
+        98
       ]
     },
     {

@@ -31,7 +31,6 @@ library and ``cryptography``.
 from __future__ import annotations
 
 import base64
-import copy
 import enum
 import re
 from collections.abc import Callable
@@ -49,6 +48,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
+from ._offer_copy import read_offer_copy
 from .money import check_metered_estimate, check_offer_terms_unpriced
 
 # OFFER_SIGNATURE_ALGORITHM / ACCEPTANCE_SIGNATURE_ALGORITHM — the JOSE/JWA algorithm
@@ -93,29 +93,23 @@ class StaticOfferKeyResolver(OfferKeyResolver):
         return self._keys.get(exchange)
 
 
-# _VERIFIED_TOKEN is the module-private construction token. A VerifiedOffer can only
-# be minted by passing it, and it never leaves this module, so an application cannot
-# forge a VerifiedOffer with a composite literal — the Python analogue of the Go
-# unexported-field guard.
+# _VERIFIED_TOKEN is the module-private construction token (see VerifiedOffer), the
+# Python analogue of the Go unexported-field guard. It never leaves this module.
 _VERIFIED_TOKEN = object()
 
 
 @dataclass(frozen=True)
 class VerifiedOffer:
     """An offer that passed the core's fail-closed verification — or was surfaced
-    under mode OFF / RejectedOffer.unsafe().
-
-    Construction requires the module-private ``_token``; ``__post_init__`` rejects
-    any other value, so only this module's verify path (or .unsafe()) can mint one.
-    Reading ``offer`` is fine; only MINTING is gated.
-
-    It holds its own deep copy of the offer it was minted from, and reading ``offer``
-    returns a deep copy of that, so neither the offer the caller passed in nor one it
-    reads out can change what a purchase sends.
+    under mode OFF / RejectedOffer.unsafe(). Construction requires the module-private
+    ``_token``; ``__post_init__`` rejects any other value, so an application cannot mint
+    one: only this module's verify path (or .unsafe()) can. It holds its own copy of the
+    offer, and reading ``offer`` returns a copy of that.
     """
 
     offer: Any
     _token: Any = field(default=None, repr=False, compare=False)
+    __getattribute__ = read_offer_copy
 
     def __post_init__(self) -> None:
         if self._token is not _VERIFIED_TOKEN:
@@ -123,11 +117,7 @@ class VerifiedOffer:
                 "VerifiedOffer cannot be constructed directly; it is minted only by "
                 "the core Verifier or RejectedOffer.unsafe()",
             )
-        object.__setattr__(self, "offer", copy.deepcopy(self.offer))
-
-    def __getattribute__(self, name: str) -> Any:
-        value = object.__getattribute__(self, name)
-        return copy.deepcopy(value) if name == "offer" else value
+        object.__setattr__(self, "offer", self.offer)  # self.offer reads a copy
 
 
 @dataclass(frozen=True)
