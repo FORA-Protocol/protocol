@@ -9,6 +9,7 @@ Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 
 from __future__ import annotations
 
+import json
 import shutil
 import tempfile
 import unittest
@@ -256,6 +257,16 @@ class ScannerThroughTheRatchetTest(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("findings not in the baseline", out)
         self.assertIn("baseline entries that no longer occur", out)
+
+    def test_an_npm_install_that_does_not_match_the_lock_stops_the_gate(self) -> None:
+        lock = self.repo.root / "scripts" / "gates" / "package-lock.json"
+        pinned = json.loads(lock.read_text())
+        pinned["packages"]["node_modules/typescript"]["version"] = "6.0.2"
+        lock.write_text(json.dumps(pinned))
+        code, out = self.gate("check")
+        self.assertEqual(code, 1, out)
+        self.assertIn("scripts/gates", out)
+        self.assertIn("do not match their lockfiles", out)
 
     def test_a_jscpd_marker_in_a_shell_script_is_a_new_suppression(self) -> None:
         self.repo.write("scripts/a.sh", "echo a\n")

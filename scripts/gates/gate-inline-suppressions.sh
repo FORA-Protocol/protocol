@@ -16,6 +16,9 @@
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# The comment readers run the TypeScript and Astro compilers that scripts/gates pins:
+# refuse to run with an install that does not match the lockfile, as the npm gates do.
+scripts/gates/node-tools.sh check scripts/gates
 exec python3 scripts/gates/ratchet.py --format suppressions --gate "scripts/gates/${0##*/}" \
   --baseline scripts/gates/baselines/inline-suppressions.json "$@" \
   --tool-file scripts/gates/inline_suppressions.py --tool-file scripts/gates/lexers.py \

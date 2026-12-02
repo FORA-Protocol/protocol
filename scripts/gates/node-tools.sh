@@ -20,9 +20,11 @@
 # Usage:
 #   scripts/gates/node-tools.sh dirs
 #       Print each npm package directory the gates install and check, one per line.
-#   scripts/gates/node-tools.sh check
+#   scripts/gates/node-tools.sh check [DIR...]
 #       Exit 1 and print the install command unless each package directory's
-#       node_modules holds exactly what its lockfile pins.
+#       node_modules holds exactly what its lockfile pins: each DIR, which has to be
+#       one of DIRS, or every one of DIRS without one. gate-inline-suppressions.sh
+#       checks scripts/gates, the one it runs a tool from.
 #   scripts/gates/node-tools.sh install
 #       Run `npm ci --ignore-scripts` in each package directory
 #       (.github/workflows/gates.yml runs this). No third-party install script runs.
@@ -56,20 +58,30 @@ TOOL_FILES=(
 )
 
 check() {
+  local dir known
+  for dir in "$@"; do
+    for known in "${DIRS[@]}"; do
+      [ "$dir" != "$known" ] || continue 2
+    done
+    echo "node-tools.sh: $dir is not a package directory of the gates" >&2
+    return 2
+  done
   if ! command -v npm >/dev/null 2>&1; then
     gate_refuse node-tools.sh "npm is not installed" "Node.js 22, https://nodejs.org/"
   fi
-  python3 scripts/gates/npm_installed.py "${DIRS[@]}" >&2 ||
+  [ "$#" -gt 0 ] || set -- "${DIRS[@]}"
+  python3 scripts/gates/npm_installed.py "$@" >&2 ||
     gate_refuse node-tools.sh "the gates' npm packages do not match their lockfiles"
 }
 
-usage="usage: $0 dirs|check|install|ratchet GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
+usage="usage: $0 dirs|check [DIR...]|install|ratchet GATE FORMAT BASELINE [record] [ARG...] -- CMD..."
 case "${1:-}" in
   dirs)
     printf '%s\n' "${DIRS[@]}"
     ;;
   check)
-    check
+    shift
+    check "$@"
     ;;
   install)
     for dir in "${DIRS[@]}"; do

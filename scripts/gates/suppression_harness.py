@@ -131,7 +131,14 @@ def add_comment_readers(repo: GateRepo) -> None:
     and the manifest and lock that pin the TypeScript parser, and link this checkout's npm
     packages of the gates, which hold it."""
     repo.copy_paths(f"{GO_LEXER_DIR}/main.go", f"{GO_LEXER_DIR}/go.mod")
-    repo.copy(TS_LEXER_NAME, "package.json", "package-lock.json")
+    repo.copy(
+        TS_LEXER_NAME,
+        "package.json",
+        "package-lock.json",
+        "node-tools.sh",
+        "tool-helper.sh",
+        "npm_installed.py",
+    )
     modules = "scripts/gates/node_modules"
     (repo.root / modules).symlink_to(GATES / "node_modules")
     with (repo.root / ".gitignore").open("a") as ignore:
