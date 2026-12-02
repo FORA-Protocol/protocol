@@ -12,7 +12,7 @@
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 202 symbols at cross-language parity · 29 documented divergences · 254 Go-idiomatic exclusions · 51 conformance corpora, each tri-replayed.
+**At a glance:** 201 symbols at cross-language parity · 29 documented divergences · 255 Go-idiomatic exclusions · 51 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -177,7 +177,6 @@ Legend: a name = the public face in that language · `—` = intentionally none 
 | `ManifestMediaType` | `MANIFEST_MEDIA_TYPE` | `MANIFEST_MEDIA_TYPE` |
 | `NewGuardedClientFromEnv` | `guarded_client` | `guardedFetchFromEnv` |
 | `NewGuardedClientWithRootCAs` | `guarded_client` | `guardedFetchFromEnv` |
-| `NewGuardedTransportWithRootCAs` | `ssrf_guard` | `ssrfGuard` |
 | `NewWBADirectoryFetcher` | `create_wba_offer_directory_fetch` | `createWBAOfferDirectoryFetch` |
 | `OfferDirectoryFetcher` | `DirectoryFetch` | `OfferDirectoryFetch` |
 | `ReadLicenseDocument` | `read_license_document` | `readLicenseDocument` |
@@ -555,7 +554,8 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `resolvers.FetchUnknown` | Member of the resolvers.FetchFailure enum, which is itself a documented Go-only divergence — the ports fold the same classes into CallErrorKind. The shared content-fetch corpus pins the class every language must answer. |
 | `resolvers.FetchUnreachable` | Member of the resolvers.FetchFailure enum, which is itself a documented Go-only divergence — the ports fold the same classes into CallErrorKind. The shared content-fetch corpus pins the class every language must answer. |
 | `resolvers.NewContentFetcher` | Go constructor for the content-download leg; py/ts fold construction into their client, so there is no fetcher to build separately. |
-| `resolvers.NewGuardedTransport` | Go constructor composing the SSRF guard over a caller's base transport; py/ts expose their guarded fetch as a single factory with no separable base. |
+| `resolvers.NewGuardedTransport` | Go constructor composing the SSRF dial guard and the https-only scheme check in one transport over a caller's base transport; py/ts keep the dial guard separate (ssrf_guard / ssrfGuard, the counterparts of SSRFGuard) and add the scheme check in their guarded client. |
+| `resolvers.NewGuardedTransportWithRootCAs` | NewGuardedTransport with a root pool: it composes the SSRF dial guard, the https-only scheme check and the pool in one transport; py/ts keep the dial guard separate (ssrf_guard / ssrfGuard, the counterparts of SSRFGuard only), take the roots through verify= / ca, and add the scheme check in their guarded client. |
 | `resolvers.ProofSigner` | Go interface seam that keeps key custody out of the dialing tier; py/ts inject a signing callable instead of a named interface. |
 | `resolvers.ReadOptions` | Go options struct for the document readers; Python takes the same values as keyword arguments (http=, scheme=, now=, verify=) and TS as an options object (ReadDocumentOptions). |
 | `resolvers.SSRFCheckRedirect` | Go redirect-policy hook; py/ts fold redirect checks into the guard (async_ssrf_guard / the guarded fetch). |

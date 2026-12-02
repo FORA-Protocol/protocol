@@ -25,7 +25,10 @@ error that names the empty pool, before any dial, because the constructors retur
 error. `resolvers.NewGuardedClientWithRootCAs(pool)` is the guarded client of
 `NewGuardedClientFromEnv`, with `pool` as its only roots, and
 `resolvers.NewGuardedTransportWithRootCAs(base, pool)` is `NewGuardedTransport(base)` with
-`pool` as its only roots. The fallbacks that were
+`pool` as its only roots: one transport that composes the dial guard, the https-only scheme
+check and the pool. It has no Python or TypeScript counterpart. Those SDKs keep the dial
+guard (`ssrf_guard`, `ssrfGuard`, the counterparts of `SSRFGuard`) separate and add the
+scheme check in their guarded client. The fallbacks that were
 `http.DefaultTransport` or `http.DefaultClient` (the signing transport's nil base, the
 clients' home leg, `WellKnownKeyResolver`'s default client, and `NewGuardedTransport`'s nil
 base under `SKIP_SSRF`) are now the SDK's own transport: `Proxy` is nil, and the dial,
