@@ -24,10 +24,11 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // Shared request material for every multi-signature vector — one target, one
@@ -371,9 +372,8 @@ func msCorruptFirstMember(sig string) string {
 	return string(b)
 }
 
-// TestGenerateMultisigChainVectors emits the multi-signature golden corpus. Like TestGenerateVectors it is a verification no-op by default (asserts
-// the committed file matches a fresh emit) and (re)writes it under
-// FORA_UPDATE_VECTORS=1 — the emitter is both generator and drift gate.
+// TestGenerateMultisigChainVectors renders the multi-signature golden corpus and, like
+// TestGenerateVectors, only compares: a mismatch leaves a .got file beside it (vectorio.Require).
 func TestGenerateMultisigChainVectors(t *testing.T) {
 	vectors := buildMultisigChainVectors(t)
 	for _, v := range vectors {
@@ -382,9 +382,5 @@ func TestGenerateMultisigChainVectors(t *testing.T) {
 	path := filepath.Join("testdata", "multisig-chain-vectors.json")
 	doc := map[string]any{"vectors": vectors}
 
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		writeJSON(t, path, doc)
-		return
-	}
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }

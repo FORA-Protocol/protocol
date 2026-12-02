@@ -4,7 +4,8 @@ package helpers
 // pop-vectors.json, the proofs the sdk/ts and sdk/python verify faces replay.
 // Positive proofs are made by the SHIPPED SignAgentBinding; the shapes it refuses
 // to make are signed by hand over the verbatim URL. Every expectation is taken
-// from the REAL VerifyAgentBinding. TestGenerateVectors writes and drift-gates it.
+// from the REAL VerifyAgentBinding. TestGenerateVectors renders it and requires the
+// committed file to match.
 
 import (
 	"context"
@@ -17,49 +18,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
-
-// popVector mirrors the PopVector shape the TS/py parity tests read.
-type popVector struct {
-	Name               string `json:"name"`
-	Method             string `json:"method"`
-	URL                string `json:"url"`
-	AgentID            string `json:"agent_id"`
-	PresentedKeyB64URL string `json:"presented_key_b64url"`
-	// SignerSeedHex is the raw Ed25519 seed of the key that PRODUCED the
-	// vector's signature, so a sign-face port can re-sign and byte-compare
-	// against the stored Signature (the same self-contained-oracle shape
-	// acceptance-vectors.json uses via seed_hex).
-	SignerSeedHex string `json:"signer_seed_hex"`
-	// AgentDirectory is the value the proof names as the agent's key directory
-	// (the configured value of a signer-made proof, the member value of a
-	// hand-signed one), and Nonce the nonce it signed with ("" for none): the
-	// inputs a sign-face port needs beyond the seed to reproduce the stored bytes.
-	AgentDirectory string `json:"agent_directory"`
-	Nonce          string `json:"nonce,omitempty"`
-	// SignatureAgent is the Signature-Agent header the fetch carries.
-	SignatureAgent string `json:"signature_agent"`
-	SignatureInput string `json:"signature_input"`
-	Signature      string `json:"signature"`
-	NowUnix        int64  `json:"now_unix"`
-	ExpectedValid  bool   `json:"expected_valid"`
-	// ExpectedReason is the PoPFailure token the REAL Go VerifyAgentBinding refuses
-	// the proof with ("" when it verifies), and ExpectedAcceptSignature the
-	// Accept-Signature value the refusal carries ("" for none).
-	ExpectedReason          string `json:"expected_reason"`
-	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
-	// ExpectedKeyDirectory is the key directory URL an accepted proof names
-	// (VerifiedAgentBinding.KeyDirectory), a bare origin completed to it; "" for
-	// a refused proof.
-	ExpectedKeyDirectory string `json:"expected_key_directory,omitempty"`
-	// Outcome is "accepted", or "refused:<token>" with the PoPFailure token. Only
-	// the WG-01 rows carry it: they were added after the corpus contract, which
-	// holds a row added to a list to the outcome format, and the list's older rows
-	// move to it with the whole list.
-	Outcome string `json:"outcome,omitempty"`
-}
 
 // popSpec names one agent-binding proof: the inputs to the shipped signer, or, for
 // a proof the signer refuses to make, the covered set and parameters to sign by
@@ -80,8 +42,6 @@ type popSpec struct {
 	unsigned  bool              // no Signature-Input, Signature or Signature-Agent at all
 	now       int64
 	valid     bool
-	// statesOutcome writes the row's outcome column (popVector.Outcome).
-	statesOutcome bool
 }
 
 // signEdgePoP produces a positive PoP proof through the SHIPPED signer, so the
@@ -298,27 +258,19 @@ func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 		Name: sp.name, Method: http.MethodGet, URL: sp.url, AgentID: sp.keyID,
 		PresentedKeyB64URL: b64urlNoPad(presented), SignerSeedHex: hex.EncodeToString(sp.seed),
 		AgentDirectory: sp.directory, Nonce: sp.nonce, SignatureAgent: agentHeader,
-		SignatureInput: sigInput, Signature: sig, NowUnix: sp.now, ExpectedValid: sp.valid,
+		SignatureInput: sigInput, Signature: sig, NowUnix: sp.now,
 	}
-	v.ExpectedReason, v.ExpectedAcceptSignature, v.ExpectedKeyDirectory = popOracle(t, v)
-	if sp.statesOutcome {
-		v.Outcome = vectorio.Outcome(v.ExpectedReason)
-	}
-	if (v.ExpectedReason == "") != sp.valid {
-		t.Fatalf(
-			"pop vector %s: the oracle answered %q, the case expects valid=%v",
-			sp.name,
-			v.ExpectedReason,
-			sp.valid,
-		)
+	v.Outcome, v.ExpectedAcceptSignature, v.ExpectedKeyDirectory = popOracle(t, v)
+	if (v.Outcome == vectorio.Accepted) != sp.valid {
+		t.Fatalf("%s: the oracle answered %q, want valid=%v", corpusrow.PopPointer(sp.name), v.Outcome, sp.valid)
 	}
 	return v
 }
 
-// popOracle runs the REAL Go VerifyAgentBinding over a pop vector, returning the
-// refusal's PoPFailure token ("" when the proof verifies), its Accept-Signature
-// value, and the key directory URL an accepted proof names.
-func popOracle(t *testing.T, v popVector) (reason, accept, keyDirectory string) {
+// popOracle runs the REAL Go VerifyAgentBinding over a pop vector, returning its
+// outcome ("accepted", or "refused:" and the PoPFailure token), the refusal's
+// Accept-Signature value, and the key directory URL an accepted proof names.
+func popOracle(t *testing.T, v popVector) (outcome, accept, keyDirectory string) {
 	t.Helper()
 	h := http.Header{}
 	h.Set(AgentKeyHeader, v.PresentedKeyB64URL)
@@ -331,13 +283,25 @@ func popOracle(t *testing.T, v popVector) (reason, accept, keyDirectory string) 
 	}
 	got, err := VerifyAgentBinding(v.Method, v.URL, h, v.AgentID, PoPVerifyOptions{Now: time.Unix(v.NowUnix, 0)})
 	if err == nil {
-		return "", "", got.KeyDirectory
+		return vectorio.Accepted, "", got.KeyDirectory
 	}
 	var perr *PoPError
 	if !errors.As(err, &perr) {
-		t.Fatalf("pop vector %s: not a PoPError: %v", v.Name, err)
+		t.Fatalf("%s: not a PoPError: %v", corpusrow.PopPointer(v.Name), err)
 	}
-	return string(perr.Reason), perr.AcceptSignature, ""
+	return corpusOutcome(t, corpusrow.PopPointer(v.Name), err), perr.AcceptSignature, ""
+}
+
+// corpusOutcome is the corpus outcome of err, what the oracle answered for the row at
+// pointer: "accepted" for nil, else "refused:" and the RefusalReason token. A refusal
+// that carries no token fails t, because no row can state it.
+func corpusOutcome(t *testing.T, pointer string, err error) string {
+	t.Helper()
+	reason := RefusalReason(err)
+	if err != nil && reason == "" {
+		t.Fatalf("%s: refused without a reason token: %v", pointer, err)
+	}
+	return vectorio.Outcome(reason)
 }
 
 // wba01PopSpecs are the WG-01 Signature-Agent cases of a delivery proof, each
@@ -351,7 +315,7 @@ func wba01PopSpecs(base popSpec, covered []CoveredComponent) []popSpec {
 	mk := func(name, directory, member string, valid bool) popSpec {
 		sp := base
 		sp.name, sp.directory, sp.member, sp.valid = name, directory, member, valid
-		sp.covered, sp.tag, sp.statesOutcome = covered, WBATag, true
+		sp.covered, sp.tag = covered, WBATag
 		return sp
 	}
 	return []popSpec{

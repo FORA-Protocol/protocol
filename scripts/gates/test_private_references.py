@@ -392,7 +392,7 @@ class PrivateReferencesTest(ScannerTestCase):
         )
 
     def test_a_tracked_link_is_read_as_its_target(self) -> None:
-        self.repo.link("docs/notes.md", "/" + "Users/dev/notes.md")
+        self.repo.symlink("docs/notes.md", "/" + "Users/dev/notes.md")
         self.assertEqual(
             self.scanned(),
             [
@@ -431,7 +431,7 @@ class ScannerThroughTheRatchetTest(ScannerTestCase):
     def test_a_link_to_a_home_directory_fails_the_gate_with_its_row(self) -> None:
         self.repo.write("docs/a.md", "clean\n")
         self.assertEqual(self.gate("record")[0], 0)
-        self.repo.link("docs/notes.md", "/" + "Users/dev/notes.md")
+        self.repo.symlink("docs/notes.md", "/" + "Users/dev/notes.md")
         code, out = self.gate("check")
         self.assertEqual(code, 1, out)
         self.assertIn("docs/notes.md: [local-path] private reference in the link target", out)

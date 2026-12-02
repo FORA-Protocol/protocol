@@ -12,7 +12,7 @@
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 200 symbols at cross-language parity · 29 documented divergences · 255 Go-idiomatic exclusions · 52 conformance corpora, each tri-replayed.
+**At a glance:** 200 symbols at cross-language parity · 29 documented divergences · 264 Go-idiomatic exclusions · 52 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -500,6 +500,8 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.PoPUnsupportedAlg` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPVerifyOptions` | Go options struct for VerifyAgentBinding; py/ts pass now (and the injectable verify primitive) as arguments. |
 | `helpers.RedactURL` | Go query-stripping helper for a signed URL headed to a log; py/ts redact inline at the log site. |
+| `helpers.RefusalError` | Go typed error carrying a refusal's reason token (ADR-002 rule 4). The Python and TypeScript signed-URL and delivery-proof verifiers return a verdict and report the token on it (Python SignedUrlResult.reason and PopResult.reason, TypeScript VerifyResult.reason and PopResult.reason), which the signedurl and pop replays compare row by row; ADR-002 names the Python and TypeScript RefusalError for a function that refuses by raising, and none of those corpora needs it yet. |
+| `helpers.RefusalReason` | Go errors.As accessor for the reason token of a refusal in an error chain; Python and TypeScript read the token as an attribute of the verdict or the error. |
 | `helpers.RegistrationDataAccepted` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
 | `helpers.RegistrationDataNoVerdict` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
 | `helpers.RegistrationDataTooDeep` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
@@ -531,6 +533,13 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.SignedURL` | Go signed-URL result value type; py/ts return language-native result objects. |
 | `helpers.Signer` | Go Signer interface; py/ts inject a sign function (TS Ed25519SignFn; Python a signing callable) rather than a named Signer type — divergent handle shape, not a missing operation. |
 | `helpers.ThumbprintBytes` | Go raw-[32]byte thumbprint variant; py/ts expose only the string thumbprint. |
+| `helpers.URLBadExpiryEncoding` | Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export. |
+| `helpers.URLBadSignatureEncoding` | Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export. |
+| `helpers.URLExpired` | Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export. |
+| `helpers.URLFailure` | Go string type for the shared signed-URL refusal tokens, the Reason of the RefusalError VerifyURLEd25519 returns; py returns the token as a str on SignedUrlResult.reason and TS types it as the VerifyFailure literal union; every token has at least one refused signedurl row. |
+| `helpers.URLMissingExpiry` | Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export. |
+| `helpers.URLMissingSignature` | Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export. |
+| `helpers.URLSignatureMismatch` | Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export. |
 | `helpers.Validate` | Go protovalidate wrapper; TS/Python ship no validation interceptor (matrix SERVER-role validation row: TS/Py absent). |
 | `helpers.VerifiedAgentBinding` | Go result struct for VerifyAgentBinding; py/ts return the PopResult verdict, which carries the same signature_agent / signatureAgent (the directory origin) but not yet the KeyDirectory URL; their pop-vectors.json replays compute expected_key_directory from the origin until the ports add the field. |
 | `helpers.VerifiedRequest` | Go verified-request result value type; py/ts return language-native verdict objects, which carry the signature_agent / signatureAgent origin but not yet the KeyDirectory URL; their wba-signature-agent-vectors.json replays compute expected_key_directory from the origin until the ports add the field. |
@@ -562,7 +571,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 
 ## Cross-language conformance-vector replay
 
-Go emits each corpus the registry `sdk/parity/corpora.json` lists; Python and TS replay it. The corpus-contract gate holds the un-replayed count at **zero with no exemption mechanism**, so every corpus below is referenced by all three trees.
+Go renders each corpus the registry `sdk/parity/corpora.json` lists, except the ones ADR-002 rule 7 names as written by hand; Python and TS replay every one. The corpus-contract gate holds the un-replayed count at **zero with no exemption mechanism**, so every corpus below is referenced by all three trees.
 
 | Corpus | go | python | ts |
 |---|---|---|---|

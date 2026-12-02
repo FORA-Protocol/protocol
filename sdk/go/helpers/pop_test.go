@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -24,43 +25,29 @@ import (
 // header bytes exactly (Ed25519 is deterministic). Python replays the same file
 // against its own signer, which is what makes the three faces one contract.
 
-const popVectorsFile = "pop-vectors.json"
-
-type popVector struct {
-	Name               string `json:"name"`
-	Method             string `json:"method"`
-	URL                string `json:"url"`
-	AgentID            string `json:"agent_id"`
-	PresentedKeyB64URL string `json:"presented_key_b64url"`
-	SignerSeedHex      string `json:"signer_seed_hex"`
-	AgentDirectory     string `json:"agent_directory"`
-	Nonce              string `json:"nonce"`
-	SignatureAgent     string `json:"signature_agent"`
-	SignatureInput     string `json:"signature_input"`
-	Signature          string `json:"signature"`
-	NowUnix            int64  `json:"now_unix"`
-	ExpectedValid      bool   `json:"expected_valid"`
-	// ExpectedReason and ExpectedAcceptSignature are the verify face's refusal.
-	ExpectedReason          string `json:"expected_reason"`
-	ExpectedAcceptSignature string `json:"expected_accept_signature"`
-	// ExpectedKeyDirectory is the key directory URL an accepted proof names.
-	ExpectedKeyDirectory string `json:"expected_key_directory"`
-}
+type popVector = corpusrow.Pop
 
 func loadPopVectors(t *testing.T) []popVector {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", popVectorsFile))
+	return readCorpusRows[popVector](t, corpusrow.PopFile)
+}
+
+// readCorpusRows returns the rows of the corpus file testdata/<file>, a bare JSON array
+// of R, and fails t when the file cannot be read or holds no row.
+func readCorpusRows[R any](t *testing.T, file string) []R {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", file))
 	if err != nil {
-		t.Fatalf("read pop vectors: %v", err)
+		t.Fatalf("read %s: %v", file, err)
 	}
-	var vectors []popVector
-	if err := json.Unmarshal(raw, &vectors); err != nil {
-		t.Fatalf("unmarshal pop vectors: %v", err)
+	var rows []R
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatalf("unmarshal %s: %v", file, err)
 	}
-	if len(vectors) == 0 {
-		t.Fatal("pop vectors file has no vectors")
+	if len(rows) == 0 {
+		t.Fatalf("%s has no rows", file)
 	}
-	return vectors
+	return rows
 }
 
 // validPopVector returns the vector the shipped signer produced with a nonce.

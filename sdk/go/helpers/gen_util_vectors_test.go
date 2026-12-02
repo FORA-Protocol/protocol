@@ -21,17 +21,16 @@ package helpers
 // port cannot pass green. An all-empty scopes input exercises Go's nil →
 // JSON-null normalization.
 //
-// Like TestGenerateVectors this test is a verification no-op by default (it
-// asserts the committed files match a fresh emit) and (re)writes them under
-// FORA_UPDATE_VECTORS=1 — the emitter is both generator and drift gate. It is
-// TEST INFRASTRUCTURE, not the code under test.
+// Like TestGenerateVectors this test only compares: a mismatch leaves a .got file beside
+// the stale corpus (vectorio.Require). It is TEST INFRASTRUCTURE, not the code under test.
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // scopesNormalizeVector is one NormalizeScopes case: an input scope list and
@@ -77,6 +76,8 @@ type hashURLVector struct {
 	Name      string `json:"name"`
 	URL       string `json:"url"`
 	SHA256Hex string `json:"sha256_hex"`
+	// Outcome is always "accepted": HashURL digests any string and refuses none.
+	Outcome string `json:"outcome"`
 }
 
 // wireConstantVector is one wire constant: its identifier name and value,
@@ -246,6 +247,7 @@ func buildHashURLVectors(t *testing.T) []hashURLVector {
 			Name:      u.name,
 			URL:       u.url,
 			SHA256Hex: hex.EncodeToString(digest),
+			Outcome:   vectorio.Accepted,
 		})
 	}
 	return out
@@ -284,8 +286,8 @@ func buildWireConstantsVectors() []wireConstantVector {
 }
 
 // TestGenerateUtilVectors emits the utility-face golden corpus (scopes, money,
-// idempotency-validate, hashurl, wire-constants). Verification no-op by default,
-// (re)writes under FORA_UPDATE_VECTORS=1.
+// idempotency-validate, hashurl, wire-constants). It only compares; a mismatch leaves a
+// .got file beside the corpus (vectorio.Check).
 func TestGenerateUtilVectors(t *testing.T) {
 	scopesDoc := map[string]any{
 		"normalize": buildScopesNormalizeVectors(),
@@ -308,10 +310,6 @@ func TestGenerateUtilVectors(t *testing.T) {
 	}
 	for _, d := range docs {
 		path := filepath.Join("testdata", d.file)
-		if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-			writeJSON(t, path, d.doc)
-			continue
-		}
-		assertMatches(t, path, d.doc)
+		vectorio.Require(t, path, d.doc)
 	}
 }

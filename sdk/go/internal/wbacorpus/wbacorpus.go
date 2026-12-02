@@ -1,9 +1,9 @@
 // Package wbacorpus holds the signer list of the Web Bot Auth -01 Signature-Agent
 // corpus, helpers/testdata/wba-signature-agent-vectors.json: the row the helpers
-// emitter writes and the replays in other packages read, and the one reader of it.
+// emitter renders and the replays in other packages read, and the one reader of it.
 //
-// It takes no *testing.T, like vectorio, so that a non-test package importing it does
-// not register the -test.* flags.
+// It takes no *testing.T, so that a non-test package importing it does not register
+// the -test.* flags.
 package wbacorpus
 
 import (

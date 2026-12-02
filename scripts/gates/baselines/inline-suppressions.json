@@ -29,13 +29,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/internal/vectorio/vectorio.go",
-      "rule": "nolint",
-      "message": "inline suppression",
-      "source": "return os.WriteFile(path, b, corpusPerm) //nolint:gosec // committed test vector",
-      "count": 1
-    },
-    {
       "path": "sdk/go/resolvers/wbakeyresolver.go",
       "rule": "nolint",
       "message": "inline suppression",
@@ -824,13 +817,6 @@
       "rule": "as-unknown-as",
       "message": "inline suppression",
       "source": "fetch(url) as unknown as Promise<{ status: number; text(): Promise<string> }>;",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/signedurl-sign.parity.test.ts",
-      "rule": "as-unknown-as",
-      "message": "inline suppression",
-      "source": "const vectors = signedUrlVectors as unknown as SignedUrlVector[];",
       "count": 1
     },
     {

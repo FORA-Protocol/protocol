@@ -133,7 +133,7 @@ class GateRepo:
         if stage:
             self.git("add", path)
 
-    def link(self, path: str, target: str) -> None:
+    def symlink(self, path: str, target: str) -> None:
         """Make `path` under the root a symbolic link to `target`, and stage it."""
         f = self.root / path
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -174,10 +174,15 @@ class GateRepo:
         if stage and paths:
             self.git("add", *paths)
 
+    def copy_script(self, name: str) -> None:
+        """Copy scripts/`name` into the repository, keeping its mode."""
+        self.copy_paths(f"scripts/{name}")
+
     def run_command(
         self, argv: list[str], env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
-        """Run `argv` from the root, with git kept out of the developer's config and `env` added."""
+        """Run `argv` from the root, with git kept out of the developer's config and `env`
+        added."""
         return subprocess.run(
             argv,
             cwd=self.root,
@@ -298,13 +303,25 @@ class RatchetRepo(GateRepo):
         self.baseline.write_text(json.dumps({"findings": entries}, indent=2) + "\n")
 
 
-class RepoTestCase(unittest.TestCase):
+class ProcessTestCase(unittest.TestCase):
+    def tempdir(self) -> Path:
+        """Return a new directory that is removed when the test ends."""
+        return Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def assert_exit(
+        self, proc: subprocess.CompletedProcess[str], code: int, *expected: str
+    ) -> None:
+        """Assert that `proc` exited `code` and printed each of `expected`."""
+        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
+        for text in expected:
+            self.assertIn(text, proc.stdout + proc.stderr)
+
+
+class RepoTestCase(ProcessTestCase):
     """A test case with a fresh throwaway repository in `self.repo`, set up by `prepare`."""
 
     def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = RatchetRepo(Path(tmp))
+        self.repo = RatchetRepo(self.tempdir())
         self.prepare()
 
     def prepare(self) -> None:
@@ -327,12 +344,10 @@ class RepoTestCase(unittest.TestCase):
         self, proc: subprocess.CompletedProcess[str], *expected: str, code: int = 1
     ) -> None:
         """Assert that `proc` exited `code` and printed each of `expected`."""
-        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
-        for text in expected:
-            self.assertIn(text, proc.stdout + proc.stderr)
+        self.assert_exit(proc, code, *expected)
 
     def assert_passes(self, proc: subprocess.CompletedProcess[str]) -> None:
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assert_exit(proc, 0)
 
 
 # The tool-change tests (test_ratchet_tool_change.py and test_ratchet_lock_tools.py).
