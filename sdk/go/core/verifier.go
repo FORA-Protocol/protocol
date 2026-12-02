@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
@@ -42,10 +44,21 @@ type VerifiedOffer struct {
 	offer *forav1.Offer
 }
 
-// Offer returns the wrapped, verified *forav1.Offer for read access (id, pricing,
-// terms). It is a getter, not a constructor — reading a VerifiedOffer is fine;
-// only minting one is gated.
-func (v VerifiedOffer) Offer() *forav1.Offer { return v.offer }
+// Offer returns a copy of the wrapped *forav1.Offer for read access (id, pricing,
+// terms), or nil when the VerifiedOffer carries none. Changing the copy does not
+// change the VerifiedOffer: what a purchase sends is the offer as it was minted.
+func (v VerifiedOffer) Offer() *forav1.Offer { return cloneOffer(v.offer) }
+
+// cloneOffer deep-copies o, keeping nil as nil. A VerifiedOffer holds its own copy
+// of the offer it was minted from and hands out copies, so neither the caller that
+// passed the offer in nor one that reads it out can change it afterwards.
+func cloneOffer(o *forav1.Offer) *forav1.Offer {
+	if o == nil {
+		return nil
+	}
+	clone, _ := proto.Clone(o).(*forav1.Offer) // Clone returns the type it is given
+	return clone
+}
 
 // RejectedOffer is an offer the Verifier could NOT accept: the wrapped Offer plus
 // the Reason it failed (signature invalid, expired, no resolvable key, a metered
@@ -61,7 +74,7 @@ type RejectedOffer struct {
 // SINGLE, explicit, audit-visible escape hatch: without it, Execute(ctx, rejected)
 // does not compile. Named "Unsafe" so a reviewer sees the guarantee was bypassed
 // at the exact call site.
-func (r RejectedOffer) Unsafe() VerifiedOffer { return VerifiedOffer{offer: r.Offer} }
+func (r RejectedOffer) Unsafe() VerifiedOffer { return VerifiedOffer{offer: cloneOffer(r.Offer)} }
 
 // Result is the fail-closed {verified, rejected} contract every discover/resolve
 // call returns. Neither list is silently dropped: a caller can act on Verified and
@@ -104,15 +117,18 @@ func NewVerifier(mode Mode, resolver helpers.KeyResolver, now func() time.Time) 
 func (v Verifier) Sort(ctx context.Context, offers []*forav1.Offer) Result {
 	res := Result{}
 	for _, off := range offers {
+		// The copy is what is checked and what a VerifiedOffer holds, so the caller's
+		// own offer can change afterwards without changing what was verified.
+		held := cloneOffer(off)
 		if v.mode == Off {
-			res.Verified = append(res.Verified, VerifiedOffer{offer: off})
+			res.Verified = append(res.Verified, VerifiedOffer{offer: held})
 			continue
 		}
-		if err := v.check(ctx, off); err != nil {
+		if err := v.check(ctx, held); err != nil {
 			res.Rejected = append(res.Rejected, RejectedOffer{Offer: off, Reason: err})
 			continue
 		}
-		res.Verified = append(res.Verified, VerifiedOffer{offer: off})
+		res.Verified = append(res.Verified, VerifiedOffer{offer: held})
 	}
 	return res
 }

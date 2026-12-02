@@ -31,6 +31,7 @@ library and ``cryptography``.
 from __future__ import annotations
 
 import base64
+import copy
 import enum
 import re
 from collections.abc import Callable
@@ -107,6 +108,10 @@ class VerifiedOffer:
     Construction requires the module-private ``_token``; ``__post_init__`` rejects
     any other value, so only this module's verify path (or .unsafe()) can mint one.
     Reading ``offer`` is fine; only MINTING is gated.
+
+    It holds its own deep copy of the offer it was minted from, and reading ``offer``
+    returns a deep copy of that, so neither the offer the caller passed in nor one it
+    reads out can change what a purchase sends.
     """
 
     offer: Any
@@ -118,6 +123,11 @@ class VerifiedOffer:
                 "VerifiedOffer cannot be constructed directly; it is minted only by "
                 "the core Verifier or RejectedOffer.unsafe()",
             )
+        object.__setattr__(self, "offer", copy.deepcopy(self.offer))
+
+    def __getattribute__(self, name: str) -> Any:
+        value = object.__getattribute__(self, name)
+        return copy.deepcopy(value) if name == "offer" else value
 
 
 @dataclass(frozen=True)

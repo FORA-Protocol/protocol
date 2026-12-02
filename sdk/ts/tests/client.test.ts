@@ -15,7 +15,7 @@ import {
 	type UnaryRequest,
 	type UnarySend,
 } from "../client/index.ts";
-import { createVerifier } from "../core/verifier.ts";
+import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { signOffer } from "../src/offer-sign.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
@@ -55,6 +55,18 @@ async function signedOffer(exchange = "exchange.test") {
 		offer: { ...offer, signature, signature_algorithm: "EdDSA" } as Record<string, unknown>,
 		publicKey,
 	};
+}
+
+/** The offer, verified by a strict Verifier keyed with publicKey. */
+async function verifiedOffer(publicKey: Uint8Array<ArrayBuffer>, offer: unknown): Promise<VerifiedOffer> {
+	const verifier = createVerifier("strict", {
+		resolve: async () => publicKey,
+		now: () => Date.parse("2024-01-01T00:00:00Z"),
+	});
+	const result = await verifier.sort([offer]);
+	const first = result.verified[0];
+	if (first === undefined) throw new Error(`offer did not verify: ${result.rejected[0]?.reason}`);
+	return first;
 }
 
 describe("discover", () => {
@@ -301,17 +313,6 @@ describe("reading an answer", () => {
 });
 
 describe("execute", () => {
-	async function verifiedOffer(publicKey: Uint8Array<ArrayBuffer>, offer: unknown) {
-		const verifier = createVerifier("strict", {
-			resolve: async () => publicKey,
-			now: () => Date.parse("2024-01-01T00:00:00Z"),
-		});
-		const result = await verifier.sort([offer]);
-		const first = result.verified[0];
-		if (first === undefined) throw new Error(`offer did not verify: ${result.rejected[0]?.reason}`);
-		return first;
-	}
-
 	it("sends the reflected offer and an acceptance that verifies", async () => {
 		const { offer, publicKey } = await signedOffer();
 		const accepted = await verifiedOffer(publicKey, offer);
@@ -422,6 +423,37 @@ describe("execute", () => {
 		// A fresh key per call: reusing one would read to the server as a replay of the
 		// same purchase, which is a decision only the caller may make.
 		expect(first).not.toBe(second);
+	});
+});
+
+describe("a verified offer", () => {
+	it("sends a verified offer as it was minted, whatever happens to the offers it came from or hands out", async () => {
+		const { offer, publicKey } = await signedOffer();
+		const escapedSource = { ...offer, offer_id: "offer-escaped" };
+		const unresolved = createVerifier("strict", { resolve: async () => undefined, now: () => 0 });
+		const escaped = (await unresolved.sort([escapedSource])).rejected[0]?.unsafe();
+		const minted: Array<[string, VerifiedOffer | undefined, Record<string, unknown>, unknown]> = [
+			["Verifier.sort", await verifiedOffer(publicKey, offer), offer, offer.offer_id],
+			["RejectedOffer.unsafe", escaped, escapedSource, escapedSource.offer_id],
+		];
+		const keys = await agentKeys();
+		for (const [name, verified, source, want] of minted) {
+			if (verified === undefined) throw new Error(`${name}: nothing was minted`);
+			source.offer_id = "changed-at-the-source";
+			(verified.offer as Record<string, unknown>).offer_id = "changed-through-offer";
+			expect((verified.offer as Record<string, unknown>).offer_id, name).toBe(want);
+
+			const { send, seen } = recordingSend({ ver: "1.0" });
+			const client = createClient("https://exchange.test", {
+				requester: REQUESTER,
+				signer: { privKey: keys.privateKey, keyid: "agent.v1" },
+				signatureAgent: "https://agent.test",
+				send,
+			});
+			await client.execute(verified);
+			const items = bodyOf(seen[0] as UnaryRequest).items as Array<{ offer: Record<string, unknown> }>;
+			expect(items[0]?.offer.offer_id, name).toBe(want);
+		}
 	});
 });
 

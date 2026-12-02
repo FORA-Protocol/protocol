@@ -69,6 +69,10 @@ const VERIFIED_BRAND: unique symbol = Symbol("fora.core.VerifiedOffer");
  * VerifiedOffer)` accepts only offers the core minted: an app cannot construct one
  * with an object literal (tsc rejects the missing brand). Reading the wrapped
  * offer is fine; only MINTING one is gated.
+ *
+ * It holds its own copy of the offer it was minted from, and `offer` returns a copy of
+ * that, so neither the offer the caller passed in nor one it reads out can change what a
+ * purchase sends.
  */
 export interface VerifiedOffer {
 	readonly [VERIFIED_BRAND]: true;
@@ -186,9 +190,18 @@ export function rejectedOffers(result: DiscoveryResult): RejectedOffer[] {
 	return result.groups.flatMap((g) => g.result.rejected);
 }
 
-// mintVerified is the SOLE constructor of a branded VerifiedOffer, module-private.
+// mintVerified is the SOLE constructor of a branded VerifiedOffer, module-private. The
+// VerifiedOffer holds its own copy of the offer, and its `offer` getter returns a copy of
+// that, so neither the offer the caller passed in nor one it reads out can change what a
+// purchase sends. structuredClone is the runtime's own deep copy.
 function mintVerified(offer: unknown): VerifiedOffer {
-	return { [VERIFIED_BRAND]: true, offer };
+	const held = structuredClone(offer);
+	return {
+		[VERIFIED_BRAND]: true,
+		get offer(): unknown {
+			return structuredClone(held);
+		},
+	};
 }
 
 function makeRejected(offer: unknown, reason: string): RejectedOffer {
@@ -287,9 +300,13 @@ export class Verifier {
 				result.verified.push(mintVerified(offer));
 				continue;
 			}
-			const reason = await this.check(offer);
+			// The copy is what is checked and what the VerifiedOffer is minted from, so the
+			// caller's own offer can change while the check awaits without changing what
+			// was verified.
+			const held = structuredClone(offer);
+			const reason = await this.check(held);
 			if (reason === undefined) {
-				result.verified.push(mintVerified(offer));
+				result.verified.push(mintVerified(held));
 			} else {
 				result.rejected.push(makeRejected(offer, reason));
 			}
