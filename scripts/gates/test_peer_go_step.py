@@ -23,7 +23,7 @@ from __future__ import annotations
 import unittest
 from typing import TYPE_CHECKING
 
-from script_harness import ScriptTestCase
+from script_harness import SYSTEM_TOOLS, ScriptTestCase
 
 if TYPE_CHECKING:
     import subprocess
@@ -67,6 +67,7 @@ def peer_file(*tests: str) -> str:
 
 class PeerGoStepTest(ScriptTestCase):
     COPIES = ("scripts/peer-go-step.sh",)
+    TOOLS = (*SYSTEM_TOOLS, "find", "sort", "tr")
 
     def setUp(self) -> None:
         super().setUp()
@@ -103,19 +104,19 @@ class PeerGoStepTest(ScriptTestCase):
     def test_a_failing_go_list_stops_the_step_with_gos_own_error(self) -> None:
         self.repo.write("list-fails", "", stage=False)
         proc = self.run_step()
-        self.assert_exit(proc, 1, "go: planted listing failure", "peer-suites: go list failed")
+        self.assert_fails(proc, "go: planted listing failure", "peer-suites: go list failed")
         self.assertNotIn("leaves out", proc.stderr)
         self.assert_not_run()
 
     def test_an_in_process_build_that_includes_a_peer_file_is_refused(self) -> None:
         proc = self.run_step(inprocess=(PEER_FILE,))
-        self.assert_exit(proc, 1, "built without the peernet tag: ")
+        self.assert_fails(proc, "built without the peernet tag: ")
         self.assertTrue(proc.stderr.rstrip().endswith(PEER_FILE), proc.stderr)
         self.assert_not_run()
 
     def test_a_peernet_build_that_leaves_a_peer_file_out_is_refused(self) -> None:
         proc = self.run_step(tagged=())
-        self.assert_exit(proc, 1, "the peernet build leaves out ")
+        self.assert_fails(proc, "the peernet build leaves out ")
         self.assertTrue(proc.stderr.rstrip().endswith(PEER_FILE), proc.stderr)
         self.assert_not_run()
 
@@ -123,7 +124,7 @@ class PeerGoStepTest(ScriptTestCase):
         stray = "sdk/go/pkg/b_test.go"
         self.repo.write(stray, "//go:build peernet\n\npackage pkg\n", stage=False)
         proc = self.run_step(tagged=(PEER_FILE, stray))
-        self.assert_exit(proc, 1, "they are not named *_peer_test.go: ")
+        self.assert_fails(proc, "they are not named *_peer_test.go: ")
         self.assertTrue(proc.stderr.rstrip().endswith(stray), proc.stderr)
         self.assert_not_run()
 
@@ -135,7 +136,7 @@ class PeerGoStepTest(ScriptTestCase):
             stage=False,
         )
         proc = self.run_step(inprocess=(stray,), tagged=(PEER_FILE, stray))
-        self.assert_exit(proc, 1, "they are not named *_peer_test.go: ")
+        self.assert_fails(proc, "they are not named *_peer_test.go: ")
         self.assertTrue(proc.stderr.rstrip().endswith(stray), proc.stderr)
         self.assert_not_run()
 
@@ -144,38 +145,41 @@ class PeerGoStepTest(ScriptTestCase):
             PEER_FILE, peer_file(PEER_TEST, "func TestOther(t *testing.T) {}\n"), stage=False
         )
         proc = self.run_step()
-        self.assert_exit(proc, 1, "func TestOther(", "are not named TestPeer...")
+        self.assert_fails(proc, "func TestOther(", "are not named TestPeer...")
         self.assert_not_run()
 
     def test_peer_files_that_declare_no_test_are_refused(self) -> None:
         self.repo.write(PEER_FILE, peer_file(), stage=False)
         proc = self.run_step(output="")
-        self.assert_exit(proc, 1, "the peer test files declare no TestPeer... test")
+        self.assert_fails(proc, "the peer test files declare no TestPeer... test")
         self.assert_not_run()
 
     def test_a_failing_go_test_fails_the_step_with_its_status(self) -> None:
         proc = self.run_step(output="--- FAIL: TestPeerA (0.01s)\n", status=2)
-        self.assert_exit(proc, 2, "--- FAIL: TestPeerA", "peer-suites: go test failed (exit 2)")
+        self.assert_fails(
+            proc, "--- FAIL: TestPeerA", "peer-suites: go test failed (exit 2)", code=2
+        )
 
     def test_a_go_test_that_runs_no_test_fails_naming_the_missing_tests(self) -> None:
         proc = self.run_step(output="ok  \tpkg\t0.01s [no tests to run]\n")
-        self.assert_exit(proc, 1, "[no tests to run]", "did not pass at the top level: TestPeerA")
+        self.assert_fails(proc, "[no tests to run]", "did not pass at the top level: TestPeerA")
 
     def test_only_a_top_level_pass_counts(self) -> None:
         proc = self.run_step(output="    --- PASS: TestPeerA/leg (0.01s)\n")
-        self.assert_exit(proc, 1, "did not pass at the top level: TestPeerA")
+        self.assert_fails(proc, "did not pass at the top level: TestPeerA")
 
     def test_a_name_two_packages_declare_must_pass_in_both(self) -> None:
         other = "sdk/go/other/a_peer_test.go"
         self.repo.write(other, peer_file(PEER_TEST), stage=False)
         proc = self.run_step(tagged=(PEER_FILE, other))
-        self.assert_exit(proc, 1, "did not pass at the top level: TestPeerA")
+        self.assert_fails(proc, "did not pass at the top level: TestPeerA")
         proc = self.run_step(tagged=(PEER_FILE, other), output=TOP_LEVEL_OK + TOP_LEVEL_OK)
-        self.assert_exit(proc, 0)
+        self.assert_passes(proc)
 
     def test_a_passing_run_runs_the_peer_tests_without_vcs_stamping(self) -> None:
         proc = self.run_step()
-        self.assert_exit(proc, 0, TOP_LEVEL_OK.strip())
+        self.assert_passes(proc)
+        self.assertIn(TOP_LEVEL_OK.strip(), proc.stdout + proc.stderr)
         calls = self.calls()
         tests = [argv for _, argv in calls if argv[0] == "test"]
         pkg = f"{self.repo.root.resolve()}/sdk/go/pkg"
