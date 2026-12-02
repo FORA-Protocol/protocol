@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 func TestSignURL_roundTrip(t *testing.T) {
@@ -106,5 +108,29 @@ func TestVerifyURL_anExpWithASignIsBadExpEncoding(t *testing.T) {
 		if got := helpers.RefusalReason(err); got != string(helpers.URLBadExpiryEncoding) {
 			t.Errorf("exp=%s: RefusalReason = %q, want %q (err=%v)", exp, got, helpers.URLBadExpiryEncoding, err)
 		}
+	}
+}
+
+// TestVerifyURLEd25519_KeepsARefusalBeforeExpiryPastExp verifies each signedurl row
+// refused for something other than expiry again at a clock past every row's exp, and
+// requires the same refusal.
+func TestVerifyURLEd25519_KeepsARefusalBeforeExpiryPastExp(t *testing.T) {
+	var pastExp int64
+	for _, row := range readCorpusRows[corpusrow.SignedURL](t, corpusrow.SignedURLFile) {
+		pastExp = max(pastExp, row.ExpUnix+1)
+	}
+	checked := map[helpers.URLFailure]bool{}
+	for _, row := range refusedSignedURLRows(t) {
+		reason, _ := vectorio.RefusalOf(row.Outcome)
+		token := helpers.URLFailure(reason)
+		if token == helpers.URLExpired {
+			continue
+		}
+		checked[token] = true
+		row.NowUnix = pastExp
+		t.Run(corpusrow.SignedURLPointer(row.Name), func(t *testing.T) { assertSignedURLRefusal(t, row, token) })
+	}
+	if !checked[helpers.URLSignatureMismatch] {
+		t.Fatal("no signedurl row is refused as signature_mismatch, so the signature check is not covered")
 	}
 }

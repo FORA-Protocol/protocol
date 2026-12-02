@@ -6,7 +6,7 @@
     "bad_sig_encoding": "`sig` is not valid base64url.",
     "bad_signature_agent": "The request carries no Signature-Agent member the signature names, or a member that does not name the agent's key directory in a form the Web Bot Auth profile accepts.",
     "bad_tag": "The signature's tag parameter is not web-bot-auth.",
-    "expired": "`exp` is in the past.",
+    "expired": "The signature verifies, and the verifier's clock is at or after `exp`.",
     "missing_exp": "No `exp` parameter.",
     "missing_sig": "There is no signature to verify: the request carries no Signature-Input or Signature header, or the URL has no sig parameter.",
     "pop_expired": "The delivery proof's expires time is not after the verifier's clock.",

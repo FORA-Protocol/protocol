@@ -1538,7 +1538,7 @@
       "rule": "call-overload",
       "message": "No overload variant of \"int\" matches argument type \"object\"",
       "source": "now=int(vector[\"now_unix\"]),",
-      "count": 3
+      "count": 2
     },
     {
       "path": "sdk/python/tests/test_signrequest_parity.py",

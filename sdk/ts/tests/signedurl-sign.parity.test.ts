@@ -23,7 +23,7 @@
 import { describe, expect, it } from "vitest";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
-import { ACCEPTED, cases } from "./corpus-harness.ts";
+import { ACCEPTED, casesWithOutcome } from "./corpus-harness.ts";
 import { importSigningKey } from "./wba-fixtures.ts";
 
 // For SIGN parity an accepted vector carries the SIGNER SEED (so TS can re-sign) and the
@@ -43,10 +43,7 @@ const REQUIRED_TRICKY_VECTORS = [
 
 describe("sdk/ts signed-URL sign is byte-identical to the Go oracle", () => {
 	const vectors: readonly SignedUrlVector[] = signedUrlVectors;
-	const accepted = cases(
-		"signedurl",
-		vectors.filter((x) => x.outcome === ACCEPTED),
-	);
+	const accepted = casesWithOutcome("signedurl", vectors, ACCEPTED);
 
 	it("vector file is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);

@@ -88,19 +88,20 @@ Two behaviours here are deliberate and neither is obvious.
 
 **Verification fails closed.** If the key-resolution leg throws — the directory is unreachable, the response is malformed — the edge answers `503 verify_unavailable`. It never falls through to the origin.
 
-**The order of the signature and expiry checks differs by language, and the reason a caller sees follows from it.** The Go verifier verifies the signature first, so it reports `expired` only for a URL whose signature was good. The TypeScript and Python verifiers read `exp` first, so an expired URL is reported as `expired` whether or not its signature would have verified. Both orders refuse exactly the same URLs. The refusal reason is a diagnostic, not a wire contract -- do not branch on which one comes back.
+**Expiry is checked last, in every SDK.** In the shared conformance corpus, `signedurl#expired_and_tampered` pins that the signature is checked before expiry in all three, and `signedurl#expired_at_exp` pins the boundary.
 
-Refusals from the URL check:
+Refusals from the checks all three verifiers run, in the order they run them. A URL is refused for the first check it fails:
 
 | Reason | Meaning |
 |---|---|
 | `missing_sig` | No `sig` parameter on a request that reached the verifier. |
 | `missing_exp` | No `exp` parameter. |
-| `bad_sig_encoding` | `sig` is not valid base64url. |
 | `bad_exp_encoding` | `exp` is not an integer. |
-| `expired` | `exp` is in the past. |
-| `bad_agent_encoding` | `agent_id` is not valid base64url. |
+| `bad_sig_encoding` | `sig` is not valid base64url. |
 | `signature_mismatch` | The signature does not verify, or `kid` resolved to no key. |
+| `expired` | The signature verifies, and the verifier's clock is at or after `exp`. |
+
+The TypeScript verifier and the edge also refuse `bad_agent_encoding` when `agent_id` is not base64url.
 
 Refusals from the edge itself: `method_not_bound` (405), `ai_bot` (403), `verify_unavailable` (503), `origin_fetch_failed` (502), and `unknown` (403) when a result carries no reason. Every rejection uses the same JSON body shape, `{error, reason}`, and the `reason` matches the structured log record.
 
@@ -108,7 +109,7 @@ Cost on a capable edge: one Ed25519 verify at roughly 50-100 µs, plus a SHA-256
 
 ## Expiry
 
-The edge rejects a URL whose `exp` has passed, using its own clock. That is the only time check the verifier performs.
+The edge rejects a URL at or after its `exp`, by its own clock: a URL is valid strictly before `exp`. That is the only time check the verifier performs.
 
 The Exchange chooses the lifetime when it signs; the reference deployment uses five minutes. Because `exp` is covered by the signature, a URL holder cannot extend it.
 

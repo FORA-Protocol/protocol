@@ -3,7 +3,9 @@
 ``ed25519_identity`` is the keyid and public key of a test seed. ``MemoryReplayStore``
 is the replay store a verifier test passes in, which records the TTL of each entry.
 ``RecordingResolver`` is the key resolver a server face is driven with, which records
-where it was asked to look. ``verify_vector_headers`` is the header bag a verify vector
+where it was asked to look. ``RecordingKeyResolver`` is the signed-URL key resolver that
+records each kid it is asked for, and ``verify_signedurl_row`` verifies a signed-URL
+corpus row at a clock through it. ``verify_vector_headers`` is the header bag a verify vector
 describes. ``row_refusal`` is the refusal token a corpus row's outcome records.
 ``identity_of`` and ``key_directory_of`` are the identity and the key directory URL an
 accepted verdict names.
@@ -18,7 +20,9 @@ from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from fora_sdk.b64 import b64url_decode
 from fora_sdk.resolvers import wba_directory_url
+from fora_sdk.signedurl import ResolveKey, SignedUrlResult, verify_ed25519_signed_url
 from fora_sdk.thumbprint import thumbprint
 
 if TYPE_CHECKING:
@@ -47,6 +51,28 @@ class MemoryReplayStore:
             return True
         self.seen[nonce] = ttl_seconds
         return False
+
+
+class RecordingKeyResolver:
+    """A signed-URL key resolver that records each kid it is asked for in ``asked``, then
+    returns what ``answer`` returns for it, or raises what ``answer`` raises."""
+
+    def __init__(self, answer: ResolveKey) -> None:
+        self.asked: list[str | None] = []
+        self._answer = answer
+
+    def __call__(self, kid: str | None) -> bytes | None:
+        self.asked.append(kid)
+        return self._answer(kid)
+
+
+def verify_signedurl_row(row: Mapping[str, Any], now: int) -> SignedUrlResult:
+    """Return ``verify_ed25519_signed_url`` of the row's URL at ``now``, through a
+    ``RecordingKeyResolver`` that answers the row's key for the row's kid."""
+    pub = b64url_decode(str(row["pub_b64url"]))
+    kid = row["kid"]
+    resolver = RecordingKeyResolver(lambda claimed: pub if claimed == kid else None)
+    return verify_ed25519_signed_url(str(row["signed_url"]), now=now, resolve_key=resolver)
 
 
 def row_refusal(row: dict[str, Any]) -> str:
