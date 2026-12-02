@@ -5,12 +5,13 @@
 //
 // It is a module of its own, with no requirements: it needs only the standard library.
 //
-// Input, on stdin: a JSON array of {"name": path, "text": source}.
+// Input, on stdin: a JSON array of {"name": path, "language": "go", "text": source}.
 // Output, on stdout: a JSON array, in the same order, of {"name": path, "comments":
-// [[start, end], ...], "literals": []}, each span in bytes of the source; lexers.py
-// turns spans into lines. A span is the token's own text, so a //line directive, which
-// the scanner applies to positions, changes nothing. No Go form is read in code, so
-// the literal spans, which only blank code, stay empty.
+// [[start, end], ...], "literals": [], "unread": []}, each span in bytes of the source;
+// lexers.py turns spans into lines. A span is the token's own text, so a //line
+// directive, which the scanner applies to positions, changes nothing. No Go form is
+// read in code, so the literal spans, which only blank code, stay empty, and the
+// scanner reads all of a Go file, so none of it is unread.
 //
 // Exit: 0, or 2 when the input is not that JSON or a source does not scan: every file
 // in scope compiles, so the gate refuses one that does not.
@@ -36,6 +37,7 @@ type spans struct {
 	Name     string `json:"name"`
 	Comments []span `json:"comments"`
 	Literals []span `json:"literals"`
+	Unread   []span `json:"unread"`
 }
 
 func main() {
@@ -65,7 +67,7 @@ func scan(s source) (spans, error) {
 	var errs scanner.ErrorList
 	var sc scanner.Scanner
 	sc.Init(file, src, errs.Add, scanner.ScanComments)
-	out := spans{Name: s.Name, Comments: []span{}, Literals: []span{}}
+	out := spans{Name: s.Name, Comments: []span{}, Literals: []span{}, Unread: []span{}}
 	for {
 		pos, tok, lit := sc.Scan()
 		if tok == token.EOF {

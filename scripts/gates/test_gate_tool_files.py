@@ -119,8 +119,12 @@ class InlineSuppressionGateToolFilesTest(unittest.TestCase):
         }
         self.assertEqual(readers - tools, set())
         pins = {
-            "scripts/gates/package.json#devDependencies.typescript",
-            "scripts/gates/package-lock.json#packages.node_modules/typescript",
+            f"scripts/gates/{manifest}#{key}{name}"
+            for name in ("typescript", "@astrojs/compiler")
+            for manifest, key in (
+                ("package.json", "devDependencies."),
+                ("package-lock.json", "packages.node_modules/"),
+            )
         }
         self.assertEqual(pins - tools, set())
 

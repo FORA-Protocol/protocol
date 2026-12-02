@@ -54,9 +54,11 @@ the comments the file's own lexer finds (lexers.py: tokenize for Python, the Go
 scanner, the TypeScript parser), one line of a comment at a time, so a marker inside
 a string or other literal is never counted, and one in a comment is counted wherever
 the comment starts, right after a closing quote included. A code form is matched
-only against the code, with comments and literals blanked out. In an Astro
-template, which has no lexer here, a form is counted wherever it appears, and a
-component that names one there builds it from parts.
+only against the code, with comments and literals blanked out. Text no reader reads,
+an Astro template and its styles, is matched against every form, so a form there is
+counted wherever it appears, and a component that names one there builds it from
+parts. The Astro compiler finds the frontmatter and the scripts, which the TypeScript
+parser reads.
 
 Usage: inline_suppressions.py   (prints the rows; exits 0)
 """
@@ -145,7 +147,12 @@ def suppressions(language: str, text: str, lexed: Lexed) -> list[tuple[str, int]
     `lexed` is the file's comments and code (lexers.py); each form of `language` is
     matched against what it reads, and JSCPD_IGNORE against the raw lines.
     """
-    read = {"comment": lexed.comments, "code": list(enumerate(lexed.code, start=1))}
+    # Text no reader reads, such as an Astro template, is matched against every form:
+    # a form there counts wherever it appears.
+    read = {
+        "comment": lexed.comments + lexed.unread,
+        "code": list(enumerate(lexed.code, start=1)),
+    }
     found = {
         (number, index, form.kind)
         for index, form in enumerate(KINDS[language])

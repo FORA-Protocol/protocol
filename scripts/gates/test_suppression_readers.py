@@ -74,6 +74,47 @@ class ReaderRowsTest(SuppressionsTestCase):
         self.assertEqual(self.rows(), [("sdk/ts/t.ts", "ts-ignore", TS_IGNORE)])
 
 
+class AstroRegionsTest(SuppressionsTestCase):
+    """The Astro compiler says which parts of a component are TypeScript; each is parsed
+    on its own, and every form counts anywhere in the rest."""
+
+    BIOME = "<!-" + "- biome-ignore lint/a11y/noDistractingElements: x -->"
+
+    def test_a_template_comment_after_any_script_tag_shape_is_counted(self) -> None:
+        self.assert_files(
+            {
+                "website/src/A.astro": [
+                    (f'<script src="x.js" />\n<p>It is {self.BIOME}</p>', "biome-ignore"),
+                    (f"<script>\nconst a = 1;</script>\n<p>{self.BIOME}</p>", "biome-ignore"),
+                    (
+                        f'<script type="application/json">\n{{"a": 1}}\n</script>\n'
+                        f"<p>{self.BIOME}</p>",
+                        "biome-ignore",
+                    ),
+                ]
+            }
+        )
+
+    def test_each_region_is_parsed_on_its_own(self) -> None:
+        # The frontmatter ends without a semicolon and the script opens with a regular
+        # expression: parsed as one text, the `/` would read as division. The non-ASCII
+        # text before each region moves the compiler's byte offsets off the characters.
+        first = f'/x/.test(s) || "a"{TS_IGNORE}'
+        second = f'const t = "it\'s"{TS_IGNORE}'
+        component = (
+            f'{FENCE}\nconst ü = "é" + b\n{FENCE}\n<script>\n{first}\n</script>\n'
+            f"<p>é</p>\n<script>\n{second}\n</script>\n"
+        )
+        self.repo.write("website/src/B.astro", component)
+        self.assertEqual(
+            self.rows(),
+            [
+                ("website/src/B.astro", "ts-ignore", first),
+                ("website/src/B.astro", "ts-ignore", second),
+            ],
+        )
+
+
 class LiteralBlankingTest(SuppressionsTestCase):
     """A code form inside any kind of literal is not counted; outside one, it is."""
 

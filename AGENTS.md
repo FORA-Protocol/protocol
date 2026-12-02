@@ -156,9 +156,10 @@ a string is not counted and one in a comment always is. The forms are
   comment or at the start of any line of one, and the double assertion through
   `unknown` (`as unknown as`, and in TypeScript the `<unknown>` form).
 - Astro: the TypeScript forms, and `biome-ignore` in an HTML comment
-  (`<!-- biome-ignore ... -->`). The template has no lexer, so there a form is
-  counted wherever it appears, and a component that names one builds it from
-  parts.
+  (`<!-- biome-ignore ... -->`). The Astro compiler finds the frontmatter and the
+  scripts, which the TypeScript parser reads; the template has no lexer, so there
+  a form is counted wherever it appears, and a component that names one builds it
+  from parts.
 - Every language the duplication gate reads, shell included: jscpd's
   `jscpd:ignore-start` and `jscpd:ignore-end`, anywhere on a line, in a string
   too, because jscpd also honors one that a comment quotes. A file that has to

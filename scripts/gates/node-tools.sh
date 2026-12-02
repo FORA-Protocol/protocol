@@ -5,9 +5,10 @@
 # gate-duplication.sh and gate-api-ts.sh).
 #
 # Each tool is pinned by a lockfile: biome and tsc by sdk/ts/package-lock.json, jscpd,
-# API Extractor and the TypeScript parser that the inline-suppression gate reads
-# comments with (ts-comments.mjs) by scripts/gates/package-lock.json, and the Astro
-# checker and the TypeScript it runs by website/package-lock.json. tsc also reads the types of what the
+# API Extractor, and the TypeScript parser and Astro compiler that the
+# inline-suppression gate reads comments with (ts-comments.mjs) by
+# scripts/gates/package-lock.json, and the Astro checker and the TypeScript it runs by
+# website/package-lock.json. tsc also reads the types of what the
 # checked code imports, from gen/ts, scripts/sdk-types, scripts/gates (API Extractor's,
 # which api-extractor.mjs imports) and website (the documentation site's own packages,
 # which its project and the two reference-page scripts import).
@@ -40,8 +41,8 @@ DIRS=(sdk/ts gen/ts scripts/sdk-types website scripts/gates)
 # runs through this script: this script; biome and tsc by their pins in the SDK's
 # manifest and their packages in its lock, with what only they bring (biome's
 # platform binaries); and the gates' own manifest and lock, which pin jscpd, API
-# Extractor and the TypeScript parser of the inline-suppression gate, so a new version
-# of any of them is a tool change of every npm gate. The
+# Extractor, and the TypeScript parser and Astro compiler of the inline-suppression
+# gate, so a new version of any of them is a tool change of every npm gate. The
 # rest of the SDK's manifest and lock, such as its own version and its dependencies,
 # is not the tool: an edit to it re-keys nothing.
 TOOL_FILES=(

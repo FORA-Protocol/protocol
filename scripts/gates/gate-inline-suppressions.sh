@@ -10,7 +10,8 @@
 # A suppression's entry moves with its line within its file, never to another file;
 # with --base-ref, record carries it to its file's new name when git sees the file
 # renamed, and across a change of the gate's tool alone: the scanner and the comment
-# readers it runs (lexers.py, gocomments, ts-comments.mjs and the typescript pin),
+# readers it runs (lexers.py, gocomments, ts-comments.mjs, and the pins of typescript
+# and @astrojs/compiler),
 # each passed with --tool-file below, or the reader in formats.py.
 
 set -euo pipefail
@@ -21,5 +22,7 @@ exec python3 scripts/gates/ratchet.py --format suppressions --gate "scripts/gate
   --tool-file scripts/gates/gocomments/main.go --tool-file scripts/gates/gocomments/go.mod \
   --tool-file scripts/gates/ts-comments.mjs \
   --tool-file scripts/gates/package.json#devDependencies.typescript \
-  --tool-file scripts/gates/package-lock.json#packages.node_modules/typescript -- \
+  --tool-file scripts/gates/package-lock.json#packages.node_modules/typescript \
+  --tool-file scripts/gates/package.json#devDependencies.@astrojs/compiler \
+  --tool-file scripts/gates/package-lock.json#packages.node_modules/@astrojs/compiler -- \
   python3 scripts/gates/inline_suppressions.py
