@@ -5,18 +5,20 @@
 // vector describes, and, for the signing-transport suites, a throwaway signer, a capturing
 // send, the emitted Signature-Agent spelling and a byte comparison. rowRefusal reads a
 // corpus row's outcome, and keyDirectoryOf names an accepted verdict's key directory.
+// For the client suites, recordingSend is a unary send that records every request and
+// answers a fixed body, and bodyOf reads a recorded request's JSON body.
 
+import type { UnaryRequest, UnarySend } from "../client/index.ts";
 import type { OutboundInit } from "../core/signing-transport.ts";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../core/verify-request.ts";
 import { wbaDirectoryURL } from "../resolvers/edge.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
+import { hexToBytes as decodeHex } from "../src/hex.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
 
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
-	const out = new Uint8Array(hex.length / 2);
-	for (let i = 0; i < out.length; i++) {
-		out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-	}
+	const out = decodeHex(hex);
+	if (out === undefined) throw new Error(`fixture hex ${JSON.stringify(hex)} is not hex`);
 	return out;
 }
 
@@ -206,4 +208,20 @@ export function bytesEqual(a: Uint8Array | undefined, b: Uint8Array | undefined)
 	if (a.length !== b.length) return false;
 	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
 	return true;
+}
+
+/** A unary send that records every request it is handed and answers `answer` as JSON
+ * with `status`. */
+export function recordingSend(answer: unknown, status = 200): { send: UnarySend; seen: UnaryRequest[] } {
+	const seen: UnaryRequest[] = [];
+	const send: UnarySend = async (req) => {
+		seen.push(req);
+		return { status, body: JSON.stringify(answer) };
+	};
+	return { send, seen };
+}
+
+/** The JSON body of a recorded request. */
+export function bodyOf(req: UnaryRequest): Record<string, unknown> {
+	return JSON.parse(new TextDecoder().decode(req.body)) as Record<string, unknown>;
 }

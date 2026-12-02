@@ -13,34 +13,39 @@ before anything is sent, with the row's failure class and the row's reason token
 
 from __future__ import annotations
 
-from typing import Any
+import re
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import GO_CONNECT_TESTDATA, load_json
-from test_client import AGENT_SEED, FACES, Face, Recorder
+from replay_harness import row_refusal
+from test_client import _IDS, AGENT_SEED, FACES, REQUESTER, Face, Recorder, _config
 
 from fora_sdk import RefusalError
-from fora_sdk.client import ClientConfig
 from fora_sdk.client.errors import CallError
 from fora_sdk.core import RejectedOffer, VerifiedOffer
 from fora_sdk.signing_transport import SigningTransport
 
+if TYPE_CHECKING:
+    from fora_sdk.client import ClientConfig
+
 _VECTORS: list[dict[str, Any]] = load_json(GO_CONNECT_TESTDATA / "purchase-refusal-vectors.json")[
     "vectors"
 ]
-_IDS = [f.name for f in FACES]
+#: The item a refusal's message names, as the Go emitter reads it.
+_ITEM_NAMED = re.compile(r"\bitem (\d+)\b")
 
 
-def _config(row: dict[str, Any]) -> ClientConfig:
+def _row_config(row: dict[str, Any]) -> ClientConfig:
+    """The client configuration a row states. The Signature-Agent belongs to the signer
+    here, and a row without a signer states none."""
     signer = None
     if row["signer"]:
         signer = SigningTransport(
             signer_seed=AGENT_SEED, keyid="agent.v1", signature_agent=row["signature_agent"]
         )
-    requester = row["requester"]
-    if requester is not None:
-        requester = {**requester, "type": "REQUESTER_TYPE_AGENT"}
-    return ClientConfig(base_url="https://exchange.test", requester=requester, signer=signer)
+    requester = None if row["requester"] is None else {**REQUESTER, **row["requester"]}
+    return _config(requester=requester, signer=signer)
 
 
 def _offers(row: dict[str, Any]) -> list[VerifiedOffer]:
@@ -51,16 +56,17 @@ def _offers(row: dict[str, Any]) -> list[VerifiedOffer]:
 def _call(face: Face, row: dict[str, Any], recorder: Recorder) -> Any:
     offers = _offers(row)
     if row["verb"] == "execute":
-        return face.client(_config(row), recorder).execute(offers[0])
+        return face.client(_row_config(row), recorder).execute(offers[0])
     if row["verb"] == "execute_batch":
-        return face.client(_config(row), recorder).execute(offers)
+        return face.client(_row_config(row), recorder).execute(offers)
     assert row["verb"] == "broker_execute", row["verb"]
-    return face.broker(_config(row), recorder).execute(offers)
+    return face.broker(_row_config(row), recorder).execute(offers)
 
 
 @pytest.mark.parametrize("face", FACES, ids=_IDS)
 @pytest.mark.parametrize("row", _VECTORS, ids=[f"purchase-refusal#{r['name']}" for r in _VECTORS])
 def test_purchase_refusal_row(face: Face, row: dict[str, Any]) -> None:
+    assert row["signer"] or row["signature_agent"] == "", "a row without a signer states no agent"
     recorder = Recorder({})
 
     with pytest.raises(CallError) as caught:
@@ -70,6 +76,6 @@ def test_purchase_refusal_row(face: Face, row: dict[str, Any]) -> None:
     assert recorder.seen == [], "a server was contacted; the refusal must be local"
     assert err.kind.value == row["kind"]
     assert isinstance(err.cause, RefusalError), err
-    assert f"refused:{err.cause.reason}" == row["outcome"]
-    if row["item"] is not None:
-        assert f"item {row['item']}" in str(err.cause)
+    assert err.cause.reason == row_refusal(row)
+    named = _ITEM_NAMED.search(str(err.cause))
+    assert (None if named is None else int(named.group(1))) == row["item"]

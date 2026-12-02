@@ -3,17 +3,16 @@
 // Mirrors the sdk/python sibling test_purchase_refusal_parity.py; the Go emitter is
 // sdk/go/connect/gen_purchase_refusal_vectors_test.go.
 //
-// Every row is one local refusal of a purchase verb, with a single fault: a missing or
-// unnamed requester, no signer, no offers, an item that carries no offer, an unsigned
-// offer, offers from two Exchanges on a direct purchase, an offer that names no Exchange
-// or a requester that is not the signer on a relayed one. Each row is driven through the
+// Every row is a local refusal of a purchase verb: one fault, which pins the refusal's
+// token, or two, which pins which check runs first. Each row is driven through the
 // public execute of the client or the Broker client and must be refused before anything
-// is sent, with the row's failure class and the row's reason token.
+// is sent, with the row's failure class, its reason token and the item it names.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/purchase-refusal-vectors.json";
-import { createBrokerClient, createClient, ForaCallError, type UnaryRequest, type UnarySend } from "../client/index.ts";
+import { createBrokerClient, createClient, ForaCallError, type UnarySend } from "../client/index.ts";
 import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
 import { RefusalError } from "../src/refusal.ts";
+import { genSigner, recordingSend, rowRefusal } from "./wba-fixtures.ts";
 
 type PurchaseRefusalVector = {
 	name: string;
@@ -28,6 +27,12 @@ type PurchaseRefusalVector = {
 };
 const vectors = (vectorsFile as { vectors: PurchaseRefusalVector[] }).vectors;
 
+/** The item a refusal's message names, as the Go emitter reads it; null when none. */
+function itemNamed(message: string): number | null {
+	const m = /\bitem (\d+)\b/.exec(message);
+	return m === null ? null : Number(m[1]);
+}
+
 /** Mint each item through the public escape: a verifier in mode "off" mints whatever it is
  * handed, and a null item is minted from no offer. */
 async function verifiedOffers(row: PurchaseRefusalVector): Promise<VerifiedOffer[]> {
@@ -36,10 +41,10 @@ async function verifiedOffers(row: PurchaseRefusalVector): Promise<VerifiedOffer
 }
 
 async function call(row: PurchaseRefusalVector, send: UnarySend): Promise<unknown> {
-	const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+	const { privKey, keyid } = await genSigner();
 	const options = {
 		...(row.requester === null ? {} : { requester: { ...row.requester, type: "REQUESTER_TYPE_AGENT" } }),
-		...(row.signer ? { signer: { privKey: keys.privateKey, keyid: "agent.v1" } } : {}),
+		...(row.signer ? { signer: { privKey, keyid } } : {}),
 		...(row.signature_agent === "" ? {} : { signatureAgent: row.signature_agent }),
 		send,
 	};
@@ -59,11 +64,7 @@ async function call(row: PurchaseRefusalVector, send: UnarySend): Promise<unknow
 describe("purchase-refusal corpus", () => {
 	for (const row of vectors) {
 		it(`purchase-refusal#${row.name}`, async () => {
-			const seen: UnaryRequest[] = [];
-			const send: UnarySend = async (req) => {
-				seen.push(req);
-				return { status: 200, body: "{}" };
-			};
+			const { send, seen } = recordingSend({});
 
 			const err = await call(row, send).then(
 				() => undefined,
@@ -76,10 +77,8 @@ describe("purchase-refusal corpus", () => {
 			expect(failure.kind).toBe(row.kind);
 			expect(failure.cause).toBeInstanceOf(RefusalError);
 			const refusal = failure.cause as RefusalError;
-			expect(`refused:${refusal.reason}`).toBe(row.outcome);
-			if (row.item !== null) {
-				expect(refusal.message).toContain(`item ${row.item}`);
-			}
+			expect(refusal.reason).toBe(rowRefusal(row.outcome));
+			expect(itemNamed(refusal.message)).toBe(row.item);
 		});
 	}
 });

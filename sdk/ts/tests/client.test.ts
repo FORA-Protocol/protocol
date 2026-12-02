@@ -20,22 +20,9 @@ import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptanc
 import { signOffer } from "../src/offer-sign.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
 import { thumbprint } from "../src/thumbprint.ts";
+import { bodyOf, recordingSend } from "./wba-fixtures.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
-
-/** A send that records what it was given and answers a fixed body. */
-function recordingSend(answer: unknown, status = 200): { send: UnarySend; seen: UnaryRequest[] } {
-	const seen: UnaryRequest[] = [];
-	const send: UnarySend = async (req) => {
-		seen.push(req);
-		return { status, body: JSON.stringify(answer) };
-	};
-	return { send, seen };
-}
-
-function bodyOf(req: UnaryRequest): Record<string, unknown> {
-	return JSON.parse(new TextDecoder().decode(req.body)) as Record<string, unknown>;
-}
 
 async function agentKeys(): Promise<CryptoKeyPair> {
 	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
