@@ -246,13 +246,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_client_scheme_guard.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "def resolve_endpoint(self, host: str) -> str:  # noqa: ARG002 - the test decides",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_content_fetch_parity.py",
       "rule": "noqa",
       "message": "inline suppression",

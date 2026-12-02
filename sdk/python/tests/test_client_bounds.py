@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from client_harness import FACE_IDS, FACES, Face, broker_config
 from exchange_harness import AGENT_DIRECTORY, AGENT_KEYID, AGENT_SEED, client_config
 
 from fora_sdk import sync as blocking
@@ -109,22 +110,11 @@ def oversized_server() -> Iterator[str]:
         server.server_close()
 
 
-def test_the_async_rpc_leg_refuses_an_oversized_answer(oversized_server: str) -> None:
-    async def run() -> CallError:
-        async with Client(client_config(base_url=oversized_server)) as client:
-            with pytest.raises(CallError) as caught:
-                await client.discover({"exchange": "exchange.test"})
-            return caught.value
-
-    assert asyncio.run(run()).kind is CallErrorKind.TOO_LARGE
-
-
-def test_the_blocking_rpc_leg_refuses_an_oversized_answer(oversized_server: str) -> None:
-    with (
-        blocking.Client(client_config(base_url=oversized_server)) as client,
-        pytest.raises(CallError) as caught,
-    ):
-        client.discover({"exchange": "exchange.test"})
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_the_rpc_leg_refuses_an_oversized_answer(face: Face, oversized_server: str) -> None:
+    client = face.own("Client", client_config(base_url=oversized_server), None)
+    with pytest.raises(CallError) as caught:
+        face.closing(client, lambda c: c.discover({"exchange": "exchange.test"}))
     assert caught.value.kind is CallErrorKind.TOO_LARGE
 
 
@@ -148,30 +138,19 @@ def test_the_client_negotiates_identity(oversized_server: str) -> None:
     assert _Handler.seen_accept_encoding == "identity"
 
 
-def test_a_coding_the_client_did_not_negotiate_is_refused(gzipping_server: str) -> None:
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_a_coding_the_client_did_not_negotiate_is_refused(face: Face, gzipping_server: str) -> None:
     """The peer answers ``identity`` with gzip anyway — the case a running total cannot hold.
 
     Refused as MALFORMED rather than TOO_LARGE, and refused BEFORE the body is read: the
     decoder expands a whole raw read at once, so by the time a decoded chunk could be
     counted the memory is already spent.
     """
-    with (
-        blocking.Client(client_config(base_url=gzipping_server)) as client,
-        pytest.raises(CallError) as caught,
-    ):
-        client.discover({"exchange": "exchange.test"})
+    client = face.own("Client", client_config(base_url=gzipping_server), None)
+    with pytest.raises(CallError) as caught:
+        face.closing(client, lambda c: c.discover({"exchange": "exchange.test"}))
     assert caught.value.kind is CallErrorKind.MALFORMED
     assert "content-encoding" in str(caught.value)
-
-
-def test_the_async_face_refuses_it_too(gzipping_server: str) -> None:
-    async def run() -> CallError:
-        async with Client(client_config(base_url=gzipping_server)) as client:
-            with pytest.raises(CallError) as caught:
-                await client.discover({"exchange": "exchange.test"})
-            return caught.value
-
-    assert asyncio.run(run()).kind is CallErrorKind.MALFORMED
 
 
 def test_an_injected_client_is_not_closed_by_the_sdk(oversized_server: str) -> None:
@@ -192,7 +171,7 @@ def test_a_client_the_sdk_built_is_closed_with_it(oversized_server: str) -> None
 
 def test_the_async_client_is_a_context_manager() -> None:
     async def run() -> bool:
-        async with Client(client_config(base_url="https://exchange.test")) as client:
+        async with Client(client_config()) as client:
             return client is not None
 
     assert asyncio.run(run()) is True
@@ -200,7 +179,7 @@ def test_the_async_client_is_a_context_manager() -> None:
 
 def test_the_broker_client_is_a_context_manager() -> None:
     async def run() -> bool:
-        async with BrokerClient(client_config(base_url="https://broker.test")) as broker:
+        async with BrokerClient(broker_config()) as broker:
             return broker is not None
 
     assert asyncio.run(run()) is True
@@ -250,31 +229,21 @@ def plaintext_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("plaintext_allowed")
-def test_the_delivery_leg_refuses_a_coding_it_did_not_negotiate(gzipping_server: str) -> None:
-    with (
-        blocking.Client(client_config(base_url="https://exchange.test")) as client,
-        pytest.raises(CallError) as caught,
-    ):
-        client.fetch(f"{gzipping_server}/x")
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_the_delivery_leg_refuses_a_coding_it_did_not_negotiate(
+    face: Face, gzipping_server: str
+) -> None:
+    client = face.own("Client", client_config(), None)
+    with pytest.raises(CallError) as caught:
+        face.closing(client, lambda c: c.fetch(f"{gzipping_server}/x"))
     assert caught.value.kind is CallErrorKind.MALFORMED
     assert "content-encoding" in str(caught.value)
 
 
 @pytest.mark.usefixtures("plaintext_allowed")
-def test_the_async_delivery_leg_refuses_it_too(gzipping_server: str) -> None:
-    async def run() -> CallError:
-        async with Client(client_config(base_url="https://exchange.test")) as client:
-            with pytest.raises(CallError) as caught:
-                await client.fetch(f"{gzipping_server}/x")
-            return caught.value
-
-    assert asyncio.run(run()).kind is CallErrorKind.MALFORMED
-
-
-@pytest.mark.usefixtures("plaintext_allowed")
 def test_the_delivery_leg_negotiates_identity(gzipping_server: str) -> None:
     with (
-        blocking.Client(client_config(base_url="https://exchange.test")) as client,
+        blocking.Client(client_config()) as client,
         contextlib.suppress(CallError),
     ):
         client.fetch(f"{gzipping_server}/x")

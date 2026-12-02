@@ -11,10 +11,11 @@ The legs, which are every place the SDK builds an HTTP client or transport itsel
 - ``WBAKeyResolver``, which takes no ``verify``: its default is ``guarded_client()``, and
   a caller that needs other roots passes ``http=guarded_client(verify=...)``, the SDK's
   own guarded client, so that is the route driven here;
-- the async and the sync ``Client``: the home leg (``discover``), the guarded leg (the
-  delivery ``fetch``, on the same guarded client as the offer-derived calls) and the
-  default registration-requirements reader (``register``). ``BrokerClient``,
-  ``CatalogClient`` and ``AdminClient`` share ``Client``'s constructor.
+- the ``Client`` of each face in ``client_harness.FACES``, over the httpx client it builds
+  itself: the home leg (``discover``), the guarded leg (the delivery ``fetch``, on the same
+  guarded client as the offer-derived calls) and the default registration-requirements
+  reader (``register``). ``BrokerClient``, ``CatalogClient`` and ``AdminClient`` share
+  ``Client``'s constructor.
 
 The peer suite (``test_peer_trust.py``) drives every leg at a live test-CA peer
 (``peernet.trust_tests``), and the in-process cases (``test_trust_parameter.py``) drive
@@ -28,12 +29,11 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import peernet
+from client_harness import FACES, Face
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from exchange_harness import DISCOVER_PATH, client_config
 from wire.models import License
 
-import fora_sdk.sync as sync_client
-from fora_sdk.client import Client
 from fora_sdk.resolvers import (
     WBA_DIRECTORY_PATH,
     WBAKeyResolver,
@@ -91,26 +91,6 @@ def _wba_key(target: peernet.Target, verify: Verify) -> object:
     return resolver.resolve("thumbprint", target.url)
 
 
-def _client(target: peernet.Target, verify: Verify, *, is_async: bool) -> Any:
-    config = client_config(base_url=target.url)
-    if is_async:
-        return Client(config, verify=verify)
-    return sync_client.Client(config, verify=verify)
-
-
-def _run(client: Any, call: Callable[[Any], Any], *, is_async: bool) -> object:
-    """Run one verb on ``client`` and close it, on whichever face it is."""
-    if not is_async:
-        with client:
-            return call(client)
-
-    async def go() -> object:
-        async with client:
-            return await call(client)
-
-    return asyncio.run(go())
-
-
 def _signed_content_url(target: peernet.Target) -> str:
     return sign_ed25519_signed_url(
         f"{target.url}/content/asset",
@@ -121,17 +101,15 @@ def _signed_content_url(target: peernet.Target) -> str:
     )
 
 
-def _client_legs(*, is_async: bool) -> list[Leg]:
-    face = "async" if is_async else "sync"
-
+def _client_legs(face: Face) -> list[Leg]:
     def leg(
         name: str, call: Callable[[Any, peernet.Target], Any], path: str, *, unguarded: bool = False
     ) -> Leg:
         def drive(target: peernet.Target, verify: Verify) -> object:
-            client = _client(target, verify, is_async=is_async)
-            return _run(client, lambda c: call(c, target), is_async=is_async)
+            client = face.own("Client", client_config(base_url=target.url), verify)
+            return face.closing(client, lambda c: call(c, target))
 
-        return Leg(f"{face}-Client-{name}", drive, path, unguarded=unguarded)
+        return Leg(f"{face.name}-Client-{name}", drive, path, unguarded=unguarded)
 
     return [
         leg(
@@ -200,6 +178,5 @@ LEGS = [
         soft=True,
     ),
     Leg("WBAKeyResolver", _wba_key, WBA_DIRECTORY_PATH),
-    *_client_legs(is_async=True),
-    *_client_legs(is_async=False),
+    *(leg for face in FACES for leg in _client_legs(face)),
 ]

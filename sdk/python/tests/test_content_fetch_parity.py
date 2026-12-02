@@ -25,6 +25,7 @@ import httpx
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 from exchange_harness import client_config
+from responders import Responder
 
 from fora_sdk.client import Client
 from fora_sdk.client.errors import CallError, CallErrorKind
@@ -50,7 +51,7 @@ def _client(vector: dict[str, Any]) -> Client:
 
     return Client(
         client_config(requester=None),
-        http=httpx.AsyncClient(transport=httpx.MockTransport(respond)),
+        http=Responder(respond).async_(),
     )
 
 
