@@ -171,7 +171,8 @@ class GateRepo:
     ) -> subprocess.CompletedProcess[str]:
         """Run `argv` from the root, with git kept out of the developer's config and `env` added.
 
-        Its stdin is empty, so a script that reads stdin by mistake fails instead of waiting.
+        Its stdin is empty, so a script that reads stdin by mistake reads nothing at once instead
+        of waiting for input.
         """
         return subprocess.run(
             argv,

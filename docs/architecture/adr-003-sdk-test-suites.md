@@ -1,7 +1,8 @@
 # ADR-003: How the SDK test suites are written
 
 Status: Accepted. The duplication gate enforces rule 5 for textual copies, and
-the import check below enforces its last sentence; reviewers enforce the rest.
+the three checks rule 5 names (one per language) enforce where shared test code
+may be used from; reviewers enforce the rest.
 
 **Revised 2026-12-02:** rule 5 names the harness by what it is, every module of
 an SDK's test tree that is not a test, instead of one module per language; each
@@ -41,8 +42,7 @@ found tests that prove less than they claim:
    file under `sdk/ts/tests` not named `*.test.ts`; in Go, a package under
    `sdk/go/internal` that only tests and other harness packages import (as
    `peernet` imports `trustlegs`, which imports `loopback`), or a `_test.go`
-   file that declares
-   no test. A test file imports the harness and the SDK's own codecs; it does
+   file that declares no test. A test file imports the harness and the SDK's own codecs; it does
    not define its own copy, and no module imports a test module. Biome's
    `noRestrictedImports` rule (`biome.jsonc`) refuses such an import in
    TypeScript and `sdk/python/tests/test_harness_boundary.py` in Python. The
