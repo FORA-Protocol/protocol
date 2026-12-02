@@ -207,14 +207,12 @@ func (b *BrokerClient) Execute(
 	if err := requireNamedRequester(op, b.requester); err != nil {
 		return nil, err
 	}
-	if err := requireRoutable(op, offers); err != nil {
-		return nil, err
-	}
 	if err := requireRequesterIsSigner(op, b.requester, b.signatureAgent); err != nil {
 		return nil, err
 	}
 	req, err := buildTransaction(ctx, purchase{
-		op: op, signer: b.signer, requester: b.requester, offers: offers, opts: opts,
+		op: op, signer: b.signer, requester: b.requester, offers: offers,
+		admit: requireRoutable, opts: opts,
 	})
 	if err != nil {
 		return nil, err

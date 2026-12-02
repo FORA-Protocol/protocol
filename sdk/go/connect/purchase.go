@@ -21,7 +21,12 @@ type purchase struct {
 	signer    helpers.Signer
 	requester *forav1.Requester
 	offers    []core.VerifiedOffer
-	opts      []CallOption
+	// admit is the verb's own rule on the offers it accepts: requireOneExchange
+	// for a direct purchase, requireRoutable for a relayed one. buildTransaction
+	// runs it after the checks every purchase shares, on a non-empty list whose
+	// items all carry an offer.
+	admit func(op string, offers []core.VerifiedOffer) error
+	opts  []CallOption
 }
 
 // buildTransaction assembles and signs the TransactionRequest for p.
@@ -53,8 +58,8 @@ func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionReque
 			"no signer configured; a purchase carries a detached acceptance signed with the agent's own key (see WithSigner)",
 		)}
 	}
-	if len(p.offers) == 0 {
-		return nil, malformed(p.op, errors.New("no offers to buy"))
+	if err := admitOffers(p); err != nil {
+		return nil, err
 	}
 	allAddressed := true
 	for i, offer := range p.offers {
@@ -122,15 +127,21 @@ func requireNamedRequester(op string, requester *forav1.Requester) error {
 		helpers.ErrAcceptanceRequesterEmpty, missing))
 }
 
-// requireOffers refuses a VerifiedOffer that carries no offer, such as the zero
-// value. requireOneExchange and requireRoutable run it before they read an offer.
-func requireOffers(op string, offers []core.VerifiedOffer) error {
-	for i, offer := range offers {
+// admitOffers runs every check on the offers of a purchase, in one order for
+// every verb: the list is not empty, each item carries an offer, then the verb's
+// own rule (p.admit). The unsigned-offer check follows in buildTransaction's item
+// loop. A check that reads an offer's fields therefore never sees an item without
+// one.
+func admitOffers(p purchase) error {
+	if len(p.offers) == 0 {
+		return malformed(p.op, errors.New("no offers to buy"))
+	}
+	for i, offer := range p.offers {
 		if offer.Offer() == nil {
-			return malformed(op, fmt.Errorf("item %d carries no offer", i))
+			return malformed(p.op, fmt.Errorf("item %d carries no offer", i))
 		}
 	}
-	return nil
+	return p.admit(p.op, p.offers)
 }
 
 // requireOneExchange refuses a direct purchase whose offers were issued by more
@@ -139,9 +150,6 @@ func requireOffers(op string, offers []core.VerifiedOffer) error {
 // already known here. A purchase across Exchanges is what BrokerClient.Execute is
 // for.
 func requireOneExchange(op string, offers []core.VerifiedOffer) error {
-	if err := requireOffers(op, offers); err != nil || len(offers) == 0 {
-		return err
-	}
 	first := offers[0].Offer().GetExchange()
 	for i, offer := range offers[1:] {
 		if offer.Offer().GetExchange() != first {
@@ -158,9 +166,6 @@ func requireOneExchange(op string, offers []core.VerifiedOffer) error {
 // Exchange. A Broker groups the items by each offer's exchange and dials that
 // Exchange, so an offer without one has nowhere to go.
 func requireRoutable(op string, offers []core.VerifiedOffer) error {
-	if err := requireOffers(op, offers); err != nil {
-		return err
-	}
 	for i, offer := range offers {
 		if offer.Offer().GetExchange() == "" {
 			return malformed(op, fmt.Errorf(

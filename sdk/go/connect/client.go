@@ -435,11 +435,9 @@ func (c *Client) executeDirect(
 		return rawCall[forav1.TransactionResponse](ctx, c.raw, op, c.baseURL,
 			forav1connect.ExchangeServiceExecuteTransactionProcedure, cc.rawBody)
 	}
-	if err := requireOneExchange(op, offers); err != nil {
-		return nil, err
-	}
 	req, err := buildTransaction(ctx, purchase{
-		op: op, signer: c.cfg.signer, requester: c.cfg.requester, offers: offers, opts: opts,
+		op: op, signer: c.cfg.signer, requester: c.cfg.requester, offers: offers,
+		admit: requireOneExchange, opts: opts,
 	})
 	if err != nil {
 		return nil, err
