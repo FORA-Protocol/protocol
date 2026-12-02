@@ -14,13 +14,11 @@ Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 from __future__ import annotations
 
 import json
-import shutil
-import tempfile
 import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ratchet_harness import GateRepo
+from script_harness import ToolRepo, ToolTestCase
 
 if TYPE_CHECKING:
     import subprocess
@@ -52,47 +50,24 @@ SYSTEM_TOOLS = (
 )
 
 
-class ToolRepo(GateRepo):
-    """A throwaway repository with the gate shell scripts and a PATH of its own."""
+class ScriptRepo(ToolRepo):
+    """A ToolRepo with the gate shell scripts."""
 
-    def __init__(self, root: Path) -> None:
-        super().__init__(root)
+    def __init__(self, root: Path, tools: tuple[str, ...]) -> None:
+        super().__init__(root, tools)
         self.copy(*SCRIPTS)
-        self.bin = root / "bin"
-        self.bin.mkdir()
-        for tool in SYSTEM_TOOLS:
-            found = shutil.which(tool)
-            if found is None:
-                raise unittest.SkipTest(f"{tool} is not installed")
-            (self.bin / tool).symlink_to(found)
-
-    def stub(self, name: str, body: str) -> None:
-        """Put an executable `name` on PATH that runs the sh `body`."""
-        path = self.bin / name
-        path.write_text(f"#!/bin/sh\n{body}\n")
-        path.chmod(0o755)
 
     def sh(self, script: str, *args: str) -> subprocess.CompletedProcess[str]:
         """Run the copied scripts/gates/`script` with this repository's PATH."""
-        return self.run_command(
-            [str(self.bin / "bash"), f"scripts/gates/{script}", *args],
-            env={"PATH": str(self.bin), "HOME": str(self.root)},
-        )
+        return self.run_tool("bash", f"scripts/gates/{script}", *args)
 
 
-class ScriptTestCase(unittest.TestCase):
-    def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = ToolRepo(Path(tmp))
+class ScriptTestCase(ToolTestCase):
+    TOOLS = SYSTEM_TOOLS
+    repo: ScriptRepo
 
-    def assert_exit(
-        self, proc: subprocess.CompletedProcess[str], code: int, *expected: str
-    ) -> None:
-        """Assert that `proc` exited `code` and printed each of `expected`."""
-        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
-        for text in expected:
-            self.assertIn(text, proc.stdout + proc.stderr)
+    def make_repo(self, root: Path) -> ScriptRepo:
+        return ScriptRepo(root, self.TOOLS)
 
 
 class GoToolsTest(ScriptTestCase):

@@ -28,16 +28,14 @@ package connect_test
 // Vectors are captured by driving the REAL client until it refuses, so this records what
 // the oracle does rather than a description of it.
 //
-// Verification no-op by default; (re)writes under FORA_UPDATE_VECTORS=1. TEST
+// It only compares; a mismatch leaves a .got file beside the corpus (vectorio.Check). TEST
 // INFRASTRUCTURE.
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -116,20 +114,7 @@ func TestGenerateSynthesizedDetailVectors(t *testing.T) {
 		"registration_precheck": buildPrecheckVectors(t),
 		"edge_refusal":          buildEdgeRefusalVectors(t),
 	}
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		if err := vectorio.Write(synthesizedDetailVectorsPath, doc); err != nil {
-			t.Fatalf("write %s: %v", synthesizedDetailVectorsPath, err)
-		}
-		return
-	}
-	stale, err := vectorio.Stale(synthesizedDetailVectorsPath, doc)
-	if err != nil {
-		t.Fatalf("read %s: %v", synthesizedDetailVectorsPath, err)
-	}
-	if stale {
-		t.Fatalf("%s is stale; re-run with FORA_UPDATE_VECTORS=1 to regenerate",
-			synthesizedDetailVectorsPath)
-	}
+	vectorio.Require(t, synthesizedDetailVectorsPath, doc)
 }
 
 func buildPrecheckVectors(t *testing.T) []precheckVector {
@@ -146,7 +131,7 @@ func buildPrecheckVectors(t *testing.T) []precheckVector {
 		{"both_member_shapes", bothShapesSchema, map[string]any{"vat_id": "de1"}},
 		// The single whole-object failure on its own, because it is the shape a first
 		// registration against a real Exchange actually hits.
-		{"whole_object_only", legalEntitySchema, map[string]any{"trading_name": "Acme"}},
+		{"whole_object_only", legalEntitySchema, map[string]any{"trading_name": "Thistlecomb"}},
 	}
 
 	out := make([]precheckVector, 0, len(cases))
@@ -220,49 +205,27 @@ func buildEdgeRefusalVectors(t *testing.T) []edgeRefusalVector {
 // and returns the client's typed failure.
 func refusedByTheEdge(t *testing.T, token string) *foraconnect.CallError {
 	t.Helper()
-	sig := newSigningFixture(t)
 	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = fmt.Fprintf(w, `{"reason":%q}`, token)
 	}))
 	defer edge.Close()
 
-	client := foraconnect.NewClient("http://home.invalid",
-		append(allowLoopback(t),
-			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-			foraconnect.WithAgentKey(sig.pub),
-		)...)
-	_, err := client.Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
+	_, err := signedContentClient(t).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
 
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("edge refusal is not a typed failure: %v", err)
-	}
-	return cerr
+	return callErrorFrom(t, err)
 }
 
 // reasonProjectionOf reads which typed reason block a detail carries and what it says.
-//
-// The field name comes off the DESCRIPTOR rather than a switch here, so a reason family
-// added to the contract cannot be projected under a name this file invented for it.
 func reasonProjectionOf(t *testing.T, detail *forav1.ErrorDetail) (field, enum string) {
 	t.Helper()
 	reason := helpers.Reason(detail)
 	if reason == nil {
 		t.Fatal("a synthesized detail carries no typed reason; the vector would pin nothing")
 	}
-	named, ok := reason.(fmt.Stringer)
-	if !ok {
-		t.Fatalf("typed reason %T does not name itself", reason)
+	field, enum, err := vectorio.ReasonProjection(detail, reason)
+	if err != nil {
+		t.Fatal(err)
 	}
-	m := detail.ProtoReflect()
-	od := m.Descriptor().Oneofs().ByName("reason")
-	if od == nil {
-		t.Fatal("ErrorDetail has no `reason` oneof; this projection has lost its anchor")
-	}
-	fd := m.WhichOneof(od)
-	if fd == nil {
-		t.Fatal("the `reason` oneof is unset on a detail that named a reason")
-	}
-	return string(fd.Name()), named.String()
+	return field, enum
 }

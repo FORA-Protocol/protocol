@@ -35,15 +35,7 @@ func TestWithValidation_StrictRejectsInvalidRequest(t *testing.T) {
 
 	// Client A (validation Off) surfaces the offer so we can obtain a VerifiedOffer
 	// wrapping the proto-minimal fixture (no pricing.model).
-	surfacer := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithVerification(core.Off),
-	)
+	surfacer := sig.agentClient(srv.URL, foraconnect.WithVerification(core.Off))
 	res, err := surfacer.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {
 		t.Fatalf("Discover under Off verification must surface the offer: %v", err)
@@ -55,15 +47,7 @@ func TestWithValidation_StrictRejectsInvalidRequest(t *testing.T) {
 	// Client B opts into strict validation: its outbound Execute request reflects
 	// the model-less offer, which the bidirectional validate interceptor must reject
 	// with CodeInvalidArgument BEFORE the round-trip.
-	strict := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-		foraconnect.WithValidation(foraconnect.ValidationStrict),
-	)
+	strict := sig.agentClient(srv.URL, foraconnect.WithValidation(foraconnect.ValidationStrict))
 	_, err = strict.Execute(context.Background(), res.Verified()[0])
 	if err == nil {
 		t.Fatal("strict validation must reject an offer with no pricing.model")

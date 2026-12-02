@@ -3,9 +3,9 @@ package core_test
 // The SigningTransport options. The sigwindow constructors are tested in
 // sigwindow_test.go.
 //
-// Behavioral expectations are ported from:
-//   - internal/signingtransport/transport.go  (WithAppendSigner, Signature-Agent
-//     set-if-absent, path predicate, window injection)
+// The tests cover each option (the signing window, the clock, which a set window
+// overrides, appending a signature, the Signature-Agent member, the signer source,
+// covering an earlier signature and the sign predicate) and the default behavior.
 //
 // Transport-neutrality rule (TestCoreConnectrpcFree): this file imports NO
 // connectrpc.com/* — core must stay Connect-free.
@@ -13,7 +13,6 @@ package core_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -25,6 +24,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -50,7 +50,7 @@ func (c *captureTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 func bodiedRequest(t *testing.T, path string) *http.Request {
 	t.Helper()
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost,
-		"https://exchange.example.com"+path,
+		vectorio.ExchangeURL+path,
 		io.NopCloser(bytes.NewReader([]byte(`{"test":true}`))))
 	if err != nil {
 		t.Fatalf("build request: %v", err)
@@ -59,23 +59,10 @@ func bodiedRequest(t *testing.T, path string) *http.Request {
 	return req
 }
 
-// testSigner returns a fresh signing keypair and its helpers.Signer for use in
-// tests. The keyID is derived from the thumbprint so the signer is realistically
-// constructed (not a fake string).
+// testSigner returns the signer over a fresh key, under its thumbprint keyid.
 func testSigner(t *testing.T) helpers.Signer {
 	t.Helper()
-	_, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("keygen: %v", err)
-	}
-	keyID, err := helpers.Thumbprint(priv.Public().(ed25519.PublicKey))
-	if err != nil {
-		t.Fatalf("thumbprint: %v", err)
-	}
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatalf("signer: %v", err)
-	}
+	signer, _, _, _ := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
 	return signer
 }
 

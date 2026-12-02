@@ -23,30 +23,30 @@ from typing import Any
 
 import httpx
 import pytest
-from conftest import GO_CONNECT_TESTDATA, load_json
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from signed_peer import SignedPeer, envelope_response
-from test_client import (
-    _IDS,
-    AGENT_SEED,
+from harness.client import (
+    EXCHANGE_HOST,
+    EXCHANGE_URL,
+    FACE_IDS,
     FACES,
     Face,
     Recorder,
-    _config,
-    _signed_offer,
-    _verifier,
+    agent_config,
+    call_fails,
+    discover_query,
+    offer_verifier,
+    signed_offer,
 )
+from harness.corpus import GO_CONNECT_TESTDATA, load_json, row_named
+from harness.replay import assert_recorded_reason
+from harness.signed_peer import SignedPeer, envelope_response
+from harness.verbs import sample_push, verb_answer
 
-import fora_sdk.sync as sync_client
-from fora_sdk.client import CallError, CallErrorKind, CatalogClient, ClientConfig
-from fora_sdk.errordetail import reason
+from fora_sdk.client import CallError, CallErrorKind, ClientConfig
 from fora_sdk.httpsig import content_digest
-from fora_sdk.keyresolver import StaticKeyResolver
+from fora_sdk.wire import ProtocolVersion
 
-_KEYID = "agent.v1"
-_AGENT_PUBLIC = Ed25519PrivateKey.from_private_bytes(AGENT_SEED).public_key().public_bytes_raw()
-_PUSH_URL = "https://exchange.test/fora.v1.CatalogService/PushResources"
-_DISCOVER_URL = "https://exchange.test/fora.v1.ExchangeService/DiscoverResources"
+_PUSH_URL = f"{EXCHANGE_URL}/fora.v1.CatalogService/PushResources"
+_DISCOVER_URL = f"{EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources"
 _REQUEST_ID = "req-before-sign-1"
 
 #: The five header names the request signer emits. A hook may not set any of them, in
@@ -60,44 +60,13 @@ _SIGNER_HEADERS = [
     "AUTHORIZATION",
 ]
 
-_CATALOG_REJECTION = next(
-    v
-    for v in load_json(GO_CONNECT_TESTDATA / "connect-error-vectors.json")["vectors"]
-    if v["name"] == "catalog_rejection"
+_CATALOG_REJECTION = row_named(
+    load_json(GO_CONNECT_TESTDATA / "connect-error-vectors.json")["vectors"], "catalog_rejection"
 )
 
 
-def _push() -> dict[str, Any]:
-    return {
-        "exchange": "exchange.test",
-        "tenant_id": "tenant-1",
-        "entries": [
-            {
-                "domain": "publisher.test",
-                "path": "/x",
-                "terms": [
-                    {
-                        "semantics": "TERM_SEMANTICS_ENUMERATED",
-                        "pricing": {"model": "PRICING_MODEL_FREE", "rate": "0"},
-                    }
-                ],
-            }
-        ],
-    }
-
-
-def _agent_keys(_signature_agent: str) -> StaticKeyResolver:
-    return StaticKeyResolver({_KEYID: _AGENT_PUBLIC})
-
-
 def _hooked(hook: Any, **overrides: Any) -> ClientConfig:
-    return _config(before_sign=hook, request_id=lambda: _REQUEST_ID, **overrides)
-
-
-def _catalog(face: Face, config: ClientConfig, peer: Any) -> Any:
-    if face.name == "async":
-        return CatalogClient(config, http=peer.async_())
-    return sync_client.CatalogClient(config, http=peer.sync())
+    return agent_config(before_sign=hook, request_id=lambda: _REQUEST_ID, **overrides)
 
 
 def _rebuilt(request: httpx.Request, **changes: Any) -> httpx.Request:
@@ -117,8 +86,12 @@ def _rebuilt(request: httpx.Request, **changes: Any) -> httpx.Request:
 
 def _baseline_body(face: Face) -> bytes:
     """The body the SDK sends for :func:`_push` with no hook installed."""
-    peer = SignedPeer(keys=_agent_keys)
-    face.run(_catalog(face, _config(request_id=lambda: _REQUEST_ID), peer).push_resources(_push()))
+    peer = SignedPeer.for_agent()
+    face.run(
+        face.build(
+            "CatalogClient", agent_config(request_id=lambda: _REQUEST_ID), peer
+        ).push_resources(sample_push())
+    )
     return peer.only().request.content
 
 
@@ -127,7 +100,7 @@ def _baseline_body(face: Face) -> bytes:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_hook_receives_the_stamped_request_before_any_signature(face: Face) -> None:
     handed: list[httpx.Request] = []
 
@@ -135,8 +108,8 @@ def test_the_hook_receives_the_stamped_request_before_any_signature(face: Face) 
         handed.append(request)
         return request
 
-    peer = SignedPeer(keys=_agent_keys)
-    face.run(_catalog(face, _hooked(hook), peer).push_resources(_push()))
+    peer = SignedPeer.for_agent()
+    face.run(face.build("CatalogClient", _hooked(hook), peer).push_resources(sample_push()))
 
     assert len(handed) == 1
     seen = handed[0]
@@ -154,29 +127,35 @@ def test_the_hook_receives_the_stamped_request_before_any_signature(face: Face) 
     assert present.isdisjoint({name.lower() for name in _SIGNER_HEADERS})
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_hook_returning_its_argument_sends_the_unaltered_request(face: Face) -> None:
-    peer = SignedPeer(keys=_agent_keys)
-    face.run(_catalog(face, _hooked(lambda request: request), peer).push_resources(_push()))
+    peer = SignedPeer.for_agent()
+    face.run(
+        face.build("CatalogClient", _hooked(lambda request: request), peer).push_resources(
+            sample_push()
+        )
+    )
 
     got = peer.only()
     assert got.verdict.valid
     assert got.request.content == _baseline_body(face)
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_patched_body_is_signed_over_the_patched_bytes_with_its_own_length(
     face: Face,
 ) -> None:
-    patched_message = _push()
+    patched_message = sample_push()
     patched_message["entries"][0]["title"] = "added after validation"
     patched = json.dumps(patched_message, separators=(",", ":")).encode()
 
     def hook(request: httpx.Request) -> httpx.Request:
         return _rebuilt(request, content=patched)
 
-    peer = SignedPeer(keys=_agent_keys)
-    response = face.run(_catalog(face, _hooked(hook), peer).push_resources(_push()))
+    peer = SignedPeer.for_agent()
+    response = face.run(
+        face.build("CatalogClient", _hooked(hook), peer).push_resources(sample_push())
+    )
 
     got = peer.only()
     assert got.request.content == patched
@@ -190,7 +169,7 @@ def test_a_patched_body_is_signed_over_the_patched_bytes_with_its_own_length(
     assert type(response).__name__ == "PushResourcesResponse"
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize(
     ("name", "value"),
     [("Host", "elsewhere.test"), ("Content-Length", "999")],
@@ -212,18 +191,18 @@ def test_a_transport_header_set_by_the_hook_never_reaches_the_peer(
         headers[name] = value
         return _rebuilt(request, headers=headers)
 
-    peer = SignedPeer(keys=_agent_keys)
-    face.run(_catalog(face, _hooked(hook), peer).push_resources(_push()))
+    peer = SignedPeer.for_agent()
+    face.run(face.build("CatalogClient", _hooked(hook), peer).push_resources(sample_push()))
 
     got = peer.only()
     assert got.verdict.valid, got.verdict.reason
     assert got.request.url == httpx.URL(_PUSH_URL)
-    assert got.header("host") == "exchange.test"
+    assert got.header("host") == EXCHANGE_HOST
     assert got.request.content == _baseline_body(face)
     assert got.header("content-length") == str(len(got.request.content))
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_patched_request_refused_by_the_peer_surfaces_the_typed_refusal(
     face: Face,
 ) -> None:
@@ -246,41 +225,39 @@ def test_a_patched_request_refused_by_the_peer_surfaces_the_typed_refusal(
             return envelope_response(
                 _CATALOG_REJECTION["http_status"], _CATALOG_REJECTION["envelope"]
             )
-        return httpx.Response(200, json={"ver": "1.0"})
+        return envelope_response(200, {"ver": ProtocolVersion})
 
-    peer = SignedPeer(keys=_agent_keys, answer=refuse_malformed_entries)
-    with pytest.raises(CallError) as caught:
-        face.run(_catalog(face, _hooked(hook), peer).push_resources(_push()))
+    peer = SignedPeer.for_agent(refuse_malformed_entries)
+    caught = call_fails(
+        lambda: face.build("CatalogClient", _hooked(hook), peer).push_resources(sample_push()), face
+    )
 
     assert peer.only().verdict.valid, "the peer must have refused the content, not the signature"
-    failure = caught.value
+    failure = caught
     assert failure.kind is CallErrorKind.REFUSED
     assert failure.op == "push resources"
     assert failure.status == _CATALOG_REJECTION["http_status"]
     assert failure.reason == _CATALOG_REJECTION["code"]
     assert failure.code == _CATALOG_REJECTION["code"]
     assert failure.peer_message == _CATALOG_REJECTION["peer_message"]
-    typed = reason(failure.detail)
-    assert typed is not None
-    assert typed.value == _CATALOG_REJECTION["expect"]["reason_enum"]
+    assert_recorded_reason(failure.detail, _CATALOG_REJECTION["expect"])
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_planned_url_compares_the_way_httpx_normalizes_it(face: Face) -> None:
     """``:443`` on an https origin is the same URL once httpx parses it.
 
     The hook hands back the request it received, whose URL httpx already normalized. A
     comparison against the raw planned string would refuse a hook that changed nothing.
     """
-    rec = Recorder({"ver": "1.0"})
-    config = _hooked(lambda request: request, base_url="https://exchange.test:443")
-    face.run(_catalog(face, config, rec).push_resources(_push()))
+    rec = Recorder({"ver": ProtocolVersion})
+    config = _hooked(lambda request: request, base_url=f"{EXCHANGE_URL}:443")
+    face.run(face.build("CatalogClient", config, rec).push_resources(sample_push()))
 
-    assert len(rec.seen) == 1
-    assert rec.seen[0].url == httpx.URL(_PUSH_URL)
+    assert rec.only().url == httpx.URL(_PUSH_URL)
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_without_a_signer_the_hook_may_set_authorization(face: Face) -> None:
     """With no signer configured nothing collides with a hook's header, so none is
     refused."""
@@ -290,43 +267,39 @@ def test_without_a_signer_the_hook_may_set_authorization(face: Face) -> None:
         headers["Authorization"] = "Bearer hook-token"
         return _rebuilt(request, headers=headers)
 
-    rec = Recorder({"ver": "1.0"})
-    face.run(_catalog(face, _hooked(hook, signer=None), rec).push_resources(_push()))
+    rec = Recorder({"ver": ProtocolVersion})
+    face.run(
+        face.build("CatalogClient", _hooked(hook, signer=None), rec).push_resources(sample_push())
+    )
 
-    assert len(rec.seen) == 1
-    assert rec.seen[0].headers["authorization"] == "Bearer hook-token"
-    assert "signature" not in rec.seen[0].headers
+    sent = rec.only()
+    assert sent.headers["authorization"] == "Bearer hook-token"
+    assert "signature" not in sent.headers
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_discovery_attribution_reads_the_callers_message_not_the_patched_one(
     face: Face,
 ) -> None:
     """A flat offer list is attributed to the query's only URI. That URI is the one the
     caller asked about, even when the hook rewrote the URIs on the wire."""
-    offer, public = _signed_offer()
+    offer, public = signed_offer()
 
     def hook(request: httpx.Request) -> httpx.Request:
         message = json.loads(request.content)
         message["uris"] = ["https://site.test/rewritten"]
         return _rebuilt(request, content=json.dumps(message).encode())
 
-    def flat_offers(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200, json={"ver": "1.0", "exchange": "exchange.test", "offers": [offer]}
-        )
-
-    peer = SignedPeer(keys=_agent_keys, answer=flat_offers)
-    client = face.client(_hooked(hook, verifier=_verifier(public)), peer)
-    result = face.run(
-        client.discover({"exchange": "exchange.test", "uris": ["https://site.test/asked"]})
-    )
+    peer = SignedPeer.answering({**verb_answer(), "offers": [offer]})
+    client = face.client(_hooked(hook, verifier=offer_verifier(public)), peer)
+    query = discover_query()
+    result = face.run(client.discover(query))
 
     got = peer.only()
     assert got.verdict.valid, got.verdict.reason
     assert json.loads(got.request.content)["uris"] == ["https://site.test/rewritten"]
     assert got.request.url == httpx.URL(_DISCOVER_URL)
-    assert [g.uri for g in result.groups] == ["https://site.test/asked"]
+    assert [g.uri for g in result.groups] == query["uris"]
     assert len(result.groups[0].result.verified) == 1
 
 
@@ -336,17 +309,18 @@ def test_discovery_attribution_reads_the_callers_message_not_the_patched_one(
 
 
 def _assert_refused_unsent(face: Face, hook: Any) -> CallError:
-    peer = SignedPeer(keys=_agent_keys)
-    with pytest.raises(CallError) as caught:
-        face.run(_catalog(face, _hooked(hook), peer).push_resources(_push()))
-    assert caught.value.kind is CallErrorKind.MALFORMED
-    assert caught.value.op == "push resources"
-    assert caught.value.status is None
+    peer = SignedPeer.for_agent()
+    caught = call_fails(
+        lambda: face.build("CatalogClient", _hooked(hook), peer).push_resources(sample_push()), face
+    )
+    assert caught.kind is CallErrorKind.MALFORMED
+    assert caught.op == "push resources"
+    assert caught.status is None
     assert peer.seen == [], "a refused hook result must never reach the wire"
-    return caught.value
+    return caught
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("name", _SIGNER_HEADERS)
 def test_a_hook_that_sets_a_signer_header_is_refused(face: Face, name: str) -> None:
     def hook(request: httpx.Request) -> httpx.Request:
@@ -357,14 +331,14 @@ def test_a_hook_that_sets_a_signer_header_is_refused(face: Face, name: str) -> N
     _assert_refused_unsent(face, hook)
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize(
     "url",
     [
-        "https://exchange.test/fora.v1.CatalogService/RemoveResources",
+        f"{EXCHANGE_URL}/fora.v1.CatalogService/RemoveResources",
         "https://elsewhere.test/fora.v1.CatalogService/PushResources",
-        "http://exchange.test/fora.v1.CatalogService/PushResources",
-        "https://exchange.test:8443/fora.v1.CatalogService/PushResources",
+        f"http://{EXCHANGE_HOST}/fora.v1.CatalogService/PushResources",
+        f"{EXCHANGE_URL}:8443/fora.v1.CatalogService/PushResources",
         _PUSH_URL + "?extra=1",
     ],
     ids=["other-method", "other-host", "other-scheme", "other-port", "added-query"],
@@ -373,13 +347,13 @@ def test_a_hook_that_moves_the_request_to_another_url_is_refused(face: Face, url
     _assert_refused_unsent(face, lambda request: _rebuilt(request, url=url))
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("method", ["GET", "PUT"])
 def test_a_hook_that_changes_the_method_is_refused(face: Face, method: str) -> None:
     _assert_refused_unsent(face, lambda request: _rebuilt(request, method=method))
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_hook_that_raises_is_refused_and_carries_the_cause(face: Face) -> None:
     boom = RuntimeError("the hook failed")
 

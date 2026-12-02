@@ -13,7 +13,7 @@ import { ErrorDetailSchema } from "../../../gen/ts/wire/schemas.ts";
 import { decodeErrorDetailValue } from "./errordetail-wire.ts";
 import { snakeFromJsonName } from "./wire-names.ts";
 
-// ADR-019 ErrorDetail reader + typed detail builders (both halves of the contract).
+// Reference-implementation ADR-019 ErrorDetail reader + typed detail builders (both halves of the contract).
 //
 // FORA's failure envelope is a typed ErrorDetail attached to the transport error:
 // the Connect/gRPC Code is the coarse class, the ErrorDetail oneof carries the

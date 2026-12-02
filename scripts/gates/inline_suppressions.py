@@ -69,6 +69,7 @@ import re
 import sys
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from formats import row
 from lexers import lex
 from scope import lines, sources
 
@@ -175,7 +176,7 @@ def main() -> int:
     lexed = lex(files)
     for source in files:
         for kind, number in suppressions(source.language, source.text, lexed[source.path]):
-            print(f"{source.path}\t{number}\t{kind}\t-\tinline suppression")
+            print(row(source.path, kind, "inline suppression", line=number))
     return 0
 
 

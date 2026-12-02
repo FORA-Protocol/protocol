@@ -14,7 +14,8 @@ from __future__ import annotations
 import unittest
 from typing import TYPE_CHECKING
 
-from ratchet_harness import GATE_SCRIPT, RepoTestCase, entry, row
+from formats import row
+from ratchet_harness import GATE_SCRIPT, RepoTestCase, entry
 
 if TYPE_CHECKING:
     import subprocess

@@ -9,16 +9,13 @@ package helpers
 // hand-typed, exactly as gen_util_vectors_test.go derives the scopes and money
 // corpora.
 //
-// Like TestGenerateVectors this test is a verification no-op by default (it
-// asserts the committed file matches a fresh emit) and (re)writes it under
-// FORA_UPDATE_VECTORS=1 — the emitter is both generator and drift gate. It is
-// TEST INFRASTRUCTURE, not the code under test.
+// Like TestGenerateVectors this test only compares: a mismatch leaves a .got file beside
+// the stale corpus (vectorio.Require). It is TEST INFRASTRUCTURE, not the code under test.
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -29,12 +26,11 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
-	"buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/vocab/functiontokens"
 	"github.com/FORA-Protocol/protocol/gen/go/vocab/geographytokens"
 	"github.com/FORA-Protocol/protocol/gen/go/vocab/usertypes"
-	"google.golang.org/protobuf/reflect/protoreflect"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 const licenseTermVectorsPath = "testdata/licenseterm-vectors.json"
@@ -137,35 +133,6 @@ var ltIngestRejectRuleIDs = map[string]bool{
 	RuleRestrictionCanonicalDisjoint: true,
 }
 
-// ltCrossFieldRuleIDs is every message-level CEL id the contract declares, read
-// from the generated descriptor rather than listed here. Listing them would be a
-// fourth copy of a set the proto already owns, and the copy that drifts is the one
-// that decides whether a violation is classified as cross-field or field-level.
-func ltCrossFieldRuleIDs(t *testing.T) map[string]bool {
-	t.Helper()
-	ids := map[string]bool{}
-	var walk func(protoreflect.MessageDescriptors)
-	walk = func(mds protoreflect.MessageDescriptors) {
-		for i := 0; i < mds.Len(); i++ {
-			md := mds.Get(i)
-			opts, ok := md.Options().(proto.Message)
-			if ok && proto.HasExtension(opts, validate.E_Message) {
-				rules, _ := proto.GetExtension(opts, validate.E_Message).(*validate.MessageRules)
-				for _, c := range rules.GetCel() {
-					ids[c.GetId()] = true
-				}
-			}
-			walk(md.Messages())
-		}
-	}
-	walk(forav1.File_fora_v1_fora_proto.Messages())
-	if len(ids) == 0 {
-		t.Fatal("no message-level CEL ids found in the descriptor — the classification below " +
-			"would silently call every cross-field violation field-level")
-	}
-	return ids
-}
-
 var ltVectorJSON = protojson.MarshalOptions{UseProtoNames: true}
 
 func ltProtoJSON(t *testing.T, m proto.Message) json.RawMessage {
@@ -252,7 +219,7 @@ func buildLTFoldVectors() []ltFoldVector {
 		{"nbsp_not_trimmed", ltKindFunction, " tdm "},
 		{"ideographic_space_not_trimmed", ltKindGeography, "　us　"},
 		{"rfc8259_whitespace_trimmed", ltKindFunction, "\t\ntdm\r "},
-		{"namespaced_lowercased_not_aliased", ltKindFunction, "Acme:Custom-Use"},
+		{"namespaced_lowercased_not_aliased", ltKindFunction, "Thistlecomb:Custom-Use"},
 		{"empty", ltKindFunction, ""},
 	}
 	out := make([]ltFoldVector, 0, len(cases))
@@ -454,7 +421,7 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 		}},
 		{"pricing_unit_unregistered_rejected", ltEnumerated(ltPerUnitPricing("frobnications"), nil)},
 		{"pricing_unit_registered_accepted", ltEnumerated(ltPerUnitPricing("tokens"), nil)},
-		{"pricing_unit_namespaced_accepted", ltEnumerated(ltPerUnitPricing("acme:widgets"), nil)},
+		{"pricing_unit_namespaced_accepted", ltEnumerated(ltPerUnitPricing("thistlecomb:widgets"), nil)},
 		{"pricing_unit_empty_not_checked", ltEnumerated(ltFreePricing(), nil)},
 		{"pricing_unit_uppercase_rejected", ltEnumerated(ltPerUnitPricing("TOKENS"), nil)},
 		{"quota_metric_unregistered_rejected", ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
@@ -473,7 +440,7 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 		})},
 		{"quota_metric_namespaced_accepted", ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
 			x.Quotas = []*forav1.Quota{
-				{Metric: "acme:widgets", Limit: 10, Window: forav1.QuotaWindow_QUOTA_WINDOW_DAILY},
+				{Metric: "thistlecomb:widgets", Limit: 10, Window: forav1.QuotaWindow_QUOTA_WINDOW_DAILY},
 			}
 		})},
 		{
@@ -505,7 +472,7 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 			}
 		})},
 		{"namespaced_token_bypasses_membership_on_other", ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
-			x.Restrictions = []*forav1.Restriction{ltRestriction(ltKindOther, []string{"acme:custom-use"}, nil)}
+			x.Restrictions = []*forav1.Restriction{ltRestriction(ltKindOther, []string{"thistlecomb:custom-use"}, nil)}
 		})},
 		{"bare_token_on_other_warns", ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
 			x.Restrictions = []*forav1.Restriction{ltRestriction(ltKindOther, []string{"custom-use"}, nil)}
@@ -618,7 +585,7 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 		// see alias_disjoint_after_fold_accepted for why.
 		{"restriction_namespaced_tokens_disjoint_accepted", ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
 			x.Restrictions = []*forav1.Restriction{
-				ltRestriction(ltKindOther, []string{"acme:read"}, []string{"acme:write"}),
+				ltRestriction(ltKindOther, []string{"thistlecomb:read"}, []string{"thistlecomb:write"}),
 			}
 		})},
 		// Scan order, both across restrictions and within one. A term with more than
@@ -921,7 +888,7 @@ func buildLTEntryVectors(t *testing.T) []ltEntryVector {
 		})},
 		{"no_terms_accepted", entry(func(e *forav1.ResourceEntry) { e.Terms = nil })},
 	}
-	celIDs := ltCrossFieldRuleIDs(t)
+	celIDs := CrossFieldRuleIDsForTest(t)
 	// render is how the case's entry is spelled into the corpus. The verdict is
 	// taken from the MESSAGE either way, so the spelling is the only variable.
 	emit := func(name string, e *forav1.ResourceEntry, render func(*testing.T, proto.Message) json.RawMessage) ltEntryVector {
@@ -983,15 +950,15 @@ func ltRepeatHex(n int) string {
 	return string(b)
 }
 
-// TestGenerateLicenseTermVectors emits the license-term golden corpus.
-// Verification no-op by default, (re)writes under FORA_UPDATE_VECTORS=1.
+// TestGenerateLicenseTermVectors emits the license-term golden corpus. It only compares; a
+// mismatch leaves a .got file beside the corpus (vectorio.Check).
 func TestGenerateLicenseTermVectors(t *testing.T) {
 	doc := map[string]any{
 		"note": "Go-emitted oracle for the ingest-tier license-term checks. fold: CanonicalRestrictionToken; " +
 			"normalize: NormalizeLicenseTerm (idempotent); known: KnownRestrictionToken; validate: ValidateLicenseTerm over " +
 			"canonical terms; entry: ValidateResourceEntry (wire tier over the raw entry, then the ingest tier over a " +
 			"canonicalised copy). Messages are the exact strings the Exchange puts in PushResourcesResponse.warnings. " +
-			"Regenerate with FORA_UPDATE_VECTORS=1 go test ./sdk/go/helpers/ -run TestGenerateLicenseTermVectors.",
+			"Regenerate with scripts/vectors.sh.",
 		"fold":      buildLTFoldVectors(),
 		"normalize": buildLTNormalizeVectors(t),
 		"known":     buildLTKnownVectors(),
@@ -999,9 +966,5 @@ func TestGenerateLicenseTermVectors(t *testing.T) {
 		"entry":     buildLTEntryVectors(t),
 	}
 	path := filepath.Join("testdata", filepath.Base(licenseTermVectorsPath))
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		writeJSON(t, path, doc)
-		return
-	}
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }

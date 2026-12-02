@@ -1,27 +1,24 @@
 package connect_test
 
-// Shared test support for the sdk/go L2 connect suite: an in-memory ReplayStore
-// test-double and a timestamp helper. The ReplayStore double implements the SDK's
-// injected core.ReplayStore interface — it is an APPLICATION-supplied dependency
-// the SDK orchestrates over (the KeyResolver-shaped middle), NOT a mock of the
-// code under test. The SDK owns the replay-check control-flow; the app owns the
-// store and its TTL policy (ADR-020 §3 / Core Invariant). Relocated verbatim from
-// sdk/go/fora on the core/connect split (fora.ReplayStore → core.ReplayStore).
+// The test helpers the connect_test package's files share.
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	foraadminv1 "github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1"
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -79,12 +76,14 @@ func loopbackManifestServerWith(
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	origin = srv.URL
-	return strings.TrimPrefix(srv.URL, "http://"), &hits
+	return srv.Listener.Addr().String(), &hits
 }
 
 // memReplayStore is a minimal in-memory nonce store: SeenOrAdd reports whether a
 // nonce has been observed and records it if not. It ignores TTL expiry (a test
-// double); the SDK owns WHEN SeenOrAdd is called in fail-closed verification.
+// double); the SDK owns WHEN SeenOrAdd is called in fail-closed verification. It
+// implements the SDK's injected core.ReplayStore, a dependency the application
+// supplies, so it stands in for the application's store, not for the code under test.
 type memReplayStore struct {
 	mu   sync.Mutex
 	seen map[string]struct{}
@@ -120,14 +119,108 @@ func timestampProto(t time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(t)
 }
 
-// testRequester is the agent identity the execute path requires. A purchase
-// carries a detached acceptance covering the requester, so a client that has not
-// been told who it is cannot buy — these tests supply one the way an application
-// would.
-func testRequester() *forav1.Requester {
-	return &forav1.Requester{
-		Id:     "https://agent.test",
-		Domain: "agent.test",
-		Type:   forav1.RequesterType_REQUESTER_TYPE_AGENT,
+// agentOptions are the options of a client that signs with f's key as the test agent
+// and names the test agent as its requester, followed by opts.
+func (f signingFixture) agentOptions(opts ...foraconnect.ClientOption) []foraconnect.ClientOption {
+	return append([]foraconnect.ClientOption{
+		foraconnect.WithSigner(f.signer),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		foraconnect.WithRequester(vectorio.Requester()),
+	}, opts...)
+}
+
+// agentClient is a client of baseURL built with f's agent options, then opts.
+func (f signingFixture) agentClient(baseURL string, opts ...foraconnect.ClientOption) *foraconnect.Client {
+	return foraconnect.NewClient(baseURL, f.agentOptions(opts...)...)
+}
+
+// reportUsage is the error a client that signs as the test agent, built with opts
+// after its own options, gets back for report, sent under ctx.
+func reportUsage(
+	ctx context.Context, t *testing.T, report *forav1.UsageReport, opts ...foraconnect.ClientOption,
+) error {
+	t.Helper()
+	sig := newSigningFixture(t)
+	client := foraconnect.NewClient(
+		"http://home.invalid",
+		append(append(
+			allowLoopback(t),
+			foraconnect.WithSigner(sig.signer),
+			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		), opts...)...)
+	_, err := client.ReportUsage(ctx, report)
+	return err
+}
+
+// callErrorFrom is the CallError err is; it fails the test when err is not one.
+func callErrorFrom(t *testing.T, err error) *foraconnect.CallError {
+	t.Helper()
+	var cerr *foraconnect.CallError
+	if !errors.As(err, &cerr) {
+		t.Fatalf("error = %v, want a CallError", err)
 	}
+	return cerr
+}
+
+// onEachRPCFace calls the server that answers r on each RPC face of the client, a
+// discover, a raw body, the Broker, the catalog and the operator plane, each in a
+// parallel subtest, and hands check the error the call ended in.
+func onEachRPCFace(t *testing.T, r refusal, check func(t *testing.T, err error)) {
+	t.Helper()
+	ctx := context.Background()
+	faces := []struct {
+		name string
+		call func(baseURL string) error
+	}{
+		{"discover", func(baseURL string) error { return discoverError(ctx, baseURL) }},
+		{"a raw body", func(baseURL string) error {
+			_, err := foraconnect.NewClient(baseURL).Discover(ctx, nil, foraconnect.WithRawBody([]byte{}))
+			return err
+		}},
+		{"the Broker", func(baseURL string) error {
+			_, err := foraconnect.NewBrokerClient(baseURL, foraconnect.WithRequester(vectorio.Requester())).
+				Resolve(ctx, &forav1.DiscoveryRequest{})
+			return err
+		}},
+		{"the catalog", func(baseURL string) error {
+			_, err := foraconnect.NewCatalogClient(baseURL).
+				PushResources(ctx, &forav1.PushResourcesRequest{Exchange: vectorio.ExchangeHost})
+			return err
+		}},
+		{"the operator plane", func(baseURL string) error {
+			_, err := foraconnect.NewAdminClient(baseURL).SetTenantFeeRate(ctx, &foraadminv1.SetTenantFeeRateRequest{})
+			return err
+		}},
+	}
+	for _, face := range faces {
+		t.Run(face.name, func(t *testing.T) {
+			t.Parallel()
+			check(t, face.call(r.serve(t).URL))
+		})
+	}
+}
+
+// discoverError is the error a discover of the test Exchange ends in, on a client of
+// baseURL built with opts.
+func discoverError(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
+	_, err := foraconnect.NewClient(baseURL, opts...).Discover(ctx, &forav1.ResourceQuery{Exchange: vectorio.ExchangeHost})
+	return err
+}
+
+// wantCallError fails the test unless err is a CallError of kind want.
+func wantCallError(t *testing.T, err error, want foraconnect.CallErrorKind) {
+	t.Helper()
+	if got := callErrorFrom(t, err).Kind; got != want {
+		t.Fatalf("error = %v, want a CallError of kind %v", err, want)
+	}
+}
+
+// reportUsageError is the CallError a usage report addressed to exchange fails
+// with, and the error it wraps, from reportUsage; it fails the test when the
+// report does not fail with a CallError.
+func reportUsageError(ctx context.Context, t *testing.T, exchange string) (*foraconnect.CallError, error) {
+	t.Helper()
+	err := reportUsage(ctx, t, &forav1.UsageReport{Exchange: exchange, TransactionId: "txn-1"})
+	cerr := callErrorFrom(t, err)
+	return cerr, err
 }

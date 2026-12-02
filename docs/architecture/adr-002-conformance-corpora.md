@@ -5,8 +5,7 @@ reads every corpus through the registry and enforces:
 
 - rule 1 as far as a scan of the source text can: each SDK names the corpus file in
   a string literal, and names every column the file declares. A quoted mention in a
-  comment still counts; no replay names its corpus by registry id yet, which would
-  close that, and a shared replay module per language is to add it;
+  comment still counts;
 - rule 2, except that no other file lists corpus locations by hand and that a corpus
   outside the file-name convention is registered, which review enforces; every
   fixture is held by the gate's baseline, so a new one fails;
@@ -19,10 +18,17 @@ reads every corpus through the registry and enforces:
 - of rule 6, the expected-failure entries themselves.
 
 Each migrated replay enforces the rest of rules 3, 4 and 6: it compares the token
-the SDK's public error reports with the row's outcome, or with the port's
-expected-failure entry. Rule 7 is enforced by each emitter's own drift check. Rule 8,
-the pointer as a test name in rule 5, and one operation per row in rule 3 are
-enforced by review.
+the SDK's public API reports with the row's outcome, or with the port's
+expected-failure entry. Rule 7 is enforced by each emitter's comparison, by the
+corpusgen drift step in `scripts/ci-local.sh` for the corpora under
+`conformance/corpus`, by forbidigo in the Go lint gate (`.golangci.yml`), and by
+`scripts/check-tree-unchanged.sh` around the Go tests, except a switch read that no
+forbid entry names or that sits outside the files forbidigo checks, a write a test
+undoes before it ends, a write to a file that matches `.gitignore` and was staged
+with `git add -f` but never committed, and a corpus no program renders that rule 7
+does not name, which review enforces. Rule 8, the
+pointer as a test name in rule 5, and one operation per row in rule 3 are enforced
+by review.
 
 The gate's baseline holds the case lists that do not state their outcomes in the
 one format yet, each at its number of such rows. Like every gate baseline it only
@@ -96,15 +102,22 @@ its own conventions:
 4. Reason tokens come from one vocabulary, `sdk/parity/reasons.json`, which maps
    each token (`[a-z][a-z0-9_]*`) to its meaning. A token is added in the change
    that first records it in a corpus, and removed when no row records it. All
-   three SDKs report the token through their public errors, so a replay compares
-   tokens directly, with no translation table and no substring match. Each SDK
-   has one public refusal error type that carries the token, under one name:
-   `helpers.RefusalError` with a `Reason` field in Go, `fora_sdk.RefusalError`
-   with a `reason` attribute in Python, and `RefusalError` with a `reason`
-   property in TypeScript, exported as `@fora-protocol/sdk-l1/refusal`. The
-   change that migrates a group of corpora adds the refusals its SDK functions
-   need; an existing boolean or error return keeps working, and the refusal is
-   reported beside it.
+   three SDKs report the token through their public API, so a replay compares
+   tokens directly, with no translation table and no substring match. A function
+   that refuses with an error reports the token through one public refusal type,
+   under one name: `helpers.RefusalError` with a `Reason` field in Go, with a
+   `reason` attribute in Python, and `RefusalError` with a `reason` property in
+   TypeScript. The refusal wraps the error the function refused with, so
+   `errors.Is` still matches a sentinel and `errors.As` still finds a typed error
+   such as Go's `PoPError`; `helpers.RefusalReason(err)` reads the token from an
+   error chain. A function whose public result is a verdict
+   reports the token in the verdict's `reason` field instead, as Python's and
+   TypeScript's signed-URL and delivery-proof verifiers do. The change that
+   migrates a group of corpora adds the refusals its SDK functions need. An
+   existing boolean return keeps working, and the token is reported beside it.
+   In Go the refusal wraps an existing error return, so `errors.Is` and
+   `errors.As` still match it, but `==` and a type assertion no longer do; that
+   change's changelog entry says so.
 5. A row is named by one pointer format, `<corpus>#<row>`, everywhere a row is
    referenced: supersession records (a row's `supersedes` list), expected-failure
    entries and test names. `<corpus>` is the registry id and `<row>` the value of
@@ -118,13 +131,31 @@ its own conventions:
    fails differently. The gate refuses an entry whose pointer names no row, whose
    row records no outcome, whose outcome is the row's own, or that lists a row
    twice. Go is the oracle and has no such file.
-7. Corpora are written only by their Go emitter. An emitter is also the drift
-   check: `go test` fails when the committed file differs from what the emitter
-   writes. Regeneration moves to a generator command (`go generate`, or a small
-   `go run` program), and the `_test.go` file only compares. Today an emitter
-   rewrites its file when `FORA_UPDATE_VECTORS=1` is set and skips its
-   comparison; that variable is an inherited violation of the no-test-switch
-   rule (ADR-003 decision 2) and goes when the generator command exists.
+7. Corpora are rendered only by Go, except those written by hand:
+   `scope-match-vectors.json` and `thumbprint-vectors.json` in
+   `sdk/go/helpers/testdata`. No program renders these, so a change to one is
+   made by hand, and the replays of all three SDKs, Go's included, check it.
+   The validation corpora under `conformance/corpus` are written by
+   `conformance/corpusgen`, a `go run` program. Every other corpus has a Go
+   emitter, a test that only compares:
+   `go test` fails when the committed file differs from what the emitter renders,
+   and `vectorio.Require` (`sdk/go/internal/vectorio`) then writes the rendering
+   beside the corpus as `<corpus>.got`, which git ignores, and goes on to the
+   emitter's next corpus. Regeneration is its own command, `scripts/vectors.sh`:
+   it runs corpusgen, runs the emitters once, moves every `.got` file over its
+   corpus, and runs the tests again. Nothing a test reads chooses between
+   comparing and writing, which is what the no-test-switch rule (ADR-003 decision
+   2) requires; the `FORA_UPDATE_VECTORS` variable that once did is gone. Two
+   checks hold this. forbidigo in the Go lint gate refuses, in every test under
+   `sdk/go` and in every Go file of `vectorio`, the switch reads its forbid
+   entries in `.golangci.yml` name, also under a renamed import or as a function
+   value; a switch read in other files, or of another shape, is left to review.
+   `scripts/ci-local.sh` runs the Go tests through `scripts/check-tree-unchanged.sh`,
+   which fails when they leave a file git does not ignore changed, created or
+   removed, so a test that leaves a committed corpus changed fails whatever it
+   writes through. A write the test undoes before it ends is not seen, nor one to a
+   file that matches `.gitignore` and was staged with `git add -f` but never
+   committed.
 8. A replay drives the SDK's public API, the same entry point a user calls.
 
 ## Consequences
@@ -133,5 +164,6 @@ its own conventions:
 - Adding a corpus means adding it to the registry; every gate then checks it.
 - Migrating the existing corpora to one outcome format and one vocabulary changes
   the corpus files, their replays and the SDK errors behind them once, one group
-  of corpora at a time. The Go emitters regenerate the files, and each group's
-  change shrinks the gate's baseline.
+  of corpora at a time. `scripts/vectors.sh` regenerates the files Go renders,
+  the ones rule 7 names are edited by hand, and each group's change shrinks the
+  gate's baseline.

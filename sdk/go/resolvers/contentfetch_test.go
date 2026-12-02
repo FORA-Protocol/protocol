@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -42,18 +43,7 @@ func (p popSigner) SignFetch(ctx context.Context, target string) (helpers.AgentB
 
 func newPopSigner(t *testing.T) popSigner {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate agent key: %v", err)
-	}
-	thumb, err := helpers.Thumbprint(pub)
-	if err != nil {
-		t.Fatalf("thumbprint: %v", err)
-	}
-	signer, err := helpers.NewEd25519Signer(thumb, priv)
-	if err != nil {
-		t.Fatalf("build signer: %v", err)
-	}
+	signer, _, _, pub := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
 	now := time.Now().Unix()
 	return popSigner{signer: signer, pub: pub, created: now, expires: now + 30}
 }
@@ -282,9 +272,7 @@ func TestContentFetcher_UnsignableProofSendsNothing(t *testing.T) {
 // An oversized body is DETECTED, not truncated: content that looks whole but is
 // not is worse than a refusal, because it has been paid for.
 func TestContentFetcher_OversizedBodyIsDetectedNotTruncated(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write(make([]byte, 64))
-	}))
+	srv := httptest.NewServer(writing(string(make([]byte, 64))))
 	defer srv.Close()
 
 	_, err := plainFetcher(t, resolvers.ContentFetchOptions{MaxBytes: 16}).
@@ -297,9 +285,7 @@ func TestContentFetcher_OversizedBodyIsDetectedNotTruncated(t *testing.T) {
 
 // A body exactly at the cap is served, so the boundary is inclusive.
 func TestContentFetcher_BodyAtTheCapIsServed(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write(make([]byte, 16))
-	}))
+	srv := httptest.NewServer(writing(string(make([]byte, 16))))
 	defer srv.Close()
 
 	got, err := plainFetcher(t, resolvers.ContentFetchOptions{MaxBytes: 16}).

@@ -3,25 +3,27 @@ package helpers
 import (
 	"crypto/ed25519"
 	"errors"
-	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // Fixed scenario shared by the chain tests: an issuer, a principal, an agent, a
 // sub-agent and the agent's holder key, all from fixed seeds, verified at a
 // fixed clock. exp is one hour after that clock.
 var (
-	dIssuerPub, dIssuerPriv   = delegationTestKey(0xD1)
-	dPrincipalPub, dPrincipal = delegationTestKey(0xD2)
-	dAgentPub, dAgent         = delegationTestKey(0xD3)
-	dSubPub, dSub             = delegationTestKey(0xD4)
-	dHolderPub, _             = delegationTestKey(0xD5)
-	dOtherPub, dOther         = delegationTestKey(0xD6)
+	dIssuerPriv, dIssuerPub   = vectorio.KeyFromSeed(fixedSeed(0xD1))
+	dPrincipal, dPrincipalPub = vectorio.KeyFromSeed(fixedSeed(0xD2))
+	dAgent, _                 = vectorio.KeyFromSeed(fixedSeed(0xD3))
+	dSub, _                   = vectorio.KeyFromSeed(fixedSeed(0xD4))
+	_, dHolderPub             = vectorio.KeyFromSeed(fixedSeed(0xD5))
+	dOther, dOtherPub         = vectorio.KeyFromSeed(fixedSeed(0xD6))
 	dNow                      = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 	dExp                      = float64(dNow.Add(time.Hour).Unix())
-	dAud                      = []string{"exchange.example"}
+	dAud                      = []string{vectorio.ExchangeHost}
 )
 
 func dInput(t *testing.T, token string) DelegationInput {
@@ -29,7 +31,7 @@ func dInput(t *testing.T, token string) DelegationInput {
 	return DelegationInput{
 		Token:          []byte(token),
 		TrustedIssuers: []TrustedIssuer{{Identity: "marketdata.example", Key: dIssuerPub}},
-		Audience:       "exchange.example",
+		Audience:       vectorio.ExchangeHost,
 		Holder:         mustThumbprint(t, dHolderPub),
 		Now:            dNow,
 	}
@@ -92,7 +94,7 @@ func TestVerifyDelegation_ChainsThatPass(t *testing.T) {
 		},
 		{"child_without_scope_grants_nothing", 2, []tokenSpec{{}, {claims: map[string]any{"scope": nil}}}, nil},
 		{"advisory_ignored_jti_nbf_iat_sub_accepted", 1, []tokenSpec{{claims: map[string]any{
-			"jti": "md-1", "nbf": dExp - 7200, "iat": dExp - 3600, "sub": "acme",
+			"jti": "md-1", "nbf": dExp - 7200, "iat": dExp - 3600, "sub": "thistlecomb",
 			"fora_advisory": map[string]any{"vendor": "x", "plan": map[string]any{"tier": 2}},
 		}}}, []string{"earnings:*", "quote:*"}},
 		{
@@ -105,13 +107,13 @@ func TestVerifyDelegation_ChainsThatPass(t *testing.T) {
 		{
 			"aud_string_and_443_folds",
 			1,
-			[]tokenSpec{{claims: map[string]any{"aud": "Exchange.Example:443"}}},
+			[]tokenSpec{{claims: map[string]any{"aud": strings.ToUpper(vectorio.ExchangeHost) + ":443"}}},
 			[]string{"earnings:*", "quote:*"},
 		},
 		{
 			"child_drops_an_audience",
 			2,
-			[]tokenSpec{{claims: map[string]any{"aud": []string{"exchange.example", "eu.exchange.example"}}}, {}},
+			[]tokenSpec{{claims: map[string]any{"aud": []string{vectorio.ExchangeHost, "eu." + vectorio.ExchangeHost}}}, {}},
 			[]string{"earnings:*", "quote:*"},
 		},
 	}
@@ -206,7 +208,7 @@ func TestVerifyDelegation_Refusals(t *testing.T) {
 		{"jti_empty", root1(tokenSpec{claims: map[string]any{"jti": ""}}), DelegationBadClaim},
 		{
 			"aud_not_bare_host",
-			root1(tokenSpec{claims: map[string]any{"aud": "https://exchange.example"}}),
+			root1(tokenSpec{claims: map[string]any{"aud": vectorio.ExchangeURL}}),
 			DelegationBadClaim,
 		},
 		{"aud_empty_array", root1(tokenSpec{claims: map[string]any{"aud": []string{}}}), DelegationBadClaim},
@@ -263,12 +265,12 @@ func TestVerifyDelegation_Refusals(t *testing.T) {
 		},
 		{
 			"audience_other_recipient",
-			root1(tokenSpec{claims: map[string]any{"aud": "eu.exchange.example"}}),
+			root1(tokenSpec{claims: map[string]any{"aud": "eu." + vectorio.ExchangeHost}}),
 			DelegationAudienceMismatch,
 		},
 		{
 			"audience_other_port",
-			root1(tokenSpec{claims: map[string]any{"aud": "exchange.example:8443"}}),
+			root1(tokenSpec{claims: map[string]any{"aud": vectorio.ExchangeHost + ":8443"}}),
 			DelegationAudienceMismatch,
 		},
 		{
@@ -286,7 +288,7 @@ func TestVerifyDelegation_Refusals(t *testing.T) {
 		},
 		{
 			"child_iss_wrong_with_valid_linkage",
-			chain2(tokenSpec{}, tokenSpec{claims: map[string]any{"iss": "acme"}}),
+			chain2(tokenSpec{}, tokenSpec{claims: map[string]any{"iss": "thistlecomb"}}),
 			DelegationChildIssuerMismatch,
 		},
 		{"child_signed_by_other_key", forgedChild(t), DelegationBadSignature},
@@ -299,7 +301,7 @@ func TestVerifyDelegation_Refusals(t *testing.T) {
 			"child_adds_audience",
 			chain2(
 				tokenSpec{},
-				tokenSpec{claims: map[string]any{"aud": []string{"exchange.example", "eu.exchange.example"}}},
+				tokenSpec{claims: map[string]any{"aud": []string{vectorio.ExchangeHost, "eu." + vectorio.ExchangeHost}}},
 			),
 			DelegationAudienceWidened,
 		},
@@ -349,12 +351,9 @@ func TestVerifyDelegation_RawSyntax(t *testing.T) {
 	// A valid root, as raw header and payload strings, then mutated below the
 	// JSON layer: every mutation keeps a valid signature over the bytes sent.
 	header := `{"alg":"EdDSA","typ":"fora-delegation+jwt"}`
-	payload := `{"iss":"marketdata.example","aud":["exchange.example"],"exp":` + strconvF(
-		dExp,
-	) + `,"scope":"quote:*","cnf":{"jkt":"` + mustThumbprint(
-		t,
-		dHolderPub,
-	) + `"}}`
+	exp := strconv.FormatInt(int64(dExp), 10)
+	payload := `{"iss":"marketdata.example","aud":["` + vectorio.ExchangeHost + `"],"exp":` + exp +
+		`,"scope":"quote:*","cnf":{"jkt":"` + mustThumbprint(t, dHolderPub) + `"}}`
 	good := signCompactRaw(dIssuerPriv, header, payload)
 	if _, err := dVerify(t, good); err != nil {
 		t.Fatalf("baseline raw token must verify: %v", err)
@@ -379,12 +378,12 @@ func TestVerifyDelegation_RawSyntax(t *testing.T) {
 		{"empty_segment", strings.Replace(good, ".", "..", 1), DelegationMalformed},
 		{
 			"exp_1e100",
-			signCompactRaw(dIssuerPriv, header, strings.Replace(payload, strconvF(dExp), "1e100", 1)),
+			signCompactRaw(dIssuerPriv, header, strings.Replace(payload, exp, "1e100", 1)),
 			DelegationBadClaim,
 		},
 		{
 			"exp_negative",
-			signCompactRaw(dIssuerPriv, header, strings.Replace(payload, strconvF(dExp), "-1", 1)),
+			signCompactRaw(dIssuerPriv, header, strings.Replace(payload, exp, "-1", 1)),
 			DelegationBadClaim,
 		},
 		{
@@ -399,14 +398,12 @@ func TestVerifyDelegation_RawSyntax(t *testing.T) {
 			wantFailure(t, err, c.want)
 		})
 	}
-	max := signCompactRaw(dIssuerPriv, header, strings.Replace(payload, strconvF(dExp), "253402300799", 1))
+	max := signCompactRaw(dIssuerPriv, header, strings.Replace(payload, exp, "253402300799", 1))
 	got, err := dVerify(t, max)
 	if err != nil || got.ExpiresAt.Year() != 9999 {
 		t.Fatalf("the largest NumericDate must verify and convert exactly: %v %v", got, err)
 	}
 }
-
-func strconvF(f float64) string { return fmt.Sprintf("%d", int64(f)) }
 
 func TestVerifyDelegation_SizeLimitBeforeParsing(t *testing.T) {
 	in := dInput(t, strings.Repeat("a", MaxDelegationTokenBytes+1))
@@ -497,7 +494,7 @@ func TestVerifyDelegation_ZeroNowIsTheCurrentTime(t *testing.T) {
 
 func TestVerifyDelegation_BadAudienceConfiguration(t *testing.T) {
 	in := dInput(t, "a.b.c")
-	in.Audience = "https://exchange.example"
+	in.Audience = vectorio.ExchangeURL
 	_, err := VerifyDelegation(in)
 	if !errors.Is(err, ErrAudienceIdentity) || errors.Is(err, ErrDelegationInvalid) {
 		t.Fatalf("a bad verifier identity is a configuration error, not a refusal: %v", err)

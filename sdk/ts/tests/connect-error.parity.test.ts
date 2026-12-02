@@ -26,9 +26,11 @@
 import { describe, expect, it } from "vitest";
 import { ErrorDetailSchema } from "../../../gen/ts/wire/schemas.ts";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
-import { ForaCallError } from "../client/errors.ts";
+import type { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { errorDetailFrom, reason } from "../src/errordetail.ts";
+import { jsonAnswer, thrownCallError } from "./harness/client.ts";
+import { expectRecordedReason } from "./harness/corpus.ts";
 
 type ConnectErrorVector = {
 	name: string;
@@ -54,14 +56,7 @@ const vectors = (vectorsFile as VectorsFile).vectors;
 // The row through a strict decode: refused as malformed with the code kept and no detail
 // when the corpus marks it strict_malformed, otherwise exactly the lenient read.
 function assertStrictRead(v: ConnectErrorVector, lenient: ForaCallError): void {
-	let thrown: unknown;
-	try {
-		decodeResponse("discover", { status: v.http_status, body: JSON.stringify(v.envelope) }, true);
-	} catch (e) {
-		thrown = e;
-	}
-	expect(thrown, v.name).toBeInstanceOf(ForaCallError);
-	const strict = thrown as ForaCallError;
+	const strict = thrownCallError(() => decodeResponse("discover", jsonAnswer(v.envelope, v.http_status), true), v.name);
 	expect(strict.code, v.name).toBe(v.code);
 	expect(strict.status, v.name).toBe(v.http_status);
 	if (v.strict_malformed) {
@@ -106,22 +101,13 @@ describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does",
 			// status line where this client writes nothing — so filling the field from
 			// the envelope would make its value a property of the language rather than
 			// of the answer.
-			let thrown: unknown;
-			try {
-				decodeResponse("discover", {
-					status: v.http_status,
-					body: JSON.stringify(v.envelope),
-				});
-			} catch (e) {
-				thrown = e;
-			}
-			expect(thrown, v.name).toBeInstanceOf(ForaCallError);
-			expect((thrown as ForaCallError).peerMessage ?? "").toBe(v.peer_message);
+			const thrown = thrownCallError(() => decodeResponse("discover", jsonAnswer(v.envelope, v.http_status)), v.name);
+			expect(thrown.peerMessage ?? "").toBe(v.peer_message);
 			// The Connect code the envelope names, on its own field: every row, detail or
 			// not, because the code is a property of the answer rather than of the detail.
-			expect((thrown as ForaCallError).code, v.name).toBe(v.code);
-			expect((thrown as ForaCallError).detail ?? null).toEqual(detail);
-			assertStrictRead(v, thrown as ForaCallError);
+			expect(thrown.code, v.name).toBe(v.code);
+			expect(thrown.detail ?? null).toEqual(detail);
+			assertStrictRead(v, thrown);
 
 			if (!v.expect.has_detail) {
 				expect(detail).toBeNull();
@@ -142,14 +128,7 @@ describe("sdk/ts reads a Connect error envelope the way the sdk/go oracle does",
 			// generated schema, so declared defaults are filled on each alike.
 			expect(got).toEqual(ErrorDetailSchema.parse(v.expect.detail));
 
-			const typed = reason(got);
-			if (v.expect.reason_field === "") {
-				expect(typed).toBeNull();
-				return;
-			}
-			expect(typed).not.toBeNull();
-			expect(typed?.field).toBe(v.expect.reason_field);
-			expect(typed?.value).toBe(v.expect.reason_enum);
+			expectRecordedReason(got, v.expect);
 		});
 	}
 

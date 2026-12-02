@@ -76,7 +76,7 @@ class ReaderRowsTest(SuppressionsTestCase):
 
     def test_a_comment_before_a_trailing_jsdoc_is_read(self) -> None:
         self.repo.write("sdk/ts/t.ts", f"const a = 1;\n{TS_IGNORE}\n/** end */\n")
-        self.assertEqual(self.rows(), [("sdk/ts/t.ts", "ts-ignore", TS_IGNORE)])
+        self.assertEqual(self.named_lines(), [("sdk/ts/t.ts", "ts-ignore", TS_IGNORE)])
 
 
 class AstroRegionsTest(SuppressionsTestCase):
@@ -112,7 +112,7 @@ class AstroRegionsTest(SuppressionsTestCase):
         )
         self.repo.write("website/src/B.astro", component)
         self.assertEqual(
-            self.rows(),
+            self.named_lines(),
             [
                 ("website/src/B.astro", "ts-ignore", first),
                 ("website/src/B.astro", "ts-ignore", second),
@@ -136,7 +136,7 @@ class LiteralBlankingTest(SuppressionsTestCase):
             f'a = "{NO_TYPE_CHECK}"\nb = f"{{x}} {NO_TYPE_CHECK}"\nc = """\n{NO_TYPE_CHECK}\n"""\n',
         )
         self.repo.write("sdk/go/k.go", f"package k\n\nvar a = `\n{NOLINT}\n`\n")
-        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.named_lines(), [])
 
     def test_a_code_form_beside_a_literal_is_counted(self) -> None:
         self.assert_files(

@@ -13,9 +13,9 @@ import (
 	"time"
 )
 
-// Ed25519 signed delivery URLs (ADR-013). The Exchange issues a URL signed over
-// the canonical message "GET\n<url>"; the edge worker (src/edge/src/verify.ts)
-// and this SDK verify it identically. The signature covers the URL as OPAQUE
+// Ed25519 signed delivery URLs (reference-implementation ADR-013). The Exchange issues a URL signed over
+// the canonical message "GET\n<url>"; the edge worker that guards the
+// publisher's origin and this SDK verify it identically. The signature covers the URL as OPAQUE
 // BYTES: neither signer nor verifier re-normalizes
 // scheme/host/path — a mixed-case host, an explicit default port, and a raw
 // space or percent in the path are all preserved verbatim. The ONLY transform is
@@ -45,6 +45,21 @@ var (
 	ErrURLSignatureInvalid       = errors.New("helpers: signed URL signature invalid")
 	ErrURLNotAgentBound          = errors.New("helpers: signed URL is not agent-bound (bearer)")
 	ErrProofOfPossessionMismatch = errors.New("helpers: presented key does not match the URL's agent_id binding")
+)
+
+// URLFailure names why VerifyURLEd25519 refused a signed URL: the Reason of the
+// *RefusalError it returns. The tokens are shared with the Python and TypeScript
+// verifiers, which report them on their verdict's reason.
+type URLFailure string
+
+// The URLFailure tokens, in the order the checks run.
+const (
+	URLMissingSignature     URLFailure = "missing_sig"
+	URLMissingExpiry        URLFailure = "missing_exp"
+	URLBadExpiryEncoding    URLFailure = "bad_exp_encoding"
+	URLBadSignatureEncoding URLFailure = "bad_sig_encoding"
+	URLSignatureMismatch    URLFailure = "signature_mismatch"
+	URLExpired              URLFailure = "expired"
 )
 
 // SignedURL carries the issued URL plus audit metadata. Hash is SHA-256 of the
@@ -200,9 +215,13 @@ func SignURLEd25519(priv ed25519.PrivateKey, keyID, rawURL, agentID string, expi
 	return SignedURL{URL: signed, Expiry: expiry, Hash: HashURL(signed)}, nil
 }
 
-// VerifyURLEd25519 verifies a signed URL against pub, then checks expiry against
-// now. On success it returns the bound agent_id (if any), kid, and expiry. It
-// verifies the signature before trusting expiry (both are covered by the sig).
+// VerifyURLEd25519 verifies a signed URL against pub at now. Expiry is checked last:
+// the URL is refused at or after its exp. On success it returns the bound agent_id
+// (if any), kid, and expiry.
+//
+// Each check on the URL's parameters and signature refuses with a *RefusalError
+// whose Reason is a URLFailure, wrapping the sentinel. A public key of the wrong
+// length, and a query that cannot be unescaped, are plain errors with no token.
 func VerifyURLEd25519(rawURL string, pub ed25519.PublicKey, now time.Time) (VerifiedURL, error) {
 	if len(pub) != ed25519.PublicKeySize {
 		return VerifiedURL{}, fmt.Errorf(
@@ -219,15 +238,20 @@ func VerifyURLEd25519(rawURL string, pub ed25519.PublicKey, now time.Time) (Veri
 	q := pairsToMap(pairs)
 	sigB64 := q[urlSigParam]
 	if sigB64 == "" {
-		return VerifiedURL{}, ErrURLMissingSignature
+		return VerifiedURL{}, refusedFor(URLMissingSignature, ErrURLMissingSignature)
 	}
-	expUnix, err := strconv.ParseInt(q[urlExpParam], 10, 64)
+	expRaw := q[urlExpParam]
+	if expRaw == "" {
+		return VerifiedURL{}, refusedFor(URLMissingExpiry, ErrURLMissingExpiry)
+	}
+	// ParseUint takes ASCII digits only; bitSize 63 keeps the value within int64.
+	expDigits, err := strconv.ParseUint(expRaw, 10, 63)
 	if err != nil {
-		return VerifiedURL{}, ErrURLMissingExpiry
+		return VerifiedURL{}, refusedFor(URLBadExpiryEncoding, fmt.Errorf("%w: cannot parse it", ErrURLMissingExpiry))
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
 	if err != nil {
-		return VerifiedURL{}, fmt.Errorf("%w: bad base64url", ErrURLSignatureInvalid)
+		return VerifiedURL{}, refusedFor(URLBadSignatureEncoding, fmt.Errorf("%w: bad base64url", ErrURLSignatureInvalid))
 	}
 
 	// Reconstruct the exact bytes the signer covered: the URL with sig dropped,
@@ -237,12 +261,13 @@ func VerifyURLEd25519(rawURL string, pub ed25519.PublicKey, now time.Time) (Veri
 		return VerifiedURL{}, fmt.Errorf("helpers: parse url: %w", err)
 	}
 	if !ed25519.Verify(pub, []byte("GET\n"+unsigned), sig) {
-		return VerifiedURL{}, ErrURLSignatureInvalid
+		return VerifiedURL{}, refusedFor(URLSignatureMismatch, ErrURLSignatureInvalid)
 	}
 
+	expUnix := int64(expDigits)
 	expiry := time.Unix(expUnix, 0)
-	if expiry.Before(now) {
-		return VerifiedURL{}, fmt.Errorf("%w: exp=%d now=%d", ErrURLExpired, expUnix, now.Unix())
+	if !now.Before(expiry) {
+		return VerifiedURL{}, refusedFor(URLExpired, fmt.Errorf("%w: exp=%d now=%d", ErrURLExpired, expUnix, now.Unix()))
 	}
 	return VerifiedURL{AgentID: q[AgentIDParam], KeyID: q[urlKIDParam], Expiry: expiry}, nil
 }

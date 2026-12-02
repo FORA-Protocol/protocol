@@ -2,7 +2,7 @@ package connect_test
 
 // Connect error-envelope cross-language golden-vector emitter.
 //
-// The ADR-019 ErrorDetail corpus (sdk/go/helpers/testdata/error-detail-vectors.json)
+// The reference-implementation ADR-019 ErrorDetail corpus (sdk/go/helpers/testdata/error-detail-vectors.json)
 // pins the DETAIL's own proto-JSON. It says nothing about the ENVELOPE the detail
 // arrives in, and the envelope is where the JSON SDKs actually read from: the detail's
 // `value` (the binary ErrorDetail, base64), and Connect's `debug` projection when no
@@ -56,19 +56,17 @@ package connect_test
 // well-formed detail. The column is declared here, not derived from Go's own strict run,
 // so the Go replay is held to it like the other two.
 //
-// Like the other emitters this test is a verification no-op by default (it asserts the
-// committed file matches a fresh emit) and (re)writes it under FORA_UPDATE_VECTORS=1.
-// It is TEST INFRASTRUCTURE, not the code under test.
+// Like the other emitters this test only compares (it asserts the committed file matches a
+// fresh emit) and a mismatch leaves a .got file beside the corpus (vectorio.Check). It is
+// TEST INFRASTRUCTURE, not the code under test.
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
@@ -78,7 +76,6 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
-	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -87,7 +84,7 @@ import (
 const connectErrorVectorsPath = "testdata/connect-error-vectors.json"
 
 // exchangeDomain is the service domain every vector's detail names. A stable grouping
-// key for tooling, and the value the ADR-019 builders take first.
+// key for tooling, and the value the reference-implementation ADR-019 builders take first.
 const exchangeDomain = "fora.v1.ExchangeService"
 
 // connectErrorVector is one captured envelope plus what every SDK must read out of it.
@@ -267,19 +264,7 @@ func TestGenerateConnectErrorVectors(t *testing.T) {
 			"detail, or read exactly as the lenient client reads it.",
 		"vectors": buildConnectErrorVectors(t),
 	}
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		if err := vectorio.Write(connectErrorVectorsPath, doc); err != nil {
-			t.Fatalf("write %s: %v", connectErrorVectorsPath, err)
-		}
-		return
-	}
-	stale, err := vectorio.Stale(connectErrorVectorsPath, doc)
-	if err != nil {
-		t.Fatalf("read %s: %v", connectErrorVectorsPath, err)
-	}
-	if stale {
-		t.Fatalf("%s is stale; re-run with FORA_UPDATE_VECTORS=1 to regenerate", connectErrorVectorsPath)
-	}
+	vectorio.Require(t, connectErrorVectorsPath, doc)
 }
 
 func buildConnectErrorVectors(t *testing.T) []connectErrorVector {
@@ -431,25 +416,11 @@ func expectationOf(detail *forav1.ErrorDetail) connectErrorExpectation {
 		Metadata:  detail.GetMetadata(),
 		Detail:    protoJSONOf(detail),
 	}
-	switch r := helpers.Reason(detail).(type) {
-	case nil:
-	case forav1.DenialReason:
-		exp.ReasonFrom, exp.ReasonEnum = "transaction_denial", r.String()
-	case forav1.CatalogRejectionReason:
-		exp.ReasonFrom, exp.ReasonEnum = "catalog_rejection", r.String()
-	case forav1.RegistrationFailureReason:
-		exp.ReasonFrom, exp.ReasonEnum = "registration_failure", r.String()
-	case forav1.DisputeFailureReason:
-		exp.ReasonFrom, exp.ReasonEnum = "dispute_failure", r.String()
-	case forav1.DomainVerificationFailureReason:
-		exp.ReasonFrom, exp.ReasonEnum = "domain_verification_failure", r.String()
-	case forav1.RetrievalAuthFailureReason:
-		exp.ReasonFrom, exp.ReasonEnum = "retrieval_auth_failure", r.String()
-	case forav1.UsageReportRejectionReason:
-		exp.ReasonFrom, exp.ReasonEnum = "usage_report_rejection", r.String()
-	case forav1.RequestAuthFailureReason:
-		exp.ReasonFrom, exp.ReasonEnum = "request_auth_failure", r.String()
+	from, enum, err := vectorio.ReasonProjection(detail, helpers.Reason(detail))
+	if err != nil {
+		panic("expectationOf: " + err.Error())
 	}
+	exp.ReasonFrom, exp.ReasonEnum = from, enum
 	return exp
 }
 
@@ -500,13 +471,8 @@ func captureEnvelope(t *testing.T, c errorCase) (int, any, string) {
 	// restate `expect.message` on every row and assert nothing; captured, it records
 	// what a caller actually reads — including on the row where the envelope carries a
 	// message and the client reports none.
-	_, derr := foraconnect.NewClient(srv.URL).Discover(
-		context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
-	var callErr *foraconnect.CallError
-	if !errors.As(derr, &callErr) {
-		t.Fatalf("%s: the client did not report a typed failure: %v", c.name, derr)
-	}
-	return resp.StatusCode, envelope, callErr.PeerMessage
+	derr := discoverError(context.Background(), srv.URL)
+	return resp.StatusCode, envelope, callErrorFrom(t, derr).PeerMessage
 }
 
 // failingExchange answers ExecuteTransaction with one classified failure.
@@ -518,11 +484,7 @@ type failingExchange struct {
 func (f *failingExchange) ExecuteTransaction(
 	context.Context, *connectrpc.Request[forav1.TransactionRequest],
 ) (*connectrpc.Response[forav1.TransactionResponse], error) {
-	cerr := connectrpc.NewError(f.c.code, errStatic(f.c.msg))
-	if f.c.detail == nil {
-		return nil, cerr
-	}
-	return nil, connectserver.AttachDetail(cerr, f.c.detail)
+	return nil, f.failure()
 }
 
 // DiscoverResources answers the same classified failure, so the peer message can be
@@ -530,11 +492,16 @@ func (f *failingExchange) ExecuteTransaction(
 func (f *failingExchange) DiscoverResources(
 	context.Context, *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
+	return nil, f.failure()
+}
+
+// failure is the case's classified failure, with its detail attached when it has one.
+func (f *failingExchange) failure() error {
 	cerr := connectrpc.NewError(f.c.code, errStatic(f.c.msg))
 	if f.c.detail == nil {
-		return nil, cerr
+		return cerr
 	}
-	return nil, connectserver.AttachDetail(cerr, f.c.detail)
+	return connectserver.AttachDetail(cerr, f.c.detail)
 }
 
 // errStatic is a fixed error value, so the envelope's `message` is the case's own text

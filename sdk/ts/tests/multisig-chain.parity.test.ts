@@ -32,46 +32,20 @@ import {
 } from "../core/verify-multisig-request.ts";
 import { readHeader } from "../core/verify-request.ts";
 import { WebBotAuthError } from "../core/wba.ts";
+import { rejection } from "./harness/client.ts";
+import { namedCases, rowRefusal } from "./harness/corpus.ts";
+import { b64urlToBytes, hexToBytes, importSigningKey } from "./harness/keys.ts";
 import {
-	b64urlToBytes,
 	directoryResolver,
-	hexToBytes,
-	importSigningKey,
-	rowRefusal,
-	type VerifyVectorColumns,
-	verifyVectorHeaders,
-} from "./wba-fixtures.ts";
-import { type Observe, signOutcome, verifyOutcome, wba01It, wba01Owns } from "./wba01-pending.ts";
-
-type MultisigHop = {
-	keyid: string;
-	pubkey_b64url: string;
-	seed_hex: string;
-	directory: string;
-	nonce?: string;
-	cover_previous?: boolean;
-};
-
-type MultisigChainVector = VerifyVectorColumns & {
-	name: string;
-	created: number;
-	expires: number;
-	hops: MultisigHop[];
-	max_signatures: number;
-	expected_verified: boolean;
-	expected_keyids: string[] | null;
-	expected_directories: string[] | null;
-	expected_reason: string;
-	expected_accept_signature?: string;
-	outcome?: string; // accepted or refused:<token>, on the rows added for WG-01
-};
+	fixedClock,
+	headersFor,
+	type MultisigChainVector,
+	type MultisigHop,
+} from "./harness/requests.ts";
+import { type Observe, signOutcome, verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
 const hopResolver = (hops: MultisigHop[]) =>
 	directoryResolver(hops.map((h) => ({ directory: h.directory, keyid: h.keyid, pub: b64urlToBytes(h.pubkey_b64url) })));
-
-const fixedClock = (nowUnix: number) => () => nowUnix;
-
-const headersFor = (v: MultisigChainVector): MultisigVerifyHeaders => verifyVectorHeaders(v);
 
 function verify(v: MultisigChainVector, headers: MultisigVerifyHeaders = headersFor(v)) {
 	return verifyMultisigRequestServer({
@@ -103,21 +77,28 @@ function reportVerdict(v: MultisigChainVector, verdict: MultisigVerifyVerdict, o
 	if (v.outcome !== undefined) expect(rowRefusal(v.outcome)).toBe(verdict.valid ? "" : verdict.reason);
 }
 
+/** The sign options of one hop of `v`: the vector's request, signed as the hop. */
+function hopOptions(v: MultisigChainVector, h: MultisigHop) {
+	return {
+		method: v.method,
+		url: v.url,
+		body: hexToBytes(v.body_hex),
+		authorization: v.authorization,
+		signatureAgent: h.directory,
+		keyid: h.keyid,
+		created: v.created,
+		expires: v.expires,
+	};
+}
+
 // signHops replays a vector's hops in order: the first through signRequest, every later
 // one through appendSignature with the hop's coverPrevious, each with its own directory.
 async function signHops(v: MultisigChainVector, authorization: string): Promise<SignedRequest> {
-	const body = hexToBytes(v.body_hex);
 	let signed: SignedRequest | undefined;
 	for (const hop of v.hops) {
 		const opts = {
-			method: v.method,
-			url: v.url,
-			body,
+			...hopOptions(v, hop),
 			authorization,
-			signatureAgent: hop.directory,
-			keyid: hop.keyid,
-			created: v.created,
-			expires: v.expires,
 			nonce: hop.nonce ?? "",
 			coverPrevious: hop.cover_previous ?? false,
 		};
@@ -141,11 +122,7 @@ async function signHops(v: MultisigChainVector, authorization: string): Promise<
 
 const doc = multisigVectors as { vectors: MultisigChainVector[] };
 
-function byName(n: string): MultisigChainVector {
-	const v = doc.vectors.find((x) => x.name === n);
-	if (!v) throw new Error(`missing vector ${n}`);
-	return v;
-}
+const byName = (n: string): MultisigChainVector => namedCases("multisig-chain", doc.vectors, [n])[0].row;
 
 // The pending-list registrations for the two faces of this corpus.
 const verifyRow = (row: string) => wba01It("multisig-chain-vectors", row, "verify");
@@ -223,16 +200,7 @@ describe("sdk/ts multi-signature append+verify mirrors the Go oracle", () => {
 	it("appendSignature to an unsigned request equals signRequest (N=1)", async () => {
 		const v = byName("positive_independent_two");
 		const h = v.hops[0] as MultisigHop;
-		const opts = {
-			method: v.method,
-			url: v.url,
-			body: hexToBytes(v.body_hex),
-			authorization: v.authorization,
-			signatureAgent: h.directory,
-			keyid: h.keyid,
-			created: v.created,
-			expires: v.expires,
-		};
+		const opts = hopOptions(v, h);
 		const priv = await importSigningKey(h.seed_hex);
 		const signed = await signRequest(priv, opts);
 		const appended = await appendSignature(
@@ -265,16 +233,7 @@ describe("sdk/ts multi-signature append+verify mirrors the Go oracle", () => {
 	describe("appendSignature refuses a label or a Signature-Agent it cannot extend", () => {
 		const v = byName("positive_independent_two");
 		const h = v.hops[1] as MultisigHop;
-		const opts = {
-			method: v.method,
-			url: v.url,
-			body: hexToBytes(v.body_hex),
-			authorization: v.authorization,
-			signatureAgent: h.directory,
-			keyid: h.keyid,
-			created: v.created,
-			expires: v.expires,
-		};
+		const opts = hopOptions(v, h);
 
 		it("takes the first sigN no signature and no Signature-Agent member uses", async () => {
 			const prior = {
@@ -296,9 +255,8 @@ describe("sdk/ts multi-signature append+verify mirrors the Go oracle", () => {
 				signature: v.signature.split(", sig2=")[0] as string,
 				signatureAgent: '"https://agent.example"',
 			};
-			const err = await appendSignature(await importSigningKey(h.seed_hex), prior, opts).catch((e: unknown) => e);
-			expect(err).toBeInstanceOf(WebBotAuthError);
-			expect((err as WebBotAuthError).reason).toBe("signature_agent_form");
+			const err = await rejection(appendSignature(await importSigningKey(h.seed_hex), prior, opts), WebBotAuthError);
+			expect(err.reason).toBe("signature_agent_form");
 		});
 	});
 

@@ -22,7 +22,7 @@
 // takes the guarded one. Changing a row obliges a check of the License.uri SSRF guards
 // in proto/fora/v1/fora.proto and Licensing Terms (/protocol/licensing-terms/), which say
 // what a consumer must apply before it fetches a URL another party named.
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import vectorsFile from "../../go/resolvers/testdata/resolver-default-vectors.json";
 import type { FetchLike } from "../resolvers/fetch.ts";
@@ -37,8 +37,9 @@ import {
 	readRevocationList,
 	readWBADirectory,
 } from "../resolvers/index.ts";
-import { loopbackFetch, startOrigin } from "./resolvers-harness.ts";
-import { isolateSsrfEnv } from "./ssrf-env.ts";
+import { rejection } from "./harness/client.ts";
+import { loopbackFetch, startOrigin } from "./harness/origin.ts";
+import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
 
 interface ResolverDefaultVector {
 	name: string;
@@ -86,14 +87,9 @@ function exercise(face: string, scheme: string, host: string, fetch: FetchLike |
 	return createWBAOfferDirectoryFetch({ scheme, fetch })(host);
 }
 
-/** The error a face rejected with, or undefined when it resolved. */
-async function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
-	try {
-		await exercise(v.face, v.scheme, host, v.transport === "plain" ? loopbackFetch : undefined);
-		return undefined;
-	} catch (err) {
-		return err;
-	}
+/** The rejection of the row's face on `host`. */
+function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
+	return rejection(exercise(v.face, v.scheme, host, v.transport === "plain" ? loopbackFetch : undefined));
 }
 
 /** Which check refused, by the Go oracle's classifyRefusal rule applied to the rejection's
@@ -132,7 +128,7 @@ describe("resolver default transports match the Go oracle", () => {
 
 	for (const v of VECTORS) {
 		it(v.name, async () => {
-			if (v.allow_insecure) vi.stubEnv("ALLOW_INSECURE", "1");
+			if (v.allow_insecure) setSsrfFlags(["ALLOW_INSECURE"]);
 
 			const got = v.host !== "" ? classify(await run(v, v.host)) : await runAgainstOrigin(v);
 

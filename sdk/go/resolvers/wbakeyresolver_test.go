@@ -23,6 +23,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -353,7 +354,7 @@ func TestWBAKeyResolver_RevocationURLHostNotAnchored(t *testing.T) {
 	}
 }
 
-// TestWBAKeyResolver_RequireRevocationUnevaluated (M-6): a directory that
+// TestWBAKeyResolver_RequireRevocationUnevaluated: a directory that
 // declares a revocation_url whose snapshot never lands (here: cross-host, so the
 // poll is refused) leaves revocation UNEVALUATED. The default best-effort mode
 // still resolves the key; RequireRevocation makes Resolve fail closed with
@@ -683,9 +684,8 @@ func TestWBAKeyResolver_RevokedIsScopedToItsDirectory(t *testing.T) {
 func newSigningKey(seed string, notBefore, notAfter time.Time) (ed25519.PrivateKey, *forav1.JsonWebKey) {
 	raw := make([]byte, ed25519.SeedSize)
 	copy(raw, []byte(seed))
-	priv := ed25519.NewKeyFromSeed(raw)
+	priv, pub := vectorio.KeyFromSeed(raw)
 	registerDirectoryKey(priv)
-	pub, _ := priv.Public().(ed25519.PublicKey)
 	jwk := &forav1.JsonWebKey{
 		Kty:       "OKP",
 		Crv:       "Ed25519",

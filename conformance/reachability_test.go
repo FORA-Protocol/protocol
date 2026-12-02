@@ -71,21 +71,17 @@ func reachFrom(
 ) (reachMsg map[protoreflect.FullName]bool, reachEnum map[protoreflect.FullName]bool) {
 	reachMsg = map[protoreflect.FullName]bool{}
 	reachEnum = map[protoreflect.FullName]bool{}
-	var queue []protoreflect.MessageDescriptor
-	enqueue := func(md protoreflect.MessageDescriptor) {
-		if md == nil || reachMsg[md.FullName()] {
-			return
-		}
-		reachMsg[md.FullName()] = true
-		queue = append(queue, md)
-	}
 	for _, s := range seeds {
-		enqueue(s)
-	}
-	for len(queue) > 0 {
-		md := queue[0]
-		queue = queue[1:]
-		refFields(md, enqueue, func(ed protoreflect.EnumDescriptor) { reachEnum[ed.FullName()] = true })
+		walkOnce(s, func(md protoreflect.MessageDescriptor) []protoreflect.MessageDescriptor {
+			reachMsg[md.FullName()] = true
+			var next []protoreflect.MessageDescriptor
+			refFields(md, func(ref protoreflect.MessageDescriptor) {
+				if ref != nil {
+					next = append(next, ref)
+				}
+			}, func(ed protoreflect.EnumDescriptor) { reachEnum[ed.FullName()] = true })
+			return next
+		})
 	}
 	return
 }

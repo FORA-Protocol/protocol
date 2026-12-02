@@ -44,8 +44,8 @@ package resolvers
 // (website/src/content/docs/protocol/licensing-terms.mdx), which say what a consumer
 // must apply before it fetches a URL another party named.
 //
-// Verification no-op by default (asserts the committed file matches a fresh emit);
-// (re)writes under FORA_UPDATE_VECTORS=1. TEST INFRASTRUCTURE.
+// It only compares (it asserts the committed file matches a fresh emit); a mismatch leaves
+// a .got file beside the corpus (vectorio.Check). TEST INFRASTRUCTURE.
 
 import (
 	"context"
@@ -62,6 +62,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // The outcomes a row can record. A refusal is classified by which check refused, so a
@@ -253,7 +254,7 @@ func runDefaultsRow(t *testing.T, v resolverDefaultVector) string {
 		return classifyRefusal(exerciseFace(ctx, v.Face, v.Scheme, v.Host, client))
 	}
 	l := startDefaultsListener(t)
-	err := exerciseFace(ctx, v.Face, v.Scheme, strings.TrimPrefix(l.srv.URL, "http://"), client)
+	err := exerciseFace(ctx, v.Face, v.Scheme, l.srv.Listener.Addr().String(), client)
 	got := classifyRefusal(err)
 	switch {
 	case l.conns.Load() > 0:
@@ -328,5 +329,5 @@ func TestGenerateResolverDefaultVectors(t *testing.T) {
 		"license_digest":    defaultsLicenseDigest,
 		"resolver_defaults": buildResolverDefaultVectors(t),
 	}
-	emitOrCheck(t, filepath.Join("testdata", "resolver-default-vectors.json"), doc)
+	vectorio.Require(t, filepath.Join("testdata", "resolver-default-vectors.json"), doc)
 }

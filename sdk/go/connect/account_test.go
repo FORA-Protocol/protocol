@@ -118,7 +118,7 @@ func TestRegister_EchoesTheFreshlyFetchedTermsDigest(t *testing.T) {
 
 	req := &forav1.RegisterRequest{
 		Exchange:         domain,
-		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Acme"}),
+		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Thistlecomb"}),
 	}
 	resp, err := client.Register(context.Background(), req)
 	if err != nil {
@@ -224,13 +224,10 @@ func TestRegister_PreChecksThePublishedSchema(t *testing.T) {
 
 	_, err := client.Register(context.Background(), &forav1.RegisterRequest{
 		Exchange:         domain,
-		RegistrationData: registrationData(t, map[string]any{"trading_name": "Acme"}),
+		RegistrationData: registrationData(t, map[string]any{"trading_name": "Thistlecomb"}),
 	})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("err = %v, want a malformed CallError", err)
-	}
-	if !strings.Contains(cerr.Error(), "legal_entity") {
+	wantCallError(t, err, foraconnect.CallMalformed)
+	if cerr := callErrorFrom(t, err); !strings.Contains(cerr.Error(), "legal_entity") {
 		t.Fatalf("refusal does not name the offending member: %v", cerr)
 	}
 	if origin.gotRegister != nil {
@@ -240,7 +237,7 @@ func TestRegister_PreChecksThePublishedSchema(t *testing.T) {
 	// The conforming payload goes through against the same schema.
 	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
 		Exchange:         domain,
-		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Acme"}),
+		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Thistlecomb"}),
 	}); err != nil {
 		t.Fatalf("conforming payload refused: %v", err)
 	}
@@ -274,14 +271,11 @@ func refusedByTheSchema(
 		RegistrationData: registrationData(t, payload),
 	})
 
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("err = %v, want a malformed CallError", err)
-	}
+	wantCallError(t, err, foraconnect.CallMalformed)
 	if origin.gotRegister != nil {
 		t.Fatal("a payload refused by the local pre-check reached the wire")
 	}
-	return cerr, origin
+	return callErrorFrom(t, err), origin
 }
 
 // What the pre-check computed is what the caller gets. An Exchange attaches this
@@ -386,10 +380,7 @@ func TestRegister_ClassifiesARefusedRequirementsRead(t *testing.T) {
 			_, err := client.Register(context.Background(),
 				&forav1.RegisterRequest{Exchange: domain})
 
-			var cerr *foraconnect.CallError
-			if !errors.As(err, &cerr) || cerr.Kind != tc.want {
-				t.Fatalf("err = %v, want kind %v", err, tc.want)
-			}
+			wantCallError(t, err, tc.want)
 			if origin.gotRegister != nil {
 				t.Fatal("a registration whose requirements read failed reached the wire")
 			}
@@ -468,10 +459,7 @@ func TestRegister_RefusesAnOutOfBoundsPayloadBeforeSigning(t *testing.T) {
 				Exchange:         domain,
 				RegistrationData: registrationData(t, tc.data),
 			})
-			var cerr *foraconnect.CallError
-			if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-				t.Fatalf("err = %v, want a malformed CallError", err)
-			}
+			wantCallError(t, err, foraconnect.CallMalformed)
 			if origin.gotRegister != nil {
 				t.Fatal("an out-of-bounds payload reached the wire")
 			}
@@ -616,11 +604,8 @@ func TestAccountVerbs_RefuseAnUnaddressedRequest(t *testing.T) {
 
 func assertNotSent(t *testing.T, err error) {
 	t.Helper()
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSent {
-		t.Fatalf("err = %v, want CallNotSent", err)
-	}
-	if cerr.Status != 0 {
+	wantCallError(t, err, foraconnect.CallNotSent)
+	if cerr := callErrorFrom(t, err); cerr.Status != 0 {
 		t.Fatalf("a refusal that never reached the wire carries status %d", cerr.Status)
 	}
 }
@@ -629,16 +614,11 @@ func assertNotSent(t *testing.T, err error) {
 // refused.
 func TestAccountVerbs_RefuseANilRequest(t *testing.T) {
 	client := foraconnect.NewClient("http://home.invalid")
-	var cerr *foraconnect.CallError
 
 	_, err := client.Register(context.Background(), nil)
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("register: err = %v, want CallMalformed", err)
-	}
+	wantCallError(t, err, foraconnect.CallMalformed)
 	_, err = client.GetAccountStatus(context.Background(), nil)
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("get account status: err = %v, want CallMalformed", err)
-	}
+	wantCallError(t, err, foraconnect.CallMalformed)
 }
 
 // The caller's own protocol version wins: `ver` is filled only when empty.

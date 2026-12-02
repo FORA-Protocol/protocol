@@ -1,0 +1,222 @@
+// The collaborators and row types the request-signature and signed-URL replays share.
+
+import type { SignedRequest } from "@fora-protocol/sdk-l1/core/sign-request";
+import type { OutboundInit, OutboundSend } from "@fora-protocol/sdk-l1/core/signing-transport";
+import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../../core/verify-request.ts";
+import { wbaDirectoryURL } from "../../resolvers/edge.ts";
+import { type VerifyDeps, type VerifyResult, verifyEd25519SignedUrl } from "../../src/verify.ts";
+import { SignatureAgentHeader } from "../../src/wire.ts";
+import { importVerifyKey } from "./keys.ts";
+
+/** A resolver that finds a key only under the directory it was registered in, and
+ * records every (directory, keyid) it was asked for. */
+export function directoryResolver(
+	entries: Array<{ directory: string; keyid: string; pub: Uint8Array<ArrayBuffer> }>,
+): RequestKeyResolver & { calls: Array<[string, string]> } {
+	const keys = new Map(entries.map((e) => [`${e.directory} ${e.keyid}`, e.pub]));
+	const calls: Array<[string, string]> = [];
+	return {
+		calls,
+		resolve(keyid, directory) {
+			calls.push([directory, keyid]);
+			return keys.get(`${directory} ${keyid}`);
+		},
+	};
+}
+
+/** A resolver keyed by keyid alone, whatever the directory, that records every keyid it
+ * was asked for. */
+export function keyidResolver(keys: Record<string, Uint8Array<ArrayBuffer>>): RequestKeyResolver & { calls: string[] } {
+	const calls: string[] = [];
+	return {
+		calls,
+		resolve(keyid) {
+			calls.push(keyid);
+			return keys[keyid];
+		},
+	};
+}
+
+/** A replay store over one in-memory set; the SDK ships none. */
+export function memoryReplayStore(): ReplayStore {
+	const seen = new Set<string>();
+	return {
+		async seenNonce(nonce) {
+			return seen.has(nonce);
+		},
+		async seenOrAdd(nonce) {
+			if (seen.has(nonce)) return true;
+			seen.add(nonce);
+			return false;
+		},
+	};
+}
+
+/** A clock that always reads `now`, in the unit its reader takes (seconds or milliseconds). */
+export const fixedClock = (now: number) => () => now;
+
+/** The header columns of a request-signature vector. */
+export interface SignedHeaderColumns {
+	content_digest: string;
+	signature_input: string;
+	signature: string;
+	authorization: string;
+	signature_agent: string;
+	/** An X-Entitlement-Token value the signature does not cover. */
+	entitlement?: string;
+	/** Names the request does NOT carry. */
+	omit_headers?: string[];
+	/** Field lines added beside the base ones, spelled in a different case. */
+	extra_headers?: Record<string, string>;
+}
+
+/** The request part of a single-signature verify vector: its name, the request it
+ * rebuilds, its header columns, and the key and clock the verifier is given (Go's
+ * verifyRequestRow). */
+export type VerifyRequestRow = SignedHeaderColumns & {
+	name: string;
+	method: string;
+	url: string;
+	body_hex: string;
+	keyid: string;
+	resolver_keyid: string;
+	resolver_pubkey_b64url: string;
+	now: number;
+};
+
+/** A request's signature fields as a signer returns them: a SignedRequest, or the same
+ * fields from another signer. */
+export type SignedFields = Pick<
+	SignedRequest,
+	"contentDigest" | "signatureInput" | "signature" | "authorization" | "signatureAgent"
+>;
+
+/** Each base header of a signed message, and the vector column it is read from. */
+const BASE_HEADERS = [
+	["content-digest", "content_digest"],
+	["signature-input", "signature_input"],
+	["signature", "signature"],
+	["authorization", "authorization"],
+	["signature-agent", "signature_agent"],
+] as const;
+
+/** The header bag a vector or a signer's fields describe: each base header whose column
+ * the vector has, minus what the request does not carry, plus any extra field line
+ * spelled in another case. The omitted names are deleted after the base ones are set, so
+ * a face sees a covered name with no field line rather than an empty one; the extras land
+ * after the base ones, so the join order matches the order the oracle added them. */
+export function headersFor(signed: Partial<SignedHeaderColumns> | SignedFields): VerifyRequestHeaders {
+	const v: Partial<SignedHeaderColumns> =
+		"contentDigest" in signed
+			? {
+					content_digest: signed.contentDigest,
+					signature_input: signed.signatureInput,
+					signature: signed.signature,
+					authorization: signed.authorization,
+					signature_agent: signed.signatureAgent,
+				}
+			: signed;
+	const headers: VerifyRequestHeaders = {};
+	const bag = headers as Record<string, string | undefined>;
+	for (const [name, column] of BASE_HEADERS) if (v[column] !== undefined) bag[name] = v[column];
+	if (v.entitlement) headers["x-entitlement-token"] = v.entitlement;
+	for (const name of v.omit_headers ?? []) delete bag[name.toLowerCase()];
+	for (const [name, value] of Object.entries(v.extra_headers ?? {})) bag[name] = value;
+	return headers;
+}
+
+/** One hop of a multi-signature vector. */
+export type MultisigHop = {
+	keyid: string;
+	pubkey_b64url: string;
+	seed_hex: string;
+	directory: string;
+	nonce?: string;
+	cover_previous?: boolean;
+};
+
+/** A row of multisig-chain-vectors.json. */
+export type MultisigChainVector = SignedHeaderColumns & {
+	name: string;
+	method: string;
+	url: string;
+	body_hex: string;
+	created: number;
+	expires: number;
+	hops: MultisigHop[];
+	max_signatures: number;
+	expected_verified: boolean;
+	expected_keyids: string[] | null;
+	expected_directories: string[] | null;
+	expected_reason: string;
+	expected_accept_signature?: string;
+	/** accepted or refused:<token>, on the rows added for WG-01. */
+	outcome?: string;
+};
+
+/** One call a capturing send was handed. */
+export type Captured = { url: string; init: OutboundInit };
+
+/** A send that answers 200 and records every call it was handed. */
+export function capturingSend(): { send: OutboundSend<{ status: number }>; calls: Captured[] } {
+	const calls: Captured[] = [];
+	const send: OutboundSend<{ status: number }> = async (url, init) => {
+		calls.push({ url, init });
+		return { status: 200 };
+	};
+	return { send, calls };
+}
+
+/** The Signature-Agent spelling the signer emits. It is lowercase, so a merge over a
+ * caller's own headers replaces rather than duplicates: two field lines under one
+ * covered name break the rebuilt signature base. It is derived from the exported
+ * constant, never written as a literal. */
+export const SIGNATURE_AGENT_EMITTED = SignatureAgentHeader.toLowerCase();
+
+/** A signed-URL key resolver that records every kid it was asked for, then returns what
+ * `answer` returns for it, or rejects with what `answer` throws. */
+export function recordingKeyResolver<K>(answer: (kid: string | undefined) => K | undefined): {
+	asked: Array<string | undefined>;
+	resolveKey: VerifyDeps<K>["resolveKey"];
+} {
+	const asked: Array<string | undefined> = [];
+	return {
+		asked,
+		async resolveKey(kid) {
+			asked.push(kid);
+			return answer(kid);
+		},
+	};
+}
+
+/** The verify deps at `nowMs` whose resolver answers `key` for `kid` alone. */
+export function signedUrlDepsUnder(kid: string, key: CryptoKey, nowMs: number): VerifyDeps<CryptoKey> {
+	return { now: fixedClock(nowMs), resolveKey: async (asked) => (asked === kid ? key : undefined) };
+}
+
+/** verifyEd25519SignedUrl of `signedUrl` under signedUrlDepsUnder(kid, key, nowMs). */
+export function verifySignedUrlUnder(
+	signedUrl: string,
+	kid: string,
+	key: CryptoKey,
+	nowMs: number,
+): Promise<VerifyResult> {
+	return verifyEd25519SignedUrl(signedUrl, signedUrlDepsUnder(kid, key, nowMs));
+}
+
+/** verifySignedUrlUnder of a signed-URL corpus row's URL at `nowMs`, with the row's key
+ * for the row's kid. */
+export async function verifySignedUrlRow(
+	row: { signed_url: string; pub_b64url: string; kid: string },
+	nowMs: number,
+): Promise<VerifyResult> {
+	return verifySignedUrlUnder(row.signed_url, row.kid, await importVerifyKey(row.pub_b64url), nowMs);
+}
+
+/** keyDirectoryOf is the key directory URL an accepted verdict names, computed from its
+ * signatureAgent origin: the TypeScript verdicts carry no key directory field until the
+ * port adds one, and then this one function changes to read it; its callers pass the
+ * verdict. */
+export function keyDirectoryOf(verdict: { signatureAgent?: string }): string {
+	return wbaDirectoryURL("https", new URL(verdict.signatureAgent ?? "").host);
+}

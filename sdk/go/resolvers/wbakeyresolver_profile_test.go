@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -118,7 +119,7 @@ func TestWBAKeyResolver_eachSignatureInItsOwnDirectory(t *testing.T) {
 	body := []byte(`{"q":"two directories"}`)
 	req, err := http.NewRequest(
 		http.MethodPost,
-		"https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
+		vectorio.ExchangeURL+"/fora.v1.ExchangeService/DiscoverResources",
 		bytes.NewReader(body),
 	)
 	if err != nil {
@@ -180,7 +181,7 @@ func TestWBAKeyResolver_fetchesOverHTTPSOnly(t *testing.T) {
 		writeSignedDirectory(w, r, body)
 	}))
 	defer plain.Close()
-	member := "https://" + strings.TrimPrefix(plain.URL, "http://")
+	member := "https://" + plain.Listener.Addr().String()
 	ctx := helpers.WithSignatureAgent(context.Background(), member)
 	_, err := profileResolver(plain.Client()).Resolve(ctx, mustThumbprint(t, priv.Public().(ed25519.PublicKey)))
 	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {

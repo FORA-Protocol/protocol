@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { sourceText } from "./harness/paths.ts";
 
 // Structural guard for the injectable-Window adoption.
 //
@@ -15,8 +14,6 @@ import { describe, expect, it } from "vitest";
 // PARSES created/expires from the wire (not a mint) and is intentionally NOT
 // guarded. Whitespace-tolerant regex; the "would-be-missed" meta-test feeds a
 // reformatted inline mint.
-
-const dirPath = (rel: string): string => fileURLToPath(new URL(`../${rel}`, import.meta.url));
 
 interface SiteGuard {
 	file: string;
@@ -45,11 +42,11 @@ const SIGN_GUARD: SiteGuard = {
 
 describe("injectable-Window adoption structural guard", () => {
 	it("signInbound sources (created, expires) from the Window, not an inline now+ttl mint", () => {
-		expect(evalSite(readFileSync(dirPath("core/sign.ts"), "utf8"), SIGN_GUARD)).toEqual([]);
+		expect(evalSite(sourceText("core/sign.ts"), SIGN_GUARD)).toEqual([]);
 	});
 
 	it("window.ts exports both clockWindow and monotonicWindow", () => {
-		const src = readFileSync(dirPath("core/window.ts"), "utf8");
+		const src = sourceText("core/window.ts");
 		expect(/export\s+function\s+clockWindow/.test(src)).toBe(true);
 		expect(/export\s+function\s+monotonicWindow/.test(src)).toBe(true);
 	});

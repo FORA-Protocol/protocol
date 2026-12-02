@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // wireOrderSignedRequest hand-rolls a cryptographically valid signature whose
@@ -43,7 +44,7 @@ func wireOrderSignedRequest(t *testing.T, body []byte) (*http.Request, ed25519.P
 	// Foreign param order: tag;keyid;alg;expires;created (NOT this SDK's order).
 	inner := fmt.Sprintf(
 		`("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");tag="web-bot-auth";keyid=%q;alg=%q;expires=%d;created=%d`,
-		"agent.v1",
+		vectorio.AgentKeyID,
 		helpers.AlgEd25519,
 		tExpires,
 		tCreated,
@@ -73,7 +74,7 @@ func TestVerifyRequest_honorsWireParamOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyRequest must honor the wire param order (RFC 9421 §2.5 verbatim inner); got %v", err)
 	}
-	if vr.KeyID != "agent.v1" || vr.Created != tCreated || vr.Expires != tExpires {
+	if vr.KeyID != vectorio.AgentKeyID || vr.Created != tCreated || vr.Expires != tExpires {
 		t.Errorf("verified metadata mismatch: keyid=%q created=%d expires=%d", vr.KeyID, vr.Created, vr.Expires)
 	}
 }

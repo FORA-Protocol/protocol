@@ -10,8 +10,9 @@ from __future__ import annotations
 import re
 
 import pytest
-from conftest import GO_TESTDATA, load_json
-from wba01_pending import Wba01Observer, sign_outcome, wba01_pending
+from harness.client import AGENT
+from harness.corpus import GO_TESTDATA, load_json, row_named
+from harness.wba01_pending import Wba01Observer, sign_outcome, wba01_pending
 
 from fora_sdk.pop import (
     AGENT_KEY_HEADER,
@@ -28,15 +29,6 @@ from fora_sdk.wba import (
 )
 
 _POP_VECTORS = load_json(GO_TESTDATA / "pop-vectors.json")
-_DIRECTORY = "https://agent.example"
-
-
-def _valid_vector() -> dict[str, object]:
-    """Return the 'valid' pop vector (expected_valid=True, with a nonce)."""
-    for v in _POP_VECTORS:
-        if v["name"] == "valid":
-            return v  # type: ignore[no-any-return]
-    raise KeyError("no valid pop vector found")
 
 
 def _seed_of(v: dict[str, object]) -> bytes:
@@ -54,7 +46,7 @@ def _parse_created_expires(signature_input: str) -> tuple[int, int]:
 
 
 def _sign_valid(**overrides: object) -> AgentBinding:
-    v = _valid_vector()
+    v = row_named(_POP_VECTORS, "valid")
     created, expires = _parse_created_expires(str(v["signature_input"]))
     kwargs: dict[str, object] = {
         "url": str(v["url"]),
@@ -68,13 +60,21 @@ def _sign_valid(**overrides: object) -> AgentBinding:
     return sign_agent_binding(**kwargs)  # type: ignore[arg-type]
 
 
+def _verify_valid(headers: dict[str, str], *, now: int) -> PopResult:
+    """Verify ``headers`` as a GET of the 'valid' vector's URL by its agent, at ``now``."""
+    v = row_named(_POP_VECTORS, "valid")
+    return verify_agent_binding(
+        method="GET", url=str(v["url"]), headers=headers, agent_id=str(v["agent_id"]), now=now
+    )
+
+
 # ---- (a) sign vs oracle ---------------------------------------------------
 
 
 @wba01_pending("pop-vectors", "valid", "sign")
 def test_sign_agent_binding_matches_go_oracle(wba01: Wba01Observer) -> None:
     """The oracle seed, directory and nonce reproduce the four stored values."""
-    v = _valid_vector()
+    v = row_named(_POP_VECTORS, "valid")
     binding = _sign_valid()
     wba01.observe(sign_outcome(binding.signature_agent))
     assert binding.agent_key == str(v["presented_key_b64url"])
@@ -96,49 +96,39 @@ def test_the_binding_headers_are_the_four_the_edge_reads() -> None:
 # ---- (b) round-trip through verify_agent_binding -------------------------
 
 
-def _verify_valid_proof_at(now: int) -> PopResult:
-    """The oracle's valid proof, signed again and verified at ``now``."""
-    v = _valid_vector()
-    return verify_agent_binding(
-        method="GET",
-        url=str(v["url"]),
-        headers=_sign_valid().headers(),
-        agent_id=str(v["agent_id"]),
-        now=now,
-    )
-
-
 def test_sign_then_verify_round_trips() -> None:
     """Signing then verifying within the window succeeds and names the directory."""
-    v = _valid_vector()
+    v = row_named(_POP_VECTORS, "valid")
     created, _ = _parse_created_expires(str(v["signature_input"]))
-    result = _verify_valid_proof_at(created + 1)
+    binding = _sign_valid()
+    result = _verify_valid(
+        headers=binding.headers(),
+        now=created + 1,
+    )
     assert result.ok is True, f"verify rejected a freshly-signed proof: {result.reason}"
     assert result.signature_agent == str(v["agent_directory"])
 
 
 def test_sign_agent_binding_rejects_when_expired() -> None:
     """verify_agent_binding rejects a valid signature once now reaches expires."""
-    v = _valid_vector()
+    v = row_named(_POP_VECTORS, "valid")
     _, expires = _parse_created_expires(str(v["signature_input"]))
-    result = _verify_valid_proof_at(expires + 1)
+    binding = _sign_valid()
+    result = _verify_valid(
+        headers=binding.headers(),
+        now=expires + 1,
+    )
     assert result.ok is False
     assert result.reason == "pop_expired"
 
 
 def test_a_proof_whose_member_was_repointed_does_not_verify() -> None:
     """The member is covered: moving it to another directory breaks the signature."""
-    v = _valid_vector()
+    v = row_named(_POP_VECTORS, "valid")
     created, _ = _parse_created_expires(str(v["signature_input"]))
     headers = _sign_valid().headers()
     headers["signature-agent"] = 'sig1="https://evil.example"'
-    result = verify_agent_binding(
-        method="GET",
-        url=str(v["url"]),
-        headers=headers,
-        agent_id=str(v["agent_id"]),
-        now=created + 1,
-    )
+    result = _verify_valid(headers, now=created + 1)
     assert result.ok is False
     assert result.reason == "pop_sig_invalid"
 
@@ -174,10 +164,9 @@ def test_sign_agent_binding_refuses_control_bytes_in_the_url(url: str) -> None:
     stop describing the request a verifier reconstructs. Mirrors the Go signer's
     refusal (helpers.SignAgentBinding / ErrInvalidPoPInput).
     """
-    seed = bytes(range(32))
     with pytest.raises(ValueError, match="control byte"):
         sign_agent_binding(
-            url=url, signer_seed=seed, created=1, expires=2, signature_agent=_DIRECTORY
+            url=url, signer_seed=AGENT.seed, created=1, expires=2, signature_agent=AGENT.directory
         )
 
 
@@ -202,12 +191,11 @@ def test_sign_agent_binding_refuses_what_no_profile_proof_carries(
 
 def test_sign_agent_binding_still_signs_an_ordinary_url() -> None:
     """The refusals are narrow: a normal URL, and a percent-encoded one, still sign."""
-    seed = bytes(range(32))
     for url in ("https://cdn.test/a?agent_id=x", "https://cdn.test/a%20b%2Fc"):
         binding = sign_agent_binding(
-            url=url, signer_seed=seed, created=1, expires=2, signature_agent=_DIRECTORY
+            url=url, signer_seed=AGENT.seed, created=1, expires=2, signature_agent=AGENT.directory
         )
         assert binding.agent_key
         assert binding.signature_input.startswith("sig1=")
         assert binding.signature.startswith("sig1=:")
-        assert binding.signature_agent == f'sig1="{_DIRECTORY}"'
+        assert binding.signature_agent == f'sig1="{AGENT.directory}"'

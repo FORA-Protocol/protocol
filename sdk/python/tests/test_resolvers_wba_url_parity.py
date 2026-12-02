@@ -27,7 +27,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from conftest import GO_RESOLVERS_TESTDATA, load_json
+from harness.corpus import GO_RESOLVERS_TESTDATA, load_json, missing_labels
 
 # RED: `wba_directory_url` is not defined/exported from fora_sdk.resolvers yet.
 from fora_sdk.resolvers import wba_directory_url
@@ -52,9 +52,8 @@ def test_wba_url_corpus_nonempty() -> None:
 
 
 def test_wba_url_corpus_covers_required_behaviors() -> None:
-    labels = {v["label"] for v in _CORPUS["vectors"]}
-    missing = _REQUIRED_LABELS - labels
-    assert not missing, f"corpus is missing required vectors: {sorted(missing)}"
+    missing = missing_labels(_CORPUS["vectors"], sorted(_REQUIRED_LABELS))
+    assert not missing, f"corpus is missing required vectors: {missing}"
 
 
 @pytest.mark.parametrize(

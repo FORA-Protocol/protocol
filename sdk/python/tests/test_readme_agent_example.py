@@ -31,23 +31,21 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from exchange_harness import fake_exchange
+from harness.client import AGENT, call_fails
+from harness.exchange import fake_exchange
 
-from fora_sdk.client import CallError, CallErrorKind
+from fora_sdk.client import CallErrorKind
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from exchange_harness import FakeExchange
+    from harness.exchange import FakeExchange
 
 _README = Path(__file__).resolve().parents[1] / "README.md"
 _MARKER = "<!-- fora:agent-example"
 _FACES_OPEN = "<!-- fora:l1-faces"
 _FACES_CLOSE = "<!-- /fora:l1-faces -->"
 _FENCE = "```python"
-
-#: The agent key the example signs with. Any 32 bytes; fixed so a failure reproduces.
-_SEED = bytes(range(32))
 
 #: A URI the example asks for. Reserved by RFC 6761, so it can never resolve to a real
 #: party even if something in the chain tried to dial it.
@@ -125,7 +123,7 @@ def _load(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 @pytest.fixture
 def exchange() -> Iterator[FakeExchange]:
-    ex = fake_exchange(agent_seed=_SEED, agent_directory=_AGENT_DIRECTORY)
+    ex = fake_exchange(agent_seed=AGENT.seed, agent_directory=_AGENT_DIRECTORY)
     yield ex
     ex.close()
 
@@ -141,7 +139,7 @@ def test_the_readme_example_buys_and_fetches(
     """
     namespace = _load(monkeypatch)
 
-    body = namespace["buy_and_fetch"](exchange=exchange.domain, uri=_URI, seed=_SEED)
+    body = namespace["buy_and_fetch"](exchange=exchange.domain, uri=_URI, seed=AGENT.seed)
 
     assert body == exchange.content
     assert [path for path, _ in exchange.seen] == [
@@ -179,12 +177,15 @@ def test_the_example_fails_closed(
     handling the README documents rather than only the SDK underneath it.
     """
     ex = fake_exchange(
-        agent_seed=_SEED, agent_directory=_AGENT_DIRECTORY, **{flag: flag != "serve_directory"}
+        agent_seed=AGENT.seed,
+        agent_directory=_AGENT_DIRECTORY,
+        tamper_offer=flag == "tamper_offer",
+        serve_directory=flag != "serve_directory",
     )
     try:
         namespace = _load(monkeypatch)
         with pytest.raises(RuntimeError) as excinfo:
-            namespace["buy_and_fetch"](exchange=ex.domain, uri=_URI, seed=_SEED)
+            namespace["buy_and_fetch"](exchange=ex.domain, uri=_URI, seed=AGENT.seed)
     finally:
         ex.close()
 
@@ -296,9 +297,10 @@ def test_an_agent_that_names_no_directory_is_refused(
 
     namespace["SigningTransport"] = unnamed
 
-    with pytest.raises(CallError) as caught:
-        namespace["buy_and_fetch"](exchange=exchange.domain, uri=_URI, seed=_SEED)
+    caught = call_fails(
+        lambda: namespace["buy_and_fetch"](exchange=exchange.domain, uri=_URI, seed=AGENT.seed)
+    )
 
-    assert caught.value.kind is CallErrorKind.MALFORMED
-    assert "Signature-Agent" in str(caught.value)
+    assert caught.kind is CallErrorKind.MALFORMED
+    assert "Signature-Agent" in str(caught)
     assert exchange.seen == [], "nothing may be sent by a caller that names no directory"

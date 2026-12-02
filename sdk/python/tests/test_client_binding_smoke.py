@@ -18,22 +18,8 @@ of a returned offer), the outermost surface such a client adopts.
 
 from __future__ import annotations
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
-# RED: sdk/python/fora_sdk/core does not exist yet (TDD red).
-from fora_sdk.core import (
-    Mode,
-    StaticOfferKeyResolver,
-    Verifier,
-)
-
-# RED (also): the opt-in httpx client binding does not exist yet.
-from fora_sdk.signing_transport import SigningTransport
-
-
-def _raw_pub(priv: Ed25519PrivateKey) -> bytes:
-    return priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+from harness.client import BROKER_URL, agent_signer, offer_verifier
+from harness.origin import make_key
 
 
 def test_client_signs_outbound_request_via_core_sign_seam() -> None:
@@ -41,16 +27,11 @@ def test_client_signs_outbound_request_via_core_sign_seam() -> None:
     # and signs it via the core over the EXACT body bytes (Content-Digest). The
     # smoke asserts the transport emits a signed request carrying the RFC 9421
     # Signature-Input / Signature headers — the seam MCP adopts.
-    signer_seed = bytes(range(1, 33))
-    transport = SigningTransport(
-        signer_seed=signer_seed,
-        keyid="agent.test.v1",
-        signature_agent="https://agent.test",
-    )
+    transport = agent_signer()
 
     signed = transport.sign_outbound(
         method="POST",
-        url="https://broker.example/fora.v1/Discover",
+        url=f"{BROKER_URL}/fora.v1/Discover",
         body=b'{"query":"x"}',
         authorization="",
     )
@@ -71,9 +52,7 @@ def test_client_verifies_returned_offer_through_verifier() -> None:
     # into {verified, rejected}. This smoke pins the CONSUMPTION wiring, not the
     # JCS-byte parity (that is test_core_offer_verify_parity.py vs the shared
     # matrix). An offer with no resolvable key is rejected under Strict (fail-closed).
-    exchange_priv = Ed25519PrivateKey.generate()
-    resolver = StaticOfferKeyResolver({"exchange.example": _raw_pub(exchange_priv)})
-    verifier = Verifier(mode=Mode.STRICT, resolver=resolver, now=lambda: 1_700_000_000)
+    verifier = offer_verifier(make_key(register=False).raw_pub)
 
     # An offer whose exchange has NO resolvable key → rejected (fail-closed),
     # observed through the same Verifier surface MCP would call.

@@ -7,7 +7,6 @@ package connect_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -26,6 +25,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // operatorPlane records which RPC it answered and the version each request carried.
@@ -161,23 +161,20 @@ func TestAdminClient_DomainVerification(t *testing.T) {
 	ctx := context.Background()
 
 	challenge, err := client.RequestDomainVerification(ctx, &forav1.DomainVerificationRequest{
-		Exchange: "exchange.test", Domain: "publisher.test",
+		Exchange: vectorio.ExchangeHost, Domain: "publisher.test",
 	})
 	if err != nil || challenge.GetToken() != "tok-1" {
 		t.Fatalf("RequestDomainVerification = %v, %v", challenge, err)
 	}
 	result, err := client.ConfirmDomainVerification(ctx, &forav1.DomainVerificationConfirmation{
-		Exchange: "exchange.test", Domain: "publisher.test", Token: challenge.GetToken(),
+		Exchange: vectorio.ExchangeHost, Domain: "publisher.test", Token: challenge.GetToken(),
 	})
 	if err != nil || result.GetKeyId() != "key-1" {
 		t.Fatalf("ConfirmDomainVerification = %v, %v", result, err)
 	}
 
 	_, err = client.RequestDomainVerification(ctx, &forav1.DomainVerificationRequest{Domain: "publisher.test"})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSent {
-		t.Fatalf("an unaddressed request = %v, want CallNotSent", err)
-	}
+	wantCallError(t, err, foraconnect.CallNotSent)
 	if _, ok := plane.seen["RequestDomainVerification"]; !ok {
 		t.Fatal("the addressed request never reached the Exchange")
 	}

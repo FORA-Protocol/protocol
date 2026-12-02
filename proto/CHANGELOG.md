@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+**Every SDK refuses a signed URL at its `exp`, and checks expiry last (SDK behaviour change; no wire
+change).** The Go verifier accepted a signed URL at exactly its `exp`; it now refuses it as
+`expired`, as the Python and TypeScript verifiers did. Expiry is now checked last in all three, so
+`expired` means every other check passed. The signed-URL verification page lists the shared checks
+in the order they run. `signedurl#expired_at_exp` pins the boundary, and
+`signedurl#expired_and_tampered` pins that the signature is checked before expiry. In TypeScript the
+expired result now also carries `kid` and `agentId`, as the Python one does. The TypeScript and
+Python verifiers now resolve an expired URL's key before refusing it, so a resolver that throws
+makes the call fail, which the edge answers as `verify_unavailable`.
+
+**Signed-URL and delivery-proof refusals carry their reason token in Go (SDK only; no wire
+change).** `VerifyURLEd25519` and `VerifyAgentBinding` refuse with the new
+`helpers.RefusalError`, which carries the token, and `helpers.RefusalReason` reads it from
+an error chain. A signed-URL refusal wraps its sentinel, so `errors.Is` matches it; a
+comparison such as `err == helpers.ErrURLSignatureInvalid`, or a type assertion to
+`*helpers.PoPError`, now fails: use `errors.Is` and `errors.As`. The signed-URL tokens are
+the new `helpers.URLFailure` constants. Go now refuses an `exp` that starts with `-`, or
+with `%2B`, an encoded `+`, as `bad_exp_encoding`. Python now refuses an `exp` of non-ASCII
+digits as `bad_exp_encoding`, and decodes `sig` with its strict base64url decoder. The
+signed-URL, delivery-proof and HashURL corpora record each row's result in the `outcome`
+column, and their replays compare it. Two rows changed what an SDK answers: on
+`signedurl#exp_not_an_integer` Go and Python answer `bad_exp_encoding`, where Python said
+`missing_exp`, and on `signedurl#sig_not_base64url` Python answers `bad_sig_encoding`, where
+it said `signature_mismatch`.
+
 **The Go SDK reads and sends Web Bot Auth -01 `Signature-Agent` values (Go SDK API additions and
 behavior, comments and docs; no wire change).** The Go SDK, the oracle the Python and
 TypeScript SDKs replay, moves from
@@ -3167,7 +3192,7 @@ offending `registration_data` members alongside the reason — variadic in Go, a
 trailing argument in Python and TS, so the six reasons that carry no per-member detail keep
 their three-argument call. Without this a service refusing a non-conforming registration had
 to build the `ErrorDetail` by hand or mutate the builder's result, defeating the rule these
-helpers exist for: one place per language where the ADR-019 envelope is constructed. This is
+helpers exist for: one place per language where the reference-implementation ADR-019 envelope is constructed. This is
 the only `*Detail` builder that reaches past the reason enum — the schema refusal is useless
 without naming what failed, whereas the sibling detail lists
 (`TransactionDenial.restriction_mismatches`, `CatalogRejection.rejected_paths`) stay

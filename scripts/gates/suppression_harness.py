@@ -7,15 +7,14 @@ The markers are assembled from parts, so this file holds no suppression of its o
 
 from __future__ import annotations
 
-import shutil
-import tempfile
-import unittest
-from pathlib import Path
+from typing import TYPE_CHECKING
 
-from ratchet_harness import GateRepo
+from scanner_harness import ScannerTestCase
 from scope import GATES as LANGUAGE_GATES
-from scope import lines
 from tool_harness import NPM_CHECK, gate_tool_files, link
+
+if TYPE_CHECKING:
+    from ratchet_harness import GateRepo
 
 SLASHES = "/" * 2
 HASH = "#"
@@ -141,25 +140,17 @@ def counted(text: str) -> str:
     return text.rpartition("\n")[2]
 
 
-class SuppressionsTestCase(unittest.TestCase):
-    """A test case with a throwaway repository that holds the gate's comment readers."""
+class SuppressionsTestCase(ScannerTestCase):
+    """A scanner test case for inline_suppressions.py, whose throwaway repository also
+    holds the gate's comment readers."""
 
-    def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = GateRepo(Path(tmp))
+    scanner = "inline_suppressions.py"
+    message = "inline suppression"
+
+    def prepare(self) -> None:
+        """Copy the scanner and its comment readers into the repository."""
+        super().prepare()
         add_comment_readers(self.repo)
-
-    def rows(self) -> list[tuple[str, str, str]]:
-        proc = self.repo.script("inline_suppressions.py")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        rows = []
-        for line in proc.stdout.splitlines():
-            path, at, kind, size, message = line.split("\t", 4)
-            self.assertEqual((size, message), ("-", "inline suppression"))
-            text = lines((self.repo.root / path).read_text())[int(at) - 1]
-            rows.append((path, kind, text.strip()))
-        return rows
 
     def plant(self, path: str, texts: list[str]) -> None:
         """Write `path` with each of `texts` on lines of its own."""
@@ -175,11 +166,11 @@ class SuppressionsTestCase(unittest.TestCase):
             for path, forms in sorted(files.items())
             for text, kind in forms
         ]
-        self.assertEqual(self.rows(), expected)
+        self.assertEqual(self.named_lines(), expected)
 
     def refusal(self) -> str:
         """Run the scanner, assert that it stops with an error, and return its message."""
-        proc = self.repo.script("inline_suppressions.py")
+        proc = self.repo.script(self.scanner)
         self.assertNotEqual(proc.returncode, 0, proc.stdout)
         self.assertEqual(proc.stdout, "")
         return proc.stderr

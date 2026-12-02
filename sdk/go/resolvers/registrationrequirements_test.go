@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -25,7 +26,7 @@ func requirementsManifest(role string, digest *string, schema json.RawMessage, h
 		doc := map[string]any{
 			"ver":      helpers.WellKnownManifestVersion,
 			"role":     role,
-			"endpoint": "https://exchange.test",
+			"endpoint": vectorio.ExchangeURL,
 		}
 		if digest != nil {
 			doc["terms_digest"] = *digest
@@ -48,17 +49,29 @@ func loopbackReader(allow func(string) bool) *resolvers.WellKnownRequirementsRea
 	})
 }
 
+// requirementsServed is what loopbackReader answers for the host of a loopback
+// server running h.
+func requirementsServed(t *testing.T, h http.Handler) (resolvers.RegistrationRequirements, error) {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return loopbackReader(nil).ResolveRegistrationRequirements(context.Background(), srv.Listener.Addr().String())
+}
+
+// writing is a handler that answers every request with body and no Content-Type.
+func writing(body string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+}
+
 const acceptedSchema = `{"type":"object","required":["legal_entity"],` +
 	`"properties":{"legal_entity":{"type":"string"}}}`
 
 func TestRequirements_readsDigestAndSchema(t *testing.T) {
 	digest := "sha256:" + repeat64("ab")
-	srv := httptest.NewServer(requirementsManifest(
+	got, err := requirementsServed(t, requirementsManifest(
 		"ROLE_EXCHANGE", &digest, json.RawMessage(acceptedSchema), nil))
-	defer srv.Close()
-
-	got, err := loopbackReader(nil).ResolveRegistrationRequirements(
-		context.Background(), hostOf(t, srv))
 	if err != nil {
 		t.Fatalf("resolve requirements: %v", err)
 	}
@@ -73,7 +86,7 @@ func TestRequirements_readsDigestAndSchema(t *testing.T) {
 	if fails := got.Schema.Validate(map[string]any{}); len(fails) == 0 {
 		t.Fatal("compiled schema accepted a payload missing a required member")
 	}
-	if fails := got.Schema.Validate(map[string]any{"legal_entity": "Acme"}); len(fails) != 0 {
+	if fails := got.Schema.Validate(map[string]any{"legal_entity": "Thistlecomb"}); len(fails) != 0 {
 		t.Fatalf("compiled schema refused a conforming payload: %v", fails)
 	}
 }
@@ -86,7 +99,7 @@ func TestRequirements_everyReadIsAFreshFetch(t *testing.T) {
 	srv := httptest.NewServer(requirementsManifest("ROLE_EXCHANGE", &digest, nil, &hits))
 	defer srv.Close()
 	r := loopbackReader(nil)
-	host := hostOf(t, srv)
+	host := srv.Listener.Addr().String()
 
 	if _, err := r.ResolveRegistrationRequirements(context.Background(), host); err != nil {
 		t.Fatalf("first read: %v", err)
@@ -105,11 +118,7 @@ func TestRequirements_everyReadIsAFreshFetch(t *testing.T) {
 }
 
 func TestRequirements_publishingNeitherIsANormalAnswer(t *testing.T) {
-	srv := httptest.NewServer(requirementsManifest("ROLE_EXCHANGE", nil, nil, nil))
-	defer srv.Close()
-
-	got, err := loopbackReader(nil).ResolveRegistrationRequirements(
-		context.Background(), hostOf(t, srv))
+	got, err := requirementsServed(t, requirementsManifest("ROLE_EXCHANGE", nil, nil, nil))
 	if err != nil {
 		t.Fatalf("an Exchange publishing neither member is not an error: %v", err)
 	}
@@ -126,11 +135,7 @@ func TestRequirements_publishingNeitherIsANormalAnswer(t *testing.T) {
 func TestRequirements_aRefusedSchemaIsAVerdictNotAnError(t *testing.T) {
 	wrongDialect := json.RawMessage(
 		`{"$schema":"https://json-schema.org/draft/2019-09/schema","type":"object"}`)
-	srv := httptest.NewServer(requirementsManifest("ROLE_EXCHANGE", nil, wrongDialect, nil))
-	defer srv.Close()
-
-	got, err := loopbackReader(nil).ResolveRegistrationRequirements(
-		context.Background(), hostOf(t, srv))
+	got, err := requirementsServed(t, requirementsManifest("ROLE_EXCHANGE", nil, wrongDialect, nil))
 	if err != nil {
 		t.Fatalf("a refused schema must not fail the read: %v", err)
 	}
@@ -150,7 +155,7 @@ func TestRequirements_refusesBeforeDialling(t *testing.T) {
 	hits := 0
 	srv := httptest.NewServer(requirementsManifest("ROLE_EXCHANGE", nil, nil, &hits))
 	defer srv.Close()
-	host := hostOf(t, srv)
+	host := srv.Listener.Addr().String()
 
 	t.Run("a value that is not a bare domain", func(t *testing.T) {
 		// A path smuggled into the domain would choose WHAT is fetched, because the
@@ -186,10 +191,7 @@ func TestRequirements_refusesAManifestThatIsNotAnExchange(t *testing.T) {
 			name = "no role at all"
 		}
 		t.Run(name, func(t *testing.T) {
-			srv := httptest.NewServer(requirementsManifest(role, nil, nil, nil))
-			defer srv.Close()
-			_, err := loopbackReader(nil).ResolveRegistrationRequirements(
-				context.Background(), hostOf(t, srv))
+			_, err := requirementsServed(t, requirementsManifest(role, nil, nil, nil))
 			if !errors.Is(err, resolvers.ErrManifestNotExchange) {
 				t.Fatalf("err = %v, want ErrManifestNotExchange", err)
 			}
@@ -221,14 +223,7 @@ func TestRequirements_theToleratedDisappointmentsAreNotVerdicts(t *testing.T) {
 		{"truncated mid-document", `{"role":"ROLE_EXCHANGE","terms_`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(
-				func(w http.ResponseWriter, _ *http.Request) {
-					_, _ = w.Write([]byte(tc.body))
-				}))
-			defer srv.Close()
-
-			_, err := loopbackReader(nil).ResolveRegistrationRequirements(
-				context.Background(), hostOf(t, srv))
+			_, err := requirementsServed(t, writing(tc.body))
 			if errors.Is(err, resolvers.ErrManifestUnusable) {
 				t.Fatalf("err = %v carries ErrManifestUnusable; this reader tolerates "+
 					"an off-spec member and retries an undecodable document", err)
@@ -240,14 +235,10 @@ func TestRequirements_theToleratedDisappointmentsAreNotVerdicts(t *testing.T) {
 // proto-JSON lets an enum travel as its number, so a manifest that spells the
 // role that way is the same manifest.
 func TestRequirements_acceptsTheRoleAsANumber(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"ver":%q,"role":2,"endpoint":"https://exchange.test"}`,
-			helpers.WellKnownManifestVersion)
-	}))
-	defer srv.Close()
-
-	if _, err := loopbackReader(nil).ResolveRegistrationRequirements(
-		context.Background(), hostOf(t, srv)); err != nil {
+	if _, err := requirementsServed(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprintf(w, `{"ver":%q,"role":2,"endpoint":%q}`,
+			helpers.WellKnownManifestVersion, vectorio.ExchangeURL)
+	})); err != nil {
 		t.Fatalf("numeric role refused: %v", err)
 	}
 }
@@ -267,21 +258,14 @@ func TestRequirements_refusesADocumentVersionItCannotClassify(t *testing.T) {
 		name string
 		body string
 	}{
-		{"absent", `{"role":"ROLE_EXCHANGE","endpoint":"https://exchange.test"}`},
+		{"absent", `{"role":"ROLE_EXCHANGE","endpoint":"` + vectorio.ExchangeURL + `"}`},
 		{"unrecognised major", `{"ver":"2.0","role":"ROLE_EXCHANGE"}`},
 		{"not MAJOR.MINOR", `{"ver":"v1","role":"ROLE_EXCHANGE"}`},
 		{"not a string", `{"ver":1,"role":"ROLE_EXCHANGE"}`},
 		{"a bare null document", `null`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(
-				func(w http.ResponseWriter, _ *http.Request) {
-					_, _ = w.Write([]byte(tc.body))
-				}))
-			defer srv.Close()
-
-			_, err := loopbackReader(nil).ResolveRegistrationRequirements(
-				context.Background(), hostOf(t, srv))
+			_, err := requirementsServed(t, writing(tc.body))
 			if !errors.Is(err, resolvers.ErrManifestUnusable) {
 				t.Fatalf("err = %v, want it to carry ErrManifestUnusable", err)
 			}
