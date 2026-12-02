@@ -21,11 +21,13 @@ type purchase struct {
 	signer    helpers.Signer
 	requester *forav1.Requester
 	offers    []core.VerifiedOffer
-	// admit is the verb's own rule on the offers it accepts: requireOneExchange
-	// for a direct purchase, requireRoutable for a relayed one. buildTransaction
-	// runs it after the checks every purchase shares, on a non-empty list whose
-	// items all carry an offer.
-	admit func(op string, offers []core.VerifiedOffer) error
+	// vet is the verb's own rule on the requester, nil when it has none: the
+	// Broker's requireRequesterIsSigner. admit is the verb's own rule on the offers
+	// it accepts: requireOneExchange for a direct purchase, requireRoutable for a
+	// relayed one. buildTransaction runs each after the checks every purchase
+	// shares, in the order its comment states.
+	vet   func(op string, requester *forav1.Requester) error
+	admit func(op string, offers []*forav1.Offer) error
 	opts  []CallOption
 }
 
@@ -43,6 +45,7 @@ const (
 	reasonMixedExchanges         = "mixed_exchanges"
 	reasonUnaddressedOffer       = "unaddressed_offer"
 	reasonSignatureAgentRequired = "signature_agent_required"
+	reasonSignatureAgentOrigin   = "signature_agent_not_origin"
 	reasonRequesterNotSigner     = "requester_not_signer"
 )
 
@@ -65,36 +68,25 @@ func refused(op, reason string, err error) *CallError {
 // Every acceptance covers the offer, the requester and the idempotency key, so a
 // retry that pins the same key reproduces byte-identical acceptance bytes. That
 // is the deliberate-replay semantic, not an accident.
+//
+// Every local refusal of a purchase is made here, in one order for every verb,
+// and the purchase-refusal corpus pins it: no signer, then the requester (none,
+// then unnamed), then the verb's rule on the requester, then the offers
+// (admitOffers). The signer comes first because the protocol refuses a request
+// whose signature does not verify before it reads the body: a Broker checks the
+// signature, then requester.domain against the signing directory, then the
+// request's shape (fora.proto, BrokerService.ExecuteTransaction).
 func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionRequest, error) {
-	if p.requester == nil {
-		return nil, refused(p.op, reasonNoRequester, errors.New(
-			"no requester configured; the party that sells resolves who is buying (see WithRequester)"))
-	}
-	if err := requireNamedRequester(p.op, p.requester); err != nil {
+	if err := admitConfiguration(p); err != nil {
 		return nil, err
 	}
-	if p.signer == nil {
-		// CallNotSignable, matching what Fetch answers for the same missing
-		// holder: a caller branching on the kind sees one condition under one
-		// class, whichever verb met it first.
-		return nil, &CallError{Kind: CallNotSignable, Op: p.op, Err: &helpers.RefusalError{
-			Reason: reasonNoSigner,
-			Err: errors.New(
-				"no signer configured; a purchase carries a detached acceptance signed with the agent's own key (see WithSigner)"),
-		}}
-	}
-	if err := admitOffers(p); err != nil {
+	offers, err := admitOffers(p)
+	if err != nil {
 		return nil, err
 	}
 	allAddressed := true
-	for i, offer := range p.offers {
-		// An acceptance floating free of a concrete offer is meaningless, and an
-		// unsigned offer is reachable here: WithVerification(Off) and
-		// RejectedOffer.Unsafe() both mint a VerifiedOffer without a signature check.
-		if offer.Offer().GetSignature() == "" {
-			return nil, refused(p.op, reasonUnsignedOffer, fmt.Errorf("cannot accept an unsigned offer (item %d)", i))
-		}
-		if offer.Offer().GetExchange() == "" {
+	for _, offer := range offers {
+		if offer.GetExchange() == "" {
 			allAddressed = false
 		}
 	}
@@ -108,13 +100,13 @@ func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionReque
 		Requester:      p.requester,
 		Items:          make([]*forav1.TransactionItem, 0, len(p.offers)),
 	}
-	for _, offer := range p.offers {
-		acceptance, signErr := helpers.SignOfferAcceptanceWith(ctx, p.signer, offer.Offer(), p.requester, key)
+	for _, offer := range offers {
+		acceptance, signErr := helpers.SignOfferAcceptanceWith(ctx, p.signer, offer, p.requester, key)
 		if signErr != nil {
 			return nil, &CallError{Kind: CallNotSignable, Op: p.op, Err: signErr}
 		}
 		req.Items = append(req.Items, &forav1.TransactionItem{
-			Offer: offer.Offer(),
+			Offer: offer,
 			AgentAcceptance: &forav1.AgentAcceptance{
 				Signature:          acceptance,
 				SignatureAlgorithm: helpers.AcceptanceSignatureAlgorithm,
@@ -152,23 +144,61 @@ func requireNamedRequester(op string, requester *forav1.Requester) error {
 		helpers.ErrAcceptanceRequesterEmpty, missing))
 }
 
-// admitOffers runs every check on the offers of a purchase, in one order for
-// every verb: the list is not empty, each item carries an offer, then the verb's
-// own rule (p.admit). The unsigned-offer check follows in buildTransaction's item
-// loop. A check that reads an offer's fields therefore never sees an item without
-// one.
-func admitOffers(p purchase) error {
-	if len(p.offers) == 0 {
-		return refused(p.op, reasonNoOffers, errors.New("no offers to buy"))
+// admitConfiguration runs the checks on the client's own configuration: a
+// signer, a named requester, and the verb's rule on the requester.
+func admitConfiguration(p purchase) error {
+	if p.signer == nil {
+		// CallNotSignable, matching what Fetch answers for the same missing
+		// holder: a caller branching on the kind sees one condition under one
+		// class, whichever verb met it first.
+		return &CallError{Kind: CallNotSignable, Op: p.op, Err: &helpers.RefusalError{
+			Reason: reasonNoSigner,
+			Err: errors.New(
+				"no signer configured; a purchase carries a detached acceptance signed with the agent's own key (see WithSigner)"),
+		}}
 	}
-	for i, offer := range p.offers {
-		if offer.Offer() == nil {
-			return refused(p.op, reasonNoOffer, fmt.Errorf(
+	if p.requester == nil {
+		return refused(p.op, reasonNoRequester, errors.New(
+			"no requester configured; the party that sells resolves who is buying (see WithRequester)"))
+	}
+	if err := requireNamedRequester(p.op, p.requester); err != nil {
+		return err
+	}
+	if p.vet == nil {
+		return nil
+	}
+	return p.vet(p.op, p.requester)
+}
+
+// admitOffers runs every check on the offers of a purchase, in one order for
+// every verb: the list is not empty, each item carries an offer, the verb's own
+// rule (p.admit), then each offer carries a signature. It returns the offers, one
+// copy each, so a check that reads an offer's fields never sees an item without
+// one and the request is built from the offers that were checked.
+func admitOffers(p purchase) ([]*forav1.Offer, error) {
+	if len(p.offers) == 0 {
+		return nil, refused(p.op, reasonNoOffers, errors.New("no offers to buy"))
+	}
+	offers := make([]*forav1.Offer, len(p.offers))
+	for i, verified := range p.offers {
+		if offers[i] = verified.Offer(); offers[i] == nil {
+			return nil, refused(p.op, reasonNoOffer, fmt.Errorf(
 				"item %d carries no offer; a VerifiedOffer comes from Verifier.Sort or RejectedOffer.Unsafe, "+
 					"and its zero value carries none", i))
 		}
 	}
-	return p.admit(p.op, p.offers)
+	if err := p.admit(p.op, offers); err != nil {
+		return nil, err
+	}
+	for i, offer := range offers {
+		// An acceptance floating free of a concrete offer is meaningless, and an
+		// unsigned offer is reachable here: WithVerification(Off) and
+		// RejectedOffer.Unsafe() both mint a VerifiedOffer without a signature check.
+		if offer.GetSignature() == "" {
+			return nil, refused(p.op, reasonUnsignedOffer, fmt.Errorf("cannot accept an unsigned offer (item %d)", i))
+		}
+	}
+	return offers, nil
 }
 
 // requireOneExchange refuses a direct purchase whose offers were issued by more
@@ -176,14 +206,14 @@ func admitOffers(p purchase) error {
 // refuses a request carrying an item addressed to anyone else, so the verdict is
 // already known here. A purchase across Exchanges is what BrokerClient.Execute is
 // for.
-func requireOneExchange(op string, offers []core.VerifiedOffer) error {
-	first := offers[0].Offer().GetExchange()
+func requireOneExchange(op string, offers []*forav1.Offer) error {
+	first := offers[0].GetExchange()
 	for i, offer := range offers[1:] {
-		if offer.Offer().GetExchange() != first {
+		if offer.GetExchange() != first {
 			return refused(op, reasonMixedExchanges, fmt.Errorf(
 				"item %d is issued by %q and item 0 by %q; a direct purchase goes to one Exchange "+
 					"(buy across Exchanges with BrokerClient.Execute)",
-				i+1, offer.Offer().GetExchange(), first))
+				i+1, offer.GetExchange(), first))
 		}
 	}
 	return nil
@@ -192,9 +222,9 @@ func requireOneExchange(op string, offers []core.VerifiedOffer) error {
 // requireRoutable refuses a relayed purchase carrying an offer that names no
 // Exchange. A Broker groups the items by each offer's exchange and dials that
 // Exchange, so an offer without one has nowhere to go.
-func requireRoutable(op string, offers []core.VerifiedOffer) error {
+func requireRoutable(op string, offers []*forav1.Offer) error {
 	for i, offer := range offers {
-		if offer.Offer().GetExchange() == "" {
+		if offer.GetExchange() == "" {
 			return refused(op, reasonUnaddressedOffer, fmt.Errorf(
 				"item %d names no exchange; a Broker routes each item to the Exchange its offer names", i))
 		}
@@ -214,22 +244,23 @@ func requireRoutable(op string, offers []core.VerifiedOffer) error {
 //
 // The comparison is the recipient-identity rule: exact, case-folded, with an
 // explicit :443 the same as no port. An unset Signature-Agent names no directory
-// at all, so it fails the comparison too.
+// at all (signature_agent_required), and one whose host is not a bare domain names
+// no origin to compare (signature_agent_not_origin).
 func requireRequesterIsSigner(op string, requester *forav1.Requester, signatureAgent string) error {
 	if signatureAgent == "" {
-		return refused(op, reasonSignatureAgentRequired, errors.New(
-			"no Signature-Agent configured; a Broker checks that requester.domain names the directory "+
-				"the request is signed from (see WithSignatureAgent)"))
+		return refused(op, reasonSignatureAgentRequired, fmt.Errorf(
+			"%w: a Broker checks that requester.domain names the directory the request is signed from "+
+				"(see WithSignatureAgent)", helpers.ErrSignatureAgentRequired))
 	}
 	host, err := helpers.HostOf(signatureAgent)
 	if err != nil {
-		return refused(op, reasonRequesterNotSigner, fmt.Errorf("signature agent %q names no host: %w",
-			helpers.RedactURL(signatureAgent), err))
+		return refused(op, reasonSignatureAgentOrigin, fmt.Errorf("%w: signature agent %q names no host: %w",
+			helpers.ErrSignatureAgentNotOrigin, helpers.RedactURL(signatureAgent), err))
 	}
 	verdict, err := helpers.CheckAudience(host, requester.GetDomain())
 	if err != nil {
-		return refused(op, reasonRequesterNotSigner,
-			fmt.Errorf("signature agent host %q is not a bare domain: %w", host, err))
+		return refused(op, reasonSignatureAgentOrigin, fmt.Errorf(
+			"%w: signature agent host %q is not a bare domain: %w", helpers.ErrSignatureAgentNotOrigin, host, err))
 	}
 	if verdict != helpers.AudienceAccepted {
 		return refused(op, reasonRequesterNotSigner, fmt.Errorf(

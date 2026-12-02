@@ -5,9 +5,15 @@
 **Every local refusal of a purchase names its reason with a token, the same in the three SDKs
 (SDK fix and additions; no wire change).** The purchase verbs, Go's `Client.Execute`,
 `Client.ExecuteBatch` and `BrokerClient.Execute` and `execute` on the Python and TypeScript
-clients and Broker clients, run their offer checks in one order: the list is not empty, each item
-carries an offer, then the verb's own rule (one Exchange for a direct purchase, an Exchange named
-by every offer for one relayed through a Broker), then each offer is signed. An item that carries
+clients and Broker clients, make every local refusal in one place and in one order: a signer, a
+requester with an id and a domain, the Broker's check that `requester.domain` names the directory
+the client signs as, then the offers (the list is not empty, each item carries an offer, the verb's
+own rule: one Exchange for a direct purchase, an Exchange named by every offer for one relayed
+through a Broker; then each offer carries a signature). The signer comes first because the protocol
+refuses a request whose signature does not verify before it reads the body, so a Broker client
+with a requester and nothing else is refused as `no_signer` in all three SDKs, where Python
+answered `no_signer` and Go and TypeScript `signature_agent_required`. A Signature-Agent that
+names no usable host is refused as `signature_agent_not_origin`. An item that carries
 no offer, such as Go's `core.VerifiedOffer{}` or one minted from no offer by `RejectedOffer.unsafe()`
 or a verifier in mode off, is refused as malformed with "item N carries no offer". The verbs gave
 the reason of a symptom for it (an unsigned offer, an item issued by `""`, an item that names no
@@ -15,8 +21,8 @@ exchange), and the TypeScript verbs threw a plain `TypeError`. Each local refusa
 carries, as its cause, a new `RefusalError` whose `reason` is a token from the conformance
 vocabulary: `helpers.RefusalError` in Go, `fora_sdk.RefusalError` in Python and `RefusalError`
 from `@fora-protocol/sdk-l1/refusal` in TypeScript. The new corpus `purchase-refusal-vectors.json`
-records every local refusal of the three verbs with its token, and the Python and TypeScript
-clients replay it. The Python client's unsigned-offer refusal now names its item, as Go's does.
+records every local refusal of the three verbs with its token, and pairs of faults that pin their
+order, and the Python and TypeScript clients replay it. The Python client's unsigned-offer refusal now names its item, as Go's does.
 `VerifiedOffer` now holds its own copy of the offer it was minted from in the three SDKs, and
 reading its offer (Go's `Offer()`, Python's and TypeScript's `offer`) returns a copy of that.
 Before, changing the offer an application passed to `Sort` or `Unsafe`, or the one it read back,

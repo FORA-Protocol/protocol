@@ -47,14 +47,7 @@ import { checkRegistrationData } from "../src/regschema.ts";
 import { type Content, fetchContent } from "./content.ts";
 import { ForaCallError, malformed, notSent } from "./errors.ts";
 import { type CallOptions, type ClientOptions, call, type Resolved, resolve } from "./options.ts";
-import {
-	buildTransaction,
-	refused,
-	requireNamedRequester,
-	requireOneExchange,
-	requireRequesterIsSigner,
-	requireRoutable,
-} from "./purchase.ts";
+import { buildTransaction, requireOneExchange, requireRequesterIsSigner, requireRoutable } from "./purchase.ts";
 import { RawBody, type Request, rawExchange, rawObject } from "./raw.ts";
 import { isInvalidHostRefusal, vetExchangeEndpoint } from "./route.ts";
 import { isRecord, requireRecipient, stampDiscovery, stampEnvelope, stampVer, stringField } from "./stamp.ts";
@@ -392,7 +385,7 @@ async function execute(
 		return parseMessage<TransactionResponse>(op, raw, TransactionResponseSchema);
 	}
 	const offers: readonly VerifiedOffer[] = isOfferList(offer) ? offer : [offer];
-	const request = await buildTransaction(r, op, offers, opts, requireOneExchange);
+	const request = await buildTransaction(r, op, offers, opts, { admit: requireOneExchange });
 	validateRequest(op, request, TransactionRequestSchema, r.opts.validation ?? "strict");
 	const raw = await call(
 		r,
@@ -420,11 +413,12 @@ async function execute(
  * idempotency key unchanged to every Exchange, so a retry with the same key is answered
  * from each Exchange's stored result.
  *
- * Refused locally, with nothing sent: no requester, or one with an empty id or domain, no
- * offers, an item that carries no offer, an offer that names no exchange, an unsigned
- * offer, and a requester.domain that is not the host of the directory this client signs
- * as (all malformed); no signer (not_signable). The requester.domain check mirrors the
- * Broker's own, which it refuses with request_auth_failure SIGNATURE_INVALID. Each
+ * Refused locally, with nothing sent, in this order: no signer (not_signable); no
+ * requester, or one with an empty id or domain; no signatureAgent, one that names no
+ * usable host, or a requester.domain that is not the host of the directory this client
+ * signs as; then no offers, an item that carries no offer, an offer that names no
+ * exchange, and an unsigned offer (all malformed). The requester.domain check mirrors
+ * the Broker's own, which it refuses with request_auth_failure SIGNATURE_INVALID. Each
  * refusal's cause is a RefusalError naming its reason token.
  *
  * An Exchange that refused the Broker's whole sub-request is NOT an error here: the call
@@ -456,12 +450,10 @@ async function brokerExecute(
 		);
 		return parseMessage<BrokerTransactionResponse>(op, raw, BrokerTransactionResponseSchema);
 	}
-	if (r.opts.requester === undefined) {
-		throw refused(op, "no_requester", "no requester configured; a Broker resolves who is buying");
-	}
-	requireNamedRequester(op, r.opts.requester);
-	requireRequesterIsSigner(op, r.opts.requester, r.opts.signatureAgent ?? "");
-	const request = await buildTransaction(r, op, offers, opts, requireRoutable);
+	const request = await buildTransaction(r, op, offers, opts, {
+		admit: requireRoutable,
+		vet: requireRequesterIsSigner,
+	});
 	validateRequest(op, request, TransactionRequestSchema, r.opts.validation ?? "strict");
 	const raw = await call(
 		r,

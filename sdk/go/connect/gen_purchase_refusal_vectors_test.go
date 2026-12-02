@@ -4,12 +4,17 @@ package connect_test
 // verbs, Client.Execute, Client.ExecuteBatch and BrokerClient.Execute.
 //
 // A purchase is refused before anything is sent when the client's configuration or
-// the offers it is handed cannot make a purchase. Each row is one such input with a
-// single fault, driven through the real Go client against the SDK's own server faces;
-// the row records the reason token the refusal carries, the failure class, and the
-// item it names. The Python and TypeScript clients replay every row through their own
-// public verbs and must refuse it with the same token, so a refusal the oracle adds
-// or reorders fails the ports until they follow.
+// the offers it is handed cannot make a purchase. Each row is one such input, driven
+// through the real Go client against the SDK's own server faces; the row records the
+// reason token the refusal carries, the failure class, and the item it names. A row
+// with one fault pins a refusal's token. A row with two faults, one per adjacent pair
+// of the checks buildTransaction runs, records the earlier check's token, so the rows
+// together pin the order. The Python and TypeScript clients replay every row through
+// their own public verbs and must refuse it with the same token, so a refusal the
+// oracle adds, renames or reorders fails the ports until they follow.
+//
+// A row without a signer configures no Signature-Agent either: the Python client keeps
+// the Signature-Agent on its signer, so that is the one input all three can state.
 //
 // The offers carry placeholder signatures: no purchase verb verifies an offer, which
 // is the Verifier's job, and every row is refused before anything is signed. An item
@@ -104,33 +109,48 @@ func purchaseRefusalCases() []purchaseRefusalCase {
 	offerA2 := &purchaseOffer{OfferID: "offer-a2", Exchange: "exchange-a.test", Signature: "sig-offer-a2"}
 	offerB := &purchaseOffer{OfferID: "offer-b", Exchange: "exchange-b.test", Signature: "sig-offer-b"}
 	unsigned := &purchaseOffer{OfferID: "offer-unsigned", Exchange: "exchange-a.test"}
+	unsignedB := &purchaseOffer{OfferID: "offer-unsigned-b", Exchange: "exchange-b.test"}
 	unaddressed := &purchaseOffer{OfferID: "offer-unaddressed", Signature: "sig-offer-unaddressed"}
+	unaddressedUnsigned := &purchaseOffer{OfferID: "offer-unaddressed-unsigned"}
 	one := []*purchaseOffer{offerA}
+	none := []*purchaseOffer{}
 	ok := func(name, verb string, offers []*purchaseOffer) purchaseRefusalCase {
 		return purchaseRefusalCase{name, verb, agent, true, agentDirectory, offers}
 	}
 	return []purchaseRefusalCase{
+		// One fault each.
+		{"execute_no_signer", "execute", agent, false, "", one},
 		{"execute_no_requester", "execute", nil, true, agentDirectory, one},
 		{"execute_requester_no_id", "execute", unnamed, true, agentDirectory, one},
 		{"execute_requester_no_domain", "execute", noDomain, true, agentDirectory, one},
-		{"execute_no_signer", "execute", agent, false, agentDirectory, one},
 		ok("execute_zero_offer", "execute", []*purchaseOffer{nil}),
 		ok("execute_unsigned_offer", "execute", []*purchaseOffer{unsigned}),
 		ok("execute_batch_no_offers", "execute_batch", []*purchaseOffer{}),
-		ok("execute_batch_zero_offer_first", "execute_batch", []*purchaseOffer{nil, offerA}),
 		ok("execute_batch_zero_offer_between", "execute_batch", []*purchaseOffer{offerA, nil, offerA2}),
 		ok("execute_batch_two_exchanges", "execute_batch", []*purchaseOffer{offerA, offerB}),
 		ok("execute_batch_unsigned_offer", "execute_batch", []*purchaseOffer{offerA, unsigned}),
+		{"broker_execute_no_signer", "broker_execute", agent, false, "", one},
 		{"broker_execute_no_requester", "broker_execute", nil, true, agentDirectory, one},
 		{"broker_execute_requester_no_id", "broker_execute", unnamed, true, agentDirectory, one},
-		{"broker_execute_requester_no_domain", "broker_execute", noDomain, true, agentDirectory, one},
 		{"broker_execute_no_signature_agent", "broker_execute", agent, true, "", one},
+		{"broker_execute_signature_agent_no_host", "broker_execute", agent, true, "https://", one},
+		{"broker_execute_signature_agent_host_not_bare", "broker_execute", agent, true, "https://agent_x.test", one},
 		{"broker_execute_requester_not_signer", "broker_execute", elsewhere, true, agentDirectory, one},
-		{"broker_execute_no_signer", "broker_execute", agent, false, agentDirectory, one},
 		ok("broker_execute_no_offers", "broker_execute", []*purchaseOffer{}),
 		ok("broker_execute_zero_offer_between", "broker_execute", []*purchaseOffer{offerA, nil, offerB}),
 		ok("broker_execute_offer_names_no_exchange", "broker_execute", []*purchaseOffer{offerA, unaddressed}),
 		ok("broker_execute_unsigned_offer", "broker_execute", []*purchaseOffer{offerA, unsigned}),
+		// Two faults each, one per adjacent pair of checks: the row's outcome is the
+		// earlier check's, which pins the order buildTransaction runs them in.
+		{"execute_no_signer_before_no_requester", "execute", nil, false, "", one},
+		{"broker_execute_no_signer_before_no_signature_agent", "broker_execute", agent, false, "", one},
+		{"execute_batch_no_requester_before_no_offers", "execute_batch", nil, true, agentDirectory, none},
+		{"broker_execute_requester_no_domain_before_not_signer", "broker_execute", noDomain, true, agentDirectory, one},
+		{"broker_execute_requester_not_signer_before_no_offers", "broker_execute", elsewhere, true, agentDirectory, none},
+		ok("execute_batch_no_offers_before_offer_rule", "execute_batch", none),
+		ok("execute_batch_zero_offer_before_two_exchanges", "execute_batch", []*purchaseOffer{nil, offerA}),
+		ok("execute_batch_two_exchanges_before_unsigned", "execute_batch", []*purchaseOffer{offerA, unsignedB}),
+		ok("broker_execute_unaddressed_before_unsigned", "broker_execute", []*purchaseOffer{offerA, unaddressedUnsigned}),
 	}
 }
 
@@ -200,6 +220,15 @@ func purchaseVerifiedOffers(items []*purchaseOffer) []core.VerifiedOffer {
 
 var itemNamed = regexp.MustCompile(`\bitem (\d+)\b`)
 
+// purchaseRefusalSentinels binds the tokens whose refusal wraps a Go sentinel to
+// that sentinel: a caller that matches it with errors.Is must still reach it
+// through the helpers.RefusalError the refusal carries.
+var purchaseRefusalSentinels = map[string]error{
+	"unnamed_requester":          helpers.ErrAcceptanceRequesterEmpty,
+	"signature_agent_required":   helpers.ErrSignatureAgentRequired,
+	"signature_agent_not_origin": helpers.ErrSignatureAgentNotOrigin,
+}
+
 // purchaseRefusalOf records what the client did with c: the failure class, the
 // reason token and the item its message names.
 func purchaseRefusalOf(t *testing.T, c purchaseRefusalCase, err error) purchaseRefusalVector {
@@ -208,6 +237,9 @@ func purchaseRefusalOf(t *testing.T, c purchaseRefusalCase, err error) purchaseR
 	var refusal *helpers.RefusalError
 	if !errors.As(err, &cerr) || !errors.As(err, &refusal) {
 		t.Fatalf("%s: error = %v, want a CallError carrying a helpers.RefusalError", c.name, err)
+	}
+	if sentinel, ok := purchaseRefusalSentinels[refusal.Reason]; ok && !errors.Is(err, sentinel) {
+		t.Errorf("%s: error = %v, want it to match %v with errors.Is", c.name, err, sentinel)
 	}
 	v := purchaseRefusalVector{
 		Name: c.name, Verb: c.verb, Requester: c.requester, Signer: c.signer,

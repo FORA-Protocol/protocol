@@ -15,7 +15,14 @@ type RefusalError struct {
 	Err error
 }
 
-func (e *RefusalError) Error() string { return e.Err.Error() }
+// Error returns the text of the error that states the refusal, or the bare token
+// when there is none.
+func (e *RefusalError) Error() string {
+	if e.Err == nil {
+		return "refused: " + e.Reason
+	}
+	return e.Err.Error()
+}
 
 // Unwrap returns the error that states the refusal.
 func (e *RefusalError) Unwrap() error { return e.Err }

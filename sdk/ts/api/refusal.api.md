@@ -6,7 +6,9 @@
 
 // @public
 export class RefusalError extends Error {
-    constructor(reason: string, message: string);
+    constructor(reason: string, message: string, options?: {
+        cause?: unknown;
+    });
     readonly reason: string;
 }
 

@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 from fora_sdk._hostref import _redact_userinfo as redact_userinfo
-from fora_sdk.core import ACCEPTANCE_SIGNATURE_ALGORITHM
+from fora_sdk.core import ACCEPTANCE_SIGNATURE_ALGORITHM, VerifiedOffer
 from fora_sdk.hosts import check_audience, host_of
 from fora_sdk.idempotency import generate_idempotency_key
 from fora_sdk.refusal import RefusalError
@@ -25,7 +25,7 @@ from .errors import CallError, CallErrorKind, malformed
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from fora_sdk.core import VerifiedOffer
+    from fora_sdk.signing_transport import SigningTransport
 
     from ._verbs import ClientConfig
 
@@ -38,58 +38,16 @@ def _refused(op: str, reason: str, message: str) -> CallError:
 
 #: A verb's own rule on the offers it accepts, run on their wire forms.
 _Admit: TypeAlias = "Callable[[str, list[dict[str, Any]]], None]"
+#: A verb's own rule on the requester, given the signer's Signature-Agent.
+_Vet: TypeAlias = "Callable[[str, dict[str, Any], str], None]"
 
 
-def _admit_offers(op: str, offers: list[VerifiedOffer], admit: _Admit) -> list[dict[str, Any]]:
-    """Run every check on the offers of a purchase, in one order for every verb: the list
-    is not empty, each item carries an offer, then the verb's own rule. Returns the offers'
-    wire forms. The unsigned-offer check follows in ``_build_transaction``.
-
-    An item carries an offer when its offer is a mapping; anything else (``None`` from
-    ``RejectedOffer(None, ...).unsafe()``, or a value that is not an offer) carries none,
-    the counterpart of the Go oracle's zero ``VerifiedOffer``.
-    """
-    if not offers:
-        raise _refused(op, "no_offers", "no offers to buy")
-    wires: list[dict[str, Any]] = []
-    for i, item in enumerate(offers):
-        wire = item.offer
-        if not isinstance(wire, dict):
-            raise _refused(
-                op,
-                "no_offer",
-                f"item {i} carries no offer; a VerifiedOffer comes from Verifier.sort or "
-                "RejectedOffer.unsafe, and one minted from no offer carries none",
-            )
-        wires.append(wire)
-    admit(op, wires)
-    return wires
-
-
-def _build_transaction(
-    cfg: ClientConfig,
-    op: str,
-    offers: list[VerifiedOffer],
-    idempotency_key: str | None,
-    admit: _Admit,
-) -> dict[str, Any]:
-    """Build and sign the TransactionRequest every purchase verb sends.
-
-    Each item reflects its signed Offer back exactly as received at discovery and carries the
-    agent's detached acceptance of that one offer. The request acceptance over the complete
-    ordered set is attached when every offer names its Exchange; an item without one cannot
-    appear in that payload, which requires a recipient per item. Every acceptance covers the
-    offer, the requester and the idempotency key, so a retry that pins the same key
-    reproduces byte-identical acceptance bytes. That is the deliberate-replay semantic, not
-    an accident.
-    """
-    if cfg.requester is None:
-        raise _refused(
-            op,
-            "no_requester",
-            "no requester configured; the party that sells resolves who is buying",
-        )
-    _require_named_requester(op, cfg.requester)
+def _admit_configuration(
+    cfg: ClientConfig, op: str, vet: _Vet | None
+) -> tuple[SigningTransport, dict[str, Any]]:
+    """Run the checks on the client's own configuration: a signer, a named requester, and
+    the verb's rule on the requester. The signer comes first, as in the Go oracle: the
+    protocol refuses a request whose signature does not verify before it reads the body."""
     if cfg.signer is None:
         # NOT_SIGNABLE, matching what fetch answers for the same missing holder: a caller
         # branching on the kind sees one condition under one class, whichever verb met it
@@ -103,19 +61,80 @@ def _build_transaction(
                 "with the agent's own key — the same key the request is signed with",
             ),
         )
-    wires = _admit_offers(op, offers, admit)
-    offer_sigs: list[str] = []
+    if cfg.requester is None:
+        raise _refused(
+            op,
+            "no_requester",
+            "no requester configured; the party that sells resolves who is buying",
+        )
+    _require_named_requester(op, cfg.requester)
+    if vet is not None:
+        vet(op, cfg.requester, cfg.signer.signature_agent)
+    return cfg.signer, cfg.requester
+
+
+def _admit_offers(op: str, offers: list[VerifiedOffer], admit: _Admit) -> list[dict[str, Any]]:
+    """Run every check on the offers of a purchase, in one order for every verb: the list
+    is not empty, each item carries an offer, the verb's own rule, then each offer carries
+    a signature. Returns the offers' wire forms, one copy each.
+
+    An item carries an offer when it is a ``VerifiedOffer`` whose offer is a ``dict``;
+    anything else (``None`` from ``RejectedOffer(None, ...).unsafe()``, a value that is not
+    an offer, or an item that is not a VerifiedOffer at all) carries none, the counterpart
+    of the Go oracle's zero ``VerifiedOffer``.
+    """
+    if not offers:
+        raise _refused(op, "no_offers", "no offers to buy")
+    wires: list[dict[str, Any]] = []
+    for i, item in enumerate(offers):
+        wire = item.offer if isinstance(item, VerifiedOffer) else None
+        if not isinstance(wire, dict):
+            raise _refused(
+                op,
+                "no_offer",
+                f"item {i} carries no offer; a VerifiedOffer comes from Verifier.sort or "
+                "RejectedOffer.unsafe, and one minted from no offer carries none",
+            )
+        wires.append(wire)
+    admit(op, wires)
     for i, wire in enumerate(wires):
-        offer_sig = wire.get("signature")
         # An acceptance floating free of a concrete offer is meaningless, and an unsigned
         # offer is reachable here: Mode.OFF and RejectedOffer.unsafe() both mint a
         # VerifiedOffer without a signature check.
+        offer_sig = wire.get("signature")
         if not isinstance(offer_sig, str) or offer_sig == "":
             raise _refused(op, "unsigned_offer", f"cannot accept an unsigned offer (item {i})")
-        offer_sigs.append(offer_sig)
+    return wires
+
+
+def _build_transaction(
+    cfg: ClientConfig,
+    op: str,
+    offers: list[VerifiedOffer],
+    idempotency_key: str | None,
+    admit: _Admit,
+    vet: _Vet | None = None,
+) -> dict[str, Any]:
+    """Build and sign the TransactionRequest every purchase verb sends.
+
+    Each item reflects its signed Offer back exactly as received at discovery and carries the
+    agent's detached acceptance of that one offer. The request acceptance over the complete
+    ordered set is attached when every offer names its Exchange; an item without one cannot
+    appear in that payload, which requires a recipient per item. Every acceptance covers the
+    offer, the requester and the idempotency key, so a retry that pins the same key
+    reproduces byte-identical acceptance bytes. That is the deliberate-replay semantic, not
+    an accident.
+
+    Every local refusal of a purchase is made here, in the Go oracle's order, which the
+    purchase-refusal corpus pins: the configuration (``_admit_configuration``), then the
+    offers (``_admit_offers``).
+    """
+    signer, requester = _admit_configuration(cfg, op, vet)
+    wires = _admit_offers(op, offers, admit)
+    offer_sigs: list[str] = [wire["signature"] for wire in wires]
     key = idempotency_key or generate_idempotency_key()
-    requester_id = _str_field(cfg.requester, "id")
-    requester_domain = _str_field(cfg.requester, "domain")
+    requester_id = _str_field(requester, "id")
+    requester_domain = _str_field(requester, "domain")
     request_items = [
         (sig, _str_field(w, "exchange")) for sig, w in zip(offer_sigs, wires, strict=True)
     ]
@@ -123,7 +142,7 @@ def _build_transaction(
     request_acceptance: dict[str, Any] | None = None
     try:
         for wire, offer_sig in zip(wires, offer_sigs, strict=True):
-            signature, _algorithm = cfg.signer.sign_offer_acceptance(
+            signature, _algorithm = signer.sign_offer_acceptance(
                 offer_sig=offer_sig,
                 requester_id=requester_id,
                 requester_domain=requester_domain,
@@ -139,7 +158,7 @@ def _build_transaction(
                 }
             )
         if all(exchange != "" for _sig, exchange in request_items):
-            request_signature, _request_algorithm = cfg.signer.sign_request_acceptance(
+            request_signature, _request_algorithm = signer.sign_request_acceptance(
                 items=request_items,
                 requester_id=requester_id,
                 requester_domain=requester_domain,
@@ -165,7 +184,7 @@ def _build_transaction(
     sent: dict[str, Any] = {
         "ver": ProtocolVersion,
         "idempotency_key": key,
-        "requester": cfg.requester,
+        "requester": requester,
         "items": items,
     }
     if request_acceptance is not None:
@@ -240,7 +259,7 @@ def _require_requester_is_signer(op: str, requester: dict[str, Any], signature_a
     except ValueError as exc:
         raise _refused(
             op,
-            "requester_not_signer",
+            "signature_agent_not_origin",
             f"signature agent {redact_userinfo(signature_agent)!r} names no usable host",
         ) from exc
     if verdict != "accepted":

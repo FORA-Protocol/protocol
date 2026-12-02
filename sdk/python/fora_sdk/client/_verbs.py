@@ -80,8 +80,6 @@ from ._call import (
 from ._fields import _str_field
 from ._purchase import (
     _build_transaction,
-    _refused,
-    _require_named_requester,
     _require_one_exchange,
     _require_requester_is_signer,
     _require_routable,
@@ -503,24 +501,20 @@ def plan_broker_execute(
     re-packages it into one sub-request per Exchange, signed with its own key, carrying the
     agent's acceptances unchanged.
 
-    Refused here, with nothing sent: no requester, or one with an empty ``id`` or
-    ``domain``, no signer, no offers, an item that carries no offer, an offer that names no
-    exchange, an unsigned offer, and a ``requester.domain`` that is not the host of the
-    directory the signer signs as. The ``requester.domain`` check mirrors the Broker's own,
-    which it refuses with ``request_auth_failure`` SIGNATURE_INVALID. Each refusal's
-    ``cause`` is a ``RefusalError`` naming its reason token.
+    Refused here, with nothing sent, in this order: no signer (NOT_SIGNABLE); no requester,
+    or one with an empty ``id`` or ``domain``; no Signature-Agent on the signer, one that
+    names no usable host, or a ``requester.domain`` that is not the host of the directory
+    the signer signs as; then no offers, an item that carries no offer, an offer that names
+    no exchange, and an unsigned offer (all MALFORMED). The ``requester.domain`` check
+    mirrors the Broker's own, which it refuses with ``request_auth_failure``
+    SIGNATURE_INVALID. Each refusal's ``cause`` is a ``RefusalError`` naming its token.
     """
     op = "broker execute"
     if isinstance(offers, RawBody):
         return _plan(cfg, _Route(op, cfg.base_url, BROKER_SERVICE, "ExecuteTransaction"), offers)
-    if cfg.requester is None:
-        raise _refused(
-            op, "no_requester", "no requester configured; a Broker resolves who is buying"
-        )
-    _require_named_requester(op, cfg.requester)
-    if cfg.signer is not None:
-        _require_requester_is_signer(op, cfg.requester, cfg.signer.signature_agent)
-    sent = _build_transaction(cfg, op, list(offers), idempotency_key, _require_routable)
+    sent = _build_transaction(
+        cfg, op, list(offers), idempotency_key, _require_routable, _require_requester_is_signer
+    )
     validate_request(
         op, sent, TransactionRequest, cfg.validation, strict_requests=cfg.strict_requests
     )

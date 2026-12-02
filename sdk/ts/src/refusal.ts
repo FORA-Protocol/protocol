@@ -5,13 +5,14 @@
 
 /**
  * RefusalError is a refusal whose `reason` is a vocabulary token, for example
- * `"no_offer"`. Its `message` is the sentence that states the refusal.
+ * `"no_offer"`. Its `message` is the sentence that states the refusal, and its `cause`,
+ * when given, the error that led to it.
  */
 export class RefusalError extends Error {
 	/** The vocabulary token. */
 	readonly reason: string;
-	constructor(reason: string, message: string) {
-		super(message);
+	constructor(reason: string, message: string, options?: { cause?: unknown }) {
+		super(message, options);
 		this.name = "RefusalError";
 		this.reason = reason;
 	}

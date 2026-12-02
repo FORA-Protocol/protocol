@@ -21,19 +21,55 @@ function refused(op: string, reason: string, message: string): ForaCallError {
 	return malformed(op, new RefusalError(reason, message));
 }
 
-/** A verb's own rule on the offers it accepts, run on their wire forms. */
-type Admit = (op: string, offers: readonly Record<string, unknown>[]) => void;
+/** A verb's own rules: on the offers it accepts, run on their wire forms, and, for the
+ * Broker, on the requester, given the configured Signature-Agent. */
+interface PurchaseRules {
+	admit: (op: string, offers: readonly Record<string, unknown>[]) => void;
+	vet?: (op: string, requester: Record<string, unknown>, signatureAgent: string) => void;
+}
+
+/**
+ * admitConfiguration runs the checks on the client's own configuration: a signer, a named
+ * requester, and the verb's rule on the requester. The signer comes first, as in the Go
+ * oracle: the protocol refuses a request whose signature does not verify before it reads
+ * the body.
+ */
+function admitConfiguration(
+	r: Resolved,
+	op: string,
+	rules: PurchaseRules,
+): { privKey: CryptoKey; requester: Record<string, unknown> } {
+	if (r.opts.signer === undefined) {
+		// not_signable, matching what fetch answers for the same missing holder: a caller
+		// branching on the kind sees one condition under one class, whichever verb met it
+		// first.
+		throw new ForaCallError({
+			kind: "not_signable",
+			op,
+			cause: new RefusalError(
+				"no_signer",
+				"no signer configured; a purchase carries a detached acceptance signed with the agent's own key",
+			),
+		});
+	}
+	if (r.opts.requester === undefined) {
+		throw refused(op, "no_requester", "no requester configured; an Exchange resolves who is buying from it");
+	}
+	requireNamedRequester(op, r.opts.requester);
+	rules.vet?.(op, r.opts.requester, r.opts.signatureAgent ?? "");
+	return { privKey: r.opts.signer.privKey, requester: r.opts.requester };
+}
 
 /**
  * admitOffers runs every check on the offers of a purchase, in one order for every verb:
- * the list is not empty, each item carries an offer, then the verb's own rule. It returns
- * the offers' wire forms. The unsigned-offer check follows in buildTransaction.
+ * the list is not empty, each item carries an offer, the verb's own rule, then each offer
+ * carries a signature. It returns the offers' wire forms.
  *
  * An item carries an offer when its offer is an object; anything else (the null a "off"
  * sort or an unsafe() escape mints from no offer, or a value that is not an offer) carries
  * none, the counterpart of the Go oracle's zero VerifiedOffer.
  */
-function admitOffers(op: string, offers: readonly VerifiedOffer[], admit: Admit): Record<string, unknown>[] {
+function admitOffers(op: string, offers: readonly VerifiedOffer[], rules: PurchaseRules): Record<string, unknown>[] {
 	if (offers.length === 0) {
 		throw refused(op, "no_offers", "no offers to buy");
 	}
@@ -49,7 +85,15 @@ function admitOffers(op: string, offers: readonly VerifiedOffer[], admit: Admit)
 		}
 		return wire;
 	});
-	admit(op, wires);
+	rules.admit(op, wires);
+	wires.forEach((wire, i) => {
+		// An acceptance floating free of a concrete offer is meaningless, and an unsigned
+		// offer is reachable here: verification "off" and RejectedOffer.unsafe() both mint
+		// a VerifiedOffer without a signature check.
+		if (typeof wire.signature !== "string" || wire.signature === "") {
+			throw refused(op, "unsigned_offer", `cannot accept an unsigned offer (item ${i})`);
+		}
+	});
 	return wires;
 }
 
@@ -67,51 +111,31 @@ function admitOffers(op: string, offers: readonly VerifiedOffer[], admit: Admit)
  * Every acceptance covers the offer, the requester and the idempotency key, so a retry
  * that pins the same key reproduces byte-identical acceptance bytes. That is the
  * deliberate-replay semantic, not an accident.
+ *
+ * Every local refusal of a purchase is made here, in the Go oracle's order, which the
+ * purchase-refusal corpus pins: the configuration (admitConfiguration), then the offers
+ * (admitOffers).
  */
 async function buildTransaction(
 	r: Resolved,
 	op: string,
 	offers: readonly VerifiedOffer[],
 	opts: CallOptions,
-	admit: Admit,
+	rules: PurchaseRules,
 ): Promise<Record<string, unknown>> {
-	if (r.opts.requester === undefined) {
-		throw refused(op, "no_requester", "no requester configured; an Exchange resolves who is buying from it");
-	}
-	requireNamedRequester(op, r.opts.requester);
-	if (r.opts.signer === undefined) {
-		// not_signable, matching what fetch answers for the same missing holder: a caller
-		// branching on the kind sees one condition under one class, whichever verb met it
-		// first.
-		throw new ForaCallError({
-			kind: "not_signable",
-			op,
-			cause: new RefusalError(
-				"no_signer",
-				"no signer configured; a purchase carries a detached acceptance signed with the agent's own key",
-			),
-		});
-	}
-	const wires = admitOffers(op, offers, admit);
-	const requestItems = wires.map((wire, i) => {
-		const offerSig = typeof wire.signature === "string" ? wire.signature : "";
-		// An acceptance floating free of a concrete offer is meaningless, and an unsigned
-		// offer is reachable here: verification "off" and RejectedOffer.unsafe() both mint
-		// a VerifiedOffer without a signature check.
-		if (offerSig === "") {
-			throw refused(op, "unsigned_offer", `cannot accept an unsigned offer (item ${i})`);
-		}
-		return { offerSig, exchange: stringField(wire, "exchange") };
-	});
+	const { privKey, requester } = admitConfiguration(r, op, rules);
+	const wires = admitOffers(op, offers, rules);
+	const requestItems = wires.map((wire) => ({
+		offerSig: stringField(wire, "signature"),
+		exchange: stringField(wire, "exchange"),
+	}));
 	// `??` would take an EMPTY pinned key as a value and send it, which fails the
 	// message's own min(1). An empty string is the absence of a key, as Go and Python
 	// both read it.
 	const key =
 		opts.idempotencyKey !== undefined && opts.idempotencyKey !== "" ? opts.idempotencyKey : generateIdempotencyKey();
-	const requester = r.opts.requester;
 	const requesterId = stringField(requester, "id");
 	const requesterDomain = stringField(requester, "domain");
-	const privKey = r.opts.signer.privKey;
 	let signatures: string[];
 	let requestSignature: string | undefined;
 	try {
@@ -246,7 +270,10 @@ function requireRequesterIsSigner(op: string, requester: Record<string, unknown>
 		host = hostOf(signatureAgent);
 		verdict = checkAudience(host, stringField(requester, "domain"));
 	} catch (cause) {
-		throw refused(op, "requester_not_signer", `signature agent names no usable host: ${String(cause)}`);
+		throw malformed(
+			op,
+			new RefusalError("signature_agent_not_origin", "signature agent names no usable host", { cause }),
+		);
 	}
 	if (verdict !== "accepted") {
 		throw refused(
@@ -259,11 +286,4 @@ function requireRequesterIsSigner(op: string, requester: Record<string, unknown>
 	}
 }
 
-export {
-	buildTransaction,
-	refused,
-	requireNamedRequester,
-	requireOneExchange,
-	requireRequesterIsSigner,
-	requireRoutable,
-};
+export { buildTransaction, requireOneExchange, requireRequesterIsSigner, requireRoutable };
