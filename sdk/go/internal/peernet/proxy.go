@@ -5,16 +5,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
-// proxy counts the connections made to the address the proxy variables name. No leg
-// the SDK builds takes a proxy from the environment, so it must stay at zero.
+// proxy counts the connections made to the address the proxy variables name. Its one
+// expected connection is the canary's; no leg the SDK builds takes a proxy from the
+// environment, so no leg may add to the count (unused).
 type proxy struct {
 	addr string
 	// variables names the proxy variables scripts/peer-suites.sh sets to addr.
@@ -47,9 +50,10 @@ func watchProxy() (*proxy, error) {
 }
 
 // listenProxy listens on the address proxyAddress returns and counts, then closes,
-// every connection it accepts.
+// every connection it accepts. Before it returns, the listener must have counted the
+// canary's request.
 func listenProxy() (*proxy, error) {
-	addr, variables, err := proxyAddress()
+	name, addr, variables, err := proxyAddress()
 	if err != nil {
 		return nil, err
 	}
@@ -69,29 +73,67 @@ func listenProxy() (*proxy, error) {
 			_ = conn.Close()
 		}
 	}()
+	if err := p.canary(name); err != nil {
+		_ = ln.Close()
+		return nil, err
+	}
 	return p, nil
 }
 
-// proxyAddress returns the address the proxy variables name, the peer's own address at
-// the port /peer-tls/proxy.json gives, and those variables' names.
-func proxyAddress() (string, []string, error) {
+// canary is the positive control of every proxy check: it sends one request for the
+// peer's name through a transport that takes its proxy from the environment
+// (http.ProxyFromEnvironment, as Go's default transport does), and fails unless the
+// listener counts that connection within a few seconds. The listener forwards nothing,
+// so the request itself fails; only the count matters. Without it, a test process run
+// without the proxy variables, or with a NO_PROXY that exempts the peer, would see no
+// connection from any leg and pass every proxy check whatever the SDK did. The harness
+// still reads no environment: the transport does, as a leg that took a proxy would.
+func (p *proxy) canary(name string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	transport := &http.Transport{Proxy: http.ProxyFromEnvironment}
+	defer transport.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+name+"/", http.NoBody)
+	if err != nil {
+		return err
+	}
+	resp, reqErr := transport.RoundTrip(req)
+	if reqErr == nil {
+		_ = resp.Body.Close()
+	}
+	for deadline := time.Now().Add(5 * time.Second); p.count.Load() == 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if p.count.Load() == 0 {
+		return fmt.Errorf("a transport that takes its proxy from the environment (http.ProxyFromEnvironment) "+
+			"never connected to the proxy listener at %s (its request returned %v): the test process must "+
+			"have %s set to http://%s and no NO_PROXY that exempts %s; %s",
+			p.addr, reqErr, strings.Join(p.variables, ", "), p.addr, name, outside)
+	}
+	return nil
+}
+
+// proxyAddress returns the peer's name; the address the proxy variables name, the
+// peer's own address (guardedPeerAddress) at the port /peer-tls/proxy.json gives; and
+// those variables' names.
+func proxyAddress() (string, string, []string, error) {
 	m, err := loadTLS()
 	if err != nil {
-		return "", nil, err
+		return "", "", nil, err
 	}
 	raw, err := os.ReadFile(filepath.Join(tlsDir, "proxy.json"))
 	if err != nil {
-		return "", nil, fmt.Errorf("read the proxy contract (run scripts/peer-suites.sh go): %w", err)
+		return "", "", nil, fmt.Errorf("read the proxy contract (%w); %s", err, outside)
 	}
 	var c proxyContract
 	if err := json.Unmarshal(raw, &c); err != nil || c.Port <= 0 || len(c.Variables) == 0 {
-		return "", nil, fmt.Errorf("%s/proxy.json is %q, want a port and the proxy variables", tlsDir, raw)
+		return "", "", nil, fmt.Errorf("%s/proxy.json is %q, want a port and the proxy variables", tlsDir, raw)
 	}
-	addr, err := peerAddress(context.Background(), m.name)
+	addr, err := guardedPeerAddress(context.Background(), m.name)
 	if err != nil {
-		return "", nil, err
+		return "", "", nil, err
 	}
-	return net.JoinHostPort(addr.String(), strconv.Itoa(c.Port)), c.Variables, nil
+	return m.name, net.JoinHostPort(addr.String(), strconv.Itoa(c.Port)), c.Variables, nil
 }
 
 // unused runs call and fails the test if the proxy listener accepted a connection

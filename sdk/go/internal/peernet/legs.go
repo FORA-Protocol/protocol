@@ -50,7 +50,8 @@ type Runner[T any] interface {
 // the peer receives nothing: an empty pool is never read as the system pool. The
 // proxy variables name a listener of the harness's own (watchProxy) throughout, and
 // neither the first nor the second case may connect to it: no leg the SDK builds
-// takes a proxy from the environment.
+// takes a proxy from the environment. Before the first leg, the listener's canary
+// shows that a transport which does take one reaches it.
 func TrustLegs[T Runner[T]](t T, handler func(*Peer) http.Handler, legs []Leg[T]) {
 	t.Helper()
 	proxy, err := watchProxy()
