@@ -20,7 +20,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
 import { withServer } from "./loopback-listener.ts";
-import { isolateSsrfEnv, stubFlags } from "./ssrf-env.ts";
+import { FLAGS, isolateSsrfEnv, stubFlags } from "./ssrf-env.ts";
 
 isolateSsrfEnv();
 
@@ -59,7 +59,7 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 		// covers both: SKIP_SSRF drops the address guard, and ALLOW_INSECURE permits the
 		// http scheme. Pillar 1 shows the address guard refusing without SKIP_SSRF, and
 		// pillar 3 the scheme check refusing without ALLOW_INSECURE.
-		stubFlags(["SKIP_SSRF", "ALLOW_INSECURE"]);
+		stubFlags(FLAGS);
 		await withServer(okServer(), "/", async (url) => {
 			const resp = await guardedFetchFromEnv()(url);
 			expect(resp.status).toBe(200);

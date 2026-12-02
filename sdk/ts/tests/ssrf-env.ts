@@ -1,5 +1,7 @@
-// The SSRF environment isolation every resolver-transport suite shares. Kept out of
-// resolvers-harness.ts so each module stays under the file-length limit.
+// The SSRF environment isolation every resolver-transport suite shares, and the SDK's two
+// deployment flags. Kept out of resolvers-harness.ts so each module stays under the
+// file-length limit. Only in-process tests import this module: a peer test that set a flag
+// could turn off the guard the peer suite exercises. Review enforces that, not a check.
 
 import { afterEach, beforeEach, vi } from "vitest";
 
@@ -15,8 +17,8 @@ export const OFF = "";
 /** The value that turns a flag on. */
 export const ON = "true";
 
-/** Sets each flag in `names` to `value` (on by default) through vi.stubEnv, so the
- * vi.unstubAllEnvs that isolateSsrfEnv runs after each test restores it. */
+/** Sets each flag in `names` to `value` (on by default) through vi.stubEnv, so a
+ * vi.unstubAllEnvs after the test restores it: isolateSsrfEnv's, or the calling file's own. */
 export function stubFlags(names: readonly Flag[], value: string = ON): void {
 	for (const name of names) vi.stubEnv(name, value);
 }
@@ -32,7 +34,7 @@ export const SSRF_ENV = [...FLAGS, "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "h
 
 /** Clear every SSRF_ENV variable before each test of the calling file or describe block
  * and restore the shell's values after it. A test that needs a flag sets it with
- * vi.stubEnv, which the same restore undoes. An empty value is unset to every reader:
+ * stubFlags, which the same restore undoes. An empty value is unset to every reader:
  * the two flags read only "1" and "true", and Node's env proxy ignores an empty URL. */
 export function isolateSsrfEnv(): void {
 	beforeEach(() => {

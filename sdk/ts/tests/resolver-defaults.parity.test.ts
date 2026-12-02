@@ -133,7 +133,9 @@ describe("resolver default transports match the Go oracle", () => {
 
 	for (const v of VECTORS) {
 		it(v.name, async () => {
-			if (v.allow_insecure) stubFlags(["ALLOW_INSECURE"]);
+			// The replay sets what the corpus's Go generator sets, "1", the spelling the
+			// "true"-setting tests leave untested.
+			if (v.allow_insecure) stubFlags(["ALLOW_INSECURE"], "1");
 
 			const got = v.host !== "" ? classify(await run(v, v.host)) : await runAgainstOrigin(v);
 
