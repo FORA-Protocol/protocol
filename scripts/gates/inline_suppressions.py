@@ -154,18 +154,19 @@ def suppressions(language: str, text: str, lexed: Lexed) -> list[tuple[str, int]
         "code": list(enumerate(lexed.code, start=1)),
     }
     found = {
-        (number, index, form.kind)
-        for index, form in enumerate(KINDS[language])
+        (number, form.kind)
+        for form in KINDS[language]
         for number, line in read[form.reads]
         if form.pattern.search(line)
     }
-    last = len(KINDS[language])
     found |= {
-        (number, last, JSCPD_IGNORE.kind)
+        (number, JSCPD_IGNORE.kind)
         for number, line in enumerate(lines(text), start=1)
         if JSCPD_IGNORE.pattern.search(line)
     }
-    return [(kind, number) for number, _, kind in sorted(found)]
+    # In line order, and within a line by kind name: the ratchet counts the rows
+    # (baseline.State), so their order is only for a reader.
+    return [(kind, number) for number, kind in sorted(found)]
 
 
 def main() -> int:

@@ -151,7 +151,11 @@ class InlineSuppressionsTest(SuppressionsTestCase):
                 f'var z = "a\\"{NOLINT}"',
                 f"var h = `\n{NOLINT}\n`",
             ],
-            "website/src/S.astro": [f"{FENCE}\nconst g = \"it's\" + '{TS_NOCHECK}';\n{FENCE}"],
+            "website/src/S.astro": [
+                f"{FENCE}\nconst g = \"it's\" + '{TS_NOCHECK}';",
+                f'const k = "{CAST}";\n{FENCE}',
+                f"<script>\nconst h = \"it's\" + '{TS_NOCHECK}';\n</script>",
+            ],
         }
         for path, texts in literals.items():
             self.plant(path, texts)

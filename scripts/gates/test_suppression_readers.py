@@ -44,6 +44,11 @@ class ReaderRefusalTest(SuppressionsTestCase):
     def test_typescript_that_does_not_parse_is_refused(self) -> None:
         self.assert_refused("sdk/ts/r.ts", "const s = `open\n", "Unterminated template")
 
+    def test_javascript_is_parsed_as_javascript(self) -> None:
+        # An angle-bracket cast is TypeScript only: JavaScript reads `<Z>` as an
+        # unclosed JSX element, so the file does not parse.
+        self.assert_refused("scripts/r.mjs", "const x = <Z>y;\n", "JSX element")
+
     def test_an_astro_frontmatter_that_does_not_parse_is_refused(self) -> None:
         text = f"{FENCE}\nconst s = `open\n{FENCE}\n<p>x</p>\n"
         self.assert_refused("website/src/R.astro", text, "Unterminated template")

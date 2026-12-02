@@ -37,6 +37,10 @@ const LITERALS = new Set([
 	ts.SyntaxKind.TemplateTail,
 	ts.SyntaxKind.RegularExpressionLiteral,
 ]);
+// The options of the one-file program syntaxErrors asks, and the host that serves it
+// the file already parsed.
+const PROGRAM = { noLib: true, noResolve: true, allowJs: true };
+const host = ts.createCompilerHost(PROGRAM);
 // The script types a browser runs as JavaScript; a script of another type is data.
 const SCRIPT_TYPES = new Set(["", "module", "text/javascript", "application/javascript"]);
 
@@ -60,6 +64,19 @@ function* tokens(node, file) {
 }
 
 /**
+ * The syntax errors the parser found in `file`, through a program of that one file,
+ * which reads no library and resolves no import.
+ *
+ * @param {ts.SourceFile} file
+ * @returns {readonly ts.Diagnostic[]}
+ */
+function syntaxErrors(file) {
+	host.getSourceFile = (name) => (name === file.fileName ? file : undefined);
+	const program = ts.createProgram({ rootNames: [file.fileName], options: PROGRAM, host });
+	return program.getSyntacticDiagnostics(file);
+}
+
+/**
  * Parse `text` as `kind` and return its comments and literals, or throw its syntax
  * errors, each as `name:line:column: message`.
  *
@@ -70,8 +87,7 @@ function* tokens(node, file) {
  */
 function script(name, text, kind) {
 	const file = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, kind);
-	/** @type {readonly ts.Diagnostic[]} */
-	const errors = ts.transpileModule(text, { reportDiagnostics: true, fileName: name }).diagnostics ?? [];
+	const errors = syntaxErrors(file);
 	if (errors.length > 0) {
 		throw new SyntaxError(
 			errors
