@@ -41,12 +41,18 @@ const expectedFailures: ExpectedFailures = new Map(expectedFailuresFile.entries.
 /** A corpus id the registry lists. */
 export type CorpusId = keyof typeof registry.corpora;
 
-/** The rows of `corpus`, read from the file and list the registry names, keyed by its row key. */
+/** The name of a row of `corpus`: its value under the registry's row key. The one place
+ * the row key is read, so the registered rows and the pointers cannot disagree on it. */
+function rowName(corpus: CorpusId, row: Record<string, unknown>): string {
+	return String(row[registry.corpora[corpus].row_key]);
+}
+
+/** The rows of `corpus`, read from the file and list the registry names, keyed by name. */
 function registeredRows(corpus: CorpusId): Map<string, unknown> {
-	const { file, list, row_key: rowKey } = registry.corpora[corpus];
+	const { file, list } = registry.corpora[corpus];
 	const doc = readRepoJson(file) as Record<string, unknown> | Record<string, unknown>[];
 	const rows = (list === "" ? doc : (doc as Record<string, unknown>)[list]) as Record<string, unknown>[];
-	return new Map(rows.map((row) => [String(row[rowKey]), row]));
+	return new Map(rows.map((row) => [rowName(corpus, row), row]));
 }
 
 function pointerOf(corpus: CorpusId, name: string): string {
@@ -61,10 +67,9 @@ export function cases<R extends Record<string, unknown>>(
 	corpus: CorpusId,
 	rows: readonly R[],
 ): { pointer: string; row: R }[] {
-	const rowKey = registry.corpora[corpus].row_key;
 	const registered = registeredRows(corpus);
 	return rows.map((row) => {
-		const name = String(row[rowKey]);
+		const name = rowName(corpus, row);
 		const pointer = pointerOf(corpus, name);
 		if (!isDeepStrictEqual(registered.get(name), row)) {
 			throw new Error(`${pointer} is not a row of the corpus the registry names`);
