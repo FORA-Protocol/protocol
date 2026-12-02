@@ -23,10 +23,14 @@ vocabulary: `helpers.RefusalError` in Go, `fora_sdk.RefusalError` in Python and 
 from `@fora-protocol/sdk-l1/refusal` in TypeScript. The new corpus `purchase-refusal-vectors.json`
 records every local refusal of the three verbs with its token, and pairs of faults that pin their
 order, and the Python and TypeScript clients replay it. The Python client's unsigned-offer refusal now names its item, as Go's does.
-`VerifiedOffer` now holds its own copy of the offer it was minted from in the three SDKs, and
-reading its offer (Go's `Offer()`, Python's and TypeScript's `offer`) returns a copy of that.
-Before, changing the offer an application passed to `Sort` or `Unsafe`, or the one it read back,
-changed what `Execute` sent and the acceptance it signed. Go's `VerifiedOffer` comment now states
+`VerifiedOffer` now holds its own deep copy of the offer it was minted from in the three SDKs:
+the verifier copies the offer first and checks the copy it keeps, and reading the offer (Go's
+`Offer()`, Python's and TypeScript's `offer`) returns a copy of that. Before, changing the offer an
+application passed to `Sort` or `Unsafe`, or the one it read back, changed what `Execute` sent
+and the acceptance it signed. In Python, `dataclasses.replace` and a reused construction token no
+longer build a `VerifiedOffer`; in TypeScript, one is a frozen instance the core mints,
+`isVerifiedOffer` accepts nothing else, and the purchase verbs refuse a copy of one (a spread) as
+`no_offer`. Go's `VerifiedOffer` comment now states
 what the type guarantees, and the comments that called it unforgeable refer to it: a composite
 literal that sets the offer does not compile, while the zero value, which carries no offer, is
 refused by the purchase verbs before sending.

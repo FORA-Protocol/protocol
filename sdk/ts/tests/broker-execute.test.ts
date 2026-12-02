@@ -6,11 +6,11 @@
 // sending, and how it decodes the Broker's combined answer — not undici.
 import { describe, expect, it } from "vitest";
 
-import { createBrokerClient, createClient, ForaCallError, type UnaryRequest } from "../client/index.ts";
+import { createBrokerClient, ForaCallError, type UnaryRequest } from "../client/index.ts";
 import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
 import { signOffer } from "../src/offer-sign.ts";
-import { bodyOf, recordingSend } from "./wba-fixtures.ts";
+import { bodyOf, buyingClient, recordingSend } from "./wba-fixtures.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 /** The directory the agent signs as; REQUESTER.domain is its host. */
@@ -244,12 +244,7 @@ describe("Client.execute with several offers", () => {
 		const second = await offerAt("offer-2", "exchange.test");
 		const keys = await keyPair();
 		const { send, seen } = recordingSend({ ver: "1.0" });
-		const client = createClient("https://exchange.test", {
-			requester: REQUESTER,
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: "https://agent.test",
-			send,
-		});
+		const client = buyingClient(keys.privateKey, send);
 
 		await client.execute([first.verified, second.verified], { idempotencyKey: "batch-key" });
 

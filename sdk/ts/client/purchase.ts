@@ -5,7 +5,7 @@
 // never in how the request is built, so the building and the checks live here once.
 // Each refusal is malformed (no signer: not_signable) and its cause is a RefusalError
 // naming its token, as the Go oracle's are; the purchase-refusal corpus records them.
-import type { VerifiedOffer } from "../core/verifier.ts";
+import { isVerifiedOffer, type VerifiedOffer } from "../core/verifier.ts";
 import { ACCEPTANCE_SIGNATURE_ALGORITHM, signOfferAcceptance, signRequestAcceptance } from "../src/acceptance.ts";
 import { checkAudience, hostOf } from "../src/hosts.ts";
 import { generateIdempotencyKey } from "../src/idempotency.ts";
@@ -65,16 +65,17 @@ function admitConfiguration(
  * the list is not empty, each item carries an offer, the verb's own rule, then each offer
  * carries a signature. It returns the offers' wire forms.
  *
- * An item carries an offer when its offer is an object; anything else (the null a "off"
- * sort or an unsafe() escape mints from no offer, or a value that is not an offer) carries
- * none, the counterpart of the Go oracle's zero VerifiedOffer.
+ * An item carries an offer when it is a VerifiedOffer the core minted and its offer is an
+ * object; anything else (the null an "off" sort or an unsafe() escape mints from no offer,
+ * a value that is not an offer, or an item that is not a minted VerifiedOffer, such as a
+ * spread of one) carries none, the counterpart of the Go oracle's zero VerifiedOffer.
  */
 function admitOffers(op: string, offers: readonly VerifiedOffer[], rules: PurchaseRules): Record<string, unknown>[] {
 	if (offers.length === 0) {
 		throw refused(op, "no_offers", "no offers to buy");
 	}
 	const wires = offers.map((item, i) => {
-		const wire = item.offer;
+		const wire: unknown = isVerifiedOffer(item) ? item.offer : undefined;
 		if (!isRecord(wire)) {
 			throw refused(
 				op,

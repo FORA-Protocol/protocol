@@ -13,10 +13,8 @@
 //
 // so the core reproduces the exact signed bytes without a protobuf binary codec.
 //
-// VerifiedOffer is a BRANDED/opaque type: it carries a module-private Symbol tag
-// that only this core's verify path (or RejectedOffer.unsafe()) can stamp, so an
-// application cannot forge one with an object literal and slip it into
-// execute(offer: VerifiedOffer). That is the TS analogue of the Go compile guard
+// VerifiedOffer is a BRANDED/opaque type that only this core mints; see its comment
+// for what that guarantees. That is the TS analogue of the Go compile guard
 // (unexported field + no exported constructor).
 
 import canonicalize from "canonicalize";
@@ -59,21 +57,18 @@ export type Ed25519Verify = (
 	message: Uint8Array<ArrayBuffer>,
 ) => Promise<boolean>;
 
-// The module-private brand. Only code in this module can read/stamp it, so a
-// VerifiedOffer cannot be fabricated outside the core's verify path.
+// The module-private brand, which the VerifiedOffer type names.
 const VERIFIED_BRAND: unique symbol = Symbol("fora.core.VerifiedOffer");
 
 /**
  * VerifiedOffer wraps an offer that passed the core's fail-closed verification
  * (genuine exchange signature, not expired) — OR was surfaced under mode "off" /
- * RejectedOffer.unsafe(). The brand is module-private, so `execute(offer:
- * VerifiedOffer)` accepts only offers the core minted: an app cannot construct one
- * with an object literal (tsc rejects the missing brand). Reading the wrapped
- * offer is fine; only MINTING one is gated.
- *
- * It holds its own copy of the offer it was minted from, and `offer` returns a copy of
- * that, so neither the offer the caller passed in nor one it reads out can change what a
- * purchase sends.
+ * RejectedOffer.unsafe(). The core mints it as a frozen instance of a module-private
+ * class; isVerifiedOffer accepts only such an instance, and the purchase verbs refuse
+ * any other item. A literal without the brand does not compile, and one that copies it
+ * (a spread) is refused at run time. It holds its own copy of the offer it was minted
+ * from, and `offer` returns a copy of that, so neither the offer the caller passed in
+ * nor one it reads out can change what a purchase sends.
  */
 export interface VerifiedOffer {
 	readonly [VERIFIED_BRAND]: true;
@@ -191,29 +186,33 @@ export function rejectedOffers(result: DiscoveryResult): RejectedOffer[] {
 	return result.groups.flatMap((g) => g.result.rejected);
 }
 
-// mintVerified is the SOLE constructor of a branded VerifiedOffer, module-private. The
-// VerifiedOffer holds its own copy of the offer, and its `offer` getter returns a copy of
-// that, so neither the offer the caller passed in nor one it reads out can change what a
-// purchase sends. structuredClone is the runtime's own deep copy.
+// MintedOffer is the module-private class of every VerifiedOffer: its #offer field is
+// out of reach of a spread or of Object.defineProperty on a frozen instance.
+// structuredClone is the runtime's own deep copy.
+class MintedOffer implements VerifiedOffer {
+	readonly [VERIFIED_BRAND] = true as const;
+	readonly #offer: unknown;
+	constructor(offer: unknown) {
+		this.#offer = structuredClone(offer);
+		Object.freeze(this);
+	}
+	get offer(): unknown {
+		return structuredClone(this.#offer);
+	}
+}
+
+// mintVerified is the SOLE constructor of a VerifiedOffer, module-private.
 function mintVerified(offer: unknown): VerifiedOffer {
-	const held = structuredClone(offer);
-	return {
-		[VERIFIED_BRAND]: true,
-		get offer(): unknown {
-			return structuredClone(held);
-		},
-	};
+	return new MintedOffer(offer);
 }
 
 function makeRejected(offer: unknown, reason: string): RejectedOffer {
 	return { offer, reason, unsafe: () => mintVerified(offer) };
 }
 
-/** Runtime brand check — a plain object cannot carry the module-private Symbol. */
+/** Runtime check that value is a VerifiedOffer this core minted, not a copy of one. */
 export function isVerifiedOffer(value: unknown): value is VerifiedOffer {
-	return (
-		typeof value === "object" && value !== null && (value as Record<PropertyKey, unknown>)[VERIFIED_BRAND] === true
-	);
+	return value instanceof MintedOffer;
 }
 
 const defaultVerifyEd25519: Ed25519Verify = async (pubkey, sig, message) => {

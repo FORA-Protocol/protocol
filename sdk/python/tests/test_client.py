@@ -19,11 +19,12 @@ from typing import Any
 import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from replay_harness import signed_offer as _signed_offer
 
 import fora_sdk.sync as sync_client
 from fora_sdk.client import NOT_CANONICAL_WIRE_NAMING, BrokerClient, Client, ClientConfig
 from fora_sdk.client.errors import CallError, CallErrorKind
-from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier, sign_offer_jcs
+from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier
 from fora_sdk.resolvers.errors import ManifestVersionRefusedError, NoEndpointError
 from fora_sdk.signing_transport import SigningTransport
 
@@ -77,19 +78,6 @@ class Face:
 
 FACES = [Face("async", True), Face("sync", False)]
 _IDS = [f.name for f in FACES]
-
-
-def _signed_offer(exchange: str = "exchange.test") -> tuple[dict[str, Any], bytes]:
-    """A signed offer plus the raw public key that verifies it."""
-    seed = bytes([7]) * 32
-    offer: dict[str, Any] = {
-        "offer_id": "offer-1",
-        "exchange": exchange,
-        "expires_at": "2099-01-01T00:00:00Z",
-    }
-    signature, algorithm = sign_offer_jcs(seed=seed, offer=offer)
-    public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
-    return {**offer, "signature": signature, "signature_algorithm": algorithm}, public
 
 
 def _config(**overrides: Any) -> ClientConfig:

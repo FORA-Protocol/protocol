@@ -11,7 +11,8 @@ import (
 // still reaches; one built without that error still renders, as its token.
 func TestRefusalError_RendersAndUnwraps(t *testing.T) {
 	wrapped := &helpers.RefusalError{Reason: "unnamed_requester", Err: helpers.ErrAcceptanceRequesterEmpty}
-	if !errors.Is(wrapped, helpers.ErrAcceptanceRequesterEmpty) || wrapped.Error() != helpers.ErrAcceptanceRequesterEmpty.Error() {
+	reaches := errors.Is(wrapped, helpers.ErrAcceptanceRequesterEmpty)
+	if !reaches || wrapped.Error() != helpers.ErrAcceptanceRequesterEmpty.Error() {
 		t.Errorf("wrapped refusal = %q, want the wrapped error's text and errors.Is to reach it", wrapped.Error())
 	}
 	if got := (&helpers.RefusalError{Reason: "no_offer"}).Error(); got != "refused: no_offer" {

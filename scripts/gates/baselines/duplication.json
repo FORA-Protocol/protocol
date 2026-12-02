@@ -1183,12 +1183,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/account.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/client.test.ts, fragment 9e58f4f9c5520f39",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/before-sign.test.ts",
       "rule": "clone",
       "message": "duplicated in sdk/ts/tests/client-request.parity.test.ts, fragment 28d38ea5ba736212",
@@ -1198,18 +1192,6 @@
       "path": "sdk/ts/tests/before-sign.test.ts",
       "rule": "clone",
       "message": "duplicated in sdk/ts/tests/strict-decoding.test.ts, fragment cfef90698f9bea24",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/broker-execute.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/client.test.ts, fragment 2c274440612b54cd",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/broker-execute.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/client.test.ts, fragment 2daa9aa348d5f206",
       "count": 1
     },
     {
@@ -1324,18 +1306,6 @@
       "path": "sdk/ts/tests/client.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment 55a7f9750dbe42e6",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/client.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 7ff623fa5c4b51a1",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/client.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 8dbecb5b506ef4dd",
       "count": 1
     },
     {

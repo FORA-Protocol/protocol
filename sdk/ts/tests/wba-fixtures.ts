@@ -5,15 +5,19 @@
 // vector describes, and, for the signing-transport suites, a throwaway signer, a capturing
 // send, the emitted Signature-Agent spelling and a byte comparison. rowRefusal reads a
 // corpus row's outcome, and keyDirectoryOf names an accepted verdict's key directory.
-// For the client suites, recordingSend is a unary send that records every request and
-// answers a fixed body, and bodyOf reads a recorded request's JSON body.
+// For the client suites: recordingSend, a unary send that records every request and
+// answers a fixed body, and bodyOf, which reads a recorded request's JSON body; the
+// requester they buy as, an agent key pair, a signed offer and its verified form, and a
+// client that buys with a given key.
 
-import type { UnaryRequest, UnarySend } from "../client/index.ts";
+import { createClient, type UnaryRequest, type UnarySend } from "../client/index.ts";
 import type { OutboundInit } from "../core/signing-transport.ts";
+import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
 import type { ReplayStore, RequestKeyResolver, VerifyRequestHeaders } from "../core/verify-request.ts";
 import { wbaDirectoryURL } from "../resolvers/edge.ts";
 import { decodeBase64Url } from "../src/base64url.ts";
 import { hexToBytes as decodeHex } from "../src/hex.ts";
+import { signOffer } from "../src/offer-sign.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
 
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
@@ -224,4 +228,59 @@ export function recordingSend(answer: unknown, status = 200): { send: UnarySend;
 /** The JSON body of a recorded request. */
 export function bodyOf(req: UnaryRequest): Record<string, unknown> {
 	return JSON.parse(new TextDecoder().decode(req.body)) as Record<string, unknown>;
+}
+
+/** The requester the client suites buy as. */
+export const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
+
+export async function agentKeys(): Promise<CryptoKeyPair> {
+	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+}
+
+/** A signed offer plus the raw public key that verifies it. */
+export async function signedOffer(exchange = "exchange.test", fields: Record<string, unknown> = {}) {
+	const kp = await agentKeys();
+	const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)) as Uint8Array<ArrayBuffer>;
+	const offer: Record<string, unknown> = {
+		offer_id: "offer-1",
+		exchange,
+		expires_at: "2099-01-01T00:00:00Z",
+		...fields,
+	};
+	const signature = await signOffer(offer, kp.privateKey);
+	return {
+		offer: { ...offer, signature, signature_algorithm: "EdDSA" } as Record<string, unknown>,
+		publicKey,
+	};
+}
+
+/** The offer, verified by a strict Verifier keyed with publicKey. */
+export async function verifiedOffer(publicKey: Uint8Array<ArrayBuffer>, offer: unknown): Promise<VerifiedOffer> {
+	const verifier = createVerifier("strict", {
+		resolve: async () => publicKey,
+		now: () => Date.parse("2024-01-01T00:00:00Z"),
+	});
+	const result = await verifier.sort([offer]);
+	const first = result.verified[0];
+	if (first === undefined) throw new Error(`offer did not verify: ${result.rejected[0]?.reason}`);
+	return first;
+}
+
+/** A client that buys as agent.v1 with privKey, sending through send. */
+export function buyingClient(privKey: CryptoKey, send: UnarySend) {
+	return createClient("https://exchange.test", {
+		requester: REQUESTER,
+		signer: { privKey, keyid: "agent.v1" },
+		signatureAgent: "https://agent.test",
+		send,
+	});
+}
+
+/** A verified offer and a client that buys it as agent.v1, recording what it sends. */
+export async function purchaseFixture() {
+	const { offer, publicKey } = await signedOffer();
+	const accepted = await verifiedOffer(publicKey, offer);
+	const keys = await agentKeys();
+	const { send, seen } = recordingSend({ ver: "1.0" });
+	return { offer, publicKey, accepted, keys, seen, client: buyingClient(keys.privateKey, send) };
 }

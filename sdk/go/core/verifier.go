@@ -65,8 +65,7 @@ func cloneOffer(o *forav1.Offer) *forav1.Offer {
 	if o == nil {
 		return nil
 	}
-	clone, _ := proto.Clone(o).(*forav1.Offer) // Clone returns the type it is given
-	return clone
+	return proto.CloneOf(o)
 }
 
 // RejectedOffer is an offer the Verifier could NOT accept: the wrapped Offer plus

@@ -6,7 +6,8 @@ is the replay store a verifier test passes in, which records the TTL of each ent
 where it was asked to look. ``verify_vector_headers`` is the header bag a verify vector
 describes. ``row_refusal`` is the refusal token a corpus row's outcome records.
 ``identity_of`` and ``key_directory_of`` are the identity and the key directory URL an
-accepted verdict names.
+accepted verdict names. ``signed_offer`` is an Exchange-signed offer and the key that
+verifies it, for the client suites.
 
 The served-directory origin the resolver suites read is in ``resolvers_harness``.
 """
@@ -18,6 +19,7 @@ from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from fora_sdk.core import sign_offer_jcs
 from fora_sdk.resolvers import wba_directory_url
 from fora_sdk.thumbprint import thumbprint
 
@@ -138,3 +140,17 @@ def verify_vector_headers(v: Mapping[str, Any]) -> dict[str, str]:
     for name, value in (v.get("extra_headers") or {}).items():
         headers[str(name)] = str(value)
     return headers
+
+
+def signed_offer(exchange: str = "exchange.test", **fields: Any) -> tuple[dict[str, Any], bytes]:
+    """A signed offer, with any further fields given, plus the raw public key that verifies it."""
+    seed = bytes([7]) * 32
+    offer: dict[str, Any] = {
+        "offer_id": "offer-1",
+        "exchange": exchange,
+        "expires_at": "2099-01-01T00:00:00Z",
+        **fields,
+    }
+    signature, algorithm = sign_offer_jcs(seed=seed, offer=offer)
+    public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
+    return {**offer, "signature": signature, "signature_algorithm": algorithm}, public
