@@ -15,7 +15,7 @@ import (
 // signer (sign.go) and the verifier (verify.go). The base is the exact byte
 // string both sides feed to the crypto: keeping it in one place is what makes
 // sign→verify round-trip and what keeps this SDK byte-identical with the
-// service-internal implementation it relocates (ADR-020 §8).
+// service-internal implementation it relocates (reference-implementation ADR-020 §8).
 //
 // Coverage is the Web Bot Auth base plus the FORA RPC set: @method and
 // @target-uri (bind the verb and destination so a signature cannot be replayed
@@ -171,7 +171,7 @@ func coveredFor(req *http.Request, label string) []CoveredComponent {
 }
 
 // coverEarlier extends own, the covered set of a new signature, to cover the
-// earlier signature prev under WG-00 §5.2.2: every component prev lists that own
+// earlier signature prev under WG-01 §5.2.2: every component prev lists that own
 // does not already cover, then "signature";key=<prev> and
 // "signature-input";key=<prev>. A party may do this only when it forwards the
 // request unchanged in every component prev covers.

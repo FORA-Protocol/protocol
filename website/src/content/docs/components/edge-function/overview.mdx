@@ -83,7 +83,7 @@ handleRequest(ctx):
   3. If request has signed URL parameters:
        a. Verify the Ed25519 signature (or CDN-native RSA)
        b. If signature invalid -> 403 (always, regardless of bot status)
-       c. Check expiry (reject if exp has passed)
+       c. Check expiry (reject at or after exp)
        d. Agent binding is enforced by default: validate agent_id param
        e. All pass -> record the delivery (URL hash, kid, agent_id) and
           allow the request through to origin/cache

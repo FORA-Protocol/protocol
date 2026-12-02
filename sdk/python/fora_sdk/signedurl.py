@@ -1,10 +1,12 @@
-"""Ed25519 signed delivery-URL verification (ADR-013) — pure, IO-free L1 helper.
+"""Ed25519 signed delivery-URL verification (reference-implementation ADR-013).
+
+A pure, IO-free L1 helper.
 
 Mirrors the sdk/ts sibling (sdk/ts/src/verify.ts ``verifyEd25519SignedUrl``) and
 the sdk/go oracle (sdk/go/helpers/signedurl.go ``VerifyURLEd25519``). Key
 resolution is INJECTED (``resolve_key``) so no IO/state lives in the SDK — the
-ADR-020 §4 KeyResolver split; ``now`` is INJECTED so the verify reads no wall
-clock.
+reference-implementation ADR-020 §4 KeyResolver split; ``now`` is INJECTED so the verify reads no
+wall clock.
 
 Byte contract: the signature covers ``"GET\\n<url>"``
 as OPAQUE URL BYTES. Neither signer nor verifier re-normalizes scheme/host/path —
@@ -29,7 +31,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
-from .b64 import b64url_decode, b64url_nopad
+from .b64 import b64url_decode_strict, b64url_nopad
 
 _SIG_PARAM = "sig"
 _EXP_PARAM = "exp"
@@ -182,16 +184,27 @@ def sign_ed25519_signed_url(
     return _canonical_url(unsigned, lambda pairs: _set_param(pairs, _SIG_PARAM, sig_param))
 
 
+def _exp_refusal(exp_raw: str) -> str | None:
+    """Return the token for an ``exp`` parameter the verifier refuses, or None: an
+    absent or empty one is ``missing_exp``, and any other that is not ASCII digits
+    ``bad_exp_encoding``."""
+    if not exp_raw:
+        return "missing_exp"
+    if not (exp_raw.isascii() and exp_raw.isdigit()):
+        return "bad_exp_encoding"
+    return None
+
+
 def verify_ed25519_signed_url(
     raw_url: str,
     *,
     now: int,
     resolve_key: ResolveKey,
 ) -> SignedUrlResult:
-    """Verify a signed URL against the resolved key, then check expiry at ``now``.
+    """Verify a signed URL against the resolved key at ``now``.
 
-    ``now`` is unix seconds (injected — no wall clock). The signature is verified
-    before trusting expiry (both are covered by the sig).
+    ``now`` is unix seconds (injected — no wall clock). Expiry is checked last: the
+    URL is refused at or after its ``exp``.
     """
     _prefix, _sep, raw_query = raw_url.partition("?")
     params = dict(_parse_query_pairs(raw_query))
@@ -199,21 +212,17 @@ def verify_ed25519_signed_url(
     sig_b64 = params.get(_SIG_PARAM)
     if not sig_b64:
         return SignedUrlResult(valid=False, expired=False, reason="missing_sig")
-    exp_raw = params.get(_EXP_PARAM)
-    if not exp_raw or not exp_raw.isdigit():
-        return SignedUrlResult(valid=False, expired=False, reason="missing_exp")
+    exp_raw = params.get(_EXP_PARAM, "")
+    exp_refusal = _exp_refusal(exp_raw)
+    if exp_refusal is not None:
+        return SignedUrlResult(valid=False, expired=False, reason=exp_refusal)
     exp = int(exp_raw)
 
     kid = params.get(_KID_PARAM)
     agent_id = params.get(_AGENT_ID_PARAM)
 
-    if now >= exp:
-        return SignedUrlResult(
-            valid=False, expired=True, kid=kid, agent_id=agent_id, reason="expired"
-        )
-
     try:
-        sig = b64url_decode(sig_b64)
+        sig = b64url_decode_strict(sig_b64)
     except (ValueError, TypeError):
         return SignedUrlResult(valid=False, expired=False, kid=kid, reason="bad_sig_encoding")
 
@@ -227,4 +236,8 @@ def verify_ed25519_signed_url(
     except (InvalidSignature, ValueError):
         return SignedUrlResult(valid=False, expired=False, kid=kid, reason="signature_mismatch")
 
+    if now >= exp:
+        return SignedUrlResult(
+            valid=False, expired=True, kid=kid, agent_id=agent_id, reason="expired"
+        )
     return SignedUrlResult(valid=True, expired=False, kid=kid, agent_id=agent_id)

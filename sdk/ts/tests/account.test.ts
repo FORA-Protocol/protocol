@@ -81,7 +81,7 @@ describe("register", () => {
 		const { send, seen } = recordingSend({ ver: "1.0", billing_ref: "acct-1", active: true });
 		const resp = await client(send).register({
 			exchange: "exchange.test",
-			registration_data: { legal_entity: "Acme" },
+			registration_data: { legal_entity: "Thistlecomb" },
 		});
 		expect(resp.billing_ref).toBe("acct-1");
 		const req = seen[0] as UnaryRequest;
@@ -162,7 +162,7 @@ describe("register", () => {
 		};
 
 		const err = await client(send, withSchema)
-			.register({ exchange: "exchange.test", registration_data: { trading_name: "Acme" } })
+			.register({ exchange: "exchange.test", registration_data: { trading_name: "Thistlecomb" } })
 			.catch((e: unknown) => e);
 		expect(err).toBeInstanceOf(ForaCallError);
 		expect((err as ForaCallError).kind).toBe("malformed");
@@ -172,7 +172,7 @@ describe("register", () => {
 		// The conforming payload goes through against the same schema.
 		await client(send, withSchema).register({
 			exchange: "exchange.test",
-			registration_data: { legal_entity: "Acme" },
+			registration_data: { legal_entity: "Thistlecomb" },
 		});
 		expect(seen).toHaveLength(1);
 	});
@@ -321,7 +321,7 @@ describe("the peer's own sentence", () => {
 	// could hold. A detail is present because the schema failures are worth carrying; the
 	// sentence around them is ours.
 	it("stays empty for a detail the registration pre-check synthesized", async () => {
-		const err = await refusedByTheSchema(SCHEMA, { trading_name: "Acme" });
+		const err = await refusedByTheSchema(SCHEMA, { trading_name: "Thistlecomb" });
 
 		expect(err.detail).toBeDefined();
 		expect(err.peerMessage).toBe("");

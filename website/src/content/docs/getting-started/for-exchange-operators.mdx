@@ -34,7 +34,7 @@ FORA Server's Exchange is one Go binary in a container, `ghcr.io/fora-protocol/e
 - **The Broker's address** (`EXCHANGE_BROKER_WELLKNOWN_URL`). The Exchange reads the Broker's withdrawn-key list from there and refuses to start without the address. See [Broker](/components/broker/overview/#who-runs-a-broker).
 - **Your hostname** (`EXCHANGE_DOMAIN`), and a seat for that hostname. A seat holds your fee and your agent policy.
 
-The catalog importer, `fora-import`, ships in the same image and runs as a job. The publisher console is a separate, optional service. You can deploy each component by hand, or with the Terraform modules in the FORA Server repository, which render a Docker Compose stack. The [Exchange deployment guide](https://github.com/FORA-Protocol/reference-implementation/blob/main/src/exchange/DEPLOYMENT.md) and the [runbook](https://github.com/FORA-Protocol/reference-implementation/blob/main/src/exchange/RUNBOOK.md) are in the FORA Server repository.
+The catalog importer, `fora-import`, ships in the same image and runs as a job. The publisher console is a separate, optional service. You can deploy each component by hand, or with the Terraform modules in the FORA Server repository, which render a Docker Compose stack. The [Exchange deployment guide](https://github.com/FORA-Protocol/reference-implementation/blob/v1.1.0/src/exchange/DEPLOYMENT.md) and the [runbook](https://github.com/FORA-Protocol/reference-implementation/blob/v1.1.0/src/exchange/RUNBOOK.md) are in the FORA Server repository.
 
 The Exchange answers these calls:
 
@@ -198,7 +198,7 @@ An agent can buy from your Exchange directly or through a [Broker](/components/b
 
 ## Next steps
 
-1. Read the [Exchange deployment guide](https://github.com/FORA-Protocol/reference-implementation/blob/main/src/exchange/DEPLOYMENT.md) in the FORA Server repository.
+1. Read the [Exchange deployment guide](https://github.com/FORA-Protocol/reference-implementation/blob/v1.1.0/src/exchange/DEPLOYMENT.md) in the FORA Server repository.
 2. See [Publisher Onboarding](/getting-started/publisher-onboarding/) for what your publishers do.
 3. See [How Money Flows](/getting-started/how-money-flows/) for the billing chain and settlement.
 4. Review [Authentication](/protocol/authentication/) for the signatures and keys every request, offer and delivery URL depends on.

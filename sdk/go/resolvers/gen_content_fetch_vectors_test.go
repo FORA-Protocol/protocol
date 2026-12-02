@@ -27,8 +27,8 @@ package resolvers
 // of it. The Python and TypeScript clients fold this leg into their fetch verb and replay
 // the same projection through their own failure type.
 //
-// Verification no-op by default (asserts the committed file matches a fresh emit);
-// (re)writes under FORA_UPDATE_VECTORS=1. TEST INFRASTRUCTURE.
+// It only compares (it asserts the committed file matches a fresh emit); a mismatch leaves
+// a .got file beside the corpus (vectorio.Check). TEST INFRASTRUCTURE.
 
 import (
 	"context"
@@ -39,6 +39,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // contentFetchVector is one delivery answer and what a client must read out of it.
@@ -190,7 +191,7 @@ func TestGenerateContentFetchVectors(t *testing.T) {
 		"vectors":      vectors,
 		"url_refusals": urlRefusals,
 	}
-	emitOrCheck(t, filepath.Join("testdata", "content-fetch-vectors.json"), doc)
+	vectorio.Require(t, filepath.Join("testdata", "content-fetch-vectors.json"), doc)
 }
 
 func buildURLRefusalVectors(t *testing.T) []urlRefusalVector {
