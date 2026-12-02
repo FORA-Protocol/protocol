@@ -219,7 +219,7 @@ func buildLTFoldVectors() []ltFoldVector {
 		{"nbsp_not_trimmed", ltKindFunction, " tdm "},
 		{"ideographic_space_not_trimmed", ltKindGeography, "　us　"},
 		{"rfc8259_whitespace_trimmed", ltKindFunction, "\t\ntdm\r "},
-		{"namespaced_lowercased_not_aliased", ltKindFunction, "Acme:Custom-Use"},
+		{"namespaced_lowercased_not_aliased", ltKindFunction, "Thistlecomb:Custom-Use"},
 		{"empty", ltKindFunction, ""},
 	}
 	out := make([]ltFoldVector, 0, len(cases))
@@ -421,7 +421,7 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 		}},
 		{"pricing_unit_unregistered_rejected", ltEnumerated(ltPerUnitPricing("frobnications"), nil)},
 		{"pricing_unit_registered_accepted", ltEnumerated(ltPerUnitPricing("tokens"), nil)},
-		{"pricing_unit_namespaced_accepted", ltEnumerated(ltPerUnitPricing("acme:widgets"), nil)},
+		{"pricing_unit_namespaced_accepted", ltEnumerated(ltPerUnitPricing("thistlecomb:widgets"), nil)},
 		{"pricing_unit_empty_not_checked", ltEnumerated(ltFreePricing(), nil)},
 		{"pricing_unit_uppercase_rejected", ltEnumerated(ltPerUnitPricing("TOKENS"), nil)},
 		{"quota_metric_unregistered_rejected", ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
@@ -440,7 +440,7 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 		})},
 		{"quota_metric_namespaced_accepted", ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
 			x.Quotas = []*forav1.Quota{
-				{Metric: "acme:widgets", Limit: 10, Window: forav1.QuotaWindow_QUOTA_WINDOW_DAILY},
+				{Metric: "thistlecomb:widgets", Limit: 10, Window: forav1.QuotaWindow_QUOTA_WINDOW_DAILY},
 			}
 		})},
 		{
@@ -472,7 +472,7 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 			}
 		})},
 		{"namespaced_token_bypasses_membership_on_other", ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
-			x.Restrictions = []*forav1.Restriction{ltRestriction(ltKindOther, []string{"acme:custom-use"}, nil)}
+			x.Restrictions = []*forav1.Restriction{ltRestriction(ltKindOther, []string{"thistlecomb:custom-use"}, nil)}
 		})},
 		{"bare_token_on_other_warns", ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
 			x.Restrictions = []*forav1.Restriction{ltRestriction(ltKindOther, []string{"custom-use"}, nil)}
@@ -585,7 +585,7 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 		// see alias_disjoint_after_fold_accepted for why.
 		{"restriction_namespaced_tokens_disjoint_accepted", ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
 			x.Restrictions = []*forav1.Restriction{
-				ltRestriction(ltKindOther, []string{"acme:read"}, []string{"acme:write"}),
+				ltRestriction(ltKindOther, []string{"thistlecomb:read"}, []string{"thistlecomb:write"}),
 			}
 		})},
 		// Scan order, both across restrictions and within one. A term with more than

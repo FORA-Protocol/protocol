@@ -38,7 +38,7 @@ describe("the registration-requirements reader", () => {
 		expect(got.verdict).toBe("accepted");
 		// The schema is the one that was served, not merely present.
 		expect(got.schema?.validate({}).length).toBeGreaterThan(0);
-		expect(got.schema?.validate({ legal_entity: "Acme" })).toEqual([]);
+		expect(got.schema?.validate({ legal_entity: "Thistlecomb" })).toEqual([]);
 	});
 
 	it("fetches afresh on every read", async () => {

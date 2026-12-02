@@ -1,4 +1,4 @@
-"""Tests for scripts/vectors.sh, the command that regenerates the conformance corpora.
+"""Tests for scripts/vectors.sh, the command that regenerates the corpora Go renders.
 
 Each test copies the script into a throwaway tree with two corpus files, on a PATH
 that holds only the system tools the script uses and a stub `go`. The stub stands in

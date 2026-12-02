@@ -78,7 +78,7 @@ A FORA Server Broker runs one search backend, chosen per deployment. FORA Server
 
 A Broker with no search backend finds offers only for URLs the agent names. It refuses a [fora-music-v1](/protocol/ext-music/) filter key, with `INVALID_ARGUMENT` when the value is malformed and otherwise with `UNIMPLEMENTED`, and ignores a key the profile does not define, in the profile's [order of checks](/protocol/ext-music/#order-of-checks-and-errors).
 
-With the Elasticsearch backend, the Broker needs only read access to the index. It refuses a template file that would insert the agent's text unescaped, because that text could then write query syntax. The Identity Service publishes the same filter schema in its `fora_discover` tool when its operator gives it the same file, so an agent sees the accepted keys before it calls. The index owner's guide is [Writing the Search Template](https://github.com/FORA-Protocol/reference-implementation/blob/main/src/broker/SEARCH-TEMPLATE.md) in the FORA Server repository.
+With the Elasticsearch backend, the Broker needs only read access to the index. It refuses a template file that would insert the agent's text unescaped, because that text could then write query syntax. The Identity Service publishes the same filter schema in its `fora_discover` tool when its operator gives it the same file, so an agent sees the accepted keys before it calls. The index owner's guide is [Writing the Search Template](https://github.com/FORA-Protocol/reference-implementation/blob/v1.1.0/src/broker/SEARCH-TEMPLATE.md) in the FORA Server repository.
 
 A search that matches nothing is answered with `OFFER_ABSENCE_REASON_NOT_IN_CATALOG`, and a search that fails with `OFFER_ABSENCE_REASON_TEMPORARILY_UNAVAILABLE`. The Broker never falls back to another backend.
 
@@ -163,7 +163,7 @@ FORA Server's Broker is a separate service, published as the container image `gh
 - a registry file that lists the Exchanges it routes to, each with a `trust_level`: `DISCOVERED` Exchanges answer discovery and are never paid, `VERIFIED` and `PREFERRED` ones also take purchases, and `BLOCKED` ones take neither;
 - a withdrawn-keys file, which the Broker publishes. A FORA Server Exchange is configured with one Broker (`EXCHANGE_BROKER_WELLKNOWN_URL`) and rejects signed requests while it can't read that Broker's list, so the Broker goes up first.
 
-The address of each Exchange always comes from that Exchange's own `fora.json`, never from the registry. The [deployment guide](https://github.com/FORA-Protocol/reference-implementation/blob/main/src/broker/DEPLOYMENT.md) is in the FORA Server repository.
+The address of each Exchange always comes from that Exchange's own `fora.json`, never from the registry. The [deployment guide](https://github.com/FORA-Protocol/reference-implementation/blob/v1.1.0/src/broker/DEPLOYMENT.md) is in the FORA Server repository.
 
 Gutefrage runs the whole FORA stack itself, on its own servers, and has launched it on [helpster.de](https://www.helpster.de/), one of its properties. Its Broker searches the Elasticsearch index Gutefrage already runs, with a search template in which Gutefrage decides which fields are searched, how results rank and which filters agents may use.
 

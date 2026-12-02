@@ -292,11 +292,11 @@ func popOracle(t *testing.T, v popVector) (outcome, accept, keyDirectory string)
 }
 
 // corpusOutcome is the corpus outcome of err, what the oracle answered for the row at
-// pointer: "accepted" for nil, else "refused:" and the ReasonOf token. A refusal that
-// carries no token fails t, because no row can state it.
+// pointer: "accepted" for nil, else "refused:" and the RefusalReason token. A refusal
+// that carries no token fails t, because no row can state it.
 func corpusOutcome(t *testing.T, pointer string, err error) string {
 	t.Helper()
-	reason := ReasonOf(err)
+	reason := RefusalReason(err)
 	if err != nil && reason == "" {
 		t.Fatalf("%s: refused without a reason token: %v", pointer, err)
 	}

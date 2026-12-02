@@ -1270,7 +1270,7 @@ message ResourceIdentity {
   //
   // Validated across 18 use cases: static content (articles, patents, legislation),
   // dynamic data (credit reports, drug interactions, stock snapshots), and live
-  // streams (MarketData quotes, NPR broadcast, news monitoring feeds).
+  // streams (MarketData quotes, live radio broadcasts, news monitoring feeds).
   ResourceMutability resource_mutability = 8 [(buf.validate.field).enum = {not_in: [0]}];
 
 
@@ -1355,8 +1355,8 @@ message ResourceIdentity {
 // identified by RFC 7638 thumbprint. Verifiers publish the claims-schema
 // structure at WellKnownManifest.ext["fora.attestation.claims_schema"].
 message ResourceAttestation {
-  // Canonical domain of the attesting party (e.g., "nytimes.com" for
-  // self-attestation, "doubleverify.com" for third-party attestation).
+  // Canonical domain of the attesting party (e.g., "dailymeridian.example" for
+  // self-attestation, "fernquill.example" for third-party attestation).
   // Used to look up the verifier's attestation-signing keys in its WBA
   // directory (WBAFile.keys) at
   //   https://{verifier}/.well-known/http-message-signatures-directory
@@ -2288,7 +2288,7 @@ message Requester {
   RequesterType type = 3 [(buf.validate.field).enum = {not_in: [0]}];
 
 
-  // Human-readable name (e.g., "Acme Research Assistant").
+  // Human-readable name (e.g., "Thistlecomb Research Assistant").
   optional string name = 4;
 
   // Entitlement scopes: the requester's own statement of what it is entitled
@@ -2409,7 +2409,7 @@ message Delegation {
   // Informational: no key is looked up from it, and it establishes no trust.
   string principal_domain = 1;
 
-  // Principal's identifier (e.g., "user@acme.com", "marketdata.example.com").
+  // Principal's identifier (e.g., "user@thistlecomb.example", "marketdata.example.com").
   // Informational; not read by the verifier.
   string principal_id = 2;
 
@@ -2501,9 +2501,9 @@ enum C2PAStatus {
 // Cross-cutting: validated across 18 use cases spanning 10 industries.
 //
 // Examples by level:
-//   STATIC:  NYT article, academic paper, patent, EU regulation, podcast episode
-//   DYNAMIC: D&B credit report, DrugBank interactions, satellite catalog, news article (corrections)
-//   LIVE:    MarketData quote stream, NPR live broadcast, news monitoring feed
+//   STATIC:  news article, academic paper, patent, EU regulation, podcast episode
+//   DYNAMIC: credit report, drug interaction database, satellite catalog, news article (corrections)
+//   LIVE:    MarketData quote stream, live radio broadcast, news monitoring feed
 enum ResourceMutability {
   RESOURCE_MUTABILITY_UNSPECIFIED = 0;  // unset — the Exchange defaults to `STATIC` at Offer build; an explicit `UNSPECIFIED` is rejected on `ResourceEntry.resource_mutability` and the Offer's `ResourceIdentity.resource_mutability` (both `{not_in:[0]}`)
   // Content is immutable. Hash computed at offer time will match at delivery time.
@@ -3111,7 +3111,7 @@ service BrokerService {
   // licensable (not in catalog, no offers, entitlement/budget absence, upstream
   // temporarily unavailable) returns OK with DiscoveryResponse.absence_reason
   // set and empty offer_groups — "no result" is a successful answer, mirroring
-  // DiscoverResources (ADR-019 §2). Here "authz" means resource entitlement
+  // DiscoverResources (reference-implementation ADR-019 §2). Here "authz" means resource entitlement
   // (→ OK + absence); transport authentication failures are a different axis and,
   // like malformed requests and internal faults, are non-OK transport errors
   // carrying an ErrorDetail.
@@ -3349,7 +3349,7 @@ message ResourceEntry {
 
   // Who provided this resource metadata. Creates audit trail for
   // "where did this catalog entry come from?"
-  optional string provenance_source = 10 [(buf.validate.field).string.max_len = 260];  // e.g., "gumgum.com", "ssp-alpha.com", "wordpress-plugin"
+  optional string provenance_source = 10 [(buf.validate.field).string.max_len = 260];  // e.g., "sablecheck.example", "ssp-alpha.example", "wordpress-plugin"
 
   // When this metadata was collected/generated.
   optional google.protobuf.Timestamp provenance_timestamp = 11;
@@ -4449,7 +4449,7 @@ message KeyRevocationList {
 // CatalogContributor — A third party authorized to push catalog metadata
 // (including attestations) on behalf of a provider.
 message CatalogContributor {
-  // Canonical domain of the authorized contributor (e.g., "doubleverify.com").
+  // Canonical domain of the authorized contributor (e.g., "fernquill.example").
   string domain = 1;
 
   // Relationship of this contributor to the provider.

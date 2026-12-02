@@ -27,7 +27,7 @@ func popHeaders(v popVector) http.Header {
 }
 
 // TestVerifyAgentBinding_ReplaysSharedVectors replays every pop vector through the
-// verify face and requires the recorded outcome, read through ReasonOf from the
+// verify face and requires the recorded outcome, read through RefusalReason from the
 // *RefusalError, and the recorded Accept-Signature, read from the *PoPError it wraps.
 func TestVerifyAgentBinding_ReplaysSharedVectors(t *testing.T) {
 	for _, v := range loadPopVectors(t) {

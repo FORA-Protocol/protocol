@@ -86,7 +86,7 @@ class C2PAStatus(Enum):
 class CatalogContributor(WireModel):
     domain: str | None = Field(
         '',
-        description='Canonical domain of the authorized contributor (e.g., "doubleverify.com").',
+        description='Canonical domain of the authorized contributor (e.g., "fernquill.example").',
     )
     relationship: str | None = Field(
         '',
@@ -171,7 +171,7 @@ class Delegation(WireModel):
     )
     principal_id: str | None = Field(
         '',
-        description='Principal\'s identifier (e.g., "user@acme.com", "marketdata.example.com").\n Informational; not read by the verifier.',
+        description='Principal\'s identifier (e.g., "user@thistlecomb.example", "marketdata.example.com").\n Informational; not read by the verifier.',
     )
     quota_period: str | None = Field(
         None,
@@ -953,7 +953,7 @@ class ResourceAttestation(WireModel):
     )
     verifier: str | None = Field(
         '',
-        description='Canonical domain of the attesting party (e.g., "nytimes.com" for\n self-attestation, "doubleverify.com" for third-party attestation).\n Used to look up the verifier\'s attestation-signing keys in its WBA\n directory (WBAFile.keys) at\n   https://{verifier}/.well-known/http-message-signatures-directory',
+        description='Canonical domain of the attesting party (e.g., "dailymeridian.example" for\n self-attestation, "fernquill.example" for third-party attestation).\n Used to look up the verifier\'s attestation-signing keys in its WBA\n directory (WBAFile.keys) at\n   https://{verifier}/.well-known/http-message-signatures-directory',
     )
 
 
@@ -1443,7 +1443,8 @@ class Requester(WireModel):
         description='REQUIRED. A free label the agent chooses for attribution (e.g.\n "agent-research-bot-001"), 1 to 255 characters. Use it to tell apart the\n sub-agents or end customers that share one key directory. It is never\n identity: no verifier finds keys from it, and no party trusts it for an\n authentication or authorization decision. The requester\'s identity is\n `domain` together with the key that verifies. The acceptance signatures\n cover this label (see AgentAcceptancePayload), so a relaying Broker cannot\n rewrite it, but its value is still only what the agent says.',
     )
     name: str | None = Field(
-        None, description='Human-readable name (e.g., "Acme Research Assistant").'
+        None,
+        description='Human-readable name (e.g., "Thistlecomb Research Assistant").',
     )
     scopes: list[str] | None = Field(
         None,
@@ -1493,7 +1494,7 @@ class ResourceIdentity(WireModel):
     )
     resource_mutability: ResourceMutability = Field(
         ...,
-        description='Drives hash verification behavior:\n   STATIC:  content_hash is stable. Agent SHOULD verify delivered content matches.\n   DYNAMIC: content changes between offer and fetch (credit reports, drug databases).\n            content_hash reflects state at offer generation time. Hash mismatch is\n            expected and MUST NOT trigger automatic dispute.\n   LIVE:    content does not exist at offer time (streaming feeds, live broadcasts).\n            content_hash is not applicable. The "resource" is the stream endpoint.\n\n Validated across 18 use cases: static content (articles, patents, legislation),\n dynamic data (credit reports, drug interactions, stock snapshots), and live\n streams (MarketData quotes, NPR broadcast, news monitoring feeds).',
+        description='Drives hash verification behavior:\n   STATIC:  content_hash is stable. Agent SHOULD verify delivered content matches.\n   DYNAMIC: content changes between offer and fetch (credit reports, drug databases).\n            content_hash reflects state at offer generation time. Hash mismatch is\n            expected and MUST NOT trigger automatic dispute.\n   LIVE:    content does not exist at offer time (streaming feeds, live broadcasts).\n            content_hash is not applicable. The "resource" is the stream endpoint.\n\n Validated across 18 use cases: static content (articles, patents, legislation),\n dynamic data (credit reports, drug interactions, stock snapshots), and live\n streams (MarketData quotes, live radio broadcasts, news monitoring feeds).',
     )
     soft_binding: str | None = Field(
         None,
