@@ -318,6 +318,9 @@ short:
   check to reach a peer.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
+- A check that asserts an absence (no connection, no failure) carries a
+  positive control that shows the step under it happened, and its break-check
+  breaks the runner as well as the code.
 
 ## Release scripts
 
