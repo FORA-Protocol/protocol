@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
@@ -129,7 +128,7 @@ func buildPopVectors(t *testing.T) []popVector {
 		nonce     = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw"
 	)
 	agentSeed := fixedSeed(0x33)
-	agentPub := ed25519.NewKeyFromSeed(agentSeed).Public().(ed25519.PublicKey)
+	_, agentPub := vectorio.KeyFromSeed(agentSeed)
 	agentTP, err := Thumbprint(agentPub)
 	if err != nil {
 		t.Fatal(err)
@@ -238,7 +237,7 @@ func popProfileSpecs(base popSpec, wbaCovered []CoveredComponent, staleNow int64
 // covered set) and records the vector.
 func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 	t.Helper()
-	priv := ed25519.NewKeyFromSeed(sp.seed)
+	priv, _ := vectorio.KeyFromSeed(sp.seed)
 	presented := sp.presented
 	if presented == nil {
 		presented = priv.Public().(ed25519.PublicKey)
@@ -262,7 +261,7 @@ func emitPopVector(t *testing.T, sp popSpec, created, expires int64) popVector {
 	}
 	v.Outcome, v.ExpectedAcceptSignature, v.ExpectedKeyDirectory = popOracle(t, v)
 	if (v.Outcome == vectorio.Accepted) != sp.valid {
-		t.Fatalf("%s: the oracle answered %q, want valid=%v", corpusrow.PopPointer(sp.name), v.Outcome, sp.valid)
+		t.Fatalf("%s: the oracle answered %q, want valid=%v", vectorio.PopPointer(sp.name), v.Outcome, sp.valid)
 	}
 	return v
 }
@@ -287,9 +286,9 @@ func popOracle(t *testing.T, v popVector) (outcome, accept, keyDirectory string)
 	}
 	var perr *PoPError
 	if !errors.As(err, &perr) {
-		t.Fatalf("%s: not a PoPError: %v", corpusrow.PopPointer(v.Name), err)
+		t.Fatalf("%s: not a PoPError: %v", vectorio.PopPointer(v.Name), err)
 	}
-	return corpusOutcome(t, corpusrow.PopPointer(v.Name), err), perr.AcceptSignature, ""
+	return corpusOutcome(t, vectorio.PopPointer(v.Name), err), perr.AcceptSignature, ""
 }
 
 // corpusOutcome is the corpus outcome of err, what the oracle answered for the row at

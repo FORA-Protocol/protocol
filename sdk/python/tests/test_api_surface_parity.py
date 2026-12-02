@@ -44,14 +44,13 @@ TS object factories carry the create* prefix and value generators the generate* 
 from __future__ import annotations
 
 import inspect
-import json
 import re
 import shutil
 import subprocess
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from harness.corpus import PARITY_MATRIX, REPO_ROOT, SYMBOL_MAP, TS_PACKAGE, TS_SDK, load_json
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -59,12 +58,6 @@ if TYPE_CHECKING:
 # JSON shapes read out of symbol-map.json.
 ParityMap = dict[str, Any]
 Entry = dict[str, Any]
-
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-_SDK_GO = _REPO_ROOT / "sdk" / "go"
-_SDK_TS = _REPO_ROOT / "sdk" / "ts"
-_MAP_PATH = _REPO_ROOT / "sdk" / "parity" / "symbol-map.json"
-_MATRIX = _REPO_ROOT / "docs" / "sdk-parity-matrix.md"
 
 _GO_PACKAGES = (
     "helpers",
@@ -223,7 +216,7 @@ def enumerate_go() -> dict[str, str]:
     for pkg in _GO_PACKAGES:
         proc = subprocess.run(  # noqa: S603 — fixed argv, resolved `go` binary, repo-local package path
             [go_bin, "doc", "-all", f"./sdk/go/{pkg}"],
-            cwd=_REPO_ROOT,
+            cwd=REPO_ROOT,
             capture_output=True,
             text=True,
             check=True,
@@ -306,10 +299,10 @@ def _scan_ts_module_text(text: str) -> set[str]:
 
 def enumerate_ts() -> set[str]:
     """The public TS surface: every symbol exported by a module in package.json exports."""
-    pkg = json.loads((_SDK_TS / "package.json").read_text(encoding="utf-8"))
+    pkg = load_json(TS_PACKAGE)
     names: set[str] = set()
     for rel in pkg["exports"].values():
-        module = _SDK_TS / rel.lstrip("./")
+        module = TS_SDK / rel.lstrip("./")
         names |= _scan_ts_module_text(module.read_text(encoding="utf-8"))
     return names
 
@@ -318,7 +311,7 @@ def enumerate_ts() -> set[str]:
 # Pure check helpers (shared by the live gate and its guard-the-guard meta-tests)
 # --------------------------------------------------------------------------- #
 def _load_map() -> ParityMap:
-    loaded: ParityMap = json.loads(_MAP_PATH.read_text(encoding="utf-8"))
+    loaded: ParityMap = load_json(SYMBOL_MAP)
     return loaded
 
 
@@ -448,7 +441,7 @@ def test_mapped_symbols_present_in_python_and_ts() -> None:
 # --------------------------------------------------------------------------- #
 def test_allowlist_is_shrink_only_and_decision_backed() -> None:
     parity_map = _load_map()
-    matrix = _MATRIX.read_text(encoding="utf-8")
+    matrix = PARITY_MATRIX.read_text(encoding="utf-8")
     allowlisted = {k: v for k, v in parity_map["symbols"].items() if v.get("allowlist_reason")}
 
     assert len(allowlisted) <= BASELINE_ALLOWLIST, (

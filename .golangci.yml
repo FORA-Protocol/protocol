@@ -17,8 +17,8 @@ version: "2"
 #
 # depguard is not enabled. The SDK's import boundaries are held by its guard
 # tests (sdk/go/helpers/io_leaf_guard_test.go and the connect-free guards of
-# helpers and core). forbidigo refuses, in the Go SDK's tests and in
-# sdk/go/internal/vectorio/vectorio.go, the identifiers its forbid entries name,
+# helpers and core). forbidigo refuses, in the Go SDK's tests and in every Go
+# file of sdk/go/internal/vectorio, the identifiers its forbid entries name,
 # through which a test can read a switch (ADR-002 rule 7: nothing a test reads
 # chooses between comparing and writing). The comment on those entries names the
 # tests that hold each one to a planted read. With analyze-types it resolves an
@@ -158,9 +158,9 @@ linters:
       - path: _test\.go
         linters:
           - gosec
-      # forbidigo (see the header) applies where the emitters and their
-      # comparison live: the Go SDK's tests and vectorio.go.
-      - path-except: '^sdk/go/(.+_test\.go|internal/vectorio/vectorio\.go)$'
+      # forbidigo (see the header) applies where the emitters and the test code
+      # they share live: the Go SDK's tests and every Go file of vectorio.
+      - path-except: '^sdk/go/(.+_test\.go|internal/vectorio/[^/]+\.go)$'
         linters:
           - forbidigo
 

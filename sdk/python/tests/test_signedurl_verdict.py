@@ -5,9 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from conftest import GO_TESTDATA, load_json
-from corpus_harness import ACCEPTED, cases_with_outcome, outcome_of
-from replay_harness import RecordingKeyResolver, verify_signedurl_row
+from harness.corpus import ACCEPTED, GO_TESTDATA, cases_with_outcome, load_json, outcome_of
+from harness.replay import RecordingKeyResolver, verify_signedurl_row
 
 from fora_sdk.signedurl import verify_ed25519_signed_url
 

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -38,7 +39,7 @@ func TestCachedOfferKeyResolver_CachesWithinTTL(t *testing.T) {
 		TTL:   time.Minute,
 		Now:   func() time.Time { return now },
 	})
-	got, err := r.Resolve(context.Background(), "exchange.example")
+	got, err := r.Resolve(context.Background(), vectorio.ExchangeHost)
 	if err != nil {
 		t.Fatalf("first Resolve: %v", err)
 	}
@@ -46,7 +47,7 @@ func TestCachedOfferKeyResolver_CachesWithinTTL(t *testing.T) {
 		t.Fatal("resolved key must be the directory's active key")
 	}
 	// A second resolve within the TTL is a cache hit — no second fetch.
-	if _, err := r.Resolve(context.Background(), "exchange.example"); err != nil {
+	if _, err := r.Resolve(context.Background(), vectorio.ExchangeHost); err != nil {
 		t.Fatalf("second Resolve: %v", err)
 	}
 	if calls.Load() != 1 {

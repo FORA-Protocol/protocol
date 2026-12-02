@@ -13,7 +13,7 @@ import {
 	namedCases,
 	outcomeOf,
 	ownResultApplies,
-} from "./corpus-harness.ts";
+} from "./harness/corpus.ts";
 
 const entries = new Map([["signedurl#expired", "refused:signature_mismatch"]]);
 

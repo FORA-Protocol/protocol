@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -182,7 +184,7 @@ func TestAnErrorAnswerThatStoresNoBodyLeavesNoEarlierOne(t *testing.T) {
 
 func TestARequestNoVerbSentPassesThroughUntouched(t *testing.T) {
 	t.Parallel()
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://exchange.test/", http.NoBody)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, vectorio.ExchangeURL+"/", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}

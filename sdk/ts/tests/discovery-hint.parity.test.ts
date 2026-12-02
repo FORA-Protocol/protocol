@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/discovery-hint-vectors.json";
 import { type DiscoveryHint, parseDiscoveryHint, reconcileDiscoveryHint } from "../src/discovery-hint.ts";
 import { ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
+import { EXCHANGE_HOST } from "./harness/client.ts";
 
 type Expected = {
 	content_rules: string;
@@ -87,24 +88,24 @@ describe("discovery-hint corpus", () => {
 			status: 403,
 			headers: {
 				"X-Content-Rules": "https://publisher.example/.well-known/fora.json",
-				"X-FORA-Exchange": "exchange.example",
+				"X-FORA-Exchange": EXCHANGE_HOST,
 			},
 		});
 		const hint = parseDiscoveryHint(resp.status, resp.headers);
 		expect(hint).toEqual({
 			contentRules: "https://publisher.example/.well-known/fora.json",
 			contentRulesState: "valid",
-			exchange: "exchange.example",
+			exchange: EXCHANGE_HOST,
 			exchangeState: "valid",
 		});
-		expect(reconcileDiscoveryHint(hint, ["exchange.example"])).toBe("listed");
+		expect(reconcileDiscoveryHint(hint, [EXCHANGE_HOST])).toBe("listed");
 		expect(reconcileDiscoveryHint(hint, ["other-exchange.example"])).toBe("unlisted");
 	});
 
 	it("trims a hand-written reader's value the way Headers does", () => {
-		const reader = { get: (n: string) => (n.toLowerCase() === "x-fora-exchange" ? " exchange.example\t" : null) };
+		const reader = { get: (n: string) => (n.toLowerCase() === "x-fora-exchange" ? ` ${EXCHANGE_HOST}\t` : null) };
 		const hint = parseDiscoveryHint(403, reader);
-		expect(hint.exchange).toBe("exchange.example");
+		expect(hint.exchange).toBe(EXCHANGE_HOST);
 		expect(hint.contentRulesState).toBe("absent");
 	});
 });

@@ -10,22 +10,16 @@
 // clock assert a burst of N unknown lookups → 1 fetch (independent of N); the
 // window resumes after syncDebounceMs; a concurrent burst → 1 fetch.
 import { afterEach, describe, expect, it } from "vitest";
-import { createWBAKeyResolver } from "../resolvers/index.ts";
 import {
 	ANCHOR_MS,
+	anchoredResolver,
 	HOUR_MS,
-	httpsToLoopback,
-	iso,
+	longJwk,
 	makeKey,
 	type Origin,
 	startOrigin,
 	wbaFileJson,
-	wbaJwk,
-} from "./resolvers-harness.ts";
-
-function longJwk(x: string): Record<string, unknown> {
-	return wbaJwk(x, iso(ANCHOR_MS - HOUR_MS), iso(ANCHOR_MS + 1000 * HOUR_MS));
-}
+} from "./harness/origin.ts";
 
 describe("createWBAKeyResolver unknown-thumbprint debounce", () => {
 	let origin: Origin | undefined;
@@ -42,12 +36,7 @@ describe("createWBAKeyResolver unknown-thumbprint debounce", () => {
 		origin.setWBA(wbaFileJson([longJwk(known.x)]));
 
 		let now = ANCHOR_MS;
-		const r = createWBAKeyResolver({
-			fetch: httpsToLoopback,
-			ttlMs: HOUR_MS,
-			syncDebounceMs: 5_000,
-			now: () => now,
-		});
+		const r = anchoredResolver({ ttlMs: HOUR_MS, syncDebounceMs: 5_000, now: () => now });
 
 		// Prime the directory cache with the known key (no force-refresh), then
 		// measure only the forced fetches the burst triggers.
@@ -74,11 +63,7 @@ describe("createWBAKeyResolver unknown-thumbprint debounce", () => {
 		origin = o;
 		o.setWBA(wbaFileJson([longJwk(known.x)]));
 
-		const r = createWBAKeyResolver({
-			fetch: httpsToLoopback,
-			ttlMs: HOUR_MS,
-			now: () => ANCHOR_MS,
-		});
+		const r = anchoredResolver({ ttlMs: HOUR_MS });
 
 		const burst = 12;
 		const results = await Promise.all(Array.from({ length: burst }, () => r.resolve(known.tp, o.url)));

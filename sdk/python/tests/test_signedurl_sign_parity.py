@@ -16,9 +16,7 @@ scheme/host/path — the ONLY permitted transform is deterministic query handlin
 from __future__ import annotations
 
 import pytest
-from conftest import GO_TESTDATA, load_json
-from corpus_harness import ACCEPTED, cases_with_outcome
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from harness.corpus import ACCEPTED, GO_TESTDATA, cases_with_outcome, load_json
 
 from fora_sdk.signedurl import sign_ed25519_signed_url
 
@@ -53,7 +51,6 @@ def test_signedurl_sign_matches_go_oracle_string(pointer: str, vector: dict[str,
     # POSITIVE parity: re-sign the vector's SOURCE under its signer seed; the
     # emitted STRING must be byte-identical to the oracle's signed_url.
     seed = bytes.fromhex(str(vector["signer_seed_hex"]))
-    priv = Ed25519PrivateKey.from_private_bytes(seed)
     emitted = sign_ed25519_signed_url(
         str(vector["source_url"]),
         seed=seed,
@@ -62,9 +59,6 @@ def test_signedurl_sign_matches_go_oracle_string(pointer: str, vector: dict[str,
         exp=int(vector["exp_unix"]),  # type: ignore[call-overload]
     )
     assert emitted == str(vector["signed_url"]), pointer
-    # Guard against an accidentally-unused priv import; the real assertion is the
-    # string equality above (deterministic Ed25519).
-    assert isinstance(priv, Ed25519PrivateKey)
 
 
 @pytest.mark.parametrize(("pointer", "vector"), _POSITIVE)

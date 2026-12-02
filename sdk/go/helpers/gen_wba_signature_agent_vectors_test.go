@@ -33,7 +33,6 @@ package helpers
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"net/http"
 	"path/filepath"
@@ -41,12 +40,11 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbacorpus"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // wbaSignatureAgentVectorsFile is the committed -01 Signature-Agent corpus.
-const wbaSignatureAgentVectorsFile = wbacorpus.File
+const wbaSignatureAgentVectorsFile = vectorio.WBASignatureAgentFile
 
 // The refusal tokens the corpus records, one per typed refusal the reader answers
 // with, as each row's outcome "refused:<token>". sdk/parity/reasons.json states what
@@ -110,7 +108,7 @@ type wbaSignatureAgentVector struct {
 type wbaSignatureAgentDoc struct {
 	Draft   string                    `json:"draft"`
 	Vectors []wbaSignatureAgentVector `json:"vectors"`
-	Signer  []wbacorpus.SignerRow     `json:"signer"`
+	Signer  []vectorio.WBASignerRow   `json:"signer"`
 }
 
 // wbaWellKnown is the key directory URL served from negAgent.
@@ -149,7 +147,7 @@ func signWBACase(t *testing.T, seed []byte, c wbaCase) verifyRequestRow {
 	if got := r.signatureAgent; got != c.lines[0] {
 		t.Fatalf("%s: the signed request carries Signature-Agent %q, the case %q", c.name, got, c.lines[0])
 	}
-	v := negRow(c.name, r, b64urlNoPad(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)), negFreshNow)
+	v := negRow(c.name, r, seedPublicB64(seed), negFreshNow)
 	switch len(c.lines) {
 	case 1:
 	case 2:
@@ -245,12 +243,13 @@ func buildWBASignatureAgentVectors(t *testing.T) []wbaSignatureAgentVector {
 
 // buildWBASignerVectors records what a signer configured with each value sends,
 // through the REAL SignRequest: an origin completed to its well-known URL.
-func buildWBASignerVectors(t *testing.T) []wbacorpus.SignerRow {
+func buildWBASignerVectors(t *testing.T) []vectorio.WBASignerRow {
 	t.Helper()
 	signer, err := NewEd25519SignerFromSeed(negKeyID, fixedSeed(0x77))
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, signerPub := vectorio.KeyFromSeed(fixedSeed(0x77))
 	cases := []struct{ name, configured, refusal string }{
 		{"origin_completed", negAgent, ""},
 		{"well_known_url_as_given", wbaWellKnown, ""},
@@ -263,7 +262,7 @@ func buildWBASignerVectors(t *testing.T) []wbacorpus.SignerRow {
 		{"query", wbaWellKnown + "?v=1", wbaRefusalNotKeyDirectory},
 		{"fragment", negAgent + "#k", wbaRefusalNotKeyDirectory},
 	}
-	out := make([]wbacorpus.SignerRow, 0, len(cases))
+	out := make([]vectorio.WBASignerRow, 0, len(cases))
 	for _, c := range cases {
 		req, err := http.NewRequestWithContext(context.Background(), negMethod, negURL, nil)
 		if err != nil {
@@ -271,7 +270,7 @@ func buildWBASignerVectors(t *testing.T) []wbacorpus.SignerRow {
 		}
 		opts := SignOptions{Created: negCreated, Expires: negExpires, SignatureAgent: c.configured}
 		err = SignRequest(context.Background(), req, negBody, signer, opts)
-		v := wbacorpus.SignerRow{Name: c.name, Configured: c.configured, Outcome: vectorio.Outcome(classifyWBARefusal(err))}
+		v := vectorio.WBASignerRow{Name: c.name, Configured: c.configured, Outcome: vectorio.Outcome(classifyWBARefusal(err))}
 		if v.Outcome != vectorio.Outcome(c.refusal) {
 			t.Fatalf("signer %s: %q, the case intends %q", c.name, v.Outcome, vectorio.Outcome(c.refusal))
 		}
@@ -280,7 +279,7 @@ func buildWBASignerVectors(t *testing.T) []wbacorpus.SignerRow {
 			vr, verr := VerifyRequest(
 				req,
 				negBody,
-				ed25519.NewKeyFromSeed(fixedSeed(0x77)).Public().(ed25519.PublicKey),
+				signerPub,
 				VerifyOptions{Now: time.Unix(negFreshNow, 0)},
 			)
 			if verr != nil {

@@ -22,6 +22,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // strictCatalog refuses a push carrying no entries with a typed catalog rejection,
@@ -51,7 +52,7 @@ func (c *strictCatalog) PushResources(
 
 func validPush() *forav1.PushResourcesRequest {
 	return &forav1.PushResourcesRequest{
-		Exchange: "exchange.test", TenantId: "tenant-1",
+		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
 		Entries: []*forav1.ResourceEntry{catalogEntry()},
 	}
 }
@@ -92,12 +93,10 @@ func TestBeforeSign_APatchedRequestEarnsATypedRefusal(t *testing.T) {
 	)
 
 	_, err := client.PushResources(context.Background(), validPush())
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
-	if cerr.Kind != foraconnect.CallRefused || cerr.Code != connectrpc.CodeInvalidArgument {
-		t.Fatalf("kind = %v, code = %v; want the peer's invalid_argument refusal", cerr.Kind, cerr.Code)
+	wantCallError(t, err, foraconnect.CallRefused)
+	cerr := callErrorFrom(t, err)
+	if cerr.Code != connectrpc.CodeInvalidArgument {
+		t.Fatalf("code = %v; want the peer's invalid_argument refusal", cerr.Code)
 	}
 	detail, ok := foraconnect.ErrorDetailFrom(err)
 	if !ok || detail.GetCatalogRejection().GetReason() !=
@@ -108,7 +107,7 @@ func TestBeforeSign_APatchedRequestEarnsATypedRefusal(t *testing.T) {
 	plain := foraconnect.NewCatalogClient(
 		srv.URL,
 		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 	)
 	if _, err := plain.PushResources(context.Background(), validPush()); err != nil {
 		t.Fatalf("the unpatched push was refused: %v", err)
@@ -150,7 +149,8 @@ func TestBeforeSign_RefusesWithoutSending(t *testing.T) {
 				foraconnect.WithBeforeSign(hook),
 			)
 			_, err := client.PushResources(context.Background(), validPush())
-			cerr := requireMalformed(t, err)
+			wantCallError(t, err, foraconnect.CallMalformed)
+			cerr := callErrorFrom(t, err)
 			if cerr.Code != 0 {
 				t.Errorf("code = %v on a local refusal, want none", cerr.Code)
 			}
@@ -169,7 +169,7 @@ func TestBeforeSign_AnUnchangedRequestIsAccepted(t *testing.T) {
 	client := foraconnect.NewCatalogClient(
 		srv.URL,
 		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithBeforeSign(func(r *http.Request) (*http.Request, error) {
 			r.Header.Set("Content-Length", "1")
 			return r, nil

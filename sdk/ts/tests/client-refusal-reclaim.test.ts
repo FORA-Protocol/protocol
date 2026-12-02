@@ -38,15 +38,18 @@
 // connection, a single unreleased socket means nothing afterwards can dial at all.
 
 import { randomBytes } from "node:crypto";
-import { createServer, type Server } from "node:http";
 import type { Socket } from "node:net";
 import { gzipSync } from "node:zlib";
 import { Agent } from "undici";
 import { describe, expect, it } from "vitest";
 
-import { fetchContent } from "../client/content.ts";
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
+import { callError, deliveryAt } from "./harness/client.ts";
+import { type Loopback, listenLoopback } from "./harness/loopback.ts";
+import { isolateSsrfEnv, type SsrfFlag } from "./harness/ssrf-env.ts";
+
+isolateSsrfEnv();
 
 /** Incompressible, and past any read buffer: see the header. */
 const BIG = randomBytes(2 << 20);
@@ -79,12 +82,12 @@ const RELEASE_DEADLINE_MS = 5000;
  */
 async function serving(
 	handler: (path: string) => { status: number; headers: Record<string, string>; body: Buffer },
-): Promise<[Server, string, Sockets]> {
+): Promise<[Loopback, Sockets]> {
 	// Each socket's close is captured when it connects, so a socket that closes before the
 	// test starts waiting has already settled its promise rather than being missed.
 	const closes = new Map<Socket, Promise<void>>();
 	const served = new Map<Socket, string>();
-	const server = createServer((req, res) => {
+	const loopback = await listenLoopback((req, res) => {
 		const path = String(req.url ?? "/");
 		if (!served.has(req.socket)) served.set(req.socket, path);
 		const answer = handler(path);
@@ -94,16 +97,13 @@ async function serving(
 		});
 		res.end(answer.body);
 	});
-	server.on("connection", (socket) => {
+	loopback.server.on("connection", (socket) => {
 		closes.set(socket, new Promise<void>((done) => socket.once("close", () => done())));
 	});
 	const carrying = (prefix: string) =>
 		[...served].filter(([, path]) => path.startsWith(prefix)).map(([socket]) => socket);
-	await new Promise<void>((done) => server.listen(0, "127.0.0.1", () => done()));
-	const port = (server.address() as { port: number }).port;
 	return [
-		server,
-		`http://127.0.0.1:${port}`,
+		loopback,
 		{
 			served: (prefix = "/") => carrying(prefix).length,
 			released: async (prefix = "/") => {
@@ -114,27 +114,12 @@ async function serving(
 }
 
 /**
- * withPlaintext runs against a loopback origin.
- *
- * ALLOW_INSECURE only — never SKIP_SSRF, whose value the delivery leg's shared dispatcher
- * caches at first use and would then impose on every later test in this file. Each case
- * passes its own dispatcher instead. Restored in a finally, so a failing assertion does not
- * leave the flag set for whatever runs next.
+ * The flags a delivery case runs under against a loopback origin: ALLOW_INSECURE only,
+ * never SKIP_SSRF, whose value the delivery leg's shared dispatcher caches at first use
+ * and would then impose on every later test in this file. Each case passes its own
+ * dispatcher instead.
  */
-async function withPlaintext<T>(run: () => Promise<T>): Promise<T> {
-	const saved = process.env.ALLOW_INSECURE;
-	process.env.ALLOW_INSECURE = "true";
-	try {
-		return await run();
-	} finally {
-		if (saved === undefined) delete process.env.ALLOW_INSECURE;
-		else process.env.ALLOW_INSECURE = saved;
-	}
-}
-
-async function agentKeys(): Promise<CryptoKeyPair> {
-	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-}
+const PLAINTEXT: readonly SsrfFlag[] = ["ALLOW_INSECURE"];
 
 /** A sentinel that beats a call which never settles, so a wedge fails rather than hangs. */
 const WEDGED = Symbol("wedged");
@@ -144,75 +129,54 @@ async function within<T>(ms: number, call: Promise<T>): Promise<T | typeof WEDGE
 
 const REFUSALS = 6;
 
+/** Every socket that carried a request under `prefix` closes within the deadline. */
+async function expectReleased(sockets: Sockets, message: string, prefix = "/"): Promise<void> {
+	expect(await within(RELEASE_DEADLINE_MS, sockets.released(prefix)), message).not.toBe(WEDGED);
+}
+
+/** REFUSALS delivery fetches of `base` through one dispatcher are each refused, and each
+ * refused answer releases its socket. */
+async function refuseOnDelivery(base: string, sockets: Sockets, message: string): Promise<void> {
+	const dispatcher = new Agent();
+	for (let i = 0; i < REFUSALS; i++) {
+		await callError(deliveryAt(`${base}/a${i}`, { dispatcher, timeoutMs: 5000 }, PLAINTEXT));
+	}
+	await expectReleased(sockets, message);
+	expect(sockets.served()).toBe(REFUSALS);
+	dispatcher.destroy();
+}
+
 describe("a refusal above the read", () => {
 	it("does not strand the socket behind a refused redirect", async () => {
-		const [server, base, sockets] = await serving(() => ({
+		const [{ url: base, stop }, sockets] = await serving(() => ({
 			status: 302,
 			headers: { location: "https://elsewhere.test/x" },
 			body: BIG,
 		}));
 		try {
-			await withPlaintext(async () => {
-				const keyPair = await agentKeys();
-				const dispatcher = new Agent();
-				for (let i = 0; i < REFUSALS; i++) {
-					const failure = await fetchContent(`${base}/a${i}`, {
-						keyPair,
-						signatureAgent: "https://agent.test",
-						dispatcher,
-						timeoutMs: 5000,
-					}).catch((e: unknown) => e);
-					expect(failure).toBeInstanceOf(Error);
-				}
-				expect(
-					await within(RELEASE_DEADLINE_MS, sockets.released()),
-					"a refused redirect never released its socket",
-				).not.toBe(WEDGED);
-				expect(sockets.served()).toBe(REFUSALS);
-				dispatcher.destroy();
-			});
+			await refuseOnDelivery(base, sockets, "a refused redirect never released its socket");
 		} finally {
-			server.closeAllConnections();
-			await new Promise<void>((done) => server.close(() => done()));
+			await stop();
 		}
 	}, 30000);
 
 	it("does not strand the socket behind a refused content coding", async () => {
-		const [server, base, sockets] = await serving(() => ({
+		const [{ url: base, stop }, sockets] = await serving(() => ({
 			status: 200,
 			headers: { "content-encoding": "gzip" },
 			body: BIG_GZIP,
 		}));
 		try {
-			await withPlaintext(async () => {
-				const keyPair = await agentKeys();
-				const dispatcher = new Agent();
-				for (let i = 0; i < REFUSALS; i++) {
-					const failure = await fetchContent(`${base}/a${i}`, {
-						keyPair,
-						signatureAgent: "https://agent.test",
-						dispatcher,
-						timeoutMs: 5000,
-					}).catch((e: unknown) => e);
-					expect(failure).toBeInstanceOf(Error);
-				}
-				expect(
-					await within(RELEASE_DEADLINE_MS, sockets.released()),
-					"a refused coding never released its socket",
-				).not.toBe(WEDGED);
-				expect(sockets.served()).toBe(REFUSALS);
-				dispatcher.destroy();
-			});
+			await refuseOnDelivery(base, sockets, "a refused coding never released its socket");
 		} finally {
-			server.closeAllConnections();
-			await new Promise<void>((done) => server.close(() => done()));
+			await stop();
 		}
 	}, 30000);
 
 	// The RPC leg builds its own dispatcher and takes no seam for one, so this case cannot
 	// bound the pool the way the last case does. The server-side close is the whole signal.
 	it("does not strand the socket behind a refused coding on the RPC leg", async () => {
-		const [server, base, sockets] = await serving(() => ({
+		const [{ url: base, stop }, sockets] = await serving(() => ({
 			status: 200,
 			headers: { "content-encoding": "gzip" },
 			body: BIG_GZIP,
@@ -228,17 +192,12 @@ describe("a refusal above the read", () => {
 					maxBytes: 1 << 20,
 					op: "discover",
 				};
-				const failure = await send(req).catch((e: unknown) => e);
-				expect(failure).toBeInstanceOf(Error);
+				await callError(send(req));
 			}
-			expect(
-				await within(RELEASE_DEADLINE_MS, sockets.released()),
-				"a refused coding never released its socket",
-			).not.toBe(WEDGED);
+			await expectReleased(sockets, "a refused coding never released its socket");
 			expect(sockets.served()).toBe(REFUSALS);
 		} finally {
-			server.closeAllConnections();
-			await new Promise<void>((done) => server.close(() => done()));
+			await stop();
 		}
 	}, 30000);
 
@@ -247,38 +206,22 @@ describe("a refusal above the read", () => {
 	// never complete — and the client's own timeout does not break it, because the call
 	// waiting on the pool was never dispatched.
 	it("leaves the connection pool usable, so an ordinary fetch still goes through", async () => {
-		const [server, base, sockets] = await serving((path) =>
+		const [{ url: base, stop }, sockets] = await serving((path) =>
 			path.startsWith("/ok")
 				? { status: 200, headers: { "content-type": "text/plain" }, body: Buffer.from("hi") }
 				: { status: 302, headers: { location: "https://elsewhere.test/x" }, body: BIG },
 		);
 		try {
-			await withPlaintext(async () => {
-				const keyPair = await agentKeys();
-				const dispatcher = new Agent({ connections: 1 });
-				const refused = await fetchContent(`${base}/refuse`, {
-					keyPair,
-					signatureAgent: "https://agent.test",
-					dispatcher,
-					timeoutMs: 5000,
-				}).catch((e: unknown) => e);
-				expect(refused).toBeInstanceOf(Error);
+			const dispatcher = new Agent({ connections: 1 });
+			await callError(deliveryAt(`${base}/refuse`, { dispatcher, timeoutMs: 5000 }, PLAINTEXT));
 
-				const answer = await within(
-					6000,
-					fetchContent(`${base}/ok`, { keyPair, signatureAgent: "https://agent.test", dispatcher, timeoutMs: 5000 }),
-				);
-				expect(answer, "the refusal wedged the pool: nothing after it can dial").not.toBe(WEDGED);
-				expect(
-					await within(RELEASE_DEADLINE_MS, sockets.released("/refuse")),
-					"the refused redirect never released its socket",
-				).not.toBe(WEDGED);
-				expect(sockets.served("/refuse")).toBe(1);
-				dispatcher.destroy();
-			});
+			const answer = await within(6000, deliveryAt(`${base}/ok`, { dispatcher, timeoutMs: 5000 }, PLAINTEXT));
+			expect(answer, "the refusal wedged the pool: nothing after it can dial").not.toBe(WEDGED);
+			await expectReleased(sockets, "the refused redirect never released its socket", "/refuse");
+			expect(sockets.served("/refuse")).toBe(1);
+			dispatcher.destroy();
 		} finally {
-			server.closeAllConnections();
-			await new Promise<void>((done) => server.close(() => done()));
+			await stop();
 		}
 	}, 30000);
 });

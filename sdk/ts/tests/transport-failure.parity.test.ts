@@ -16,8 +16,8 @@
 // table.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/transport-failure-vectors.json";
-import { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
+import { thrownCallError } from "./harness/client.ts";
 
 type TransportFailureVector = {
 	name: string;
@@ -39,14 +39,7 @@ describe("an answer that did not come from the service", () => {
 
 	for (const v of vectors) {
 		it(`${v.name}: ${v.status} is ${v.kind}`, () => {
-			let thrown: unknown;
-			try {
-				decodeResponse("discover", { status: v.status, body: v.body });
-			} catch (e) {
-				thrown = e;
-			}
-			expect(thrown).toBeInstanceOf(ForaCallError);
-			const failure = thrown as ForaCallError;
+			const failure = thrownCallError(() => decodeResponse("discover", { status: v.status, body: v.body }));
 			expect(failure.kind, `${v.name}: oracle says ${v.kind}`).toBe(v.kind);
 			expect(failure.reason).toBe(v.reason);
 			// The Connect code the status implies is the code of this answer: not an

@@ -143,14 +143,8 @@ func TestErrorDetailHasOneOpenMapMember(t *testing.T) {
 	}
 	root := mt.Descriptor()
 	found := map[string]bool{}
-	seen := map[protoreflect.FullName]bool{}
-
-	var walk func(protoreflect.MessageDescriptor)
-	walk = func(md protoreflect.MessageDescriptor) {
-		if seen[md.FullName()] {
-			return
-		}
-		seen[md.FullName()] = true
+	walkOnce(root, func(md protoreflect.MessageDescriptor) []protoreflect.MessageDescriptor {
+		var next []protoreflect.MessageDescriptor
 		fields := md.Fields()
 		for i := 0; i < fields.Len(); i++ {
 			fd := fields.Get(i)
@@ -166,10 +160,10 @@ func TestErrorDetailHasOneOpenMapMember(t *testing.T) {
 				found[string(fd.Name())] = true
 				continue
 			}
-			walk(fd.Message())
+			next = append(next, fd.Message())
 		}
-	}
-	walk(root)
+		return next
+	})
 
 	for name := range found {
 		if !errorDetailOpenMapMembers[name] {

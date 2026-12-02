@@ -15,7 +15,9 @@ import vectorsFile from "../../go/helpers/testdata/manifest-version-vectors.json
 import type { FetchLike } from "../resolvers/http.ts";
 import { createWellKnownEndpointResolver, ManifestVersionRefused } from "../resolvers/index.ts";
 import { manifestVersionRefusal, WellKnownManifestVersion } from "../src/wire.ts";
-import { manifestJson } from "./resolvers-harness.ts";
+import { EXCHANGE_HOST, EXCHANGE_URL } from "./harness/client.ts";
+import { fetchRouting } from "./harness/loopback.ts";
+import { manifestFetch, manifestJson } from "./harness/origin.ts";
 
 type ManifestVersionVector = { name: string; ver: string; present: boolean; accepted: boolean };
 type ManifestVersionVectorsFile = { manifest_version: ManifestVersionVector[] };
@@ -26,19 +28,13 @@ const accepted = vectors.filter((v) => v.accepted);
 const refused = vectors.filter((v) => !v.accepted);
 const absent = vectors.filter((v) => !v.present);
 
-const HOST = "exchange.example";
-const ENDPOINT = `https://${HOST}/fora.v1.ExchangeService`;
+const ENDPOINT = `${EXCHANGE_URL}/fora.v1.ExchangeService`;
 
 /** The value the resolver sees: the string when present, undefined when absent. */
 const verOf = (v: ManifestVersionVector): string | undefined => (v.present ? v.ver : undefined);
 
-/** A manifest server that answers with a fixed body. */
-function serving(body: string): FetchLike {
-	return async () => ({ status: 200, text: async () => body });
-}
-
 /** The vector's manifest with a usable endpoint; an absent row omits `ver`. */
-const manifestFor = (v: ManifestVersionVector): string => manifestJson(ENDPOINT, verOf(v) ?? null);
+const manifestFor = (v: ManifestVersionVector): FetchLike => manifestFetch(ENDPOINT, verOf(v) ?? null);
 
 const resolverOver = (fetchFn: FetchLike) =>
 	createWellKnownEndpointResolver({ fetch: fetchFn, ttlMs: 3_600_000, scheme: "https" });
@@ -63,7 +59,7 @@ describe("manifest-version corpus", () => {
 
 	for (const v of accepted) {
 		it(`resolver accepts and reads the endpoint: ${v.name}`, async () => {
-			await expect(resolverOver(serving(manifestFor(v))).resolveEndpoint(HOST)).resolves.toBe(ENDPOINT);
+			await expect(resolverOver(manifestFor(v)).resolveEndpoint(EXCHANGE_HOST)).resolves.toBe(ENDPOINT);
 		});
 	}
 
@@ -72,28 +68,24 @@ describe("manifest-version corpus", () => {
 			// A refused document's endpoint is usable, so the refusal can only be the
 			// version gate — and ManifestVersionRefused is its own class, not a
 			// subclass of any other verdict, so the instance check is the whole assertion.
-			await expect(resolverOver(serving(manifestFor(v))).resolveEndpoint(HOST)).rejects.toBeInstanceOf(
+			await expect(resolverOver(manifestFor(v)).resolveEndpoint(EXCHANGE_HOST)).rejects.toBeInstanceOf(
 				ManifestVersionRefused,
 			);
 		});
 	}
 
 	it("the version gate precedes the endpoint gate", async () => {
-		const r = resolverOver(serving(manifestJson(undefined, "2.0")));
-		await expect(r.resolveEndpoint(HOST)).rejects.toBeInstanceOf(ManifestVersionRefused);
+		const r = resolverOver(manifestFetch(undefined, "2.0"));
+		await expect(r.resolveEndpoint(EXCHANGE_HOST)).rejects.toBeInstanceOf(ManifestVersionRefused);
 	});
 
 	it("a refusal is not cached", async () => {
 		let served = "2.0";
-		let hits = 0;
-		const fetchFn: FetchLike = async () => {
-			hits += 1;
-			return { status: 200, text: async () => manifestJson(ENDPOINT, served) };
-		};
-		const r = resolverOver(fetchFn);
-		await expect(r.resolveEndpoint(HOST)).rejects.toBeInstanceOf(ManifestVersionRefused);
+		const { fetch, seen } = fetchRouting(() => new Response(manifestJson(ENDPOINT, served)));
+		const r = resolverOver(fetch);
+		await expect(r.resolveEndpoint(EXCHANGE_HOST)).rejects.toBeInstanceOf(ManifestVersionRefused);
 		served = WellKnownManifestVersion;
-		await expect(r.resolveEndpoint(HOST)).resolves.toBe(ENDPOINT);
-		expect(hits).toBe(2);
+		await expect(r.resolveEndpoint(EXCHANGE_HOST)).resolves.toBe(ENDPOINT);
+		expect(seen).toHaveLength(2);
 	});
 });

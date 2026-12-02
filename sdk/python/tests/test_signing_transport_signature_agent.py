@@ -5,7 +5,7 @@ the member ``sig1="<origin>"`` into Signature-Agent and the signature covers it 
 ``"signature-agent";key="sig1"``. A verifier rebuilds the base from the request it
 RECEIVED, so the header has to arrive carrying exactly the member that was signed.
 
-(a) signature_agent="https://agent.example" → the header carries the one-member
+(a) an https-origin signature_agent → the header carries the one-member
     dictionary, and the keyed member appears in the Signature-Input covered list.
 
 (b) no directory, or one that is not an https origin → nothing is signed. The old
@@ -18,50 +18,47 @@ test_signrequest_parity.py; this file covers the signature_agent shapes directly
 
 from __future__ import annotations
 
-import pytest
+from typing import TYPE_CHECKING
 
-from fora_sdk.signing_transport import SigningTransport
+import pytest
+from harness.client import AGENT, BROKER_URL, agent_signer
+
 from fora_sdk.wba import SignatureAgentNotOriginError, SignatureAgentRequiredError
+
+if TYPE_CHECKING:
+    from fora_sdk.signing_transport import SigningTransport
 
 
 def _make_transport(*, signature_agent: str = "") -> SigningTransport:
-    """Construct a SigningTransport with a fixed seed and optional signature_agent."""
-    return SigningTransport(
-        signer_seed=bytes(range(1, 33)),
-        keyid="agent.test.v1",
-        now=lambda: 1_700_000_000.0,
-        signature_agent=signature_agent,
-    )
+    """AGENT's signing transport at a fixed clock, signing from ``signature_agent``."""
+    return agent_signer(signature_agent, now=lambda: 1_700_000_000.0)
+
+
+def _sign(transport: SigningTransport) -> dict[str, str]:
+    """The headers ``transport`` emits for one Broker request."""
+    return transport.sign_outbound(
+        method="POST", url=f"{BROKER_URL}/fora.v1/Discover", body=b'{"query":"x"}', authorization=""
+    ).headers
 
 
 # ---- (a) signature_agent configured → header present + covered ------------
 
 
 def test_signature_agent_header_present_when_configured() -> None:
-    """When signature_agent is set, signed.headers carries 'Signature-Agent'."""
-    transport = _make_transport(signature_agent="https://agent.example")
-    signed = transport.sign_outbound(
-        method="POST",
-        url="https://broker.example/fora.v1/Discover",
-        body=b'{"query":"x"}',
-        authorization="",
-    )
-    header_keys_lower = {k.lower() for k in signed.headers}
+    """When signature_agent is set, the headers carry 'Signature-Agent'."""
+    transport = _make_transport(signature_agent=AGENT.directory)
+    headers = _sign(transport)
+    header_keys_lower = {k.lower() for k in headers}
     assert "signature-agent" in header_keys_lower, (
-        f"Expected 'Signature-Agent' header; got headers: {list(signed.headers.keys())}"
+        f"Expected 'Signature-Agent' header; got headers: {list(headers.keys())}"
     )
 
 
 def test_signature_agent_covered_in_signature_input_when_configured() -> None:
     """When signature_agent is set, the Signature-Input covered list includes it."""
-    transport = _make_transport(signature_agent="https://agent.example")
-    signed = transport.sign_outbound(
-        method="POST",
-        url="https://broker.example/fora.v1/Discover",
-        body=b'{"query":"x"}',
-        authorization="",
-    )
-    sig_input = signed.headers.get("signature-input") or signed.headers.get("Signature-Input") or ""
+    transport = _make_transport(signature_agent=AGENT.directory)
+    headers = _sign(transport)
+    sig_input = headers.get("signature-input") or headers.get("Signature-Input") or ""
     assert '"signature-agent";key="sig1"' in sig_input, (
         f"Expected 'signature-agent' in Signature-Input covered set; got: {sig_input!r}"
     )
@@ -85,22 +82,12 @@ def test_a_transport_without_an_origin_signs_nothing(
 ) -> None:
     transport = _make_transport(signature_agent=signature_agent)
     with pytest.raises(error):
-        transport.sign_outbound(
-            method="POST",
-            url="https://broker.example/fora.v1/Discover",
-            body=b'{"query":"x"}',
-            authorization="",
-        )
+        _sign(transport)
 
 
 def test_the_emitted_member_is_the_one_the_signature_covers() -> None:
     """The header is the one-member dictionary, and Authorization is carried empty."""
-    transport = _make_transport(signature_agent="https://agent.example")
-    signed = transport.sign_outbound(
-        method="POST",
-        url="https://broker.example/fora.v1/Discover",
-        body=b'{"query":"x"}',
-        authorization="",
-    )
-    assert signed.headers["signature-agent"] == 'sig1="https://agent.example"'
-    assert signed.headers["authorization"] == ""
+    transport = _make_transport(signature_agent=AGENT.directory)
+    headers = _sign(transport)
+    assert headers["signature-agent"] == f'sig1="{AGENT.directory}"'
+    assert headers["authorization"] == ""

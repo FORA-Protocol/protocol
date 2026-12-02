@@ -17,9 +17,6 @@
 // The guard blocks loopback, so — to exercise the wiring against a live in-process
 // origin — blockedAddress is mocked (a reconfigurable spy). allowedScheme stays
 // REAL, so the deny-by-default scheme allowlist is still genuinely enforced.
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { blockedAddressMock } = vi.hoisted(() => ({
@@ -34,16 +31,9 @@ vi.mock("../resolvers/ssrf.ts", async (importOriginal) => {
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { fetchSoft, fetchStrict, guardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
+import { listenAnswering, listenRedirectChain } from "./harness/loopback.ts";
 
-async function listen(server: Server): Promise<string> {
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const { port } = server.address() as AddressInfo;
-	return `http://127.0.0.1:${port}/.well-known/x`;
-}
-
-async function close(server: Server): Promise<void> {
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-}
+const PATH = "/.well-known/x";
 
 beforeEach(() => {
 	blockedAddressMock.mockReset();
@@ -56,18 +46,15 @@ describe("guardedFetch transport wiring", () => {
 		// unmapped error. undici owns the status machine, so guardedFetch returns the
 		// status; fetchStrict maps it to a fail-closed outage; fetchSoft drops the
 		// refresh (revocation poller safe).
-		const server = createServer((_req, res) => {
-			res.writeHead(404);
-			res.end("nope");
-		});
-		const url = await listen(server);
+		const server = await listenAnswering(404, "nope");
+		const url = server.url + PATH;
 		try {
 			const resp = await guardedFetch(url);
 			expect(resp.status).toBe(404);
 			await expect(fetchStrict(guardedFetch, url)).rejects.toBeInstanceOf(DirectoryUnavailable);
 			expect(await fetchSoft(guardedFetch, url)).toBeUndefined();
 		} finally {
-			await close(server);
+			await server.stop();
 		}
 	});
 
@@ -77,18 +64,13 @@ describe("guardedFetch transport wiring", () => {
 		// re-dials 169.254.169.254 through the SAME guarded connector, which refuses
 		// the IMDS hop. Proves the rebinding window is closed on the redirect host too.
 		blockedAddressMock.mockImplementation((ip: string) => ip.startsWith("169.254"));
-		const server = createServer((_req, res) => {
-			res.writeHead(302, {
-				location: "http://169.254.169.254/latest/meta-data/",
-			});
-			res.end();
-		});
-		const url = await listen(server);
+		const server = await listenAnswering(302, "", { location: "http://169.254.169.254/latest/meta-data/" });
+		const url = server.url + PATH;
 		try {
 			await expect(guardedFetch(url)).rejects.toBeInstanceOf(SsrfBlockedError);
 			await expect(fetchStrict(guardedFetch, url)).rejects.toBeInstanceOf(DirectoryUnavailable);
 		} finally {
-			await close(server);
+			await server.stop();
 		}
 	});
 
@@ -98,20 +80,8 @@ describe("guardedFetch transport wiring", () => {
 		// at the cap reaches its 200 terminal and one hop over is not followed —
 		// surfacing as an ordinary non-2xx (fail-closed at fetchStrict). This is the
 		// real-dial confirmation the client honors the shared redirect corpus.
-		let base = "";
-		const server = createServer((req, res) => {
-			const n = Number.parseInt((req.url ?? "/0").slice(1), 10) || 0;
-			if (n <= 0) {
-				res.writeHead(200);
-				res.end("ok");
-				return;
-			}
-			res.writeHead(302, { location: `${base}/${n - 1}` });
-			res.end();
-		});
-		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-		const { port } = server.address() as AddressInfo;
-		base = `http://127.0.0.1:${port}`;
+		const server = await listenRedirectChain();
+		const base = server.url;
 		try {
 			// Exactly at the cap: followed to the 200 terminal.
 			expect((await guardedFetch(`${base}/${MAX_REDIRECTS}`)).status).toBe(200);
@@ -120,7 +90,7 @@ describe("guardedFetch transport wiring", () => {
 				DirectoryUnavailable,
 			);
 		} finally {
-			await close(server);
+			await server.stop();
 		}
 	});
 
@@ -128,15 +98,11 @@ describe("guardedFetch transport wiring", () => {
 		// undici has no transport for ftp/telnet/gopher/…, so following such a redirect
 		// is a WHATWG-fetch network error — the maintained-client form of the scheme
 		// allowlist, no hand-rolled redirect handler. The ftp target is never dialed.
-		const server = createServer((_req, res) => {
-			res.writeHead(302, { location: "ftp://ftp.example.com/secret" });
-			res.end();
-		});
-		const url = await listen(server);
+		const server = await listenAnswering(302, "", { location: "ftp://ftp.example.com/secret" });
 		try {
-			await expect(fetchStrict(guardedFetch, url)).rejects.toBeInstanceOf(DirectoryUnavailable);
+			await expect(fetchStrict(guardedFetch, server.url + PATH)).rejects.toBeInstanceOf(DirectoryUnavailable);
 		} finally {
-			await close(server);
+			await server.stop();
 		}
 	});
 });

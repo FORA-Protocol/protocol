@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -28,13 +27,13 @@ var signedURLSentinels = map[helpers.URLFailure]error{
 }
 
 // refusedSignedURLRows returns the corpus rows VerifyURLEd25519 refuses.
-func refusedSignedURLRows(t *testing.T) []corpusrow.SignedURL {
+func refusedSignedURLRows(t *testing.T) []vectorio.SignedURLRow {
 	t.Helper()
-	var refused []corpusrow.SignedURL
-	for _, r := range readCorpusRows[corpusrow.SignedURL](t, corpusrow.SignedURLFile) {
+	var refused []vectorio.SignedURLRow
+	for _, r := range readCorpusRows[vectorio.SignedURLRow](t, vectorio.SignedURLFile) {
 		token, err := vectorio.RefusalOf(r.Outcome)
 		if err != nil {
-			t.Fatalf("%s: %v", corpusrow.SignedURLPointer(r.Name), err)
+			t.Fatalf("%s: %v", vectorio.SignedURLPointer(r.Name), err)
 		}
 		if token != "" {
 			refused = append(refused, r)
@@ -98,7 +97,7 @@ func TestRefusalError_SignedURLRowsKeepTheirSentinel(t *testing.T) {
 		reason, _ := vectorio.RefusalOf(row.Outcome)
 		token := helpers.URLFailure(reason)
 		seen[token] = true
-		t.Run(corpusrow.SignedURLPointer(row.Name), func(t *testing.T) { assertSignedURLRefusal(t, row, token) })
+		t.Run(vectorio.SignedURLPointer(row.Name), func(t *testing.T) { assertSignedURLRefusal(t, row, token) })
 	}
 	for _, token := range urlFailureTokens(t) {
 		if !seen[token] {
@@ -109,7 +108,7 @@ func TestRefusalError_SignedURLRowsKeepTheirSentinel(t *testing.T) {
 
 // assertSignedURLRefusal verifies row and requires a *RefusalError for token that
 // still matches the token's sentinel and keeps the wrapped error's message.
-func assertSignedURLRefusal(t *testing.T, row corpusrow.SignedURL, token helpers.URLFailure) {
+func assertSignedURLRefusal(t *testing.T, row vectorio.SignedURLRow, token helpers.URLFailure) {
 	t.Helper()
 	sentinel, ok := signedURLSentinels[token]
 	if !ok {

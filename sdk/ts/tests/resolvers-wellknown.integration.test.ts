@@ -23,8 +23,10 @@ import {
 	ManifestVersionRefused,
 	NoEndpoint,
 } from "../resolvers/index.ts";
+import { fetchAnswering } from "./harness/loopback.ts";
 import {
 	ANCHOR_MS,
+	ed25519Jwk,
 	HOUR_MS,
 	jwksEntry,
 	jwksKeyDocJson,
@@ -33,7 +35,8 @@ import {
 	manifestJson,
 	type Origin,
 	startOrigin,
-} from "./resolvers-harness.ts";
+} from "./harness/origin.ts";
+import { fixedClock } from "./harness/requests.ts";
 
 describe("createStaticKeyResolver", () => {
 	it("resolves a seeded key and returns undefined for an unknown keyid", async () => {
@@ -112,7 +115,7 @@ describe("createWellKnownKeyResolver", () => {
 
 		const r = createWellKnownKeyResolver(`${origin.url}/keys.json`, {
 			ttlMs: HOUR_MS,
-			now: () => ANCHOR_MS,
+			now: fixedClock(ANCHOR_MS),
 			fetch: loopbackFetch,
 		});
 
@@ -122,9 +125,6 @@ describe("createWellKnownKeyResolver", () => {
 		expect(origin.jwksHits()).toBe(1);
 	});
 
-	// JWKS extraction is skip-not-fail — one malformed key must not kill the
-	// whole publisher key set; survivors still resolve, bad entries become
-	// unknown (undefined).
 	it("is not gated on a manifest version", async () => {
 		// The manifest version gate belongs to the two MANIFEST faces, and this is
 		// not one of them. A key document is a plain JWK Set: it carries no
@@ -148,14 +148,10 @@ describe("createWellKnownKeyResolver", () => {
 		origin = await startOrigin();
 		origin.setJwks(
 			jwksKeyDocJson([
-				// missing kid → skipped
-				{ kty: "OKP", crv: "Ed25519", x: (await makeKey()).x },
-				// non-Ed25519 kty → skipped
-				{ kid: "rsa.v1", kty: "RSA", crv: "Ed25519", x: nonEd.x },
-				// wrong-length x (not 32 bytes) → skipped
-				{ kid: "short.v1", kty: "OKP", crv: "Ed25519", x: "AAAA" },
-				// valid survivor
-				jwksEntry("good.v1", good.x),
+				ed25519Jwk((await makeKey()).x), // missing kid → skipped
+				{ ...jwksEntry("rsa.v1", nonEd.x), kty: "RSA" }, // non-Ed25519 kty → skipped
+				jwksEntry("short.v1", "AAAA"), // wrong-length x (not 32 bytes) → skipped
+				jwksEntry("good.v1", good.x), // valid survivor
 			]),
 		);
 
@@ -358,20 +354,17 @@ describe("createWellKnownEndpointResolver", () => {
 	// overlay first, or built the URL and dialled, would satisfy every other case here.
 	it("refuses a host that is not bare before the overlay and before the network", async () => {
 		const asked: string[] = [];
-		let fetches = 0;
+		const answer = fetchAnswering(200, JSON.stringify({ endpoint: "http://a.example/v1" }));
 		const r = createWellKnownEndpointResolver({
 			scheme: "http",
 			allow: (id) => {
 				asked.push(id);
 				return true;
 			},
-			fetch: async () => {
-				fetches += 1;
-				return { status: 200, text: async () => JSON.stringify({ endpoint: "http://a.example/v1" }) };
-			},
+			fetch: answer.fetch,
 		});
 		await expect(r.resolveEndpoint("a.example/.well-known/evil.json")).rejects.toThrow(/not a usable host/);
 		expect(asked).toEqual([]);
-		expect(fetches).toBe(0);
+		expect(answer.seen).toEqual([]);
 	});
 });

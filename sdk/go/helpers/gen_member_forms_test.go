@@ -106,9 +106,9 @@ func memberFormNegatives(t *testing.T, body []byte, agent, broker hopSpec, form 
 	coveringBroker := broker
 	coveringBroker.cover = true
 	tamperedIndep := sign("tampered_first_independent", msAuth, agent, broker)
-	tamperedIndep.Signature = msCorruptFirstMember(tamperedIndep.Signature)
+	tamperedIndep.Signature = CorruptFirstMemberForTest(tamperedIndep.Signature)
 	tamperedCov := sign("tampered_first_covered", msAuth, agent, coveringBroker)
-	tamperedCov.Signature = msCorruptFirstMember(tamperedCov.Signature)
+	tamperedCov.Signature = CorruptFirstMemberForTest(tamperedCov.Signature)
 	repointed := sign("repointed_second_member", msAuth, agent, broker)
 	repointed.SignatureAgent = strings.Replace(repointed.SignatureAgent, broker.directory, "https://evil.example", 1)
 	absent := sign("absent_authorization_two", "", agent, coveringBroker)

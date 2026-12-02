@@ -1,8 +1,6 @@
-package corpusrow
+package vectorio
 
 import (
-	"encoding/json"
-	"os"
 	"path"
 	"testing"
 )
@@ -10,16 +8,12 @@ import (
 // TestEachCorpusIsTheRegistryEntryOfItsID requires the registry, sdk/parity/corpora.json,
 // to list each corpus this package names under the id its pointers carry, at its file.
 func TestEachCorpusIsTheRegistryEntryOfItsID(t *testing.T) {
-	raw, err := os.ReadFile("../../../parity/corpora.json")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var registry struct {
 		Corpora map[string]struct {
 			File string `json:"file"`
 		} `json:"corpora"`
 	}
-	if err := json.Unmarshal(raw, &registry); err != nil {
+	if err := Load("../../../parity/corpora.json", &registry); err != nil {
 		t.Fatal(err)
 	}
 	for id, file := range map[string]string{signedURLID: SignedURLFile, popID: PopFile} {

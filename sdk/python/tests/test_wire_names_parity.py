@@ -22,10 +22,10 @@ import base64
 from typing import Any
 
 import pytest
-from conftest import GO_TESTDATA, load_json
+from harness.client import AGENT, EXCHANGE_HOST, REQUESTER, offer_verifier
+from harness.corpus import GO_TESTDATA, load_json
 
 from fora_sdk._wire_names import snake_from_json_name
-from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier
 
 _DOC = load_json(GO_TESTDATA / "wire-names-vectors.json")
 _SNAKE: list[dict[str, Any]] = _DOC["snake_from_json_name"]
@@ -55,13 +55,14 @@ def test_hex_decode(vector: dict[str, Any]) -> None:
     either way, which is how the TypeScript half of this replay stayed green while its
     decoder was lenient.
     """
-    verifier = Verifier(
-        mode=Mode.STRICT,
-        resolver=StaticOfferKeyResolver({"e.test": bytes(32)}),
-        now=lambda: 0,
-    )
-    result = verifier.sort(
-        [{"exchange": "e.test", "signature": vector["hex"], "expires_at": "2099-01-01T00:00:00Z"}]
+    result = offer_verifier(bytes(32)).sort(
+        [
+            {
+                "exchange": EXCHANGE_HOST,
+                "signature": vector["hex"],
+                "expires_at": "2099-01-01T00:00:00Z",
+            }
+        ]
     )
     assert not result.verified
     reason = result.rejected[0].reason
@@ -84,21 +85,17 @@ def test_a_value_only_a_lenient_decoder_would_accept_does_not_verify() -> None:
     space inserted decodes to the identical bytes there and is refused by the strict check.
     That is the mutation this test exists to fail.
     """
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
     from fora_sdk.core import sign_offer_acceptance_jcs, verify_offer_acceptance_jcs
 
-    seed = bytes(range(32))
-    public = base64.b64encode(
-        Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
-    ).decode()
+    public = base64.b64encode(AGENT.key.raw_pub).decode()
     fields = {
         "offer_sig": "abcd",
-        "requester_id": "agent-1",
-        "requester_domain": "agent.test",
+        "requester_id": REQUESTER["id"],
+        "requester_domain": REQUESTER["domain"],
         "idempotency_key": "idem-1",
     }
-    genuine, _algorithm = sign_offer_acceptance_jcs(seed=seed, **fields)
+    genuine, _algorithm = sign_offer_acceptance_jcs(seed=AGENT.seed, **fields)
 
     # The control: it verifies as issued.
     assert verify_offer_acceptance_jcs(**fields, signature_hex=genuine, pubkey_b64=public)
