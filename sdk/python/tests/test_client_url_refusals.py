@@ -18,8 +18,8 @@ Neither message may echo the URL: its query IS a live credential.
 from __future__ import annotations
 
 import pytest
-from client_harness import client_config
-from recorder import Recorder
+from exchange_harness import REQUESTER, client_config
+from responders import Recorder
 
 from fora_sdk.client.content import vet_signed_url
 from fora_sdk.client.errors import CallError, CallErrorKind
@@ -56,12 +56,13 @@ def test_an_unusable_url_is_refused_without_echoing_it(name: str, url: str) -> N
 def test_a_delivery_redirect_is_unreachable_and_promotes_no_token(status: int) -> None:
     from fora_sdk import sync as blocking
 
-    edge = Recorder(
+    redirect = Recorder(
         {"reason": "moved"},
         status,
-        headers={"location": "https://elsewhere.test/x", "content-type": "application/json"},
+        {"location": "https://elsewhere.test/x", "content-type": "application/json"},
     )
-    client = blocking.Client(client_config(), http=edge.sync())
+    config = client_config(requester={**REQUESTER, "id": "a"})
+    client = blocking.Client(config, http=redirect.sync())
     with client, pytest.raises(CallError) as caught:
         client.fetch("https://edge.test/x")
     assert caught.value.kind is CallErrorKind.UNREACHABLE

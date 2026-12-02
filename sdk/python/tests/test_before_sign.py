@@ -23,18 +23,14 @@ from typing import Any
 
 import httpx
 import pytest
-from client_harness import (
-    FACE_IDS,
-    FACES,
-    Face,
+from client_harness import FACE_IDS, FACES, Face, signed_offer, verifier
+from conftest import GO_CONNECT_TESTDATA, load_json
+from exchange_harness import (
     agent_keys,
     client_config,
-    offer_verifier,
-    signed_offer,
 )
-from conftest import GO_CONNECT_TESTDATA, load_json
-from recorder import Recorder
-from signed_peer import SignedPeer, envelope_response
+from responders import Recorder, fixed
+from signed_peer import SignedPeer
 
 from fora_sdk.client import CallError, CallErrorKind, ClientConfig
 from fora_sdk.errordetail import reason
@@ -230,9 +226,7 @@ def test_a_patched_request_refused_by_the_peer_surfaces_the_typed_refusal(
     def refuse_malformed_entries(request: httpx.Request) -> httpx.Response:
         entry = json.loads(request.content)["entries"][0]
         if not entry["path"].startswith("/"):
-            return envelope_response(
-                _CATALOG_REJECTION["http_status"], _CATALOG_REJECTION["envelope"]
-            )
+            return fixed(_CATALOG_REJECTION["envelope"], _CATALOG_REJECTION["http_status"])(request)
         return httpx.Response(200, json={"ver": "1.0"})
 
     peer = SignedPeer(keys=agent_keys, answer=refuse_malformed_entries)
@@ -298,13 +292,8 @@ def test_discovery_attribution_reads_the_callers_message_not_the_patched_one(
         message["uris"] = ["https://site.test/rewritten"]
         return _rebuilt(request, content=json.dumps(message).encode())
 
-    def flat_offers(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200, json={"ver": "1.0", "exchange": "exchange.test", "offers": [offer]}
-        )
-
-    peer = SignedPeer(keys=agent_keys, answer=flat_offers)
-    client = face.client(_hooked(hook, verifier=offer_verifier(public)), peer)
+    peer = SignedPeer.answering({"ver": "1.0", "exchange": "exchange.test", "offers": [offer]})
+    client = face.client(_hooked(hook, verifier=verifier(public)), peer)
     result = face.run(
         client.discover({"exchange": "exchange.test", "uris": ["https://site.test/asked"]})
     )

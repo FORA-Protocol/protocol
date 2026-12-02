@@ -33,7 +33,6 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -41,7 +40,6 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 type documentCheckVector struct {
@@ -341,28 +339,4 @@ func TestGenerateDocumentCheckVectors(t *testing.T) {
 func TestGenerateLicenseDigestVectors(t *testing.T) {
 	t.Parallel()
 	emitOrCheck(t, filepath.Join("testdata", "license-digest-vectors.json"), buildLicenseDigestCorpus())
-}
-
-// emitOrCheck is the last step of a corpus emitter in this package. Under
-// FORA_UPDATE_VECTORS=1 it rewrites the corpus at path from corpus; otherwise it fails
-// the test when the committed file differs from what corpus renders to, so a stale
-// corpus fails rather than passes. The bytes (indent, trailing newline, mode) are
-// vectorio's, so every corpus that goes through it is written and compared the same
-// way. The document-check, license-digest, document-fetch, endpoint-vet,
-// content-fetch and resolver-default emitters all end here.
-func emitOrCheck(t *testing.T, path string, corpus any) {
-	t.Helper()
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		if err := vectorio.Write(path, corpus); err != nil {
-			t.Fatalf("write %s: %v", path, err)
-		}
-		return
-	}
-	stale, err := vectorio.Stale(path, corpus)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	if stale {
-		t.Fatalf("%s is stale; re-run with FORA_UPDATE_VECTORS=1 to regenerate", path)
-	}
 }

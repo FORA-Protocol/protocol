@@ -16,10 +16,10 @@ import re
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
-from client_harness import FACE_IDS, FACES, Face, agent_keys, client_config
-from recorder import Recorder
+from client_harness import FACE_IDS, FACES, Face
+from exchange_harness import client_config
+from responders import Recorder
 from signed_peer import SignedPeer
 from wire.models import SetTenantFeeRateRequest, TenantFeeRate
 
@@ -77,13 +77,6 @@ def _admin_rpcs() -> list[str]:
     return re.findall(r"^\s*rpc (\w+)\(", service, flags=re.MULTILINE)
 
 
-def _peer(answer: dict[str, Any]) -> SignedPeer:
-    return SignedPeer(
-        keys=agent_keys,
-        answer=lambda _r: httpx.Response(200, content=json.dumps(answer).encode()),
-    )
-
-
 def test_every_admin_rpc_has_a_call_here() -> None:
     rpcs = _admin_rpcs()
     assert rpcs, "no rpc read from admin.proto; the enumeration is broken"
@@ -96,7 +89,7 @@ def test_every_admin_rpc_has_a_call_here() -> None:
 @pytest.mark.parametrize("rpc", sorted(_CALLS))
 def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, rpc: str) -> None:
     method, request, answer, path = _CALLS[rpc]
-    peer = _peer(answer)
+    peer = SignedPeer.answering(answer)
     client = face.admin(client_config(base_url="https://admin.test"), peer)
 
     result = face.run(getattr(client, method)(request))
@@ -111,7 +104,7 @@ def test_each_rpc_reaches_its_path_stamped_signed_and_decoded(face: Face, rpc: s
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_generated_model_is_accepted(face: Face) -> None:
-    peer = _peer({"ver": "1.0", "rate": _FEE})
+    peer = SignedPeer.answering({"ver": "1.0", "rate": _FEE})
     client = face.admin(client_config(base_url="https://admin.test"), peer)
     model = SetTenantFeeRateRequest(rate=TenantFeeRate(**_FEE))
 
@@ -126,7 +119,7 @@ def test_a_generated_model_is_accepted(face: Face) -> None:
 def test_a_domain_request_with_no_bare_recipient_is_not_sent(
     face: Face, method: str, exchange: str | None
 ) -> None:
-    peer = _peer({})
+    peer = SignedPeer.answering({})
     client = face.admin(client_config(base_url="https://admin.test"), peer)
     request: dict[str, Any] = {"domain": "publisher.example", "token": "tok-1"}
     if exchange is not None:
@@ -141,7 +134,7 @@ def test_a_domain_request_with_no_bare_recipient_is_not_sent(
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_request_the_service_could_only_refuse_is_not_sent(face: Face) -> None:
-    peer = _peer({})
+    peer = SignedPeer.answering({})
     client = face.admin(client_config(base_url="https://admin.test"), peer)
 
     with pytest.raises(CallError) as caught:
@@ -153,10 +146,9 @@ def test_a_request_the_service_could_only_refuse_is_not_sent(face: Face) -> None
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_unsigned_admin_call_goes_out_unsigned(face: Face) -> None:
-    transport = Recorder({"ver": "1.0", "rate": _FEE})
-    config = client_config(base_url="https://admin.test", signer=None)
-    client = face.admin(config, transport)
+    rec = Recorder({"ver": "1.0", "rate": _FEE})
+    client = face.admin(client_config(base_url="https://admin.test", signer=None), rec)
 
     face.run(client.set_tenant_fee_rate({"rate": _FEE}))
 
-    assert "signature" not in transport.seen[0].headers
+    assert "signature" not in rec.seen[0].headers

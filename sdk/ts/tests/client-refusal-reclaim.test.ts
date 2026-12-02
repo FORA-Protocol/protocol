@@ -48,7 +48,7 @@ import { describe, expect, it } from "vitest";
 
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
-import { closeLoopback, listenLoopback } from "./loopback-harness.ts";
+import { withServer } from "./loopback-listener.ts";
 import { BIG_GZIP, REFUSALS, RELEASE_DEADLINE_MS, tracking, WEDGED, within } from "./socket-release.ts";
 
 describe("a refusal above the read", () => {
@@ -61,9 +61,7 @@ describe("a refusal above the read", () => {
 			headers: { "content-encoding": "gzip" },
 			body: BIG_GZIP,
 		}));
-		const server = createServer(listener);
-		const base = `http://127.0.0.1:${await listenLoopback(server)}`;
-		try {
+		await withServer(createServer(listener), "", async (base) => {
 			const send = createUnarySend({ guarded: false });
 			for (let i = 0; i < REFUSALS; i++) {
 				const req: UnaryRequest = {
@@ -82,9 +80,6 @@ describe("a refusal above the read", () => {
 				"a refused coding never released its socket",
 			).not.toBe(WEDGED);
 			expect(sockets.served()).toBe(REFUSALS);
-		} finally {
-			server.closeAllConnections();
-			await closeLoopback(server);
-		}
+		});
 	}, 30000);
 });

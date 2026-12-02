@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from client_harness import FixedEndpoint
+from account_harness import FixedEndpoint
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 
 from fora_sdk.client import CallError, CallErrorKind

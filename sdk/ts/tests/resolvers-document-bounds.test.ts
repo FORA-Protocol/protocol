@@ -28,7 +28,8 @@ import {
 	MAX_DOC_BYTES,
 } from "../resolvers/fetch.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { closeLoopback, listenHttps } from "./loopback-harness.ts";
+import { listenHttps } from "./loopback-harness.ts";
+import { close } from "./loopback-listener.ts";
 import { recordingFetch } from "./recorders.ts";
 import { countdownLocation, httpsToLoopback, stalledBody } from "./resolvers-harness.ts";
 
@@ -366,7 +367,7 @@ describe("the reader's bounds over a real socket", () => {
 	afterEach(async () => {
 		if (server !== undefined) {
 			const s = server;
-			await closeLoopback(s);
+			await close(s);
 			server = undefined;
 		}
 	});

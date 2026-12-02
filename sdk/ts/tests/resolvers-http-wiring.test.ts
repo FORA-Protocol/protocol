@@ -17,7 +17,8 @@ import { describe, expect, it } from "vitest";
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { fetchSoft, fetchStrict } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { closeLoopback, listenHttps } from "./loopback-harness.ts";
+import { listenHttps } from "./loopback-harness.ts";
+import { close } from "./loopback-listener.ts";
 import { countdownLocation, httpsToLoopback } from "./resolvers-harness.ts";
 
 /** An origin that answers every request with a 302 to `location`. */
@@ -42,7 +43,7 @@ describe("the read over a real socket", () => {
 			await expect(fetchStrict(httpsToLoopback, url)).rejects.toBeInstanceOf(DirectoryUnavailable);
 			expect(await fetchSoft(httpsToLoopback, url)).toBeUndefined();
 		} finally {
-			await closeLoopback(server);
+			await close(server);
 		}
 	});
 
@@ -64,7 +65,7 @@ describe("the read over a real socket", () => {
 				DirectoryUnavailable,
 			);
 		} finally {
-			await closeLoopback(server);
+			await close(server);
 		}
 	});
 
@@ -81,7 +82,7 @@ describe("the read over a real socket", () => {
 				expect(err, location).toBeInstanceOf(DirectoryUnavailable);
 				expect(String(err), location).toMatch(reason);
 			} finally {
-				await closeLoopback(server);
+				await close(server);
 			}
 		}
 	});

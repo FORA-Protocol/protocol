@@ -15,7 +15,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
 )
 
 // The transport guarantees the offer-derived leg claims, driven end to end.
@@ -23,15 +23,6 @@ import (
 // The verb tests reach their Exchanges as peers on the peer network, at addresses the
 // guard passes. These leave the guard to refuse what it exists to refuse, a loopback
 // or private address, and prove it bites.
-
-// fixedEndpoint is an EndpointResolver that answers with one endpoint, so a test
-// can drive the dial without standing up a manifest server. It is the seam's
-// stated purpose.
-type fixedEndpoint struct{ endpoint string }
-
-func (f fixedEndpoint) ResolveEndpoint(_ context.Context, _ string) (string, error) {
-	return f.endpoint, nil
-}
 
 // A private address is refused at DIAL time even when it passes every routing
 // check — the endpoint is anchored to the domain that advertised it, so the
@@ -230,7 +221,7 @@ func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
 // accepts, so the test sees that nothing was dialed; the refusal carries the scheme
 // check's token, and the client reports the leg unreachable.
 func TestReportUsage_RefusesAPlaintextEndpointBeforeDialing(t *testing.T) {
-	origin := recorder.StartOrigin(t)
+	origin := loopback.Serve(t)
 	host := strings.TrimPrefix(origin.URL, "http://")
 	client := homeClient(newSigningFixture(t),
 		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: origin.URL}))

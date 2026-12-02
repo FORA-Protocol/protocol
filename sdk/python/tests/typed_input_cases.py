@@ -1,13 +1,17 @@
-"""The typed-request cases the client suites share: every verb that takes a request
-message, the face class that carries it, its generated model and a message for it.
+"""The request messages every verb that takes one is driven with, by the typed-input and
+the strict-request tests.
 
-The typed-inputs suite proves a verb sends the same bytes for the model as for the dict;
-the strict-requests suite reuses the same cases for the strict switch. Split out of the
-typed-inputs suite so neither test file imports the other.
+Each ``Case`` names a verb, the client class that carries it, its generated request model
+and a message. ``CASES`` covers every verb of ``Client``, ``BrokerClient`` and
+``CatalogClient`` that takes a request message; ``OUTSIDE_THE_CLAUSE`` names the verbs that
+take something else. ``any_answer`` is one response body every one of those verbs accepts.
+``send`` drives one case on a client face, and ``public_verbs`` lists the verbs a coverage
+check holds the cases against.
 """
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -24,8 +28,10 @@ from wire.models import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from client_harness import Face
-    from recorder import Recorder
+    from responders import Transports
 
     from fora_sdk.client import ClientConfig
 
@@ -144,21 +150,26 @@ CASES = [
     ),
     Case("refresh_catalog", "CatalogClient", RefreshCatalogRequest, {"exchange": "exchange.test"}),
 ]
-CASE_IDS = [f"{c.verb}-{i}" for i, c in enumerate(CASES)]
 
 
-def typed_classes(face: Face) -> dict[str, Any]:
-    """``face``'s client classes these cases cover: every class but the admin client's.
-    The strict-requests suite adds the admin client, with cases of its own."""
-    return {kind: cls for kind, cls in face.classes().items() if kind != "AdminClient"}
-
-
-def send(face: Face, case: Case, message: Any, config: ClientConfig, rec: Recorder) -> None:
-    """Send ``message`` through ``case``'s verb, on ``face``'s client of the case's class,
-    configured by ``config`` and sending through ``rec``."""
-    face.run(getattr(face.make(case.face_class, config, rec), case.verb)(message))
-
-
-def verb_answer() -> dict[str, Any]:
-    # One body every verb's response model accepts: unknown members are ignored.
+def any_answer() -> dict[str, Any]:
+    """One body every verb's response model accepts: unknown members are ignored."""
     return {"ver": "1.0", "exchange": "exchange.test", "billing_ref": "acct-1", "report_id": "r-1"}
+
+
+def send(
+    face: Face, case: Case, message: Any, config: ClientConfig, transports: Transports
+) -> None:
+    """``message`` sent through ``case``'s verb, on ``face``'s ``case.face_class`` built
+    from ``config`` over ``transports``."""
+    face.run(getattr(face.build(case.face_class, config, transports), case.verb)(message))
+
+
+def public_verbs(classes: Iterable[type]) -> set[str]:
+    """Every public function the client classes ``classes`` declare."""
+    return {
+        name
+        for cls in classes
+        for name, member in vars(cls).items()
+        if not name.startswith("_") and inspect.isfunction(member)
+    }

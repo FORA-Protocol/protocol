@@ -18,8 +18,9 @@ from typing import Any
 
 import httpx
 import pytest
-from client_harness import FACE_IDS, FACES, Face, client_config, discover_fails
-from recorder import Recorder
+from client_harness import FACE_IDS, FACES, Face, discover_fails
+from exchange_harness import client_config
+from responders import Recorder
 from wire.models import ResourceResponse
 
 from fora_sdk import AcceptSignatureHeader, parse_discovery_hint
@@ -29,9 +30,7 @@ from fora_sdk.pop import POP_ACCEPT_SIGNATURE
 from fora_sdk.wba import accept_signature
 from fora_sdk.wire import ContentRulesHeader, ExchangeHeader
 
-_UNAUTHENTICATED = json.dumps(
-    {"code": "unauthenticated", "message": "the request is not signed"}
-).encode()
+_UNAUTHENTICATED = {"code": "unauthenticated", "message": "the request is not signed"}
 _JSON = {"content-type": "application/json"}
 #: A value no message carries by accident, so its absence from ``str(err)`` is evidence.
 _PROBE = "probe-6c1f0e"
@@ -90,9 +89,7 @@ def test_the_fields_are_never_rendered() -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_envelope_refusal_names_what_the_verifier_requires(face: Face) -> None:
-    answer = Recorder.raw(
-        401, _UNAUTHENTICATED, {**_JSON, AcceptSignatureHeader: accept_signature()}
-    )
+    answer = Recorder(_UNAUTHENTICATED, 401, {AcceptSignatureHeader: accept_signature()})
 
     failure = discover_fails(face, answer)
 
@@ -104,7 +101,7 @@ def test_an_envelope_refusal_names_what_the_verifier_requires(face: Face) -> Non
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_draining_gateway_says_when_to_come_back(face: Face) -> None:
-    failure = discover_fails(face, Recorder.raw(503, b"draining", {"retry-after": "86400"}))
+    failure = discover_fails(face, Recorder(b"draining", 503, {"retry-after": "86400"}))
 
     assert failure.kind is CallErrorKind.UNREACHABLE
     assert failure.status == 503
@@ -113,10 +110,8 @@ def test_a_draining_gateway_says_when_to_come_back(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_strictly_refused_envelope_keeps_its_fields(face: Face) -> None:
-    envelope = json.dumps(
-        {"code": "unauthenticated", "message": "not signed", "bogus": True}
-    ).encode()
-    answer = Recorder.raw(401, envelope, {**_JSON, AcceptSignatureHeader: accept_signature()})
+    envelope = {"code": "unauthenticated", "message": "not signed", "bogus": True}
+    answer = Recorder(envelope, 401, {AcceptSignatureHeader: accept_signature()})
 
     failure = discover_fails(face, answer, strict=True)
 
@@ -128,7 +123,7 @@ def test_a_strictly_refused_envelope_keeps_its_fields(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_refusal_in_a_coding_it_was_not_asked_for_keeps_its_fields(face: Face) -> None:
-    answer = Recorder.raw(401, b"\x1f\x8b", {"content-encoding": "gzip", "x-probe": _PROBE})
+    answer = Recorder(b"\x1f\x8b", 401, {"content-encoding": "gzip", "x-probe": _PROBE})
 
     failure = discover_fails(face, answer)
 
@@ -139,7 +134,7 @@ def test_a_refusal_in_a_coding_it_was_not_asked_for_keeps_its_fields(face: Face)
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_refusal_past_the_read_cap_keeps_its_fields(face: Face) -> None:
-    answer = Recorder.raw(401, b"x" * 64, {"x-probe": _PROBE})
+    answer = Recorder(b"x" * 64, 401, {"x-probe": _PROBE})
 
     failure = discover_fails(face, answer, max_rpc_read_bytes=8)
 
@@ -150,7 +145,7 @@ def test_a_refusal_past_the_read_cap_keeps_its_fields(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_refusal_nested_too_deep_keeps_its_fields(face: Face) -> None:
-    answer = Recorder.raw(400, b"[" * 40 + b"]" * 40, {**_JSON, "x-probe": _PROBE})
+    answer = Recorder(b"[" * 40 + b"]" * 40, 400, {**_JSON, "x-probe": _PROBE})
 
     failure = discover_fails(face, answer)
 
@@ -161,8 +156,8 @@ def test_a_refusal_nested_too_deep_keeps_its_fields(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_refused_redirect_carries_no_fields(face: Face) -> None:
-    answer = Recorder.raw(
-        302, b"", {"location": f"https://elsewhere.test/next?token={_PROBE}", "x-probe": _PROBE}
+    answer = Recorder(
+        b"", 302, {"location": f"https://elsewhere.test/next?token={_PROBE}", "x-probe": _PROBE}
     )
 
     failure = discover_fails(face, answer)
@@ -174,7 +169,7 @@ def test_a_refused_redirect_carries_no_fields(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_2xx_that_is_not_json_carries_no_fields(face: Face) -> None:
-    failure = discover_fails(face, Recorder.raw(200, b"<html></html>", {"x-probe": _PROBE}))
+    failure = discover_fails(face, Recorder(b"<html></html>", 200, {"x-probe": _PROBE}))
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert dict(failure.headers) == {}
@@ -182,11 +177,9 @@ def test_a_2xx_that_is_not_json_carries_no_fields(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_strictly_refused_success_carries_no_fields(face: Face) -> None:
-    body = json.dumps({"ver": "1.0", "bogus": 1}).encode()
+    body = {"ver": "1.0", "bogus": 1}
 
-    failure = discover_fails(
-        face, Recorder.raw(200, body, {**_JSON, "x-probe": _PROBE}), strict=True
-    )
+    failure = discover_fails(face, Recorder(body, 200, {"x-probe": _PROBE}), strict=True)
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert dict(failure.headers) == {}
@@ -194,7 +187,7 @@ def test_a_strictly_refused_success_carries_no_fields(face: Face) -> None:
 
 def test_decode_still_takes_its_positional_arguments() -> None:
     with pytest.raises(CallError) as caught:
-        decode("discover", 401, _UNAUTHENTICATED.decode(), ResourceResponse)
+        decode("discover", 401, json.dumps(_UNAUTHENTICATED), ResourceResponse)
 
     assert caught.value.status == 401
     assert dict(caught.value.headers) == {}
@@ -205,13 +198,8 @@ def test_decode_still_takes_its_positional_arguments() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _fetch_fails(face: Face, response: httpx.Response) -> CallError:
-    def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-        return response
-
-    transport = Recorder(respond=respond)
-    config = client_config()
-    client: Any = face.client(config, transport)
+def _fetch_fails(face: Face, edge: Recorder) -> CallError:
+    client: Any = face.client(client_config(), edge)
     with pytest.raises(CallError) as caught:
         face.run(client.fetch("https://edge.test/doc"))
     return caught.value
@@ -221,10 +209,10 @@ def _fetch_fails(face: Face, response: httpx.Response) -> CallError:
 def test_a_refused_proof_is_asked_for_again(face: Face) -> None:
     failure = _fetch_fails(
         face,
-        httpx.Response(
+        Recorder(
+            {"error": "unauthorized", "reason": "pop_sig_invalid"},
             401,
-            json={"error": "unauthorized", "reason": "pop_sig_invalid"},
-            headers={AcceptSignatureHeader: POP_ACCEPT_SIGNATURE},
+            {AcceptSignatureHeader: POP_ACCEPT_SIGNATURE},
         ),
     )
 
@@ -238,10 +226,10 @@ def test_an_edge_403_names_where_the_terms_are(face: Face) -> None:
     rules = "https://publisher.test/.well-known/fora.json"
     failure = _fetch_fails(
         face,
-        httpx.Response(
+        Recorder(
+            {"error": "forbidden"},
             403,
-            json={"error": "forbidden"},
-            headers={ContentRulesHeader: rules, ExchangeHeader: "exchange.test"},
+            {ContentRulesHeader: rules, ExchangeHeader: "exchange.test"},
         ),
     )
 
@@ -254,9 +242,10 @@ def test_an_edge_403_names_where_the_terms_are(face: Face) -> None:
 def test_an_edge_redirect_carries_no_fields(face: Face) -> None:
     failure = _fetch_fails(
         face,
-        httpx.Response(
+        Recorder(
+            b"",
             302,
-            headers={"location": f"https://elsewhere.test/doc?token={_PROBE}", "x-probe": _PROBE},
+            {"location": f"https://elsewhere.test/doc?token={_PROBE}", "x-probe": _PROBE},
         ),
     )
 

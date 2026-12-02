@@ -16,8 +16,12 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from script_harness import ScriptTestCase
+
+if TYPE_CHECKING:
+    import subprocess
 
 SCRIPTS = (
     "tool-helper.sh",
@@ -35,11 +39,15 @@ class GateScriptTestCase(ScriptTestCase):
 
     COPIES = tuple(f"scripts/gates/{name}" for name in SCRIPTS)
 
+    def run_gate(self, name: str, *args: str) -> subprocess.CompletedProcess[str]:
+        """Run the copied scripts/gates/`name` with bash and the repository's PATH."""
+        return self.repo.shell(f"scripts/gates/{name}", *args)
+
 
 class GoToolsTest(GateScriptTestCase):
     def test_each_module_runs_the_command_in_each_go_module_with_the_worst_exit_code(self) -> None:
-        listed = self.repo.sh("go-tools.sh", "modules")
-        self.assert_exit(listed, 0)
+        listed = self.run_gate("go-tools.sh", "modules")
+        self.assert_passes(listed)
         modules = listed.stdout.split()
         self.assertEqual(modules[0], ".")
         for module in modules:
@@ -48,13 +56,13 @@ class GoToolsTest(GateScriptTestCase):
         # the others 7, so the highest code is not the first one.
         ran = self.repo.root / "ran"
         command = f'cat here >>"{ran}"; [ "$(cat here)" = . ] && exit 1; exit 7'
-        proc = self.repo.sh("go-tools.sh", "each-module", "sh", "-c", command)
-        self.assert_exit(proc, 7)
+        proc = self.run_gate("go-tools.sh", "each-module", "sh", "-c", command)
+        self.assert_fails(proc, code=7)
         self.assertEqual(ran.read_text(), "".join(modules))
 
     def test_a_missing_golangci_lint_is_refused_on_stderr_with_the_install_command(self) -> None:
-        proc = self.repo.sh("go-tools.sh", "check")
-        self.assert_exit(proc, 1)
+        proc = self.run_gate("go-tools.sh", "check")
+        self.assert_fails(proc)
         self.assertEqual(proc.stdout, "")
         self.assertEqual(
             proc.stderr,
@@ -64,26 +72,26 @@ class GoToolsTest(GateScriptTestCase):
 
     def test_another_golangci_lint_version_is_refused(self) -> None:
         self.repo.stub("golangci-lint", "echo 2.11.0")
-        proc = self.repo.sh("go-tools.sh", "check")
-        self.assert_exit(proc, 1, "golangci-lint is 2.11.0, the Go gates pin 2.12.2")
+        proc = self.run_gate("go-tools.sh", "check")
+        self.assert_fails(proc, "golangci-lint is 2.11.0, the Go gates pin 2.12.2")
 
     def test_the_pinned_version_passes(self) -> None:
         self.repo.stub("golangci-lint", "echo 2.12.2")
-        self.assert_exit(self.repo.sh("go-tools.sh", "check"), 0)
+        self.assert_passes(self.run_gate("go-tools.sh", "check"))
 
     def test_ratchet_runs_no_tool_when_the_check_fails(self) -> None:
         tool = ["--", "sh", "-c", "echo ran >ran.txt"]
-        proc = self.repo.sh(
+        proc = self.run_gate(
             "go-tools.sh", "ratchet", "scripts/gates/gate-x.sh", "lines", "b.json", *tool
         )
-        self.assert_exit(proc, 1, "golangci-lint is not installed")
+        self.assert_fails(proc, "golangci-lint is not installed")
         self.assertFalse((self.repo.root / "ran.txt").exists())
 
     def test_the_api_gate_s_ratchet_runs_without_golangci_lint(self) -> None:
         # No golangci-lint is on PATH: the step reaches ratchet.py, which ratchet's
         # check refuses before.
         tool = ["--", "sh", "-c", "exit 0"]
-        proc = self.repo.sh(
+        proc = self.run_gate(
             "go-tools.sh", "ratchet-api", "scripts/gates/gate-x.sh", "lines", "b.json", *tool
         )
         self.assertNotIn("golangci-lint is not installed", proc.stderr)
@@ -91,8 +99,8 @@ class GoToolsTest(GateScriptTestCase):
 
     def test_ratchet_without_its_arguments_is_a_usage_error(self) -> None:
         self.repo.stub("golangci-lint", "echo 2.12.2")
-        proc = self.repo.sh("go-tools.sh", "ratchet", "scripts/gates/gate-x.sh", "lines")
-        self.assert_exit(proc, 2, "usage: ")
+        proc = self.run_gate("go-tools.sh", "ratchet", "scripts/gates/gate-x.sh", "lines")
+        self.assert_fails(proc, "usage: ", code=2)
 
     def test_ratchet_passes_the_gate_script_to_ratchet_py(self) -> None:
         # ratchet.py refuses --base-ref without --gate, and with --gate it treats a
@@ -108,15 +116,15 @@ class GoToolsTest(GateScriptTestCase):
         )
         tool = ["--", "python3", "-c", "pass"]
         ratchet = ("ratchet", gate, "lines", "scripts/gates/baselines/x.json")
-        self.assert_exit(self.repo.sh("go-tools.sh", *ratchet, "record", *tool), 0)
-        proc = self.repo.sh("go-tools.sh", *ratchet, "--base-ref", "main", *tool)
-        self.assert_exit(proc, 0)
+        self.assert_passes(self.run_gate("go-tools.sh", *ratchet, "record", *tool))
+        proc = self.run_gate("go-tools.sh", *ratchet, "--base-ref", "main", *tool)
+        self.assert_passes(proc)
 
 
 class PythonToolsTest(GateScriptTestCase):
     def test_a_missing_uv_is_refused_with_the_uv_installer(self) -> None:
-        proc = self.repo.sh("python-tools.sh", "check")
-        self.assert_exit(proc, 1)
+        proc = self.run_gate("python-tools.sh", "check")
+        self.assert_fails(proc)
         self.assertEqual(
             proc.stderr,
             "python-tools.sh: uv is not installed. Install it with: the uv installer, "
@@ -133,10 +141,9 @@ class PythonToolsTest(GateScriptTestCase):
             'echo " + ruff==0.17.4" >&2\n'
             "exit 1",
         )
-        proc = self.repo.sh("python-tools.sh", "check")
-        self.assert_exit(
+        proc = self.run_gate("python-tools.sh", "check")
+        self.assert_fails(
             proc,
-            1,
             " - ruff==0.17.3\n + ruff==0.17.4\n",
             "python-tools.sh: sdk/python/.venv does not match sdk/python/uv.lock. "
             "Install it with: scripts/gates/python-tools.sh install",
@@ -148,15 +155,13 @@ class PythonToolsTest(GateScriptTestCase):
 
     def test_an_environment_that_matches_the_lock_passes(self) -> None:
         self.repo.stub("uv", "exit 0")
-        self.assert_exit(self.repo.sh("python-tools.sh", "check"), 0)
+        self.assert_passes(self.run_gate("python-tools.sh", "check"))
 
 
 class NodeToolsTest(GateScriptTestCase):
     def test_a_missing_npm_is_refused(self) -> None:
-        proc = self.repo.sh("node-tools.sh", "check")
-        self.assert_exit(
-            proc, 1, "node-tools.sh: npm is not installed. Install it with: Node.js 22"
-        )
+        proc = self.run_gate("node-tools.sh", "check")
+        self.assert_fails(proc, "node-tools.sh: npm is not installed. Install it with: Node.js 22")
 
     def test_a_package_directory_not_installed_is_refused_with_the_one_install_command(
         self,
@@ -164,10 +169,9 @@ class NodeToolsTest(GateScriptTestCase):
         self.repo.stub("npm", "exit 0")
         for pkg in ("sdk/ts", "gen/ts", "scripts/sdk-types", "website", "scripts/gates"):
             self.repo.write(f"{pkg}/package-lock.json", json.dumps({"packages": {"": {}}}))
-        proc = self.repo.sh("node-tools.sh", "check")
-        self.assert_exit(
+        proc = self.run_gate("node-tools.sh", "check")
+        self.assert_fails(
             proc,
-            1,
             "sdk/ts",
             "scripts/gates",
             "node-tools.sh: the gates' npm packages do not match their lockfiles. "
@@ -198,15 +202,15 @@ class TscProjectsTest(GateScriptTestCase):
 
     def test_a_clean_run_exits_0(self) -> None:
         self.fake_tsc(0, diagnostic=False)
-        proc = self.repo.sh("tsc-projects.sh", "tsc", "p1", "p2")
-        self.assert_exit(proc, 0)
+        proc = self.run_gate("tsc-projects.sh", "tsc", "p1", "p2")
+        self.assert_passes(proc)
         self.assertEqual(self.projects_run(), ["p1", "p2"])
 
     def test_diagnostics_are_printed_and_the_exit_code_is_forwarded(self) -> None:
         # Both projects report the same diagnostic, which is one finding.
         self.fake_tsc(2, diagnostic=True)
-        proc = self.repo.sh("tsc-projects.sh", "tsc", "p1", "p2")
-        self.assert_exit(proc, 2)
+        proc = self.run_gate("tsc-projects.sh", "tsc", "p1", "p2")
+        self.assert_fails(proc, code=2)
         self.assertEqual(proc.stdout, "a.ts(1,1): error TS2322: no.\n")
         self.assertEqual(self.projects_run(), ["p1", "p2"])
 
@@ -220,8 +224,8 @@ class TscProjectsTest(GateScriptTestCase):
             'printf "a.mjs(2,1): error TS2322: f.\\n  Two.\\nb.mjs(3,1): error TS7006: g.\\n"\n'
             "exit 2",
         )
-        proc = self.repo.sh("tsc-projects.sh", "tsc", "p1", "p2")
-        self.assert_exit(proc, 2)
+        proc = self.run_gate("tsc-projects.sh", "tsc", "p1", "p2")
+        self.assert_fails(proc, code=2)
         self.assertEqual(
             proc.stdout.splitlines(),
             [
@@ -241,20 +245,20 @@ class TscProjectsTest(GateScriptTestCase):
         (self.repo.bin / "python3").unlink()
         self.repo.stub("python3", f'case "$2" in *blocks*) exit 1;; esac\nexec {real} "$@"')
         self.fake_tsc(2, diagnostic=True)
-        proc = self.repo.sh("tsc-projects.sh", "tsc", "p1")
-        self.assert_exit(proc, 3, "could not print the diagnostics of p1")
+        proc = self.run_gate("tsc-projects.sh", "tsc", "p1")
+        self.assert_fails(proc, "could not print the diagnostics of p1", code=3)
 
     def test_a_crash_with_no_diagnostic_stops_with_exit_3(self) -> None:
         for code in (1, 2, 127):
             with self.subTest(code=code):
                 (self.repo.root / "projects.txt").unlink(missing_ok=True)
                 self.fake_tsc(code, diagnostic=False)
-                proc = self.repo.sh("tsc-projects.sh", "tsc", "p1", "p2")
-                self.assert_exit(
+                proc = self.run_gate("tsc-projects.sh", "tsc", "p1", "p2")
+                self.assert_fails(
                     proc,
-                    3,
                     f"tsc exited {code} on p1 and reported no diagnostic, "
                     "so it did not check the project",
+                    code=3,
                 )
                 self.assertEqual(self.projects_run(), ["p1"])
 
@@ -265,8 +269,8 @@ class TscProjectsTest(GateScriptTestCase):
         self.stub_tsc(
             '[ "$2" = p1 ] && { echo "a.ts(1,1): error TS2322: no."; exit 2; }\nexit 2',
         )
-        proc = self.repo.sh("tsc-projects.sh", "tsc", "p1", "p2")
-        self.assert_exit(proc, 3, "tsc exited 2 on p2 and reported no diagnostic")
+        proc = self.run_gate("tsc-projects.sh", "tsc", "p1", "p2")
+        self.assert_fails(proc, "tsc exited 2 on p2 and reported no diagnostic", code=3)
 
     def test_an_import_that_does_not_resolve_stops_with_exit_3(self) -> None:
         # tsc reports the import and exits 2 with a diagnostic, as for any finding;
@@ -280,8 +284,8 @@ class TscProjectsTest(GateScriptTestCase):
                 (self.repo.root / "projects.txt").unlink(missing_ok=True)
                 diagnostic = f"a.mjs(1,20): error {code}: {line}"
                 self.stub_tsc(f'echo "$2" >>projects.txt\necho "{diagnostic}"\nexit 2')
-                proc = self.repo.sh("tsc-projects.sh", "tsc", "p1", "p2")
-                self.assert_exit(proc, 3, diagnostic, "an import in p1 does not resolve")
+                proc = self.run_gate("tsc-projects.sh", "tsc", "p1", "p2")
+                self.assert_fails(proc, diagnostic, "an import in p1 does not resolve", code=3)
                 self.assertEqual(self.projects_run(), ["p1"])
 
     def test_a_project_that_checks_javascript_without_noimplicitany_is_refused(self) -> None:
@@ -295,8 +299,10 @@ class TscProjectsTest(GateScriptTestCase):
             with self.subTest(config=config):
                 (self.repo.root / "projects.txt").unlink(missing_ok=True)
                 self.stub_tsc('echo "$2" >>projects.txt\nexit 0', config)
-                proc = self.repo.sh("tsc-projects.sh", "tsc", "p1", "p2")
-                self.assert_exit(proc, 3, "p1 checks JavaScript (allowJs or checkJs) but does not")
+                proc = self.run_gate("tsc-projects.sh", "tsc", "p1", "p2")
+                self.assert_fails(
+                    proc, "p1 checks JavaScript (allowJs or checkJs) but does not", code=3
+                )
                 self.assertFalse((self.repo.root / "projects.txt").exists())
 
     def test_noimplicitany_set_directly_or_through_strict_passes(self) -> None:
@@ -308,37 +314,34 @@ class TscProjectsTest(GateScriptTestCase):
         ):
             with self.subTest(config=config):
                 self.stub_tsc("exit 0", config)
-                self.assert_exit(self.repo.sh("tsc-projects.sh", "tsc", "p1"), 0)
+                self.assert_passes(self.run_gate("tsc-projects.sh", "tsc", "p1"))
 
     def test_the_highest_code_of_the_projects_is_forwarded(self) -> None:
         self.stub_tsc(
             'echo "x.ts(1,1): error TS1: e."\n[ "$2" = p1 ] && exit 2\nexit 1',
         )
-        self.assert_exit(self.repo.sh("tsc-projects.sh", "tsc", "p1", "p2"), 2)
+        self.assert_fails(self.run_gate("tsc-projects.sh", "tsc", "p1", "p2"), code=2)
 
     def test_a_crash_fails_the_tsc_format_of_the_ratchet(self) -> None:
         self.fake_tsc(1, diagnostic=False)
-        proc = self.repo.run_command(
-            [
-                str(self.repo.bin / "python3"),
-                "scripts/gates/ratchet.py",
-                "--format",
-                "tsc",
-                "--baseline",
-                "b.json",
-                "--",
-                str(self.repo.bin / "bash"),
-                "scripts/gates/tsc-projects.sh",
-                "tsc",
-                "p1",
-            ],
-            env={"PATH": str(self.repo.bin)},
+        proc = self.repo.run_with_path(
+            "python3",
+            "scripts/gates/ratchet.py",
+            "--format",
+            "tsc",
+            "--baseline",
+            "b.json",
+            "--",
+            str(self.repo.bin / "bash"),
+            "scripts/gates/tsc-projects.sh",
+            "tsc",
+            "p1",
         )
         self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("did not check the project", proc.stderr)
 
     def test_no_project_is_a_usage_error(self) -> None:
-        self.assert_exit(self.repo.sh("tsc-projects.sh", "tsc"), 2, "usage: ")
+        self.assert_fails(self.run_gate("tsc-projects.sh", "tsc"), "usage: ", code=2)
 
 
 class JscpdReportTest(GateScriptTestCase):
@@ -367,7 +370,7 @@ class JscpdReportTest(GateScriptTestCase):
 
     def test_jscpd_reads_exactly_the_tracked_hand_written_files(self) -> None:
         self.fake_jscpd(0, "{}")
-        self.assert_exit(self.repo.sh("jscpd-report.sh", "jscpd"), 0)
+        self.assert_passes(self.run_gate("jscpd-report.sh", "jscpd"))
         given = (self.repo.root / "files.txt").read_text().split()
         self.assertEqual(given, ["pkg/a.go", "tools/b.py"])
 
@@ -376,37 +379,37 @@ class JscpdReportTest(GateScriptTestCase):
         self.repo.write("site/pages/[slug].ts", "export {};\n")
         self.repo.write("site/other.ts", "export {};\n")
         self.fake_jscpd(0, "{}")
-        self.assert_exit(self.repo.sh("jscpd-report.sh", "jscpd"), 0)
+        self.assert_passes(self.run_gate("jscpd-report.sh", "jscpd"))
         given = (self.repo.root / "files.txt").read_text().split()
         self.assertEqual(given, ["pkg/a.go", "site/other.ts", "site/pages/", "tools/b.py"])
 
     def test_no_tracked_file_exits_2(self) -> None:
         self.repo.git("rm", "-q", "--cached", "pkg/a.go", "tools/b.py")
         self.fake_jscpd(0, "{}")
-        proc = self.repo.sh("jscpd-report.sh", "jscpd")
-        self.assert_exit(proc, 2, "jscpd-report.sh: scope.py listed no file")
+        proc = self.run_gate("jscpd-report.sh", "jscpd")
+        self.assert_fails(proc, "jscpd-report.sh: scope.py listed no file", code=2)
 
     def test_the_report_is_printed_with_jscpds_exit_code(self) -> None:
         for code in (0, 1):
             with self.subTest(code=code):
                 self.fake_jscpd(code, '{"duplicates": []}')
-                proc = self.repo.sh("jscpd-report.sh", "jscpd")
-                self.assert_exit(proc, code)
+                proc = self.run_gate("jscpd-report.sh", "jscpd")
+                self.assert_fails(proc, code=code)
                 self.assertEqual(proc.stdout, '{"duplicates": []}\n')
 
     def test_no_report_exits_2_whatever_jscpd_exited(self) -> None:
         for code in (0, 1):
             with self.subTest(code=code):
                 self.fake_jscpd(code, None)
-                proc = self.repo.sh("jscpd-report.sh", "jscpd")
-                self.assert_exit(
-                    proc, 2, f"jscpd-report.sh: jscpd exited {code} and wrote no report"
+                proc = self.run_gate("jscpd-report.sh", "jscpd")
+                self.assert_fails(
+                    proc, f"jscpd-report.sh: jscpd exited {code} and wrote no report", code=2
                 )
                 self.assertEqual(proc.stdout, "")
 
     def test_the_report_directory_is_removed(self) -> None:
         self.fake_jscpd(0, "{}")
-        self.assert_exit(self.repo.sh("jscpd-report.sh", "jscpd"), 0)
+        self.assert_passes(self.run_gate("jscpd-report.sh", "jscpd"))
         outdir = (self.repo.root / "outdir.txt").read_text().strip()
         self.assertTrue(outdir)
         self.assertFalse(Path(outdir).exists())

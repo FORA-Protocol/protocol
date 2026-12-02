@@ -118,17 +118,6 @@ func signedCatalogClient(
 		agentOptions(sig.signer)...)
 }
 
-func catalogEntry() *forav1.ResourceEntry {
-	return &forav1.ResourceEntry{
-		Domain: "publisher.test",
-		Path:   "/premium/article-42.html",
-		Terms: []*forav1.LicenseTerm{{
-			Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
-			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"},
-		}},
-	}
-}
-
 // A signed push reaches the origin through the SDK's server verify face, with the
 // version stamped and the caller's own addressing left alone, and the origin's
 // counts and warnings come back as the typed response.

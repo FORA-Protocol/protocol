@@ -66,7 +66,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -197,7 +197,7 @@ func runDefaultsRow(t *testing.T, v resolverDefaultVector) string {
 	}
 	// The loopback origin counts accepted connections, which is the observable that
 	// separates a refusal before the dial from everything else.
-	l := recorder.StartOrigin(t)
+	l := loopback.Serve(t)
 	err := exerciseFace(ctx, v.Face, v.Scheme, strings.TrimPrefix(l.URL, "http://"), client)
 	if l.Accepted() > 0 {
 		return outcomeAccepted

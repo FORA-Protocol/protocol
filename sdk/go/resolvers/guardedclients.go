@@ -9,8 +9,6 @@ package resolvers
 import (
 	"crypto/x509"
 	"net/http"
-
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
 // guardedClient is NewGuardedClient with pool as the only roots a peer's certificate
@@ -23,7 +21,7 @@ import (
 func guardedClient(pool *x509.CertPool) *http.Client {
 	return &http.Client{
 		Timeout:       defaultWBAHTTPTimeout,
-		Transport:     locationCheck{base: trust.Leg(nil, pool, NewGuardedTransport)},
+		Transport:     locationCheck{base: NewGuardedTransportWithRootCAs(nil, pool)},
 		CheckRedirect: schemeCheckRedirect,
 	}
 }

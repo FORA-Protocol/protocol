@@ -17,12 +17,13 @@ identity, a WBA directory resolver for one that mints its own.
 
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import httpx
+from exchange_harness import agent_keys
+from responders import Responder, fixed
 
 from fora_sdk.server_verify import verify_request_server
 
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
 #: What a peer answers a verified request with when the test supplies no answer of its
 #: own. Both ResourceResponse and every catalog response validate against it.
 DEFAULT_ANSWER: dict[str, Any] = {"ver": "1.0", "exchange": "exchange.test"}
+_ANSWERS_DEFAULT = fixed(DEFAULT_ANSWER)
 
 
 @dataclass(frozen=True)
@@ -49,17 +51,33 @@ class Received:
 
 
 @dataclass
-class SignedPeer:
-    """An httpx MockTransport peer that verifies the RFC 9421 signature first.
+class SignedPeer(Responder):
+    """A ``Responder`` whose handler verifies the RFC 9421 signature first.
 
     ``keys`` maps the received Signature-Agent value to the resolver the verifier uses.
     ``answer`` builds the response for a request that verified; it defaults to a 200
-    carrying :data:`DEFAULT_ANSWER`.
+    carrying :data:`DEFAULT_ANSWER`. ``answering`` builds a peer whose answer is one fixed
+    body.
     """
 
     keys: Callable[[str], KeyResolver]
-    answer: Callable[[httpx.Request], httpx.Response] | None = None
+    answer: Callable[[httpx.Request], httpx.Response] = _ANSWERS_DEFAULT
     seen: list[Received] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        super().__init__(self._respond)
+
+    @classmethod
+    def answering(
+        cls,
+        body: Any,
+        status: int = 200,
+        *,
+        keys: Callable[[str], KeyResolver] = agent_keys,
+    ) -> SignedPeer:
+        """A peer that answers every verified request with ``fixed(body, status)``. By
+        default it verifies the test agent."""
+        return cls(keys=keys, answer=fixed(body, status))
 
     def _respond(self, request: httpx.Request) -> httpx.Response:
         request.read()
@@ -77,24 +95,9 @@ class SignedPeer:
             return httpx.Response(
                 401, json={"code": "unauthenticated", "message": verdict.reason or "signature"}
             )
-        if self.answer is not None:
-            return self.answer(request)
-        return httpx.Response(200, json=DEFAULT_ANSWER)
-
-    def sync(self) -> httpx.Client:
-        return httpx.Client(transport=httpx.MockTransport(self._respond))
-
-    def async_(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(transport=httpx.MockTransport(self._respond))
+        return self.answer(request)
 
     def only(self) -> Received:
         """The single request this peer received; fails the test on any other count."""
         assert len(self.seen) == 1, f"expected exactly one request, peer saw {len(self.seen)}"
         return self.seen[0]
-
-
-def envelope_response(status: int, envelope: dict[str, Any]) -> httpx.Response:
-    """A Connect error answer carrying ``envelope`` verbatim."""
-    return httpx.Response(
-        status, content=json.dumps(envelope).encode(), headers={"content-type": "application/json"}
-    )

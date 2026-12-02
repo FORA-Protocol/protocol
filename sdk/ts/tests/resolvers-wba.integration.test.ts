@@ -34,7 +34,7 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
-import { closeLoopback, listenLoopback } from "./loopback-harness.ts";
+import { close, listen } from "./loopback-listener.ts";
 import { type Origin, startOrigin } from "./loopback-origin.ts";
 import { recordingFetch, urlsOf } from "./recorders.ts";
 import {
@@ -503,8 +503,8 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 			res.writeHead(302, { location: `${target.url}${WBA_DIRECTORY_PATH}` });
 			res.end();
 		});
-		const host = `127.0.0.1:${await listenLoopback(redirecting)}`;
-		origins.push({ close: () => closeLoopback(redirecting) });
+		const { host } = await listen(redirecting);
+		origins.push({ close: () => close(redirecting) });
 
 		// The global fetch honours redirect: "manual" and answers the 302 itself.
 		const honouring = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });

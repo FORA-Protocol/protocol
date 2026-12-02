@@ -25,9 +25,11 @@
 # the block, --subnet and --ip-range below, and peer-suites.sh's static hosts, and
 # checks every host of every /24 against the Python SDK's classifier
 # (sdk/python/tests/test_peer_network_addresses.py). Before it serves, each peer
-# harness checks its own address through its SDK's guard and every address of its
-# /16 through its SDK's classifier, so a change of block, or of any SDK's blocked
-# ranges, fails every run rather than the run whose /24 it happens to cover.
+# harness checks its own address and every other address of its /16 through its
+# SDK's own address check: the classifier in Python and TypeScript, the guard's
+# dialer in Go, whose classifier is unexported. A change of block, or of any SDK's
+# blocked ranges, then fails every run rather than the run whose /24 it happens to
+# cover.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

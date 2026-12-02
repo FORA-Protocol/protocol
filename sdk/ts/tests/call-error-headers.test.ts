@@ -18,7 +18,7 @@ import { answerHeaders, decodeResponse, type UnaryResponse } from "../client/tra
 import { acceptSignature } from "../core/wba.ts";
 import { AcceptSignatureHeader } from "../src/wire.ts";
 import { caughtAsync, discoverAt, expectNotRendered, PROBE } from "./call-errors.ts";
-import { listenLoopback } from "./loopback-harness.ts";
+import { withServer } from "./loopback-listener.ts";
 
 const UNAUTHENTICATED = JSON.stringify({ code: "unauthenticated", message: "the request is not signed" });
 
@@ -156,43 +156,46 @@ describe("every site that builds a failure from an RPC answer", () => {
 // Over a real socket, through the default send
 // ---------------------------------------------------------------------------
 
-async function serving(status: number, body: string, headers: OutgoingHttpHeaders): Promise<[Server, number]> {
-	const server = createServer((_req, res) => {
+function serving(status: number, body: string, headers: OutgoingHttpHeaders): Server {
+	return createServer((_req, res) => {
 		for (const [name, value] of Object.entries(headers)) {
 			if (value !== undefined) res.setHeader(name, value);
 		}
 		res.writeHead(status);
 		res.end(body);
 	});
-	return [server, await listenLoopback(server)];
+}
+
+/** The failure a discover call through the default send meets from `server`, which runs on
+ * a free loopback port for the call. */
+function refusedBy(server: Server): Promise<ForaCallError> {
+	return withServer(server, "", (base) => caughtAsync(() => discoverAt(Number(new URL(base).port))));
 }
 
 describe("the RPC leg, over a socket", () => {
 	it("a refusal carries its Accept-Signature", async () => {
-		const [server, port] = await serving(401, UNAUTHENTICATED, {
-			"content-type": "application/json",
-			[AcceptSignatureHeader]: acceptSignature(false),
-		});
-		const err = await caughtAsync(() => discoverAt(port));
-		server.close();
+		const err = await refusedBy(
+			serving(401, UNAUTHENTICATED, {
+				"content-type": "application/json",
+				[AcceptSignatureHeader]: acceptSignature(false),
+			}),
+		);
 		expect(err.status).toBe(401);
 		expect(err.headers.get(AcceptSignatureHeader)).toBe(acceptSignature(false));
 	});
 
 	it("a field sent on two lines reads as one joined value", async () => {
-		const [server, port] = await serving(400, JSON.stringify({ code: "invalid_argument", message: "no" }), {
-			"content-type": "application/json",
-			"x-probe": [`${PROBE}-first`, `${PROBE}-second`],
-		});
-		const err = await caughtAsync(() => discoverAt(port));
-		server.close();
+		const err = await refusedBy(
+			serving(400, JSON.stringify({ code: "invalid_argument", message: "no" }), {
+				"content-type": "application/json",
+				"x-probe": [`${PROBE}-first`, `${PROBE}-second`],
+			}),
+		);
 		expect(err.headers.get("X-Probe")).toBe(`${PROBE}-first, ${PROBE}-second`);
 	});
 
 	it("a refusal in a coding it was not asked for keeps its fields", async () => {
-		const [server, port] = await serving(401, "\u001f\u008b", { "content-encoding": "gzip", "x-probe": PROBE });
-		const err = await caughtAsync(() => discoverAt(port));
-		server.close();
+		const err = await refusedBy(serving(401, "\u001f\u008b", { "content-encoding": "gzip", "x-probe": PROBE }));
 		expect(err.kind).toBe("malformed");
 		expect(err.status).toBe(401);
 		expect(err.headers.get("x-probe")).toBe(PROBE);

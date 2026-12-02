@@ -19,8 +19,8 @@ from typing import Any
 import httpx
 import pytest
 from conftest import GO_TESTDATA, load_json
-from recorder import Recorder
 from resolvers_harness import manifest_json, manifest_recorder
+from responders import Responder
 
 from fora_sdk.resolvers import ManifestVersionRefusedError, WellKnownEndpointResolver
 from fora_sdk.wire import WellKnownManifestVersion, manifest_version_refusal
@@ -89,12 +89,15 @@ def test_version_gate_precedes_the_endpoint_gate() -> None:
 def test_a_refusal_is_not_cached() -> None:
     """Once the origin serves an acceptable document the next resolve succeeds."""
     served: list[str] = ["2.0"]
-    rec = Recorder(
-        respond=lambda _request: httpx.Response(200, text=manifest_json(_ENDPOINT, ver=served[0]))
-    )
-    r = _resolver(rec.sync())
+    seen: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, text=manifest_json(_ENDPOINT, ver=served[0]))
+
+    r = _resolver(Responder(respond).sync())
     with pytest.raises(ManifestVersionRefusedError):
         r.resolve_endpoint(_HOST)
     served[0] = WellKnownManifestVersion
     assert r.resolve_endpoint(_HOST) == _ENDPOINT
-    assert len(rec.seen) == 2
+    assert len(seen) == 2

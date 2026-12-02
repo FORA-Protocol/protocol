@@ -24,8 +24,10 @@ from __future__ import annotations
 import contextlib
 
 import pytest
-from client_harness import FACE_IDS, FACES, Face, FixedEndpoint, HostEndpoint, client_config
-from recorder import Recorder
+from account_harness import FixedEndpoint
+from client_harness import FACE_IDS, FACES, Face
+from exchange_harness import client_config
+from responders import Recorder
 
 from fora_sdk import refusal_reason
 from fora_sdk import sync as blocking
@@ -81,9 +83,8 @@ UNDIALABLE_HOSTS = {
 def test_the_offer_derived_leg_types_a_host_it_cannot_dial(
     face: Face, host: str, token: str
 ) -> None:
-    client = face.classes()["Client"](
-        client_config(endpoint_resolver=HostEndpoint("https://{host}"))
-    )
+    config = client_config(endpoint_resolver=FixedEndpoint("https://{host}"))
+    client = face.own("Client", config, None)
     with pytest.raises(CallError) as caught:
         face.run(client.report_usage({"exchange": host, "transaction_id": "t-1"}))
     assert caught.value.kind is CallErrorKind.UNREACHABLE
@@ -93,7 +94,7 @@ def test_the_offer_derived_leg_types_a_host_it_cannot_dial(
 @pytest.mark.parametrize(("host", "token"), UNDIALABLE_HOSTS.values(), ids=UNDIALABLE_HOSTS.keys())
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_delivery_leg_types_a_host_it_cannot_dial(face: Face, host: str, token: str) -> None:
-    client = face.classes()["Client"](client_config())
+    client = face.own("Client", client_config(), None)
     with pytest.raises(CallError) as caught:
         face.run(client.fetch(f"https://{host}/a?token=live-credential"))
     assert caught.value.kind is CallErrorKind.UNREACHABLE
@@ -102,19 +103,24 @@ def test_the_delivery_leg_types_a_host_it_cannot_dial(face: Face, host: str, tok
     assert "live-credential" not in str(caught.value)
 
 
+#: What an injected client answers, when a request reaches it.
+_ANSWER = {"ver": "1.0", "report_id": "r"}
+
+
 # The scheme check has to sit ABOVE the transport, because the transport is replaceable.
 # _SchemeGuardTransport is where the policy lives, and an injected client replaces it —
 # deliberately, since an injected client carries both legs. Measured before this: a signed
-# usage report reached http://issuer.test with the signature header attached.
-#
-# The injected client is a Recorder, a client with no scheme policy of its own: the
-# documented `http=` seam. The pre-flight is written twice, once in the async client and
-# once in the blocking facade over it, so each case runs on both faces: a test that drove
-# only one would gate only half of it.
+# usage report reached http://issuer.test with the signature header attached. Each test
+# below injects a client with no scheme policy of its own (the documented `http=` seam),
+# on both faces: the pre-flight is written once in the async client and once in the
+# blocking facade, so a test that drives only one of them gates only half of it.
+_PLAINTEXT = "http://{host}"
+
+
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_injected_client_cannot_carry_a_signed_report_over_plaintext(face: Face) -> None:
-    recorder = Recorder({"ver": "1.0", "report_id": "r"})
-    client = face.client(client_config(endpoint_resolver=HostEndpoint("http://{host}")), recorder)
+    recorder = Recorder(_ANSWER)
+    client = face.client(client_config(endpoint_resolver=FixedEndpoint(_PLAINTEXT)), recorder)
     with pytest.raises(CallError) as caught:
         face.run(client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"}))
     assert caught.value.kind is CallErrorKind.UNREACHABLE
@@ -124,7 +130,7 @@ def test_an_injected_client_cannot_carry_a_signed_report_over_plaintext(face: Fa
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_injected_client_cannot_carry_a_delivery_proof_over_plaintext(face: Face) -> None:
-    recorder = Recorder({"ver": "1.0", "report_id": "r"})
+    recorder = Recorder(_ANSWER)
     client = face.client(client_config(), recorder)
     with pytest.raises(CallError) as caught:
         face.run(client.fetch("http://edge.test/a?token=live-credential"))
@@ -144,9 +150,9 @@ def test_but_the_home_exchange_keeps_its_latitude(face: Face) -> None:
     # both faces for the same reason the two above do: dropping the guarded-leg condition in
     # the async client alone would otherwise refuse an address the operator chose and
     # nothing would say so.
-    recorder = Recorder({"ver": "1.0", "report_id": "r"})
+    recorder = Recorder(_ANSWER)
     client = face.client(client_config(base_url="http://exchange.test"), recorder)
     with contextlib.suppress(CallError):
         face.run(client.discover({"exchange": "exchange.test"}))
-    assert recorder.seen, "the home leg was refused before it dialed"
-    assert recorder.urls()[-1].startswith("http://exchange.test")
+    assert recorder.seen != [], "the home leg was refused before it dialed"
+    assert str(recorder.seen[0].url).startswith("http://exchange.test")

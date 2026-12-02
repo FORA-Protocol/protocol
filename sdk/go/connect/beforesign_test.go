@@ -49,13 +49,6 @@ func (c *strictCatalog) PushResources(
 	}), nil
 }
 
-func validPush() *forav1.PushResourcesRequest {
-	return &forav1.PushResourcesRequest{
-		Exchange: "exchange.test", TenantId: "tenant-1",
-		Entries: []*forav1.ResourceEntry{catalogEntry()},
-	}
-}
-
 // dropEntries is a hook that removes every entry from the push it is handed.
 func dropEntries(req *http.Request) (*http.Request, error) {
 	body, err := io.ReadAll(req.Body)

@@ -1,8 +1,8 @@
 package resolvers
 
 // The corpus harness of this package: the outcome a corpus row records, the refused rows
-// of the shared address corpus, the URL of a reserved address and a guarded GET that must
-// be refused. The internal emitters call
+// of the shared address corpus, the URL of a reserved address, a guarded GET that must
+// be refused, and the write-or-compare step every emitter ends in. The internal emitters call
 // them here, and the external replays through export_test.go, so both test packages
 // render and send exactly the same thing.
 
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // outcomeOf renders err in the one outcome format of a corpus row (ADR-002): "accepted"
@@ -85,4 +86,28 @@ func reservedRows(t *testing.T) []reservedRow {
 		t.Fatal("the address corpus has no reserved row; the replay would assert nothing")
 	}
 	return out
+}
+
+// emitOrCheck is the last step of a corpus emitter in this package. Under
+// FORA_UPDATE_VECTORS=1 it rewrites the corpus at path from corpus; otherwise it fails
+// the test when the committed file differs from what corpus renders to, so a stale
+// corpus fails rather than passes. The bytes (indent, trailing newline, mode) are
+// vectorio's, so every corpus that goes through it is written and compared the same
+// way. The document-check, license-digest, document-fetch, endpoint-vet,
+// content-fetch and resolver-default emitters all end here.
+func emitOrCheck(t *testing.T, path string, corpus any) {
+	t.Helper()
+	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
+		if err := vectorio.Write(path, corpus); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+		return
+	}
+	stale, err := vectorio.Stale(path, corpus)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if stale {
+		t.Fatalf("%s is stale; re-run with FORA_UPDATE_VECTORS=1 to regenerate", path)
+	}
 }

@@ -2,9 +2,11 @@
 // 127.0.0.1:0 serving the documents resolvers-harness.ts builds, with the key directory
 // signed by the keys that module minted. It serves what resolvers-harness.ts builds;
 // building the documents and serving them are separate jobs, so they are separate modules.
+// It starts and stops its server with loopback-listener.ts, as every test's own server does.
 
 import { createServer, type Server } from "node:http";
-import { acceptedConnections, closeLoopback, listenLoopback } from "./loopback-harness.ts";
+
+import { close, countConnections, listen } from "./loopback-listener.ts";
 import {
 	JWKS_PATH,
 	MANIFEST_PATH,
@@ -108,10 +110,10 @@ export async function startOrigin(): Promise<Origin> {
 			res.end(hit.body);
 		});
 	});
-	const accepted = acceptedConnections(server);
-	const port = await listenLoopback(server);
-	const host = `127.0.0.1:${port}`;
-	const url = `http://${host}`;
+	const connections = countConnections(server);
+	const listening = await listen(server);
+	const { host, origin: url } = listening;
+	const port = Number(listening.port);
 	return {
 		url,
 		host,
@@ -141,8 +143,8 @@ export async function startOrigin(): Promise<Origin> {
 			state.manifestStatus = c;
 		},
 		manifestHits: () => state.manifestHits,
-		connections: () => accepted.length,
+		connections,
 		revocationURL: () => url + REVOCATION_PATH,
-		close: () => closeLoopback(server),
+		close: () => close(server),
 	};
 }

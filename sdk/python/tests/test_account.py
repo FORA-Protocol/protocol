@@ -6,20 +6,13 @@ request's own ``exchange`` field and resolved through that Exchange's own manife
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest
-from client_harness import (
-    FACE_IDS,
-    FACES,
-    Face,
-    FixedEndpoint,
-    Requirements,
-    account_config,
-    client_config,
-)
-from recorder import Recorder
+from account_harness import FixedEndpoint, Requirements, account_config
+from client_harness import FACE_IDS, FACES, Face
+from exchange_harness import client_config
+from responders import Recorder
 
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.client import CallError, CallErrorKind
@@ -28,13 +21,9 @@ from fora_sdk.resolvers import (
     ExchangeNotPermittedError,
     ManifestNotExchangeError,
     ManifestUnusableError,
-    ManifestVersionRefusedError,
     RegistrationRequirements,
-    WellKnownRequirementsReader,
 )
-from fora_sdk.wire import WellKnownManifestVersion
 
-_ENDPOINT = "https://exchange.test"
 _DIGEST = "sha256:" + "ab" * 32
 _SCHEMA = (
     b'{"type":"object","required":["legal_entity"],"properties":{"legal_entity":{"type":"string"}}}'
@@ -49,25 +38,23 @@ _BOTH_SHAPES_SCHEMA = (
 )
 
 
-def _schema_reader(schema_source: bytes) -> Requirements:
-    """A requirements reader publishing the schema compiled from ``schema_source``."""
+def _registering(face: Face, schema_source: bytes) -> tuple[Any, Recorder]:
+    """A client whose Exchange publishes ``schema_source`` as its registration schema, and
+    the recorder behind it."""
     schema, verdict = compile_registration_schema(schema_source)
     assert verdict == "accepted"
-    return Requirements(RegistrationRequirements(schema=schema, verdict=verdict))
+    reqs = Requirements(RegistrationRequirements(schema=schema, verdict=verdict))
+    rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
+    return face.client(account_config(reqs), rec), rec
 
 
 def _refused_by_the_schema(face: Face, schema_source: bytes, payload: dict[str, Any]) -> CallError:
     """Drive a pre-check refusal against ``schema_source``, so the tests below share one
     arrangement and differ only in what they read off the failure."""
-    reqs = _schema_reader(schema_source)
-    rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
+    client, rec = _registering(face, schema_source)
 
     with pytest.raises(CallError) as caught:
-        face.run(
-            face.client(account_config(reqs), rec).register(
-                {"exchange": "exchange.test", "registration_data": payload}
-            )
-        )
+        face.run(client.register({"exchange": "exchange.test", "registration_data": payload}))
     assert caught.value.kind is CallErrorKind.MALFORMED
     assert rec.seen == []
     return caught.value
@@ -121,13 +108,13 @@ def test_register_a_caller_supplied_digest_suppresses_the_read(face: Face) -> No
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_pre_checks_the_published_schema(face: Face) -> None:
-    refusal = _refused_by_the_schema(face, _SCHEMA, {"trading_name": "Acme"})
-    assert "legal_entity" in str(refusal)
+    refused = _refused_by_the_schema(face, _SCHEMA, {"trading_name": "Acme"})
+    assert "legal_entity" in str(refused)
 
     # The conforming payload goes through against the same schema.
-    rec = Recorder({"ver": "1.0", "billing_ref": "acct-1"})
+    client, rec = _registering(face, _SCHEMA)
     face.run(
-        face.client(account_config(_schema_reader(_SCHEMA)), rec).register(
+        client.register(
             {"exchange": "exchange.test", "registration_data": {"legal_entity": "Acme"}}
         )
     )
@@ -340,110 +327,6 @@ def test_peer_message_carries_the_typed_reason_and_nothing_else(face: Face) -> N
             face.client(account_config(), untyped).get_account_status({"exchange": "exchange.test"})
         )
     assert caught.value.peer_message == ""
-
-
-# ---------------------------------------------------------------------------
-# The requirements reader
-# ---------------------------------------------------------------------------
-
-
-def _manifest_reader(body: str) -> tuple[WellKnownRequirementsReader, Recorder]:
-    rec = Recorder.raw(200, body.encode(), {"content-type": "application/json"})
-    return WellKnownRequirementsReader(http=rec.sync()), rec
-
-
-def _manifest(**extra: Any) -> str:
-    doc: dict[str, Any] = {
-        "ver": WellKnownManifestVersion,
-        "role": "ROLE_EXCHANGE",
-        "endpoint": _ENDPOINT,
-    }
-    doc.update(extra)
-    return json.dumps(doc)
-
-
-def test_reader_fetches_afresh_on_every_read() -> None:
-    reader, rec = _manifest_reader(_manifest(terms_digest=_DIGEST))
-    assert reader.resolve_registration_requirements("exchange.test").terms_digest == _DIGEST
-    reader.resolve_registration_requirements("exchange.test")
-    assert len(rec.seen) == 2
-
-
-def test_reader_refuses_a_manifest_that_is_not_an_exchange() -> None:
-    for body in (
-        _manifest(role="ROLE_BROKER"),
-        # A well-versioned document naming no role at all: the version gate passes, so
-        # what refuses it is the role check and not something upstream of it.
-        json.dumps({"ver": WellKnownManifestVersion, "endpoint": _ENDPOINT}),
-    ):
-        reader, _ = _manifest_reader(body)
-        with pytest.raises(ManifestNotExchangeError):
-            reader.resolve_registration_requirements("exchange.test")
-
-
-def test_reader_accepts_the_role_as_a_number() -> None:
-    """proto-JSON lets an enum travel as its number, so a manifest that spells the role
-    that way is the same manifest. Go and TypeScript both pin this; Python did not, and
-    deleting the numeric arm left the whole suite green."""
-    reader, _ = _manifest_reader(_manifest(role=2))
-    assert reader.resolve_registration_requirements("exchange.test") is not None
-
-
-@pytest.mark.parametrize(
-    ("name", "body"),
-    [
-        ("absent", '{"role":"ROLE_EXCHANGE","endpoint":"https://exchange.test"}'),
-        ("unrecognised major", '{"ver":"2.0","role":"ROLE_EXCHANGE"}'),
-        ("not MAJOR.MINOR", '{"ver":"v1","role":"ROLE_EXCHANGE"}'),
-        ("not a string", '{"ver":1,"role":"ROLE_EXCHANGE"}'),
-        ("a bare null document", "null"),
-    ],
-)
-def test_reader_refuses_a_document_version_it_cannot_classify(name: str, body: str) -> None:
-    """A document whose version this reader cannot classify is refused before any other
-    member is read — the contract's rule for every consumer of this document, not only for
-    the face that reads an endpoint out of it. The digest it would otherwise return is
-    copied onto a field the request signature covers.
-
-    The bare ``null`` row is here because the three languages used to disagree about it:
-    Go reached "not an Exchange" and both ports raised a transport failure, so the same
-    bytes were a final refusal in one language and a retry-forever in the other two."""
-    reader, _ = _manifest_reader(body)
-    with pytest.raises(ManifestUnusableError) as caught:
-        reader.resolve_registration_requirements("exchange.test")
-    # The seams' vocabularies are disjoint, and this is where that is kept true: a caller
-    # classifying against the ENDPOINT contract must not reach a registration verdict
-    # through its sentinel.
-    assert not isinstance(caught.value, ManifestVersionRefusedError), name
-
-
-def test_reader_refuses_before_dialling() -> None:
-    reader, rec = _manifest_reader(_manifest())
-    with pytest.raises(ValueError):
-        reader.resolve_registration_requirements("exchange.test/path")
-    assert rec.seen == []
-
-    # The allow overlay runs before the fetch.
-    rec = Recorder()
-    blocked = WellKnownRequirementsReader(http=rec.sync(), allow=lambda _d: False)
-    with pytest.raises(ExchangeNotPermittedError):
-        blocked.resolve_registration_requirements("exchange.test")
-    assert rec.seen == []
-
-
-def test_reader_measures_the_schema_over_the_served_bytes() -> None:
-    """The cap is defined over the bytes AS SERVED. A schema padded past it on the wire
-    that would minify under it must be refused here exactly as the Exchange refuses it,
-    or a client pre-checks against a schema nobody enforces."""
-    padded = '{"type":"object",' + " " * 20_000 + '"title":"x"}'
-    body = (
-        '{"ver":"' + WellKnownManifestVersion + '","role":"ROLE_EXCHANGE",'
-        '"account_registration":{"data_schema":' + padded + "}}"
-    )
-    reader, _ = _manifest_reader(body)
-    got = reader.resolve_registration_requirements("exchange.test")
-    assert got.verdict == "too_large"
-    assert got.schema is None
 
 
 # The default reader is built ONCE per client, and closed with it.

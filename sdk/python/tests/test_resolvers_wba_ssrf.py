@@ -11,13 +11,13 @@ and (2) that the guarded default transport refuses a loopback target.
 
 from __future__ import annotations
 
-import asyncio
 import http.server
 from typing import Any
 
 import httpx
 import pytest
 from address_corpus import ACCEPTED_ROWS
+from client_harness import ASYNC_FACE, SYNC_FACE
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 from resolvers_listener import serve
 from tls_loopback import loopback_client
@@ -136,9 +136,10 @@ def test_guarded_client_refuses_loopback() -> None:
     127.0.0.1, so a successful GET would prove the guard is absent. The refusal is
     an ``SsrfError`` (an ``OSError``) raised at the dial seam, mentioning the guard.
     """
-    with serve(_OkHandler, tls=False) as server, guarded_client() as client:
+    with serve(_OkHandler, tls=False) as server:
+        url = f"https://127.0.0.1:{server.server_address[1]}/"
         with pytest.raises(SsrfError) as excinfo:
-            client.get(f"https://127.0.0.1:{server.server_address[1]}/")
+            SYNC_FACE.closing(guarded_client(), lambda c: c.get(url))
         assert "SSRF" in str(excinfo.value)
 
 
@@ -149,16 +150,13 @@ def test_guarded_async_client_refuses_loopback() -> None:
     listens on 127.0.0.1, so a successful GET would prove the guard is absent. The
     refusal is an ``SsrfError`` raised at the connect seam — the connect-time
     closure of the DNS-rebinding window the async path previously lacked. Driven
-    via ``asyncio.run`` so the suite needs no async-test plugin.
+    through the async face's ``closing``, which runs it under ``asyncio.run``, so the
+    suite needs no async-test plugin.
     """
     with serve(_OkHandler, tls=False) as server:
-
-        async def _attempt() -> None:
-            async with guarded_async_client() as client:
-                await client.get(f"https://127.0.0.1:{server.server_address[1]}/")
-
+        url = f"https://127.0.0.1:{server.server_address[1]}/"
         with pytest.raises(SsrfError) as excinfo:
-            asyncio.run(_attempt())
+            ASYNC_FACE.closing(guarded_async_client(), lambda c: c.get(url))
         assert "SSRF" in str(excinfo.value)
 
 
@@ -242,12 +240,9 @@ def test_a_name_the_idna_codec_refuses_is_a_directory_outage(
     and fails inside ``socket.getaddrinfo``, which IDNA-encodes before resolving, so the
     guard refuses it as a name it cannot resolve: ``address_refused``.
     """
-    client = guarded_client()
-    try:
-        with pytest.raises(DirectoryUnavailableError) as caught:
-            fetch_strict(client, f"https://{domain}/.well-known/http-message-signatures-directory")
-    finally:
-        client.close()
+    url = f"https://{domain}/.well-known/http-message-signatures-directory"
+    with pytest.raises(DirectoryUnavailableError) as caught:
+        SYNC_FACE.closing(guarded_client(), lambda c: fetch_strict(c, url))
     assert refusal_reason(caught.value) == token, name
 
 
@@ -264,11 +259,5 @@ def test_the_same_name_leaves_the_soft_fetch_as_none(name: str, domain: str) -> 
     The soft fetch exists so a blip leaves the prior revocation snapshot in place. A
     raised codec error there would drop revocations instead, which fails OPEN.
     """
-    client = guarded_client()
-    try:
-        assert (
-            fetch_soft(client, f"https://{domain}/.well-known/http-message-signatures-directory")
-            is None
-        )
-    finally:
-        client.close()
+    url = f"https://{domain}/.well-known/http-message-signatures-directory"
+    assert SYNC_FACE.closing(guarded_client(), lambda c: fetch_soft(c, url)) is None

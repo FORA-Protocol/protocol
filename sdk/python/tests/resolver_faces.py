@@ -8,14 +8,15 @@ an ``allow`` overlay. A row that sets nothing calls the face as a caller injecti
 does, and only an argument the row sets is passed, so a deprecated argument warns only
 when a row names it.
 
-``fetch_once`` runs one offer-directory fetch to completion, for every suite that needs
-the result of a ``DirectoryFetch`` outside a coroutine.
+``fetch_once`` runs one offer-directory fetch to completion through the async face, for
+every suite that needs the result of a ``DirectoryFetch`` outside a coroutine.
 """
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING
+
+from client_harness import ASYNC_FACE
 
 from fora_sdk.resolvers import (
     WellKnownEndpointResolver,
@@ -34,17 +35,10 @@ if TYPE_CHECKING:
 
 
 def fetch_once(fetch: DirectoryFetch, domain: str) -> WBAFile | None:
-    """What one call of ``fetch`` for ``domain`` returns, run to completion.
-
-    ``DirectoryFetch`` is declared as returning an ``Awaitable``, which ``asyncio.run``
-    does not accept; awaiting it inside a coroutine is what gives the call a type instead
-    of an ignore comment.
-    """
-
-    async def once() -> WBAFile | None:
-        return await fetch(domain)
-
-    return asyncio.run(once())
+    """What one call of ``fetch`` for ``domain`` returns, run to completion under the async
+    face (``client_harness.ASYNC_FACE``), typed as the fetch's result."""
+    result: WBAFile | None = ASYNC_FACE.run(fetch(domain))
+    return result
 
 
 HOST_FACES: dict[str, Callable[..., object]] = {

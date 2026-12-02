@@ -22,9 +22,9 @@ import asyncio
 from typing import Any
 
 import pytest
-from client_harness import client_config
 from conftest import GO_RESOLVERS_TESTDATA, load_json
-from recorder import Recorder
+from exchange_harness import client_config
+from responders import Recorder
 
 from fora_sdk.client import Client
 from fora_sdk.client.errors import CallError, CallErrorKind
@@ -32,7 +32,6 @@ from fora_sdk.client.errors import CallError, CallErrorKind
 _DOC = load_json(GO_RESOLVERS_TESTDATA / "content-fetch-vectors.json")
 _VECTORS = _DOC["vectors"]
 _URL_REFUSALS = _DOC["url_refusals"]
-
 
 #: The Go failure classes this leg produces, and the shared kind each is spelled as.
 _FAILURE_KINDS = {
@@ -46,8 +45,8 @@ _FAILURE_KINDS = {
 
 def _client(vector: dict[str, Any]) -> Client:
     headers = {"content-type": vector["content_type"]} if vector["content_type"] else {}
-    edge = Recorder.raw(vector["status"], vector["body"].encode(), headers)
-    return Client(client_config(), http=edge.async_())
+    edge = Recorder(vector["body"].encode(), vector["status"], headers)
+    return Client(client_config(requester=None), http=edge.async_())
 
 
 def test_content_fetch_vector_set_nonempty() -> None:
@@ -87,7 +86,7 @@ def test_url_refusal_vector_set_nonempty() -> None:
 def test_a_url_the_leg_will_not_dial_is_classified_the_way_the_oracle_classifies_it(
     vector: dict[str, Any],
 ) -> None:
-    client = Client(client_config())
+    client = Client(client_config(requester=None))
     with pytest.raises(CallError) as excinfo:
         asyncio.run(client.fetch(vector["url"]))
     err = excinfo.value

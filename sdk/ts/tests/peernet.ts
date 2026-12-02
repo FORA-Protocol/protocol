@@ -19,7 +19,7 @@ import type { Client, ClientOptions } from "../client/index.ts";
 import type { TrustOptions } from "../resolvers/index.ts";
 import { agentClient } from "./agent-client.ts";
 import { agentKeys } from "./agent-keys.ts";
-import { acceptedConnections, listenLoopback } from "./loopback-harness.ts";
+import { close, countConnections, listen } from "./loopback-listener.ts";
 import { guardedPeerAddress, leafName, tlsMaterial } from "./peer-material.ts";
 import { causedBy, manifestJson } from "./resolvers-harness.ts";
 
@@ -71,15 +71,9 @@ export async function servePeer(listener: RequestListener): Promise<Peer> {
 		paths.push((req.url ?? "").split("?")[0] ?? "");
 		listener(req, res);
 	});
-	const accepted = acceptedConnections(server);
-	const port = await listenLoopback(server, address);
-	onTestFinished(
-		() =>
-			new Promise<void>((resolve) => {
-				server.closeAllConnections();
-				server.close(() => resolve());
-			}),
-	);
+	const connections = countConnections(server);
+	const { port } = await listen(server, address);
+	onTestFinished(() => close(server));
 	const host = `${name}:${port}`;
 	return {
 		name,
@@ -87,7 +81,7 @@ export async function servePeer(listener: RequestListener): Promise<Peer> {
 		host,
 		ca: tls.ca,
 		paths: () => paths,
-		connections: () => accepted.length,
+		connections,
 	};
 }
 

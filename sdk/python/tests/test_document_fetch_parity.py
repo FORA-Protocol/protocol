@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
-from recorder import Recorder
+from responders import Recorder
 
 from fora_sdk.resolvers._fetch import fetch_document
 from fora_sdk.resolvers.errors import (
@@ -41,7 +41,7 @@ _URL = "https://publisher.example/.well-known/http-message-signatures-directory"
 
 def _answering(vector: dict[str, Any]) -> httpx.Client:
     headers = {"location": vector["location"]} if vector["location"] else {}
-    return Recorder.raw(vector["status"], headers=headers).sync()
+    return Recorder(b"", vector["status"], headers).sync()
 
 
 def _read(vector: dict[str, Any]) -> DirectoryUnavailableError | None:

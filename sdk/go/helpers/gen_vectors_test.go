@@ -96,15 +96,6 @@ type popVector struct {
 	ExpectedAcceptSignature string `json:"expected_accept_signature,omitempty"`
 }
 
-// fixedSeed returns a deterministic 32-byte Ed25519 seed: byte i = (b+i) mod 256.
-func fixedSeed(b byte) []byte {
-	s := make([]byte, ed25519.SeedSize)
-	for i := range s {
-		s[i] = byte(int(b) + i)
-	}
-	return s
-}
-
 func b64urlNoPad(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 // buildSignedURLVectors signs a set of URLs with the real signer and records

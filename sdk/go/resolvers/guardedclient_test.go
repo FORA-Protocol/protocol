@@ -17,7 +17,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -38,7 +38,7 @@ func TestGuardedClient_TheRetiredSwitchesRelaxNothing(t *testing.T) {
 	for _, name := range retiredSwitches {
 		t.Setenv(name, "true")
 	}
-	origin := recorder.StartOrigin(t)
+	origin := loopback.Serve(t)
 	port := origin.Port()
 	// The deprecated name returns the same client, so it is held to the same refusals.
 	for _, client := range []*http.Client{resolvers.NewGuardedClient(), resolvers.NewGuardedClientFromEnv()} {
@@ -64,7 +64,7 @@ func TestGuardedClient_TheRetiredSwitchesRelaxNothing(t *testing.T) {
 // cannot give a name an answer with no address without a resolver of its own, which
 // nothing passes the guard, so that case is pinned in Python and TypeScript only.
 func TestGuardedClientRefusesEveryAnswerAlike(t *testing.T) {
-	origin := recorder.StartOrigin(t)
+	origin := loopback.Serve(t)
 	client := resolvers.NewGuardedClient()
 	const placeholder = "HOST"
 	hosts := []string{"localhost", "no-answer.invalid"}

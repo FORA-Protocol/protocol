@@ -23,7 +23,7 @@ vi.mock("node:dns/promises", async (importOriginal) =>
 );
 
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
-import { createGuardedFetch, guardedFetch, guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
+import { createGuardedFetch, guardedFetchFor, guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
 import { createWBAKeyResolver } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { type DnsAnswer, dnsAnswers, dnsAsked, resetDns } from "./dns-answers.ts";
@@ -62,7 +62,7 @@ describe("the guarded fetch, with the retired switches set", () => {
 		try {
 			// The deprecated name and the module's shared instance are the same fetch, so they
 			// are held to the same refusals.
-			for (const fetchFn of [createGuardedFetch(), guardedFetchFromEnv(), guardedFetch]) {
+			for (const fetchFn of [createGuardedFetch(), guardedFetchFromEnv(), guardedFetchFor({})]) {
 				const get = (url: string) => settle(fetchFn, url);
 				for (const row of RESERVED_ROWS) {
 					expectReservedRefusal(row, await get(`https://${urlHost(row.addr)}:${origin.port}/`));

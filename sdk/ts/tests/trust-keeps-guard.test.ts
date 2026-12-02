@@ -17,6 +17,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TrustRoots } from "../resolvers/index.ts";
+import { LOOPBACK } from "./loopback-listener.ts";
 import { type Origin, startOrigin } from "./loopback-origin.ts";
 import { settle, type Target } from "./peernet.ts";
 import { refusedForAddress } from "./resolvers-harness.ts";
@@ -28,7 +29,7 @@ isolateSsrfEnv();
 
 /** The origin as a leg's target: a leg takes https URLs, which the plaintext origin never
  * answers, so only its connection count is read. */
-const target = (origin: Origin): Target => ({ name: "127.0.0.1", host: origin.host, url: `https://${origin.host}` });
+const target = (origin: Origin): Target => ({ name: LOOPBACK, host: origin.host, url: `https://${origin.host}` });
 
 /** Drives `run` against a fresh origin, closed once the leg has settled. */
 async function atOrigin(run: (target: Target) => Promise<unknown>) {

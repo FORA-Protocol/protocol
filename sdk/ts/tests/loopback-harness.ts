@@ -13,7 +13,9 @@
 // (tests/peernet.ts). A test supplies the client's contentDispatcher only to show that a
 // supplied dispatcher is used as given, with an in-memory recorder (recording-dispatcher.ts).
 
-import type { Server, Socket } from "node:net";
+import type { Server } from "node:net";
+
+import { listen } from "./loopback-listener.ts";
 
 const HTTPS_LOOPBACK = /^https:\/\/127\.0\.0\.1:/;
 
@@ -22,39 +24,8 @@ export function toPlaintextLoopback(url: string): string {
 	return url.replace(HTTPS_LOOPBACK, "http://127.0.0.1:");
 }
 
-/** Start `server` on `host`, 127.0.0.1 unless given, and `port`, a free one unless given,
- * and return the port. A listen that fails rejects. */
-export async function listenLoopback(server: Server, host = "127.0.0.1", port = 0): Promise<number> {
-	await new Promise<void>((resolve, reject) => {
-		server.once("error", reject);
-		server.listen(port, host, () => {
-			server.off("error", reject);
-			resolve();
-		});
-	});
-	const address = server.address();
-	if (address === null || typeof address === "string") throw new Error("no port");
-	return address.port;
-}
-
-/** Record each connection `server` accepts, as the remote `address:port`, whether or not
- * a request or a TLS handshake follows: the observable that tells a refusal before the
- * dial from a dial that reached the server. Call it before the server listens. */
-export function acceptedConnections(server: Server): string[] {
-	const accepted: string[] = [];
-	server.on("connection", (socket: Socket) => {
-		accepted.push(`${socket.remoteAddress ?? "?"}:${socket.remotePort ?? "?"}`);
-	});
-	return accepted;
-}
-
-/** Close `server`, and resolve once it has stopped listening. */
-export function closeLoopback(server: Server): Promise<void> {
-	return new Promise<void>((resolve) => server.close(() => resolve()));
-}
-
 /** Start `server` on 127.0.0.1 and a free port, and return the https URL a suite names it
  * by (routed to the plaintext listener by httpsToLoopback in resolvers-harness.ts). */
 export async function listenHttps(server: Server): Promise<string> {
-	return `https://127.0.0.1:${await listenLoopback(server)}`;
+	return `https://${(await listen(server)).host}`;
 }

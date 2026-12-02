@@ -31,9 +31,10 @@ import {
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
 import { RefusalError, refusalReason } from "../src/refusal.ts";
-import { closeLoopback, listenLoopback } from "./loopback-harness.ts";
+import { close, listen } from "./loopback-listener.ts";
 import { recordingFetch, urlsOf } from "./recorders.ts";
 import { httpsToLoopback, registerSeed, signedDirectoryHeaders } from "./resolvers-harness.ts";
+import { isolateSsrfEnv } from "./ssrf-env.ts";
 import { hexToBytes } from "./wba-fixtures.ts";
 
 const MANIFEST_PATH = "/.well-known/fora.json";
@@ -64,6 +65,9 @@ interface Served {
 let server: Server;
 let host: string;
 let docs: Map<string, Served>;
+
+isolateSsrfEnv();
+
 beforeEach(async () => {
 	docs = new Map();
 	server = createServer((req, res) => {
@@ -84,11 +88,11 @@ beforeEach(async () => {
 			res.end(doc.body);
 		});
 	});
-	host = `127.0.0.1:${await listenLoopback(server)}`;
+	({ host } = await listen(server));
 });
 
 afterEach(async () => {
-	await closeLoopback(server);
+	await close(server);
 });
 
 const plain = { fetch: httpsToLoopback };

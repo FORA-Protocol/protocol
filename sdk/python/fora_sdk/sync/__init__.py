@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from fora_sdk.client import _admin, _catalog, _fetch_inputs, _verbs
+from fora_sdk.client import _admin, _catalog, _defaults, _fetch_inputs, _verbs
 from fora_sdk.client._call import Answer, as_call_error
 from fora_sdk.client._read import (
     IDENTITY_ENCODING,
@@ -26,7 +26,7 @@ from fora_sdk.client._read import (
     require_dialable_scheme,
     rpc_headers,
 )
-from fora_sdk.client._verbs import ClientConfig, _with_defaults
+from fora_sdk.client._verbs import ClientConfig
 from fora_sdk.client.content import (
     MAX_ERROR_BODY_BYTES,
     Content,
@@ -91,7 +91,7 @@ class _Face:
         self._guarded = (
             self._http if not self._owns else guarded_client(verify=verify, follow_redirects=False)
         )
-        self._config, self._owned = _with_defaults(config, verify)
+        self._config, self._owned = _defaults._with_defaults(config, verify)
         #: The requirements reader's transport when this client built it; kept by name
         #: because a test proves it is closed with the client.
         self._requirements_http = self._owned.requirements

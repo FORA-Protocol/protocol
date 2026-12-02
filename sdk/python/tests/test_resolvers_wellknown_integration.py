@@ -27,7 +27,6 @@ from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from recorder import Recorder
 from resolvers_harness import (
     ANCHOR,
     HOUR,
@@ -39,6 +38,7 @@ from resolvers_harness import (
     manifest_json,
 )
 from resolvers_listener import serve
+from responders import Recorder
 from tls_loopback import loopback_client
 
 # The static face already ships in fora_sdk.keyresolver; it is exercised here for

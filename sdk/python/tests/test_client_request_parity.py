@@ -24,20 +24,13 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from client_harness import (
-    HostEndpoint,
-    Requirements,
-    agent_signer,
-    client_config,
-    signed_offer,
-    verified_offer,
-)
+from account_harness import API_ENDPOINT, FixedEndpoint, account_config
+from client_harness import signed_offer, verify_offer
 from conftest import GO_CONNECT_TESTDATA, load_json
-from recorder import Recorder
+from responders import Recorder
 
 from fora_sdk.client import BrokerClient, CatalogClient, Client, ClientConfig
 from fora_sdk.idempotency import validate_idempotency_key
-from fora_sdk.resolvers import RegistrationRequirements
 
 if TYPE_CHECKING:
     import httpx
@@ -52,23 +45,20 @@ _PINNED = "idem-pinned-1"
 def _config() -> ClientConfig:
     # Register reads an Exchange's published requirements before it signs. What this
     # corpus records is the path and the envelope, so the read is stubbed to an Exchange
-    # that publishes neither a digest nor a schema: the ordinary pass-through case. Inert
-    # for every other verb.
-    return client_config(
-        endpoint_resolver=HostEndpoint("https://api.{host}"),
-        registration_requirements=Requirements(RegistrationRequirements()),
-    )
+    # that publishes neither a digest nor a schema (``account_config``'s default), the
+    # ordinary pass-through case. Inert for every other verb.
+    return account_config(endpoint_resolver=FixedEndpoint(API_ENDPOINT))
 
 
 def _verified_offer() -> Any:
     offer, public = signed_offer(offer_id="offer-good")
-    return verified_offer(public, offer)
+    return verify_offer(public, offer)
 
 
 def _call(name: str) -> httpx.Request:
     """Run the verb a vector names and return what went on the wire."""
-    recorder = Recorder({"ver": "1.0", "exchange": "exchange.test"})
-    http, seen = recorder.async_(), recorder.seen
+    rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
+    http = rec.async_()
     config = _config()
     if name.startswith("discover"):
         query: dict[str, Any] = {"exchange": "exchange.test"}
@@ -104,9 +94,6 @@ def _call(name: str) -> httpx.Request:
     elif name == "resolve":
         asyncio.run(BrokerClient(config, http=http).resolve({}))
     elif name.startswith("broker_execute"):
-        # A Broker requires requester.domain to name the directory the request is signed
-        # from, and the client refuses any other pairing before sending.
-        config.signer = agent_signer()
         asyncio.run(
             BrokerClient(config, http=http).execute([_verified_offer()], idempotency_key=_PINNED)
         )
@@ -144,7 +131,7 @@ def _call(name: str) -> httpx.Request:
         )
     else:  # pragma: no cover - a vector this replay does not know how to drive
         pytest.fail(f"no Python driver for vector {name!r}")
-    return seen[0]
+    return rec.seen[0]
 
 
 def test_client_request_vector_set_nonempty() -> None:

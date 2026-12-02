@@ -11,11 +11,11 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
 import pytest
-from client_harness import DISCOVER_QUERY, FACE_IDS, FACES, Face, client_config
+from client_harness import FACE_IDS, FACES, Face, discover_fails
 from conftest import GO_CONNECT_TESTDATA, load_json
-from recorder import Recorder
+from exchange_harness import client_config
+from responders import Recorder
 
 from fora_sdk import parse_discovery_hint
 from fora_sdk.client import CallError
@@ -27,27 +27,19 @@ _ROWS: list[dict[str, Any]] = load_json(GO_CONNECT_TESTDATA / "refusal-header-ve
 
 def _serving(row: dict[str, Any]) -> Recorder:
     """An answer of exactly the row's status, content type, body and field lines."""
-
-    def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-        fields = [("content-type", row["content_type"])] + [
-            (name, value) for name, value in row["headers"]
-        ]
-        return httpx.Response(row["status"], headers=fields, content=row["body"].encode())
-
-    return Recorder(respond=respond)
+    fields = [("content-type", row["content_type"])] + [
+        (name, value) for name, value in row["headers"]
+    ]
+    return Recorder(row["body"].encode(), row["status"], fields)
 
 
 def _failure(face: Face, row: dict[str, Any]) -> CallError:
-    transport = _serving(row)
-    config = client_config(strict=row["strict"])
-    client: Any = face.client(config, transport)
+    if row["leg"] == "rpc":
+        return discover_fails(face, _serving(row), strict=row["strict"])
+    client: Any = face.client(client_config(strict=row["strict"]), _serving(row))
     with pytest.raises(CallError) as caught:
         # Built inside the block: the blocking face runs the call as it is made.
-        face.run(
-            client.discover(dict(DISCOVER_QUERY))
-            if row["leg"] == "rpc"
-            else client.fetch("https://edge.test/doc")
-        )
+        face.run(client.fetch("https://edge.test/doc"))
     return caught.value
 
 

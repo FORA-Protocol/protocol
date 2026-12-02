@@ -103,81 +103,6 @@ def replace_once(text: str, old: str, new: str) -> str:
     return text.replace(old, new)
 
 
-# Small lockfiles, in the formats npm and uv write, of a project `proj` that requires
-# `app` and the tool `lint`. lint and app both need `shared`, and lint brings packages
-# of its own: two platform binaries (npm), or `lint-util` (uv).
-
-
-def npm_entry(version: str = "1.0.0", **fields: dict[str, str]) -> dict[str, object]:
-    """Return an npm package entry at `version`; `fields` are its dependency maps."""
-    return {"version": version, **fields}
-
-
-def npm_lock(lint: str = "2.0.0", /, **extra: dict[str, object]) -> dict[str, dict[str, object]]:
-    """Return the packages of proj's npm lockfile, with lint and its binaries at `lint`.
-
-    `extra` adds or replaces packages by install path, in which `~` is `node_modules/`.
-    """
-    binaries = {"lint-x64": lint, "lint-arm64": lint}
-    project: dict[str, object] = {
-        "name": "proj",
-        "dependencies": {"app": "^1"},
-        "devDependencies": {"lint": lint},
-    }
-    packages: dict[str, dict[str, object]] = {
-        "": project,
-        "node_modules/lint": npm_entry(
-            lint, optionalDependencies=binaries, dependencies={"shared": "^1"}
-        ),
-        **{f"node_modules/{name}": npm_entry(lint) for name in binaries},
-        "node_modules/app": npm_entry(dependencies={"shared": "^1"}),
-        "node_modules/shared": npm_entry(),
-    }
-    return {**packages, **{path.replace("~", "node_modules/"): e for path, e in extra.items()}}
-
-
-def npm_text(packages: dict[str, dict[str, object]]) -> str:
-    """Return the text of an npm lockfile (lockfileVersion 3) holding `packages`."""
-    return json.dumps({"name": "proj", "lockfileVersion": 3, "packages": packages}, indent=2)
-
-
-UV_REGISTRY = 'registry = "https://pypi.org/simple"'
-
-
-def uv_entry(name: str, version: str, *deps: str, source: str = UV_REGISTRY) -> str:
-    """Return a uv.lock package entry; each of `deps` is the body of a dependency's table."""
-    needed = ", ".join(f"{{ {d} }}" for d in deps)
-    return (
-        f'[[package]]\nname = "{name}"\nversion = "{version}"\n'
-        f"source = {{ {source} }}\ndependencies = [{needed}]\n"
-    )
-
-
-def uv_lock(*entries: str, tail: str = "", **versions: str) -> str:
-    """Return proj's uv.lock, with `entries` after its packages and `tail` at its end.
-
-    `versions` sets the version of proj, app, lint, lint_util (lint-util) or shared.
-    proj requires lint in its `gates` group; the lockfile records that twice.
-    """
-    v = {"proj": "1.0.0", "app": "1.0.0", "lint": "2.0.0", "lint_util": "1.0.0", **versions}
-    project = (
-        f'[[package]]\nname = "proj"\nversion = "{v["proj"]}"\nsource = {{ editable = "." }}\n'
-        'dependencies = [{ name = "app" }]\n\n'
-        '[package.dev-dependencies]\ngates = [{ name = "lint" }]\n\n'
-        '[package.metadata]\nrequires-dist = [{ name = "app", specifier = ">=1" }]\n\n'
-        "[package.metadata.requires-dev]\n"
-        f'gates = [{{ name = "lint", specifier = "=={v["lint"]}" }}]\n'
-    )
-    base = (
-        project,
-        uv_entry("app", v["app"], 'name = "shared"'),
-        uv_entry("lint", v["lint"], 'name = "lint-util"', 'name = "shared"'),
-        uv_entry("lint-util", v["lint_util"]),
-        uv_entry("shared", v.get("shared", "1.0.0")),
-    )
-    return "version = 1\nrevision = 3\n\n" + "\n".join((*base, *entries)) + tail
-
-
 class GateRepo:
     """A throwaway git repository holding a copy of the gate modules."""
 
@@ -244,10 +169,15 @@ class GateRepo:
     def run_command(
         self, argv: list[str], env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
-        """Run `argv` from the root, with git kept out of the developer's config and `env` added."""
+        """Run `argv` from the root, with git kept out of the developer's config and `env` added.
+
+        Its stdin is empty, so a script that reads stdin by mistake reads nothing at once instead
+        of waiting for input.
+        """
         return subprocess.run(
             argv,
             cwd=self.root,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             check=False,
@@ -365,7 +295,22 @@ class RatchetRepo(GateRepo):
         self.baseline.write_text(json.dumps({"findings": entries}, indent=2) + "\n")
 
 
-class RepoTestCase(unittest.TestCase):
+class CommandTestCase(unittest.TestCase):
+    """A test case that runs commands and asserts how each one exited."""
+
+    def assert_fails(
+        self, proc: subprocess.CompletedProcess[str], *expected: str, code: int = 1
+    ) -> None:
+        """Assert that `proc` exited `code` and printed each of `expected`."""
+        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
+        for text in expected:
+            self.assertIn(text, proc.stdout + proc.stderr)
+
+    def assert_passes(self, proc: subprocess.CompletedProcess[str]) -> None:
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+
+class RepoTestCase(CommandTestCase):
     """A test case with a fresh throwaway repository in `self.repo`, with the planted
     sources unless `planted` is False."""
 
@@ -389,17 +334,6 @@ class RepoTestCase(unittest.TestCase):
         proc = self.repo.run("record", rows)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertTrue(self.repo.baseline.exists())
-
-    def assert_fails(
-        self, proc: subprocess.CompletedProcess[str], *expected: str, code: int = 1
-    ) -> None:
-        """Assert that `proc` exited `code` and printed each of `expected`."""
-        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
-        for text in expected:
-            self.assertIn(text, proc.stdout + proc.stderr)
-
-    def assert_passes(self, proc: subprocess.CompletedProcess[str]) -> None:
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
 
 # The tool-change tests (test_ratchet_tool_change.py and test_ratchet_lock_tools.py).

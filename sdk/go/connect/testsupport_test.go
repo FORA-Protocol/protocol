@@ -1,8 +1,11 @@
 package connect_test
 
-// Shared test support for the sdk/go L2 connect suite: the clients its tests build
-// (homeClient, agentClient, agentOptions), a Discover that must succeed, an in-memory
-// ReplayStore test-double and a timestamp helper. The ReplayStore double implements the SDK's
+// Shared test support for the sdk/go L2 connect suite: code that more than one of
+// its files uses, in a file that declares no test (ADR-003 rule 5). It includes the
+// clients its tests build (homeClient, agentClient, agentOptions), a Discover that must
+// succeed, an in-memory ReplayStore test-double and a timestamp helper, and the fixtures
+// the trust-leg table (root_cas_legs_test.go) shares with the tests: fixedEndpoint and
+// newSigningFixture. The ReplayStore double implements the SDK's
 // injected core.ReplayStore interface — it is an APPLICATION-supplied dependency
 // the SDK orchestrates over (the KeyResolver-shaped middle), NOT a mock of the
 // code under test. The SDK owns the replay-check control-flow; the app owns the
@@ -136,4 +139,74 @@ func discover(t *testing.T, client *foraconnect.Client) core.DiscoveryResult {
 		t.Fatalf("Discover: %v", err)
 	}
 	return res
+}
+
+// fixedEndpoint is an EndpointResolver that answers with one endpoint, so a test
+// can drive the dial without standing up a manifest server. It is the seam's
+// stated purpose.
+type fixedEndpoint struct{ endpoint string }
+
+func (f fixedEndpoint) ResolveEndpoint(_ context.Context, _ string) (string, error) {
+	return f.endpoint, nil
+}
+
+// signingFixture holds the request-signing keypair the L2 client injects as a
+// Signer and the resolver the server verify face resolves it through.
+type signingFixture struct {
+	signer   helpers.Signer
+	resolver *helpers.StaticKeyResolver
+	keyID    string
+	// pub is the public half of the same key. The protocol carries ONE agent
+	// identity: the key that signs requests also signs the detached acceptance and
+	// is the key a delivery URL is bound to, so tests that verify an acceptance or
+	// present a fetch proof need it alongside the Signer.
+	pub ed25519.PublicKey
+}
+
+// newSigningFixture builds a request-signing keypair, an L1 Signer over it, and a
+// static resolver that knows exactly that key — the closed loop the client sign
+// face and the server verify face share.
+func newSigningFixture(t *testing.T) signingFixture {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("generate request-signing key: %v", err)
+	}
+	// keyid IS the RFC 7638 thumbprint: it is the anchor of the three-way identity
+	// an edge checks on a bound fetch, and the value an Exchange binds a delivery
+	// URL to. A fixture that used an opaque label could never mint a fetch proof.
+	keyID, err := helpers.Thumbprint(pub)
+	if err != nil {
+		t.Fatalf("thumbprint request-signing key: %v", err)
+	}
+	signer, err := helpers.NewEd25519Signer(keyID, priv)
+	if err != nil {
+		t.Fatalf("new signer: %v", err)
+	}
+	return signingFixture{
+		signer:   signer,
+		resolver: helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub}),
+		keyID:    keyID,
+		pub:      pub,
+	}
+}
+
+// catalogEntry is one resource entry a catalog push carries.
+func catalogEntry() *forav1.ResourceEntry {
+	return &forav1.ResourceEntry{
+		Domain: "publisher.test",
+		Path:   "/premium/article-42.html",
+		Terms: []*forav1.LicenseTerm{{
+			Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
+			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"},
+		}},
+	}
+}
+
+// validPush is a catalog push that passes every client-side check.
+func validPush() *forav1.PushResourcesRequest {
+	return &forav1.PushResourcesRequest{
+		Exchange: "exchange.test", TenantId: "tenant-1",
+		Entries: []*forav1.ResourceEntry{catalogEntry()},
+	}
 }

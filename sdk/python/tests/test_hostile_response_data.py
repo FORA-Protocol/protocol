@@ -22,8 +22,8 @@ import json
 from typing import Any
 
 import pytest
-from client_harness import client_config
-from recorder import Recorder
+from exchange_harness import REQUESTER, client_config
+from responders import Recorder
 
 from fora_sdk.core import Mode, Verifier
 from fora_sdk.errordetail import error_detail_from, reason
@@ -109,7 +109,7 @@ def test_a_call_on_a_closed_client_is_a_typed_refusal() -> None:
     from fora_sdk import sync as blocking
     from fora_sdk.client.errors import CallError, CallErrorKind
 
-    config = client_config()
+    config = client_config(requester={**REQUESTER, "id": "a"})
     client = blocking.Client(config)
     client.close()
     for call in (
@@ -203,7 +203,8 @@ def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token() -> None
     hostile = ('{"reason":"url_expired","x":' + "[" * depth + "]" * depth + "}").encode()
     assert len(hostile) < 4 << 10, "the point is that the size cap does not bound the nesting"
 
-    client = blocking.Client(client_config(), http=Recorder.raw(403, hostile).sync())
+    config = client_config(requester={**REQUESTER, "id": "a"})
+    client = blocking.Client(config, http=Recorder(hostile, 403).sync())
     with pytest.raises(CallError) as caught:
         client.fetch("https://edge.test/x")
     # The edge said no, so the class is the SDK's own — and the token, which is the one part

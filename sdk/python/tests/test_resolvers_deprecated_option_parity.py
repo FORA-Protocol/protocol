@@ -24,9 +24,9 @@ import httpx
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 from corpus_outcome import outcome_of
-from recorder import Recorder
 from resolver_faces import HOST_FACES
 from resolvers_harness import caused_by
+from responders import Recorder
 
 from fora_sdk import sync as blocking
 from fora_sdk.client import ClientConfig
@@ -80,7 +80,7 @@ def _call(vector: dict[str, Any], http: httpx.Client) -> object:
 
 def _run(vector: dict[str, Any]) -> tuple[BaseException | None, list[str]]:
     """The exception the face raised (or None), and what it dialled."""
-    recorder = Recorder(status=404)
+    recorder = Recorder(b"", 404)
     with recorder.sync() as client:
         try:
             _call(vector, client)

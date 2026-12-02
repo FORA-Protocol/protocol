@@ -14,6 +14,11 @@ import { blockedAddress } from "../resolvers/index.ts";
 /** Where scripts/peer-suites.sh mounts the run's test CA and the peer's leaf. */
 const TLS_DIR = "/peer-tls";
 
+/** Ends every failure that means the test process is not where, or not how,
+ * scripts/peer-suites.sh runs it. */
+export const OUTSIDE =
+	"the peer tests run only on the peer network; run scripts/peer-suites.sh ts from the repository root";
+
 /** The run's TLS material, or a failure that says how to get it: outside the peer network
  * there is none, and a peer test fails rather than skips. */
 export function tlsMaterial(): { ca: string; cert: string; key: string } {
@@ -24,10 +29,7 @@ export function tlsMaterial(): { ca: string; cert: string; key: string } {
 			key: readFileSync(join(TLS_DIR, "leaf.key"), "utf8"),
 		};
 	} catch (err) {
-		throw new Error(
-			`no peer TLS material at ${TLS_DIR} (${String(err)}): the peer tests run only on the peer ` +
-				"network; run scripts/peer-suites.sh ts from the repository root",
-		);
+		throw new Error(`no peer TLS material at ${TLS_DIR} (${String(err)}): ${OUTSIDE}`);
 	}
 }
 
@@ -62,7 +64,7 @@ function refusedInBlock(address: string): string | undefined {
  * reaches through its guarded path. */
 export async function guardedPeerAddress(name: string): Promise<string> {
 	const records = await lookup(name, { all: true }).catch((err: unknown) => {
-		throw new Error(`${name} does not resolve (${String(err)}); run scripts/peer-suites.sh ts`);
+		throw new Error(`${name} does not resolve (${String(err)}); ${OUTSIDE}`);
 	});
 	const only = records.length === 1 ? records[0] : undefined;
 	if (only === undefined || only.family !== 4) {
@@ -87,10 +89,7 @@ export function proxyContract(): { port: number; variables: string[] } {
 	try {
 		contract = JSON.parse(readFileSync(join(TLS_DIR, "proxy.json"), "utf8"));
 	} catch (err) {
-		throw new Error(
-			`no proxy contract at ${TLS_DIR}/proxy.json (${String(err)}): the peer tests run only on the ` +
-				"peer network; run scripts/peer-suites.sh ts from the repository root",
-		);
+		throw new Error(`no proxy contract at ${TLS_DIR}/proxy.json (${String(err)}): ${OUTSIDE}`);
 	}
 	const { port, variables } = contract;
 	if (typeof port !== "number" || port <= 0 || !Array.isArray(variables) || variables.length === 0) {

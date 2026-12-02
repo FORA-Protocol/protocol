@@ -21,8 +21,8 @@ the same property in their own words.
 from __future__ import annotations
 
 import pytest
-from recorder import Recorder
 from resolvers_harness import manifest_recorder
+from responders import Recorder
 
 from fora_sdk.hosts import host_anchored, host_of
 from fora_sdk.resolvers import EndpointRefusedError, WellKnownEndpointResolver
@@ -104,7 +104,7 @@ def test_a_well_formed_credential_still_gets_the_rules_own_message() -> None:
 )
 def test_a_credential_in_the_serving_host_is_not_echoed(host: str) -> None:
     # Refused before the network, so the transport is never reached.
-    rec = Recorder()
+    rec = Recorder(b"")
     r = WellKnownEndpointResolver(http=rec.sync())
     with pytest.raises(ValueError) as caught:
         r.resolve_endpoint(host)

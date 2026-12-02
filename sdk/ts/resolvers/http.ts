@@ -301,15 +301,12 @@ export function createGuardedFetch(trust: TrustOptions = {}): FetchLike {
 /** The guarded transport over `trust`'s roots, shared when it names none. */
 const sharedGuardedTransport = sharedUnlessRoots((trust) => createGuardedFetch(trust));
 
-/** The SSRF-guarded default transport of the WBA key resolver: one createGuardedFetch()
- * instance shared by the module, so its policy is the factory's and nothing else. The
+/** The SSRF-guarded default transport of the WBA key resolver, with `trust`'s roots: a
+ * createGuardedFetch(trust) instance, so its policy is the factory's and nothing else. The
  * directory host is derived from a caller-supplied Signature-Agent and the fetch runs
- * BEFORE the ed25519 check, so an unguarded default would be a pre-auth SSRF lever. One
- * Agent backs it, shared by every resolver that takes it. */
-export const guardedFetch: FetchLike = sharedGuardedTransport({})();
-
-/** guardedFetch's transport with `trust`'s roots: guardedFetch itself when `trust` names
- * none, else a transport of its own, built for the caller and held by it. */
+ * BEFORE the ed25519 check, so an unguarded default would be a pre-auth SSRF lever. When
+ * `trust` names no roots, one Agent backs it, shared by every resolver that takes it; when
+ * it names roots, the transport is the caller's own, built for it and held by it. */
 export function guardedFetchFor(trust: TrustOptions): FetchLike {
 	return sharedGuardedTransport(trust)();
 }
@@ -330,8 +327,8 @@ export function guardedFetchFromEnv(trust: TrustOptions = {}): FetchLike {
 const plainTransport = sharedUnlessRoots((trust) => transport(dialAgent("plain", trust), allowedScheme));
 
 /** Default transport for a resolver whose URL is a FIXED, operator-chosen address
- * (the well-known JWKS): NOT SSRF-guarded. An on-prem JWKS may legitimately be
- * private, and the operator rather than an attacker chose it.
+ * (the well-known JWKS), with `trust`'s roots: NOT SSRF-guarded. An on-prem JWKS may
+ * legitimately be private, and the operator rather than an attacker chose it.
  *
  * Which default a resolver takes follows its URL's PROVENANCE, and that is the
  * whole rule — the Go oracle states it in the options struct these ports mirror.
@@ -348,11 +345,9 @@ const plainTransport = sharedUnlessRoots((trust) => transport(dialAgent("plain",
  * names when that is set; an Agent takes no proxy from the environment. Like the
  * guarded transport, it bounds the body to MAX_DOC_BYTES, follows at most
  * MAX_REDIRECTS redirects and gives up on a request after DEFAULT_HTTP_TIMEOUT_MS
- * (10 seconds), inside the whole read's own deadline. */
-export const defaultFetch: FetchLike = plainTransport({})();
-
-/** defaultFetch's transport with `trust`'s roots: defaultFetch itself when `trust` names
- * none, else a transport of its own, built for the caller and held by it. */
+ * (10 seconds), inside the whole read's own deadline. When `trust` names no roots, one
+ * Agent backs it, shared by every resolver that takes it; when it names roots, the
+ * transport is the caller's own, built for it and held by it. */
 export function defaultFetchFor(trust: TrustOptions): FetchLike {
 	return plainTransport(trust)();
 }

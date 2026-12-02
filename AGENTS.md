@@ -129,7 +129,9 @@ limit trips, split the function or the file along its responsibilities; do not
 move code around only to get under the number. When a change must grow a file
 that sits at its file-length entry, split the file along its responsibilities
 first, in a commit of its own; never shorten, reword or restyle text, or change
-an import style, to make room.
+an import style, to make room. A type or an import spelled differently from its
+siblings to save a line (`SSLContext` where the sibling modules write
+`ssl.SSLContext`) is the same shortcut.
 
 The gates catch textual copies and limits. They cannot catch a copy that was
 rewritten instead of pasted: the same test in two languages, a short helper
@@ -184,8 +186,8 @@ runs the same gates on the same commit.
   (see [SDK code](#sdk-code)); `FORA_UPDATE_VECTORS` is still to be removed (see
   [Conformance corpora](#conformance-corpora)). No change may add another.
 - **No duplication.** Before you write a helper, fixture or constant, search for
-  the one that exists. Shared test code has its homes in each language's
-  harness (see [Test suites](#test-suites)). Data that several places need, such as a list of
+  the one that exists. Shared test code lives in the language's test harness
+  (see [Test suites](#test-suites)). Data that several places need, such as a list of
   corpora or a set of labels, is written once and read everywhere else. The
   duplication gate catches textual copies; reviewers catch the rest.
 - **A comment is a claim.** A comment, docstring, changelog line or step name
@@ -354,37 +356,46 @@ short:
 - Prove that a test passes for the right reason: break the code under test in
   each way the test claims to catch, and watch it fail each time. Reverting the
   fix once is not enough.
-- Put shared test code in the language's harness, split into modules by
-  responsibility where the file-length limit requires it. Where a file sits
-  decides whether it is part of the harness, so this list names no file and
-  cannot go stale:
-  - Go: the packages under `sdk/go/internal` that test files import and no
-    library file does, and a package's own `*_test.go` support files, which hold
-    its tests' shared code and none of its tests: they are the harness of that
-    package only, and anything a second package needs goes under
-    `sdk/go/internal`. A support file in the package itself reaches the external
-    test package through `export_test.go`;
-  - Python: the modules in `sdk/python/tests` whose names do not start with
-    `test_`, `conftest.py` included;
-  - TypeScript: the files in `sdk/ts/tests` whose names do not end in
-    `.test.ts`.
-
-  Shared test code such as a signer, a capturing transport, a recording
-  resolver, a replay store, a loopback origin or a reason matcher belongs in it.
-  Add to the harness; never write another copy in a test file. Import the SDK's
-  own codecs instead of copying them.
+- Put shared test code in the language's test harness. The harness is every
+  module of an SDK's test tree that is not itself a test: in Python a module
+  under `sdk/python/tests` whose name does not start with `test_`, in TypeScript
+  a file under `sdk/ts/tests` not named `*.test.ts`, and in Go a package under
+  `sdk/go/internal` that only tests and other harness packages import, or a
+  `_test.go` file that declares no test. Search it before you write a helper,
+  add to it, and never write a second copy in a test file. Import the SDK's own
+  codecs instead of copying them. No module imports a test module: biome's
+  `noRestrictedImports` (`biome.jsonc`) refuses one in TypeScript and
+  `sdk/python/tests/test_harness_boundary.py` in Python. The files of a Go
+  package share one scope and never import each other, so in Go the rule reads:
+  a helper that more than one file of a package uses lives in a `_test.go` file
+  that declares no test, or in a harness package. The test in
+  `sdk/go/internal/harnessboundary` enforces one part of it over the whole Go
+  tree: it refuses a `_test.go` file that declares no test and names something
+  that a `_test.go` file declaring a test declares. Review enforces the rest: a
+  test file that names a helper declared in another test file, and an import of
+  a harness package from outside the harness. Helpers written before this rule
+  may still sit in a test file and be used from another; review moves one when
+  its file next changes, and every helper written or moved from now on follows
+  the rule.
+  A test harness module is split into modules by responsibility where the
+  file-length limit requires it. Shared test code such as a signer, a capturing
+  transport, a recording resolver, a replay store, a loopback origin or a reason
+  matcher belongs in it. In Go, a support file in the package itself reaches the
+  external test package through `export_test.go`.
 - A test that needs a live peer is a peer test. `scripts/peer-suites.sh` runs
   it in a container on a Docker network of public address space, so the peer
   has an address the SSRF guard passes and the SDK reaches it through its
   normal guarded path; the test trusts the run's test CA only through the
   SDK's trust parameter. Select it explicitly (the Go build tag `peernet`, a
   test name starting with `TestPeer` and a file named `*_peer_test.go`, the
-  pytest marker `peer`, a `*.peer.test.ts` file) and serve the peer with the language's peer harness:
-  `sdk/go/internal/peernet`, `sdk/python/tests/peernet.py` or
-  `sdk/ts/tests/peernet.ts`. Never route a dial around the guard's address
-  check to reach a peer.
+  pytest marker `peer`, a `*.peer.test.ts` file) and serve the peer with the
+  language's peer harness, the harness modules whose names start with `peer`.
+  Never route a dial around the guard's address check to reach a peer.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
+- A check that asserts an absence (no connection, no failure) carries a
+  positive control that shows the step under it happened, and its break-check
+  breaks the runner as well as the code.
 
 ## Release scripts
 

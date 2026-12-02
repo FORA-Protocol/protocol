@@ -18,29 +18,15 @@ requester, a reflected offer), a cross-field rule the model does not check, and
 
 from __future__ import annotations
 
-import inspect
 import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from client_harness import (
-    FACE_IDS,
-    FACES,
-    REQUESTER,
-    Face,
-    account_config,
-    client_config,
-    signed_offer,
-    verified_offer,
-)
-from recorder import Recorder
-from typed_input_cases import (
-    CASES,
-    OUTSIDE_THE_CLAUSE,
-    Case,
-    send,
-    verb_answer,
-)
+from account_harness import account_config
+from client_harness import FACE_IDS, FACES, Face, signed_offer, verify_offer
+from exchange_harness import REQUESTER, client_config
+from responders import Recorder
+from typed_input_cases import CASES, OUTSIDE_THE_CLAUSE, Case, any_answer, public_verbs, send
 from wire.models import (
     DiscoveryRequest,
     DisputeRequest,
@@ -132,7 +118,7 @@ class _Probe:
 
 
 def _recorder(verb: str) -> Recorder:
-    return Recorder(_ANSWERS.get(verb) or verb_answer())
+    return Recorder(_ANSWERS.get(verb) or any_answer())
 
 
 def _send(face: Face, case: Case, message: Any, config: ClientConfig) -> Recorder:
@@ -228,9 +214,7 @@ def _call_naming_the_requester(face: Face, verb: str, config: ClientConfig, rec:
         face.run(face.broker(config, rec).resolve(request))
     else:
         offer, public = signed_offer()
-        face.run(
-            face.client(config, rec).execute(verified_offer(public, offer), idempotency_key="i")
-        )
+        face.run(face.client(config, rec).execute(verify_offer(public, offer), idempotency_key="i"))
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -240,7 +224,7 @@ def test_an_unknown_member_of_the_configured_requester_is_refused_and_named(
 ) -> None:
     """The requester is configuration the client stamps, not a model the caller built, so
     only the check of the stamped message can see a key misspelled in it."""
-    rec = Recorder(verb_answer())
+    rec = Recorder(any_answer())
     with pytest.raises(CallError) as caught:
         _call_naming_the_requester(
             face, verb, client_config(requester=_MISSPELLED, strict_requests=True), rec
@@ -249,7 +233,7 @@ def test_an_unknown_member_of_the_configured_requester_is_refused_and_named(
     assert str(caught.value).endswith(_NAMED)
     assert rec.seen == []
     # With the switch off the model ignores the key, and it goes out on the wire.
-    rec = Recorder(verb_answer())
+    rec = Recorder(any_answer())
     _call_naming_the_requester(face, verb, client_config(requester=_MISSPELLED), rec)
     assert rec.body()["requester"]["domian"] == "agent.test"
 
@@ -262,9 +246,9 @@ def test_a_reflected_offer_carrying_a_member_this_sdk_does_not_know_is_refused(
     newer minor version carries its new member into the request. Its signature verifies;
     the switch refuses the message all the same, naming where the member sits."""
     offer, public = signed_offer(future_member="x")
-    verified = verified_offer(public, offer)
+    verified = verify_offer(public, offer)
 
-    rec = Recorder(verb_answer())
+    rec = Recorder(any_answer())
     with pytest.raises(CallError) as caught:
         face.run(
             face.client(client_config(strict_requests=True), rec).execute(
@@ -278,7 +262,7 @@ def test_a_reflected_offer_carrying_a_member_this_sdk_does_not_know_is_refused(
     )
     assert rec.seen == []
     # With the switch off it is reflected as received, which is what a purchase does.
-    rec = Recorder(verb_answer())
+    rec = Recorder(any_answer())
     face.run(face.client(client_config(), rec).execute(verified, idempotency_key="i"))
     assert rec.body()["items"][0]["offer"]["future_member"] == "x"
 
@@ -362,11 +346,6 @@ def test_a_keyword_the_model_does_not_declare_is_dropped_before_the_switch_sees_
 def test_every_verb_that_takes_a_request_message_is_covered(face: Face) -> None:
     """A verb added to a client face without a case here would take a plain dict under the
     switch untested. Every public verb is covered above or named as taking no message."""
-    public = {
-        name
-        for cls in face.classes().values()
-        for name, member in vars(cls).items()
-        if not name.startswith("_") and inspect.isfunction(member)
-    }
+    public = public_verbs(face.classes.values())
 
     assert {case.verb for case in _ALL} | set(OUTSIDE_THE_CLAUSE) == public

@@ -1145,21 +1145,7 @@
       "path": "sdk/python/tests/test_client_bounds.py",
       "rule": "attr-defined",
       "message": "\"_Face\" has no attribute \"discover\"",
-      "source": "await client.discover({\"exchange\": \"exchange.test\"})",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_client_bounds.py",
-      "rule": "attr-defined",
-      "message": "\"_Face\" has no attribute \"discover\"",
       "source": "client.discover({\"exchange\": \"exchange.test\"})",
-      "count": 3
-    },
-    {
-      "path": "sdk/python/tests/test_client_bounds.py",
-      "rule": "attr-defined",
-      "message": "\"_Face\" has no attribute \"fetch\"",
-      "source": "await client.fetch(f\"{gzipping_server}/x\")",
       "count": 1
     },
     {
@@ -1168,13 +1154,6 @@
       "message": "\"_Face\" has no attribute \"fetch\"",
       "source": "client.fetch(\"https://edge.test/x\")",
       "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_client_bounds.py",
-      "rule": "attr-defined",
-      "message": "\"_Face\" has no attribute \"fetch\"",
-      "source": "client.fetch(f\"{gzipping_server}/x\")",
-      "count": 2
     },
     {
       "path": "sdk/python/tests/test_client_bounds.py",

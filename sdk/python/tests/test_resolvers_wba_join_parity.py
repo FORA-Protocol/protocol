@@ -27,8 +27,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
 from corpus_outcome import outcome_of
-from recorder import Recorder
 from resolver_faces import fetch_once
+from responders import Recorder
 
 from fora_sdk.resolvers import (
     DirectoryUnavailableError,
@@ -64,7 +64,7 @@ def test_wba_join_corpus_nonempty() -> None:
 def recorder() -> Iterator[tuple[Recorder, httpx.Client]]:
     # An empty body is enough: the fetch's decode arm turns it into None, and this module
     # asserts on the URL rather than on the decoded directory.
-    rec = Recorder()
+    rec = Recorder(b"")
     with rec.sync() as client:
         yield rec, client
 

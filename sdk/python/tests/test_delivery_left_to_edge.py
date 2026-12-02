@@ -21,13 +21,13 @@ from client_harness import (
     FACES,
     Face,
     broker_config,
-    client_config,
-    exchange_offer,
+    issued_offer,
     signed_offer,
-    verified_offer,
+    verify_offer,
 )
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from recorder import Recorder
+from exchange_harness import client_config
+from responders import Recorder
 
 from fora_sdk.pop import AGENT_KEY_HEADER
 from fora_sdk.signedurl import sign_ed25519_signed_url
@@ -65,7 +65,7 @@ def test_execute_hands_back_every_url_as_issued(face: Face) -> None:
     rec = Recorder(_answer(_UNVERIFIABLE, _CLOUDFRONT))
     client = face.client(client_config(), rec)
 
-    result = face.run(client.execute(verified_offer(public, offer)))
+    result = face.run(client.execute(verify_offer(public, offer)))
 
     assert [i.retrieval_endpoint for i in result.items] == [_UNVERIFIABLE, _CLOUDFRONT]
     # One request: the purchase. No key directory is read.
@@ -84,8 +84,8 @@ def test_the_broker_purchase_hands_back_every_url_as_issued(face: Face) -> None:
     rec = Recorder(answer)
     broker = face.broker(broker_config(), rec)
     offers = [
-        exchange_offer("offer-0", "exchange-a.test"),
-        exchange_offer("offer-1", "exchange-b.test"),
+        issued_offer("offer-0", "exchange-a.test"),
+        issued_offer("offer-1", "exchange-b.test"),
     ]
 
     result = face.run(broker.execute(offers))
@@ -97,13 +97,13 @@ def test_the_broker_purchase_hands_back_every_url_as_issued(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("url", [_UNVERIFIABLE, _CLOUDFRONT], ids=["ed25519", "cloudfront"])
 def test_fetch_dials_the_url_as_given_with_the_agent_proof(face: Face, url: str) -> None:
-    transport = Recorder.raw(200, b"bytes", {"content-type": "text/plain"})
-    client: Any = face.client(client_config(), transport)
+    edge = Recorder(b"bytes", 200, {"content-type": "text/plain"})
+    client: Any = face.client(client_config(), edge)
 
     content = face.run(client.fetch(url))
 
     assert content.body == b"bytes"
-    (request,) = transport.seen
+    (request,) = edge.seen
     assert str(request.url) == url
     # The proof of possession goes out whatever the URL looks like; the edge decides.
     assert request.headers[AGENT_KEY_HEADER]

@@ -32,11 +32,13 @@ import json
 import socket
 import ssl
 import threading
+import time
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+import httpx
 import pytest
 from cryptography import x509
 from resolvers_harness import caused_by
@@ -59,9 +61,10 @@ CA_PATH = str(_TLS / "capath")
 _LEAF_FILE = _TLS / "leaf.pem"
 _KEY_FILE = _TLS / "leaf.key"
 
+#: Ends every failure that means the test process is not where, or not how,
+#: ``scripts/peer-suites.sh`` runs it.
 _OUTSIDE = (
-    f"{_TLS} is missing: the peer tests need the peer network and its test CA. "
-    "Run them with scripts/peer-suites.sh python"
+    "the peer tests run only on the peer network; run them with scripts/peer-suites.sh python"
 )
 
 #: OpenSSL's verify code for a certificate whose issuer is in no trusted store: the peer
@@ -180,7 +183,7 @@ def _leaf_name() -> str:
     return names[0]
 
 
-def _peer_address(name: str) -> str:
+def _guarded_peer_address(name: str) -> str:
     """The one address ``name`` resolves to, once the SDK's classifier has passed it and
     every other address of its /16: a change of the SDK's blocked ranges that reaches any
     address the peer network can hand out then fails every run, not only the run whose
@@ -188,7 +191,7 @@ def _peer_address(name: str) -> str:
     try:
         infos = socket.getaddrinfo(name, None, type=socket.SOCK_STREAM)
     except OSError as exc:
-        pytest.fail(f"{name} does not resolve ({exc}). {_OUTSIDE}")
+        pytest.fail(f"{name} does not resolve ({exc}); {_OUTSIDE}")
     addresses = sorted({str(info[4][0]) for info in infos})
     if len(addresses) != 1 or not isinstance(
         ipaddress.ip_address(addresses[0]), ipaddress.IPv4Address
@@ -214,20 +217,23 @@ def serve(
     records each request's path, then ``answer`` writes the response: an empty 404 unless a
     test passes its own."""
     if not Path(CA_FILE).is_file():
-        pytest.fail(_OUTSIDE)
+        pytest.fail(f"{CA_FILE} is missing: {_OUTSIDE}")
     name = _leaf_name()
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(str(_LEAF_FILE), str(_KEY_FILE))
     state = _State()
-    server = CountingServer((_peer_address(name), 0), _handler(state, answer), context=context)
+    server = CountingServer(
+        (_guarded_peer_address(name), 0), _handler(state, answer), context=context
+    )
     with start(server):
         yield Peer(name, server, state)
 
 
 class _Proxy:
     """A listener on the address the proxy variables name, the harness's counting server,
-    which counts every connection it accepts. No leg the SDK builds takes a proxy from the
-    environment, so it must stay at zero. It lives as long as the process."""
+    which counts every connection it accepts. Its one expected connection is the canary's
+    (``canary``); no leg the SDK builds takes a proxy from the environment, so no leg may add
+    to the count (``unused``). It lives as long as the process."""
 
     def __init__(self, address: tuple[str, int], variables: list[str]) -> None:
         self._server = start(CountingServer(address, BaseHTTPRequestHandler))
@@ -240,23 +246,71 @@ class _Proxy:
         with self._server.lock:
             return self._server.connections
 
+    def canary(self, name: str) -> str | None:
+        """The positive control of every proxy check: one request for ``name`` through a
+        client that takes its proxy from the environment (``httpx.Client(trust_env=True)``),
+        which the listener must count within a few seconds; otherwise the failure, which
+        names the cause. The listener forwards nothing, so the request itself fails; only
+        the count matters. Without it, a test process run without the proxy variables, or
+        with a ``NO_PROXY`` that exempts the peer, would see no connection from any leg and
+        pass every proxy check whatever the SDK did. The harness still reads no
+        environment: the client does, as a leg that took a proxy would."""
+        error: Exception | None = None
+        try:
+            with httpx.Client(trust_env=True, timeout=10) as client:
+                client.get(f"https://{name}/")
+        except httpx.HTTPError as exc:
+            error = exc
+        deadline = time.monotonic() + 5
+        while self.connections() == 0 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if self.connections() > 0:
+            return None
+        return (
+            "a client that takes its proxy from the environment (httpx, trust_env=True) never "
+            f"connected to the proxy listener at {self.address} (its request ended in {error!r}): "
+            f"the test process must have {', '.join(self.variables)} set to "
+            f"http://{self.address} and no NO_PROXY that exempts {name}; {_OUTSIDE}"
+        )
 
-@functools.cache
+    def unused(self, run: Callable[[], Outcome]) -> Outcome:
+        """Run ``run`` and fail the test if the listener accepted a connection meanwhile;
+        otherwise return what ``run`` returned."""
+        before = self.connections()
+        outcome = run()
+        assert self.connections() == before, (
+            f"the leg used the proxy at {self.address}, which {self.variables} name: {outcome!r}"
+        )
+        return outcome
+
+
 def _proxy() -> _Proxy:
     """The process's proxy listener, started on first use: on the peer's own address, at
-    the port ``/peer-tls/proxy.json`` gives. ``scripts/peer-suites.sh`` writes that file,
-    the channel the leaf and the test CA come through, and sets every proxy variable it
-    names to that address on the test process; the harness reads no environment. httpx
-    reads those variables when a client leaves ``trust_env`` on, which no client the SDK
-    builds does."""
+    the port ``/peer-tls/proxy.json`` gives, and checked by its canary before any leg runs.
+    ``scripts/peer-suites.sh`` writes that file, the channel the leaf and the test CA come
+    through, and sets every proxy variable it names to that address on the test process;
+    the harness reads no environment. httpx reads those variables when a client leaves
+    ``trust_env`` on, which no client the SDK builds does."""
+    proxy, failure = _checked_proxy()
+    if failure is not None:
+        pytest.fail(failure)
+    return proxy
+
+
+@functools.cache
+def _checked_proxy() -> tuple[_Proxy, str | None]:
+    """The listener and its canary's failure, if any, kept for the process: a later test
+    fails with the same failure at once, instead of binding the port again."""
     try:
         contract = json.loads((_TLS / "proxy.json").read_text())
         port, variables = int(contract["port"]), list(contract["variables"])
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        pytest.fail(f"no proxy contract at {_TLS / 'proxy.json'} ({exc}). {_OUTSIDE}")
+        pytest.fail(f"no proxy contract at {_TLS / 'proxy.json'} ({exc}); {_OUTSIDE}")
     if port <= 0 or not variables:
         pytest.fail(f"{_TLS / 'proxy.json'} gives port {port} and {variables}, want both")
-    return _Proxy((_peer_address(_leaf_name()), port), variables)
+    name = _leaf_name()
+    proxy = _Proxy((_guarded_peer_address(name), port), variables)
+    return proxy, proxy.canary(name)
 
 
 class Target(Protocol):
@@ -352,7 +406,8 @@ def trust_tests(legs: list[Leg]) -> tuple[Callable[..., None], Callable[..., Non
     context with no loaded certificate as certifi's bundle would refuse the peer there.
     The proxy variables name a listener of the
     harness's own (``_proxy()``) throughout, and neither case may connect to it: no leg the
-    SDK builds takes a proxy from the environment."""
+    SDK builds takes a proxy from the environment. Before the first leg, the listener's
+    canary shows that a client which does take one reaches it."""
     ids = [leg.name for leg in legs]
 
     @pytest.mark.parametrize("leg", legs, ids=ids)
@@ -361,13 +416,9 @@ def trust_tests(legs: list[Leg]) -> tuple[Callable[..., None], Callable[..., Non
         # The SDK reads no environment variable, so naming the test CA there changes nothing.
         monkeypatch.setenv("SSL_CERT_FILE", CA_FILE)
         proxy = _proxy()
-        before = proxy.connections()
         with serve() as peer:
-            outcome = drive(leg, peer, None)
+            outcome = proxy.unused(lambda: drive(leg, peer, None))
 
-            assert proxy.connections() == before, (
-                f"the leg used the proxy at {proxy.address}, which {proxy.variables} name"
-            )
             assert peer.accepted() >= 1, f"the dial never reached the peer: {outcome!r}"
             assert peer.handshakes() == 0
             assert peer.paths() == []
@@ -380,13 +431,9 @@ def trust_tests(legs: list[Leg]) -> tuple[Callable[..., None], Callable[..., Non
     @pytest.mark.parametrize("leg", legs, ids=ids)
     def reaches(leg: Leg, trust: Callable[[Peer], ssl.SSLContext]) -> None:
         proxy = _proxy()
-        before = proxy.connections()
         with serve() as peer:
-            outcome = drive(leg, peer, trust(peer))
+            outcome = proxy.unused(lambda: drive(leg, peer, trust(peer)))
 
-            assert proxy.connections() == before, (
-                f"the leg used the proxy at {proxy.address}, which {proxy.variables} name"
-            )
             assert leg.path in peer.paths(), (peer.paths(), outcome)
 
     return refuses, reaches

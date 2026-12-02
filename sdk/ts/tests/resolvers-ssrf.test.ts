@@ -8,9 +8,10 @@
 
 import { createServer, type Server } from "node:http";
 import { describe, expect, it } from "vitest";
-import { guardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
+import { guardedFetchFor, SsrfBlockedError } from "../resolvers/http.ts";
 import { blockedAddress } from "../resolvers/ssrf.ts";
-import { closeLoopback, listenLoopback } from "./loopback-harness.ts";
+import { listenHttps } from "./loopback-harness.ts";
+import { close } from "./loopback-listener.ts";
 
 // The FULL reserved set the Go oracle rejects (ssrfBlockedPrefixes) — one
 // representative address per prefix, INCLUDING the ranges an IsPrivate/
@@ -86,7 +87,7 @@ describe("blockedAddress", () => {
 	});
 });
 
-describe("guardedFetch (default transport)", () => {
+describe("guardedFetchFor (default transport)", () => {
 	it("refuses to dial a loopback (127.0.0.1) origin with an SSRF error", async () => {
 		// A REAL loopback origin: the guard must refuse to CONNECT to it, proving the
 		// default transport closes the pre-auth SSRF lever even against a live server.
@@ -94,17 +95,17 @@ describe("guardedFetch (default transport)", () => {
 			res.writeHead(200, { "content-type": "application/json" });
 			res.end("{}");
 		});
-		const port = await listenLoopback(server);
+		// https, so the scheme check passes the URL and the address check is what refuses it.
+		const url = `${await listenHttps(server)}/.well-known/x`;
 		try {
-			// https, so the scheme check passes the URL and the address check is what refuses it.
-			await expect(guardedFetch(`https://127.0.0.1:${port}/.well-known/x`)).rejects.toBeInstanceOf(SsrfBlockedError);
-			await expect(guardedFetch(`https://127.0.0.1:${port}/.well-known/x`)).rejects.toThrow(/SSRF/);
+			await expect(guardedFetchFor({})(url)).rejects.toBeInstanceOf(SsrfBlockedError);
+			await expect(guardedFetchFor({})(url)).rejects.toThrow(/SSRF/);
 		} finally {
-			await closeLoopback(server);
+			await close(server);
 		}
 	});
 
 	it("refuses an IPv6 loopback ([::1]) target", async () => {
-		await expect(guardedFetch("http://[::1]:80/x")).rejects.toBeInstanceOf(SsrfBlockedError);
+		await expect(guardedFetchFor({})("http://[::1]:80/x")).rejects.toBeInstanceOf(SsrfBlockedError);
 	});
 });

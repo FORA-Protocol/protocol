@@ -14,21 +14,21 @@ import { createServer } from "node:http";
 import { describe, expect, it } from "vitest";
 import { ForaCallError } from "../client/errors.ts";
 import { discoverAt } from "./call-errors.ts";
-import { listenLoopback } from "./loopback-harness.ts";
+import { close, listen } from "./loopback-listener.ts";
 import { answering, expectRecordedFields, type Row, rows } from "./refusal-header-rows.ts";
 
 async function failure(row: Row): Promise<ForaCallError> {
 	const server = createServer(answering(row));
-	const port = await listenLoopback(server);
+	const { port } = await listen(server);
 	try {
-		const err = await discoverAt(port, { strict: row.strict }).then(
+		const err = await discoverAt(Number(port), { strict: row.strict }).then(
 			() => undefined,
 			(e: unknown) => e,
 		);
 		expect(err).toBeInstanceOf(ForaCallError);
 		return err as ForaCallError;
 	} finally {
-		server.close();
+		await close(server);
 	}
 }
 

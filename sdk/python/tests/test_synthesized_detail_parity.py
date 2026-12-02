@@ -18,24 +18,26 @@ so pinning it here would pin an accident.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
-from client_harness import FACE_IDS, FACES, Face, FixedEndpoint, Requirements, client_config
+from account_harness import Requirements, account_config
+from client_harness import FACE_IDS, FACES, Face
 from conftest import GO_CONNECT_TESTDATA, load_json
-from recorder import Recorder
+from exchange_harness import client_config
+from responders import Recorder, Responder
 
 from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.errordetail import REASON_FIELDS, reason
 from fora_sdk.regschema import compile_registration_schema
 from fora_sdk.resolvers import RegistrationRequirements
 
+if TYPE_CHECKING:
+    import httpx
+
 _CORPUS = load_json(GO_CONNECT_TESTDATA / "synthesized-detail-vectors.json")
 _PRECHECK = _CORPUS["registration_precheck"]
 _EDGE = _CORPUS["edge_refusal"]
-
-_ENDPOINT = "https://exchange.test"
 
 
 def _refuse(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
@@ -67,14 +69,8 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
 ) -> None:
     schema, verdict = compile_registration_schema(vector["schema"].encode())
     assert verdict == "accepted", "the row's own schema does not compile"
-    config = client_config(
-        endpoint_resolver=FixedEndpoint(_ENDPOINT),
-        registration_requirements=Requirements(
-            RegistrationRequirements(schema=schema, verdict=verdict)
-        ),
-    )
-    transport = Recorder(respond=_refuse)
-    client = face.client(config, transport)
+    config = account_config(Requirements(RegistrationRequirements(schema=schema, verdict=verdict)))
+    client = face.client(config, Responder(_refuse))
 
     with pytest.raises(CallError) as caught:
         face.run(
@@ -92,13 +88,7 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
 @pytest.mark.parametrize("vector", _EDGE, ids=[v["name"] for v in _EDGE])
 def test_the_content_leg_detail_matches_the_oracle(vector: dict[str, Any], face: Face) -> None:
     token = vector["reason_token"]
-
-    def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-        return httpx.Response(403, json={"error": "denied", "reason": token})
-
-    transport = Recorder(respond=respond)
-    config = client_config()
-    client = face.client(config, transport)
+    client = face.client(client_config(), Recorder({"error": "denied", "reason": token}, 403))
 
     with pytest.raises(CallError) as caught:
         face.run(client.fetch("https://edge.test/doc"))
