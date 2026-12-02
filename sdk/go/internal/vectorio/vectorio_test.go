@@ -131,3 +131,18 @@ func TestRequireReportsEveryStaleCorpusAndGoesOn(t *testing.T) {
 		}
 	}
 }
+
+func TestRefusalOfReadsBackWhatOutcomeRenders(t *testing.T) {
+	if token, err := vectorio.RefusalOf(vectorio.Outcome("expired")); err != nil || token != "expired" {
+		t.Errorf("RefusalOf(Outcome(expired)) = %q, %v; want expired, nil", token, err)
+	}
+	if token, err := vectorio.RefusalOf(vectorio.Outcome("")); err != nil || token != "" {
+		t.Errorf("RefusalOf(accepted) = %q, %v; want no token and nil", token, err)
+	}
+}
+
+func TestPointerNamesARowInTheOnePointerFormat(t *testing.T) {
+	if got := vectorio.Pointer("signedurl", "expired"); got != "signedurl#expired" {
+		t.Errorf("Pointer = %q, want signedurl#expired", got)
+	}
+}

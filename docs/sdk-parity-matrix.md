@@ -12,7 +12,7 @@
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 201 symbols at cross-language parity · 29 documented divergences · 255 Go-idiomatic exclusions · 53 conformance corpora, each tri-replayed.
+**At a glance:** 201 symbols at cross-language parity · 29 documented divergences · 263 Go-idiomatic exclusions · 53 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -501,6 +501,7 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.PoPUnsupportedAlg` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPVerifyOptions` | Go options struct for VerifyAgentBinding; py/ts pass now (and the injectable verify primitive) as arguments. |
 | `helpers.RedactURL` | Go query-stripping helper for a signed URL headed to a log; py/ts redact inline at the log site. |
+| `helpers.RefusalReason` | Go errors.As accessor for the reason token of a refusal in an error chain; Python and TypeScript read the token as an attribute of the verdict or the error. |
 | `helpers.RegistrationDataAccepted` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
 | `helpers.RegistrationDataNoVerdict` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
 | `helpers.RegistrationDataTooDeep` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
@@ -532,6 +533,13 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.SignedURL` | Go signed-URL result value type; py/ts return language-native result objects. |
 | `helpers.Signer` | Go Signer interface; py/ts inject a sign function (TS Ed25519SignFn; Python a signing callable) rather than a named Signer type — divergent handle shape, not a missing operation. |
 | `helpers.ThumbprintBytes` | Go raw-[32]byte thumbprint variant; py/ts expose only the string thumbprint. |
+| `helpers.URLBadExpiryEncoding` | Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export. |
+| `helpers.URLBadSignatureEncoding` | Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export. |
+| `helpers.URLExpired` | Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export. |
+| `helpers.URLFailure` | Go string type for the shared signed-URL refusal tokens, the Reason of the RefusalError VerifyURLEd25519 returns; py returns the token as a str on SignedUrlResult.reason and TS types it as the VerifyFailure literal union; the signedurl rows pin one refusal per token. |
+| `helpers.URLMissingExpiry` | Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export. |
+| `helpers.URLMissingSignature` | Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export. |
+| `helpers.URLSignatureMismatch` | Member of the URLFailure token set. Python returns the token as a str and TypeScript as a member of the VerifyFailure literal union, so neither is a top-level export. |
 | `helpers.Validate` | Go protovalidate wrapper; TS/Python ship no validation interceptor (matrix SERVER-role validation row: TS/Py absent). |
 | `helpers.VerifiedAgentBinding` | Go result struct for VerifyAgentBinding; py/ts return the PopResult verdict, which carries the same signature_agent / signatureAgent (the directory origin) but not yet the KeyDirectory URL; their pop-vectors.json replays compute expected_key_directory from the origin until the ports add the field. |
 | `helpers.VerifiedRequest` | Go verified-request result value type; py/ts return language-native verdict objects, which carry the signature_agent / signatureAgent origin but not yet the KeyDirectory URL; their wba-signature-agent-vectors.json replays compute expected_key_directory from the origin until the ports add the field. |

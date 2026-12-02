@@ -1,12 +1,20 @@
 {
-  "note": "Every refusal token a conformance corpus row may record, with its meaning. A row records refused:<token>, and all three SDKs report the token through their public errors, so a replay compares it as it is. A token is added in the change that first records it and removed when no row records it. ADR-002 holds the rules.",
+  "note": "Every refusal token a conformance corpus row may record, with its meaning. A row records refused:<token>, and all three SDKs report the token through their public API (a refusal error or a verdict), so a replay compares it as it is. A token is added in the change that first records it and removed when no row records it. ADR-002 holds the rules.",
   "reasons": {
-    "bad_signature_agent": "A delivery proof's Signature-Agent member does not name the agent's key directory in a form the Web Bot Auth profile accepts.",
+    "bad_covered_components": "The signature does not cover the components the profile requires, or covers one the request does not carry, so its signature base cannot be rebuilt.",
+    "bad_exp_encoding": "`exp` is not an integer.",
+    "bad_sig_encoding": "`sig` is not valid base64url.",
+    "bad_signature_agent": "The request carries no Signature-Agent member the signature names, or a member that does not name the agent's key directory in a form the Web Bot Auth profile accepts.",
+    "bad_tag": "The signature's tag parameter is not web-bot-auth.",
+    "expired": "`exp` is in the past.",
+    "missing_exp": "No `exp` parameter.",
+    "missing_sig": "There is no signature to verify: the request carries no Signature-Input or Signature header, or the URL has no sig parameter.",
     "mixed_exchanges": "A direct purchase's offers were issued by more than one Exchange. A direct purchase goes to one Exchange, which refuses an item addressed to anyone else; a Broker buys across Exchanges.",
     "no_offer": "An item of a purchase is a VerifiedOffer that carries no offer, such as Go's zero VerifiedOffer.",
     "no_offers": "A purchase lists no offers.",
     "no_requester": "A purchase has no requester configured, so it names no buyer.",
     "no_signer": "A purchase has no signer configured, so its detached acceptances cannot be signed.",
+    "pop_expired": "The delivery proof's expires time is not after the verifier's clock.",
     "requester_not_signer": "A purchase relayed through a Broker names a requester.domain that is not the host of the key directory the client signs as, which the Broker refuses.",
     "signature": "A request signature fails authenticity or freshness: it does not verify, its Signature-Input is missing or malformed, it has expired, or it was created in the future. It is the reject reason for any failure without a more specific one.",
     "signature_agent_form": "The covered Signature-Agent member has a form the Web Bot Auth profile refuses, such as a value that is not a String, or no member under the covered key.",
@@ -14,8 +22,11 @@
     "signature_agent_not_key_directory": "The Signature-Agent value is an https origin followed by a path other than /.well-known/http-message-signatures-directory, a query or a fragment.",
     "signature_agent_not_origin": "The Signature-Agent value's scheme is not https, or its authority is not a lowercase ASCII origin without credentials or a default port.",
     "signature_agent_required": "A signer was configured with no Signature-Agent value, so it signs nothing.",
+    "signature_mismatch": "The signature does not verify, or `kid` resolved to no key.",
+    "thumbprint_mismatch": "The JWK thumbprint of the presented key is not the agent_id the URL is bound to.",
     "unaddressed_offer": "An item of a purchase relayed through a Broker has an offer that names no Exchange, so the Broker has nowhere to route it.",
     "unnamed_requester": "A purchase's requester has an empty id or an empty domain; every acceptance the purchase carries names both.",
-    "unsigned_offer": "An item of a purchase has an offer with no signature, so an acceptance of it would name no concrete offer."
+    "unsigned_offer": "An item of a purchase has an offer with no signature, so an acceptance of it would name no concrete offer.",
+    "unsupported_alg": "The signature names an algorithm other than ed25519."
   }
 }

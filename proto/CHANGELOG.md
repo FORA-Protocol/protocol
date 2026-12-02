@@ -18,9 +18,9 @@ no offer, such as Go's `core.VerifiedOffer{}` or one minted from no offer by `Re
 or a verifier in mode off, is refused as malformed with "item N carries no offer". The verbs gave
 the reason of a symptom for it (an unsigned offer, an item issued by `""`, an item that names no
 exchange), and the TypeScript verbs threw a plain `TypeError`. Each local refusal's error now
-carries, as its cause, a new `RefusalError` whose `reason` is a token from the conformance
-vocabulary: `helpers.RefusalError` in Go, `fora_sdk.RefusalError` in Python and `RefusalError`
-from `@fora-protocol/sdk-l1/refusal` in TypeScript. The new corpus `purchase-refusal-vectors.json`
+carries, as its cause, a `RefusalError` whose `reason` is a token from the conformance
+vocabulary: Go's `helpers.RefusalError` (see the next entry), and, new here, `fora_sdk.RefusalError`
+in Python and `RefusalError` from `@fora-protocol/sdk-l1/refusal` in TypeScript. The new corpus `purchase-refusal-vectors.json`
 records every local refusal of the three verbs with its token, and pairs of faults that pin their
 order, and the Python and TypeScript clients replay it. The Python client's unsigned-offer refusal now names its item, as Go's does.
 `VerifiedOffer` now holds its own deep copy of the offer it was minted from in the three SDKs:
@@ -34,6 +34,21 @@ longer build a `VerifiedOffer`; in TypeScript, one is a frozen instance the core
 what the type guarantees, and the comments that called it unforgeable refer to it: a composite
 literal that sets the offer does not compile, while the zero value, which carries no offer, is
 refused by the purchase verbs before sending.
+
+**Signed-URL and delivery-proof refusals carry their reason token in Go (SDK only; no wire
+change).** `VerifyURLEd25519` and `VerifyAgentBinding` refuse with the new
+`helpers.RefusalError`, which carries the token, and `helpers.RefusalReason` reads it from
+an error chain. A signed-URL refusal wraps its sentinel, so `errors.Is` matches it; a
+comparison such as `err == helpers.ErrURLSignatureInvalid`, or a type assertion to
+`*helpers.PoPError`, now fails: use `errors.Is` and `errors.As`. The signed-URL tokens are
+the new `helpers.URLFailure` constants. Go now refuses an `exp` that starts with `-`, or
+with `%2B`, an encoded `+`, as `bad_exp_encoding`. Python now refuses an `exp` of non-ASCII
+digits as `bad_exp_encoding`, and decodes `sig` with its strict base64url decoder. The
+signed-URL, delivery-proof and HashURL corpora record each row's result in the `outcome`
+column, and their replays compare it. Two rows changed what an SDK answers: on
+`signedurl#exp_not_an_integer` Go and Python answer `bad_exp_encoding`, where Python said
+`missing_exp`, and on `signedurl#sig_not_base64url` Python answers `bad_sig_encoding`, where
+it said `signature_mismatch`.
 
 **The Go SDK reads and sends Web Bot Auth -01 `Signature-Agent` values (Go SDK API additions and
 behavior, comments and docs; no wire change).** The Go SDK, the oracle the Python and

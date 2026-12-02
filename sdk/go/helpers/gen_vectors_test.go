@@ -38,6 +38,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/gowebpki/jcs"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -46,23 +47,12 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// signedURLVector mirrors the SignedUrlVector shape the TS/py parity tests read.
-// The SIGN-parity fields (SignerSeedHex, SourceURL, AgentID, ExpUnix) let a
-// TS/python port re-sign the exact SOURCE under the oracle's seed and reproduce
-// the emitted SignedURL string byte-for-byte.
-type signedURLVector struct {
-	Name          string `json:"name"`
-	PubB64URL     string `json:"pub_b64url"`
-	KID           string `json:"kid"`
-	SignedURL     string `json:"signed_url"`
-	NowUnix       int64  `json:"now_unix"`
-	ExpectedValid bool   `json:"expected_valid"`
-	// --- SIGN-parity additions ---
-	SignerSeedHex string `json:"signer_seed_hex"`
-	SourceURL     string `json:"source_url"`
-	AgentID       string `json:"agent_id"`
-	ExpUnix       int64  `json:"exp_unix"`
-}
+// signedURLVector and popVector are the rows of the signed-URL and pop corpora, which
+// the Go replays in helpers_test read too.
+type (
+	signedURLVector = corpusrow.SignedURL
+	popVector       = corpusrow.Pop
+)
 
 // fixedSeed returns a deterministic 32-byte Ed25519 seed: byte i = (b+i) mod 256.
 func fixedSeed(b byte) []byte {
@@ -75,8 +65,9 @@ func fixedSeed(b byte) []byte {
 
 func b64urlNoPad(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
-// buildSignedURLVectors signs a set of URLs with the real signer and records
-// the verdict the real verifier reaches for each (against the pinned clock).
+// buildSignedURLVectors signs a set of URLs with the real signer, adds one URL for
+// each URLFailure refused before the signature is verified, and records the outcome
+// the real verifier reaches for each against its pinned clock.
 func buildSignedURLVectors(t *testing.T) []signedURLVector {
 	t.Helper()
 	const (
@@ -110,46 +101,50 @@ func buildSignedURLVectors(t *testing.T) []signedURLVector {
 
 	// emit signs `source` and records everything a sign-face port needs to
 	// reproduce the exact `signed_url` string (source, agent_id, exp, signer seed).
-	emit := func(name, source, agentID string, now int64, valid bool) signedURLVector {
+	emit := func(name, source, agentID string, now int64) signedURLVector {
 		return signedURLVector{
 			Name: name, PubB64URL: pub, KID: kid,
-			SignedURL: signOrFail(source, agentID).URL,
-			NowUnix:   now, ExpectedValid: valid,
+			SignedURL:     signOrFail(source, agentID).URL,
+			NowUnix:       now,
 			SignerSeedHex: exSeedHex, SourceURL: source, AgentID: agentID, ExpUnix: expUnix,
 		}
+	}
+	// unsigned records a URL no signer produced, refused before the signature check on
+	// a fresh clock; the sign-face loops take accepted rows only, so they skip it.
+	unsigned := func(name, rawURL string) signedURLVector {
+		return signedURLVector{Name: name, PubB64URL: pub, KID: kid, SignedURL: rawURL, NowUnix: freshNow}
 	}
 
 	// Tampered: flip a byte in the signed valid URL's path so verify fails. Its
 	// stored signed_url no longer matches a fresh sign of any source, so it is
-	// NOT exercised by the positive (re-sign) parity loop (expected_valid=false).
-	tampered := replaceFirst(signOrFail("https://cdn.example/a?doc=1&z=9&a=2", "").URL, "/a?", "/x?")
+	// NOT exercised by the positive (re-sign) parity loop (it is refused).
+	tampered := strings.Replace(signOrFail("https://cdn.example/a?doc=1&z=9&a=2", "").URL, "/a?", "/x?", 1)
 
-	return []signedURLVector{
-		emit("valid_bearer_sorted_query", "https://cdn.example/a?doc=1&z=9&a=2", "", freshNow, true),
-		emit("valid_agent_bound", "https://cdn.example/b?doc=7", agentTP, freshNow, true),
-		emit("expired", "https://cdn.example/c", "", staleNow, false),
+	vectors := []signedURLVector{
+		emit("valid_bearer_sorted_query", "https://cdn.example/a?doc=1&z=9&a=2", "", freshNow),
+		emit("valid_agent_bound", "https://cdn.example/b?doc=7", agentTP, freshNow),
+		emit("expired", "https://cdn.example/c", "", staleNow),
 		{
 			Name: "tampered_path", PubB64URL: pub, KID: kid, SignedURL: tampered,
-			NowUnix: freshNow, ExpectedValid: false,
+			NowUnix:       freshNow,
 			SignerSeedHex: exSeedHex, SourceURL: "https://cdn.example/a?doc=1&z=9&a=2", AgentID: "", ExpUnix: expUnix,
 		},
+		unsigned("missing_sig", "https://cdn.example/d?exp=1700000300&kid=ex.v1"),
+		unsigned("missing_exp", "https://cdn.example/d?kid=ex.v1&sig=AAAA"),
+		unsigned("exp_not_an_integer", "https://cdn.example/d?exp=soon&kid=ex.v1&sig=AAAA"),
+		unsigned("sig_not_base64url", "https://cdn.example/d?exp=1700000300&kid=ex.v1&sig=%21%21"),
 		// TRICKY vectors — the cases a `new URL()`/urlsplit-normalizing sign face
 		// gets WRONG: mixed-case host, an explicit default :443, and a raw space or
 		// percent in the PATH. Signed as OPAQUE BYTES, they MUST round-trip verbatim.
-		emit("tricky_mixed_case_host", "https://CDN.Example/Doc?x=1", "", freshNow, true),
-		emit("tricky_explicit_default_port", "https://cdn.example:443/doc?x=1", "", freshNow, true),
-		emit("tricky_space_in_path", "https://cdn.example/a path/doc?x=1", "", freshNow, true),
-		emit("tricky_percent_in_path", "https://cdn.example/Doc%2Fpart?z=9&a=2", "", freshNow, true),
+		emit("tricky_mixed_case_host", "https://CDN.Example/Doc?x=1", "", freshNow),
+		emit("tricky_explicit_default_port", "https://cdn.example:443/doc?x=1", "", freshNow),
+		emit("tricky_space_in_path", "https://cdn.example/a path/doc?x=1", "", freshNow),
+		emit("tricky_percent_in_path", "https://cdn.example/Doc%2Fpart?z=9&a=2", "", freshNow),
 	}
-}
-
-func replaceFirst(s, old, new string) string {
-	for i := 0; i+len(old) <= len(s); i++ {
-		if s[i:i+len(old)] == old {
-			return s[:i] + new + s[i+len(old):]
-		}
+	for i := range vectors {
+		vectors[i].Outcome = signedURLOutcome(t, vectors[i])
 	}
-	return s
+	return vectors
 }
 
 // sigAlg says what a hand-signed vector puts in its alg signature parameter. The
@@ -1565,19 +1560,16 @@ func buildRefusedAcceptanceVectors(t *testing.T) []refusedAcceptanceVector {
 	return specs
 }
 
-// verifySignedURLVector runs the vector through the real Go verifier so the
-// recorded verdict is exactly what the oracle returns (self-consistency guard).
-func verifySignedURLVector(t *testing.T, v signedURLVector) {
+// signedURLOutcome is what the real Go VerifyURLEd25519 answers for the vector at its
+// clock, in the corpus outcome format: the oracle writes the outcome column.
+func signedURLOutcome(t *testing.T, v signedURLVector) string {
 	t.Helper()
 	pubBytes, err := base64.RawURLEncoding.DecodeString(v.PubB64URL)
 	if err != nil {
-		t.Fatalf("%s: decode pub: %v", v.Name, err)
+		t.Fatalf("%s: decode pub: %v", corpusrow.SignedURLPointer(v.Name), err)
 	}
 	_, err = VerifyURLEd25519(v.SignedURL, ed25519.PublicKey(pubBytes), time.Unix(v.NowUnix, 0))
-	got := err == nil
-	if got != v.ExpectedValid {
-		t.Fatalf("signed-url vector %s: oracle verdict=%v, recorded=%v (err=%v)", v.Name, got, v.ExpectedValid, err)
-	}
+	return corpusOutcome(t, corpusrow.SignedURLPointer(v.Name), err)
 }
 
 func readFile(t *testing.T, path string) []byte {
@@ -1595,9 +1587,6 @@ func readFile(t *testing.T, path string) []byte {
 // scripts/vectors.sh moves into place.
 func TestGenerateVectors(t *testing.T) {
 	signedURLVectors := buildSignedURLVectors(t)
-	for _, v := range signedURLVectors {
-		verifySignedURLVector(t, v)
-	}
 	popVectors := buildPopVectors(t)
 
 	signRequestVectors := buildSignRequestVectors(t)
@@ -1617,8 +1606,8 @@ func TestGenerateVectors(t *testing.T) {
 	offerVerifyVectors := buildOfferVerifyVectors(t)
 	wireCanonicalVectors := buildWireCanonicalVectors(t)
 
-	signedURLPath := filepath.Join("testdata", "signedurl-vectors.json")
-	popPath := filepath.Join("testdata", "pop-vectors.json")
+	signedURLPath := filepath.Join("testdata", corpusrow.SignedURLFile)
+	popPath := filepath.Join("testdata", corpusrow.PopFile)
 	signRequestPath := filepath.Join("testdata", "sign-request-vectors.json")
 	verifyNegPath := filepath.Join("testdata", "verify-request-neg-vectors.json")
 	verifyAcceptPath := filepath.Join("testdata", "verify-request-accept-vectors.json")

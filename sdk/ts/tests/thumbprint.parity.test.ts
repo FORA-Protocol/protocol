@@ -15,7 +15,7 @@
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/thumbprint-vectors.json";
 import { thumbprint } from "../src/thumbprint.ts";
-import { b64urlToBytes as decodeBase64UrlNoPad } from "./wba-fixtures.ts";
+import { b64urlToBytes } from "./wba-fixtures.ts";
 
 type ThumbVector = { public_key_b64url: string; thumbprint: string };
 type ThumbVectorsFile = { vectors: ThumbVector[] };
@@ -29,7 +29,7 @@ describe("sdk/ts thumbprint matches the sdk/go oracle vectors", () => {
 
 	for (const v of vectors) {
 		it(`thumbprint(${v.public_key_b64url}) === ${v.thumbprint}`, async () => {
-			const pub = decodeBase64UrlNoPad(v.public_key_b64url);
+			const pub = b64urlToBytes(v.public_key_b64url);
 			expect(pub.length).toBe(32);
 			const got = await thumbprint(pub);
 			expect(got).toBe(v.thumbprint);

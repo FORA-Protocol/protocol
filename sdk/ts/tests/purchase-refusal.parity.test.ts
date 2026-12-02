@@ -12,7 +12,8 @@ import vectorsFile from "../../go/connect/testdata/purchase-refusal-vectors.json
 import { createBrokerClient, createClient, ForaCallError, type UnarySend } from "../client/index.ts";
 import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
 import { RefusalError } from "../src/refusal.ts";
-import { genSigner, recordingSend, rowRefusal } from "./wba-fixtures.ts";
+import { cases, expectedOutcome, outcomeOf, ownResultApplies } from "./corpus-harness.ts";
+import { genSigner, recordingSend } from "./wba-fixtures.ts";
 
 type PurchaseRefusalVector = {
 	name: string;
@@ -62,8 +63,8 @@ async function call(row: PurchaseRefusalVector, send: UnarySend): Promise<unknow
 }
 
 describe("purchase-refusal corpus", () => {
-	for (const row of vectors) {
-		it(`purchase-refusal#${row.name}`, async () => {
+	for (const { pointer, row } of cases("purchase-refusal", vectors)) {
+		it(pointer, async () => {
 			const { send, seen } = recordingSend({});
 
 			const err = await call(row, send).then(
@@ -74,11 +75,13 @@ describe("purchase-refusal corpus", () => {
 			expect(seen, "a server was contacted; the refusal must be local").toEqual([]);
 			expect(err).toBeInstanceOf(ForaCallError);
 			const failure = err as ForaCallError;
-			expect(failure.kind).toBe(row.kind);
 			expect(failure.cause).toBeInstanceOf(RefusalError);
 			const refusal = failure.cause as RefusalError;
-			expect(refusal.reason).toBe(rowRefusal(row.outcome));
-			expect(itemNamed(refusal.message)).toBe(row.item);
+			expect(outcomeOf(false, refusal.reason)).toBe(expectedOutcome(pointer, row.outcome));
+			if (ownResultApplies(pointer)) {
+				expect(failure.kind).toBe(row.kind);
+				expect(itemNamed(refusal.message)).toBe(row.item);
+			}
 		});
 	}
 });

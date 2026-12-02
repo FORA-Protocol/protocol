@@ -66,15 +66,6 @@ func TestVerifyURL_bearerPoP(t *testing.T) {
 	}
 }
 
-func TestVerifyURL_expired(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
-	su, _ := helpers.SignURLEd25519(priv, "", "https://cdn.example/a", "", time.Unix(1700000300, 0))
-	_, err := helpers.VerifyURLEd25519(su.URL, pub, time.Unix(1700000301, 0))
-	if !errors.Is(err, helpers.ErrURLExpired) {
-		t.Errorf("err = %v, want ErrURLExpired", err)
-	}
-}
-
 func TestVerifyURL_tamperedAgentID(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	su, _ := helpers.SignURLEd25519(priv, "", "https://cdn.example/a", "AAAA", time.Unix(1700000300, 0))
@@ -105,16 +96,15 @@ func TestVerifyURL_wrongKey(t *testing.T) {
 	}
 }
 
-func TestVerifyURL_missingSig(t *testing.T) {
+// TestVerifyURL_anExpWithASignIsBadExpEncoding refuses an exp written with a sign, "-"
+// or a percent-encoded "+", as bad_exp_encoding, before the signature is checked.
+func TestVerifyURL_anExpWithASignIsBadExpEncoding(t *testing.T) {
 	pub, _, _ := ed25519.GenerateKey(nil)
-	if _, err := helpers.VerifyURLEd25519(
-		"https://cdn.example/a?exp=1700000300",
-		pub,
-		time.Unix(1, 0),
-	); !errors.Is(
-		err,
-		helpers.ErrURLMissingSignature,
-	) {
-		t.Errorf("err = %v, want ErrURLMissingSignature", err)
+	for _, exp := range []string{"-5", "%2B1700000300"} {
+		_, err := helpers.VerifyURLEd25519(
+			"https://cdn.example/d?exp="+exp+"&kid=k&sig=AAAA", pub, time.Unix(1700000100, 0))
+		if got := helpers.RefusalReason(err); got != string(helpers.URLBadExpiryEncoding) {
+			t.Errorf("exp=%s: RefusalReason = %q, want %q (err=%v)", exp, got, helpers.URLBadExpiryEncoding, err)
+		}
 	}
 }

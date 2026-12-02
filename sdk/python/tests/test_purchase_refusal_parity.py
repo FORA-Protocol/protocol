@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import GO_CONNECT_TESTDATA, load_json
-from replay_harness import row_refusal
+from corpus_harness import cases, expected_outcome, outcome_of, own_result_applies
 from test_client import _IDS, AGENT_SEED, FACES, REQUESTER, Face, Recorder, _config
 
 from fora_sdk import RefusalError
@@ -64,8 +64,8 @@ def _call(face: Face, row: dict[str, Any], recorder: Recorder) -> Any:
 
 
 @pytest.mark.parametrize("face", FACES, ids=_IDS)
-@pytest.mark.parametrize("row", _VECTORS, ids=[f"purchase-refusal#{r['name']}" for r in _VECTORS])
-def test_purchase_refusal_row(face: Face, row: dict[str, Any]) -> None:
+@pytest.mark.parametrize(("pointer", "row"), cases("purchase-refusal", _VECTORS))
+def test_purchase_refusal_row(face: Face, pointer: str, row: dict[str, Any]) -> None:
     assert row["signer"] or row["signature_agent"] == "", "a row without a signer states no agent"
     recorder = Recorder({})
 
@@ -74,8 +74,9 @@ def test_purchase_refusal_row(face: Face, row: dict[str, Any]) -> None:
 
     err = caught.value
     assert recorder.seen == [], "a server was contacted; the refusal must be local"
-    assert err.kind.value == row["kind"]
     assert isinstance(err.cause, RefusalError), err
-    assert err.cause.reason == row_refusal(row)
-    named = _ITEM_NAMED.search(str(err.cause))
-    assert (None if named is None else int(named.group(1))) == row["item"]
+    assert outcome_of(False, err.cause.reason) == expected_outcome(pointer, row["outcome"])
+    if own_result_applies(pointer):
+        assert err.kind.value == row["kind"]
+        named = _ITEM_NAMED.search(str(err.cause))
+        assert (None if named is None else int(named.group(1))) == row["item"]
