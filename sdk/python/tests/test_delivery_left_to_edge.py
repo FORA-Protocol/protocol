@@ -27,7 +27,7 @@ from client_harness import (
 )
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from exchange_harness import client_config
-from responders import RawRecorder, Recorder
+from responders import Recorder
 
 from fora_sdk.pop import AGENT_KEY_HEADER
 from fora_sdk.signedurl import sign_ed25519_signed_url
@@ -97,7 +97,7 @@ def test_the_broker_purchase_hands_back_every_url_as_issued(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("url", [_UNVERIFIABLE, _CLOUDFRONT], ids=["ed25519", "cloudfront"])
 def test_fetch_dials_the_url_as_given_with_the_agent_proof(face: Face, url: str) -> None:
-    edge = RawRecorder(200, b"bytes", {"content-type": "text/plain"})
+    edge = Recorder(b"bytes", 200, {"content-type": "text/plain"})
     client: Any = face.client(client_config(), edge)
 
     content = face.run(client.fetch(url))

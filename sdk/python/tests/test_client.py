@@ -648,10 +648,8 @@ def test_fetch_presents_the_proof_and_returns_the_bytes(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_edge_refusal_carries_its_typed_reason(face: Face) -> None:
-    def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-        return httpx.Response(403, json={"error": "denied", "reason": "expired"})
-
-    client = face.client(client_config(), Responder(respond))
+    refusal = Recorder({"error": "denied", "reason": "expired"}, 403)
+    client = face.client(client_config(), refusal)
 
     with pytest.raises(CallError) as excinfo:
         face.run(client.fetch("https://edge.test/x"))
@@ -670,11 +668,8 @@ def test_an_edge_refusal_carries_its_typed_reason(face: Face) -> None:
 def test_an_untokenlike_edge_reason_falls_back_to_the_failure_class(face: Face) -> None:
     """The refusal body is written by the host just fetched from, so a value that is not
     token-shaped must not render as though the SDK had said it."""
-
-    def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-        return httpx.Response(403, json={"reason": "Access denied by our WAF. Contact support."})
-
-    client = face.client(client_config(), Responder(respond))
+    refusal = Recorder({"reason": "Access denied by our WAF. Contact support."}, 403)
+    client = face.client(client_config(), refusal)
 
     with pytest.raises(CallError) as excinfo:
         face.run(client.fetch("https://edge.test/x"))

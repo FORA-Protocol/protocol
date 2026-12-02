@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import pytest
 from exchange_harness import REQUESTER, client_config
-from responders import Responder
+from responders import Recorder
 
 from fora_sdk.client.content import vet_signed_url
 from fora_sdk.client.errors import CallError, CallErrorKind
@@ -54,19 +54,15 @@ def test_an_unusable_url_is_refused_without_echoing_it(name: str, url: str) -> N
 # carrying {"reason":"moved"} surfaced as though the edge had named a typed refusal.
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
 def test_a_delivery_redirect_is_unreachable_and_promotes_no_token(status: int) -> None:
-    import httpx
-
     from fora_sdk import sync as blocking
 
-    def respond(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            status,
-            headers={"location": "https://elsewhere.test/x", "content-type": "application/json"},
-            json={"reason": "moved"},
-        )
-
+    redirect = Recorder(
+        {"reason": "moved"},
+        status,
+        {"location": "https://elsewhere.test/x", "content-type": "application/json"},
+    )
     config = client_config(requester={**REQUESTER, "id": "a"})
-    client = blocking.Client(config, http=Responder(respond).sync())
+    client = blocking.Client(config, http=redirect.sync())
     with client, pytest.raises(CallError) as caught:
         client.fetch("https://edge.test/x")
     assert caught.value.kind is CallErrorKind.UNREACHABLE

@@ -991,13 +991,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_client_url_refusals.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "import httpx",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_crossfield_parity.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
