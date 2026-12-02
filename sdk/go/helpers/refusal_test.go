@@ -139,32 +139,32 @@ func TestRefusalError_WithoutAnErrorNamesItsToken(t *testing.T) {
 	if got, want := err.Error(), "helpers: refused: expired"; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
-	if got := helpers.ReasonOf(err); got != "expired" {
-		t.Errorf("ReasonOf = %q, want expired", got)
+	if got := helpers.RefusalReason(err); got != "expired" {
+		t.Errorf("RefusalReason = %q, want expired", got)
 	}
 }
 
-// TestReasonOf_IsEmptyForNoRefusal requires ReasonOf to report no token for a nil
-// error, for an error that is not a refusal, and for a wrapped one either.
-func TestReasonOf_IsEmptyForNoRefusal(t *testing.T) {
+// TestRefusalReason_IsEmptyForNoRefusal requires RefusalReason to report no token for a
+// nil error, for an error that is not a refusal, and for a wrapped one either.
+func TestRefusalReason_IsEmptyForNoRefusal(t *testing.T) {
 	plain := errors.New("not a refusal")
 	for _, err := range []error{nil, plain, errors.Join(plain, errors.New("still not"))} {
-		if got := helpers.ReasonOf(err); got != "" {
-			t.Errorf("ReasonOf(%v) = %q, want empty", err, got)
+		if got := helpers.RefusalReason(err); got != "" {
+			t.Errorf("RefusalReason(%v) = %q, want empty", err, got)
 		}
 	}
 }
 
-// TestReasonOf_ReadsARefusalACallerWrapped requires ReasonOf to find the token of a
-// refusal that a caller wrapped in its own error.
-func TestReasonOf_ReadsARefusalACallerWrapped(t *testing.T) {
+// TestRefusalReason_ReadsARefusalACallerWrapped requires RefusalReason to find the token
+// of a refusal that a caller wrapped in its own error.
+func TestRefusalReason_ReadsARefusalACallerWrapped(t *testing.T) {
 	pub, _, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, refused := helpers.VerifyURLEd25519("https://cdn.example/d?kid=k&sig=AAAA", pub, time.Unix(1, 0))
 	wrapped := fmt.Errorf("fetching the document: %w", refused)
-	if got := helpers.ReasonOf(wrapped); got != string(helpers.URLMissingExpiry) {
-		t.Errorf("ReasonOf(wrapped) = %q, want %q", got, helpers.URLMissingExpiry)
+	if got := helpers.RefusalReason(wrapped); got != string(helpers.URLMissingExpiry) {
+		t.Errorf("RefusalReason(wrapped) = %q, want %q", got, helpers.URLMissingExpiry)
 	}
 }
