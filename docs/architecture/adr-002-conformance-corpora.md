@@ -109,13 +109,15 @@ its own conventions:
    `reason` attribute in Python, and `RefusalError` with a `reason` property in
    TypeScript. The refusal wraps the error the function refused with, so
    `errors.Is` still matches a sentinel and `errors.As` still finds a typed error
-   such as Go's `PoPError`; `helpers.ReasonOf(err)` reads the token from an error
-   chain. A function whose public result is a verdict
+   such as Go's `PoPError`; `helpers.RefusalReason(err)` reads the token from an
+   error chain. A function whose public result is a verdict
    reports the token in the verdict's `reason` field instead, as Python's and
    TypeScript's signed-URL and delivery-proof verifiers do. The change that
-   migrates a group of corpora adds the refusals its SDK functions need; an
-   existing boolean or error return keeps working, and the refusal is reported
-   beside it.
+   migrates a group of corpora adds the refusals its SDK functions need. An
+   existing boolean return keeps working, and the token is reported beside it.
+   In Go the refusal wraps an existing error return, so `errors.Is` and
+   `errors.As` still match it, but `==` and a type assertion no longer do; that
+   change's changelog entry says so.
 5. A row is named by one pointer format, `<corpus>#<row>`, everywhere a row is
    referenced: supersession records (a row's `supersedes` list), expected-failure
    entries and test names. `<corpus>` is the registry id and `<row>` the value of

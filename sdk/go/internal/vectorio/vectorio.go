@@ -23,7 +23,7 @@ const refusedPrefix = "refused:"
 // Outcome is a corpus row's outcome in the one format every corpus states its
 // decision in (ADR-002 rule 3): Accepted for an empty refusal token, otherwise
 // "refused:<token>". A caller that holds an error passes the token the SDK reports for
-// it (helpers.ReasonOf), and refuses an error that carries none, which this format
+// it (helpers.RefusalReason), and refuses an error that carries none, which this format
 // cannot state.
 func Outcome(token string) string {
 	if token == "" {
