@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import peernet
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from exchange_harness import DISCOVER_PATH
 from test_client import _config
 from wire.models import License
 
@@ -137,7 +138,7 @@ def _client_legs(*, is_async: bool) -> list[Leg]:
         leg(
             "home",
             lambda c, p: c.discover({"exchange": p.host, "uris": ["https://pub.example/a"]}),
-            "/fora.v1.ExchangeService/DiscoverResources",
+            DISCOVER_PATH,
             unguarded=True,
         ),
         leg("guarded", lambda c, p: c.fetch(_signed_content_url(p)), "/content/asset"),
