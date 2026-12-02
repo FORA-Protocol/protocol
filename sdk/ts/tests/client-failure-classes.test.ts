@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { fetchContent } from "../client/content.ts";
 import { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
+import { withPlaintext } from "./deployment-flags.ts";
 import { LOOPBACK, withServer } from "./loopback-listener.ts";
 
 describe("a redirect this client refused to follow", () => {
@@ -51,22 +52,17 @@ describe("the DELIVERY leg's own failures", () => {
 		});
 		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 
-		const failure = await withServer(server, "/x", async (url) => {
-			const saved = process.env.ALLOW_INSECURE;
-			process.env.ALLOW_INSECURE = "true";
-			try {
-				return await fetchContent(url, {
+		const failure = await withServer(server, "/x", (url) =>
+			withPlaintext(() =>
+				fetchContent(url, {
 					keyPair: keys,
 					signatureAgent: "https://agent.test",
 					dispatcher: new Agent(),
 					timeoutMs: 400,
 					maxBytes: 64 << 20,
-				}).catch((e: unknown) => e);
-			} finally {
-				if (saved === undefined) delete process.env.ALLOW_INSECURE;
-				else process.env.ALLOW_INSECURE = saved;
-			}
-		});
+				}).catch((e: unknown) => e),
+			),
+		);
 
 		expect(
 			failure,
@@ -92,22 +88,17 @@ describe("a redirect on the DELIVERY leg", () => {
 		});
 		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 
-		// An explicit dispatcher rather than SKIP_SSRF: the shared one is built once per
-		// process and caches whatever the flag said at first use, so setting it here would
-		// leave every later test in this file dialing unguarded. ALLOW_INSECURE is still
-		// needed — the scheme pre-flight above the dial reads it, not the dispatcher.
-		const failure = (await withServer(server, "/x", async (url) => {
-			const saved = process.env.ALLOW_INSECURE;
-			process.env.ALLOW_INSECURE = "true";
-			const answer = await fetchContent(url, {
-				keyPair: keys,
-				signatureAgent: "https://agent.test",
-				dispatcher: new Agent(),
-			}).catch((e: unknown) => e);
-			if (saved === undefined) delete process.env.ALLOW_INSECURE;
-			else process.env.ALLOW_INSECURE = saved;
-			return answer;
-		})) as ForaCallError;
+		// An explicit dispatcher rather than SKIP_SSRF (withPlaintext says why). ALLOW_INSECURE
+		// is still needed: the scheme pre-flight above the dial reads it, not the dispatcher.
+		const failure = (await withServer(server, "/x", (url) =>
+			withPlaintext(() =>
+				fetchContent(url, {
+					keyPair: keys,
+					signatureAgent: "https://agent.test",
+					dispatcher: new Agent(),
+				}).catch((e: unknown) => e),
+			),
+		)) as ForaCallError;
 
 		expect(failure).toBeInstanceOf(ForaCallError);
 		expect(failure.kind).toBe("unreachable");

@@ -3,9 +3,8 @@
 // it with close, or run against it inside withServer, which does both; a test that counts
 // the connections a server accepts does it with countConnections. The peer run's proxy
 // listener binds the fixed port its contract names, so it starts itself, and stops with
-// close. A client test that dials a server on 127.0.0.1 over plaintext does it inside
-// withLoopback. This module imports nothing from the SDK and nothing from vitest, so
-// vitest's global setup (peernet-proxy.ts) loads it as well as the test files do.
+// close. This module imports nothing from the SDK and nothing from vitest, so vitest's
+// global setup (peernet-proxy.ts) loads it as well as the test files do.
 
 import type { Server as HttpServer } from "node:http";
 import type { Server as HttpsServer } from "node:https";
@@ -53,20 +52,4 @@ export function countConnections(server: Server): () => number {
 		connections += 1;
 	});
 	return () => connections;
-}
-
-/** Runs `run` with SKIP_SSRF and ALLOW_INSECURE set, the two deployment flags that let a
- * client dial a loopback origin over plaintext, and restores both afterwards. */
-export async function withLoopback<T>(run: () => Promise<T>): Promise<T> {
-	const saved = [process.env.SKIP_SSRF, process.env.ALLOW_INSECURE];
-	process.env.SKIP_SSRF = "true";
-	process.env.ALLOW_INSECURE = "true";
-	try {
-		return await run();
-	} finally {
-		if (saved[0] === undefined) delete process.env.SKIP_SSRF;
-		else process.env.SKIP_SSRF = saved[0];
-		if (saved[1] === undefined) delete process.env.ALLOW_INSECURE;
-		else process.env.ALLOW_INSECURE = saved[1];
-	}
 }

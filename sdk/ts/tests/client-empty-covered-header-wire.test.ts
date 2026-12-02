@@ -22,7 +22,8 @@ import { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { unaryCall } from "../client/transport.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
-import { withLoopback, withServer } from "./loopback-listener.ts";
+import { withLoopback } from "./deployment-flags.ts";
+import { withServer } from "./loopback-listener.ts";
 
 const SIGNATURE_AGENT_LOWER = SignatureAgentHeader.toLowerCase();
 

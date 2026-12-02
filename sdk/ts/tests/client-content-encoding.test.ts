@@ -19,7 +19,8 @@ import { fetchContent } from "../client/content.ts";
 import { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
-import { withLoopback, withServer } from "./loopback-listener.ts";
+import { withLoopback } from "./deployment-flags.ts";
+import { withServer } from "./loopback-listener.ts";
 
 /** Serves what the test asks for, and records what the client negotiated. */
 function serving(body: Buffer, headers: Record<string, string>): [Server, () => string | undefined] {

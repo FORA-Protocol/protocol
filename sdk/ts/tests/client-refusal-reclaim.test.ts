@@ -47,6 +47,7 @@ import { describe, expect, it } from "vitest";
 import { fetchContent } from "../client/content.ts";
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
+import { withPlaintext } from "./deployment-flags.ts";
 import { withServer } from "./loopback-listener.ts";
 
 /** Incompressible, and past any read buffer: see the header. */
@@ -110,25 +111,6 @@ function serving(
 			},
 		},
 	];
-}
-
-/**
- * withPlaintext runs against a loopback origin.
- *
- * ALLOW_INSECURE only — never SKIP_SSRF, whose value the delivery leg's shared dispatcher
- * caches at first use and would then impose on every later test in this file. Each case
- * passes its own dispatcher instead. Restored in a finally, so a failing assertion does not
- * leave the flag set for whatever runs next.
- */
-async function withPlaintext<T>(run: () => Promise<T>): Promise<T> {
-	const saved = process.env.ALLOW_INSECURE;
-	process.env.ALLOW_INSECURE = "true";
-	try {
-		return await run();
-	} finally {
-		if (saved === undefined) delete process.env.ALLOW_INSECURE;
-		else process.env.ALLOW_INSECURE = saved;
-	}
 }
 
 async function agentKeys(): Promise<CryptoKeyPair> {

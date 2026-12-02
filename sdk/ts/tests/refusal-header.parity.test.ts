@@ -14,7 +14,8 @@ import { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { unaryCall } from "../client/transport.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
-import { withLoopback, withServer } from "./loopback-listener.ts";
+import { withLoopback } from "./deployment-flags.ts";
+import { withServer } from "./loopback-listener.ts";
 
 interface Row {
 	name: string;

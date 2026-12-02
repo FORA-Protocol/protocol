@@ -20,7 +20,8 @@ import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptanc
 import { signOffer } from "../src/offer-sign.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
 import { thumbprint } from "../src/thumbprint.ts";
-import { close, listen, withLoopback } from "./loopback-listener.ts";
+import { withLoopback } from "./deployment-flags.ts";
+import { withServer } from "./loopback-listener.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 
@@ -705,23 +706,20 @@ describe("fetch", () => {
 			res.writeHead(200, { "content-type": "text/plain" });
 			res.end("body");
 		});
-		const { port } = await listen(server);
 
 		// Loopback and plaintext: the address pin and the scheme gate both refuse them by
 		// default, which is the point of the two flags.
-		try {
-			await withLoopback(() => {
+		await withServer(server, "/x", (url) =>
+			withLoopback(() => {
 				const client = createClient("https://exchange.test", {
 					requester: REQUESTER,
 					signer: { privKey: keys.privateKey, keyid: "agent.v1" },
 					signatureAgent: "https://agent.test",
 					agentPublicKey: keys.publicKey,
 				});
-				return client.fetch(`http://127.0.0.1:${port}/x`);
-			});
-		} finally {
-			await close(server);
-		}
+				return client.fetch(url);
+			}),
+		);
 
 		expect(presented, "no proof header reached the edge").toBeDefined();
 		expect(presented).toBe(base64url(raw));

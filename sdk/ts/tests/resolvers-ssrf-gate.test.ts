@@ -16,31 +16,13 @@
 
 import { createServer, type Server } from "node:http";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
 import { withServer } from "./loopback-listener.ts";
+import { isolateSsrfEnv } from "./ssrf-env.ts";
 
-const ENV_SKIP_SSRF = "SKIP_SSRF";
-const ENV_ALLOW_INSECURE = "ALLOW_INSECURE";
-const TOUCHED = [ENV_SKIP_SSRF, ENV_ALLOW_INSECURE, "HTTP_PROXY", "HTTPS_PROXY"];
-
-let saved: Record<string, string | undefined>;
-
-beforeEach(() => {
-	saved = {};
-	for (const k of TOUCHED) {
-		saved[k] = process.env[k];
-		delete process.env[k];
-	}
-});
-
-afterEach(() => {
-	for (const k of TOUCHED) {
-		if (saved[k] === undefined) delete process.env[k];
-		else process.env[k] = saved[k];
-	}
-});
+isolateSsrfEnv();
 
 function okServer(): Server {
 	return createServer((_req, res) => {
@@ -53,7 +35,7 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 	it("guarded fetch blocks loopback by default", async () => {
 		// Pillar 1: address guard on (SKIP_SSRF unset); ALLOW_INSECURE set so the http
 		// scheme is not the refuser — the ADDRESS guard is isolated.
-		process.env[ENV_ALLOW_INSECURE] = "true";
+		vi.stubEnv("ALLOW_INSECURE", "true");
 		await withServer(okServer(), "/", async (url) => {
 			const fetchFn = guardedFetchFromEnv();
 			await expect(fetchFn(url)).rejects.toBeInstanceOf(SsrfBlockedError);
@@ -63,7 +45,7 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 	it("refuses http by default", async () => {
 		// Pillar 3: ALLOW_INSECURE unset → https-only refuses http for scheme;
 		// SKIP_SSRF set so the address guard cannot be the refuser.
-		process.env[ENV_SKIP_SSRF] = "true";
+		vi.stubEnv("SKIP_SSRF", "true");
 		// The URL is http://127.0.0.1:<port>/.
 		await withServer(okServer(), "/", async (url) => {
 			const fetchFn = guardedFetchFromEnv();
@@ -77,8 +59,8 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 		// covers both: SKIP_SSRF drops the address guard, and ALLOW_INSECURE permits the
 		// http scheme. Pillar 1 shows the address guard refusing without SKIP_SSRF, and
 		// pillar 3 the scheme check refusing without ALLOW_INSECURE.
-		process.env[ENV_SKIP_SSRF] = "true";
-		process.env[ENV_ALLOW_INSECURE] = "true";
+		vi.stubEnv("SKIP_SSRF", "true");
+		vi.stubEnv("ALLOW_INSECURE", "true");
 		await withServer(okServer(), "/", async (url) => {
 			const resp = await guardedFetchFromEnv()(url);
 			expect(resp.status).toBe(200);
@@ -89,9 +71,9 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 		// Mirror of Go TestGuardedClientNoProxyTunnel: address guard on + proxy set;
 		// ALLOW_INSECURE set so the http scheme reaches the transport and the
 		// address/proxy dimension is isolated.
-		process.env[ENV_ALLOW_INSECURE] = "true";
-		process.env.HTTP_PROXY = "http://127.0.0.1:9";
-		process.env.HTTPS_PROXY = "http://127.0.0.1:9";
+		vi.stubEnv("ALLOW_INSECURE", "true");
+		vi.stubEnv("HTTP_PROXY", "http://127.0.0.1:9");
+		vi.stubEnv("HTTPS_PROXY", "http://127.0.0.1:9");
 		await withServer(okServer(), "/", async (url) => {
 			const fetchFn = guardedFetchFromEnv();
 			await expect(fetchFn(url)).rejects.toBeInstanceOf(SsrfBlockedError);
