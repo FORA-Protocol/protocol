@@ -14,6 +14,7 @@ never chooses the async or sync class itself.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -180,8 +181,14 @@ def verify_offer(public: bytes, offer: dict[str, Any]) -> Any:
     return result.verified[0]
 
 
+def exchange_seed(exchange: str) -> bytes:
+    """The seed of ``exchange``'s own offer key: the SHA-256 of its name, so two Exchanges
+    get two keys."""
+    return hashlib.sha256(exchange.encode()).digest()
+
+
 def issued_offer(offer_id: str, exchange: str) -> Any:
-    """An offer issued by ``exchange``, signed by a key of that Exchange's own (each
-    Exchange's key differs) and verified."""
-    offer, public = signed_offer(exchange, offer_id=offer_id, seed=bytes([len(exchange)]) * 32)
+    """An offer issued by ``exchange``, signed by its own key (``exchange_seed``) and
+    verified."""
+    offer, public = signed_offer(exchange, offer_id=offer_id, seed=exchange_seed(exchange))
     return verify_offer(public, offer)

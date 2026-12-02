@@ -20,7 +20,9 @@ from client_harness import (
     FACES,
     Face,
     broker_config,
+    exchange_seed,
     issued_offer,
+    signed_offer,
     unverified_offer,
 )
 from exchange_harness import (
@@ -72,6 +74,12 @@ _MIXED_ANSWER: dict[str, Any] = {
     ],
     "totals": [{"amount": "1.25", "currency": "USD"}, {"amount": "1.25", "currency": "EUR"}],
 }
+
+
+def test_the_exchanges_of_a_mixed_batch_sign_with_keys_of_their_own() -> None:
+    _, public_a = signed_offer("exchange-a.test", seed=exchange_seed("exchange-a.test"))
+    _, public_b = signed_offer("exchange-b.test", seed=exchange_seed("exchange-b.test"))
+    assert public_a != public_b
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
