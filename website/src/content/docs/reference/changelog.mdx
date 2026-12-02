@@ -10,8 +10,8 @@ and protocol history, see [`proto/CHANGELOG.md`](https://github.com/FORA-Protoco
 
 **Signed-URL and delivery-proof refusals carry their reason token in Go (SDK only; no wire
 change).** `VerifyURLEd25519` and `VerifyAgentBinding` refuse with the new
-`helpers.RefusalError`, which carries the token, and `helpers.ReasonOf` reads it from an
-error chain. A signed-URL refusal wraps its sentinel, so `errors.Is` matches it; a
+`helpers.RefusalError`, which carries the token, and `helpers.RefusalReason` reads it from
+an error chain. A signed-URL refusal wraps its sentinel, so `errors.Is` matches it; a
 comparison such as `err == helpers.ErrURLSignatureInvalid`, or a type assertion to
 `*helpers.PoPError`, now fails: use `errors.Is` and `errors.As`. The signed-URL tokens are
 the new `helpers.URLFailure` constants. Go now refuses an `exp` that starts with `-`, or

@@ -21,9 +21,11 @@ func (e *RefusalError) Error() string {
 
 func (e *RefusalError) Unwrap() error { return e.Err }
 
-// ReasonOf returns the reason token of the first *RefusalError in err's chain, or ""
-// when err is nil or carries none.
-func ReasonOf(err error) string {
+// RefusalReason returns the reason token of the first *RefusalError in err's chain, or
+// "" when err is nil or carries none. It reads only the SDK's own refusal tokens; a
+// client error's ReasonOf method answers in its own vocabulary, the peer's token or the
+// failure class, and does not consult this one.
+func RefusalReason(err error) string {
 	var r *RefusalError
 	if errors.As(err, &r) {
 		return r.Reason
