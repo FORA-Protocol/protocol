@@ -174,7 +174,7 @@ VERB_CASES = [
         RegisterRequest,
         {
             "exchange": EXCHANGE_HOST,
-            "registration_data": {"legal_entity": "Acme"},
+            "registration_data": {"legal_entity": "Thistlecomb"},
             "terms_digest": TERMS_DIGEST,
         },
     ),

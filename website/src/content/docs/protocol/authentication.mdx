@@ -24,7 +24,7 @@ Every query and every purchase (`ResourceQuery`, `DiscoveryRequest` and `Transac
 | `id` | `string` | **Required**, 1 to 255 characters. A free label the agent chooses for attribution (e.g., `"agent-research-bot-001"`), for example to tell apart sub-agents or end customers that share one key directory. It is never identity: no verifier finds keys from it, and no party trusts it for an authentication or authorization decision |
 | `domain` | `string` | **Required**, a bare host (a port allowed). The requester's own domain, the host of its key directory `{domain}/.well-known/http-message-signatures-directory`. It is never a free label, but it is **not** where request-signing keys are looked up — that is the covered `Signature-Agent` member (see [Key Lookup](#key-lookup)). On a direct request it must name the same directory that member names. On a purchase a Broker re-packaged, the Exchange resolves the key that verifies the agent's `AgentAcceptance` from this domain, and the claim is authenticated only if that signature verifies |
 | `type` | `RequesterType` | What kind of entity is making the request |
-| `name` | `string` (optional) | Human-readable name (e.g., `"Acme Research Assistant"`) |
+| `name` | `string` (optional) | Human-readable name (e.g., `"Thistlecomb Research Assistant"`) |
 | `scopes` | `repeated string` | Entitlement scopes the requester states; the Exchange does not verify them (see [Scope-Based Access](#scope-based-access)) |
 | `delegation` | `Delegation` (optional) | Holder-bound JWT delegation token from a principal |
 | `ext` | `Struct` | Implementer-specific extensions |
@@ -166,7 +166,7 @@ The token is carried in the `Delegation` message, nested inside `Requester`:
 | Field | Type | Description |
 |---|---|---|
 | `principal_domain` | `string` | Mirror of the root token's `iss`. Informational: trust comes from the configured key, not from this field |
-| `principal_id` | `string` | Principal's identifier (e.g., `"user@acme.com"`, `"marketdata.example.com"`) |
+| `principal_id` | `string` | Principal's identifier (e.g., `"user@thistlecomb.example"`, `"marketdata.example.com"`) |
 | `scopes` | `repeated string` | Mirror of the terminal token's effective scopes |
 | `expires_at` | `Timestamp` | When this delegation expires. Exchange MUST reject expired tokens |
 | `max_spend_cents` | `int64` (optional) | Maximum spend in currency minor units (e.g. cents for USD) |
@@ -291,7 +291,7 @@ Optional vendor metadata is carried **inside** the signed `fora_advisory` object
 
 ### Delegation chain example
 
-MarketData (the trusted issuer) issues a root token to the Acme principal, bound to Acme's key. The verifier's configured entry for this issuer is the identity `marketdata.example.com` with MarketData's Ed25519 public key.
+MarketData (the trusted issuer) issues a root token to the Thistlecomb principal, bound to Thistlecomb's key. The verifier's configured entry for this issuer is the identity `marketdata.example.com` with MarketData's Ed25519 public key.
 
 ```json
 // root token — signed by marketdata.example.com with the configured key
@@ -304,22 +304,22 @@ MarketData (the trusted issuer) issues a root token to the Acme principal, bound
   "jti": "md-2026-000481",
   "scope": "quote:* earnings:*",
   "exp": 1781787345,
-  "cnf": { "jkt": "<thumbprint of Acme's principal key>" }
+  "cnf": { "jkt": "<thumbprint of Thistlecomb's principal key>" }
 }
 ```
 
-Acme delegates to a research agent that only needs earnings data, narrowing scope and shortening the TTL — no call back to MarketData. The child names its own signing key as `iss`, carries that key in `jwk`, and carries the complete root token in `fora_parent`:
+Thistlecomb delegates to a research agent that only needs earnings data, narrowing scope and shortening the TTL — no call back to MarketData. The child names its own signing key as `iss`, carries that key in `jwk`, and carries the complete root token in `fora_parent`:
 
 ```json
-// child token — signed by Acme's principal key, the key root.cnf.jkt names
+// child token — signed by Thistlecomb's principal key, the key root.cnf.jkt names
 // protected header
 { "alg": "EdDSA", "typ": "fora-delegation+jwt",
-  "jwk": { "kty": "OKP", "crv": "Ed25519", "x": "<Acme principal pubkey>" } }
+  "jwk": { "kty": "OKP", "crv": "Ed25519", "x": "<Thistlecomb principal pubkey>" } }
 // claims
 {
-  "iss": "<thumbprint of Acme's principal key>",
+  "iss": "<thumbprint of Thistlecomb's principal key>",
   "aud": ["exchange.example.com"],
-  "jti": "acme-research-0007",
+  "jti": "thistlecomb-research-0007",
   "scope": "earnings:*",
   "exp": 1781701545,
   "cnf": { "jkt": "<thumbprint of the agent's key>" },
@@ -713,7 +713,7 @@ A research bot queries a public Exchange. No delegation token, no special scopes
     "id": "research-bot-42",
     "domain": "research.example",
     "type": "REQUESTER_TYPE_AGENT",
-    "name": "Acme Research Assistant",
+    "name": "Thistlecomb Research Assistant",
     "scopes": []
   },
   "uris": [
@@ -757,8 +757,8 @@ A financial analysis agent carries a MarketData-issued root token that grants ac
     }
   },
   "uris": [
-    "marketdata://quote/NVDA",
-    "marketdata://earnings/NVDA/2025-Q4"
+    "marketdata://quote/TAVISPORT",
+    "marketdata://earnings/TAVISPORT/2025-Q4"
   ],
   "acceptable_restrictions": [
     { "axis": "RESTRICTION_KIND_FUNCTION", "values": ["RETRIEVE"] }
@@ -784,24 +784,24 @@ An internal agent at a law firm carries a root token issued by the firm's IAM sy
   "exchange": "exchange.example",
   "requester": {
     "id": "legal-research-agent",
-    "domain": "agents.kirkland.com",
+    "domain": "agents.lawfirm.example",
     "type": "REQUESTER_TYPE_SERVICE",
-    "name": "Kirkland Legal Research",
+    "name": "Firm Legal Research Agent",
     "scopes": [
       "legal:case-law",
       "credit:read"
     ],
     "delegation": {
-      "principal_domain": "iam.kirkland.com",
-      "principal_id": "user@kirkland.com",
+      "principal_domain": "iam.lawfirm.example",
+      "principal_id": "user@lawfirm.example",
       "scopes": ["legal:case-law", "legal:statutes", "credit:read"],
       "expires_at": "2026-06-01T13:00:00Z",
-      "token": "ZXlKaGJHY2lPaUpGWkVSVFFTSXNJblI1Y0NJNkltWnZjbUV0WkdWc1pXZGhkR2x2Yml0cWQzUWlmUS5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXVaWGhoYlhCc1pTSmRMQ0pqYm1ZaU9uc2lhbXQwSWpvaVJtVm1Ta3N5VDB0YVNtSkNVbGxqZW1kTU9IbFphelJyVXpWVVNGOVVVbW94ZDNJM1IxSnlhVE15TkNKOUxDSmxlSEFpT2pFM09EQXpNVGc0TURBc0ltbHpjeUk2SW1saGJTNXJhWEpyYkdGdVpDNWpiMjBpTENKcWRHa2lPaUpwWVcwdE4yTXhaU0lzSW5OamIzQmxJam9pYkdWbllXdzZZMkZ6WlMxc1lYY2diR1ZuWVd3NmMzUmhkSFYwWlhNZ1kzSmxaR2wwT25KbFlXUWlMQ0p6ZFdJaU9pSjFjMlZ5UUd0cGNtdHNZVzVrTG1OdmJTSjkucjZuYXhKa08tT2FDU0czbENnYXNGRXVFUDktbHg3UFNDVU1ydG1pa1A5YS1rbkVndTlyR1FwYk9kVTdPbWlpc2Jkb1RYT1g3SEh4dmxsN1pzdFRNQ1E=",
+      "token": "ZXlKaGJHY2lPaUpGWkVSVFFTSXNJblI1Y0NJNkltWnZjbUV0WkdWc1pXZGhkR2x2Yml0cWQzUWlmUS5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXVaWGhoYlhCc1pTSmRMQ0pqYm1ZaU9uc2lhbXQwSWpvaVJtVm1Ta3N5VDB0YVNtSkNVbGxqZW1kTU9IbFphelJyVXpWVVNGOVVVbW94ZDNJM1IxSnlhVE15TkNKOUxDSmxlSEFpT2pFM09EQXpNVGc0TURBc0ltbHpjeUk2SW1saGJTNXNZWGRtYVhKdExtVjRZVzF3YkdVaUxDSnFkR2tpT2lKcFlXMHROMk14WlNJc0luTmpiM0JsSWpvaWJHVm5ZV3c2WTJGelpTMXNZWGNnYkdWbllXdzZjM1JoZEhWMFpYTWdZM0psWkdsME9uSmxZV1FpTENKemRXSWlPaUoxYzJWeVFHeGhkMlpwY20wdVpYaGhiWEJzWlNKOS5adTVMQW1RM3UyQ2lrc0h5ZDYtRU53T1Zwdm9pNmFZUnZ6LW9KVzJkc3dZNDcyWm5qeUxZR2k3NFJRRE5EenhTN05ISjFJbGUteXpxTmEyQm83dkxDUQ==",
       "token_format": "jwt"
     }
   },
   "uris": [
-    "westlaw://case/2025-us-456",
+    "casebrook://case/2025-us-456",
     "duns://credit/123456789"
   ],
   "acceptable_restrictions": [
@@ -810,11 +810,11 @@ An internal agent at a law firm carries a root token issued by the firm's IAM sy
 }
 ```
 
-The internal Exchange verifies the chain with the key it has configured for the issuer `iam.kirkland.com`; nothing is fetched from IAM. If the agent requests a resource outside its scopes, that URI's group comes back with no offers and no absence reason, the same answer as for a resource the Exchange has nothing for (see [Existence hiding](#existence-hiding)).
+The internal Exchange verifies the chain with the key it has configured for the issuer `iam.lawfirm.example`; nothing is fetched from IAM. If the agent requests a resource outside its scopes, that URI's group comes back with no offers and no absence reason, the same answer as for a resource the Exchange has nothing for (see [Existence hiding](#existence-hiding)).
 
 ### Delegated Sub-Agent (cnf-chained delegation)
 
-The Kirkland legal agent from the previous example delegates to a sub-agent that only needs credit data. It issues a child token, bound to the sub-agent's key, that removes legal access and expires 30 minutes earlier. The token is the shared chain case `docs_delegated_sub_agent`: the child, with the complete IAM root token inside its `fora_parent` claim.
+The law firm's legal agent from the previous example delegates to a sub-agent that only needs credit data. It issues a child token, bound to the sub-agent's key, that removes legal access and expires 30 minutes earlier. The token is the shared chain case `docs_delegated_sub_agent`: the child, with the complete IAM root token inside its `fora_parent` claim.
 
 {/* delegation-chain: docs_delegated_sub_agent */}
 {/* fora-validate: ResourceQuery */}
@@ -824,18 +824,18 @@ The Kirkland legal agent from the previous example delegates to a sub-agent that
   "exchange": "exchange.example",
   "requester": {
     "id": "credit-checker-sub",
-    "domain": "agents.kirkland.com",
+    "domain": "agents.lawfirm.example",
     "type": "REQUESTER_TYPE_DELEGATED",
-    "name": "Kirkland Credit Sub-Agent",
+    "name": "Firm Credit Sub-Agent",
     "scopes": [
       "credit:read"
     ],
     "delegation": {
-      "principal_domain": "iam.kirkland.com",
-      "principal_id": "user@kirkland.com",
+      "principal_domain": "iam.lawfirm.example",
+      "principal_id": "user@lawfirm.example",
       "scopes": ["credit:read"],
       "expires_at": "2026-06-01T12:30:00Z",
-      "token": "ZXlKaGJHY2lPaUpGWkRJMU5URTVJaXdpYW5kcklqcDdJbU55ZGlJNklrVmtNalUxTVRraUxDSnJkSGtpT2lKUFMxQWlMQ0o0SWpvaVpHdFZlVkpXTm10dE4xcERWa3BaV1dac1VUTXdNWEZaY21KNk5ESnZaR2h5WWxWU1dIRmtiVlJ6T0NKOUxDSjBlWEFpT2lKbWIzSmhMV1JsYkdWbllYUnBiMjRyYW5kMEluMC5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXVaWGhoYlhCc1pTSmRMQ0pqYm1ZaU9uc2lhbXQwSWpvaVZtbGlSak15UWtNMVQyVnlSSFl0U2pOdGNERllRM1YzYnprM1dGSkRTaTFGZFZOS2JHeEtTMEp4VlNKOUxDSmxlSEFpT2pFM09EQXpNVGN3TURBc0ltWnZjbUZmY0dGeVpXNTBJam9pWlhsS2FHSkhZMmxQYVVwR1drVlNWRkZUU1hOSmJsSTFZME5KTmtsdFduWmpiVVYwV2tkV2MxcFhaR2hrUjJ4MlltbDBjV1F6VVdsbVVTNWxlVXBvWkZkUmFVOXNjMmxhV0docVlVZEdkVm95VlhWYVdHaG9ZbGhDYzFwVFNtUk1RMHBxWW0xWmFVOXVjMmxoYlhRd1NXcHZhVkp0Vm0xVGEzTjVWREIwWVZOdFNrTlZiR3hxWlcxa1RVOUliRnBoZWxKeVZYcFdWVk5HT1ZWVmJXOTRaRE5KTTFJeFNubGhWRTE1VGtOS09VeERTbXhsU0VGcFQycEZNMDlFUVhwTlZHYzBUVVJCYzBsdGJIcGplVWsyU1cxc2FHSlROWEpoV0VweVlrZEdkVnBETldwaU1qQnBURU5LY1dSSGEybFBhVXB3V1Zjd2RFNHlUWGhhVTBselNXNU9hbUl6UW14SmFtOXBZa2RXYmxsWGR6WlpNa1o2V2xNeGMxbFlZMmRpUjFadVdWZDNObU16VW1oa1NGWXdXbGhOWjFrelNteGFSMnd3VDI1S2JGbFhVV2xNUTBwNlpGZEphVTlwU2pGak1sWjVVVWQwY0dOdGRITlpWelZyVEcxT2RtSlRTamt1Y2padVlYaEthMDh0VDJGRFUwY3piRU5uWVhOR1JYVkZVRGt0YkhnM1VGTkRWVTF5ZEcxcGExQTVZUzFyYmtWbmRUbHlSMUZ3WWs5a1ZUZFBiV2xwYzJKa2IxUllUMWczU0VoNGRteHNOMXB6ZEZSTlExRWlMQ0pwYzNNaU9pSkdaV1pLU3pKUFMxcEtZa0pTV1dONlowdzRlVmxyTkd0VE5WUklYMVJTYWpGM2NqZEhVbkpwTXpJMElpd2lhblJwSWpvaWJHVm5ZV3d0YzNWaUxUQXdNRGNpTENKelkyOXdaU0k2SW1OeVpXUnBkRHB5WldGa0luMC5jYkFYNlo2bi03aVVHNEFhQTQ5a1NRVzR4bi1MaWdVUWN3R3RRaVRFT2VDQjBhRlVsUHZOdmloUDZYTnBwVVo4OThuMXNOMmhJQ29mY3NtMkJ3dFhCUQ==",
+      "token": "ZXlKaGJHY2lPaUpGWkRJMU5URTVJaXdpYW5kcklqcDdJbU55ZGlJNklrVmtNalUxTVRraUxDSnJkSGtpT2lKUFMxQWlMQ0o0SWpvaVpHdFZlVkpXTm10dE4xcERWa3BaV1dac1VUTXdNWEZaY21KNk5ESnZaR2h5WWxWU1dIRmtiVlJ6T0NKOUxDSjBlWEFpT2lKbWIzSmhMV1JsYkdWbllYUnBiMjRyYW5kMEluMC5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXVaWGhoYlhCc1pTSmRMQ0pqYm1ZaU9uc2lhbXQwSWpvaVZtbGlSak15UWtNMVQyVnlSSFl0U2pOdGNERllRM1YzYnprM1dGSkRTaTFGZFZOS2JHeEtTMEp4VlNKOUxDSmxlSEFpT2pFM09EQXpNVGN3TURBc0ltWnZjbUZmY0dGeVpXNTBJam9pWlhsS2FHSkhZMmxQYVVwR1drVlNWRkZUU1hOSmJsSTFZME5KTmtsdFduWmpiVVYwV2tkV2MxcFhaR2hrUjJ4MlltbDBjV1F6VVdsbVVTNWxlVXBvWkZkUmFVOXNjMmxhV0docVlVZEdkVm95VlhWYVdHaG9ZbGhDYzFwVFNtUk1RMHBxWW0xWmFVOXVjMmxoYlhRd1NXcHZhVkp0Vm0xVGEzTjVWREIwWVZOdFNrTlZiR3hxWlcxa1RVOUliRnBoZWxKeVZYcFdWVk5HT1ZWVmJXOTRaRE5KTTFJeFNubGhWRTE1VGtOS09VeERTbXhsU0VGcFQycEZNMDlFUVhwTlZHYzBUVVJCYzBsdGJIcGplVWsyU1cxc2FHSlROWE5aV0dSdFlWaEtkRXh0VmpSWlZ6RjNZa2RWYVV4RFNuRmtSMnRwVDJsS2NGbFhNSFJPTWsxNFdsTkpjMGx1VG1waU0wSnNTV3B2YVdKSFZtNVpWM2MyV1RKR2VscFRNWE5aV0dObllrZFdibGxYZHpaak0xSm9aRWhXTUZwWVRXZFpNMHBzV2tkc01FOXVTbXhaVjFGcFRFTktlbVJYU1dsUGFVb3hZekpXZVZGSGVHaGtNbHB3WTIwd2RWcFlhR2hpV0VKeldsTktPUzVhZFRWTVFXMVJNM1V5UTJscmMwaDVaRFl0UlU1M1QxWndkbTlwTm1GWlVuWjZMVzlLVnpKa2MzZFpORGN5V201cWVVeFpSMmszTkZKUlJFNUVlbmhUTjA1SVNqRkpiR1V0ZVhweFRtRXlRbTgzZGt4RFVTSXNJbWx6Y3lJNklrWmxaa3BMTWs5TFdrcGlRbEpaWTNwblREaDVXV3MwYTFNMVZFaGZWRkpxTVhkeU4wZFNjbWt6TWpRaUxDSnFkR2tpT2lKc1pXZGhiQzF6ZFdJdE1EQXdOeUlzSW5OamIzQmxJam9pWTNKbFpHbDBPbkpsWVdRaWZRLmdhY3RvYk43REYzZGxIWTJXV3U0c25idkdWandITWtyOC1QNFFKR3ZwV2V6eGRtTGpUeEdxNnJMVW9NdVVkOVRtaHRSTXFuSGxFd3BSQXNvbnB5MUNn",
       "token_format": "jwt"
     }
   },

@@ -94,7 +94,7 @@ func TestVerifyDelegation_ChainsThatPass(t *testing.T) {
 		},
 		{"child_without_scope_grants_nothing", 2, []tokenSpec{{}, {claims: map[string]any{"scope": nil}}}, nil},
 		{"advisory_ignored_jti_nbf_iat_sub_accepted", 1, []tokenSpec{{claims: map[string]any{
-			"jti": "md-1", "nbf": dExp - 7200, "iat": dExp - 3600, "sub": "acme",
+			"jti": "md-1", "nbf": dExp - 7200, "iat": dExp - 3600, "sub": "thistlecomb",
 			"fora_advisory": map[string]any{"vendor": "x", "plan": map[string]any{"tier": 2}},
 		}}}, []string{"earnings:*", "quote:*"}},
 		{
@@ -288,7 +288,7 @@ func TestVerifyDelegation_Refusals(t *testing.T) {
 		},
 		{
 			"child_iss_wrong_with_valid_linkage",
-			chain2(tokenSpec{}, tokenSpec{claims: map[string]any{"iss": "acme"}}),
+			chain2(tokenSpec{}, tokenSpec{claims: map[string]any{"iss": "thistlecomb"}}),
 			DelegationChildIssuerMismatch,
 		},
 		{"child_signed_by_other_key", forgedChild(t), DelegationBadSignature},

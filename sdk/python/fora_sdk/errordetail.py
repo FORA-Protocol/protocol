@@ -1,11 +1,13 @@
-"""ADR-019 ErrorDetail reader + typed detail builders (both halves of the contract).
+"""Reference-implementation ADR-019 ErrorDetail reader + typed detail builders.
+
+Both halves of the contract.
 
 FORA's failure envelope is a typed ``ErrorDetail`` attached to the transport
 error: the Connect/gRPC ``Code`` is the coarse class, the ``ErrorDetail`` oneof
 carries the precise machine-readable reason. Clients branch on the typed reason,
 never on the human ``message`` string.
 
-READ half — the mcp shim is a CONSUMER of Connect error envelopes emitted by the
+READ half — an agent-side caller is a CONSUMER of Connect error envelopes from the
 Broker / Exchange, so it needs to extract the ``ErrorDetail`` (domain, message,
 metadata, and the typed reason if present) from an error and branch on the reason
 enum. That is the Python peer of the Go client binding's ``ErrorDetailFrom`` + the

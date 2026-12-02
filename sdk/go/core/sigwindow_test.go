@@ -1,8 +1,6 @@
 package core_test
 
 // The sigwindow constructors, ClockWindow and MonotonicWindow.
-//
-// Behavioral expectations are ported from internal/sigwindow/window.go.
 
 import (
 	"testing"

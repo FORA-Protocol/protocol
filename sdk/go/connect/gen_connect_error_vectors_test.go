@@ -2,7 +2,7 @@ package connect_test
 
 // Connect error-envelope cross-language golden-vector emitter.
 //
-// The ADR-019 ErrorDetail corpus (sdk/go/helpers/testdata/error-detail-vectors.json)
+// The reference-implementation ADR-019 ErrorDetail corpus (sdk/go/helpers/testdata/error-detail-vectors.json)
 // pins the DETAIL's own proto-JSON. It says nothing about the ENVELOPE the detail
 // arrives in, and the envelope is where the JSON SDKs actually read from: the detail's
 // `value` (the binary ErrorDetail, base64), and Connect's `debug` projection when no
@@ -84,7 +84,7 @@ import (
 const connectErrorVectorsPath = "testdata/connect-error-vectors.json"
 
 // exchangeDomain is the service domain every vector's detail names. A stable grouping
-// key for tooling, and the value the ADR-019 builders take first.
+// key for tooling, and the value the reference-implementation ADR-019 builders take first.
 const exchangeDomain = "fora.v1.ExchangeService"
 
 // connectErrorVector is one captured envelope plus what every SDK must read out of it.

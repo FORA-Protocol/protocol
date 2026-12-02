@@ -26,7 +26,7 @@ import json
 import re
 import unittest
 
-from formats import parse_golangci_json
+from golangci_formats import parse_golangci_json
 from ratchet_harness import GateRepo, ProcessTestCase, replace_once
 from scope import REPO_ROOT
 

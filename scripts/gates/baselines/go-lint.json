@@ -2940,30 +2940,10 @@
       "path": "sdk/go/helpers/gen_delegation_chains_test.go",
       "rule": "lll",
       "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "Note: \"academic walkthrough: Stanford's root token for the literature review agent, addressed to exchange.scholarsgate.com\",",
-      "count": 1,
-      "sizes": [
-        127
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_delegation_chains_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
       "source": "Note: \"authentication page, Delegated Sub-Agent example: the legal agent narrows the IAM grant to credit:read for a sub-agent, one hour shorter\",",
       "count": 1,
       "sizes": [
         148
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_delegation_chains_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "Note: \"walkthrough v1 scenario B: the MarketData root token for the hedge fund's agent, addressed to exchange.marketdata-data.com\",",
-      "count": 1,
-      "sizes": [
-        134
       ]
     },
     {

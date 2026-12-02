@@ -86,7 +86,7 @@ func TestRequirements_readsDigestAndSchema(t *testing.T) {
 	if fails := got.Schema.Validate(map[string]any{}); len(fails) == 0 {
 		t.Fatal("compiled schema accepted a payload missing a required member")
 	}
-	if fails := got.Schema.Validate(map[string]any{"legal_entity": "Acme"}); len(fails) != 0 {
+	if fails := got.Schema.Validate(map[string]any{"legal_entity": "Thistlecomb"}); len(fails) != 0 {
 		t.Fatalf("compiled schema refused a conforming payload: %v", fails)
 	}
 }

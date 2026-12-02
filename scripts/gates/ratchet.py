@@ -60,8 +60,8 @@ allows. Stage new files first, so git sees them.
 
 The gate script and the helper it runs pass, with --tool-file, each file, or part
 of one (toolfiles.py), that decides what the tool reports: its version pin, its
-config, its scanner. The reader of the gate's format, in formats.py or
-api_formats.py, is one too.
+config, its scanner. The reader of the gate's format, in formats.py,
+golangci_formats.py or api_formats.py, is one too.
 The --base-ref commands re-key the baseline when one of the tool files the
 scripts declared at the merge base changed since, and the change edits nothing
 else but baselines, nor a file named in part beyond the part: the findings of
@@ -75,9 +75,10 @@ the same change unlocks nothing.
 This script runs the tool and reads and writes the files; history.py reads the
 git history the --base-ref check compares with, baseline.py holds the baseline
 model and its comparisons, carry.py the rules that carry an entry to where its
-finding went, formats.py the finding model and each tool's reader, api_formats.py
-the API gates' readers, and toolfiles.py what a gate script declares. The script
-needs only the Python standard library.
+finding went, formats.py the finding model and each tool's reader,
+golangci_formats.py golangci-lint's readers, api_formats.py the API gates'
+readers, and toolfiles.py what a gate script declares. The script needs only the
+Python standard library.
 """
 
 from __future__ import annotations

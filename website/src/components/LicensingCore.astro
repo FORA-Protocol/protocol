@@ -145,7 +145,7 @@ const LICENSES: Lic[] = [
     name: 'Annual AI access deal',
     blurb: 'A subscription: one AI company pays a yearly fee and its agents use the archive within a monthly cap.',
     rows: [
-      { says: 'Only for the subscriber, Acme AI', goes: 'scopes: subscription:acme-ai-2027. Only an agent that states the scope sees the term' },
+      { says: 'Only for the subscriber, Thistlecomb AI', goes: 'scopes: subscription:thistlecomb-2027. Only an agent that states the scope sees the term' },
       { says: 'Yearly fee, invoiced under the deal', goes: 'pricing FREE per access; the fee is settled outside the offer' },
       { says: 'For AI answers and the AI system\'s own index, not for training', goes: 'FUNCTION permitted: ai-input, ai-index; prohibited: ai-train' },
       { says: 'Up to 100,000 articles a month', goes: 'Quota: accesses, 100000, MONTHLY' },
@@ -154,8 +154,8 @@ const LICENSES: Lic[] = [
     ],
     term: {
       semantics: 'ENUMERATED',
-      license: { uri: 'https://news.example/deals/acme-ai-2027.pdf', uri_digest: 'sha256:a07e…' },
-      scopes: ['subscription:acme-ai-2027'],
+      license: { uri: 'https://news.example/deals/thistlecomb-2027.pdf', uri_digest: 'sha256:a07e…' },
+      scopes: ['subscription:thistlecomb-2027'],
       restrictions: [{ kind: 'FUNCTION', permitted: ['ai-input', 'ai-index'], prohibited: ['ai-train'] }],
       quotas: [{ metric: 'accesses', limit: 100000, window: 'MONTHLY' }],
       pricing: { model: 'FREE', license_duration_months: 12, metering: 'ONLINE' },
@@ -436,7 +436,7 @@ const QUESTIONS = [
                   <div class="fan-cols">
                     <div class="fan-col"><span class="fan-term">Term: search, free</span><span class="fan-arrow">↓</span><span class="fan-offer">Signed offer</span></div>
                     <div class="fan-col"><span class="fan-term">Term: AI answers, per fetch</span><span class="fan-arrow">↓</span><span class="fan-offer">Signed offer</span></div>
-                    <div class="fan-col"><span class="fan-term fan-gated">Term: subscription<small>scope subscription:acme</small></span><span class="fan-arrow">↓</span><span class="fan-offer">Only for Acme's agents</span></div>
+                    <div class="fan-col"><span class="fan-term fan-gated">Term: subscription<small>scope subscription:thistlecomb</small></span><span class="fan-arrow">↓</span><span class="fan-offer">Only for Thistlecomb's agents</span></div>
                   </div>
                 </div>
               )}

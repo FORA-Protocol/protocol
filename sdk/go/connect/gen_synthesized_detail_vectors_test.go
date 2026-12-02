@@ -131,7 +131,7 @@ func buildPrecheckVectors(t *testing.T) []precheckVector {
 		{"both_member_shapes", bothShapesSchema, map[string]any{"vat_id": "de1"}},
 		// The single whole-object failure on its own, because it is the shape a first
 		// registration against a real Exchange actually hits.
-		{"whole_object_only", legalEntitySchema, map[string]any{"trading_name": "Acme"}},
+		{"whole_object_only", legalEntitySchema, map[string]any{"trading_name": "Thistlecomb"}},
 	}
 
 	out := make([]precheckVector, 0, len(cases))

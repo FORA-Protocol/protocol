@@ -1,6 +1,6 @@
 package helpers
 
-// Utility-face golden-vector emitter (ADR-020 §5).
+// Utility-face golden-vector emitter.
 //
 // The sdk/ts and sdk/python DETERMINISTIC utility faces — NormalizeScopes /
 // ScopesSubset, CanonicalizeMoney (Parse+Format), ValidateIdempotencyKey,
@@ -179,7 +179,7 @@ func buildMoneyVectors() []moneyVector {
 		{"exponent_form", "1e3"},
 		{"leading_dot", ".5"},
 		// 33 digits: pattern-valid but exceeds max_len=32 — the client helper must
-		// reject it too, or it splits from the server's protovalidate (DRY-1).
+		// reject it too, or it splits from the server's protovalidate.
 		{"over_max_len", "123456789012345678901234567890123"},
 	}
 	out := make([]moneyVector, 0, len(valid)+len(invalid))

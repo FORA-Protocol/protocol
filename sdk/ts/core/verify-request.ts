@@ -48,7 +48,7 @@ export {
 export type RejectReason = "signature" | "replay";
 
 /**
- * The injected verifying-key resolver (ADR-020 §4). Distinct from
+ * The injected verifying-key resolver (reference-implementation ADR-020 §4). Distinct from
  * core/verifier.ts::OfferKeyResolver, which is EXCHANGE-keyed for offer verify: a
  * request-verify resolver is keyed by the Signature-Input keyid and the https origin of
  * the key directory the signature's own covered Signature-Agent member names, so each

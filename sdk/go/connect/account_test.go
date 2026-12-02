@@ -118,7 +118,7 @@ func TestRegister_EchoesTheFreshlyFetchedTermsDigest(t *testing.T) {
 
 	req := &forav1.RegisterRequest{
 		Exchange:         domain,
-		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Acme"}),
+		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Thistlecomb"}),
 	}
 	resp, err := client.Register(context.Background(), req)
 	if err != nil {
@@ -224,7 +224,7 @@ func TestRegister_PreChecksThePublishedSchema(t *testing.T) {
 
 	_, err := client.Register(context.Background(), &forav1.RegisterRequest{
 		Exchange:         domain,
-		RegistrationData: registrationData(t, map[string]any{"trading_name": "Acme"}),
+		RegistrationData: registrationData(t, map[string]any{"trading_name": "Thistlecomb"}),
 	})
 	wantCallError(t, err, foraconnect.CallMalformed)
 	if cerr := callErrorFrom(t, err); !strings.Contains(cerr.Error(), "legal_entity") {
@@ -237,7 +237,7 @@ func TestRegister_PreChecksThePublishedSchema(t *testing.T) {
 	// The conforming payload goes through against the same schema.
 	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
 		Exchange:         domain,
-		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Acme"}),
+		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Thistlecomb"}),
 	}); err != nil {
 		t.Fatalf("conforming payload refused: %v", err)
 	}

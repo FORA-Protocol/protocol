@@ -81,7 +81,9 @@ def test_register_addresses_the_rpc_and_stamps_ver(face: Face) -> None:
     rec = Recorder({**_REGISTERED, "active": True})
     client = face.client(account_config(), rec)
     resp = face.run(
-        client.register({"exchange": EXCHANGE_HOST, "registration_data": {"legal_entity": "Acme"}})
+        client.register(
+            {"exchange": EXCHANGE_HOST, "registration_data": {"legal_entity": "Thistlecomb"}}
+        )
     )
     assert resp.billing_ref == "acct-1"
     assert rec.seen[0].url.path == "/fora.v1.ExchangeService/Register"
@@ -122,7 +124,7 @@ def test_register_a_caller_supplied_digest_suppresses_the_read(face: Face) -> No
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_register_pre_checks_the_published_schema(face: Face) -> None:
-    failure = _refused_by_the_schema(face, _SCHEMA, {"trading_name": "Acme"})
+    failure = _refused_by_the_schema(face, _SCHEMA, {"trading_name": "Thistlecomb"})
     assert "legal_entity" in str(failure)
 
     # The conforming payload goes through against the same schema.
@@ -131,7 +133,7 @@ def test_register_pre_checks_the_published_schema(face: Face) -> None:
     rec = Recorder(_REGISTERED)
     face.run(
         face.client(account_config(reqs), rec).register(
-            {"exchange": EXCHANGE_HOST, "registration_data": {"legal_entity": "Acme"}}
+            {"exchange": EXCHANGE_HOST, "registration_data": {"legal_entity": "Thistlecomb"}}
         )
     )
     rec.only()
@@ -296,7 +298,7 @@ def test_peer_message_stays_empty_for_a_pre_check_detail(face: Face) -> None:
     request never left the process, so there is no remote party whose words this field
     could hold. A detail is present because the schema failures are worth carrying; the
     sentence around them is ours."""
-    err = _refused_by_the_schema(face, _SCHEMA, {"trading_name": "Acme"})
+    err = _refused_by_the_schema(face, _SCHEMA, {"trading_name": "Thistlecomb"})
 
     assert err.detail is not None
     assert err.peer_message == ""

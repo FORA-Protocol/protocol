@@ -1,6 +1,6 @@
 package helpers
 
-// Directory-response golden-vector emitter (ADR-020 §8). A key directory's
+// Directory-response golden-vector emitter (reference-implementation ADR-020 §8). A key directory's
 // response is signed once per listed key; the Python and TypeScript faces replay
 // this corpus against their own response verifiers, and must reach the verdict
 // the REAL Go VerifyDirectoryResponse reaches: the set of listed keys that signed
