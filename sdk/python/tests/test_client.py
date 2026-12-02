@@ -489,52 +489,6 @@ def test_execute_mints_a_fresh_idempotency_key_when_none_is_pinned(face: Face) -
     assert rec.body(0)["idempotency_key"] != rec.body(1)["idempotency_key"]
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
-def test_execute_refuses_locally_without_a_requester_or_a_seed(face: Face) -> None:
-    offer, public = _signed_offer()
-    verified = _verified(public, offer)
-    rec = Recorder({})
-
-    no_requester = face.client(_config(requester=None), rec)
-    with pytest.raises(CallError) as first:
-        face.run(no_requester.execute(verified))
-    assert first.value.kind is CallErrorKind.MALFORMED
-
-    # One agent identity: the acceptance is signed with the request signer's own key, so
-    # there is no second key to be missing.
-    unsigned = face.client(_config(signer=None), rec)
-    with pytest.raises(CallError) as second:
-        face.run(unsigned.execute(verified))
-    assert second.value.kind is CallErrorKind.NOT_SIGNABLE
-
-
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
-def test_execute_refuses_an_unsigned_offer_that_verification_off_can_surface(face: Face) -> None:
-    off = Verifier(mode=Mode.OFF, resolver=StaticOfferKeyResolver({}), now=lambda: _NOW)
-    unsigned = off.sort([{"offer_id": "no-signature"}]).verified[0]
-    client = face.client(_config(), Recorder({}))
-
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.execute(unsigned))
-    assert excinfo.value.kind is CallErrorKind.MALFORMED
-
-
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
-@pytest.mark.parametrize("field", ["id", "domain"])
-def test_execute_refuses_a_requester_missing_either_half(face: Face, field: str) -> None:
-    # Every acceptance names the requester, and Requester.id and Requester.domain are both
-    # required, so the client refuses before signing or sending anything.
-    offer, public = _signed_offer()
-    rec = Recorder({})
-    client = face.client(_config(requester={**REQUESTER, field: ""}), rec)
-
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.execute(_verified(public, offer)))
-    assert excinfo.value.kind is CallErrorKind.MALFORMED
-    assert f"requester.{field} is empty" in str(excinfo.value)
-    assert rec.seen == []
-
-
 # ---------------------------------------------------------------------------
 # the offer-derived leg
 # ---------------------------------------------------------------------------

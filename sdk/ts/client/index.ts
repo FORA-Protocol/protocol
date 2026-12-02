@@ -46,6 +46,7 @@ import { ACCEPTANCE_SIGNATURE_ALGORITHM, signOfferAcceptance, signRequestAccepta
 import { registrationFailureDetail } from "../src/errordetail.ts";
 import { checkAudience, hostOf } from "../src/hosts.ts";
 import { generateIdempotencyKey } from "../src/idempotency.ts";
+import { RefusalError } from "../src/refusal.ts";
 import { checkRegistrationData } from "../src/regschema.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { type Content, fetchContent } from "./content.ts";
@@ -388,8 +389,7 @@ async function execute(
 		return parseMessage<TransactionResponse>(op, raw, TransactionResponseSchema);
 	}
 	const offers: readonly VerifiedOffer[] = isOfferList(offer) ? offer : [offer];
-	requireOneExchange(op, offers);
-	const request = await buildTransaction(r, op, offers, opts);
+	const request = await buildTransaction(r, op, offers, opts, requireOneExchange);
 	validateRequest(op, request, TransactionRequestSchema, r.opts.validation ?? "strict");
 	const raw = await call(
 		r,
@@ -454,12 +454,11 @@ async function brokerExecute(
 		return parseMessage<BrokerTransactionResponse>(op, raw, BrokerTransactionResponseSchema);
 	}
 	if (r.opts.requester === undefined) {
-		throw malformed(op, new Error("no requester configured; a Broker resolves who is buying"));
+		throw refused(op, "no_requester", "no requester configured; a Broker resolves who is buying");
 	}
-	requireRoutable(op, offers);
 	requireNamedRequester(op, r.opts.requester);
 	requireRequesterIsSigner(op, r.opts.requester, r.opts.signatureAgent ?? "");
-	const request = await buildTransaction(r, op, offers, opts);
+	const request = await buildTransaction(r, op, offers, opts, requireRoutable);
 	validateRequest(op, request, TransactionRequestSchema, r.opts.validation ?? "strict");
 	const raw = await call(
 		r,
@@ -478,8 +477,42 @@ function isOfferList(offer: VerifiedOffer | readonly VerifiedOffer[]): offer is 
 	return Array.isArray(offer);
 }
 
-function offerRecord(offer: VerifiedOffer): Record<string, unknown> {
-	return offer.offer as Record<string, unknown>;
+/** refused is a purchase's local refusal: malformed, nothing sent, the reason named by its
+ * token from the conformance vocabulary (the Go oracle's tokens). */
+function refused(op: string, reason: string, message: string): ForaCallError {
+	return malformed(op, new RefusalError(reason, message));
+}
+
+/** A verb's own rule on the offers it accepts, run on their wire forms. */
+type Admit = (op: string, offers: readonly Record<string, unknown>[]) => void;
+
+/**
+ * admitOffers runs every check on the offers of a purchase, in one order for every verb:
+ * the list is not empty, each item carries an offer, then the verb's own rule. It returns
+ * the offers' wire forms. The unsigned-offer check follows in buildTransaction.
+ *
+ * An item carries an offer when its offer is an object; anything else (the null a "off"
+ * sort or an unsafe() escape mints from no offer, or a value that is not an offer) carries
+ * none, the counterpart of the Go oracle's zero VerifiedOffer.
+ */
+function admitOffers(op: string, offers: readonly VerifiedOffer[], admit: Admit): Record<string, unknown>[] {
+	if (offers.length === 0) {
+		throw refused(op, "no_offers", "no offers to buy");
+	}
+	const wires = offers.map((item, i) => {
+		const wire = item.offer;
+		if (!isRecord(wire)) {
+			throw refused(
+				op,
+				"no_offer",
+				`item ${i} carries no offer; a VerifiedOffer comes from Verifier.sort or RejectedOffer.unsafe, ` +
+					"and one minted from no offer carries none",
+			);
+		}
+		return wire;
+	});
+	admit(op, wires);
+	return wires;
 }
 
 /**
@@ -502,9 +535,10 @@ async function buildTransaction(
 	op: string,
 	offers: readonly VerifiedOffer[],
 	opts: CallOptions,
+	admit: Admit,
 ): Promise<Record<string, unknown>> {
 	if (r.opts.requester === undefined) {
-		throw malformed(op, new Error("no requester configured; an Exchange resolves who is buying from it"));
+		throw refused(op, "no_requester", "no requester configured; an Exchange resolves who is buying from it");
 	}
 	requireNamedRequester(op, r.opts.requester);
 	if (r.opts.signer === undefined) {
@@ -514,22 +548,20 @@ async function buildTransaction(
 		throw new ForaCallError({
 			kind: "not_signable",
 			op,
-			cause: new Error(
+			cause: new RefusalError(
+				"no_signer",
 				"no signer configured; a purchase carries a detached acceptance signed with the agent's own key",
 			),
 		});
 	}
-	if (offers.length === 0) {
-		throw malformed(op, new Error("no offers to buy"));
-	}
-	const wires = offers.map(offerRecord);
+	const wires = admitOffers(op, offers, admit);
 	const requestItems = wires.map((wire, i) => {
 		const offerSig = typeof wire.signature === "string" ? wire.signature : "";
 		// An acceptance floating free of a concrete offer is meaningless, and an unsigned
 		// offer is reachable here: verification "off" and RejectedOffer.unsafe() both mint
 		// a VerifiedOffer without a signature check.
 		if (offerSig === "") {
-			throw malformed(op, new Error(`cannot accept an unsigned offer (item ${i})`));
+			throw refused(op, "unsigned_offer", `cannot accept an unsigned offer (item ${i})`);
 		}
 		return { offerSig, exchange: stringField(wire, "exchange") };
 	});
@@ -602,19 +634,16 @@ async function buildTransaction(
 
 /** requireOneExchange refuses a direct purchase whose offers were issued by more than one
  * Exchange: that Exchange would refuse the item addressed to someone else. */
-function requireOneExchange(op: string, offers: readonly VerifiedOffer[]): void {
-	const first = offers[0];
-	if (first === undefined) return;
-	const want = stringField(offerRecord(first), "exchange");
-	offers.forEach((offer, i) => {
-		const got = stringField(offerRecord(offer), "exchange");
+function requireOneExchange(op: string, offers: readonly Record<string, unknown>[]): void {
+	const want = stringField(offers[0] ?? {}, "exchange");
+	offers.forEach((wire, i) => {
+		const got = stringField(wire, "exchange");
 		if (got !== want) {
-			throw malformed(
+			throw refused(
 				op,
-				new Error(
-					`item ${i} is issued by ${JSON.stringify(got)} and item 0 by ${JSON.stringify(want)}; ` +
-						"a direct purchase goes to one Exchange (buy across Exchanges with BrokerClient.execute)",
-				),
+				"mixed_exchanges",
+				`item ${i} is issued by ${JSON.stringify(got)} and item 0 by ${JSON.stringify(want)}; ` +
+					"a direct purchase goes to one Exchange (buy across Exchanges with BrokerClient.execute)",
 			);
 		}
 	});
@@ -622,12 +651,13 @@ function requireOneExchange(op: string, offers: readonly VerifiedOffer[]): void 
 
 /** requireRoutable refuses a relayed purchase carrying an offer that names no Exchange: a
  * Broker routes each item to the Exchange its offer names. */
-function requireRoutable(op: string, offers: readonly VerifiedOffer[]): void {
-	offers.forEach((offer, i) => {
-		if (stringField(offerRecord(offer), "exchange") === "") {
-			throw malformed(
+function requireRoutable(op: string, offers: readonly Record<string, unknown>[]): void {
+	offers.forEach((wire, i) => {
+		if (stringField(wire, "exchange") === "") {
+			throw refused(
 				op,
-				new Error(`item ${i} names no exchange; a Broker routes each item to the Exchange its offer names`),
+				"unaddressed_offer",
+				`item ${i} names no exchange; a Broker routes each item to the Exchange its offer names`,
 			);
 		}
 	});
@@ -642,12 +672,11 @@ function requireRoutable(op: string, offers: readonly VerifiedOffer[]): void {
 function requireNamedRequester(op: string, requester: Record<string, unknown>): void {
 	for (const key of ["id", "domain"] as const) {
 		if (stringField(requester, key) === "") {
-			throw malformed(
+			throw refused(
 				op,
-				new Error(
-					`requester.${key} is empty; a purchase's acceptances name the requester, ` +
-						"and both requester.id and requester.domain are required",
-				),
+				"unnamed_requester",
+				`requester.${key} is empty; a purchase's acceptances name the requester, ` +
+					"and both requester.id and requester.domain are required",
 			);
 		}
 	}
@@ -666,34 +695,28 @@ function requireNamedRequester(op: string, requester: Record<string, unknown>): 
  */
 function requireRequesterIsSigner(op: string, requester: Record<string, unknown>, signatureAgent: string): void {
 	if (signatureAgent === "") {
-		throw malformed(
+		throw refused(
 			op,
-			new Error(
-				"no signatureAgent configured; a Broker checks that requester.domain names the " +
-					"directory the request is signed from",
-			),
+			"signature_agent_required",
+			"no signatureAgent configured; a Broker checks that requester.domain names the " +
+				"directory the request is signed from",
 		);
 	}
 	let host: string;
-	try {
-		host = hostOf(signatureAgent);
-	} catch (cause) {
-		throw malformed(op, cause);
-	}
 	let verdict: string;
 	try {
+		host = hostOf(signatureAgent);
 		verdict = checkAudience(host, stringField(requester, "domain"));
 	} catch (cause) {
-		throw malformed(op, cause);
+		throw refused(op, "requester_not_signer", `signature agent names no usable host: ${String(cause)}`);
 	}
 	if (verdict !== "accepted") {
-		throw malformed(
+		throw refused(
 			op,
-			new Error(
-				`requester.domain ${JSON.stringify(stringField(requester, "domain"))} is not ` +
-					`${JSON.stringify(host)}, the host of the directory this client signs as; ` +
-					"a Broker refuses the request (request_auth_failure SIGNATURE_INVALID)",
-			),
+			"requester_not_signer",
+			`requester.domain ${JSON.stringify(stringField(requester, "domain"))} is not ` +
+				`${JSON.stringify(host)}, the host of the directory this client signs as; ` +
+				"a Broker refuses the request (request_auth_failure SIGNATURE_INVALID)",
 		);
 	}
 }

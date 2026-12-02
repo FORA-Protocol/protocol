@@ -148,6 +148,7 @@ from .pop import (
     sign_agent_binding,
     verify_agent_binding,
 )
+from .refusal import RefusalError
 from .regschema import (
     MAX_REGISTRATION_DATA_BYTES,
     MAX_REGISTRATION_DATA_DEPTH,
@@ -296,6 +297,7 @@ __all__ = [
     "ProtocolVersion",
     "RawBody",
     "RedirectRefusedError",
+    "RefusalError",
     "RegistrationDataVerdict",
     "RegistrationSchema",
     "RejectReason",

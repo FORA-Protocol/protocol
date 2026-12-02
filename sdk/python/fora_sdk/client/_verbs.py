@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeAlias
 
 from pydantic import BaseModel
 from wire.models import (
@@ -52,6 +52,7 @@ from fora_sdk.core import (
 )
 from fora_sdk.errordetail import registration_failure_detail
 from fora_sdk.idempotency import generate_idempotency_key
+from fora_sdk.refusal import RefusalError
 from fora_sdk.regschema import check_registration_data
 from fora_sdk.resolvers import (
     ExchangeNotPermittedError,
@@ -478,8 +479,7 @@ def plan_execute(
     if isinstance(offer, RawBody):
         return _plan(cfg, _Route(op, cfg.base_url, EXCHANGE_SERVICE, "ExecuteTransaction"), offer)
     offers = [offer] if isinstance(offer, VerifiedOffer) else list(offer)
-    _require_one_exchange(op, offers)
-    sent = _build_transaction(cfg, op, offers, idempotency_key)
+    sent = _build_transaction(cfg, op, offers, idempotency_key, _require_one_exchange)
     validate_request(
         op, sent, TransactionRequest, cfg.validation, strict_requests=cfg.strict_requests
     )
@@ -506,19 +506,13 @@ def plan_broker_execute(
     if isinstance(offers, RawBody):
         return _plan(cfg, _Route(op, cfg.base_url, BROKER_SERVICE, "ExecuteTransaction"), offers)
     if cfg.requester is None:
-        raise malformed(op, "no requester configured; a Broker resolves who is buying")
+        raise _refused(
+            op, "no_requester", "no requester configured; a Broker resolves who is buying"
+        )
     _require_named_requester(op, cfg.requester)
-    offers = list(offers)
-    for i, item in enumerate(offers):
-        if _str_field(_offer_wire(item), "exchange") == "":
-            raise malformed(
-                op,
-                f"item {i} names no exchange; a Broker routes each item to the Exchange its "
-                "offer names",
-            )
     if cfg.signer is not None:
         _require_requester_is_signer(op, cfg.requester, cfg.signer.signature_agent)
-    sent = _build_transaction(cfg, op, offers, idempotency_key)
+    sent = _build_transaction(cfg, op, list(offers), idempotency_key, _require_routable)
     validate_request(
         op, sent, TransactionRequest, cfg.validation, strict_requests=cfg.strict_requests
     )
@@ -540,12 +534,48 @@ def finish_broker_execute(plan: Plan, answer: Answer) -> BrokerTransactionRespon
     return decode_answer(plan, answer, BrokerTransactionResponse)  # type: ignore[no-any-return]
 
 
-def _offer_wire(offer: VerifiedOffer) -> dict[str, Any]:
-    return offer.offer if isinstance(offer.offer, dict) else {}
+def _refused(op: str, reason: str, message: str) -> CallError:
+    """A purchase's local refusal: MALFORMED, nothing sent, the reason named by its token
+    from the conformance vocabulary (the Go oracle's tokens)."""
+    return malformed(op, RefusalError(reason, message))
+
+
+#: A verb's own rule on the offers it accepts, run on their wire forms.
+_Admit: TypeAlias = "Callable[[str, list[dict[str, Any]]], None]"
+
+
+def _admit_offers(op: str, offers: list[VerifiedOffer], admit: _Admit) -> list[dict[str, Any]]:
+    """Run every check on the offers of a purchase, in one order for every verb: the list
+    is not empty, each item carries an offer, then the verb's own rule. Returns the offers'
+    wire forms. The unsigned-offer check follows in ``_build_transaction``.
+
+    An item carries an offer when its offer is a mapping; anything else (``None`` from
+    ``RejectedOffer(None, ...).unsafe()``, or a value that is not an offer) carries none,
+    the counterpart of the Go oracle's zero ``VerifiedOffer``.
+    """
+    if not offers:
+        raise _refused(op, "no_offers", "no offers to buy")
+    wires: list[dict[str, Any]] = []
+    for i, item in enumerate(offers):
+        wire = item.offer
+        if not isinstance(wire, dict):
+            raise _refused(
+                op,
+                "no_offer",
+                f"item {i} carries no offer; a VerifiedOffer comes from Verifier.sort or "
+                "RejectedOffer.unsafe, and one minted from no offer carries none",
+            )
+        wires.append(wire)
+    admit(op, wires)
+    return wires
 
 
 def _build_transaction(
-    cfg: ClientConfig, op: str, offers: list[VerifiedOffer], idempotency_key: str | None
+    cfg: ClientConfig,
+    op: str,
+    offers: list[VerifiedOffer],
+    idempotency_key: str | None,
+    admit: _Admit,
 ) -> dict[str, Any]:
     """Build and sign the TransactionRequest every purchase verb sends.
 
@@ -558,7 +588,11 @@ def _build_transaction(
     an accident.
     """
     if cfg.requester is None:
-        raise malformed(op, "no requester configured; the party that sells resolves who is buying")
+        raise _refused(
+            op,
+            "no_requester",
+            "no requester configured; the party that sells resolves who is buying",
+        )
     _require_named_requester(op, cfg.requester)
     if cfg.signer is None:
         # NOT_SIGNABLE, matching what fetch answers for the same missing holder: a caller
@@ -567,22 +601,21 @@ def _build_transaction(
         raise CallError(
             CallErrorKind.NOT_SIGNABLE,
             op,
-            cause=(
+            cause=RefusalError(
+                "no_signer",
                 "no signer configured; a purchase carries a detached acceptance signed "
-                "with the agent's own key — the same key the request is signed with"
+                "with the agent's own key — the same key the request is signed with",
             ),
         )
-    if not offers:
-        raise malformed(op, "no offers to buy")
-    wires = [_offer_wire(o) for o in offers]
+    wires = _admit_offers(op, offers, admit)
     offer_sigs: list[str] = []
-    for wire in wires:
+    for i, wire in enumerate(wires):
         offer_sig = wire.get("signature")
         # An acceptance floating free of a concrete offer is meaningless, and an unsigned
         # offer is reachable here: Mode.OFF and RejectedOffer.unsafe() both mint a
         # VerifiedOffer without a signature check.
         if not isinstance(offer_sig, str) or offer_sig == "":
-            raise malformed(op, "cannot accept an unsigned offer")
+            raise _refused(op, "unsigned_offer", f"cannot accept an unsigned offer (item {i})")
         offer_sigs.append(offer_sig)
     key = idempotency_key or generate_idempotency_key()
     requester_id = _str_field(cfg.requester, "id")
@@ -653,25 +686,38 @@ def _require_named_requester(op: str, requester: dict[str, Any]) -> None:
     """
     for key in ("id", "domain"):
         if _str_field(requester, key) == "":
-            raise malformed(
+            raise _refused(
                 op,
+                "unnamed_requester",
                 f"requester.{key} is empty; a purchase's acceptances name the requester, and "
                 "both requester.id and requester.domain are required",
             )
 
 
-def _require_one_exchange(op: str, offers: list[VerifiedOffer]) -> None:
+def _require_one_exchange(op: str, offers: list[dict[str, Any]]) -> None:
     """Refuse a direct purchase whose offers were issued by more than one Exchange."""
-    if not offers:
-        return
-    first = _str_field(_offer_wire(offers[0]), "exchange")
-    for i, item in enumerate(offers[1:], start=1):
-        other = _str_field(_offer_wire(item), "exchange")
+    first = _str_field(offers[0], "exchange")
+    for i, wire in enumerate(offers[1:], start=1):
+        other = _str_field(wire, "exchange")
         if other != first:
-            raise malformed(
+            raise _refused(
                 op,
+                "mixed_exchanges",
                 f"item {i} is issued by {other!r} and item 0 by {first!r}; a direct purchase "
                 "goes to one Exchange (buy across Exchanges with BrokerClient.execute)",
+            )
+
+
+def _require_routable(op: str, offers: list[dict[str, Any]]) -> None:
+    """Refuse a relayed purchase carrying an offer that names no Exchange: a Broker routes
+    each item to the Exchange its offer names."""
+    for i, wire in enumerate(offers):
+        if _str_field(wire, "exchange") == "":
+            raise _refused(
+                op,
+                "unaddressed_offer",
+                f"item {i} names no exchange; a Broker routes each item to the Exchange its "
+                "offer names",
             )
 
 
@@ -686,8 +732,9 @@ def _require_requester_is_signer(op: str, requester: dict[str, Any], signature_a
     the same as no port. An empty Signature-Agent names no directory, so it fails too.
     """
     if signature_agent == "":
-        raise malformed(
+        raise _refused(
             op,
+            "signature_agent_required",
             "no Signature-Agent configured; a Broker checks that requester.domain names the "
             "directory the request is signed from (set signature_agent on the signer)",
         )
@@ -695,12 +742,15 @@ def _require_requester_is_signer(op: str, requester: dict[str, Any], signature_a
         host = host_of(signature_agent)
         verdict = check_audience(host, _str_field(requester, "domain"))
     except ValueError as exc:
-        raise malformed(
-            op, f"signature agent {redact_userinfo(signature_agent)!r} names no usable host"
+        raise _refused(
+            op,
+            "requester_not_signer",
+            f"signature agent {redact_userinfo(signature_agent)!r} names no usable host",
         ) from exc
     if verdict != "accepted":
-        raise malformed(
+        raise _refused(
             op,
+            "requester_not_signer",
             f"requester.domain {_str_field(requester, 'domain')!r} is not {host!r}, the host "
             "of the directory this client signs as; a Broker refuses the request "
             "(request_auth_failure SIGNATURE_INVALID)",

@@ -175,56 +175,6 @@ describe("BrokerClient.execute", () => {
 		expect(body.idempotency_key).toBeTypeOf("string");
 	});
 
-	it("refuses locally, before anything is sent", async () => {
-		const good = [(await offerAt("offer-a", "exchange-a.test")).verified];
-		const unaddressed = (
-			await createVerifier("off", { resolve: async () => undefined, now: () => 0 }).sort([
-				{ offer_id: "x", signature: "ab", signature_algorithm: "EdDSA" },
-			])
-		).verified;
-		const keys = await keyPair();
-		const signer = { privKey: keys.privateKey, keyid: "agent.v1" };
-		const { send, seen } = recordingSend({ ver: "1.0" });
-
-		const cases: Array<[string, Parameters<typeof createBrokerClient>[1], VerifiedOffer[], string]> = [
-			[
-				"requester domain is not the signing directory",
-				{ requester: { ...REQUESTER, domain: "someone-else.test" }, signer, signatureAgent: AGENT_DIRECTORY, send },
-				good,
-				"malformed",
-			],
-			["no signature agent", { requester: REQUESTER, signer, send }, good, "malformed"],
-			["no requester", { signer, signatureAgent: AGENT_DIRECTORY, send }, good, "malformed"],
-			[
-				"requester with no id",
-				{ requester: { ...REQUESTER, id: "" }, signer, signatureAgent: AGENT_DIRECTORY, send },
-				good,
-				"malformed",
-			],
-			[
-				"requester with no domain",
-				{ requester: { ...REQUESTER, domain: "" }, signer, signatureAgent: AGENT_DIRECTORY, send },
-				good,
-				"malformed",
-			],
-			["no signer", { requester: REQUESTER, signatureAgent: AGENT_DIRECTORY, send }, good, "not_signable"],
-			["no offers", { requester: REQUESTER, signer, signatureAgent: AGENT_DIRECTORY, send }, [], "malformed"],
-			[
-				"offer names no exchange",
-				{ requester: REQUESTER, signer, signatureAgent: AGENT_DIRECTORY, send },
-				unaddressed,
-				"malformed",
-			],
-		];
-		for (const [name, options, offers, kind] of cases) {
-			const err = (await createBrokerClient("https://broker.test", options)
-				.execute(offers)
-				.catch((e: unknown) => e)) as ForaCallError;
-			expect(err.kind, name).toBe(kind);
-		}
-		expect(seen).toEqual([]);
-	});
-
 	it("treats an explicit :443 and a different case as the same signing directory", async () => {
 		const one = await offerAt("offer-one", "exchange-a.test");
 		const keys = await keyPair();
@@ -334,23 +284,5 @@ describe("Client.execute with several offers", () => {
 				keys.publicKey,
 			),
 		).resolves.toBe(true);
-	});
-
-	it("refuses offers from more than one Exchange before sending", async () => {
-		const first = await offerAt("offer-1", "exchange.test");
-		const other = await offerAt("offer-2", "exchange-b.test");
-		const keys = await keyPair();
-		const { send, seen } = recordingSend({ ver: "1.0" });
-		const client = createClient("https://exchange.test", {
-			requester: REQUESTER,
-			signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-			signatureAgent: "https://agent.test",
-			send,
-		});
-
-		await expect(client.execute([first.verified, other.verified])).rejects.toMatchObject({
-			kind: "malformed",
-		});
-		expect(seen).toEqual([]);
 	});
 });

@@ -201,7 +201,7 @@ func (b *BrokerClient) Execute(
 			forav1connect.BrokerServiceExecuteTransactionProcedure, cc.rawBody)
 	}
 	if b.requester == nil {
-		return nil, malformed(op, errors.New(
+		return nil, refused(op, reasonNoRequester, errors.New(
 			"no requester configured; a Broker resolves who is buying (see WithRequester)"))
 	}
 	if err := requireNamedRequester(op, b.requester); err != nil {

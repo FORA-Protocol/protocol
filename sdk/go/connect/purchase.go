@@ -29,6 +29,29 @@ type purchase struct {
 	opts  []CallOption
 }
 
+// The reason tokens of a purchase's local refusals, from the conformance
+// vocabulary (sdk/parity/reasons.json). Each refusal is a CallError whose cause
+// is a helpers.RefusalError carrying one of them; the purchase-refusal corpus
+// records them, and the Python and TypeScript clients report the same tokens.
+const (
+	reasonNoRequester            = "no_requester"
+	reasonUnnamedRequester       = "unnamed_requester"
+	reasonNoSigner               = "no_signer"
+	reasonNoOffers               = "no_offers"
+	reasonNoOffer                = "no_offer"
+	reasonUnsignedOffer          = "unsigned_offer"
+	reasonMixedExchanges         = "mixed_exchanges"
+	reasonUnaddressedOffer       = "unaddressed_offer"
+	reasonSignatureAgentRequired = "signature_agent_required"
+	reasonRequesterNotSigner     = "requester_not_signer"
+)
+
+// refused is a purchase's local refusal: CallMalformed, nothing sent, the reason
+// named by its token.
+func refused(op, reason string, err error) *CallError {
+	return malformed(op, &helpers.RefusalError{Reason: reason, Err: err})
+}
+
 // buildTransaction assembles and signs the TransactionRequest for p.
 //
 // Each item reflects its signed Offer back exactly as received at discovery and
@@ -44,7 +67,7 @@ type purchase struct {
 // is the deliberate-replay semantic, not an accident.
 func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionRequest, error) {
 	if p.requester == nil {
-		return nil, malformed(p.op, errors.New(
+		return nil, refused(p.op, reasonNoRequester, errors.New(
 			"no requester configured; the party that sells resolves who is buying (see WithRequester)"))
 	}
 	if err := requireNamedRequester(p.op, p.requester); err != nil {
@@ -54,9 +77,11 @@ func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionReque
 		// CallNotSignable, matching what Fetch answers for the same missing
 		// holder: a caller branching on the kind sees one condition under one
 		// class, whichever verb met it first.
-		return nil, &CallError{Kind: CallNotSignable, Op: p.op, Err: errors.New(
-			"no signer configured; a purchase carries a detached acceptance signed with the agent's own key (see WithSigner)",
-		)}
+		return nil, &CallError{Kind: CallNotSignable, Op: p.op, Err: &helpers.RefusalError{
+			Reason: reasonNoSigner,
+			Err: errors.New(
+				"no signer configured; a purchase carries a detached acceptance signed with the agent's own key (see WithSigner)"),
+		}}
 	}
 	if err := admitOffers(p); err != nil {
 		return nil, err
@@ -67,7 +92,7 @@ func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionReque
 		// unsigned offer is reachable here: WithVerification(Off) and
 		// RejectedOffer.Unsafe() both mint a VerifiedOffer without a signature check.
 		if offer.Offer().GetSignature() == "" {
-			return nil, malformed(p.op, fmt.Errorf("cannot accept an unsigned offer (item %d)", i))
+			return nil, refused(p.op, reasonUnsignedOffer, fmt.Errorf("cannot accept an unsigned offer (item %d)", i))
 		}
 		if offer.Offer().GetExchange() == "" {
 			allAddressed = false
@@ -121,7 +146,7 @@ func requireNamedRequester(op string, requester *forav1.Requester) error {
 	default:
 		return nil
 	}
-	return malformed(op, fmt.Errorf(
+	return refused(op, reasonUnnamedRequester, fmt.Errorf(
 		"%w: %s is empty; a purchase's acceptances name the requester, and both requester.id "+
 			"and requester.domain are required (see WithRequester)",
 		helpers.ErrAcceptanceRequesterEmpty, missing))
@@ -134,11 +159,13 @@ func requireNamedRequester(op string, requester *forav1.Requester) error {
 // one.
 func admitOffers(p purchase) error {
 	if len(p.offers) == 0 {
-		return malformed(p.op, errors.New("no offers to buy"))
+		return refused(p.op, reasonNoOffers, errors.New("no offers to buy"))
 	}
 	for i, offer := range p.offers {
 		if offer.Offer() == nil {
-			return malformed(p.op, fmt.Errorf("item %d carries no offer", i))
+			return refused(p.op, reasonNoOffer, fmt.Errorf(
+				"item %d carries no offer; a VerifiedOffer comes from Verifier.Sort or RejectedOffer.Unsafe, "+
+					"and its zero value carries none", i))
 		}
 	}
 	return p.admit(p.op, p.offers)
@@ -153,7 +180,7 @@ func requireOneExchange(op string, offers []core.VerifiedOffer) error {
 	first := offers[0].Offer().GetExchange()
 	for i, offer := range offers[1:] {
 		if offer.Offer().GetExchange() != first {
-			return malformed(op, fmt.Errorf(
+			return refused(op, reasonMixedExchanges, fmt.Errorf(
 				"item %d is issued by %q and item 0 by %q; a direct purchase goes to one Exchange "+
 					"(buy across Exchanges with BrokerClient.Execute)",
 				i+1, offer.Offer().GetExchange(), first))
@@ -168,7 +195,7 @@ func requireOneExchange(op string, offers []core.VerifiedOffer) error {
 func requireRoutable(op string, offers []core.VerifiedOffer) error {
 	for i, offer := range offers {
 		if offer.Offer().GetExchange() == "" {
-			return malformed(op, fmt.Errorf(
+			return refused(op, reasonUnaddressedOffer, fmt.Errorf(
 				"item %d names no exchange; a Broker routes each item to the Exchange its offer names", i))
 		}
 	}
@@ -190,21 +217,21 @@ func requireRoutable(op string, offers []core.VerifiedOffer) error {
 // at all, so it fails the comparison too.
 func requireRequesterIsSigner(op string, requester *forav1.Requester, signatureAgent string) error {
 	if signatureAgent == "" {
-		return malformed(op, errors.New(
+		return refused(op, reasonSignatureAgentRequired, errors.New(
 			"no Signature-Agent configured; a Broker checks that requester.domain names the directory "+
 				"the request is signed from (see WithSignatureAgent)"))
 	}
 	host, err := helpers.HostOf(signatureAgent)
 	if err != nil {
-		return malformed(op, fmt.Errorf("signature agent %q names no host: %w",
+		return refused(op, reasonRequesterNotSigner, fmt.Errorf("signature agent %q names no host: %w",
 			helpers.RedactURL(signatureAgent), err))
 	}
 	verdict, err := helpers.CheckAudience(host, requester.GetDomain())
 	if err != nil {
-		return malformed(op, fmt.Errorf("signature agent host %q is not a bare domain: %w", host, err))
+		return refused(op, reasonRequesterNotSigner, fmt.Errorf("signature agent host %q is not a bare domain: %w", host, err))
 	}
 	if verdict != helpers.AudienceAccepted {
-		return malformed(op, fmt.Errorf(
+		return refused(op, reasonRequesterNotSigner, fmt.Errorf(
 			"requester.domain %q is not %q, the host of the directory this client signs as; "+
 				"a Broker refuses the request (request_auth_failure SIGNATURE_INVALID)",
 			requester.GetDomain(), host))

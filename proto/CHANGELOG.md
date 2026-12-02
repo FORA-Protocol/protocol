@@ -2,12 +2,21 @@
 
 ## Unreleased
 
-**The Go purchase verbs refuse the zero `VerifiedOffer` by name (SDK fix; no wire change).**
-`Client.Execute`, `Client.ExecuteBatch` and `BrokerClient.Execute` refuse a `VerifiedOffer`
-that carries no offer, such as `core.VerifiedOffer{}`, as `CallMalformed` with "item N carries
-no offer", where they gave the reason of a symptom (an unsigned offer, an item issued by `""`,
-an item that names no exchange). The `VerifiedOffer` comment no longer says the compile guard
-refuses every value the verify path did not mint.
+**Every local refusal of a purchase names its reason with a token, the same in the three SDKs
+(SDK fix and additions; no wire change).** The purchase verbs, Go's `Client.Execute`,
+`Client.ExecuteBatch` and `BrokerClient.Execute` and `execute` on the Python and TypeScript
+clients and Broker clients, run their offer checks in one order: the list is not empty, each item
+carries an offer, then the verb's own rule (one Exchange for a direct purchase, an Exchange named
+by every offer for one relayed through a Broker), then each offer is signed. An item that carries
+no offer, such as Go's `core.VerifiedOffer{}` or one minted from no offer by `RejectedOffer.unsafe()`
+or a verifier in mode off, is refused as malformed with "item N carries no offer". The verbs gave
+the reason of a symptom for it (an unsigned offer, an item issued by `""`, an item that names no
+exchange), and the TypeScript verbs threw a plain `TypeError`. Each local refusal's error now
+carries, as its cause, a new `RefusalError` whose `reason` is a token from the conformance
+vocabulary: `helpers.RefusalError` in Go, `fora_sdk.RefusalError` in Python and `RefusalError`
+from `@fora-protocol/sdk-l1/refusal` in TypeScript. The new corpus `purchase-refusal-vectors.json`
+records every local refusal of the three verbs with its token, and the Python and TypeScript
+clients replay it. The Python client's unsigned-offer refusal now names its item, as Go's does.
 
 **The Go SDK reads and sends Web Bot Auth -01 `Signature-Agent` values (Go SDK API additions and
 behavior, comments and docs; no wire change).** The Go SDK, the oracle the Python and

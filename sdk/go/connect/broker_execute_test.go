@@ -219,68 +219,6 @@ func TestBrokerExecute_SingleOffer(t *testing.T) {
 	}
 }
 
-// Every precondition the Broker would refuse is refused HERE, before anything
-// leaves the process — the requester-domain one included.
-func TestBrokerExecute_RefusesLocallyWithoutSending(t *testing.T) {
-	sig := newSigningFixture(t)
-	origin := &relayBroker{answer: &forav1.BrokerTransactionResponse{}}
-	srv := serveBroker(t, sig, origin)
-
-	good := []core.VerifiedOffer{signedOfferAt(t, "offer-a", "exchange-a.test", "USD")}
-	unaddressed := signedOfferAt(t, "offer-x", "exchange-a.test", "USD")
-	unaddressed.Offer().Exchange = ""
-	otherDomain := testRequester()
-	otherDomain.Domain = "someone-else.test"
-	noID := testRequester()
-	noID.Id = ""
-	noDomain := testRequester()
-	noDomain.Domain = ""
-
-	tests := map[string]struct {
-		client *foraconnect.BrokerClient
-		offers []core.VerifiedOffer
-		kind   foraconnect.CallErrorKind
-	}{
-		"requester domain is not the signing directory": {
-			brokerClient(srv.URL, sig, foraconnect.WithRequester(otherDomain)), good, foraconnect.CallMalformed,
-		},
-		"no signature agent": {
-			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSigner(sig.signer),
-				foraconnect.WithRequester(testRequester())), good, foraconnect.CallMalformed,
-		},
-		"no requester": {
-			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSigner(sig.signer),
-				foraconnect.WithSignatureAgent(agentDirectory)), good, foraconnect.CallMalformed,
-		},
-		"requester with no id": {
-			brokerClient(srv.URL, sig, foraconnect.WithRequester(noID)), good, foraconnect.CallMalformed,
-		},
-		"requester with no domain": {
-			brokerClient(srv.URL, sig, foraconnect.WithRequester(noDomain)), good, foraconnect.CallMalformed,
-		},
-		"no signer": {
-			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSignatureAgent(agentDirectory),
-				foraconnect.WithRequester(testRequester())), good, foraconnect.CallNotSignable,
-		},
-		"no offers": {brokerClient(srv.URL, sig), nil, foraconnect.CallMalformed},
-		"offer names no exchange": {
-			brokerClient(srv.URL, sig), []core.VerifiedOffer{unaddressed}, foraconnect.CallMalformed,
-		},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			_, err := tc.client.Execute(context.Background(), tc.offers)
-			var cerr *foraconnect.CallError
-			if !errors.As(err, &cerr) || cerr.Kind != tc.kind {
-				t.Fatalf("error = %v, want a CallError of kind %v", err, tc.kind)
-			}
-		})
-	}
-	if n := origin.hits.Load(); n != 0 {
-		t.Errorf("the Broker was contacted %d time(s); every refusal must be local", n)
-	}
-}
-
 // The Broker's OWN refusal is an error carrying its typed reason; nothing was bought.
 func TestBrokerExecute_BrokerRefusalIsAnError(t *testing.T) {
 	sig := newSigningFixture(t)
@@ -299,9 +237,10 @@ func TestBrokerExecute_BrokerRefusalIsAnError(t *testing.T) {
 	}
 }
 
-// ExecuteBatch buys several offers from one Exchange in one request, and refuses
-// a set that spans Exchanges before sending — that is what a Broker is for.
-func TestExecuteBatch_OneExchangeOnly(t *testing.T) {
+// ExecuteBatch buys several offers from one Exchange in one request. A set that
+// spans Exchanges is refused before sending: purchase-refusal-vectors.json records
+// that refusal with the other local ones.
+func TestExecuteBatch_BuysSeveralOffersFromOneExchange(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingExecute{}
 	srv := serveExchange(t, sig, origin)
@@ -327,16 +266,5 @@ func TestExecuteBatch_OneExchangeOnly(t *testing.T) {
 	if _, err := helpers.VerifyRequestAcceptanceProjection(
 		origin.req, origin.req.GetAgentRequestAcceptance(), "exchange.test", sig.pub); err != nil {
 		t.Errorf("request acceptance does not verify: %v", err)
-	}
-
-	origin.req = nil
-	mixed := []core.VerifiedOffer{same[0], signedOfferAt(t, "offer-3", "exchange-b.test", "USD")}
-	_, err := client.ExecuteBatch(context.Background(), mixed)
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("error = %v, want CallMalformed", err)
-	}
-	if origin.req != nil {
-		t.Error("a mixed set must be refused before sending")
 	}
 }

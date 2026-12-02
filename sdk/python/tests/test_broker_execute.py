@@ -187,67 +187,6 @@ def test_a_single_offer_is_the_one_item_purchase(face: Face) -> None:
     assert "agent_request_acceptance" in body
 
 
-def _unaddressed() -> Any:
-    offer = {"offer_id": "x", "expires_at": "2099-01-01T00:00:00Z", "signature": "ab"}
-    off = Verifier(mode=Mode.OFF, resolver=StaticOfferKeyResolver({}), now=lambda: _NOW)
-    return off.sort([offer]).verified[0]
-
-
-_LOCAL_REFUSALS: list[tuple[str, dict[str, Any], str, CallErrorKind]] = [
-    (
-        "requester domain is not the signing directory",
-        {"requester": {**REQUESTER, "domain": "someone-else.test"}},
-        "offers",
-        CallErrorKind.MALFORMED,
-    ),
-    (
-        "no signature agent",
-        {"signer": SigningTransport(signer_seed=AGENT_SEED, keyid=_KEYID)},
-        "offers",
-        CallErrorKind.MALFORMED,
-    ),
-    ("no requester", {"requester": None}, "offers", CallErrorKind.MALFORMED),
-    # Every acceptance names the requester, so a requester missing either half cannot buy.
-    (
-        "requester with no id",
-        {"requester": {**REQUESTER, "id": ""}},
-        "offers",
-        CallErrorKind.MALFORMED,
-    ),
-    (
-        "requester with no domain",
-        {"requester": {**REQUESTER, "domain": ""}},
-        "offers",
-        CallErrorKind.MALFORMED,
-    ),
-    ("no signer", {"signer": None}, "offers", CallErrorKind.NOT_SIGNABLE),
-    ("no offers", {}, "none", CallErrorKind.MALFORMED),
-    ("offer names no exchange", {"validation": "off"}, "unaddressed", CallErrorKind.MALFORMED),
-]
-
-
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
-@pytest.mark.parametrize(
-    ("name", "overrides", "which", "kind"), _LOCAL_REFUSALS, ids=[r[0] for r in _LOCAL_REFUSALS]
-)
-def test_every_precondition_is_refused_before_sending(
-    face: Face, name: str, overrides: dict[str, Any], which: str, kind: CallErrorKind
-) -> None:
-    del name
-    offers = {
-        "offers": [_offer("a1", "exchange-a.test")],
-        "none": [],
-        "unaddressed": [_unaddressed()],
-    }[which]
-    peer = SignedPeer(keys=_agent_keys)
-
-    with pytest.raises(CallError) as caught:
-        face.run(_broker(face, _broker_config(**overrides), peer).execute(offers))
-
-    assert caught.value.kind is kind
-    assert peer.seen == [], "the Broker was contacted; this refusal must be local"
-
-
 @pytest.mark.parametrize("face", FACES, ids=_IDS)
 def test_an_explicit_443_and_case_in_the_requester_name_the_same_directory(face: Face) -> None:
     # The requester check is the recipient-identity rule: case-folded, and an explicit

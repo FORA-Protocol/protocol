@@ -873,6 +873,11 @@
       "python": "reason",
       "ts": "reason"
     },
+    "helpers.RefusalError": {
+      "allowlist_reason": null,
+      "python": "RefusalError",
+      "ts": "RefusalError"
+    },
     "helpers.RegistrationDataVerdict": {
       "allowlist_reason": null,
       "python": "RegistrationDataVerdict",
