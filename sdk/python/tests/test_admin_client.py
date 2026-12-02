@@ -19,17 +19,13 @@ from typing import Any
 import httpx
 import pytest
 from client_harness import FACE_IDS, FACES, Face
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from exchange_harness import AGENT_SEED, client_config
+from exchange_harness import agent_keys, client_config
 from responders import Recorder
 from signed_peer import SignedPeer
 from wire.models import SetTenantFeeRateRequest, TenantFeeRate
 
 from fora_sdk.client import CallError, CallErrorKind
-from fora_sdk.keyresolver import StaticKeyResolver
 
-_KEYID = "agent.v1"
-_AGENT_PUBLIC = Ed25519PrivateKey.from_private_bytes(AGENT_SEED).public_key().public_bytes_raw()
 _ADMIN_PROTO = (
     Path(__file__).resolve().parents[3] / "proto" / "fora" / "admin" / "v1" / "admin.proto"
 )
@@ -84,7 +80,7 @@ def _admin_rpcs() -> list[str]:
 
 def _peer(answer: dict[str, Any]) -> SignedPeer:
     return SignedPeer(
-        keys=lambda _sa: StaticKeyResolver({_KEYID: _AGENT_PUBLIC}),
+        keys=agent_keys,
         answer=lambda _r: httpx.Response(200, content=json.dumps(answer).encode()),
     )
 

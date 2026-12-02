@@ -20,8 +20,10 @@ from typing import Any
 import httpx
 import pytest
 from client_harness import FACE_IDS, FACES, Face
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from exchange_harness import AGENT_SEED, client_config
+from exchange_harness import (
+    agent_keys,
+    client_config,
+)
 from signed_peer import SignedPeer
 from wire.models import TransactionResponse
 
@@ -31,18 +33,10 @@ from fora_sdk.client import (
     RawBody,
 )
 from fora_sdk.httpsig import content_digest
-from fora_sdk.keyresolver import StaticKeyResolver
-
-_KEYID = "agent.v1"
-_AGENT_PUBLIC = Ed25519PrivateKey.from_private_bytes(AGENT_SEED).public_key().public_bytes_raw()
-
-
-def _keys(_signature_agent: str) -> StaticKeyResolver:
-    return StaticKeyResolver({_KEYID: _AGENT_PUBLIC})
 
 
 def _answering(body: dict[str, Any]) -> SignedPeer:
-    return SignedPeer(keys=_keys, answer=lambda _r: httpx.Response(200, json=body))
+    return SignedPeer(keys=agent_keys, answer=lambda _r: httpx.Response(200, json=body))
 
 
 class _Resolver:
@@ -181,7 +175,7 @@ def test_before_sign_still_runs_on_a_raw_body(face: Face) -> None:
 def test_the_answer_to_a_raw_call_is_decoded_as_usual(face: Face) -> None:
     # A refusal comes back typed; a malformed success answer is refused as malformed.
     peer = SignedPeer(
-        keys=_keys,
+        keys=agent_keys,
         answer=lambda _r: httpx.Response(
             400, content=json.dumps({"code": "invalid_argument", "message": "bad"}).encode()
         ),

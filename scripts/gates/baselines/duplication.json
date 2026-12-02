@@ -1057,12 +1057,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_client_url_refusals.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/tests/test_hostile_response_data.py, fragment b62ce43662abc24b",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_content_fetch_parity.py",
       "rule": "clone",
       "message": "duplicated in sdk/python/tests/test_errordetail_parity.py, fragment 3943ba8fc162bbde",
@@ -1084,12 +1078,6 @@
       "path": "sdk/python/tests/test_errordetail_parity.py",
       "rule": "clone",
       "message": "duplicated in sdk/python/tests/test_synthesized_detail_parity.py, fragment 57e42bb1a8848916",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_hostile_response_data.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 70d30c645379aad9",
       "count": 1
     },
     {

@@ -21,24 +21,24 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
+from client_harness import signed_offer, verify_offer
 from conftest import GO_CONNECT_TESTDATA, load_json
-from exchange_harness import AGENT_SEED, client_config
+from exchange_harness import client_config
+from responders import Recorder
 
 from fora_sdk.client import BrokerClient, CatalogClient, Client, ClientConfig
-from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier, sign_offer_jcs
 from fora_sdk.idempotency import validate_idempotency_key
 from fora_sdk.resolvers import RegistrationRequirements
-from fora_sdk.signing_transport import SigningTransport
+
+if TYPE_CHECKING:
+    import httpx
 
 _VECTORS = load_json(GO_CONNECT_TESTDATA / "client-request-vectors.json")["vectors"]
 
-_EXCHANGE_SEED = bytes([7]) * 32
 _ISSUER = "issuer.test"
-_NOW = 1_700_000_000
 #: The one key the corpus records verbatim; a minted key is fresh per call.
 _PINNED = "idem-pinned-1"
 
@@ -46,16 +46,6 @@ _PINNED = "idem-pinned-1"
 class _Resolver:
     def resolve_endpoint(self, host: str) -> str:
         return f"https://api.{host}"
-
-
-def _capture() -> tuple[httpx.AsyncClient, list[httpx.Request]]:
-    seen: list[httpx.Request] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(200, json={"ver": "1.0", "exchange": "exchange.test"})
-
-    return httpx.AsyncClient(transport=httpx.MockTransport(respond)), seen
 
 
 def _config() -> ClientConfig:
@@ -77,29 +67,14 @@ class _PublishesNothing:
 
 
 def _verified_offer() -> Any:
-    offer: dict[str, Any] = {
-        "offer_id": "offer-good",
-        "exchange": "exchange.test",
-        "expires_at": "2099-01-01T00:00:00Z",
-    }
-    signature, algorithm = sign_offer_jcs(seed=_EXCHANGE_SEED, offer=offer)
-    signed = {**offer, "signature": signature, "signature_algorithm": algorithm}
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    public = Ed25519PrivateKey.from_private_bytes(_EXCHANGE_SEED).public_key().public_bytes_raw()
-    verifier = Verifier(
-        mode=Mode.STRICT,
-        resolver=StaticOfferKeyResolver({"exchange.test": public}),
-        now=lambda: _NOW,
-    )
-    result = verifier.sort([signed])
-    assert result.verified, result.rejected[0].reason if result.rejected else "no offer"
-    return result.verified[0]
+    offer, public = signed_offer(offer_id="offer-good")
+    return verify_offer(public, offer)
 
 
 def _call(name: str) -> httpx.Request:
     """Run the verb a vector names and return what went on the wire."""
-    http, seen = _capture()
+    rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
+    http = rec.async_()
     config = _config()
     if name.startswith("discover"):
         query: dict[str, Any] = {"exchange": "exchange.test"}
@@ -135,11 +110,6 @@ def _call(name: str) -> httpx.Request:
     elif name == "resolve":
         asyncio.run(BrokerClient(config, http=http).resolve({}))
     elif name.startswith("broker_execute"):
-        # A Broker requires requester.domain to name the directory the request is signed
-        # from, and the client refuses any other pairing before sending.
-        config.signer = SigningTransport(
-            signer_seed=AGENT_SEED, keyid="agent.v1", signature_agent="https://agent.test"
-        )
         asyncio.run(
             BrokerClient(config, http=http).execute([_verified_offer()], idempotency_key=_PINNED)
         )
@@ -177,7 +147,7 @@ def _call(name: str) -> httpx.Request:
         )
     else:  # pragma: no cover - a vector this replay does not know how to drive
         pytest.fail(f"no Python driver for vector {name!r}")
-    return seen[0]
+    return rec.seen[0]
 
 
 def test_client_request_vector_set_nonempty() -> None:

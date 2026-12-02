@@ -17,8 +17,14 @@ from typing import Any
 import httpx
 import pytest
 from client_harness import FACE_IDS, FACES, NOW, Face, broker_config, issued_offer
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from exchange_harness import AGENT_SEED, REQUESTER, client_config
+from exchange_harness import (
+    AGENT_KEYID,
+    AGENT_PUBLIC,
+    AGENT_SEED,
+    REQUESTER,
+    agent_keys,
+    client_config,
+)
 from signed_peer import SignedPeer, envelope_response
 
 from fora_sdk.client.errors import CallError, CallErrorKind
@@ -29,20 +35,7 @@ from fora_sdk.core import (
     verify_offer_acceptance_jcs,
     verify_request_acceptance_jcs,
 )
-from fora_sdk.keyresolver import StaticKeyResolver
 from fora_sdk.signing_transport import SigningTransport
-
-_KEYID = "agent.v1"
-_DIRECTORY = "https://agent.test"
-_AGENT_PUBLIC = Ed25519PrivateKey.from_private_bytes(AGENT_SEED).public_key().public_bytes_raw()
-
-
-def _agent_keys(_signature_agent: str) -> StaticKeyResolver:
-    return StaticKeyResolver({_KEYID: _AGENT_PUBLIC})
-
-
-def _signer(directory: str = _DIRECTORY) -> SigningTransport:
-    return SigningTransport(signer_seed=AGENT_SEED, keyid=_KEYID, signature_agent=directory)
 
 
 def _answer(payload: dict[str, Any]) -> Any:
@@ -90,7 +83,7 @@ def test_a_mixed_batch_is_one_signed_request_and_the_combined_answer_decodes(fac
         issued_offer("b1", "exchange-b.test"),
         issued_offer("a2", "exchange-a.test"),
     ]
-    peer = SignedPeer(keys=_agent_keys, answer=_answer(_MIXED_ANSWER))
+    peer = SignedPeer(keys=agent_keys, answer=_answer(_MIXED_ANSWER))
 
     resp = face.run(face.broker(broker_config(), peer).execute(offers, idempotency_key="k-1"))
 
@@ -104,7 +97,7 @@ def test_a_mixed_batch_is_one_signed_request_and_the_combined_answer_decodes(fac
     assert body["idempotency_key"] == "k-1"
     assert body["requester"] == REQUESTER
     assert [item["offer"]["offer_id"] for item in body["items"]] == ["a1", "b1", "a2"]
-    pub = base64.b64encode(_AGENT_PUBLIC).decode()
+    pub = base64.b64encode(AGENT_PUBLIC).decode()
     for item in body["items"]:
         assert verify_offer_acceptance_jcs(
             pubkey_b64=pub,
@@ -144,7 +137,7 @@ def test_a_mixed_batch_is_one_signed_request_and_the_combined_answer_decodes(fac
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_single_offer_is_the_one_item_purchase(face: Face) -> None:
-    peer = SignedPeer(keys=_agent_keys, answer=_answer({"ver": "1.0"}))
+    peer = SignedPeer(keys=agent_keys, answer=_answer({"ver": "1.0"}))
 
     face.run(face.broker(broker_config(), peer).execute([issued_offer("a1", "exchange-a.test")]))
 
@@ -169,7 +162,7 @@ _LOCAL_REFUSALS: list[tuple[str, dict[str, Any], str, CallErrorKind]] = [
     ),
     (
         "no signature agent",
-        {"signer": SigningTransport(signer_seed=AGENT_SEED, keyid=_KEYID)},
+        {"signer": SigningTransport(signer_seed=AGENT_SEED, keyid=AGENT_KEYID)},
         "offers",
         CallErrorKind.MALFORMED,
     ),
@@ -206,7 +199,7 @@ def test_every_precondition_is_refused_before_sending(
         "none": [],
         "unaddressed": [_unaddressed()],
     }[which]
-    peer = SignedPeer(keys=_agent_keys)
+    peer = SignedPeer(keys=agent_keys)
 
     with pytest.raises(CallError) as caught:
         face.run(face.broker(broker_config(**overrides), peer).execute(offers))
@@ -219,7 +212,7 @@ def test_every_precondition_is_refused_before_sending(
 def test_an_explicit_443_and_case_in_the_requester_name_the_same_directory(face: Face) -> None:
     # The requester check is the recipient-identity rule: case-folded, and an explicit
     # :443 the same as no port.
-    peer = SignedPeer(keys=_agent_keys, answer=_answer({"ver": "1.0"}))
+    peer = SignedPeer(keys=agent_keys, answer=_answer({"ver": "1.0"}))
     config = broker_config(requester={**REQUESTER, "domain": "AGENT.test:443"})
 
     face.run(face.broker(config, peer).execute([issued_offer("a1", "exchange-a.test")]))
@@ -236,8 +229,12 @@ def test_an_explicit_443_and_case_in_the_requester_name_the_same_directory(face:
 def test_a_directory_that_is_not_an_origin_is_refused_locally(face: Face, directory: str) -> None:
     # A Signature-Agent member is the ASCII serialization of an https origin, so the
     # signer refuses any other spelling and the call is malformed before it is sent.
-    peer = SignedPeer(keys=_agent_keys, answer=_answer({"ver": "1.0"}))
-    config = broker_config(signer=_signer(directory))
+    peer = SignedPeer(keys=agent_keys, answer=_answer({"ver": "1.0"}))
+    config = broker_config(
+        signer=SigningTransport(
+            signer_seed=AGENT_SEED, keyid=AGENT_KEYID, signature_agent=directory
+        )
+    )
 
     with pytest.raises(CallError) as caught:
         face.run(face.broker(config, peer).execute([issued_offer("a1", "exchange-a.test")]))
@@ -266,7 +263,7 @@ def test_the_brokers_own_refusal_is_a_call_error_with_its_typed_reason(face: Fac
             ],
         },
     )
-    peer = SignedPeer(keys=_agent_keys, answer=lambda _request: refused)
+    peer = SignedPeer(keys=agent_keys, answer=lambda _request: refused)
 
     with pytest.raises(CallError) as caught:
         face.run(
@@ -288,7 +285,7 @@ def test_the_brokers_own_refusal_is_a_call_error_with_its_typed_reason(face: Fac
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_client_execute_buys_several_offers_from_one_exchange(face: Face) -> None:
-    peer = SignedPeer(keys=_agent_keys, answer=_answer({"ver": "1.0"}))
+    peer = SignedPeer(keys=agent_keys, answer=_answer({"ver": "1.0"}))
     offers = [issued_offer("o1", "exchange.test"), issued_offer("o2", "exchange.test")]
 
     face.run(face.client(client_config(), peer).execute(offers, idempotency_key="k-2"))
@@ -302,7 +299,7 @@ def test_client_execute_buys_several_offers_from_one_exchange(face: Face) -> Non
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_client_execute_refuses_offers_from_several_exchanges(face: Face) -> None:
-    peer = SignedPeer(keys=_agent_keys)
+    peer = SignedPeer(keys=agent_keys)
     offers = [issued_offer("o1", "exchange.test"), issued_offer("o2", "exchange-b.test")]
 
     with pytest.raises(CallError) as caught:

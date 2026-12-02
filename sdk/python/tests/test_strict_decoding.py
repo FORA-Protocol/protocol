@@ -20,26 +20,22 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 from client_harness import FACE_IDS, FACES, Face
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from exchange_harness import AGENT_SEED, client_config
+from exchange_harness import agent_keys, client_config
 from signed_peer import SignedPeer
 from wire.models import ResourceResponse
 
 from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.client._call import decode
-from fora_sdk.keyresolver import StaticKeyResolver
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-_KEYID = "agent.v1"
-_AGENT_PUBLIC = Ed25519PrivateKey.from_private_bytes(AGENT_SEED).public_key().public_bytes_raw()
 _QUERY = {"exchange": "exchange.test", "uris": ["https://publisher.example/a"]}
 
 
 def _client(face: Face, answer: Any, *, strict: bool, **overrides: Any) -> Any:
     peer = SignedPeer(
-        keys=lambda _sa: StaticKeyResolver({_KEYID: _AGENT_PUBLIC}),
+        keys=agent_keys,
         answer=lambda _r: httpx.Response(200, content=json.dumps(answer).encode()),
     )
     return face.client(client_config(strict=strict, **overrides), peer)
@@ -135,7 +131,7 @@ def test_a_cross_field_rule_on_the_answer_itself_is_enforced(face: Face) -> None
 
 def _client_answering(face: Face, status: int, body: bytes, *, strict: bool) -> Any:
     peer = SignedPeer(
-        keys=lambda _sa: StaticKeyResolver({_KEYID: _AGENT_PUBLIC}),
+        keys=agent_keys,
         answer=lambda _r: httpx.Response(status, content=body),
     )
     return face.client(client_config(strict=strict), peer)

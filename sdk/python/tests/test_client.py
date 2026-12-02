@@ -17,8 +17,7 @@ import json
 import httpx
 import pytest
 from client_harness import FACE_IDS, FACES, NOW, Face, signed_offer, verifier, verify_offer
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from exchange_harness import AGENT_SEED, REQUESTER, client_config
+from exchange_harness import AGENT_PUBLIC, REQUESTER, client_config
 from responders import Recorder, Responder
 
 from fora_sdk.client import NOT_CANONICAL_WIRE_NAMING
@@ -326,9 +325,8 @@ def test_execute_sends_the_reflected_offer_and_a_verifying_acceptance(face: Face
     assert item["offer"] == offer
     # An Exchange checks this, so a request without a verifying acceptance can only ever
     # be refused — asserting it is what makes the verb useful rather than merely sent.
-    agent_public = Ed25519PrivateKey.from_private_bytes(AGENT_SEED).public_key().public_bytes_raw()
     assert verify_offer_acceptance_jcs(
-        pubkey_b64=base64.b64encode(agent_public).decode(),
+        pubkey_b64=base64.b64encode(AGENT_PUBLIC).decode(),
         signature_hex=item["agent_acceptance"]["signature"],
         offer_sig=offer["signature"],
         requester_id=REQUESTER["id"],
@@ -349,7 +347,7 @@ def test_execute_sends_the_reflected_offer_and_a_verifying_acceptance(face: Face
     }
     assert request_acceptance["signature_algorithm"] == "EdDSA"
     assert verify_request_acceptance_jcs(
-        pubkey_b64=base64.b64encode(agent_public).decode(),
+        pubkey_b64=base64.b64encode(AGENT_PUBLIC).decode(),
         signature_hex=request_acceptance["signature"],
         items=[(offer["signature"], "exchange.test")],
         requester_id=REQUESTER["id"],
@@ -711,17 +709,7 @@ def test_an_untokenlike_edge_reason_falls_back_to_the_failure_class(face: Face) 
 # Mirrors sdk/ts/tests/client.test.ts "proves possession of the SIGNER's key".
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_fetch_proves_possession_of_the_signers_key_not_a_second_one(face: Face) -> None:
-    import base64
-
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    expected = (
-        base64.urlsafe_b64encode(
-            Ed25519PrivateKey.from_private_bytes(AGENT_SEED).public_key().public_bytes_raw()
-        )
-        .rstrip(b"=")
-        .decode()
-    )
+    expected = base64.urlsafe_b64encode(AGENT_PUBLIC).rstrip(b"=").decode()
 
     recorder = Recorder({"https://edge.test/x": (200, "body", {"content-type": "text/plain"})})
     client = face.client(client_config(), recorder)

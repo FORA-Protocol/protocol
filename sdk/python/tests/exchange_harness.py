@@ -7,8 +7,8 @@ byte-parity-guarded primitives so a red run points at a missing resolver face. A
 Exchange needs more: POST routing, a JCS-signed offer, an Ed25519 signed delivery URL
 and a delivery leg that checks the proof of possession. That belongs in its own module,
 which imports the shared document builders rather than restating them. The agent that
-addresses it is here too: ``REQUESTER``, ``AGENT_SEED`` and ``client_config``, the
-configuration every client test signs with.
+addresses it is here too: ``REQUESTER``, the ``AGENT_*`` key material, ``client_config``,
+the configuration every client test signs with, and ``agent_keys``, which resolves its key.
 
 **Everything it answers is really signed, and everything an agent sends is really
 checked.** The offer carries a signature the strict Verifier resolves against the key
@@ -57,6 +57,7 @@ from resolvers_harness import (
 from fora_sdk.b64 import b64url_nopad
 from fora_sdk.client import ClientConfig
 from fora_sdk.core import sign_offer_jcs
+from fora_sdk.keyresolver import StaticKeyResolver
 from fora_sdk.pop import verify_agent_binding
 from fora_sdk.server_verify import verify_request_server
 from fora_sdk.signedurl import sign_ed25519_signed_url, verify_ed25519_signed_url
@@ -71,9 +72,13 @@ EXECUTE_PATH = "/fora.v1.ExchangeService/ExecuteTransaction"
 REPORT_PATH = "/fora.v1.ExchangeService/ReportUsage"
 CONTENT_PATH = "/content/asset-1"
 
-#: The agent a client test signs as: the requester it names and the seed of its key.
+#: The agent a client test signs as: the requester it names, the seed of its key, the key
+#: id it signs under and the directory it names as its Signature-Agent.
 REQUESTER = {"id": "agent-1", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"}
 AGENT_SEED = bytes(range(32))
+AGENT_KEYID = "agent.v1"
+AGENT_DIRECTORY = "https://agent.test"
+AGENT_PUBLIC = Ed25519PrivateKey.from_private_bytes(AGENT_SEED).public_key().public_bytes_raw()
 
 #: How far the published key window and the delivery URL's expiry sit from now. Every
 #: clock in this harness is the REAL one — nothing injects a clock into the example
@@ -109,12 +114,17 @@ def client_config(**overrides: Any) -> ClientConfig:
         "requester": REQUESTER,
         "signer": SigningTransport(
             signer_seed=AGENT_SEED,
-            keyid="agent.v1",
-            signature_agent="https://agent.test",
+            keyid=AGENT_KEYID,
+            signature_agent=AGENT_DIRECTORY,
         ),
     }
     base.update(overrides)
     return ClientConfig(**base)
+
+
+def agent_keys(_signature_agent: str) -> StaticKeyResolver:
+    """The test agent's key, as a peer that verifies its requests resolves it."""
+    return StaticKeyResolver({AGENT_KEYID: AGENT_PUBLIC})
 
 
 def _signed_offer(*, seed: bytes, exchange: str, uri: str) -> dict[str, Any]:
