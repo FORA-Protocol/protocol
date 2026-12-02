@@ -3,57 +3,57 @@
     {
       "name": "http",
       "scheme": "http",
-      "allowed": true
+      "outcome": "accepted"
     },
     {
       "name": "https",
       "scheme": "https",
-      "allowed": true
+      "outcome": "accepted"
     },
     {
       "name": "https_upper",
       "scheme": "HTTPS",
-      "allowed": true
+      "outcome": "accepted"
     },
     {
       "name": "ftp",
       "scheme": "ftp",
-      "allowed": false
+      "outcome": "refused:scheme_refused"
     },
     {
       "name": "ftps",
       "scheme": "ftps",
-      "allowed": false
+      "outcome": "refused:scheme_refused"
     },
     {
       "name": "telnet",
       "scheme": "telnet",
-      "allowed": false
+      "outcome": "refused:scheme_refused"
     },
     {
       "name": "gopher",
       "scheme": "gopher",
-      "allowed": false
+      "outcome": "refused:scheme_refused"
     },
     {
       "name": "file",
       "scheme": "file",
-      "allowed": false
+      "outcome": "refused:scheme_refused"
     },
     {
       "name": "data",
       "scheme": "data",
-      "allowed": false
+      "outcome": "refused:scheme_refused"
     },
     {
       "name": "dict",
       "scheme": "dict",
-      "allowed": false
+      "outcome": "refused:scheme_refused"
     },
     {
       "name": "ldap",
       "scheme": "ldap",
-      "allowed": false
+      "outcome": "refused:scheme_refused"
     }
   ]
 }

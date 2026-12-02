@@ -27,6 +27,8 @@ SCHEME_REFUSED = "scheme_refused"
 ADDRESS_REFUSED = "address_refused"
 #: The reason token of :func:`malformed_url` (``sdk/parity/reasons.json``).
 MALFORMED_URL = "malformed_url"
+#: The reason token of :func:`redirect_refusal` (``sdk/parity/reasons.json``).
+REDIRECT_REFUSED = "redirect_refused"
 
 
 class SsrfError(OSError):
@@ -67,6 +69,15 @@ def malformed_url(exc: Exception) -> RefusalError:
     return refusal
 
 
+def redirect_refusal(why: str) -> RefusalError:
+    """The one refusal of a redirect the guarded clients do not follow, token
+    ``redirect_refused``: the hop past :data:`MAX_REDIRECTS`, or one whose ``Location``
+    carries credentials. ``why`` names which. Nothing is dialled. The guarded clients raise
+    it as the cause of the error they refuse the redirect with. Port of the Go oracle's
+    ``redirectRefusal``."""
+    return RefusalError(REDIRECT_REFUSED, f"refusing {why}")
+
+
 def require_https(scheme: str) -> None:
     """The scheme decision of every guarded request: https, in any letter case, and
     nothing else, plaintext http included. Any other scheme raises
@@ -76,7 +87,7 @@ def require_https(scheme: str) -> None:
 
 
 # The shared redirect-depth cap. Deny-by-default and IDENTICAL across the three
-# SDKs (Go maxWBARedirects / undici maxRedirections): the guarded client follows
+# SDKs (Go maxWBARedirects / TypeScript MAX_REDIRECTS): the guarded client follows
 # at most this many redirect hops and refuses the next, so no SDK inherits its
 # HTTP library's looser default (httpx's default is 20). httpx enforces it via the
 # guarded client's ``max_redirects`` kwarg; the corpus pins the predicate below.

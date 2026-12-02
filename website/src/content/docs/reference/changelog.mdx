@@ -40,15 +40,18 @@ Changed:
 - TypeScript: a call of `createGuardedFetch()`, `guardedFetch` or `defaultFetch` that does
   not ask for `redirect: "manual"` follows redirects with the policy of the document reads.
   It follows a 301, 302, 303, 307 or 308, the statuses Go's and Python's guarded clients
-  follow, and answers any other 3xx, a 300 included. It refuses, before dialling it, the
-  redirect past the fifth, as Go and Python do, and a redirect with no `Location`, one that
-  does not parse, one out of http(s), one from https to plaintext http, and one whose
-  `Location` carries credentials. A `Location` that does not parse is refused with
-  `malformed_url`, a scheme with `scheme_refused`, and the others with an
-  `SsrfBlockedError` that carries no token. Before, undici's redirect handler
-  followed a 300, a step down to http and a `Location` with credentials, answered a
-  redirect with no `Location`, or the one past the fifth, with its 3xx, and threw a
-  `TypeError` for a `Location` that does not parse.
+  follow, and answers any other 3xx, a 300 included, and a redirect with no `Location`, as
+  they do. It refuses, before dialling it, the redirect past the fifth, as Go and Python do,
+  and one whose `Location` does not parse, carries credentials, leaves http(s), or steps
+  from https to plaintext http. A `Location` that does not parse is refused with
+  `malformed_url`, the redirect past the fifth and credentials with `redirect_refused`, and
+  a scheme with `scheme_refused`. Before, undici's redirect handler followed a 300, a step
+  down to http and a `Location` with credentials, answered the one past the fifth with its
+  3xx, and threw a `TypeError` for a `Location` that does not parse.
+- Go and Python: the guarded clients refuse a redirect whose `Location` carries
+  credentials, with `redirect_refused`, as TypeScript does, and Go's `SSRFCheckRedirect`
+  refuses it too. Before, both followed it, and Go sent the credentials as the hop's Basic
+  authorization.
 - Python: the guarded transports (`ssrf_guard`, `async_ssrf_guard`, and so
   `guarded_client` and `guarded_async_client`) take the address classifier when they are
   built. Before, they looked `blocked_address` up in its module at every dial, so
@@ -70,7 +73,13 @@ Added:
   reserved address alike, as its message is one. Their scheme check, for a request and
   for every redirect hop, and the deprecated scheme options report `scheme_refused`. A URL
   that does not form a request reports `malformed_url`: a document read's URL in all three
-  SDKs, and in TypeScript also a guarded fetch's request URL and a redirect's `Location`.
+  SDKs, a redirect's `Location` on the guarded clients of all three and in the TypeScript
+  document reads, and in TypeScript also a guarded fetch's request URL. The redirect past
+  the fifth, and one whose `Location` carries credentials, report `redirect_refused`: on the
+  guarded clients of all three SDKs, in Go's `SSRFCheckRedirect` and in the TypeScript
+  document reads. In Python an unparseable `Location` and the redirect past the fifth stay
+  httpx's own errors, `RemoteProtocolError` and `TooManyRedirects`, with the refusal as
+  their cause.
   The offer-directory fetch reports `port_refused` for its deprecated port argument. The
   Python and TypeScript offer-directory fetches contain every failure of a fetch as `None`
   and `undefined`, so a fetch reports no token there. In

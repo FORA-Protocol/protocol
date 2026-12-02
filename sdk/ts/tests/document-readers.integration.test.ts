@@ -186,14 +186,30 @@ describe("the refusal token a read reports", () => {
 	});
 
 	// A Location that does not parse names no request, so the step refuses it with
-	// malformed_url, the token a URL that does not parse carries everywhere else. The step
-	// runs above whatever fetch the read is given, so an in-memory one that answers the
-	// redirect shows it, and nothing past the first request is handed to it.
-	it("refuses a redirect to an unparseable Location with malformed_url", async () => {
-		const recorder = recordingFetch(() => new Response(null, { status: 302, headers: { location: "https://[::1/" } }));
+	// malformed_url, the token a URL that does not parse carries everywhere else; one that
+	// carries credentials would send a different request from the one the URL names, so the
+	// step refuses it with redirect_refused. The step runs above whatever fetch the read is
+	// given, so an in-memory one that answers the redirect shows it, and nothing past the
+	// first request is handed to it.
+	it.each([
+		["https://[::1/", "malformed_url"],
+		["https://user:secret@publisher.example/elsewhere", "redirect_refused"],
+	])("refuses a redirect to %s with %s", async (location, token) => {
+		const recorder = recordingFetch(() => new Response(null, { status: 302, headers: { location } }));
 		const err = await readManifest("publisher.example", { fetch: recorder.fetch }).catch((e: unknown) => e);
 		expect(err).toBeInstanceOf(DirectoryUnavailable);
-		expect(refusalReason(err)).toBe("malformed_url");
+		expect(refusalReason(err)).toBe(token);
+		expect(urlsOf(recorder.calls)).toEqual([`https://publisher.example${MANIFEST_PATH}`]);
+	});
+
+	// A redirect with no Location names no target, so it is the read's answer, as in Go and
+	// Python: a status that is not 200, refused for no reason token.
+	it("answers a redirect with no Location as its status", async () => {
+		const recorder = recordingFetch(() => new Response(null, { status: 302 }));
+		const err = await readManifest("publisher.example", { fetch: recorder.fetch }).catch((e: unknown) => e);
+		expect(err).toBeInstanceOf(DirectoryUnavailable);
+		expect((err as Error).message).toContain("status 302");
+		expect(refusalReason(err)).toBe("");
 		expect(urlsOf(recorder.calls)).toEqual([`https://publisher.example${MANIFEST_PATH}`]);
 	});
 

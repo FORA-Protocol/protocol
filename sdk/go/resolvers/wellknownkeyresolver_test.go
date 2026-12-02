@@ -156,7 +156,7 @@ func TestWellKnownKeyResolver_defaultTrustsItsRootCAs(t *testing.T) {
 
 // The resolver's default client follows the redirect cap the SDK's other default
 // clients apply: a chain of five redirects reaches the key set, and a chain of six
-// is refused for its length.
+// is refused for its length, with redirect_refused.
 func TestWellKnownKeyResolver_defaultCapsRedirects(t *testing.T) {
 	t.Parallel()
 	pub, _, _ := ed25519.GenerateKey(nil)
@@ -178,9 +178,8 @@ func TestWellKnownKeyResolver_defaultCapsRedirects(t *testing.T) {
 		t.Fatalf("five redirects: resolve = %v, %v; want the key", got, err)
 	}
 	r = resolvers.NewWellKnownKeyResolver(srv.URL+"/6", resolvers.WellKnownOptions{})
-	if _, err := r.Resolve(context.Background(), "ex.v1"); err == nil ||
-		!strings.Contains(err.Error(), "too many redirects") {
-		t.Fatalf("six redirects: resolve err = %v, want too many redirects", err)
+	if _, err := r.Resolve(context.Background(), "ex.v1"); helpers.RefusalReason(err) != "redirect_refused" {
+		t.Fatalf("six redirects: resolve err = %v, want the redirect_refused refusal", err)
 	}
 }
 

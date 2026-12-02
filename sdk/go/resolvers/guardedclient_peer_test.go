@@ -39,7 +39,7 @@ func statusAt(t *testing.T, client *http.Client, url string) (int, error) {
 type redirectVector struct {
 	Name    string `json:"name"`
 	Hops    int    `json:"hops"`
-	Refused bool   `json:"refused"`
+	Outcome string `json:"outcome"`
 }
 
 // loadRedirectCorpus reads the shared redirect-depth corpus and fails if it is empty.
@@ -79,23 +79,86 @@ func redirectChain(t *testing.T) *peernet.Peer {
 
 // TestPeerGuardedClientFollowsTheSharedRedirectCorpus drives every row of the shared
 // redirect-depth corpus (ssrf-redirect-vectors.json) through a real chain of redirects:
-// a chain of the row's hops ends in a 200 when the row is followed, and is refused with
-// the guard's error when it is not. The emitter checks the cap's predicate against the
-// rows; this is the real-dial confirmation that the client applies it, so no future
-// change silently inherits net/http's larger default.
+// a chain the row accepts ends in a 200, and one it refuses is refused with the row's
+// token, after the cap's hops, the hop past the cap never dialed. The emitter records
+// the client's CheckRedirect answer; this is the real-dial confirmation that the client
+// applies it, so no future change silently inherits net/http's larger default.
 func TestPeerGuardedClientFollowsTheSharedRedirectCorpus(t *testing.T) {
-	peer := redirectChain(t)
-	client := resolvers.NewGuardedClientWithRootCAs(peer.RootCAs)
 	for _, v := range loadRedirectCorpus(t) {
 		t.Run(v.Name, func(t *testing.T) {
-			status, err := statusAt(t, client, peer.URL+"/"+strconv.Itoa(v.Hops))
-			switch {
-			case v.Refused && (err == nil || !strings.Contains(err.Error(), "SSRF guard")):
-				t.Fatalf("a chain of %d redirects returned %d, %v; want the guard's refusal", v.Hops, status, err)
-			case !v.Refused && (err != nil || status != http.StatusOK):
-				t.Fatalf("a chain of %d redirects returned %d, %v; want it followed to the 200", v.Hops, status, err)
+			peer := redirectChain(t)
+			status, err := statusAt(t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs),
+				peer.URL+"/"+strconv.Itoa(v.Hops))
+			if got := resolvers.OutcomeOf(err); got != v.Outcome {
+				t.Fatalf("a chain of %d redirects answered %d, %v (%s); want %s", v.Hops, status, err, got, v.Outcome)
+			}
+			if v.Outcome == "accepted" && status != http.StatusOK {
+				t.Fatalf("a chain of %d redirects answered %d; want it followed to the 200", v.Hops, status)
+			}
+			if got, want := len(peer.Paths()), min(v.Hops, redirectCap(t))+1; got != want {
+				t.Fatalf("the peer saw %v, want %d requests", peer.Paths(), want)
 			}
 		})
+	}
+}
+
+// redirectCap is the longest chain the shared redirect-depth corpus follows.
+func redirectCap(t *testing.T) int {
+	t.Helper()
+	longest := -1
+	for _, v := range loadRedirectCorpus(t) {
+		if v.Outcome == "accepted" {
+			longest = max(longest, v.Hops)
+		}
+	}
+	return longest
+}
+
+// TestPeerGuardedClientRefusesARedirectHopItDoesNotTake: a redirect whose Location carries
+// credentials is refused with redirect_refused, net/http would otherwise send them as the
+// hop's Basic credentials; and one whose Location does not parse is refused with
+// malformed_url. Neither target is dialed. The Python and TypeScript peer suites refuse
+// the same two (test_peer_guarded_redirects.py, resolvers-guarded-redirects.peer.test.ts).
+func TestPeerGuardedClientRefusesARedirectHopItDoesNotTake(t *testing.T) {
+	for _, c := range []struct {
+		name, want string
+		location   func(*peernet.Peer) string
+	}{
+		{"credentials", "refused:redirect_refused", func(p *peernet.Peer) string {
+			return "https://user:secret@" + p.Host + "/0"
+		}},
+		{"unparseable", "refused:malformed_url", func(*peernet.Peer) string { return "https://[::1/" }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			peer := peernet.Serve(t, func(p *peernet.Peer) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path != "/start" {
+						w.WriteHeader(http.StatusOK)
+						return
+					}
+					w.Header().Set("Location", c.location(p))
+					w.WriteHeader(http.StatusFound)
+				})
+			})
+			_, err := statusAt(t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs), peer.URL+"/start")
+			if got := resolvers.OutcomeOf(err); got != c.want {
+				t.Fatalf("the redirect was answered %v (%s), want %s", err, got, c.want)
+			}
+			if got := peer.Paths(); !slices.Equal(got, []string{"/start"}) {
+				t.Fatalf("the peer saw %v, want only the redirecting request", got)
+			}
+		})
+	}
+}
+
+// TestPeerGuardedClientAnswersARedirectWithNoLocation: a 302 with no Location names no
+// target, so the guarded client answers it rather than refusing it, as the Python and
+// TypeScript guarded clients do.
+func TestPeerGuardedClientAnswersARedirectWithNoLocation(t *testing.T) {
+	peer := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusFound) })
+	status, err := statusAt(t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs), peer.URL+"/start")
+	if err != nil || status != http.StatusFound {
+		t.Fatalf("a 302 with no Location answered %d, %v; want the 302", status, err)
 	}
 }
 

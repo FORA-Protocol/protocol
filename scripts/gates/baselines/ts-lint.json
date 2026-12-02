@@ -789,7 +789,7 @@
       "source": "describe(\"the document read follows redirects itself\", () => {",
       "count": 1,
       "sizes": [
-        104
+        103
       ]
     },
     {
@@ -799,7 +799,7 @@
       "source": "describe.each(RUNTIMES)(\"on $name\", ({ abort }) => {",
       "count": 1,
       "sizes": [
-        227
+        226
       ]
     },
     {

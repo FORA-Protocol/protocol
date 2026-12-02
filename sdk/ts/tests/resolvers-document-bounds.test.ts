@@ -144,7 +144,6 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 			["a step down from https to plaintext http", "http://doc.example/next"],
 			["a scheme that is not http(s)", "ftp://doc.example/next"],
 			["credentials in the Location", "https://user:secret@doc.example/next"],
-			["no Location at all", ""],
 		])("refuses a redirect with %s", async (_name, location) => {
 			const { fetch, calls } = recordingFetch((url) =>
 				url === "https://doc.example/start" ? redirect(location) : ok("{}"),

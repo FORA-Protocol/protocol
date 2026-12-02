@@ -23,7 +23,44 @@ import (
 func guardedClient(pool *x509.CertPool) *http.Client {
 	return &http.Client{
 		Timeout:       defaultWBAHTTPTimeout,
-		Transport:     trust.Leg(nil, pool, NewGuardedTransport),
+		Transport:     locationCheck{base: trust.Leg(nil, pool, NewGuardedTransport)},
 		CheckRedirect: schemeCheckRedirect,
+	}
+}
+
+// locationCheck is the guarded client's transport: base, with a redirect answer whose
+// Location does not parse refused with malformed_url, its body closed. net/http refuses
+// such an answer itself, before CheckRedirect and whether or not the client follows it,
+// with an error that carries no token; this refuses it first, with the token, and parses
+// the Location as net/http does (against the request's URL).
+type locationCheck struct {
+	base http.RoundTripper
+}
+
+func (c locationCheck) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := c.base.RoundTrip(req)
+	if err != nil || !redirectStatus(resp.StatusCode) {
+		return resp, err
+	}
+	loc := resp.Header.Get("Location")
+	if loc == "" {
+		return resp, nil
+	}
+	if _, perr := req.URL.Parse(loc); perr != nil {
+		_ = resp.Body.Close()
+		return nil, malformedURL(perr)
+	}
+	return resp, nil
+}
+
+// redirectStatus reports whether status is one net/http follows: 301, 302, 303, 307 and 308.
+// Any other 3xx is an answer, so its Location is not read.
+func redirectStatus(status int) bool {
+	switch status {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return true
+	default:
+		return false
 	}
 }

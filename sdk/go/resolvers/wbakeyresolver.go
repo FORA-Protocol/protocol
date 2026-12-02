@@ -197,7 +197,7 @@ func allowedScheme(scheme string) bool {
 // maxWBARedirects bounds redirect following on the guarded transport: the guard
 // follows at most this many redirect hops and refuses the next. Shared, corpus-
 // tested across the three SDKs (redirectChainRefused): the Go CheckRedirect,
-// httpx max_redirects, and undici maxRedirections all honor this SAME cap.
+// httpx max_redirects, and the TypeScript redirect step all honor this SAME cap.
 const maxWBARedirects = 5
 
 // redirectChainRefused is the shared redirect-depth policy: a chain of hops
@@ -309,20 +309,12 @@ func ssrfResolveChecked(ctx context.Context, host string) ([]netip.Addr, error) 
 	return addrs, nil
 }
 
-// SSRFCheckRedirect is an http.Client.CheckRedirect that bounds redirect depth
-// (redirectChainRefused, the shared cap) and re-vets every redirect target's
-// scheme against the deny-by-default http/https allowlist (a scheme denylist is
-// unwinnable — ftp, file, data, …). Redirect ADDRESS re-vetting is automatic when
-// the client's transport is SSRFGuard-wrapped: each redirect makes a fresh guarded
-// dial.
+// SSRFCheckRedirect is an http.Client.CheckRedirect with the guarded client's redirect
+// policy and the http/https allowlist (allowedScheme): the hop past the shared cap, and a
+// target carrying credentials, refused with redirect_refused, then a scheme out of http(s)
+// with scheme_refused. Address re-vetting is automatic over an SSRFGuard-wrapped transport.
 func SSRFCheckRedirect(req *http.Request, via []*http.Request) error {
-	if redirectChainRefused(len(via)) {
-		return fmt.Errorf("resolvers: too many redirects (SSRF guard)")
-	}
-	if !allowedScheme(req.URL.Scheme) {
-		return fmt.Errorf("resolvers: refusing redirect to non-http(s) scheme %q (SSRF guard)", req.URL.Scheme)
-	}
-	return nil
+	return checkRedirectHop(req, via, allowedScheme)
 }
 
 // WBAKeyResolverOptions tune a WBAKeyResolver. Zero values are safe defaults.

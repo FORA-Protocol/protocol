@@ -48,14 +48,15 @@ func NewGuardedClientFromEnv() *http.Client {
 	return NewGuardedClient()
 }
 
-// The reason tokens of the refusals the address check, the request build and the
-// deprecated port option report (sdk/parity/reasons.json); helpers.RefusalReason reads
-// them from an error chain. The scheme check's token, scheme_refused, is
-// peerleg.ReasonSchemeRefused, with the check and its refusal.
+// The reason tokens of the refusals the address check, the request build, the redirect
+// policy and the deprecated port option report (sdk/parity/reasons.json);
+// helpers.RefusalReason reads them from an error chain. The scheme check's token,
+// scheme_refused, is peerleg.ReasonSchemeRefused, with the check and its refusal.
 const (
-	reasonAddressRefused = "address_refused"
-	reasonPortRefused    = "port_refused"
-	reasonMalformedURL   = "malformed_url"
+	reasonAddressRefused  = "address_refused"
+	reasonPortRefused     = "port_refused"
+	reasonMalformedURL    = "malformed_url"
+	reasonRedirectRefused = "redirect_refused"
 )
 
 // malformedURL is the one refusal of a URL that does not form a request (its authority
@@ -115,15 +116,34 @@ func NewGuardedTransport(base *http.Transport) http.RoundTripper {
 	return peerleg.RequireHTTPS(SSRFGuard(trust.Transport(base, nil)))
 }
 
-// schemeCheckRedirect bounds redirect depth and re-vets every redirect target's
-// scheme under the SAME https-only policy; the redirect target's ADDRESS is
-// re-pinned automatically by the guarded dialer.
-func schemeCheckRedirect(req *http.Request, via []*http.Request) error {
+// redirectRefusal is the one refusal of a redirect the redirect policy does not follow,
+// token redirect_refused: the hop past the cap, or one whose target carries credentials,
+// which net/http would send as the request's Basic credentials. why names which. Nothing is
+// dialed. Like the scheme refusal, its message does not name the SSRF guard: the policy is
+// a redirect rule, not an address check.
+func redirectRefusal(why string) error {
+	return &helpers.RefusalError{Reason: reasonRedirectRefused, Err: fmt.Errorf("resolvers: refusing %s", why)}
+}
+
+// checkRedirectHop is the redirect policy the guarded client and SSRFCheckRedirect share,
+// with allows the scheme decision each applies: the depth cap (redirectChainRefused), a
+// target carrying credentials, then the target's scheme. The target's ADDRESS is re-pinned
+// by the guarded dialer when the hop is dialed.
+func checkRedirectHop(req *http.Request, via []*http.Request, allows func(string) bool) error {
 	if redirectChainRefused(len(via)) {
-		return fmt.Errorf("resolvers: too many redirects (SSRF guard)")
+		return redirectRefusal(fmt.Sprintf("more than %d redirects", maxWBARedirects))
 	}
-	if !peerleg.Allows(req.URL.Scheme) {
+	if req.URL.User != nil {
+		return redirectRefusal("a redirect carrying credentials")
+	}
+	if !allows(req.URL.Scheme) {
 		return fmt.Errorf("resolvers: refusing redirect: %w", peerleg.SchemeRefusal(req.URL.Scheme))
 	}
 	return nil
+}
+
+// schemeCheckRedirect is the guarded client's CheckRedirect: checkRedirectHop under the
+// https-only scheme check.
+func schemeCheckRedirect(req *http.Request, via []*http.Request) error {
+	return checkRedirectHop(req, via, peerleg.Allows)
 }

@@ -46,12 +46,13 @@ export function schemeGuardAllows(scheme: string): boolean {
 	return scheme.toLowerCase() === "https";
 }
 
-// The reason tokens of the refusals the guard's two checks, the URL parse and the
-// deprecated scheme option (scheme-option.ts) report (sdk/parity/reasons.json);
+// The reason tokens of the refusals the guard's two checks, the URL parse, the redirect
+// step and the deprecated scheme option (scheme-option.ts) report (sdk/parity/reasons.json);
 // refusalReason reads them from an error's cause chain.
 export const SCHEME_REFUSED = "scheme_refused";
 const ADDRESS_REFUSED = "address_refused";
 const MALFORMED_URL = "malformed_url";
+const REDIRECT_REFUSED = "redirect_refused";
 
 /** A guard refusal: an SsrfBlockedError whose cause is the RefusalError carrying `reason`,
  * so refusalReason reads the token from it. The one shape every guard refusal takes. */
@@ -69,6 +70,16 @@ export function guardRefusal(reason: string, message: string): SsrfBlockedError 
  * peerleg.SchemeRefusal. */
 export function schemeRefusal(scheme: string): SsrfBlockedError {
 	return guardRefusal(SCHEME_REFUSED, `refusing to dial disallowed scheme ${scheme}`);
+}
+
+/** The one refusal of a redirect the redirect step does not follow, token redirect_refused:
+ * the hop past MAX_REDIRECTS, or one whose Location carries credentials, which would send
+ * a different request from the one the URL names. `reason` names which. Nothing is
+ * dialled. Like the scheme refusal, its message does not name the SSRF guard: the step
+ * is a redirect rule, and the document read takes it through any transport. Mirrors Go's
+ * redirectRefusal. */
+export function redirectRefusal(reason: string): SsrfBlockedError {
+	return guardRefusal(REDIRECT_REFUSED, `refusing ${reason}`);
 }
 
 /** The one refusal of a URL that does not parse, so does not form a request, token
@@ -92,8 +103,9 @@ export function addressRefusal(host: string): SsrfBlockedError {
  * SDKs (Go maxWBARedirects / httpx max_redirects): the guarded transport follows at
  * most this many redirect hops and refuses the next, so no SDK inherits its HTTP
  * library's looser default (undici/fetch follow ~20). The document read and the Node
- * transports enforce it through redirectStep (resolvers/redirect.ts); the corpus pins the
- * predicate below. */
+ * transports enforce it through redirectStep (resolvers/redirect.ts). The shared redirect
+ * corpus is replayed through createGuardedFetch by its token, and pins the predicate
+ * below. */
 export const MAX_REDIRECTS = 5;
 
 /** Report whether a chain of `hops` redirects must be refused — the shared

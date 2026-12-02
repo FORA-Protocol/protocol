@@ -49,21 +49,25 @@ def test_address_corpus_parity(vec: dict[str, Any]) -> None:
     assert blocked_address(vec["addr"]) is False, f"{vec['name']} ({vec['addr']}) is accepted"
 
 
+# The scheme corpus pins the http/https allowlist, which Go's SSRFCheckRedirect applies
+# and which no public Python face reports a token for, so it is replayed at the predicate.
 @pytest.mark.parametrize("vec", _SCHEME_VECTORS, ids=lambda v: v["name"])
 def test_scheme_corpus_parity(vec: dict[str, Any]) -> None:
     """allowed_scheme must agree with the Go oracle on EVERY scheme vector."""
     assert _SCHEME_VECTORS, "scheme corpus must be non-empty"
-    assert allowed_scheme(vec["scheme"]) is vec["allowed"], (
-        f"{vec['name']} ({vec['scheme']}): expected allowed={vec['allowed']}"
+    assert allowed_scheme(vec["scheme"]) is (vec["outcome"] == "accepted"), (
+        f"{vec['name']} ({vec['scheme']}): expected {vec['outcome']}"
     )
 
 
+# The redirect corpus is replayed by its token through both guarded clients, against a live
+# chain of redirects, in test_peer_guarded_redirects.py; this checks the cap's predicate.
 @pytest.mark.parametrize("vec", _REDIRECT_VECTORS, ids=lambda v: v["name"])
 def test_redirect_corpus_parity(vec: dict[str, Any]) -> None:
     """redirect_chain_refused must agree with the Go oracle on EVERY hop count."""
     assert _REDIRECT_VECTORS, "redirect corpus must be non-empty"
-    assert redirect_chain_refused(vec["hops"]) is vec["refused"], (
-        f"{vec['name']} (hops={vec['hops']}): expected refused={vec['refused']}"
+    assert redirect_chain_refused(vec["hops"]) is (vec["outcome"] != "accepted"), (
+        f"{vec['name']} (hops={vec['hops']}): expected {vec['outcome']}"
     )
 
 
