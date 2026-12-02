@@ -7,14 +7,15 @@
 // undici's global dispatcher through that address; no leg the SDK builds dials that way,
 // so this listener must accept no connection from a leg. It answers each connection with
 // 502 and forwards nothing. It reads the address and the names from the mounted file
-// (peer-material.ts), as the peer harness reads the leaf, and reads no environment. It runs once per run, in vitest's main process, because Node reads
-// the variables once, when a process starts, and every test file's process reads the same
-// ones. Before any test file runs, its canary sends one request through Node's global
-// fetch, which the listener must count: that shows the variables and NODE_USE_ENV_PROXY=1
-// reached the run, on a Node that honours them, so a run without them fails here instead
-// of passing every proxy check. A leg that used the proxy also fails its own test, since
-// the listener forwards nothing: its request never reaches the peer. The teardown fails
-// the run and names the proxy as the reason.
+// (peer-material.ts), as the peer harness reads the leaf, and reads no environment. It
+// runs once per run, in vitest's main process, because Node reads the variables once,
+// when a process starts, and every test file's process reads the same ones. Before any
+// test file runs, its canary sends one request through Node's global fetch, which the
+// listener must count: that shows the variables and NODE_USE_ENV_PROXY=1 reached the run,
+// on a Node that honours them, so a run without them fails here instead of passing every
+// proxy check. A leg that used the proxy also fails its own test, since the listener
+// forwards nothing: its request never reaches the peer. The teardown fails the run and
+// names the proxy as the reason.
 
 import { createServer, type Socket } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";

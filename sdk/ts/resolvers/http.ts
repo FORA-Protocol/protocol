@@ -331,8 +331,8 @@ export function guardedFetchFromEnv(trust: TrustOptions = {}): FetchLike {
 const plainTransport = sharedUnlessRoots((trust) => transport(dialAgent("plain", trust), allowedScheme));
 
 /** Default transport for a resolver whose URL is a FIXED, operator-chosen address
- * (the well-known JWKS), with `trust`'s roots: NOT SSRF-guarded. An on-prem JWKS may legitimately be
- * private, and the operator rather than an attacker chose it.
+ * (the well-known JWKS), with `trust`'s roots: NOT SSRF-guarded. An on-prem JWKS may
+ * legitimately be private, and the operator rather than an attacker chose it.
  *
  * Which default a resolver takes follows its URL's PROVENANCE, and that is the
  * whole rule — the Go oracle states it in the options struct these ports mirror.
