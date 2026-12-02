@@ -7,12 +7,14 @@ and answers as the test says: `go list` lists the test files of the in-process b
 of the peernet build, and `go test` prints what the test gives it and exits with the
 test's status. The tests cover:
 
-- each refusal before the run: a `go list` that fails, an in-process build that includes
-  a peer file, a peernet build that leaves one out, a test file of another name that only
-  the peernet build includes or that imports the peer harness, a test in a peer file not
-  named TestPeer..., and peer files that declare no test;
+- each refusal before the run: no *_peer_test.go file under sdk/go, a `go list` that
+  fails, an in-process build that includes a peer file, a peernet build that leaves one
+  out, a test file of another name that only the peernet build includes or that imports
+  the peer harness, a test in a peer file not named TestPeer..., and peer files that
+  declare no test;
 - the verdict of the run: a failing `go test` fails the step, and so does one that exits
-  0 without a top-level pass for every TestPeer... function the peer files declare;
+  0 without a top-level pass for every declaration of a TestPeer... function in the peer
+  files, however the declaration is spaced;
 - a passing run, its `go test` command line, and -buildvcs=false on every go call.
 
 Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
@@ -67,7 +69,7 @@ def peer_file(*tests: str) -> str:
 
 class PeerGoStepTest(ScriptTestCase):
     COPIES = ("scripts/peer-go-step.sh",)
-    TOOLS = (*SYSTEM_TOOLS, "find", "sort", "tr")
+    TOOLS = (*SYSTEM_TOOLS, "find", "sort", "tr", "uniq")
 
     def setUp(self) -> None:
         super().setUp()
@@ -100,6 +102,12 @@ class PeerGoStepTest(ScriptTestCase):
     def assert_not_run(self) -> None:
         """Assert that the step stopped before `go test`."""
         self.assertNotIn("test", [argv[0] for _, argv in self.calls()])
+
+    def test_no_peer_file_under_sdk_go_is_refused(self) -> None:
+        (self.repo.root / PEER_FILE).unlink()
+        proc = self.run_step(tagged=())
+        self.assert_fails(proc, "peer-suites: no *_peer_test.go file under sdk/go")
+        self.assert_not_run()
 
     def test_a_failing_go_list_stops_the_step_with_gos_own_error(self) -> None:
         self.repo.write("list-fails", "", stage=False)
@@ -167,6 +175,12 @@ class PeerGoStepTest(ScriptTestCase):
     def test_only_a_top_level_pass_counts(self) -> None:
         proc = self.run_step(output="    --- PASS: TestPeerA/leg (0.01s)\n")
         self.assert_fails(proc, "did not pass at the top level: TestPeerA")
+
+    def test_a_declaration_spaced_before_its_parameters_must_pass_too(self) -> None:
+        self.repo.write(PEER_FILE, peer_file("func TestPeerA (t *testing.T) {}\n"), stage=False)
+        proc = self.run_step(output="ok  \tpkg\t0.01s [no tests to run]\n")
+        self.assert_fails(proc, "did not pass at the top level: TestPeerA")
+        self.assert_passes(self.run_step())
 
     def test_a_name_two_packages_declare_must_pass_in_both(self) -> None:
         other = "sdk/go/other/a_peer_test.go"
