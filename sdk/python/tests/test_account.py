@@ -10,7 +10,8 @@ from typing import Any
 
 import httpx
 import pytest
-from test_client import _IDS, FACES, Face, Recorder, _config
+from exchange_harness import client_config
+from test_client import _IDS, FACES, Face, Recorder
 
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.client import CallError, CallErrorKind
@@ -57,7 +58,7 @@ class _Requirements:
 
 
 def _account_config(reqs: Any = None, **overrides: Any) -> Any:
-    return _config(
+    return client_config(
         endpoint_resolver=_Resolver(),
         registration_requirements=reqs
         if reqs is not None
@@ -379,7 +380,7 @@ def test_peer_message_carries_the_typed_reason_and_nothing_else(face: Face) -> N
 def test_client_builds_one_requirements_transport_and_closes_it() -> None:
     from fora_sdk.sync import Client as SyncClient
 
-    cfg = _config(endpoint_resolver=_Resolver())
+    cfg = client_config(endpoint_resolver=_Resolver())
     assert cfg.registration_requirements is None
     client = SyncClient(
         cfg,

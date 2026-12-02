@@ -1075,30 +1075,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_call_error_headers.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/tests/test_refusal_header_parity.py, fragment e736d086d9bd97ae",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_client.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/tests/test_synthesized_detail_parity.py, fragment 1a4c30c94d9005e4",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_client.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/tests/test_synthesized_detail_parity.py, fragment 4d1ab27a0a1e52d9",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_client.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/tests/test_synthesized_detail_parity.py, fragment 9448c0c7bbdce91c",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_client.py",
       "rule": "clone",
       "message": "duplicated within this file, fragment 06f4dfe73f1b2d7e",
@@ -1153,12 +1129,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_refusal_header_parity.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/tests/test_synthesized_detail_parity.py, fragment 62f80e5880ec775a",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_resolvers_offer_key_cache.py",
       "rule": "clone",
       "message": "duplicated within this file, fragment 782c49eb805ff246",
@@ -1204,12 +1174,6 @@
       "path": "sdk/python/tests/test_signedurl_pop_parity.py",
       "rule": "clone",
       "message": "duplicated within this file, fragment 1846dad376b745de",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_synthesized_detail_parity.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 82ff31a61559544d",
       "count": 1
     },
     {

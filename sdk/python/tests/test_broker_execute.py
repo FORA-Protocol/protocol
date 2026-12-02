@@ -17,8 +17,9 @@ from typing import Any
 import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from exchange_harness import AGENT_SEED, REQUESTER, client_config
 from signed_peer import SignedPeer, envelope_response
-from test_client import AGENT_SEED, FACES, REQUESTER, Face, _config
+from test_client import FACES, Face
 
 import fora_sdk.sync as sync_client
 from fora_sdk.client import BrokerClient, Client, ClientConfig
@@ -50,7 +51,7 @@ def _signer(directory: str = _DIRECTORY) -> SigningTransport:
 
 
 def _broker_config(**overrides: Any) -> ClientConfig:
-    return _config(**{"base_url": "https://broker.test", "signer": _signer(), **overrides})
+    return client_config(**{"base_url": "https://broker.test", "signer": _signer(), **overrides})
 
 
 def _offer(offer_id: str, exchange: str) -> Any:
@@ -328,7 +329,7 @@ def test_client_execute_buys_several_offers_from_one_exchange(face: Face) -> Non
     peer = SignedPeer(keys=_agent_keys, answer=_answer({"ver": "1.0"}))
     offers = [_offer("o1", "exchange.test"), _offer("o2", "exchange.test")]
 
-    face.run(_client(face, _config(), peer).execute(offers, idempotency_key="k-2"))
+    face.run(_client(face, client_config(), peer).execute(offers, idempotency_key="k-2"))
 
     received = peer.only()
     assert str(received.request.url).endswith("/fora.v1.ExchangeService/ExecuteTransaction")
@@ -343,7 +344,7 @@ def test_client_execute_refuses_offers_from_several_exchanges(face: Face) -> Non
     offers = [_offer("o1", "exchange.test"), _offer("o2", "exchange-b.test")]
 
     with pytest.raises(CallError) as caught:
-        face.run(_client(face, _config(), peer).execute(offers))
+        face.run(_client(face, client_config(), peer).execute(offers))
 
     assert caught.value.kind is CallErrorKind.MALFORMED
     assert "BrokerClient.execute" in str(caught.value)

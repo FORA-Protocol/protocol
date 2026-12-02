@@ -25,17 +25,9 @@ import httpx
 import pytest
 from conftest import GO_CONNECT_TESTDATA, load_json
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from exchange_harness import AGENT_SEED, client_config
 from signed_peer import SignedPeer, envelope_response
-from test_client import (
-    _IDS,
-    AGENT_SEED,
-    FACES,
-    Face,
-    Recorder,
-    _config,
-    _signed_offer,
-    _verifier,
-)
+from test_client import _IDS, FACES, Face, Recorder, _signed_offer, _verifier
 
 import fora_sdk.sync as sync_client
 from fora_sdk.client import CallError, CallErrorKind, CatalogClient, ClientConfig
@@ -91,7 +83,7 @@ def _agent_keys(_signature_agent: str) -> StaticKeyResolver:
 
 
 def _hooked(hook: Any, **overrides: Any) -> ClientConfig:
-    return _config(before_sign=hook, request_id=lambda: _REQUEST_ID, **overrides)
+    return client_config(before_sign=hook, request_id=lambda: _REQUEST_ID, **overrides)
 
 
 def _catalog(face: Face, config: ClientConfig, peer: Any) -> Any:
@@ -118,7 +110,9 @@ def _rebuilt(request: httpx.Request, **changes: Any) -> httpx.Request:
 def _baseline_body(face: Face) -> bytes:
     """The body the SDK sends for :func:`_push` with no hook installed."""
     peer = SignedPeer(keys=_agent_keys)
-    face.run(_catalog(face, _config(request_id=lambda: _REQUEST_ID), peer).push_resources(_push()))
+    face.run(
+        _catalog(face, client_config(request_id=lambda: _REQUEST_ID), peer).push_resources(_push())
+    )
     return peer.only().request.content
 
 

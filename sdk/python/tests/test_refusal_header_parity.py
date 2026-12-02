@@ -14,11 +14,11 @@ from typing import Any
 import httpx
 import pytest
 from conftest import GO_CONNECT_TESTDATA, load_json
-from test_client import _IDS, FACES, Face, _config
+from exchange_harness import client_config
+from test_client import _IDS, FACES, Face, Responder
 
-import fora_sdk.sync as sync_client
 from fora_sdk import parse_discovery_hint
-from fora_sdk.client import CallError, Client
+from fora_sdk.client import CallError
 
 _ROWS: list[dict[str, Any]] = load_json(GO_CONNECT_TESTDATA / "refusal-header-vectors.json")[
     "refusals"
@@ -26,7 +26,7 @@ _ROWS: list[dict[str, Any]] = load_json(GO_CONNECT_TESTDATA / "refusal-header-ve
 _QUERY = {"exchange": "exchange.test", "uris": ["https://site.test/a"]}
 
 
-def _serving(row: dict[str, Any]) -> httpx.MockTransport:
+def _serving(row: dict[str, Any]) -> Responder:
     """An answer of exactly the row's status, content type, body and field lines."""
 
     def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
@@ -35,17 +35,11 @@ def _serving(row: dict[str, Any]) -> httpx.MockTransport:
         ]
         return httpx.Response(row["status"], headers=fields, content=row["body"].encode())
 
-    return httpx.MockTransport(respond)
+    return Responder(respond)
 
 
 def _failure(face: Face, row: dict[str, Any]) -> CallError:
-    transport = _serving(row)
-    config = _config(strict=row["strict"])
-    client: Any = (
-        Client(config, http=httpx.AsyncClient(transport=transport))
-        if face.name == "async"
-        else sync_client.Client(config, http=httpx.Client(transport=transport))
-    )
+    client: Any = face.client(client_config(strict=row["strict"]), _serving(row))
     with pytest.raises(CallError) as caught:
         # Built inside the block: the blocking face runs the call as it is made.
         face.run(
