@@ -6,13 +6,16 @@ negatives, reads in files the rule does not apply to, are one fixture,
 sdk/go/internal/vectorio/testdata/forbidigo-plants.json. These tests check that
 golangci-lint is the version scripts/gates/go-tools.sh pins, and that
 golangci-lint config verify, the tool's own schema check, accepts .golangci.yml and
-refuses a key in another letter case. They run the pinned golangci-lint with this
-repository's .golangci.yml over the planted module, reading its JSON report the way the
-go-lint gate does, and require exactly the fixture's findings, each at its line and
-column with its pattern. Then they run it with the rule's exclusion inverted, so the
-rule applies everywhere it did not, and require exactly the negatives: a negative in a
-file the linter never reads is not reported, and fails. What the Go test beside the
-fixture checks is stated in its own header, in forbidigo_rule_test.go.
+refuses a key in another letter case. They run the pinned golangci-lint over the planted
+module as the go-lint gate runs it, with this repository's .golangci.yml and every linter
+and formatter it enables, read its JSON report the way the gate does, and require that
+forbidigo reports exactly the fixture's findings, each at its line and column with its
+pattern; the other reports are left out. Only the config enables forbidigo, so a
+.golangci.yml that does not enable it fails these tests. Then they run it with the rule's
+exclusion inverted, so the rule applies everywhere it did not, and require exactly the
+negatives: a negative in a file the linter never reads is not reported, and fails. What
+the Go test beside the fixture checks is stated in its own header, in
+forbidigo_rule_test.go.
 
 Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 """
@@ -52,10 +55,12 @@ class ForbidigoRuleTest(ProcessTestCase):
         return repo
 
     def assert_reports(self, config: str, want: list[dict[str, object]]) -> None:
-        """Run the pinned golangci-lint with `config` over the planted module, and assert
-        that forbidigo reports exactly `want`. The reports and the fixture's reads are
-        compared as counted lists, not sets, so each report needs a read of its own: a
-        read the tool reports twice, under two patterns, needs two."""
+        """Run the pinned golangci-lint with `config` over the planted module, as the
+        go-lint gate runs it, and assert that forbidigo reports exactly `want`; the
+        reports of the other linters and formatters `config` enables are left out. The
+        reports and the fixture's reads are compared as counted lists, not sets, so each
+        report needs a read of its own: a read the tool reports twice, under two
+        patterns, needs two."""
         repo = self.pinned_repo()
         repo.write(".golangci.yml", config, stage=False)
         for path, src in PLANTS["files"].items():
@@ -67,8 +72,6 @@ class ForbidigoRuleTest(ProcessTestCase):
             [
                 "golangci-lint",
                 "run",
-                "--enable-only",
-                "forbidigo",
                 "--output.json.path=stdout",
                 "--show-stats=false",
                 "./...",
@@ -82,6 +85,8 @@ class ForbidigoRuleTest(ProcessTestCase):
         issues = json.loads(proc.stdout)["Issues"]
         got = []
         for r, issue in zip(reports, issues, strict=True):
+            if r.rule != "forbidigo":
+                continue
             m = REPORT.search(r.message)
             column = issue["Pos"]["Column"]
             got.append((r.path, r.line, column, *(m.groups() if m else (r.message, ""))))
@@ -96,7 +101,7 @@ class ForbidigoRuleTest(ProcessTestCase):
         proc = repo.run_command([*VERIFY, "bad.golangci.yml"])
         self.assert_exit(proc, 3, "additional properties 'Pattern' not allowed")
 
-    def test_every_planted_read_is_reported_with_its_pattern_and_nothing_else(self) -> None:
+    def test_forbidigo_reports_every_planted_read_with_its_pattern_and_nothing_else(self) -> None:
         self.assert_reports(CONFIG, PLANTS["findings"])
 
     def test_with_the_exclusion_inverted_exactly_the_negatives_are_reported(self) -> None:
