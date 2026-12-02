@@ -15,6 +15,7 @@ answer.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -26,9 +27,11 @@ from corpus_outcome import outcome_of
 from guarded_gets import GETS
 
 from fora_sdk import refusal_reason
-from fora_sdk.resolvers import SsrfError
+from fora_sdk.resolvers import DirectoryUnavailableError, SsrfError, WellKnownKeyResolver
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from guarded_gets import Get
 
 pytestmark = pytest.mark.peer
@@ -72,6 +75,22 @@ def test_a_redirect_to_plaintext_http_is_refused_before_a_dial(get: Get) -> None
         assert peer.accepted() == 1, "the plaintext target was dialled"
 
 
+@contextmanager
+def _redirecting(location: str) -> Iterator[peernet.Peer]:
+    """A peer on which /start redirects to ``location``, its ``{host}`` the peer's own, and
+    any other path answers 200, so a redirect that is followed succeeds."""
+    host: list[str] = []
+
+    def answer(path: str) -> peernet.Answer:
+        if path != "/start":
+            return 200, {}
+        return 302, {"Location": location.format(host=host[0])}
+
+    with peernet.serve(peernet.by_path(answer)) as peer:
+        host.append(peer.host)
+        yield peer
+
+
 @pytest.mark.parametrize(
     ("location", "outcome"),
     [
@@ -86,15 +105,8 @@ def test_a_redirect_hop_the_client_does_not_take_is_refused_before_a_dial(
 ) -> None:
     """A Location that carries credentials is refused with redirect_refused, and one that
     does not parse with malformed_url, as in Go and TypeScript; neither is dialled."""
-    host: list[str] = []
-
-    def answer(path: str) -> peernet.Answer:
-        """/start redirects to ``location``; any other path answers 200."""
-        return (302, {"Location": location.format(host=host[0])}) if path == "/start" else (200, {})
-
-    with peernet.serve(peernet.by_path(answer)) as peer:
-        host.append(peer.host)
-        with pytest.raises((SsrfError, httpx.RemoteProtocolError)) as caught:
+    with _redirecting(location) as peer:
+        with pytest.raises(httpx.RequestError) as caught:
             get(f"{peer.url}/start", peer.trust())
         assert outcome_of(caught.value) == outcome, repr(caught.value)
 
@@ -102,13 +114,50 @@ def test_a_redirect_hop_the_client_does_not_take_is_refused_before_a_dial(
 
 
 @pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
-def test_a_redirect_with_no_location_is_the_answer(get: Get) -> None:
-    """A 302 with no Location names no target, so it is the answer, as in Go and
-    TypeScript."""
-    with peernet.serve(peernet.by_path(lambda _path: (302, {}))) as peer:
+def test_a_credentialed_redirect_is_the_answer_of_a_send_that_does_not_follow(get: Get) -> None:
+    """With redirects off the 3xx is the answer, whatever its Location carries, as in Go
+    and TypeScript: the credentials refusal is a rule of following."""
+    with _redirecting("https://user:secret@{host}/0") as peer:
+        resp = get(f"{peer.url}/start", peer.trust(), follow_redirects=False)
+        assert resp.status_code == 302
+
+        assert peer.paths() == ["/start"]
+
+
+@pytest.mark.parametrize("headers", [{}, {"Location": ""}], ids=["absent", "empty"])
+@pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
+def test_a_redirect_with_no_location_is_the_answer(get: Get, headers: dict[str, str]) -> None:
+    """A 302 with no Location, or an empty one, names no target, so it is the answer, as in
+    Go and TypeScript."""
+    with peernet.serve(peernet.by_path(lambda _path: (302, headers))) as peer:
         assert get(f"{peer.url}/start", peer.trust()).status_code == 302
 
         assert peer.paths() == ["/start"]
+
+
+#: The shared scheme-allowlist corpus, which the Go oracle emits from SSRFCheckRedirect:
+#: each row a scheme a redirect may name, and the outcome of following it.
+_SCHEMES = load_json(GO_RESOLVERS_TESTDATA / "ssrf-scheme-vectors.json")["vectors"]
+
+
+@pytest.mark.parametrize("row", _SCHEMES, ids=[f"ssrf-scheme#{v['name']}" for v in _SCHEMES])
+def test_the_well_known_key_resolver_follows_each_scheme_as_the_corpus_records(
+    row: dict[str, Any],
+) -> None:
+    """The well-known key resolver's plain default client follows a redirect to http or
+    https and refuses any other scheme with scheme_refused, before a dial, as Go's
+    SSRFCheckRedirect does: httpx has no transport for it and raises UnsupportedProtocol,
+    which the client gives the token. A followed hop fails later (an empty key set, or http
+    to a TLS peer), with no token."""
+    assert _SCHEMES, "the scheme corpus has no row"
+    with _redirecting(f"{row['scheme']}://{{host}}/0") as peer:
+        resolver = WellKnownKeyResolver(f"{peer.url}/start", verify=peer.trust())
+        with pytest.raises(DirectoryUnavailableError) as caught:
+            resolver.resolve("any-key")
+        assert outcome_of(caught.value) == row["outcome"], repr(caught.value)
+        if row["outcome"] != "accepted":
+            assert peer.paths() == ["/start"]
+            assert peer.accepted() == 1, "the refused target was dialled"
 
 
 #: The shared redirect-depth corpus, which the Go oracle emits: each row a chain of

@@ -28,8 +28,9 @@ func guardedClient(pool *x509.CertPool) *http.Client {
 	}
 }
 
-// locationCheck is the guarded client's transport: base, with a redirect answer whose
-// Location does not parse refused with malformed_url, its body closed. net/http refuses
+// locationCheck is the transport of each client the SDK builds that follows redirects, the
+// guarded client and the well-known key resolver's plain default: base, with a redirect
+// answer whose Location does not parse refused with malformed_url, its body closed. net/http refuses
 // such an answer itself, before CheckRedirect and whether or not the client follows it,
 // with an error that carries no token; this refuses it first, with the token, and parses
 // the Location as net/http does (against the request's URL).

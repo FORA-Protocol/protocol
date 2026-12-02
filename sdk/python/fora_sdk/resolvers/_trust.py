@@ -51,9 +51,12 @@ def tls_async_transport(verify: ssl.SSLContext | None) -> httpx.AsyncHTTPTranspo
     return httpx.AsyncHTTPTransport(verify=_roots(verify), trust_env=False)
 
 
-def plain_client(verify: ssl.SSLContext | None, **httpx_kwargs: Any) -> httpx.Client:
-    """An unguarded client on :func:`tls_transport`; the keywords go to ``httpx.Client``."""
-    return httpx.Client(transport=tls_transport(verify), trust_env=False, **httpx_kwargs)
+def plain_client(
+    verify: ssl.SSLContext | None, *, cls: type[httpx.Client] = httpx.Client, **httpx_kwargs: Any
+) -> httpx.Client:
+    """An unguarded client of class ``cls`` on :func:`tls_transport`; the keywords go to
+    ``cls``."""
+    return cls(transport=tls_transport(verify), trust_env=False, **httpx_kwargs)
 
 
 def plain_async_client(verify: ssl.SSLContext | None, **httpx_kwargs: Any) -> httpx.AsyncClient:

@@ -71,11 +71,18 @@ def malformed_url(exc: Exception) -> RefusalError:
 
 def redirect_refusal(why: str) -> RefusalError:
     """The one refusal of a redirect the guarded clients do not follow, token
-    ``redirect_refused``: the hop past :data:`MAX_REDIRECTS`, or one whose ``Location``
-    carries credentials. ``why`` names which. Nothing is dialled. The guarded clients raise
-    it as the cause of the error they refuse the redirect with. Port of the Go oracle's
-    ``redirectRefusal``."""
+    ``redirect_refused``: the hop past :data:`MAX_REDIRECTS`, or a followed one whose
+    ``Location`` carries credentials. ``why`` names which. Nothing is dialled. The clients the
+    resolvers build (:mod:`fora_sdk.resolvers._redirects`) raise it as the cause of the httpx
+    error they refuse the redirect with. Port of the Go oracle's ``redirectRefusal``."""
     return RefusalError(REDIRECT_REFUSED, f"refusing {why}")
+
+
+def scheme_refusal(scheme: str) -> RefusalError:
+    """The refusal of a URL whose scheme a client has no transport for, token
+    ``scheme_refused``: the cause the SDK's clients give httpx's ``UnsupportedProtocol``.
+    Nothing is dialled."""
+    return RefusalError(SCHEME_REFUSED, f"refusing to dial disallowed scheme {scheme!r}")
 
 
 def require_https(scheme: str) -> None:
@@ -231,15 +238,3 @@ def blocked_address(ip: str | ipaddress._BaseAddress) -> bool:
             return True
 
     return any(addr in prefix for prefix in _BLOCKED_PREFIXES)
-
-
-def allowed_scheme(scheme: str) -> bool:
-    """Report whether ``scheme`` may be dialed by the guarded transport.
-
-    Deny-by-default allowlist: only http/https, enforced on the initial request
-    AND every redirect target. A scheme denylist is unwinnable (ftp, ftps,
-    telnet, gopher, file, data, dict, …), so the policy is an allowlist.
-    Case-insensitive per RFC 3986. Mirrors the Go oracle's ``allowedScheme`` and
-    is corpus-tested identically across the three SDKs.
-    """
-    return scheme.lower() in ("http", "https")

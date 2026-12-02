@@ -24,9 +24,8 @@ the DNS-rebinding window (the peer that is validated is the peer that is dialed,
 with no second lookup a rebinding DNS could steer). TLS ``server_hostname`` stays
 the original name, so cert/SNI validation is unaffected. Every redirect hop goes back
 through the same guarded transport: a hop out of https is refused with ``scheme_refused``,
-a redirect answer whose ``Location`` does not parse or carries credentials with
-``malformed_url`` or ``redirect_refused`` (:func:`_refused_redirect`), the hop past the cap
-with ``redirect_refused``, and an https hop re-pins through the same guarded backend.
+and an https hop re-pins through the same guarded backend. The clients built here take the
+redirect policy of :mod:`fora_sdk.resolvers._redirects`.
 A client a caller passes as ``http`` is used as given and is the
 caller's responsibility (AGENTS.md, "SDK code"). As in the Go oracle, every request-derived host
 defaults to :func:`guarded_client`; only the well-known key resolver, whose JWKS URL the
@@ -43,6 +42,7 @@ import httpcore
 import httpx
 
 from fora_sdk.resolvers import _fetch, _ssrf
+from fora_sdk.resolvers._redirects import AsyncPolicyClient, PolicyClient
 from fora_sdk.resolvers._trust import plain_client, tls_async_transport, tls_transport
 
 if TYPE_CHECKING:
@@ -194,75 +194,19 @@ class _SchemeCheck:
         self._require_https = _ssrf.require_https
 
 
-def _refused_redirect(request: httpx.Request, response: httpx.Response) -> Exception | None:
-    """The refusal of a redirect answer httpx would build its next hop from, or None.
-
-    A ``Location`` httpx cannot parse raises httpx's own ``RemoteProtocolError``, caused
-    by the ``malformed_url`` refusal; one that carries credentials raises an
-    :class:`~fora_sdk.resolvers._ssrf.SsrfError` caused by the ``redirect_refused``
-    refusal. httpx parses a redirect answer's ``Location`` whether or not it follows it,
-    and so does this check, before httpx sees the answer. Ports of the Go guarded client's
-    Location check and its credentials check.
-    """
-    if not response.has_redirect_location:
-        return None
-    refusal: Exception
-    try:
-        target = request.url.join(response.headers["Location"])
-    except httpx.InvalidURL as exc:
-        refusal = httpx.RemoteProtocolError(f"invalid URL in a redirect's Location: {exc}")
-        refusal.__cause__ = _ssrf.malformed_url(exc)
-        return refusal
-    if not target.userinfo:
-        return None
-    refusal = _ssrf.SsrfError("refusing a redirect carrying credentials")
-    refusal.__cause__ = _ssrf.redirect_refusal("a redirect carrying credentials")
-    return refusal
-
-
 class _SchemeGuardTransport(_SchemeCheck, httpx.BaseTransport):
     """Wraps a sync transport to gate the request scheme (initial AND each redirect
     hop, since httpx re-dispatches redirects through the same transport) before the
-    wrapped transport's dial, and to refuse a redirect answer :func:`_refused_redirect`
-    refuses before httpx follows it."""
+    wrapped transport's dial."""
 
     _inner: httpx.BaseTransport
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         self._require_https(request.url.scheme)
-        response = self._inner.handle_request(request)
-        refusal = _refused_redirect(request, response)
-        if refusal is not None:
-            response.close()
-            raise refusal
-        return response
+        return self._inner.handle_request(request)
 
     def close(self) -> None:
         self._inner.close()
-
-
-class _GuardedClient(httpx.Client):
-    """The client :func:`guarded_client` builds: an ``httpx.Client`` whose refusal of the
-    redirect past its cap, httpx's ``TooManyRedirects``, is caused by the
-    ``redirect_refused`` refusal, so it carries the token the Go and TypeScript guarded
-    clients report."""
-
-    def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
-        try:
-            return super().send(request, **kwargs)
-        except httpx.TooManyRedirects as exc:
-            raise exc from _ssrf.redirect_refusal(f"more than {self.max_redirects} redirects")
-
-
-class _GuardedAsyncClient(httpx.AsyncClient):
-    """The client :func:`guarded_async_client` builds: the async twin of
-    :class:`_GuardedClient`."""
-
-    async def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
-        try:
-            return await super().send(request, **kwargs)
-        except httpx.TooManyRedirects as exc:
-            raise exc from _ssrf.redirect_refusal(f"more than {self.max_redirects} redirects")
 
 
 def guarded_client(*, verify: ssl.SSLContext | None = None, **httpx_kwargs: Any) -> httpx.Client:
@@ -279,9 +223,7 @@ def guarded_client(*, verify: ssl.SSLContext | None = None, **httpx_kwargs: Any)
     httpx_kwargs.setdefault("max_redirects", _ssrf.MAX_REDIRECTS)  # shared deny-by-default cap
     httpx_kwargs.setdefault("timeout", _TIMEOUT_S)
     httpx_kwargs.setdefault("trust_env", False)  # the environment policy of every SDK client
-    return _GuardedClient(
-        transport=_SchemeGuardTransport(ssrf_guard(verify=verify)), **httpx_kwargs
-    )
+    return PolicyClient(transport=_SchemeGuardTransport(ssrf_guard(verify=verify)), **httpx_kwargs)
 
 
 class _AsyncGuardedBackend(_AddressCheck, httpcore.AnyIOBackend):
@@ -345,19 +287,13 @@ def async_ssrf_guard(*, verify: ssl.SSLContext | None = None) -> httpx.AsyncHTTP
 
 class _AsyncSchemeGuardTransport(_SchemeCheck, httpx.AsyncBaseTransport):
     """Async twin of :class:`_SchemeGuardTransport`: gates the request scheme on the
-    initial dial and every redirect hop before the wrapped async transport dials, and
-    refuses the same redirect answers."""
+    initial dial and every redirect hop before the wrapped async transport dials."""
 
     _inner: httpx.AsyncBaseTransport
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         self._require_https(request.url.scheme)
-        response = await self._inner.handle_async_request(request)
-        refusal = _refused_redirect(request, response)
-        if refusal is not None:
-            await response.aclose()
-            raise refusal
-        return response
+        return await self._inner.handle_async_request(request)
 
     async def aclose(self) -> None:
         await self._inner.aclose()
@@ -376,7 +312,7 @@ def guarded_async_client(
     httpx_kwargs.setdefault("max_redirects", _ssrf.MAX_REDIRECTS)  # shared deny-by-default cap
     httpx_kwargs.setdefault("timeout", _TIMEOUT_S)
     httpx_kwargs.setdefault("trust_env", False)  # the environment policy of every SDK client
-    return _GuardedAsyncClient(
+    return AsyncPolicyClient(
         transport=_AsyncSchemeGuardTransport(async_ssrf_guard(verify=verify)), **httpx_kwargs
     )
 
@@ -397,5 +333,9 @@ def default_client(*, verify: ssl.SSLContext | None = None) -> httpx.Client:
     comes from.
     """
     return plain_client(
-        verify, follow_redirects=True, max_redirects=_ssrf.MAX_REDIRECTS, timeout=_TIMEOUT_S
+        verify,
+        cls=PolicyClient,
+        follow_redirects=True,
+        max_redirects=_ssrf.MAX_REDIRECTS,
+        timeout=_TIMEOUT_S,
     )

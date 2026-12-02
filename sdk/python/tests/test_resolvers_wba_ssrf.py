@@ -27,14 +27,12 @@ from fora_sdk.resolvers._fetch import fetch_soft, fetch_strict
 from fora_sdk.resolvers._http import guarded_async_client, guarded_client
 from fora_sdk.resolvers._ssrf import (
     SsrfError,
-    allowed_scheme,
     blocked_address,
     redirect_chain_refused,
 )
 from fora_sdk.resolvers.errors import DirectoryUnavailableError
 
 # The shared adversarial corpora (Go emits, all SDKs consume — never edited here).
-_SCHEME_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-scheme-vectors.json")["vectors"]
 _REDIRECT_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-redirect-vectors.json")["vectors"]
 _HOSTSET_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-hostset-vectors.json")["vectors"]
 
@@ -49,15 +47,8 @@ def test_address_corpus_parity(vec: dict[str, Any]) -> None:
     assert blocked_address(vec["addr"]) is False, f"{vec['name']} ({vec['addr']}) is accepted"
 
 
-# The scheme corpus pins the http/https allowlist, which Go's SSRFCheckRedirect applies
-# and which no public Python face reports a token for, so it is replayed at the predicate.
-@pytest.mark.parametrize("vec", _SCHEME_VECTORS, ids=lambda v: v["name"])
-def test_scheme_corpus_parity(vec: dict[str, Any]) -> None:
-    """allowed_scheme must agree with the Go oracle on EVERY scheme vector."""
-    assert _SCHEME_VECTORS, "scheme corpus must be non-empty"
-    assert allowed_scheme(vec["scheme"]) is (vec["outcome"] == "accepted"), (
-        f"{vec['name']} ({vec['scheme']}): expected {vec['outcome']}"
-    )
+# The scheme corpus is replayed by its token through the well-known key resolver's plain
+# client, against a live redirect, in test_peer_guarded_redirects.py.
 
 
 # The redirect corpus is replayed by its token through both guarded clients, against a live

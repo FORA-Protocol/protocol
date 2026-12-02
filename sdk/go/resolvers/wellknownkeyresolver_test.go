@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -180,6 +182,49 @@ func TestWellKnownKeyResolver_defaultCapsRedirects(t *testing.T) {
 	r = resolvers.NewWellKnownKeyResolver(srv.URL+"/6", resolvers.WellKnownOptions{})
 	if _, err := r.Resolve(context.Background(), "ex.v1"); helpers.RefusalReason(err) != "redirect_refused" {
 		t.Fatalf("six redirects: resolve err = %v, want the redirect_refused refusal", err)
+	}
+}
+
+// The resolver's default client refuses a redirect whose Location carries credentials,
+// with redirect_refused, and one whose Location does not parse, with malformed_url, as the
+// guarded client does; neither target is requested.
+func TestWellKnownKeyResolver_defaultRefusesARedirectHop(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		location func(origin string) string
+		want     string
+	}{
+		"credentials": {
+			func(o string) string { return strings.Replace(o, "://", "://user:secret@", 1) + "/0" },
+			"redirect_refused",
+		},
+		"unparseable": {func(string) string { return "https://[::1/" }, "malformed_url"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var paths []string
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				paths = append(paths, r.URL.Path)
+				mu.Unlock()
+				if r.URL.Path == "/start" {
+					w.Header().Set("Location", c.location(srv.URL))
+					w.WriteHeader(http.StatusFound)
+				}
+			}))
+			defer srv.Close()
+			r := resolvers.NewWellKnownKeyResolver(srv.URL+"/start", resolvers.WellKnownOptions{})
+			if _, err := r.Resolve(context.Background(), "ex.v1"); helpers.RefusalReason(err) != c.want {
+				t.Fatalf("resolve err = %v, want the %s refusal", err, c.want)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Equal(paths, []string{"/start"}) {
+				t.Fatalf("the origin saw %v, want only the redirecting request", paths)
+			}
+		})
 	}
 }
 

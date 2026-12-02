@@ -42,10 +42,12 @@ Changed:
   a scheme with `scheme_refused`. Before, undici's redirect handler followed a 300, a step
   down to http and a `Location` with credentials, answered the one past the fifth with its
   3xx, and threw a `TypeError` for a `Location` that does not parse.
-- Go and Python: the guarded clients refuse a redirect whose `Location` carries
-  credentials, with `redirect_refused`, as TypeScript does, and Go's `SSRFCheckRedirect`
-  refuses it too. Before, both followed it, and Go sent the credentials as the hop's Basic
-  authorization.
+- Go and Python: the guarded clients and the well-known key resolver's default client
+  refuse a followed redirect whose `Location` carries credentials, with `redirect_refused`,
+  as TypeScript does, and Go's `SSRFCheckRedirect` refuses it too. Before, both followed
+  it, and Go sent the credentials as the hop's Basic authorization.
+- Python: those clients answer a 3xx whose `Location` is empty, as Go and TypeScript do.
+  Before, httpx followed it to the same URL until the redirect cap.
 - Python: the guarded transports (`ssrf_guard`, `async_ssrf_guard`, and so
   `guarded_client` and `guarded_async_client`) take the address classifier when they are
   built. Before, they looked `blocked_address` up in its module at every dial, so
@@ -67,13 +69,13 @@ Added:
   reserved address alike, as its message is one. Their scheme check, for a request and
   for every redirect hop, and the deprecated scheme options report `scheme_refused`. A URL
   that does not form a request reports `malformed_url`: a document read's URL in all three
-  SDKs, a redirect's `Location` on the guarded clients of all three and in the TypeScript
-  document reads, and in TypeScript also a guarded fetch's request URL. The redirect past
-  the fifth, and one whose `Location` carries credentials, report `redirect_refused`: on the
-  guarded clients of all three SDKs, in Go's `SSRFCheckRedirect` and in the TypeScript
-  document reads. In Python an unparseable `Location` and the redirect past the fifth stay
-  httpx's own errors, `RemoteProtocolError` and `TooManyRedirects`, with the refusal as
-  their cause.
+  SDKs, a redirect's `Location` on the clients the SDKs build that follow redirects, and in
+  TypeScript also a guarded fetch's request URL. The redirect past the fifth, and a followed
+  one whose `Location` carries credentials, report `redirect_refused` on those clients, and
+  in Go's `SSRFCheckRedirect`. In Python those refusals stay httpx's own errors
+  (`RemoteProtocolError`, `TooManyRedirects`, and `RequestError` for credentials), with the
+  refusal as their cause, and so does the well-known key resolver's default client's
+  `UnsupportedProtocol` for a scheme out of http(s), caused by `scheme_refused`.
   The offer-directory fetch reports `port_refused` for its deprecated port argument. The
   Python and TypeScript offer-directory fetches contain every failure of a fetch as `None`
   and `undefined`, so a fetch reports no token there. In
