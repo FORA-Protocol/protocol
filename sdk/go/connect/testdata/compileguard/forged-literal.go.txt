@@ -2,7 +2,8 @@
 // the wrapped `offer` field is unexported, so an app cannot inject its own
 // *forav1.Offer. Only the SDK verify path (core.Verifier.Sort) or the explicit
 // RejectedOffer.Unsafe escape can mint one carrying an offer. An empty
-// core.VerifiedOffer{} literal is legal Go but carries a nil offer.
+// core.VerifiedOffer{} literal is legal Go but carries a nil offer, which the
+// purchase verbs refuse before sending (purchase-refusal-vectors.json records it).
 //
 // want-compile-error: cannot refer to unexported field offer in struct literal of type core.VerifiedOffer
 package main

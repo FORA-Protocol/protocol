@@ -169,10 +169,12 @@ func (b *BrokerClient) discoveryResult(ctx context.Context, msg *forav1.Discover
 // result.
 //
 // Refused locally, with nothing sent: no requester, or one with an empty id or
-// domain (CallMalformed), no signer (CallNotSignable), no offers, an unsigned
-// offer, an offer that names no exchange, and a requester.domain that is not the
-// host of the directory this client signs as (all CallMalformed). The last mirrors the Broker's own check,
-// which it refuses with request_auth_failure SIGNATURE_INVALID.
+// domain (CallMalformed), no signer (CallNotSignable), no offers, an item that
+// carries no offer (such as the zero VerifiedOffer), an offer that names no
+// exchange, an unsigned offer, and a requester.domain that is not the host of the
+// directory this client signs as (all CallMalformed). The last mirrors the
+// Broker's own check, which it refuses with request_auth_failure SIGNATURE_INVALID.
+// Each refusal carries a helpers.RefusalError naming its reason token.
 //
 // An Exchange that refused the Broker's whole sub-request is NOT an error here:
 // the call succeeds, and each affected item carries the refusal in

@@ -418,11 +418,11 @@ async function execute(
  * from each Exchange's stored result.
  *
  * Refused locally, with nothing sent: no requester, or one with an empty id or domain, no
- * offers, an unsigned offer, an offer that names no exchange, and a requester.domain that
- * is not the host of the directory this client signs as (all malformed); no signer
- * (not_signable). The last
- * mirrors the Broker's own check, which it refuses with request_auth_failure
- * SIGNATURE_INVALID.
+ * offers, an item that carries no offer, an offer that names no exchange, an unsigned
+ * offer, and a requester.domain that is not the host of the directory this client signs
+ * as (all malformed); no signer (not_signable). The requester.domain check mirrors the
+ * Broker's own, which it refuses with request_auth_failure SIGNATURE_INVALID. Each
+ * refusal's cause is a RefusalError naming its reason token.
  *
  * An Exchange that refused the Broker's whole sub-request is NOT an error here: the call
  * succeeds, and each affected item carries the refusal in `refusal` while the other

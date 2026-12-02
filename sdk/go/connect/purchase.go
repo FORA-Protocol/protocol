@@ -228,7 +228,8 @@ func requireRequesterIsSigner(op string, requester *forav1.Requester, signatureA
 	}
 	verdict, err := helpers.CheckAudience(host, requester.GetDomain())
 	if err != nil {
-		return refused(op, reasonRequesterNotSigner, fmt.Errorf("signature agent host %q is not a bare domain: %w", host, err))
+		return refused(op, reasonRequesterNotSigner,
+			fmt.Errorf("signature agent host %q is not a bare domain: %w", host, err))
 	}
 	if verdict != helpers.AudienceAccepted {
 		return refused(op, reasonRequesterNotSigner, fmt.Errorf(

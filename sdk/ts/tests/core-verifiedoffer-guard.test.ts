@@ -2,8 +2,8 @@
 // cannot be forged with an object literal and slipped into execute().
 //
 // Mirror of the Go compile guard (sdk/go/core: VerifiedOffer has an UNEXPORTED
-// field and no exported constructor, so Client.Execute(ctx, VerifiedOffer) is a
-// real COMPILE guard). In TS the equivalent is a BRANDED/opaque type: VerifiedOffer
+// field and no exported constructor, so a composite literal that sets its offer
+// does not compile; its comment states the guarantee). In TS the equivalent is a BRANDED/opaque type: VerifiedOffer
 // carries a private module-level `Symbol` tag that only the core's verify path (or
 // RejectedOffer.unsafe()) can stamp, so an application cannot forge one with an
 // object literal and slip it into execute(offer: VerifiedOffer).

@@ -497,10 +497,11 @@ def plan_broker_execute(
     agent's acceptances unchanged.
 
     Refused here, with nothing sent: no requester, or one with an empty ``id`` or
-    ``domain``, no signer, no offers, an unsigned offer, an offer that names no exchange,
-    and a ``requester.domain`` that is not the host of the directory the signer signs as.
-    The last mirrors the Broker's own check, which it refuses with ``request_auth_failure``
-    SIGNATURE_INVALID.
+    ``domain``, no signer, no offers, an item that carries no offer, an offer that names no
+    exchange, an unsigned offer, and a ``requester.domain`` that is not the host of the
+    directory the signer signs as. The ``requester.domain`` check mirrors the Broker's own,
+    which it refuses with ``request_auth_failure`` SIGNATURE_INVALID. Each refusal's
+    ``cause`` is a ``RefusalError`` naming its reason token.
     """
     op = "broker execute"
     if isinstance(offers, RawBody):

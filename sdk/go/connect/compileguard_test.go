@@ -9,8 +9,11 @@ import (
 )
 
 // compileGuardDir holds one Go program per case of the compile-time guard on
-// Client.Execute: an app cannot forge a core.VerifiedOffer and cannot hand Execute
-// anything but one. "Does not compile" is not a runtime assertion, so each case is
+// Client.Execute: an app cannot write a core.VerifiedOffer that carries an offer of
+// its own, and cannot hand Execute anything but a VerifiedOffer (core.VerifiedOffer
+// states the guarantee; the zero value it cannot stop at compile time is refused by
+// the purchase verbs, as purchase-refusal-vectors.json records). "Does not compile"
+// is not a runtime assertion, so each case is
 // a program the test builds. Each file names the compiler errors it must produce
 // on its `// want-compile-error:` lines; a file with none must compile. The files
 // end in .go.txt so that no build of this module reads them.
