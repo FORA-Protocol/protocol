@@ -156,10 +156,13 @@ class ToolError(Exception):
 
 
 def run(
-    argv: list[str], ok: Collection[int] | None = (0,), env: Mapping[str, str] | None = None
+    argv: list[str],
+    ok: Collection[int] | None = (0,),
+    env: Mapping[str, str] | None = None,
+    stdin: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run `argv` in the repository root, capturing its text output, with `env` added to
-    the environment.
+    the environment and `stdin`, when given, as its input.
 
     Raise ToolError when it cannot start, or when its exit code is not in `ok`. With
     `ok` None, any exit code is returned, for the caller to read.
@@ -167,7 +170,13 @@ def run(
     environ = {**os.environ, **(env or {})}
     try:
         proc = subprocess.run(
-            argv, cwd=REPO_ROOT, capture_output=True, text=True, check=False, env=environ
+            argv,
+            cwd=REPO_ROOT,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=environ,
         )
     except OSError as exc:
         raise ToolError(f"cannot run {argv[0]}: {exc}") from exc

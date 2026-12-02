@@ -3,12 +3,14 @@
 # The Go lint and format gates' tool, golangci-lint, pinned here, and the steps the
 # Go gates share. golangci-lint carries its own formatters, so this one pin covers the
 # formatters .golangci.yml enables as well as its linters. The Go API gate's tool,
-# scripts/gates/goapi, is pinned by its own go.mod.
+# scripts/gates/goapi, is pinned by its own go.mod; the inline-suppression gate's Go
+# comment reader, scripts/gates/gocomments, needs only the standard library.
 #
-# The repository has two Go modules, listed once, in GO_MODULES below: the
-# published module at the root, and the Go API gate's command (scripts/gates/goapi),
-# a module of its own so that its libraries are not requirements of the published
-# one. The go command's `./...` stops at a module's edge, so the lint gate runs
+# The repository has three Go modules, listed once, in GO_MODULES below: the
+# published module at the root, and two commands of the gates, each a module of its
+# own so that nothing of theirs is a requirement of the published one: the Go API
+# gate's (scripts/gates/goapi) and the inline-suppression gate's comment reader
+# (scripts/gates/gocomments). The go command's `./...` stops at a module's edge, so the lint gate runs
 # golangci-lint in each module, with the root's .golangci.yml; the format gate's
 # `golangci-lint fmt ./...` walks the directories and reads both.
 #
@@ -44,7 +46,7 @@ GOLANGCI_LINT_MODULE=github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 TOOL_FILES=(
   --tool-file scripts/gates/go-tools.sh
 )
-GO_MODULES=(. scripts/gates/goapi)
+GO_MODULES=(. scripts/gates/goapi scripts/gates/gocomments)
 
 check() {
   local have

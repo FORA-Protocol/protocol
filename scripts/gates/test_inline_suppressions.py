@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from inline_suppressions import KINDS
+from lexers import GO_LEXER_DIR, TS_LEXER_NAME
 from ratchet_harness import GATES, GateRepo, RatchetRepo
 from scope import GATES as LANGUAGE_GATES
 from scope import LANGUAGES, lines
@@ -101,13 +102,13 @@ PYTHON_FORMS = [
 ]
 TS_FORMS = [
     (BIOME_IGNORE, "biome-ignore"),
-    (" biome-ignore lint/style/noNonNullAssertion: reason", "biome-ignore"),
+    ("/*\n biome-ignore lint/style/noNonNullAssertion: reason */", "biome-ignore"),
     (TS_IGNORE, "ts-ignore"),
     (f"/** {TS}ignore */", "ts-ignore"),
     (f"/* {TS}ignore */", "ts-ignore"),
-    (f" {TS}ignore */", "ts-ignore"),
-    (f" / {TS}ignore */", "ts-ignore"),
-    (f" * {TS}expect-error reason */", "ts-expect-error"),
+    (f"/*\n {TS}ignore */", "ts-ignore"),
+    (f"/*\n / {TS}ignore */", "ts-ignore"),
+    (f"/**\n * {TS}expect-error reason */", "ts-expect-error"),
     (TS_EXPECT, "ts-expect-error"),
     (f"f(); {TS_EXPECT}", "ts-expect-error"),
     (TS_NOCHECK, "ts-nocheck"),
@@ -118,14 +119,36 @@ TS_FORMS = [
     ("const x = <Z>(<" + "unknown>y);", "unknown-assertion"),
     ("const x = <Z><" + "unknown>y;", "unknown-assertion"),
 ]
-# An Astro component: the TypeScript forms in its frontmatter, template and style,
-# and the HTML comment form biome reads in the template.
+# An Astro component: the TypeScript forms in its frontmatter, the TypeScript parser
+# reads, one in a script block, and in the template the comment forms and the HTML
+# comment form biome reads there.
+FENCE = "---"
 ASTRO_FORMS = [
-    *TS_FORMS,
-    ("{/* biome-ignore lint/a11y/useAltText: reason */}", "biome-ignore"),
+    (f"{FENCE}\n{TS_FORMS[0][0]}", TS_FORMS[0][1]),
+    *TS_FORMS[1:],
+    (f"{FENCE}\n<script>\n{TS_IGNORE}", "ts-ignore"),
+    ("</script>\n{/* biome-ignore lint/a11y/useAltText: reason */}", "biome-ignore"),
     ("<!-- biome-ignore lint/a11y/useAltText: reason -->", "biome-ignore"),
     ("<!--biome-ignore-all format: reason-->", "biome-ignore"),
 ]
+
+
+def add_comment_readers(repo: GateRepo) -> None:
+    """Copy into `repo` the Go and TypeScript comment readers inline_suppressions.py runs
+    and the manifest and lock that pin the TypeScript parser, and link this checkout's npm
+    packages of the gates, which hold it."""
+    repo.copy_paths(f"{GO_LEXER_DIR}/main.go", f"{GO_LEXER_DIR}/go.mod")
+    repo.copy(TS_LEXER_NAME, "package.json", "package-lock.json")
+    modules = "scripts/gates/node_modules"
+    (repo.root / modules).symlink_to(GATES / "node_modules")
+    with (repo.root / ".gitignore").open("a") as ignore:
+        ignore.write(f"/{modules}\n")
+
+
+def counted(text: str) -> str:
+    """Return the line of a planted form the scanner reports: its last line. A form of
+    several lines puts the suppression in the context its earlier lines open."""
+    return text.rpartition("\n")[2]
 
 
 class InlineSuppressionsTest(unittest.TestCase):
@@ -133,6 +156,7 @@ class InlineSuppressionsTest(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         self.repo = GateRepo(Path(tmp))
+        add_comment_readers(self.repo)
 
     def rows(self) -> list[tuple[str, str, str]]:
         proc = self.repo.script("inline_suppressions.py")
@@ -146,7 +170,8 @@ class InlineSuppressionsTest(unittest.TestCase):
         return rows
 
     def plant(self, path: str, forms: list[tuple[str, str]]) -> None:
-        """Write `path` with the text of each planted (text, kind) form, one per line."""
+        """Write `path` with the text of each planted (text, kind) form, each on lines of its
+        own."""
         self.repo.write(path, "".join(text + "\n" for text, _ in forms))
 
     def assert_files(self, files: dict[str, list[tuple[str, str]]]) -> None:
@@ -155,7 +180,7 @@ class InlineSuppressionsTest(unittest.TestCase):
         for path, forms in files.items():
             self.plant(path, forms)
         expected = [
-            (path, kind, text.strip())
+            (path, kind, counted(text).strip())
             for path, forms in sorted(files.items())
             for text, kind in forms
         ]
@@ -172,9 +197,9 @@ class InlineSuppressionsTest(unittest.TestCase):
         }
         self.assertEqual(set(planted), set(KINDS))
         for language, forms in planted.items():
-            for kind, pattern in KINDS[language]:
-                texts = [text for text, planted_kind in forms if planted_kind == kind]
-                self.assertTrue(any(pattern.search(t) for t in texts), f"{language} {kind}")
+            for form in KINDS[language]:
+                texts = [counted(text) for text, kind in forms if kind == form.kind]
+                self.assertTrue(any(form.pattern.search(t) for t in texts), f"{language} {form}")
 
     def test_each_go_form_is_found_with_its_line(self) -> None:
         self.assert_files({"sdk/go/a.go": GO_FORMS})
@@ -198,8 +223,14 @@ class InlineSuppressionsTest(unittest.TestCase):
         self.assertEqual(languages_read_by("inline-suppressions"), read)
         self.assertIn("shell", read)
         forms = [(text, "jscpd-ignore") for text in JSCPD_FORMS]
+        # A `#` line is not Go, and the Go scanner refuses it, so Go holds those in a comment.
+        go = [(f"{SLASHES} {text}" if text.startswith(HASH) else text, k) for text, k in forms]
         self.assert_files(
-            {f"scripts/m{suffix}": forms for suffix, lang in LANGUAGES.items() if lang in read}
+            {
+                f"scripts/m{suffix}": go if lang == "go" else forms
+                for suffix, lang in LANGUAGES.items()
+                if lang in read
+            }
         )
 
     def test_javascript_has_the_comment_forms_and_not_the_angle_bracket_cast(self) -> None:
@@ -231,34 +262,82 @@ class InlineSuppressionsTest(unittest.TestCase):
         self.repo.write("sdk/go/n.go", f"{SLASHES} lint:ignore U1000 reason\n")
         self.assertEqual(self.rows(), [])
 
-    def test_a_comment_directive_inside_a_string_is_not_a_suppression(self) -> None:
-        self.repo.write("scripts/gen.mjs", f'const header = "{TS_NOCHECK}\\n";\n')
-        self.repo.write("sdk/python/d.py", f"text = '{NOQA}'\n")
+    def test_a_comment_directive_inside_a_literal_is_not_a_suppression(self) -> None:
+        literals = {
+            "scripts/gen.mjs": [
+                f'const header = "{TS_NOCHECK}\\n";',
+                f'const h = "a" + "{TS_NOCHECK}";',
+                f"const s = \"it's\" + '{TS_NOCHECK}';",
+                f'const q = s.split(\'"\').join("{TS_NOCHECK}");',
+                f'const t = "/{TS_NOCHECK}";',
+                f"const m = `\n{TS_NOCHECK}\n`;",
+                f"const r = /\\/\\/ {TS}nocheck/;",
+                f'const k = "{CAST}";',
+            ],
+            "sdk/python/d.py": [
+                f"text = '{NOQA}'",
+                f'x = "a" + "{NOQA}"',
+                f"x = \"it's\" + '{NOQA}'",
+                f'y = """\n{NOQA}\n"""',
+                f'z = f"{{x}}{NOQA}"',
+            ],
+            "sdk/go/s.go": [
+                f'var r, t = \'"\', "{NOLINT}"',
+                f'var z = "a\\"{NOLINT}"',
+                f"var h = `\n{NOLINT}\n`",
+            ],
+            "website/src/S.astro": [f"{FENCE}\nconst g = \"it's\" + '{TS_NOCHECK}';\n{FENCE}"],
+        }
+        for path, texts in literals.items():
+            self.repo.write(path, "".join(text + "\n" for text in texts))
         self.assertEqual(self.rows(), [])
 
     def test_a_comment_directive_right_after_a_closing_quote_is_a_suppression(self) -> None:
-        files = {
-            "sdk/go/n.go": [(f'var s = "a"{NOLINT}', "nolint")],
-            "sdk/python/d.py": [
-                (f'c = "x"{NOQA}', "noqa"),
-                (f"e = ''{TYPE_IGNORE}", "type-ignore"),
-                (f't = "{NOQA}"{NOQA}', "noqa"),
-                (f'h = "{HASH}" {HASH} isort: skip', "isort-skip"),
-            ],
-            "sdk/ts/e.ts": [(f"const a = `b`{TS_IGNORE}", "ts-ignore")],
-        }
-        self.assert_files(files)
-
-    def test_a_marker_a_generator_writes_into_a_template_is_built_from_parts(self) -> None:
-        generator = (GATES.parent / "sdk-types" / "gen_strict_validators.mjs").read_text()
-        self.assertIn(SLASHES + ' ${"' + TS + '"}nocheck', generator)
-        self.repo.write("scripts/sdk-types/gen_strict_validators.mjs", generator)
-        self.assertEqual(self.rows(), [])
-        whole = generator.replace('${"' + TS + '"}nocheck', TS + "nocheck")
-        self.repo.write("scripts/sdk-types/gen_strict_validators.mjs", whole)
-        self.assertEqual(
-            self.rows(), [("scripts/sdk-types/gen_strict_validators.mjs", "ts-nocheck", TS_NOCHECK)]
+        nocheck_free = f"{SLASHES} {TS}ignore"
+        self.assert_files(
+            {
+                "sdk/go/n.go": [
+                    (f'var s = "a"{NOLINT}', "nolint"),
+                    (f'var r, t = \'"\', "x"{NOLINT}', "nolint"),
+                    (f'var u = "a\\""{NOLINT}', "nolint"),
+                    (f'var v = `a"b` + "x"/* {HASH}nosec */', "nosec"),
+                ],
+                "sdk/python/d.py": [
+                    (f'c = "x"{NOQA}', "noqa"),
+                    (f"e = ''{TYPE_IGNORE}", "type-ignore"),
+                    (f't = "{NOQA}"{NOQA}', "noqa"),
+                    (f'h = "{HASH}" {HASH} isort: skip', "isort-skip"),
+                    (f"x = \"don't\" + 'a'{NOQA}", "noqa"),
+                    (f'y = \'"\' + "a"{NOQA}', "noqa"),
+                    (f'z = "a\\"b"{NOQA}', "noqa"),
+                    (f'w = """\n{NOQA} in a string\nend"""{NOQA}', "noqa"),
+                ],
+                "sdk/ts/e.ts": [
+                    (f"const a = `b`{nocheck_free}", "ts-ignore"),
+                    (f"const s = \"it's\" + 'b'{nocheck_free}", "ts-ignore"),
+                    (f'const r = /"/.test(s) || "a"{nocheck_free}', "ts-ignore"),
+                    (f'const t = `a${{"`"}}`{nocheck_free}', "ts-ignore"),
+                    (f"const q = `x\nend of query`{nocheck_free}", "ts-ignore"),
+                    (f'const c = "b"/* {TS}ignore */', "ts-ignore"),
+                ],
+                "website/src/Q.astro": [
+                    (f"{FENCE}\nconst s = \"it's\" + 'b'{nocheck_free}", "ts-ignore"),
+                    (
+                        f"{FENCE}\n<p>It's 'odd'<!-- biome-ignore lint/a11y/useAltText -->",
+                        "biome-ignore",
+                    ),
+                ],
+            }
         )
+
+    def test_a_marker_a_generator_writes_into_a_template_literal_is_not_a_suppression(
+        self,
+    ) -> None:
+        generator = (GATES.parent / "sdk-types" / "gen_strict_validators.mjs").read_text()
+        whole = generator.replace('${"' + TS + '"}nocheck', TS + "nocheck")
+        self.assertIn(f"\n{TS_NOCHECK}", whole)
+        self.repo.write("scripts/sdk-types/gen_strict_validators.mjs", whole)
+        self.assertEqual(self.rows(), [])
 
     def test_generated_files_are_not_read_and_the_site_is(self) -> None:
         generated = f"// Code generated by protoc-gen-go. DO NOT EDIT.\n\nvar x = 1 {NOLINT}\n"
@@ -298,6 +377,7 @@ class ScannerThroughTheRatchetTest(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         self.repo = RatchetRepo(Path(tmp))
+        add_comment_readers(self.repo)
 
     def gate(self, command: str) -> tuple[int, str]:
         proc = self.repo.gate("inline-suppressions", command)
@@ -335,6 +415,7 @@ class SuppressionCarryTest(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         self.repo = RatchetRepo(Path(tmp))
+        add_comment_readers(self.repo)
         self.repo.write(self.OLD, f"{TS_NOCHECK}\nexport const a = 1;\nexport const b = 2;\n")
         self.assertEqual(self.gate("record").returncode, 0)
         self.repo.branch_off_main("introduce the gate")

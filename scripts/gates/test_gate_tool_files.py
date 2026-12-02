@@ -14,6 +14,7 @@ import re
 import unittest
 
 from api_diff import GOAPI, SDK_TSCONFIG
+from lexers import GO_LEXER_DIR, TS_LEXER_NAME
 from ratchet_harness import GATES
 from scope import tracked
 from scope_coverage import go_files
@@ -98,9 +99,30 @@ class GoLintModulesTest(unittest.TestCase):
     """The scope gate counts a Go module's files as linted only when the lint gate runs
     golangci-lint in that module."""
 
-    def test_the_lint_gate_reads_the_goapi_module(self) -> None:
+    def test_the_lint_gate_reads_each_module_of_the_gates(self) -> None:
         linted = go_files()["go-lint"]
-        self.assertTrue(set(tracked(f"{GOAPI}/*.go")) <= linted)
+        for module in (GOAPI, GO_LEXER_DIR):
+            files = set(tracked(f"{module}/*.go"))
+            self.assertTrue(files, module)
+            self.assertTrue(files <= linted, module)
+
+
+class InlineSuppressionGateToolFilesTest(unittest.TestCase):
+    """gate-inline-suppressions.sh passes the scanner, its comment readers and the pin of
+    the TypeScript parser one of them runs."""
+
+    def test_each_file_of_the_comment_readers_is_a_tool_file(self) -> None:
+        tools = declared((GATES / "gate-inline-suppressions.sh").read_text()).tool_files
+        readers = {
+            *tracked(f"{GO_LEXER_DIR}/"),
+            *(f"scripts/gates/{name}" for name in ("lexers.py", TS_LEXER_NAME)),
+        }
+        self.assertEqual(readers - tools, set())
+        pins = {
+            "scripts/gates/package.json#devDependencies.typescript",
+            "scripts/gates/package-lock.json#packages.node_modules/typescript",
+        }
+        self.assertEqual(pins - tools, set())
 
 
 class ApiGateToolFilesTest(TypeGateToolFilesTest):

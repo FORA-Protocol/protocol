@@ -4,9 +4,10 @@
 # (gate-ts-format.sh, gate-ts-lint.sh, gate-ts-types.sh, gate-astro-types.sh,
 # gate-duplication.sh and gate-api-ts.sh).
 #
-# Each tool is pinned by a lockfile: biome and tsc by sdk/ts/package-lock.json, jscpd
-# and API Extractor by scripts/gates/package-lock.json, and the Astro checker and the
-# TypeScript it runs by website/package-lock.json. tsc also reads the types of what the
+# Each tool is pinned by a lockfile: biome and tsc by sdk/ts/package-lock.json, jscpd,
+# API Extractor and the TypeScript parser that the inline-suppression gate reads
+# comments with (ts-comments.mjs) by scripts/gates/package-lock.json, and the Astro
+# checker and the TypeScript it runs by website/package-lock.json. tsc also reads the types of what the
 # checked code imports, from gen/ts, scripts/sdk-types, scripts/gates (API Extractor's,
 # which api-extractor.mjs imports) and website (the documentation site's own packages,
 # which its project and the two reference-page scripts import).

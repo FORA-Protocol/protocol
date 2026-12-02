@@ -49,14 +49,14 @@ each written to the grammar of the tool that reads it:
   quotes, so JSCPD_IGNORE finds a marker anywhere on a line, in a string too,
   where jscpd would not honor it; a file that names one builds it from parts.
 
-A comment marker of the other forms right after a quote that opens a string is
-inside the string, such as a generator writing `// @ts-nocheck` into its output,
-and is not counted. The quote opens a string when it is the odd-numbered quote of
-its kind on the line; a marker right after the quote that closes a string is in a
-comment, which the tools read, and is counted. A line of a multi-line string, or
-one with an escaped quote before the marker, cannot be told apart that way, so a
-generator that writes a marker on a line of its own builds it from parts, as
-`${"@ts-"}nocheck`.
+Each form is read where its tool reads it. A comment form is matched only against
+the comments the file's own lexer finds (lexers.py: tokenize for Python, the Go
+scanner, the TypeScript parser), one line of a comment at a time, so a marker inside
+a string or other literal is never counted, and one in a comment is counted wherever
+the comment starts, right after a closing quote included. A code form is matched
+only against the code, with comments and literals blanked out. In an Astro
+template, which has no lexer here, a form is counted wherever it appears, and a
+component that names one there builds it from parts.
 
 Usage: inline_suppressions.py   (prints the rows; exits 0)
 """
@@ -65,109 +65,108 @@ from __future__ import annotations
 
 import re
 import sys
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from lexers import lex
 from scope import lines, sources
 
-QUOTES = "\"'`"
-# Where a comment marker starts, for occurs() to check that a quote right before it
-# does not open a string.
-NOT_IN_STRING = r"(?P<marker>)"
+if TYPE_CHECKING:
+    from lexers import Lexed
+
+
+class Form(NamedTuple):
+    """A suppression form: its kind, its pattern, and whether it is read in comments or code."""
+
+    kind: str
+    pattern: re.Pattern[str]
+    reads: Literal["comment", "code"] = "comment"
+
+
 # A comment in the C family: `//`, `///`, `/*` or `/**`, or the start of a line
 # inside a block comment, after any `*`s or `/`s that open it.
-C_COMMENT = r"(?:" + NOT_IN_STRING + r"/[/*]+|^\s*[/*]*)\s*"
-HASH = NOT_IN_STRING + r"#\s*"
+C_COMMENT = r"(?:/[/*]+|^\s*[/*]*)\s*"
+HASH = r"#\s*"
 
-UNKNOWN_ASSERTION = re.compile(r"(?<![\w$.)\]])<\s*unknown\s*>\s*[\w$(<\[]")
-JS_KINDS = (
-    ("biome-ignore", re.compile(C_COMMENT + r"biome-ignore\b")),
-    ("ts-ignore", re.compile(C_COMMENT + r"@ts-ignore\b")),
-    ("ts-expect-error", re.compile(C_COMMENT + r"@ts-expect-error\b")),
-    ("ts-nocheck", re.compile(C_COMMENT + r"@ts-nocheck\b", re.IGNORECASE)),
-    ("eslint-disable", re.compile(C_COMMENT + r"eslint-disable")),
-    ("as-unknown-as", re.compile(r"\bas\s+unknown\s*\)*\s+as\b")),
+UNKNOWN_ASSERTION = Form(
+    "unknown-assertion", re.compile(r"(?<![\w$.)\]])<\s*unknown\s*>\s*[\w$(<\[]"), "code"
 )
-KINDS: dict[str, tuple[tuple[str, re.Pattern[str]], ...]] = {
+JS_KINDS = (
+    Form("biome-ignore", re.compile(C_COMMENT + r"biome-ignore\b")),
+    Form("ts-ignore", re.compile(C_COMMENT + r"@ts-ignore\b")),
+    Form("ts-expect-error", re.compile(C_COMMENT + r"@ts-expect-error\b")),
+    Form("ts-nocheck", re.compile(C_COMMENT + r"@ts-nocheck\b", re.IGNORECASE)),
+    Form("eslint-disable", re.compile(C_COMMENT + r"eslint-disable")),
+    Form("as-unknown-as", re.compile(r"\bas\s+unknown\s*\)*\s+as\b"), "code"),
+)
+KINDS: dict[str, tuple[Form, ...]] = {
     "go": (
-        ("nolint", re.compile(NOT_IN_STRING + r"//[/\s]*nolint\b")),
-        ("lint-ignore", re.compile(NOT_IN_STRING + r"//lint:ignore\b")),
-        ("lint-file-ignore", re.compile(NOT_IN_STRING + r"//lint:file-ignore\b")),
-        ("revive-disable", re.compile(NOT_IN_STRING + r"//\s*revive:disable\b")),
-        ("gocognit-ignore", re.compile(NOT_IN_STRING + r"//gocognit:ignore\b")),
-        ("gocyclo-ignore", re.compile(NOT_IN_STRING + r"//gocyclo:\s*ignore\b")),
-        ("nosec", re.compile(NOT_IN_STRING + r"/[/*].*#nosec\b")),
-        ("gosec-disable", re.compile(NOT_IN_STRING + r"//gosec:disable\b")),
+        Form("nolint", re.compile(r"//[/\s]*nolint\b")),
+        Form("lint-ignore", re.compile(r"//lint:ignore\b")),
+        Form("lint-file-ignore", re.compile(r"//lint:file-ignore\b")),
+        Form("revive-disable", re.compile(r"//\s*revive:disable\b")),
+        Form("gocognit-ignore", re.compile(r"//gocognit:ignore\b")),
+        Form("gocyclo-ignore", re.compile(r"//gocyclo:\s*ignore\b")),
+        Form("nosec", re.compile(r"/[/*].*#nosec\b")),
+        Form("gosec-disable", re.compile(r"//gosec:disable\b")),
     ),
     "python": (
-        ("noqa", re.compile(HASH + r"noqa\b", re.IGNORECASE)),
-        ("file-noqa", re.compile(HASH + r"(?:ruff|flake8)\s*:\s*noqa\b", re.IGNORECASE)),
-        ("ruff-ignore", re.compile(HASH + r"ruff\s*:\s*ignore\b")),
-        ("ruff-file-ignore", re.compile(HASH + r"ruff\s*:\s*file-ignore\b")),
-        ("ruff-disable", re.compile(HASH + r"ruff\s*:\s*disable\b")),
+        Form("noqa", re.compile(HASH + r"noqa\b", re.IGNORECASE)),
+        Form("file-noqa", re.compile(HASH + r"(?:ruff|flake8)\s*:\s*noqa\b", re.IGNORECASE)),
+        Form("ruff-ignore", re.compile(HASH + r"ruff\s*:\s*ignore\b")),
+        Form("ruff-file-ignore", re.compile(HASH + r"ruff\s*:\s*file-ignore\b")),
+        Form("ruff-disable", re.compile(HASH + r"ruff\s*:\s*disable\b")),
         # ruff's import sorting reads a skip comment anywhere in a comment, and the
         # skip_file and off comments only as written, so this also lists some it does not.
-        ("isort-skip", re.compile(NOT_IN_STRING + r"#.*isort:\s*(?:skip|off)")),
-        ("fmt-off", re.compile(HASH + r"fmt:\s*(?:off|skip)\b")),
-        ("yapf-disable", re.compile(HASH + r"yapf:\s*disable\b")),
-        ("type-ignore", re.compile(HASH + r"type:\s*ignore\b")),
-        ("mypy-config", re.compile(HASH + r"mypy:")),
-        ("no-type-check", re.compile(r"^[^#\"'`]*\bno_type_check\b")),
+        Form("isort-skip", re.compile(r"#.*isort:\s*(?:skip|off)")),
+        Form("fmt-off", re.compile(HASH + r"fmt:\s*(?:off|skip)\b")),
+        Form("yapf-disable", re.compile(HASH + r"yapf:\s*disable\b")),
+        Form("type-ignore", re.compile(HASH + r"type:\s*ignore\b")),
+        Form("mypy-config", re.compile(HASH + r"mypy:")),
+        Form("no-type-check", re.compile(r"\bno_type_check\b"), "code"),
     ),
-    "typescript": (
-        *JS_KINDS,
-        ("unknown-assertion", UNKNOWN_ASSERTION),
-    ),
+    "typescript": (*JS_KINDS, UNKNOWN_ASSERTION),
     "javascript": JS_KINDS,
     "astro": (
         *JS_KINDS,
-        ("unknown-assertion", UNKNOWN_ASSERTION),
-        ("biome-ignore", re.compile(NOT_IN_STRING + r"<!--\s*biome-ignore\b")),
+        UNKNOWN_ASSERTION,
+        Form("biome-ignore", re.compile(r"<!--\s*biome-ignore\b")),
     ),
     # Shell has no tool that reads a suppression of its own; jscpd reads JSCPD_IGNORE.
     "shell": (),
 }
 # jscpd's markers, matched as jscpd matches them: the bare text, in its letter case,
 # with nothing asked of what comes before or after it.
-JSCPD_IGNORE = ("jscpd-ignore", re.compile(r"jscpd:ignore-(?:start|end)"))
+JSCPD_IGNORE = Form("jscpd-ignore", re.compile(r"jscpd:ignore-(?:start|end)"))
 
 
-def opens_string(line: str, at: int) -> bool:
-    """Whether the character before `at` in `line` is a quote that opens a string.
-
-    It is when it is the odd-numbered quote of its kind on the line: the quote before
-    the marker opens a string in `x = "#` and closes one in `x = "y"#`.
-    """
-    return at > 0 and line[at - 1] in QUOTES and line.count(line[at - 1], 0, at) % 2 == 1
-
-
-def occurs(pattern: re.Pattern[str], line: str) -> bool:
-    """Whether `pattern` matches `line` at a marker that is not right after an opening quote."""
-    match = pattern.search(line)
-    while match is not None:
-        at = match.start("marker") if "marker" in pattern.groupindex else -1
-        if at < 0 or not opens_string(line, at):
-            return True
-        match = pattern.search(line, match.start() + 1)
-    return False
-
-
-def suppressions(language: str, text: str) -> list[tuple[str, int]]:
+def suppressions(language: str, text: str, lexed: Lexed) -> list[tuple[str, int]]:
     """Return the (kind, 1-based line number) of each suppression in `text`.
 
-    The kinds are the language's own (KINDS) and jscpd's markers (JSCPD_IGNORE).
+    `lexed` is the file's comments and code (lexers.py); each form of `language` is
+    matched against what it reads, and JSCPD_IGNORE against the raw lines.
     """
-    kinds = (*KINDS[language], JSCPD_IGNORE)
-    found = []
-    for number, line in enumerate(lines(text), start=1):
-        for kind, pattern in kinds:
-            if occurs(pattern, line):
-                found.append((kind, number))
-    return found
+    read = {"comment": lexed.comments, "code": list(enumerate(lexed.code, start=1))}
+    found = {
+        (number, index, form.kind)
+        for index, form in enumerate(KINDS[language])
+        for number, line in read[form.reads]
+        if form.pattern.search(line)
+    }
+    last = len(KINDS[language])
+    found |= {
+        (number, last, JSCPD_IGNORE.kind)
+        for number, line in enumerate(lines(text), start=1)
+        if JSCPD_IGNORE.pattern.search(line)
+    }
+    return [(kind, number) for number, _, kind in sorted(found)]
 
 
 def main() -> int:
     """Print one `path<TAB>line<TAB>kind<TAB>-<TAB>inline suppression` row per suppression."""
-    for source in sources("inline-suppressions"):
-        for kind, number in suppressions(source.language, source.text):
+    files = list(sources("inline-suppressions"))
+    lexed = lex(files)
+    for source in files:
+        for kind, number in suppressions(source.language, source.text, lexed[source.path]):
             print(f"{source.path}\t{number}\t{kind}\t-\tinline suppression")
     return 0
 
