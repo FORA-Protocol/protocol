@@ -86,7 +86,7 @@ class C2PAStatus(Enum):
 class CatalogContributor(WireModel):
     domain: str | None = Field(
         '',
-        description='Canonical domain of the authorized contributor (e.g., "doubleverify.com").',
+        description='Canonical domain of the authorized contributor (e.g., "fernquill.example").',
     )
     relationship: str | None = Field(
         '',
@@ -171,7 +171,7 @@ class Delegation(WireModel):
     )
     principal_id: str | None = Field(
         '',
-        description='Principal\'s identifier (e.g., "user@acme.com", "marketdata.example.com").\n Informational; not read by the verifier.',
+        description='Principal\'s identifier (e.g., "user@thistlecomb.example", "marketdata.example.com").\n Informational; not read by the verifier.',
     )
     quota_period: str | None = Field(
         None,
@@ -953,7 +953,7 @@ class ResourceAttestation(WireModel):
     )
     verifier: str | None = Field(
         '',
-        description='Canonical domain of the attesting party (e.g., "nytimes.com" for\n self-attestation, "doubleverify.com" for third-party attestation).\n Used to look up the verifier\'s attestation-signing keys in its WBA\n directory (WBAFile.keys) at\n   https://{verifier}/.well-known/http-message-signatures-directory',
+        description='Canonical domain of the attesting party (e.g., "dailymeridian.example" for\n self-attestation, "fernquill.example" for third-party attestation).\n Used to look up the verifier\'s attestation-signing keys in its WBA\n directory (WBAFile.keys) at\n   https://{verifier}/.well-known/http-message-signatures-directory',
     )
 
 
@@ -1156,7 +1156,7 @@ class UsageReportResponse(WireModel):
 class WBAFile(WireModel):
     keys: list[JsonWebKey] | None = Field(
         None,
-        description='RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with\n not_before/not_after FORA extension members, which a FORA verifier\n requires (see JsonWebKey). A verifier uses only the keys whose response\n signature verifies; WG-00 Appendix B.1 only RECOMMENDS signing the\n response, and FORA requires it.',
+        description='RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with\n not_before/not_after FORA extension members, which a FORA verifier\n requires (see JsonWebKey). A verifier uses only the keys whose response\n signature verifies; WG-01 Appendix B.1 only RECOMMENDS signing the\n response, and FORA requires it.',
     )
     revocation_url: str | None = Field(
         None,
@@ -1431,7 +1431,7 @@ class Requester(WireModel):
         max_length=260,
     ) = Field(
         ...,
-        description='REQUIRED. Bare host of the requester\'s key directory: the WBA directory at\n {domain}/.well-known/http-message-signatures-directory that publishes the\n agent\'s Ed25519 keys. It carries the bare-host shape "Request recipient"\n defines in the file header (a port allowed), for the same structural\n reason: a scheme, path or query smuggled in here would choose what gets\n fetched, not merely from where. It is never a free label. Every verifier\n reads it as the name of that directory, and the rule that binds it depends\n on whether the request is direct or relayed, which the receiver decides as\n "Direct and relayed requests" in the file header states:\n\n- Direct request. The agent\'s own RFC 9421 signature arrives because\n     the agent sent the request itself. The verifier resolves the agent\'s\n     keys from the COVERED `Signature-Agent` member, never from this field.\n     It then MUST require this field to name that same directory: the host\n     of the origin that member names, compared by\n     the identity rule "Request recipient" defines (the shape check first,\n     then case-folded, an absent port the same as ":443", a subdomain a\n     different party). A mismatch is refused as UNAUTHENTICATED with\n     `request_auth_failure` SIGNATURE_INVALID: the signature verifies, but\n     not for the requester the body names. A Broker applies this rule at\n     BrokerService.ExecuteTransaction. At BrokerService.Resolve it refuses\n     nothing for this field: every query it originates names the host of\n     the origin that member names (see DiscoveryRequest.requester). An\n     Exchange applies it on every request whose signer it does not admit as\n     a Broker; a mismatch from a signer it does admit is a relayed request,\n     one of the two cases below.\n   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction\n     re-packages the purchase, so the request signature and the covered\n     `Signature-Agent` member are the Broker\'s. They say only that the call comes\n     from the Broker, and they sign no purchase. The Exchange MUST verify\n     each item\'s AgentAcceptance, and the AgentRequestAcceptance, against\n     the Ed25519 keys currently valid in the directory this field names\n     (see AgentRequestAcceptance), never against the Broker\'s key. Those\n     acceptances are the only agent signatures the Exchange sees, and the\n     purchase belongs to the account of the directory they verify under\n     (see "Accounts" in the file header).\n   - Broker-led discovery. A ResourceQuery a Broker originated carries no agent\n     signature, so nothing on that leg authenticates this field: it is the\n     Broker\'s statement, under the Broker\'s own signature, of whom it\n     queries for. A delegation on such a query is not honoured (see\n     Delegation).',
+        description='REQUIRED. Bare host of the requester\'s key directory: the WBA directory at\n {domain}/.well-known/http-message-signatures-directory that publishes the\n agent\'s Ed25519 keys. It carries the bare-host shape "Request recipient"\n defines in the file header (a port allowed), for the same structural\n reason: a scheme, path or query smuggled in here would choose what gets\n fetched, not merely from where. It is never a free label. Every verifier\n reads it as the name of that directory, and the rule that binds it depends\n on whether the request is direct or relayed, which the receiver decides as\n "Direct and relayed requests" in the file header states:\n\n- Direct request. The agent\'s own RFC 9421 signature arrives because\n     the agent sent the request itself. The verifier resolves the agent\'s\n     keys from the COVERED `Signature-Agent` member, never from this field.\n     It then MUST require this field to name that same directory: the host\n     of the key directory URL that member names, compared by\n     the identity rule "Request recipient" defines (the shape check first,\n     then case-folded, an absent port the same as ":443", a subdomain a\n     different party). A mismatch is refused as UNAUTHENTICATED with\n     `request_auth_failure` SIGNATURE_INVALID: the signature verifies, but\n     not for the requester the body names. A Broker applies this rule at\n     BrokerService.ExecuteTransaction. At BrokerService.Resolve it refuses\n     nothing for this field: every query it originates names the host of\n     the key directory URL that member names (see DiscoveryRequest.requester). An\n     Exchange applies it on every request whose signer it does not admit as\n     a Broker; a mismatch from a signer it does admit is a relayed request,\n     one of the two cases below.\n   - Purchase relayed through a Broker. BrokerService.ExecuteTransaction\n     re-packages the purchase, so the request signature and the covered\n     `Signature-Agent` member are the Broker\'s. They say only that the call comes\n     from the Broker, and they sign no purchase. The Exchange MUST verify\n     each item\'s AgentAcceptance, and the AgentRequestAcceptance, against\n     the Ed25519 keys currently valid in the directory this field names\n     (see AgentRequestAcceptance), never against the Broker\'s key. Those\n     acceptances are the only agent signatures the Exchange sees, and the\n     purchase belongs to the account of the directory they verify under\n     (see "Accounts" in the file header).\n   - Broker-led discovery. A ResourceQuery a Broker originated carries no agent\n     signature, so nothing on that leg authenticates this field: it is the\n     Broker\'s statement, under the Broker\'s own signature, of whom it\n     queries for. A delegation on such a query is not honoured (see\n     Delegation).',
     )
     ext: dict[str, Any] | None = Field(None, description='Extension point')
     ext_critical: list[str] | None = Field(
@@ -1443,7 +1443,8 @@ class Requester(WireModel):
         description='REQUIRED. A free label the agent chooses for attribution (e.g.\n "agent-research-bot-001"), 1 to 255 characters. Use it to tell apart the\n sub-agents or end customers that share one key directory. It is never\n identity: no verifier finds keys from it, and no party trusts it for an\n authentication or authorization decision. The requester\'s identity is\n `domain` together with the key that verifies. The acceptance signatures\n cover this label (see AgentAcceptancePayload), so a relaying Broker cannot\n rewrite it, but its value is still only what the agent says.',
     )
     name: str | None = Field(
-        None, description='Human-readable name (e.g., "Acme Research Assistant").'
+        None,
+        description='Human-readable name (e.g., "Thistlecomb Research Assistant").',
     )
     scopes: list[str] | None = Field(
         None,
@@ -1493,7 +1494,7 @@ class ResourceIdentity(WireModel):
     )
     resource_mutability: ResourceMutability = Field(
         ...,
-        description='Drives hash verification behavior:\n   STATIC:  content_hash is stable. Agent SHOULD verify delivered content matches.\n   DYNAMIC: content changes between offer and fetch (credit reports, drug databases).\n            content_hash reflects state at offer generation time. Hash mismatch is\n            expected and MUST NOT trigger automatic dispute.\n   LIVE:    content does not exist at offer time (streaming feeds, live broadcasts).\n            content_hash is not applicable. The "resource" is the stream endpoint.\n\n Validated across 18 use cases: static content (articles, patents, legislation),\n dynamic data (credit reports, drug interactions, stock snapshots), and live\n streams (MarketData quotes, NPR broadcast, news monitoring feeds).',
+        description='Drives hash verification behavior:\n   STATIC:  content_hash is stable. Agent SHOULD verify delivered content matches.\n   DYNAMIC: content changes between offer and fetch (credit reports, drug databases).\n            content_hash reflects state at offer generation time. Hash mismatch is\n            expected and MUST NOT trigger automatic dispute.\n   LIVE:    content does not exist at offer time (streaming feeds, live broadcasts).\n            content_hash is not applicable. The "resource" is the stream endpoint.\n\n Validated across 18 use cases: static content (articles, patents, legislation),\n dynamic data (credit reports, drug interactions, stock snapshots), and live\n streams (MarketData quotes, live radio broadcasts, news monitoring feeds).',
     )
     soft_binding: str | None = Field(
         None,
@@ -1798,7 +1799,7 @@ class DiscoveryRequest(WireModel):
     )
     requester: Requester = Field(
         ...,
-        description='Requester identity — who is making this request, the scopes it states.\n The Broker forwards this to Exchanges in ResourceQuery.requester, with\n Requester.domain the host of the origin that the covered `Signature-Agent`\n member of the agent\'s verified signature names. A Requester.domain that\n names another host is never forwarded, and the Broker answers the request\n all the same (see "Direct and relayed requests" in the file header).\n REQUIRED: a discovery names its requester, whose Requester.id and\n Requester.domain are required in turn.',
+        description='Requester identity — who is making this request, the scopes it states.\n The Broker forwards this to Exchanges in ResourceQuery.requester, with\n Requester.domain the host of the key directory URL that the covered\n `Signature-Agent` member of the agent\'s verified signature names. A Requester.domain that\n names another host is never forwarded, and the Broker answers the request\n all the same (see "Direct and relayed requests" in the file header).\n REQUIRED: a discovery names its requester, whose Requester.id and\n Requester.domain are required in turn.',
     )
     search_filters: dict[str, Any] | None = Field(
         None,

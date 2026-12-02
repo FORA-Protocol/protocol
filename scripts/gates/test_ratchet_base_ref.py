@@ -11,7 +11,8 @@ from __future__ import annotations
 import re
 import unittest
 
-from ratchet_harness import BASELINE, GATE_SCRIPT, RepoTestCase, entry, row
+from formats import row
+from ratchet_harness import BASELINE, GATE_SCRIPT, RepoTestCase, entry
 
 A = row("pkg/a.go", "errcheck", "Error return value is not checked")
 B = row("pkg/b.go", "unused", "func helper is unused")
@@ -194,7 +195,7 @@ class BaseRefTest(RepoTestCase):
 
     def test_the_compared_commit_is_named(self) -> None:
         self.introduce_gate([A])
-        fork = self.repo.git("rev-parse", "HEAD").strip()
+        fork = self.repo.head()
         self.check([A])
         self.assert_passes(self.proc)
         self.assertIn(f"at its merge base with HEAD, {fork[:12]}", self.proc.stderr)

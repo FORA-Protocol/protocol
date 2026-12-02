@@ -4,8 +4,8 @@
 // — request-id outermost · verify · validate · error-detail), the
 // reject→connect.Code mapping (RejectCode · IsBodyTooLarge · WriteReject), and the
 // EMIT direction of the
-// ADR-019 ErrorDetail↔Connect bridge (AsConnectError — a server emits a typed error
-// detail). KeyResolver and ReplayStore are injected by the application (ADR-020
+// reference-implementation ADR-019 ErrorDetail↔Connect bridge (AsConnectError — a server emits a typed error
+// detail). KeyResolver and ReplayStore are injected by the application (reference-implementation ADR-020
 // §2/§3; the server interceptor order is deliberate — see NewExchangeServiceHandler).
 //
 // # One authority for how a refusal is answered

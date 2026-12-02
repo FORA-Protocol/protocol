@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
 # Go format gate: the formatters .golangci.yml enables, over every hand-written Go
-# file of the module, against the shrink-only baseline
-# scripts/gates/baselines/go-format.json. A file the formatters would rewrite is a
-# finding; `golangci-lint fmt ./...` rewrites it.
+# file of each Go module (scripts/gates/go-tools.sh lists them), against the
+# shrink-only baseline scripts/gates/baselines/go-format.json. A file the formatters
+# would rewrite is a finding; `golangci-lint fmt ./...` rewrites it.
 #
 # Usage:  scripts/gates/gate-go-format.sh [--base-ref REF]          check the tree
 #         scripts/gates/gate-go-format.sh record [--base-ref REF]   shrink the baseline

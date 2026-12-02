@@ -837,9 +837,9 @@ func (C2PAStatus) EnumDescriptor() ([]byte, []int) {
 //
 // Examples by level:
 //
-//	STATIC:  NYT article, academic paper, patent, EU regulation, podcast episode
-//	DYNAMIC: D&B credit report, DrugBank interactions, satellite catalog, news article (corrections)
-//	LIVE:    MarketData quote stream, NPR live broadcast, news monitoring feed
+//	STATIC:  news article, academic paper, patent, EU regulation, podcast episode
+//	DYNAMIC: credit report, drug interaction database, satellite catalog, news article (corrections)
+//	LIVE:    MarketData quote stream, live radio broadcast, news monitoring feed
 type ResourceMutability int32
 
 const (
@@ -3257,7 +3257,7 @@ type ResourceIdentity struct {
 	//
 	// Validated across 18 use cases: static content (articles, patents, legislation),
 	// dynamic data (credit reports, drug interactions, stock snapshots), and live
-	// streams (MarketData quotes, NPR broadcast, news monitoring feeds).
+	// streams (MarketData quotes, live radio broadcasts, news monitoring feeds).
 	ResourceMutability ResourceMutability `protobuf:"varint,8,opt,name=resource_mutability,json=resourceMutability,proto3,enum=fora.v1.ResourceMutability" json:"resource_mutability,omitempty"`
 	// C2PA content credentials manifest URI.
 	// Points to a sidecar or embedded C2PA manifest for this resource.
@@ -3461,8 +3461,8 @@ func (x *ResourceIdentity) GetExtCritical() []string {
 // structure at WellKnownManifest.ext["fora.attestation.claims_schema"].
 type ResourceAttestation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Canonical domain of the attesting party (e.g., "nytimes.com" for
-	// self-attestation, "doubleverify.com" for third-party attestation).
+	// Canonical domain of the attesting party (e.g., "dailymeridian.example" for
+	// self-attestation, "fernquill.example" for third-party attestation).
 	// Used to look up the verifier's attestation-signing keys in its WBA
 	// directory (WBAFile.keys) at
 	//
@@ -4524,7 +4524,7 @@ type Requester struct {
 	//     the agent sent the request itself. The verifier resolves the agent's
 	//     keys from the COVERED `Signature-Agent` member, never from this field.
 	//     It then MUST require this field to name that same directory: the host
-	//     of the origin that member names, compared by
+	//     of the key directory URL that member names, compared by
 	//     the identity rule "Request recipient" defines (the shape check first,
 	//     then case-folded, an absent port the same as ":443", a subdomain a
 	//     different party). A mismatch is refused as UNAUTHENTICATED with
@@ -4532,7 +4532,7 @@ type Requester struct {
 	//     not for the requester the body names. A Broker applies this rule at
 	//     BrokerService.ExecuteTransaction. At BrokerService.Resolve it refuses
 	//     nothing for this field: every query it originates names the host of
-	//     the origin that member names (see DiscoveryRequest.requester). An
+	//     the key directory URL that member names (see DiscoveryRequest.requester). An
 	//     Exchange applies it on every request whose signer it does not admit as
 	//     a Broker; a mismatch from a signer it does admit is a relayed request,
 	//     one of the two cases below.
@@ -4554,7 +4554,7 @@ type Requester struct {
 	Domain string `protobuf:"bytes,2,opt,name=domain,proto3" json:"domain,omitempty"`
 	// What kind of entity is making this request.
 	Type RequesterType `protobuf:"varint,3,opt,name=type,proto3,enum=fora.v1.RequesterType" json:"type,omitempty"`
-	// Human-readable name (e.g., "Acme Research Assistant").
+	// Human-readable name (e.g., "Thistlecomb Research Assistant").
 	Name *string `protobuf:"bytes,4,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// Entitlement scopes: the requester's own statement of what it is entitled
 	// to. On a query a Broker originated, they are the Broker's statement for the
@@ -4737,7 +4737,7 @@ type Delegation struct {
 	// Mirror of the ROOT token's `iss`, the configured trust anchor's identity.
 	// Informational: no key is looked up from it, and it establishes no trust.
 	PrincipalDomain string `protobuf:"bytes,1,opt,name=principal_domain,json=principalDomain,proto3" json:"principal_domain,omitempty"`
-	// Principal's identifier (e.g., "user@acme.com", "marketdata.example.com").
+	// Principal's identifier (e.g., "user@thistlecomb.example", "marketdata.example.com").
 	// Informational; not read by the verifier.
 	PrincipalId string `protobuf:"bytes,2,opt,name=principal_id,json=principalId,proto3" json:"principal_id,omitempty"`
 	// Mirror of the terminal token's effective scopes. In the chain, each
@@ -6176,7 +6176,7 @@ type ResourceEntry struct {
 	Source *IngestionSource `protobuf:"varint,9,opt,name=source,proto3,enum=fora.v1.IngestionSource,oneof" json:"source,omitempty"`
 	// Who provided this resource metadata. Creates audit trail for
 	// "where did this catalog entry come from?"
-	ProvenanceSource *string `protobuf:"bytes,10,opt,name=provenance_source,json=provenanceSource,proto3,oneof" json:"provenance_source,omitempty"` // e.g., "gumgum.com", "ssp-alpha.com", "wordpress-plugin"
+	ProvenanceSource *string `protobuf:"bytes,10,opt,name=provenance_source,json=provenanceSource,proto3,oneof" json:"provenance_source,omitempty"` // e.g., "sablecheck.example", "ssp-alpha.example", "wordpress-plugin"
 	// When this metadata was collected/generated.
 	ProvenanceTimestamp *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=provenance_timestamp,json=provenanceTimestamp,proto3,oneof" json:"provenance_timestamp,omitempty"`
 	// Signed attestations about this resource entry.
@@ -7395,8 +7395,8 @@ type DiscoveryRequest struct {
 	Ver string `protobuf:"bytes,1,opt,name=ver,proto3" json:"ver,omitempty"`
 	// Requester identity — who is making this request, the scopes it states.
 	// The Broker forwards this to Exchanges in ResourceQuery.requester, with
-	// Requester.domain the host of the origin that the covered `Signature-Agent`
-	// member of the agent's verified signature names. A Requester.domain that
+	// Requester.domain the host of the key directory URL that the covered
+	// `Signature-Agent` member of the agent's verified signature names. A Requester.domain that
 	// names another host is never forwarded, and the Broker answers the request
 	// all the same (see "Direct and relayed requests" in the file header).
 	// REQUIRED: a discovery names its requester, whose Requester.id and
@@ -7710,8 +7710,10 @@ func (x *RequestConstraints) GetMaxHops() int32 {
 //
 // FORA v1.0 supports Ed25519 only: kty="OKP", crv="Ed25519", alg="EdDSA".
 // Additional curves are a later concern. `alg` is the JOSE name RFC 7517 §4.4
-// defines; WG-00 §5.5.1 restricts the member to HTTP Message Signatures names
-// (`ed25519`), a known and deliberate deviation. The RFC 9421 signature
+// defines, which is what WG-01 §5.5.1 requires of a JWK alg member. A verifier
+// selects a key by its thumbprint, kty, crv and validity window and does not
+// read `alg`, so a directory that writes the HTTP Message Signatures name
+// (`ed25519`) or no alg at all still verifies. The RFC 9421 signature
 // parameter `alg` in Signature-Input is a different field: a FORA signer sets
 // it to "ed25519", and a verifier also accepts a signature without it, the
 // Ed25519 key deciding the algorithm.
@@ -7720,9 +7722,9 @@ func (x *RequestConstraints) GetMaxHops() int32 {
 // JWT nbf/exp collision). At least one key in the served key set (WBAFile.keys)
 // MUST have `not_before <= now < not_after`. Verification MUST reject
 // signatures whose key falls outside its window. A key that lacks either bound,
-// or whose bound is not an RFC3339 timestamp, is never valid. WG-00 defines no
-// such members, so this is a deliberate departure: a directory written to WG-00
-// alone must add them before a FORA verifier uses its keys.
+// or whose bound is not an RFC3339 timestamp, is never valid. WG-01 defines
+// no such members, so this is a deliberate departure: a directory written to
+// WG-01 alone must add them before a FORA verifier uses its keys.
 //
 // Keys carry no `kid`: the RFC 9421 keyid is the RFC 7638 JWK Thumbprint,
 // computed locally by the verifier. Carrying a kid alongside the thumbprint
@@ -8466,7 +8468,7 @@ type WBAFile struct {
 	// RFC 7517 JWK Set "keys" member. FORA v1: Ed25519 (OKP) keys, each with
 	// not_before/not_after FORA extension members, which a FORA verifier
 	// requires (see JsonWebKey). A verifier uses only the keys whose response
-	// signature verifies; WG-00 Appendix B.1 only RECOMMENDS signing the
+	// signature verifies; WG-01 Appendix B.1 only RECOMMENDS signing the
 	// response, and FORA requires it.
 	Keys []*JsonWebKey `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
 	// Directory-level emergency revocation channel. One per directory; the list
@@ -8608,7 +8610,7 @@ func (x *KeyRevocationList) GetRevoked() []string {
 // (including attestations) on behalf of a provider.
 type CatalogContributor struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Canonical domain of the authorized contributor (e.g., "doubleverify.com").
+	// Canonical domain of the authorized contributor (e.g., "fernquill.example").
 	Domain string `protobuf:"bytes,1,opt,name=domain,proto3" json:"domain,omitempty"`
 	// Relationship of this contributor to the provider.
 	// Examples: "verifier" (resource intelligence vendor that attests to resource

@@ -18,14 +18,17 @@ tool's report:
   (`sdk/python/uv.lock#package.ruff`): the package, the packages only the gate's
   tools bring, and the entries that record the project's pin of it (lockfiles.py);
 - the reader of the gate's format, a tool file of every gate, as
-  `scripts/gates/formats.py#FORMAT`: the code that reading that format runs, without
-  comments and docstrings, so a comment or another format's reader is not a change
-  to it.
+  `scripts/gates/formats.py#FORMAT`, `scripts/gates/golangci_formats.py#FORMAT` for
+  a Go lint or format gate's, or `scripts/gates/api_formats.py#FORMAT` for an API
+  gate's: the code of that module that reading the format runs, without comments
+  and docstrings, so a comment or another format's reader is not a change to it.
+  A reader's part in golangci_formats.py or api_formats.py holds only that module's
+  code: what it uses from formats.py is the ratchet's own code there.
 
 `tool_edits` tells a change's edits to the tool from its other edits. The rest of a
 file named only in part, outside its parts, is not the tool: the rest of a manifest
-or a lockfile is the code's own version and dependencies, and the rest of formats.py
-is the other readers and the ratchet's own code. So an edit to it is an edit to
+or a lockfile is the code's own version and dependencies, and the rest of a reader
+module is the other readers and the ratchet's own code. So an edit to it is an edit to
 something else, which re-keys nothing.
 
 The module needs only the Python standard library.
@@ -53,8 +56,17 @@ if TYPE_CHECKING:
 BASELINE_PATH = re.compile(r"scripts/gates/baselines/[\w.-]+\.json")
 # The helper a gate script runs its tool through.
 RUNNER_PATH = re.compile(r"scripts/gates/[\w.-]+\.sh")
-# The module that reads every tool's output into findings.
+# The modules that read the tools' output into findings, each with the table of its
+# readers by format: formats.py for the gates' tools, golangci_formats.py for
+# golangci-lint, api_formats.py for the API gates.
 FORMATS_FILE = "scripts/gates/formats.py"
+GOLANGCI_FORMATS_FILE = "scripts/gates/golangci_formats.py"
+API_FORMATS_FILE = "scripts/gates/api_formats.py"
+READER_TABLES = {
+    FORMATS_FILE: "FORMATS",
+    GOLANGCI_FORMATS_FILE: "GOLANGCI_FORMATS",
+    API_FORMATS_FILE: "API_FORMATS",
+}
 TOOL_FILE = "--tool-file"
 # A shell comment: a `#` at the start of a line or after a blank, to the line's end.
 COMMENT = re.compile(r"(?m)(?:^|(?<=[ \t]))#.*$")
@@ -189,9 +201,9 @@ def unreadable(spec: str, read: Callable[[str], str | None]) -> str | None:
     return None
 
 
-def reader_spec(fmt: str) -> str:
-    """Return the tool file that stands for the reader of the format `fmt`."""
-    return f"{FORMATS_FILE}#{fmt}"
+def reader_spec(fmt: str, module: str) -> str:
+    """Return the tool file that stands for the reader of the format `fmt` in `module`."""
+    return f"{module}#{fmt}"
 
 
 def path_of(spec: str) -> str:
@@ -233,8 +245,8 @@ def _held(
 def _split(path: str, text: str, parts: list[str]) -> tuple[dict[str, str | None], str]:
     """Return what each of `parts` holds in the file `path`, whose text is `text`, and the
     rest of the file."""
-    if path == FORMATS_FILE:
-        return _readers(text, parts)
+    if path in READER_TABLES:
+        return _readers(text, parts, READER_TABLES[path])
     if lockfiles.is_lockfile(path):
         found, rest = lockfiles.split(path, text, parts)
         held = {part: None if value is None else _canonical(value) for part, value in found.items()}
@@ -307,34 +319,35 @@ def _without(data: object, steps: list[str]) -> object:
     return items
 
 
-def _readers(text: str, fmts: list[str]) -> tuple[dict[str, str | None], str]:
+def _readers(text: str, fmts: list[str], table: str) -> tuple[dict[str, str | None], str]:
     """Return the code that reading each format of `fmts` runs, in the module source
-    `text`, and the rest of the module.
+    `text` whose readers are the table `table`, and the rest of the module.
 
-    A format's reader is its entry in FORMATS, `measure`, which reads every format's
-    messages, and each top-level definition and import they use, transitively, written
-    out without comments and docstrings; None if FORMATS has no entry for the format.
-    The rest is every other top-level statement, FORMATS without the readers' entries,
-    also without comments and docstrings: a comment changes no tool's report outside its
-    own file, and an edited formats.py keeps the exact entries of its own findings.
+    A format's reader is its entry in the table, the module's `measure` if it has one
+    (formats.py's reads every format's messages), and each top-level definition and
+    import they use, transitively, written out without comments and docstrings; None if
+    the table has no entry for the format. The rest is every other top-level statement,
+    the table without the readers' entries, also without comments and docstrings: a
+    comment changes no tool's report outside its own file, and an edited formats.py
+    keeps the exact entries of its own findings.
     """
     try:
         tree = ast.parse(text)
     except SyntaxError as exc:
         raise ValueError(f"it is not Python: {exc}") from exc
     defs = _definitions(tree)
-    table = defs.pop("FORMATS", None)
+    table_node = defs.pop(table, None)
     held: dict[str, str | None] = {}
     taken: set[ast.stmt] = set()
     for fmt in fmts:
-        entry = _entry(table, fmt)
+        entry = _entry(table_node, fmt)
         used = {} if entry is None else _closure(entry, defs)
         taken.update(used.values())
         nodes = dict.fromkeys(used[name] for name in sorted(used))
         code = [ast.unparse(entry), *map(_unparsed, nodes)] if entry is not None else None
         held[fmt] = None if code is None else "\n".join(code)
     rest = [
-        _unparsed(_without_entries(node, fmts))
+        _unparsed(_without_entries(node, fmts, table))
         for node in tree.body
         if node not in taken and not _is_text(node)
     ]
@@ -364,8 +377,8 @@ def _bound(node: ast.stmt) -> list[str]:
 
 
 def _closure(entry: ast.expr, defs: dict[str, ast.stmt]) -> dict[str, ast.stmt]:
-    """Return the top-level statements reading with `entry` runs, by name: `measure`, which
-    reads the messages of every format, and every statement they use, transitively."""
+    """Return the top-level statements of the module reading with `entry` runs, by name:
+    its `measure`, if it has one, and every statement they use, transitively."""
     used: dict[str, ast.stmt] = {"measure": defs["measure"]} if "measure" in defs else {}
     pending: list[ast.AST] = [entry, *used.values()]
     while pending:
@@ -387,9 +400,9 @@ def _entry(node: ast.stmt | None, fmt: str) -> ast.expr | None:
     return None
 
 
-def _without_entries(node: ast.stmt, fmts: Collection[str]) -> ast.stmt:
-    """Return `node` without the entries of `fmts`, if it is the statement assigning FORMATS."""
-    if "FORMATS" not in _bound(node):
+def _without_entries(node: ast.stmt, fmts: Collection[str], table_name: str) -> ast.stmt:
+    """Return `node` without the entries of `fmts`, if it is the statement assigning the table."""
+    if table_name not in _bound(node):
         return node
     node = copy.deepcopy(node)
     table = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None

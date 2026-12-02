@@ -1,25 +1,15 @@
 // sdk/ts signed-URL SIGN byte-parity against the Go oracle.
 //
 // Under the 3-SDKs=3-SDKs decision a TS Exchange must MINT signed delivery URLs,
-// not only verify them. This suite pins the not-yet-existing TS sign face
-// byte-identical to the Go oracle (helpers.SignURLEd25519): the emitted URL
-// STRING must equal the Go-emitted `signed_url` for the same source URL, kid,
-// agent_id, exp, and signer seed.
+// not only verify them. This suite pins the TS sign face byte-identical to the Go
+// oracle (helpers.SignURLEd25519): the emitted URL STRING must equal the Go-emitted
+// `signed_url` for the same source URL, kid, agent_id, exp, and signer seed.
 //
 // THE CONTRACT UNDER TEST: the signature covers
 // `GET\n<url>` as OPAQUE URL BYTES. Neither signer nor verifier re-normalizes
 // scheme/host/path — the ONLY permitted transform is deterministic query handling
-// (add exp/kid/agent_id, remove sig, sort query). Today the verify faces normalize
-// via `new URL()` (WHATWG lowercases host / strips :443 / percent-escapes path);
-// that is the divergence this contract eliminates.
-//
-// RED now for THREE expected reasons, all intended:
-//   1. sdk/ts/src/signurl.ts (the sign face) does not exist yet — import fails.
-//   2. The signed-URL vectors do not yet carry `signer_seed_hex` (the Go emitter
-//      extension is a later step), so a TS re-sign cannot reproduce the string.
-//   3. The TRICKY-URL vectors named below (mixed-case host, explicit :443,
-//      space/percent in the PATH) do not exist yet — they are the cases that
-//      expose the normalization divergence, and are emitted in the implement step.
+// (add exp/kid/agent_id, remove sig, sort query). A face that normalizes through
+// `new URL()` (WHATWG lowercases host / strips :443 / percent-escapes path) breaks it.
 //
 // LOAD-BEARING (why the sign vectors must come from the Go signer, and why the
 // tricky ones are mandatory): a TS sign face that round-trips a raw origin URL
@@ -31,34 +21,19 @@
 // escaping — is the only assertion that catches it. A happy-ASCII vector would
 // pass while the contract is broken.
 import { describe, expect, it } from "vitest";
-// The signed-URL vectors are extended with signer_seed_hex + tricky-URL sources
-// by the Go emitter in a later step; referencing them keeps this RED until both
-// the sign face and the extended vectors land.
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
-// RED: sdk/ts/src/signurl.ts (the SIGN face) does not exist yet (TDD red).
 import { signEd25519SignedUrl } from "../src/signurl.ts";
+import { ACCEPTED, casesWithOutcome } from "./corpus-harness.ts";
 import { importSigningKey } from "./wba-fixtures.ts";
 
-// Each vector is produced by SignURLEd25519. For SIGN parity the vector must also
-// carry the SIGNER SEED (so TS can re-sign) and the SOURCE inputs (raw URL, kid,
-// agent_id, exp) so the port reconstructs the exact same signed string.
-type SignedUrlVector = {
-	name: string;
-	pub_b64url: string;
-	kid: string;
-	signed_url: string; // SignURLEd25519 output STRING (the byte oracle)
-	now_unix: number;
-	expected_valid: boolean;
-	// --- SIGN-parity additions (emitted by the extended Go emitter) ---
-	signer_seed_hex: string; // 32-byte Ed25519 seed the oracle signed with
-	source_url: string; // the raw (unsigned) URL fed to SignURLEd25519
-	agent_id: string; // "" for a bearer URL
-	exp_unix: number; // the exp the oracle embedded
-};
+// For SIGN parity an accepted vector carries the SIGNER SEED (so TS can re-sign) and the
+// SOURCE inputs (raw URL, kid, agent_id, exp) so the port reconstructs the exact same
+// signed string.
+type SignedUrlVector = (typeof signedUrlVectors)[number];
 
-// The tricky-URL vector names the implement step MUST emit — the cases that expose
-// the host-lowercasing / port-stripping / path-escaping divergence. Naming them
-// here keeps the suite RED until they exist, and documents the contract they pin.
+// The tricky-URL vectors the corpus must carry — the cases that expose the
+// host-lowercasing / port-stripping / path-escaping divergence. The suite fails when
+// one is missing.
 const REQUIRED_TRICKY_VECTORS = [
 	"tricky_mixed_case_host",
 	"tricky_explicit_default_port",
@@ -67,11 +42,8 @@ const REQUIRED_TRICKY_VECTORS = [
 ];
 
 describe("sdk/ts signed-URL sign is byte-identical to the Go oracle", () => {
-	// Cast through `unknown`: the committed vectors do not yet carry the SIGN-parity
-	// fields (signer_seed_hex / source_url / agent_id / exp_unix), so the inferred
-	// JSON type does not structurally overlap SignedUrlVector — exactly the TDD-red
-	// condition this suite pins (the Go-emitter extension is a later step).
-	const vectors = signedUrlVectors as unknown as SignedUrlVector[];
+	const vectors: readonly SignedUrlVector[] = signedUrlVectors;
+	const accepted = casesWithOutcome("signedurl", vectors, ACCEPTED);
 
 	it("vector file is non-empty", () => {
 		expect(vectors.length).toBeGreaterThan(0);
@@ -79,8 +51,7 @@ describe("sdk/ts signed-URL sign is byte-identical to the Go oracle", () => {
 
 	it("the tricky-URL vectors that expose the normalization divergence exist", () => {
 		// These vectors — mixed-case host, explicit :443, space/percent in the PATH —
-		// are the cases a `new URL()`-normalizing sign face gets WRONG. Their absence
-		// is a legitimate TDD-red signal for the Go-emitter extension.
+		// are the cases a `new URL()`-normalizing sign face gets WRONG.
 		const names = new Set(vectors.map((v) => v.name));
 		for (const req of REQUIRED_TRICKY_VECTORS) {
 			expect(names.has(req)).toBe(true);
@@ -88,10 +59,9 @@ describe("sdk/ts signed-URL sign is byte-identical to the Go oracle", () => {
 	});
 
 	// POSITIVE parity: re-sign the vector's SOURCE under its signer seed and assert
-	// the emitted string is byte-identical to the oracle's signed_url. Only genuine
-	// (expected_valid, non-tampered) vectors carry a reproducible source.
-	for (const v of vectors.filter((x) => x.expected_valid)) {
-		it(`${v.name}: TS-emitted signed URL equals the Go oracle string`, async () => {
+	// the emitted string is byte-identical to the oracle's signed_url.
+	for (const { pointer, row: v } of accepted) {
+		it(`${pointer}: TS-emitted signed URL equals the Go oracle string`, async () => {
 			const priv = await importSigningKey(v.signer_seed_hex);
 			const emitted = await signEd25519SignedUrl(
 				v.source_url,
@@ -105,8 +75,8 @@ describe("sdk/ts signed-URL sign is byte-identical to the Go oracle", () => {
 	// NEGATIVE (Testing Doctrine point 10): re-signing the SAME source under the
 	// WRONG seed MUST NOT reproduce the genuine signed_url. Ed25519 is deterministic,
 	// so a different key yields a different sig → a different string.
-	for (const v of vectors.filter((x) => x.expected_valid)) {
-		it(`${v.name}: signing under a wrong seed does NOT match the oracle string`, async () => {
+	for (const { pointer, row: v } of accepted) {
+		it(`${pointer}: signing under a wrong seed does NOT match the oracle string`, async () => {
 			const wrongSeedHex = `${"00".repeat(31)}01`;
 			const wrong = await importSigningKey(wrongSeedHex);
 			const emitted = await signEd25519SignedUrl(

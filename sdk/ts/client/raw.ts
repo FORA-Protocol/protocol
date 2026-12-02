@@ -28,6 +28,10 @@ export class RawBody {
 	constructor(readonly body: Uint8Array | string | unknown) {}
 }
 
+/** A request a verb accepts: its typed shape, the same object as a plain record, or a
+ * RawBody sent as given. */
+export type Request<T> = T | Record<string, unknown> | RawBody;
+
 /** The bytes a RawBody sends. */
 export function rawBytes(raw: RawBody): Uint8Array<ArrayBuffer> {
 	const body = raw.body;

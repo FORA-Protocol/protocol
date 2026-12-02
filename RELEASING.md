@@ -83,8 +83,18 @@ uv run --no-project --python '>=3.11' python scripts/release/check-versions.py X
 git status --short
 ```
 
-The working tree must be clean. Create an annotated tag on that exact commit and push
-only the tag:
+The working tree must be clean. Until a release carries the TypeScript SDK's API
+reports (`sdk/ts/api`), also run that SDK's API gate here. A pull request is compared
+with the reports where it left `main`; on `main` itself the gate compares with the
+first reports committed there, as the release's own run does, so it finds a break that
+`main` already has before the tag is made:
+
+```bash
+scripts/gates/node-tools.sh install
+scripts/gates/gate-api-ts.sh --base-ref origin/main
+```
+
+Create an annotated tag on that exact commit and push only the tag:
 
 ```bash
 git tag -a vX.Y.Z -m "vX.Y.Z"

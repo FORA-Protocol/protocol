@@ -4,7 +4,8 @@ A new version of a tool, or a new config, can word its findings differently, giv
 them new rule names or point at another line, and measure sizes differently, while
 the code stays the same. The --base-ref commands re-key the baseline when a tool
 file the gate's scripts declared at the merge base (--tool-file), or the reader
-of the gate's format in formats.py, changed since, and the change edits nothing
+of the gate's format in formats.py, golangci_formats.py or api_formats.py, changed
+since, and the change edits nothing
 else but baselines: no other file, and nothing of a file named in part beyond the
 part. Nothing else unlocks it, and a file may not gain findings. The lockfile
 parts are tested in test_ratchet_lock_tools.py.
@@ -17,7 +18,9 @@ from __future__ import annotations
 import unittest
 from typing import TYPE_CHECKING
 
+from formats import row
 from ratchet_harness import (
+    A_GO,
     BASELINE,
     CHANGED,
     FORMATS,
@@ -27,10 +30,10 @@ from ratchet_harness import (
     NOT_REKEYED,
     F,
     H,
+    RepoTestCase,
     ToolChangeCase,
     entry,
     names_tools,
-    row,
 )
 
 if TYPE_CHECKING:
@@ -178,6 +181,124 @@ class ReaderChangeTest(ToolChangeCase):
         self.edit_formats("import re\n", "import re\nimport string\n")
         self.edit_formats("LINE_FIELDS = 5\n", "LINE_FIELDS = len(string.digits) - 5\n")
         self.assert_passes(self.base("record", self.reworded()))
+
+
+API_FORMATS = "scripts/gates/api_formats.py"
+# One finding of the Python API gate's command, about a file of the tree, and the
+# edits to the griffe reader and to the goapi reader that each change what a
+# finding's message holds.
+GRIFFE_ROW = "pkg/mod.py:3: gone: Public object was removed\n"
+GRIFFE_EDIT = ("f\"{m['object']}: {m['why']}\"", "f\"{m['object']} - {m['why']}\"")
+GOAPI_EDIT = ("f\"{row['path']}: {row['message']}\"", "f\"{row['path']} - {row['message']}\"")
+
+
+class ApiReaderChangeTest(RepoTestCase):
+    """An API gate's reader in api_formats.py is a tool file of the gate, as formats.py's are."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.repo.introduce_gate()
+        self.repo.write("pkg/mod.py", "def kept() -> None: ...\n")
+        self.record("griffe", GRIFFE_ROW)
+        self.repo.branch_off_main("introduce the gate")
+
+    def edit(self, old: str, new: str) -> None:
+        self.repo.replace(API_FORMATS, old, new)
+
+    def record_base(self) -> subprocess.CompletedProcess[str]:
+        argv = ("--base-ref", "main", "--gate", GATE_SCRIPT)
+        return self.repo.run_output("record", "griffe", GRIFFE_ROW, *argv)
+
+    def test_an_edit_to_the_gate_s_api_reader_rekeys_the_baseline(self) -> None:
+        self.edit(*GRIFFE_EDIT)
+        proc = self.record_base()
+        self.assert_passes(proc)
+        self.assertIn(f"({API_FORMATS}#griffe)", proc.stderr)
+        self.assertEqual(self.repo.entries()[0]["message"], "gone - Public object was removed")
+
+    def test_a_format_name_in_two_reader_modules_is_refused(self) -> None:
+        self.edit('"goapi": Format(', '"lines": Format(')
+        proc = self.record_base()
+        self.assert_fails(proc, f"the format lines is read in {FORMATS} and {API_FORMATS}")
+
+    def test_an_edit_to_another_api_reader_rekeys_nothing(self) -> None:
+        self.edit(*GRIFFE_EDIT)
+        self.edit(*GOAPI_EDIT)
+        proc = self.record_base()
+        self.assert_fails(proc, NEW, NOT_REKEYED, f"edits {API_FORMATS} beyond the tool's part")
+
+
+GOLANGCI_FORMATS = "scripts/gates/golangci_formats.py"
+# One finding of each Go gate's command about a.go, and the edit to each golangci-lint
+# reader that changes what the finding's message holds.
+LINT_REPORT = (
+    '{"Issues": [{"FromLinter": "lll", "Text": "line is too long", '
+    '"Pos": {"Filename": "a.go", "Line": 3}}]}\n'
+)
+FMT_DIFF = "diff a.go.orig a.go\n@@ -3 +3 @@\n"
+GO_READERS = {
+    "golangci-lint": ('i["Text"],', 'i["Text"].upper(),', "LINE IS TOO LONG", LINT_REPORT),
+    "golangci-lint-fmt": (
+        '"file is not formatted"',
+        '"file is unformatted"',
+        "file is unformatted",
+        FMT_DIFF,
+    ),
+}
+
+
+class GolangciReaderChangeTest(RepoTestCase):
+    """A Go gate's reader in golangci_formats.py is a tool file of the gate, as formats.py's
+    are, and an edit to the other Go gate's reader is an edit beyond it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.repo.introduce_gate()
+        self.repo.write("a.go", A_GO)
+
+    def record_base(self, fmt: str) -> subprocess.CompletedProcess[str]:
+        out = GO_READERS[fmt][3]
+        argv = ("--base-ref", "main", "--gate", GATE_SCRIPT)
+        return self.repo.run_output("record", fmt, out, *argv)
+
+    def start(self, fmt: str) -> None:
+        self.record(fmt, GO_READERS[fmt][3])
+        self.repo.branch_off_main("introduce the gate")
+
+    def edit(self, fmt: str) -> None:
+        old, new, _, _ = GO_READERS[fmt]
+        self.repo.replace(GOLANGCI_FORMATS, old, new)
+
+    def assert_rekeyed(self, fmt: str) -> None:
+        """Edit `fmt`'s reader and assert that the gate's baseline is re-keyed by it."""
+        self.start(fmt)
+        self.edit(fmt)
+        proc = self.record_base(fmt)
+        self.assert_passes(proc)
+        self.assertIn(f"({GOLANGCI_FORMATS}#{fmt})", proc.stderr)
+        self.assertEqual(self.repo.entries()[0]["message"], GO_READERS[fmt][2])
+
+    def assert_not_rekeyed(self, fmt: str) -> None:
+        """Edit both Go readers and assert that `fmt`'s gate re-keys nothing."""
+        self.start(fmt)
+        for edited in GO_READERS:
+            self.edit(edited)
+        proc = self.record_base(fmt)
+        self.assert_fails(
+            proc, NEW, NOT_REKEYED, f"edits {GOLANGCI_FORMATS} beyond the tool's part"
+        )
+
+    def test_an_edit_to_the_lint_reader_rekeys_the_lint_gate_s_baseline(self) -> None:
+        self.assert_rekeyed("golangci-lint")
+
+    def test_an_edit_to_the_format_reader_rekeys_the_format_gate_s_baseline(self) -> None:
+        self.assert_rekeyed("golangci-lint-fmt")
+
+    def test_an_edit_to_the_format_reader_too_rekeys_nothing_of_the_lint_gate(self) -> None:
+        self.assert_not_rekeyed("golangci-lint")
+
+    def test_an_edit_to_the_lint_reader_too_rekeys_nothing_of_the_format_gate(self) -> None:
+        self.assert_not_rekeyed("golangci-lint-fmt")
 
 
 class NewlyNamedToolFileTest(ToolChangeCase):

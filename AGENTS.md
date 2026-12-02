@@ -101,8 +101,11 @@ The generated code is declared in one place, `GENERATED` in
 `scripts/gates/scope.py`, and each entry there names the generator that writes
 it; a generated file also says so in its first lines (`Code generated ... DO NOT
 EDIT.`). The scope gate (`scripts/gates/gate-scope.sh`) fails when a hand-written
-file is not read by every gate of its language, or when a gate reads generated
-code. So a new generator adds its output to `GENERATED` in the same change, and
+file is not read by every gate of its language, or when a gate of a language
+reads generated code. The private-reference gate is not a gate of a language: it
+reads every tracked text file and path, generated code included, because a
+generated file can carry a reference from the proto comment it was made from. So
+a new generator adds its output to `GENERATED` in the same change, and
 a tool's config never leaves a hand-written file out. No hand-written path is
 excluded: `EXCLUDED` in `scope.py` is empty, and it only shrinks. The
 documentation site (`website/`) is gated like every other tree: its TypeScript,
@@ -209,10 +212,8 @@ it as it does to a comment.
   or not. A parameter that production code never sets is such a switch even when
   it is an argument. A test that needs different behavior supplies its own
   client, resolver, clock or key through the public API. This repository
-  inherited three such variables, `SKIP_SSRF`, `ALLOW_INSECURE` and
-  `FORA_UPDATE_VECTORS` (see [SDK code](#sdk-code) and
-  [Conformance corpora](#conformance-corpora)); they are to be removed, and no
-  change may add another.
+  inherited two such variables, `SKIP_SSRF` and `ALLOW_INSECURE` (see
+  [SDK code](#sdk-code)); they are to be removed, and no change may add another.
 - **No duplication.** Before you write a helper, fixture or constant, search for
   the one that exists. Shared test code has one home per language (see
   [Test suites](#test-suites)). Data that several places need, such as a list of
@@ -223,7 +224,19 @@ it as it does to a comment.
   commit it, and re-check every such sentence your change makes false.
 - **This repository is public.** Tracked files never name an issue-tracker key,
   a private repository, a developer's local path or a customer. Describe the
-  behavior or the reason instead.
+  behavior or the reason instead. The one exception is the private-reference
+  gate's own pattern list, `scripts/gates/private_references.py`, and its tests:
+  a list that refuses the private repositories has to name them, as a
+  `.gitignore` names what it ignores, and the names are already in this
+  repository's history. The private-reference gate
+  (`scripts/gates/gate-private-references.sh`) fails on such a reference in any
+  tracked text file or path. The kinds it refuses are listed once, in the
+  docstring of `scripts/gates/private_references.py`. It has no exception list
+  and no inline form, and its baseline stays empty, so a reported line is
+  rewritten. A customer's name has no pattern, so review
+  catches it. Examples use a fictional cast on `.example` domains, never a real
+  company as an actor, and `scripts/check-doc-conformance.sh` refuses the hosts
+  and identifiers of the companies that cast replaced.
 - **Commits** use the subject form `Area: sentence` (for example
   `Go SDK: refuse a Signature-Agent member with parameters`), one change per
   commit.
@@ -244,33 +257,59 @@ it as it does to a comment.
   no-test-switch rule, to be removed from all three at once, Go included. The
   tests that set them today are part of the same violation; no new code or test
   may add another such flag or depend on these two.
-- Report a refusal as a typed error that carries a reason token, in all three
-  languages, so a test and a corpus replay can compare the reason.
+- Report a refusal with a reason token, in all three languages, so a test and a
+  corpus replay can compare the reason: through the language's one refusal error
+  type when the function refuses with an error, or in the verdict's `reason` when
+  it returns a verdict (ADR-002 rule 4).
 - A public symbol added to Go is mapped in `sdk/parity/symbol-map.json` in the
   same change, with its Python and TypeScript names or the reason it has none.
+- Within a major version an SDK's public API only grows. The API gates
+  (`scripts/gates/gate-api-*.sh`) compare it with the last release, the newest
+  `vX.Y.Z` tag merged into HEAD other than a tag on HEAD, and fail on what each
+  SDK's tool reports as incompatible: apidiff for the Go module, griffe for the
+  Python SDK, and the committed API reports for the TypeScript SDK. The one such
+  change they allow is a new value, within its major, of a protocol or manifest
+  version constant. To rename a symbol, keep the old name as a deprecated alias
+  that calls the new one. Only a major release removes it, and a major release
+  is not compared; list what it breaks under `### Breaking` in that SDK's
+  `CHANGELOG.md`. Export every hand-written type a public signature names from
+  an entry point: the TypeScript gate fails on one that no entry point exports,
+  because no report would hold its members.
+  [ADR-004](docs/architecture/adr-004-sdk-api-gates.md) records what each tool
+  compares. A clone needs the release tags to run these gates
+  (`git fetch --tags` from this repository's remote). The TypeScript SDK's API
+  reports under `sdk/ts/api` are committed; after a change to its API or its doc
+  comments, `python3 scripts/gates/api_diff.py ts --update` rewrites them. Until
+  a release carries them, the TypeScript gate needs `--base-ref`, which
+  `scripts/ci-local.sh` passes: it compares with the reports where the change
+  left that ref, or, when the commit is already on it, as on a release's run,
+  with the first reports committed there.
 
 ## Conformance corpora
 
 A behavior that more than one SDK implements is pinned by a corpus: a JSON file
-of rows that the Go emitter writes and Python and TypeScript replay. The rules
-are in
+of rows that Go renders, or that ADR-002 rule 7 names as written by hand, and
+that Python and TypeScript replay. The rules are in
 [ADR-002: Conformance corpora](docs/architecture/adr-002-conformance-corpora.md).
 In short:
 
-- The Go emitter (`gen_*_vectors_test.go`) writes its corpus and is its drift
-  check: `go test` fails when the committed file differs from what the emitter
-  writes. Never edit a corpus by hand. Today an emitter rewrites its file when
-  `FORA_UPDATE_VECTORS=1` is set (`FORA_UPDATE_VECTORS=1 go test ./sdk/go/...`),
-  and it then returns before its comparison. That variable is an inherited
-  violation of the no-test-switch rule: regeneration is to move to a generator
-  command, after which the `_test.go` file only compares. Until then, regenerate
-  with it and commit the output.
+- Go renders corpora in two ways: `conformance/corpusgen` writes the validation
+  corpora under `conformance/corpus`, and every other rendered corpus has a Go
+  emitter (`gen_*_test.go`) that only compares: `go test` fails when the
+  committed file differs from the rendering, and leaves the rendering beside the
+  corpus as `<corpus>.got` (gitignored). Never edit a rendered corpus by hand:
+  run `scripts/vectors.sh`, which runs corpusgen and the emitters, moves every
+  `.got` file over its corpus and runs the tests again, and commit the result.
+  `sdk/go/internal/vectorio` holds the comparison. forbidigo refuses, in the Go
+  SDK's tests and in `vectorio.go`, the switch reads its forbid entries in
+  `.golangci.yml` name, and `scripts/check-tree-unchanged.sh` fails the Go tests
+  when they leave the tree changed.
 - List every corpus in the registry, `sdk/parity/corpora.json`, one entry per
   case list. Every gate that enumerates corpora reads it; never list corpus
   locations anywhere else.
 - Record every row's outcome in its `outcome` column: `accepted`, or
   `refused:<token>` with a token from the vocabulary, `sdk/parity/reasons.json`.
-  Make the replay compare the token the SDK's public error reports, so a row
+  Make the replay compare the token the SDK's public API reports, so a row
   that is refused for a different reason fails.
 - Name a row by its pointer, `<corpus>#<row>`, wherever you reference it.
 - Drive the replay through the SDK's public API, the same entry point a user
@@ -298,12 +337,14 @@ short:
   each way the test claims to catch, and watch it fail each time. Reverting the
   fix once is not enough.
 - Put shared test code in the language's harness module
-  (`sdk/python/tests/resolvers_harness.py`,
+  (`sdk/python/tests/resolvers_harness.py`, `sdk/python/tests/replay_harness.py`,
   `sdk/ts/tests/resolvers-harness.ts` and `sdk/ts/tests/wba-fixtures.ts`):
   the signer, the capturing transport, the recording resolver, the replay
-  store, the loopback origin and the reason matcher. Add to it; never write a
-  second copy in a test file. Import the SDK's own codecs instead of copying
-  them.
+  store, the loopback origin and the reason matcher. The corpus harness
+  (`sdk/python/tests/corpus_harness.py`, `sdk/ts/tests/corpus-harness.ts`)
+  holds the row pointers, the outcome a replay compares and the
+  expected-failure lookup. Add to these; never write a second copy in a test
+  file. Import the SDK's own codecs instead of copying them.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
 
@@ -322,6 +363,10 @@ short:
 
 - The site and the proto comments state the protocol as it is. A change to
   behavior updates the page and the proto comment that describe it, and the
-  changelog entry (`proto/CHANGELOG.md` and the site changelog).
+  changelog entry (`proto/CHANGELOG.md` and the site changelog). A change to an
+  SDK's public API is recorded there too, as one entry that names the SDKs it
+  touches, tagged with its scope, for example
+  `(SDK API additions; no wire change)`. What a major release breaks is also listed
+  in that SDK's `CHANGELOG.md` ([SDK code](#sdk-code)).
 - Cite an external specification by its published name and section, at the
   version this repository implements.
