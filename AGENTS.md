@@ -302,20 +302,25 @@ short:
   fix once is not enough.
 - Put shared test code in the language's test harness. The harness is every
   module of an SDK's test tree that is not itself a test: in Python a module
-  under `sdk/python/tests` whose name does not start with `test_`, in
-  TypeScript a file under `sdk/ts/tests` not named `*.test.ts`, and in Go a
-  package under `sdk/go/internal` that only tests and other harness packages
-  import, or a `_test.go` file
-  that declares no test. Search it before you write a helper, add to it, and
-  never write a second copy in a test file. No module imports a test module:
-  biome's `noRestrictedImports` (`biome.jsonc`) refuses one in TypeScript and
-  `sdk/python/tests/test_harness_boundary.py` in Python. In Go, where the
-  files of a package share one scope, a helper that more than one file of a
-  package uses lives in a `_test.go` file that declares no test;
-  `sdk/go/internal/harnessboundary` refuses such a file that names a
-  declaration of a test file, and reviewers check the rest.
-  Import the SDK's own
-  codecs instead of copying them.
+  under `sdk/python/tests` whose name does not start with `test_`, in TypeScript
+  a file under `sdk/ts/tests` not named `*.test.ts`, and in Go a package under
+  `sdk/go/internal` that only tests and other harness packages import, or a
+  `_test.go` file that declares no test. Search it before you write a helper,
+  add to it, and never write a second copy in a test file. Import the SDK's own
+  codecs instead of copying them. No module imports a test module: biome's
+  `noRestrictedImports` (`biome.jsonc`) refuses one in TypeScript and
+  `sdk/python/tests/test_harness_boundary.py` in Python. The files of a Go
+  package share one scope and never import each other, so in Go the rule reads:
+  a helper that more than one file of a package uses lives in a `_test.go` file
+  that declares no test, or in a harness package. The test in
+  `sdk/go/internal/harnessboundary` enforces one part of it over the whole Go
+  tree: it refuses a `_test.go` file that declares no test and names something
+  that a `_test.go` file declaring a test declares. Review enforces the rest: a
+  test file that names a helper declared in another test file, and an import of
+  a harness package from outside the harness. Helpers written before this rule
+  may still sit in a test file and be used from another; review moves one when
+  its file next changes, and every helper written or moved from now on follows
+  the rule.
 - A test that needs a live peer is a peer test. `scripts/peer-suites.sh` runs
   it in a container on a Docker network of public address space, so the peer
   has an address the SSRF guard passes and the SDK reaches it through its

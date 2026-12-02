@@ -42,18 +42,21 @@ found tests that prove less than they claim:
    file under `sdk/ts/tests` not named `*.test.ts`; in Go, a package under
    `sdk/go/internal` that only tests and other harness packages import (as
    `peernet` imports `trustlegs`, which imports `loopback`), or a `_test.go`
-   file that declares no test. A test file imports the harness and the SDK's own codecs; it does
-   not define its own copy, and no module imports a test module. Biome's
-   `noRestrictedImports` rule (`biome.jsonc`) refuses such an import in
-   TypeScript and `sdk/python/tests/test_harness_boundary.py` in Python. The
-   files of a Go package share one scope and never import each other, so in
-   Go the rule reads: a helper that more than one file of a package uses lives
-   in a `_test.go` file that declares no test, or in a harness package. The
-   test in `sdk/go/internal/harnessboundary` refuses a `_test.go` file that
-   declares no test and names something that a `_test.go` file declaring a
-   test declares. Reviewers enforce the rest of the Go rule: a test file that
-   names a helper declared in another test file, and an import of a harness
-   package from outside the harness.
+   file that declares no test. A test file imports the harness and the SDK's
+   own codecs; it does not define its own copy, and no module imports a test
+   module. Biome's `noRestrictedImports` rule (`biome.jsonc`) refuses such an
+   import in TypeScript and `sdk/python/tests/test_harness_boundary.py` in
+   Python. The files of a Go package share one scope and never import each
+   other, so in Go the rule reads: a helper that more than one file of a
+   package uses lives in a `_test.go` file that declares no test, or in a
+   harness package. The test in `sdk/go/internal/harnessboundary` enforces one
+   part of it over the whole Go tree: it refuses a `_test.go` file that
+   declares no test and names something that a `_test.go` file declaring a test
+   declares. Review enforces the rest: a test file that names a helper declared
+   in another test file, and an import of a harness package from outside the
+   harness. Helpers written before this rule may still sit in a test file and
+   be used from another; review moves one when its file next changes, and every
+   helper written or moved from now on follows the rule.
 6. A test asserts each precondition before the step that depends on it, and
    asserts that a step happened before it reads the step's result.
 7. A comment or docstring in a test states only what the test checks.
