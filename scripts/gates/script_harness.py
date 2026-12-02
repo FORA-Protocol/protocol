@@ -4,7 +4,9 @@ command lines.
 The self-tests of the repository scripts CI runs live in scripts/gates/, whatever
 directory the script is in, because scripts/gates/run.sh discovers tests there. Such a
 test copies its script by the script's path from the root: test_peer_go_step.py copies
-scripts/peer-go-step.sh.
+scripts/peer-go-step.sh. A check that needs an SDK lives in that SDK's suite instead,
+together with the checks that share its readers: the peer network's layout and uv-pin
+checks sit beside its classifier check in sdk/python/tests/test_peer_network_addresses.py.
 
 A test copies the scripts it runs into the repository and runs them with a PATH that
 holds only the system tools its test case names in TOOLS and the stubs it writes, so a

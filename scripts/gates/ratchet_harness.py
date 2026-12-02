@@ -169,10 +169,14 @@ class GateRepo:
     def run_command(
         self, argv: list[str], env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
-        """Run `argv` from the root, with git kept out of the developer's config and `env` added."""
+        """Run `argv` from the root, with git kept out of the developer's config and `env` added.
+
+        Its stdin is empty, so a script that reads stdin by mistake fails instead of waiting.
+        """
         return subprocess.run(
             argv,
             cwd=self.root,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             check=False,
