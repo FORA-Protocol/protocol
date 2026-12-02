@@ -17,7 +17,7 @@ import { ForaCallError } from "../client/errors.ts";
 import { createClient } from "../client/index.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
-import { close, listen } from "./loopback-listener.ts";
+import { withServer } from "./loopback-listener.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
 
@@ -33,12 +33,11 @@ function unaryRequest(url: string): UnaryRequest {
 	};
 }
 
-async function listening(): Promise<[Server, number]> {
-	const server = createServer((_req, res) => {
+function answeringEmpty(): Server {
+	return createServer((_req, res) => {
 		res.writeHead(200, { "content-type": "application/json" });
 		res.end("{}");
 	});
-	return [server, await listen(server)];
 }
 
 /**
@@ -72,23 +71,24 @@ describe("the guarded RPC leg refuses plaintext", () => {
 	});
 
 	it("does not dial http, and nothing reaches the listener", async () => {
-		const [server, port] = await listening();
+		const server = answeringEmpty();
 		let hits = 0;
 		server.on("request", () => {
 			hits += 1;
 		});
-		const failure = await refusalOf(() =>
-			unaryCall({
-				op: "discover",
-				target: target(`http://127.0.0.1:${port}`),
-				message: {},
-				send: createUnarySend({ guarded: true }),
-				guarded: true,
-			}),
+		const failure = await withServer(server, "", (base) =>
+			refusalOf(() =>
+				unaryCall({
+					op: "discover",
+					target: target(base),
+					message: {},
+					send: createUnarySend({ guarded: true }),
+					guarded: true,
+				}),
+			),
 		);
 		expect(String(failure.cause ?? "")).toMatch(/scheme/i);
 		expect(hits, "a signed request reached the listener over plaintext").toBe(0);
-		await close(server);
 	});
 
 	it("refuses a scheme that is not http at all", async () => {
@@ -123,10 +123,10 @@ describe("the guarded RPC leg refuses plaintext", () => {
 	});
 
 	it("but the configured home Exchange keeps its plain transport, as in Go", async () => {
-		const [server, port] = await listening();
-		const response = await createUnarySend({ guarded: false })(unaryRequest(`http://127.0.0.1:${port}${RPC_PATH}`));
+		const response = await withServer(answeringEmpty(), RPC_PATH, (url) =>
+			createUnarySend({ guarded: false })(unaryRequest(url)),
+		);
 		expect(response.status).toBe(200);
-		await close(server);
 	});
 });
 

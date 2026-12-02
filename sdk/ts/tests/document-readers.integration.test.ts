@@ -29,7 +29,7 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
-import { close, LOOPBACK, listen } from "./loopback-listener.ts";
+import { close, listen } from "./loopback-listener.ts";
 import { registerSeed, signedDirectoryHeaders } from "./resolvers-harness.ts";
 import { hexToBytes } from "./wba-fixtures.ts";
 
@@ -86,7 +86,7 @@ beforeEach(async () => {
 			res.end(doc.body);
 		});
 	});
-	host = `${LOOPBACK}:${await listen(server)}`;
+	({ host } = await listen(server));
 });
 
 afterEach(async () => {

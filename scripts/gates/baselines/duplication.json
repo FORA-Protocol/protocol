@@ -1249,18 +1249,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/client-content-encoding.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/client-empty-covered-header-wire.test.ts, fragment 9eac93d51a973c02",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/client-empty-covered-header-wire.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment f054e9c0cd849281",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/client.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment 3a2842463fabcb4f",

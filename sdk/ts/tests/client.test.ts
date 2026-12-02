@@ -705,7 +705,7 @@ describe("fetch", () => {
 			res.writeHead(200, { "content-type": "text/plain" });
 			res.end("body");
 		});
-		const port = await listen(server);
+		const { port } = await listen(server);
 
 		// Loopback and plaintext: the address pin and the scheme gate both refuse them by
 		// default, which is the point of the two flags.

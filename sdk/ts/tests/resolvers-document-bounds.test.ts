@@ -28,7 +28,7 @@ import {
 } from "../resolvers/fetch.ts";
 import { guardedFetchFromEnv } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { close, listenURL } from "./loopback-listener.ts";
+import { close, listen } from "./loopback-listener.ts";
 import { stalledBody } from "./resolvers-harness.ts";
 
 /** A fetch answering from `route`, recording every URL and init it was handed. */
@@ -384,7 +384,7 @@ describe("the Node default transport under the reader's bounds", () => {
 
 	async function serve(handler: Parameters<typeof createServer>[1]): Promise<string> {
 		server = createServer(handler);
-		return listenURL(server, "");
+		return (await listen(server)).origin;
 	}
 
 	it("refuses an over-cap body and follows a plaintext chain up to the cap", async () => {

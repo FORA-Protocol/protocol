@@ -47,7 +47,7 @@ import { describe, expect, it } from "vitest";
 import { fetchContent } from "../client/content.ts";
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
-import { close, listen } from "./loopback-listener.ts";
+import { withServer } from "./loopback-listener.ts";
 
 /** Incompressible, and past any read buffer: see the header. */
 const BIG = randomBytes(2 << 20);
@@ -72,15 +72,16 @@ interface Sockets {
 const RELEASE_DEADLINE_MS = 5000;
 
 /**
- * serving stands up a loopback server and reports what its sockets are doing.
+ * serving builds a server that answers with `handler`, and reports what its sockets are
+ * doing.
  *
  * The counter is on the SERVER side deliberately: it is the one vantage point available
  * for every leg, including the RPC send, which builds its dispatcher internally and
  * exposes no seam a test could bound.
  */
-async function serving(
+function serving(
 	handler: (path: string) => { status: number; headers: Record<string, string>; body: Buffer },
-): Promise<[Server, string, Sockets]> {
+): [Server, Sockets] {
 	// Each socket's close is captured when it connects, so a socket that closes before the
 	// test starts waiting has already settled its promise rather than being missed.
 	const closes = new Map<Socket, Promise<void>>();
@@ -100,10 +101,8 @@ async function serving(
 	});
 	const carrying = (prefix: string) =>
 		[...served].filter(([, path]) => path.startsWith(prefix)).map(([socket]) => socket);
-	const port = await listen(server);
 	return [
 		server,
-		`http://127.0.0.1:${port}`,
 		{
 			served: (prefix = "/") => carrying(prefix).length,
 			released: async (prefix = "/") => {
@@ -146,18 +145,6 @@ const REFUSALS = 6;
 
 type Handler = Parameters<typeof serving>[0];
 
-/** Serves `handler`, runs `run` against the server's base URL and its sockets, and closes
- * the server and every connection it still holds once `run` settles. */
-async function againstServer(handler: Handler, run: (base: string, sockets: Sockets) => Promise<void>): Promise<void> {
-	const [server, base, sockets] = await serving(handler);
-	try {
-		await run(base, sockets);
-	} finally {
-		server.closeAllConnections();
-		await close(server);
-	}
-}
-
 /** Fails unless the server saw REFUSALS requests and every socket that carried one closed. */
 async function expectReleased(sockets: Sockets, stranded: string): Promise<void> {
 	expect(await within(RELEASE_DEADLINE_MS, sockets.released()), stranded).not.toBe(WEDGED);
@@ -167,7 +154,8 @@ async function expectReleased(sockets: Sockets, stranded: string): Promise<void>
 /** Sends REFUSALS deliveries that `handler` answers with a refusal, through one dispatcher
  * of their own, and fails unless every socket that carried one was released. */
 async function deliveryRefusalsRelease(handler: Handler, stranded: string): Promise<void> {
-	await againstServer(handler, (base, sockets) =>
+	const [server, sockets] = serving(handler);
+	await withServer(server, "", (base) =>
 		withPlaintext(async () => {
 			const keyPair = await agentKeys();
 			const dispatcher = new Agent();
@@ -184,6 +172,28 @@ async function deliveryRefusalsRelease(handler: Handler, stranded: string): Prom
 			dispatcher.destroy();
 		}),
 	);
+}
+
+/** Sends REFUSALS RPC requests that `handler` answers with a refusal, through the send the
+ * leg builds itself, and fails unless every socket that carried one was released. */
+async function rpcRefusalsRelease(handler: Handler, stranded: string): Promise<void> {
+	const [server, sockets] = serving(handler);
+	await withServer(server, "", async (base) => {
+		const send = createUnarySend({ guarded: false });
+		for (let i = 0; i < REFUSALS; i++) {
+			const req: UnaryRequest = {
+				url: `${base}/fora.v1.ExchangeService/DiscoverResources`,
+				headers: { "content-type": "application/json" },
+				body: new TextEncoder().encode("{}"),
+				signal: new AbortController().signal,
+				maxBytes: 1 << 20,
+				op: "discover",
+			};
+			const failure = await send(req).catch((e: unknown) => e);
+			expect(failure).toBeInstanceOf(Error);
+		}
+		await expectReleased(sockets, stranded);
+	});
 }
 
 describe("a refusal above the read", () => {
@@ -204,23 +214,10 @@ describe("a refusal above the read", () => {
 	// The RPC leg builds its own dispatcher and takes no seam for one, so this case cannot
 	// bound the pool the way the last case does. The server-side close is the whole signal.
 	it("does not strand the socket behind a refused coding on the RPC leg", async () => {
-		const handler: Handler = () => ({ status: 200, headers: { "content-encoding": "gzip" }, body: BIG_GZIP });
-		await againstServer(handler, async (base, sockets) => {
-			const send = createUnarySend({ guarded: false });
-			for (let i = 0; i < REFUSALS; i++) {
-				const req: UnaryRequest = {
-					url: `${base}/fora.v1.ExchangeService/DiscoverResources`,
-					headers: { "content-type": "application/json" },
-					body: new TextEncoder().encode("{}"),
-					signal: new AbortController().signal,
-					maxBytes: 1 << 20,
-					op: "discover",
-				};
-				const failure = await send(req).catch((e: unknown) => e);
-				expect(failure).toBeInstanceOf(Error);
-			}
-			await expectReleased(sockets, "a refused coding never released its socket");
-		});
+		await rpcRefusalsRelease(
+			() => ({ status: 200, headers: { "content-encoding": "gzip" }, body: BIG_GZIP }),
+			"a refused coding never released its socket",
+		);
 	}, 30000);
 
 	// What a caller actually feels. One refusal is enough: the stranded socket is the only
@@ -228,11 +225,12 @@ describe("a refusal above the read", () => {
 	// never complete — and the client's own timeout does not break it, because the call
 	// waiting on the pool was never dispatched.
 	it("leaves the connection pool usable, so an ordinary fetch still goes through", async () => {
-		const handler: Handler = (path) =>
+		const [server, sockets] = serving((path) =>
 			path.startsWith("/ok")
 				? { status: 200, headers: { "content-type": "text/plain" }, body: Buffer.from("hi") }
-				: { status: 302, headers: { location: "https://elsewhere.test/x" }, body: BIG };
-		await againstServer(handler, (base, sockets) =>
+				: { status: 302, headers: { location: "https://elsewhere.test/x" }, body: BIG },
+		);
+		await withServer(server, "", (base) =>
 			withPlaintext(async () => {
 				const keyPair = await agentKeys();
 				const dispatcher = new Agent({ connections: 1 });

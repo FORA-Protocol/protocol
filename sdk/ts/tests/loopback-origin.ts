@@ -6,7 +6,7 @@
 
 import { createServer, type Server } from "node:http";
 
-import { close, LOOPBACK, listen } from "./loopback-listener.ts";
+import { close, countConnections, listen } from "./loopback-listener.ts";
 import {
 	JWKS_PATH,
 	MANIFEST_PATH,
@@ -109,12 +109,8 @@ export async function startOrigin(): Promise<Origin> {
 			res.end(hit.body);
 		});
 	});
-	let connections = 0;
-	server.on("connection", () => {
-		connections += 1;
-	});
-	const host = `${LOOPBACK}:${await listen(server)}`;
-	const url = `http://${host}`;
+	const connections = countConnections(server);
+	const { host, origin: url } = await listen(server);
 	return {
 		url,
 		host,
@@ -143,7 +139,7 @@ export async function startOrigin(): Promise<Origin> {
 			state.manifestStatus = c;
 		},
 		manifestHits: () => state.manifestHits,
-		connections: () => connections,
+		connections,
 		revocationURL: () => url + REVOCATION_PATH,
 		close: () => close(server),
 	};
