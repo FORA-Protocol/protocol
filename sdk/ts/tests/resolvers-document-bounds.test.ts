@@ -12,7 +12,6 @@
 // at all. A refusal counts only once the read is shown to have reached its transport,
 // because a read that failed before it fetched anything is a DirectoryUnavailable too.
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,6 +28,7 @@ import {
 } from "../resolvers/fetch.ts";
 import { guardedFetchFromEnv } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
+import { close, listenURL } from "./loopback-listener.ts";
 import { stalledBody } from "./resolvers-harness.ts";
 
 /** A fetch answering from `route`, recording every URL and init it was handed. */
@@ -377,23 +377,21 @@ describe("the Node default transport under the reader's bounds", () => {
 		vi.unstubAllEnvs();
 		if (server !== undefined) {
 			const s = server;
-			await new Promise<void>((resolve) => s.close(() => resolve()));
+			await close(s);
 			server = undefined;
 		}
 	});
 
-	async function listen(handler: Parameters<typeof createServer>[1]): Promise<string> {
+	async function serve(handler: Parameters<typeof createServer>[1]): Promise<string> {
 		server = createServer(handler);
-		const s = server;
-		await new Promise<void>((resolve) => s.listen(0, "127.0.0.1", resolve));
-		return `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+		return listenURL(server, "");
 	}
 
 	it("refuses an over-cap body and follows a plaintext chain up to the cap", async () => {
 		// A loopback origin over plaintext is what the two deployment flags admit.
 		vi.stubEnv("SKIP_SSRF", "true");
 		vi.stubEnv("ALLOW_INSECURE", "true");
-		const base = await listen((req, res) => {
+		const base = await serve((req, res) => {
 			const path = req.url ?? "/";
 			if (path === "/big") {
 				res.writeHead(200, { "content-type": "application/json" });

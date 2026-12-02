@@ -9,7 +9,6 @@
 // rather than resolving to undefined.
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -30,6 +29,7 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
+import { close, LOOPBACK, listen } from "./loopback-listener.ts";
 import { registerSeed, signedDirectoryHeaders } from "./resolvers-harness.ts";
 import { hexToBytes } from "./wba-fixtures.ts";
 
@@ -86,8 +86,7 @@ beforeEach(async () => {
 			res.end(doc.body);
 		});
 	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+	host = `${LOOPBACK}:${await listen(server)}`;
 });
 
 afterEach(async () => {
@@ -95,7 +94,7 @@ afterEach(async () => {
 		if (value === undefined) delete process.env[name];
 		else process.env[name] = value;
 	}
-	await new Promise<void>((resolve) => server.close(() => resolve()));
+	await close(server);
 });
 
 const plain = { scheme: "http" };

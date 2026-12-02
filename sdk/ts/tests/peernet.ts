@@ -10,11 +10,11 @@
 // checks and passes, and the test CA is trusted only through the SDK's own `ca` parameter.
 
 import { createServer } from "node:https";
-import type { AddressInfo } from "node:net";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { TrustOptions } from "../resolvers/index.ts";
+import { close, listen } from "./loopback-listener.ts";
 import { guardedPeerAddress, leafName, tlsMaterial } from "./peer-material.ts";
 import { causedBy, manifestJson } from "./resolvers-harness.ts";
 
@@ -84,15 +84,12 @@ export async function startPeer(answer: (path: string) => PeerAnswer | Promise<P
 	server.on("connection", () => {
 		connections += 1;
 	});
-	await new Promise<void>((resolve) => server.listen(0, address, resolve));
-	onTestFinished(
-		() =>
-			new Promise<void>((resolve) => {
-				server.closeAllConnections();
-				server.close(() => resolve());
-			}),
-	);
-	const host = `${name}:${(server.address() as AddressInfo).port}`;
+	const port = await listen(server, address);
+	onTestFinished(() => {
+		server.closeAllConnections();
+		return close(server);
+	});
+	const host = `${name}:${port}`;
 	return {
 		name,
 		url: `https://${host}`,

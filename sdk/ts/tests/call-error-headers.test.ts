@@ -20,6 +20,7 @@ import { acceptSignature } from "../core/wba.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
+import { close, listen, withLoopback } from "./loopback-listener.ts";
 
 const UNAUTHENTICATED = JSON.stringify({ code: "unauthenticated", message: "the request is not signed" });
 // A value no message carries by accident, so its absence from `message` is evidence.
@@ -182,22 +183,7 @@ async function serving(status: number, body: string, headers: OutgoingHttpHeader
 		res.writeHead(status);
 		res.end(body);
 	});
-	await new Promise<void>((done) => server.listen(0, "127.0.0.1", () => done()));
-	return [server, (server.address() as { port: number }).port];
-}
-
-async function withLoopback<T>(run: () => Promise<T>): Promise<T> {
-	const saved = [process.env.SKIP_SSRF, process.env.ALLOW_INSECURE];
-	process.env.SKIP_SSRF = "true";
-	process.env.ALLOW_INSECURE = "true";
-	try {
-		return await run();
-	} finally {
-		if (saved[0] === undefined) delete process.env.SKIP_SSRF;
-		else process.env.SKIP_SSRF = saved[0];
-		if (saved[1] === undefined) delete process.env.ALLOW_INSECURE;
-		else process.env.ALLOW_INSECURE = saved[1];
-	}
+	return [server, await listen(server)];
 }
 
 function discoverAt(port: number): Promise<unknown> {
@@ -218,7 +204,7 @@ describe("the RPC leg, over a socket", () => {
 			[AcceptSignatureHeader]: acceptSignature(false),
 		});
 		const err = await caughtAsync(() => discoverAt(port));
-		server.close();
+		await close(server);
 		expect(err.status).toBe(401);
 		expect(err.headers.get(AcceptSignatureHeader)).toBe(acceptSignature(false));
 	});
@@ -229,14 +215,14 @@ describe("the RPC leg, over a socket", () => {
 			"x-probe": [`${PROBE}-first`, `${PROBE}-second`],
 		});
 		const err = await caughtAsync(() => discoverAt(port));
-		server.close();
+		await close(server);
 		expect(err.headers.get("X-Probe")).toBe(`${PROBE}-first, ${PROBE}-second`);
 	});
 
 	it("a refusal in a coding it was not asked for keeps its fields", async () => {
 		const [server, port] = await serving(401, "\u001f\u008b", { "content-encoding": "gzip", "x-probe": PROBE });
 		const err = await caughtAsync(() => discoverAt(port));
-		server.close();
+		await close(server);
 		expect(err.kind).toBe("malformed");
 		expect(err.status).toBe(401);
 		expect(err.headers.get("x-probe")).toBe(PROBE);
@@ -259,7 +245,7 @@ describe("the delivery fetch, over a socket", () => {
 			[AcceptSignatureHeader]: POP_ACCEPT_SIGNATURE,
 		});
 		const err = await fetchFrom(port);
-		server.close();
+		await close(server);
 		expect(err.status).toBe(401);
 		expect(err.headers.get(AcceptSignatureHeader)).toBe(POP_ACCEPT_SIGNATURE);
 		expectNotRendered(err);
@@ -273,7 +259,7 @@ describe("the delivery fetch, over a socket", () => {
 			[ExchangeHeader]: "exchange.test",
 		});
 		const err = await fetchFrom(port);
-		server.close();
+		await close(server);
 		const hint = parseDiscoveryHint(err.status ?? 0, err.headers);
 		expect([hint.contentRules, hint.contentRulesState]).toEqual([rules, "valid"]);
 		expect([hint.exchange, hint.exchangeState]).toEqual(["exchange.test", "valid"]);
@@ -285,7 +271,7 @@ describe("the delivery fetch, over a socket", () => {
 			"x-probe": PROBE,
 		});
 		const err = await fetchFrom(port);
-		server.close();
+		await close(server);
 		expect(err.kind).toBe("unreachable");
 		expect([...err.headers]).toEqual([]);
 	});

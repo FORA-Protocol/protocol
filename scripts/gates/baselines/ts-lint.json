@@ -525,7 +525,7 @@
       "source": "describe(\"content coding\", () => {",
       "count": 1,
       "sizes": [
-        67
+        63
       ]
     },
     {
@@ -535,7 +535,7 @@
       "source": "describe(\"a refusal above the read\", () => {",
       "count": 1,
       "sizes": [
-        111
+        62
       ]
     },
     {
@@ -585,7 +585,7 @@
       "source": "describe(\"fetch\", () => {",
       "count": 1,
       "sizes": [
-        74
+        67
       ]
     },
     {
@@ -849,7 +849,7 @@
       "source": "describe(\"guardedFetch transport wiring\", () => {",
       "count": 1,
       "sizes": [
-        68
+        61
       ]
     },
     {
@@ -869,7 +869,7 @@
       "source": "describe(\"createWBAKeyResolver under the Web Bot Auth profile\", () => {",
       "count": 1,
       "sizes": [
-        135
+        134
       ]
     },
     {

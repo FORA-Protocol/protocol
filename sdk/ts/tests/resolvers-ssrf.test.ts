@@ -7,10 +7,10 @@
 // target (loopback proven end-to-end below).
 
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { guardedFetchFor, SsrfBlockedError } from "../resolvers/http.ts";
 import { blockedAddress } from "../resolvers/ssrf.ts";
+import { withServer } from "./loopback-listener.ts";
 
 /** The shared guarded transport: guardedFetchFor with no roots. */
 const guardedFetch = guardedFetchFor({});
@@ -97,14 +97,10 @@ describe("guardedFetch (default transport)", () => {
 			res.writeHead(200, { "content-type": "application/json" });
 			res.end("{}");
 		});
-		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-		const { port } = server.address() as AddressInfo;
-		try {
-			await expect(guardedFetch(`http://127.0.0.1:${port}/.well-known/x`)).rejects.toBeInstanceOf(SsrfBlockedError);
-			await expect(guardedFetch(`http://127.0.0.1:${port}/.well-known/x`)).rejects.toThrow(/SSRF/);
-		} finally {
-			await new Promise<void>((resolve) => server.close(() => resolve()));
-		}
+		await withServer(server, "/.well-known/x", async (url) => {
+			await expect(guardedFetch(url)).rejects.toBeInstanceOf(SsrfBlockedError);
+			await expect(guardedFetch(url)).rejects.toThrow(/SSRF/);
+		});
 	});
 
 	it("refuses an IPv6 loopback ([::1]) target", async () => {

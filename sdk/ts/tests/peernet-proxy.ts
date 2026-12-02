@@ -19,6 +19,7 @@
 import { createServer, type Socket } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { close } from "./loopback-listener.ts";
 import { guardedPeerAddress, leafName, OUTSIDE, proxyContract, tlsMaterial } from "./peer-material.ts";
 
 /** Answers a proxy request with 502 and closes the connection, forwarding nothing. A proxy
@@ -69,17 +70,16 @@ export default async function setup(): Promise<() => Promise<void>> {
 		server.once("error", reject);
 		server.listen(port, host, resolve);
 	});
-	const close = () => new Promise<void>((resolve) => server.close(() => resolve()));
 	try {
 		await canary(name, accepted, `${host}:${port}`, variables);
 	} catch (err) {
-		await close();
+		await close(server);
 		throw err;
 	}
 	// The baseline: from here on, no connection may arrive.
 	accepted.length = 0;
 	return async () => {
-		await close();
+		await close(server);
 		if (accepted.length > 0) {
 			throw new Error(
 				`${accepted.length} connections reached the proxy at ${host}:${port}, which ${variables.join(", ")} name ` +

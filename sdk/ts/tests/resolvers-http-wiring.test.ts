@@ -33,7 +33,7 @@ vi.mock("../resolvers/ssrf.ts", async (importOriginal) => {
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { fetchSoft, fetchStrict, guardedFetchFor, SsrfBlockedError } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { close, listen } from "./loopback-origin.ts";
+import { withServer } from "./loopback-listener.ts";
 
 /** The path every origin in this file is read at. */
 const WELL_KNOWN = "/.well-known/x";
@@ -56,15 +56,12 @@ describe("guardedFetch transport wiring", () => {
 			res.writeHead(404);
 			res.end("nope");
 		});
-		const url = await listen(server, WELL_KNOWN);
-		try {
+		await withServer(server, WELL_KNOWN, async (url) => {
 			const resp = await guardedFetch(url);
 			expect(resp.status).toBe(404);
 			await expect(fetchStrict(guardedFetch, url)).rejects.toBeInstanceOf(DirectoryUnavailable);
 			expect(await fetchSoft(guardedFetch, url)).toBeUndefined();
-		} finally {
-			await close(server);
-		}
+		});
 	});
 
 	it("re-vets every redirect hop — a 302 to an internal address is refused mid-chain", async () => {
@@ -79,13 +76,10 @@ describe("guardedFetch transport wiring", () => {
 			});
 			res.end();
 		});
-		const url = await listen(server, WELL_KNOWN);
-		try {
+		await withServer(server, WELL_KNOWN, async (url) => {
 			await expect(guardedFetch(url)).rejects.toBeInstanceOf(SsrfBlockedError);
 			await expect(fetchStrict(guardedFetch, url)).rejects.toBeInstanceOf(DirectoryUnavailable);
-		} finally {
-			await close(server);
-		}
+		});
 	});
 
 	it("bounds the redirect chain to the shared cap (follows at the cap, refuses one over)", async () => {
@@ -105,17 +99,15 @@ describe("guardedFetch transport wiring", () => {
 			res.writeHead(302, { location: `${base}/${n - 1}` });
 			res.end();
 		});
-		base = await listen(server, "");
-		try {
+		await withServer(server, "", async (url) => {
+			base = url;
 			// Exactly at the cap: followed to the 200 terminal.
 			expect((await guardedFetch(`${base}/${MAX_REDIRECTS}`)).status).toBe(200);
 			// One hop over the cap: not followed → non-2xx → fail-closed outage.
 			await expect(fetchStrict(guardedFetch, `${base}/${MAX_REDIRECTS + 1}`)).rejects.toBeInstanceOf(
 				DirectoryUnavailable,
 			);
-		} finally {
-			await close(server);
-		}
+		});
 	});
 
 	it("refuses a redirect into a non-http(s) scheme (deny-by-default)", async () => {
@@ -126,11 +118,8 @@ describe("guardedFetch transport wiring", () => {
 			res.writeHead(302, { location: "ftp://ftp.example.com/secret" });
 			res.end();
 		});
-		const url = await listen(server, WELL_KNOWN);
-		try {
+		await withServer(server, WELL_KNOWN, async (url) => {
 			await expect(fetchStrict(guardedFetch, url)).rejects.toBeInstanceOf(DirectoryUnavailable);
-		} finally {
-			await close(server);
-		}
+		});
 	});
 });

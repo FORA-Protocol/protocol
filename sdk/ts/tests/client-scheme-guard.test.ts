@@ -17,6 +17,7 @@ import { ForaCallError } from "../client/errors.ts";
 import { createClient } from "../client/index.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
+import { close, listen } from "./loopback-listener.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
 
@@ -37,8 +38,7 @@ async function listening(): Promise<[Server, number]> {
 		res.writeHead(200, { "content-type": "application/json" });
 		res.end("{}");
 	});
-	await new Promise<void>((done) => server.listen(0, "127.0.0.1", () => done()));
-	return [server, (server.address() as { port: number }).port];
+	return [server, await listen(server)];
 }
 
 /**
@@ -88,7 +88,7 @@ describe("the guarded RPC leg refuses plaintext", () => {
 		);
 		expect(String(failure.cause ?? "")).toMatch(/scheme/i);
 		expect(hits, "a signed request reached the listener over plaintext").toBe(0);
-		server.close();
+		await close(server);
 	});
 
 	it("refuses a scheme that is not http at all", async () => {
@@ -126,7 +126,7 @@ describe("the guarded RPC leg refuses plaintext", () => {
 		const [server, port] = await listening();
 		const response = await createUnarySend({ guarded: false })(unaryRequest(`http://127.0.0.1:${port}${RPC_PATH}`));
 		expect(response.status).toBe(200);
-		server.close();
+		await close(server);
 	});
 });
 

@@ -22,6 +22,7 @@ import { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { unaryCall } from "../client/transport.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
+import { close, listen, withLoopback } from "./loopback-listener.ts";
 
 const SIGNATURE_AGENT_LOWER = SignatureAgentHeader.toLowerCase();
 
@@ -33,25 +34,7 @@ async function recordingServer(): Promise<[Server, number, () => string[]]> {
 		res.writeHead(200, { "content-type": "application/json" });
 		res.end("{}");
 	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const address = server.address();
-	if (address === null || typeof address === "string") throw new Error("no port");
-	return [server, address.port, () => raw];
-}
-
-/** The loopback target is private space; the dial guard is off for this test only. */
-async function withLoopback<T>(run: () => Promise<T>): Promise<T> {
-	const saved = [process.env.SKIP_SSRF, process.env.ALLOW_INSECURE];
-	process.env.SKIP_SSRF = "true";
-	process.env.ALLOW_INSECURE = "true";
-	try {
-		return await run();
-	} finally {
-		if (saved[0] === undefined) delete process.env.SKIP_SSRF;
-		else process.env.SKIP_SSRF = saved[0];
-		if (saved[1] === undefined) delete process.env.ALLOW_INSECURE;
-		else process.env.ALLOW_INSECURE = saved[1];
-	}
+	return [server, await listen(server), () => raw];
 }
 
 /** rawHeaders is a flat [name, value, name, value, …] list; collect every line under one name. */
@@ -96,7 +79,7 @@ describe("an empty covered header survives the transport", () => {
 				expect(linesFor(received, name), `field lines for ${name}`).toHaveLength(1);
 			}
 		} finally {
-			server.close();
+			await close(server);
 		}
 	});
 
@@ -121,7 +104,7 @@ describe("an empty covered header survives the transport", () => {
 			expect((err as ForaCallError).kind).toBe("malformed");
 			expect(raw()).toEqual([]);
 		} finally {
-			server.close();
+			await close(server);
 		}
 	});
 });

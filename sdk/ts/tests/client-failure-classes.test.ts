@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { fetchContent } from "../client/content.ts";
 import { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
+import { close, listen } from "./loopback-listener.ts";
 
 describe("a redirect this client refused to follow", () => {
 	// Every leg refuses redirects, so a 3xx reaching the decode means the server did not
@@ -48,8 +49,7 @@ describe("the DELIVERY leg's own failures", () => {
 			// client's own deadline fires.
 			res.write(body.subarray(0, 1024));
 		});
-		await new Promise<void>((done) => server.listen(0, "127.0.0.1", () => done()));
-		const port = (server.address() as { port: number }).port;
+		const port = await listen(server);
 		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 
 		const saved = process.env.ALLOW_INSECURE;
@@ -67,7 +67,7 @@ describe("the DELIVERY leg's own failures", () => {
 			if (saved === undefined) delete process.env.ALLOW_INSECURE;
 			else process.env.ALLOW_INSECURE = saved;
 			server.closeAllConnections();
-			await new Promise<void>((done) => server.close(() => done()));
+			await close(server);
 		}
 
 		expect(
@@ -92,8 +92,7 @@ describe("a redirect on the DELIVERY leg", () => {
 			});
 			res.end('{"reason":"moved"}');
 		});
-		await new Promise<void>((done) => server.listen(0, "127.0.0.1", () => done()));
-		const port = (server.address() as { port: number }).port;
+		const port = await listen(server);
 		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 
 		// An explicit dispatcher rather than SKIP_SSRF: the shared one is built once per
@@ -109,7 +108,7 @@ describe("a redirect on the DELIVERY leg", () => {
 		}).catch((e: unknown) => e)) as ForaCallError;
 		if (saved === undefined) delete process.env.ALLOW_INSECURE;
 		else process.env.ALLOW_INSECURE = saved;
-		server.close();
+		await close(server);
 
 		expect(failure).toBeInstanceOf(ForaCallError);
 		expect(failure.kind).toBe("unreachable");
