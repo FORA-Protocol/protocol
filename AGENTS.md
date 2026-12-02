@@ -186,8 +186,8 @@ runs the same gates on the same commit.
   [Conformance corpora](#conformance-corpora)); they are to be removed, and no
   change may add another.
 - **No duplication.** Before you write a helper, fixture or constant, search for
-  the one that exists. Shared test code has its homes in each language's
-  harness (see [Test suites](#test-suites)). Data that several places need, such as a list of
+  the one that exists. Shared test code lives in the language's test harness
+  (see [Test suites](#test-suites)). Data that several places need, such as a list of
   corpora or a set of labels, is written once and read everywhere else. The
   duplication gate catches textual copies; reviewers catch the rest.
 - **A comment is a claim.** A comment, docstring, changelog line or step name
@@ -300,24 +300,23 @@ short:
 - Prove that a test passes for the right reason: break the code under test in
   each way the test claims to catch, and watch it fail each time. Reverting the
   fix once is not enough.
-- Put shared test code in the language's harness module
-  (`sdk/python/tests/resolvers_harness.py`,
-  `sdk/ts/tests/resolvers-harness.ts`, `sdk/ts/tests/loopback-origin.ts` and
-  `sdk/ts/tests/wba-fixtures.ts`):
-  the signer, the capturing transport, the recording resolver, the replay
-  store, the loopback origin and the reason matcher. Add to it; never write a
-  second copy in a test file. Import the SDK's own codecs instead of copying
-  them.
+- Put shared test code in the language's test harness. The harness is every
+  module of an SDK's test tree that is not itself a test: in Python a module
+  under `sdk/python/tests` whose name does not start with `test_`, in
+  TypeScript a file under `sdk/ts/tests` not named `*.test.ts`, and in Go a
+  package under `sdk/go/internal` that only tests import, or a `_test.go` file
+  that declares no test. Search it before you write a helper, add to it, and
+  never write a second copy in a test file. Import the SDK's own codecs instead
+  of copying them.
 - A test that needs a live peer is a peer test. `scripts/peer-suites.sh` runs
   it in a container on a Docker network of public address space, so the peer
   has an address the SSRF guard passes and the SDK reaches it through its
   normal guarded path; the test trusts the run's test CA only through the
   SDK's trust parameter. Select it explicitly (the Go build tag `peernet`, a
   test name starting with `TestPeer` and a file named `*_peer_test.go`, the
-  pytest marker `peer`, a `*.peer.test.ts` file) and serve the peer with the language's peer harness:
-  `sdk/go/internal/peernet`, `sdk/python/tests/peernet.py` or
-  `sdk/ts/tests/peernet.ts`. Never route a dial around the guard's address
-  check to reach a peer.
+  pytest marker `peer`, a `*.peer.test.ts` file) and serve the peer with the
+  language's peer harness, the harness modules whose names start with `peer`.
+  Never route a dial around the guard's address check to reach a peer.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
 - A check that asserts an absence (no connection, no failure) carries a

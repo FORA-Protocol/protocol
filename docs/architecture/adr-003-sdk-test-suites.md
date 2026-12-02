@@ -3,6 +3,10 @@
 Status: Accepted. The duplication gate enforces rule 5 for textual copies;
 reviewers enforce the rest.
 
+**Revised 2026-12-02:** rule 5 names the harness by what it is, every module of
+an SDK's test tree that is not a test, instead of one module per language; each
+SDK's harness had grown to several modules.
+
 ## Context
 
 The SDK suites are the evidence that the three SDKs behave as specified. Review
@@ -31,8 +35,13 @@ found tests that prove less than they claim:
    refusal reason.
 4. A test is shown to pass for the right reason: its author breaks the code in
    each way the test claims to catch and sees it fail each time.
-5. Shared test code lives in one harness module per language. A test file
-   imports it and the SDK's own codecs; it does not define its own copy.
+5. Shared test code lives in the language's test harness: every module of the
+   SDK's test tree that is not itself a test. In Python that is a module under
+   `sdk/python/tests` whose name does not start with `test_`; in TypeScript, a
+   file under `sdk/ts/tests` not named `*.test.ts`; in Go, a package under
+   `sdk/go/internal` that only tests import, or a `_test.go` file that declares
+   no test. A test file imports the harness and the SDK's own codecs; it does
+   not define its own copy.
 6. A test asserts each precondition before the step that depends on it, and
    asserts that a step happened before it reads the step's result.
 7. A comment or docstring in a test states only what the test checks.
@@ -42,4 +51,4 @@ found tests that prove less than they claim:
 - A test that cannot be written without a switch shows a missing injection point
   in the public API. The fix is that injection point, or dropping the case and
   recording why.
-- The harness module grows; test files shrink.
+- The harness grows; test files shrink.
