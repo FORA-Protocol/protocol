@@ -29,7 +29,9 @@ leg, delivery fetch, and default endpoint resolver and registration-requirements
 injected client keeps its own trust. An empty pool fails every request on its leg with an
 error that names the empty pool, before any dial, because the constructors return no
 error. `resolvers.NewGuardedClientWithRootCAs(pool)` is the guarded client of
-`NewGuardedClientFromEnv`, with `pool` as its only roots. The fallbacks that were
+`NewGuardedClientFromEnv`, with `pool` as its only roots, and
+`resolvers.NewGuardedTransportWithRootCAs(base, pool)` is `NewGuardedTransport(base)` with
+`pool` as its only roots. The fallbacks that were
 `http.DefaultTransport` or `http.DefaultClient` (the signing transport's nil base, the
 clients' home leg, `WellKnownKeyResolver`'s default client, and `NewGuardedTransport`'s nil
 base under `SKIP_SSRF`) are now the SDK's own transport: `Proxy` is nil, and the dial,

@@ -22,7 +22,7 @@ import (
 func guardedClient(pool *x509.CertPool) *http.Client {
 	return &http.Client{
 		Timeout:       defaultWBAHTTPTimeout,
-		Transport:     trust.Leg(nil, pool, NewGuardedTransport),
+		Transport:     NewGuardedTransportWithRootCAs(nil, pool),
 		CheckRedirect: schemeCheckRedirect,
 	}
 }
