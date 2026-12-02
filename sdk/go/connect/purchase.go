@@ -24,8 +24,8 @@ type purchase struct {
 	// vet is the verb's own rule on the requester, nil when it has none: the
 	// Broker's requireRequesterIsSigner. admit is the verb's own rule on the offers
 	// it accepts: requireOneExchange for a direct purchase, requireRoutable for a
-	// relayed one. buildTransaction runs each after the checks every purchase
-	// shares, in the order its comment states.
+	// relayed one. buildTransaction runs each where the value it reads has been
+	// checked, as its comment states.
 	vet   func(op string, requester *forav1.Requester) error
 	admit func(op string, offers []*forav1.Offer) error
 	opts  []CallOption
@@ -69,13 +69,14 @@ func refused(op, reason string, err error) *CallError {
 // retry that pins the same key reproduces byte-identical acceptance bytes. That
 // is the deliberate-replay semantic, not an accident.
 //
-// Every local refusal of a purchase is made here, in one order for every verb,
-// and the purchase-refusal corpus pins it: no signer, then the requester (none,
-// then unnamed), then the verb's rule on the requester, then the offers
-// (admitOffers). The signer comes first because the protocol refuses a request
-// whose signature does not verify before it reads the body: a Broker checks the
-// signature, then requester.domain against the signing directory, then the
-// request's shape (fora.proto, BrokerService.ExecuteTransaction).
+// Every local refusal of a purchase is made here, for every verb, so each check
+// has one implementation: the configuration (admitConfiguration), then the offers
+// (admitOffers). Which check runs first is not part of the contract; an input with
+// several faults may be refused for any of them. The order below follows only what
+// a check reads: the verb's rule on the requester compares requester.domain with
+// the directory the client signs as, so it runs after the signer and requester
+// checks, and a check that reads an offer's fields runs after the check that each
+// item carries an offer.
 func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionRequest, error) {
 	if err := admitConfiguration(p); err != nil {
 		return nil, err
@@ -145,7 +146,8 @@ func requireNamedRequester(op string, requester *forav1.Requester) error {
 }
 
 // admitConfiguration runs the checks on the client's own configuration: a
-// signer, a named requester, and the verb's rule on the requester.
+// signer, a named requester, and the verb's rule on the requester, which reads the
+// requester and so runs after it is checked.
 func admitConfiguration(p purchase) error {
 	if p.signer == nil {
 		// CallNotSignable, matching what Fetch answers for the same missing
@@ -170,11 +172,11 @@ func admitConfiguration(p purchase) error {
 	return p.vet(p.op, p.requester)
 }
 
-// admitOffers runs every check on the offers of a purchase, in one order for
-// every verb: the list is not empty, each item carries an offer, the verb's own
-// rule (p.admit), then each offer carries a signature. It returns the offers, one
-// copy each, so a check that reads an offer's fields never sees an item without
-// one and the request is built from the offers that were checked.
+// admitOffers runs every check on the offers of a purchase: the list is not
+// empty, each item carries an offer, the verb's own rule (p.admit), and each offer
+// carries a signature. The checks that read an offer's fields run after the check
+// that each item carries one. It returns the offers, one copy each, so the request
+// is built from the offers that were checked.
 func admitOffers(p purchase) ([]*forav1.Offer, error) {
 	if len(p.offers) == 0 {
 		return nil, refused(p.op, reasonNoOffers, errors.New("no offers to buy"))

@@ -30,9 +30,8 @@ interface PurchaseRules {
 
 /**
  * admitConfiguration runs the checks on the client's own configuration: a signer, a named
- * requester, and the verb's rule on the requester. The signer comes first, as in the Go
- * oracle: the protocol refuses a request whose signature does not verify before it reads
- * the body.
+ * requester, and the verb's rule on the requester, which reads the requester and so runs
+ * after it is checked.
  */
 function admitConfiguration(
 	r: Resolved,
@@ -61,9 +60,10 @@ function admitConfiguration(
 }
 
 /**
- * admitOffers runs every check on the offers of a purchase, in one order for every verb:
- * the list is not empty, each item carries an offer, the verb's own rule, then each offer
- * carries a signature. It returns the offers' wire forms.
+ * admitOffers runs every check on the offers of a purchase: the list is not empty, each
+ * item carries an offer, the verb's own rule, and each offer carries a signature; the
+ * checks that read an offer's fields run after the check that each item carries one. It
+ * returns the offers' wire forms.
  *
  * An item carries an offer when it is a VerifiedOffer the core minted and its offer is an
  * object; anything else (the null an "off" sort or an unsafe() escape mints from no offer,
@@ -113,9 +113,10 @@ function admitOffers(op: string, offers: readonly VerifiedOffer[], rules: Purcha
  * that pins the same key reproduces byte-identical acceptance bytes. That is the
  * deliberate-replay semantic, not an accident.
  *
- * Every local refusal of a purchase is made here, in the Go oracle's order, which the
- * purchase-refusal corpus pins: the configuration (admitConfiguration), then the offers
- * (admitOffers).
+ * Every local refusal of a purchase is made here, for every verb, so each check has one
+ * implementation: the configuration (admitConfiguration), then the offers (admitOffers).
+ * Which check runs first is not part of the contract; an input with several faults may be
+ * refused for any of them.
  */
 async function buildTransaction(
 	r: Resolved,

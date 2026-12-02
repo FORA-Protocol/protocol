@@ -46,8 +46,8 @@ def _admit_configuration(
     cfg: ClientConfig, op: str, vet: _Vet | None
 ) -> tuple[SigningTransport, dict[str, Any]]:
     """Run the checks on the client's own configuration: a signer, a named requester, and
-    the verb's rule on the requester. The signer comes first, as in the Go oracle: the
-    protocol refuses a request whose signature does not verify before it reads the body."""
+    the verb's rule on the requester, which reads the requester and the signer's
+    Signature-Agent and so runs after both are checked."""
     if cfg.signer is None:
         # NOT_SIGNABLE, matching what fetch answers for the same missing holder: a caller
         # branching on the kind sees one condition under one class, whichever verb met it
@@ -74,9 +74,10 @@ def _admit_configuration(
 
 
 def _admit_offers(op: str, offers: list[VerifiedOffer], admit: _Admit) -> list[dict[str, Any]]:
-    """Run every check on the offers of a purchase, in one order for every verb: the list
-    is not empty, each item carries an offer, the verb's own rule, then each offer carries
-    a signature. Returns the offers' wire forms, one copy each.
+    """Run every check on the offers of a purchase: the list is not empty, each item carries
+    an offer, the verb's own rule, and each offer carries a signature; the checks that read
+    an offer's fields run after the check that each item carries one. Returns the offers'
+    wire forms, one copy each.
 
     An item carries an offer when it is a ``VerifiedOffer`` whose offer is a ``dict``;
     anything else (``None`` from ``RejectedOffer(None, ...).unsafe()``, a value that is not
@@ -125,9 +126,10 @@ def _build_transaction(
     reproduces byte-identical acceptance bytes. That is the deliberate-replay semantic, not
     an accident.
 
-    Every local refusal of a purchase is made here, in the Go oracle's order, which the
-    purchase-refusal corpus pins: the configuration (``_admit_configuration``), then the
-    offers (``_admit_offers``).
+    Every local refusal of a purchase is made here, for every verb, so each check has one
+    implementation: the configuration (``_admit_configuration``), then the offers
+    (``_admit_offers``). Which check runs first is not part of the contract; an input with
+    several faults may be refused for any of them.
     """
     signer, requester = _admit_configuration(cfg, op, vet)
     wires = _admit_offers(op, offers, admit)

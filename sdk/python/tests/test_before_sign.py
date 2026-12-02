@@ -25,6 +25,7 @@ import httpx
 import pytest
 from conftest import GO_CONNECT_TESTDATA, load_json
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from replay_harness import signed_offer as _signed_offer
 from signed_peer import SignedPeer, envelope_response
 from test_client import (
     _IDS,
@@ -33,7 +34,6 @@ from test_client import (
     Face,
     Recorder,
     _config,
-    _signed_offer,
     _verifier,
 )
 

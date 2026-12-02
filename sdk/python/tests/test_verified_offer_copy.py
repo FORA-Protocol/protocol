@@ -14,7 +14,8 @@ import dataclasses
 from typing import Any
 
 import pytest
-from test_client import _IDS, _NOW, FACES, Face, Recorder, _config, _signed_offer, _verifier
+from replay_harness import signed_offer as _signed_offer
+from test_client import _IDS, _NOW, FACES, Face, Recorder, _config, _verifier
 
 from fora_sdk.core import (
     Mode,

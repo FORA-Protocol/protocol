@@ -168,12 +168,13 @@ func (b *BrokerClient) discoveryResult(ctx context.Context, msg *forav1.Discover
 // Exchange, so a retry with the same key is answered from each Exchange's stored
 // result.
 //
-// Refused locally, with nothing sent, in this order: no signer (CallNotSignable);
-// no requester, or one with an empty id or domain; no Signature-Agent, one that
-// names no usable host, or a requester.domain that is not the host of the
-// directory this client signs as; then no offers, an item that carries no offer
-// (such as the zero VerifiedOffer), an offer that names no exchange, and an
-// unsigned offer (all CallMalformed). The requester.domain check mirrors the
+// Refused locally, with nothing sent: no signer (CallNotSignable); no requester,
+// or one with an empty id or domain; no Signature-Agent, one that names no usable
+// host, or a requester.domain that is not the host of the directory this client
+// signs as; no offers, an item that carries no offer (such as the zero
+// VerifiedOffer), an offer that names no exchange, and an unsigned offer (all
+// CallMalformed). Which one a request with several faults is refused for is not
+// part of the contract. The requester.domain check mirrors the
 // Broker's own, which it refuses with request_auth_failure SIGNATURE_INVALID.
 // Each refusal carries a helpers.RefusalError naming its reason token.
 //

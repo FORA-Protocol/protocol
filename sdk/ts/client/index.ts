@@ -413,12 +413,13 @@ async function execute(
  * idempotency key unchanged to every Exchange, so a retry with the same key is answered
  * from each Exchange's stored result.
  *
- * Refused locally, with nothing sent, in this order: no signer (not_signable); no
- * requester, or one with an empty id or domain; no signatureAgent, one that names no
- * usable host, or a requester.domain that is not the host of the directory this client
- * signs as; then no offers, an item that carries no offer, an offer that names no
- * exchange, and an unsigned offer (all malformed). The requester.domain check mirrors
- * the Broker's own, which it refuses with request_auth_failure SIGNATURE_INVALID. Each
+ * Refused locally, with nothing sent: no signer (not_signable); no requester, or one with
+ * an empty id or domain; no signatureAgent, one that names no usable host, or a
+ * requester.domain that is not the host of the directory this client signs as; no offers,
+ * an item that carries no offer, an offer that names no exchange, and an unsigned offer
+ * (all malformed). Which one a request with several faults is refused for is not part of
+ * the contract. The requester.domain check mirrors the Broker's own, which it refuses
+ * with request_auth_failure SIGNATURE_INVALID. Each
  * refusal's cause is a RefusalError naming its reason token.
  *
  * An Exchange that refused the Broker's whole sub-request is NOT an error here: the call
