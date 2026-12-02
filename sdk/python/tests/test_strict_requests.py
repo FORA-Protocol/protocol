@@ -18,7 +18,6 @@ requester, a reflected offer), a cross-field rule the model does not check, and
 
 from __future__ import annotations
 
-import inspect
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -27,7 +26,7 @@ from account_harness import account_config
 from client_harness import FACE_IDS, FACES, Face, signed_offer, verify_offer
 from exchange_harness import REQUESTER, client_config
 from responders import Recorder
-from typed_input_cases import CASES, OUTSIDE_THE_CLAUSE, Case, any_answer
+from typed_input_cases import CASES, OUTSIDE_THE_CLAUSE, Case, any_answer, public_verbs, send
 from wire.models import (
     DiscoveryRequest,
     DisputeRequest,
@@ -124,7 +123,7 @@ def _recorder(verb: str) -> Recorder:
 
 def _send(face: Face, case: Case, message: Any, config: ClientConfig) -> Recorder:
     rec = _recorder(case.verb)
-    face.run(getattr(face.build(case.face_class, config, rec), case.verb)(message))
+    send(face, case, message, config, rec)
     return rec
 
 
@@ -132,7 +131,7 @@ def _refused(face: Face, case: Case, message: Any, config: ClientConfig) -> str:
     """The refusal's text, after checking it is MALFORMED and that nothing was sent."""
     rec = _recorder(case.verb)
     with pytest.raises(CallError) as caught:
-        face.run(getattr(face.build(case.face_class, config, rec), case.verb)(message))
+        send(face, case, message, config, rec)
     assert caught.value.kind is CallErrorKind.MALFORMED
     assert rec.seen == []
     return str(caught.value)
@@ -347,11 +346,6 @@ def test_a_keyword_the_model_does_not_declare_is_dropped_before_the_switch_sees_
 def test_every_verb_that_takes_a_request_message_is_covered(face: Face) -> None:
     """A verb added to a client face without a case here would take a plain dict under the
     switch untested. Every public verb is covered above or named as taking no message."""
-    public = {
-        name
-        for cls in face.classes.values()
-        for name, member in vars(cls).items()
-        if not name.startswith("_") and inspect.isfunction(member)
-    }
+    public = public_verbs(face.classes.values())
 
     assert {case.verb for case in _ALL} | set(OUTSIDE_THE_CLAUSE) == public

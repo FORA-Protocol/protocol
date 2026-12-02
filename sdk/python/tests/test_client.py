@@ -16,13 +16,23 @@ import json
 
 import httpx
 import pytest
-from client_harness import FACE_IDS, FACES, NOW, Face, signed_offer, verifier, verify_offer
+from account_harness import API_ENDPOINT, FixedEndpoint
+from client_harness import (
+    FACE_IDS,
+    FACES,
+    Face,
+    broker_config,
+    discover_fails,
+    signed_offer,
+    unverified_offer,
+    verifier,
+    verify_offer,
+)
 from exchange_harness import AGENT_PUBLIC, REQUESTER, client_config
 from responders import Recorder, Responder
 
 from fora_sdk.client import NOT_CANONICAL_WIRE_NAMING
 from fora_sdk.client.errors import CallError, CallErrorKind
-from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier
 from fora_sdk.resolvers.errors import ManifestVersionRefusedError, NoEndpointError
 
 # ---------------------------------------------------------------------------
@@ -234,13 +244,10 @@ def test_a_camel_case_body_is_refused_rather_than_parsed_away(face: Face) -> Non
             "offerGroups": [{"uri": "https://site.test/a", "offers": []}],
         }
     )
-    client = face.client(client_config(), rec)
+    failure = discover_fails(face, rec, {"exchange": "exchange.test"})
 
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.discover({"exchange": "exchange.test"}))
-
-    assert excinfo.value.kind is CallErrorKind.MALFORMED
-    assert excinfo.value.reason_of() == NOT_CANONICAL_WIRE_NAMING
+    assert failure.kind is CallErrorKind.MALFORMED
+    assert failure.reason_of() == NOT_CANONICAL_WIRE_NAMING
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -264,12 +271,8 @@ def test_a_connect_error_envelope_becomes_the_typed_failure(face: Face) -> None:
         },
         status=403,
     )
-    client = face.client(client_config(), rec)
+    err = discover_fails(face, rec, {"exchange": "exchange.test"})
 
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.discover({"exchange": "exchange.test"}))
-
-    err = excinfo.value
     assert err.kind is CallErrorKind.REFUSED
     assert err.status == 403
     assert err.reason_of() == "permission_denied"
@@ -280,25 +283,19 @@ def test_a_connect_error_envelope_becomes_the_typed_failure(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_peer_that_never_reached_a_verdict_is_unreachable(face: Face) -> None:
     rec = Recorder({"code": "unavailable", "message": "draining"}, status=503)
-    client = face.client(client_config(), rec)
-
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.discover({"exchange": "exchange.test"}))
-    assert excinfo.value.kind is CallErrorKind.UNREACHABLE
+    failure = discover_fails(face, rec, {"exchange": "exchange.test"})
+    assert failure.kind is CallErrorKind.UNREACHABLE
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_redirect_is_reported_rather_than_followed(face: Face) -> None:
     rec = Recorder({"code": "unknown"}, status=302)
-    client = face.client(client_config(), rec)
-
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.discover({"exchange": "exchange.test"}))
+    failure = discover_fails(face, rec, {"exchange": "exchange.test"})
     # Unreachable, not refused: this client did not follow the hop, so the call never
     # reached a server that could decline it — and a redirect body carries nothing to read
     # as a verdict, even when it happens to look like a Connect envelope.
-    assert excinfo.value.kind is CallErrorKind.UNREACHABLE
-    assert excinfo.value.status == 302
+    assert failure.kind is CallErrorKind.UNREACHABLE
+    assert failure.status == 302
     # One request: the hop was not taken.
     assert len(rec.seen) == 1
 
@@ -365,11 +362,7 @@ def test_execute_omits_request_acceptance_when_the_offer_names_no_exchange(face:
     # the unsigned-offer test does, through a verification-off Verifier, with
     # request validation off for the same reason.
     offer, _public = signed_offer(exchange="")
-    surfaced = (
-        Verifier(mode=Mode.OFF, resolver=StaticOfferKeyResolver({}), now=lambda: NOW)
-        .sort([offer])
-        .verified[0]
-    )
+    surfaced = unverified_offer(offer)
     rec = Recorder({"ver": "1.0"})
     client = face.client(client_config(validation="off"), rec)
 
@@ -414,8 +407,7 @@ def test_execute_refuses_locally_without_a_requester_or_a_seed(face: Face) -> No
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_execute_refuses_an_unsigned_offer_that_verification_off_can_surface(face: Face) -> None:
-    off = Verifier(mode=Mode.OFF, resolver=StaticOfferKeyResolver({}), now=lambda: NOW)
-    unsigned = off.sort([{"offer_id": "no-signature"}]).verified[0]
+    unsigned = unverified_offer({"offer_id": "no-signature"})
     client = face.client(client_config(), Recorder({}))
 
     with pytest.raises(CallError) as excinfo:
@@ -444,15 +436,10 @@ def test_execute_refuses_a_requester_missing_either_half(face: Face, field: str)
 # ---------------------------------------------------------------------------
 
 
-class _Resolver:
-    def resolve_endpoint(self, host: str) -> str:
-        return f"https://api.{host}"
-
-
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_usage_report_goes_to_the_exchange_the_report_names(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "report_id": "r-1"})
-    client = face.client(client_config(endpoint_resolver=_Resolver()), rec)
+    client = face.client(client_config(endpoint_resolver=FixedEndpoint(API_ENDPOINT)), rec)
 
     face.run(client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"}))
 
@@ -466,7 +453,7 @@ def test_a_usage_report_goes_to_the_exchange_the_report_names(face: Face) -> Non
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_idempotency_key_the_caller_already_set_is_kept(face: Face) -> None:
     rec = Recorder({"ver": "1.0"})
-    client = face.client(client_config(endpoint_resolver=_Resolver()), rec)
+    client = face.client(client_config(endpoint_resolver=FixedEndpoint(API_ENDPOINT)), rec)
 
     face.run(client.report_usage({"exchange": "issuer.test", "idempotency_key": "mine"}))
 
@@ -478,7 +465,7 @@ def test_an_idempotency_key_the_caller_already_set_is_kept(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_dispute_is_routed_the_same_way(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "dispute_id": "d-1"})
-    client = face.client(client_config(endpoint_resolver=_Resolver()), rec)
+    client = face.client(client_config(endpoint_resolver=FixedEndpoint(API_ENDPOINT)), rec)
 
     face.run(
         client.dispute(
@@ -498,7 +485,7 @@ def test_a_dispute_is_routed_the_same_way(face: Face) -> None:
 @pytest.mark.parametrize("exchange", ["", "issuer.test/path", "https://issuer.test"])
 def test_only_a_bare_domain_is_resolved_and_nothing_is_sent(face: Face, exchange: str) -> None:
     rec = Recorder({})
-    client = face.client(client_config(endpoint_resolver=_Resolver()), rec)
+    client = face.client(client_config(endpoint_resolver=FixedEndpoint(API_ENDPOINT)), rec)
 
     with pytest.raises(CallError) as excinfo:
         face.run(client.report_usage({"exchange": exchange}))
@@ -588,9 +575,7 @@ def test_an_unaccepted_manifest_version_is_not_sent(face: Face) -> None:
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_broker_refuses_locally_with_no_requester(face: Face) -> None:
-    broker = face.broker(
-        client_config(requester=None, base_url="https://broker.test"), Recorder({})
-    )
+    broker = face.broker(broker_config(requester=None), Recorder({}))
     with pytest.raises(CallError) as excinfo:
         face.run(broker.resolve({}))
     assert excinfo.value.kind is CallErrorKind.MALFORMED
@@ -599,7 +584,7 @@ def test_the_broker_refuses_locally_with_no_requester(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_whole_call_absence_reason_is_an_answer_not_a_failure(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "absence_reason": "OFFER_ABSENCE_REASON_NOT_IN_CATALOG"})
-    broker = face.broker(client_config(base_url="https://broker.test"), rec)
+    broker = face.broker(broker_config(), rec)
 
     result = face.run(broker.resolve({"uris": ["https://site.test/a"]}))
 
@@ -613,13 +598,10 @@ def test_a_whole_call_absence_reason_is_an_answer_not_a_failure(face: Face) -> N
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_request_the_server_could_only_reject_is_refused_before_it_is_sent(face: Face) -> None:
     rec = Recorder({"ver": "1.0", "exchange": "exchange.test"})
-    client = face.client(client_config(), rec)
 
     # ResourceQuery.exchange is required: the contract makes every addressed request name
     # its recipient, so a query without one has exactly one possible answer.
-    with pytest.raises(CallError) as excinfo:
-        face.run(client.discover({}))
-    assert excinfo.value.kind is CallErrorKind.MALFORMED
+    assert discover_fails(face, rec, {}).kind is CallErrorKind.MALFORMED
     assert rec.seen == []
 
 

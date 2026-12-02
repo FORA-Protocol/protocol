@@ -12,7 +12,8 @@ import { describe, expect, it } from "vitest";
 import { fetchContent } from "../client/content.ts";
 import { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
-import { close, listen } from "./loopback-listener.ts";
+import { withPlaintext } from "./deployment-flags.ts";
+import { LOOPBACK, withServer } from "./loopback-listener.ts";
 
 describe("a redirect this client refused to follow", () => {
 	// Every leg refuses redirects, so a 3xx reaching the decode means the server did not
@@ -49,26 +50,19 @@ describe("the DELIVERY leg's own failures", () => {
 			// client's own deadline fires.
 			res.write(body.subarray(0, 1024));
 		});
-		const port = await listen(server);
 		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 
-		const saved = process.env.ALLOW_INSECURE;
-		process.env.ALLOW_INSECURE = "true";
-		let failure: unknown;
-		try {
-			failure = await fetchContent(`http://127.0.0.1:${port}/x`, {
-				keyPair: keys,
-				signatureAgent: "https://agent.test",
-				dispatcher: new Agent(),
-				timeoutMs: 400,
-				maxBytes: 64 << 20,
-			}).catch((e: unknown) => e);
-		} finally {
-			if (saved === undefined) delete process.env.ALLOW_INSECURE;
-			else process.env.ALLOW_INSECURE = saved;
-			server.closeAllConnections();
-			await close(server);
-		}
+		const failure = await withServer(server, "/x", (url) =>
+			withPlaintext(() =>
+				fetchContent(url, {
+					keyPair: keys,
+					signatureAgent: "https://agent.test",
+					dispatcher: new Agent(),
+					timeoutMs: 400,
+					maxBytes: 64 << 20,
+				}).catch((e: unknown) => e),
+			),
+		);
 
 		expect(
 			failure,
@@ -76,7 +70,7 @@ describe("the DELIVERY leg's own failures", () => {
 		).toBeInstanceOf(ForaCallError);
 		expect((failure as ForaCallError).kind).toBe("unreachable");
 		// The refusal reaches a log, and a delivery URL's query is the credential.
-		expect(String((failure as ForaCallError).cause ?? "")).not.toContain("127.0.0.1");
+		expect(String((failure as ForaCallError).cause ?? "")).not.toContain(LOOPBACK);
 	}, 20000);
 });
 
@@ -92,23 +86,19 @@ describe("a redirect on the DELIVERY leg", () => {
 			});
 			res.end('{"reason":"moved"}');
 		});
-		const port = await listen(server);
 		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 
-		// An explicit dispatcher rather than SKIP_SSRF: the shared one is built once per
-		// process and caches whatever the flag said at first use, so setting it here would
-		// leave every later test in this file dialing unguarded. ALLOW_INSECURE is still
-		// needed — the scheme pre-flight above the dial reads it, not the dispatcher.
-		const saved = process.env.ALLOW_INSECURE;
-		process.env.ALLOW_INSECURE = "true";
-		const failure = (await fetchContent(`http://127.0.0.1:${port}/x`, {
-			keyPair: keys,
-			signatureAgent: "https://agent.test",
-			dispatcher: new Agent(),
-		}).catch((e: unknown) => e)) as ForaCallError;
-		if (saved === undefined) delete process.env.ALLOW_INSECURE;
-		else process.env.ALLOW_INSECURE = saved;
-		await close(server);
+		// An explicit dispatcher rather than SKIP_SSRF (withPlaintext says why). ALLOW_INSECURE
+		// is still needed: the scheme pre-flight above the dial reads it, not the dispatcher.
+		const failure = (await withServer(server, "/x", (url) =>
+			withPlaintext(() =>
+				fetchContent(url, {
+					keyPair: keys,
+					signatureAgent: "https://agent.test",
+					dispatcher: new Agent(),
+				}).catch((e: unknown) => e),
+			),
+		)) as ForaCallError;
 
 		expect(failure).toBeInstanceOf(ForaCallError);
 		expect(failure.kind).toBe("unreachable");

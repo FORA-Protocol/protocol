@@ -24,14 +24,13 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from account_harness import API_ENDPOINT, FixedEndpoint, account_config
 from client_harness import signed_offer, verify_offer
 from conftest import GO_CONNECT_TESTDATA, load_json
-from exchange_harness import client_config
 from responders import Recorder
 
 from fora_sdk.client import BrokerClient, CatalogClient, Client, ClientConfig
 from fora_sdk.idempotency import validate_idempotency_key
-from fora_sdk.resolvers import RegistrationRequirements
 
 if TYPE_CHECKING:
     import httpx
@@ -43,27 +42,12 @@ _ISSUER = "issuer.test"
 _PINNED = "idem-pinned-1"
 
 
-class _Resolver:
-    def resolve_endpoint(self, host: str) -> str:
-        return f"https://api.{host}"
-
-
 def _config() -> ClientConfig:
-    return client_config(
-        endpoint_resolver=_Resolver(),
-        # Register reads an Exchange's published requirements before it signs. What this
-        # corpus records is the path and the envelope, so the read is stubbed to an
-        # Exchange that publishes neither a digest nor a schema — the ordinary
-        # pass-through case. Inert for every other verb.
-        registration_requirements=_PublishesNothing(),
-    )
-
-
-class _PublishesNothing:
-    """An Exchange that publishes neither a terms digest nor a registration schema."""
-
-    def resolve_registration_requirements(self, _exchange: str) -> RegistrationRequirements:
-        return RegistrationRequirements()
+    # Register reads an Exchange's published requirements before it signs. What this
+    # corpus records is the path and the envelope, so the read is stubbed to an Exchange
+    # that publishes neither a digest nor a schema (``account_config``'s default), the
+    # ordinary pass-through case. Inert for every other verb.
+    return account_config(endpoint_resolver=FixedEndpoint(API_ENDPOINT))
 
 
 def _verified_offer() -> Any:

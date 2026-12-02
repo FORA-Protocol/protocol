@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
 import pytest
 from account_harness import FixedEndpoint, Requirements, account_config
 from client_harness import FACE_IDS, FACES, Face
@@ -346,11 +345,7 @@ def test_client_builds_one_requirements_transport_and_closes_it() -> None:
     assert cfg.registration_requirements is None
     client = SyncClient(
         cfg,
-        http=httpx.Client(
-            transport=httpx.MockTransport(
-                lambda _r: httpx.Response(200, json={"ver": "1.0", "billing_ref": "acct-1"})
-            )
-        ),
+        http=Recorder({"ver": "1.0", "billing_ref": "acct-1"}).sync(),
     )
     try:
         # Filled in once, on a COPY: a caller may hold its config and reuse it.
@@ -372,9 +367,7 @@ def test_client_leaves_an_injected_reader_alone() -> None:
     injected = Requirements(RegistrationRequirements())
     client = SyncClient(
         account_config(injected),
-        http=httpx.Client(
-            transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"ver": "1.0"}))
-        ),
+        http=Recorder({"ver": "1.0"}).sync(),
     )
     try:
         assert client._requirements_http is None

@@ -22,19 +22,20 @@ import { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { unaryCall } from "../client/transport.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
-import { close, listen, withLoopback } from "./loopback-listener.ts";
+import { withLoopback } from "./deployment-flags.ts";
+import { withServer } from "./loopback-listener.ts";
 
 const SIGNATURE_AGENT_LOWER = SignatureAgentHeader.toLowerCase();
 
 /** Answers `{}` and records the raw name/value pairs exactly as received. */
-async function recordingServer(): Promise<[Server, number, () => string[]]> {
+function recordingServer(): [Server, () => string[]] {
 	let raw: string[] = [];
 	const server = createServer((req, res) => {
 		raw = req.rawHeaders;
 		res.writeHead(200, { "content-type": "application/json" });
 		res.end("{}");
 	});
-	return [server, await listen(server), () => raw];
+	return [server, () => raw];
 }
 
 /** rawHeaders is a flat [name, value, name, value, …] list; collect every line under one name. */
@@ -48,15 +49,15 @@ function linesFor(raw: string[], name: string): string[] {
 
 describe("an empty covered header survives the transport", () => {
 	it("the empty authorization arrives present-and-empty, and every covered name exactly once", async () => {
-		const [server, port, raw] = await recordingServer();
+		const [server, raw] = recordingServer();
 		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 
-		try {
+		await withServer(server, "", async (base) => {
 			await withLoopback(() =>
 				unaryCall({
 					op: "discover",
 					target: {
-						baseURL: `http://127.0.0.1:${port}`,
+						baseURL: base,
 						service: "fora.v1.ExchangeService",
 						method: "DiscoverResources",
 					},
@@ -78,20 +79,18 @@ describe("an empty covered header survives the transport", () => {
 			for (const name of ["authorization", SIGNATURE_AGENT_LOWER, "content-digest", "signature-input", "signature"]) {
 				expect(linesFor(received, name), `field lines for ${name}`).toHaveLength(1);
 			}
-		} finally {
-			await close(server);
-		}
+		});
 	});
 
 	it("a signer with no key directory is refused as malformed and nothing leaves the socket", async () => {
-		const [server, port, raw] = await recordingServer();
+		const [server, raw] = recordingServer();
 		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-		try {
+		await withServer(server, "", async (base) => {
 			const err = await withLoopback(() =>
 				unaryCall({
 					op: "discover",
 					target: {
-						baseURL: `http://127.0.0.1:${port}`,
+						baseURL: base,
 						service: "fora.v1.ExchangeService",
 						method: "DiscoverResources",
 					},
@@ -103,8 +102,6 @@ describe("an empty covered header survives the transport", () => {
 			expect(err).toBeInstanceOf(ForaCallError);
 			expect((err as ForaCallError).kind).toBe("malformed");
 			expect(raw()).toEqual([]);
-		} finally {
-			await close(server);
-		}
+		});
 	});
 });

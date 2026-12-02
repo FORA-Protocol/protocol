@@ -17,10 +17,10 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
-from client_harness import FACE_IDS, FACES, Face
-from exchange_harness import agent_keys, client_config
+from account_harness import FixedEndpoint
+from client_harness import FACE_IDS, FACES, Face, discover_fails
+from exchange_harness import client_config
 from signed_peer import SignedPeer
 from wire.models import ResourceResponse
 
@@ -34,11 +34,7 @@ _QUERY = {"exchange": "exchange.test", "uris": ["https://publisher.example/a"]}
 
 
 def _client(face: Face, answer: Any, *, strict: bool, **overrides: Any) -> Any:
-    peer = SignedPeer(
-        keys=agent_keys,
-        answer=lambda _r: httpx.Response(200, content=json.dumps(answer).encode()),
-    )
-    return face.client(client_config(strict=strict, **overrides), peer)
+    return face.client(client_config(strict=strict, **overrides), SignedPeer.answering(answer))
 
 
 def _refused(face: Face, call: Callable[[], Any]) -> CallError:
@@ -56,7 +52,8 @@ def test_an_unknown_top_level_field_is_refused(face: Face) -> None:
     # The default client accepts it: a newer minor version may add a field.
     face.run(_client(face, answer, strict=False).discover(_QUERY))
 
-    err = _refused(face, lambda: _client(face, answer, strict=True).discover(_QUERY))
+    err = discover_fails(face, SignedPeer.answering(answer), _QUERY, strict=True)
+    assert err.kind is CallErrorKind.MALFORMED
     assert "surprise" in str(err)
 
 
@@ -107,7 +104,8 @@ def test_a_cross_field_rule_on_a_nested_message_is_enforced(face: Face) -> None:
     answer = {"ver": "1.0", "exchange": "exchange.test", "offers": [offer]}
     face.run(_client(face, answer, strict=False).discover(_QUERY))
 
-    err = _refused(face, lambda: _client(face, answer, strict=True).discover(_QUERY))
+    err = discover_fails(face, SignedPeer.answering(answer), _QUERY, strict=True)
+    assert err.kind is CallErrorKind.MALFORMED
     assert "pricing.per_unit.requires_unit" in str(err)
 
 
@@ -115,26 +113,13 @@ def test_a_cross_field_rule_on_a_nested_message_is_enforced(face: Face) -> None:
 def test_a_cross_field_rule_on_the_answer_itself_is_enforced(face: Face) -> None:
     answer = {"ver": "1.0", "terms_digest": "sha256:" + "0" * 64}
 
-    class _Resolver:
-        def resolve_endpoint(self, exchange: str) -> str:
-            del exchange
-            return "https://exchange.test"
-
     request = {"exchange": "exchange.test"}
-    lenient = _client(face, answer, strict=False, endpoint_resolver=_Resolver())
+    lenient = _client(face, answer, strict=False, endpoint_resolver=FixedEndpoint())
     face.run(lenient.get_account_status(request))
 
-    strict = _client(face, answer, strict=True, endpoint_resolver=_Resolver())
+    strict = _client(face, answer, strict=True, endpoint_resolver=FixedEndpoint())
     err = _refused(face, lambda: strict.get_account_status(request))
     assert "get_account_status_response.terms_digest_requires_billing_ref" in str(err)
-
-
-def _client_answering(face: Face, status: int, body: bytes, *, strict: bool) -> Any:
-    peer = SignedPeer(
-        keys=agent_keys,
-        answer=lambda _r: httpx.Response(status, content=body),
-    )
-    return face.client(client_config(strict=strict), peer)
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -142,12 +127,12 @@ def test_an_error_envelope_with_an_unknown_member_is_refused(face: Face) -> None
     body = json.dumps({"code": "permission_denied", "extra": 1}).encode()
 
     # The default client reads the peer's refusal and ignores the member.
-    with pytest.raises(CallError) as lenient:
-        face.run(_client_answering(face, 403, body, strict=False).discover(_QUERY))
-    assert lenient.value.kind is CallErrorKind.REFUSED
+    lenient = discover_fails(face, SignedPeer.answering(body, 403), _QUERY, strict=False)
+    assert lenient.kind is CallErrorKind.REFUSED
 
     # The strict client refuses the envelope, and keeps the code the peer answered with.
-    err = _refused(face, lambda: _client_answering(face, 403, body, strict=True).discover(_QUERY))
+    err = discover_fails(face, SignedPeer.answering(body, 403), _QUERY, strict=True)
+    assert err.kind is CallErrorKind.MALFORMED
     assert err.code == "permission_denied"
     assert err.status == 403
     assert err.detail is None

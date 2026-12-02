@@ -34,7 +34,7 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
-import { close, LOOPBACK, listen } from "./loopback-listener.ts";
+import { close, listen } from "./loopback-listener.ts";
 import { type Origin, startOrigin } from "./loopback-origin.ts";
 import {
 	ANCHOR_MS,
@@ -505,7 +505,7 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 			res.writeHead(302, { location: `${target.url}${WBA_DIRECTORY_PATH}` });
 			res.end();
 		});
-		const host = `${LOOPBACK}:${await listen(redirecting)}`;
+		const { host } = await listen(redirecting);
 		origins.push({ close: () => close(redirecting) });
 
 		// The global fetch honours redirect: "manual" and answers the 302 itself.

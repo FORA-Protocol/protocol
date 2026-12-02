@@ -19,20 +19,18 @@ import { fetchContent } from "../client/content.ts";
 import { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
-import { close, listen, withLoopback } from "./loopback-listener.ts";
+import { withLoopback } from "./deployment-flags.ts";
+import { withServer } from "./loopback-listener.ts";
 
 /** Serves what the test asks for, and records what the client negotiated. */
-async function serving(
-	body: Buffer,
-	headers: Record<string, string>,
-): Promise<[Server, number, () => string | undefined]> {
+function serving(body: Buffer, headers: Record<string, string>): [Server, () => string | undefined] {
 	let negotiated: string | undefined;
 	const server = createServer((req, res) => {
 		negotiated = req.headers["accept-encoding"] as string | undefined;
 		res.writeHead(200, { "content-type": "application/json", ...headers });
 		res.end(body);
 	});
-	return [server, await listen(server), () => negotiated];
+	return [server, () => negotiated];
 }
 
 function unaryRequest(url: string): UnaryRequest {
@@ -57,46 +55,41 @@ describe("content coding", () => {
 	// Driven through unaryCall, which owns the header set: an injected send is handed the
 	// headers this tier built, so the negotiation reaches the wire either way.
 	it("the client asks for identity rather than sending nothing", async () => {
-		const [server, port, negotiated] = await serving(Buffer.from("{}"), {});
-		await withLoopback(() =>
-			unaryCall({
-				op: "discover",
-				target: {
-					baseURL: `http://127.0.0.1:${port}`,
-					service: "fora.v1.ExchangeService",
-					method: "DiscoverResources",
-				},
-				message: {},
-				send: createUnarySend({ guarded: true }),
-			}),
+		const [server, negotiated] = serving(Buffer.from("{}"), {});
+		await withServer(server, "", (base) =>
+			withLoopback(() =>
+				unaryCall({
+					op: "discover",
+					target: { baseURL: base, service: "fora.v1.ExchangeService", method: "DiscoverResources" },
+					message: {},
+					send: createUnarySend({ guarded: true }),
+				}),
+			),
 		);
 		expect(negotiated()).toBe("identity");
-		await close(server);
 	});
 
 	// The delivery leg builds its own header set, so it is asserted separately.
 	it("the delivery leg asks for identity too", async () => {
-		const [server, port, negotiated] = await serving(Buffer.from("body"), {});
+		const [server, negotiated] = serving(Buffer.from("body"), {});
 		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-		await withLoopback(() =>
-			fetchContent(`http://127.0.0.1:${port}/x`, { keyPair: keys, signatureAgent: "https://agent.test" }).catch(
-				() => undefined,
+		await withServer(server, "/x", (url) =>
+			withLoopback(() =>
+				fetchContent(url, { keyPair: keys, signatureAgent: "https://agent.test" }).catch(() => undefined),
 			),
 		);
 		expect(negotiated()).toBe("identity");
-		await close(server);
 	});
 
 	it("a coding the client did not negotiate is refused", async () => {
 		// 200 MiB of gzip: undici would hand this back as raw octets, and no running total
 		// over them would say anything useful about the answer.
 		const bomb = gzipSync(Buffer.alloc(200 * 1024 * 1024, 0x41));
-		const [server, port] = await serving(bomb, { "content-encoding": "gzip" });
-		const failure = await withLoopback(() =>
-			createUnarySend({ guarded: true })(unaryRequest(`http://127.0.0.1:${port}/x`)).catch((e: unknown) => e),
+		const [server] = serving(bomb, { "content-encoding": "gzip" });
+		const failure = await withServer(server, "/x", (url) =>
+			withLoopback(() => createUnarySend({ guarded: true })(unaryRequest(url)).catch((e: unknown) => e)),
 		);
 		expectCodingRefused(failure);
-		await close(server);
 	});
 
 	// The DELIVERY leg, which the cases above do not reach. Its refusal path carries the
@@ -104,25 +97,23 @@ describe("content coding", () => {
 	// overshoots furthest, and it was the one with no test at all.
 	it("the delivery leg refuses one too", async () => {
 		const bomb = gzipSync(Buffer.alloc(64 * 1024 * 1024, 0x41));
-		const [server, port] = await serving(bomb, { "content-encoding": "gzip" });
+		const [server] = serving(bomb, { "content-encoding": "gzip" });
 		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-		const failure = await withLoopback(() =>
-			fetchContent(`http://127.0.0.1:${port}/x`, { keyPair: keys, signatureAgent: "https://agent.test" }).catch(
-				(e: unknown) => e,
+		const failure = await withServer(server, "/x", (url) =>
+			withLoopback(() =>
+				fetchContent(url, { keyPair: keys, signatureAgent: "https://agent.test" }).catch((e: unknown) => e),
 			),
 		);
 		expectCodingRefused(failure);
-		await close(server);
 	});
 
 	it("an identity coding, and no coding at all, are both fine", async () => {
 		for (const headers of [{ "content-encoding": "identity" }, {}]) {
-			const [server, port] = await serving(Buffer.from('{"ver":"1.0"}'), headers);
-			const response = await withLoopback(() =>
-				createUnarySend({ guarded: true })(unaryRequest(`http://127.0.0.1:${port}/x`)),
+			const [server] = serving(Buffer.from('{"ver":"1.0"}'), headers);
+			const response = await withServer(server, "/x", (url) =>
+				withLoopback(() => createUnarySend({ guarded: true })(unaryRequest(url))),
 			);
 			expect(response.status).toBe(200);
-			await close(server);
 		}
 	});
 });

@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 import pytest
 from exchange_harness import REQUESTER, client_config
+from responders import Responder
 
 from fora_sdk.core import Mode, Verifier
 from fora_sdk.errordetail import error_detail_from, reason
@@ -207,7 +208,7 @@ def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token() -> None
         return httpx.Response(403, content=hostile)
 
     config = client_config(requester={**REQUESTER, "id": "a"})
-    client = blocking.Client(config, http=httpx.Client(transport=httpx.MockTransport(respond)))
+    client = blocking.Client(config, http=Responder(respond).sync())
     with pytest.raises(CallError) as caught:
         client.fetch("https://edge.test/x")
     # The edge said no, so the class is the SDK's own — and the token, which is the one part

@@ -14,7 +14,8 @@ import { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { unaryCall } from "../client/transport.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
-import { close, listen, withLoopback } from "./loopback-listener.ts";
+import { withLoopback } from "./deployment-flags.ts";
+import { withServer } from "./loopback-listener.ts";
 
 interface Row {
 	name: string;
@@ -32,8 +33,8 @@ interface Row {
 // own field names, so no one Row type overlaps them all; the replay reads rows generically.
 const rows = (vectorsFile as unknown as { refusals: Row[] }).refusals;
 
-async function serving(row: Row): Promise<[Server, number]> {
-	const server = createServer((_req, res) => {
+function serving(row: Row): Server {
+	return createServer((_req, res) => {
 		// Grouped by name, so a repeated name goes out as separate field lines.
 		const lines = new Map<string, string[]>();
 		for (const [name, value] of row.headers) {
@@ -44,18 +45,16 @@ async function serving(row: Row): Promise<[Server, number]> {
 		res.writeHead(row.status);
 		res.end(row.body);
 	});
-	return [server, await listen(server)];
 }
 
 async function failure(row: Row): Promise<ForaCallError> {
-	const [server, port] = await serving(row);
-	try {
+	return withServer(serving(row), "", async (base) => {
 		const err = await withLoopback(async () => {
 			if (row.leg === "rpc") {
 				return unaryCall({
 					op: "discover",
 					target: {
-						baseURL: `http://127.0.0.1:${port}`,
+						baseURL: base,
 						service: "fora.v1.ExchangeService",
 						method: "DiscoverResources",
 					},
@@ -65,16 +64,14 @@ async function failure(row: Row): Promise<ForaCallError> {
 				});
 			}
 			const keyPair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-			return fetchContent(`http://127.0.0.1:${port}/doc`, { keyPair, signatureAgent: "https://agent.test" });
+			return fetchContent(`${base}/doc`, { keyPair, signatureAgent: "https://agent.test" });
 		}).then(
 			() => undefined,
 			(e: unknown) => e,
 		);
 		expect(err).toBeInstanceOf(ForaCallError);
 		return err as ForaCallError;
-	} finally {
-		await close(server);
-	}
+	});
 }
 
 describe("refusal-header corpus", () => {

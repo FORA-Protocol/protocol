@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import httpx
+from exchange_harness import agent_keys
 from responders import Responder
 
 from fora_sdk.server_verify import verify_request_server
@@ -55,7 +56,8 @@ class SignedPeer(Responder):
 
     ``keys`` maps the received Signature-Agent value to the resolver the verifier uses.
     ``answer`` builds the response for a request that verified; it defaults to a 200
-    carrying :data:`DEFAULT_ANSWER`.
+    carrying :data:`DEFAULT_ANSWER`. ``answering`` builds a peer whose answer is one fixed
+    body.
     """
 
     keys: Callable[[str], KeyResolver]
@@ -64,6 +66,20 @@ class SignedPeer(Responder):
 
     def __post_init__(self) -> None:
         super().__init__(self._respond)
+
+    @classmethod
+    def answering(
+        cls,
+        body: Any,
+        status: int = 200,
+        *,
+        keys: Callable[[str], KeyResolver] = agent_keys,
+    ) -> SignedPeer:
+        """A peer that answers every verified request with ``body`` under ``status``: a
+        JSON body, or ``bytes`` sent as they are. By default it verifies the test agent."""
+        if isinstance(body, bytes):
+            return cls(keys=keys, answer=lambda _r: httpx.Response(status, content=body))
+        return cls(keys=keys, answer=lambda _r: httpx.Response(status, json=body))
 
     def _respond(self, request: httpx.Request) -> httpx.Response:
         request.read()

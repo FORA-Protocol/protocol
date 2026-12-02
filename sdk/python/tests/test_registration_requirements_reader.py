@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+from responders import Responder
 
 from fora_sdk.resolvers import (
     ExchangeNotPermittedError,
@@ -34,7 +35,7 @@ def _manifest_reader(body: str) -> tuple[WellKnownRequirementsReader, list[int]]
             200, content=body.encode(), headers={"content-type": "application/json"}
         )
 
-    http = httpx.Client(transport=httpx.MockTransport(respond))
+    http = Responder(respond).sync()
     return WellKnownRequirementsReader(scheme="http", http=http), hits
 
 
@@ -114,7 +115,7 @@ def test_reader_refuses_before_dialling() -> None:
 
     blocked = WellKnownRequirementsReader(
         scheme="http",
-        http=httpx.Client(transport=httpx.MockTransport(respond)),
+        http=Responder(respond).sync(),
         allow=lambda _d: False,
     )
     with pytest.raises(ExchangeNotPermittedError):

@@ -18,7 +18,8 @@ import { createClient, ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { REASON_FIELDS, reason } from "../src/errordetail.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import { close, listen, withLoopback } from "./loopback-listener.ts";
+import { withLoopback } from "./deployment-flags.ts";
+import { withServer } from "./loopback-listener.ts";
 
 interface PrecheckVector {
 	name: string;
@@ -124,21 +125,17 @@ describe("the content leg's synthesized detail", () => {
 			res.writeHead(403, { "content-type": "application/json" });
 			res.end(JSON.stringify({ error: "denied", reason: token }));
 		});
-		const port = await listen(server);
-
-		try {
-			return await withLoopback(async () => {
+		return withServer(server, "/doc", (url) =>
+			withLoopback(async () => {
 				const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 				const client = createClient("https://exchange.test", {
 					signer: { privKey: keys.privateKey, keyid: "agent.v1" },
 					signatureAgent: "https://agent.test",
 					agentPublicKey: keys.publicKey,
 				});
-				return (await client.fetch(`http://127.0.0.1:${port}/doc`).catch((e: unknown) => e)) as ForaCallError;
-			});
-		} finally {
-			await close(server);
-		}
+				return (await client.fetch(url).catch((e: unknown) => e)) as ForaCallError;
+			}),
+		);
 	}
 
 	for (const v of edgeVectors) {

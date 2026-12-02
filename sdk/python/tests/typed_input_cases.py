@@ -5,12 +5,15 @@ Each ``Case`` names a verb, the client class that carries it, its generated requ
 and a message. ``CASES`` covers every verb of ``Client``, ``BrokerClient`` and
 ``CatalogClient`` that takes a request message; ``OUTSIDE_THE_CLAUSE`` names the verbs that
 take something else. ``any_answer`` is one response body every one of those verbs accepts.
+``send`` drives one case on a client face, and ``public_verbs`` lists the verbs a coverage
+check holds the cases against.
 """
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from wire.models import (
     DiscoveryRequest,
@@ -23,6 +26,14 @@ from wire.models import (
     ResourceQuery,
     UsageReport,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from client_harness import Face
+    from responders import Transports
+
+    from fora_sdk.client import ClientConfig
 
 #: The verbs that take a VerifiedOffer or a URL instead of a request message.
 OUTSIDE_THE_CLAUSE = {
@@ -144,3 +155,21 @@ CASES = [
 def any_answer() -> dict[str, Any]:
     """One body every verb's response model accepts: unknown members are ignored."""
     return {"ver": "1.0", "exchange": "exchange.test", "billing_ref": "acct-1", "report_id": "r-1"}
+
+
+def send(
+    face: Face, case: Case, message: Any, config: ClientConfig, transports: Transports
+) -> None:
+    """``message`` sent through ``case``'s verb, on ``face``'s ``case.face_class`` built
+    from ``config`` over ``transports``."""
+    face.run(getattr(face.build(case.face_class, config, transports), case.verb)(message))
+
+
+def public_verbs(classes: Iterable[type]) -> set[str]:
+    """Every public function the client classes ``classes`` declare."""
+    return {
+        name
+        for cls in classes
+        for name, member in vars(cls).items()
+        if not name.startswith("_") and inspect.isfunction(member)
+    }

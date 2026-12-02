@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 import pytest
 from conftest import GO_RESOLVERS_TESTDATA, load_json
+from responders import Responder
 
 from fora_sdk.resolvers._fetch import fetch_document
 from fora_sdk.resolvers.errors import (
@@ -41,7 +42,7 @@ def _answering(vector: dict[str, Any]) -> httpx.Client:
         headers = {"location": vector["location"]} if vector["location"] else {}
         return httpx.Response(vector["status"], headers=headers)
 
-    return httpx.Client(transport=httpx.MockTransport(respond))
+    return Responder(respond).sync()
 
 
 def _read(vector: dict[str, Any]) -> DirectoryUnavailableError | None:

@@ -24,6 +24,7 @@ from __future__ import annotations
 import contextlib
 
 import pytest
+from account_harness import FixedEndpoint
 from client_harness import FACE_IDS, FACES, Face
 from exchange_harness import client_config
 from responders import Recorder
@@ -32,18 +33,8 @@ from fora_sdk import sync as blocking
 from fora_sdk.client.errors import CallError, CallErrorKind
 
 
-class _Answering:
-    """An endpoint resolver that points the offer-derived leg wherever a test says."""
-
-    def __init__(self, endpoint: str) -> None:
-        self._endpoint = endpoint
-
-    def resolve_endpoint(self, host: str) -> str:  # noqa: ARG002 - the test decides
-        return self._endpoint
-
-
 def _report(endpoint: str) -> CallError:
-    client = blocking.Client(client_config(endpoint_resolver=_Answering(endpoint)))
+    client = blocking.Client(client_config(endpoint_resolver=FixedEndpoint(endpoint)))
     with client, pytest.raises(CallError) as caught:
         client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"})
     return caught.value
@@ -82,15 +73,13 @@ _ANSWER = {"ver": "1.0", "report_id": "r"}
 # below injects a client with no scheme policy of its own (the documented `http=` seam),
 # on both faces: the pre-flight is written once in the async client and once in the
 # blocking facade, so a test that drives only one of them gates only half of it.
-class _Plaintext:
-    def resolve_endpoint(self, host: str) -> str:
-        return f"http://{host}"
+_PLAINTEXT = "http://{host}"
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_injected_client_cannot_carry_a_signed_report_over_plaintext(face: Face) -> None:
     recorder = Recorder(_ANSWER)
-    client = face.client(client_config(endpoint_resolver=_Plaintext()), recorder)
+    client = face.client(client_config(endpoint_resolver=FixedEndpoint(_PLAINTEXT)), recorder)
     with pytest.raises(CallError) as caught:
         face.run(client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"}))
     assert caught.value.kind is CallErrorKind.UNREACHABLE

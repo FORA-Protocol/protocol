@@ -18,14 +18,13 @@ message for a caller to pass. ``fetch`` takes a signed delivery URL, not a messa
 from __future__ import annotations
 
 import copy
-import inspect
 from typing import Any
 
 import pytest
 from account_harness import account_config
 from client_harness import FACE_IDS, FACES, Face
 from responders import Recorder
-from typed_input_cases import CASES, OUTSIDE_THE_CLAUSE, Case, any_answer
+from typed_input_cases import CASES, OUTSIDE_THE_CLAUSE, Case, any_answer, public_verbs, send
 from wire.models import (
     GetAccountStatusRequest,
     RefreshCatalogRequest,
@@ -41,14 +40,9 @@ _CASE_IDS = [f"{c.verb}-{i}" for i, c in enumerate(CASES)]
 _TYPED_CLASSES = ("Client", "BrokerClient", "CatalogClient")
 
 
-def _send_into(face: Face, case: Case, message: Any, rec: Recorder) -> None:
-    client = face.build(case.face_class, account_config(), rec)
-    face.run(getattr(client, case.verb)(message))
-
-
 def _send(face: Face, case: Case, message: Any) -> Recorder:
     rec = Recorder(any_answer())
-    _send_into(face, case, message, rec)
+    send(face, case, message, account_config(), rec)
     return rec
 
 
@@ -117,7 +111,7 @@ def test_a_model_is_refused_exactly_where_its_dict_is_and_nothing_is_sent(
     for message in (dict(case.message), case.model.model_construct(**case.message)):
         rec = Recorder(any_answer())
         with pytest.raises(CallError) as caught:
-            _send_into(face, case, message, rec)
+            send(face, case, message, account_config(), rec)
         assert rec.seen == []
         refusals.append((caught.value.kind, caught.value.op))
 
@@ -129,12 +123,7 @@ def test_a_model_is_refused_exactly_where_its_dict_is_and_nothing_is_sent(
 def test_every_verb_that_takes_a_request_message_is_covered(face: Face) -> None:
     """A verb added to a client face without a case here would accept a model untested.
     Every public verb is either covered above or named as outside the clause."""
-    public = {
-        name
-        for cls in _TYPED_CLASSES
-        for name, member in vars(face.classes[cls]).items()
-        if not name.startswith("_") and inspect.isfunction(member)
-    }
+    public = public_verbs(face.classes[cls] for cls in _TYPED_CLASSES)
     covered = {case.verb for case in CASES}
 
     assert covered | set(OUTSIDE_THE_CLAUSE) == public

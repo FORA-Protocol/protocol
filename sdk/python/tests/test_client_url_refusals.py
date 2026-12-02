@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import pytest
 from exchange_harness import REQUESTER, client_config
+from responders import Responder
 
 from fora_sdk.client.content import vet_signed_url
 from fora_sdk.client.errors import CallError, CallErrorKind
@@ -65,7 +66,7 @@ def test_a_delivery_redirect_is_unreachable_and_promotes_no_token(status: int) -
         )
 
     config = client_config(requester={**REQUESTER, "id": "a"})
-    client = blocking.Client(config, http=httpx.Client(transport=httpx.MockTransport(respond)))
+    client = blocking.Client(config, http=Responder(respond).sync())
     with client, pytest.raises(CallError) as caught:
         client.fetch("https://edge.test/x")
     assert caught.value.kind is CallErrorKind.UNREACHABLE

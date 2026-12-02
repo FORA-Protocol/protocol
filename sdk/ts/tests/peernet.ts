@@ -14,7 +14,7 @@ import { createServer } from "node:https";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { TrustOptions } from "../resolvers/index.ts";
-import { close, listen } from "./loopback-listener.ts";
+import { close, countConnections, listen } from "./loopback-listener.ts";
 import { guardedPeerAddress, leafName, tlsMaterial } from "./peer-material.ts";
 import { causedBy, manifestJson } from "./resolvers-harness.ts";
 
@@ -62,7 +62,6 @@ export async function startPeer(answer: (path: string) => PeerAnswer | Promise<P
 	const name = leafName(tls.cert);
 	const address = await guardedPeerAddress(name);
 	const paths: string[] = [];
-	let connections = 0;
 	const server = createServer({ cert: tls.cert, key: tls.key }, (req, res) => {
 		const path = (req.url ?? "").split("?")[0] ?? "";
 		paths.push(path);
@@ -81,14 +80,9 @@ export async function startPeer(answer: (path: string) => PeerAnswer | Promise<P
 			);
 		});
 	});
-	server.on("connection", () => {
-		connections += 1;
-	});
-	const port = await listen(server, address);
-	onTestFinished(() => {
-		server.closeAllConnections();
-		return close(server);
-	});
+	const connections = countConnections(server);
+	const { port } = await listen(server, address);
+	onTestFinished(() => close(server));
 	const host = `${name}:${port}`;
 	return {
 		name,
@@ -96,7 +90,7 @@ export async function startPeer(answer: (path: string) => PeerAnswer | Promise<P
 		host,
 		ca: tls.ca,
 		paths: () => paths,
-		connections: () => connections,
+		connections,
 	};
 }
 
