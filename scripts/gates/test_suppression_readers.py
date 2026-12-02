@@ -1,0 +1,105 @@
+"""Tests for the comment readers behind inline_suppressions.py (lexers.py, gocomments and
+ts-comments.mjs), run through the scanner's command line: which sources a reader
+refuses, where each comment's row is, and which literals hide a code form.
+
+The markers are assembled from parts, so this file holds no suppression of its own.
+
+Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from suppression_harness import (
+    CAST,
+    FENCE,
+    NO_TYPE_CHECK,
+    NOLINT,
+    SLASHES,
+    TS_IGNORE,
+    SuppressionsTestCase,
+)
+
+# The cast of CAST without its declaration, to write inside a literal.
+CAST_EXPR = CAST.removeprefix("const x = ").removesuffix(";")
+
+
+class ReaderRefusalTest(SuppressionsTestCase):
+    """A source its language's reader cannot read stops the gate with the reader's
+    message, which names the file; the gate never falls back to a guess."""
+
+    def assert_refused(self, path: str, text: str, reason: str) -> None:
+        self.repo.write(path, text)
+        message = self.refusal()
+        self.assertIn(path, message)
+        self.assertIn(reason, message)
+
+    def test_python_that_does_not_tokenize_is_refused(self) -> None:
+        self.assert_refused("sdk/python/r.py", "x = (\n", "tokenize")
+
+    def test_go_that_does_not_scan_is_refused(self) -> None:
+        self.assert_refused("sdk/go/r.go", 'package r\n\nvar s = "open\n', "not terminated")
+
+    def test_typescript_that_does_not_parse_is_refused(self) -> None:
+        self.assert_refused("sdk/ts/r.ts", "const s = `open\n", "Unterminated template")
+
+    def test_an_astro_frontmatter_that_does_not_parse_is_refused(self) -> None:
+        text = f"{FENCE}\nconst s = `open\n{FENCE}\n<p>x</p>\n"
+        self.assert_refused("website/src/R.astro", text, "Unterminated template")
+
+    def test_a_line_end_the_ratchet_does_not_split_at_is_refused(self) -> None:
+        for path, end in (("sdk/python/c.py", "\u2029"), ("sdk/ts/l.ts", "\u2028")):
+            with self.subTest(path=path):
+                self.assert_refused(path, f"x = 1{end}y = 2\n", "U+2028 or U+2029")
+                self.repo.git("rm", "-q", "-f", path)
+
+
+class ReaderRowsTest(SuppressionsTestCase):
+    """Each comment is reported on the row scope.lines gives it, whatever the reader's
+    own idea of lines, and only text the reader calls a comment is one."""
+
+    def test_a_go_line_directive_does_not_move_a_comment(self) -> None:
+        directive = f"{SLASHES}line other.go:100"
+        self.assert_files(
+            {"sdk/go/d.go": [(f"package d\n\n{directive}\nvar x = 1 {NOLINT}", "nolint")]}
+        )
+
+    def test_a_jsdoc_is_one_comment_and_the_code_after_it_is_read(self) -> None:
+        line = f"/** @deprecated {SLASHES} use g */ export const t = {CAST_EXPR};"
+        self.assert_files({"sdk/ts/j.ts": [(line, "as-unknown-as")]})
+
+    def test_a_comment_before_a_trailing_jsdoc_is_read(self) -> None:
+        self.repo.write("sdk/ts/t.ts", f"const a = 1;\n{TS_IGNORE}\n/** end */\n")
+        self.assertEqual(self.rows(), [("sdk/ts/t.ts", "ts-ignore", TS_IGNORE)])
+
+
+class LiteralBlankingTest(SuppressionsTestCase):
+    """A code form inside any kind of literal is not counted; outside one, it is."""
+
+    def test_a_code_form_in_a_literal_of_each_kind_is_not_counted(self) -> None:
+        self.repo.write(
+            "sdk/ts/k.ts",
+            f'const a = "{CAST_EXPR}";\n'
+            f"const b = `{CAST_EXPR}`;\n"
+            f"const c = `{CAST_EXPR} ${{x}} {CAST_EXPR} ${{y}} {CAST_EXPR}`;\n"
+            f"const d = /{CAST_EXPR}/;\n",
+        )
+        self.repo.write(
+            "sdk/python/k.py",
+            f'a = "{NO_TYPE_CHECK}"\nb = f"{{x}} {NO_TYPE_CHECK}"\nc = """\n{NO_TYPE_CHECK}\n"""\n',
+        )
+        self.repo.write("sdk/go/k.go", f"package k\n\nvar a = `\n{NOLINT}\n`\n")
+        self.assertEqual(self.rows(), [])
+
+    def test_a_code_form_beside_a_literal_is_counted(self) -> None:
+        self.assert_files(
+            {
+                "sdk/ts/k.ts": [(f"const c = `${{{CAST_EXPR}}}`;", "as-unknown-as")],
+                "sdk/python/k.py": [(f'b = f"{{{NO_TYPE_CHECK}}}"', "no-type-check")],
+            }
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

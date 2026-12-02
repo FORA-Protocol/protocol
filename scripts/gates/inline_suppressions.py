@@ -106,7 +106,7 @@ KINDS: dict[str, tuple[Form, ...]] = {
         Form("revive-disable", re.compile(r"//\s*revive:disable\b")),
         Form("gocognit-ignore", re.compile(r"//gocognit:ignore\b")),
         Form("gocyclo-ignore", re.compile(r"//gocyclo:\s*ignore\b")),
-        Form("nosec", re.compile(r"/[/*].*#nosec\b")),
+        Form("nosec", re.compile(r"#nosec\b")),
         Form("gosec-disable", re.compile(r"//gosec:disable\b")),
     ),
     "python": (

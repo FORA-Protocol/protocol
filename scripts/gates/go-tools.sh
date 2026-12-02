@@ -10,9 +10,9 @@
 # published module at the root, and two commands of the gates, each a module of its
 # own so that nothing of theirs is a requirement of the published one: the Go API
 # gate's (scripts/gates/goapi) and the inline-suppression gate's comment reader
-# (scripts/gates/gocomments). The go command's `./...` stops at a module's edge, so the lint gate runs
-# golangci-lint in each module, with the root's .golangci.yml; the format gate's
-# `golangci-lint fmt ./...` walks the directories and reads both.
+# (scripts/gates/gocomments). The go command's `./...` stops at a module's edge, so
+# the lint gate runs golangci-lint in each module, with the root's .golangci.yml; the
+# format gate's `golangci-lint fmt ./...` walks the directories and reads all three.
 #
 # Usage:
 #   scripts/gates/go-tools.sh modules

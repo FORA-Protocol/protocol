@@ -1,25 +1,28 @@
 // Read TypeScript and JavaScript sources with the TypeScript compiler's own parser and
-// print, for each one, its comments and its code. scripts/gates/lexers.py runs it
-// for the inline-suppression gate, so the gate reads a suppression form only
-// where the compiler finds a comment, never inside a string, template or regular
+// print where each one's comments and literals are. scripts/gates/lexers.py runs it
+// for the inline-suppression gate, so the gate reads a suppression form only where
+// the compiler finds a comment, never inside a string, template or regular
 // expression literal. The comments are the ranges tsc reads its own directives from:
-// the leading and trailing comment ranges of every token the parser produces.
+// the leading and trailing comment ranges of every token the parser produces, JSDoc
+// comments included and never entered.
 //
-// Input, on stdin: a JSON array of {"name": path, "text": source}; a name ending in
-// .js or .mjs is parsed as JavaScript, any other as TypeScript.
+// Input, on stdin: a JSON array of {"name": path, "text": source}. The compiler
+// infers the script kind from the name: .js and .mjs are JavaScript, and any other
+// name, .ts and .astro included, is TypeScript.
 // Output, on stdout: a JSON array, in the same order, of {"name": path, "comments":
-// [{"line": line, "text": text}, ...], "code": text}. A comment that spans lines is
-// one entry per line, each with its 1-based line number. "code" is the source with
-// every comment and every string, template and regular expression literal replaced
-// by spaces, newlines kept, so its lines are the source's lines.
+// [[start, end], ...], "literals": [[start, end], ...]}, each span in UTF-16 code
+// units, as JavaScript strings index them; lexers.py turns spans into lines.
+//
+// Exit: 0, or 2, with each diagnostic on stderr, when a source has a syntax error:
+// every file in scope parses, so the gate refuses one that does not.
 //
 // The typescript package is pinned in scripts/gates/package.json.
 
 import ts from "typescript";
 
 /** @typedef {{ name: string, text: string }} Source */
-/** @typedef {{ line: number, text: string }} Comment */
-/** @typedef {{ name: string, comments: Comment[], code: string }} Lexed */
+/** @typedef {[number, number]} Span */
+/** @typedef {{ name: string, comments: Span[], literals: Span[] }} Spans */
 
 const LITERALS = new Set([
 	ts.SyntaxKind.StringLiteral,
@@ -31,70 +34,59 @@ const LITERALS = new Set([
 ]);
 
 /**
- * @param {string} name
- * @returns {ts.ScriptKind}
- */
-function scriptKind(name) {
-	return /\.m?js$/.test(name) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
-}
-
-/**
- * Each token of the parsed file, the end-of-file token included.
+ * Each token of the parsed file, the end-of-file token included. A token is a leaf,
+ * and a JSDoc node is not entered: its text is a comment, which the comment ranges
+ * of the token it documents already cover.
  *
  * @param {ts.Node} node
  * @param {ts.SourceFile} file
  * @returns {Generator<ts.Node>}
  */
 function* tokens(node, file) {
-	const children = node.getChildren(file);
-	if (children.length === 0) {
+	if (node.kind <= ts.SyntaxKind.LastToken) {
 		yield node;
 		return;
 	}
-	for (const child of children) {
-		yield* tokens(child, file);
+	for (const child of node.getChildren(file)) {
+		if (!ts.isJSDoc(child)) yield* tokens(child, file);
 	}
 }
 
 /**
+ * The syntax errors of `source`, one message per line, or none.
+ *
  * @param {Source} source
- * @returns {Lexed}
+ * @returns {string[]}
  */
-function lex({ name, text }) {
-	const file = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, scriptKind(name));
-	const blanked = text.split("");
-	/**
-	 * @param {number} start
-	 * @param {number} end
-	 */
-	const blank = (start, end) => {
-		for (let i = start; i < end; i++) {
-			if (blanked[i] !== "\n") blanked[i] = " ";
-		}
-	};
-	/** @type {Map<number, ts.CommentRange>} */
-	const ranges = new Map();
+function syntaxErrors({ name, text }) {
+	const options = { reportDiagnostics: true, fileName: name };
+	const found = ts.transpileModule(text, options).diagnostics ?? [];
+	return found.map((d) => {
+		const at = d.file?.getLineAndCharacterOfPosition(d.start ?? 0);
+		const where = at ? `${at.line + 1}:${at.character + 1}` : "";
+		return `${name}:${where}: ${ts.flattenDiagnosticMessageText(d.messageText, " ")}`;
+	});
+}
+
+/**
+ * @param {Source} source
+ * @returns {Spans}
+ */
+function spans({ name, text }) {
+	const file = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true);
+	/** @type {Map<number, Span>} */
+	const comments = new Map();
+	/** @type {Span[]} */
+	const literals = [];
 	for (const token of tokens(file, file)) {
-		if (LITERALS.has(token.kind)) blank(token.getStart(file), token.end);
+		if (LITERALS.has(token.kind)) literals.push([token.getStart(file), token.end]);
 		const around = [
 			...(ts.getLeadingCommentRanges(text, token.pos) ?? []),
 			...(ts.getTrailingCommentRanges(text, token.end) ?? []),
 		];
-		for (const range of around) ranges.set(range.pos, range);
+		for (const range of around) comments.set(range.pos, [range.pos, range.end]);
 	}
-	/** @type {Comment[]} */
-	const comments = [];
-	for (const range of [...ranges.values()].sort((a, b) => a.pos - b.pos)) {
-		blank(range.pos, range.end);
-		const line = file.getLineAndCharacterOfPosition(range.pos).line + 1;
-		text
-			.slice(range.pos, range.end)
-			.split("\n")
-			.forEach((part, i) => {
-				comments.push({ line: line + i, text: part });
-			});
-	}
-	return { name, comments, code: blanked.join("") };
+	return { name, comments: [...comments.values()], literals };
 }
 
 /** @type {Buffer[]} */
@@ -102,4 +94,9 @@ const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 /** @type {Source[]} */
 const sources = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-process.stdout.write(JSON.stringify(sources.map(lex)));
+const errors = sources.flatMap(syntaxErrors);
+if (errors.length > 0) {
+	process.stderr.write(`${errors.join("\n")}\n`);
+	process.exit(2);
+}
+process.stdout.write(JSON.stringify(sources.map(spans)));

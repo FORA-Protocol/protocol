@@ -16,176 +16,37 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from inline_suppressions import KINDS
-from lexers import GO_LEXER_DIR, TS_LEXER_NAME
-from ratchet_harness import GATES, GateRepo, RatchetRepo
-from scope import GATES as LANGUAGE_GATES
-from scope import LANGUAGES, lines
+from ratchet_harness import GATES, RatchetRepo
+from scope import LANGUAGES
+from suppression_harness import (
+    ASTRO_FORMS,
+    CAST,
+    FENCE,
+    GO_FORMS,
+    HASH,
+    JSCPD,
+    JSCPD_FORMS,
+    NO_TYPE_CHECK,
+    NOLINT,
+    NOQA,
+    PYTHON_FORMS,
+    SLASHES,
+    TS,
+    TS_FORMS,
+    TS_IGNORE,
+    TS_NOCHECK,
+    TYPE_IGNORE,
+    SuppressionsTestCase,
+    add_comment_readers,
+    counted,
+    languages_read_by,
+)
 
 if TYPE_CHECKING:
     import subprocess
 
-SLASHES = "/" * 2
-HASH = "#"
-TS = "@ts-"
-NOLINT = f"{SLASHES}nolint:errcheck"
-NOSEC = f"{SLASHES} {HASH}nosec G104"
-NOQA = f"{HASH} noqa: S101"
-TYPE_IGNORE = f"{HASH} type: ignore[arg-type]"
-BIOME_IGNORE = f"{SLASHES} biome-ignore lint/style/noNonNullAssertion: reason"
-TS_IGNORE = f"{SLASHES} {TS}ignore"
-TS_EXPECT = f"{SLASHES} {TS}expect-error"
-TS_NOCHECK = f"{SLASHES} {TS}nocheck"
-ESLINT = "/* eslint-disable no-console */"
-CAST = "const x = y as " + "unknown as Z;"
-NO_TYPE_CHECK = "no_type_" + "check"
-JSCPD = "jscpd:" + "ignore-"
-# jscpd's markers in each place jscpd honors one, and in a string, where it does not,
-# but which the scanner cannot tell from a comment that quotes one.
-JSCPD_FORMS = [
-    f"{SLASHES} {JSCPD}start",
-    f"{HASH} {JSCPD}end",
-    f"/* {JSCPD}start */",
-    f"{HASH} `{JSCPD}end`",
-    f'{HASH} see "{JSCPD}start"',
-    f"{HASH} {JSCPD}starting x{JSCPD}end",
-    f'x = "{JSCPD}start"',
-]
 
-
-def languages_read_by(gate: str) -> set[str]:
-    """Return the languages whose gates in scope.py include `gate`."""
-    return {language for language, gates in LANGUAGE_GATES.items() if gate in gates}
-
-
-# Each form a gated tool reads, with the kind the scanner reports it as.
-GO_FORMS = [
-    (f"\tg() {NOLINT}", "nolint"),
-    (f"\tg() {SLASHES} /nolint:errcheck", "nolint"),
-    (f"{SLASHES}lint:ignore U1000 reason", "lint-ignore"),
-    (f"{SLASHES}lint:file-ignore U1000 reason", "lint-file-ignore"),
-    (f"{SLASHES}revive:disable-next-line:argument-limit", "revive-disable"),
-    (f"\tg() {SLASHES} revive:disable-line:argument-limit", "revive-disable"),
-    (f"{SLASHES}gocognit:ignore", "gocognit-ignore"),
-    (f"{SLASHES}gocyclo: ignore", "gocyclo-ignore"),
-    (f"\tg() {SLASHES}gosec:disable G104", "gosec-disable"),
-    (f"\tg() {NOSEC}", "nosec"),
-    (f"\tg() /* {HASH}nosec */", "nosec"),
-]
-PYTHON_FORMS = [
-    (f"x = 1  {NOQA}", "noqa"),
-    (f"x = 1  {HASH} NOQA", "noqa"),
-    (f"x = 1  {HASH}noqa:E501", "noqa"),
-    (f"{HASH} ruff: noqa", "file-noqa"),
-    (f"{HASH} ruff: noqa: F401", "file-noqa"),
-    (f"{HASH} flake8: noqa", "file-noqa"),
-    (f"x = 1  {HASH}ruff:ignore[E501]", "ruff-ignore"),
-    (f"{HASH} ruff: file-ignore[F401]", "ruff-file-ignore"),
-    (f"{HASH} ruff: disable[E501]", "ruff-disable"),
-    (f"import os  {HASH} isort: skip", "isort-skip"),
-    (f"import os  {HASH} keep isort: skip", "isort-skip"),
-    (f"{HASH} isort: skip_file", "isort-skip"),
-    (f"{HASH} ruff: isort: skip_file", "isort-skip"),
-    (f"{HASH} isort: off", "isort-skip"),
-    (f"{HASH} fmt: off", "fmt-off"),
-    (f"x = [1,2]  {HASH} fmt: skip", "fmt-off"),
-    (f"{HASH} yapf: disable", "yapf-disable"),
-    (f"x = [1,2]  {HASH} yapf: disable", "yapf-disable"),
-    (f"y = f(x)  {TYPE_IGNORE}", "type-ignore"),
-    (f"y = f(x)  {HASH}type:ignore", "type-ignore"),
-    (f"{HASH} mypy: ignore-errors", "mypy-config"),
-    (f"{HASH} mypy: disable-error-code=arg-type", "mypy-config"),
-    (f"@{NO_TYPE_CHECK}", "no-type-check"),
-    (f"@typing.{NO_TYPE_CHECK}", "no-type-check"),
-    (f"@t.{NO_TYPE_CHECK}", "no-type-check"),
-    (f"from typing import {NO_TYPE_CHECK} as skip_types", "no-type-check"),
-    (f"    {NO_TYPE_CHECK},", "no-type-check"),
-]
-TS_FORMS = [
-    (BIOME_IGNORE, "biome-ignore"),
-    ("/*\n biome-ignore lint/style/noNonNullAssertion: reason */", "biome-ignore"),
-    (TS_IGNORE, "ts-ignore"),
-    (f"/** {TS}ignore */", "ts-ignore"),
-    (f"/* {TS}ignore */", "ts-ignore"),
-    (f"/*\n {TS}ignore */", "ts-ignore"),
-    (f"/*\n / {TS}ignore */", "ts-ignore"),
-    (f"/**\n * {TS}expect-error reason */", "ts-expect-error"),
-    (TS_EXPECT, "ts-expect-error"),
-    (f"f(); {TS_EXPECT}", "ts-expect-error"),
-    (TS_NOCHECK, "ts-nocheck"),
-    (f"{SLASHES} {TS.upper()}NOCHECK", "ts-nocheck"),
-    (ESLINT, "eslint-disable"),
-    (CAST, "as-unknown-as"),
-    ("const x = (y as " + "unknown) as Z;", "as-unknown-as"),
-    ("const x = <Z>(<" + "unknown>y);", "unknown-assertion"),
-    ("const x = <Z><" + "unknown>y;", "unknown-assertion"),
-]
-# An Astro component: the TypeScript forms in its frontmatter, the TypeScript parser
-# reads, one in a script block, and in the template the comment forms and the HTML
-# comment form biome reads there.
-FENCE = "---"
-ASTRO_FORMS = [
-    (f"{FENCE}\n{TS_FORMS[0][0]}", TS_FORMS[0][1]),
-    *TS_FORMS[1:],
-    (f"{FENCE}\n<script>\n{TS_IGNORE}", "ts-ignore"),
-    ("</script>\n{/* biome-ignore lint/a11y/useAltText: reason */}", "biome-ignore"),
-    ("<!-- biome-ignore lint/a11y/useAltText: reason -->", "biome-ignore"),
-    ("<!--biome-ignore-all format: reason-->", "biome-ignore"),
-]
-
-
-def add_comment_readers(repo: GateRepo) -> None:
-    """Copy into `repo` the Go and TypeScript comment readers inline_suppressions.py runs
-    and the manifest and lock that pin the TypeScript parser, and link this checkout's npm
-    packages of the gates, which hold it."""
-    repo.copy_paths(f"{GO_LEXER_DIR}/main.go", f"{GO_LEXER_DIR}/go.mod")
-    repo.copy(TS_LEXER_NAME, "package.json", "package-lock.json")
-    modules = "scripts/gates/node_modules"
-    (repo.root / modules).symlink_to(GATES / "node_modules")
-    with (repo.root / ".gitignore").open("a") as ignore:
-        ignore.write(f"/{modules}\n")
-
-
-def counted(text: str) -> str:
-    """Return the line of a planted form the scanner reports: its last line. A form of
-    several lines puts the suppression in the context its earlier lines open."""
-    return text.rpartition("\n")[2]
-
-
-class InlineSuppressionsTest(unittest.TestCase):
-    def setUp(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp)
-        self.repo = GateRepo(Path(tmp))
-        add_comment_readers(self.repo)
-
-    def rows(self) -> list[tuple[str, str, str]]:
-        proc = self.repo.script("inline_suppressions.py")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        rows = []
-        for line in proc.stdout.splitlines():
-            path, at, kind, size, message = line.split("\t", 4)
-            self.assertEqual((size, message), ("-", "inline suppression"))
-            text = lines((self.repo.root / path).read_text())[int(at) - 1]
-            rows.append((path, kind, text.strip()))
-        return rows
-
-    def plant(self, path: str, forms: list[tuple[str, str]]) -> None:
-        """Write `path` with the text of each planted (text, kind) form, each on lines of its
-        own."""
-        self.repo.write(path, "".join(text + "\n" for text, _ in forms))
-
-    def assert_files(self, files: dict[str, list[tuple[str, str]]]) -> None:
-        """Plant the forms of each file of `files`, and assert that the scanner reports each
-        form, with its kind, in path and line order."""
-        for path, forms in files.items():
-            self.plant(path, forms)
-        expected = [
-            (path, kind, counted(text).strip())
-            for path, forms in sorted(files.items())
-            for text, kind in forms
-        ]
-        self.assertEqual(self.rows(), expected)
-
+class InlineSuppressionsTest(SuppressionsTestCase):
     def test_each_pattern_has_a_planted_form(self) -> None:
         planted = {
             "go": GO_FORMS,
@@ -214,7 +75,7 @@ class InlineSuppressionsTest(unittest.TestCase):
         self.assert_files({"website/src/components/A.astro": ASTRO_FORMS})
 
     def test_an_html_comment_is_a_form_only_in_astro(self) -> None:
-        self.repo.write("website/src/a.ts", f"const s = 1; {ASTRO_FORMS[-2][0]}\n")
+        self.repo.write("website/src/a.ts", f"const s = 1; {SLASHES} {ASTRO_FORMS[-2][0]}\n")
         self.repo.write("website/src/B.astro", "<!-- a comment that is not a suppression -->\n")
         self.assertEqual(self.rows(), [])
 
@@ -223,20 +84,23 @@ class InlineSuppressionsTest(unittest.TestCase):
         self.assertEqual(languages_read_by("inline-suppressions"), read)
         self.assertIn("shell", read)
         forms = [(text, "jscpd-ignore") for text in JSCPD_FORMS]
-        # A `#` line is not Go, and the Go scanner refuses it, so Go holds those in a comment.
-        go = [(f"{SLASHES} {text}" if text.startswith(HASH) else text, k) for text, k in forms]
+        # A `#` line is no Go, TypeScript or JavaScript, and their readers refuse it, so
+        # those languages hold it in a comment.
+        c_family = {"go", "typescript", "javascript"}
+        quoted = [(f"{SLASHES} {t}" if t.startswith(HASH) else t, k) for t, k in forms]
         self.assert_files(
             {
-                f"scripts/m{suffix}": go if lang == "go" else forms
+                f"scripts/m{suffix}": quoted if lang in c_family else forms
                 for suffix, lang in LANGUAGES.items()
                 if lang in read
             }
         )
 
     def test_javascript_has_the_comment_forms_and_not_the_angle_bracket_cast(self) -> None:
-        self.plant("scripts/d.mjs", TS_FORMS)
-        kinds = {kind for _, kind, _ in self.rows()}
-        self.assertEqual(kinds, {kind for _, kind in TS_FORMS} - {"unknown-assertion"})
+        comment_kinds = {f.kind for f in KINDS["javascript"] if f.reads == "comment"}
+        self.plant("scripts/d.mjs", [f for f in TS_FORMS if f[1] in comment_kinds])
+        self.assertEqual({kind for _, kind, _ in self.rows()}, comment_kinds)
+        self.assertNotIn("unknown-assertion", {f.kind for f in KINDS["javascript"]})
 
     def test_a_form_the_tools_do_not_read_is_not_reported(self) -> None:
         ts = [
@@ -244,7 +108,7 @@ class InlineSuppressionsTest(unittest.TestCase):
             "const p: Promise<" + "unknown> = f();",
             "const r = f<" + "unknown>(x);",
             "let a = b as unknown;",
-            f" more text {TS}ignore */",
+            f"/*\n more text {TS}ignore */",
             f"{SLASHES} rome-ignore lint/suspicious/noDebugger: reason",
             "/* note biome-ignore lint/suspicious/noDebugger: reason */",
         ]
@@ -271,7 +135,7 @@ class InlineSuppressionsTest(unittest.TestCase):
                 f'const q = s.split(\'"\').join("{TS_NOCHECK}");',
                 f'const t = "/{TS_NOCHECK}";',
                 f"const m = `\n{TS_NOCHECK}\n`;",
-                f"const r = /\\/\\/ {TS}nocheck/;",
+                f"const r = /{CAST.removeprefix('const x = ').removesuffix(';')}/;",
                 f'const k = "{CAST}";',
             ],
             "sdk/python/d.py": [
