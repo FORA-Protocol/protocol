@@ -63,8 +63,7 @@ _KEY_FILE = _TLS / "leaf.key"
 #: Ends every failure that means the test process is not where, or not how,
 #: ``scripts/peer-suites.sh`` runs it.
 _OUTSIDE = (
-    "the peer tests run only on the peer network, with its test CA at /peer-tls; "
-    "run them with scripts/peer-suites.sh python"
+    "the peer tests run only on the peer network; run them with scripts/peer-suites.sh python"
 )
 
 #: OpenSSL's verify code for a certificate whose issuer is in no trusted store: the peer
@@ -159,7 +158,7 @@ def _leaf_name() -> str:
     return names[0]
 
 
-def _peer_address(name: str) -> str:
+def _guarded_peer_address(name: str) -> str:
     """The one address ``name`` resolves to, once the SDK's classifier has passed it and
     every other address of its /16: a change of the SDK's blocked ranges that reaches any
     address the peer network can hand out then fails every run, not only the run whose
@@ -194,7 +193,7 @@ def serve() -> Iterator[Peer]:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(str(_LEAF_FILE), str(_KEY_FILE))
     state = _State()
-    server = CountingServer((_peer_address(name), 0), _handler(state), context=context)
+    server = CountingServer((_guarded_peer_address(name), 0), _handler(state), context=context)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -298,7 +297,7 @@ def _checked_proxy() -> tuple[_Proxy, str | None]:
     if port <= 0 or not variables:
         pytest.fail(f"{_TLS / 'proxy.json'} gives port {port} and {variables}, want both")
     name = _leaf_name()
-    proxy = _Proxy((_peer_address(name), port), variables)
+    proxy = _Proxy((_guarded_peer_address(name), port), variables)
     return proxy, proxy.canary(name)
 
 

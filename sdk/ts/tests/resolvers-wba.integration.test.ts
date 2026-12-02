@@ -14,7 +14,6 @@
 // RED CONTRACT: ../resolvers/index.ts does not exist yet — the file is RED on the
 // missing faces, not on a fixture error.
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -35,6 +34,7 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
+import { close, LOOPBACK, listen } from "./loopback-listener.ts";
 import { type Origin, startOrigin } from "./loopback-origin.ts";
 import {
 	ANCHOR_MS,
@@ -505,9 +505,8 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 			res.writeHead(302, { location: `${target.url}${WBA_DIRECTORY_PATH}` });
 			res.end();
 		});
-		await new Promise<void>((resolve) => redirecting.listen(0, "127.0.0.1", resolve));
-		origins.push({ close: () => new Promise<void>((resolve) => redirecting.close(() => resolve())) });
-		const host = `127.0.0.1:${(redirecting.address() as AddressInfo).port}`;
+		const host = `${LOOPBACK}:${await listen(redirecting)}`;
+		origins.push({ close: () => close(redirecting) });
 
 		// The global fetch honours redirect: "manual" and answers the 302 itself.
 		const honouring = createWBAKeyResolver({ fetch: httpsToLoopback, now: () => ANCHOR_MS });

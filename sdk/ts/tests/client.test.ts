@@ -20,6 +20,7 @@ import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptanc
 import { signOffer } from "../src/offer-sign.ts";
 import { verifyAgentBinding } from "../src/pop.ts";
 import { thumbprint } from "../src/thumbprint.ts";
+import { close, listen, withLoopback } from "./loopback-listener.ts";
 
 const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 
@@ -704,28 +705,22 @@ describe("fetch", () => {
 			res.writeHead(200, { "content-type": "text/plain" });
 			res.end("body");
 		});
-		await new Promise<void>((done) => server.listen(0, "127.0.0.1", () => done()));
-		const port = (server.address() as { port: number }).port;
+		const port = await listen(server);
 
 		// Loopback and plaintext: the address pin and the scheme gate both refuse them by
 		// default, which is the point of the two flags.
-		const saved = [process.env.SKIP_SSRF, process.env.ALLOW_INSECURE];
-		process.env.SKIP_SSRF = "true";
-		process.env.ALLOW_INSECURE = "true";
 		try {
-			const client = createClient("https://exchange.test", {
-				requester: REQUESTER,
-				signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-				signatureAgent: "https://agent.test",
-				agentPublicKey: keys.publicKey,
+			await withLoopback(() => {
+				const client = createClient("https://exchange.test", {
+					requester: REQUESTER,
+					signer: { privKey: keys.privateKey, keyid: "agent.v1" },
+					signatureAgent: "https://agent.test",
+					agentPublicKey: keys.publicKey,
+				});
+				return client.fetch(`http://127.0.0.1:${port}/x`);
 			});
-			await client.fetch(`http://127.0.0.1:${port}/x`);
 		} finally {
-			if (saved[0] === undefined) delete process.env.SKIP_SSRF;
-			else process.env.SKIP_SSRF = saved[0];
-			if (saved[1] === undefined) delete process.env.ALLOW_INSECURE;
-			else process.env.ALLOW_INSECURE = saved[1];
-			server.close();
+			await close(server);
 		}
 
 		expect(presented, "no proof header reached the edge").toBeDefined();

@@ -19,6 +19,7 @@ import { fetchContent } from "../client/content.ts";
 import { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { type UnaryRequest, unaryCall } from "../client/transport.ts";
+import { close, listen, withLoopback } from "./loopback-listener.ts";
 
 /** Serves what the test asks for, and records what the client negotiated. */
 async function serving(
@@ -31,8 +32,7 @@ async function serving(
 		res.writeHead(200, { "content-type": "application/json", ...headers });
 		res.end(body);
 	});
-	await new Promise<void>((done) => server.listen(0, "127.0.0.1", () => done()));
-	return [server, (server.address() as { port: number }).port, () => negotiated];
+	return [server, await listen(server), () => negotiated];
 }
 
 function unaryRequest(url: string): UnaryRequest {
@@ -46,18 +46,11 @@ function unaryRequest(url: string): UnaryRequest {
 	};
 }
 
-async function withLoopback<T>(run: () => Promise<T>): Promise<T> {
-	const saved = [process.env.SKIP_SSRF, process.env.ALLOW_INSECURE];
-	process.env.SKIP_SSRF = "true";
-	process.env.ALLOW_INSECURE = "true";
-	try {
-		return await run();
-	} finally {
-		if (saved[0] === undefined) delete process.env.SKIP_SSRF;
-		else process.env.SKIP_SSRF = saved[0];
-		if (saved[1] === undefined) delete process.env.ALLOW_INSECURE;
-		else process.env.ALLOW_INSECURE = saved[1];
-	}
+/** The refusal of an answer in a coding the client did not negotiate. */
+function expectCodingRefused(failure: unknown): void {
+	expect(failure).toBeInstanceOf(ForaCallError);
+	expect((failure as ForaCallError).kind).toBe("malformed");
+	expect(String((failure as ForaCallError).cause ?? "")).toContain("content-encoding");
 }
 
 describe("content coding", () => {
@@ -78,7 +71,7 @@ describe("content coding", () => {
 			}),
 		);
 		expect(negotiated()).toBe("identity");
-		server.close();
+		await close(server);
 	});
 
 	// The delivery leg builds its own header set, so it is asserted separately.
@@ -91,7 +84,7 @@ describe("content coding", () => {
 			),
 		);
 		expect(negotiated()).toBe("identity");
-		server.close();
+		await close(server);
 	});
 
 	it("a coding the client did not negotiate is refused", async () => {
@@ -102,10 +95,8 @@ describe("content coding", () => {
 		const failure = await withLoopback(() =>
 			createUnarySend({ guarded: true })(unaryRequest(`http://127.0.0.1:${port}/x`)).catch((e: unknown) => e),
 		);
-		expect(failure).toBeInstanceOf(ForaCallError);
-		expect((failure as ForaCallError).kind).toBe("malformed");
-		expect(String((failure as ForaCallError).cause ?? "")).toContain("content-encoding");
-		server.close();
+		expectCodingRefused(failure);
+		await close(server);
 	});
 
 	// The DELIVERY leg, which the cases above do not reach. Its refusal path carries the
@@ -120,10 +111,8 @@ describe("content coding", () => {
 				(e: unknown) => e,
 			),
 		);
-		expect(failure).toBeInstanceOf(ForaCallError);
-		expect((failure as ForaCallError).kind).toBe("malformed");
-		expect(String((failure as ForaCallError).cause ?? "")).toContain("content-encoding");
-		server.close();
+		expectCodingRefused(failure);
+		await close(server);
 	});
 
 	it("an identity coding, and no coding at all, are both fine", async () => {
@@ -133,7 +122,7 @@ describe("content coding", () => {
 				createUnarySend({ guarded: true })(unaryRequest(`http://127.0.0.1:${port}/x`)),
 			);
 			expect(response.status).toBe(200);
-			server.close();
+			await close(server);
 		}
 	});
 });

@@ -1150,13 +1150,6 @@
     },
     {
       "path": "sdk/python/tests/test_client.py",
-      "rule": "no-any-return",
-      "message": "Returning Any from function declared to return \"dict[str, Any]\"",
-      "source": "return json.loads(self.seen[index].content)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_client.py",
       "rule": "union-attr",
       "message": "Item \"None\" of \"RetrievalAuthFailure | None\" has no attribute \"reason\"",
       "source": "err.detail.retrieval_auth_failure.reason.value",
@@ -1601,13 +1594,6 @@
       "rule": "no-any-return",
       "message": "Returning Any from function declared to return \"dict[str, str]\"",
       "source": "return json.loads(path.read_text(encoding=\"utf-8\"))[\"exports\"]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_typed_inputs.py",
-      "rule": "assignment",
-      "message": "Incompatible types in assignment (expression has type \"fora_sdk.sync._Face\", variable has type \"fora_sdk.client._Face\")",
-      "source": "client = _SYNC[case.face_class](config, http=rec.sync())",
       "count": 1
     },
     {

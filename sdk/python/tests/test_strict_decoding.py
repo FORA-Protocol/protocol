@@ -19,35 +19,26 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from exchange_harness import AGENT_SEED, client_config
+from client_harness import FACE_IDS, FACES, Face
+from exchange_harness import agent_keys, client_config
 from signed_peer import SignedPeer
-from test_client import FACES, Face
 from wire.models import ResourceResponse
 
-import fora_sdk.sync as sync_client
-from fora_sdk.client import CallError, CallErrorKind, Client
+from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.client._call import decode
-from fora_sdk.keyresolver import StaticKeyResolver
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-_IDS = [f.name for f in FACES]
-_KEYID = "agent.v1"
-_AGENT_PUBLIC = Ed25519PrivateKey.from_private_bytes(AGENT_SEED).public_key().public_bytes_raw()
 _QUERY = {"exchange": "exchange.test", "uris": ["https://publisher.example/a"]}
 
 
 def _client(face: Face, answer: Any, *, strict: bool, **overrides: Any) -> Any:
     peer = SignedPeer(
-        keys=lambda _sa: StaticKeyResolver({_KEYID: _AGENT_PUBLIC}),
+        keys=agent_keys,
         answer=lambda _r: httpx.Response(200, content=json.dumps(answer).encode()),
     )
-    config = client_config(strict=strict, **overrides)
-    if face.name == "async":
-        return Client(config, http=peer.async_())
-    return sync_client.Client(config, http=peer.sync())
+    return face.client(client_config(strict=strict, **overrides), peer)
 
 
 def _refused(face: Face, call: Callable[[], Any]) -> CallError:
@@ -58,7 +49,7 @@ def _refused(face: Face, call: Callable[[], Any]) -> CallError:
     return caught.value
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_unknown_top_level_field_is_refused(face: Face) -> None:
     answer = {"ver": "1.0", "exchange": "exchange.test", "surprise": 1}
 
@@ -69,7 +60,7 @@ def test_an_unknown_top_level_field_is_refused(face: Face) -> None:
     assert "surprise" in str(err)
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_unknown_field_deep_in_the_answer_is_refused(face: Face) -> None:
     answer = {
         "ver": "1.0",
@@ -81,7 +72,7 @@ def test_an_unknown_field_deep_in_the_answer_is_refused(face: Face) -> None:
     assert "/items/0/cost" in str(err)
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_null_message_field_is_an_absent_one(face: Face) -> None:
     # A FORA server emits unpopulated fields, so an unset message arrives as null.
     answer = {
@@ -96,7 +87,7 @@ def test_a_null_message_field_is_an_absent_one(face: Face) -> None:
     assert result.exchange == "exchange.test"
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_field_level_rule_is_enforced(face: Face) -> None:
     # TransactionResponse.items[].restriction_mismatches is an enum list; a name it does
     # not define is refused by the strict schema.
@@ -105,7 +96,7 @@ def test_a_field_level_rule_is_enforced(face: Face) -> None:
     assert "restriction_mismatches" in str(err)
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_cross_field_rule_on_a_nested_message_is_enforced(face: Face) -> None:
     # Pricing.per_unit.requires_unit, on an offer two levels down.
     offer = {
@@ -120,7 +111,7 @@ def test_a_cross_field_rule_on_a_nested_message_is_enforced(face: Face) -> None:
     assert "pricing.per_unit.requires_unit" in str(err)
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_cross_field_rule_on_the_answer_itself_is_enforced(face: Face) -> None:
     answer = {"ver": "1.0", "terms_digest": "sha256:" + "0" * 64}
 
@@ -140,16 +131,13 @@ def test_a_cross_field_rule_on_the_answer_itself_is_enforced(face: Face) -> None
 
 def _client_answering(face: Face, status: int, body: bytes, *, strict: bool) -> Any:
     peer = SignedPeer(
-        keys=lambda _sa: StaticKeyResolver({_KEYID: _AGENT_PUBLIC}),
+        keys=agent_keys,
         answer=lambda _r: httpx.Response(status, content=body),
     )
-    config = client_config(strict=strict)
-    if face.name == "async":
-        return Client(config, http=peer.async_())
-    return sync_client.Client(config, http=peer.sync())
+    return face.client(client_config(strict=strict), peer)
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_error_envelope_with_an_unknown_member_is_refused(face: Face) -> None:
     body = json.dumps({"code": "permission_denied", "extra": 1}).encode()
 

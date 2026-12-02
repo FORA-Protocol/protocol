@@ -23,6 +23,7 @@ from typing import Any
 
 import httpx
 import pytest
+from exchange_harness import REQUESTER, client_config
 
 from fora_sdk.core import Mode, Verifier
 from fora_sdk.errordetail import error_detail_from, reason
@@ -106,19 +107,9 @@ def test_a_details_member_that_is_not_a_list_of_entries(details: Any) -> None:
 def test_a_call_on_a_closed_client_is_a_typed_refusal() -> None:
     # httpx raises a bare RuntimeError here. Nothing was sent, which is what NOT_SENT means.
     from fora_sdk import sync as blocking
-    from fora_sdk.client import ClientConfig
     from fora_sdk.client.errors import CallError, CallErrorKind
-    from fora_sdk.signing_transport import SigningTransport
 
-    config = ClientConfig(
-        base_url="https://exchange.test",
-        requester={"id": "a", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"},
-        signer=SigningTransport(
-            signer_seed=bytes(range(32)),
-            keyid="agent.v1",
-            signature_agent="https://agent.test",
-        ),
-    )
+    config = client_config(requester={**REQUESTER, "id": "a"})
     client = blocking.Client(config)
     client.close()
     for call in (
@@ -202,9 +193,7 @@ def test_a_body_deep_enough_to_exhaust_the_parser_is_still_typed(status: int) ->
 # supported interpreter and decoded fine on the next.
 def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token() -> None:
     from fora_sdk import sync as blocking
-    from fora_sdk.client import ClientConfig
     from fora_sdk.client.errors import CallError, CallErrorKind
-    from fora_sdk.signing_transport import SigningTransport
 
     # A WELL-FORMED refusal carrying a token the SDK would otherwise repeat, with the
     # nesting beside it. That is what separates the guard from the absence of one: drop the
@@ -217,15 +206,7 @@ def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token() -> None
     def respond(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
         return httpx.Response(403, content=hostile)
 
-    config = ClientConfig(
-        base_url="https://exchange.test",
-        requester={"id": "a", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"},
-        signer=SigningTransport(
-            signer_seed=bytes(range(32)),
-            keyid="agent.v1",
-            signature_agent="https://agent.test",
-        ),
-    )
+    config = client_config(requester={**REQUESTER, "id": "a"})
     client = blocking.Client(config, http=httpx.Client(transport=httpx.MockTransport(respond)))
     with pytest.raises(CallError) as caught:
         client.fetch("https://edge.test/x")

@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import httpx
+from responders import Responder
 
 from fora_sdk.server_verify import verify_request_server
 
@@ -49,8 +50,8 @@ class Received:
 
 
 @dataclass
-class SignedPeer:
-    """An httpx MockTransport peer that verifies the RFC 9421 signature first.
+class SignedPeer(Responder):
+    """A ``Responder`` whose handler verifies the RFC 9421 signature first.
 
     ``keys`` maps the received Signature-Agent value to the resolver the verifier uses.
     ``answer`` builds the response for a request that verified; it defaults to a 200
@@ -60,6 +61,9 @@ class SignedPeer:
     keys: Callable[[str], KeyResolver]
     answer: Callable[[httpx.Request], httpx.Response] | None = None
     seen: list[Received] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        super().__init__(self._respond)
 
     def _respond(self, request: httpx.Request) -> httpx.Response:
         request.read()
@@ -80,12 +84,6 @@ class SignedPeer:
         if self.answer is not None:
             return self.answer(request)
         return httpx.Response(200, json=DEFAULT_ANSWER)
-
-    def sync(self) -> httpx.Client:
-        return httpx.Client(transport=httpx.MockTransport(self._respond))
-
-    def async_(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(transport=httpx.MockTransport(self._respond))
 
     def only(self) -> Received:
         """The single request this peer received; fails the test on any other count."""

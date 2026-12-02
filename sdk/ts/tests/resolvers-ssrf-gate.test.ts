@@ -19,7 +19,7 @@ import { createServer, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
-import { close, listen } from "./loopback-origin.ts";
+import { withServer } from "./loopback-listener.ts";
 
 const ENV_SKIP_SSRF = "SKIP_SSRF";
 const ENV_ALLOW_INSECURE = "ALLOW_INSECURE";
@@ -54,58 +54,35 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 		// Pillar 1: address guard on (SKIP_SSRF unset); ALLOW_INSECURE set so the http
 		// scheme is not the refuser — the ADDRESS guard is isolated.
 		process.env[ENV_ALLOW_INSECURE] = "true";
-		const server = okServer();
-		const url = await listen(server);
-		try {
+		await withServer(okServer(), "/", async (url) => {
 			const fetchFn = guardedFetchFromEnv();
 			await expect(fetchFn(url)).rejects.toBeInstanceOf(SsrfBlockedError);
-		} finally {
-			await close(server);
-		}
-	});
-
-	it("SKIP_SSRF reaches loopback", async () => {
-		// Pillar 2: SKIP_SSRF drops the address guard; ALLOW_INSECURE permits http.
-		process.env[ENV_SKIP_SSRF] = "true";
-		process.env[ENV_ALLOW_INSECURE] = "true";
-		const server = okServer();
-		const url = await listen(server);
-		try {
-			const resp = await guardedFetchFromEnv()(url);
-			expect(resp.status).toBe(200);
-		} finally {
-			await close(server);
-		}
+		});
 	});
 
 	it("refuses http by default", async () => {
 		// Pillar 3: ALLOW_INSECURE unset → https-only refuses http for scheme;
 		// SKIP_SSRF set so the address guard cannot be the refuser.
 		process.env[ENV_SKIP_SSRF] = "true";
-		const server = okServer();
-		const url = await listen(server); // http://127.0.0.1:<port>/
-		try {
+		// The URL is http://127.0.0.1:<port>/.
+		await withServer(okServer(), "/", async (url) => {
 			const fetchFn = guardedFetchFromEnv();
 			await expect(fetchFn(url)).rejects.toBeInstanceOf(SsrfBlockedError);
 			await expect(fetchFn(url)).rejects.toThrow(/scheme|https/i);
-		} finally {
-			await close(server);
-		}
+		});
 	});
 
-	it("ALLOW_INSECURE permits http", async () => {
-		// Pillar 4: ALLOW_INSECURE permits the http scheme; SKIP_SSRF set so the
-		// address guard is out of the way.
+	it("SKIP_SSRF reaches loopback, and ALLOW_INSECURE permits http", async () => {
+		// Pillars 2 and 4 set the same two flags and read the same answer, so one test
+		// covers both: SKIP_SSRF drops the address guard, and ALLOW_INSECURE permits the
+		// http scheme. Pillar 1 shows the address guard refusing without SKIP_SSRF, and
+		// pillar 3 the scheme check refusing without ALLOW_INSECURE.
 		process.env[ENV_SKIP_SSRF] = "true";
 		process.env[ENV_ALLOW_INSECURE] = "true";
-		const server = okServer();
-		const url = await listen(server);
-		try {
+		await withServer(okServer(), "/", async (url) => {
 			const resp = await guardedFetchFromEnv()(url);
 			expect(resp.status).toBe(200);
-		} finally {
-			await close(server);
-		}
+		});
 	});
 
 	it("a set HTTP(S)_PROXY does not tunnel a loopback target past the guard", async () => {
@@ -115,13 +92,9 @@ describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () =>
 		process.env[ENV_ALLOW_INSECURE] = "true";
 		process.env.HTTP_PROXY = "http://127.0.0.1:9";
 		process.env.HTTPS_PROXY = "http://127.0.0.1:9";
-		const server = okServer();
-		const url = await listen(server);
-		try {
+		await withServer(okServer(), "/", async (url) => {
 			const fetchFn = guardedFetchFromEnv();
 			await expect(fetchFn(url)).rejects.toBeInstanceOf(SsrfBlockedError);
-		} finally {
-			await close(server);
-		}
+		});
 	});
 });

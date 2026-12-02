@@ -14,6 +14,7 @@ import { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import { unaryCall } from "../client/transport.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
+import { close, listen, withLoopback } from "./loopback-listener.ts";
 
 interface Row {
 	name: string;
@@ -43,22 +44,7 @@ async function serving(row: Row): Promise<[Server, number]> {
 		res.writeHead(row.status);
 		res.end(row.body);
 	});
-	await new Promise<void>((done) => server.listen(0, "127.0.0.1", () => done()));
-	return [server, (server.address() as { port: number }).port];
-}
-
-async function withLoopback<T>(run: () => Promise<T>): Promise<T> {
-	const saved = [process.env.SKIP_SSRF, process.env.ALLOW_INSECURE];
-	process.env.SKIP_SSRF = "true";
-	process.env.ALLOW_INSECURE = "true";
-	try {
-		return await run();
-	} finally {
-		if (saved[0] === undefined) delete process.env.SKIP_SSRF;
-		else process.env.SKIP_SSRF = saved[0];
-		if (saved[1] === undefined) delete process.env.ALLOW_INSECURE;
-		else process.env.ALLOW_INSECURE = saved[1];
-	}
+	return [server, await listen(server)];
 }
 
 async function failure(row: Row): Promise<ForaCallError> {
@@ -87,7 +73,7 @@ async function failure(row: Row): Promise<ForaCallError> {
 		expect(err).toBeInstanceOf(ForaCallError);
 		return err as ForaCallError;
 	} finally {
-		server.close();
+		await close(server);
 	}
 }
 

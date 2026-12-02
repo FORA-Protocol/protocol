@@ -18,9 +18,9 @@ from typing import Any
 
 import httpx
 import pytest
+from client_harness import FACE_IDS, FACES, Face, discover_fails
 from exchange_harness import client_config
-from test_call_error_code import _Answer, _discover_fails
-from test_client import _IDS, FACES, Face, Responder
+from responders import RawRecorder, Responder
 from wire.models import ResourceResponse
 
 from fora_sdk import AcceptSignatureHeader, parse_discovery_hint
@@ -89,11 +89,13 @@ def test_the_fields_are_never_rendered() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_envelope_refusal_names_what_the_verifier_requires(face: Face) -> None:
-    answer = _Answer(401, _UNAUTHENTICATED, {**_JSON, AcceptSignatureHeader: accept_signature()})
+    answer = RawRecorder(
+        401, _UNAUTHENTICATED, {**_JSON, AcceptSignatureHeader: accept_signature()}
+    )
 
-    failure = _discover_fails(face, answer)
+    failure = discover_fails(face, answer)
 
     assert failure.kind is CallErrorKind.REFUSED
     assert failure.status == 401
@@ -101,23 +103,23 @@ def test_an_envelope_refusal_names_what_the_verifier_requires(face: Face) -> Non
     _assert_not_rendered(failure)
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_draining_gateway_says_when_to_come_back(face: Face) -> None:
-    failure = _discover_fails(face, _Answer(503, b"draining", {"retry-after": "86400"}))
+    failure = discover_fails(face, RawRecorder(503, b"draining", {"retry-after": "86400"}))
 
     assert failure.kind is CallErrorKind.UNREACHABLE
     assert failure.status == 503
     assert failure.headers["Retry-After"] == "86400"
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_strictly_refused_envelope_keeps_its_fields(face: Face) -> None:
     envelope = json.dumps(
         {"code": "unauthenticated", "message": "not signed", "bogus": True}
     ).encode()
-    answer = _Answer(401, envelope, {**_JSON, AcceptSignatureHeader: accept_signature()})
+    answer = RawRecorder(401, envelope, {**_JSON, AcceptSignatureHeader: accept_signature()})
 
-    failure = _discover_fails(face, answer, strict=True)
+    failure = discover_fails(face, answer, strict=True)
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert failure.code == "unauthenticated"
@@ -125,65 +127,67 @@ def test_a_strictly_refused_envelope_keeps_its_fields(face: Face) -> None:
     assert failure.headers[AcceptSignatureHeader] == accept_signature()
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_refusal_in_a_coding_it_was_not_asked_for_keeps_its_fields(face: Face) -> None:
-    answer = _Answer(401, b"\x1f\x8b", {"content-encoding": "gzip", "x-probe": _PROBE})
+    answer = RawRecorder(401, b"\x1f\x8b", {"content-encoding": "gzip", "x-probe": _PROBE})
 
-    failure = _discover_fails(face, answer)
+    failure = discover_fails(face, answer)
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert failure.status == 401
     assert failure.headers["X-Probe"] == _PROBE
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_refusal_past_the_read_cap_keeps_its_fields(face: Face) -> None:
-    answer = _Answer(401, b"x" * 64, {"x-probe": _PROBE})
+    answer = RawRecorder(401, b"x" * 64, {"x-probe": _PROBE})
 
-    failure = _discover_fails(face, answer, max_rpc_read_bytes=8)
+    failure = discover_fails(face, answer, max_rpc_read_bytes=8)
 
     assert failure.kind is CallErrorKind.TOO_LARGE
     assert failure.status == 401
     assert failure.headers["X-Probe"] == _PROBE
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_refusal_nested_too_deep_keeps_its_fields(face: Face) -> None:
-    answer = _Answer(400, b"[" * 40 + b"]" * 40, {**_JSON, "x-probe": _PROBE})
+    answer = RawRecorder(400, b"[" * 40 + b"]" * 40, {**_JSON, "x-probe": _PROBE})
 
-    failure = _discover_fails(face, answer)
+    failure = discover_fails(face, answer)
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert failure.status == 400
     assert failure.headers["X-Probe"] == _PROBE
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_refused_redirect_carries_no_fields(face: Face) -> None:
-    answer = _Answer(
+    answer = RawRecorder(
         302, b"", {"location": f"https://elsewhere.test/next?token={_PROBE}", "x-probe": _PROBE}
     )
 
-    failure = _discover_fails(face, answer)
+    failure = discover_fails(face, answer)
 
     assert failure.kind is CallErrorKind.UNREACHABLE
     assert failure.status == 302
     assert dict(failure.headers) == {}
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_2xx_that_is_not_json_carries_no_fields(face: Face) -> None:
-    failure = _discover_fails(face, _Answer(200, b"<html></html>", {"x-probe": _PROBE}))
+    failure = discover_fails(face, RawRecorder(200, b"<html></html>", {"x-probe": _PROBE}))
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert dict(failure.headers) == {}
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_strictly_refused_success_carries_no_fields(face: Face) -> None:
     body = json.dumps({"ver": "1.0", "bogus": 1}).encode()
 
-    failure = _discover_fails(face, _Answer(200, body, {**_JSON, "x-probe": _PROBE}), strict=True)
+    failure = discover_fails(
+        face, RawRecorder(200, body, {**_JSON, "x-probe": _PROBE}), strict=True
+    )
 
     assert failure.kind is CallErrorKind.MALFORMED
     assert dict(failure.headers) == {}
@@ -212,7 +216,7 @@ def _fetch_fails(face: Face, response: httpx.Response) -> CallError:
     return caught.value
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_refused_proof_is_asked_for_again(face: Face) -> None:
     failure = _fetch_fails(
         face,
@@ -228,7 +232,7 @@ def test_a_refused_proof_is_asked_for_again(face: Face) -> None:
     _assert_not_rendered(failure)
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_edge_403_names_where_the_terms_are(face: Face) -> None:
     rules = "https://publisher.test/.well-known/fora.json"
     failure = _fetch_fails(
@@ -245,7 +249,7 @@ def test_an_edge_403_names_where_the_terms_are(face: Face) -> None:
     assert (hint.exchange, hint.exchange_state) == ("exchange.test", "valid")
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_edge_redirect_carries_no_fields(face: Face) -> None:
     failure = _fetch_fails(
         face,
