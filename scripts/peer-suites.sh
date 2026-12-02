@@ -19,7 +19,8 @@
 # DNS name and no IP address, so a leg that checked the certificate against the
 # address it dialled instead of the name it was given fails; each harness reads
 # the name from the leaf. A suite trusts that CA only through its SDK's explicit
-# trust parameter; no environment variable carries it.
+# trust parameter; no environment variable makes it trusted. The Python suite sets
+# SSL_CERT_FILE to the CA in its refusal case, to show that the SDK ignores it.
 #
 # No transport an SDK builds takes a proxy from the environment. Each suite's test
 # process runs under `proxied`: every variable of PROXY_VARIABLES names port

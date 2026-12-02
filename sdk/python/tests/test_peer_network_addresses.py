@@ -9,8 +9,9 @@ Docker, and the static host of each suite) and asks the SDK itself: it puts ever
 host of every subnet the block holds through ``fora_sdk.resolvers.blocked_address``,
 the classifier the guarded clients dial through. A change of block, or a new blocked
 range in the Python SDK, then fails here instead of turning every peer suite into a
-refusal; each peer harness checks the /16 of its own address through its own SDK's
-classifier, which covers Go and TypeScript in the peer run. A layout line this test
+refusal. Each peer harness checks the /16 of its own address through its own SDK's
+address check (the classifier in Python and TypeScript, the guard's dialer in Go),
+which covers Go and TypeScript in the peer run. A layout line this test
 cannot read fails it, rather than leaving an address out.
 
 It also checks that the Python suite's image runs the uv the repository pins once,
