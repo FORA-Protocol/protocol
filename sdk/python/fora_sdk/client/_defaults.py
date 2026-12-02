@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from fora_sdk.resolvers import WellKnownRequirementsReader, guarded_client
 
 if TYPE_CHECKING:
-    from ssl import SSLContext
+    import ssl
 
     import httpx
 
@@ -30,7 +30,9 @@ class _Owned:
             self.requirements.close()
 
 
-def _with_defaults(config: ClientConfig, verify: SSLContext | None) -> tuple[ClientConfig, _Owned]:
+def _with_defaults(
+    config: ClientConfig, verify: ssl.SSLContext | None
+) -> tuple[ClientConfig, _Owned]:
     """Fill in the default requirements reader ONCE, on a guarded client trusting the
     client's ``verify``, and report the transport that came with it.
 
