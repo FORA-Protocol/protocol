@@ -1,4 +1,5 @@
-// Package wbadir holds the well-known path of a Web Bot Auth key directory.
+// Package wbadir holds the well-known path of a Web Bot Auth key directory and the
+// reader of a Signature-Agent value.
 //
 // draft-ietf-webbotauth-httpsig-protocol-01 makes every Signature-Agent member the
 // URL of the key set itself, so a FORA signer sends
@@ -9,10 +10,10 @@
 //
 // Internal on purpose: every SDK already exports the path under its own name
 // (resolvers.WBADirectoryPath here), and the helpers tier may not import resolvers.
-// The reader of a Signature-Agent value is here for the same reason: the helpers
-// signers and the connect purchase check share it, and the Python and TypeScript
-// signers have no reader for the well-known URL form, so it is not public API. The
-// helpers package re-exports CheckHTTPSOrigin and both errors.
+// The reader is here because the helpers signers and the connect purchase check
+// share it, and it is internal because the Python and TypeScript signers have no
+// reader for the well-known URL form, so it has no counterpart in their public APIs.
+// The helpers package re-exports CheckHTTPSOrigin and both errors.
 package wbadir
 
 import (
