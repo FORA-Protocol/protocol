@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
@@ -95,8 +96,7 @@ func refusesEmptyPool(t *testing.T, leg Leg) {
 // RootCAs.
 func serveTLS(t testing.TB) (*loopback.Origin, Target) {
 	t.Helper()
-	origin := loopback.NewOrigin()
-	origin.StartTLS()
+	origin := loopback.Start(loopback.Options{TLS: &tls.Config{MinVersion: tls.VersionTLS12}})
 	t.Cleanup(origin.Close)
 	roots := x509.NewCertPool()
 	roots.AddCert(origin.Certificate())

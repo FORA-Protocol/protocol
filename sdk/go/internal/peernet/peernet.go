@@ -23,9 +23,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -37,6 +35,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trustlegs"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -68,10 +67,10 @@ func (p *Peer) paths() []string {
 	return append([]string(nil), p.received...)
 }
 
-// Refused fails the test unless err is the TLS verification failure of a client
+// refused fails the test unless err is the TLS verification failure of a client
 // that does not trust the run's test CA (x509.UnknownAuthorityError, reachable
 // through errors.As), and the peer received no request.
-func (p *Peer) Refused(t testing.TB, err error) {
+func (p *Peer) refused(t testing.TB, err error) {
 	t.Helper()
 	var unknown x509.UnknownAuthorityError
 	if !errors.As(err, &unknown) {
@@ -82,11 +81,11 @@ func (p *Peer) Refused(t testing.TB, err error) {
 	}
 }
 
-// Reached fails the test unless the peer received a request for path, at any point
+// reached fails the test unless the peer received a request for path, at any point
 // in the sequence: that is the verdict of a leg that reaches the peer. err is what the
 // leg returned, reported with the failure: the peer may answer in a way the leg
 // refuses, so it is not itself the verdict.
-func (p *Peer) Reached(t testing.TB, path string, err error) {
+func (p *Peer) reached(t testing.TB, path string, err error) {
 	t.Helper()
 	paths := p.paths()
 	if !slices.Contains(paths, path) {
@@ -127,22 +126,12 @@ func Serve(t testing.TB, handler func(*Peer) http.Handler) *Peer {
 		t.Fatalf("peernet: %s resolves to %s: %v", m.name, addr, err)
 	}
 	p := &Peer{Target: trustlegs.Target{URL: "https://" + host, Host: host, RootCAs: m.roots}}
-	srv := &http.Server{
-		Handler:           p.record(handler(p)),
-		ReadHeaderTimeout: 10 * time.Second,
-		// A client that refuses the leaf aborts the handshake; the server would log
-		// each such refusal, which is the outcome half of the tests expect.
-		ErrorLog: log.New(io.Discard, "", 0),
-	}
-	tlsLn := tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{m.leaf}, MinVersion: tls.VersionTLS12})
-	served := make(chan error, 1)
-	go func() { served <- srv.Serve(tlsLn) }()
-	t.Cleanup(func() {
-		_ = srv.Close()
-		if err := <-served; !errors.Is(err, http.ErrServerClosed) {
-			t.Errorf("peernet: the peer at %s stopped serving: %v", host, err)
-		}
+	origin := loopback.Start(loopback.Options{
+		Listener: ln,
+		Handler:  p.record(handler(p)),
+		TLS:      &tls.Config{Certificates: []tls.Certificate{m.leaf}, MinVersion: tls.VersionTLS12},
 	})
+	t.Cleanup(origin.Close)
 	return p
 }
 

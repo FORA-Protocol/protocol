@@ -158,8 +158,7 @@ var targets = map[string]targetSpec{
 // everything else. It serves nothing: no row's outcome depends on a body.
 func startDefaultsListener(t *testing.T) *loopback.Origin {
 	t.Helper()
-	l := loopback.NewOrigin()
-	l.Start()
+	l := loopback.Start(loopback.Options{})
 	t.Cleanup(l.Close)
 	return l
 }

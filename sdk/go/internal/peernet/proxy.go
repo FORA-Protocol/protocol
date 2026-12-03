@@ -11,9 +11,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
 )
 
 // proxy counts the connections made to the address the proxy variables name. Its one
@@ -23,7 +24,9 @@ type proxy struct {
 	addr string
 	// variables names the proxy variables scripts/peer-suites.sh sets to addr.
 	variables []string
-	count     atomic.Int64
+	// origin is the listener on addr: a loopback.Origin that answers every request,
+	// a proxy's CONNECT included, 404, and counts each connection it accepts.
+	origin *loopback.Origin
 }
 
 // proxyContract is /peer-tls/proxy.json, which scripts/peer-suites.sh writes: the
@@ -50,9 +53,9 @@ func watchProxy() (*proxy, error) {
 	return theProxy, errProxy
 }
 
-// listenProxy listens on the address proxyAddress returns and counts, then closes,
-// every connection it accepts. Before it returns, the listener must have counted the
-// canary's request.
+// listenProxy serves a loopback.Origin on the address proxyAddress returns, which
+// counts every connection it accepts and forwards nothing. Before it returns, the
+// listener must have counted the canary's request.
 func listenProxy() (*proxy, error) {
 	name, addr, variables, err := proxyAddress()
 	if err != nil {
@@ -63,19 +66,9 @@ func listenProxy() (*proxy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listen on the proxy address %s: %w", addr, err)
 	}
-	p := &proxy{addr: addr, variables: variables}
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			p.count.Add(1)
-			_ = conn.Close()
-		}
-	}()
+	p := &proxy{addr: addr, variables: variables, origin: loopback.Start(loopback.Options{Listener: ln})}
 	if err := p.canary(name); err != nil {
-		_ = ln.Close()
+		p.origin.Close()
 		return nil, err
 	}
 	return p, nil
@@ -102,10 +95,10 @@ func (p *proxy) canary(name string) error {
 	if reqErr == nil {
 		_ = resp.Body.Close()
 	}
-	for deadline := time.Now().Add(5 * time.Second); p.count.Load() == 0 && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(5 * time.Second); p.origin.Accepted() == 0 && time.Now().Before(deadline); {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if p.count.Load() == 0 {
+	if p.origin.Accepted() == 0 {
 		return fmt.Errorf("a transport that takes its proxy from the environment (http.ProxyFromEnvironment) "+
 			"never connected to the proxy listener at %s (its request returned %v): the test process must "+
 			"have %s set to http://%s and no NO_PROXY that exempts %s; %s",
@@ -141,9 +134,9 @@ func proxyAddress() (string, string, []string, error) {
 // meanwhile; otherwise it returns call's error.
 func (p *proxy) unused(t testing.TB, call func() error) error {
 	t.Helper()
-	before := p.count.Load()
+	before := p.origin.Accepted()
 	err := call()
-	if n := p.count.Load() - before; n != 0 {
+	if n := p.origin.Accepted() - before; n != 0 {
 		t.Fatalf("peernet: the leg made %d connections to the proxy at %s, which %s name; "+
 			"want none (the leg returned %v)", n, p.addr, strings.Join(p.variables, ", "), err)
 	}
