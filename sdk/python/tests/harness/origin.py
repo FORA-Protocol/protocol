@@ -338,10 +338,6 @@ class Origin:
     def manifest_hits(self) -> int:
         return self._state.manifest_hits
 
-    def connections(self) -> int:
-        """How many connections the origin has accepted (``loopback.CountingServer``)."""
-        return self._server.connections
-
     def counting(self, call: Callable[[], Result]) -> Counted[Result]:
         """Run ``call`` and return what it returned with the connections the origin accepted
         while it ran."""

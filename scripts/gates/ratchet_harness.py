@@ -308,7 +308,8 @@ class RatchetRepo(GateRepo):
 
 
 class ProcessTestCase(unittest.TestCase):
-    """A test case that runs commands and asserts how each one exited."""
+    """A test case with a temporary directory per test (tempdir) that runs commands and
+    asserts how each one exited."""
 
     def tempdir(self) -> Path:
         """Return a new directory that is removed when the test ends."""
