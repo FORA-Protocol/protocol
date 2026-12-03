@@ -40,13 +40,9 @@ func newSigningKey(seed string, notBefore, notAfter time.Time) (ed25519.PrivateK
 	return priv, jwk
 }
 
-// mustThumbprint returns the RFC 7638 thumbprint of pub, failing the test on
-// error.
+// mustThumbprint is the RFC 7638 thumbprint of pub, the SDK's (helpers.Thumbprint),
+// through vectorio.Thumbprint, which fails the test on error.
 func mustThumbprint(t *testing.T, pub ed25519.PublicKey) string {
 	t.Helper()
-	tp, err := helpers.Thumbprint(pub)
-	if err != nil {
-		t.Fatalf("thumbprint: %v", err)
-	}
-	return tp
+	return vectorio.Thumbprint(t, helpers.Thumbprint, pub)
 }
