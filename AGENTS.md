@@ -354,8 +354,8 @@ short:
 - Put shared test code in the language's harness: `sdk/python/tests/harness/`,
   `sdk/ts/tests/harness/`, or in Go a test-only package under `sdk/go/internal`
   (`vectorio` for a helper the tests of more than one package share; `peernet`
-  and `trustlegs` for the peer and trust-leg harness; `loopback` for a loopback
-  origin that counts its connections). Within one Go
+  and `trustlegs` for the peer and trust-leg harness; `loopback` for every server
+  the harness starts). Within one Go
   package, a helper that more than one of its test files uses lives in a
   `_test.go` file that declares no test.
 - For each responsibility it names, the table below lists the harness file that
@@ -402,10 +402,11 @@ short:
 | Client faces, agent, config, signed offer, the test Exchange's host and URL | `harness/client.py` (`ASYNC_FACE`, `SYNC_FACE`; `Face.build` takes `verify=`; `Face.closing` runs a call and closes the client) | `harness/client.ts` | `fixtures.go` (the agent and its `Requester`, the Exchange's host and URL) |
 | A client over a send that records, on its configured leg and its routed one | `harness/client.py` (`Face.client` over a `Recorder`) | `harness/client.ts` (`recordingFace` for any client face, `withoutRequester`, `recordingClient`, `signingClient`) | |
 | Sample requests and answers for the client verbs | `harness/verbs.py` | `harness/client.ts` (`samplePush`) | |
-| The failure a call ends in, and an error's cause chain | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`, `caused_by`) | `harness/client.ts` (`settle`, `rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`); `harness/loopback.ts` (`causedBy`, `refusedByGuard`) | |
+| The failure a call ends in, and an error's cause chain | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`, `caused_by`) | `harness/client.ts` (`settle` and its `Settled`, `rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`, `causedBy`, `refusedByGuard`) | |
 | A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | |
-| A server the harness starts: its address (loopback unless given), TLS, host, URL, connection count and stop | `harness/loopback.py` (`serve`, `CountingServer`) | `harness/loopback.ts` (`listenLoopback`, `listenOn`, `stopServer`, `countConnections`, `requestPath`); a call at a fresh counting origin, `harness/origin.ts` (`atOrigin`) | the `loopback` package (`sdk/go/internal/loopback`) |
-| A fixed answer to every request, recording each one, for a resolver's transport or on a server the harness starts | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`fetchAnswering`, `listenAnswering`, `listenJson`, `stalledBody`) | |
+| A server the harness starts: its address (loopback unless given), TLS, host, port, URL, connection count and stop, and a call run while counting its connections | `harness/loopback.py` (`serve`, `server_context`, `CountingServer` and its `counting`); `harness/origin.py` (`Origin.counting`, `with Origin()`) | `harness/loopback.ts` (`listenLoopback`, `listenOn`, `stopServer`, `countConnections`, `requestPath`); `harness/origin.ts` (`atOrigin`) | the `loopback` package (`sdk/go/internal/loopback`: `Start`, `Options`) |
+| A fixed answer to every request, recording each one, for a resolver's transport or on a server the harness starts | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`fetchAnswering`, `listenAnswering`, `listenJson`) | |
+| A response body that stalls after its first bytes | | `harness/loopback.ts` (`stalledBody`) | |
 | Served well-known documents and their keys | `harness/origin.py` | `harness/origin.ts` | |
 | Peer that verifies each request | `harness/signed_peer.py` | `harness/signed-peer.ts` | |
 | Peer harness: a live TLS peer on the peer network, its address check and the proxy canary | `harness/peernet.py` | `harness/peernet.ts`, `harness/peernet-proxy.ts` (the peer run's global setup), `harness/peer-material.ts` | the `peernet` package (`sdk/go/internal/peernet`) |
