@@ -18,16 +18,25 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import gzip
-import http.server
-import socketserver
-import threading
 import time
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from client_harness import FACE_IDS, FACES, Face, broker_config
-from exchange_harness import AGENT_DIRECTORY, AGENT_KEYID, AGENT_SEED, client_config
+from harness.client import (
+    EXCHANGE_HOST,
+    FACE_IDS,
+    FACES,
+    Answerer,
+    Face,
+    Recorder,
+    agent_config,
+    agent_signer,
+    broker_config,
+    call_fails,
+    discover_fails,
+    fetch_fails,
+)
 
 from fora_sdk import sync as blocking
 from fora_sdk.client import BrokerClient, Client
@@ -42,100 +51,65 @@ _EXPANDED = b"A" * (32 << 20)
 _GZIPPED = gzip.compress(_EXPANDED)
 
 
-class _Handler(http.server.BaseHTTPRequestHandler):
-    """Answers every request with an oversized body, gzipped if the client accepted it."""
+class _Oversized(Answerer[httpx.Request]):
+    """Answers every request with an oversized body, gzipped if the client accepted it, and
+    records each request."""
 
-    seen_accept_encoding: str | None = None
+    def __init__(self) -> None:
+        self.seen: list[httpx.Request] = []
 
-    def _respond(self) -> None:
-        type(self).seen_accept_encoding = self.headers.get("accept-encoding")
-        gzip_ok = "gzip" in (self.headers.get("accept-encoding") or "")
-        payload = _GZIPPED if gzip_ok else _EXPANDED
-        self.send_response(200)
-        self.send_header("content-type", "application/json")
-        if gzip_ok:
-            self.send_header("content-encoding", "gzip")
-        self.send_header("content-length", str(len(payload)))
-        self.end_headers()
-        # The client stops reading at its cap, which is the point of the test.
-        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-            self.wfile.write(payload)
-
-    do_GET = _respond  # noqa: N815 - the name BaseHTTPRequestHandler dispatches on
-    do_POST = _respond  # noqa: N815
-
-    def log_message(self, *_args: Any) -> None:
-        return
+    def _respond(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append(request)
+        if "gzip" in request.headers.get("accept-encoding", ""):
+            headers = {"content-type": "application/json", "content-encoding": "gzip"}
+            return httpx.Response(200, content=_GZIPPED, headers=headers)
+        return httpx.Response(200, content=_EXPANDED, headers={"content-type": "application/json"})
 
 
-class _GzipAnyway(_Handler):
+@pytest.fixture
+def gzipped() -> Recorder:
     """Answers gzip whatever the client negotiated — a peer breaking its own answer."""
-
-    def _respond(self) -> None:
-        type(self).seen_accept_encoding = self.headers.get("accept-encoding")
-        self.send_response(200)
-        self.send_header("content-type", "application/json")
-        self.send_header("content-encoding", "gzip")
-        self.send_header("content-length", str(len(_GZIPPED)))
-        self.end_headers()
-        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-            self.wfile.write(_GZIPPED)
-
-    do_GET = _respond  # noqa: N815 - the name BaseHTTPRequestHandler dispatches on
-    do_POST = _respond  # noqa: N815
+    headers = {"content-type": "application/json", "content-encoding": "gzip"}
+    return Recorder.raw(200, _GZIPPED, headers)
 
 
 @pytest.fixture
-def gzipping_server() -> Iterator[str]:
-    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _GzipAnyway)
-    server.daemon_threads = True
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        server.server_close()
+def gzipping_server(gzipped: Recorder) -> Iterator[str]:
+    with gzipped.serve() as server:
+        yield server.url
 
 
 @pytest.fixture
-def oversized_server() -> Iterator[str]:
-    _Handler.seen_accept_encoding = None
-    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _Handler)
-    server.daemon_threads = True
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        server.server_close()
+def oversized() -> _Oversized:
+    return _Oversized()
+
+
+@pytest.fixture
+def oversized_server(oversized: _Oversized) -> Iterator[str]:
+    with oversized.serve() as server:
+        yield server.url
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_rpc_leg_refuses_an_oversized_answer(face: Face, oversized_server: str) -> None:
-    client = face.own("Client", client_config(base_url=oversized_server), None)
-    with pytest.raises(CallError) as caught:
-        face.closing(client, lambda c: c.discover({"exchange": "exchange.test"}))
-    assert caught.value.kind is CallErrorKind.TOO_LARGE
+    caught = discover_fails(face, None, base_url=oversized_server)
+    assert caught.kind is CallErrorKind.TOO_LARGE
 
 
 def test_the_broker_leg_refuses_an_oversized_answer(oversized_server: str) -> None:
-    with (
-        blocking.BrokerClient(client_config(base_url=oversized_server)) as broker,
-        pytest.raises(CallError) as caught,
-    ):
-        broker.resolve({})
-    assert caught.value.kind is CallErrorKind.TOO_LARGE
+    broker = blocking.BrokerClient(agent_config(base_url=oversized_server))
+    with broker:
+        caught = call_fails(lambda: broker.resolve({}))
+    assert caught.kind is CallErrorKind.TOO_LARGE
 
 
-def test_the_client_negotiates_identity(oversized_server: str) -> None:
+def test_the_client_negotiates_identity(oversized_server: str, oversized: _Oversized) -> None:
     # httpx's own default is "gzip, deflate", so without an explicit identity the peer is
     # invited to send 200 KB that becomes 200 MB inside the client.
-    with (
-        blocking.Client(client_config(base_url=oversized_server)) as client,
-        pytest.raises(CallError),
-    ):
-        client.discover({"exchange": "exchange.test"})
-    assert _Handler.seen_accept_encoding == "identity"
+    client = blocking.Client(agent_config(base_url=oversized_server))
+    with client:
+        call_fails(lambda: client.discover({"exchange": EXCHANGE_HOST}))
+    assert oversized.seen[-1].headers["accept-encoding"] == "identity"
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -146,23 +120,21 @@ def test_a_coding_the_client_did_not_negotiate_is_refused(face: Face, gzipping_s
     decoder expands a whole raw read at once, so by the time a decoded chunk could be
     counted the memory is already spent.
     """
-    client = face.own("Client", client_config(base_url=gzipping_server), None)
-    with pytest.raises(CallError) as caught:
-        face.closing(client, lambda c: c.discover({"exchange": "exchange.test"}))
-    assert caught.value.kind is CallErrorKind.MALFORMED
-    assert "content-encoding" in str(caught.value)
+    caught = discover_fails(face, None, base_url=gzipping_server)
+    assert caught.kind is CallErrorKind.MALFORMED
+    assert "content-encoding" in str(caught)
 
 
 def test_an_injected_client_is_not_closed_by_the_sdk(oversized_server: str) -> None:
     injected = httpx.Client(follow_redirects=False)
-    with blocking.Client(client_config(base_url=oversized_server), http=injected):
+    with blocking.Client(agent_config(base_url=oversized_server), http=injected):
         pass
     assert not injected.is_closed, "the SDK closed a transport it did not build"
     injected.close()
 
 
 def test_a_client_the_sdk_built_is_closed_with_it(oversized_server: str) -> None:
-    client = blocking.Client(client_config(base_url=oversized_server))
+    client = blocking.Client(agent_config(base_url=oversized_server))
     with client:
         pass
     assert client._http.is_closed
@@ -171,7 +143,7 @@ def test_a_client_the_sdk_built_is_closed_with_it(oversized_server: str) -> None
 
 def test_the_async_client_is_a_context_manager() -> None:
     async def run() -> bool:
-        async with Client(client_config()) as client:
+        async with Client(agent_config()) as client:
             return client is not None
 
     assert asyncio.run(run()) is True
@@ -185,7 +157,8 @@ def test_the_broker_client_is_a_context_manager() -> None:
     assert asyncio.run(run()) is True
 
 
-def test_the_delivery_deadline_covers_proof_minting() -> None:
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_the_delivery_deadline_covers_proof_minting(face: Face) -> None:
     """The budget bounds the whole fetch, not the round trip after signing finished.
 
     Minting may call out to a custody backend bounded only by that backend's own client, so
@@ -202,16 +175,9 @@ def test_the_delivery_deadline_covers_proof_minting() -> None:
             time.sleep(0.3)
             return super().sign_agent_binding(url=url, window=window)
 
-    config = client_config(
-        signer=_SlowSigner(
-            signer_seed=AGENT_SEED, keyid=AGENT_KEYID, signature_agent=AGENT_DIRECTORY
-        ),
-        content_timeout_sec=0.05,
-    )
-    with blocking.Client(config) as client, pytest.raises(CallError) as caught:
-        client.fetch("https://edge.test/x")
-    assert caught.value.kind is CallErrorKind.NOT_SIGNABLE
-    assert "budget" in str(caught.value)
+    caught = fetch_fails(face, None, signer=agent_signer(cls=_SlowSigner), content_timeout_sec=0.05)
+    assert caught.kind is CallErrorKind.NOT_SIGNABLE
+    assert "budget" in str(caught)
 
 
 # The DELIVERY leg's coding refusal, which the RPC tests above do not reach. Its refusal
@@ -233,19 +199,16 @@ def plaintext_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_delivery_leg_refuses_a_coding_it_did_not_negotiate(
     face: Face, gzipping_server: str
 ) -> None:
-    client = face.own("Client", client_config(), None)
-    with pytest.raises(CallError) as caught:
-        face.closing(client, lambda c: c.fetch(f"{gzipping_server}/x"))
-    assert caught.value.kind is CallErrorKind.MALFORMED
-    assert "content-encoding" in str(caught.value)
+    caught = fetch_fails(face, None, f"{gzipping_server}/x")
+    assert caught.kind is CallErrorKind.MALFORMED
+    assert "content-encoding" in str(caught)
 
 
 @pytest.mark.usefixtures("plaintext_allowed")
-def test_the_delivery_leg_negotiates_identity(gzipping_server: str) -> None:
+def test_the_delivery_leg_negotiates_identity(gzipping_server: str, gzipped: Recorder) -> None:
     with (
-        blocking.Client(client_config()) as client,
+        blocking.Client(agent_config()) as client,
         contextlib.suppress(CallError),
     ):
         client.fetch(f"{gzipping_server}/x")
-    # The subclass records it, so read it there — _Handler's own attribute stays unset.
-    assert _GzipAnyway.seen_accept_encoding == "identity"
+    assert gzipped.seen[-1].headers["accept-encoding"] == "identity"

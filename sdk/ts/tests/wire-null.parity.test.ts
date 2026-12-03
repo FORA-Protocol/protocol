@@ -20,6 +20,7 @@ import {
 	ResourceResponseSchema,
 } from "../../../gen/ts/wire/schemas.ts";
 import vectorsFile from "../../go/helpers/testdata/wire-null-vectors.json";
+import { ProtocolVersion } from "../src/wire.ts";
 
 interface WireNullVector {
 	name: string;
@@ -70,6 +71,6 @@ describe("the TypeScript wire policy reads what the wire may carry", () => {
 	// The rule is about presence, not about permissiveness: a field the schema requires
 	// still refuses a null, which is what keeps this from being "accept anything".
 	it("but a null on a field the schema requires is still refused", () => {
-		expect(parseWire(ResourceResponseSchema, { ver: "1.0", exchange: null }).success).toBe(false);
+		expect(parseWire(ResourceResponseSchema, { ver: ProtocolVersion, exchange: null }).success).toBe(false);
 	});
 });

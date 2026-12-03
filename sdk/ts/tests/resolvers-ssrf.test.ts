@@ -6,11 +6,10 @@
 // non-public predicate; the guarded default transport refuses to dial a blocked
 // target (loopback proven end-to-end below).
 
-import { createServer, type Server } from "node:http";
 import { describe, expect, it } from "vitest";
 import { guardedFetchFor, SsrfBlockedError } from "../resolvers/http.ts";
 import { blockedAddress } from "../resolvers/ssrf.ts";
-import { withServer } from "./loopback-listener.ts";
+import { listenJson } from "./harness/loopback.ts";
 
 // The FULL reserved set the Go oracle rejects (ssrfBlockedPrefixes) — one
 // representative address per prefix, INCLUDING the ranges an IsPrivate/
@@ -90,14 +89,13 @@ describe("guardedFetchFor (default transport)", () => {
 	it("refuses to dial a loopback (127.0.0.1) origin with an SSRF error", async () => {
 		// A REAL loopback origin: the guard must refuse to CONNECT to it, proving the
 		// default transport closes the pre-auth SSRF lever even against a live server.
-		const server: Server = createServer((_req, res) => {
-			res.writeHead(200, { "content-type": "application/json" });
-			res.end("{}");
-		});
-		await withServer(server, "/.well-known/x", async (url) => {
-			await expect(guardedFetchFor({})(url)).rejects.toBeInstanceOf(SsrfBlockedError);
-			await expect(guardedFetchFor({})(url)).rejects.toThrow(/SSRF/);
-		});
+		const { url, stop } = await listenJson();
+		try {
+			await expect(guardedFetchFor({})(`${url}/.well-known/x`)).rejects.toBeInstanceOf(SsrfBlockedError);
+			await expect(guardedFetchFor({})(`${url}/.well-known/x`)).rejects.toThrow(/SSRF/);
+		} finally {
+			await stop();
+		}
 	});
 
 	it("refuses an IPv6 loopback ([::1]) target", async () => {

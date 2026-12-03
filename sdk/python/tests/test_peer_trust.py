@@ -12,9 +12,9 @@ a request for the path the leg reads.
 
 from __future__ import annotations
 
-import peernet
 import pytest
-from trust_legs import LEGS
+from harness import peernet
+from harness.trust_legs import LEGS
 
 pytestmark = pytest.mark.peer
 

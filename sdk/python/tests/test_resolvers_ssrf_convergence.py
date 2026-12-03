@@ -10,51 +10,18 @@ rather than pinning the caller forever.
 
 from __future__ import annotations
 
-import http.server
 import socket
-import threading
 import time
 
 import httpx
 import pytest
+from harness.loopback import serve_redirect_chain
 
 from fora_sdk.resolvers import _fetch, _ssrf
 from fora_sdk.resolvers._fetch import fetch_strict
 from fora_sdk.resolvers._http import guarded_client, ssrf_guard
 from fora_sdk.resolvers._ssrf import MAX_REDIRECTS
 from fora_sdk.resolvers.errors import DirectoryUnavailableError
-
-
-class _RedirectChainHandler(http.server.BaseHTTPRequestHandler):
-    """/n redirects to /(n-1); /0 is the terminal 200. The server's own base URL is
-    injected as a class attribute so redirects are absolute."""
-
-    base: str = ""
-
-    def do_GET(self) -> None:
-        try:
-            n = int(self.path.lstrip("/"))
-        except ValueError:
-            n = 0
-        if n <= 0:
-            self.send_response(200)
-            self.end_headers()
-            return
-        self.send_response(302)
-        self.send_header("Location", f"{self.base}/{n - 1}")
-        self.end_headers()
-
-    def log_message(self, *_a: object) -> None:
-        return
-
-
-def _serve(
-    handler: type[http.server.BaseHTTPRequestHandler],
-) -> tuple[http.server.ThreadingHTTPServer, int]:
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    port = server.server_address[1]
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server, port
 
 
 def test_redirect_depth_cap_real_dial(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -66,21 +33,17 @@ def test_redirect_depth_cap_real_dial(monkeypatch: pytest.MonkeyPatch) -> None:
     exercises the cap, not the address guard.
     """
     monkeypatch.setattr(_ssrf, "blocked_address", lambda _ip: False)
-    server, port = _serve(_RedirectChainHandler)
-    _RedirectChainHandler.base = f"http://127.0.0.1:{port}"
-    client = httpx.Client(
-        transport=ssrf_guard(), follow_redirects=True, max_redirects=MAX_REDIRECTS
-    )
-    try:
+    with (
+        serve_redirect_chain() as server,
+        httpx.Client(
+            transport=ssrf_guard(), follow_redirects=True, max_redirects=MAX_REDIRECTS
+        ) as client,
+    ):
         # Exactly at the cap: followed to the 200 terminal.
-        assert client.get(f"http://127.0.0.1:{port}/{MAX_REDIRECTS}").status_code == 200
+        assert client.get(f"{server.url}/{MAX_REDIRECTS}").status_code == 200
         # One hop over the cap: refused (httpx raises TooManyRedirects).
         with pytest.raises(httpx.TooManyRedirects):
-            client.get(f"http://127.0.0.1:{port}/{MAX_REDIRECTS + 1}")
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
+            client.get(f"{server.url}/{MAX_REDIRECTS + 1}")
 
 
 def test_total_wall_clock_budget_bounds_slow_resolution(monkeypatch: pytest.MonkeyPatch) -> None:

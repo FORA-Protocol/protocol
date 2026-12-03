@@ -18,8 +18,6 @@
 // The guard blocks loopback, so — to exercise the wiring against a live in-process
 // origin — blockedAddress is mocked (a reconfigurable spy). allowedScheme stays
 // REAL, so the deny-by-default scheme allowlist is still genuinely enforced.
-import { createServer } from "node:http";
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { blockedAddressMock } = vi.hoisted(() => ({
@@ -34,10 +32,9 @@ vi.mock("../resolvers/ssrf.ts", async (importOriginal) => {
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { fetchSoft, fetchStrict, guardedFetchFor, SsrfBlockedError } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { withServer } from "./loopback-listener.ts";
+import { listenAnswering, listenRedirectChain } from "./harness/loopback.ts";
 
-/** The path every origin in this file is read at. */
-const WELL_KNOWN = "/.well-known/x";
+const PATH = "/.well-known/x";
 
 beforeEach(() => {
 	blockedAddressMock.mockReset();
@@ -47,39 +44,35 @@ beforeEach(() => {
 describe("guardedFetchFor transport wiring", () => {
 	it("surfaces a non-2xx as a status, and the taxonomy classifies it (no crash)", async () => {
 		// Regression parity with Python's opener bug: a non-2xx must not throw an
-		// unmapped error. undici owns the status machine, so the guarded transport returns
-		// the status; fetchStrict maps it to a fail-closed outage; fetchSoft drops the
+		// unmapped error. undici owns the status machine, so the guarded transport returns the
+		// status; fetchStrict maps it to a fail-closed outage; fetchSoft drops the
 		// refresh (revocation poller safe).
-		const server = createServer((_req, res) => {
-			res.writeHead(404);
-			res.end("nope");
-		});
-		await withServer(server, WELL_KNOWN, async (url) => {
+		const server = await listenAnswering(404, "nope");
+		const url = server.url + PATH;
+		try {
 			const resp = await guardedFetchFor({})(url);
 			expect(resp.status).toBe(404);
 			await expect(fetchStrict(guardedFetchFor({}), url)).rejects.toBeInstanceOf(DirectoryUnavailable);
 			expect(await fetchSoft(guardedFetchFor({}), url)).toBeUndefined();
-		});
+		} finally {
+			await server.stop();
+		}
 	});
-});
 
-describe("guardedFetchFor redirect wiring", () => {
 	it("re-vets every redirect hop — a 302 to an internal address is refused mid-chain", async () => {
 		// Allow the loopback origin but block ONLY 169.254/16, so the refusal can only
 		// come from re-checking the redirect target: undici follows the 302 and
 		// re-dials 169.254.169.254 through the SAME guarded connector, which refuses
 		// the IMDS hop. Proves the rebinding window is closed on the redirect host too.
 		blockedAddressMock.mockImplementation((ip: string) => ip.startsWith("169.254"));
-		const server = createServer((_req, res) => {
-			res.writeHead(302, {
-				location: "http://169.254.169.254/latest/meta-data/",
-			});
-			res.end();
-		});
-		await withServer(server, WELL_KNOWN, async (url) => {
+		const server = await listenAnswering(302, "", { location: "http://169.254.169.254/latest/meta-data/" });
+		const url = server.url + PATH;
+		try {
 			await expect(guardedFetchFor({})(url)).rejects.toBeInstanceOf(SsrfBlockedError);
 			await expect(fetchStrict(guardedFetchFor({}), url)).rejects.toBeInstanceOf(DirectoryUnavailable);
-		});
+		} finally {
+			await server.stop();
+		}
 	});
 
 	it("bounds the redirect chain to the shared cap (follows at the cap, refuses one over)", async () => {
@@ -88,38 +81,29 @@ describe("guardedFetchFor redirect wiring", () => {
 		// at the cap reaches its 200 terminal and one hop over is not followed —
 		// surfacing as an ordinary non-2xx (fail-closed at fetchStrict). This is the
 		// real-dial confirmation the client honors the shared redirect corpus.
-		let base = "";
-		const server = createServer((req, res) => {
-			const n = Number.parseInt((req.url ?? "/0").slice(1), 10) || 0;
-			if (n <= 0) {
-				res.writeHead(200);
-				res.end("ok");
-				return;
-			}
-			res.writeHead(302, { location: `${base}/${n - 1}` });
-			res.end();
-		});
-		await withServer(server, "", async (url) => {
-			base = url;
+		const server = await listenRedirectChain();
+		const base = server.url;
+		try {
 			// Exactly at the cap: followed to the 200 terminal.
 			expect((await guardedFetchFor({})(`${base}/${MAX_REDIRECTS}`)).status).toBe(200);
 			// One hop over the cap: not followed → non-2xx → fail-closed outage.
 			await expect(fetchStrict(guardedFetchFor({}), `${base}/${MAX_REDIRECTS + 1}`)).rejects.toBeInstanceOf(
 				DirectoryUnavailable,
 			);
-		});
+		} finally {
+			await server.stop();
+		}
 	});
 
 	it("refuses a redirect into a non-http(s) scheme (deny-by-default)", async () => {
 		// undici has no transport for ftp/telnet/gopher/…, so following such a redirect
 		// is a WHATWG-fetch network error — the maintained-client form of the scheme
 		// allowlist, no hand-rolled redirect handler. The ftp target is never dialed.
-		const server = createServer((_req, res) => {
-			res.writeHead(302, { location: "ftp://ftp.example.com/secret" });
-			res.end();
-		});
-		await withServer(server, WELL_KNOWN, async (url) => {
-			await expect(fetchStrict(guardedFetchFor({}), url)).rejects.toBeInstanceOf(DirectoryUnavailable);
-		});
+		const server = await listenAnswering(302, "", { location: "ftp://ftp.example.com/secret" });
+		try {
+			await expect(fetchStrict(guardedFetchFor({}), server.url + PATH)).rejects.toBeInstanceOf(DirectoryUnavailable);
+		} finally {
+			await server.stop();
+		}
 	});
 });

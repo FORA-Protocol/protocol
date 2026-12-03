@@ -15,28 +15,16 @@
 // Node only. The edge runtimes named in the docs (Workers, Fastly) host the signed-URL
 // edge function, a different surface from the signing client, and cannot be exercised
 // from here.
-import { createServer, type Server } from "node:http";
 import { describe, expect, it } from "vitest";
 
-import { ForaCallError } from "../client/errors.ts";
-import { createUnarySend } from "../client/send.ts";
-import { unaryCall } from "../client/transport.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
-import { withLoopback } from "./deployment-flags.ts";
-import { withServer } from "./loopback-listener.ts";
+import { AGENT, agentOptions, agentSigner, callError, discoverAt } from "./harness/client.ts";
+import { listenJson } from "./harness/loopback.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
+
+isolateSsrfEnv();
 
 const SIGNATURE_AGENT_LOWER = SignatureAgentHeader.toLowerCase();
-
-/** Answers `{}` and records the raw name/value pairs exactly as received. */
-function recordingServer(): [Server, () => string[]] {
-	let raw: string[] = [];
-	const server = createServer((req, res) => {
-		raw = req.rawHeaders;
-		res.writeHead(200, { "content-type": "application/json" });
-		res.end("{}");
-	});
-	return [server, () => raw];
-}
 
 /** rawHeaders is a flat [name, value, name, value, …] list; collect every line under one name. */
 function linesFor(raw: string[], name: string): string[] {
@@ -49,59 +37,38 @@ function linesFor(raw: string[], name: string): string[] {
 
 describe("an empty covered header survives the transport", () => {
 	it("the empty authorization arrives present-and-empty, and every covered name exactly once", async () => {
-		const [server, raw] = recordingServer();
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+		const { url, seen, stop } = await listenJson();
+		const agent = await agentSigner();
 
-		await withServer(server, "", async (base) => {
-			await withLoopback(() =>
-				unaryCall({
-					op: "discover",
-					target: {
-						baseURL: base,
-						service: "fora.v1.ExchangeService",
-						method: "DiscoverResources",
-					},
-					message: {},
-					send: createUnarySend({ guarded: true }),
-					// No bearer token, so the covered authorization value is empty: the shape
-					// that never left the socket before.
-					signer: { privKey: keys.privateKey, keyid: "agent.test.v1", signatureAgent: "https://agent.test" },
-				}),
-			);
+		try {
+			// No bearer token, so the covered authorization value is empty: the shape that
+			// never left the socket before.
+			await discoverAt(url, { signer: agent });
 
-			const received = raw();
+			const received = seen.at(-1)?.rawHeaders ?? [];
 			// PRESENT, and empty — not absent. An adapter that drops an empty value would
 			// leave zero lines here and every signed call would be refused downstream.
 			expect(linesFor(received, "authorization")).toEqual([""]);
-			expect(linesFor(received, SIGNATURE_AGENT_LOWER)).toEqual(['sig1="https://agent.test"']);
+			expect(linesFor(received, SIGNATURE_AGENT_LOWER)).toEqual([`sig1="${AGENT.directory}"`]);
 			// And exactly ONE line per covered name: two lines under one name join with
 			// ", " before the base is rebuilt, which breaks an otherwise valid signature.
 			for (const name of ["authorization", SIGNATURE_AGENT_LOWER, "content-digest", "signature-input", "signature"]) {
 				expect(linesFor(received, name), `field lines for ${name}`).toHaveLength(1);
 			}
-		});
+		} finally {
+			await stop();
+		}
 	});
 
 	it("a signer with no key directory is refused as malformed and nothing leaves the socket", async () => {
-		const [server, raw] = recordingServer();
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-		await withServer(server, "", async (base) => {
-			const err = await withLoopback(() =>
-				unaryCall({
-					op: "discover",
-					target: {
-						baseURL: base,
-						service: "fora.v1.ExchangeService",
-						method: "DiscoverResources",
-					},
-					message: {},
-					send: createUnarySend({ guarded: true }),
-					signer: { privKey: keys.privateKey, keyid: "agent.test.v1" },
-				}),
-			).catch((e: unknown) => e);
-			expect(err).toBeInstanceOf(ForaCallError);
-			expect((err as ForaCallError).kind).toBe("malformed");
-			expect(raw()).toEqual([]);
-		});
+		const { url, seen, stop } = await listenJson();
+		const agent = await agentSigner();
+		try {
+			const err = await callError(discoverAt(url, { signer: agentOptions(agent).signer }));
+			expect(err.kind).toBe("malformed");
+			expect(seen).toEqual([]);
+		} finally {
+			await stop();
+		}
 	});
 });

@@ -2,29 +2,35 @@ package helpers_test
 
 import (
 	"crypto/ed25519"
-	"encoding/hex"
 	"errors"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/proto"
 )
 
 func acceptanceFixture() (*forav1.Offer, *forav1.Requester, string) {
 	offer := &forav1.Offer{OfferId: "of_1", Signature: "ex-offer-sig-hex", SignatureAlgorithm: "EdDSA"}
-	requester := &forav1.Requester{Id: "agent-1", Domain: "agent.example.com"}
-	return offer, requester, "idem-1"
+	return offer, vectorio.Requester(), "idem-1"
 }
 
-func TestSignVerifyOfferAcceptance_roundTrip(t *testing.T) {
+// signedAcceptance signs acceptanceFixture's acceptance with a fresh key.
+func signedAcceptance(t *testing.T) (ed25519.PublicKey, string) {
+	t.Helper()
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	offer, requester, idem := acceptanceFixture()
-
 	sig, err := helpers.SignOfferAcceptance(priv, offer, requester, idem)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
+	return pub, sig
+}
+
+func TestSignVerifyOfferAcceptance_roundTrip(t *testing.T) {
+	pub, sig := signedAcceptance(t)
+	offer, requester, idem := acceptanceFixture()
 	if sig == "" {
 		t.Fatal("empty signature")
 	}
@@ -34,12 +40,8 @@ func TestSignVerifyOfferAcceptance_roundTrip(t *testing.T) {
 }
 
 func TestVerifyOfferAcceptance_tamperRejected(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	pub, sig := signedAcceptance(t)
 	offer, requester, idem := acceptanceFixture()
-	sig, err := helpers.SignOfferAcceptance(priv, offer, requester, idem)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	cases := map[string]func(){
 		"tampered offer_sig": func() { offer.Signature = "different-offer-sig" },
@@ -77,7 +79,7 @@ func TestVerifyOfferAcceptance_economicsRebound(t *testing.T) {
 	// offer_sig; this proves the full real-signature chain.)
 	exPub, exPriv, _ := ed25519.GenerateKey(nil) // Exchange offer-signing key
 	agentPub, agentPriv, _ := ed25519.GenerateKey(nil)
-	requester := &forav1.Requester{Id: "agent-1", Domain: "agent.example.com"}
+	requester := vectorio.Requester()
 	const idem = "idem-econ"
 	_ = exPub
 
@@ -151,19 +153,10 @@ func TestCanonicalAcceptanceBytes_matchesSignOfferAcceptance(t *testing.T) {
 	// re-verifiable acceptance evidence.
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	offer, requester, idem := acceptanceFixture()
-	sigHex, err := helpers.SignOfferAcceptance(priv, offer, requester, idem)
-	if err != nil {
-		t.Fatal(err)
-	}
-	canon, err := helpers.CanonicalAcceptanceBytes(offer, requester, idem)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sig, err := hex.DecodeString(sigHex)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !ed25519.Verify(pub, canon, sig) {
+	if !verifiesOver(t, pub,
+		func() (string, error) { return helpers.SignOfferAcceptance(priv, offer, requester, idem) },
+		func() ([]byte, error) { return helpers.CanonicalAcceptanceBytes(offer, requester, idem) },
+	) {
 		t.Error("SignOfferAcceptance signature must verify over CanonicalAcceptanceBytes")
 	}
 }

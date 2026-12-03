@@ -6,16 +6,15 @@
 // its own answer from a real server, so the fields arrive through undici exactly as they
 // would in production, and the replay checks what ForaCallError.headers carries, the status
 // beside it, and the discovery hint a caller parses from the two.
-import { createServer, type Server } from "node:http";
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/refusal-header-vectors.json";
-import { fetchContent } from "../client/content.ts";
-import { ForaCallError } from "../client/errors.ts";
-import { createUnarySend } from "../client/send.ts";
-import { unaryCall } from "../client/transport.ts";
+import type { ForaCallError } from "../client/errors.ts";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
-import { withLoopback } from "./deployment-flags.ts";
-import { withServer } from "./loopback-listener.ts";
+import { callError, deliveryAt, discoverAt } from "./harness/client.ts";
+import { listenAnswering } from "./harness/loopback.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
+
+isolateSsrfEnv();
 
 interface Row {
 	name: string;
@@ -33,45 +32,17 @@ interface Row {
 // own field names, so no one Row type overlaps them all; the replay reads rows generically.
 const rows = (vectorsFile as unknown as { refusals: Row[] }).refusals;
 
-function serving(row: Row): Server {
-	return createServer((_req, res) => {
-		// Grouped by name, so a repeated name goes out as separate field lines.
-		const lines = new Map<string, string[]>();
-		for (const [name, value] of row.headers) {
-			lines.set(name, [...(lines.get(name) ?? []), value]);
-		}
-		res.setHeader("content-type", row.content_type);
-		for (const [name, values] of lines) res.setHeader(name, values);
-		res.writeHead(row.status);
-		res.end(row.body);
-	});
-}
-
 async function failure(row: Row): Promise<ForaCallError> {
-	return withServer(serving(row), "", async (base) => {
-		const err = await withLoopback(async () => {
-			if (row.leg === "rpc") {
-				return unaryCall({
-					op: "discover",
-					target: {
-						baseURL: base,
-						service: "fora.v1.ExchangeService",
-						method: "DiscoverResources",
-					},
-					message: {},
-					send: createUnarySend({ guarded: true }),
-					strict: row.strict,
-				});
-			}
-			const keyPair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-			return fetchContent(`${base}/doc`, { keyPair, signatureAgent: "https://agent.test" });
-		}).then(
-			() => undefined,
-			(e: unknown) => e,
-		);
-		expect(err).toBeInstanceOf(ForaCallError);
-		return err as ForaCallError;
-	});
+	// Grouped by name, so a repeated name goes out as separate field lines.
+	const lines: Record<string, string[]> = {};
+	for (const [name, value] of row.headers) lines[name] = [...(lines[name] ?? []), value];
+	const { url, stop } = await listenAnswering(row.status, row.body, { "content-type": row.content_type, ...lines });
+	try {
+		if (row.leg === "rpc") return await callError(discoverAt(url, { strict: row.strict }));
+		return await callError(deliveryAt(`${url}/doc`));
+	} finally {
+		await stop();
+	}
 }
 
 describe("refusal-header corpus", () => {

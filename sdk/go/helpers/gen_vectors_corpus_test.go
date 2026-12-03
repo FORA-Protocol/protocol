@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -37,7 +36,7 @@ func TestGenerateVectors(t *testing.T) {
 	offerVerifyVectors := buildOfferVerifyVectors(t)
 	wireCanonicalVectors := buildWireCanonicalVectors(t)
 
-	popPath := filepath.Join("testdata", corpusrow.PopFile)
+	popPath := filepath.Join("testdata", vectorio.PopFile)
 	signRequestPath := filepath.Join("testdata", "sign-request-vectors.json")
 	verifyNegPath := filepath.Join("testdata", "verify-request-neg-vectors.json")
 	verifyAcceptPath := filepath.Join("testdata", "verify-request-accept-vectors.json")

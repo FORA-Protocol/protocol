@@ -1,31 +1,26 @@
 package connect_test
 
-// Shared test support for the sdk/go L2 connect suite: code that more than one of
-// its files uses, in a file that declares no test (ADR-003 rule 5). It includes an
-// in-memory ReplayStore test-double and a timestamp helper, and the fixtures the
-// trust-leg table (root_cas_legs_test.go) shares with the tests: fixedEndpoint and
-// newSigningFixture. The ReplayStore double implements the SDK's
-// injected core.ReplayStore interface — it is an APPLICATION-supplied dependency
-// the SDK orchestrates over (the KeyResolver-shaped middle), NOT a mock of the
-// code under test. The SDK owns the replay-check control-flow; the app owns the
-// store and its TTL policy (reference-implementation ADR-020 §3). Relocated verbatim from
-// sdk/go/fora on the core/connect split (fora.ReplayStore → core.ReplayStore).
+// The test helpers the connect_test package's files share.
 
 import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	foraadminv1 "github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1"
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -67,7 +62,7 @@ func loopbackManifestServerWith(
 	srv := httptest.NewServer(selfAdvertising(func() string { return origin }, rest, extra, &hits))
 	t.Cleanup(srv.Close)
 	origin = srv.URL
-	return strings.TrimPrefix(srv.URL, "http://"), &hits
+	return srv.Listener.Addr().String(), &hits
 }
 
 // selfAdvertising serves an Exchange's well-known manifest naming origin() as its
@@ -98,7 +93,9 @@ func selfAdvertising(
 
 // memReplayStore is a minimal in-memory nonce store: SeenOrAdd reports whether a
 // nonce has been observed and records it if not. It ignores TTL expiry (a test
-// double); the SDK owns WHEN SeenOrAdd is called in fail-closed verification.
+// double); the SDK owns WHEN SeenOrAdd is called in fail-closed verification. It
+// implements the SDK's injected core.ReplayStore, a dependency the application
+// supplies, so it stands in for the application's store, not for the code under test.
 type memReplayStore struct {
 	mu   sync.Mutex
 	seen map[string]struct{}
@@ -134,16 +131,110 @@ func timestampProto(t time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(t)
 }
 
-// testRequester is the agent identity the execute path requires. A purchase
-// carries a detached acceptance covering the requester, so a client that has not
-// been told who it is cannot buy — these tests supply one the way an application
-// would.
-func testRequester() *forav1.Requester {
-	return &forav1.Requester{
-		Id:     "https://agent.test",
-		Domain: "agent.test",
-		Type:   forav1.RequesterType_REQUESTER_TYPE_AGENT,
+// agentOptions are the options of a client that signs with f's key as the test agent
+// and names the test agent as its requester, followed by opts.
+func (f signingFixture) agentOptions(opts ...foraconnect.ClientOption) []foraconnect.ClientOption {
+	return append([]foraconnect.ClientOption{
+		foraconnect.WithSigner(f.signer),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		foraconnect.WithRequester(vectorio.Requester()),
+	}, opts...)
+}
+
+// agentClient is a client of baseURL built with f's agent options, then opts.
+func (f signingFixture) agentClient(baseURL string, opts ...foraconnect.ClientOption) *foraconnect.Client {
+	return foraconnect.NewClient(baseURL, f.agentOptions(opts...)...)
+}
+
+// reportUsage is the error a client that signs as the test agent, built with opts
+// after its own options, gets back for report, sent under ctx.
+func reportUsage(
+	ctx context.Context, t *testing.T, report *forav1.UsageReport, opts ...foraconnect.ClientOption,
+) error {
+	t.Helper()
+	sig := newSigningFixture(t)
+	client := foraconnect.NewClient(
+		"http://home.invalid",
+		append(append(
+			allowLoopback(t),
+			foraconnect.WithSigner(sig.signer),
+			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		), opts...)...)
+	_, err := client.ReportUsage(ctx, report)
+	return err
+}
+
+// callErrorFrom is the CallError err is; it fails the test when err is not one.
+func callErrorFrom(t *testing.T, err error) *foraconnect.CallError {
+	t.Helper()
+	var cerr *foraconnect.CallError
+	if !errors.As(err, &cerr) {
+		t.Fatalf("error = %v, want a CallError", err)
 	}
+	return cerr
+}
+
+// onEachRPCFace calls the server that answers r on each RPC face of the client, a
+// discover, a raw body, the Broker, the catalog and the operator plane, each in a
+// parallel subtest, and hands check the error the call ended in.
+func onEachRPCFace(t *testing.T, r refusal, check func(t *testing.T, err error)) {
+	t.Helper()
+	ctx := context.Background()
+	faces := []struct {
+		name string
+		call func(baseURL string) error
+	}{
+		{"discover", func(baseURL string) error { return discoverError(ctx, baseURL) }},
+		{"a raw body", func(baseURL string) error {
+			_, err := foraconnect.NewClient(baseURL).Discover(ctx, nil, foraconnect.WithRawBody([]byte{}))
+			return err
+		}},
+		{"the Broker", func(baseURL string) error {
+			_, err := foraconnect.NewBrokerClient(baseURL, foraconnect.WithRequester(vectorio.Requester())).
+				Resolve(ctx, &forav1.DiscoveryRequest{})
+			return err
+		}},
+		{"the catalog", func(baseURL string) error {
+			_, err := foraconnect.NewCatalogClient(baseURL).
+				PushResources(ctx, &forav1.PushResourcesRequest{Exchange: vectorio.ExchangeHost})
+			return err
+		}},
+		{"the operator plane", func(baseURL string) error {
+			_, err := foraconnect.NewAdminClient(baseURL).SetTenantFeeRate(ctx, &foraadminv1.SetTenantFeeRateRequest{})
+			return err
+		}},
+	}
+	for _, face := range faces {
+		t.Run(face.name, func(t *testing.T) {
+			t.Parallel()
+			check(t, face.call(r.serve(t).URL))
+		})
+	}
+}
+
+// discoverError is the error a discover of the test Exchange ends in, on a client of
+// baseURL built with opts.
+func discoverError(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
+	_, err := foraconnect.NewClient(baseURL, opts...).Discover(ctx, &forav1.ResourceQuery{Exchange: vectorio.ExchangeHost})
+	return err
+}
+
+// wantCallError fails the test unless err is a CallError of kind want.
+func wantCallError(t *testing.T, err error, want foraconnect.CallErrorKind) {
+	t.Helper()
+	if got := callErrorFrom(t, err).Kind; got != want {
+		t.Fatalf("error = %v, want a CallError of kind %v", err, want)
+	}
+}
+
+// reportUsageError is the CallError a usage report addressed to exchange fails
+// with, and the error it wraps, from reportUsage; it fails the test when the
+// report does not fail with a CallError.
+func reportUsageError(ctx context.Context, t *testing.T, exchange string) (*foraconnect.CallError, error) {
+	t.Helper()
+	err := reportUsage(ctx, t, &forav1.UsageReport{Exchange: exchange, TransactionId: "txn-1"})
+	cerr := callErrorFrom(t, err)
+	return cerr, err
 }
 
 // fixedEndpoint is an EndpointResolver that answers with one endpoint, so a test
@@ -173,25 +264,80 @@ type signingFixture struct {
 // face and the server verify face share.
 func newSigningFixture(t *testing.T) signingFixture {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate request-signing key: %v", err)
-	}
 	// keyid IS the RFC 7638 thumbprint: it is the anchor of the three-way identity
 	// an edge checks on a bound fetch, and the value an Exchange binds a delivery
 	// URL to. A fixture that used an opaque label could never mint a fetch proof.
-	keyID, err := helpers.Thumbprint(pub)
-	if err != nil {
-		t.Fatalf("thumbprint request-signing key: %v", err)
-	}
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatalf("new signer: %v", err)
-	}
+	signer, keyID, _, pub := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
 	return signingFixture{
 		signer:   signer,
 		resolver: helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub}),
 		keyID:    keyID,
 		pub:      pub,
 	}
+}
+
+// allowLoopback opts this test out of the production dial posture the way a
+// deployment does — through the two documented env flags, read when the client is
+// built. There is deliberately no option that removes the guard: injecting a
+// transport puts it UNDER the guard, never in place of it, so a test that wants a
+// loopback Exchange has to say so the same way an on-prem deployment would.
+//
+// The well-known resolver is still injected, because reading a manifest over http
+// is a scheme choice rather than a guard opt-out.
+func allowLoopback(t *testing.T) []foraconnect.ClientOption {
+	t.Helper()
+	t.Setenv("SKIP_SSRF", "1")
+	t.Setenv("ALLOW_INSECURE", "1")
+	return []foraconnect.ClientOption{
+		foraconnect.WithEndpointResolver(resolvers.NewWellKnownEndpointResolver(
+			resolvers.WellKnownOptions{Scheme: "http", HTTP: http.DefaultClient})),
+		// The registration reader dials the same manifest over the same scheme, so
+		// it takes the same loopback posture. Inert for every verb but Register.
+		foraconnect.WithRegistrationRequirements(resolvers.NewWellKnownRequirementsReader(
+			resolvers.WellKnownOptions{Scheme: "http", HTTP: http.DefaultClient})),
+	}
+}
+
+// fieldLine is one header line an answer is served with.
+type fieldLine struct{ name, value string }
+
+// refusalAnswer serves one fixed answer to every request: the status, the content
+// type, the body and each header line in order, a repeated name as repeated lines.
+func refusalAnswer(t *testing.T, status int, contentType, body string, lines ...fieldLine) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(refusalHandler(status, contentType, body, lines...))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// refusal is one fixed answer, as refusalAnswer serves it.
+type refusal struct {
+	status      int
+	contentType string
+	body        string
+	lines       []fieldLine
+}
+
+// serve is a server that answers r to every request.
+func (r refusal) serve(t *testing.T) *httptest.Server {
+	t.Helper()
+	return refusalAnswer(t, r.status, r.contentType, r.body, r.lines...)
+}
+
+// discover is the error a discover ends in against a server that answers r; opts
+// build the client.
+func (r refusal) discover(t *testing.T, opts ...foraconnect.ClientOption) error {
+	t.Helper()
+	return discoverError(context.Background(), r.serve(t).URL, opts...)
+}
+
+func refusalHandler(status int, contentType, body string, lines ...fieldLine) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", contentType)
+		for _, line := range lines {
+			w.Header().Add(line.name, line.value)
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	})
 }

@@ -7,11 +7,8 @@
 // three languages by the document-check and license-digest corpora; this suite proves the
 // readers reach those checks over HTTP, and that each failure rejects with its typed error
 // rather than resolving to undefined.
-import { createHash } from "node:crypto";
-import { createServer, type Server } from "node:http";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkStrict, StrictViolation } from "../client/index.ts";
 import {
 	DigestMismatch,
@@ -29,25 +26,20 @@ import {
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
-import { close, listen } from "./loopback-listener.ts";
-import { registerSeed, signedDirectoryHeaders } from "./resolvers-harness.ts";
-import { FLAGS, isolateSsrfEnv, OFF, stubFlags } from "./ssrf-env.ts";
-import { hexToBytes } from "./wba-fixtures.ts";
+import { WellKnownPath } from "../src/wire.ts";
+import { EXCHANGE_URL, rejection, TERMS_DIGEST, thrown } from "./harness/client.ts";
+import { hexToBytes, sha256Digest } from "./harness/keys.ts";
+import { type Loopback, listenLoopback } from "./harness/loopback.ts";
+import { manifestJson, registerSeed, signedDirectoryHeaders, wbaJwk } from "./harness/origin.ts";
+import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
 
-const MANIFEST_PATH = "/.well-known/fora.json";
+isolateSsrfEnv();
+
 const LICENSE_TEXT = "Licensed for retrieval-augmented answers, attribution required.\n";
 // The key of the authentication page's directory example; its seed is the RFC 8032
 // test-1 seed, registered with the harness so a served directory can be signed by it.
 const JWK_SEED = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
-const JWK = {
-	kty: "OKP",
-	crv: "Ed25519",
-	use: "sig",
-	alg: "EdDSA",
-	x: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
-	not_before: "2026-05-01T00:00:00Z",
-	not_after: "2027-05-01T00:00:00Z",
-};
+const JWK = wbaJwk("11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo", "2026-05-01T00:00:00Z", "2027-05-01T00:00:00Z");
 
 interface Served {
 	body: string;
@@ -59,16 +51,14 @@ interface Served {
 	location?: string;
 }
 
-let server: Server;
+let origin: Loopback;
 let host: string;
 let docs: Map<string, Served>;
 
-isolateSsrfEnv();
-
 beforeEach(async () => {
-	stubFlags(FLAGS);
+	setSsrfFlags();
 	docs = new Map();
-	server = createServer((req, res) => {
+	origin = await listenLoopback((req, res) => {
 		const doc = docs.get((req.url ?? "").split("?")[0] ?? "");
 		if (doc === undefined) {
 			res.writeHead(404).end();
@@ -86,55 +76,44 @@ beforeEach(async () => {
 			res.end(doc.body);
 		});
 	});
-	({ host } = await listen(server));
+	host = origin.host;
 });
 
 afterEach(async () => {
-	await close(server);
+	await origin.stop();
 });
 
 const plain = { scheme: "http" };
 
-function sha256(text: string): string {
-	return `sha256:${createHash("sha256").update(text).digest("hex")}`;
-}
-
 describe("readManifest", () => {
 	it("returns the parsed manifest and its media type", async () => {
-		docs.set(MANIFEST_PATH, {
-			body: JSON.stringify({ ver: "1.0", role: "ROLE_EXCHANGE", endpoint: "https://exchange.example/rpc" }),
-			contentType: "application/json; charset=utf-8",
+		docs.set(WellKnownPath, {
+			body: manifestJson(`${EXCHANGE_URL}/rpc`),
+			contentType: `${MANIFEST_MEDIA_TYPE}; charset=utf-8`,
 		});
 		const doc = await readManifest(host, plain);
 		expect(doc.message.role).toBe("ROLE_EXCHANGE");
-		expect(doc.message.endpoint).toBe("https://exchange.example/rpc");
+		expect(doc.message.endpoint).toBe(`${EXCHANGE_URL}/rpc`);
 		expect(doc.mediaType).toBe(MANIFEST_MEDIA_TYPE);
-		expect(doc.url).toBe(`http://${host}${MANIFEST_PATH}`);
+		expect(doc.url).toBe(`http://${host}${WellKnownPath}`);
 	});
 
 	it.each([
 		[
 			"an unknown member",
-			{ body: '{"ver":"1.0","role":"ROLE_EXCHANGE","endpoints":[]}', contentType: "application/json" },
+			{ body: manifestJson(undefined, undefined, { endpoints: [] }), contentType: MANIFEST_MEDIA_TYPE },
 			StrictViolation,
 		],
 		[
 			"a broken cross-field rule",
-			{
-				body: `{"ver":"1.0","role":"ROLE_EXCHANGE","terms_digest":"sha256:${"0".repeat(64)}"}`,
-				contentType: "application/json",
-			},
+			{ body: manifestJson(undefined, undefined, { terms_digest: TERMS_DIGEST }), contentType: MANIFEST_MEDIA_TYPE },
 			StrictViolation,
 		],
-		[
-			"the wrong media type",
-			{ body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "text/plain" },
-			MediaTypeRefused,
-		],
-		["no media type", { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}' }, MediaTypeRefused],
+		["the wrong media type", { body: manifestJson(), contentType: "text/plain" }, MediaTypeRefused],
+		["no media type", { body: manifestJson() }, MediaTypeRefused],
 		[
 			"a version read before the rest",
-			{ body: '{"ver":"2.0","role":"ROLE_EXCHANGE","endpoints":[]}', contentType: "application/json" },
+			{ body: manifestJson(undefined, "2.0", { endpoints: [] }), contentType: MANIFEST_MEDIA_TYPE },
 			ManifestVersionRefused,
 		],
 		["a document that is not published", { body: "", contentType: "application/json", status: 404 }, DocumentNotFound],
@@ -144,7 +123,7 @@ describe("readManifest", () => {
 			DirectoryUnavailable,
 		],
 	] as [string, Served, new (...args: never[]) => Error][])("refuses %s", async (_name, served, want) => {
-		docs.set(MANIFEST_PATH, served);
+		docs.set(WellKnownPath, served);
 		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(want);
 	});
 
@@ -153,14 +132,14 @@ describe("readManifest", () => {
 	});
 
 	it("dials through the address guard", async () => {
-		stubFlags(["SKIP_SSRF"], OFF);
-		docs.set(MANIFEST_PATH, { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "application/json" });
+		vi.stubEnv("SKIP_SSRF", "");
+		docs.set(WellKnownPath, { body: manifestJson(), contentType: MANIFEST_MEDIA_TYPE });
 		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 
 	it("dials through the scheme guard", async () => {
-		stubFlags(["ALLOW_INSECURE"], OFF);
-		docs.set(MANIFEST_PATH, { body: '{"ver":"1.0","role":"ROLE_EXCHANGE"}', contentType: "application/json" });
+		vi.stubEnv("ALLOW_INSECURE", "");
+		docs.set(WellKnownPath, { body: manifestJson(), contentType: MANIFEST_MEDIA_TYPE });
 		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 });
@@ -227,14 +206,12 @@ describe("readWBADirectory", () => {
 			signedBy: "all",
 		});
 		await expect(readWBADirectory(`http://${host}/elsewhere`, plain)).resolves.toBeDefined();
-		const err = await readWBADirectory(host, plain).catch((e: unknown) => e);
-		expect(err).toBeInstanceOf(RedirectRefused);
+		const err = await rejection(readWBADirectory(host, plain), RedirectRefused);
 		expect(err).toBeInstanceOf(DirectoryUnavailable);
 	});
 
 	it("reports a directory that is not published as a missing document", async () => {
-		const err = await readWBADirectory(host, plain).catch((e: unknown) => e);
-		expect(err).toBeInstanceOf(DocumentNotFound);
+		const err = await rejection(readWBADirectory(host, plain), DocumentNotFound);
 		expect(err).toBeInstanceOf(DirectoryUnavailable);
 	});
 });
@@ -259,16 +236,19 @@ describe("readRevocationList", () => {
 describe("readLicenseDocument", () => {
 	it("verifies the digest", async () => {
 		docs.set("/terms", { body: LICENSE_TEXT, contentType: "text/plain; charset=utf-8" });
-		const doc = await readLicenseDocument({ uri: `http://${host}/terms`, uri_digest: sha256(LICENSE_TEXT) }, plain);
+		const doc = await readLicenseDocument(
+			{ uri: `http://${host}/terms`, uri_digest: await sha256Digest(LICENSE_TEXT) },
+			plain,
+		);
 		expect(new TextDecoder().decode(doc.body)).toBe(LICENSE_TEXT);
-		expect(doc.digest).toBe(sha256(LICENSE_TEXT));
+		expect(doc.digest).toBe(await sha256Digest(LICENSE_TEXT));
 		expect(doc.mediaType).toBe("text/plain");
 	});
 
 	it("refuses a digest mismatch", async () => {
 		docs.set("/terms", { body: `${LICENSE_TEXT}Amended after the offer was signed.\n`, contentType: "text/plain" });
 		await expect(
-			readLicenseDocument({ uri: `http://${host}/terms`, uri_digest: sha256(LICENSE_TEXT) }, plain),
+			readLicenseDocument({ uri: `http://${host}/terms`, uri_digest: await sha256Digest(LICENSE_TEXT) }, plain),
 		).rejects.toBeInstanceOf(DigestMismatch);
 	});
 
@@ -278,7 +258,7 @@ describe("readLicenseDocument", () => {
 
 	it("reports a scheme it will not dial as unavailable", async () => {
 		await expect(
-			readLicenseDocument({ uri: "tdl:ai-terms/2026", uri_digest: sha256(LICENSE_TEXT) }, plain),
+			readLicenseDocument({ uri: "tdl:ai-terms/2026", uri_digest: await sha256Digest(LICENSE_TEXT) }, plain),
 		).rejects.toBeInstanceOf(DirectoryUnavailable);
 	});
 
@@ -290,14 +270,9 @@ describe("readLicenseDocument", () => {
 describe("checkStrict", () => {
 	it("accepts a valid message and names a violation", () => {
 		checkStrict("fora.v1.KeyRevocationList", { as_of: "2026-05-01T12:00:00Z", revoked: [] });
-		try {
-			checkStrict("fora.v1.KeyRevocationList", { revokedd: [] });
-			expect.unreachable();
-		} catch (err) {
-			expect(err).toBeInstanceOf(StrictViolation);
-			expect((err as StrictViolation).messageName).toBe("fora.v1.KeyRevocationList");
-			expect((err as StrictViolation).violation).toContain("revokedd");
-		}
+		const err = thrown(() => checkStrict("fora.v1.KeyRevocationList", { revokedd: [] }), StrictViolation);
+		expect(err.messageName).toBe("fora.v1.KeyRevocationList");
+		expect(err.violation).toContain("revokedd");
 	});
 
 	it("refuses the lowerCamel spelling and reads null as absent", () => {

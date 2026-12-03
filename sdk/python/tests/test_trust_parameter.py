@@ -24,10 +24,10 @@ import ssl
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-import peernet
 import pytest
-from resolvers_harness import Origin, caused_by
-from trust_legs import LEGS
+from harness import peernet
+from harness.origin import Origin, caused_by
+from harness.trust_legs import LEGS
 
 from fora_sdk.resolvers import SsrfError
 

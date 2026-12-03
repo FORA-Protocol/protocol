@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { sourceText } from "./harness/paths.ts";
 
 // Structural guard for the sdk/ts L1 helpers. It pins that the canonical sdk/ts
 // helpers keep composing the generated artifacts + the fixed byte contract, so a
@@ -14,12 +13,6 @@ import { describe, expect, it } from "vitest";
 // The behavioral guard for byte-parity is the parity suite
 // (thumbprint/signedurl-pop/crossfield .parity.test.ts vs the Go oracle
 // vectors); this file adds a source-level guard beside it.
-
-const srcPath = (name: string): string => fileURLToPath(new URL(`../src/${name}`, import.meta.url));
-
-function readSource(name: string): string {
-	return readFileSync(srcPath(name), "utf8");
-}
 
 // siteGuard mirrors the sdk/go guard's shape: forbidden substrings are disease
 // instances that must be ABSENT; required substrings are the canonical
@@ -57,7 +50,7 @@ describe("sdk/ts library-adoption guard", () => {
 		// The exact member order / literal is the cross-language byte contract
 		// (Go go-jose + Python emit the same string). A reorder or reformat here
 		// silently breaks byte-parity with the oracle.
-		const violations = evalSite(readSource("thumbprint.ts"), {
+		const violations = evalSite(sourceText("src/thumbprint.ts"), {
 			file: "thumbprint.ts",
 			forbidden: [],
 			required: [`{"crv":"Ed25519","kty":"OKP","x":"`],
@@ -68,7 +61,7 @@ describe("sdk/ts library-adoption guard", () => {
 	it("crossfield.ts composes the generated gen/ts schemas (does not fork them)", () => {
 		// The cross-field layer must .refine() ONTO the generated <Message>Schema,
 		// never hand-declare a parallel z.object() wire mirror.
-		const violations = evalSite(readSource("crossfield.ts"), {
+		const violations = evalSite(sourceText("src/crossfield.ts"), {
 			file: "crossfield.ts",
 			forbidden: [],
 			required: [`../../gen/ts/wire/schemas.ts`],
@@ -107,15 +100,10 @@ describe("sdk/ts library-adoption guard", () => {
 // forbidden imports are the FRAMEWORK names in the CORE files, and the required
 // marker is that the offer-verify core composes a vetted JCS lib rather than
 // hand-rolling canonicalization.
-const coreSrcPath = (rel: string): string => fileURLToPath(new URL(`../${rel}`, import.meta.url));
-
-function readRel(rel: string): string {
-	return readFileSync(coreSrcPath(rel), "utf8");
-}
 
 describe("sdk/ts/core transport-neutrality guard", () => {
 	it("core/verifier.ts imports NO framework (no hono, no connect-es) and uses a vetted JCS lib", () => {
-		const violations = evalSite(readRel("core/verifier.ts"), {
+		const violations = evalSite(sourceText("core/verifier.ts"), {
 			file: "core/verifier.ts",
 			forbidden: ['from "hono', 'from "@connectrpc', 'from "@hono'],
 			// Never hand-roll canonicalization — compose the vetted JCS npm lib.
@@ -125,7 +113,7 @@ describe("sdk/ts/core transport-neutrality guard", () => {
 	});
 
 	it("core/sign.ts imports NO framework (Fetch/WebCrypto only)", () => {
-		const violations = evalSite(readRel("core/sign.ts"), {
+		const violations = evalSite(sourceText("core/sign.ts"), {
 			file: "core/sign.ts",
 			forbidden: ['from "hono', 'from "@connectrpc', 'from "@hono'],
 			required: [],
@@ -135,7 +123,7 @@ describe("sdk/ts/core transport-neutrality guard", () => {
 
 	it("the hono binding depends on core (one-directional), not the reverse", () => {
 		// The binding MAY reference core; the core MUST NOT reference the binding.
-		const core = readRel("core/verifier.ts") + readRel("core/sign.ts");
+		const core = sourceText("core/verifier.ts") + sourceText("core/sign.ts");
 		expect(core.includes("../hono/")).toBe(false);
 	});
 });

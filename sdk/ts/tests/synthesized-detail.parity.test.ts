@@ -10,16 +10,25 @@
 // Field errors are compared by PATH and never by text. The constraint prose comes from a
 // different validator library in each language and the contract calls it
 // non-authoritative, so pinning it here would pin an accident.
-import { createServer } from "node:http";
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/synthesized-detail-vectors.json";
-import type { UnaryRequest, UnarySend } from "../client/index.ts";
-import { createClient, ForaCallError } from "../client/index.ts";
+import { createClient, type ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
-import { REASON_FIELDS, reason } from "../src/errordetail.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import { withLoopback } from "./deployment-flags.ts";
-import { withServer } from "./loopback-listener.ts";
+import {
+	agentOptions,
+	agentSigner,
+	callError,
+	EXCHANGE_HOST,
+	EXCHANGE_URL,
+	HOME_URL,
+	recordingClient,
+} from "./harness/client.ts";
+import { expectRecordedReason } from "./harness/corpus.ts";
+import { listenAnswering } from "./harness/loopback.ts";
+import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
+
+isolateSsrfEnv();
 
 interface PrecheckVector {
 	name: string;
@@ -48,14 +57,6 @@ const { registration_precheck: precheckVectors, edge_refusal: edgeVectors } = ve
 	edge_refusal: EdgeRefusalVector[];
 };
 
-const ENDPOINT = "https://exchange.test";
-
-function noSend(): UnarySend {
-	return async (_req: UnaryRequest) => {
-		throw new Error("the pre-check refusal must never reach the wire");
-	};
-}
-
 /** Assert the detail on `err` matches what the oracle recorded for `v`. */
 function expectsRecordedDetail(
 	err: ForaCallError,
@@ -71,12 +72,7 @@ function expectsRecordedDetail(
 	const detail = err.detail as NonNullable<typeof err.detail>;
 	expect(detail.domain ?? "").toBe(v.domain);
 	expect(detail.message ?? "").toBe(v.message);
-	// Exactly the recorded oneof member is populated, and only it.
-	const record = detail as unknown as Record<string, unknown>;
-	expect(REASON_FIELDS.filter((f) => record[f] != null)).toEqual([v.reason_field]);
-	const got = reason(detail);
-	expect(got?.field).toBe(v.reason_field);
-	expect(got?.value).toBe(v.reason_enum);
+	expectRecordedReason(detail, v);
 	// Nothing this SDK wrote itself is attributed to a peer. Every detail in this corpus
 	// is one the SDK authored, so the recorded peer_message is empty on every row; this
 	// port once derived the field from whatever detail was at hand, including these.
@@ -93,21 +89,22 @@ describe("the registration pre-check's synthesized detail", () => {
 				schema,
 				verdict,
 			};
-			const client = createClient("https://home.invalid", {
-				endpointResolver: { resolveEndpoint: async () => ENDPOINT },
-				send: noSend(),
-				guardedSend: noSend(),
-				registrationRequirements: {
-					resolveRegistrationRequirements: async () => requirements,
+			const { client, seen, routed } = recordingClient(
+				{},
+				200,
+				{
+					endpointResolver: { resolveEndpoint: async () => EXCHANGE_URL },
+					registrationRequirements: {
+						resolveRegistrationRequirements: async () => requirements,
+					},
 				},
-			});
+				HOME_URL,
+			);
 
-			const err = (await client
-				.register({ exchange: "exchange.test", registration_data: v.data })
-				.catch((e: unknown) => e)) as ForaCallError;
+			const err = await callError(client.register({ exchange: EXCHANGE_HOST, registration_data: v.data }));
 
-			expect(err).toBeInstanceOf(ForaCallError);
 			expect(err.kind).toBe("malformed");
+			expect([...seen, ...routed], "the pre-check refusal must never reach the wire").toEqual([]);
 			expectsRecordedDetail(err, v);
 			const paths = (err.detail?.registration_failure?.field_errors ?? []).map((f) => f.path ?? "");
 			expect(paths).toEqual(v.field_error_paths);
@@ -121,28 +118,23 @@ describe("the content leg's synthesized detail", () => {
 	 * guard and the scheme gate both refuse loopback and plaintext by default, which is
 	 * what the two flags are for. */
 	async function refusedByTheEdge(token: string): Promise<ForaCallError> {
-		const server = createServer((_req, res) => {
-			res.writeHead(403, { "content-type": "application/json" });
-			res.end(JSON.stringify({ error: "denied", reason: token }));
+		const { url, stop } = await listenAnswering(403, JSON.stringify({ error: "denied", reason: token }), {
+			"content-type": "application/json",
 		});
-		return withServer(server, "/doc", (url) =>
-			withLoopback(async () => {
-				const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-				const client = createClient("https://exchange.test", {
-					signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-					signatureAgent: "https://agent.test",
-					agentPublicKey: keys.publicKey,
-				});
-				return (await client.fetch(url).catch((e: unknown) => e)) as ForaCallError;
-			}),
-		);
+		try {
+			return await withLoopback(async () => {
+				const client = createClient(EXCHANGE_URL, agentOptions(await agentSigner()));
+				return await callError(client.fetch(`${url}/doc`));
+			});
+		} finally {
+			await stop();
+		}
 	}
 
 	for (const v of edgeVectors) {
 		it(v.name, async () => {
 			const err = await refusedByTheEdge(v.reason_token);
 
-			expect(err).toBeInstanceOf(ForaCallError);
 			// The raw token reaches the caller either way; only the typed reason is at
 			// stake, so a row that records none must still carry the refusal.
 			expect(err.reasonOf()).toBe(v.reason_token);

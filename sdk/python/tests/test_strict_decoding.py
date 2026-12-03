@@ -18,49 +18,57 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from account_harness import FixedEndpoint
-from client_harness import FACE_IDS, FACES, Face, discover_fails
-from exchange_harness import client_config
-from signed_peer import SignedPeer
+from harness.client import (
+    EXCHANGE_HOST,
+    EXCHANGE_URL,
+    FACE_IDS,
+    FACES,
+    Face,
+    FixedEndpoint,
+    agent_config,
+    call_fails,
+    discover_fails,
+)
+from harness.signed_peer import SignedPeer
+from harness.verbs import TERMS_DIGEST, verb_answer
 from wire.models import ResourceResponse
 
 from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.client._call import decode
+from fora_sdk.wire import ProtocolVersion
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-_QUERY = {"exchange": "exchange.test", "uris": ["https://publisher.example/a"]}
+_QUERY = {"exchange": EXCHANGE_HOST, "uris": ["https://publisher.example/a"]}
 
 
 def _client(face: Face, answer: Any, *, strict: bool, **overrides: Any) -> Any:
-    return face.client(client_config(strict=strict, **overrides), SignedPeer.answering(answer))
+    peer = SignedPeer.answering(answer)
+    return face.client(agent_config(strict=strict, **overrides), peer)
 
 
 def _refused(face: Face, call: Callable[[], Any]) -> CallError:
-    # A thunk, so the sync face's call runs inside the raises block.
-    with pytest.raises(CallError) as caught:
-        face.run(call())
-    assert caught.value.kind is CallErrorKind.MALFORMED
-    return caught.value
+    caught = call_fails(call, face)
+    assert caught.kind is CallErrorKind.MALFORMED
+    return caught
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_unknown_top_level_field_is_refused(face: Face) -> None:
-    answer = {"ver": "1.0", "exchange": "exchange.test", "surprise": 1}
+    answer = {**verb_answer(), "surprise": 1}
 
     # The default client accepts it: a newer minor version may add a field.
     face.run(_client(face, answer, strict=False).discover(_QUERY))
 
-    err = discover_fails(face, SignedPeer.answering(answer), _QUERY, strict=True)
-    assert err.kind is CallErrorKind.MALFORMED
+    err = _refused(face, lambda: _client(face, answer, strict=True).discover(_QUERY))
     assert "surprise" in str(err)
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_unknown_field_deep_in_the_answer_is_refused(face: Face) -> None:
     answer = {
-        "ver": "1.0",
+        "ver": ProtocolVersion,
         "items": [{"offer_id": "o-1", "cost": {"amount": "1", "currency": "USD", "x": 1}}],
     }
     face.run(_client(face, answer, strict=False).execute(_raw()))
@@ -73,22 +81,24 @@ def test_an_unknown_field_deep_in_the_answer_is_refused(face: Face) -> None:
 def test_a_null_message_field_is_an_absent_one(face: Face) -> None:
     # A FORA server emits unpopulated fields, so an unset message arrives as null.
     answer = {
-        "ver": "1.0",
-        "exchange": "exchange.test",
+        **verb_answer(),
         "rate_limit": None,
         "offer_groups": [],
         "offers": [],
         "ext": {"vendor": None},
     }
     result = face.run(_client(face, answer, strict=True).discover(_QUERY))
-    assert result.exchange == "exchange.test"
+    assert result.exchange == EXCHANGE_HOST
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_field_level_rule_is_enforced(face: Face) -> None:
     # TransactionResponse.items[].restriction_mismatches is an enum list; a name it does
     # not define is refused by the strict schema.
-    answer = {"ver": "1.0", "items": [{"offer_id": "o-1", "restriction_mismatches": ["NOPE"]}]}
+    answer = {
+        "ver": ProtocolVersion,
+        "items": [{"offer_id": "o-1", "restriction_mismatches": ["NOPE"]}],
+    }
     err = _refused(face, lambda: _client(face, answer, strict=True).execute(_raw()))
     assert "restriction_mismatches" in str(err)
 
@@ -98,40 +108,38 @@ def test_a_cross_field_rule_on_a_nested_message_is_enforced(face: Face) -> None:
     # Pricing.per_unit.requires_unit, on an offer two levels down.
     offer = {
         "offer_id": "o-1",
-        "exchange": "exchange.test",
+        "exchange": EXCHANGE_HOST,
         "pricing": {"model": "PRICING_MODEL_PER_UNIT", "rate": "1", "currency": "USD"},
     }
-    answer = {"ver": "1.0", "exchange": "exchange.test", "offers": [offer]}
+    answer = {**verb_answer(), "offers": [offer]}
     face.run(_client(face, answer, strict=False).discover(_QUERY))
 
-    err = discover_fails(face, SignedPeer.answering(answer), _QUERY, strict=True)
-    assert err.kind is CallErrorKind.MALFORMED
+    err = _refused(face, lambda: _client(face, answer, strict=True).discover(_QUERY))
     assert "pricing.per_unit.requires_unit" in str(err)
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_cross_field_rule_on_the_answer_itself_is_enforced(face: Face) -> None:
-    answer = {"ver": "1.0", "terms_digest": "sha256:" + "0" * 64}
+    answer = {"ver": ProtocolVersion, "terms_digest": TERMS_DIGEST}
 
-    request = {"exchange": "exchange.test"}
-    lenient = _client(face, answer, strict=False, endpoint_resolver=FixedEndpoint())
+    request = {"exchange": EXCHANGE_HOST}
+    lenient = _client(face, answer, strict=False, endpoint_resolver=FixedEndpoint(EXCHANGE_URL))
     face.run(lenient.get_account_status(request))
 
-    strict = _client(face, answer, strict=True, endpoint_resolver=FixedEndpoint())
+    strict = _client(face, answer, strict=True, endpoint_resolver=FixedEndpoint(EXCHANGE_URL))
     err = _refused(face, lambda: strict.get_account_status(request))
     assert "get_account_status_response.terms_digest_requires_billing_ref" in str(err)
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_error_envelope_with_an_unknown_member_is_refused(face: Face) -> None:
-    body = json.dumps({"code": "permission_denied", "extra": 1}).encode()
+    peer = SignedPeer.answering({"code": "permission_denied", "extra": 1}, 403)
 
     # The default client reads the peer's refusal and ignores the member.
-    lenient = discover_fails(face, SignedPeer.answering(body, 403), _QUERY, strict=False)
-    assert lenient.kind is CallErrorKind.REFUSED
+    assert discover_fails(face, peer, query=_QUERY, strict=False).kind is CallErrorKind.REFUSED
 
     # The strict client refuses the envelope, and keeps the code the peer answered with.
-    err = discover_fails(face, SignedPeer.answering(body, 403), _QUERY, strict=True)
+    err = discover_fails(face, peer, query=_QUERY, strict=True)
     assert err.kind is CallErrorKind.MALFORMED
     assert err.code == "permission_denied"
     assert err.status == 403
@@ -254,15 +262,13 @@ _ENVELOPE_CASES: list[tuple[str, int, str, bool]] = [
     ids=[c[0] for c in _ENVELOPE_CASES],
 )
 def test_error_envelope_rules(status: int, body: str, refused: bool) -> None:
-    with pytest.raises(CallError) as lenient:
-        decode("discover", status, body, ResourceResponse)
-    assert lenient.value.kind is not CallErrorKind.MALFORMED
+    lenient = call_fails(lambda: decode("discover", status, body, ResourceResponse))
+    assert lenient.kind is not CallErrorKind.MALFORMED
 
-    with pytest.raises(CallError) as strict:
-        decode("discover", status, body, ResourceResponse, strict=True)
-    assert (strict.value.kind is CallErrorKind.MALFORMED) is refused, str(strict.value)
+    strict = call_fails(lambda: decode("discover", status, body, ResourceResponse, strict=True))
+    assert (strict.kind is CallErrorKind.MALFORMED) is refused, str(strict)
     # The strict read keeps the code the lenient read reports, refused or not.
-    assert strict.value.code == lenient.value.code
+    assert strict.code == lenient.code
 
 
 def _raw() -> Any:

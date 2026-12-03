@@ -11,12 +11,6 @@ import (
 // lives beside the tests: the chain tests and the chain-case generator both
 // mint with it from fixed seeds, and nothing here rewrites what it signs.
 
-// delegationTestKey derives a deterministic Ed25519 key pair from one seed byte.
-func delegationTestKey(seed byte) (ed25519.PublicKey, ed25519.PrivateKey) {
-	priv := ed25519.NewKeyFromSeed(fixedSeed(seed))
-	return priv.Public().(ed25519.PublicKey), priv
-}
-
 // publicJWK renders pub as the OKP JWK the protected jwk header carries.
 func publicJWK(pub ed25519.PublicKey) map[string]any {
 	return map[string]any{"kty": "OKP", "crv": "Ed25519", "x": base64.RawURLEncoding.EncodeToString(pub)}

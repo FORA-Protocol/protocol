@@ -16,6 +16,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // The publisher's three verbs, driven through the outermost public surface: an
@@ -125,10 +126,7 @@ func TestCatalog_PushIsSignedStampedAndAnswered(t *testing.T) {
 			foraconnect.WithSignatureAgent("https://agent.test"),
 		)...)
 
-	req := &forav1.PushResourcesRequest{
-		Exchange: "exchange.test", TenantId: "tenant-1",
-		Entries: []*forav1.ResourceEntry{catalogEntry()},
-	}
+	req := validPush()
 	resp, err := client.PushResources(context.Background(), req)
 	if err != nil {
 		t.Fatalf("PushResources: %v", err)
@@ -139,7 +137,7 @@ func TestCatalog_PushIsSignedStampedAndAnswered(t *testing.T) {
 	if origin.push.GetVer() != helpers.ProtocolVersion {
 		t.Errorf("ver on the wire = %q, want %q", origin.push.GetVer(), helpers.ProtocolVersion)
 	}
-	if origin.push.GetExchange() != "exchange.test" {
+	if origin.push.GetExchange() != req.GetExchange() {
 		t.Errorf("addressing on the wire = %q, want the caller's own", origin.push.GetExchange())
 	}
 	if req.GetVer() != "" {
@@ -162,7 +160,7 @@ func TestCatalog_RemoveAndRefreshKeepTheCallersVersion(t *testing.T) {
 		)...)
 
 	if _, err := client.RemoveResources(context.Background(), &forav1.RemoveResourcesRequest{
-		Exchange: "exchange.test", TenantId: "tenant-1", Ver: "9.9",
+		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1", Ver: "9.9",
 		Resources: []*forav1.ResourceRef{{Domain: "publisher.test", Path: "/x"}},
 	}); err != nil {
 		t.Fatalf("RemoveResources: %v", err)
@@ -171,7 +169,7 @@ func TestCatalog_RemoveAndRefreshKeepTheCallersVersion(t *testing.T) {
 		t.Errorf("remove ver = %q, want the caller's 9.9", origin.remove.GetVer())
 	}
 	resp, err := client.RefreshCatalog(context.Background(), &forav1.RefreshCatalogRequest{
-		Exchange: "exchange.test", TenantId: "tenant-1",
+		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
 	})
 	if err != nil {
 		t.Fatalf("RefreshCatalog: %v", err)
@@ -212,13 +210,12 @@ func TestCatalog_RefusesAnUnaddressedRequestBeforeSending(t *testing.T) {
 		"root_dot":     "exchange.test.",
 		"bracketed_ip": "[::1]:443",
 	} {
-		_, err := client.PushResources(context.Background(), &forav1.PushResourcesRequest{
-			Exchange: exchange, TenantId: "tenant-1", Entries: []*forav1.ResourceEntry{catalogEntry()},
+		t.Run(name, func(t *testing.T) {
+			_, err := client.PushResources(context.Background(), &forav1.PushResourcesRequest{
+				Exchange: exchange, TenantId: "tenant-1", Entries: []*forav1.ResourceEntry{catalogEntry()},
+			})
+			wantCallError(t, err, foraconnect.CallNotSent)
 		})
-		var cerr *foraconnect.CallError
-		if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSent {
-			t.Errorf("%s: error = %v, want a CallNotSent CallError", name, err)
-		}
 	}
 	if _, err := client.RemoveResources(context.Background(), &forav1.RemoveResourcesRequest{
 		Resources: []*forav1.ResourceRef{{Domain: "publisher.test", Path: "/x"}},
@@ -255,9 +252,7 @@ func TestCatalog_UnsignedPushNeverReachesTheOrigin(t *testing.T) {
 	srv := serveCatalog(t, sig, origin)
 	client := foraconnect.NewCatalogClient(srv.URL, allowLoopback(t)...)
 
-	_, err := client.PushResources(context.Background(), &forav1.PushResourcesRequest{
-		Exchange: "exchange.test", TenantId: "tenant-1", Entries: []*forav1.ResourceEntry{catalogEntry()},
-	})
+	_, err := client.PushResources(context.Background(), validPush())
 	if err == nil {
 		t.Fatal("unsigned push must be refused")
 	}
@@ -279,19 +274,14 @@ func TestCatalog_TypedRejectionIsReadable(t *testing.T) {
 		append(
 			allowLoopback(t),
 			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
+			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		)...)
 
-	_, err := client.PushResources(context.Background(), &forav1.PushResourcesRequest{
-		Exchange: "exchange.test", TenantId: "tenant-1", Entries: []*forav1.ResourceEntry{catalogEntry()},
-	})
+	_, err := client.PushResources(context.Background(), validPush())
 	if err == nil {
 		t.Fatal("expected the rejection")
 	}
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallRefused {
-		t.Fatalf("error = %v, want a CallRefused CallError", err)
-	}
+	wantCallError(t, err, foraconnect.CallRefused)
 	detail, ok := foraconnect.ErrorDetailFrom(err)
 	if !ok {
 		t.Fatal("no typed ErrorDetail on the refusal")
@@ -309,7 +299,7 @@ func TestCatalog_TypedRejectionIsReadable(t *testing.T) {
 // pins the catalog leg to the same rule.
 func TestCatalog_RefusalRedactsACredentialInTheRecipient(t *testing.T) {
 	t.Parallel()
-	client := foraconnect.NewCatalogClient("https://exchange.test")
+	client := foraconnect.NewCatalogClient(vectorio.ExchangeURL)
 
 	_, err := client.PushResources(context.Background(), &forav1.PushResourcesRequest{
 		Exchange: "publisher:s3cr3t@exchange.test", TenantId: "t",

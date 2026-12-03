@@ -1,6 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { sourcesUnder, sourceText } from "./harness/paths.ts";
 
 // Structural guard for the wire-policy seam.
 //
@@ -19,8 +18,6 @@ import { describe, expect, it } from "vitest";
 //
 // The two allowed sites below are pre-existing and each carries its own reason. An
 // allowlist with no reason is a hold-back list; this one has to say why every time.
-
-const dirPath = (name: string): string => fileURLToPath(new URL(`../${name}`, import.meta.url));
 
 const SCANNED_DIRS = ["src", "client", "core", "resolvers", "hono"];
 
@@ -41,19 +38,6 @@ const ALLOWED: Record<string, string> = {
 		"closing that without breaking the rename is its own change.",
 };
 
-// tsFilesUnder walks `dir` recursively, so a nested module cannot become a blind spot.
-function tsFilesUnder(dir: string): string[] {
-	const out: string[] = [];
-	for (const e of readdirSync(dirPath(dir), { withFileTypes: true })) {
-		if (e.isDirectory()) {
-			out.push(...tsFilesUnder(`${dir}/${e.name}`));
-		} else if (e.isFile() && e.name.endsWith(".ts") && !e.name.endsWith(".test.ts")) {
-			out.push(`${dir}/${e.name}`);
-		}
-	}
-	return out;
-}
-
 // parsesAroundTheSeam is the pure predicate, extracted so the meta-tests below can
 // exercise it against synthetic source rather than against the tree.
 function parsesAroundTheSeam(source: string): boolean {
@@ -64,9 +48,9 @@ describe("wire-policy seam structural guard", () => {
 	it("no module parses a generated schema around the seam", () => {
 		const offenders: string[] = [];
 		for (const dir of SCANNED_DIRS) {
-			for (const rel of tsFilesUnder(dir)) {
+			for (const rel of sourcesUnder(dir)) {
 				if (rel in ALLOWED) continue;
-				if (parsesAroundTheSeam(readFileSync(dirPath(rel), "utf8"))) offenders.push(rel);
+				if (parsesAroundTheSeam(sourceText(rel))) offenders.push(rel);
 			}
 		}
 		expect(offenders).toEqual([]);
@@ -77,7 +61,7 @@ describe("wire-policy seam structural guard", () => {
 	it("every allowed site still parses, and says why it may", () => {
 		for (const [rel, reason] of Object.entries(ALLOWED)) {
 			expect(
-				parsesAroundTheSeam(readFileSync(dirPath(rel), "utf8")),
+				parsesAroundTheSeam(sourceText(rel)),
 				`${rel} no longer parses around the seam — drop it from ALLOWED`,
 			).toBe(true);
 			expect(reason.length, `${rel} carries no reason`).toBeGreaterThan(40);
@@ -85,7 +69,7 @@ describe("wire-policy seam structural guard", () => {
 	});
 
 	it("the scan reaches a real file set", () => {
-		const scanned = SCANNED_DIRS.flatMap(tsFilesUnder);
+		const scanned = SCANNED_DIRS.flatMap(sourcesUnder);
 		expect(scanned.length).toBeGreaterThan(20);
 		expect(scanned).toContain("src/licenseterm.ts");
 	});

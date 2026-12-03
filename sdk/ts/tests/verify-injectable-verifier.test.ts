@@ -13,7 +13,8 @@
 import { describe, expect, it } from "vitest";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { canonicalMessage, verifyEd25519SignedUrl } from "../src/verify.ts";
-import { importSigningKey, publicKeyForSeed } from "./wba-fixtures.ts";
+import { ed25519Identity, importSigningKey } from "./harness/keys.ts";
+import { fixedClock, verifySignedUrlUnder } from "./harness/requests.ts";
 
 const SEED_HEX = "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30";
 const SOURCE = "https://cdn.example.com/doc?z=9&a=2";
@@ -38,7 +39,7 @@ describe("sdk/ts verifyEd25519SignedUrl: injectable Ed25519 primitive", () => {
 		let sawSig: Uint8Array | undefined;
 
 		const res = await verifyEd25519SignedUrl<Uint8Array>(signed, {
-			now: () => NOW_UNIX * 1000,
+			now: fixedClock(NOW_UNIX * 1000),
 			resolveKey: async (kid) => (kid === "ex.v1" ? RAW_KEY : undefined),
 			verify: (key, message, sig) => {
 				sawKey = key;
@@ -61,7 +62,7 @@ describe("sdk/ts verifyEd25519SignedUrl: injectable Ed25519 primitive", () => {
 		const signed = await sign();
 		let called = false;
 		const res = await verifyEd25519SignedUrl<Uint8Array>(signed, {
-			now: () => NOW_UNIX * 1000,
+			now: fixedClock(NOW_UNIX * 1000),
 			resolveKey: async () => Uint8Array.from([9]),
 			verify: () => {
 				called = true;
@@ -75,11 +76,7 @@ describe("sdk/ts verifyEd25519SignedUrl: injectable Ed25519 primitive", () => {
 
 	it("default path (no verifier injected) stays byte-identical: a WebCrypto self-signed URL verifies", async () => {
 		const signed = await sign();
-		const pub = await publicKeyForSeed(SEED_HEX);
-		const res = await verifyEd25519SignedUrl(signed, {
-			now: () => NOW_UNIX * 1000,
-			resolveKey: async (kid) => (kid === "ex.v1" ? pub : undefined),
-		});
-		expect(res.valid).toBe(true);
+		const pub = (await ed25519Identity(SEED_HEX)).keyPair.publicKey;
+		expect((await verifySignedUrlUnder(signed, "ex.v1", pub, NOW_UNIX * 1000)).valid).toBe(true);
 	});
 });

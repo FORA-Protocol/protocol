@@ -20,7 +20,6 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbacorpus"
 )
 
 type wbaCorpus struct {
@@ -45,7 +44,7 @@ const wbaFormToken = "signature_agent_form"
 
 func loadWBACorpus(t *testing.T) wbaCorpus {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", wbacorpus.File))
+	raw, err := os.ReadFile(filepath.Join("testdata", vectorio.WBASignatureAgentFile))
 	if err != nil {
 		t.Fatal(err)
 	}

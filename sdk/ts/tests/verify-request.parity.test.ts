@@ -28,17 +28,17 @@ import {
 	type VerifyRequestHeaders,
 	verifyRequestServer,
 } from "../core/verify-request.ts";
+import { AGENT, BROKER_URL } from "./harness/client.ts";
+import { b64urlToBytes, ed25519Identity, hexToBytes } from "./harness/keys.ts";
 import {
-	AGENT_DIRECTORY,
-	b64urlToBytes,
 	directoryResolver,
-	hexToBytes,
-	importSigningKey,
+	fixedClock,
+	headersFor,
+	keyidResolver,
 	memoryReplayStore,
 	type VerifyRequestRow,
-	verifyVectorHeaders,
-} from "./wba-fixtures.ts";
-import { verifyOutcome, wba01It, wba01Owns } from "./wba01-pending.ts";
+} from "./harness/requests.ts";
+import { verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
 type SignRequestVector = {
 	name: string;
@@ -68,23 +68,6 @@ type VerifyVector = VerifyRequestRow & {
 	replay?: boolean;
 };
 
-// A keyid-keyed resolver that records every call — the injected-boundary probe for the
-// vectors that carry no directory of their own.
-function keyidResolver(keys: Record<string, Uint8Array<ArrayBuffer>>): RequestKeyResolver & { calls: string[] } {
-	const calls: string[] = [];
-	return {
-		calls,
-		resolve(keyid) {
-			calls.push(keyid);
-			return keys[keyid];
-		},
-	};
-}
-
-const fixedClock = (nowUnix: number) => () => nowUnix;
-
-const headersFor = verifyVectorHeaders;
-
 function requestFor(v: VerifyVector, resolve: RequestKeyResolver, replayStore: ReplayStore) {
 	return {
 		method: v.method,
@@ -104,8 +87,12 @@ function resolverFor(v: VerifyVector): RequestKeyResolver & { calls: string[] } 
 }
 
 const LIVE_SEED = "55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374";
-const LIVE_PUB = "rGv1a5oEriM-jaKs3KzrFzzn4Hb180dA4XuZ0bAs_gk";
-const LIVE_URL = "https://broker.example/fora.v1.BrokerService/Fetch";
+const LIVE_URL = `${BROKER_URL}/fora.v1.BrokerService/Fetch`;
+
+/** A resolver that publishes LIVE_SEED's key as AGENT.keyid under `directory`. */
+async function liveResolver(directory = AGENT.directory) {
+	return directoryResolver([{ directory, keyid: AGENT.keyid, pub: (await ed25519Identity(LIVE_SEED)).pub }]);
+}
 
 // The pending-list registration for the verify face of sign-request-vectors.json.
 const verifyRow = (row: string) => wba01It("sign-request-vectors", row, "verify");
@@ -158,13 +145,7 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 				method: v.method,
 				url: v.url,
 				body: hexToBytes(v.body_hex),
-				headers: {
-					"content-digest": v.content_digest,
-					"signature-input": v.signature_input,
-					signature: v.signature,
-					authorization: v.authorization,
-					"signature-agent": v.emitted_headers["signature-agent"]?.[0] ?? "",
-				},
+				headers: headersFor({ ...v, signature_agent: v.emitted_headers["signature-agent"]?.[0] ?? "" }),
 				resolve: resolver,
 				replayStore: memoryReplayStore(),
 				now: fixedClock(Math.floor((v.created + v.expires) / 2)),
@@ -210,30 +191,24 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 
 	async function liveSigned(created: number, expires: number) {
 		const body = new TextEncoder().encode('{"uri":"https://cdn.example/live"}') as Uint8Array<ArrayBuffer>;
-		const signed = await signRequest(await importSigningKey(LIVE_SEED), {
+		const signed = await signRequest((await ed25519Identity(LIVE_SEED)).keyPair.privateKey, {
 			method: "POST",
 			url: LIVE_URL,
 			body,
 			authorization: "Bearer live-token",
-			signatureAgent: AGENT_DIRECTORY,
-			keyid: "mcp.v1",
+			signatureAgent: AGENT.directory,
+			keyid: AGENT.keyid,
 			created,
 			expires,
 		});
-		const headers: VerifyRequestHeaders = {
-			"content-digest": signed.contentDigest,
-			"signature-input": signed.signatureInput,
-			signature: signed.signature,
-			authorization: signed.authorization,
-			"signature-agent": signed.signatureAgent,
-		};
+		const headers: VerifyRequestHeaders = headersFor(signed);
 		return { body, headers };
 	}
 
 	it("a request signed live by core/sign-request.ts round-trips through the server face", async () => {
 		const created = 1_700_000_000;
 		const { body, headers } = await liveSigned(created, created + 300);
-		const resolver = directoryResolver([{ directory: AGENT_DIRECTORY, keyid: "mcp.v1", pub: b64urlToBytes(LIVE_PUB) }]);
+		const resolver = await liveResolver();
 		const verdict = await verifyRequestServer({
 			method: "POST",
 			url: LIVE_URL,
@@ -243,15 +218,13 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 			replayStore: memoryReplayStore(),
 			now: fixedClock(created + 100),
 		});
-		expect(verdict).toEqual({ valid: true, keyid: "mcp.v1", signatureAgent: AGENT_DIRECTORY });
+		expect(verdict).toEqual({ valid: true, keyid: AGENT.keyid, signatureAgent: AGENT.directory });
 	});
 
 	it("a key published only in another directory is not found: the resolver is asked for the member's directory", async () => {
 		const created = 1_700_000_000;
 		const { body, headers } = await liveSigned(created, created + 300);
-		const resolver = directoryResolver([
-			{ directory: "https://other.example", keyid: "mcp.v1", pub: b64urlToBytes(LIVE_PUB) },
-		]);
+		const resolver = await liveResolver("https://other.example");
 		const verdict = await verifyRequestServer({
 			method: "POST",
 			url: LIVE_URL,
@@ -261,7 +234,7 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 			now: fixedClock(created + 100),
 		});
 		expect(verdict).toEqual({ valid: false, reason: "signature" });
-		expect(resolver.calls).toEqual([[AGENT_DIRECTORY, "mcp.v1"]]);
+		expect(resolver.calls).toEqual([[AGENT.directory, AGENT.keyid]]);
 	});
 
 	// The MaxSignatureAge lifetime clamp (mirrors Go enforceCreatedExpires with
@@ -277,7 +250,7 @@ describe("sdk/ts single-sig server-verify mirrors the Go connectserver oracle", 
 				url: LIVE_URL,
 				body,
 				headers,
-				resolve: directoryResolver([{ directory: AGENT_DIRECTORY, keyid: "mcp.v1", pub: b64urlToBytes(LIVE_PUB) }]),
+				resolve: await liveResolver(),
 				replayStore: memoryReplayStore(),
 				now: fixedClock(created + 100),
 				...(maxSignatureAge !== undefined ? { maxSignatureAge } : {}),

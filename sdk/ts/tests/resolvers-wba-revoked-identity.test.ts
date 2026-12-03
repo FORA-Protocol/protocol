@@ -10,8 +10,8 @@
 // listener; it lists no key, so it carries no response signature to bind to a host.
 import { afterEach, describe, expect, it } from "vitest";
 import { createWBAKeyResolver, type FetchLike } from "../resolvers/index.ts";
-import { type Origin, startOrigin } from "./loopback-origin.ts";
-import { revocationJson, wbaFileJson } from "./resolvers-harness.ts";
+import { type Origin, revocationJson, startOrigin, wbaFileJson } from "./harness/origin.ts";
+import { fixedClock } from "./harness/requests.ts";
 
 const AS_OF = "2026-05-01T12:00:00Z";
 
@@ -34,7 +34,7 @@ describe("WBAKeyResolver.revoked matches the directory identity", () => {
 				init?.redirect === "manual" ? { redirect: "manual" } : {},
 			);
 
-		const r = createWBAKeyResolver({ fetch: route, now: () => Date.parse(AS_OF) });
+		const r = createWBAKeyResolver({ fetch: route, now: fixedClock(Date.parse(AS_OF)) });
 		// A keyless directory resolves nothing, yet its list loads.
 		expect(await r.resolve("unknown", "https://exchange.example")).toBeUndefined();
 

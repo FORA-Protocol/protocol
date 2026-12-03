@@ -1,7 +1,7 @@
 // The trust parameter sits under the address guard, never in its place.
 //
 // `ca` replaces the roots a leg trusts and nothing else. These cases drive every leg in
-// tests/trust-legs.ts, the inventory the peer suite drives too, at a plaintext origin on
+// harness/trust-legs.ts, the inventory the peer suite drives too, at a plaintext origin on
 // 127.0.0.1 that counts the connections it accepts. A refusal before the dial makes none.
 //
 // With `ca` set to a well-formed root, every guarded leg must still refuse the loopback
@@ -17,12 +17,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { TrustRoots } from "../resolvers/index.ts";
-import { LOOPBACK } from "./loopback-listener.ts";
-import { type Origin, startOrigin } from "./loopback-origin.ts";
-import { settle, type Target } from "./peernet.ts";
-import { refusedByGuard } from "./resolvers-harness.ts";
-import { isolateSsrfEnv } from "./ssrf-env.ts";
-import { TRUST_LEGS } from "./trust-legs.ts";
+import { refusedByGuard } from "./harness/loopback.ts";
+import { type Origin, startOrigin } from "./harness/origin.ts";
+import { settle, type Target } from "./harness/peernet.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
+import { TRUST_LEGS } from "./harness/trust-legs.ts";
 
 isolateSsrfEnv();
 
@@ -44,7 +43,11 @@ ugOvDSerQL0zU5E7bnxsh20m
 
 /** The origin as a leg's target: a leg takes https URLs, which the plaintext origin never
  * answers, so only its connection count is read. */
-const target = (origin: Origin): Target => ({ name: LOOPBACK, host: origin.host, url: `https://${origin.host}` });
+const target = (origin: Origin): Target => ({
+	name: new URL(origin.url).hostname,
+	host: origin.host,
+	url: `https://${origin.host}`,
+});
 
 /** Drives `run` against a fresh origin, closed once the leg has settled. */
 async function atOrigin(run: (target: Target) => Promise<unknown>) {

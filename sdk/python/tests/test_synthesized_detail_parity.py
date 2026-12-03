@@ -18,30 +18,30 @@ so pinning it here would pin an accident.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
-from account_harness import Requirements, account_config
-from client_harness import FACE_IDS, FACES, Face
-from conftest import GO_CONNECT_TESTDATA, load_json
-from exchange_harness import client_config
-from responders import Recorder, Responder
+from harness.client import (
+    EXCHANGE_HOST,
+    FACE_IDS,
+    FACES,
+    Face,
+    FixedRequirements,
+    Recorder,
+    account_config,
+    call_fails,
+    fetch_fails,
+)
+from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.replay import assert_recorded_reason
 
 from fora_sdk.client.errors import CallError, CallErrorKind
-from fora_sdk.errordetail import REASON_FIELDS, reason
 from fora_sdk.regschema import compile_registration_schema
 from fora_sdk.resolvers import RegistrationRequirements
-
-if TYPE_CHECKING:
-    import httpx
 
 _CORPUS = load_json(GO_CONNECT_TESTDATA / "synthesized-detail-vectors.json")
 _PRECHECK = _CORPUS["registration_precheck"]
 _EDGE = _CORPUS["edge_refusal"]
-
-
-def _refuse(request: httpx.Request) -> httpx.Response:  # noqa: ARG001
-    raise AssertionError("the pre-check refusal must never reach the wire")
 
 
 def _assert_recorded_detail(err: CallError, vector: dict[str, Any]) -> None:
@@ -50,12 +50,7 @@ def _assert_recorded_detail(err: CallError, vector: dict[str, Any]) -> None:
     assert detail is not None
     assert (detail.domain or "") == vector["domain"]
     assert (detail.message or "") == vector["message"]
-    # Exactly the recorded oneof member is populated, and only it.
-    populated = [f for f in REASON_FIELDS if getattr(detail, f, None) is not None]
-    assert populated == [vector["reason_field"]]
-    got = reason(detail)
-    assert got is not None
-    assert got.value == vector["reason_enum"]
+    assert_recorded_reason(detail, vector)
     # Nothing this SDK wrote itself is attributed to a peer. Every detail in this corpus
     # is one the SDK authored, so the recorded peer_message is empty on every row; this
     # port once derived the field from whatever detail was at hand, including these.
@@ -69,31 +64,32 @@ def test_the_registration_pre_check_detail_matches_the_oracle(
 ) -> None:
     schema, verdict = compile_registration_schema(vector["schema"].encode())
     assert verdict == "accepted", "the row's own schema does not compile"
-    config = account_config(Requirements(RegistrationRequirements(schema=schema, verdict=verdict)))
-    client = face.client(config, Responder(_refuse))
+    config = account_config(
+        FixedRequirements(RegistrationRequirements(schema=schema, verdict=verdict))
+    )
+    exchange = Recorder({})
+    client = face.client(config, exchange)
 
-    with pytest.raises(CallError) as caught:
-        face.run(
-            client.register({"exchange": "exchange.test", "registration_data": vector["data"]})
-        )
+    caught = call_fails(
+        lambda: client.register({"exchange": EXCHANGE_HOST, "registration_data": vector["data"]}),
+        face,
+    )
 
-    err = caught.value
+    err = caught
     assert err.kind is CallErrorKind.MALFORMED
     _assert_recorded_detail(err, vector)
     failure = err.detail.registration_failure  # type: ignore[union-attr]
     assert [f.path or "" for f in failure.field_errors or []] == vector["field_error_paths"]
+    assert exchange.seen == [], "the pre-check refusal reached the wire"
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _EDGE, ids=[v["name"] for v in _EDGE])
 def test_the_content_leg_detail_matches_the_oracle(vector: dict[str, Any], face: Face) -> None:
     token = vector["reason_token"]
-    client = face.client(client_config(), Recorder({"error": "denied", "reason": token}, 403))
 
-    with pytest.raises(CallError) as caught:
-        face.run(client.fetch("https://edge.test/doc"))
+    err = fetch_fails(face, Recorder({"error": "denied", "reason": token}, 403))
 
-    err = caught.value
     # The raw token reaches the caller either way; only the typed reason is at stake, so a
     # row that records none must still carry the refusal.
     assert err.reason_of() == token

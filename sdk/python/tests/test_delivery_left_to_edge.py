@@ -16,27 +16,30 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from client_harness import (
+from harness.client import (
+    EXCHANGE_A,
+    EXCHANGE_B,
     FACE_IDS,
     FACES,
     Face,
+    Recorder,
+    agent_config,
     broker_config,
     issued_offer,
     signed_offer,
-    verify_offer,
+    verified_offer,
 )
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from exchange_harness import client_config
-from responders import Recorder
+from harness.origin import make_key
 
 from fora_sdk.pop import AGENT_KEY_HEADER
 from fora_sdk.signedurl import sign_ed25519_signed_url
+from fora_sdk.wire import ProtocolVersion
 
 #: Signed by a key no directory publishes, bound to an agent that is not this one, and
 #: long expired. The edge would refuse it; the client hands it back regardless.
 _UNVERIFIABLE = sign_ed25519_signed_url(
     "https://edge.example/content/asset-1",
-    seed=Ed25519PrivateKey.generate().private_bytes_raw(),
+    seed=make_key(register=False).seed,
     kid="unknown-key",
     agent_id="someone-else",
     exp=1,
@@ -50,7 +53,7 @@ _CLOUDFRONT = (
 
 def _answer(*urls: str) -> dict[str, Any]:
     return {
-        "ver": "1.0",
+        "ver": ProtocolVersion,
         "agent_identity_hash": "agent-thumbprint",
         "items": [
             {"offer_id": f"offer-{i}", "transaction_id": f"tx-{i}", "retrieval_endpoint": url}
@@ -63,13 +66,13 @@ def _answer(*urls: str) -> dict[str, Any]:
 def test_execute_hands_back_every_url_as_issued(face: Face) -> None:
     offer, public = signed_offer()
     rec = Recorder(_answer(_UNVERIFIABLE, _CLOUDFRONT))
-    client = face.client(client_config(), rec)
+    client = face.client(agent_config(), rec)
 
-    result = face.run(client.execute(verify_offer(public, offer)))
+    result = face.run(client.execute(verified_offer(offer, public)))
 
     assert [i.retrieval_endpoint for i in result.items] == [_UNVERIFIABLE, _CLOUDFRONT]
     # One request: the purchase. No key directory is read.
-    assert len(rec.seen) == 1
+    rec.only()
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
@@ -77,28 +80,25 @@ def test_the_broker_purchase_hands_back_every_url_as_issued(face: Face) -> None:
     answer = {
         **_answer(_UNVERIFIABLE, _CLOUDFRONT),
         "exchanges": [
-            {"exchange": "exchange-a.test", "offer_ids": ["offer-0"]},
-            {"exchange": "exchange-b.test", "offer_ids": ["offer-1"]},
+            {"exchange": EXCHANGE_A, "offer_ids": ["offer-0"]},
+            {"exchange": EXCHANGE_B, "offer_ids": ["offer-1"]},
         ],
     }
     rec = Recorder(answer)
-    broker = face.broker(broker_config(), rec)
-    offers = [
-        issued_offer("offer-0", "exchange-a.test"),
-        issued_offer("offer-1", "exchange-b.test"),
-    ]
+    broker = face.build("BrokerClient", broker_config(), rec)
+    offers = [issued_offer(EXCHANGE_A, "offer-0")[0], issued_offer(EXCHANGE_B, "offer-1")[0]]
 
     result = face.run(broker.execute(offers))
 
     assert [i.retrieval_endpoint for i in result.items] == [_UNVERIFIABLE, _CLOUDFRONT]
-    assert len(rec.seen) == 1
+    rec.only()
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("url", [_UNVERIFIABLE, _CLOUDFRONT], ids=["ed25519", "cloudfront"])
 def test_fetch_dials_the_url_as_given_with_the_agent_proof(face: Face, url: str) -> None:
-    edge = Recorder(b"bytes", 200, {"content-type": "text/plain"})
-    client: Any = face.client(client_config(), edge)
+    edge = Recorder.raw(200, b"bytes", {"content-type": "text/plain"})
+    client = face.client(agent_config(), edge)
 
     content = face.run(client.fetch(url))
 

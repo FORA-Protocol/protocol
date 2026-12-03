@@ -11,71 +11,73 @@
 // permissive value to isolate the dimension under test. These are the TypeScript
 // mirror of the four Go reference pillars, 1:1.
 //
-// Real-dial ONLY — an in-process 127.0.0.1 server (node:http createServer),
-// mirroring resolvers-http-wiring.test.ts.
-
-import { createServer, type Server } from "node:http";
+// Real-dial ONLY — an in-process 127.0.0.1 server, mirroring resolvers-http-wiring.test.ts.
+// Each refusing case asserts the refusal of the guard it isolates, so a guard refusing
+// for the other's reason fails it.
 
 import { describe, expect, it, vi } from "vitest";
 
+import type { FetchResponse } from "../resolvers/fetch.ts";
 import { guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
-import { withServer } from "./loopback-listener.ts";
-import { FLAGS, isolateSsrfEnv, stubFlags } from "./ssrf-env.ts";
+import { rejection } from "./harness/client.ts";
+import { LOOPBACK_REFUSAL, listenAnswering } from "./harness/loopback.ts";
+import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
+
+/** The scheme guard's refusal of plaintext http. */
+const SCHEME_REFUSAL = "SSRF guard: refusing disallowed scheme http:";
 
 isolateSsrfEnv();
 
-function okServer(): Server {
-	return createServer((_req, res) => {
-		res.writeHead(200);
-		res.end("ok");
-	});
+/** `read` of a fresh guarded fetch of a loopback server that answers 200. */
+async function dialLoopback<T>(read: (dial: Promise<FetchResponse>) => Promise<T>): Promise<T> {
+	const server = await listenAnswering(200, "ok");
+	try {
+		return await read(guardedFetchFromEnv()(`${server.url}/`));
+	} finally {
+		await server.stop();
+	}
 }
+
+/** The status a dial reached. */
+const reached = async (dial: Promise<FetchResponse>): Promise<number> => (await dial).status;
+/** The SsrfBlockedError a dial was refused with. */
+const refused = (dial: Promise<FetchResponse>): Promise<SsrfBlockedError> => rejection(dial, SsrfBlockedError);
 
 describe("guardedFetchFromEnv (the one env-driven guarded fetch factory)", () => {
 	it("guarded fetch blocks loopback by default", async () => {
 		// Pillar 1: address guard on (SKIP_SSRF unset); ALLOW_INSECURE set so the http
 		// scheme is not the refuser — the ADDRESS guard is isolated.
-		stubFlags(["ALLOW_INSECURE"]);
-		await withServer(okServer(), "/", async (url) => {
-			const fetchFn = guardedFetchFromEnv();
-			await expect(fetchFn(url)).rejects.toBeInstanceOf(SsrfBlockedError);
-		});
+		setSsrfFlags(["ALLOW_INSECURE"]);
+		expect(await dialLoopback(refused)).toMatchObject({ message: LOOPBACK_REFUSAL });
+	});
+
+	it("SKIP_SSRF reaches loopback", async () => {
+		// Pillar 2: SKIP_SSRF drops the address guard; ALLOW_INSECURE permits http.
+		setSsrfFlags();
+		expect(await dialLoopback(reached)).toBe(200);
 	});
 
 	it("refuses http by default", async () => {
 		// Pillar 3: ALLOW_INSECURE unset → https-only refuses http for scheme;
 		// SKIP_SSRF set so the address guard cannot be the refuser.
-		stubFlags(["SKIP_SSRF"]);
-		// The URL is http://127.0.0.1:<port>/.
-		await withServer(okServer(), "/", async (url) => {
-			const fetchFn = guardedFetchFromEnv();
-			await expect(fetchFn(url)).rejects.toBeInstanceOf(SsrfBlockedError);
-			await expect(fetchFn(url)).rejects.toThrow(/scheme|https/i);
-		});
+		setSsrfFlags(["SKIP_SSRF"]);
+		expect(await dialLoopback(refused)).toMatchObject({ message: SCHEME_REFUSAL });
 	});
 
-	it("SKIP_SSRF reaches loopback, and ALLOW_INSECURE permits http", async () => {
-		// Pillars 2 and 4 set the same two flags and read the same answer, so one test
-		// covers both: SKIP_SSRF drops the address guard, and ALLOW_INSECURE permits the
-		// http scheme. Pillar 1 shows the address guard refusing without SKIP_SSRF, and
-		// pillar 3 the scheme check refusing without ALLOW_INSECURE.
-		stubFlags(FLAGS);
-		await withServer(okServer(), "/", async (url) => {
-			const resp = await guardedFetchFromEnv()(url);
-			expect(resp.status).toBe(200);
-		});
+	it("ALLOW_INSECURE permits http", async () => {
+		// Pillar 4: ALLOW_INSECURE permits the http scheme; SKIP_SSRF set so the
+		// address guard is out of the way.
+		setSsrfFlags();
+		expect(await dialLoopback(reached)).toBe(200);
 	});
 
 	it("a set HTTP(S)_PROXY does not tunnel a loopback target past the guard", async () => {
 		// Mirror of Go TestGuardedClientNoProxyTunnel: address guard on + proxy set;
 		// ALLOW_INSECURE set so the http scheme reaches the transport and the
 		// address/proxy dimension is isolated.
-		stubFlags(["ALLOW_INSECURE"]);
+		setSsrfFlags(["ALLOW_INSECURE"]);
 		vi.stubEnv("HTTP_PROXY", "http://127.0.0.1:9");
 		vi.stubEnv("HTTPS_PROXY", "http://127.0.0.1:9");
-		await withServer(okServer(), "/", async (url) => {
-			const fetchFn = guardedFetchFromEnv();
-			await expect(fetchFn(url)).rejects.toBeInstanceOf(SsrfBlockedError);
-		});
+		expect(await dialLoopback(refused)).toMatchObject({ message: LOOPBACK_REFUSAL });
 	});
 });

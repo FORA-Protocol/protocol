@@ -13,7 +13,9 @@
 // so a test can show the refusal came from the fake's answer and not from a name that does
 // not resolve. It also wraps undici's Agent to count the dispatchers built. Both are
 // libraries the SDK depends on, not the SDK.
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { EXCHANGE_HOST, rejection } from "./harness/client.ts";
 
 const { dnsAnswers, dnsAsked, agents } = vi.hoisted(() => ({
 	dnsAnswers: new Map<string, string>(),
@@ -44,9 +46,8 @@ vi.mock("undici", async (importOriginal) => {
 });
 
 import { createWellKnownEndpointResolver, DirectoryUnavailable, SsrfBlockedError } from "../resolvers/index.ts";
-import { startOrigin } from "./loopback-origin.ts";
-import { loopbackFetch, manifestJson } from "./resolvers-harness.ts";
-import { isolateSsrfEnv } from "./ssrf-env.ts";
+import { loopbackFetch, manifestJson, startOrigin } from "./harness/origin.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
 
@@ -59,12 +60,8 @@ beforeEach(() => {
  * (a failed read, the only retryable exit) caused by the guarded transport's
  * SsrfBlockedError, so a refusal for any other reason does not pass. */
 async function expectGuardRefusal(resolve: Promise<unknown>): Promise<SsrfBlockedError> {
-	const err = await resolve.then(
-		() => undefined,
-		(e: unknown) => e,
-	);
-	expect(err).toBeInstanceOf(DirectoryUnavailable);
-	const cause = (err as { cause?: unknown }).cause;
+	const err = await rejection(resolve, DirectoryUnavailable);
+	const cause = err.cause;
 	expect(cause).toBeInstanceOf(SsrfBlockedError);
 	return cause as SsrfBlockedError;
 }
@@ -79,14 +76,14 @@ describe("createWellKnownEndpointResolver default transport", () => {
 	] as const) {
 		it(`refuses an Exchange whose name resolves to a ${name} address`, async () => {
 			// The default https scheme with no flag set, so only the address guard can refuse.
-			dnsAnswers.set("exchange.example", address);
+			dnsAnswers.set(EXCHANGE_HOST, address);
 			const r = createWellKnownEndpointResolver();
-			const refusal = await expectGuardRefusal(r.resolveEndpoint("exchange.example"));
+			const refusal = await expectGuardRefusal(r.resolveEndpoint(EXCHANGE_HOST));
 			// The generic refusal: it names the host, never the address it resolved to.
-			expect(refusal.message).toBe("SSRF guard: refusing to dial exchange.example");
+			expect(refusal.message).toBe(`SSRF guard: refusing to dial ${EXCHANGE_HOST}`);
 			// The guard asked the fake, so the refusal is of its reserved answer; a name that
 			// did not resolve at all would be refused with the same message.
-			expect(dnsAsked).toContain("exchange.example");
+			expect(dnsAsked).toContain(EXCHANGE_HOST);
 		});
 	}
 

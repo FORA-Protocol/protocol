@@ -32,6 +32,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trustlegs"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // leg is one leg the client builds, driven through a verb, and call one call of it.
@@ -40,10 +41,10 @@ type (
 	call = trustlegs.Call[*testing.T]
 )
 
-// reportUsage drives the offer-derived leg: ReportUsage, routed through an injected
+// routedReport drives the offer-derived leg: ReportUsage, routed through an injected
 // endpoint resolver that fetches nothing, so the leg's own trust is the only one in
 // play, with extra options on the client.
-func reportUsage(c call, extra ...foraconnect.ClientOption) error {
+func routedReport(c call, extra ...foraconnect.ClientOption) error {
 	opts := append([]foraconnect.ClientOption{
 		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: c.Target.URL}),
 	}, extra...)
@@ -78,7 +79,7 @@ func clientLegs() []leg {
 			Path:      forav1connect.BrokerServiceResolveProcedure,
 			Unguarded: true,
 			Drive: func(c call) error {
-				opts := append([]foraconnect.ClientOption{foraconnect.WithRequester(testRequester())}, roots(c)...)
+				opts := append([]foraconnect.ClientOption{foraconnect.WithRequester(vectorio.Requester())}, roots(c)...)
 				req := &forav1.DiscoveryRequest{Uris: []string{"https://publisher.test/a"}}
 				_, err := foraconnect.NewBrokerClient(c.Target.URL, opts...).Resolve(c.T.Context(), req)
 				return err
@@ -105,13 +106,13 @@ func clientLegs() []leg {
 			},
 		},
 		{Name: "offer-derived", Path: forav1connect.ExchangeServiceReportUsageProcedure, Drive: func(c call) error {
-			return reportUsage(c)
+			return routedReport(c)
 		}},
 		{
 			Name: "offer-derived over a base transport",
 			Path: forav1connect.ExchangeServiceReportUsageProcedure,
 			Drive: func(c call) error {
-				return reportUsage(c, foraconnect.WithGuardedBaseTransport(trustlegs.UntrustingBase(c)))
+				return routedReport(c, foraconnect.WithGuardedBaseTransport(trustlegs.UntrustingBase(c)))
 			},
 		},
 		{Name: "endpoint resolver", Path: helpers.WellKnownPath, Drive: func(c call) error {
@@ -128,7 +129,7 @@ func clientLegs() []leg {
 			sig := newSigningFixture(c.T)
 			opts := append([]foraconnect.ClientOption{
 				foraconnect.WithSigner(sig.signer),
-				foraconnect.WithSignatureAgent("https://agent.test"),
+				foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 				foraconnect.WithAgentKey(sig.pub),
 			}, roots(c)...)
 			_, err := foraconnect.NewClient("https://home.test", opts...).Fetch(c.T.Context(), c.Target.URL+"/content")

@@ -13,24 +13,27 @@ resolver reads ``doc.get("ver")`` and gets ``None``, which is the path the
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
-from conftest import GO_TESTDATA, load_json
-from resolvers_harness import manifest_json
+from harness.client import EXCHANGE_HOST, EXCHANGE_URL, Recorder, manifest_client
+from harness.corpus import GO_TESTDATA, load_json
+from harness.origin import manifest_json
 
 from fora_sdk.resolvers import ManifestVersionRefusedError, WellKnownEndpointResolver
 from fora_sdk.wire import WellKnownManifestVersion, manifest_version_refusal
+
+if TYPE_CHECKING:
+    import httpx
 
 _VECTORS = load_json(GO_TESTDATA / "manifest-version-vectors.json")["manifest_version"]
 _ACCEPTED = [v for v in _VECTORS if v["accepted"]]
 _REFUSED = [v for v in _VECTORS if not v["accepted"]]
 _ABSENT = [v for v in _VECTORS if not v["present"]]
 
-_HOST = "exchange.example"
-_ENDPOINT = f"https://{_HOST}/fora.v1.ExchangeService"
+_ENDPOINT = f"{EXCHANGE_URL}/fora.v1.ExchangeService"
 
 
 def _ver_of(vector: dict[str, Any]) -> str | None:
@@ -40,12 +43,7 @@ def _ver_of(vector: dict[str, Any]) -> str | None:
 
 def _serving(vector: dict[str, Any]) -> httpx.Client:
     """A manifest server that answers with the vector's ver and a usable endpoint."""
-    body = manifest_json(_ENDPOINT, ver=_ver_of(vector))
-
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, text=body)
-
-    return httpx.Client(transport=httpx.MockTransport(handler))
+    return manifest_client(_ENDPOINT, ver=_ver_of(vector))
 
 
 def _resolver(client: httpx.Client) -> WellKnownEndpointResolver:
@@ -70,7 +68,7 @@ def test_pure_rule_matches_go_oracle(vector: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("vector", _ACCEPTED, ids=[v["name"] for v in _ACCEPTED])
 def test_resolver_accepts_and_reads_the_endpoint(vector: dict[str, Any]) -> None:
-    assert _resolver(_serving(vector)).resolve_endpoint(_HOST) == _ENDPOINT
+    assert _resolver(_serving(vector)).resolve_endpoint(EXCHANGE_HOST) == _ENDPOINT
 
 
 @pytest.mark.parametrize("vector", _REFUSED, ids=[v["name"] for v in _REFUSED])
@@ -79,33 +77,24 @@ def test_resolver_refuses_with_the_version_verdict(vector: dict[str, Any]) -> No
     # version gate — and ManifestVersionRefusedError is its own class, not a
     # subclass of any other verdict, so the raises() is the whole assertion.
     with pytest.raises(ManifestVersionRefusedError):
-        _resolver(_serving(vector)).resolve_endpoint(_HOST)
+        _resolver(_serving(vector)).resolve_endpoint(EXCHANGE_HOST)
 
 
 def test_version_gate_precedes_the_endpoint_gate() -> None:
     """A wrong-version manifest that ALSO advertises nothing reports the version."""
 
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, text=manifest_json(None, ver="2.0"))
-
-    r = _resolver(httpx.Client(transport=httpx.MockTransport(handler)))
+    r = _resolver(manifest_client(None, ver="2.0"))
     with pytest.raises(ManifestVersionRefusedError):
-        r.resolve_endpoint(_HOST)
+        r.resolve_endpoint(EXCHANGE_HOST)
 
 
 def test_a_refusal_is_not_cached() -> None:
     """Once the origin serves an acceptable document the next resolve succeeds."""
-    served: list[str] = ["2.0"]
-    hits = 0
+    origin = Recorder(json.loads(manifest_json(_ENDPOINT, ver="2.0")))
 
-    def handler(_request: httpx.Request) -> httpx.Response:
-        nonlocal hits
-        hits += 1
-        return httpx.Response(200, text=manifest_json(_ENDPOINT, ver=served[0]))
-
-    r = _resolver(httpx.Client(transport=httpx.MockTransport(handler)))
+    r = _resolver(origin.sync())
     with pytest.raises(ManifestVersionRefusedError):
-        r.resolve_endpoint(_HOST)
-    served[0] = WellKnownManifestVersion
-    assert r.resolve_endpoint(_HOST) == _ENDPOINT
-    assert hits == 2
+        r.resolve_endpoint(EXCHANGE_HOST)
+    origin.answer = json.loads(manifest_json(_ENDPOINT))
+    assert r.resolve_endpoint(EXCHANGE_HOST) == _ENDPOINT
+    assert len(origin.seen) == 2

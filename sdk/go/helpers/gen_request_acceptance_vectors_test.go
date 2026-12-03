@@ -13,34 +13,12 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-type requestAcceptanceVectorItem struct {
-	OfferSig string `json:"offer_sig"`
-	Exchange string `json:"exchange"`
-}
-
-type requestAcceptanceVector struct {
-	Name            string                        `json:"name"`
-	Items           []requestAcceptanceVectorItem `json:"items"`
-	RequesterID     string                        `json:"requester_id"`
-	RequesterDomain string                        `json:"requester_domain"`
-	IdempotencyKey  string                        `json:"idempotency_key"`
-	CanonicalJCS    string                        `json:"canonical_jcs"`
-	SignatureHex    string                        `json:"signature_hex"`
-	PubkeyB64       string                        `json:"pubkey_b64"`
-	SeedHex         string                        `json:"seed_hex"`
-}
-
 func TestGenerateRequestAcceptanceVectors(t *testing.T) {
-	seed, err := hex.DecodeString(acceptanceSeedHex)
-	if err != nil {
-		t.Fatal(err)
-	}
-	priv := ed25519.NewKeyFromSeed(seed)
-	pub := priv.Public().(ed25519.PublicKey)
-	specs := []requestAcceptanceVector{
+	priv, pub := vectorio.SeedKey(t, acceptanceSeedHex)
+	specs := []vectorio.RequestAcceptanceRow{
 		{
 			Name: "mixed_exchange_order",
-			Items: []requestAcceptanceVectorItem{
+			Items: []vectorio.RequestAcceptanceItem{
 				{OfferSig: "sig-a", Exchange: "one.example"},
 				{OfferSig: "sig-b", Exchange: "two.example"},
 				{OfferSig: "sig-c", Exchange: "one.example"},
@@ -51,21 +29,13 @@ func TestGenerateRequestAcceptanceVectors(t *testing.T) {
 		// acceptance's empty_idempotency_key vector.
 		{
 			Name:        "empty_idempotency_key",
-			Items:       []requestAcceptanceVectorItem{{OfferSig: "sig-y", Exchange: "one.example"}},
+			Items:       []vectorio.RequestAcceptanceItem{{OfferSig: "sig-y", Exchange: "one.example"}},
 			RequesterID: "agent-3", RequesterDomain: "agent.example",
 		},
 	}
 	for i := range specs {
 		v := &specs[i]
-		req := &forav1.TransactionRequest{
-			IdempotencyKey: v.IdempotencyKey,
-			Requester:      &forav1.Requester{Id: v.RequesterID, Domain: v.RequesterDomain},
-		}
-		for _, item := range v.Items {
-			req.Items = append(req.Items, &forav1.TransactionItem{Offer: &forav1.Offer{
-				Signature: item.OfferSig, Exchange: item.Exchange,
-			}})
-		}
+		req := v.RequestInput()
 		acceptance, err := SignRequestAcceptance(priv, req)
 		if err != nil {
 			t.Fatalf("%s: %v", v.Name, err)
@@ -88,57 +58,30 @@ func TestGenerateRequestAcceptanceVectors(t *testing.T) {
 	vectorio.Require(t, path, doc)
 }
 
-// refusedRequestAcceptanceVector is a request acceptance whose payload names an
-// empty requester. As for the offer acceptance, every SDK must refuse it at the
-// canonical-bytes function, the signer and the verifier. CanonicalJCS and
-// SignatureHex are rendered and signed below the refusal, so the verifier's
-// refusal is proven against a signature that verifies over those bytes. Empty
-// names the field left empty.
-type refusedRequestAcceptanceVector struct {
-	Name            string                        `json:"name"`
-	Empty           string                        `json:"empty"`
-	Items           []requestAcceptanceVectorItem `json:"items"`
-	RequesterID     string                        `json:"requester_id"`
-	RequesterDomain string                        `json:"requester_domain"`
-	IdempotencyKey  string                        `json:"idempotency_key"`
-	CanonicalJCS    string                        `json:"canonical_jcs"`
-	SignatureHex    string                        `json:"signature_hex"`
-	PubkeyB64       string                        `json:"pubkey_b64"`
-	SeedHex         string                        `json:"seed_hex"`
-}
-
-func buildRefusedRequestAcceptanceVectors(t *testing.T, priv ed25519.PrivateKey) []refusedRequestAcceptanceVector {
+// buildRefusedRequestAcceptanceVectors records request acceptances whose payload names an
+// empty requester. As for the offer acceptance, every SDK must refuse them at the
+// canonical-bytes function, the signer and the verifier. CanonicalJCS and SignatureHex
+// are rendered and signed below the refusal, so the verifier's refusal is proven against
+// a signature that verifies over those bytes.
+func buildRefusedRequestAcceptanceVectors(t *testing.T, priv ed25519.PrivateKey) []vectorio.RequestAcceptanceRow {
 	t.Helper()
 	pub := priv.Public().(ed25519.PublicKey)
-	specs := []refusedRequestAcceptanceVector{
+	specs := []vectorio.RequestAcceptanceRow{
 		{
 			Name: "empty_requester_id", Empty: "requester_id",
-			Items:           []requestAcceptanceVectorItem{{OfferSig: "sig-x", Exchange: "one.example"}},
+			Items:           []vectorio.RequestAcceptanceItem{{OfferSig: "sig-x", Exchange: "one.example"}},
 			RequesterDomain: "agent.example", IdempotencyKey: "idem-4",
 		},
 		{
 			Name: "empty_requester_domain", Empty: "requester_domain",
-			Items:       []requestAcceptanceVectorItem{{OfferSig: "sig-z", Exchange: "one.example"}},
+			Items:       []vectorio.RequestAcceptanceItem{{OfferSig: "sig-z", Exchange: "one.example"}},
 			RequesterID: "agent-2", IdempotencyKey: "idem-2",
 		},
 	}
 	for i := range specs {
 		v := &specs[i]
-		req := &forav1.TransactionRequest{
-			IdempotencyKey: v.IdempotencyKey,
-			Requester:      &forav1.Requester{Id: v.RequesterID, Domain: v.RequesterDomain},
-		}
-		payload := &forav1.AgentRequestAcceptancePayload{
-			RequesterId: v.RequesterID, RequesterDomain: v.RequesterDomain, IdempotencyKey: v.IdempotencyKey,
-		}
-		for _, item := range v.Items {
-			req.Items = append(req.Items, &forav1.TransactionItem{Offer: &forav1.Offer{
-				Signature: item.OfferSig, Exchange: item.Exchange,
-			}})
-			payload.Items = append(payload.Items, &forav1.AgentRequestAcceptanceItem{
-				OfferSig: item.OfferSig, Exchange: item.Exchange,
-			})
-		}
+		req := v.RequestInput()
+		payload := v.Payload()
 		unchecked, err := canonicalsign.Render(payload)
 		if err != nil {
 			t.Fatalf("%s: unchecked render: %v", v.Name, err)

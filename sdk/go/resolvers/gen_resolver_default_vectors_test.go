@@ -241,7 +241,7 @@ func runDefaultsRow(t *testing.T, v resolverDefaultVector) string {
 		return classifyRefusal(exerciseFace(ctx, v.Face, v.Scheme, v.Host, client))
 	}
 	l := startDefaultsListener(t)
-	err := exerciseFace(ctx, v.Face, v.Scheme, strings.TrimPrefix(l.URL, "http://"), client)
+	err := exerciseFace(ctx, v.Face, v.Scheme, l.Listener.Addr().String(), client)
 	got := classifyRefusal(err)
 	switch {
 	case l.Accepted() > 0:

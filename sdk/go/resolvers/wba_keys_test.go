@@ -12,6 +12,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // wbaAnchor is the reference instant all tests use, chosen well within the
@@ -25,9 +26,8 @@ var wbaAnchor = time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 func newSigningKey(seed string, notBefore, notAfter time.Time) (ed25519.PrivateKey, *forav1.JsonWebKey) {
 	raw := make([]byte, ed25519.SeedSize)
 	copy(raw, []byte(seed))
-	priv := ed25519.NewKeyFromSeed(raw)
+	priv, pub := vectorio.KeyFromSeed(raw)
 	registerDirectoryKey(priv)
-	pub, _ := priv.Public().(ed25519.PublicKey)
 	jwk := &forav1.JsonWebKey{
 		Kty:       "OKP",
 		Crv:       "Ed25519",

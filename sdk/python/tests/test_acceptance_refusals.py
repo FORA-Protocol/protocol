@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 import pytest
+from harness.client import AGENT, REQUESTER
 
 from fora_sdk.core import (
     jcs_acceptance_payload,
@@ -21,8 +22,11 @@ from fora_sdk.core import (
     verify_request_acceptance_jcs,
 )
 
-_SEED = bytes(range(32))
-_NAMED = {"requester_id": "agent-1", "requester_domain": "agent.example", "idempotency_key": "idem"}
+_NAMED = {
+    "requester_id": REQUESTER["id"],
+    "requester_domain": REQUESTER["domain"],
+    "idempotency_key": "idem",
+}
 _UNSIGNED = "cannot accept an unsigned offer (empty offer signature)"
 _NO_ID = "acceptance names an empty requester: requester_id is empty"
 _NO_DOMAIN = "acceptance names an empty requester: requester_domain is empty"
@@ -47,7 +51,7 @@ def _with(**changes: Any) -> dict[str, Any]:
 def test_the_offer_acceptance_refusals(fields: dict[str, Any], message: str) -> None:
     for call in (
         lambda: jcs_acceptance_payload(**fields),
-        lambda: sign_offer_acceptance_jcs(seed=_SEED, **fields),
+        lambda: sign_offer_acceptance_jcs(seed=AGENT.seed, **fields),
         lambda: verify_offer_acceptance_jcs(pubkey_b64="AA==", signature_hex="00", **fields),
     ):
         with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
@@ -82,7 +86,7 @@ def test_the_request_acceptance_refusals(
 ) -> None:
     for call in (
         lambda: jcs_request_acceptance_payload(items=items, **fields),
-        lambda: sign_request_acceptance_jcs(seed=_SEED, items=items, **fields),
+        lambda: sign_request_acceptance_jcs(seed=AGENT.seed, items=items, **fields),
     ):
         with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
             call()

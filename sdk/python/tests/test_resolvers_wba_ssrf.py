@@ -11,14 +11,14 @@ and (2) that the guarded default transport refuses a loopback target.
 
 from __future__ import annotations
 
-import http.server
-import threading
+import asyncio
 from typing import Any
 
 import httpx
 import pytest
-from client_harness import ASYNC_FACE, SYNC_FACE
-from conftest import GO_RESOLVERS_TESTDATA, load_json
+from harness.client import Recorder
+from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
+from harness.loopback import LOOPBACK_REFUSAL
 
 from fora_sdk.resolvers import _ssrf
 from fora_sdk.resolvers._fetch import fetch_soft, fetch_strict
@@ -135,49 +135,38 @@ def test_blocked_address_accepts_ipaddress_object() -> None:
 def test_guarded_client_refuses_loopback() -> None:
     """The guarded default transport must refuse a loopback target.
 
-    Port of TestGuardedWBAClientBlocksLoopback: an in-process server listens on
-    127.0.0.1, so a successful GET would prove the guard is absent. The refusal is
-    an ``SsrfError`` (an ``OSError``) raised at the dial seam, mentioning the guard.
+    Port of TestGuardedWBAClientBlocksLoopback. The URL is https, so the scheme guard
+    lets it through and the refusal is the address guard's: an ``SsrfError`` (an
+    ``OSError``) raised at the dial seam.
     """
-    server, port = _serve(_OkHandler)
+    client = guarded_client()
     try:
         with pytest.raises(SsrfError) as excinfo:
-            SYNC_FACE.closing(guarded_client(), lambda c: c.get(f"http://127.0.0.1:{port}/"))
-        assert "SSRF" in str(excinfo.value)
+            client.get("https://127.0.0.1/")
+        assert str(excinfo.value) == LOOPBACK_REFUSAL
     finally:
-        server.shutdown()
-        server.server_close()
+        client.close()
 
 
 def test_guarded_async_client_refuses_loopback() -> None:
     """The guarded ASYNC transport must refuse a loopback target at the dial seam.
 
-    Async twin of test_guarded_client_refuses_loopback: an in-process server
-    listens on 127.0.0.1, so a successful GET would prove the guard is absent. The
-    refusal is an ``SsrfError`` raised at the connect seam — the connect-time
+    Async twin of test_guarded_client_refuses_loopback, over https for the same reason.
+    The refusal is an ``SsrfError`` raised at the connect seam — the connect-time
     closure of the DNS-rebinding window the async path previously lacked. Driven
-    through the async face's ``closing``, which runs it under ``asyncio.run``, so the
-    suite needs no async-test plugin.
+    via ``asyncio.run`` so the suite needs no async-test plugin.
     """
-    server, port = _serve(_OkHandler)
-    try:
-        with pytest.raises(SsrfError) as excinfo:
-            ASYNC_FACE.closing(guarded_async_client(), lambda c: c.get(f"http://127.0.0.1:{port}/"))
-        assert "SSRF" in str(excinfo.value)
-    finally:
-        server.shutdown()
-        server.server_close()
 
+    async def _attempt() -> None:
+        client = guarded_async_client()
+        try:
+            await client.get("https://127.0.0.1/")
+        finally:
+            await client.aclose()
 
-def _serve(
-    handler: type[http.server.BaseHTTPRequestHandler],
-) -> tuple[http.server.ThreadingHTTPServer, int]:
-    """Start an in-process HTTP server on 127.0.0.1; return (server, port)."""
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    return server, port
+    with pytest.raises(SsrfError) as excinfo:
+        asyncio.run(_attempt())
+    assert str(excinfo.value) == LOOPBACK_REFUSAL
 
 
 def test_guarded_client_refuses_redirect_to_ftp(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -191,32 +180,20 @@ def test_guarded_client_refuses_redirect_to_ftp(monkeypatch: pytest.MonkeyPatch)
     """
     monkeypatch.setattr(_ssrf, "blocked_address", lambda _ip: False)
 
-    class _RedirectHandler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            self.send_response(302)
-            self.send_header("Location", "ftp://ftp.example.com/secret")
-            self.end_headers()
-
-        def log_message(self, *_a: object) -> None:
-            return
-
-    server, port = _serve(_RedirectHandler)
     # The scheme+address re-vetting on each redirect hop is a property of the
     # guard-ALWAYS transport (ssrf_guard), not the env-gated public factory (which
     # is https-only in secure mode and would refuse this plaintext-http initial
     # hop). Exercise the transport primitive directly so the http-loopback wiring
     # this test asserts is reachable.
-    client = httpx.Client(transport=ssrf_guard(), follow_redirects=True)
-    url = f"http://127.0.0.1:{port}/"
-    try:
+    with (
+        Recorder.raw(302, headers={"location": "ftp://ftp.example.com/secret"}).serve() as server,
+        httpx.Client(transport=ssrf_guard(), follow_redirects=True) as client,
+    ):
+        url = f"{server.url}/"
         with pytest.raises(httpx.UnsupportedProtocol):
             client.get(url)
         with pytest.raises(DirectoryUnavailableError):
             fetch_strict(client, url)
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
 
 
 def test_guarded_client_refuses_redirect_to_internal_address(
@@ -234,32 +211,20 @@ def test_guarded_client_refuses_redirect_to_internal_address(
     """
     monkeypatch.setattr(_ssrf, "blocked_address", lambda ip: str(ip).startswith("169.254"))
 
-    class _RedirectHandler(http.server.BaseHTTPRequestHandler):
-        location = "http://169.254.169.254/latest/meta-data/"
-
-        def do_GET(self) -> None:
-            self.send_response(302)
-            self.send_header("Location", self.location)
-            self.end_headers()
-
-        def log_message(self, *_a: object) -> None:
-            return
-
-    server, port = _serve(_RedirectHandler)
     # Redirect-hop ADDRESS re-vetting is a property of the guard-ALWAYS transport
     # (ssrf_guard re-dials every hop through the pinning backend), not the env-gated
     # public factory (https-only in secure mode would refuse this http initial hop
     # for scheme, never reaching the redirect). Exercise the transport directly so
     # the refusal provably comes from re-checking the 169.254 REDIRECT target.
-    client = httpx.Client(transport=ssrf_guard(), follow_redirects=True)
-    try:
+    with (
+        Recorder.raw(
+            302, headers={"location": "http://169.254.169.254/latest/meta-data/"}
+        ).serve() as server,
+        httpx.Client(transport=ssrf_guard(), follow_redirects=True) as client,
+    ):
         with pytest.raises(SsrfError) as excinfo:
-            client.get(f"http://127.0.0.1:{port}/")
+            client.get(f"{server.url}/")
         assert "SSRF" in str(excinfo.value)
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
 
 
 def test_guarded_client_non_2xx_returns_status_not_crash(
@@ -275,40 +240,20 @@ def test_guarded_client_non_2xx_returns_status_not_crash(
     """
     monkeypatch.setattr(_ssrf, "blocked_address", lambda _ip: False)
 
-    class _NotFoundHandler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            self.send_response(404)
-            self.end_headers()
-
-        def log_message(self, *_a: object) -> None:
-            return
-
-    server, port = _serve(_NotFoundHandler)
-    url = f"http://127.0.0.1:{port}/"
     # Non-2xx surfacing is a property of the guard-ALWAYS transport (ssrf_guard);
     # the env-gated public factory is https-only in secure mode and would refuse
     # this plaintext-http loopback hop for scheme. Exercise the transport directly.
-    client = httpx.Client(transport=ssrf_guard(), follow_redirects=True)
-    try:
+    with (
+        Recorder.raw(404).serve() as server,
+        httpx.Client(transport=ssrf_guard(), follow_redirects=True) as client,
+    ):
+        url = f"{server.url}/"
         # Transport level: httpx returns the status; no crash.
         assert client.get(url).status_code == 404
         # Taxonomy level: soft-fail → None (poller safe), strict → outage.
         assert fetch_soft(client, url) is None
         with pytest.raises(DirectoryUnavailableError):
             fetch_strict(client, url)
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
-
-
-class _OkHandler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self) -> None:  # BaseHTTPRequestHandler contract
-        self.send_response(200)
-        self.end_headers()
-
-    def log_message(self, *_args: object) -> None:  # silence the test server
-        return
 
 
 @pytest.mark.parametrize(

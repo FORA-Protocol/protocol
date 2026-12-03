@@ -2,13 +2,13 @@ package conformance
 
 import (
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
 	"buf.build/go/protovalidate"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // This file closes the OMISSION class of doc drift: the denylist and the
@@ -197,14 +197,13 @@ func TestDocMarkedExamplesValidate(t *testing.T) {
 				continue
 			}
 			marked++
-			mt, err := findContractMessage(name)
-			if err != nil {
+			msg, err := UnmarshalContractMessage(name, []byte(body))
+			if errors.Is(err, ErrUnknownContractMessage) {
 				flag(path, "fora-validate names unknown message "+name)
 				continue
 			}
-			msg := mt.New().Interface()
-			if err := protojson.Unmarshal([]byte(body), msg); err != nil {
-				flag(path, "fora-validate:"+name+" example does not parse as proto-JSON: "+firstLine(err.Error()))
+			if err != nil {
+				flag(path, "fora-validate:"+name+" example: "+firstLine(err.Error()))
 				continue
 			}
 			if err := v.Validate(msg); err != nil {

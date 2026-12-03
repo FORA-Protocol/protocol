@@ -37,9 +37,9 @@ import {
 	readRevocationList,
 	readWBADirectory,
 } from "../resolvers/index.ts";
-import { startOrigin } from "./loopback-origin.ts";
-import { loopbackFetch } from "./resolvers-harness.ts";
-import { isolateSsrfEnv, stubFlags } from "./ssrf-env.ts";
+import { rejection } from "./harness/client.ts";
+import { loopbackFetch, startOrigin } from "./harness/origin.ts";
+import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
 
 interface ResolverDefaultVector {
 	name: string;
@@ -87,14 +87,9 @@ function exercise(face: string, scheme: string, host: string, fetch: FetchLike |
 	return createWBAOfferDirectoryFetch({ scheme, fetch })(host);
 }
 
-/** The error a face rejected with, or undefined when it resolved. */
-async function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
-	try {
-		await exercise(v.face, v.scheme, host, v.transport === "plain" ? loopbackFetch : undefined);
-		return undefined;
-	} catch (err) {
-		return err;
-	}
+/** The rejection of the row's face on `host`. */
+function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
+	return rejection(exercise(v.face, v.scheme, host, v.transport === "plain" ? loopbackFetch : undefined));
 }
 
 /** Which check refused, by the Go oracle's classifyRefusal rule applied to the rejection's
@@ -135,7 +130,7 @@ describe("resolver default transports match the Go oracle", () => {
 		it(v.name, async () => {
 			// The replay sets what the corpus's Go generator sets, "1", the spelling the
 			// "true"-setting tests leave untested.
-			if (v.allow_insecure) stubFlags(["ALLOW_INSECURE"], "1");
+			if (v.allow_insecure) setSsrfFlags(["ALLOW_INSECURE"], "1");
 
 			const got = v.host !== "" ? classify(await run(v, v.host)) : await runAgainstOrigin(v);
 

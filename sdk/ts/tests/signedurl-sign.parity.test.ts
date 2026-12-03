@@ -23,8 +23,8 @@
 import { describe, expect, it } from "vitest";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
-import { ACCEPTED, casesWithOutcome } from "./corpus-harness.ts";
-import { importSigningKey } from "./wba-fixtures.ts";
+import { ACCEPTED, casesWithOutcome } from "./harness/corpus.ts";
+import { importSigningKey } from "./harness/keys.ts";
 
 // For SIGN parity an accepted vector carries the SIGNER SEED (so TS can re-sign) and the
 // SOURCE inputs (raw URL, kid, agent_id, exp) so the port reconstructs the exact same

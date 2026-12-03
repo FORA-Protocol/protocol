@@ -316,9 +316,9 @@ In short:
   run `scripts/vectors.sh`, which runs corpusgen and the emitters, moves every
   `.got` file over its corpus and runs the tests again, and commit the result.
   `sdk/go/internal/vectorio` holds the comparison. forbidigo refuses, in the Go
-  SDK's tests and in `vectorio.go`, the switch reads its forbid entries in
-  `.golangci.yml` name, and `scripts/check-tree-unchanged.sh` fails the Go tests
-  when they leave the tree changed.
+  SDK's tests and in every Go file of vectorio, the switch reads its forbid
+  entries in `.golangci.yml` name, and `scripts/check-tree-unchanged.sh` fails
+  the Go tests when they leave the tree changed.
 - List every corpus in the registry, `sdk/parity/corpora.json`, one entry per
   case list. Every gate that enumerates corpora reads it; never list corpus
   locations anywhere else.
@@ -351,27 +351,27 @@ short:
 - Prove that a test passes for the right reason: break the code under test in
   each way the test claims to catch, and watch it fail each time. Reverting the
   fix once is not enough.
-- Put shared test code in the language's test harness. The harness is every
-  module of an SDK's test tree that is not itself a test: in Python a module
-  under `sdk/python/tests` whose name does not start with `test_`, in TypeScript
-  a file under `sdk/ts/tests` not named `*.test.ts`, and in Go a package under
-  `sdk/go/internal` that only tests and other harness packages import, or a
-  `_test.go` file that declares no test. Search it before you write a helper,
-  add to it, and never write a second copy in a test file. Import the SDK's own
-  codecs instead of copying them. No module imports a test module: biome's
-  `noRestrictedImports` (`biome.jsonc`) refuses one in TypeScript and
-  `sdk/python/tests/test_harness_boundary.py` in Python. The files of a Go
-  package share one scope and never import each other, so in Go the rule reads:
-  a helper that more than one file of a package uses lives in a `_test.go` file
-  that declares no test, or in a harness package. The test in
-  `sdk/go/internal/harnessboundary` enforces one part of it over the whole Go
-  tree: it refuses a `_test.go` file that declares no test and names something
-  that a `_test.go` file declaring a test declares. Review enforces the rest: a
-  test file that names a helper declared in another test file, and an import of
-  a harness package from outside the harness. Helpers written before this rule
-  may still sit in a test file and be used from another; review moves one when
-  its file next changes, and every helper written or moved from now on follows
-  the rule.
+- Put shared test code in the language's harness: `sdk/python/tests/harness/`,
+  `sdk/ts/tests/harness/`, or in Go a test-only package under `sdk/go/internal`
+  (`vectorio` for a helper the tests of more than one package share; `peernet`,
+  `trustlegs` and `loopback` for the peer and trust-leg harness). Within one Go
+  package, a helper that more than one of its test files uses lives in a
+  `_test.go` file that declares no test.
+- For each responsibility it names, the table below lists the harness file that
+  holds it. Look there before writing a helper, add a row when you give the
+  harness a new responsibility, and never write a second copy in a test file.
+  Search for the call a helper wraps, not only its name. Import the SDK's own
+  codecs, types and functions instead of copying them.
+- No module imports a test module. Biome's `noRestrictedImports` (`biome.jsonc`)
+  refuses one in TypeScript; in Python, ruff's banned-api list
+  (`sdk/python/pyproject.toml`) refuses the test modules named there and
+  `sdk/python/tests/test_harness_boundary.py` refuses any. In Go,
+  `sdk/go/internal/harnessboundary` refuses a `_test.go` file that declares no
+  test and names something a `_test.go` file declaring a test declares. Review
+  enforces the rest: a test file that names a helper declared in another test
+  file, and an import of a harness package from outside the harness. Helpers
+  written before this rule may still sit in a test file and be used from
+  another; review moves one when its file next changes.
 - A test that needs a live peer is a peer test. `scripts/peer-suites.sh` runs
   it in a container on a Docker network of public address space, so the peer
   has an address the SSRF guard passes and the SDK reaches it through its
@@ -386,6 +386,33 @@ short:
 - A check that asserts an absence (no connection, no failure) carries a
   positive control that shows the step under it happened, and its break-check
   breaks the runner as well as the code.
+
+| Responsibility | Python, under `sdk/python/tests/` | TypeScript, under `sdk/ts/tests/` | Go, under `sdk/go/internal/vectorio/` |
+|---|---|---|---|
+| Corpus locations and reader, row pointers, outcomes | `harness/corpus.py` | `harness/corpus.ts` | `vectorio.go`, `corpusrows.go` |
+| A port's expected failures | `harness/corpus.py`; the Web Bot Auth -01 rows, `harness/wba01_pending.py` | `harness/corpus.ts`; the Web Bot Auth -01 rows, `harness/wba01-pending.ts` | |
+| Acceptance-corpus rows as SDK inputs, and a request to accept | `harness/acceptance.py` | `harness/acceptance.ts` | `acceptancerows.go`, `fixtures.go` (`TransactionRequest`) |
+| Keys and bytes, and an Ed25519 check of raw bytes | `harness/origin.py` (`make_key`, `ed25519_verifies`) | `harness/keys.ts`; the check is the SDK's own `ed25519Verify` | `fixtures.go` (`SeedKey`, `SeedBytes` and `KeyFromSeed`, `FreshSigner` and `KeyUnder`, the RFC 8037 and RFC 9421 seeds, the authentication page's example requests) |
+| Key resolvers, replay store, header bag | `harness/replay.py` | `harness/requests.ts` | |
+| The identity and the key directory URL an accepted verdict names | `harness/replay.py` (`identity_of`, `key_directory_of`) | `harness/requests.ts` (`keyDirectoryOf`) | |
+| Test clocks: a fixed instant, an instant the test moves, the poller's clock | `harness/origin.py` (`MutableClock`, `DeterministicClock`) | `harness/requests.ts` (`fixedClock`) | |
+| A signed URL verified under one key, and a signed-URL row | `harness/replay.py` (`verify_signedurl_under`, `verify_signedurl_row`) | `harness/requests.ts` (`verifySignedUrlUnder`, `verifySignedUrlRow`) | |
+| Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |
+| Client faces, agent, config, signed offer, the test Exchange's host and URL | `harness/client.py` | `harness/client.ts` | `fixtures.go` (the agent and its `Requester`, the Exchange's host and URL) |
+| A client over a send that records, on its configured leg and its routed one | `harness/client.py` (`Face.client` over a `Recorder`) | `harness/client.ts` (`recordingFace` for any client face, `withoutRequester`, `recordingClient`, `signingClient`) | |
+| Sample requests and answers for the client verbs | `harness/verbs.py` | `harness/client.ts` (`samplePush`) | |
+| The failure a call ends in | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`) | `harness/client.ts` (`rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`) | |
+| A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | |
+| Loopback server: its start, host, URL and stop | `harness/loopback.py` | `harness/loopback.ts` | |
+| A fixed answer to every request, recording each one, for a resolver's transport or on a loopback server | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`fetchAnswering`, `listenAnswering`, `listenJson`) | |
+| Served well-known documents and their keys | `harness/origin.py` | `harness/origin.ts` | |
+| Peer that verifies each request | `harness/signed_peer.py` | `harness/signed-peer.ts` | |
+| Peer harness: a live TLS peer on the peer network, its address check and the proxy canary | `harness/peernet.py` | `harness/peernet.ts`, `harness/peernet-proxy.ts` (the peer run's global setup), `harness/peer-material.ts` | the `peernet` package (`sdk/go/internal/peernet`) |
+| Every leg the SDK builds that takes a trust parameter, driven in process and against the peer | `harness/trust_legs.py` | `harness/trust-legs.ts` | the `trustlegs` package (`sdk/go/internal/trustlegs`), with each package's `root_cas_legs_test.go` |
+| In-process Exchange | `harness/exchange.py` | | |
+| SSRF environment | `conftest.py` (`ssrf_env`) | `harness/ssrf-env.ts` | |
+| Edge runtime sandbox | | `harness/edge-sandbox.ts` | |
+| Paths in the repository and the SDK tree, and the SDK's source files | `harness/corpus.py` (`REPO_ROOT`, `TS_SDK`, `TS_PACKAGE`, `SYMBOL_MAP`, `PARITY_MATRIX`); no reader of the SDK's source files | `harness/paths.ts` (`here`, `REPO_ROOT`, `repoJson`, `sourceText`, `sourcesUnder`) | |
 
 ## Release scripts
 

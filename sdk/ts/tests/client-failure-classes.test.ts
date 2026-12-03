@@ -6,14 +6,15 @@
 
 import { randomBytes } from "node:crypto";
 
-import { createServer } from "node:http";
 import { Agent } from "undici";
 import { describe, expect, it } from "vitest";
-import { fetchContent } from "../client/content.ts";
-import { ForaCallError } from "../client/errors.ts";
+import type { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
-import { withPlaintext } from "./deployment-flags.ts";
-import { LOOPBACK, withServer } from "./loopback-listener.ts";
+import { callError, deliveryAt, thrownCallError } from "./harness/client.ts";
+import { listenAnswering, listenLoopback } from "./harness/loopback.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
+
+isolateSsrfEnv();
 
 describe("a redirect this client refused to follow", () => {
 	// Every leg refuses redirects, so a 3xx reaching the decode means the server did not
@@ -22,14 +23,7 @@ describe("a redirect this client refused to follow", () => {
 	// never sees one, because its transport follows them.
 	for (const status of [301, 302, 303, 307, 308]) {
 		it(`${status} is unreachable, not refused`, () => {
-			let thrown: unknown;
-			try {
-				decodeResponse("discover", { status, body: "" });
-			} catch (e) {
-				thrown = e;
-			}
-			expect(thrown).toBeInstanceOf(ForaCallError);
-			expect((thrown as ForaCallError).kind).toBe("unreachable");
+			expect(thrownCallError(() => decodeResponse("discover", { status, body: "" })).kind).toBe("unreachable");
 		});
 	}
 });
@@ -41,7 +35,7 @@ describe("the DELIVERY leg's own failures", () => {
 	// package states. Measured before the fix: a bare DOMException.
 	it("classify a mid-body deadline instead of raising the dialer's own error", async () => {
 		const body = randomBytes(8 << 20);
-		const server = createServer((_req, res) => {
+		const { url, stop } = await listenLoopback((_req, res) => {
 			res.writeHead(200, {
 				"content-type": "text/plain",
 				"content-length": String(body.length),
@@ -50,27 +44,21 @@ describe("the DELIVERY leg's own failures", () => {
 			// client's own deadline fires.
 			res.write(body.subarray(0, 1024));
 		});
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 
-		const failure = await withServer(server, "/x", (url) =>
-			withPlaintext(() =>
-				fetchContent(url, {
-					keyPair: keys,
-					signatureAgent: "https://agent.test",
-					dispatcher: new Agent(),
-					timeoutMs: 400,
-					maxBytes: 64 << 20,
-				}).catch((e: unknown) => e),
-			),
-		);
+		// callError fails the test when the dialer's own error escapes a verb that promises
+		// ForaCallError and nothing else.
+		let failure: ForaCallError;
+		try {
+			failure = await callError(
+				deliveryAt(`${url}/x`, { dispatcher: new Agent(), timeoutMs: 400, maxBytes: 64 << 20 }, ["ALLOW_INSECURE"]),
+			);
+		} finally {
+			await stop();
+		}
 
-		expect(
-			failure,
-			"the dialer's own error escaped a verb that promises ForaCallError and nothing else",
-		).toBeInstanceOf(ForaCallError);
-		expect((failure as ForaCallError).kind).toBe("unreachable");
+		expect(failure.kind).toBe("unreachable");
 		// The refusal reaches a log, and a delivery URL's query is the credential.
-		expect(String((failure as ForaCallError).cause ?? "")).not.toContain(LOOPBACK);
+		expect(String(failure.cause ?? "")).not.toContain("127.0.0.1");
 	}, 20000);
 });
 
@@ -79,28 +67,18 @@ describe("a redirect on the DELIVERY leg", () => {
 	// the refusal reader ran first and promoted a token out of the redirect body, so a 302
 	// carrying {"reason":"moved"} surfaced as though the edge had named a typed refusal.
 	it("is unreachable, and no token is promoted out of its body", async () => {
-		const server = createServer((_req, res) => {
-			res.writeHead(302, {
-				location: "https://elsewhere.test/x",
-				"content-type": "application/json",
-			});
-			res.end('{"reason":"moved"}');
+		const { url, stop } = await listenAnswering(302, '{"reason":"moved"}', {
+			location: "https://elsewhere.test/x",
+			"content-type": "application/json",
 		});
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 
-		// An explicit dispatcher rather than SKIP_SSRF (withPlaintext says why). ALLOW_INSECURE
-		// is still needed: the scheme pre-flight above the dial reads it, not the dispatcher.
-		const failure = (await withServer(server, "/x", (url) =>
-			withPlaintext(() =>
-				fetchContent(url, {
-					keyPair: keys,
-					signatureAgent: "https://agent.test",
-					dispatcher: new Agent(),
-				}).catch((e: unknown) => e),
-			),
-		)) as ForaCallError;
+		// An explicit dispatcher rather than SKIP_SSRF: the shared one is built once per
+		// process and caches whatever the flag said at first use, so setting it here would
+		// leave every later test in this file dialing unguarded. ALLOW_INSECURE is still
+		// needed — the scheme pre-flight above the dial reads it, not the dispatcher.
+		const failure = await callError(deliveryAt(`${url}/x`, { dispatcher: new Agent() }, ["ALLOW_INSECURE"]));
+		await stop();
 
-		expect(failure).toBeInstanceOf(ForaCallError);
 		expect(failure.kind).toBe("unreachable");
 		expect(failure.reason, "a token was promoted out of a redirect body").toBeUndefined();
 	}, 20000);
@@ -118,14 +96,9 @@ describe("a dial the guard refused", () => {
 	// rather than better in one — telling them apart means adding a value to the shared
 	// taxonomy, not a token in one language.
 	it("is unreachable and carries no token, and still does not echo the credential", async () => {
-		const keys = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 		// Loopback is what the address pin refuses; the scheme gate is satisfied by https.
-		const failure = (await fetchContent("https://localhost/a?token=live-credential-value", {
-			keyPair: keys,
-			signatureAgent: "https://agent.test",
-		}).catch((e: unknown) => e)) as ForaCallError;
+		const failure = await callError(deliveryAt("https://localhost/a?token=live-credential-value", {}, []));
 
-		expect(failure).toBeInstanceOf(ForaCallError);
 		expect(failure.kind).toBe("unreachable");
 		expect(failure.reason, "an SDK verdict was put in the field that carries the peer's token").toBeUndefined();
 		expect(String(failure.cause ?? "")).not.toContain("live-credential-value");

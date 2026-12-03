@@ -20,8 +20,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from conftest import GO_RESOLVERS_TESTDATA, load_json
-from responders import Recorder
+from harness.client import Recorder
+from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
 
 from fora_sdk.resolvers._fetch import fetch_document
 from fora_sdk.resolvers.errors import (
@@ -34,6 +34,7 @@ from fora_sdk.resolvers.errors import (
 if TYPE_CHECKING:
     import httpx
 
+
 _DOC = load_json(GO_RESOLVERS_TESTDATA / "document-fetch-vectors.json")
 _VECTORS: list[dict[str, Any]] = _DOC["vectors"]
 _URL = "https://publisher.example/.well-known/http-message-signatures-directory"
@@ -41,7 +42,7 @@ _URL = "https://publisher.example/.well-known/http-message-signatures-directory"
 
 def _answering(vector: dict[str, Any]) -> httpx.Client:
     headers = {"location": vector["location"]} if vector["location"] else {}
-    return Recorder(b"", vector["status"], headers).sync()
+    return Recorder.raw(vector["status"], headers=headers).sync()
 
 
 def _read(vector: dict[str, Any]) -> DirectoryUnavailableError | None:

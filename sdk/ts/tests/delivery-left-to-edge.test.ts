@@ -10,68 +10,38 @@
 //
 // The purchase verbs run through the injected send, as the other execute tests do; fetch
 // dials a real loopback server.
-import { createServer, type IncomingHttpHeaders } from "node:http";
 import { describe, expect, it } from "vitest";
 
-import { type ClientOptions, createBrokerClient, createClient } from "../client/index.ts";
-import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
-import { signOffer } from "../src/offer-sign.ts";
+import { createBrokerClient } from "../client/index.ts";
+import { AGENT_KEY_HEADER } from "../src/pop.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
-import { withLoopback } from "./deployment-flags.ts";
-import { withServer } from "./loopback-listener.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import {
+	BROKER_URL,
+	EXCHANGE_A,
+	EXCHANGE_B,
+	EXCHANGE_HOST,
+	offerAt,
+	signingClient,
+	signingFace,
+} from "./harness/client.ts";
+import { ed25519Identity } from "./harness/keys.ts";
+import { listenAnswering } from "./harness/loopback.ts";
+import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
 
-const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
+isolateSsrfEnv();
+
 const CLOUDFRONT_QUERY = "?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F";
 /** A CloudFront RSA signed URL: no kid, no agent_id, a signature no Ed25519 check reads. */
 const CLOUDFRONT_URL = `https://d111111abcdef8.cloudfront.net/content/asset-2${CLOUDFRONT_QUERY}`;
-
-async function keyPair(): Promise<CryptoKeyPair> {
-	return (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-}
 
 /** Signed by a key no directory publishes, bound to another agent, already expired. */
 async function unverifiableURL(): Promise<string> {
 	return signEd25519SignedUrl(
 		"https://edge.example/content/asset-1",
 		{ kid: "unknown-key", agentId: "someone-else", expUnix: 1 },
-		(await keyPair()).privateKey,
+		(await ed25519Identity()).keyPair.privateKey,
 	);
-}
-
-async function offerAt(id: string, exchange: string): Promise<VerifiedOffer> {
-	const kp = await keyPair();
-	const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)) as Uint8Array<ArrayBuffer>;
-	const unsigned: Record<string, unknown> = {
-		offer_id: id,
-		exchange,
-		expires_at: "2099-01-01T00:00:00Z",
-	};
-	const offer = {
-		...unsigned,
-		signature: await signOffer(unsigned, kp.privateKey),
-		signature_algorithm: "EdDSA",
-	};
-	const sorted = await createVerifier("strict", {
-		resolve: async () => publicKey,
-		now: () => Date.parse("2024-01-01T00:00:00Z"),
-	}).sort([offer]);
-	const verified = sorted.verified[0];
-	if (verified === undefined) throw new Error("fixture offer did not verify");
-	return verified;
-}
-
-async function options(answer: unknown, sent: { count: number }): Promise<ClientOptions> {
-	const keys = await keyPair();
-	return {
-		requester: REQUESTER,
-		signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-		agentPublicKey: keys.publicKey,
-		signatureAgent: "https://agent.test",
-		send: async () => {
-			sent.count++;
-			return { status: 200, body: JSON.stringify(answer) };
-		},
-	};
 }
 
 function items(urls: string[]) {
@@ -85,57 +55,54 @@ function items(urls: string[]) {
 describe("a purchase returns every delivery URL as issued", () => {
 	it("Client.execute", async () => {
 		const urls = [await unverifiableURL(), CLOUDFRONT_URL];
-		const sent = { count: 0 };
-		const answer = { ver: "1.0", agent_identity_hash: "agent-thumbprint", items: items(urls) };
-		const client = createClient("https://exchange.test", await options(answer, sent));
-		const offers = [await offerAt("offer-0", "exchange.test"), await offerAt("offer-1", "exchange.test")];
+		const answer = { ver: ProtocolVersion, agent_identity_hash: "agent-thumbprint", items: items(urls) };
+		const { client, seen } = await signingClient(answer);
+		const offers = [
+			(await offerAt("offer-0", EXCHANGE_HOST)).verified,
+			(await offerAt("offer-1", EXCHANGE_HOST)).verified,
+		];
 
 		const result = await client.execute(offers);
 
 		expect(result.items?.map((i) => i.retrieval_endpoint)).toEqual(urls);
 		// One round trip, the purchase: no key directory is read.
-		expect(sent.count).toBe(1);
+		expect(seen).toHaveLength(1);
 	});
 
 	it("BrokerClient.execute", async () => {
 		const urls = [await unverifiableURL(), CLOUDFRONT_URL];
-		const sent = { count: 0 };
 		const answer = {
-			ver: "1.0",
+			ver: ProtocolVersion,
 			items: items(urls),
 			exchanges: [
-				{ exchange: "exchange-a.test", offer_ids: ["offer-0"] },
-				{ exchange: "exchange-b.test", offer_ids: ["offer-1"] },
+				{ exchange: EXCHANGE_A, offer_ids: ["offer-0"] },
+				{ exchange: EXCHANGE_B, offer_ids: ["offer-1"] },
 			],
 		};
-		const client = createBrokerClient("https://broker.test", await options(answer, sent));
-		const offers = [await offerAt("offer-0", "exchange-a.test"), await offerAt("offer-1", "exchange-b.test")];
+		const { client, seen } = await signingFace(createBrokerClient, BROKER_URL, answer);
+		const offers = [(await offerAt("offer-0", EXCHANGE_A)).verified, (await offerAt("offer-1", EXCHANGE_B)).verified];
 
 		const result = await client.execute(offers);
 
 		expect(result.items?.map((i) => i.retrieval_endpoint)).toEqual(urls);
-		expect(sent.count).toBe(1);
+		expect(seen).toHaveLength(1);
 	});
 });
 
 describe("fetch dials the URL as given with the agent's proof", () => {
 	it("sends a CloudFront URL to the edge, proof attached", async () => {
-		const seen: { url?: string | undefined; headers?: IncomingHttpHeaders } = {};
-		const server = createServer((req, res) => {
-			seen.url = req.url;
-			seen.headers = req.headers;
-			res.writeHead(200, { "content-type": "text/plain" });
-			res.end("body");
-		});
-		const content = await withServer(server, `/content/asset-2${CLOUDFRONT_QUERY}`, (url) =>
-			withLoopback(async () => {
-				const client = createClient("https://exchange.test", await options({}, { count: 0 }));
-				return client.fetch(url);
-			}),
-		);
-		expect(new TextDecoder().decode(content.body)).toBe("body");
-		expect(seen.url).toBe(`/content/asset-2${CLOUDFRONT_QUERY}`);
-		expect(seen.headers?.["x-fora-agent-key"]).toBeTruthy();
-		expect(seen.headers?.signature).toBeTruthy();
+		const { url, seen, stop } = await listenAnswering(200, "body", { "content-type": "text/plain" });
+		try {
+			await withLoopback(async () => {
+				const { client } = await signingClient();
+				const content = await client.fetch(`${url}/content/asset-2${CLOUDFRONT_QUERY}`);
+				expect(new TextDecoder().decode(content.body)).toBe("body");
+				expect(seen.at(-1)?.url).toBe(`/content/asset-2${CLOUDFRONT_QUERY}`);
+				expect(seen.at(-1)?.headers[AGENT_KEY_HEADER]).toBeTruthy();
+				expect(seen.at(-1)?.headers.signature).toBeTruthy();
+			});
+		} finally {
+			await stop();
+		}
 	});
 });

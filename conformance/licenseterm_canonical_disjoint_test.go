@@ -39,8 +39,6 @@ import (
 )
 
 const (
-	foraProtoSource = "../proto/fora/v1/fora.proto"
-
 	// The two ids. They are deliberately different strings: one name per rule, which
 	// licenseterm_rule_ids_test.go enforces across the whole ingest-tier id set.
 	canonicalDisjointRuleID = "restriction.canonical_disjoint"
@@ -77,47 +75,15 @@ func canonicalDisjointFires(t *testing.T) bool {
 // messageBody returns the source text between a declaration's opening brace and the
 // first closing brace in column 1 — the whole body of a top-level message or service,
 // including the comments inside it.
-func messageBody(t *testing.T, src, decl string) string {
+func messageBody(t *testing.T, decl string) string {
 	t.Helper()
-	start := strings.Index(src, decl)
-	if start < 0 {
-		t.Fatalf(
-			"%s: %q not found — the guard is reading the wrong file or the declaration was renamed",
-			foraProtoSource,
-			decl,
-		)
-	}
-	rest := src[start:]
+	src, i := declaration(t, decl)
+	rest := strings.Join(src.lines[i:], "\n")
 	end := strings.Index(rest, "\n}\n")
 	if end < 0 {
-		t.Fatalf("%s: %q is never closed in column 1", foraProtoSource, decl)
+		t.Fatalf("%s: %q is never closed in column 1", src.path, decl)
 	}
 	return rest[:end]
-}
-
-// docComment returns the run of // lines immediately above a declaration.
-func docComment(t *testing.T, src, decl string) string {
-	t.Helper()
-	at := strings.Index(src, decl)
-	if at < 0 {
-		t.Fatalf("%s: %q not found", foraProtoSource, decl)
-	}
-	lines := strings.Split(src[:at], "\n")
-	// The declaration starts a line, so the split ends with the empty string before it.
-	// Dropping it is what makes the walk below start on the last comment line rather
-	// than stopping instantly on a non-comment.
-	if len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
-		lines = lines[:len(lines)-1]
-	}
-	var out []string
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(lines[i])
-		if !strings.HasPrefix(line, "//") {
-			break
-		}
-		out = append([]string{line}, out...)
-	}
-	return strings.Join(out, "\n")
 }
 
 func TestCanonicalDisjointRuleIsStatedByTheContract(t *testing.T) {
@@ -126,17 +92,11 @@ func TestCanonicalDisjointRuleIsStatedByTheContract(t *testing.T) {
 			"and this guard would be holding the contract to a rule nothing runs", canonicalDisjointRuleID)
 	}
 
-	b, err := os.ReadFile(foraProtoSource)
-	if err != nil {
-		t.Fatalf("read %s: %v", foraProtoSource, err)
-	}
-	src := string(b)
-
 	// Where the rule is declared, the contract must say that the declared rule reads
 	// the tokens as written and that the property is asserted again after the fold.
 	// Both halves are load-bearing: an implementor who takes the CEL rule for the
 	// whole rule builds the gap this exists to close.
-	restriction := messageBody(t, src, "message Restriction {")
+	restriction := messageBody(t, "message Restriction {")
 	for _, want := range []string{
 		canonicalDisjointRuleID,
 		"compares the tokens AS WRITTEN",
@@ -152,7 +112,7 @@ func TestCanonicalDisjointRuleIsStatedByTheContract(t *testing.T) {
 
 	// And the service comment, which is where a publisher reads what the Exchange
 	// will run, must carry the rule in its ingest-tier list.
-	catalog := docComment(t, src, "service CatalogService {")
+	catalog := declComment(t, "service CatalogService {")
 	for _, want := range []string{
 		canonicalDisjointRuleID,
 		"BOTH tiers assert",

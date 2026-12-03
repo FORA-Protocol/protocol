@@ -23,6 +23,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -80,7 +81,7 @@ func signWithNilBase(t *testing.T, url string) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt, err := core.SigningTransportFor(priv, "https://agent.test", nil)
+	rt, err := core.SigningTransportFor(priv, vectorio.AgentDirectory, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

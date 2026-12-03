@@ -14,18 +14,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // signedURLVector is a row of the signed-URL corpus, which the Go replays in
 // helpers_test read too.
-type signedURLVector = corpusrow.SignedURL
+type signedURLVector = vectorio.SignedURLRow
 
 // TestGenerateSignedURLVectors renders the signed-URL corpus and requires the committed
 // file to match.
 func TestGenerateSignedURLVectors(t *testing.T) {
-	vectorio.Require(t, filepath.Join("testdata", corpusrow.SignedURLFile), buildSignedURLVectors(t))
+	vectorio.Require(t, filepath.Join("testdata", vectorio.SignedURLFile), buildSignedURLVectors(t))
 }
 
 // buildSignedURLVectors signs a set of URLs with the real signer, adds one URL for
@@ -40,11 +39,10 @@ func buildSignedURLVectors(t *testing.T) []signedURLVector {
 		staleNow = int64(1_700_000_400) // after expiry
 	)
 	exSeed := fixedSeed(0x11)
-	exPriv := ed25519.NewKeyFromSeed(exSeed)
-	exPub := exPriv.Public().(ed25519.PublicKey)
+	exPriv, exPub := vectorio.KeyFromSeed(exSeed)
 
 	// An agent key, so one vector is agent-bound (agent_id present).
-	agentPub := ed25519.NewKeyFromSeed(fixedSeed(0x22)).Public().(ed25519.PublicKey)
+	_, agentPub := vectorio.KeyFromSeed(fixedSeed(0x22))
 	agentTP, err := Thumbprint(agentPub)
 	if err != nil {
 		t.Fatal(err)
@@ -120,8 +118,8 @@ func signedURLOutcome(t *testing.T, v signedURLVector) string {
 	t.Helper()
 	pubBytes, err := base64.RawURLEncoding.DecodeString(v.PubB64URL)
 	if err != nil {
-		t.Fatalf("%s: decode pub: %v", corpusrow.SignedURLPointer(v.Name), err)
+		t.Fatalf("%s: decode pub: %v", vectorio.SignedURLPointer(v.Name), err)
 	}
 	_, err = VerifyURLEd25519(v.SignedURL, ed25519.PublicKey(pubBytes), time.Unix(v.NowUnix, 0))
-	return corpusOutcome(t, corpusrow.SignedURLPointer(v.Name), err)
+	return corpusOutcome(t, vectorio.SignedURLPointer(v.Name), err)
 }
