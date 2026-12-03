@@ -14,17 +14,23 @@ import unittest
 from suppression_harness import (
     CAST_EXPR,
     FENCE,
+    HASH,
     NO_TYPE_CHECK,
     NOLINT,
     SLASHES,
     TS_IGNORE,
+    TYPE_IGNORE,
     SuppressionsTestCase,
 )
+
+# The reason scope.read gives for a carriage return that does not end a CRLF.
+LONE_CR = "a carriage return that no line feed follows"
 
 
 class ReaderRefusalTest(SuppressionsTestCase):
     """A source its language's reader cannot read stops the gate with the reader's
-    message, which names the file; the gate never falls back to a guess."""
+    message, and one whose line ends the languages read differently stops it before any
+    reader runs; each message names the file, and the gate never falls back to a guess."""
 
     def assert_refused(self, path: str, text: str, reason: str) -> None:
         self.repo.write(path, text)
@@ -62,6 +68,21 @@ class ReaderRefusalTest(SuppressionsTestCase):
                 self.assert_refused(path, f"x = 1{end}y = 2\n", "U+2028 or U+2029")
                 self.repo.git("rm", "-q", "-f", path)
 
+    def test_a_carriage_return_go_reads_inside_a_comment_is_refused(self) -> None:
+        # Go reads the carriage return as white space, so its comment runs on over the
+        # backquote. The line is counted at each line feed, the column in characters.
+        text = f"package r\r\n\r\n// é\rvar _ = `\r\nvar x = 1 {NOLINT}\r\n// `\r\n"
+        self.assert_refused("sdk/go/r.go", text, f"sdk/go/r.go:3:5: {LONE_CR}")
+
+    def test_a_carriage_return_no_line_feed_follows_is_refused_in_every_language(self) -> None:
+        for path, text, at in (
+            ("sdk/python/c.py", "x = 1\ry = 2\n", "1:6"),
+            ("sdk/ts/c.ts", "const a = 1;\r", "1:13"),
+        ):
+            with self.subTest(path=path):
+                self.assert_refused(path, text, f"{path}:{at}: {LONE_CR}")
+                self.repo.git("rm", "-q", "-f", path)
+
 
 class ReaderRowsTest(SuppressionsTestCase):
     """Each comment is reported on the row scope.lines gives it, whatever the reader's
@@ -87,6 +108,27 @@ class ReaderRowsTest(SuppressionsTestCase):
     def test_a_comment_before_a_trailing_jsdoc_is_read(self) -> None:
         self.repo.write("sdk/ts/t.ts", f"const a = 1;\n{TS_IGNORE}\n/** end */\n")
         self.assertEqual(self.named_lines(), [("sdk/ts/t.ts", "ts-ignore", TS_IGNORE)])
+
+    def test_a_file_with_crlf_line_ends_is_read_at_its_lines(self) -> None:
+        # The Go comment spans ten lines: a carriage return left in it would end its span
+        # nine characters early, before the #nosec.
+        comment = "/*\n" + "".join(f" line {n}\n" for n in range(8)) + f" {HASH}nosec G104 */"
+        files = {
+            "sdk/go/c.go": f"package c\n\n{comment}\nvar x = 1 {NOLINT}\n",
+            "sdk/python/c.py": f"y = '''a\nb'''\nz = f(y)  {TYPE_IGNORE}\n",
+            "sdk/ts/c.ts": f"const q = `a\nb`;\n{TS_IGNORE}\n",
+        }
+        for path, text in files.items():
+            self.repo.write(path, text.replace("\n", "\r\n").encode())
+        self.assertEqual(
+            self.named_lines(),
+            [
+                ("sdk/go/c.go", "nosec", f"{HASH}nosec G104 */"),
+                ("sdk/go/c.go", "nolint", f"var x = 1 {NOLINT}"),
+                ("sdk/python/c.py", "type-ignore", f"z = f(y)  {TYPE_IGNORE}"),
+                ("sdk/ts/c.ts", "ts-ignore", TS_IGNORE),
+            ],
+        )
 
 
 class AstroRegionsTest(SuppressionsTestCase):

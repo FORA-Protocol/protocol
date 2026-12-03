@@ -24,6 +24,8 @@ spaces. Lines are
 split and numbered as scope.lines splits them, so the numbers are the ratchet's. A
 source holding a line end scope.lines does not split at, U+2028 or U+2029, is refused
 before any reader runs: a reader would count lines there that the ratchet does not.
+scope.read has already read each CRLF as a newline and refused any other carriage
+return, so none reaches a reader.
 
 A source a reader refuses (it does not tokenize, scan or parse) raises ToolError with
 the reader's message, `path:line:column: message`, and so does a reader that cannot
@@ -64,7 +66,7 @@ PYTHON_LITERALS = {"STRING"} | {
     f"{prefix}STRING_{part}" for prefix in "FT" for part in ("START", "MIDDLE", "END")
 }
 # The line ends a language counts and scope.lines does not. A carriage return is not
-# one of them: scope.read reads with universal newlines, so it arrives as a newline.
+# one of them: scope.read reads a CRLF as a newline and refuses any other carriage return.
 FOREIGN_LINE_ENDS = ("\u2028", "\u2029")
 
 Span = tuple[int, int]

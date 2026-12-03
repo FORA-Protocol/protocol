@@ -60,7 +60,8 @@ func main() {
 
 // scan returns the spans of a source's comments and literals. A token's text is its
 // source text: the scanner leaves only a carriage return out of a comment or a raw
-// string, and the gate reads sources with universal newlines, so none reaches it.
+// string, and scripts/gates/scope.py reads a CRLF as a newline and refuses any other
+// carriage return, so none reaches it.
 func scan(s source) (spans, scanner.ErrorList) {
 	src := []byte(s.Text)
 	file := token.NewFileSet().AddFile(s.Name, -1, len(src))
