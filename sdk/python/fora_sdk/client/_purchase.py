@@ -4,8 +4,8 @@ refusals that stop one before anything is signed or sent.
 The verbs that buy (``execute`` and ``BrokerClient.execute``) differ in which offers they
 admit and where the request goes, never in how the request is built, so the building and
 the checks live here once. Each refusal is MALFORMED (no signer: NOT_SIGNABLE) and carries a
-``RefusalError`` naming its token, as the Go oracle's do; the purchase-refusal corpus
-records them.
+``RefusalError`` naming its token, as the Go oracle's do, as both its ``cause`` and its
+``__cause__``; the purchase-refusal corpus records them.
 """
 
 from __future__ import annotations
@@ -33,8 +33,13 @@ if TYPE_CHECKING:
 
 def _refused(op: str, reason: str, message: str, cause: BaseException | None = None) -> CallError:
     """A purchase's local refusal: MALFORMED, nothing sent, the reason named by its token
-    from the conformance vocabulary (the Go oracle's tokens)."""
-    return malformed(op, RefusalError(reason, message, cause))
+    from the conformance vocabulary (the Go oracle's tokens). The RefusalError is both the
+    error's ``cause`` and its ``__cause__``, as ``raise ... from`` sets it, so a traceback
+    shows the refusal and a walk of the ``__cause__`` chain finds the token."""
+    refusal = RefusalError(reason, message, cause)
+    err = malformed(op, refusal)
+    err.__cause__ = refusal
+    return err
 
 
 #: A verb's own rule on the offers it accepts, run on their wire forms.
@@ -53,15 +58,12 @@ def _admit_configuration(
         # NOT_SIGNABLE, matching what fetch answers for the same missing holder: a caller
         # branching on the kind sees one condition under one class, whichever verb met it
         # first.
-        raise CallError(
-            CallErrorKind.NOT_SIGNABLE,
-            op,
-            cause=RefusalError(
-                "no_signer",
-                "no signer configured; a purchase carries a detached acceptance signed "
-                "with the agent's own key — the same key the request is signed with",
-            ),
+        refusal = RefusalError(
+            "no_signer",
+            "no signer configured; a purchase carries a detached acceptance signed "
+            "with the agent's own key — the same key the request is signed with",
         )
+        raise CallError(CallErrorKind.NOT_SIGNABLE, op, cause=refusal) from refusal
     if cfg.requester is None:
         raise _refused(
             op,

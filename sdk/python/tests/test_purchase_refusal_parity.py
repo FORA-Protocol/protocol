@@ -9,7 +9,8 @@ offers, an item that carries no offer, an unsigned offer, offers from two Exchan
 direct purchase, an offer that names no Exchange or a requester that is not the signer on
 a relayed one. Each row is driven through the public ``execute`` of the Client or the
 BrokerClient, on both faces, and must be refused before anything is sent, with the row's
-reason token, failure class and the item its message names.
+reason token, failure class and the item its message names, and with its ``RefusalError``
+as both the error's ``cause`` and its ``__cause__``.
 """
 
 from __future__ import annotations
@@ -97,10 +98,10 @@ def test_purchase_refusal_row(face: Face, pointer: str, row: dict[str, Any]) -> 
     assert outcome == expected_outcome(pointer, row["outcome"])
     if own_result_applies(pointer):
         assert isinstance(err, CallError) and isinstance(err.cause, RefusalError), err
+        assert err.__cause__ is err.cause, "the traceback skips the refusal"
         assert recorder.seen == [], "a server was contacted; the refusal must be local"
         assert err.kind.value == row["kind"]
         named = _ITEM_NAMED.search(str(err.cause))
         assert (None if named is None else int(named.group(1))) == row["item"]
         if row["outcome"] == "refused:signature_agent_not_origin":
             assert err.cause.__cause__ is not None, "the refusal lost the parse error behind it"
-            assert err.__cause__ is err.cause, "the traceback skips the refusal"

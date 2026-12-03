@@ -29,7 +29,7 @@ no offer, such as Go's `core.VerifiedOffer{}` or one minted from no offer by `Re
 or a verifier in mode off, is refused as malformed with "item N carries no offer". The verbs gave
 the reason of a symptom for it (an unsigned offer, an item issued by `""`, an item that names no
 exchange), and the TypeScript verbs threw a plain `TypeError`. Each refusal of a purchase's inputs now
-carries, as its error's cause, a `RefusalError` whose `reason` is a token from the conformance
+carries, as its error's cause (in Python, also its `__cause__`), a `RefusalError` whose `reason` is a token from the conformance
 vocabulary: Go's `helpers.RefusalError` (added for the signed-URL refusals), and, new here, `fora_sdk.RefusalError`
 in Python and `RefusalError` from `@fora-protocol/sdk-l1/refusal` in TypeScript. The new corpus `purchase-refusal-vectors.json`
 records each of those refusals with its token, one fault per row, and the Python
