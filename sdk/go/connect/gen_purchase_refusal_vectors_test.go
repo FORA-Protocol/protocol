@@ -11,8 +11,13 @@ package connect_test
 // must refuse it with the same token, so a refusal the oracle adds or renames fails the
 // ports until they follow. Which check runs first is not part of the contract, so a row
 // has one fault: an input with several may be refused for any of them, and the SDKs may
-// differ there. The one row with two, broker_execute_signature_agent_host_not_bare,
-// pins a dependency, and its comment says which and why.
+// differ there. The one row with two,
+// purchase-refusal#broker_execute_signature_agent_host_not_bare, pins a dependency, and
+// its comment says which and why. A refusal whose token only the Go client gives is not
+// a row: an https origin followed by another path is signature_agent_not_key_directory
+// in Go, whose reader takes Web Bot Auth -01 key directory URLs, and
+// signature_agent_not_origin in the ports, whose readers do not yet;
+// broker_execute_test.go covers the Go side.
 //
 // The Python client keeps the Signature-Agent on its signer, so it configures none for a
 // row without a signer; such a row's one fault is the missing signer in all three.
@@ -82,9 +87,9 @@ type purchaseRefusalVector struct {
 // TestGeneratePurchaseRefusalVectors emits the purchase-refusal corpus.
 func TestGeneratePurchaseRefusalVectors(t *testing.T) {
 	doc := map[string]any{
-		"note": "Each refusal of a purchase's inputs by the purchase verbs, one fault per row except " +
-			"for a dependency the emitter names, captured from the real Go client: nothing is " +
-			"sent, and the refusal carries the row's token. " +
+		"note": "Local refusals of the purchase verbs' own checks whose token the three SDKs " +
+			"share, one fault per row except for a dependency the emitter names, captured from " +
+			"the real Go client: nothing is sent, and the refusal carries the row's token. " +
 			"A null item is a VerifiedOffer that carries no offer. Offer signatures are " +
 			"placeholders: no purchase verb verifies an offer, and every row is refused " +
 			"before anything is signed.",
@@ -117,7 +122,7 @@ func purchaseRefusalCases() []purchaseRefusalCase {
 		return purchaseRefusalCase{name, verb, agent, true, vectorio.AgentDirectory, offers}
 	}
 	return []purchaseRefusalCase{
-		// One fault each.
+		// One fault each, except the row that pins a dependency.
 		{"execute_no_signer", "execute", agent, false, "", one},
 		{"execute_no_requester", "execute", nil, true, vectorio.AgentDirectory, one},
 		{"execute_requester_no_id", "execute", unnamed, true, vectorio.AgentDirectory, one},

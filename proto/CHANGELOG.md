@@ -28,8 +28,9 @@ exchange), and the TypeScript verbs threw a plain `TypeError`. Each refusal the 
 carries, as its error's cause (in Python, also its `__cause__`), a `RefusalError` whose `reason` is a token from the conformance
 vocabulary: Go's `helpers.RefusalError` (added for the signed-URL refusals), and, new here, `fora_sdk.RefusalError`
 in Python and `RefusalError` from `@fora-protocol/sdk/refusal` in TypeScript. The new corpus `purchase-refusal-vectors.json`
-records each of those refusals with its token, one fault per row except one that pins a dependency (a
-Signature-Agent host that is not a bare domain is refused whatever `requester.domain` says), and the Python
+records refusals of the three verbs whose token the three SDKs share, one fault per row except
+`purchase-refusal#broker_execute_signature_agent_host_not_bare`, which pins a dependency (a Signature-Agent
+host that is not a bare domain is refused whatever `requester.domain` says), and the Python
 and TypeScript clients replay it. The Python client's unsigned-offer refusal now names its item, as Go's does.
 `VerifiedOffer` now holds its own deep copy of the offer it was minted from in the three SDKs:
 the verifier copies the offer first and checks the copy it keeps, and reading the offer (Go's

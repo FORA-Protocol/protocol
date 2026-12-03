@@ -3,14 +3,14 @@
 Mirrors sdk/ts/tests/purchase-refusal.parity.test.ts; the Go emitter is
 sdk/go/connect/gen_purchase_refusal_vectors_test.go.
 
-Every row is one local refusal of a purchase verb, with a single fault: a missing or
-unnamed requester, no signer, no Signature-Agent or one that names no usable host, no
-offers, an item that carries no offer, an unsigned offer, offers from two Exchanges on a
-direct purchase, an offer that names no Exchange or a requester that is not the signer on
-a relayed one. Each row is driven through the public ``execute`` of the Client or the
-BrokerClient, on both faces, and must be refused before anything is sent, with the row's
-reason token, failure class and the item its message names, and with its ``RefusalError``
-as both the error's ``cause`` and its ``__cause__``.
+Every row is one local refusal of a purchase verb, with a single fault (one row has two, to
+pin a dependency): a missing or unnamed requester, no signer, no Signature-Agent or one
+that names no usable host, no offers, an item that carries no offer, an unsigned offer,
+offers from two Exchanges on a direct purchase, an offer that names no Exchange or a
+requester that is not the signer on a relayed one. Each row is driven through the public
+``execute`` of the Client or the BrokerClient, on both faces, and must be refused before
+anything is sent, with the row's reason token, failure class and the item its message
+names, and with its ``RefusalError`` as both the error's ``cause`` and its ``__cause__``.
 """
 
 from __future__ import annotations

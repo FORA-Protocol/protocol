@@ -3,10 +3,10 @@
 // Mirrors the sdk/python sibling test_purchase_refusal_parity.py; the Go emitter is
 // sdk/go/connect/gen_purchase_refusal_vectors_test.go.
 //
-// Every row is a local refusal of a purchase verb with exactly one fault. Each row is
-// driven through the public execute of the client or the Broker client and must be
-// refused before anything is sent, with the row's reason token, failure class and the
-// item it names.
+// Every row is a local refusal of a purchase verb with one fault (one row has two, to pin
+// a dependency). Each row is driven through the public execute of the client or the
+// Broker client and must be refused before anything is sent, with the row's reason
+// token, failure class and the item it names.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/purchase-refusal-vectors.json";
 import { createBrokerClient, createClient, ForaCallError } from "../client/index.ts";
