@@ -131,12 +131,26 @@ func (g *groupExchange) DisputeTransaction(
 	}), nil
 }
 
-func serveExchange(t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler) *httptest.Server {
-	t.Helper()
-	path, h := foraserver.NewExchangeServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
+// verifyingExchange routes the Exchange service's procedures to svc behind the SDK's
+// server verify face, which resolves request-signing keys through sig's resolver,
+// with the further server options opts.
+func verifyingExchange(
+	sig signingFixture, svc forav1connect.ExchangeServiceHandler, opts ...foraserver.ServerOption,
+) http.Handler {
+	path, h := foraserver.NewExchangeServiceHandler(svc, append([]foraserver.ServerOption{
+		foraserver.WithKeyResolver(sig.resolver),
+	}, opts...)...)
 	mux := http.NewServeMux()
 	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
+	return mux
+}
+
+// serveExchange serves verifyingExchange on loopback, closed when the test ends.
+func serveExchange(
+	t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler, opts ...foraserver.ServerOption,
+) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(verifyingExchange(sig, svc, opts...))
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -176,12 +190,9 @@ func selfAdvertisingExchangeWith(
 	extra func() map[string]any,
 ) (string, *atomic.Int64) {
 	t.Helper()
-	path, h := foraserver.NewExchangeServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
-	rpc := http.NewServeMux()
-	rpc.Handle(path, h)
 	// The manifest half is loopbackManifestServer's, so the self-advertising part
 	// is written once. This is the "a real RPC handler" case its catch-all takes.
-	return loopbackManifestServerWith(t, rpc, extra)
+	return loopbackManifestServerWith(t, verifyingExchange(sig, svc), extra)
 }
 
 // stubExchange is a minimal ExchangeService that echoes a fixed offer set from
@@ -269,14 +280,5 @@ func newVerifyingServerStub(
 ) (*httptest.Server, *stubExchange) {
 	t.Helper()
 	origin := &stubExchange{offers: offers}
-	path, h := foraserver.NewExchangeServiceHandler(
-		origin,
-		foraserver.WithKeyResolver(sig.resolver),
-		foraserver.WithReplayStore(replay),
-	)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv, origin
+	return serveExchange(t, sig, origin, foraserver.WithReplayStore(replay)), origin
 }

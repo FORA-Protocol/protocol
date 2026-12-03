@@ -687,14 +687,11 @@ func TestWithSignatureAgent_ReachesTheWireCovered(t *testing.T) {
 	sig := newSigningFixture(t)
 
 	var gotAgent, gotSigInput string
-	path, h := foraserver.NewExchangeServiceHandler(
-		&groupExchange{}, foraserver.WithKeyResolver(sig.resolver))
-	mux := http.NewServeMux()
-	mux.Handle(path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	exchange := verifyingExchange(sig, &groupExchange{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAgent, gotSigInput = r.Header.Get("Signature-Agent"), r.Header.Get("Signature-Input")
-		h.ServeHTTP(w, r)
+		exchange.ServeHTTP(w, r)
 	}))
-	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
 	client := foraconnect.NewClient(srv.URL,
