@@ -1,5 +1,5 @@
-// Package loopback starts the servers the Go test harness owns, and counts the
-// connections each accepts. A server listens on a free port of 127.0.0.1 unless its
+// Package loopback starts the servers the harness packages under sdk/go/internal
+// start, and counts the connections each accepts. A server listens on a free port of 127.0.0.1 unless its
 // caller hands it a listener, which is how the peer harness (peernet) serves its peer
 // and its proxy listener on the peer network's address. The count is what tells a
 // refusal before the dial from everything else: a leg that refuses its target opens

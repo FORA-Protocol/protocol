@@ -63,7 +63,7 @@ func TestWellKnownKeyResolver_ttlRefresh(t *testing.T) {
 
 func TestWellKnownKeyResolver_allowlist(t *testing.T) {
 	pub, _, _ := ed25519.GenerateKey(nil)
-	srv := httptest.NewServer(jwksHandler(map[string]ed25519.PublicKey{"ex.v1": pub}))
+	srv := newJWKSOrigin(map[string]ed25519.PublicKey{"ex.v1": pub})
 	defer srv.Close()
 	r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{
 		Allow: func(k string) bool { return k == "allowed" },

@@ -31,12 +31,12 @@ import (
 func TestWBAKeyResolver_Active(t *testing.T) {
 	t.Parallel()
 	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin()
+	defer origin.Close()
 	origin.setWBA(marshalWBA(jwk))
 
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 		HTTP: origin.Client(),
@@ -58,12 +58,12 @@ func TestWBAKeyResolver_Active(t *testing.T) {
 func TestWBAKeyResolver_ErrKeyExpired(t *testing.T) {
 	t.Parallel()
 	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-2*time.Hour), wbaAnchor.Add(-time.Hour))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin()
+	defer origin.Close()
 	origin.setWBA(marshalWBA(jwk))
 
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 		HTTP: origin.Client(),
@@ -83,11 +83,11 @@ func TestWBAKeyResolver_ErrKeyExpired(t *testing.T) {
 func TestWBAKeyResolver_ErrUnknownKey(t *testing.T) {
 	t.Parallel()
 	_, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin()
+	defer origin.Close()
 	origin.setWBA(marshalWBA(jwk))
 
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 		HTTP: origin.Client(),
 		Now:  func() time.Time { return wbaAnchor },
@@ -106,12 +106,12 @@ func TestWBAKeyResolver_ErrKeyRevoked(t *testing.T) {
 	t.Parallel()
 	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin()
+	defer origin.Close()
 	origin.setWBA(marshalWBAWithRevocation(jwk, origin.revocationURL()))
 	origin.setRevocation(marshalRevocation(wbaAnchor, tp))
 
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 		HTTP: origin.Client(),
 		Now:  func() time.Time { return wbaAnchor },
@@ -132,12 +132,12 @@ func TestWBAKeyResolver_RotationSelfHeal(t *testing.T) {
 	priv2, k2 := newSigningKey("k2", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	tp2 := mustThumbprint(t, priv2.Public().(ed25519.PublicKey))
 
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin()
+	defer origin.Close()
 	origin.setWBA(marshalWBA(k1)) // prime: only k1
 
 	now := wbaAnchor
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 		HTTP: origin.Client(),
 		TTL:  time.Hour,
@@ -171,14 +171,14 @@ func TestWBAKeyResolver_RevocationRollbackIgnored(t *testing.T) {
 	t.Parallel()
 	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin()
+	defer origin.Close()
 	origin.setWBA(marshalWBAWithRevocation(jwk, origin.revocationURL()))
 	// Newer snapshot revokes the key.
 	origin.setRevocation(marshalRevocation(wbaAnchor, tp))
 
 	now := wbaAnchor
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 		HTTP: origin.Client(),
 		TTL:  time.Hour,
@@ -205,13 +205,13 @@ func TestWBAKeyResolver_RevocationForwardProgressApplied(t *testing.T) {
 	t.Parallel()
 	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin()
+	defer origin.Close()
 	origin.setWBA(marshalWBAWithRevocation(jwk, origin.revocationURL()))
 	origin.setRevocation(marshalRevocation(wbaAnchor, tp))
 
 	now := wbaAnchor
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 		HTTP: origin.Client(),
 		TTL:  time.Hour,
@@ -242,14 +242,14 @@ func TestWBAKeyResolver_FirstPollFarFutureAsOfClamp(t *testing.T) {
 	t.Parallel()
 	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin()
+	defer origin.Close()
 	origin.setWBA(marshalWBAWithRevocation(jwk, origin.revocationURL()))
 	// First snapshot: far-future as_of, nothing revoked.
 	origin.setRevocation(marshalRevocation(wbaAnchor.Add(10000 * time.Hour)))
 
 	now := wbaAnchor
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 		HTTP: origin.Client(),
 		TTL:  time.Hour,
@@ -277,12 +277,12 @@ func TestWBAKeyResolver_RemovalIsNotRevocation(t *testing.T) {
 	priv1, k1 := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 	tp1 := mustThumbprint(t, priv1.Public().(ed25519.PublicKey))
 	_, k2 := newSigningKey("k2", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin()
+	defer origin.Close()
 	origin.setWBA(marshalWBA(k1))
 
 	now := wbaAnchor
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 		HTTP: origin.Client(),
 		TTL:  time.Hour,
@@ -315,16 +315,16 @@ func TestWBAKeyResolver_RevocationURLHostNotAnchored(t *testing.T) {
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
 
 	// An evil origin that would revoke the key if polled.
-	evilOrigin := newWBAOrigin(nil)
-	defer evilOrigin.close()
+	evilOrigin := newWBAOrigin()
+	defer evilOrigin.Close()
 	evilOrigin.setRevocation(marshalRevocation(wbaAnchor, tp))
 
 	// Directory host points revocation_url at evilOrigin (different host).
-	dirOrigin := newWBAOrigin(nil)
-	defer dirOrigin.close()
+	dirOrigin := newWBAOrigin()
+	defer dirOrigin.Close()
 	dirOrigin.setWBA(marshalWBAWithRevocation(jwk, evilOrigin.revocationURL()))
 
-	ctx := helpers.WithSignatureAgent(context.Background(), dirOrigin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), dirOrigin.URL)
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 		HTTP: dirOrigin.Client(),
 		Now:  func() time.Time { return wbaAnchor },
@@ -348,14 +348,14 @@ func TestWBAKeyResolver_RequireRevocationUnevaluated(t *testing.T) {
 	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
 
-	evilOrigin := newWBAOrigin(nil) // a revocation host the resolver must not follow
-	defer evilOrigin.close()
+	evilOrigin := newWBAOrigin() // a revocation host the resolver must not follow
+	defer evilOrigin.Close()
 	evilOrigin.setRevocation(marshalRevocation(wbaAnchor, tp))
 
-	dirOrigin := newWBAOrigin(nil)
-	defer dirOrigin.close()
+	dirOrigin := newWBAOrigin()
+	defer dirOrigin.Close()
 	dirOrigin.setWBA(marshalWBAWithRevocation(jwk, evilOrigin.revocationURL()))
-	ctx := helpers.WithSignatureAgent(context.Background(), dirOrigin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), dirOrigin.URL)
 
 	// Default (best-effort): resolves despite the unevaluated revocation channel.
 	best := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
@@ -391,8 +391,8 @@ func TestWBAKeyResolver_Run_PollerAppliesRevocation(t *testing.T) {
 	t.Parallel()
 	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin()
+	defer origin.Close()
 	origin.setWBA(marshalWBAWithRevocation(jwk, origin.revocationURL()))
 	origin.setRevocation(marshalRevocation(wbaAnchor.Add(-time.Hour))) // nothing revoked yet
 
@@ -414,7 +414,7 @@ func TestWBAKeyResolver_Run_PollerAppliesRevocation(t *testing.T) {
 	defer cancel()
 	go r.Run(ctx)
 
-	ctxDir := helpers.WithSignatureAgent(ctx, origin.url)
+	ctxDir := helpers.WithSignatureAgent(ctx, origin.URL)
 
 	// Prime the directory and an empty revocation snapshot.
 	if _, err := r.Resolve(ctxDir, tp); err != nil {
@@ -456,12 +456,12 @@ func TestWBAKeyResolver_TTLCacheHit(t *testing.T) {
 	t.Parallel()
 	priv, jwk := newSigningKey("k1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(10*time.Hour))
 	tp := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin()
+	defer origin.Close()
 	origin.setWBA(marshalWBA(jwk))
 
 	now := wbaAnchor
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 		HTTP: origin.Client(),
 		TTL:  time.Hour,
@@ -500,11 +500,11 @@ func TestWBAKeyResolver_FetchError(t *testing.T) {
 	} {
 		t.Run(http.StatusText(tc.status), func(t *testing.T) {
 			t.Parallel()
-			origin := newWBAOrigin(nil)
-			defer origin.close()
+			origin := newWBAOrigin()
+			defer origin.Close()
 			origin.setWBAStatus(tc.status)
 
-			ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+			ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 			r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 				HTTP: origin.Client(),
 				Now:  func() time.Time { return wbaAnchor },
@@ -549,21 +549,21 @@ func TestWBAKeyResolver_Revoked(t *testing.T) {
 	unknownPriv, _ := newSigningKey("unknown.v1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
 	tpUnknown := mustThumbprint(t, unknownPriv.Public().(ed25519.PublicKey))
 
-	origin := newWBAOrigin(nil)
-	defer origin.close()
+	origin := newWBAOrigin()
+	defer origin.Close()
 	// The directory lists only the present key; the revocation snapshot revokes
 	// the directory-ABSENT thumbprint.
 	origin.setWBA(marshalWBAWithRevocation(presentJWK, origin.revocationURL()))
 	origin.setRevocation(marshalRevocation(wbaAnchor, tpAbsentRevoked))
 
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
 	r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 		HTTP: origin.Client(),
 		Now:  func() time.Time { return wbaAnchor },
 	})
 
 	// Before any fetch the snapshot is unavailable → membership is false.
-	if r.Revoked(tpAbsentRevoked, origin.url) {
+	if r.Revoked(tpAbsentRevoked, origin.URL) {
 		t.Fatal("Revoked before priming must be false (no snapshot)")
 	}
 	// Prime the snapshot by resolving the directory-present key.
@@ -571,19 +571,19 @@ func TestWBAKeyResolver_Revoked(t *testing.T) {
 		t.Fatalf("prime resolve: %v", err)
 	}
 
-	if !r.Revoked(tpAbsentRevoked, origin.url) {
+	if !r.Revoked(tpAbsentRevoked, origin.URL) {
 		t.Fatal("directory-absent-but-revoked thumbprint must report Revoked=true")
 	}
-	if !r.Revoked(tpAbsentRevoked, strings.TrimPrefix(origin.url, "https://")) {
+	if !r.Revoked(tpAbsentRevoked, strings.TrimPrefix(origin.URL, "https://")) {
 		t.Fatal("the bare-host spelling of the directory must name the same list")
 	}
-	if r.Revoked(tpPresent, origin.url) {
+	if r.Revoked(tpPresent, origin.URL) {
 		t.Fatal("directory-present, not-revoked thumbprint must report Revoked=false")
 	}
-	if r.Revoked(tpUnknown, origin.url) {
+	if r.Revoked(tpUnknown, origin.URL) {
 		t.Fatal("thumbprint unknown to directory and revocation must report Revoked=false")
 	}
-	if r.Revoked("", origin.url) {
+	if r.Revoked("", origin.URL) {
 		t.Fatal("empty keyID must report Revoked=false")
 	}
 	if r.Revoked(tpAbsentRevoked, "") {
@@ -611,13 +611,13 @@ func TestWBAKeyResolver_RevokedIsScopedToItsDirectory(t *testing.T) {
 	unknownPriv, _ := window("unknown.v1")
 	tpUnknown := mustThumbprint(t, unknownPriv.Public().(ed25519.PublicKey))
 
-	originA := newWBAOrigin(nil)
-	defer originA.close()
+	originA := newWBAOrigin()
+	defer originA.Close()
 	originA.setWBA(marshalWBAWithRevocation(aJWK, originA.revocationURL()))
 	originA.setRevocation(marshalRevocation(wbaAnchor, tpAbsent))
 
-	originB := newWBAOrigin(nil)
-	defer originB.close()
+	originB := newWBAOrigin()
+	defer originB.Close()
 	revB := originB.revocationURL()
 	rawB := marshalProtoJSON(&forav1.WBAFile{RevocationUrl: &revB})
 	originB.setWBA(rawB)
@@ -631,7 +631,7 @@ func TestWBAKeyResolver_RevokedIsScopedToItsDirectory(t *testing.T) {
 	})
 	// Loading B's list: the keyless directory resolves no key, but its list loads.
 	if _, err := r.Resolve(
-		helpers.WithSignatureAgent(context.Background(), originB.url),
+		helpers.WithSignatureAgent(context.Background(), originB.URL),
 		tpUnknown,
 	); !errors.Is(
 		err,
@@ -639,20 +639,20 @@ func TestWBAKeyResolver_RevokedIsScopedToItsDirectory(t *testing.T) {
 	) {
 		t.Fatalf("resolve against keyless B: want ErrUnknownKey, got %v", err)
 	}
-	if _, err := r.Resolve(helpers.WithSignatureAgent(context.Background(), originA.url), tpA); err != nil {
+	if _, err := r.Resolve(helpers.WithSignatureAgent(context.Background(), originA.URL), tpA); err != nil {
 		t.Fatalf("A's key must resolve against A although B's list names it: %v", err)
 	}
 
-	if r.Revoked(tpA, originA.url) {
+	if r.Revoked(tpA, originA.URL) {
 		t.Fatal("B's list must never revoke A's key")
 	}
-	if !r.Revoked(tpA, originB.url) {
+	if !r.Revoked(tpA, originB.URL) {
 		t.Fatal("membership in B's own list must still answer for B")
 	}
-	if r.Revoked(tpAbsent, originB.url) {
+	if r.Revoked(tpAbsent, originB.URL) {
 		t.Fatal("A's list must never answer for B")
 	}
-	if !r.Revoked(tpAbsent, originA.url) {
+	if !r.Revoked(tpAbsent, originA.URL) {
 		t.Fatal("A's own list must still answer for A")
 	}
 }

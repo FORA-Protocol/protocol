@@ -2,7 +2,7 @@ package resolvers_test
 
 // The key documents the resolver tests serve, and their origins: a Web Bot Auth key
 // directory and revocation list (wbaOrigin), and a JWK Set (jwksOrigin), each with
-// the fetch count and gate the package's test origins share (fetchGate). They sit in
+// a fetch count and a gate a test can hold its fetches at (fetchGate). They sit in
 // a file that declares no test, so every test file of the package may use them
 // (ADR-003 rule 5).
 
@@ -84,29 +84,25 @@ func (g *fetchGate) count() int32 { return g.hits.Load() }
 type wbaOrigin struct {
 	*httptest.Server
 	fetchGate
-	url       string
 	wbaDoc    atomic.Pointer[[]byte]
 	wbaStatus atomic.Int32
 	revDoc    atomic.Pointer[[]byte]
 }
 
-func newWBAOrigin(_ []byte) *wbaOrigin {
+func newWBAOrigin() *wbaOrigin {
 	o := &wbaOrigin{}
 	mux := http.NewServeMux()
 	mux.HandleFunc(resolvers.WBADirectoryPath, o.serveWBA)
 	mux.HandleFunc(wbaRevocationPath, o.serveRevocation)
 	o.Server = httptest.NewTLSServer(mux)
-	o.url = o.URL
 	return o
 }
-
-func (o *wbaOrigin) close() { o.Close() }
 
 func (o *wbaOrigin) setWBA(b []byte) { o.wbaDoc.Store(&b) }
 
 func (o *wbaOrigin) setRevocation(b []byte) { o.revDoc.Store(&b) }
 
-func (o *wbaOrigin) revocationURL() string { return o.url + wbaRevocationPath }
+func (o *wbaOrigin) revocationURL() string { return o.URL + wbaRevocationPath }
 
 func (o *wbaOrigin) setWBAStatus(code int) {
 	o.wbaStatus.Store(int32(code)) // small status code
