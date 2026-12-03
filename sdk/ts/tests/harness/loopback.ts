@@ -11,8 +11,11 @@ import { ContentTypeJSON } from "../../src/wire.ts";
 /** The address a test's own server listens on unless it names another. */
 const LOOPBACK_ADDRESS = "127.0.0.1";
 
+/** What the address guard's refusal says before the host it refused to dial. */
+const GUARD_REFUSAL = "SSRF guard: refusing to dial ";
+
 /** What the guarded fetch's address guard says when it refuses to dial 127.0.0.1. */
-export const LOOPBACK_REFUSAL = "SSRF guard: refusing to dial 127.0.0.1";
+export const LOOPBACK_REFUSAL = `${GUARD_REFUSAL}${LOOPBACK_ADDRESS}`;
 
 /** A started server: a loopback server unless listenOn was given another address. */
 export interface Loopback<S extends NetServer = Server> {
@@ -84,13 +87,12 @@ export function causedBy(err: unknown, match: (e: Error) => boolean): Error | un
 	return undefined;
 }
 
-/** The guard's refusal, as the delivery leg keeps it: that leg redacts its cause to a plain
- * Error carrying the message alone, because a delivery URL holds a credential. */
-const GUARD_REFUSAL = /^SSRF guard: refusing to dial /;
-
-/** Report whether `err`, or an error in its cause chain, is the guard's refusal. */
+/** Report whether `err`, or an error in its cause chain, is the guard's refusal: an
+ * SsrfBlockedError, or an error whose message is the refusal's, as the delivery leg keeps
+ * it. That leg redacts its cause to a plain Error carrying the message alone, because a
+ * delivery URL holds a credential. */
 export function refusedByGuard(err: unknown): boolean {
-	return causedBy(err, (e) => e instanceof SsrfBlockedError || GUARD_REFUSAL.test(e.message)) !== undefined;
+	return causedBy(err, (e) => e instanceof SsrfBlockedError || e.message.startsWith(GUARD_REFUSAL)) !== undefined;
 }
 
 /** Start a loopback server whose `/<n>` answers a 302 to `/<n-1>` and whose `/0`, or any
