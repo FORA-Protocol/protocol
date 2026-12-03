@@ -17,9 +17,13 @@ package connect_test
 // Each row records the row's own fields only. The served answer also carries Date and
 // Content-Length, which change with the run and say nothing about the rule.
 //
-// The failure class is deliberately not recorded: a 2xx that is not a FORA answer is a
-// refusal in Go, which connect-go classifies by its content type, and malformed in the
-// two JSON clients. That difference predates this corpus and is not what it pins.
+// The failure class is recorded for every answer but a 2xx. It is what strict decoding
+// changes: an envelope the contract does not accept fails as malformed under it, and
+// without it takes the class its Connect code gives, a refusal for the strict row's
+// unauthenticated. It is not recorded for a 2xx, because a 2xx that is not a FORA
+// answer is a refusal in Go, which connect-go classifies by its content type, and
+// malformed in the two JSON clients. That difference predates this corpus and is not
+// what it pins.
 //
 // Captured by driving the REAL client against each answer. It only compares; a mismatch
 // leaves a .got file beside the corpus (vectorio.Check). TEST INFRASTRUCTURE.
@@ -44,7 +48,7 @@ type refusalHeaderVector struct {
 	// Leg is "rpc" for a Connect call or "content" for the delivery fetch.
 	Leg string `json:"leg"`
 	// Strict decodes the answer strictly (an RPC leg only): an envelope the contract
-	// does not accept is refused, and keeps its fields.
+	// does not accept fails as malformed, and keeps its fields.
 	Strict      bool   `json:"strict"`
 	Status      int    `json:"status"`
 	ContentType string `json:"content_type"`
@@ -56,6 +60,8 @@ type refusalHeaderVector struct {
 	// carries for it, a repeated field joined with ", ". Empty when the failure carries
 	// no fields at all, which a replay checks of the WHOLE set, not only the row's names.
 	Carried map[string]string `json:"carried"`
+	// Kind is the failure's class, and empty for a 2xx answer.
+	Kind string `json:"kind"`
 	// Hint is helpers.ParseDiscoveryHint over the failure's own status and fields: what a
 	// caller reads from an edge's 403 without touching the raw answer.
 	Hint refusalHint `json:"hint"`
@@ -76,7 +82,7 @@ var refusalHeaderCases = []refusalHeaderVector{
 		Headers: [][2]string{{helpers.AcceptSignatureHeader, helpers.AcceptSignature(false)}},
 	},
 	{
-		Name: "rpc_401_strict_envelope_refused", Leg: "rpc", Strict: true, Status: http.StatusUnauthorized,
+		Name: "rpc_401_strict_envelope_malformed", Leg: "rpc", Strict: true, Status: http.StatusUnauthorized,
 		ContentType: "application/json",
 		Body:        `{"code":"unauthenticated","message":"the request is not signed","bogus":true}`,
 		Headers:     [][2]string{{helpers.AcceptSignatureHeader, helpers.AcceptSignature(false)}},
@@ -131,7 +137,8 @@ func TestGenerateRefusalHeaderVectors(t *testing.T) {
 			"captured from the real Go client: an answer of status 400 or above on either " +
 			"leg, and never a redirect or a 2xx the client could not read. Each row records " +
 			"its own field lines only; carried maps each lowercased name to the value read, " +
-			"a repeated field joined with \", \", and is empty when no field is carried at all.",
+			"a repeated field joined with \", \", and is empty when no field is carried at all. " +
+			"kind is the failure's class, and empty for a 2xx answer.",
 		"refusals": buildRefusalHeaderVectors(t),
 	}
 	vectorio.Require(t, refusalHeaderVectorsPath, doc)
@@ -143,6 +150,7 @@ func buildRefusalHeaderVectors(t *testing.T) []refusalHeaderVector {
 	for _, c := range refusalHeaderCases {
 		cerr := refusalHeaderFailure(t, c)
 		c.Carried, c.Hint = refusalHeaderOutcome(c, cerr)
+		c.Kind = refusalHeaderKind(c, cerr)
 		// The emitter checks the rule it records, so a corpus that broke it could not be
 		// written in the first place.
 		if (len(c.Carried) > 0) != (c.Status >= http.StatusBadRequest) {
@@ -185,6 +193,14 @@ func refusalHeaderFailure(t *testing.T, v refusalHeaderVector) *foraconnect.Call
 	}
 	t.Fatalf("%s: unknown leg %q", v.Name, v.Leg)
 	return nil
+}
+
+// refusalHeaderKind is the failure's class, and empty when the row's answer is a 2xx.
+func refusalHeaderKind(v refusalHeaderVector, cerr *foraconnect.CallError) string {
+	if v.Status >= http.StatusOK && v.Status < http.StatusMultipleChoices {
+		return ""
+	}
+	return cerr.Kind.String()
 }
 
 // refusalHeaderOutcome reads what the failure carries for the row's own field names, and
