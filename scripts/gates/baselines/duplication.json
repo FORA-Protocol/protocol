@@ -583,12 +583,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_document_readers.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 6ce048e74b49e50e",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_resolvers_offer_key_cache.py",
       "rule": "clone",
       "message": "duplicated within this file, fragment 782c49eb805ff246",

@@ -25,7 +25,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from harness.origin import Origin, caused_by
+from harness.client import caused_by
+from harness.origin import Origin
 from harness.trust_legs import LEGS, Leg, Outcome, Verify, capath_context, drive
 
 from fora_sdk.resolvers import SsrfError

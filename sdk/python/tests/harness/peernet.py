@@ -42,8 +42,7 @@ from cryptography import x509
 from fora_sdk.resolvers import blocked_address
 
 from . import loopback
-from .client import Recorder
-from .origin import caused_by
+from .client import Recorder, caused_by
 from .trust_legs import Leg, Outcome, capath_context, drive
 
 if TYPE_CHECKING:

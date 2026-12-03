@@ -36,7 +36,6 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from wire.models import License
 
 from fora_sdk.resolvers import (
@@ -60,6 +59,7 @@ from fora_sdk.wire import WellKnownPath
 
 from .client import ASYNC_FACE, FACES, SYNC_FACE, Face, agent_config
 from .exchange import DISCOVER_PATH
+from .origin import make_key
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -160,7 +160,7 @@ def _wba_key(target: Target, verify: Verify) -> object:
 def _signed_content_url(target: Target) -> str:
     return sign_ed25519_signed_url(
         f"{target.url}/content/asset",
-        seed=Ed25519PrivateKey.generate().private_bytes_raw(),
+        seed=make_key(register=False).seed,
         kid="edge-key",
         agent_id="agent",
         exp=4102444800,

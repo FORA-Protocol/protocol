@@ -384,6 +384,19 @@ def call_fails(call: Callable[[], object], face: Face | None = None) -> CallErro
     return caught.value
 
 
+def caused_by(exc: BaseException | None, kind: type[BaseException]) -> BaseException | None:
+    """The first exception of type ``kind`` in ``exc``'s chain, ``exc`` included, or
+    ``None``. The chain follows ``__cause__``, else ``__context__``, and stops at a link
+    it has seen, so a cycle ends it."""
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        if isinstance(exc, kind):
+            return exc
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return None
+
+
 def discover_query() -> dict[str, Any]:
     """A query to ``EXCHANGE_HOST`` about one URI."""
     return {"exchange": EXCHANGE_HOST, "uris": ["https://site.test/a"]}
