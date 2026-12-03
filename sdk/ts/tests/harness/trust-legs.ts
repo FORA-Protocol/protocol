@@ -119,10 +119,10 @@ function manifestAnswer(target: Target): PeerAnswer {
 const LICENSE_TEXT = "the license terms";
 const LICENSE_DIGEST = await sha256Digest(LICENSE_TEXT);
 
-/** A key directory listing `key`, signed by it for the authority the peer is reached at. */
-async function signedDirectoryAnswer(peer: Target, key: TestKey): Promise<PeerAnswer> {
+/** A key directory listing `key`, signed by it for the authority `target` is reached at. */
+async function signedDirectoryAnswer(target: Target, key: TestKey): Promise<PeerAnswer> {
 	const body = wbaFileJson([activeJwk(key.x)]);
-	return { status: 200, body, headers: await signedDirectoryHeaders(peer.host, body) };
+	return { status: 200, body, headers: await signedDirectoryHeaders(target.host, body) };
 }
 
 const key = await makeKey();
@@ -179,12 +179,12 @@ const RESOLVER_LEGS: readonly Leg[] = [
 		path: WellKnownPath,
 		answer: manifestAnswer,
 		drive: (target, trust) => readManifest(target.host, trust),
-		accepted: (value, peer) => expect(value).toMatchObject({ message: { endpoint: peer.url } }),
+		accepted: (value, target) => expect(value).toMatchObject({ message: { endpoint: target.url } }),
 	},
 	{
 		name: "readWBADirectory",
 		path: WBA_DIRECTORY_PATH,
-		answer: (peer) => signedDirectoryAnswer(peer, key),
+		answer: (target) => signedDirectoryAnswer(target, key),
 		drive: (target, trust) => readWBADirectory(target.host, { ...trust, now }),
 		accepted: (value) => expect(value).toMatchObject({ message: { keys: [{ x: key.x }] } }),
 	},
@@ -205,7 +205,7 @@ const RESOLVER_LEGS: readonly Leg[] = [
 	{
 		name: "createWBAKeyResolver",
 		path: WBA_DIRECTORY_PATH,
-		answer: (peer) => signedDirectoryAnswer(peer, key),
+		answer: (target) => signedDirectoryAnswer(target, key),
 		drive: (target, trust) => createWBAKeyResolver({ ...trust, now }).resolve(key.tp, target.url),
 		accepted: (value) => expect(value).toEqual(key.rawPub),
 	},
@@ -222,7 +222,7 @@ const RESOLVER_LEGS: readonly Leg[] = [
 		path: WellKnownPath,
 		answer: manifestAnswer,
 		drive: (target, trust) => createWellKnownEndpointResolver(trust).resolveEndpoint(target.host),
-		accepted: (value, peer) => expect(value).toBe(peer.url),
+		accepted: (value, target) => expect(value).toBe(target.url),
 	},
 	{
 		name: "createWellKnownRequirementsReader",
@@ -234,7 +234,7 @@ const RESOLVER_LEGS: readonly Leg[] = [
 	{
 		name: "createWBAOfferDirectoryFetch",
 		path: WBA_DIRECTORY_PATH,
-		answer: (peer) => signedDirectoryAnswer(peer, key),
+		answer: (target) => signedDirectoryAnswer(target, key),
 		drive: (target, trust) =>
 			createWBAOfferDirectoryFetch({ ...trust, port: new URL(target.url).port, now })(new URL(target.url).hostname),
 		soft: true,
@@ -247,11 +247,11 @@ const CLIENT_LEGS: readonly Leg[] = [
 	{
 		name: "the client's home send",
 		path: "/fora.v1.ExchangeService/DiscoverResources",
-		answer: (peer) => rpc({ exchange: peer.name }),
+		answer: (target) => rpc({ exchange: target.name }),
 		drive: (target, trust) =>
 			client(target, trust).discover({ exchange: target.name, uris: ["https://site.example/a"] }),
 		unguarded: true,
-		accepted: (value, peer) => expect(value).toMatchObject({ exchange: peer.name, groups: [] }),
+		accepted: (value, target) => expect(value).toMatchObject({ exchange: target.name, groups: [] }),
 	},
 	{
 		name: "the client's guarded send",
@@ -263,8 +263,8 @@ const CLIENT_LEGS: readonly Leg[] = [
 	{
 		name: "the client's default registration-requirements reader",
 		path: WellKnownPath,
-		answer: (peer: Target, path: string) =>
-			path === WellKnownPath ? manifestAnswer(peer) : rpc({ billing_ref: "acct-1" }),
+		answer: (target: Target, path: string) =>
+			path === WellKnownPath ? manifestAnswer(target) : rpc({ billing_ref: "acct-1" }),
 		drive: (target, trust) => client(target, trust).register({ exchange: target.host }),
 		accepted: (value) => expect(value).toMatchObject({ billing_ref: "acct-1" }),
 	},
