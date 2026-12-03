@@ -26,6 +26,7 @@ import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { createGuardedFetch, guardedFetchFor, guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
 import { createWBAKeyResolver } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
+import { rejection } from "./harness/client.ts";
 import { expectReservedRefusal, RESERVED_ROWS, refusalOutcome, urlHost } from "./harness/corpus.ts";
 import { startOrigin } from "./harness/origin.ts";
 import { type DnsAnswer, dnsAnswers, dnsAsked, resetDns, SSRF_ENV } from "./harness/ssrf-env.ts";
@@ -33,10 +34,10 @@ import { type DnsAnswer, dnsAnswers, dnsAsked, resetDns, SSRF_ENV } from "./harn
 /** The environment variables that used to relax the guard. */
 const RETIRED_SWITCHES = ["SKIP_SSRF", "ALLOW_INSECURE"];
 
-/** GET `url` through `fetchFn` with a short deadline, answering with what it rejected
- * with, or the response. */
-function settle(fetchFn: ReturnType<typeof createGuardedFetch>, url: string): Promise<unknown> {
-	return fetchFn(url, { signal: AbortSignal.timeout(2000) }).catch((e: unknown) => e);
+/** What a GET of `url` through `fetchFn`, with a short deadline, rejects with, or undefined
+ * when it answers (the harness's `rejection`). */
+function refusalOf(fetchFn: ReturnType<typeof createGuardedFetch>, url: string): Promise<unknown> {
+	return rejection(fetchFn(url, { signal: AbortSignal.timeout(2000) }));
 }
 
 beforeEach(resetDns);
@@ -63,7 +64,7 @@ describe("the guarded fetch, with the retired switches set", () => {
 			// The deprecated name and the module's shared instance are the same fetch, so they
 			// are held to the same refusals.
 			for (const fetchFn of [createGuardedFetch(), guardedFetchFromEnv(), guardedFetchFor({})]) {
-				const get = (url: string) => settle(fetchFn, url);
+				const get = (url: string) => refusalOf(fetchFn, url);
 				for (const row of RESERVED_ROWS) {
 					expectReservedRefusal(row, await get(`https://${urlHost(row.addr)}:${origin.port}/`));
 				}
@@ -82,7 +83,7 @@ describe("the guarded fetch, with the retired switches set", () => {
 		const proxy = await startOrigin();
 		for (const name of SSRF_ENV) vi.stubEnv(name, `http://${proxy.host}`);
 		try {
-			const outcome = await settle(createGuardedFetch(), "https://10.0.0.1/");
+			const outcome = await refusalOf(createGuardedFetch(), "https://10.0.0.1/");
 			expect(outcome).toBeInstanceOf(SsrfBlockedError);
 			expect(String(outcome)).toContain("10.0.0.1");
 			expect(proxy.connections(), "the guarded fetch must not dial the proxy").toBe(0);
@@ -127,7 +128,7 @@ describe("the guarded fetch, on a resolver's answer", () => {
 		try {
 			const fetchFn = createGuardedFetch();
 			for (const { row, name } of answered) {
-				const outcome = await settle(fetchFn, `https://${name}:${origin.port}/`);
+				const outcome = await refusalOf(fetchFn, `https://${name}:${origin.port}/`);
 				expect(refusalOutcome(outcome), `${row.name} (${row.addr})`).toBe(row.outcome);
 			}
 			// Each name was asked, so each refusal is of its answer.
@@ -150,7 +151,7 @@ describe("the guarded fetch, on a resolver's answer", () => {
 			const refusals: unknown[] = [];
 			for (const answer of answers) {
 				dnsAnswers.set(name, answer);
-				refusals.push(await settle(createGuardedFetch(), `https://${name}:${origin.port}/`));
+				refusals.push(await refusalOf(createGuardedFetch(), `https://${name}:${origin.port}/`));
 			}
 			expect(dnsAsked).toEqual(answers.map(() => name));
 			for (const [i, refusal] of refusals.entries()) {

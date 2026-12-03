@@ -28,7 +28,7 @@
 import { describe, expect, it } from "vitest";
 import hostsetVectorsFile from "../../go/resolvers/testdata/ssrf-hostset-vectors.json";
 import { allowedScheme, blockedAddress, redirectChainRefused } from "../resolvers/ssrf.ts";
-import { ACCEPTED_ROWS, REDIRECT_CHAINS, SCHEME_ROWS } from "./harness/corpus.ts";
+import { ACCEPTED, ACCEPTED_ROWS, cases, REDIRECT_CHAINS, SCHEME_ROWS } from "./harness/corpus.ts";
 
 type HostsetVector = { name: string; addrs: string[]; blocked: boolean };
 type HostsetVectorsFile = { vectors: HostsetVector[] };
@@ -52,9 +52,9 @@ describe("allowedScheme matches the sdk/go ssrf-scheme-vectors oracle", () => {
 		expect(SCHEME_ROWS.length).toBeGreaterThan(0);
 	});
 
-	for (const v of SCHEME_ROWS) {
-		it(`ssrf-scheme#${v.name} (${v.scheme}) is ${v.outcome}`, () => {
-			expect(allowedScheme(v.scheme)).toBe(v.outcome === "accepted");
+	for (const { pointer, row } of cases("ssrf-scheme", SCHEME_ROWS)) {
+		it(`${pointer} (${row.scheme}) is ${row.outcome}`, () => {
+			expect(allowedScheme(row.scheme)).toBe(row.outcome === ACCEPTED);
 		});
 	}
 });
@@ -64,9 +64,9 @@ describe("redirectChainRefused matches the sdk/go ssrf-redirect-vectors oracle",
 		expect(REDIRECT_CHAINS.length).toBeGreaterThan(0);
 	});
 
-	for (const v of REDIRECT_CHAINS) {
-		it(`ssrf-redirect#${v.name} (hops=${v.hops}) is ${v.outcome}`, () => {
-			expect(redirectChainRefused(v.hops)).toBe(v.outcome !== "accepted");
+	for (const { pointer, row } of cases("ssrf-redirect", REDIRECT_CHAINS)) {
+		it(`${pointer} (hops=${row.hops}) is ${row.outcome}`, () => {
+			expect(redirectChainRefused(row.hops)).toBe(row.outcome !== ACCEPTED);
 		});
 	}
 });

@@ -18,11 +18,13 @@
 package peernet
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -70,6 +72,9 @@ type Request struct {
 	URL *url.URL
 	// Header is a clone of the request's header.
 	Header http.Header
+	// Body is the request's body as the peer received it, nil when it had none. The
+	// handler reads the same bytes.
+	Body []byte
 }
 
 // requests returns every request the peer received, in arrival order. A TLS
@@ -130,8 +135,14 @@ func (p *Peer) Reached(t testing.TB, path string, err error) {
 func (p *Peer) record(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		target := *r.URL
+		var body []byte
+		if r.Body != nil && r.Body != http.NoBody {
+			body, _ = io.ReadAll(r.Body)
+			_ = r.Body.Close()
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
 		p.mu.Lock()
-		p.received = append(p.received, Request{Method: r.Method, URL: &target, Header: r.Header.Clone()})
+		p.received = append(p.received, Request{Method: r.Method, URL: &target, Header: r.Header.Clone(), Body: body})
 		p.mu.Unlock()
 		next.ServeHTTP(w, r)
 	})

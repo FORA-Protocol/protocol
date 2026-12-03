@@ -16,7 +16,7 @@
 // runtime can make one.
 
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused } from "./errors.ts";
-import { redirectStep, redirectTarget } from "./redirect.ts";
+import { type RedirectStep, redirectStep, redirectTarget } from "./redirect.ts";
 import { allowedScheme, malformedURLRefusal, schemeRefusal } from "./ssrf.ts";
 
 /** The most bytes one document read accepts. A body past it is refused, never truncated:
@@ -109,14 +109,19 @@ export function mediaTypeEssence(header: string | null | undefined): string | un
 	return essence === "" ? undefined : essence;
 }
 
+/** The failure of a read whose redirect step `step` refused: DirectoryUnavailable, naming
+ * the read and the reason, caused by the refusal, whichever read took the step. */
+function refusedStep(step: Extract<RedirectStep, { kind: "refuse" }>, url: string): DirectoryUnavailable {
+	return new DirectoryUnavailable(`${step.reason} for ${url}`, { cause: step.refusal });
+}
+
 /** The failure of an answer the read does not take: a 3xx on a key-directory read
  * (`noRedirect`), which is RedirectRefused unless its Location does not parse, or an answer
  * the transport reached by following a redirect it was asked not to follow. */
 function unfollowedRedirect(resp: FetchResponse, current: URL, url: string, noRedirect: boolean): Error {
 	if (!noRedirect) return new DirectoryUnavailable(`the transport followed a redirect it was asked not to: ${url}`);
 	const target = redirectTarget(current, resp.status, resp.headers?.get("location"));
-	if (target.kind === "refuse")
-		return new DirectoryUnavailable(`${target.reason} for ${url}`, { cause: target.refusal });
+	if (target.kind === "refuse") return refusedStep(target, url);
 	return new RedirectRefused(`a key directory is never fetched through a redirect: ${url}`);
 }
 
@@ -170,7 +175,7 @@ export async function fetchDocument(
 			const step = redirectStep(current, resp.status, resp.headers?.get("location"), followed);
 			if (step.kind === "refuse") {
 				discardBody(resp);
-				throw new DirectoryUnavailable(`${step.reason} for ${url}`, { cause: step.refusal });
+				throw refusedStep(step, url);
 			}
 			if (step.kind === "follow") {
 				discardBody(resp);
