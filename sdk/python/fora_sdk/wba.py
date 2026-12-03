@@ -22,6 +22,7 @@ import ipaddress
 from typing import TYPE_CHECKING
 
 from . import sfv
+from ._hostref import _redact_userinfo
 from ._sigbase import (
     MissingSignatureError,
     MissingSignatureInputError,
@@ -123,26 +124,27 @@ def check_https_origin(s: str) -> None:
     ``/``), a query, a fragment, credentials, or a non-ASCII host, which an origin
     carries punycoded. The Python port of Go ``CheckHTTPSOrigin``.
     """
+    shown = _redact_userinfo(s)  # a Signature-Agent can carry a credential
     if not s.startswith("https://"):
-        raise SignatureAgentNotOriginError(f"{s!r} does not start with https://")
+        raise SignatureAgentNotOriginError(f"{shown!r} does not start with https://")
     rest = s[len("https://") :]
     if rest == "" or any(c in rest for c in "/?#@\\%"):
-        raise SignatureAgentNotOriginError(f"{s!r} carries more than a host and port")
+        raise SignatureAgentNotOriginError(f"{shown!r} carries more than a host and port")
     if any(ord(c) >= _ASCII_HIGH or ord(c) < _ASCII_LOW or "A" <= c <= "Z" for c in rest):
-        raise SignatureAgentNotOriginError(f"{s!r} is not a lowercase ASCII origin")
+        raise SignatureAgentNotOriginError(f"{shown!r} is not a lowercase ASCII origin")
     host, port, has_port = _split_host_port(rest)
     if host is None:
-        raise SignatureAgentNotOriginError(f"{s!r} is not a host[:port]")
+        raise SignatureAgentNotOriginError(f"{shown!r} is not a host[:port]")
     if ":" in host:
         if not _is_ip(host):
-            raise SignatureAgentNotOriginError(f"{s!r} is not a host[:port]")
+            raise SignatureAgentNotOriginError(f"{shown!r} is not a host[:port]")
     elif not _is_origin_host_name(host):
-        raise SignatureAgentNotOriginError(f"{s!r} is not a host[:port]")
+        raise SignatureAgentNotOriginError(f"{shown!r} is not a host[:port]")
     if has_port:
         if not port.isdigit() or port[0] == "0" or not 0 < int(port) <= _MAX_PORT:
-            raise SignatureAgentNotOriginError(f"{s!r} carries an invalid port")
+            raise SignatureAgentNotOriginError(f"{shown!r} carries an invalid port")
         if int(port) == _DEFAULT_PORT:
-            raise SignatureAgentNotOriginError(f"{s!r} spells out the default port")
+            raise SignatureAgentNotOriginError(f"{shown!r} spells out the default port")
 
 
 def _split_host_port(rest: str) -> tuple[str | None, str, bool]:

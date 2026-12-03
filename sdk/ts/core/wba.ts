@@ -15,6 +15,7 @@
 //     when the Ed25519 key decides the algorithm. An alg that is present must be
 //     ed25519. It refuses the bare unquoted value the v1.0.8 SDKs sent.
 
+import { redactUserinfo } from "../src/host-ref.ts";
 import { WBATag } from "../src/wire.ts";
 import { parseDictionary, parseItem, type SfDictionary, type SfMember, serializeBareItem } from "./sfv.ts";
 
@@ -57,8 +58,9 @@ export class WebBotAuthError extends Error {
  * helpers.CheckHTTPSOrigin and Python check_https_origin.
  */
 export function checkHttpsOrigin(s: string): void {
+	// A Signature-Agent can carry a credential, and the message reaches logs.
 	const notOrigin = (why: string): WebBotAuthError =>
-		new WebBotAuthError("signature_agent_not_origin", `Signature-Agent ${JSON.stringify(s)} ${why}`);
+		new WebBotAuthError("signature_agent_not_origin", `Signature-Agent ${JSON.stringify(redactUserinfo(s))} ${why}`);
 	if (!s.startsWith("https://")) throw notOrigin("does not start with https://");
 	const rest = s.slice("https://".length);
 	if (rest === "" || /[/?#@\\%]/.test(rest)) throw notOrigin("carries more than a host and port");

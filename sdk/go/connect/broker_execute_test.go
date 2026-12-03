@@ -14,6 +14,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -255,30 +256,57 @@ func TestExecuteBatch_BuysSeveralOffersFromOneExchange(t *testing.T) {
 	}
 }
 
+// brokerSignatureAgentRefusal drives a Broker purchase whose client signs as
+// signatureAgent, records the refusal under name, and fails the test if the Broker
+// was contacted: every Signature-Agent refusal is local.
+func brokerSignatureAgentRefusal(t *testing.T, name, signatureAgent string) (purchaseRefusalVector, error) {
+	t.Helper()
+	sig := newSigningFixture(t)
+	broker := &relayBroker{answer: &forav1.BrokerTransactionResponse{}}
+	c := purchaseRefusalCase{
+		name, "broker_execute",
+		&purchaseRequester{ID: vectorio.AgentRequesterID, Domain: vectorio.AgentHost}, true, signatureAgent,
+		[]*purchaseOffer{{OfferID: "offer-a", Exchange: "exchange-a.test", Signature: "sig"}},
+	}
+	_, err := foraconnect.NewBrokerClient(serveBroker(t, sig, broker).URL, purchaseClientOptions(sig, c)...).
+		Execute(context.Background(), purchaseVerifiedOffers(c.offers))
+	if broker.hits.Load() != 0 {
+		t.Fatalf("%s: the Broker was contacted; the refusal must be local", name)
+	}
+	return purchaseRefusalOf(t, c, err), err
+}
+
 // The Broker purchase check reads the Signature-Agent with the reader the signer
 // uses, so an https origin followed by a path other than the key directory's is
 // refused before sending with the token that reader's error names. Go alone reads
 // the -01 key-directory URL form, so this row is not in the shared corpus: the
 // Python and TypeScript signers refuse any path as signature_agent_not_origin.
 func TestBrokerExecute_RefusesASignatureAgentThatIsNotAKeyDirectory(t *testing.T) {
-	sig := newSigningFixture(t)
-	broker := &relayBroker{answer: &forav1.BrokerTransactionResponse{}}
-	c := purchaseRefusalCase{
-		"broker_execute_signature_agent_not_key_directory", "broker_execute",
-		&purchaseRequester{ID: vectorio.AgentRequesterID, Domain: vectorio.AgentHost}, true,
-		"https://" + vectorio.AgentHost + "/",
-		[]*purchaseOffer{{OfferID: "offer-a", Exchange: "exchange-a.test", Signature: "sig"}},
-	}
-	_, err := foraconnect.NewBrokerClient(serveBroker(t, sig, broker).URL, purchaseClientOptions(sig, c)...).
-		Execute(context.Background(), purchaseVerifiedOffers(c.offers))
+	v, err := brokerSignatureAgentRefusal(t, "broker_execute_signature_agent_not_key_directory",
+		"https://"+vectorio.AgentHost+"/")
 
-	if got := purchaseRefusalOf(t, c, err).Outcome; got != "refused:signature_agent_not_key_directory" {
-		t.Errorf("outcome = %q, want refused:signature_agent_not_key_directory", got)
+	if v.Outcome != "refused:signature_agent_not_key_directory" {
+		t.Errorf("outcome = %q, want refused:signature_agent_not_key_directory", v.Outcome)
 	}
 	if !errors.Is(err, helpers.ErrSignatureAgentNotKeyDirectory) {
 		t.Errorf("error = %v, want it to match helpers.ErrSignatureAgentNotKeyDirectory", err)
 	}
-	if broker.hits.Load() != 0 {
-		t.Error("the Broker was contacted; the refusal must be local")
+}
+
+// A Signature-Agent can carry a credential, and the refusal names the value, so
+// the reader redacts its userinfo: no message in the error chain carries it.
+func TestBrokerExecute_RefusesASignatureAgentWithCredentialsWithoutNamingThem(t *testing.T) {
+	for _, scheme := range []string{"https", "http"} {
+		t.Run(scheme, func(t *testing.T) {
+			v, err := brokerSignatureAgentRefusal(t, "broker_execute_signature_agent_credentials",
+				scheme+"://user:pw@"+vectorio.AgentHost)
+
+			if v.Outcome != "refused:signature_agent_not_origin" {
+				t.Errorf("outcome = %q, want refused:signature_agent_not_origin", v.Outcome)
+			}
+			if strings.Contains(err.Error(), "pw") {
+				t.Errorf("error = %q, names the credential", err)
+			}
+		})
 	}
 }

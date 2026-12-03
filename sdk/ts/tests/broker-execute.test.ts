@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { createBrokerClient, type UnaryRequest } from "../client/index.ts";
 import { verifyOfferAcceptance, verifyRequestAcceptance } from "../src/acceptance.ts";
+import type { RefusalError } from "../src/refusal.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import {
 	BROKER_URL,
@@ -182,6 +183,24 @@ describe("BrokerClient.execute", () => {
 
 		expect(err.kind).toBe("refused");
 		expect(err.detail?.request_auth_failure?.reason).toBe("REQUEST_AUTH_FAILURE_REASON_SIGNATURE_INVALID");
+	});
+});
+
+describe("BrokerClient.execute with a Signature-Agent that carries credentials", () => {
+	it.each([
+		"https",
+		"http",
+	])("refuses a %s Signature-Agent that carries credentials without naming them", async (scheme) => {
+		const one = await offerAt("offer-one", EXCHANGE_A);
+		const { client: broker, seen } = await signingFace(createBrokerClient, BROKER_URL, {}, 200, {
+			signatureAgent: `${scheme}://user:pw@agent.test`,
+		});
+		const err = await callError(broker.execute([one.verified]));
+		const chain: string[] = [];
+		for (let e: unknown = err; e instanceof Error; e = e.cause) chain.push(e.message);
+		expect(chain.join("\n")).not.toContain("pw");
+		expect((err.cause as RefusalError).reason).toBe("signature_agent_not_origin");
+		expect(seen.length).toBe(0);
 	});
 });
 

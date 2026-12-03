@@ -22,6 +22,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/hostredact"
 )
 
 var (
@@ -66,7 +68,11 @@ func CheckHTTPSOrigin(s string) error {
 	return checkOriginPort(s, rest, u.Port())
 }
 
-func notOrigin(s, why string) error { return fmt.Errorf("%w: %q %s", ErrNotOrigin, s, why) }
+// notOrigin is the ErrNotOrigin refusal of s, which names s with any userinfo
+// redacted: a Signature-Agent can carry a credential, and the message reaches logs.
+func notOrigin(s, why string) error {
+	return fmt.Errorf("%w: %q %s", ErrNotOrigin, hostredact.Userinfo(s), why)
+}
 
 // isLowerPrintableASCII reports whether s holds only printable ASCII with no
 // uppercase letter.
@@ -133,7 +139,8 @@ func isOriginHostName(name string) bool {
 //     working, and it does not widen whose key verifies: the identity is the host
 //     in both readings.
 //
-// <origin> is what CheckHTTPSOrigin accepts. A value with another scheme, or an
+// <origin> is what CheckHTTPSOrigin accepts, so a value that gets past it carries
+// no userinfo; the refusals before it name the value with its userinfo redacted. A value with another scheme, or an
 // authority that is not such an origin, wraps ErrNotOrigin. An https
 // origin followed by another path, a query or a fragment wraps
 // ErrNotKeyDirectory. The path is compared byte for byte, with no
@@ -141,7 +148,7 @@ func isOriginHostName(name string) bool {
 func ReadKeyDirectory(value string) (string, error) {
 	rest, ok := strings.CutPrefix(value, "https://")
 	if !ok {
-		return "", fmt.Errorf("%w: %q does not start with https://", ErrNotOrigin, value)
+		return "", notOrigin(value, "does not start with https://")
 	}
 	end := strings.IndexAny(rest, "/?#")
 	if end < 0 {

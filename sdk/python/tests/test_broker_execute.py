@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import json
+import traceback
 from typing import Any
 
 import pytest
@@ -34,6 +35,7 @@ from harness.client import (
 )
 from harness.signed_peer import SignedPeer, unauthenticated
 
+from fora_sdk import RefusalError
 from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.core import (
     verify_offer_acceptance_jcs,
@@ -191,6 +193,32 @@ def test_a_directory_that_is_not_an_origin_is_refused_locally(face: Face, direct
 
     assert caught.kind is CallErrorKind.MALFORMED
     assert peer.seen == [], "the Broker was contacted; this refusal must be local"
+
+
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+@pytest.mark.parametrize("scheme", ["https", "http"])
+def test_a_signature_agent_with_credentials_is_refused_without_naming_them(
+    face: Face, scheme: str
+) -> None:
+    # The refusal names the value, and a Signature-Agent can carry a credential, so every
+    # message in the chain, the reader's included, carries the value with its userinfo
+    # redacted.
+    peer = SignedPeer.for_agent()
+    directory = AGENT.directory.replace("https://", f"{scheme}://user:pw@")
+    config = broker_config(signer=agent_signer(directory))
+
+    caught = call_fails(
+        lambda: face.build("BrokerClient", config, peer).execute(
+            [verified_offer(*signed_offer(EXCHANGE_A, "a1"))]
+        ),
+        face,
+    )
+
+    assert isinstance(caught.cause, RefusalError)
+    assert caught.cause.reason == "signature_agent_not_origin"
+    chain = "".join(traceback.format_exception(caught))
+    assert "pw" not in chain, chain
+    assert peer.seen == []
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
