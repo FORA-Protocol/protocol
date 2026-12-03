@@ -355,7 +355,7 @@ short:
   `sdk/ts/tests/harness/`, or in Go a test-only package under `sdk/go/internal`
   (`vectorio` for a helper the tests of more than one package share; `peernet`
   and `trustlegs` for the peer and trust-leg harness; `loopback` for every server
-  the harness starts). Within one Go
+  those packages start). Within one Go
   package, a helper that more than one of its test files uses lives in a
   `_test.go` file that declares no test.
 - For each responsibility it names, the table below lists the harness file that
@@ -404,7 +404,7 @@ short:
 | Sample requests and answers for the client verbs | `harness/verbs.py` | `harness/client.ts` (`samplePush`) | |
 | The failure a call ends in, and an error's cause chain | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`, `caused_by`) | `harness/client.ts` (`settle` and its `Settled`, `rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`, `causedBy`, `refusedByGuard`) | |
 | A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | |
-| A server the harness starts: its address (loopback unless given), TLS, host, port, URL, connection count and stop, and a call run while counting its connections | `harness/loopback.py` (`serve`, `server_context`, `CountingServer` and its `counting`); `harness/origin.py` (`Origin.counting`, `with Origin()`) | `harness/loopback.ts` (`listenLoopback`, `listenOn`, `stopServer`, `countConnections`, `requestPath`); `harness/origin.ts` (`atOrigin`) | the `loopback` package (`sdk/go/internal/loopback`: `Start`, `Options`) |
+| A server the harness starts: its address (loopback unless given), TLS, host, port, URL, connection count and stop, and a call run while counting its connections | `harness/loopback.py` (`serve`, `server_context`, `CountingServer` and its `counting`); `harness/origin.py` (`Origin.counting`, `with Origin()`) | `harness/loopback.ts` (`listenLoopback`, `listenOn`, `stopServer`, `countConnections`, `requestPath`); `harness/origin.ts` (`atOrigin`) | the `loopback` package (`sdk/go/internal/loopback`: `Start`, `Options`) for the harness packages' servers; a package's support files serve its own documents with `httptest` |
 | A fixed answer to every request, recording each one, for a resolver's transport or on a server the harness starts | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`fetchAnswering`, `listenAnswering`, `listenJson`) | |
 | A response body that stalls after its first bytes | | `harness/loopback.ts` (`stalledBody`) | |
 | Served well-known documents and their keys | `harness/origin.py` | `harness/origin.ts` | |
