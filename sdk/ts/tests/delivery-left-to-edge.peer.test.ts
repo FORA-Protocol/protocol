@@ -16,13 +16,12 @@ describe("fetch dials the URL as given with the agent's proof", () => {
 	it("sends a CloudFront URL to the edge, proof attached", async () => {
 		const edge = await startPeer(() => ({ status: 200, body: "body", headers: { "content-type": "text/plain" } }));
 		const { client } = await agentClient({ ca: edge.ca });
-		const url = `${edge.url}/content/asset-2${CLOUDFRONT_QUERY}`;
-		const content = await client.fetch(url);
+		const target = `/content/asset-2${CLOUDFRONT_QUERY}`;
+		const content = await client.fetch(`${edge.url}${target}`);
 		expect(new TextDecoder().decode(content.body)).toBe("body");
-		expect(edge.requests(), "the fetch reached the edge once").toHaveLength(1);
-		const [request] = edge.requests();
-		expect(request?.url).toBe(url);
-		expect(request?.headers.get("x-fora-agent-key")).toBeTruthy();
-		expect(request?.headers.get("signature")).toBeTruthy();
+		const request = edge.received();
+		expect(request.url).toBe(target);
+		expect(request.headers.get("x-fora-agent-key")).toBeTruthy();
+		expect(request.headers.get("signature")).toBeTruthy();
 	});
 });

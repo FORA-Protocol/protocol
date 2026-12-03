@@ -78,8 +78,8 @@ def test_a_redirect_into_each_reserved_address_is_refused_at_the_dial(get: Get) 
 
 
 @contextmanager
-def _redirecting(location: str, *, tls: bool = True) -> Iterator[peernet.Peer]:
-    """A peer, over TLS unless ``tls`` is False, on which /start redirects to ``location``,
+def _redirecting(location: str, *, plaintext: bool = False) -> Iterator[peernet.Peer]:
+    """A peer, over TLS unless ``plaintext`` is True, on which /start redirects to ``location``,
     its ``{host}`` the peer's own, and any other path answers 200, so a redirect that is
     followed succeeds."""
 
@@ -88,7 +88,7 @@ def _redirecting(location: str, *, tls: bool = True) -> Iterator[peernet.Peer]:
             return 200, {}
         return 302, {"Location": location.format(host=peer.host)}
 
-    with peernet.serve(peernet.by_path(answer), tls=tls) as peer:
+    with peernet.serve(peernet.by_path(answer), plaintext=plaintext) as peer:
         yield peer
 
 
@@ -192,9 +192,9 @@ def test_the_plain_client_follows_each_redirect_hop_as_the_corpus_records(
     either way, so the redirect was answered."""
     assert REDIRECT_SCHEME_ROWS, "the redirect-scheme corpus has no row"
     want = expected_outcome(pointer, row["outcome"])
-    with peernet.serve(_OK, tls=row["to"] == "https") as target:
+    with peernet.serve(_OK, plaintext=row["to"] != "https") as target:
         location = f"{row['to']}://{target.host}/0"
-        with _redirecting(location, tls=row["from"] == "https") as start:
+        with _redirecting(location, plaintext=row["from"] != "https") as start:
             assert start.url.startswith(f"{row['from']}://"), start.url
             resolver = WellKnownKeyResolver(f"{start.url}/start", verify=start.trust())
             with pytest.raises(DirectoryUnavailableError) as caught:

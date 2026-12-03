@@ -19,8 +19,7 @@ describe("content coding on the delivery leg", () => {
 	it("asks for identity rather than sending nothing", async () => {
 		const edge = await startPeer(() => ({ status: 200, body: "body", headers: JSON_TYPE }));
 		await deliveryAt(`${edge.url}/x`, {}, { ca: edge.ca });
-		expect(edge.requests(), "the fetch reached the edge once").toHaveLength(1);
-		expect(edge.requests()[0]?.headers.get("accept-encoding")).toBe("identity");
+		expect(edge.received().headers.get("accept-encoding")).toBe("identity");
 	});
 
 	it("refuses a coding it did not negotiate", async () => {

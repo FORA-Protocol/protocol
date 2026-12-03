@@ -34,8 +34,11 @@ export interface Peer extends Target {
 	ca: string;
 	/** The path of every request the peer received, without its query, in order. */
 	paths(): readonly string[];
-	/** Every request the peer received, in order: its method, URL and header fields. */
+	/** Every request the peer received, in order: its method, request target and header
+	 * fields. */
 	requests(): readonly PeerRequest[];
+	/** The one request the peer received. It fails the test unless exactly one arrived. */
+	received(): PeerRequest;
 	/** How many TCP connections the peer accepted. A dial the guard refused makes none, so
 	 * a connection with no request is a dial that reached the peer and stopped before a
 	 * request: a TLS handshake the client refused. */
@@ -45,8 +48,8 @@ export interface Peer extends Target {
 /** A request a peer received, recorded before its listener saw it. */
 export interface PeerRequest {
 	method: string;
-	/** The URL the request names: the peer's scheme, the Host the client sent and the
-	 * request target as it arrived, its query included. */
+	/** The request target as the peer received it: the path and the query. A test that
+	 * needs the absolute URL builds it from the peer's `url`. */
 	url: string;
 	/** Every header field line the client sent, in order. */
 	headers: Headers;
@@ -59,18 +62,18 @@ export interface PeerOptions {
 	plaintext?: boolean;
 }
 
-/** `req` as a peer at `scheme`://`host` records it: its header lines copied as sent. */
-function requestOf(req: IncomingMessage, scheme: string, host: string): PeerRequest {
+/** `req` as a peer records it: its header lines copied as sent. */
+function requestOf(req: IncomingMessage): PeerRequest {
 	const headers = new Headers();
 	for (let i = 0; i + 1 < req.rawHeaders.length; i += 2) {
 		headers.append(req.rawHeaders[i] ?? "", req.rawHeaders[i + 1] ?? "");
 	}
-	return { method: req.method ?? "", url: `${scheme}://${req.headers.host ?? host}${req.url ?? ""}`, headers };
+	return { method: req.method ?? "", url: req.url ?? "", headers };
 }
 
 /**
  * servePeer serves `listener` over TLS, with the run's leaf, on a free port of the address
- * the leaf's name resolves to, recording each request (its path, and its method, URL and
+ * the leaf's name resolves to, recording each request (its method, request target and
  * headers) before `listener` sees it, and hands `listener` the peer itself, so an answer
  * can name the peer's own URL. With
  * `plaintext` set it serves plain http instead, on the same address. The listener is
@@ -85,8 +88,15 @@ export async function servePeer(
 	const tls = tlsMaterial();
 	const name = leafName(tls.cert);
 	const address = await guardedPeerAddress(name);
-	const paths: string[] = [];
 	const requests: PeerRequest[] = [];
+	const paths = () => requests.map(requestPath);
+	const received = () => {
+		const [only, ...more] = requests;
+		if (only === undefined || more.length > 0) {
+			throw new Error(`peernet: the peer received ${JSON.stringify(paths())}, want exactly one request`);
+		}
+		return only;
+	};
 	const server = opts.plaintext === true ? createPlaintextServer() : createServer({ cert: tls.cert, key: tls.key });
 	const connections = countConnections(server);
 	const listening = await listenOn(server, address);
@@ -94,10 +104,9 @@ export async function servePeer(
 	const host = `${name}:${listening.port}`;
 	const scheme = opts.plaintext === true ? "http" : "https";
 	const url = `${scheme}://${host}`;
-	const peer: Peer = { name, url, host, ca: tls.ca, paths: () => paths, requests: () => requests, connections };
+	const peer: Peer = { name, url, host, ca: tls.ca, paths, requests: () => requests, received, connections };
 	server.on("request", (req: IncomingMessage, res: ServerResponse) => {
-		paths.push(requestPath(req));
-		requests.push(requestOf(req, scheme, host));
+		requests.push(requestOf(req));
 		listener(req, res, peer);
 	});
 	return peer;

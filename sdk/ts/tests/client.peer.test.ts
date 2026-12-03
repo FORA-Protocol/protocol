@@ -27,9 +27,8 @@ describe("fetch", () => {
 		const raw = agent.pub;
 		await client.fetch(`${edge.url}/x`);
 
-		expect(edge.requests(), "the fetch reached the edge once").toHaveLength(1);
-		const [request] = edge.requests();
-		const proof = request?.headers ?? new Headers();
+		const request = edge.received();
+		const proof = request.headers;
 		expect(proof.get("x-fora-agent-key"), "no proof header reached the edge").not.toBeNull();
 		expect(proof.get("x-fora-agent-key")).toBe(base64url(raw));
 
@@ -38,7 +37,7 @@ describe("fetch", () => {
 		expect(proof.get("signature-agent")).toBe('sig1="https://agent.test"');
 		expect(/;nonce="([^"]*)"/.exec(proof.get("signature-input") ?? "")?.[1]).toHaveLength(86);
 		const verdict = await verifyAgentBinding({
-			url: request?.url ?? "",
+			url: `${edge.url}${request.url}`,
 			method: "GET",
 			headers: proof,
 			agentId: await thumbprint(raw),

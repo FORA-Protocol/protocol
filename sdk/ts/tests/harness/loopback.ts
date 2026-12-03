@@ -62,8 +62,9 @@ export function listenLoopback(handler: RequestListener): Promise<Loopback> {
 	return listenOn(createServer(handler));
 }
 
-/** The path `req` asked for, without its query. */
-export function requestPath(req: IncomingMessage): string {
+/** The path `req` asked for, without its query: of a request as it arrived, or of one a peer
+ * recorded. */
+export function requestPath(req: Pick<IncomingMessage, "url">): string {
 	return (req.url ?? "").split("?")[0] ?? "";
 }
 

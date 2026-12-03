@@ -10,15 +10,17 @@ serves and the name the certificate proves cannot disagree.
 
 ``serve()`` listens on that address, on a free port, with the leaf, and yields a
 :class:`Peer` whose ``url`` is ``https://<name>:<port>``, answering each request with what
-``answer`` returns, given the request and the peer itself, 404 by default. ``serve(tls=False)``
-is the same peer in plaintext, on the same address, recording the same way, its ``url``
-``http://<name>:<port>``: the first hop of a redirect that starts in plaintext. Before it serves
-it checks that the name resolves to exactly one address and puts that address, and every
-other address of its /16, through the SDK's own classifier, ``blocked_address``, which the
-guarded transports dial through. ``Peer.trust()`` is the test CA as the SDK's trust parameter
-takes it, an ``ssl.SSLContext`` for ``verify=``, and ``Peer.capath_trust()`` is the same CA
-as the roots of a ``capath`` directory. Outside the peer network ``serve()``
-fails, and says to run ``scripts/peer-suites.sh python``.
+``answer`` returns, given the request and the peer itself, 404 by default.
+``serve(plaintext=True)`` is the same peer in plaintext, on the same address, recording the
+same way, its ``url`` ``http://<name>:<port>``: the first hop of a redirect that starts at
+http, or the target of one a client would dial as http. TLS is the default, as in the
+TypeScript harness, whose option has the same name. Before it serves it checks that the name
+resolves to exactly one address and puts that address, and every other address of its /16,
+through the SDK's own classifier, ``blocked_address``, which the guarded transports dial
+through. ``Peer.trust()`` is the test CA as the SDK's trust parameter takes it, an
+``ssl.SSLContext`` for ``verify=``, and ``Peer.capath_trust()`` is the same CA as the roots
+of a ``capath`` directory. Outside the peer network ``serve()`` fails, and says to run
+``scripts/peer-suites.sh python``.
 
 ``trust_tests()`` writes the two private-CA cases of a list of legs. A peer test module
 sets ``pytestmark = pytest.mark.peer``; ``sdk/python/pyproject.toml`` deselects the marker
@@ -115,7 +117,7 @@ class _Answers(Answerer[httpx.Request]):
 
 class Peer:
     """A server for the leaf's name on the peer network, over TLS unless ``serve`` was
-    given ``tls=False``: an ``Answerer`` that records each request and answers it 404,
+    given ``plaintext=True``: an ``Answerer`` that records each request and answers it 404,
     unless the test gave ``serve`` an answer of its own, served on a ``CountingServer``.
     That is enough for a leg whose verdict is whether its request arrived."""
 
@@ -197,16 +199,16 @@ def _guarded_peer_address(name: str) -> str:
 def serve(
     answer: Respond = not_found,
     *,
-    tls: bool = True,
+    plaintext: bool = False,
 ) -> Iterator[Peer]:
     """Serve a :class:`Peer` for the length of the ``with`` block, then close it. The peer
     records each request, then ``answer`` returns the response, given the request and the
     peer: an empty 404 unless a test passes its own. It answers over TLS
-    with the run's leaf, or in plaintext when ``tls`` is False."""
+    with the run's leaf, or in plaintext when ``plaintext`` is True."""
     if not Path(CA_FILE).is_file():
         pytest.fail(f"{CA_FILE} is missing: {_OUTSIDE}")
     name = _leaf_name()
-    context = loopback.server_context(str(_LEAF_FILE), str(_KEY_FILE)) if tls else False
+    context = False if plaintext else loopback.server_context(str(_LEAF_FILE), str(_KEY_FILE))
     answers = _Answers(answer)
     with answers.serve(tls=context, address=(_guarded_peer_address(name), 0)) as server:
         # No request reaches the peer before the test holds it: only the test knows its port.
