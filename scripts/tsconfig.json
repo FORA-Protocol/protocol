@@ -6,8 +6,9 @@
   // pins; the Node types are the ones that lockfile pins too (typeRoots below), as for
   // gen/ts/tsconfig.tests.json. The ajv and json-schema-to-zod imports resolve against
   // scripts/sdk-types/node_modules, installed from scripts/sdk-types/package-lock.json,
-  // gates/api-extractor.mjs's @microsoft/api-extractor against scripts/gates/node_modules,
-  // installed from scripts/gates/package-lock.json, and the documentation site module's
+  // gates/api-extractor.mjs's @microsoft/api-extractor and gates/ts-comments.mjs's
+  // typescript and @astrojs/compiler against scripts/gates/node_modules, installed from
+  // scripts/gates/package-lock.json, and the documentation site module's
   // @bufbuild/protobuf against website/node_modules, installed from
   // website/package-lock.json.
   "extends": "../tsconfig.strict.json",

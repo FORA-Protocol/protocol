@@ -46,6 +46,7 @@ MODULES = (
     "scope.py",
     "toolfiles.py",
     "inline_suppressions.py",
+    "lexers.py",
     "file_length.py",
 )
 

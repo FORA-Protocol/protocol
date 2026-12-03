@@ -138,6 +138,15 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(self.files(), ["sdk/go/a.go", "sdk/go/b.go"])
         self.assertFalse([p for p in self.check()[1] if p.startswith("sdk/go/")])
 
+    def test_check_refuses_a_carriage_return_that_no_line_feed_follows(self) -> None:
+        # The line is counted at each line feed, the column in characters.
+        self.repo.write("sdk/go/a.go", "// Package a.\r\npackage a\r\n\r\n// é\rx\r\n".encode())
+        proc = self.repo.script("scope.py", "check")
+        self.assertEqual((proc.returncode, proc.stdout), (1, ""))
+        self.assertIn(
+            "scope.py: sdk/go/a.go:4:5: a carriage return that no line feed follows", proc.stderr
+        )
+
     def test_an_unknown_language_is_refused(self) -> None:
         proc = self.repo.script("scope.py", "files", "--language", "rust")
         self.assertEqual(proc.returncode, 2)
