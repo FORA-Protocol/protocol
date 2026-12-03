@@ -9,41 +9,25 @@
 // and runs in the ordinary `go test` build.
 //
 // It is test support: only _test.go files and the peer harness (peernet), itself test
-// support, import it, so no SDK build links it. Like peernet it does not import
-// testing: its drivers take the few methods of testing.TB they use.
+// support, import it, so no SDK build links it.
 package trustlegs
 
 import (
-	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"net/http"
 	"sync/atomic"
+	"testing"
 )
 
-// TB is the part of testing.TB that the trust-leg drivers and the peer harness use.
-type TB interface {
-	Helper()
-	Errorf(format string, args ...any)
-	Fatalf(format string, args ...any)
-	Cleanup(f func())
-	Context() context.Context
-}
-
-// Runner is the part of *testing.T that a driver uses to run one subtest per leg.
-type Runner[T any] interface {
-	TB
-	Run(name string, f func(T)) bool
-}
-
 // Leg is one leg the SDK builds, as a trust test drives it.
-type Leg[T any] struct {
+type Leg struct {
 	// Name names the leg's subtest.
 	Name string
 	// Path is the path of a request the leg sends to its target.
 	Path string
 	// Drive drives the leg through the SDK's public API.
-	Drive func(c Call[T]) error
+	Drive func(c Call) error
 	// RootsInOwnBase marks a leg that carries the roots in a base transport the test
 	// builds itself, not through the SDK's trust parameter. The empty-pool rule covers
 	// the parameter only, so KeepGuard does not drive such a leg with an empty pool.
@@ -68,9 +52,9 @@ type Target struct {
 }
 
 // Call is one call of a leg.
-type Call[T any] struct {
+type Call struct {
 	// T is the leg's subtest.
-	T T
+	T *testing.T
 	// Target is the server the leg is driven at.
 	Target Target
 	// Roots is the leg's trust parameter: nil sets none, so the leg trusts the system
@@ -86,7 +70,7 @@ type Call[T any] struct {
 // completes a verified handshake with the target, and the test fails at its end
 // unless the callback ran: a leg that rebuilt the TLS settings with only the pool
 // would reach the target without it.
-func UntrustingBase[T TB](c Call[T]) *http.Transport {
+func UntrustingBase(c Call) *http.Transport {
 	var verified atomic.Bool
 	// Only roots that verify the target lead to a completed handshake, where the
 	// callback runs. Other roots fail verification first, an empty pool is refused

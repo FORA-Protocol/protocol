@@ -14,16 +14,17 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 from harness import peernet
-from harness.origin import caused_by
+from harness.client import caused_by
 
 from fora_sdk.resolvers import read_revocation_list
 from fora_sdk.resolvers._fetch import _TOTAL_FETCH_DEADLINE_S
 from fora_sdk.resolvers.errors import DirectoryUnavailableError
 
 if TYPE_CHECKING:
-    from http.server import BaseHTTPRequestHandler
+    from collections.abc import Iterator
 
 pytestmark = pytest.mark.peer
 
@@ -35,19 +36,19 @@ _SLACK_S = 5.0
 def test_a_body_that_never_ends_is_cut_at_the_read_budget() -> None:
     stop = threading.Event()
 
-    def trickle(handler: BaseHTTPRequestHandler, _peer: peernet.Peer) -> None:
-        handler.send_response(200)
-        handler.send_header("Content-Type", "application/json")
-        handler.end_headers()
-        # The trickle ends on its own well past the budget, so a read the budget fails to
-        # cut returns its body and the test fails instead of hanging.
-        end = time.monotonic() + _TOTAL_FETCH_DEADLINE_S + 2 * _SLACK_S
-        try:
+    class Trickle(httpx.SyncByteStream):
+        """One space a second. The trickle ends on its own well past the budget, so a read
+        the budget fails to cut returns its body and the test fails instead of hanging."""
+
+        def __iter__(self) -> Iterator[bytes]:
+            end = time.monotonic() + _TOTAL_FETCH_DEADLINE_S + 2 * _SLACK_S
             while not stop.wait(1.0) and time.monotonic() < end:
-                handler.wfile.write(b" ")
-                handler.wfile.flush()
-        except OSError:
-            return  # the abandoned read's connection was closed
+                yield b" "
+
+    def trickle(_request: httpx.Request, _peer: peernet.Peer) -> httpx.Response:
+        # A body given as a stream carries no length, so the peer sends it as the stream
+        # yields it and ends it by closing the connection.
+        return httpx.Response(200, headers={"Content-Type": "application/json"}, stream=Trickle())
 
     with peernet.serve(trickle) as peer:
         start = time.monotonic()

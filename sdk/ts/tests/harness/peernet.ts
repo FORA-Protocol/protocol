@@ -2,34 +2,26 @@
 // same peer in plaintext for a test of a leg that dials http.
 //
 // The peer suite (tests/**/*.peer.test.ts, run by `vitest run --mode peer`) serves its
-// peer through it; the in-process trust tests import only its types and `settle`. That
-// suite runs only inside scripts/peer-suites.sh: a container on a Docker network
-// of public address space, where /peer-tls holds the run's test CA and a leaf it signed,
-// and where the one DNS name the leaf carries resolves through a hosts entry to the
-// container's own address, which the SDK's SSRF guard passes. The harness reads the name
-// from the leaf, so the name it serves and the name the certificate proves cannot
+// peer through it. The leg it drives, the leg's target and what the peer answers are
+// trust-legs.ts's, which imports no peer harness, so the in-process trust tests load none
+// of it. That suite runs only inside scripts/peer-suites.sh: a container on a Docker
+// network of public address space, where /peer-tls holds the run's test CA and a leaf it
+// signed, and where the one DNS name the leaf carries resolves through a hosts entry to
+// the container's own address, which the SDK's SSRF guard passes. The harness reads the
+// name from the leaf, so the name it serves and the name the certificate proves cannot
 // disagree. Nothing here relaxes the guard: the peer is served on an address the guard
 // checks and passes, and the test CA is trusted only through the SDK's own `ca` parameter.
 
 import { createServer as createPlaintextServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer } from "node:https";
 
+import type { ForaCallError } from "@fora-protocol/sdk-l1/client";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import type { TrustOptions } from "../../resolvers/index.ts";
-import { type Answer, causedBy, countConnections, listenOn, writeAnswer } from "./loopback.ts";
-import { MANIFEST_HEADERS, manifestJson } from "./origin.ts";
+import { callError, causedBy, deliveryAt, settle } from "./client.ts";
+import { type Answer, countConnections, listenOn, requestPath, writeAnswer } from "./loopback.ts";
 import { guardedPeerAddress, leafName, tlsMaterial } from "./peer-material.ts";
-
-/** What a leg is driven at: the peer in the peer suite, or an in-process target. */
-export interface Target {
-	/** The target's host name, without a port. */
-	name: string;
-	/** `https://<name>:<port>`. */
-	url: string;
-	/** `<name>:<port>`, the authority a bare-host face takes. */
-	host: string;
-}
+import type { Leg, Target } from "./trust-legs.ts";
 
 /** A live peer, closed when the test that started it ends: a TLS peer unless it was started
  * in plaintext. */
@@ -67,11 +59,6 @@ export interface PeerOptions {
 	plaintext?: boolean;
 }
 
-/** The path of `req`, without its query. */
-function pathOf(req: IncomingMessage): string {
-	return (req.url ?? "").split("?")[0] ?? "";
-}
-
 /** `req` as a peer at `scheme`://`host` records it: its header lines copied as sent. */
 function requestOf(req: IncomingMessage, scheme: string, host: string): PeerRequest {
 	const headers = new Headers();
@@ -104,12 +91,12 @@ export async function servePeer(
 	const connections = countConnections(server);
 	const listening = await listenOn(server, address);
 	onTestFinished(listening.stop);
-	const host = `${name}:${new URL(listening.url).port}`;
+	const host = `${name}:${listening.port}`;
 	const scheme = opts.plaintext === true ? "http" : "https";
 	const url = `${scheme}://${host}`;
 	const peer: Peer = { name, url, host, ca: tls.ca, paths: () => paths, requests: () => requests, connections };
 	server.on("request", (req: IncomingMessage, res: ServerResponse) => {
-		paths.push(pathOf(req));
+		paths.push(requestPath(req));
 		requests.push(requestOf(req, scheme, host));
 		listener(req, res, peer);
 	});
@@ -128,7 +115,7 @@ export async function startPeer(answer: PeerAnswerer, opts: PeerOptions = {}): P
 		// Drain the request body before answering, so a POST's bytes never reset the socket.
 		req.resume();
 		req.on("end", () => {
-			void Promise.resolve(answer(pathOf(req), peer)).then(
+			void Promise.resolve(answer(requestPath(req), peer)).then(
 				(reply) => writeAnswer(res, reply),
 				(err: unknown) => writeAnswer(res, { status: 500, body: String(err) }),
 			);
@@ -150,50 +137,6 @@ export function untrustedChain(err: unknown): boolean {
 	const refused = (e: Error) =>
 		(e as { code?: unknown }).code === UNTRUSTED_CHAIN || e.message.includes(UNTRUSTED_CHAIN_MESSAGE);
 	return causedBy(err, refused) !== undefined;
-}
-
-/** The answer of an Exchange whose manifest names the peer itself as its endpoint. */
-export function manifestAnswer(peer: Peer): Answer {
-	return { status: 200, body: manifestJson(peer.url), headers: MANIFEST_HEADERS };
-}
-
-/** One leg the SDK builds, as the private-CA cases (describeTrustLegs) and the in-process
- * trust cases drive it. Every such leg is listed once, in trust-legs.ts. */
-export interface Leg {
-	/** The leg, as the test names it. */
-	name: string;
-	/** The path of a request the leg sends to the peer. */
-	path: string;
-	/** What the peer answers the request for each path with. */
-	answer(peer: Peer, path: string): Answer | Promise<Answer>;
-	/** Drives the leg at `target` through the public API, with `trust` as its trust
-	 * parameter. The peer suite drives it at the peer; the in-process cases drive it at a
-	 * loopback origin. */
-	drive(target: Target, trust: TrustOptions): Promise<unknown>;
-	/** Set for a leg that answers a failed read with undefined instead of an error: its
-	 * refusal is observed at the peer alone. */
-	soft?: true;
-	/** Set for a leg the SDK builds without the SSRF guard, by design: the client's home
-	 * send, to the base URL the caller configured, and the key resolver for a fixed,
-	 * operator-chosen URL. Such a leg dials a loopback target, so the in-process case that
-	 * checks the guard still refuses one observes the dial instead. */
-	unguarded?: true;
-	/** Checks what the leg returned once it reached the peer: these peers serve real
-	 * answers, so the leg's value is checked on top of the verdict. */
-	accepted(value: unknown, peer: Peer): void;
-}
-
-/** What a leg's run came to: its value, or the error it threw. */
-export type Settled = { ok: true; value: unknown } | { ok: false; error: unknown };
-
-/** Runs `run` and reports what it came to, whether it threw before it returned a promise
- * or the promise rejected. */
-export async function settle(run: () => Promise<unknown>): Promise<Settled> {
-	try {
-		return { ok: true, value: await run() };
-	} catch (error) {
-		return { ok: false, error };
-	}
 }
 
 /** A peer that answers each request with what `leg` answers for its path. */
@@ -240,4 +183,15 @@ export function describeTrustLegs(legs: readonly Leg[]): void {
 			}
 		});
 	}
+}
+
+/** The ForaCallError a delivery fetch of `path` ends in, from a live edge (startPeer) that
+ * answers with `answer`, reached through the fetch's own guarded dispatcher and trusting the
+ * run's test CA. It fails the test unless the edge received exactly that request, since a
+ * failure before the edge would be a failure for another reason. */
+export async function fetchFails(answer: PeerAnswerer, path = "/doc"): Promise<ForaCallError> {
+	const edge = await startPeer(answer);
+	const err = await callError(deliveryAt(`${edge.url}${path}`, {}, { ca: edge.ca }));
+	expect(edge.paths(), "the fetch never reached the edge").toEqual([path]);
+	return err;
 }

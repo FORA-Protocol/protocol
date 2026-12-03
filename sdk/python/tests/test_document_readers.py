@@ -18,7 +18,7 @@ import json
 from typing import TYPE_CHECKING
 
 import pytest
-from harness.client import EXCHANGE_URL
+from harness.client import EXCHANGE_URL, caused_by
 from harness.loopback import loopback_client
 from harness.origin import (
     ANCHOR,
@@ -26,7 +26,6 @@ from harness.origin import (
     REVOCATION_PATH,
     Origin,
     active_jwk,
-    caused_by,
     make_key,
     manifest_json,
     revocation_json,
@@ -64,21 +63,15 @@ LICENSE_TEXT = b"Licensed for retrieval-augmented answers, attribution required.
 
 @pytest.fixture
 def origin() -> Iterator[Origin]:
-    served = Origin(tls=True)
-    try:
+    with Origin(tls=True) as served:
         yield served
-    finally:
-        served.close()
 
 
 @pytest.fixture
 def other() -> Iterator[Origin]:
     """A second origin, the target of a redirect."""
-    served = Origin(tls=True)
-    try:
+    with Origin(tls=True) as served:
         yield served
-    finally:
-        served.close()
 
 
 def _license(origin: Origin, body: bytes = LICENSE_TEXT, method: str = "sha256") -> License:

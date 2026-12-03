@@ -102,7 +102,7 @@ def test_a_redirect_to_plaintext_http_is_refused_before_a_dial(get: Get) -> None
         assert refusal_reason(caught.value) == "scheme_refused"
 
         assert peer.paths() == ["/start"]
-        assert peer.accepted() == 1, "the plaintext target was dialled"
+        assert peer.connections() == 1, "the plaintext target was dialled"
 
 
 @pytest.mark.parametrize(
@@ -171,11 +171,11 @@ def test_the_well_known_key_resolver_reads_each_scheme_as_the_corpus_records(
             resolver.resolve("any-key")
         assert refusal_outcome(caught.value) == want, repr(caught.value)
         if want != ACCEPTED:
-            assert peer.accepted() == 0, "the refused URL was dialled"
+            assert peer.connections() == 0, "the refused URL was dialled"
         elif row["scheme"].lower() == "https":
             assert peer.paths() == ["/0"]
         else:
-            assert peer.accepted() == 1, "the http URL was not dialled"
+            assert peer.connections() == 1, "the http URL was not dialled"
 
 
 @pytest.mark.parametrize(("pointer", "row"), cases("ssrf-redirect-scheme", REDIRECT_SCHEME_ROWS))
@@ -205,7 +205,7 @@ def test_the_plain_client_follows_each_redirect_hop_as_the_corpus_records(
             if want == ACCEPTED:
                 assert target.paths() == ["/0"]
             else:
-                assert target.accepted() == 0, "the refused target was dialled"
+                assert target.connections() == 0, "the refused target was dialled"
 
 
 def _countdown(path: str, _peer: peernet.Peer) -> peernet.Answer:

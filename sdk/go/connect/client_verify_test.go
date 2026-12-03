@@ -21,8 +21,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
-	"net/http/httptest"
-	"sync"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
@@ -30,7 +28,6 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
-	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"google.golang.org/protobuf/proto"
@@ -64,114 +61,7 @@ func signedMeteredOffer(t *testing.T, priv ed25519.PrivateKey, id string, estima
 		Model: forav1.PricingModel_PRICING_MODEL_PER_UNIT, Rate: "0.00002", Currency: "USD",
 		Unit: proto.String("tokens"), EstimatedQuantity: estimate,
 	}
-	sigHex, err := helpers.SignOffer(priv, o)
-	if err != nil {
-		t.Fatalf("sign %s: %v", id, err)
-	}
-	o.Signature, o.SignatureAlgorithm = sigHex, helpers.OfferSignatureAlgorithm
-	return o
-}
-
-// ---------------------------------------------------------------------------
-// Test server: a real Connect ExchangeService handler, wrapped by the SDK's
-// server verify face, returning a fixed offer set from Discover.
-// ---------------------------------------------------------------------------
-
-// stubExchange is a minimal ExchangeService that echoes a fixed offer set from
-// Discover and a fixed TransactionResponse from Execute. It is the ORIGIN behind
-// the SDK's server verify face — not a mock of the SDK, but the app service the
-// SDK wraps. Like a real platform handler it OWNS the unauthenticated rejection:
-// the seam verifies only requests that present a signature, and an unsigned
-// request reaches the handler, which rejects before acting.
-type stubExchange struct {
-	forav1connect.UnimplementedExchangeServiceHandler
-	offers []*forav1.Offer
-	// gotExecute records the last TransactionRequest the origin observed, so a test
-	// can assert what the CLIENT put on the wire rather than only that the call
-	// succeeded. The SSOT guard bans a bare Ver literal but cannot see an OMITTED
-	// one, so this is what stops ver silently going missing again.
-	//
-	// Guarded, like every other recording double in this SDK: the handler runs on
-	// the httptest server's goroutine and the assertion reads from the test's, so
-	// the write and the read are only ordered by luck today — one test issuing two
-	// calls, or a run under -race, is enough to lose that.
-	mu         sync.Mutex
-	gotExecute *forav1.TransactionRequest
-}
-
-// lastExecute returns the last request the origin observed.
-func (s *stubExchange) lastExecute() *forav1.TransactionRequest {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.gotExecute
-}
-
-// requireVerified mirrors the platform handlers' auth guard: no verified
-// signature in context → typed Unauthenticated, before any side effect.
-func requireVerified(ctx context.Context) error {
-	if helpers.FromContext(ctx) == nil {
-		return connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
-	}
-	return nil
-}
-
-func (s *stubExchange) DiscoverResources(
-	ctx context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
-) (*connectrpc.Response[forav1.ResourceResponse], error) {
-	if err := requireVerified(ctx); err != nil {
-		return nil, err
-	}
-	return connectrpc.NewResponse(&forav1.ResourceResponse{Offers: s.offers}), nil
-}
-
-func (s *stubExchange) ExecuteTransaction(
-	ctx context.Context, req *connectrpc.Request[forav1.TransactionRequest],
-) (*connectrpc.Response[forav1.TransactionResponse], error) {
-	s.mu.Lock()
-	s.gotExecute = req.Msg
-	s.mu.Unlock()
-	if err := requireVerified(ctx); err != nil {
-		return nil, err
-	}
-	return connectrpc.NewResponse(&forav1.TransactionResponse{Ver: helpers.ProtocolVersion}), nil
-}
-
-// newVerifyingServer stands up an httptest server whose ExchangeService handler is
-// wrapped by the SDK server verify face (connectserver), resolving request-signing
-// keys through the injected resolver and deduping through the injected replay store.
-// This is the server side of the closed round-trip.
-func newVerifyingServer(
-	t *testing.T,
-	sig signingFixture,
-	replay core.ReplayStore,
-	offers []*forav1.Offer,
-) *httptest.Server {
-	t.Helper()
-	srv, _ := newVerifyingServerStub(t, sig, replay, offers)
-	return srv
-}
-
-// newVerifyingServerStub is newVerifyingServer plus a handle on the origin, for
-// the tests that assert what the client actually SENT rather than only that the
-// round-trip succeeded.
-func newVerifyingServerStub(
-	t *testing.T,
-	sig signingFixture,
-	replay core.ReplayStore,
-	offers []*forav1.Offer,
-) (*httptest.Server, *stubExchange) {
-	t.Helper()
-	origin := &stubExchange{offers: offers}
-	path, h := foraserver.NewExchangeServiceHandler(
-		origin,
-		foraserver.WithKeyResolver(sig.resolver),
-		foraserver.WithReplayStore(replay),
-	)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv, origin
+	return signOffer(t, priv, o)
 }
 
 // ---------------------------------------------------------------------------
@@ -301,11 +191,7 @@ func TestDiscover_RejectsOfferWhoseTermCarriesPricing(t *testing.T) {
 	}
 	unpriced := sampleOffer("offer-unpriced-term")
 	unpriced.Terms = []*forav1.LicenseTerm{{Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED}}
-	sigHex, err := helpers.SignOffer(exPriv, unpriced)
-	if err != nil {
-		t.Fatalf("sign unpriced: %v", err)
-	}
-	unpriced.Signature, unpriced.SignatureAlgorithm = sigHex, helpers.OfferSignatureAlgorithm
+	unpriced = signOffer(t, exPriv, unpriced)
 
 	priced := sampleOffer("offer-priced-term")
 	priced.Terms = []*forav1.LicenseTerm{{

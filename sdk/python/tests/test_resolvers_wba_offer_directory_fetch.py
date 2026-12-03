@@ -147,14 +147,12 @@ def test_default_client_is_guarded() -> None:
     what refuses it. The proxy variables (``SSRF_ENV``) are cleared, so a developer's proxy
     cannot be what the client dials instead.
     """
-    plaintext = Origin()
-    try:
+    with Origin() as plaintext:
         _serve_directory(plaintext)
         fetch = create_wba_offer_directory_fetch()
-        assert fetch_once(fetch, plaintext.host) is None
-        assert plaintext.connections() == 0, "the guarded default dialled a loopback origin"
-    finally:
-        plaintext.close()
+        run = plaintext.counting(lambda: fetch_once(fetch, plaintext.host))
+    assert run.result is None
+    assert run.connections == 0, "the guarded default dialled a loopback origin"
 
 
 @pytest.mark.parametrize(

@@ -16,6 +16,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/trustlegs"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -147,10 +148,7 @@ func TestNewClient_LeavesTheCallerSuppliedTransportUnchanged(t *testing.T) {
 	proxy, _ := url.Parse("http://proxy.invalid:3128")
 	// WithRootCAs's pool holds a certificate: a pool that holds none is refused before
 	// any transport is built, so it would leave the base untouched for another reason.
-	callerRoots, sdkRoots := x509.NewCertPool(), x509.NewCertPool()
-	issuer := httptest.NewTLSServer(http.NotFoundHandler())
-	issuer.Close()
-	sdkRoots.AddCert(issuer.Certificate())
+	callerRoots, sdkRoots := x509.NewCertPool(), trustlegs.UnpresentedRoots(t)
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: callerRoots}
 	base := &http.Transport{Proxy: http.ProxyURL(proxy), TLSClientConfig: tlsCfg}
 

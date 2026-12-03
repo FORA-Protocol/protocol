@@ -5,5 +5,4 @@ var (
 	ReservedRows = reservedRows
 	ReservedURL  = reservedURL
 	GuardedGet   = guardedGet
-	GetStatus    = getStatus
 )

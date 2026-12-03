@@ -142,11 +142,7 @@ func mustB64URL(s string) []byte {
 func seedThumbprint(t *testing.T, seed []byte) string {
 	t.Helper()
 	_, pub := vectorio.KeyFromSeed(seed)
-	tp, err := Thumbprint(pub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tp
+	return vectorio.Thumbprint(t, Thumbprint, pub)
 }
 
 // acceptanceSeedHex is the fixed seed shared with the app's committed

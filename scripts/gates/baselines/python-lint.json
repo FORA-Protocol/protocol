@@ -863,13 +863,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_account.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "from fora_sdk.sync import Client as SyncClient",
-      "count": 2
-    },
-    {
       "path": "sdk/python/tests/test_api_surface_parity.py",
       "rule": "C901",
       "message": "`_parse_go_doc` is too complex (N > 10)",

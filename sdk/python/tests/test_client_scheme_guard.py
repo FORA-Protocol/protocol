@@ -92,7 +92,7 @@ def test_the_offer_derived_leg_types_a_host_it_cannot_dial(
     face: Face, host: str, token: str
 ) -> None:
     config = agent_config(endpoint_resolver=FixedEndpoint("https://{host}"))
-    client = face.own("Client", config, None)
+    client = face.build("Client", config)
     caught = call_fails(
         lambda: client.report_usage({"exchange": host, "transaction_id": "t-1"}), face
     )
@@ -103,7 +103,7 @@ def test_the_offer_derived_leg_types_a_host_it_cannot_dial(
 @pytest.mark.parametrize(("host", "token"), UNDIALABLE_HOSTS.values(), ids=UNDIALABLE_HOSTS.keys())
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_delivery_leg_types_a_host_it_cannot_dial(face: Face, host: str, token: str) -> None:
-    client = face.own("Client", agent_config(), None)
+    client = face.build("Client", agent_config())
     caught = call_fails(lambda: client.fetch(f"https://{host}/a?token=live-credential"), face)
     assert caught.kind is CallErrorKind.UNREACHABLE
     assert refusal_reason(caught) == token

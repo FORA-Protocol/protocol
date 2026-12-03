@@ -39,11 +39,8 @@ _RESERVED = [v["addr"] for v in RESERVED_ROWS]
 def listener(monkeypatch: pytest.MonkeyPatch) -> Iterator[Origin]:
     for name in RETIRED_SWITCHES:
         monkeypatch.setenv(name, "true")
-    served = Origin()
-    try:
+    with Origin() as served:
         yield served
-    finally:
-        served.close()
 
 
 def _assert_refused(exc: BaseException, outcome: str) -> None:
@@ -57,14 +54,17 @@ def test_each_factory_relaxes_nothing(get: Get, listener: Origin) -> None:
     The plaintext URL names an address the address check also refuses, so only the token
     tells the two checks apart, and no case needs a network."""
     assert _RESERVED, "the address corpus has no reserved row"
-    for row in RESERVED_ROWS:
+
+    def refuse() -> None:
+        for row in RESERVED_ROWS:
+            with pytest.raises(SsrfError) as caught:
+                get(f"https://{url_host(row['addr'])}:{listener.port}/")
+            _assert_refused(caught.value, row["outcome"])
         with pytest.raises(SsrfError) as caught:
-            get(f"https://{url_host(row['addr'])}:{listener.port}/")
-        _assert_refused(caught.value, row["outcome"])
-    with pytest.raises(SsrfError) as caught:
-        get(f"{listener.url}/")
-    _assert_refused(caught.value, "refused:scheme_refused")
-    assert listener.connections() == 0, "a refused target is never dialed"
+            get(f"{listener.url}/")
+        _assert_refused(caught.value, "refused:scheme_refused")
+
+    assert listener.counting(refuse).connections == 0, "a refused target is never dialed"
 
 
 @pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
@@ -84,12 +84,14 @@ def test_every_reserved_row_as_a_resolver_answer_is_refused(
     asked = answer_dns(monkeypatch, dict(zip(names, _RESERVED, strict=True)))
     assert any("%" in addr for addr in _RESERVED), "the corpus has no zoned row"
 
-    for name in names:
-        with pytest.raises(SsrfError) as caught:
-            get(f"https://{name}:{listener.port}/")
-        _assert_refused(caught.value, "refused:address_refused")
+    def refuse() -> None:
+        for name in names:
+            with pytest.raises(SsrfError) as caught:
+                get(f"https://{name}:{listener.port}/")
+            _assert_refused(caught.value, "refused:address_refused")
+
+    assert listener.counting(refuse).connections == 0, "a refused target is never dialed"
     assert asked == names, "each name is asked once"
-    assert listener.connections() == 0, "a refused target is never dialed"
 
 
 @pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
@@ -104,17 +106,20 @@ def test_a_reserved_answer_no_address_and_no_answer_are_one_refusal(
     would dial the listener, and the connection count would say so.
     """
     refusals: list[BaseException] = []
-    for answer in ("127.0.0.1", NO_ADDRESS, NO_ANSWER):
-        asked = answer_dns(monkeypatch, {"peer.example": answer})
-        with pytest.raises(SsrfError) as caught:
-            get(f"https://peer.example:{listener.port}/")
-        assert asked == ["peer.example"], answer
-        refusals.append(caught.value)
+
+    def refuse() -> None:
+        for answer in ("127.0.0.1", NO_ADDRESS, NO_ANSWER):
+            asked = answer_dns(monkeypatch, {"peer.example": answer})
+            with pytest.raises(SsrfError) as caught:
+                get(f"https://peer.example:{listener.port}/")
+            assert asked == ["peer.example"], answer
+            refusals.append(caught.value)
+
+    assert listener.counting(refuse).connections == 0, "a refused target is never dialed"
     for exc in refusals:
         _assert_refused(exc, "refused:address_refused")
         assert (exc.__cause__, exc.__context__) == (None, None), repr(exc)
     assert len({(type(exc), str(exc)) for exc in refusals}) == 1, refusals
-    assert listener.connections() == 0, "a refused target is never dialed"
 
 
 @pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
@@ -124,11 +129,16 @@ def test_a_name_too_long_to_resolve_is_refused_as_one_that_does_not(
     """A label over 63 characters fails inside ``getaddrinfo``, which IDNA-encodes the name
     before it resolves anything, with a codec error rather than an ``OSError``. Both
     factories refuse it as a name the guard cannot resolve, with no cause chained."""
-    with pytest.raises(SsrfError) as caught:
-        get(f"https://{'a' * 64}.example:{listener.port}/")
-    _assert_refused(caught.value, "refused:address_refused")
-    assert caught.value.__cause__ is None, repr(caught.value.__cause__)
-    assert listener.connections() == 0, "a refused target is never dialed"
+
+    def refuse() -> BaseException:
+        with pytest.raises(SsrfError) as caught:
+            get(f"https://{'a' * 64}.example:{listener.port}/")
+        return caught.value
+
+    refused = listener.counting(refuse)
+    assert refused.connections == 0, "a refused target is never dialed"
+    _assert_refused(refused.result, "refused:address_refused")
+    assert refused.result.__cause__ is None, repr(refused.result.__cause__)
 
 
 @pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())

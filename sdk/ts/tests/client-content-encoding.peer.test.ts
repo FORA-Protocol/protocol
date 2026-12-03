@@ -11,9 +11,9 @@ import { gzipSync } from "node:zlib";
 
 import { describe, expect, it } from "vitest";
 
-import { deliveryAt, expectCodingRefused, fetchFails } from "./harness/client.ts";
+import { deliveryAt, expectCodingRefused } from "./harness/client.ts";
 import { JSON_TYPE } from "./harness/loopback.ts";
-import { startPeer } from "./harness/peernet.ts";
+import { fetchFails, startPeer } from "./harness/peernet.ts";
 
 describe("content coding on the delivery leg", () => {
 	it("asks for identity rather than sending nothing", async () => {

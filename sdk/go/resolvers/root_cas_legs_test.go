@@ -28,7 +28,6 @@ import (
 	"crypto/tls"
 	"net/http"
 	"strings"
-	"testing"
 
 	"google.golang.org/protobuf/proto"
 
@@ -38,32 +37,26 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// leg is one face that builds its own client, and call one call of it.
-type (
-	leg  = trustlegs.Leg[*testing.T]
-	call = trustlegs.Call[*testing.T]
-)
-
 // trustLegs is every leg of the package: the document readers, then the rest.
-func trustLegs() []leg { return append(readerLegs(), resolverLegs()...) }
+func trustLegs() []trustlegs.Leg { return append(readerLegs(), resolverLegs()...) }
 
 // readerLegs are the document readers, which share ReadOptions.
-func readerLegs() []leg {
-	return []leg{
-		{Name: "ReadManifest", Path: helpers.WellKnownPath, Drive: func(c call) error {
+func readerLegs() []trustlegs.Leg {
+	return []trustlegs.Leg{
+		{Name: "ReadManifest", Path: helpers.WellKnownPath, Drive: func(c trustlegs.Call) error {
 			_, err := resolvers.ReadManifest(c.T.Context(), c.Target.Host, resolvers.ReadOptions{RootCAs: c.Roots})
 			return err
 		}},
-		{Name: "ReadWBADirectory", Path: resolvers.WBADirectoryPath, Drive: func(c call) error {
+		{Name: "ReadWBADirectory", Path: resolvers.WBADirectoryPath, Drive: func(c trustlegs.Call) error {
 			_, err := resolvers.ReadWBADirectory(c.T.Context(), c.Target.Host, resolvers.ReadOptions{RootCAs: c.Roots})
 			return err
 		}},
-		{Name: "ReadRevocationList", Path: "/revocations", Drive: func(c call) error {
+		{Name: "ReadRevocationList", Path: "/revocations", Drive: func(c trustlegs.Call) error {
 			opts := resolvers.ReadOptions{RootCAs: c.Roots}
 			_, err := resolvers.ReadRevocationList(c.T.Context(), c.Target.URL+"/revocations", opts)
 			return err
 		}},
-		{Name: "ReadLicenseDocument", Path: "/license", Drive: func(c call) error {
+		{Name: "ReadLicenseDocument", Path: "/license", Drive: func(c trustlegs.Call) error {
 			license := &forav1.License{
 				Uri:       proto.String(c.Target.URL + "/license"),
 				UriDigest: proto.String("sha256:" + strings.Repeat("0", 64)),
@@ -75,69 +68,74 @@ func readerLegs() []leg {
 }
 
 // resolverLegs are the resolvers, the directory fetcher and the content fetcher.
-func resolverLegs() []leg {
-	return []leg{
+func resolverLegs() []trustlegs.Leg {
+	return []trustlegs.Leg{
 		{
 			Name:      "WellKnownKeyResolver",
 			Path:      "/jwks.json",
 			Unguarded: true,
-			Drive: func(c call) error {
+			Drive: func(c trustlegs.Call) error {
 				opts := resolvers.WellKnownOptions{RootCAs: c.Roots}
 				_, err := resolvers.NewWellKnownKeyResolver(c.Target.URL+"/jwks.json", opts).Resolve(c.T.Context(), "kid")
 				return err
 			},
 		},
-		{Name: "WellKnownEndpointResolver", Path: helpers.WellKnownPath, Drive: func(c call) error {
+		{Name: "WellKnownEndpointResolver", Path: helpers.WellKnownPath, Drive: func(c trustlegs.Call) error {
 			_, err := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{RootCAs: c.Roots}).
 				ResolveEndpoint(c.T.Context(), c.Target.Host)
 			return err
 		}},
-		{Name: "WellKnownRequirementsReader", Path: helpers.WellKnownPath, Drive: func(c call) error {
+		{Name: "WellKnownRequirementsReader", Path: helpers.WellKnownPath, Drive: func(c trustlegs.Call) error {
 			_, err := resolvers.NewWellKnownRequirementsReader(resolvers.WellKnownOptions{RootCAs: c.Roots}).
 				ResolveRegistrationRequirements(c.T.Context(), c.Target.Host)
 			return err
 		}},
-		{Name: "WBAKeyResolver", Path: resolvers.WBADirectoryPath, Drive: func(c call) error {
+		{Name: "WBAKeyResolver", Path: resolvers.WBADirectoryPath, Drive: func(c trustlegs.Call) error {
 			_, err := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{RootCAs: c.Roots}).
 				Resolve(helpers.WithSignatureAgent(c.T.Context(), c.Target.URL), "kid")
 			return err
 		}},
-		{Name: "WBADirectoryFetcher", Path: resolvers.WBADirectoryPath, Drive: func(c call) error {
+		{Name: "WBADirectoryFetcher", Path: resolvers.WBADirectoryPath, Drive: func(c trustlegs.Call) error {
 			// The domain carries the target's port, as an offer's domain does; the deprecated
 			// scheme and port arguments are left empty.
 			fetch := resolvers.NewWBADirectoryFetcher(nil, "", "", resolvers.WBADirectoryFetcherOptions{RootCAs: c.Roots})
 			_, err := fetch(c.T.Context(), c.Target.Host)
 			return err
 		}},
-		{Name: "ContentFetcher", Path: "/content", Drive: func(c call) error {
+		{Name: "ContentFetcher", Path: "/content", Drive: func(c trustlegs.Call) error {
 			_, err := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{RootCAs: c.Roots}).
 				Fetch(c.T.Context(), c.Target.URL+"/content", newPopSigner(c.T))
 			return err
 		}},
-		{Name: "ContentFetcher over a base transport", Path: "/content", Drive: func(c call) error {
+		{Name: "ContentFetcher over a base transport", Path: "/content", Drive: func(c trustlegs.Call) error {
 			opts := resolvers.ContentFetchOptions{BaseTransport: trustlegs.UntrustingBase(c), RootCAs: c.Roots}
 			_, err := resolvers.NewContentFetcher(opts).Fetch(c.T.Context(), c.Target.URL+"/content", newPopSigner(c.T))
 			return err
 		}},
-		{Name: "NewGuardedClientWithRootCAs", Path: "/guarded", Drive: func(c call) error {
+		{Name: "NewGuardedClientWithRootCAs", Path: "/guarded", Drive: func(c trustlegs.Call) error {
 			return getGuarded(c, resolvers.NewGuardedClientWithRootCAs(c.Roots))
 		}},
-		{Name: "NewGuardedTransportWithRootCAs", Path: "/guarded", Drive: func(c call) error {
+		{Name: "NewGuardedTransportWithRootCAs", Path: "/guarded", Drive: func(c trustlegs.Call) error {
 			return getGuarded(c, &http.Client{Transport: resolvers.NewGuardedTransportWithRootCAs(nil, c.Roots)})
 		}},
-		{Name: "NewGuardedTransportWithRootCAs over a base transport", Path: "/guarded", Drive: func(c call) error {
+		{Name: "NewGuardedTransportWithRootCAs over a base transport", Path: "/guarded", Drive: func(c trustlegs.Call) error {
 			transport := resolvers.NewGuardedTransportWithRootCAs(trustlegs.UntrustingBase(c), c.Roots)
 			return getGuarded(c, &http.Client{Transport: transport})
 		}},
-		{Name: "SSRFGuard over a base carrying the roots", Path: "/guarded", RootsInOwnBase: true, Drive: func(c call) error {
-			base := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: c.Roots, MinVersion: tls.VersionTLS12}}
-			return getGuarded(c, &http.Client{Transport: resolvers.SSRFGuard(base)})
-		}},
+		{
+			Name:           "SSRFGuard over a base carrying the roots",
+			Path:           "/guarded",
+			RootsInOwnBase: true,
+			Drive: func(c trustlegs.Call) error {
+				base := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: c.Roots, MinVersion: tls.VersionTLS12}}
+				return getGuarded(c, &http.Client{Transport: resolvers.SSRFGuard(base)})
+			},
+		},
 	}
 }
 
-// getGuarded sends a GET for the peer's /guarded with client.
-func getGuarded(c call, client *http.Client) error {
-	_, err := resolvers.GetStatus(c.T.Context(), c.T, client, c.Target.URL+"/guarded")
+// getGuarded sends a GET for the target's /guarded with client.
+func getGuarded(c trustlegs.Call, client *http.Client) error {
+	_, err := resolvers.GetStatusForTest(c.T, client, c.Target.URL+"/guarded")
 	return err
 }

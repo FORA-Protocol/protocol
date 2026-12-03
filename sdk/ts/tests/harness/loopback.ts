@@ -1,16 +1,16 @@
-// Loopback servers and fixed answers, what a server saw happen to the sockets that carried
-// a request, and the guard's refusal of a loopback dial. Nothing here imports vitest, so
-// the peer run's global setup (peernet-proxy.ts) loads it too.
+// Loopback servers and fixed answers, and what a server saw happen to the sockets that
+// carried a request. Nothing here imports vitest, so the peer run's global setup
+// (peernet-proxy.ts) loads it too.
 
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type RequestListener, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo, Server as NetServer, Socket } from "node:net";
+import { Server as TlsServer } from "node:tls";
 import { gzipSync } from "node:zlib";
 
 import { type Dispatcher, MockAgent } from "undici";
 
 import type { FetchInit } from "../../resolvers/fetch.ts";
-import { refusalReason } from "../../src/refusal.ts";
 import { ContentTypeJSON } from "../../src/wire.ts";
 
 /** The address a test's own server listens on unless it names another. */
@@ -19,9 +19,11 @@ const LOOPBACK_ADDRESS = "127.0.0.1";
 /** A started server: a loopback server unless listenOn was given another address. */
 export interface Loopback<S extends NetServer = Server> {
 	server: S;
+	/** The port the server listens on: a free one unless listenOn was given one. */
+	port: number;
 	/** `<address>:<port>`, 127.0.0.1 unless listenOn was given another address. */
 	host: string;
-	/** `http://<host>`. */
+	/** `https://<host>` for a TLS server, `http://<host>` otherwise. */
 	url: string;
 	/** Close every connection the server holds, and resolve once it has stopped listening. */
 	stop: () => Promise<void>;
@@ -35,16 +37,34 @@ export function stopServer(server: NetServer): Promise<void> {
 	return new Promise<void>((done) => server.close(() => done()));
 }
 
-/** Start `server` on a free port of `address`, 127.0.0.1 unless given. */
-export async function listenOn<S extends NetServer>(server: S, address = LOOPBACK_ADDRESS): Promise<Loopback<S>> {
-	await new Promise<void>((done) => server.listen(0, address, () => done()));
-	const host = `${address}:${(server.address() as AddressInfo).port}`;
-	return { server, host, url: `http://${host}`, stop: () => stopServer(server) };
+/** Start `server` on `port` of `address`: a free port of 127.0.0.1 unless given. The start
+ * fails with the server's error, such as a port already taken, instead of never settling. */
+export async function listenOn<S extends NetServer>(
+	server: S,
+	address = LOOPBACK_ADDRESS,
+	port = 0,
+): Promise<Loopback<S>> {
+	await new Promise<void>((done, fail) => {
+		server.once("error", fail);
+		server.listen(port, address, () => {
+			server.off("error", fail);
+			done();
+		});
+	});
+	const { port: bound } = server.address() as AddressInfo;
+	const host = `${address}:${bound}`;
+	const scheme = server instanceof TlsServer ? "https" : "http";
+	return { server, port: bound, host, url: `${scheme}://${host}`, stop: () => stopServer(server) };
 }
 
 /** Start a real server on 127.0.0.1 at a free port. */
 export function listenLoopback(handler: RequestListener): Promise<Loopback> {
 	return listenOn(createServer(handler));
+}
+
+/** The path `req` asked for, without its query. */
+export function requestPath(req: IncomingMessage): string {
+	return (req.url ?? "").split("?")[0] ?? "";
 }
 
 /** Count the TCP connections `server` accepts from now on, and return what reads the count.
@@ -56,24 +76,6 @@ export function countConnections(server: NetServer): () => number {
 		connections += 1;
 	});
 	return () => connections;
-}
-
-/** The first error in `err`'s cause chain, `err` included, that `match` accepts, or
- * undefined. The chain follows `cause` while it holds an Error, and stops at a link it has
- * seen, so a cycle ends it. */
-export function causedBy(err: unknown, match: (e: Error) => boolean): Error | undefined {
-	const seen = new Set<Error>();
-	for (let e: unknown = err; e instanceof Error && !seen.has(e); e = e.cause) {
-		if (match(e)) return e;
-		seen.add(e);
-	}
-	return undefined;
-}
-
-/** Report whether `err` is the address check's refusal, by the token in its cause chain:
- * every leg keeps it, the delivery leg too, which redacts the rest of its cause. */
-export function refusedByGuard(err: unknown): boolean {
-	return refusalReason(err) === "address_refused";
 }
 
 /** The relative Location of the hop at `path` in a redirect chain where /n redirects to
@@ -171,6 +173,28 @@ function response(status: number, body: string | Uint8Array<ArrayBuffer>, header
 		(Array.isArray(value) ? value : [value]).map((v): [string, string] => [name, v]),
 	);
 	return new Response(body.length === 0 ? null : body, { status, headers: lines });
+}
+
+/** A served body that yields `first`, when given, and then never another chunk, recording
+ * whether its reader cancelled it: what a document read meets from an origin that stops
+ * sending, before or after its first bytes. */
+export function stalledBody(first?: Uint8Array): { stream: ReadableStream<Uint8Array>; cancelled: () => boolean } {
+	let cancelled = false;
+	let sent = false;
+	const stream = new ReadableStream<Uint8Array>({
+		pull(controller) {
+			if (first !== undefined && !sent) {
+				sent = true;
+				controller.enqueue(first);
+				return;
+			}
+			return new Promise<void>(() => undefined);
+		},
+		cancel() {
+			cancelled = true;
+		},
+	});
+	return { stream, cancelled: () => cancelled };
 }
 
 /** fetchRouting, answering every request with `status`, `body` and `headers`. */

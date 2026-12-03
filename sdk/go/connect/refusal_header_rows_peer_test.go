@@ -3,11 +3,12 @@
 package connect_test
 
 // The refusal-header corpus's location, its row type, and how a row is served and read:
-// the emitter records what refusalHeaderOutcome reads off refusalHeaderFailure, and the
-// replay checks the committed row against the same two. They share them, so they sit in
+// the emitter records what refusalHeaderOutcome and refusalHeaderKind read off
+// refusalHeaderFailure, and the replay checks the committed row against the same. They share them, so they sit in
 // a file that declares no test (ADR-003 rule 5).
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
@@ -23,7 +24,7 @@ type refusalHeaderVector struct {
 	// Leg is "rpc" for a Connect call or "content" for the delivery fetch.
 	Leg string `json:"leg"`
 	// Strict decodes the answer strictly (an RPC leg only): an envelope the contract
-	// does not accept is refused, and keeps its fields.
+	// does not accept fails as malformed, and keeps its fields.
 	Strict      bool   `json:"strict"`
 	Status      int    `json:"status"`
 	ContentType string `json:"content_type"`
@@ -35,6 +36,8 @@ type refusalHeaderVector struct {
 	// carries for it, a repeated field joined with ", ". Empty when the failure carries
 	// no fields at all, which a replay checks of the WHOLE set, not only the row's names.
 	Carried map[string]string `json:"carried"`
+	// Kind is the failure's class, and empty for a 2xx answer.
+	Kind string `json:"kind"`
 	// Hint is helpers.ParseDiscoveryHint over the failure's own status and fields: what a
 	// caller reads from an edge's 403 without touching the raw answer.
 	Hint refusalHint `json:"hint"`
@@ -69,6 +72,14 @@ func refusalHeaderFailure(t *testing.T, v refusalHeaderVector) *foraconnect.Call
 	}
 	t.Fatalf("%s: unknown leg %q", v.Name, v.Leg)
 	return nil
+}
+
+// refusalHeaderKind is the failure's class, and empty when the row's answer is a 2xx.
+func refusalHeaderKind(v refusalHeaderVector, cerr *foraconnect.CallError) string {
+	if v.Status >= http.StatusOK && v.Status < http.StatusMultipleChoices {
+		return ""
+	}
+	return cerr.Kind.String()
 }
 
 // refusalHeaderOutcome reads what the failure carries for the row's own field names, and

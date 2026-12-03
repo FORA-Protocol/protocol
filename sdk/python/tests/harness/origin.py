@@ -21,7 +21,7 @@ from fora_sdk.resolvers import WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH
 from fora_sdk.thumbprint import thumbprint
 from fora_sdk.wire import WellKnownManifestVersion, WellKnownPath
 
-from .loopback import serve
+from .loopback import Counted, Result, serve
 
 # Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
 # WellKnownPath. The JWKS key doc sits apart from the endpoint manifest so the key
@@ -339,9 +339,10 @@ class Origin:
     def manifest_hits(self) -> int:
         return self._state.manifest_hits
 
-    def connections(self) -> int:
-        """How many connections the origin has accepted (``loopback.CountingServer``)."""
-        return self._server.connections
+    def counting(self, call: Callable[[], Result]) -> Counted[Result]:
+        """Run ``call`` and return what it returned with the connections the origin accepted
+        while it ran."""
+        return self._server.counting(call)
 
     def revocation_url(self) -> str:
         return self.url + REVOCATION_PATH
@@ -362,6 +363,13 @@ class Origin:
 
     def close(self) -> None:
         self._server.stop()
+
+    def __enter__(self) -> Origin:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        """Leaving a ``with Origin()`` block closes the origin."""
+        self.close()
 
 
 class MutableClock:
@@ -445,16 +453,3 @@ def long_jwk(x: str) -> dict[str, Any]:
 
 
 NowFn = Callable[[], datetime]
-
-
-def caused_by(exc: BaseException | None, kind: type[BaseException]) -> BaseException | None:
-    """The first exception of type ``kind`` in ``exc``'s chain, ``exc`` included, or
-    ``None``. The chain follows ``__cause__``, else ``__context__``, and stops at a link
-    it has seen, so a cycle ends it."""
-    seen: set[int] = set()
-    while exc is not None and id(exc) not in seen:
-        if isinstance(exc, kind):
-            return exc
-        seen.add(id(exc))
-        exc = exc.__cause__ or exc.__context__
-    return None

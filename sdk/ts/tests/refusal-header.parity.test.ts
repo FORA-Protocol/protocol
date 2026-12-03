@@ -5,7 +5,8 @@
 // delivery fetch, and never a redirect or a 2xx the client could not read. Each row serves
 // its own answer from a real server, so the fields arrive through undici exactly as they
 // would in production, and the replay checks what ForaCallError.headers carries, the status
-// beside it, and the discovery hint a caller parses from the two.
+// beside it, the failure's kind where the row records one, and the discovery hint a caller
+// parses from the two.
 //
 // The RPC rows dial through the configured leg's default send, which reaches the loopback
 // listener as given. The delivery rows dial through the SSRF guard, so they are replayed
@@ -41,7 +42,8 @@ describe("refusal-header corpus", () => {
 	it("pins both outcomes on both legs", () => {
 		const seen = new Set(refusalHeaderRows.map((r) => `${r.leg} ${Object.keys(r.carried).length > 0}`));
 		expect([...seen].sort()).toEqual(["content false", "content true", "rpc false", "rpc true"]);
-		expect(refusalHeaderRows.some((r) => r.strict)).toBe(true);
 		expect(refusalHeaderRows.some((r) => r.hint.exchange_state === "valid")).toBe(true);
+		// A strict row whose kind strict decoding decides, or no row needs the option.
+		expect(refusalHeaderRows.some((r) => r.strict && r.kind === "malformed")).toBe(true);
 	});
 });

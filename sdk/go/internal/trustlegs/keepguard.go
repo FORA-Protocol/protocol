@@ -4,11 +4,13 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
 	"math/big"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
@@ -38,11 +40,11 @@ const guardRefusal = "SSRF guard"
 // empty pool is never read as the system pool. A leg whose roots sit in its own base
 // (Leg.RootsInOwnBase) takes no trust parameter, so it is not driven that way. This
 // case needs no peer, so the peer suite does not repeat it.
-func KeepGuard[T Runner[T]](t T, legs []Leg[T]) {
+func KeepGuard(t *testing.T, legs []Leg) {
 	t.Helper()
-	roots := unpresentedRoots(t)
+	roots := UnpresentedRoots(t)
 	for _, leg := range legs {
-		t.Run(leg.Name, func(t T) {
+		t.Run(leg.Name, func(t *testing.T) {
 			keepsGuard(t, leg, roots)
 			if !leg.RootsInOwnBase {
 				refusesEmptyPool(t, leg)
@@ -54,10 +56,10 @@ func KeepGuard[T Runner[T]](t T, legs []Leg[T]) {
 // keepsGuard drives leg with roots at a fresh loopback origin: a guarded leg must
 // refuse it with the guard's refusal and open no connection, and an unguarded leg
 // must dial it.
-func keepsGuard[T TB](t T, leg Leg[T], roots *x509.CertPool) {
+func keepsGuard(t *testing.T, leg Leg, roots *x509.CertPool) {
 	t.Helper()
 	origin, target := serveTLS(t)
-	err := leg.Drive(Call[T]{T: t, Target: target, Roots: roots})
+	err := leg.Drive(Call{T: t, Target: target, Roots: roots})
 	accepted := origin.Accepted()
 	if leg.Unguarded {
 		if accepted == 0 {
@@ -76,10 +78,10 @@ func keepsGuard[T TB](t T, leg Leg[T], roots *x509.CertPool) {
 
 // refusesEmptyPool drives leg with a pool that holds no certificate at a fresh
 // loopback origin: the leg must refuse with trust.ErrEmptyPool and open no connection.
-func refusesEmptyPool[T TB](t T, leg Leg[T]) {
+func refusesEmptyPool(t *testing.T, leg Leg) {
 	t.Helper()
 	origin, target := serveTLS(t)
-	err := leg.Drive(Call[T]{T: t, Target: target, Roots: x509.NewCertPool()})
+	err := leg.Drive(Call{T: t, Target: target, Roots: x509.NewCertPool()})
 	if !errors.Is(err, trust.ErrEmptyPool) {
 		t.Fatalf("trustlegs: with an empty pool, err = %v, want %v", err, trust.ErrEmptyPool)
 	}
@@ -92,20 +94,19 @@ func refusesEmptyPool[T TB](t T, leg Leg[T]) {
 // serveTLS starts a loopback.Origin over TLS, closes it when the test ends, and
 // returns it with the Target it is: its URL and host, and its own certificate as its
 // RootCAs.
-func serveTLS(t TB) (*loopback.Origin, Target) {
+func serveTLS(t testing.TB) (*loopback.Origin, Target) {
 	t.Helper()
-	origin := loopback.NewOrigin()
-	origin.StartTLS()
+	origin := loopback.Start(loopback.Options{TLS: &tls.Config{MinVersion: tls.VersionTLS12}})
 	t.Cleanup(origin.Close)
 	roots := x509.NewCertPool()
 	roots.AddCert(origin.Certificate())
 	return origin, Target{URL: origin.URL, Host: origin.Listener.Addr().String(), RootCAs: roots}
 }
 
-// unpresentedRoots returns a pool that holds one freshly generated self-signed CA
+// UnpresentedRoots returns a pool that holds one freshly generated self-signed CA
 // certificate, whose key is discarded, so no server presents it or a certificate it
-// signed.
-func unpresentedRoots(t TB) *x509.CertPool {
+// signed: a trust parameter that is set and not empty, and that no server satisfies.
+func UnpresentedRoots(t testing.TB) *x509.CertPool {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

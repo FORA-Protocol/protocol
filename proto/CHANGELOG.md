@@ -166,7 +166,9 @@ scheme check in their guarded client. The fallbacks that were
 clients' home leg, `WellKnownKeyResolver`'s default client, and `NewGuardedTransport`'s nil
 base) are now the SDK's own transport: `Proxy` is nil, and the dial,
 connection-pool and timeout values are the ones net/http gives `http.DefaultTransport`,
-written out in the SDK instead of read from that global. A change another package makes to
+written out in the SDK instead of read from that global, `ForceAttemptHTTP2` included, so a
+guarded leg with no base of the caller's now offers HTTP/2 to a server that supports it, where it
+spoke HTTP/1.1 before. A change another package makes to
 `http.DefaultTransport` (an `InsecureSkipVerify`, a root set, a proxy) no longer reaches any
 leg the SDK builds. The SDK's guarded default clients and `NewGuardedTransport(nil)` start
 from the same transport. A `Proxy` set on `ContentFetchOptions.BaseTransport`, on

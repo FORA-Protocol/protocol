@@ -12,11 +12,9 @@
 // TestPeer..., which only that script selects (and checks), so an in-process
 // `go test` neither runs nor skips them.
 //
-// It is test support, imported only by _test.go files. Like vectorio and
-// importclosure it does not import testing: Serve and TrustLegs take the few methods
-// of testing.TB they use (trustlegs.TB). The legs TrustLegs drives are declared in
-// files both builds read, with the types of package trustlegs, whose KeepGuard drives
-// the same legs in process.
+// It is test support, imported only by _test.go files. The legs TrustLegs drives are
+// declared in files both builds read, with the types of package trustlegs, whose
+// KeepGuard drives the same legs in process.
 package peernet
 
 import (
@@ -25,9 +23,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -37,8 +33,10 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"testing"
 	"time"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trustlegs"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -53,14 +51,15 @@ const outside = "the peer suite runs only on the peer network; run scripts/peer-
 // Peer is a TLS server on the address its name resolves to, serving the run's leaf.
 type Peer struct {
 	// Name is the one DNS name of the run's leaf, which the container's hosts entry
-	// maps to its own address.
+	// maps to its own address. A test that dials another port of the peer's address
+	// names it with this.
 	Name string
 	// Target is the peer as a leg's target: its origin https://<Name>:<port>, its host
 	// and port <Name>:<port>, and as its RootCAs the run's test CA alone.
 	trustlegs.Target
 
 	mu       sync.Mutex
-	requests []Request
+	received []Request
 }
 
 // Request is what the peer keeps of one request it received.
@@ -73,18 +72,17 @@ type Request struct {
 	Header http.Header
 }
 
-// Requests returns every request the peer received, in arrival order. A TLS
+// requests returns every request the peer received, in arrival order. A TLS
 // handshake the client refused never reaches the handler, so it adds nothing.
-func (p *Peer) Requests() []Request {
+func (p *Peer) requests() []Request {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return append([]Request(nil), p.requests...)
+	return append([]Request(nil), p.received...)
 }
 
-// Paths returns the path of every request the peer received, in arrival order
-// (Requests).
+// Paths returns the path of every request the peer received, in arrival order.
 func (p *Peer) Paths() []string {
-	requests := p.Requests()
+	requests := p.requests()
 	paths := make([]string, 0, len(requests))
 	for _, r := range requests {
 		paths = append(paths, r.URL.Path)
@@ -94,19 +92,19 @@ func (p *Peer) Paths() []string {
 
 // Received fails the test unless the peer received exactly one request, and returns
 // that request.
-func (p *Peer) Received(t trustlegs.TB) Request {
+func (p *Peer) Received(t testing.TB) Request {
 	t.Helper()
-	requests := p.Requests()
+	requests := p.requests()
 	if len(requests) != 1 {
 		t.Fatalf("peernet: the peer received %v, want exactly one request", p.Paths())
 	}
 	return requests[0]
 }
 
-// Refused fails the test unless err is the TLS verification failure of a client
+// refused fails the test unless err is the TLS verification failure of a client
 // that does not trust the run's test CA (x509.UnknownAuthorityError, reachable
 // through errors.As), and the peer received no request.
-func (p *Peer) Refused(t trustlegs.TB, err error) {
+func (p *Peer) refused(t testing.TB, err error) {
 	t.Helper()
 	var unknown x509.UnknownAuthorityError
 	if !errors.As(err, &unknown) {
@@ -121,7 +119,7 @@ func (p *Peer) Refused(t trustlegs.TB, err error) {
 // in the sequence: that is the verdict of a leg that reaches the peer. err is what the
 // leg returned, reported with the failure: the peer may answer in a way the leg
 // refuses, so it is not itself the verdict.
-func (p *Peer) Reached(t trustlegs.TB, path string, err error) {
+func (p *Peer) Reached(t testing.TB, path string, err error) {
 	t.Helper()
 	paths := p.Paths()
 	if !slices.Contains(paths, path) {
@@ -133,14 +131,14 @@ func (p *Peer) record(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		target := *r.URL
 		p.mu.Lock()
-		p.requests = append(p.requests, Request{Method: r.Method, URL: &target, Header: r.Header.Clone()})
+		p.received = append(p.received, Request{Method: r.Method, URL: &target, Header: r.Header.Clone()})
 		p.mu.Unlock()
 		next.ServeHTTP(w, r)
 	})
 }
 
 // Answering is Serve for a peer that answers every request with h.
-func Answering(t trustlegs.TB, h http.HandlerFunc) *Peer {
+func Answering(t testing.TB, h http.HandlerFunc) *Peer {
 	t.Helper()
 	return Serve(t, func(*Peer) http.Handler { return h })
 }
@@ -153,7 +151,7 @@ func Answering(t trustlegs.TB, h http.HandlerFunc) *Peer {
 // guard refuses fails here, naming the address, rather than in every leg's test.
 // Outside the peer network, with no /peer-tls, it fails and says how to run the suite;
 // it never skips.
-func Serve(t trustlegs.TB, handler func(*Peer) http.Handler) *Peer {
+func Serve(t testing.TB, handler func(*Peer) http.Handler) *Peer {
 	t.Helper()
 	m, err := loadTLS()
 	if err != nil {
@@ -169,22 +167,12 @@ func Serve(t trustlegs.TB, handler func(*Peer) http.Handler) *Peer {
 		t.Fatalf("peernet: %s resolves to %s: %v", m.name, addr, err)
 	}
 	p := &Peer{Name: m.name, Target: trustlegs.Target{URL: "https://" + host, Host: host, RootCAs: m.roots}}
-	srv := &http.Server{
-		Handler:           p.record(handler(p)),
-		ReadHeaderTimeout: 10 * time.Second,
-		// A client that refuses the leaf aborts the handshake; the server would log
-		// each such refusal, which is the outcome half of the tests expect.
-		ErrorLog: log.New(io.Discard, "", 0),
-	}
-	tlsLn := tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{m.leaf}, MinVersion: tls.VersionTLS12})
-	served := make(chan error, 1)
-	go func() { served <- srv.Serve(tlsLn) }()
-	t.Cleanup(func() {
-		_ = srv.Close()
-		if err := <-served; !errors.Is(err, http.ErrServerClosed) {
-			t.Errorf("peernet: the peer at %s stopped serving: %v", host, err)
-		}
+	origin := loopback.Start(loopback.Options{
+		Listener: ln,
+		Handler:  p.record(handler(p)),
+		TLS:      &tls.Config{Certificates: []tls.Certificate{m.leaf}, MinVersion: tls.VersionTLS12},
 	})
+	t.Cleanup(origin.Close)
 	return p
 }
 

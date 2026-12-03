@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import { createGuardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
 import { createWellKnownKeyResolver } from "../resolvers/index.ts";
 import { RefusalError, refusalReason } from "../src/refusal.ts";
+import { type Settled, settle } from "./harness/client.ts";
 import {
 	ACCEPTED,
 	cases,
@@ -34,7 +35,7 @@ import {
 } from "./harness/corpus.ts";
 import { type Answer, countdownLocation, JSON_TYPE } from "./harness/loopback.ts";
 import { JWKS_PATH, jwksEntry, jwksKeyDocJson, makeKey, type TestKey } from "./harness/origin.ts";
-import { type Peer, type PeerAnswerer, type Settled, settle, startPeer } from "./harness/peernet.ts";
+import { type Peer, type PeerAnswerer, startPeer } from "./harness/peernet.ts";
 
 /** A redirect to `location`. */
 function redirect(location: string, status = 302): Answer {

@@ -144,8 +144,10 @@ before you write one.
 
 Never suppress a finding inline. The inline-suppression gate fails on a new one,
 in every form the tools read; the ones this repository inherited are in its
-baseline. The forms are (`scripts/gates/inline_suppressions.py` holds the exact
-patterns):
+baseline. It reads a comment form only in a comment, as the language's own lexer
+finds it (Python's tokenize, Go's scanner, the TypeScript parser), so a marker in
+a string is not counted and one in a comment always is. The forms are
+(`scripts/gates/inline_suppressions.py` holds the exact patterns):
 
 - Go: `//nolint`, `//lint:ignore` and `//lint:file-ignore`, `//revive:disable`
   in each of its forms, `//gocognit:ignore` and `//gocyclo:ignore`, and gosec's
@@ -162,7 +164,10 @@ patterns):
   comment or at the start of any line of one, and the double assertion through
   `unknown` (`as unknown as`, and in TypeScript the `<unknown>` form).
 - Astro: the TypeScript forms, and `biome-ignore` in an HTML comment
-  (`<!-- biome-ignore ... -->`).
+  (`<!-- biome-ignore ... -->`). The Astro compiler finds the frontmatter and the
+  scripts, which the TypeScript parser reads; the template has no lexer, so there
+  a form is counted wherever it appears, and a component that names one builds it
+  from parts.
 - Every language the duplication gate reads, shell included: jscpd's
   `jscpd:ignore-start` and `jscpd:ignore-end`, anywhere on a line, in a string
   too, because jscpd also honors one that a comment quotes. A file that has to
@@ -414,11 +419,12 @@ short:
   fix once is not enough.
 - Put shared test code in the language's harness: `sdk/python/tests/harness/`,
   `sdk/ts/tests/harness/`, or in Go a test-only package under `sdk/go/internal`
-  (`vectorio` for a helper the tests of more than one package share; `peernet`,
-  `trustlegs` and `loopback` for the peer and trust-leg harness; `recorder`,
-  `tlsloopback` and `guardscan` for the responsibilities the table below gives
-  them). Within one Go package, a helper that more than one of its test files
-  uses lives in a `_test.go` file that declares no test.
+  (`vectorio` for a helper the tests of more than one package share; `peernet`
+  and `trustlegs` for the peer and trust-leg harness; `loopback` for every server
+  those packages start; `recorder`, `tlsloopback` and `guardscan` for the
+  responsibilities the table below gives them). Within one Go package, a helper
+  that more than one of its test files uses lives in a `_test.go` file that
+  declares no test.
 - For each responsibility it names, the table below lists the harness file that
   holds it. Look there before writing a helper, add a row when you give the
   harness a new responsibility, and never write a second copy in a test file.
@@ -449,39 +455,40 @@ short:
   positive control that shows the step under it happened, and its break-check
   breaks the runner as well as the code.
 
-| Responsibility | Python, under `sdk/python/tests/` | TypeScript, under `sdk/ts/tests/` | Go, under `sdk/go/` |
+| Responsibility | Python, under `sdk/python/tests/` | TypeScript, under `sdk/ts/tests/` | Go, under `sdk/go/internal/vectorio/` unless a package is named |
 |---|---|---|---|
-| Corpus locations and reader, row pointers, outcomes | `harness/corpus.py` | `harness/corpus.ts` | `internal/vectorio` (`vectorio.go`, `corpusrows.go`) |
+| Corpus locations and reader, row pointers, outcomes | `harness/corpus.py` | `harness/corpus.ts` | `vectorio.go`, `corpusrows.go` |
 | A port's expected failures | `harness/corpus.py`; the Web Bot Auth -01 rows, `harness/wba01_pending.py` | `harness/corpus.ts`; the Web Bot Auth -01 rows, `harness/wba01-pending.ts` | |
 | The SSRF corpora's rows: the address rows, the redirect chains and the redirect cap, the schemes and the redirect-scheme hops | `harness/corpus.py` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `url_host`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `SCHEME_ROWS`, `REDIRECT_SCHEME_ROWS`) | `harness/corpus.ts` (`RESERVED_ROWS`, `ACCEPTED_ROWS`, `expectReservedRefusal`, `urlHost`, `REDIRECT_CHAINS`, `REDIRECT_CAP`, `REDIRECT_SCHEME_ROWS`, `SCHEME_ROWS`) | `resolvers/corpus_harness_test.go` (`reservedRows`, `reservedURL`) |
-| Acceptance-corpus rows as SDK inputs, and a request to accept | `harness/acceptance.py` | `harness/acceptance.ts` | `internal/vectorio` (`acceptancerows.go`, `fixtures.go` (`TransactionRequest`)) |
-| Keys and bytes, and an Ed25519 check of raw bytes | `harness/origin.py` (`make_key`, `ed25519_verifies`) | `harness/keys.ts`; the check is the SDK's own `ed25519Verify` | `internal/vectorio/fixtures.go` (`SeedKey`, `SeedBytes` and `KeyFromSeed`, `FreshSigner` and `KeyUnder`, the RFC 8037 and RFC 9421 seeds, the authentication page's example requests) |
+| Acceptance-corpus rows as SDK inputs, and a request to accept | `harness/acceptance.py` | `harness/acceptance.ts` | `acceptancerows.go`, `fixtures.go` (`TransactionRequest`) |
+| Keys and bytes, and an Ed25519 check of raw bytes | `harness/origin.py` (`make_key`, `ed25519_verifies`); an Exchange's own offer key, `harness/client.py` (`exchange_offer_key`) | `harness/keys.ts`; the check is the SDK's own `ed25519Verify` | `fixtures.go` (`SeedKey`, `SeedBytes` and `KeyFromSeed`, `FreshSigner` and `KeyUnder`, `Thumbprint`, the RFC 8037 and RFC 9421 seeds, the authentication page's example requests) |
 | Key resolvers, replay store, header bag | `harness/replay.py` | `harness/requests.ts` | |
 | The identity and the key directory URL an accepted verdict names | `harness/replay.py` (`identity_of`, `key_directory_of`) | `harness/requests.ts` (`keyDirectoryOf`) | |
 | Test clocks: a fixed instant, an instant the test moves, the poller's clock | `harness/origin.py` (`MutableClock`, `DeterministicClock`) | `harness/requests.ts` (`fixedClock`) | |
 | A signed URL verified under one key, and a signed-URL row | `harness/replay.py` (`verify_signedurl_under`, `verify_signedurl_row`) | `harness/requests.ts` (`verifySignedUrlUnder`, `verifySignedUrlRow`) | |
-| Reason check | `harness/replay.py` | `harness/corpus.ts` | `internal/vectorio/fixtures.go` |
-| Client faces, agent, config, signed offer, the test Exchange's host and URL | `harness/client.py` | `harness/client.ts` | `internal/vectorio/fixtures.go` (the agent and its `Requester`, the Exchange's host and URL) |
+| Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |
+| Client faces, agent, config, signed offer, the test Exchange's host and URL | `harness/client.py` (`ASYNC_FACE`, `SYNC_FACE`; `Face.build` takes `verify=`; `Face.closing` runs a call and closes the client) | `harness/client.ts` | `fixtures.go` (the agent and its `Requester`, the Exchange's host and URL) |
 | What a client face is built over: an answerer's clients, or the loopback ones | `harness/client.py` (`Transports`, `Answerer`), `harness/loopback.py` (`LOOPBACK`) | | |
 | A client over a send that records, on its configured leg and its routed one | `harness/client.py` (`Face.client` over a `Recorder`) | `harness/client.ts` (`recordingFace` for any client face, `withoutRequester`, `recordingClient`, `signingClient`) | |
 | Sample requests and answers for the client verbs | `harness/verbs.py` | `harness/client.ts` (`samplePush`) | |
-| The failure a call ends in | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`) | `harness/client.ts` (`rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`, `fetchFails`) | `connect/testsupport_test.go` (`callErrorFrom`, `refusal.discover`), `connect/support_peer_test.go` (`refusal.fetch`, `edgeReason`) |
-| A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | `internal/recorder` (`Transport`) |
-| Loopback server: its start, host, URL and stop | `harness/loopback.py` | `harness/loopback.ts` | `internal/loopback` (`Serve`, `Origin`) |
-| A client a suite written before the guard rule supplies to reach a loopback origin (see [SDK code](#sdk-code)) | `harness/loopback.py` (`loopback_client`, `loopback_async_client`, `close_loopback_clients`) | `harness/origin.ts` (`loopbackFetch`, `httpsToLoopback`) | `internal/tlsloopback` (`Client`) |
-| A fixed answer to every request, recording each one, for a resolver's transport or on a loopback server | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`Answer`, `writeAnswer`, `fetchAnswering`, `listenAnswering`, `listenJson`) | `internal/recorder` (`Reply`, `Func`) |
+| The failure a call ends in, and an error's cause chain | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`, `caused_by`) | `harness/client.ts` (`settle` and its `Settled`, `rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`, `causedBy`, `refusedByGuard`); a delivery fetch at a live edge, `harness/peernet.ts` (`fetchFails`) | `connect/testsupport_test.go` (`callErrorFrom`, `refusal.discover`), `connect/support_peer_test.go` (`refusal.fetch`, `edgeReason`) |
+| A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | the `recorder` package (`sdk/go/internal/recorder`: `Transport`) |
+| A server the harness starts: its address (loopback unless given), TLS, host, port, URL, connection count and stop, and a call run while counting its connections | `harness/loopback.py` (`serve`, `server_context`, `CountingServer` and its `counting`); `harness/origin.py` (`Origin.counting`, `with Origin()`) | `harness/loopback.ts` (`listenLoopback`, `listenOn`, `stopServer`, `countConnections`, `requestPath`); `harness/origin.ts` (`atOrigin`) | the `loopback` package (`sdk/go/internal/loopback`: `Start`, `Options`, `Serve`) for the harness packages' servers; a package's support files serve its own documents with `httptest` |
+| A client a suite written before the guard rule supplies to reach a loopback origin (see [SDK code](#sdk-code)) | `harness/loopback.py` (`loopback_client`, `loopback_async_client`, `close_loopback_clients`) | `harness/origin.ts` (`loopbackFetch`, `httpsToLoopback`) | the `tlsloopback` package (`sdk/go/internal/tlsloopback`: `Client`) |
+| A fixed answer to every request, recording each one, for a resolver's transport or on a server the harness starts | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`Answer`, `writeAnswer`, `fetchAnswering`, `listenAnswering`, `listenJson`) | the `recorder` package (`Reply`, `Func`) |
+| A response body that stalls after its first bytes | | `harness/loopback.ts` (`stalledBody`) | |
 | Served well-known documents and their keys | `harness/origin.py` | `harness/origin.ts` | |
 | Peer that verifies each request | `harness/signed_peer.py` | `harness/signed-peer.ts` | |
-| Peer harness: a live TLS peer on the peer network, its address check and the proxy canary | `harness/peernet.py` (a plaintext peer too: `serve(tls=False)`) | `harness/peernet.ts` (a plaintext peer too: `PeerOptions`; each request received: `paths`, `requests`), `harness/peernet-proxy.ts` (the peer run's global setup), `harness/peer-material.ts` | `internal/peernet` (each request received: `Peer.Paths`, `Peer.Requests`, `Peer.Received`) |
-| Every leg the SDK builds that takes a trust parameter, driven in process and against the peer | `harness/trust_legs.py` | `harness/trust-legs.ts` | `internal/trustlegs`, with each package's `root_cas_legs_test.go` |
-| One GET through a client a guarded factory builds, sent the same way whichever factory built it | `harness/trust_legs.py` (`GETS`) | | `resolvers/corpus_harness_test.go` (`getStatus`, `guardedGet`) |
+| Peer harness: a live TLS peer on the peer network, its address check and the proxy canary | `harness/peernet.py` (a plaintext peer too: `serve(tls=False)`) | `harness/peernet.ts` (a plaintext peer too: `PeerOptions`; each request received: `paths`, `requests`), `harness/peernet-proxy.ts` (the peer run's global setup), `harness/peer-material.ts` | the `peernet` package (`sdk/go/internal/peernet`; each request received: `Peer.Paths`, `Peer.Received`) |
+| Every leg the SDK builds that takes a trust parameter, driven in process and against the peer, and its contract (a leg, its target, its outcome) | `harness/trust_legs.py` (`Leg`, `Target`, `Outcome`, `drive`) | `harness/trust-legs.ts` (`Leg`, `Target`); the peer harness imports it | the `trustlegs` package (`sdk/go/internal/trustlegs`), with each package's `root_cas_legs_test.go` |
+| One GET through a client a guarded factory builds, sent the same way whichever factory built it | `harness/trust_legs.py` (`GETS`) | | `resolvers/corpus_harness_test.go` (`guardedGet`) |
 | The resolver faces that read a host another party named, by the name the corpora give each | `harness/trust_legs.py` (`HOST_FACES`) | `harness/trust-legs.ts` (`HOST_FACES`, `FaceOptions`) | `resolvers/faces_test.go` (`hostFaces`, `faceOptions`) |
 | In-process Exchange | `harness/exchange.py` | | |
 | The proxy variables a client the suite itself builds must not inherit | `harness/ssrf_env.py` (`SSRF_ENV`); the loopback clients take none (`harness/loopback.py`, `trust_env=False`), and a test that drives a client the SDK builds by default clears them with the `conftest.py` fixture `ssrf_env` | `harness/ssrf-env.ts` (`SSRF_ENV`, which a test sets on purpose); the loopback fetches take none (`harness/origin.ts`, an undici `Agent` as their dispatcher) | |
 | The system resolver's answer for a name, as a test chooses it | `harness/ssrf_env.py` (`answer_dns`, `NO_ADDRESS`, `NO_ANSWER`) | `harness/ssrf-env.ts` (`dnsModule`, `dnsAnswers`, `dnsAsked`, `resetDns`) | |
 | Edge runtime sandbox | | `harness/edge-sandbox.ts` | |
-| Paths in the repository and the SDK tree | `harness/paths.py` (`REPO_ROOT`, `PY_SDK`, `PY_TESTS`, `TS_SDK`, `TS_PACKAGE`, `SYMBOL_MAP`, `PARITY_MATRIX`) | `harness/paths.ts` (`here`, `REPO_ROOT`, `repoJson`, `sourceText`, `sourcesUnder`) | `internal/guardscan` (`Root`) |
-| The walk the structural guards share: the files a guard reads, its exemption table, and the exemptions that match no file | `harness/paths.py` (`scan`) | `harness/paths.ts` (`scan`, `Exemption`, `exemptionOf`, `SOURCE`) | `internal/guardscan` (`Walk`, `Table`, `Exemption`, `New`) |
+| Paths in the repository and the SDK tree | `harness/paths.py` (`REPO_ROOT`, `PY_SDK`, `PY_TESTS`, `TS_SDK`, `TS_PACKAGE`, `SYMBOL_MAP`, `PARITY_MATRIX`) | `harness/paths.ts` (`here`, `REPO_ROOT`, `repoJson`, `sourceText`, `sourcesUnder`) | the `guardscan` package (`sdk/go/internal/guardscan`: `Root`) |
+| The walk the structural guards share: the files a guard reads, its exemption table, and the exemptions that match no file | `harness/paths.py` (`scan`) | `harness/paths.ts` (`scan`, `Exemption`, `exemptionOf`, `SOURCE`) | the `guardscan` package (`Walk`, `Table`, `Exemption`, `New`) |
 
 ## Release scripts
 

@@ -44,16 +44,6 @@ func (b *stubBroker) Resolve(
 	}), nil
 }
 
-func serveExchange(t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler) *httptest.Server {
-	t.Helper()
-	path, h := foraserver.NewExchangeServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
-}
-
 func absenceReason(r forav1.OfferAbsenceReason) *forav1.OfferAbsenceReason { return &r }
 
 // ---------------------------------------------------------------------------
@@ -220,12 +210,7 @@ func TestExecute_SkipsRequestAcceptanceWhenTheOfferNamesNoExchange(t *testing.T)
 	}
 	offer := sampleOffer("offer-no-exchange")
 	offer.Exchange = ""
-	offerSig, err := helpers.SignOffer(exchangePriv, offer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	offer.Signature = offerSig
-	offer.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
+	offer = signOffer(t, exchangePriv, offer)
 
 	client := sig.agentClient(srv.URL)
 	if _, err := client.Execute(context.Background(),
@@ -286,18 +271,6 @@ func TestExecute_FailsClosedWithoutSendingAnything(t *testing.T) {
 			}
 		})
 	}
-}
-
-type recordingExecute struct {
-	forav1connect.UnimplementedExchangeServiceHandler
-	req *forav1.TransactionRequest
-}
-
-func (r *recordingExecute) ExecuteTransaction(
-	_ context.Context, req *connectrpc.Request[forav1.TransactionRequest],
-) (*connectrpc.Response[forav1.TransactionResponse], error) {
-	r.req = req.Msg
-	return connectrpc.NewResponse(&forav1.TransactionResponse{Ver: helpers.ProtocolVersion}), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -471,14 +444,11 @@ func TestWithSignatureAgent_ReachesTheWireCovered(t *testing.T) {
 	sig := newSigningFixture(t)
 
 	var gotAgent, gotSigInput string
-	path, h := foraserver.NewExchangeServiceHandler(
-		&groupExchange{}, foraserver.WithKeyResolver(sig.resolver))
-	mux := http.NewServeMux()
-	mux.Handle(path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	exchange := verifyingExchange(sig, &groupExchange{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAgent, gotSigInput = r.Header.Get("Signature-Agent"), r.Header.Get("Signature-Input")
-		h.ServeHTTP(w, r)
+		exchange.ServeHTTP(w, r)
 	}))
-	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
 	client := foraconnect.NewClient(srv.URL,

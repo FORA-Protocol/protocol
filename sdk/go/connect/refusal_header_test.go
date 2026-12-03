@@ -12,14 +12,12 @@ package connect_test
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
 
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
-	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
@@ -169,11 +167,7 @@ func TestEveryRPCFaceCarriesARefusalsHeaderFields(t *testing.T) {
 func TestTheSDKsOwnServerRefusalIsReadable(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
-	path, h := foraserver.NewExchangeServiceHandler(&stubExchange{}, foraserver.WithKeyResolver(sig.resolver))
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
+	srv := serveExchange(t, sig, &stubExchange{})
 
 	err := discoverError(context.Background(), srv.URL)
 	wantCallError(t, err, foraconnect.CallRefused)

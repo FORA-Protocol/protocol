@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	connectrpc "connectrpc.com/connect"
 	foraadminv1 "github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1"
+	"github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1/foraadminv1connect"
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
@@ -21,7 +21,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -109,40 +108,62 @@ func callErrorFrom(t *testing.T, err error) *foraconnect.CallError {
 	return cerr
 }
 
-// onEachRPCFace calls the server that answers r on each RPC face of the client, a
-// discover, a raw body, the Broker, the catalog and the operator plane, each in a
+// rpcFace is the home leg of one client: the call it makes to the server at baseURL
+// on a client built with opts, and the procedure that call sends.
+type rpcFace struct {
+	name      string
+	procedure string
+	call      func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error
+}
+
+// homeFaces is the home leg of each client, in one call each: the Exchange's discover,
+// the Broker's resolve, the catalog's push and the operator plane's fee-rate call.
+func homeFaces() []rpcFace {
+	return []rpcFace{
+		{"Exchange", forav1connect.ExchangeServiceDiscoverResourcesProcedure, discoverError},
+		{
+			"Broker", forav1connect.BrokerServiceResolveProcedure,
+			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
+				opts = append([]foraconnect.ClientOption{foraconnect.WithRequester(vectorio.Requester())}, opts...)
+				_, err := foraconnect.NewBrokerClient(baseURL, opts...).Resolve(ctx, &forav1.DiscoveryRequest{})
+				return err
+			},
+		},
+		{
+			"Catalog", forav1connect.CatalogServicePushResourcesProcedure,
+			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
+				_, err := foraconnect.NewCatalogClient(baseURL, opts...).
+					PushResources(ctx, &forav1.PushResourcesRequest{Exchange: vectorio.ExchangeHost})
+				return err
+			},
+		},
+		{
+			"Admin", foraadminv1connect.AdminServiceSetTenantFeeRateProcedure,
+			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
+				_, err := foraconnect.NewAdminClient(baseURL, opts...).
+					SetTenantFeeRate(ctx, &foraadminv1.SetTenantFeeRateRequest{})
+				return err
+			},
+		},
+	}
+}
+
+// onEachRPCFace calls the server that answers r on each RPC face of the client, the
+// home leg of each client (homeFaces) and a discover with a raw body, each in a
 // parallel subtest, and hands check the error the call ended in.
 func onEachRPCFace(t *testing.T, r refusal, check func(t *testing.T, err error)) {
 	t.Helper()
-	ctx := context.Background()
-	faces := []struct {
-		name string
-		call func(baseURL string) error
-	}{
-		{"discover", func(baseURL string) error { return discoverError(ctx, baseURL) }},
-		{"a raw body", func(baseURL string) error {
+	rawBody := rpcFace{
+		name: "a raw body",
+		call: func(ctx context.Context, baseURL string, _ ...foraconnect.ClientOption) error {
 			_, err := foraconnect.NewClient(baseURL).Discover(ctx, nil, foraconnect.WithRawBody([]byte{}))
 			return err
-		}},
-		{"the Broker", func(baseURL string) error {
-			_, err := foraconnect.NewBrokerClient(baseURL, foraconnect.WithRequester(vectorio.Requester())).
-				Resolve(ctx, &forav1.DiscoveryRequest{})
-			return err
-		}},
-		{"the catalog", func(baseURL string) error {
-			_, err := foraconnect.NewCatalogClient(baseURL).
-				PushResources(ctx, &forav1.PushResourcesRequest{Exchange: vectorio.ExchangeHost})
-			return err
-		}},
-		{"the operator plane", func(baseURL string) error {
-			_, err := foraconnect.NewAdminClient(baseURL).SetTenantFeeRate(ctx, &foraadminv1.SetTenantFeeRateRequest{})
-			return err
-		}},
+		},
 	}
-	for _, face := range faces {
+	for _, face := range append(homeFaces(), rawBody) {
 		t.Run(face.name, func(t *testing.T) {
 			t.Parallel()
-			check(t, face.call(r.serve(t).URL))
+			check(t, face.call(context.Background(), r.serve(t).URL))
 		})
 	}
 }
@@ -285,61 +306,6 @@ func registrationData(t *testing.T, m map[string]any) *structpb.Struct {
 	return s
 }
 
-// offerFixture is a discovery-scenario worth of offers: an offer signed by the
-// exchange's genuine offer-signing key (good) and one signed by a foreign key
-// (doctored). The server returns both; the SDK Verifier must sort them.
-type offerFixture struct {
-	exchangePub ed25519.PublicKey
-	good        *forav1.Offer
-	doctored    *forav1.Offer
-}
-
-// newOfferFixture mints two offers, signs the first with the exchange key and the
-// second with an attacker key, and returns the exchange public key the client's
-// KeyResolver will resolve for offer verification.
-func newOfferFixture(t *testing.T) offerFixture {
-	t.Helper()
-	exPub, exPriv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate exchange offer key: %v", err)
-	}
-	_, attackerPriv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate attacker key: %v", err)
-	}
-	good := sampleOffer("offer-good")
-	goodSig, err := helpers.SignOffer(exPriv, good)
-	if err != nil {
-		t.Fatalf("sign good offer: %v", err)
-	}
-	good.Signature = goodSig
-	good.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
-
-	doctored := sampleOffer("offer-doctored")
-	badSig, err := helpers.SignOffer(attackerPriv, doctored) // wrong key
-	if err != nil {
-		t.Fatalf("sign doctored offer: %v", err)
-	}
-	doctored.Signature = badSig
-	doctored.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
-
-	return offerFixture{exchangePub: exPub, good: good, doctored: doctored}
-}
-
-// sampleOffer builds a minimal, valid Offer carrying a future expiry so it is not
-// rejected on freshness grounds.
-func sampleOffer(id string) *forav1.Offer {
-	return &forav1.Offer{
-		OfferId: id,
-		// A wire-valid offer always names its exchange, and the execute path
-		// signs a request acceptance only for offers that do — leaving this
-		// empty would route every test around the production branch.
-		Exchange:  vectorio.ExchangeHost,
-		ExpiresAt: timestampProto(time.Now().Add(1 * time.Hour)),
-		Pricing:   &forav1.Pricing{Rate: "0.05", Currency: "USD"},
-	}
-}
-
 func serveBroker(t *testing.T, sig signingFixture, svc forav1connect.BrokerServiceHandler) *httptest.Server {
 	t.Helper()
 	path, h := foraserver.NewBrokerServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
@@ -348,43 +314,4 @@ func serveBroker(t *testing.T, sig signingFixture, svc forav1connect.BrokerServi
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
-}
-
-// groupExchange serves a ResourceResponse in whichever offer representation a
-// test needs, and records the report and dispute it received.
-type groupExchange struct {
-	forav1connect.UnimplementedExchangeServiceHandler
-	groups []*forav1.OfferGroup
-	flat   []*forav1.Offer
-
-	gotReport  *forav1.UsageReport
-	gotDispute *forav1.DisputeRequest
-}
-
-func (g *groupExchange) DiscoverResources(
-	_ context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
-) (*connectrpc.Response[forav1.ResourceResponse], error) {
-	return connectrpc.NewResponse(&forav1.ResourceResponse{
-		Exchange:    vectorio.ExchangeHost,
-		Offers:      g.flat,
-		OfferGroups: g.groups,
-	}), nil
-}
-
-func (g *groupExchange) ReportUsage(
-	_ context.Context, req *connectrpc.Request[forav1.UsageReport],
-) (*connectrpc.Response[forav1.UsageReportResponse], error) {
-	g.gotReport = req.Msg
-	return connectrpc.NewResponse(&forav1.UsageReportResponse{
-		Ver: helpers.ProtocolVersion, ReportId: "report-1",
-	}), nil
-}
-
-func (g *groupExchange) DisputeTransaction(
-	_ context.Context, req *connectrpc.Request[forav1.DisputeRequest],
-) (*connectrpc.Response[forav1.DisputeResponse], error) {
-	g.gotDispute = req.Msg
-	return connectrpc.NewResponse(&forav1.DisputeResponse{
-		Ver: helpers.ProtocolVersion, DisputeId: proto.String("dispute-1"),
-	}), nil
 }

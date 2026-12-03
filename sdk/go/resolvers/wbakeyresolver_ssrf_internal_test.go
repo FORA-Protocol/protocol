@@ -113,9 +113,7 @@ func TestNewWellKnownEndpointResolverDefaultsToGuardedClient(t *testing.T) {
 // customising TLS legitimately supplies: that must keep working, and only the
 // dialer is dropped.
 func TestSSRFGuardNilsCustomTLSDialers(t *testing.T) {
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
+	srv := httptest.NewTLSServer(answerOK)
 	defer srv.Close()
 	tlsCfg := srv.Client().Transport.(*http.Transport).TLSClientConfig
 

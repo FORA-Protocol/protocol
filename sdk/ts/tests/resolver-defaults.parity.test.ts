@@ -7,8 +7,8 @@
 // and the corpus carries the license digest, so this replay keeps no copy of either. It
 // drives the same face through the Node entry against the same harness:
 //
-//  - one loopback origin (the shared harness's startOrigin) that counts the TCP
-//    connections it accepts, so a refusal before the dial is observable as zero
+//  - a loopback origin (the shared harness's startOrigin, through atOrigin) that counts
+//    the TCP connections it accepts, so a refusal before the dial is observable as zero
 //    connections; a row with an empty host dials it;
 //  - the row's own host for the targets that have no listener.
 //
@@ -37,7 +37,7 @@ import {
 import { refusalReason } from "../src/refusal.ts";
 import { rejection } from "./harness/client.ts";
 import { refusalOutcome } from "./harness/corpus.ts";
-import { loopbackFetch, startOrigin } from "./harness/origin.ts";
+import { atOrigin, loopbackFetch } from "./harness/origin.ts";
 import { HOST_FACES } from "./harness/trust-legs.ts";
 
 interface ResolverDefaultVector {
@@ -77,9 +77,14 @@ function exercise(face: string, scheme: string, host: string, fetch: FetchLike |
 	return urlFace(`${scheme}://${host}`);
 }
 
+/** The row's face, run on `host`. */
+function exerciseRow(v: ResolverDefaultVector, host: string): Promise<unknown> {
+	return exercise(v.face, v.scheme, host, v.transport === "plain" ? loopbackFetch : undefined);
+}
+
 /** The rejection of the row's face on `host`. */
 function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
-	return rejection(exercise(v.face, v.scheme, host, v.transport === "plain" ? loopbackFetch : undefined));
+	return rejection(exerciseRow(v, host));
 }
 
 /** The face that answers undefined for every failure, so its refusal cannot be read here. */
@@ -91,18 +96,12 @@ function unreachedOutcome(err: unknown): string {
 	return refusalReason(err) === "" ? `not reached, refused with no token: ${String(err)}` : refusalOutcome(err);
 }
 
-/** Run the row, against the loopback origin when it names no host: whether a connection
- * reached the origin, and what the face rejected with. */
+/** Run the row, against a fresh loopback origin (atOrigin) when it names no host: whether a
+ * connection reached the origin, and what the face rejected with. */
 async function runRow(v: ResolverDefaultVector): Promise<{ reached: boolean; err: unknown }> {
 	if (v.host !== "") return { reached: false, err: await run(v, v.host) };
-	const origin = await startOrigin();
-	let err: unknown;
-	try {
-		err = await run(v, origin.host);
-	} finally {
-		await origin.close();
-	}
-	return { reached: origin.connections() > 0, err };
+	const { outcome, connections } = await atOrigin((origin) => exerciseRow(v, origin.host));
+	return { reached: connections > 0, err: outcome.ok ? undefined : outcome.error };
 }
 
 describe("resolver default transports match the Go oracle", () => {

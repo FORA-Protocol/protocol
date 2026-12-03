@@ -68,7 +68,7 @@ func TestPeerGuardedClientFollowsTheSharedRedirectCorpus(t *testing.T) {
 	for _, v := range loadRedirectCorpus(t) {
 		t.Run(v.Name, func(t *testing.T) {
 			peer := redirectChain(t)
-			status, err := resolvers.GetStatus(t.Context(), t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs),
+			status, err := resolvers.GetStatusForTest(t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs),
 				peer.URL+"/"+strconv.Itoa(v.Hops))
 			if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
 				t.Fatalf("a chain of %d redirects answered %d, %v (%s); want %s", v.Hops, status, err, got, v.Outcome)
@@ -121,7 +121,7 @@ func TestPeerGuardedClientRefusesARedirectHopItDoesNotTake(t *testing.T) {
 					w.WriteHeader(http.StatusFound)
 				})
 			})
-			_, err := resolvers.GetStatus(t.Context(), t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs), peer.URL+"/start")
+			_, err := resolvers.GetStatusForTest(t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs), peer.URL+"/start")
 			if got := vectorio.Outcome(helpers.RefusalReason(err)); got != c.want {
 				t.Fatalf("the redirect was answered %v (%s), want %s", err, got, c.want)
 			}
@@ -138,7 +138,7 @@ func TestPeerGuardedClientRefusesARedirectHopItDoesNotTake(t *testing.T) {
 func TestPeerGuardedClientAnswersARedirectWithNoLocation(t *testing.T) {
 	peer := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusFound) })
 	client := resolvers.NewGuardedClientWithRootCAs(peer.RootCAs)
-	status, err := resolvers.GetStatus(t.Context(), t, client, peer.URL+"/start")
+	status, err := resolvers.GetStatusForTest(t, client, peer.URL+"/start")
 	if err != nil || status != http.StatusFound {
 		t.Fatalf("a 302 with no Location answered %d, %v; want the 302", status, err)
 	}
@@ -164,7 +164,7 @@ func TestPeerGuardedClientRefusesARedirectIntoEachReservedAddress(t *testing.T) 
 	for i, row := range rows {
 		path := "/to/" + strconv.Itoa(i)
 		want = append(want, path)
-		_, err := resolvers.GetStatus(t.Context(), t, client, peer.URL+path)
+		_, err := resolvers.GetStatusForTest(t, client, peer.URL+path)
 		if got := vectorio.Outcome(helpers.RefusalReason(err)); got != row.Outcome {
 			t.Errorf("a redirect into %s (%s) was answered %v (%s), want %s",
 				row.Addr, targets[path], err, got, row.Outcome)
@@ -186,7 +186,7 @@ func TestPeerGuardedClientRefusesARedirectIntoEachReservedAddress(t *testing.T) 
 func TestPeerGuardedClientSurfacesNon2xx(t *testing.T) {
 	peer := peernet.Serve(t, peernet.NotFound)
 
-	status, err := resolvers.GetStatus(t.Context(), t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs), peer.URL)
+	status, err := resolvers.GetStatusForTest(t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs), peer.URL)
 	if err != nil {
 		t.Fatalf("non-2xx surfaced as a transport error, want a 404 response: %v", err)
 	}
@@ -204,7 +204,7 @@ func TestPeerGuardedClientSurfacesNon2xx(t *testing.T) {
 func TestPeerGuardedClientRefusesRedirectScheme(t *testing.T) {
 	for _, target := range []string{"ftp://ftp.internal.example/secret", "http://plain.internal.example/secret"} {
 		peer := peernet.Answering(t, http.RedirectHandler(target, http.StatusFound).ServeHTTP)
-		_, err := resolvers.GetStatus(t.Context(), t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs), peer.URL)
+		_, err := resolvers.GetStatusForTest(t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs), peer.URL)
 		if err == nil {
 			t.Fatalf("guarded client followed a redirect to %s — CheckRedirect did not fire", target)
 		}

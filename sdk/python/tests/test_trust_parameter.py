@@ -25,15 +25,17 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from harness import peernet
-from harness.origin import Origin, caused_by
-from harness.trust_legs import LEGS
+from harness.client import caused_by
+from harness.origin import Origin
+from harness.trust_legs import LEGS, Leg, Outcome, Verify, capath_context, drive
 
 from fora_sdk.resolvers import SsrfError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
+
+    from harness.loopback import Counted
 
 IDS = [leg.name for leg in LEGS]
 
@@ -42,11 +44,8 @@ IDS = [leg.name for leg in LEGS]
 def origin() -> Iterator[Origin]:
     """The loopback origin of this module's cases. Each case reads how many connections it
     accepted while the case drove its leg."""
-    served = Origin()
-    try:
+    with Origin() as served:
         yield served
-    finally:
-        served.close()
 
 
 @dataclass(frozen=True)
@@ -58,22 +57,12 @@ class _Loopback:
     url: str
 
 
-@dataclass(frozen=True)
-class _Driven:
-    """What driving a leg at the origin came to, and how many connections the origin
-    accepted meanwhile."""
-
-    outcome: peernet.Outcome
-    dialled: int
-
-
-def _drive(leg: peernet.Leg, origin: Origin, verify: object) -> _Driven:
-    """Drive ``leg`` at ``origin`` with ``verify``. A refusal case passes a value the type
-    does not allow, to show that the SDK refuses it at run time, so the value is cast."""
-    before = origin.connections()
+def _drive(leg: Leg, origin: Origin, verify: object) -> Counted[Outcome]:
+    """Drive ``leg`` at ``origin`` with ``verify``: what it came to, and how many
+    connections the origin accepted meanwhile. A refusal case passes a value the type does
+    not allow, to show that the SDK refuses it at run time, so the value is cast."""
     target = _Loopback(origin.host, f"https://{origin.host}")
-    outcome = peernet.drive(leg, target, cast("peernet.Verify", verify))
-    return _Driven(outcome, origin.connections() - before)
+    return origin.counting(lambda: drive(leg, target, cast("Verify", verify)))
 
 
 def _context_without_checks() -> ssl.SSLContext:
@@ -106,51 +95,49 @@ UNCHECKED_CONTEXTS = {
 }
 
 
-def _goes_on_to_its_request(leg: peernet.Leg, origin: Origin, verify: peernet.Verify) -> None:
+def _goes_on_to_its_request(leg: Leg, origin: Origin, verify: Verify) -> None:
     """Drive ``leg`` with ``verify`` and assert that it accepted the context: a guarded leg
     is refused by the guard before any connection, an unguarded leg dials the origin."""
     driven = _drive(leg, origin, verify)
     if leg.unguarded:
-        assert driven.dialled >= 1, f"the leg never dialled the origin: {driven!r}"
+        assert driven.connections >= 1, f"the leg never dialled the origin: {driven!r}"
         return
-    assert driven.dialled == 0, f"the leg dialled a loopback target: {driven!r}"
+    assert driven.connections == 0, f"the leg dialled a loopback target: {driven!r}"
     if leg.soft:
-        assert driven.outcome == peernet.Outcome(), repr(driven)
+        assert driven.result == Outcome(), repr(driven)
     else:
-        assert caused_by(driven.outcome.raised, SsrfError) is not None, repr(driven)
+        assert caused_by(driven.result.raised, SsrfError) is not None, repr(driven)
 
 
 @pytest.mark.parametrize("value", NOT_A_CONTEXT.values(), ids=NOT_A_CONTEXT.keys())
 @pytest.mark.parametrize("leg", LEGS, ids=IDS)
-def test_a_value_that_is_not_a_context_is_refused(
-    leg: peernet.Leg, value: object, origin: Origin
-) -> None:
+def test_a_value_that_is_not_a_context_is_refused(leg: Leg, value: object, origin: Origin) -> None:
     driven = _drive(leg, origin, value)
-    assert isinstance(driven.outcome.raised, TypeError), repr(driven)
-    assert str(driven.outcome.raised).startswith("verify must be an ssl.SSLContext or None")
-    assert driven.dialled == 0
+    assert isinstance(driven.result.raised, TypeError), repr(driven)
+    assert str(driven.result.raised).startswith("verify must be an ssl.SSLContext or None")
+    assert driven.connections == 0
 
 
 @pytest.mark.parametrize("make", UNCHECKED_CONTEXTS.values(), ids=UNCHECKED_CONTEXTS.keys())
 @pytest.mark.parametrize("leg", LEGS, ids=IDS)
 def test_a_context_that_does_not_check_the_peer_is_refused(
-    leg: peernet.Leg,
+    leg: Leg,
     make: Callable[[], ssl.SSLContext],
     origin: Origin,
 ) -> None:
     driven = _drive(leg, origin, make())
-    assert isinstance(driven.outcome.raised, ValueError), repr(driven)
-    assert str(driven.outcome.raised).startswith("verify must check the peer")
-    assert driven.dialled == 0
+    assert isinstance(driven.result.raised, ValueError), repr(driven)
+    assert str(driven.result.raised).startswith("verify must check the peer")
+    assert driven.connections == 0
 
 
 @pytest.mark.parametrize("leg", LEGS, ids=IDS)
 def test_a_context_whose_roots_are_a_capath_directory_is_accepted(
-    leg: peernet.Leg, origin: Origin, tmp_path: Path
+    leg: Leg, origin: Origin, tmp_path: Path
 ) -> None:
     # The layout a distribution's default context reads its roots from: a directory that
     # OpenSSL loads lazily, so the context holds no certificate when the client is built.
-    _goes_on_to_its_request(leg, origin, peernet.capath_context(str(tmp_path)))
+    _goes_on_to_its_request(leg, origin, capath_context(str(tmp_path)))
 
 
 ACCEPTED = {"a default context": ssl.create_default_context, "None": lambda: None}
@@ -159,8 +146,8 @@ ACCEPTED = {"a default context": ssl.create_default_context, "None": lambda: Non
 @pytest.mark.parametrize("make", ACCEPTED.values(), ids=ACCEPTED.keys())
 @pytest.mark.parametrize("leg", LEGS, ids=IDS)
 def test_a_context_that_checks_the_peer_is_accepted(
-    leg: peernet.Leg,
-    make: Callable[[], peernet.Verify],
+    leg: Leg,
+    make: Callable[[], Verify],
     origin: Origin,
 ) -> None:
     _goes_on_to_its_request(leg, origin, make())

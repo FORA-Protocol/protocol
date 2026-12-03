@@ -23,8 +23,9 @@ import {
 	createWellKnownRequirementsReader,
 	SsrfBlockedError,
 } from "../resolvers/index.ts";
+import { causedBy } from "./harness/client.ts";
 import { refusalOutcome } from "./harness/corpus.ts";
-import { causedBy, fetchAnswering } from "./harness/loopback.ts";
+import { fetchAnswering } from "./harness/loopback.ts";
 import { type FaceOptions, HOST_FACES } from "./harness/trust-legs.ts";
 
 interface DeprecatedOptionVector {

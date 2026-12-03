@@ -55,12 +55,18 @@ const expectedFailures: ExpectedFailures = new Map(expectedFailuresFile.entries.
 /** A corpus id the registry lists. */
 export type CorpusId = keyof typeof registry.corpora;
 
-/** The rows of `corpus`, read from the file and list the registry names, keyed by its row key. */
+/** The name of a row of `corpus`: its value under the registry's row key. The one place
+ * the row key is read, so the registered rows and the pointers cannot disagree on it. */
+function rowName(corpus: CorpusId, row: object): string {
+	return String((row as Record<string, unknown>)[registry.corpora[corpus].row_key]);
+}
+
+/** The rows of `corpus`, read from the file and list the registry names, keyed by name. */
 function registeredRows(corpus: CorpusId): Map<string, unknown> {
-	const { file, list, row_key: rowKey } = registry.corpora[corpus];
+	const { file, list } = registry.corpora[corpus];
 	const doc = repoJson(file) as Record<string, unknown> | Record<string, unknown>[];
 	const rows = (list === "" ? doc : (doc as Record<string, unknown>)[list]) as Record<string, unknown>[];
-	return new Map(rows.map((row) => [String(row[rowKey]), row]));
+	return new Map(rows.map((row) => [rowName(corpus, row), row]));
 }
 
 /** A row of a corpus and its pointer, <corpus>#<row>. */
@@ -75,10 +81,9 @@ function pointerOf(corpus: CorpusId, name: string): string {
  * of the corpus the registry names, so rows imported from another file throw here
  * instead of being named under the wrong corpus. */
 export function cases<R extends object>(corpus: CorpusId, rows: readonly R[]): Case<R>[] {
-	const rowKey = registry.corpora[corpus].row_key;
 	const registered = registeredRows(corpus);
 	return rows.map((row) => {
-		const name = String((row as Record<string, unknown>)[rowKey]);
+		const name = rowName(corpus, row);
 		const pointer = pointerOf(corpus, name);
 		if (!isDeepStrictEqual(registered.get(name), row)) {
 			throw new Error(`${pointer} is not a row of the corpus the registry names`);
@@ -280,6 +285,8 @@ export interface RefusalHeaderRow {
 	/** Each field line as [name, value], in order. */
 	headers: string[][];
 	carried: Record<string, string>;
+	/** The failure's kind, or "" where the row records none. */
+	kind: string;
 	hint: { content_rules: string; content_rules_state: string; exchange: string; exchange_state: string };
 }
 
@@ -297,7 +304,8 @@ export function refusalHeaderAnswer(row: RefusalHeaderRow): Answer {
 }
 
 /** Fails unless `err` carries what the row records: the fields, the status beside them,
- * and the discovery hint a caller parses from the two. */
+ * the failure's kind where the row records one, and the discovery hint a caller parses
+ * from the two. */
 export function expectRecordedFields(err: ForaCallError, row: RefusalHeaderRow): void {
 	if (Object.keys(row.carried).length === 0) {
 		// The whole set, not only the row's names: a failure that carries nothing carries
@@ -310,6 +318,7 @@ export function expectRecordedFields(err: ForaCallError, row: RefusalHeaderRow):
 			expect(err.message).not.toContain(value);
 		}
 	}
+	if (row.kind !== "") expect(err.kind).toBe(row.kind);
 	const hint = parseDiscoveryHint(err.status ?? 0, err.headers);
 	expect({
 		content_rules: hint.contentRules ?? "",

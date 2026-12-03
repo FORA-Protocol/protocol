@@ -5,9 +5,8 @@
 // refusal-header.parity.test.ts.
 
 import { describe, it } from "vitest";
-
-import { fetchFails } from "./harness/client.ts";
 import { expectRecordedFields, refusalHeaderAnswer, refusalHeaderRows } from "./harness/corpus.ts";
+import { fetchFails } from "./harness/peernet.ts";
 
 describe("refusal-header corpus, delivery rows", () => {
 	for (const row of refusalHeaderRows.filter((r) => r.leg === "content")) {

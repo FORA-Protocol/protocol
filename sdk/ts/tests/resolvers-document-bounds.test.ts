@@ -27,8 +27,8 @@ import {
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { rejection } from "./harness/client.ts";
-import { countdownLocation, fetchRouting, listenAnswering } from "./harness/loopback.ts";
-import { httpsToLoopback, stalledBody } from "./harness/origin.ts";
+import { countdownLocation, fetchRouting, listenAnswering, stalledBody } from "./harness/loopback.ts";
+import { httpsToLoopback } from "./harness/origin.ts";
 
 const ok = (body: BodyInit, contentType = "application/json"): Response =>
 	new Response(body, { status: 200, headers: { "content-type": contentType } });

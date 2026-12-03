@@ -22,9 +22,8 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from harness.client import Recorder
+from harness.client import Recorder, caused_by
 from harness.corpus import GO_RESOLVERS_TESTDATA, load_json, refusal_outcome
-from harness.origin import caused_by
 from harness.trust_legs import HOST_FACES
 
 from fora_sdk import sync as blocking

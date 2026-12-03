@@ -10,7 +10,8 @@ import { describe, expect, it } from "vitest";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
-import { expectNotRendered, fetchFails, PROBE } from "./harness/client.ts";
+import { expectNotRendered, PROBE } from "./harness/client.ts";
+import { fetchFails } from "./harness/peernet.ts";
 
 describe("the delivery fetch, against a live edge", () => {
 	it("a refused proof is asked for again", async () => {

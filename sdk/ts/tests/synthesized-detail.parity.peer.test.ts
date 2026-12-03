@@ -6,9 +6,9 @@
 import { describe, expect, it } from "vitest";
 
 import { ForaCallError } from "../client/index.ts";
-import { fetchFails } from "./harness/client.ts";
 import { edgeVectors, expectsRecordedDetail } from "./harness/corpus.ts";
 import { JSON_TYPE } from "./harness/loopback.ts";
+import { fetchFails } from "./harness/peernet.ts";
 
 /** Fetches from a live edge that refuses with `token`, through the delivery fetch's own
  * guarded dispatcher, trusting the run's test CA. */

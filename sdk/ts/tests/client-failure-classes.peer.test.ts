@@ -6,8 +6,8 @@ import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { ForaCallError } from "../client/errors.ts";
-import { deliveryAt, fetchFails } from "./harness/client.ts";
-import { servePeer } from "./harness/peernet.ts";
+import { deliveryAt } from "./harness/client.ts";
+import { fetchFails, servePeer } from "./harness/peernet.ts";
 
 describe("the DELIVERY leg's own failures", () => {
 	// The answer arrives and then goes wrong under the read — the deadline fires mid-body,

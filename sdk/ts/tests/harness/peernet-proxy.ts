@@ -20,7 +20,7 @@
 import { createServer, type Socket } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { stopServer } from "./loopback.ts";
+import { countConnections, listenOn } from "./loopback.ts";
 import { guardedPeerAddress, leafName, OUTSIDE, proxyContract, tlsMaterial } from "./peer-material.ts";
 
 /** Answers a proxy request with 502 and closes the connection, forwarding nothing. A proxy
@@ -33,10 +33,10 @@ function refuse(socket: Socket): void {
 }
 
 /** Sends one request for `name` through Node's global fetch, which takes its proxy from the
- * environment under NODE_USE_ENV_PROXY=1, and fails unless `accepted` grows within a few
+ * environment under NODE_USE_ENV_PROXY=1, and fails unless `connections` grows within a few
  * seconds. The listener forwards nothing, so the request itself fails; only the count
  * matters. A NO_PROXY that exempts the peer also fails it. */
-async function canary(name: string, accepted: string[], proxy: string, variables: string[]): Promise<void> {
+async function canary(name: string, connections: () => number, proxy: string, variables: string[]): Promise<void> {
 	const ended = await fetch(`https://${name}/`, { signal: AbortSignal.timeout(10_000) }).then(
 		async (response) => {
 			await response.body?.cancel();
@@ -44,10 +44,10 @@ async function canary(name: string, accepted: string[], proxy: string, variables
 		},
 		(err: unknown) => String(err),
 	);
-	for (const deadline = Date.now() + 5_000; accepted.length === 0 && Date.now() < deadline; ) {
+	for (const deadline = Date.now() + 5_000; connections() === 0 && Date.now() < deadline; ) {
 		await sleep(10);
 	}
-	if (accepted.length === 0) {
+	if (connections() === 0) {
 		throw new Error(
 			`Node's global fetch never connected to the proxy listener at ${proxy} (its request ended in ${ended}): ` +
 				`the test process must have NODE_USE_ENV_PROXY=1 and ${variables.join(", ")} set to http://${proxy}, ` +
@@ -62,29 +62,26 @@ export default async function setup(): Promise<() => Promise<void>> {
 	const { port, variables } = proxyContract();
 	const name = leafName(tlsMaterial().cert);
 	const host = await guardedPeerAddress(name);
-	const accepted: string[] = [];
-	const server = createServer((socket: Socket) => {
-		accepted.push(`${socket.remoteAddress ?? "?"}:${socket.remotePort ?? "?"}`);
-		refuse(socket);
-	});
-	await new Promise<void>((resolve, reject) => {
-		server.once("error", reject);
-		server.listen(port, host, resolve);
-	});
+	const server = createServer(refuse);
+	const connections = countConnections(server);
+	// The fixed port the contract names, not a free one: scripts/peer-suites.sh sets the
+	// proxy variables to it before the test process starts, and Node reads them then.
+	const proxy = await listenOn(server, host, port);
 	try {
-		await canary(name, accepted, `${host}:${port}`, variables);
+		await canary(name, connections, proxy.host, variables);
 	} catch (err) {
-		await stopServer(server);
+		await proxy.stop();
 		throw err;
 	}
 	// The baseline: from here on, no connection may arrive.
-	accepted.length = 0;
+	const baseline = connections();
 	return async () => {
-		await stopServer(server);
-		if (accepted.length > 0) {
+		await proxy.stop();
+		const arrived = connections() - baseline;
+		if (arrived > 0) {
 			throw new Error(
-				`${accepted.length} connections reached the proxy at ${host}:${port}, which ${variables.join(", ")} name ` +
-					`(from ${accepted.join(", ")}): a leg the SDK builds took a proxy from the environment`,
+				`${arrived} connections reached the proxy at ${proxy.host}, which ${variables.join(", ")} name: ` +
+					"a leg the SDK builds took a proxy from the environment",
 			);
 		}
 	};

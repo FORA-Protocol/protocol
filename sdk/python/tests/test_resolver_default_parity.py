@@ -115,12 +115,9 @@ def test_resolver_default_matches_the_oracle(vector: dict[str, Any]) -> None:
     if vector["host"]:
         exc, reached = _run(vector, vector["host"]), False
     else:
-        origin = Origin()
-        try:
-            exc = _run(vector, origin.host)
-        finally:
-            origin.close()
-        reached = origin.connections() > 0
+        with Origin() as origin:
+            run = origin.counting(lambda: _run(vector, origin.host))
+        exc, reached = run.result, run.connections > 0
     if vector["face"] == _CONTAINS_FAILURES and vector["outcome"] != ACCEPTED:
         # The fetch answers None for every failure: with no connection made and nothing
         # raised, that is all its seam reports.

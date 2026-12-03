@@ -16,9 +16,9 @@ import { type Content, type ContentFetchOptions, createContentFetch, fetchConten
 import { createUnarySend } from "../../client/send.ts";
 import { type UnaryCallOptions, unaryCall } from "../../client/transport.ts";
 import type { TrustOptions } from "../../resolvers/index.ts";
+import { refusalReason } from "../../src/refusal.ts";
 import { ProtocolVersion } from "../../src/wire.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
-import { type PeerAnswerer, startPeer } from "./peernet.ts";
 import { fixedClock } from "./requests.ts";
 
 /** The Exchange a client is configured for: its host, and its URL. */
@@ -46,16 +46,44 @@ function checked<E>(err: unknown, cls: ErrorClass<E>, label?: string): E {
 	return err as E;
 }
 
+/** What a call came to: the value it returned, or the error it threw or rejected with. */
+export type Settled<T = unknown> = { ok: true; value: T } | { ok: false; error: unknown };
+
+/** What `run` came to when it ran: its value, or what it threw. */
+function ran<T>(run: () => T): Settled<T> {
+	try {
+		return { ok: true, value: run() };
+	} catch (error) {
+		return { ok: false, error };
+	}
+}
+
+/** What `p` came to: its value, or what it rejected with. */
+function resolved<T>(p: Promise<T>): Promise<Settled<T>> {
+	return p.then(
+		(value): Settled<T> => ({ ok: true, value }),
+		(error: unknown): Settled<T> => ({ ok: false, error }),
+	);
+}
+
+/** The error a call came to, or undefined when it returned. */
+const errorOf = (outcome: Settled<unknown>): unknown => (outcome.ok ? undefined : outcome.error);
+
+/** What `run` came to, whether it threw before it returned a promise or the promise
+ * rejected: a call that may refuse its arguments synchronously, as a Node reader refuses
+ * a `ca` that names no certificate, is observed the same way as one that rejects. */
+export async function settle<T>(run: () => Promise<T>): Promise<Settled<T>> {
+	const started = ran(run);
+	return started.ok ? resolved(started.value) : started;
+}
+
 /** What `p` rejects with, or undefined when it resolves. With `cls`, the rejection checked
  * to be a `cls`: the test fails, under `label` when given, when `p` resolves or rejects
  * with anything else. */
 export function rejection(p: Promise<unknown>): Promise<unknown>;
 export function rejection<E>(p: Promise<unknown>, cls: ErrorClass<E>, label?: string): Promise<E>;
 export async function rejection<E>(p: Promise<unknown>, cls?: ErrorClass<E>, label?: string): Promise<unknown> {
-	const err = await p.then(
-		() => undefined,
-		(e: unknown) => e,
-	);
+	const err = errorOf(await resolved(p));
 	return cls === undefined ? err : checked(err, cls, label);
 }
 
@@ -65,13 +93,26 @@ export async function rejection<E>(p: Promise<unknown>, cls?: ErrorClass<E>, lab
 export function thrown(run: () => unknown): unknown;
 export function thrown<E>(run: () => unknown, cls: ErrorClass<E>, label?: string): E;
 export function thrown<E>(run: () => unknown, cls?: ErrorClass<E>, label?: string): unknown {
-	let err: unknown;
-	try {
-		run();
-	} catch (e) {
-		err = e;
-	}
+	const err = errorOf(ran(run));
 	return cls === undefined ? err : checked(err, cls, label);
+}
+
+/** The first error in `err`'s cause chain, `err` included, that `match` accepts, or
+ * undefined. The chain follows `cause` while it holds an Error, and stops at a link it has
+ * seen, so a cycle ends it. */
+export function causedBy(err: unknown, match: (e: Error) => boolean): Error | undefined {
+	const seen = new Set<Error>();
+	for (let e: unknown = err; e instanceof Error && !seen.has(e); e = e.cause) {
+		if (match(e)) return e;
+		seen.add(e);
+	}
+	return undefined;
+}
+
+/** Report whether `err` is the address check's refusal, by the token in its cause chain:
+ * every leg keeps it, the delivery leg too, which redacts the rest of its cause. */
+export function refusedByGuard(err: unknown): boolean {
+	return refusalReason(err) === "address_refused";
 }
 
 /** The ForaCallError `p` rejects with; fails the test when it resolves or rejects with
@@ -150,17 +191,6 @@ export function recordingSend(answer: unknown, status = 200): { send: UnarySend;
 		return jsonAnswer(answer, status);
 	};
 	return { send, seen };
-}
-
-/** The ForaCallError a delivery fetch of `path` ends in, from a live edge (startPeer) that
- * answers with `answer`, reached through the fetch's own guarded dispatcher and trusting the
- * run's test CA. It fails the test unless the edge received exactly that request, since a
- * failure before the edge would be a failure for another reason. */
-export async function fetchFails(answer: PeerAnswerer, path = "/doc"): Promise<ForaCallError> {
-	const edge = await startPeer(answer);
-	const err = await callError(deliveryAt(`${edge.url}${path}`, {}, { ca: edge.ca }));
-	expect(edge.paths(), "the fetch never reached the edge").toEqual([path]);
-	return err;
 }
 
 /** A discover call to `base` through the configured leg's default send, which is not

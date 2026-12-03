@@ -19,9 +19,13 @@ package connect_test
 // Each row records the row's own fields only. The served answer also carries Date and
 // Content-Length, which change with the run and say nothing about the rule.
 //
-// The failure class is deliberately not recorded: a 2xx that is not a FORA answer is a
-// refusal in Go, which connect-go classifies by its content type, and malformed in the
-// two JSON clients. That difference predates this corpus and is not what it pins.
+// The failure class is recorded for every answer but a 2xx. It is what strict decoding
+// changes: an envelope the contract does not accept fails as malformed under it, and
+// without it takes the class its Connect code gives, a refusal for the strict row's
+// unauthenticated. It is not recorded for a 2xx, because a 2xx that is not a FORA
+// answer is a refusal in Go, which connect-go classifies by its content type, and
+// malformed in the two JSON clients. That difference predates this corpus and is not
+// what it pins.
 //
 // The content rows need a live delivery edge, so this emitter is a peer test: its drift
 // check runs in the peer suite (scripts/peer-suites.sh go), and so does its replay,
@@ -47,7 +51,7 @@ var refusalHeaderCases = []refusalHeaderVector{
 		Headers: [][2]string{{helpers.AcceptSignatureHeader, helpers.AcceptSignature(false)}},
 	},
 	{
-		Name: "rpc_401_strict_envelope_refused", Leg: "rpc", Strict: true, Status: http.StatusUnauthorized,
+		Name: "rpc_401_strict_envelope_malformed", Leg: "rpc", Strict: true, Status: http.StatusUnauthorized,
 		ContentType: "application/json",
 		Body:        `{"code":"unauthenticated","message":"the request is not signed","bogus":true}`,
 		Headers:     [][2]string{{helpers.AcceptSignatureHeader, helpers.AcceptSignature(false)}},
@@ -102,7 +106,8 @@ func TestPeerGenerateRefusalHeaderVectors(t *testing.T) {
 			"captured from the real Go client: an answer of status 400 or above on either " +
 			"leg, and never a redirect or a 2xx the client could not read. Each row records " +
 			"its own field lines only; carried maps each lowercased name to the value read, " +
-			"a repeated field joined with \", \", and is empty when no field is carried at all.",
+			"a repeated field joined with \", \", and is empty when no field is carried at all. " +
+			"kind is the failure's class, and empty for a 2xx answer.",
 		"refusals": buildRefusalHeaderVectors(t),
 	}
 	vectorio.Require(t, refusalHeaderVectorsPath, doc)
@@ -114,6 +119,7 @@ func buildRefusalHeaderVectors(t *testing.T) []refusalHeaderVector {
 	for _, c := range refusalHeaderCases {
 		cerr := refusalHeaderFailure(t, c)
 		c.Carried, c.Hint = refusalHeaderOutcome(c, cerr)
+		c.Kind = refusalHeaderKind(c, cerr)
 		// The emitter checks the rule it records, so a corpus that broke it could not be
 		// written in the first place.
 		if (len(c.Carried) > 0) != (c.Status >= http.StatusBadRequest) {
