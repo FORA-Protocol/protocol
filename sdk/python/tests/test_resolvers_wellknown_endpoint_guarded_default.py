@@ -22,8 +22,9 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 from harness.client import EXCHANGE_HOST
-from harness.loopback import answer_dns, loopback_client
+from harness.loopback import loopback_client
 from harness.origin import Origin, manifest_json
+from harness.ssrf_env import answer_dns
 
 from fora_sdk.resolvers import DirectoryUnavailableError, SsrfError, WellKnownEndpointResolver
 

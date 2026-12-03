@@ -25,14 +25,7 @@ from fora_sdk.core import (
     sign_offer_jcs,
 )
 from fora_sdk.keyresolver import StaticKeyResolver
-from fora_sdk.resolvers import (
-    RegistrationRequirements,
-    WellKnownEndpointResolver,
-    WellKnownRequirementsReader,
-    create_wba_offer_directory_fetch,
-    read_manifest,
-    read_wba_directory,
-)
+from fora_sdk.resolvers import RegistrationRequirements
 from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.wire import WellKnownManifestVersion
 
@@ -341,27 +334,6 @@ def fetch_once(fetch: DirectoryFetch, domain: str) -> WBAFile | None:
     ``ASYNC_FACE``, typed as the fetch's result."""
     result: WBAFile | None = ASYNC_FACE.run(fetch(domain))
     return result
-
-
-#: The resolver faces that read a host another party named, by the name the Go corpora
-#: give them (resolver-default-vectors.json and deprecated-option-vectors.json). Each
-#: entry calls the face with the host and the keyword arguments a row sets: an injected
-#: ``http`` client, the deprecated ``scheme`` or ``port``, an ``allow`` overlay. A row that
-#: sets nothing calls the face as a caller injecting nothing does, and only an argument the
-#: row sets is passed, so a deprecated argument warns only when a row names it.
-HOST_FACES: dict[str, Callable[..., object]] = {
-    "manifest_reader": read_manifest,
-    "wba_directory_reader": read_wba_directory,
-    "wellknown_endpoint_resolver": lambda host, **options: WellKnownEndpointResolver(
-        **options
-    ).resolve_endpoint(host),
-    "registration_requirements_reader": lambda host, **options: WellKnownRequirementsReader(
-        **options
-    ).resolve_registration_requirements(host),
-    "offer_directory_fetch": lambda host, **options: fetch_once(
-        create_wba_offer_directory_fetch(**options), host
-    ),
-}
 
 
 def manifest_answer(body: str) -> Recorder:

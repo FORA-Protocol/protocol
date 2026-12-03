@@ -32,7 +32,7 @@ import ast
 from pathlib import Path
 
 import pytest
-from harness.corpus import scan
+from harness.paths import scan
 
 _ROOT = Path(__file__).resolve().parent
 _GUARDED_BACKENDS = _ROOT.parent / "fora_sdk" / "resolvers" / "_http.py"

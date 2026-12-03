@@ -6,25 +6,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 from harness.loopback import close_loopback_clients
+from harness.ssrf_env import SSRF_ENV
 from harness.wba01_pending import Wba01Observer, check_marked_items_request_the_fixture
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-
-# What decides a resolver's transport outcome from the environment, and so what a test of
-# that outcome must not inherit from the shell that runs it. The SDK reads no switch, and
-# no client the SDK builds reads the proxy variables: each sets ``trust_env=False``. A
-# client a test injects, such as the harness's ``loopback_client``, keeps httpx's default
-# ``trust_env=True`` and reads them through ``urllib.request.getproxies``, so a
-# developer's proxy could otherwise carry its request.
-SSRF_ENV = (
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "http_proxy",
-    "https_proxy",
-    "all_proxy",
-)
 
 
 @pytest.fixture

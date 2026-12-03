@@ -1,5 +1,4 @@
-"""The loopback servers the suites drive the SDK against, the clients that reach them, and
-the system resolver's answer as a test chooses it."""
+"""The loopback servers the suites drive the SDK against, and the clients that reach them."""
 
 from __future__ import annotations
 
@@ -7,7 +6,6 @@ import asyncio
 import contextlib
 import functools
 import ipaddress
-import socket
 import ssl
 import tempfile
 import threading
@@ -26,8 +24,6 @@ from cryptography.x509.oid import NameOID
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import pytest
-
 _FETCH_TIMEOUT_S = 10.0
 
 #: Every client :func:`loopback_client` built that the current test has not seen closed.
@@ -38,14 +34,6 @@ _OPEN_ASYNC: list[httpx.AsyncClient] = []
 
 #: What the guarded client's address guard says when it refuses to dial 127.0.0.1.
 LOOPBACK_REFUSAL = "refusing to dial '127.0.0.1' (SSRF guard)"
-
-_REAL_GETADDRINFO = socket.getaddrinfo
-
-#: An answer that names no address: the resolver returns an empty list.
-NO_ADDRESS = "<no address>"
-
-#: No answer: the resolver fails as it does for a name that does not exist.
-NO_ANSWER = "<no answer>"
 
 
 @functools.cache
@@ -308,31 +296,3 @@ def serve_responder(
             return
 
     return serve(_Handler, tls=tls)
-
-
-def answer_dns(monkeypatch: pytest.MonkeyPatch, answers: dict[str, str]) -> list[str]:
-    """Make the system resolver (``socket.getaddrinfo``), which the SDK's guard asks for a
-    name's addresses, answer each name in ``answers`` with its address, exactly as written
-    (an IPv6 zone is kept, which the resolver of some platforms drops from a literal), or
-    with :data:`NO_ADDRESS` or :data:`NO_ANSWER`, and resolve every other name for real,
-    until the test ends. Nothing in the SDK is replaced. Returns the list of every name
-    asked, in order."""
-    asked: list[str] = []
-
-    def getaddrinfo(host: Any, port: Any, *args: Any, **kwargs: Any) -> Any:
-        asked.append(host)
-        address = answers.get(host)
-        if address is None:
-            return _REAL_GETADDRINFO(host, port, *args, **kwargs)
-        if address == NO_ADDRESS:
-            return []
-        if address == NO_ANSWER:
-            raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
-        if ":" in address:
-            return [
-                (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (address, port, 0, 0))
-            ]
-        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", (address, port))]
-
-    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
-    return asked

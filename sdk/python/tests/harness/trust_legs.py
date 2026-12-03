@@ -20,6 +20,9 @@ The legs, which are every place the SDK builds an HTTP client or transport itsel
 ``GETS`` is one GET through each guarded factory; the two factories' legs are built on it,
 and so is every suite that drives both factories alike.
 
+Beside the legs: ``HOST_FACES``, the one table of the resolver faces that read a host
+another party named, as the corpus replays call them.
+
 The peer suite (``test_peer_trust.py``) drives every leg at a live test-CA peer
 (``peernet.trust_tests``), and the in-process cases (``test_trust_parameter.py``) drive
 every leg at a loopback origin. A leg added here is driven by both.
@@ -94,6 +97,27 @@ def _guarded_get(face: Face, factory: Callable[..., Any]) -> Get:
 GETS: dict[str, Get] = {
     "guarded_client": _guarded_get(SYNC_FACE, guarded_client),
     "guarded_async_client": _guarded_get(ASYNC_FACE, guarded_async_client),
+}
+
+
+#: The resolver faces that read a host another party named, by the name the Go corpora
+#: give them (resolver-default-vectors.json and deprecated-option-vectors.json). Each
+#: entry calls the face with the host and the keyword arguments a row sets: an injected
+#: ``http`` client, the deprecated ``scheme`` or ``port``, an ``allow`` overlay. A row that
+#: sets nothing calls the face as a caller injecting nothing does, and only an argument the
+#: row sets is passed, so a deprecated argument warns only when a row names it.
+HOST_FACES: dict[str, Callable[..., object]] = {
+    "manifest_reader": read_manifest,
+    "wba_directory_reader": read_wba_directory,
+    "wellknown_endpoint_resolver": lambda host, **options: WellKnownEndpointResolver(
+        **options
+    ).resolve_endpoint(host),
+    "registration_requirements_reader": lambda host, **options: WellKnownRequirementsReader(
+        **options
+    ).resolve_registration_requirements(host),
+    "offer_directory_fetch": lambda host, **options: fetch_once(
+        create_wba_offer_directory_fetch(**options), host
+    ),
 }
 
 

@@ -26,7 +26,7 @@ import ipaddress
 import re
 from typing import TYPE_CHECKING
 
-from harness.corpus import REPO_ROOT
+from harness.paths import REPO_ROOT
 
 from fora_sdk.resolvers import blocked_address
 

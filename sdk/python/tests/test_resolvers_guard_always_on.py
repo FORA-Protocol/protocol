@@ -18,8 +18,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 from harness.corpus import RESERVED_ROWS, refusal_outcome, url_host
-from harness.loopback import NO_ADDRESS, NO_ANSWER, answer_dns
 from harness.origin import Origin
+from harness.ssrf_env import NO_ADDRESS, NO_ANSWER, answer_dns
 from harness.trust_legs import GETS
 
 from fora_sdk.resolvers import SsrfError

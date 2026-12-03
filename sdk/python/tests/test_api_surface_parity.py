@@ -50,7 +50,8 @@ import subprocess
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import PARITY_MATRIX, REPO_ROOT, SYMBOL_MAP, TS_PACKAGE, TS_SDK, load_json
+from harness.corpus import load_json
+from harness.paths import PARITY_MATRIX, REPO_ROOT, SYMBOL_MAP, TS_PACKAGE, TS_SDK
 
 if TYPE_CHECKING:
     from types import ModuleType

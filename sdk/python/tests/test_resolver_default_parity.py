@@ -31,10 +31,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.client import HOST_FACES
 from harness.corpus import ACCEPTED, GO_RESOLVERS_TESTDATA, load_json, outcome_of
 from harness.loopback import loopback_client
 from harness.origin import Origin
+from harness.trust_legs import HOST_FACES
 from wire.models import License
 
 from fora_sdk import refusal_reason

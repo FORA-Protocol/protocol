@@ -1,24 +1,20 @@
-"""The corpus locations and reader, the replay helpers of ADR-002, and the source walk the
-structural guards share."""
+"""The corpus locations and reader, and the replay helpers of ADR-002."""
 
 from __future__ import annotations
 
 import functools
 import json
-import pathlib
-import re
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from fora_sdk import refusal_reason
 
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+from .paths import REPO_ROOT
 
-# sdk/python/tests/harness/corpus.py -> repo root is parents[4]
-# (harness -> tests -> python -> sdk -> <repo root>).
-REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
+if TYPE_CHECKING:
+    import pathlib
+    from collections.abc import Iterable, Mapping, Sequence
 
 GO_TESTDATA = REPO_ROOT / "sdk" / "go" / "helpers" / "testdata"
 # The fetching resolvers (WBA / well-known / endpoint) and their SSRF + revocation
@@ -35,10 +31,6 @@ GO_CONNECT_TESTDATA = REPO_ROOT / "sdk" / "go" / "connect" / "testdata"
 # from sdk/go/core. Fourth home, same rules.
 GO_CORE_TESTDATA = REPO_ROOT / "sdk" / "go" / "core" / "testdata"
 CONFORMANCE_CORPUS = REPO_ROOT / "conformance" / "corpus"
-TS_SDK = REPO_ROOT / "sdk" / "ts"
-TS_PACKAGE = TS_SDK / "package.json"
-SYMBOL_MAP = REPO_ROOT / "sdk" / "parity" / "symbol-map.json"
-PARITY_MATRIX = REPO_ROOT / "docs" / "sdk-parity-matrix.md"
 
 
 def load_json(path: pathlib.Path) -> Any:
@@ -190,30 +182,3 @@ def url_host(addr: str) -> str:
     """``addr`` as the host of a URL: an IPv6 literal is bracketed, and a zone in it is
     written the RFC 6874 way, its "%" escaped as "%25"."""
     return f"[{addr.replace('%', '%25')}]" if ":" in addr else addr
-
-
-def _exempt(exemptions: Mapping[str, str], path: str) -> str | None:
-    """The pattern of ``exemptions`` that covers ``path``, or None. Each key is a regular
-    expression over the slash-separated path relative to a structural guard's root."""
-    return next((p for p in exemptions if re.search(p, path)), None)
-
-
-def scan(
-    root: pathlib.Path, exemptions: Mapping[str, str], findings: Callable[[str], list[str]]
-) -> tuple[dict[str, list[str]], set[str]]:
-    """The walk the structural guards share (``test_guards_no_environment_reads.py``,
-    ``test_guards_no_sdk_patching.py``), so both apply one exemption rule: the findings of
-    each ``.py`` file under ``root`` that no exemption covers, keyed by its relative path,
-    and the patterns of the exemptions that covered no file. ``findings`` maps a file's
-    source to what the guard finds in it."""
-    sources = sorted(root.rglob("*.py"))
-    assert sources, f"no source file under {root}; the guard would check nothing"
-    used: set[str] = set()
-    offenders: dict[str, list[str]] = {}
-    for path in sources:
-        relative = path.relative_to(root).as_posix()
-        if (pattern := _exempt(exemptions, relative)) is not None:
-            used.add(pattern)
-        elif found := findings(path.read_text(encoding="utf-8")):
-            offenders[relative] = found
-    return offenders, set(exemptions) - used

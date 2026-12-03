@@ -19,7 +19,7 @@ import ast
 from pathlib import Path
 
 import pytest
-from harness.corpus import scan
+from harness.paths import scan
 
 _ROOT = Path(__file__).resolve().parents[1] / "fora_sdk"
 _READERS = frozenset(
