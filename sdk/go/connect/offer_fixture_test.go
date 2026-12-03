@@ -35,23 +35,21 @@ func newOfferFixture(t *testing.T) offerFixture {
 	if err != nil {
 		t.Fatalf("generate attacker key: %v", err)
 	}
-	good := sampleOffer("offer-good")
-	goodSig, err := helpers.SignOffer(exPriv, good)
-	if err != nil {
-		t.Fatalf("sign good offer: %v", err)
-	}
-	good.Signature = goodSig
-	good.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
-
-	doctored := sampleOffer("offer-doctored")
-	badSig, err := helpers.SignOffer(attackerPriv, doctored) // wrong key
-	if err != nil {
-		t.Fatalf("sign doctored offer: %v", err)
-	}
-	doctored.Signature = badSig
-	doctored.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
-
+	good := signOffer(t, exPriv, sampleOffer("offer-good"))
+	doctored := signOffer(t, attackerPriv, sampleOffer("offer-doctored")) // wrong key
 	return offerFixture{exchangePub: exPub, good: good, doctored: doctored}
+}
+
+// signOffer signs o with priv, sets its signature and the algorithm, and returns
+// it; it fails the test when the SDK refuses to sign o.
+func signOffer(t *testing.T, priv ed25519.PrivateKey, o *forav1.Offer) *forav1.Offer {
+	t.Helper()
+	sig, err := helpers.SignOffer(priv, o)
+	if err != nil {
+		t.Fatalf("sign offer %s: %v", o.GetOfferId(), err)
+	}
+	o.Signature, o.SignatureAlgorithm = sig, helpers.OfferSignatureAlgorithm
+	return o
 }
 
 // sampleOffer builds a minimal, valid Offer carrying a future expiry so it is not

@@ -61,12 +61,7 @@ func signedMeteredOffer(t *testing.T, priv ed25519.PrivateKey, id string, estima
 		Model: forav1.PricingModel_PRICING_MODEL_PER_UNIT, Rate: "0.00002", Currency: "USD",
 		Unit: proto.String("tokens"), EstimatedQuantity: estimate,
 	}
-	sigHex, err := helpers.SignOffer(priv, o)
-	if err != nil {
-		t.Fatalf("sign %s: %v", id, err)
-	}
-	o.Signature, o.SignatureAlgorithm = sigHex, helpers.OfferSignatureAlgorithm
-	return o
+	return signOffer(t, priv, o)
 }
 
 // ---------------------------------------------------------------------------

@@ -240,12 +240,7 @@ func TestExecute_SkipsRequestAcceptanceWhenTheOfferNamesNoExchange(t *testing.T)
 	}
 	offer := sampleOffer("offer-no-exchange")
 	offer.Exchange = ""
-	offerSig, err := helpers.SignOffer(exchangePriv, offer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	offer.Signature = offerSig
-	offer.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
+	offer = signOffer(t, exchangePriv, offer)
 
 	client := sig.agentClient(srv.URL)
 	if _, err := client.Execute(context.Background(),
