@@ -73,20 +73,21 @@ func refused(op, reason string, err error) *CallError {
 // retry that pins the same key reproduces byte-identical acceptance bytes. That
 // is the deliberate-replay semantic, not an accident.
 //
-// Every check on a purchase's own inputs, the client's configuration and the offers,
-// is made here, for every verb, so each check has one implementation: the
-// configuration (admitConfiguration), then the offers (admitOffers). The transport
-// can still refuse the call locally afterwards, without a helpers.RefusalError: on a
-// direct purchase, for example, the signer refuses a Signature-Agent it cannot use
-// when it signs the request, as for every signed call, with CallMalformed wrapping
-// its helpers.ErrSignatureAgent* sentinel. A Broker purchase reads that value here
-// first (requireRequesterIsSigner), so there it is refused with its token.
+// The purchase verbs make all their own checks here, for every verb, so each check has
+// one implementation: on the configuration they read (admitConfiguration), then on the
+// offers (admitOffers). The transport can still refuse the call locally afterwards,
+// without a helpers.RefusalError: on a direct purchase, for example, the signer refuses
+// a Signature-Agent it cannot use when it signs the request, as for every signed call,
+// with CallMalformed wrapping its helpers.ErrSignatureAgent* sentinel. A Broker
+// purchase reads that value here first (requireRequesterIsSigner), so there it is
+// refused with its token.
 //
-// Which check runs first is not part of the contract; an input with several faults
-// may be refused for any of them. The order below follows only what a check reads:
-// the verb's rule on the requester compares requester.domain with the directory the
-// client signs as, so it runs after the signer and requester checks, and a check
-// that reads an offer's fields runs after the check that each item carries an offer.
+// Which check runs first is not part of the contract: an input with several faults
+// may be refused for any of them, unless one check needs another's result. The order
+// below follows only what a check reads: the verb's rule on the requester compares
+// requester.domain with the directory the client signs as, so it runs after the signer
+// and requester checks, and a check that reads an offer's fields runs after the check
+// that each item carries an offer.
 func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionRequest, error) {
 	if err := admitConfiguration(p); err != nil {
 		return nil, err

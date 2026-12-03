@@ -2,28 +2,29 @@
 
 ## Unreleased
 
-**A purchase's local refusals of its inputs name their reason with a token, the same in the three
+**The purchase verbs' own local refusals name their reason with a token, the same in the three
 SDKs (SDK fix and additions; no wire change).** The purchase verbs, Go's `Client.Execute`,
 `Client.ExecuteBatch` and `BrokerClient.Execute` and `execute` on the Python and TypeScript
-clients and Broker clients, make every check on a purchase's inputs in one place, so each check has one
+clients and Broker clients, make all their own checks in one place, so each check has one
 implementation: a signer, a requester with an id and a domain, the Broker's check that
 `requester.domain` names the directory the client signs as, and the offers (the list is not empty,
 each item carries an offer, the verb's own rule: one Exchange for a direct purchase, an Exchange
 named by every offer for one relayed through a Broker; and each offer carries a signature). Which
 check runs first is not part of the contract: a purchase with several faults may be refused for
-any of them, and the SDKs may differ there. The Broker's check reads the Signature-Agent with the
+any of them unless one check needs another's result, and the SDKs may differ there. The Broker's check reads the Signature-Agent with the
 reader its signer uses, so a value the signer would refuse, such as `http://agent.test`, is refused
 before sending as `signature_agent_not_origin` (in Go, an https origin followed by another path is
 `signature_agent_not_key_directory`); before, it passed the check and the signer refused it with no
 token. A value whose host is not a bare domain, which no `requester.domain` can name, gets
 `signature_agent_not_origin` too. A direct purchase has no such check: the signer refuses an unusable Signature-Agent when the
 request is signed, as for every signed call, without a `RefusalError` (in TypeScript the cause is the
-signer's `WebBotAuthError`, whose `reason` names the token). The Python and TypeScript clients also
-validate the built request against its schema, and that refusal carries no token. An item that carries
+signer's `WebBotAuthError`, whose `reason` names the token). Schema validation of the built request, on by default in the
+Python and TypeScript clients and opt-in in Go (`WithValidation(ValidationStrict)`), refuses with no
+token either. An item that carries
 no offer, such as Go's `core.VerifiedOffer{}` or one minted from no offer by `RejectedOffer.unsafe()`
 or a verifier in mode off, is refused as malformed with "item N carries no offer". The verbs gave
 the reason of a symptom for it (an unsigned offer, an item issued by `""`, an item that names no
-exchange), and the TypeScript verbs threw a plain `TypeError`. Each refusal of a purchase's inputs now
+exchange), and the TypeScript verbs threw a plain `TypeError`. Each refusal the verbs make themselves now
 carries, as its error's cause (in Python, also its `__cause__`), a `RefusalError` whose `reason` is a token from the conformance
 vocabulary: Go's `helpers.RefusalError` (added for the signed-URL refusals), and, new here, `fora_sdk.RefusalError`
 in Python and `RefusalError` from `@fora-protocol/sdk/refusal` in TypeScript. The new corpus `purchase-refusal-vectors.json`

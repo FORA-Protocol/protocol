@@ -4,8 +4,8 @@ refusals that stop one before anything is signed or sent.
 The verbs that buy (``execute`` and ``BrokerClient.execute``) differ in which offers they
 admit and where the request goes, never in how the request is built, so the building and
 the checks live here once. Each refusal is MALFORMED (no signer: NOT_SIGNABLE) and carries a
-``RefusalError`` naming its token, as the Go oracle's do, as both its ``cause`` and its
-``__cause__``; the purchase-refusal corpus records them.
+``RefusalError`` naming its token, as the Go oracle's do; here that RefusalError is both the
+error's ``cause`` and its ``__cause__``. The purchase-refusal corpus records them.
 """
 
 from __future__ import annotations
@@ -131,15 +131,15 @@ def _build_transaction(
     reproduces byte-identical acceptance bytes. That is the deliberate-replay semantic, not
     an accident.
 
-    Every check on a purchase's own inputs, the client's configuration and the offers, is
-    made here, for every verb, so each check has one implementation: the configuration
-    (``_admit_configuration``), then the offers (``_admit_offers``). The call can still be
-    refused locally afterwards without a ``RefusalError``: on a direct purchase, for
-    example, the signing transport refuses a Signature-Agent the signer cannot use, as for
-    every signed call, with a ``SignatureProfileError`` (a Broker purchase reads that value
-    here first, so it is refused with its token), and ``validate_request`` refuses a built
-    request that fails its schema. Which check runs first is not part of the contract; an
-    input with several faults may be refused for any of them.
+    The purchase verbs make all their own checks here, for every verb, so each check has
+    one implementation: on the configuration they read (``_admit_configuration``), then on
+    the offers (``_admit_offers``). The call can still be refused locally afterwards
+    without a ``RefusalError``: on a direct purchase, for example, the signing transport
+    refuses a Signature-Agent the signer cannot use, as for every signed call, with a
+    ``SignatureProfileError`` (a Broker purchase reads that value here first, so it is
+    refused with its token), and ``validate_request`` refuses a built request that fails
+    its schema. Which check runs first is not part of the contract: an input with several
+    faults may be refused for any of them, unless one check needs another's result.
     """
     signer, requester = _admit_configuration(cfg, op, vet)
     wires = _admit_offers(op, offers, admit)
