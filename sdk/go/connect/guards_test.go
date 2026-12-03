@@ -34,7 +34,7 @@ import (
 // this test is what proves the leg is guarded at all.
 func TestReportUsage_GuardRefusesAPrivateEndpoint(t *testing.T) {
 	sig := newSigningFixture(t)
-	client := homeClient(sig,
+	client := sig.agentClient(undialledHome,
 		// Anchored to the domain, so the check passes: localhost:1 advertises
 		// localhost:1. The PORT is named on both sides deliberately — anchoring
 		// compares it, so an endpoint on a port the exchange value does not carry
@@ -89,7 +89,7 @@ func TestReportUsage_GuardSurvivesACallerSuppliedTransport(t *testing.T) {
 	for name, base := range bases {
 		t.Run(name, func(t *testing.T) {
 			sig := newSigningFixture(t)
-			client := homeClient(sig,
+			client := sig.agentClient(undialledHome,
 				foraconnect.WithGuardedBaseTransport(base),
 				foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "https://localhost:1"}),
 			)
@@ -120,7 +120,7 @@ func TestFetch_GuardSurvivesACallerSuppliedTLSDialer(t *testing.T) {
 	defer content.Close()
 	tlsCfg := content.Client().Transport.(*http.Transport).TLSClientConfig
 
-	client := agentClient(sig,
+	client := sig.agentClient(undialledHome,
 		foraconnect.WithGuardedBaseTransport(&http.Transport{
 			TLSClientConfig: tlsCfg,
 			DialTLSContext: func(_ context.Context, network, addr string) (net.Conn, error) {
@@ -154,7 +154,7 @@ func TestNewClient_LeavesTheCallerSuppliedTransportUnchanged(t *testing.T) {
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: callerRoots}
 	base := &http.Transport{Proxy: http.ProxyURL(proxy), TLSClientConfig: tlsCfg}
 
-	homeClient(sig,
+	sig.agentClient(undialledHome,
 		foraconnect.WithGuardedBaseTransport(base),
 		foraconnect.WithRootCAs(sdkRoots),
 	)
@@ -181,7 +181,7 @@ func TestNewClient_LeavesTheCallerSuppliedTransportUnchanged(t *testing.T) {
 // agent's own signature. The resolver refuses this; so must the client, because
 // the resolver is a seam a caller can replace.
 func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
-	client := homeClient(newSigningFixture(t),
+	client := newSigningFixture(t).agentClient(undialledHome,
 		// Anchored to the domain, so only the userinfo arm can refuse it.
 		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "http://agent:s3cret@" + vectorio.ExchangeHost}),
 	)
@@ -213,7 +213,7 @@ func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
 func TestReportUsage_RefusesAPlaintextEndpointBeforeDialing(t *testing.T) {
 	origin := loopback.Serve(t)
 	host := strings.TrimPrefix(origin.URL, "http://")
-	client := homeClient(newSigningFixture(t),
+	client := newSigningFixture(t).agentClient(undialledHome,
 		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: origin.URL}))
 
 	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{

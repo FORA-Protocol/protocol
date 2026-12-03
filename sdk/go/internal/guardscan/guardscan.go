@@ -1,9 +1,9 @@
 // Package guardscan is the walk the Go SDK's structural guards share
-// (sdk/go/internal/envguard and sdk/go/internal/patchguard): which Go files a guard
-// reads, and its exemption table, the paths it does not read, each with its reason.
-// Walk applies the go tool's own ignore rule and the table, and fails when it finds no
-// file or when an exemption matches no file, so both guards read one file set under one
-// rule, as the Python and TypeScript guards share theirs (scan in
+// (sdk/go/internal/envguard, sdk/go/internal/patchguard and
+// sdk/go/internal/harnessboundary): which Go files a guard reads, and its exemption
+// table, the paths it does not read, each with its reason. Walk applies the go tool's
+// own ignore rule and the table, and fails when it finds no file or when an exemption
+// matches no file, so the guards read one file set under one rule, as the Python and TypeScript guards share theirs (scan in
 // sdk/python/tests/harness/corpus.py and in sdk/ts/tests/harness/paths.ts).
 package guardscan
 

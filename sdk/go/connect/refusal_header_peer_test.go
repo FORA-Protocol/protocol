@@ -33,7 +33,7 @@ func TestPeerTheDeliveryFetchCarriesTheEdgesRefusalFields(t *testing.T) {
 	sig := newSigningFixture(t)
 	fetch := func(t *testing.T, edge *peernet.Peer) *foraconnect.CallError {
 		t.Helper()
-		_, err := fetchClient(edge, sig).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
+		_, err := peerClient(edge, sig).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
 		return callErrorFrom(t, err)
 	}
 

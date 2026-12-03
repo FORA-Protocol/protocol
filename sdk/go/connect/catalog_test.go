@@ -116,7 +116,7 @@ func signedCatalogClient(
 	t.Helper()
 	srv := serveCatalog(t, sig, svc)
 	return foraconnect.NewCatalogClient(srv.URL,
-		agentOptions(sig.signer)...)
+		sig.agentOptions()...)
 }
 
 // A signed push reaches the origin through the SDK's server verify face, with the

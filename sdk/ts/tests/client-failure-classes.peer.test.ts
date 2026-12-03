@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { ForaCallError } from "../client/errors.ts";
-import { deliveryAt } from "./harness/client.ts";
+import { deliveryAt, fetchFails } from "./harness/client.ts";
 import { servePeer } from "./harness/peernet.ts";
 
 describe("the DELIVERY leg's own failures", () => {
@@ -45,18 +45,12 @@ describe("a redirect on the DELIVERY leg", () => {
 	// the refusal reader ran first and promoted a token out of the redirect body, so a 302
 	// carrying {"reason":"moved"} surfaced as though the edge had named a typed refusal.
 	it("is unreachable, and no token is promoted out of its body", async () => {
-		const edge = await servePeer((_req, res) => {
-			res.writeHead(302, {
-				location: "https://elsewhere.test/x",
-				"content-type": "application/json",
-			});
-			res.end('{"reason":"moved"}');
-		});
+		const failure = await fetchFails(() => ({
+			status: 302,
+			body: '{"reason":"moved"}',
+			headers: { location: "https://elsewhere.test/x", "content-type": "application/json" },
+		}));
 
-		const failure = (await deliveryAt(`${edge.url}/x`, {}, { ca: edge.ca }).catch((e: unknown) => e)) as ForaCallError;
-		expect(edge.paths(), "the fetch never reached the edge").toEqual(["/x"]);
-
-		expect(failure).toBeInstanceOf(ForaCallError);
 		expect(failure.kind).toBe("unreachable");
 		expect(failure.reason, "a token was promoted out of a redirect body").toBeUndefined();
 	}, 20000);

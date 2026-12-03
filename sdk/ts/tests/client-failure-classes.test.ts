@@ -9,8 +9,9 @@
 
 import { describe, expect, it } from "vitest";
 import { decodeResponse } from "../client/transport.ts";
-import { refusalReason } from "../src/refusal.ts";
+import { RefusalError, refusalReason } from "../src/refusal.ts";
 import { callError, deliveryAt, thrownCallError } from "./harness/client.ts";
+import { causedBy } from "./harness/loopback.ts";
 import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
@@ -41,8 +42,13 @@ describe("a dial the guard refused", () => {
 		expect(failure.kind).toBe("unreachable");
 		expect(failure.reason, "an SDK verdict was put in the field that carries the peer's token").toBeUndefined();
 		expect(refusalReason(failure)).toBe("address_refused");
-		for (let cur: unknown = failure.cause; cur instanceof Error; cur = cur.cause) {
-			expect(cur.message).not.toContain("live-credential-value");
-		}
+		// The positive control of the walk below: it reaches the RefusalError, the second link
+		// from failure.cause.
+		expect(
+			causedBy(failure.cause, (e) => e instanceof RefusalError),
+			"the walk stopped early",
+		).toBeDefined();
+		const echo = causedBy(failure.cause, (e) => e.message.includes("live-credential-value"));
+		expect(echo?.message, "a link of the cause chain echoes the credential").toBeUndefined();
 	});
 });

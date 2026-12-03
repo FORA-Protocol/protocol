@@ -2,7 +2,7 @@
 // structural guards share.
 
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The absolute path of `p`, relative to sdk/ts/tests: how a probe names its imports. */
@@ -21,15 +21,27 @@ export function sourceText(rel: string): string {
 	return readFileSync(here(`../${rel}`), "utf8");
 }
 
+/** Every file under `root`, at any depth and in directory order, as its slash-separated path
+ * relative to `root`. A path `skip` accepts is left out, and so is everything under a
+ * directory it accepts; a directory's path ends with "/". */
+function* filesUnder(root: string, skip: (rel: string) => boolean = () => false): Generator<string> {
+	function* walk(prefix: string): Generator<string> {
+		for (const entry of readdirSync(join(root, prefix), { withFileTypes: true })) {
+			const rel = `${prefix}${entry.name}${entry.isDirectory() ? "/" : ""}`;
+			if (skip(rel)) continue;
+			if (entry.isDirectory()) yield* walk(rel);
+			else yield rel;
+		}
+	}
+	yield* walk("");
+}
+
 /** The .ts files under `dir` of sdk/ts, at any depth and test files left out, as paths
  * relative to sdk/ts. */
 export function sourcesUnder(dir: string): string[] {
-	const out: string[] = [];
-	for (const e of readdirSync(here(`../${dir}`), { withFileTypes: true })) {
-		if (e.isDirectory()) out.push(...sourcesUnder(`${dir}/${e.name}`));
-		else if (e.isFile() && e.name.endsWith(".ts") && !e.name.endsWith(".test.ts")) out.push(`${dir}/${e.name}`);
-	}
-	return out;
+	return [...filesUnder(here(`../${dir}`))]
+		.filter((rel) => rel.endsWith(".ts") && !rel.endsWith(".test.ts"))
+		.map((rel) => `${dir}/${rel}`);
 }
 
 // The walk the structural guards share (no-environment-reads.guard.test.ts and
@@ -69,21 +81,17 @@ export function scan(
 	findings: (source: string, path: string) => string[],
 ): Scan {
 	const used = new Set<RegExp>();
-	const walk = (dir: string): string[] =>
-		readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-			const path = join(dir, entry.name);
-			const rel = relative(root, path).split("\\").join("/") + (entry.isDirectory() ? "/" : "");
-			const exemption = exemptionOf(exemptions, rel);
-			if (exemption !== undefined) {
-				used.add(exemption);
-				return [];
-			}
-			if (entry.isDirectory()) return walk(path);
-			return SOURCE.test(entry.name) ? [path] : [];
-		});
-	const files = walk(root);
+	const exempt = (rel: string): boolean => {
+		const exemption = exemptionOf(exemptions, rel);
+		if (exemption !== undefined) used.add(exemption);
+		return exemption !== undefined;
+	};
+	const files = [...filesUnder(root, exempt)].filter((rel) => SOURCE.test(rel));
 	const offenders = files
-		.map((path) => [relative(root, path).split("\\").join("/"), findings(readFileSync(path, "utf8"), path)] as const)
+		.map((rel) => {
+			const path = join(root, rel);
+			return [rel, findings(readFileSync(path, "utf8"), path)] as const;
+		})
 		.filter(([, found]) => found.length > 0);
 	const unused = exemptions.filter(({ pattern }) => !used.has(pattern)).map(({ pattern }) => String(pattern));
 	return { offenders, unused, files: files.length };

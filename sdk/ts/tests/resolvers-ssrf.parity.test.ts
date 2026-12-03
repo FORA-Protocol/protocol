@@ -24,25 +24,21 @@
 import { describe, expect, it } from "vitest";
 import addressVectorsFile from "../../go/resolvers/testdata/ssrf-address-vectors.json";
 import hostsetVectorsFile from "../../go/resolvers/testdata/ssrf-hostset-vectors.json";
-import redirectVectorsFile from "../../go/resolvers/testdata/ssrf-redirect-vectors.json";
 import schemeVectorsFile from "../../go/resolvers/testdata/ssrf-scheme-vectors.json";
 import { readWBADirectory } from "../resolvers/index.ts";
 import { allowedScheme, blockedAddress, redirectChainRefused } from "../resolvers/ssrf.ts";
-import { refusalOutcome } from "./harness/corpus.ts";
+import { REDIRECT_CHAINS, refusalOutcome } from "./harness/corpus.ts";
 import { fetchAnswering } from "./harness/loopback.ts";
 
 type AddressVector = { name: string; addr: string; outcome: string };
 type AddressVectorsFile = { vectors: AddressVector[] };
 type SchemeVector = { name: string; scheme: string; outcome: string };
 type SchemeVectorsFile = { vectors: SchemeVector[] };
-type RedirectVector = { name: string; hops: number; outcome: string };
-type RedirectVectorsFile = { vectors: RedirectVector[] };
 type HostsetVector = { name: string; addrs: string[]; blocked: boolean };
 type HostsetVectorsFile = { vectors: HostsetVector[] };
 
 const addressVectors = (addressVectorsFile as AddressVectorsFile).vectors;
 const schemeVectors = (schemeVectorsFile as SchemeVectorsFile).vectors;
-const redirectVectors = (redirectVectorsFile as RedirectVectorsFile).vectors;
 const hostsetVectors = (hostsetVectorsFile as HostsetVectorsFile).vectors;
 
 describe("blockedAddress passes every address the sdk/go ssrf-address-vectors oracle accepts", () => {
@@ -86,10 +82,10 @@ describe("readWBADirectory reads a URL of each scheme as the sdk/go ssrf-scheme-
 
 describe("redirectChainRefused matches the sdk/go ssrf-redirect-vectors oracle", () => {
 	it("redirect vector set is non-empty (guard against vacuous parity)", () => {
-		expect(redirectVectors.length).toBeGreaterThan(0);
+		expect(REDIRECT_CHAINS.length).toBeGreaterThan(0);
 	});
 
-	for (const v of redirectVectors) {
+	for (const v of REDIRECT_CHAINS) {
 		it(`ssrf-redirect#${v.name} (hops=${v.hops}) is ${v.outcome}`, () => {
 			expect(redirectChainRefused(v.hops)).toBe(v.outcome !== "accepted");
 		});

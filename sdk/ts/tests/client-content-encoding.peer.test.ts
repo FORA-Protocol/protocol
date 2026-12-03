@@ -11,30 +11,29 @@ import { gzipSync } from "node:zlib";
 
 import { describe, expect, it } from "vitest";
 
-import { deliveryAt, expectCodingRefused } from "./harness/client.ts";
-import { type Peer, servePeer } from "./harness/peernet.ts";
-
-/** An edge that answers `body` with `headers`, and records what the client negotiated. */
-async function serving(body: Buffer, headers: Record<string, string>): Promise<[Peer, () => string | undefined]> {
-	let negotiated: string | undefined;
-	const edge = await servePeer((req, res) => {
-		negotiated = req.headers["accept-encoding"];
-		res.writeHead(200, { "content-type": "application/json", ...headers });
-		res.end(body);
-	});
-	return [edge, () => negotiated];
-}
+import { deliveryAt, expectCodingRefused, fetchFails } from "./harness/client.ts";
+import { JSON_TYPE, writeAnswer } from "./harness/loopback.ts";
+import { servePeer } from "./harness/peernet.ts";
 
 describe("content coding on the delivery leg", () => {
 	it("asks for identity rather than sending nothing", async () => {
-		const [edge, negotiated] = await serving(Buffer.from("body"), {});
+		let negotiated: string | undefined;
+		const edge = await servePeer((req, res) => {
+			negotiated = req.headers["accept-encoding"];
+			writeAnswer(res, { status: 200, body: "body", headers: JSON_TYPE });
+		});
 		await deliveryAt(`${edge.url}/x`, {}, { ca: edge.ca });
-		expect(negotiated()).toBe("identity");
+		expect(negotiated).toBe("identity");
 	});
 
 	it("refuses a coding it did not negotiate", async () => {
 		const bomb = gzipSync(Buffer.alloc(64 * 1024 * 1024, 0x41));
-		const [edge] = await serving(bomb, { "content-encoding": "gzip" });
-		expectCodingRefused(await deliveryAt(`${edge.url}/x`, {}, { ca: edge.ca }).catch((e: unknown) => e));
+		expectCodingRefused(
+			await fetchFails(() => ({
+				status: 200,
+				body: bomb,
+				headers: { "content-type": "application/json", "content-encoding": "gzip" },
+			})),
+		);
 	});
 });

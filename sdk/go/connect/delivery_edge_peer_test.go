@@ -25,7 +25,7 @@ func TestPeerFetch_DialsTheURLAsGivenWithTheAgentProof(t *testing.T) {
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write([]byte("licensed bytes"))
 	})
-	client := fetchClient(edge, sig)
+	client := peerClient(edge, sig)
 	target := edge.URL + "/content/asset-2?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F"
 
 	content, err := client.Fetch(context.Background(), target)

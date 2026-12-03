@@ -17,7 +17,7 @@
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { type Exemption, exemptionOf, SOURCE, scan } from "./harness/paths.ts";
+import { type Exemption, exemptionOf, SOURCE, scan, sourcesUnder } from "./harness/paths.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const READERS: ReadonlySet<string> = new Set(["env", "homedir", "tmpdir"]);
@@ -59,7 +59,8 @@ function environmentReaders(source: string, fileName = "guarded.ts"): string[] {
 describe("no SDK library file reads the environment", () => {
 	it("holds for every source file outside the exemptions", () => {
 		const { offenders, unused, files } = scan(root, EXEMPTIONS, environmentReaders);
-		expect(files).toBeGreaterThan(0);
+		// The positive control of the walk: it reaches the files a level down, under src/.
+		expect(files, "the walk did not reach the files under src/").toBeGreaterThanOrEqual(sourcesUnder("src").length);
 		expect(offenders, "pass the value in through the API instead").toEqual([]);
 		expect(unused, "an exemption matches no file; remove it").toEqual([]);
 	});

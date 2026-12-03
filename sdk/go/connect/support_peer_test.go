@@ -84,9 +84,11 @@ func exchangePeerWith(
 	return manifestPeerWith(t, rpc, extra)
 }
 
-// signingClient is homeClient trusting the run's peers, with extra options appended.
-func signingClient(peer *peernet.Peer, sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.Client {
-	return homeClient(sig, append([]foraconnect.ClientOption{trusting(peer)}, extra...)...)
+// peerClient is the test agent's client of the fixture, with an undialled home,
+// trusting the run's peers, with extra options appended: the client every peer test
+// reports, disputes, registers and fetches through.
+func peerClient(peer *peernet.Peer, sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.Client {
+	return sig.agentClient(undialledHome, append([]foraconnect.ClientOption{trusting(peer)}, extra...)...)
 }
 
 // reportUsageAt sends a usage report naming exchange from a client that signs as a fresh
@@ -94,18 +96,12 @@ func signingClient(peer *peernet.Peer, sig signingFixture, extra ...foraconnect.
 // to the endpoint exchange's own manifest advertises.
 func reportUsageAt(ctx context.Context, t *testing.T, peer *peernet.Peer, exchange string) error {
 	t.Helper()
-	_, err := signingClient(peer, newSigningFixture(t)).ReportUsage(ctx, &forav1.UsageReport{
+	_, err := peerClient(peer, newSigningFixture(t)).ReportUsage(ctx, &forav1.UsageReport{
 		Exchange:      exchange,
 		TransactionId: "txn-1",
 		Usage:         &forav1.Usage{Function: []string{"ai-input"}},
 	})
 	return err
-}
-
-// fetchClient builds a client that fetches from the run's edges as the signing fixture's
-// agent, with extra options appended.
-func fetchClient(peer *peernet.Peer, sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.Client {
-	return agentClient(sig, append([]foraconnect.ClientOption{trusting(peer)}, extra...)...)
 }
 
 // headerEdge is a delivery edge that serves body and records the value of the named

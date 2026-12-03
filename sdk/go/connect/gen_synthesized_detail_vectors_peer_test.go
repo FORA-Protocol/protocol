@@ -157,7 +157,7 @@ func refusedByTheEdge(t *testing.T, token string) *foraconnect.CallError {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = fmt.Fprintf(w, `{"reason":%q}`, token)
 	})
-	_, err := fetchClient(edge, newSigningFixture(t)).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
+	_, err := peerClient(edge, newSigningFixture(t)).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
 
 	return callErrorFrom(t, err)
 }

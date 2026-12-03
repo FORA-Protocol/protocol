@@ -18,6 +18,7 @@ import { type UnaryCallOptions, unaryCall } from "../../client/transport.ts";
 import type { TrustOptions } from "../../resolvers/index.ts";
 import { ProtocolVersion } from "../../src/wire.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
+import { type PeerAnswerer, startPeer } from "./peernet.ts";
 import { fixedClock } from "./requests.ts";
 
 /** The Exchange a client is configured for: its host, and its URL. */
@@ -149,6 +150,17 @@ export function recordingSend(answer: unknown, status = 200): { send: UnarySend;
 		return jsonAnswer(answer, status);
 	};
 	return { send, seen };
+}
+
+/** The ForaCallError a delivery fetch of `path` ends in, from a live edge (startPeer) that
+ * answers with `answer`, reached through the fetch's own guarded dispatcher and trusting the
+ * run's test CA. It fails the test unless the edge received exactly that request, since a
+ * failure before the edge would be a failure for another reason. */
+export async function fetchFails(answer: PeerAnswerer, path = "/doc"): Promise<ForaCallError> {
+	const edge = await startPeer(answer);
+	const err = await callError(deliveryAt(`${edge.url}${path}`, {}, { ca: edge.ca }));
+	expect(edge.paths(), "the fetch never reached the edge").toEqual([path]);
+	return err;
 }
 
 /** A discover call to `base` through the configured leg's default send, which is not

@@ -83,7 +83,7 @@ func TestRegister_ClassifiesARefusedRequirementsRead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sig := newSigningFixture(t)
 			routed := unconsulted{calls: &atomic.Int64{}}
-			client := homeClient(sig,
+			client := sig.agentClient(undialledHome,
 				foraconnect.WithRegistrationRequirements(refusingRequirements{tc.err}),
 				foraconnect.WithEndpointResolver(routed),
 			)
@@ -123,7 +123,7 @@ func TestRegister_RefusesAnOutOfBoundsPayloadBeforeSigning(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			read := unconsulted{calls: &atomic.Int64{}}
-			client := homeClient(sig,
+			client := sig.agentClient(undialledHome,
 				foraconnect.WithRegistrationRequirements(read), foraconnect.WithEndpointResolver(read),
 			)
 
@@ -152,10 +152,7 @@ func TestRegister_RefusesAnOutOfBoundsPayloadBeforeSigning(t *testing.T) {
 // dialability question is not a substitute for.
 func TestAccountVerbs_RefuseAnUnaddressedRequest(t *testing.T) {
 	sig := newSigningFixture(t)
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		agentOptions(sig.signer)...,
-	)
+	client := sig.agentClient(undialledHome)
 
 	for _, exchange := range []string{"", "https://exchange.test", "exchange.test/path", "ex_change.test"} {
 		name := exchange

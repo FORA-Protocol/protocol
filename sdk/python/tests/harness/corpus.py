@@ -178,6 +178,14 @@ RESERVED_ROWS = [v for v in _ADDRESS_ROWS if v["outcome"] != ACCEPTED]
 ACCEPTED_ROWS = [v for v in _ADDRESS_ROWS if v["outcome"] == ACCEPTED]
 
 
+#: Every row of the shared redirect-depth corpus, ``ssrf-redirect-vectors.json``, which the
+#: Go oracle emits: a chain of ``hops`` redirects, and the guarded client's outcome for it.
+REDIRECT_CHAINS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-redirect-vectors.json")["vectors"]
+
+#: The longest chain the redirect-depth corpus follows: the redirect cap.
+REDIRECT_CAP = max(v["hops"] for v in REDIRECT_CHAINS if v["outcome"] == ACCEPTED)
+
+
 def url_host(addr: str) -> str:
     """``addr`` as the host of a URL: an IPv6 literal is bracketed, and a zone in it is
     written the RFC 6874 way, its "%" escaped as "%25"."""

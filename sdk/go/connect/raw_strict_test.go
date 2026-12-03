@@ -79,7 +79,7 @@ func TestRawBody_SendsTheBodyUnchanged(t *testing.T) {
 
 	client := foraconnect.NewCatalogClient(
 		srv.URL,
-		agentOptions(sig.signer)...,
+		sig.agentOptions()...,
 	)
 	resp, err := client.PushResources(context.Background(), nil, foraconnect.WithRawBody(raw))
 	if err != nil {
@@ -120,7 +120,7 @@ func TestStrictDecoding_RefusesAnUnknownField(t *testing.T) {
 
 	lenient := foraconnect.NewCatalogClient(
 		srv.URL,
-		agentOptions(sig.signer)...,
+		sig.agentOptions()...,
 	)
 	if _, err := lenient.PushResources(context.Background(), validPush()); err != nil {
 		t.Fatalf("default decode refused the answer: %v", err)

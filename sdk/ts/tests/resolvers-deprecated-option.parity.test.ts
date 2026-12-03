@@ -24,7 +24,7 @@ import {
 	SsrfBlockedError,
 } from "../resolvers/index.ts";
 import { refusalOutcome } from "./harness/corpus.ts";
-import { fetchAnswering } from "./harness/loopback.ts";
+import { causedBy, fetchAnswering } from "./harness/loopback.ts";
 import { type FaceOptions, HOST_FACES } from "./harness/trust-legs.ts";
 
 interface DeprecatedOptionVector {
@@ -83,21 +83,16 @@ async function run(v: DeprecatedOptionVector): Promise<{ err: unknown; dialled: 
 	return { err: undefined, dialled: seen };
 }
 
-/** Report whether an SsrfBlockedError, a guard refusal, is in `err`'s cause chain. */
-function hasGuardRefusal(err: unknown): boolean {
-	for (let cur = err; cur instanceof Error; cur = cur.cause) {
-		if (cur instanceof SsrfBlockedError) return true;
-	}
-	return false;
-}
-
 describe("deprecated-option-vectors.json", () => {
 	for (const v of VECTORS) {
 		it(`deprecated-option#${v.name}`, async () => {
 			const { err, dialled } = await run(v);
 			expect(dialled, String(err)).toEqual(v.dials === "" ? [] : [v.dials]);
 			expect(refusalOutcome(err), String(err)).toBe(v.outcome);
-			expect(hasGuardRefusal(err), String(err)).toBe(false);
+			expect(
+				causedBy(err, (e) => e instanceof SsrfBlockedError),
+				String(err),
+			).toBeUndefined();
 			if (v.call_kind !== "") {
 				expect(err).toBeInstanceOf(ForaCallError);
 				expect((err as ForaCallError).kind).toBe(v.call_kind);

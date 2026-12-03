@@ -32,7 +32,7 @@ func suppliedPeer(contentType, body string) *recorder.Transport {
 func reportThrough(t *testing.T, rt http.RoundTripper, endpoint string) (*forav1.UsageReportResponse, error) {
 	t.Helper()
 	sig := newSigningFixture(t)
-	client := homeClient(sig,
+	client := sig.agentClient(undialledHome,
 		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: endpoint}),
 		foraconnect.WithPeerTransport(rt),
 	)
@@ -93,7 +93,7 @@ func TestReportUsage_RefusesPlaintextAboveASuppliedPeerTransport(t *testing.T) {
 // fetcher's own, which resolvers' supplied-transport tests drive.
 func TestFetch_DialsTheSuppliedPeerTransportToo(t *testing.T) {
 	rt := suppliedPeer("text/plain", "licensed")
-	client := agentClient(newSigningFixture(t), foraconnect.WithPeerTransport(rt))
+	client := newSigningFixture(t).agentClient(undialledHome, foraconnect.WithPeerTransport(rt))
 
 	content, err := client.Fetch(context.Background(), "https://edge.example/doc?agent_id=tp")
 	if err != nil || string(content.Body) != "licensed" {
@@ -117,7 +117,7 @@ func TestPeerTransport_WinsOverTheBaseAndTheRoots(t *testing.T) {
 		}
 		return recorder.Reply(http.StatusOK, nil, "licensed")(req)
 	}}
-	client := agentClient(newSigningFixture(t),
+	client := newSigningFixture(t).agentClient(undialledHome,
 		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "https://issuer.example"}),
 		foraconnect.WithGuardedBaseTransport(&http.Transport{}),
 		foraconnect.WithRootCAs(x509.NewCertPool()),

@@ -72,7 +72,7 @@ func refusalHeaderFailure(t *testing.T, v refusalHeaderVector) *foraconnect.Call
 		// The delivery leg dials https only, through the SSRF guard, so its edge is a
 		// peer on the peer network.
 		edge := refusalEdge(t, v.Status, v.ContentType, v.Body, lines...)
-		_, err := fetchClient(edge, newSigningFixture(t)).Fetch(ctx, edge.URL+"/doc?agent_id=tp")
+		_, err := peerClient(edge, newSigningFixture(t)).Fetch(ctx, edge.URL+"/doc?agent_id=tp")
 		return callErrorFrom(t, err)
 	}
 	t.Fatalf("%s: unknown leg %q", v.Name, v.Leg)

@@ -8,7 +8,7 @@ import { createWBAKeyResolver, type WBAKeyResolver, type WBAKeyResolverOptions }
 import { encodeBase64Url } from "../../src/base64url.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../../src/wire.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
-import { countConnections, fetchAnswering, JSON_TYPE, listenLoopback } from "./loopback.ts";
+import { type Answer, countConnections, fetchAnswering, JSON_TYPE, listenLoopback, writeAnswer } from "./loopback.ts";
 import { fixedClock } from "./requests.ts";
 
 // Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
@@ -205,30 +205,33 @@ export interface Origin {
 	close(): Promise<void>;
 }
 
-function route(state: OriginState, path: string): { code: number; body: string } | undefined {
-	if (path === WBA_DIRECTORY_PATH) {
-		state.wbaHits += 1;
-		if (state.wbaStatus !== 0) return { code: state.wbaStatus, body: "" };
-		if (state.wba === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.wba };
+/** What the origin serves at a path: the status a test forced (0 for none) and the document,
+ * if one is set. Reading it counts a hit on the paths whose hits a test reads. */
+function documentAt(state: OriginState, path: string): { status: number; body: string | undefined } | undefined {
+	switch (path) {
+		case WBA_DIRECTORY_PATH:
+			state.wbaHits += 1;
+			return { status: state.wbaStatus, body: state.wba };
+		case REVOCATION_PATH:
+			return { status: 0, body: state.rev };
+		case JWKS_PATH:
+			state.jwksHits += 1;
+			return { status: state.jwksStatus, body: state.jwks };
+		case WellKnownPath:
+			state.manifestHits += 1;
+			return { status: state.manifestStatus, body: state.manifest };
+		default:
+			return undefined;
 	}
-	if (path === REVOCATION_PATH) {
-		if (state.rev === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.rev };
-	}
-	if (path === JWKS_PATH) {
-		state.jwksHits += 1;
-		if (state.jwksStatus !== 0) return { code: state.jwksStatus, body: "" };
-		if (state.jwks === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.jwks };
-	}
-	if (path === WellKnownPath) {
-		state.manifestHits += 1;
-		if (state.manifestStatus !== 0) return { code: state.manifestStatus, body: "" };
-		if (state.manifest === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.manifest };
-	}
-	return undefined;
+}
+
+/** The origin's answer at `path`: the forced status with no body, else the document, else a
+ * 404; undefined at a path the origin does not serve. */
+function route(state: OriginState, path: string): (Answer & { body: string }) | undefined {
+	const doc = documentAt(state, path);
+	if (doc === undefined) return undefined;
+	if (doc.status !== 0) return { status: doc.status, body: "" };
+	return doc.body === undefined ? { status: 404, body: "" } : { status: 200, body: doc.body };
 }
 
 /** Start a real origin on 127.0.0.1:0. */
@@ -245,18 +248,15 @@ export async function startOrigin(): Promise<Origin> {
 		const path = (req.url ?? "").split("?")[0] ?? "";
 		const hit = route(state, path);
 		if (hit === undefined) {
-			res.writeHead(404);
-			res.end();
+			writeAnswer(res, { status: 404, body: "" });
 			return;
 		}
-		if (path !== WBA_DIRECTORY_PATH || hit.code !== 200) {
-			res.writeHead(hit.code, JSON_TYPE);
-			res.end(hit.body);
+		if (path !== WBA_DIRECTORY_PATH || hit.status !== 200) {
+			writeAnswer(res, { ...hit, headers: JSON_TYPE });
 			return;
 		}
 		void signedDirectoryHeaders(req.headers.host ?? "", hit.body, state.wbaSignedBy).then((headers) => {
-			res.writeHead(200, headers);
-			res.end(hit.body);
+			writeAnswer(res, { ...hit, headers });
 		});
 	});
 	const connections = countConnections(server);

@@ -88,18 +88,33 @@ export function countdownLocation(path: string): string | undefined {
 export function listenRedirectChain(): Promise<Loopback> {
 	return listenLoopback((req, res) => {
 		const location = countdownLocation(req.url ?? "/");
-		if (location !== undefined) {
-			res.writeHead(302, { location });
-			res.end();
-			return;
-		}
-		res.writeHead(200, JSON_TYPE);
-		res.end("{}");
+		writeAnswer(
+			res,
+			location === undefined
+				? { status: 200, body: "{}", headers: JSON_TYPE }
+				: { status: 302, body: "", headers: { location } },
+		);
 	});
 }
 
 /** Response header fields; a header given as an array goes out as one field line per value. */
 export type Fields = Record<string, string | string[]>;
+
+/** What a server answers a request with: its status, its body and its header fields. */
+export interface Answer {
+	status: number;
+	body: string | Uint8Array;
+	headers?: Fields;
+}
+
+/** Write `answer` to `res`, with a content-length of its body unless its fields name one. */
+export function writeAnswer(res: ServerResponse, answer: Answer): void {
+	const body = typeof answer.body === "string" ? Buffer.from(answer.body) : answer.body;
+	const headers = answer.headers ?? {};
+	const sized = Object.keys(headers).some((name) => name.toLowerCase() === "content-length");
+	res.writeHead(answer.status, sized ? headers : { ...headers, "content-length": String(body.length) });
+	res.end(body);
+}
 
 /** The header of a JSON answer: the SDK's ContentTypeJSON. */
 export const JSON_TYPE: Readonly<Fields> = { "content-type": ContentTypeJSON };
@@ -108,15 +123,13 @@ export const JSON_TYPE: Readonly<Fields> = { "content-type": ContentTypeJSON };
  * and keeps each request it answered in `seen`. */
 export async function listenAnswering(
 	status: number,
-	body: string | Uint8Array<ArrayBuffer> = "",
+	body: Answer["body"] = "",
 	headers: Fields = {},
 ): Promise<Loopback & { seen: IncomingMessage[] }> {
 	const seen: IncomingMessage[] = [];
 	const loopback = await listenLoopback((req, res) => {
 		seen.push(req);
-		for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
-		res.writeHead(status);
-		res.end(body);
+		writeAnswer(res, { status, body, headers });
 	});
 	return { ...loopback, seen };
 }
@@ -153,7 +166,7 @@ export function fetchRouting(route: (url: string, init?: FetchInit) => Response 
 
 /** A Response with `status`, `body` and `headers`. An empty body is no body, as a 304 or a
  * 3xx carries. */
-function answer(status: number, body: string | Uint8Array<ArrayBuffer>, headers: Fields): Response {
+function response(status: number, body: string | Uint8Array<ArrayBuffer>, headers: Fields): Response {
 	const lines = Object.entries(headers).flatMap(([name, value]) =>
 		(Array.isArray(value) ? value : [value]).map((v): [string, string] => [name, v]),
 	);
@@ -162,7 +175,7 @@ function answer(status: number, body: string | Uint8Array<ArrayBuffer>, headers:
 
 /** fetchRouting, answering every request with `status`, `body` and `headers`. */
 export function fetchAnswering(status: number, body: string | Uint8Array<ArrayBuffer> = "", headers: Fields = {}) {
-	return fetchRouting(() => answer(status, body, headers));
+	return fetchRouting(() => response(status, body, headers));
 }
 
 /** fetchRouting, answering each URL in `docs` with its body and header fields, and every other
@@ -170,7 +183,7 @@ export function fetchAnswering(status: number, body: string | Uint8Array<ArrayBu
 export function fetchServing(docs: Record<string, { body: string; headers?: Fields }>) {
 	return fetchRouting((url) => {
 		const doc = docs[url];
-		return doc === undefined ? answer(404, "", {}) : answer(200, doc.body, doc.headers ?? {});
+		return doc === undefined ? response(404, "", {}) : response(200, doc.body, doc.headers ?? {});
 	});
 }
 
@@ -221,9 +234,6 @@ export const REFUSALS = 6;
  */
 export const RELEASE_DEADLINE_MS = 5000;
 
-/** What a server answers a request with, given its path. */
-export type Answer = (path: string) => { status: number; headers: Record<string, string>; body: Buffer };
-
 /** What the server saw happen to the connections that carried a request. */
 export interface Sockets {
 	/** How many distinct sockets carried a request whose path starts with the prefix. */
@@ -236,14 +246,16 @@ export interface Sockets {
 }
 
 /**
- * tracking returns a request listener that serves `answer`, with a content-length, and
+ * tracking returns a request listener that serves `answer`, through writeAnswer, and
  * reports what the sockets that carried those requests are doing.
  *
  * The counter is on the SERVER side deliberately: it is the one vantage point available
  * for every leg, including the RPC send, which builds its dispatcher internally and
  * exposes no seam a test could bound.
  */
-export function tracking(answer: Answer): [(req: IncomingMessage, res: ServerResponse) => void, Sockets] {
+export function tracking(
+	answer: (path: string) => Answer,
+): [(req: IncomingMessage, res: ServerResponse) => void, Sockets] {
 	// Each socket's close is captured on the first request it carries, which is before it
 	// can close, so a socket that closes before the test starts waiting has already
 	// settled its promise rather than being missed.
@@ -254,9 +266,7 @@ export function tracking(answer: Answer): [(req: IncomingMessage, res: ServerRes
 			const closed = new Promise<void>((done) => req.socket.once("close", () => done()));
 			served.set(req.socket, { path, closed });
 		}
-		const reply = answer(path);
-		res.writeHead(reply.status, { ...reply.headers, "content-length": String(reply.body.length) });
-		res.end(reply.body);
+		writeAnswer(res, answer(path));
 	};
 	const carrying = (prefix: string) => [...served.values()].filter(({ path }) => path.startsWith(prefix));
 	return [

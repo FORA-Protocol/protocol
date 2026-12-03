@@ -26,36 +26,18 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// homeClient builds the agent's client, signing as the fixture, with extra options
-// appended. Its home Exchange, https://home.invalid, is never dialled by a test that
-// uses it: the verbs it drives route to the Exchange the request names, or are refused
-// before anything is sent.
-func homeClient(sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.Client {
-	return foraconnect.NewClient("https://home.invalid", agentOptions(sig.signer, extra...)...)
-}
+// undialledHome is the home Exchange of a client whose test never dials it: the verbs
+// such a test drives route to the Exchange the request names, or are refused before
+// anything is sent.
+const undialledHome = "https://home.invalid"
 
 // pushFails pushes validPush through a catalog client at url that signs as the fixture,
 // with opts appended, and returns the CallError the push must fail with.
 func pushFails(t *testing.T, url string, sig signingFixture, opts ...foraconnect.ClientOption) *foraconnect.CallError {
 	t.Helper()
-	_, err := foraconnect.NewCatalogClient(url, agentOptions(sig.signer, opts...)...).
+	_, err := foraconnect.NewCatalogClient(url, sig.agentOptions(opts...)...).
 		PushResources(context.Background(), validPush())
 	return callErrorFrom(t, err)
-}
-
-// agentOptions signs as signer, naming the test agent's directory as its
-// Signature-Agent, with extra options appended: the options every signing client in
-// this package's tests is built with.
-func agentOptions(signer helpers.Signer, extra ...foraconnect.ClientOption) []foraconnect.ClientOption {
-	return append([]foraconnect.ClientOption{
-		foraconnect.WithSigner(signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-	}, extra...)
-}
-
-// agentClient is homeClient presenting the fixture's agent key, with extra options
-// appended: the client a delivery fetch is made with.
-func agentClient(sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.Client {
-	return homeClient(sig, append([]foraconnect.ClientOption{foraconnect.WithAgentKey(sig.pub)}, extra...)...)
 }
 
 // memReplayStore is a minimal in-memory nonce store: SeenOrAdd reports whether a
@@ -98,12 +80,18 @@ func timestampProto(t time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(t)
 }
 
-// agentOptions are the options of a client that signs with f's key as the test agent
-// and names the test agent as its requester, followed by opts.
+// agentOptions are the options of a client that acts as the test agent with f's key,
+// followed by opts: it signs with the key, names the test agent's directory as its
+// Signature-Agent and the test agent as its requester, and presents the key's public
+// half on a delivery fetch. A test that needs one of these absent or different appends
+// the option that says so, such as WithRequester(nil).
 func (f signingFixture) agentOptions(opts ...foraconnect.ClientOption) []foraconnect.ClientOption {
-	return agentOptions(f.signer, append([]foraconnect.ClientOption{
+	return append([]foraconnect.ClientOption{
+		foraconnect.WithSigner(f.signer),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithRequester(vectorio.Requester()),
-	}, opts...)...)
+		foraconnect.WithAgentKey(f.pub),
+	}, opts...)
 }
 
 // agentClient is a client of baseURL built with f's agent options, then opts.

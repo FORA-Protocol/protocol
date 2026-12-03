@@ -37,7 +37,7 @@ from harness.client import (
     discover_fails,
     fetch_fails,
 )
-from harness.loopback import loopback_async_client, loopback_client
+from harness.loopback import LOOPBACK, loopback_client
 
 from fora_sdk import sync as blocking
 from fora_sdk.client import BrokerClient, Client
@@ -195,24 +195,13 @@ def test_the_delivery_deadline_covers_proof_minting(face: Face) -> None:
 # path carries the tightest bound in the client — 4 KiB — so it is the site an unnegotiated
 # coding overshoots furthest, and it was the one with no test at all. The edge serves TLS
 # and the client is handed one that trusts it, the way a deployment reaches a private edge.
-def test_the_delivery_leg_refuses_a_coding_it_did_not_negotiate(gzipping_server: str) -> None:
-    client = blocking.Client(agent_config(), http=loopback_client())
-    with client:
-        caught = call_fails(lambda: client.fetch(f"{gzipping_server}/x"))
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_the_delivery_leg_refuses_a_coding_it_did_not_negotiate(
+    face: Face, gzipping_server: str
+) -> None:
+    caught = fetch_fails(face, LOOPBACK, f"{gzipping_server}/x")
     assert caught.kind is CallErrorKind.MALFORMED
     assert "content-encoding" in str(caught)
-
-
-def test_the_async_delivery_leg_refuses_it_too(gzipping_server: str) -> None:
-    async def run() -> CallError:
-        async with loopback_async_client() as http:
-            client = Client(agent_config(), http=http)
-            async with client:
-                with pytest.raises(CallError) as caught:
-                    await client.fetch(f"{gzipping_server}/x")
-            return caught.value
-
-    assert asyncio.run(run()).kind is CallErrorKind.MALFORMED
 
 
 def test_the_delivery_leg_negotiates_identity(gzipping_server: str, gzipped: Recorder) -> None:

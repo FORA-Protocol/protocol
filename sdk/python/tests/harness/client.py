@@ -7,7 +7,7 @@ import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
 from urllib.parse import urlsplit
 
 import httpx
@@ -202,6 +202,16 @@ def issued_offer(exchange: str, offer_id: str) -> tuple[VerifiedOffer, bytes]:
 Seen = TypeVar("Seen")
 
 
+class Transports(Protocol):
+    """The httpx clients a client face is built over: ``sync()`` for the sync face,
+    ``async_()`` for the async one. An :class:`Answerer` is one; ``loopback.LOOPBACK``, the
+    loopback clients, is another."""
+
+    def sync(self) -> httpx.Client: ...
+
+    def async_(self) -> httpx.AsyncClient: ...
+
+
 class Answerer(Generic[Seen]):
     """Requests answered by ``_respond``: in process, as a client of either face, or on a
     loopback server. ``seen`` holds what it recorded of each request, in order."""
@@ -288,17 +298,15 @@ class Face:
         """This face's class of the client ``face_class``."""
         return CLIENT_CLASSES[face_class][0 if self._async else 1]
 
-    def build(
-        self, face_class: str, config: ClientConfig, answer: Answerer[Any] | None = None
-    ) -> Any:
-        """The ``face_class`` client of this face over ``answer``. With no ``answer`` the
-        client builds its own default transport."""
+    def build(self, face_class: str, config: ClientConfig, answer: Transports | None = None) -> Any:
+        """The ``face_class`` client of this face over ``answer``'s client for this face. With
+        no ``answer`` the client builds its own default transport."""
         cls = self.client_class(face_class)
         if answer is None:
             return cls(config)
         return cls(config, http=answer.async_() if self._async else answer.sync())
 
-    def client(self, config: ClientConfig, answer: Answerer[Any] | None = None) -> Any:
+    def client(self, config: ClientConfig, answer: Transports | None = None) -> Any:
         return self.build("Client", config, answer)
 
     def own(self, face_class: str, config: ClientConfig, verify: ssl.SSLContext | None) -> Any:
@@ -424,7 +432,7 @@ def discover_query() -> dict[str, Any]:
 
 
 def discover_fails(
-    face: Face, answer: Answerer[Any] | None, query: object = None, **config: Any
+    face: Face, answer: Transports | None, query: object = None, **config: Any
 ) -> CallError:
     """The CallError ``discover`` of ``query``, by default ``discover_query()``, raises on
     ``face`` over ``answer``, for a client built from ``agent_config(**config)``; fails the
@@ -434,7 +442,7 @@ def discover_fails(
 
 
 def fetch_fails(
-    face: Face, answer: Answerer[Any] | None, url: str = "https://edge.test/doc", **config: Any
+    face: Face, answer: Transports | None, url: str = "https://edge.test/doc", **config: Any
 ) -> CallError:
     """The CallError a delivery ``fetch`` of ``url`` raises on ``face`` over ``answer``, for
     a client built from ``agent_config(**config)``; fails the test when it does not raise one."""

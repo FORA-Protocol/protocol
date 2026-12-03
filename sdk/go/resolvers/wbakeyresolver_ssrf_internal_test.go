@@ -137,12 +137,10 @@ func TestSSRFGuardNilsCustomTLSDialers(t *testing.T) {
 	if guarded.TLSClientConfig == nil {
 		t.Error("SSRFGuard dropped the caller's TLS config; only the dialer is mutually exclusive with the pin")
 	}
-	client := &http.Client{Transport: guarded}
-	if _, err := client.Get(srv.URL); err == nil { // srv.URL is loopback
-		t.Fatal(
-			"guarded client over a base with a custom TLS dialer reached a loopback target — the dial guard was bypassed",
-		)
-	} else if reason := helpers.RefusalReason(err); reason != reasonAddressRefused {
+	// srv.URL is loopback: a guarded client over a base with a custom TLS dialer that
+	// reached it would mean the dial guard was bypassed.
+	err := guardedGet(t, &http.Client{Transport: guarded}, srv.URL)
+	if reason := helpers.RefusalReason(err); reason != reasonAddressRefused {
 		t.Fatalf("dial refused with %q (%v), want the address check's %s", reason, err, reasonAddressRefused)
 	}
 }

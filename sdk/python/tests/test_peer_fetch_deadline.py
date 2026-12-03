@@ -35,7 +35,7 @@ _SLACK_S = 5.0
 def test_a_body_that_never_ends_is_cut_at_the_read_budget() -> None:
     stop = threading.Event()
 
-    def trickle(handler: BaseHTTPRequestHandler) -> None:
+    def trickle(handler: BaseHTTPRequestHandler, _peer: peernet.Peer) -> None:
         handler.send_response(200)
         handler.send_header("Content-Type", "application/json")
         handler.end_headers()

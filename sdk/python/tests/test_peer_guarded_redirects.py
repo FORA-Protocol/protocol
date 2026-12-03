@@ -23,6 +23,8 @@ import pytest
 from harness import peernet
 from harness.corpus import (
     GO_RESOLVERS_TESTDATA,
+    REDIRECT_CAP,
+    REDIRECT_CHAINS,
     RESERVED_ROWS,
     load_json,
     refusal_outcome,
@@ -45,7 +47,7 @@ _RESERVED = {v["name"]: url_host(v["addr"]) for v in RESERVED_ROWS}
 _OUTCOMES = {v["name"]: v["outcome"] for v in RESERVED_ROWS}
 
 
-def _to_reserved(path: str) -> peernet.Answer:
+def _to_reserved(path: str, _peer: peernet.Peer) -> peernet.Answer:
     """/to/<row> redirects to the reserved address of that corpus row."""
     return 302, {"Location": f"https://{_RESERVED[path.removeprefix('/to/')]}/latest/"}
 
@@ -62,37 +64,31 @@ def test_a_redirect_into_each_reserved_address_is_refused_at_the_dial(get: Get) 
         assert peer.paths() == [f"/to/{name}" for name in _RESERVED]
 
 
-@pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
-def test_a_redirect_to_plaintext_http_is_refused_before_a_dial(get: Get) -> None:
-    # The Location names the peer's own host and port over http, so a dial of it would be
-    # a second connection the peer accepts.
-    host: list[str] = []
-    with peernet.serve(
-        peernet.by_path(lambda _path: (302, {"Location": f"http://{host[0]}/0"}))
-    ) as peer:
-        host.append(peer.host)
-        with pytest.raises(SsrfError) as caught:
-            get(f"{peer.url}/plain", peer.trust())
-        assert refusal_reason(caught.value) == "scheme_refused"
-
-        assert peer.paths() == ["/plain"]
-        assert peer.accepted() == 1, "the plaintext target was dialled"
-
-
 @contextmanager
 def _redirecting(location: str) -> Iterator[peernet.Peer]:
     """A peer on which /start redirects to ``location``, its ``{host}`` the peer's own, and
     any other path answers 200, so a redirect that is followed succeeds."""
-    host: list[str] = []
 
-    def answer(path: str) -> peernet.Answer:
+    def answer(path: str, peer: peernet.Peer) -> peernet.Answer:
         if path != "/start":
             return 200, {}
-        return 302, {"Location": location.format(host=host[0])}
+        return 302, {"Location": location.format(host=peer.host)}
 
     with peernet.serve(peernet.by_path(answer)) as peer:
-        host.append(peer.host)
         yield peer
+
+
+@pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
+def test_a_redirect_to_plaintext_http_is_refused_before_a_dial(get: Get) -> None:
+    # The Location names the peer's own host and port over http, so a dial of it would be
+    # a second connection the peer accepts.
+    with _redirecting("http://{host}/0") as peer:
+        with pytest.raises(SsrfError) as caught:
+            get(f"{peer.url}/start", peer.trust())
+        assert refusal_reason(caught.value) == "scheme_refused"
+
+        assert peer.paths() == ["/start"]
+        assert peer.accepted() == 1, "the plaintext target was dialled"
 
 
 @pytest.mark.parametrize(
@@ -135,7 +131,7 @@ def test_a_credentialed_redirect_is_the_answer_of_a_send_that_does_not_follow(ge
 def test_a_redirect_with_no_location_is_the_answer(get: Get, headers: dict[str, str]) -> None:
     """A 302 with no Location, or an empty one, names no target, so it is the answer, as in
     Go and TypeScript."""
-    with peernet.serve(peernet.by_path(lambda _path: (302, headers))) as peer:
+    with peernet.serve(peernet.by_path(lambda _path, _peer: (302, headers))) as peer:
         assert get(f"{peer.url}/start", peer.trust()).status_code == 302
 
         assert peer.paths() == ["/start"]
@@ -155,7 +151,7 @@ def test_the_well_known_key_resolver_reads_each_scheme_as_the_corpus_records(
     and the TypeScript reads do. An https URL reaches the peer's /0; an http one reaches its
     TLS listener in plaintext and fails there, with no token."""
     assert _SCHEMES, "the scheme corpus has no row"
-    with peernet.serve(peernet.by_path(lambda _path: (200, {}))) as peer:
+    with peernet.serve(peernet.by_path(lambda _path, _peer: (200, {}))) as peer:
         resolver = WellKnownKeyResolver(f"{row['scheme']}://{peer.host}/0", verify=peer.trust())
         with pytest.raises(DirectoryUnavailableError) as caught:
             resolver.resolve("any-key")
@@ -181,21 +177,13 @@ def test_the_plain_client_refuses_a_redirect_out_of_https(location: str) -> None
         assert peer.accepted() == 1, "the refused target was dialled"
 
 
-#: The shared redirect-depth corpus, which the Go oracle emits: each row a chain of
-#: ``hops`` redirects, and the guarded client's outcome for it.
-_CHAINS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-redirect-vectors.json")["vectors"]
-
-#: The longest chain the corpus follows: the redirect cap.
-_CAP = max(v["hops"] for v in _CHAINS if v["outcome"] == "accepted")
-
-
-def _countdown(path: str) -> peernet.Answer:
+def _countdown(path: str, _peer: peernet.Peer) -> peernet.Answer:
     """/n redirects to /(n-1), relatively, and /0 answers 200."""
     hops = int(path.removeprefix("/"))
     return (200, {}) if hops <= 0 else (302, {"Location": f"/{hops - 1}"})
 
 
-@pytest.mark.parametrize("row", _CHAINS, ids=lambda v: v["name"])
+@pytest.mark.parametrize("row", REDIRECT_CHAINS, ids=lambda v: v["name"])
 @pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
 def test_each_redirect_chain_of_the_shared_corpus_is_followed_or_refused(
     get: Get, row: dict[str, Any]
@@ -204,7 +192,7 @@ def test_each_redirect_chain_of_the_shared_corpus_is_followed_or_refused(
     the guarded transport. A chain it refuses is refused with the row's token, after the
     cap's hops, and the hop past the cap is never dialled. That refusal is httpx's own
     ``TooManyRedirects``, caused by the ``redirect_refused`` refusal."""
-    assert _CHAINS, "the redirect corpus has no row"
+    assert REDIRECT_CHAINS, "the redirect corpus has no row"
     refused = row["outcome"] != "accepted"
     with peernet.serve(peernet.by_path(_countdown)) as peer:
         url = f"{peer.url}/{row['hops']}"
@@ -214,5 +202,5 @@ def test_each_redirect_chain_of_the_shared_corpus_is_followed_or_refused(
             assert refusal_outcome(caught.value) == row["outcome"]
         else:
             assert get(url, peer.trust()).status_code == 200
-        sent = _CAP + 1 if refused else row["hops"] + 1
+        sent = REDIRECT_CAP + 1 if refused else row["hops"] + 1
         assert peer.paths() == [f"/{row['hops'] - n}" for n in range(sent)]

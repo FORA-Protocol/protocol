@@ -379,7 +379,7 @@ func (p *purchaseCapture) options(
 	baseOpts []foraconnect.ClientOption, extra ...foraconnect.ClientOption,
 ) []foraconnect.ClientOption {
 	opts := append(append([]foraconnect.ClientOption{}, baseOpts...), trusting(p.srv))
-	return agentOptions(p.sig.signer, append(opts, extra...)...)
+	return p.sig.agentOptions(append(opts, extra...)...)
 }
 
 // vector records the captured purchase as the vector called name, of verb.

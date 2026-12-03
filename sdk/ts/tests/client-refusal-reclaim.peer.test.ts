@@ -20,7 +20,7 @@ const { big: BIG, bigGzip: BIG_GZIP } = bigBodies();
 
 /** Fetch REFUSALS deliveries from an edge answering with `answer`, each refused above the
  * read, and assert every socket was released and every request reached the edge. */
-async function refusedRepeatedly(answer: Answer, stranded: string): Promise<void> {
+async function refusedRepeatedly(answer: (path: string) => Answer, stranded: string): Promise<void> {
 	const [listener, sockets] = tracking(answer);
 	const edge = await servePeer(listener);
 	for (let i = 0; i < REFUSALS; i++) {

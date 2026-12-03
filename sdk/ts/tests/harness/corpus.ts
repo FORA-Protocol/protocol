@@ -9,8 +9,9 @@ import { expect } from "vitest";
 import refusalHeaderFile from "../../../go/connect/testdata/refusal-header-vectors.json";
 import synthesizedDetailFile from "../../../go/connect/testdata/synthesized-detail-vectors.json";
 import addressVectorsFile from "../../../go/resolvers/testdata/ssrf-address-vectors.json";
+import redirectVectorsFile from "../../../go/resolvers/testdata/ssrf-redirect-vectors.json";
 import registry from "../../../parity/corpora.json";
-import type { Fields } from "./loopback.ts";
+import type { Answer } from "./loopback.ts";
 import { repoJson } from "./paths.ts";
 
 /** The outcome of a call that did not refuse. */
@@ -204,6 +205,20 @@ export function expectReservedRefusal(row: ReservedRow, outcome: unknown): void 
 	expect(refusalOutcome(outcome), row.name).toBe(row.expected ?? row.outcome);
 }
 
+/** A row of the shared redirect-depth corpus (ssrf-redirect-vectors.json, which the Go
+ * oracle emits): a chain of `hops` redirects, and the guarded client's outcome for it. */
+export interface RedirectChain {
+	name: string;
+	hops: number;
+	outcome: string;
+}
+
+/** Every row of the shared redirect-depth corpus. */
+export const REDIRECT_CHAINS: readonly RedirectChain[] = registryRows("ssrf-redirect", redirectVectorsFile.vectors);
+
+/** The longest chain the redirect-depth corpus follows: the redirect cap. */
+export const REDIRECT_CAP = Math.max(...REDIRECT_CHAINS.filter((v) => v.outcome === ACCEPTED).map((v) => v.hops));
+
 /** `addr` as the host of a URL: an IPv6 literal is bracketed, and a zone in it is written
  * the RFC 6874 way, its "%" escaped as "%25". */
 export function urlHost(addr: string): string {
@@ -233,7 +248,7 @@ export const refusalHeaderRows = registryRows("refusal-header", refusalHeaderCor
 
 /** The row's own answer: its status, its body, and its content type and then its field
  * lines, a repeated name as one array, so it goes out as separate field lines. */
-export function refusalHeaderAnswer(row: RefusalHeaderRow): { status: number; body: string; headers: Fields } {
+export function refusalHeaderAnswer(row: RefusalHeaderRow): Answer {
 	const lines: Record<string, string[]> = {};
 	for (const [name = "", value = ""] of row.headers) lines[name] = [...(lines[name] ?? []), value];
 	return { status: row.status, body: row.body, headers: { "content-type": row.content_type, ...lines } };

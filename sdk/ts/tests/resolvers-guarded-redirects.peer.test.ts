@@ -10,37 +10,26 @@
 
 import { describe, expect, it } from "vitest";
 
-import redirectVectorsFile from "../../go/resolvers/testdata/ssrf-redirect-vectors.json";
 import { createGuardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
 import { RefusalError, refusalReason } from "../src/refusal.ts";
-import { expectReservedRefusal, RESERVED_ROWS, refusalOutcome, urlHost } from "./harness/corpus.ts";
-import { countdownLocation } from "./harness/loopback.ts";
-import { type Peer, type PeerAnswer, settle, startPeer } from "./harness/peernet.ts";
-
-/** The shared redirect-depth corpus, which the Go oracle emits: each row a chain of `hops`
- * redirects, and the guarded client's outcome for it. */
-const CHAINS = (redirectVectorsFile as { vectors: { name: string; hops: number; outcome: string }[] }).vectors;
-
-/** The longest chain the corpus follows: the redirect cap. */
-const CAP = Math.max(...CHAINS.filter((v) => v.outcome === "accepted").map((v) => v.hops));
-
-/** A peer whose answer to each path may name the peer itself. */
-async function peerAnswering(answer: (path: string, peer: Peer) => PeerAnswer | Promise<PeerAnswer>): Promise<Peer> {
-	let peer: Peer | undefined;
-	peer = await startPeer((path) => {
-		if (peer === undefined) throw new Error("a request arrived before the peer was ready");
-		return answer(path, peer);
-	});
-	return peer;
-}
+import {
+	expectReservedRefusal,
+	REDIRECT_CAP,
+	REDIRECT_CHAINS,
+	RESERVED_ROWS,
+	refusalOutcome,
+	urlHost,
+} from "./harness/corpus.ts";
+import { type Answer, countdownLocation } from "./harness/loopback.ts";
+import { type Peer, type PeerAnswerer, settle, startPeer } from "./harness/peernet.ts";
 
 /** A redirect to `location`. */
-function redirect(location: string, status = 302): PeerAnswer {
+function redirect(location: string, status = 302): Answer {
 	return { status, body: "", headers: { location } };
 }
 
 /** A chain where /n redirects to /(n-1), relatively when `relative`, and /0 answers 200. */
-function chain(relative: boolean): (path: string, peer: Peer) => PeerAnswer {
+function chain(relative: boolean): PeerAnswerer {
 	return (path, peer) => {
 		const location = countdownLocation(path);
 		if (location === undefined) return { status: 200, body: "terminal" };
@@ -53,33 +42,33 @@ function chain(relative: boolean): (path: string, peer: Peer) => PeerAnswer {
 // alike.
 describe("createGuardedFetch follows or refuses each chain of the shared redirect corpus", () => {
 	it("the redirect corpus has a row", () => {
-		expect(CHAINS.length).toBeGreaterThan(0);
+		expect(REDIRECT_CHAINS.length).toBeGreaterThan(0);
 	});
 
-	for (const v of CHAINS) {
+	for (const v of REDIRECT_CHAINS) {
 		it.each([false, true])(`ssrf-redirect#${v.name} (relative: %s)`, async (rel) => {
-			const peer = await peerAnswering(chain(rel));
+			const peer = await startPeer(chain(rel));
 			const answer = createGuardedFetch({ ca: peer.ca })(`${peer.url}/${v.hops}`);
 			const err = await answer.then(
 				async (resp) => expect(await resp.text(), "the chain ends at the terminal 200").toBe("terminal"),
 				(e: unknown) => e,
 			);
 			expect(refusalOutcome(err)).toBe(v.outcome);
-			expect(peer.paths(), "each hop is its own request").toHaveLength(Math.min(v.hops, CAP) + 1);
+			expect(peer.paths(), "each hop is its own request").toHaveLength(Math.min(v.hops, REDIRECT_CAP) + 1);
 		});
 	}
 });
 
 describe("createGuardedFetch follows redirects through the document read's step", () => {
 	it('is one hop for a call that asks for redirect: "manual"', async () => {
-		const peer = await peerAnswering(chain(true));
+		const peer = await startPeer(chain(true));
 		const resp = await createGuardedFetch({ ca: peer.ca })(`${peer.url}/3`, { redirect: "manual" });
 		expect(resp.status).toBe(302);
 		expect(peer.paths()).toEqual(["/3"]);
 	});
 
 	it("answers a 300 rather than following it, as the document read and Go and Python do", async () => {
-		const peer = await peerAnswering((path, p) =>
+		const peer = await startPeer((path, p) =>
 			path === "/0" ? { status: 200, body: "" } : redirect(`${p.url}/0`, 300),
 		);
 		const resp = await createGuardedFetch({ ca: peer.ca })(`${peer.url}/choices`);
@@ -93,7 +82,7 @@ describe("createGuardedFetch follows redirects through the document read's step"
 		["a step down to plaintext http", (p: Peer) => `http://${p.host}/0`, "http"],
 		["a scheme that is not http(s)", () => "ftp://ftp.example/secret", "ftp"],
 	])("refuses a redirect with %s for its scheme without dialling it", async (_name, location, scheme) => {
-		const peer = await peerAnswering((path, p) => (path === "/0" ? { status: 200, body: "" } : redirect(location(p))));
+		const peer = await startPeer((path, p) => (path === "/0" ? { status: 200, body: "" } : redirect(location(p))));
 		const outcome = await settle(() => createGuardedFetch({ ca: peer.ca })(`${peer.url}/start`));
 		expect(outcome.ok, "the refused redirect was followed").toBe(false);
 		if (!outcome.ok) {
@@ -114,7 +103,7 @@ describe("createGuardedFetch follows redirects through the document read's step"
 	});
 
 	it("answers a redirect with no Location rather than refusing it, as Go and Python do", async () => {
-		const peer = await peerAnswering(() => ({ status: 302, body: "" }));
+		const peer = await startPeer(() => ({ status: 302, body: "" }));
 		const resp = await createGuardedFetch({ ca: peer.ca })(`${peer.url}/start`);
 		expect(resp.status).toBe(302);
 		expect(peer.paths()).toEqual(["/start"]);
@@ -131,7 +120,7 @@ describe("createGuardedFetch follows redirects through the document read's step"
 /** GET /start at a peer that redirects it to `location` and answers /0, assert the redirect
  * was refused with only the redirecting hop reaching the peer, and return the refusal. */
 async function refusedRedirect(location: (p: Peer) => string): Promise<{ error: unknown }> {
-	const peer = await peerAnswering((path, p) => (path === "/0" ? { status: 200, body: "" } : redirect(location(p))));
+	const peer = await startPeer((path, p) => (path === "/0" ? { status: 200, body: "" } : redirect(location(p))));
 	const outcome = await settle(() => createGuardedFetch({ ca: peer.ca })(`${peer.url}/start`));
 	expect(peer.paths(), "only the redirecting hop reached the peer").toEqual(["/start"]);
 	if (outcome.ok) throw new Error("the refused redirect was followed");
@@ -149,7 +138,7 @@ describe("createGuardedFetch re-checks the address of every hop", () => {
 	it("refuses a redirect into each reserved address of the corpus at the dial", async () => {
 		expect(RESERVED_ROWS.length, "the corpus has no reserved row").toBeGreaterThan(0);
 		const byPath = new Map(RESERVED_ROWS.map((row) => [`/to/${row.name}`, row]));
-		const peer = await peerAnswering((path) => {
+		const peer = await startPeer((path) => {
 			const row = byPath.get(path);
 			return redirect(`https://${row === undefined ? "unknown.invalid" : urlHost(row.addr)}/latest/`);
 		});
@@ -178,7 +167,7 @@ describe("createGuardedFetch's deadline", () => {
 	const HOLD_MS = 3000;
 
 	it("covers the whole call, every redirect hop included", async () => {
-		const peer = await peerAnswering(async (path, p) => {
+		const peer = await startPeer(async (path, p) => {
 			await new Promise((resolve) => setTimeout(resolve, HOLD_MS));
 			return chain(false)(path, p);
 		});

@@ -260,7 +260,7 @@ func TestExecute_FailsClosedWithoutSendingAnything(t *testing.T) {
 		offer core.VerifiedOffer
 	}{
 		"no requester": {
-			agentOptions(sig.signer),
+			sig.agentOptions(foraconnect.WithRequester(nil)),
 			signedOffer,
 		},
 		"unsigned offer": {
@@ -268,11 +268,11 @@ func TestExecute_FailsClosedWithoutSendingAnything(t *testing.T) {
 			unsigned,
 		},
 		"requester with no id": {
-			agentOptions(sig.signer, foraconnect.WithRequester(noID)),
+			sig.agentOptions(foraconnect.WithRequester(noID)),
 			signedOffer,
 		},
 		"requester with no domain": {
-			agentOptions(sig.signer, foraconnect.WithRequester(noDomain)),
+			sig.agentOptions(foraconnect.WithRequester(noDomain)),
 			signedOffer,
 		},
 	}
@@ -373,10 +373,10 @@ func TestBrokerResolve_RefusesARequesterlessRequestLocally(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	// Every option the face uses EXCEPT WithRequester.
+	// Every option the face uses, with the requester removed.
 	broker := foraconnect.NewBrokerClient(
 		srv.URL,
-		agentOptions(sig.signer)...,
+		sig.agentOptions(foraconnect.WithRequester(nil))...,
 	)
 	_, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
@@ -405,7 +405,7 @@ func TestReportUsage_RefusesUnroutableAddressesWithoutSending(t *testing.T) {
 		"query is not a bare host":  "exchange.test?x=1",
 		"trailing colon":            "exchange.test:",
 	}
-	client := homeClient(newSigningFixture(t))
+	client := newSigningFixture(t).agentClient(undialledHome)
 	for name, domain := range tests {
 		t.Run(name, func(t *testing.T) {
 			report := &forav1.UsageReport{TransactionId: "txn-1"}
@@ -431,7 +431,7 @@ func TestReportUsage_RefusesUnroutableAddressesWithoutSending(t *testing.T) {
 // is signed or sent, the same shape ReportUsage has.
 func TestDispute_RefusesWhatItCannotRoute(t *testing.T) {
 	sig := newSigningFixture(t)
-	client := homeClient(sig)
+	client := sig.agentClient(undialledHome)
 
 	for name, req := range map[string]*forav1.DisputeRequest{
 		"an unroutable address": {TransactionId: "txn-1", Exchange: "https://exchange.test"},
@@ -452,7 +452,7 @@ func TestDispute_RefusesWhatItCannotRoute(t *testing.T) {
 // cannot fetch, and says so rather than presenting a proof the edge will refuse.
 func TestFetch_RefusesWithoutTheAgentPublicKey(t *testing.T) {
 	sig := newSigningFixture(t)
-	client := homeClient(sig)
+	client := sig.agentClient(undialledHome, foraconnect.WithAgentKey(nil))
 
 	_, err := client.Fetch(context.Background(), "http://cdn.invalid/doc")
 	wantCallError(t, err, foraconnect.CallNotSignable)

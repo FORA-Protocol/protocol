@@ -19,19 +19,28 @@ import (
 // (WBAKeyResolverOptions) and the WBA directory fetcher (WBADirectoryFetcherOptions),
 // each of which passes its RootCAs field.
 func guardedClient(pool *x509.CertPool) *http.Client {
+	return redirectingClient(NewGuardedTransportWithRootCAs(nil, pool), schemeCheckRedirect)
+}
+
+// redirectingClient is the one constructor of each client the SDK builds that follows
+// redirects, the guarded client and the well-known key resolver's plain default: base
+// under locationCheck, each hop vetted by checkRedirect, bounded by the WBA read timeout.
+// Building such a client here, rather than as a literal, is what keeps the Location check
+// on every one of them.
+func redirectingClient(base http.RoundTripper, checkRedirect func(*http.Request, []*http.Request) error) *http.Client {
 	return &http.Client{
 		Timeout:       defaultWBAHTTPTimeout,
-		Transport:     locationCheck{base: NewGuardedTransportWithRootCAs(nil, pool)},
-		CheckRedirect: schemeCheckRedirect,
+		Transport:     locationCheck{base: base},
+		CheckRedirect: checkRedirect,
 	}
 }
 
-// locationCheck is the transport of each client the SDK builds that follows redirects, the
-// guarded client and the well-known key resolver's plain default: base, with a redirect
-// answer whose Location does not parse refused with malformed_url, its body closed. net/http refuses
-// such an answer itself, before CheckRedirect and whether or not the client follows it,
-// with an error that carries no token; this refuses it first, with the token, and parses
-// the Location as net/http does (against the request's URL).
+// locationCheck is the transport redirectingClient puts over the base of each client the
+// SDK builds that follows redirects: base, with a redirect answer whose Location does not
+// parse refused with malformed_url, its body closed. net/http refuses such an answer
+// itself, before CheckRedirect and whether or not the client follows it, with an error
+// that carries no token; this refuses it first, with the token, and parses the Location
+// as net/http does (against the request's URL).
 type locationCheck struct {
 	base http.RoundTripper
 }

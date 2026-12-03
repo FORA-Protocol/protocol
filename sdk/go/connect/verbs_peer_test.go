@@ -26,7 +26,7 @@ func TestPeerReportUsage_RoutesThroughTheIssuingExchangesOwnManifest(t *testing.
 	peer, wkHits := exchangePeer(t, sig, origin)
 	domain := peer.Host
 
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 
 	report := &forav1.UsageReport{
 		Exchange:      domain,
@@ -65,7 +65,7 @@ func TestPeerDispute_RoutesLikeAReportAndStampsTheEnvelope(t *testing.T) {
 	peer, _ := exchangePeer(t, sig, origin)
 	domain := peer.Host
 
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 
 	req := &forav1.DisputeRequest{
 		TransactionId: "txn-1",
@@ -109,7 +109,7 @@ func TestPeerFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {
 		_, _ = w.Write([]byte("licensed bytes"))
 	})
 
-	client := fetchClient(content, sig)
+	client := peerClient(content, sig)
 	got, err := client.Fetch(context.Background(), content.URL+"/doc?agent_id=tp")
 	if err != nil {
 		t.Fatalf("Fetch: %v", err)
@@ -137,7 +137,7 @@ func TestPeerFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {
 // them.
 func TestPeerFetch_CarriesTheClientsCorrelationID(t *testing.T) {
 	content, got := headerEdge(t, helpers.RequestIDHeader, "licensed bytes")
-	client := fetchClient(content, newSigningFixture(t),
+	client := peerClient(content, newSigningFixture(t),
 		foraconnect.WithRequestIDFunc(func() string { return "req-from-the-caller" }))
 
 	if _, err := client.Fetch(context.Background(), content.URL+"/doc?agent_id=tp"); err != nil {
@@ -153,7 +153,7 @@ func TestPeerFetch_CarriesTheClientsCorrelationID(t *testing.T) {
 // for the edge to invent.
 func TestPeerFetch_CorrelatesEvenWithNoMintConfigured(t *testing.T) {
 	content, got := headerEdge(t, helpers.RequestIDHeader, "bytes")
-	client := fetchClient(content, newSigningFixture(t))
+	client := peerClient(content, newSigningFixture(t))
 
 	if _, err := client.Fetch(context.Background(), content.URL+"/doc?agent_id=tp"); err != nil {
 		t.Fatalf("Fetch: %v", err)
@@ -174,7 +174,7 @@ func TestPeerReportUsage_RefusesAnEndpointOnAnotherHostWithoutSending(t *testing
 	var hits atomic.Int64
 	advertised := func() string { return "http://evil.invalid/v1" }
 	peer := peernet.Answering(t, selfAdvertising(advertised, http.NotFoundHandler(), nil, &hits).ServeHTTP)
-	_, err := signingClient(peer, newSigningFixture(t)).
+	_, err := peerClient(peer, newSigningFixture(t)).
 		ReportUsage(context.Background(), &forav1.UsageReport{Exchange: peer.Host, TransactionId: "txn-1"})
 	var cerr *foraconnect.CallError
 	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSent {

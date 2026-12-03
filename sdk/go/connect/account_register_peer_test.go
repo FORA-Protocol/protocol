@@ -34,7 +34,7 @@ func TestPeerRegister_EchoesTheFreshlyFetchedTermsDigest(t *testing.T) {
 	})
 	domain := peer.Host
 
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 
 	req := &forav1.RegisterRequest{
 		Exchange:         domain,
@@ -73,7 +73,7 @@ func TestPeerRegister_ACallerSuppliedDigestSuppressesTheRead(t *testing.T) {
 	})
 	domain := peer.Host
 
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 
 	mine := "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
 	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
@@ -99,7 +99,7 @@ func TestPeerRegister_NoPublishedDigestLeavesTheFieldAbsent(t *testing.T) {
 	peer, _ := exchangePeer(t, sig, origin)
 	domain := peer.Host
 
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 
 	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
 		Exchange: domain,
@@ -119,7 +119,7 @@ func TestPeerRegister_PreChecksThePublishedSchema(t *testing.T) {
 	peer := schemaExchange(t, sig, origin, legalEntitySchema)
 	domain := peer.Host
 
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 
 	_, err := client.Register(context.Background(), &forav1.RegisterRequest{
 		Exchange:         domain,
@@ -195,7 +195,7 @@ func TestPeerRegister_AnUnusableSchemaDoesNotBlockTheSend(t *testing.T) {
 	peer := schemaExchange(t, sig, origin, `{"$schema":"https://json-schema.org/draft/2019-09/schema","type":"object"}`)
 	domain := peer.Host
 
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 
 	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
 		Exchange:         domain,
@@ -217,7 +217,7 @@ func TestPeerRegister_ARepeatReturnsTheSameHandle(t *testing.T) {
 	peer, _ := exchangePeer(t, sig, origin)
 	domain := peer.Host
 
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 
 	first, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: domain})
 	if err != nil {
@@ -249,7 +249,7 @@ func TestPeerRegister_TypedRefusalIsReadableThroughErrorDetailFrom(t *testing.T)
 	peer, _ := exchangePeer(t, sig, origin)
 	domain := peer.Host
 
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 
 	_, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: domain})
 	got, ok := foraconnect.ErrorDetailFrom(err)

@@ -85,11 +85,7 @@ type WellKnownOptions struct {
 func NewWellKnownKeyResolver(url string, opts WellKnownOptions) *WellKnownKeyResolver {
 	client := opts.HTTP
 	if client == nil {
-		client = &http.Client{
-			Timeout:       defaultWBAHTTPTimeout,
-			Transport:     locationCheck{base: trust.Leg(nil, opts.RootCAs, nil)},
-			CheckRedirect: SSRFCheckRedirect,
-		}
+		client = redirectingClient(trust.Leg(nil, opts.RootCAs, nil), SSRFCheckRedirect)
 	}
 	ttl := opts.TTL
 	if ttl <= 0 {

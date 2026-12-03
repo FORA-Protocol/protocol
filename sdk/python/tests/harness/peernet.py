@@ -9,11 +9,11 @@ the container's own address. The harness reads the name from the leaf, so the na
 serves and the name the certificate proves cannot disagree.
 
 ``serve()`` listens on that address, on a free port, with the leaf, and yields a
-:class:`Peer` whose ``url`` is ``https://<name>:<port>``, answering each request with the
-status and headers ``answer`` gives for its path, 404 by default. Before it serves it checks that
-the name resolves to exactly one address and puts that address, and every other address
-of its /16, through the SDK's own classifier, ``blocked_address``, which the guarded
-transports dial through. ``Peer.trust()`` is the test CA as the SDK's trust parameter
+:class:`Peer` whose ``url`` is ``https://<name>:<port>``, answering each request with what
+``answer`` writes, given the request and the peer itself, 404 by default. Before it serves
+it checks that the name resolves to exactly one address and puts that address, and every
+other address of its /16, through the SDK's own classifier, ``blocked_address``, which the
+guarded transports dial through. ``Peer.trust()`` is the test CA as the SDK's trust parameter
 takes it, an ``ssl.SSLContext`` for ``verify=``, and ``Peer.capath_trust()`` is the same CA
 as the roots of a ``capath`` directory. Outside the peer network ``serve()``
 fails, and says to run ``scripts/peer-suites.sh python``.
@@ -80,12 +80,14 @@ Verify = ssl.SSLContext | None
 Answer = tuple[int, dict[str, str]]
 
 
-def by_path(answer: Callable[[str], Answer]) -> Callable[[BaseHTTPRequestHandler], None]:
-    """An answer for ``serve`` from one that only needs the request's path: the status and
-    headers it returns, with an empty body."""
+def by_path(
+    answer: Callable[[str, Peer], Answer],
+) -> Callable[[BaseHTTPRequestHandler, Peer], None]:
+    """An answer for ``serve`` from one that needs only the request's path and the peer: the
+    status and headers it returns, with an empty body."""
 
-    def write(handler: BaseHTTPRequestHandler) -> None:
-        status, headers = answer(handler.path.split("?", 1)[0])
+    def write(handler: BaseHTTPRequestHandler, peer: Peer) -> None:
+        status, headers = answer(handler.path.split("?", 1)[0], peer)
         handler.send_response(status)
         for name, value in headers.items():
             handler.send_header(name, value)
@@ -104,11 +106,11 @@ class _State:
 
 
 #: The peer's default answer: an empty 404.
-not_found = by_path(lambda _path: (404, {}))
+not_found = by_path(lambda _path, _peer: (404, {}))
 
 
 def _handler(
-    state: _State, answer: Callable[[BaseHTTPRequestHandler], None]
+    state: _State, peer: Peer, answer: Callable[[BaseHTTPRequestHandler, Peer], None]
 ) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def _answer(self) -> None:
@@ -117,7 +119,7 @@ def _handler(
                 self.rfile.read(length)
             with state.lock:
                 state.paths.append(self.path.split("?", 1)[0])
-            answer(self)
+            answer(self, peer)
 
         def do_GET(self) -> None:
             self._answer()
@@ -212,11 +214,11 @@ def _guarded_peer_address(name: str) -> str:
 
 @contextlib.contextmanager
 def serve(
-    answer: Callable[[BaseHTTPRequestHandler], None] = not_found,
+    answer: Callable[[BaseHTTPRequestHandler, Peer], None] = not_found,
 ) -> Iterator[Peer]:
     """Serve a :class:`Peer` for the length of the ``with`` block, then close it. The peer
-    records each request's path, then ``answer`` writes the response: an empty 404 unless a
-    test passes its own."""
+    records each request's path, then ``answer`` writes the response, given the request's
+    handler and the peer: an empty 404 unless a test passes its own."""
     if not Path(CA_FILE).is_file():
         pytest.fail(f"{CA_FILE} is missing: {_OUTSIDE}")
     name = _leaf_name()
@@ -224,10 +226,14 @@ def serve(
     context.load_cert_chain(str(_LEAF_FILE), str(_KEY_FILE))
     state = _State()
     server = CountingServer(
-        (_guarded_peer_address(name), 0), _handler(state, answer), context=context
+        (_guarded_peer_address(name), 0), BaseHTTPRequestHandler, context=context
     )
+    peer = Peer(name, server, state)
+    # The server is bound but serves nothing until start(), so its handler, which hands each
+    # request the peer, is in place before any request arrives.
+    server.RequestHandlerClass = _handler(state, peer, answer)
     with start(server):
-        yield Peer(name, server, state)
+        yield peer
 
 
 class _Proxy:

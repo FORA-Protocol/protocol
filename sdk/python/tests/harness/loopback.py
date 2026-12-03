@@ -3,6 +3,7 @@ the system resolver's answer as a test chooses it."""
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import functools
 import ipaddress
@@ -31,6 +32,9 @@ _FETCH_TIMEOUT_S = 10.0
 
 #: Every client :func:`loopback_client` built that the current test has not seen closed.
 _OPEN: list[httpx.Client] = []
+
+#: Every client :func:`loopback_async_client` built that the current test has not seen closed.
+_OPEN_ASYNC: list[httpx.AsyncClient] = []
 
 #: What the guarded client's address guard says when it refuses to dial 127.0.0.1.
 LOOPBACK_REFUSAL = "refusing to dial '127.0.0.1' (SSRF guard)"
@@ -185,6 +189,16 @@ class CountingServer(ThreadingHTTPServer):
         super().finish_request(request, client_address)
 
 
+def _loopback_settings() -> dict[str, Any]:
+    """What both loopback clients are built with: redirects followed, the fetch timeout, and
+    trust in the certificate a TLS server answers with (``serve(..., tls=True)``)."""
+    return {
+        "follow_redirects": True,
+        "timeout": _FETCH_TIMEOUT_S,
+        "verify": ssl.create_default_context(cafile=_tls_files()[0]),
+    }
+
+
 def loopback_client() -> httpx.Client:
     """An UNGUARDED httpx.Client the resolver suites inject to reach the in-process
     origin.
@@ -202,23 +216,41 @@ def loopback_client() -> httpx.Client:
     (:func:`close_loopback_clients`, which ``conftest`` calls after every test), so a client
     built inline, as an argument, is never left open.
     """
-    verify = ssl.create_default_context(cafile=_tls_files()[0])
-    client = httpx.Client(follow_redirects=True, timeout=_FETCH_TIMEOUT_S, verify=verify)
+    client = httpx.Client(**_loopback_settings())
     _OPEN.append(client)
     return client
 
 
 def close_loopback_clients() -> None:
-    """Close every client :func:`loopback_client` built since the last call."""
+    """Close every client :func:`loopback_client` and :func:`loopback_async_client` built
+    since the last call; an async one in an event loop of its own."""
     while _OPEN:
         _OPEN.pop().close()
+    while _OPEN_ASYNC:
+        asyncio.run(_OPEN_ASYNC.pop().aclose())
 
 
 def loopback_async_client() -> httpx.AsyncClient:
-    """The async twin of :func:`loopback_client`, for the async client faces. The caller
-    closes it, in the event loop that used it."""
-    verify = ssl.create_default_context(cafile=_tls_files()[0])
-    return httpx.AsyncClient(follow_redirects=True, timeout=_FETCH_TIMEOUT_S, verify=verify)
+    """The async twin of :func:`loopback_client`, for the async client faces, built from the
+    same settings, and closed when the test ends as that one is."""
+    client = httpx.AsyncClient(**_loopback_settings())
+    _OPEN_ASYNC.append(client)
+    return client
+
+
+class LoopbackTransports:
+    """The loopback clients as a client face is built over them (``Face.build``):
+    :func:`loopback_client` for the sync face, :func:`loopback_async_client` for the async."""
+
+    def sync(self) -> httpx.Client:
+        return loopback_client()
+
+    def async_(self) -> httpx.AsyncClient:
+        return loopback_async_client()
+
+
+#: The loopback clients, for ``Face.build`` and the helpers built on it.
+LOOPBACK = LoopbackTransports()
 
 
 def start(server: CountingServer) -> CountingServer:

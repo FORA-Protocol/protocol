@@ -6,21 +6,18 @@
 import { describe, expect, it } from "vitest";
 
 import { ForaCallError } from "../client/index.ts";
-import { agentClient } from "./harness/client.ts";
+import { fetchFails } from "./harness/client.ts";
 import { edgeVectors, expectsRecordedDetail } from "./harness/corpus.ts";
 import { JSON_TYPE } from "./harness/loopback.ts";
-import { startPeer } from "./harness/peernet.ts";
 
-/** Fetches from a live edge that refuses with `token`, through the client's own guarded
- * delivery dispatcher, trusting the run's test CA. */
-async function refusedByTheEdge(token: string): Promise<ForaCallError> {
-	const edge = await startPeer(() => ({
+/** Fetches from a live edge that refuses with `token`, through the delivery fetch's own
+ * guarded dispatcher, trusting the run's test CA. */
+function refusedByTheEdge(token: string): Promise<ForaCallError> {
+	return fetchFails(() => ({
 		status: 403,
 		body: JSON.stringify({ error: "denied", reason: token }),
 		headers: JSON_TYPE,
 	}));
-	const { client } = await agentClient({ ca: edge.ca });
-	return (await client.fetch(`${edge.url}/doc`).catch((e: unknown) => e)) as ForaCallError;
 }
 
 describe("the content leg's synthesized detail", () => {

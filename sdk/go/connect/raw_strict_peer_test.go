@@ -27,7 +27,7 @@ func TestPeerRawBody_RoutesOnTheBodysExchange(t *testing.T) {
 	origin := &groupExchange{}
 	peer, _ := exchangePeer(t, sig, origin)
 	domain := peer.Host
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 
 	body, _ := proto.Marshal(&forav1.UsageReport{Exchange: domain, TransactionId: "txn-raw"})
 	if _, err := client.ReportUsage(context.Background(), nil, foraconnect.WithRawBody(body)); err != nil {
@@ -59,11 +59,11 @@ func TestPeerStrictDecoding_RefusesACrossFieldViolation(t *testing.T) {
 	domain := peer.Host
 	req := &forav1.GetAccountStatusRequest{Exchange: domain}
 
-	lenient := signingClient(peer, sig)
+	lenient := peerClient(peer, sig)
 	if _, err := lenient.GetAccountStatus(context.Background(), req); err != nil {
 		t.Fatalf("default decode refused the answer: %v", err)
 	}
-	strict := signingClient(peer, sig, foraconnect.WithStrictDecoding())
+	strict := peerClient(peer, sig, foraconnect.WithStrictDecoding())
 	_, err := strict.GetAccountStatus(context.Background(), req)
 	var cerr *foraconnect.CallError
 	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {

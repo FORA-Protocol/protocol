@@ -10,7 +10,6 @@ package resolvers_test
 // Nothing here needs a network: a refusal for the wrong reason fails offline.
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"strings"
@@ -108,15 +107,8 @@ func TestGuardedClientNoProxyTunnel(t *testing.T) {
 		t.Error("SSRFGuard cleared the caller's own transport; it must work on a clone")
 	}
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://10.0.0.1/", http.NoBody)
-	if err != nil {
-		t.Fatalf("build request: %v", err)
-	}
-	resp, err := (&http.Client{Transport: resolvers.NewGuardedTransport(base)}).Do(req)
-	if err == nil {
-		_ = resp.Body.Close()
-	}
-	if err == nil || !strings.Contains(err.Error(), `refusing to dial "10.0.0.1"`) {
+	err = resolvers.GuardedGet(t, &http.Client{Transport: resolvers.NewGuardedTransport(base)}, "https://10.0.0.1/")
+	if !strings.Contains(err.Error(), `refusing to dial "10.0.0.1"`) {
 		t.Errorf("refusal = %v, want it to name the target 10.0.0.1 and not the proxy", err)
 	}
 }

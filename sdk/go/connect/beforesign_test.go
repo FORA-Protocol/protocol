@@ -87,7 +87,7 @@ func TestBeforeSign_APatchedRequestEarnsATypedRefusal(t *testing.T) {
 	// Without the hook the same request is accepted, so the refusal is the patch's.
 	plain := foraconnect.NewCatalogClient(
 		srv.URL,
-		agentOptions(sig.signer)...,
+		sig.agentOptions()...,
 	)
 	if _, err := plain.PushResources(context.Background(), validPush()); err != nil {
 		t.Fatalf("the unpatched push was refused: %v", err)
@@ -141,12 +141,10 @@ func TestBeforeSign_AnUnchangedRequestIsAccepted(t *testing.T) {
 	srv := serveCatalog(t, sig, &strictCatalog{})
 	client := foraconnect.NewCatalogClient(
 		srv.URL,
-		agentOptions(sig.signer,
-			foraconnect.WithBeforeSign(func(r *http.Request) (*http.Request, error) {
-				r.Header.Set("Content-Length", "1")
-				return r, nil
-			}),
-		)...)
+		sig.agentOptions(foraconnect.WithBeforeSign(func(r *http.Request) (*http.Request, error) {
+			r.Header.Set("Content-Length", "1")
+			return r, nil
+		}))...)
 	resp, err := client.PushResources(context.Background(), validPush())
 	if err != nil || resp.GetAccepted() != 1 {
 		t.Fatalf("push = %v, %v", resp, err)

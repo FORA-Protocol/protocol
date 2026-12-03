@@ -28,14 +28,14 @@ func TestPeerWithMaxContentBytes_BoundsTheFetchedBody(t *testing.T) {
 	})
 
 	sig := newSigningFixture(t)
-	client := fetchClient(content, sig, foraconnect.WithMaxContentBytes(16))
+	client := peerClient(content, sig, foraconnect.WithMaxContentBytes(16))
 
 	_, err := client.Fetch(context.Background(), content.URL+"/doc")
 	wantCallError(t, err, foraconnect.CallTooLarge) // under a 16-byte cap
 
 	// The same body under the default cap succeeds, so the refusal above is the
 	// supplied bound rather than something else about the response.
-	if _, err := fetchClient(content, sig).Fetch(context.Background(), content.URL+"/doc"); err != nil {
+	if _, err := peerClient(content, sig).Fetch(context.Background(), content.URL+"/doc"); err != nil {
 		t.Fatalf("the same body under the default cap must succeed: %v", err)
 	}
 }
@@ -53,7 +53,7 @@ func TestPeerWithContentTimeout_BoundsTheFetch(t *testing.T) {
 	})
 	defer close(release)
 
-	client := fetchClient(content, newSigningFixture(t), foraconnect.WithContentTimeout(50*time.Millisecond))
+	client := peerClient(content, newSigningFixture(t), foraconnect.WithContentTimeout(50*time.Millisecond))
 
 	start := time.Now()
 	_, err := client.Fetch(context.Background(), content.URL+"/doc")
@@ -78,7 +78,7 @@ func TestPeerReportUsage_KeepsAKeyTheCallerPutOnTheMessage(t *testing.T) {
 	peer, _ := exchangePeer(t, sig, origin)
 	domain := peer.Host
 
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 
 	const own = "app-owned-key-1"
 	report := &forav1.UsageReport{
@@ -101,7 +101,7 @@ func TestPeerWithProofWindow_ReachesTheFetchSignature(t *testing.T) {
 	const created, expires = 1_700_000_000, 1_700_000_045
 
 	content, got := headerEdge(t, "Signature-Input", "bytes")
-	client := fetchClient(content, newSigningFixture(t),
+	client := peerClient(content, newSigningFixture(t),
 		foraconnect.WithProofWindow(func() (int64, int64) { return created, expires }))
 	if _, err := client.Fetch(context.Background(), content.URL+"/doc"); err != nil {
 		t.Fatalf("Fetch: %v", err)
@@ -117,7 +117,7 @@ func TestPeerWithProofWindow_ReachesTheFetchSignature(t *testing.T) {
 // than something a caller must supply to fetch at all.
 func TestPeerProofWindow_DefaultsWhenUnset(t *testing.T) {
 	content, got := headerEdge(t, "Signature-Input", "bytes")
-	if _, err := fetchClient(content, newSigningFixture(t)).Fetch(context.Background(), content.URL+"/doc"); err != nil {
+	if _, err := peerClient(content, newSigningFixture(t)).Fetch(context.Background(), content.URL+"/doc"); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
 	if !strings.Contains(*got, "created=") || !strings.Contains(*got, "expires=") {

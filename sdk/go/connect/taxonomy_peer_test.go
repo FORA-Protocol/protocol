@@ -145,7 +145,7 @@ func TestPeerCallError_CarriesThePeersSentence(t *testing.T) {
 		peer, _ := exchangePeer(t, sig, &recordingAccount{refuse: refusal})
 		domain := peer.Host
 
-		client := signingClient(peer, sig)
+		client := peerClient(peer, sig)
 		_, err := client.GetAccountStatus(context.Background(),
 			&forav1.GetAccountStatusRequest{Exchange: domain})
 
@@ -166,7 +166,7 @@ func TestPeerCallError_CarriesThePeersSentence(t *testing.T) {
 				_, _ = w.Write([]byte(`{"code":"unavailable","message":"draining"}`))
 			}))
 
-		client := signingClient(peer, sig)
+		client := peerClient(peer, sig)
 		_, err := client.GetAccountStatus(context.Background(),
 			&forav1.GetAccountStatusRequest{Exchange: peer.Host})
 
@@ -190,7 +190,7 @@ func TestPeerCallError_CarriesThePeersSentence(t *testing.T) {
 			_, _ = w.Write([]byte(`{"reason":"pop_expired"}`))
 		})
 
-		client := fetchClient(edge, sig)
+		client := peerClient(edge, sig)
 		_, err := client.Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
 
 		// The typed reason still reaches the caller — this is not about losing it.

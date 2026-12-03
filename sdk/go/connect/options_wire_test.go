@@ -31,7 +31,7 @@ func sentSignatureInput(t *testing.T, opts ...foraconnect.ClientOption) string {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer srv.Close()
-	client := foraconnect.NewClient(srv.URL, agentOptions(newSigningFixture(t).signer, opts...)...)
+	client := newSigningFixture(t).agentClient(srv.URL, opts...)
 	// The call fails at the response; the signature was already on the wire.
 	_, _ = client.Discover(context.Background(), &forav1.ResourceQuery{Uris: []string{"https://a.test/x"}})
 	return got

@@ -10,22 +10,15 @@
 // disagree. Nothing here relaxes the guard: the peer is served on an address the guard
 // checks and passes, and the test CA is trusted only through the SDK's own `ca` parameter.
 
-import type { RequestListener } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:https";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { TrustOptions } from "../../resolvers/index.ts";
-import { causedBy, countConnections, type Fields, listenOn } from "./loopback.ts";
+import { type Answer, causedBy, countConnections, listenOn, writeAnswer } from "./loopback.ts";
 import { MANIFEST_HEADERS, manifestJson } from "./origin.ts";
 import { guardedPeerAddress, leafName, tlsMaterial } from "./peer-material.ts";
-
-/** What the peer answers a request with. */
-export interface PeerAnswer {
-	status: number;
-	body: string;
-	headers?: Fields;
-}
 
 /** What a leg is driven at: the peer in the peer suite, or an in-process target. */
 export interface Target {
@@ -51,53 +44,54 @@ export interface Peer extends Target {
 	connections(): number;
 }
 
+/** The path of `req`, without its query. */
+function pathOf(req: IncomingMessage): string {
+	return (req.url ?? "").split("?")[0] ?? "";
+}
+
 /**
  * servePeer serves `listener` over TLS, with the run's leaf, on a free port of the address
- * the leaf's name resolves to, recording each request's path before `listener` sees it. It
- * must be called inside a test: the peer closes when that test ends.
+ * the leaf's name resolves to, recording each request's path before `listener` sees it, and
+ * hands `listener` the peer itself, so an answer can name the peer's own URL. The listener
+ * is attached once the peer listens and its URL is known: no request can arrive before then,
+ * since no client knows the port. It must be called inside a test: the peer closes when that
+ * test ends.
  */
-export async function servePeer(listener: RequestListener): Promise<Peer> {
+export async function servePeer(
+	listener: (req: IncomingMessage, res: ServerResponse, peer: Peer) => void,
+): Promise<Peer> {
 	const tls = tlsMaterial();
 	const name = leafName(tls.cert);
 	const address = await guardedPeerAddress(name);
 	const paths: string[] = [];
-	const server = createServer({ cert: tls.cert, key: tls.key }, (req, res) => {
-		paths.push((req.url ?? "").split("?")[0] ?? "");
-		listener(req, res);
-	});
+	const server = createServer({ cert: tls.cert, key: tls.key });
 	const connections = countConnections(server);
 	const listening = await listenOn(server, address);
 	onTestFinished(listening.stop);
 	const host = `${name}:${new URL(listening.url).port}`;
-	return {
-		name,
-		url: `https://${host}`,
-		host,
-		ca: tls.ca,
-		paths: () => paths,
-		connections,
-	};
+	const peer: Peer = { name, url: `https://${host}`, host, ca: tls.ca, paths: () => paths, connections };
+	server.on("request", (req: IncomingMessage, res: ServerResponse) => {
+		paths.push(pathOf(req));
+		listener(req, res, peer);
+	});
+	return peer;
 }
 
+/** What a peer answers each request with, given the request's path and the peer itself. */
+export type PeerAnswerer = (path: string, peer: Peer) => Answer | Promise<Answer>;
+
 /**
- * startPeer serves `answer`, given each request's path, as servePeer does. It must be
- * called inside a test: the peer closes when that test ends.
+ * startPeer serves `answer` as servePeer does, writing what it returns for each request's
+ * path. It must be called inside a test: the peer closes when that test ends.
  */
-export async function startPeer(answer: (path: string) => PeerAnswer | Promise<PeerAnswer>): Promise<Peer> {
-	return servePeer((req, res) => {
-		const path = (req.url ?? "").split("?")[0] ?? "";
+export async function startPeer(answer: PeerAnswerer): Promise<Peer> {
+	return servePeer((req, res, peer) => {
 		// Drain the request body before answering, so a POST's bytes never reset the socket.
 		req.resume();
 		req.on("end", () => {
-			void Promise.resolve(answer(path)).then(
-				(reply) => {
-					res.writeHead(reply.status, reply.headers ?? {});
-					res.end(reply.body);
-				},
-				(err: unknown) => {
-					res.writeHead(500);
-					res.end(String(err));
-				},
+			void Promise.resolve(answer(pathOf(req), peer)).then(
+				(reply) => writeAnswer(res, reply),
+				(err: unknown) => writeAnswer(res, { status: 500, body: String(err) }),
 			);
 		});
 	});
@@ -120,7 +114,7 @@ export function untrustedChain(err: unknown): boolean {
 }
 
 /** The answer of an Exchange whose manifest names the peer itself as its endpoint. */
-export function manifestAnswer(peer: Peer): PeerAnswer {
+export function manifestAnswer(peer: Peer): Answer {
 	return { status: 200, body: manifestJson(peer.url), headers: MANIFEST_HEADERS };
 }
 
@@ -132,7 +126,7 @@ export interface Leg {
 	/** The path of a request the leg sends to the peer. */
 	path: string;
 	/** What the peer answers the request for each path with. */
-	answer(peer: Peer, path: string): PeerAnswer | Promise<PeerAnswer>;
+	answer(peer: Peer, path: string): Answer | Promise<Answer>;
 	/** Drives the leg at `target` through the public API, with `trust` as its trust
 	 * parameter. The peer suite drives it at the peer; the in-process cases drive it at a
 	 * loopback origin. */
@@ -163,13 +157,9 @@ export async function settle(run: () => Promise<unknown>): Promise<Settled> {
 	}
 }
 
-async function peerFor(leg: Leg): Promise<Peer> {
-	let peer: Peer | undefined;
-	peer = await startPeer((path) => {
-		if (peer === undefined) throw new Error("a request arrived before the peer was ready");
-		return leg.answer(peer, path);
-	});
-	return peer;
+/** A peer that answers each request with what `leg` answers for its path. */
+function peerFor(leg: Leg): Promise<Peer> {
+	return startPeer((path, peer) => leg.answer(peer, path));
 }
 
 /**

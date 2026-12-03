@@ -53,7 +53,7 @@ import {
 import { ProtocolVersion, WellKnownPath } from "../../src/wire.ts";
 import { agentOptions, agentSigner, REQUESTER } from "./client.ts";
 import { sha256Digest } from "./keys.ts";
-import { JSON_TYPE } from "./loopback.ts";
+import { type Answer, JSON_TYPE } from "./loopback.ts";
 import {
 	ANCHOR_MS,
 	activeJwk,
@@ -68,14 +68,14 @@ import {
 	type TestKey,
 	wbaFileJson,
 } from "./origin.ts";
-import { type Leg, manifestAnswer, type Peer, type PeerAnswer, type Target } from "./peernet.ts";
+import { type Leg, manifestAnswer, type Peer, type Target } from "./peernet.ts";
 import { fixedClock } from "./requests.ts";
 
 const LICENSE_TEXT = "the license terms";
 const LICENSE_DIGEST = await sha256Digest(LICENSE_TEXT);
 
 /** A key directory listing `key`, signed by it for the authority the peer is reached at. */
-async function directory(peer: Peer, key: TestKey): Promise<PeerAnswer> {
+async function directory(peer: Peer, key: TestKey): Promise<Answer> {
 	const body = wbaFileJson([activeJwk(key.x)]);
 	return { status: 200, body, headers: await signedDirectoryHeaders(peer.host, body) };
 }
@@ -100,7 +100,7 @@ function client(target: Target, trust: TrustOptions) {
 }
 
 /** A Connect unary answer of `message`, served for an RPC. */
-const rpc = (message: Record<string, unknown>): PeerAnswer => ({
+const rpc = (message: Record<string, unknown>): Answer => ({
 	status: 200,
 	body: JSON.stringify({ ver: ProtocolVersion, ...message }),
 	headers: JSON_TYPE,

@@ -29,7 +29,7 @@ func TestPeerGetAccountStatus_NoAccountIsANormalAnswer(t *testing.T) {
 	peer, _ := exchangePeer(t, sig, origin)
 	domain := peer.Host
 
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 
 	resp, err := client.GetAccountStatus(context.Background(),
 		&forav1.GetAccountStatusRequest{Exchange: domain})
@@ -53,7 +53,7 @@ func TestPeerAccountVerbs_CallerVerWins(t *testing.T) {
 	origin := &recordingAccount{}
 	peer, _ := exchangePeer(t, sig, origin)
 	domain := peer.Host
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 
 	if _, err := client.Register(context.Background(),
 		&forav1.RegisterRequest{Ver: "9.9", Exchange: domain}); err != nil {
@@ -81,7 +81,7 @@ func TestPeerAccountVerbs_RefuseARedirect(t *testing.T) {
 		}), nil)
 	domain := peer.Host
 
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 
 	_, err := client.GetAccountStatus(context.Background(),
 		&forav1.GetAccountStatusRequest{Exchange: domain})
@@ -121,7 +121,7 @@ func TestPeerGetAccountStatus_IdenticalRequestsInOneSecondAreAccepted(t *testing
 		t.Helper()
 		sig := newSigningFixture(t)
 		peer := serve(t, sig, &recordingAccount{})
-		client := signingClient(peer, sig, foraconnect.WithSignWindow(window))
+		client := peerClient(peer, sig, foraconnect.WithSignWindow(window))
 		req := &forav1.GetAccountStatusRequest{Exchange: peer.Host}
 		if _, err := client.GetAccountStatus(context.Background(), req); err != nil {
 			t.Fatalf("first call: %v", err)

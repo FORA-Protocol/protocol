@@ -99,7 +99,7 @@ func refusedByTheSchema(
 	peer := schemaExchange(t, sig, origin, schema)
 	domain := peer.Host
 
-	client := signingClient(peer, sig)
+	client := peerClient(peer, sig)
 	_, err := client.Register(context.Background(), &forav1.RegisterRequest{
 		Exchange:         domain,
 		RegistrationData: registrationData(t, payload),
