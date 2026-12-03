@@ -1,5 +1,5 @@
 {
-  "note": "Which failures carry the header fields of the answer that produced them, captured from the real Go client: an answer of status 400 or above on either leg, and never a redirect or a 2xx the client could not read. Each row records its own field lines only; carried maps each lowercased name to the value read, a repeated field joined with \", \", and is empty when no field is carried at all.",
+  "note": "Which failures carry the header fields of the answer that produced them, captured from the real Go client: an answer of status 400 or above on either leg, and never a redirect or a 2xx the client could not read. Each row records its own field lines only; carried maps each lowercased name to the value read, a repeated field joined with \", \", and is empty when no field is carried at all. kind is the failure's class, and empty for a 2xx answer.",
   "refusals": [
     {
       "name": "rpc_401_accept_signature",
@@ -17,6 +17,7 @@
       "carried": {
         "accept-signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
       },
+      "kind": "refused",
       "hint": {
         "content_rules": "",
         "content_rules_state": "absent",
@@ -25,7 +26,7 @@
       }
     },
     {
-      "name": "rpc_401_strict_envelope_refused",
+      "name": "rpc_401_strict_envelope_malformed",
       "leg": "rpc",
       "strict": true,
       "status": 401,
@@ -40,6 +41,7 @@
       "carried": {
         "accept-signature": "sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
       },
+      "kind": "malformed",
       "hint": {
         "content_rules": "",
         "content_rules_state": "absent",
@@ -63,6 +65,7 @@
       "carried": {
         "retry-after": "86400"
       },
+      "kind": "unreachable",
       "hint": {
         "content_rules": "",
         "content_rules_state": "absent",
@@ -90,6 +93,7 @@
       "carried": {
         "x-fora-probe": "first, second"
       },
+      "kind": "refused",
       "hint": {
         "content_rules": "",
         "content_rules_state": "absent",
@@ -115,6 +119,7 @@
         ]
       ],
       "carried": {},
+      "kind": "unreachable",
       "hint": {
         "content_rules": "",
         "content_rules_state": "absent",
@@ -136,6 +141,7 @@
         ]
       ],
       "carried": {},
+      "kind": "",
       "hint": {
         "content_rules": "",
         "content_rules_state": "absent",
@@ -159,6 +165,7 @@
       "carried": {
         "accept-signature": "sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\""
       },
+      "kind": "refused",
       "hint": {
         "content_rules": "",
         "content_rules_state": "absent",
@@ -187,6 +194,7 @@
         "x-content-rules": "https://publisher.test/.well-known/fora.json",
         "x-fora-exchange": "exchange.test"
       },
+      "kind": "refused",
       "hint": {
         "content_rules": "https://publisher.test/.well-known/fora.json",
         "content_rules_state": "valid",
@@ -212,6 +220,7 @@
         ]
       ],
       "carried": {},
+      "kind": "unreachable",
       "hint": {
         "content_rules": "",
         "content_rules_state": "absent",
