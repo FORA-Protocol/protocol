@@ -51,7 +51,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        507
+        506
       ]
     },
     {
@@ -78,7 +78,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        929
+        857
       ]
     },
     {
@@ -231,16 +231,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1253
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/core.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        667
+        1075
       ]
     },
     {
@@ -294,7 +285,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        733
+        691
       ]
     },
     {
@@ -312,7 +303,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        1187
+        961
       ]
     },
     {
@@ -339,7 +330,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        427
+        424
       ]
     },
     {
@@ -420,7 +411,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        550
+        516
       ]
     },
     {

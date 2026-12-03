@@ -4,6 +4,7 @@ package connect_test
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -223,4 +224,23 @@ func reportUsageError(ctx context.Context, t *testing.T, exchange string) (*fora
 	err := reportUsage(ctx, t, &forav1.UsageReport{Exchange: exchange, TransactionId: "txn-1"})
 	cerr := callErrorFrom(t, err)
 	return cerr, err
+}
+
+// sortOne sorts o with a Verifier in mode, reading keys from keys, and requires it
+// verified.
+func sortOne(t *testing.T, mode core.Mode, keys helpers.KeyResolver, o *forav1.Offer) core.VerifiedOffer {
+	t.Helper()
+	sorted := core.NewVerifier(mode, keys, time.Now).Sort(context.Background(), []*forav1.Offer{o})
+	if len(sorted.Verified) != 1 {
+		t.Fatalf("the offer did not verify: %+v", sorted.Rejected)
+	}
+	return sorted.Verified[0]
+}
+
+// verifyStrict is o as a strict Verifier verifies it under key, the offer-signing key
+// of vectorio.ExchangeHost; it fails the test when o does not verify.
+func verifyStrict(t *testing.T, o *forav1.Offer, key ed25519.PublicKey) core.VerifiedOffer {
+	t.Helper()
+	keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{vectorio.ExchangeHost: key})
+	return sortOne(t, core.Strict, keys, o)
 }

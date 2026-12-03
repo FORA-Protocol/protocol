@@ -158,11 +158,16 @@ def offer_verifier(
 
 
 def verified_offer(
-    offer: dict[str, Any], public: bytes | None = None, mode: Mode = Mode.STRICT
+    offer: dict[str, Any],
+    public: bytes | None = None,
+    mode: Mode = Mode.STRICT,
+    *,
+    resolver: OfferKeyResolver | None = None,
 ) -> VerifiedOffer:
-    """``offer`` as ``offer_verifier`` in ``mode`` accepts it under ``public``; fails the
-    test when it does not."""
-    result = offer_verifier(public, str(offer.get("exchange", "")), mode).sort([offer])
+    """``offer`` as ``offer_verifier`` in ``mode`` accepts it under ``public``, or reading its
+    key from ``resolver``; fails the test when it does not."""
+    verifier = offer_verifier(public, str(offer.get("exchange", "")), mode, resolver=resolver)
+    result = verifier.sort([offer])
     assert result.verified, result.rejected[0].reason if result.rejected else "no offer"
     return result.verified[0]
 

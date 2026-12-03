@@ -14,6 +14,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -96,8 +97,8 @@ func signedOfferAt(t *testing.T, id, exchange, currency string) core.VerifiedOff
 }
 
 // brokerClient is a Broker client of srvURL built with sig's agent options, then extra.
-func brokerClient(srvURL string, sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.BrokerClient {
-	return foraconnect.NewBrokerClient(srvURL, sig.agentOptions(extra...)...)
+func brokerClient(srvURL string, sig signingFixture) *foraconnect.BrokerClient {
+	return foraconnect.NewBrokerClient(srvURL, sig.agentOptions()...)
 }
 
 // A purchase across two Exchanges is one request whose every item carries a
@@ -212,65 +213,6 @@ func TestBrokerExecute_SingleOffer(t *testing.T) {
 	}
 }
 
-// Every precondition the Broker would refuse is refused HERE, before anything
-// leaves the process — the requester-domain one included.
-func TestBrokerExecute_RefusesLocallyWithoutSending(t *testing.T) {
-	sig := newSigningFixture(t)
-	origin := &relayBroker{answer: &forav1.BrokerTransactionResponse{}}
-	srv := serveBroker(t, sig, origin)
-
-	good := []core.VerifiedOffer{signedOfferAt(t, "offer-a", "exchange-a.test", "USD")}
-	unaddressed := signedOfferAt(t, "offer-x", "exchange-a.test", "USD")
-	unaddressed.Offer().Exchange = ""
-	otherDomain := vectorio.Requester()
-	otherDomain.Domain = "someone-else.test"
-	noID := vectorio.Requester()
-	noID.Id = ""
-	noDomain := vectorio.Requester()
-	noDomain.Domain = ""
-
-	tests := map[string]struct {
-		client *foraconnect.BrokerClient
-		offers []core.VerifiedOffer
-		kind   foraconnect.CallErrorKind
-	}{
-		"requester domain is not the signing directory": {
-			brokerClient(srv.URL, sig, foraconnect.WithRequester(otherDomain)), good, foraconnect.CallMalformed,
-		},
-		"no signature agent": {
-			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSigner(sig.signer),
-				foraconnect.WithRequester(vectorio.Requester())), good, foraconnect.CallMalformed,
-		},
-		"no requester": {
-			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSigner(sig.signer),
-				foraconnect.WithSignatureAgent(vectorio.AgentDirectory)), good, foraconnect.CallMalformed,
-		},
-		"requester with no id": {
-			brokerClient(srv.URL, sig, foraconnect.WithRequester(noID)), good, foraconnect.CallMalformed,
-		},
-		"requester with no domain": {
-			brokerClient(srv.URL, sig, foraconnect.WithRequester(noDomain)), good, foraconnect.CallMalformed,
-		},
-		"no signer": {
-			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-				foraconnect.WithRequester(vectorio.Requester())), good, foraconnect.CallNotSignable,
-		},
-		"no offers": {brokerClient(srv.URL, sig), nil, foraconnect.CallMalformed},
-		"offer names no exchange": {
-			brokerClient(srv.URL, sig), []core.VerifiedOffer{unaddressed}, foraconnect.CallMalformed,
-		},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			_, err := tc.client.Execute(context.Background(), tc.offers)
-			wantCallError(t, err, tc.kind)
-		})
-	}
-	if n := origin.hits.Load(); n != 0 {
-		t.Errorf("the Broker was contacted %d time(s); every refusal must be local", n)
-	}
-}
-
 // The Broker's OWN refusal is an error carrying its typed reason; nothing was bought.
 func TestBrokerExecute_BrokerRefusalIsAnError(t *testing.T) {
 	sig := newSigningFixture(t)
@@ -289,9 +231,10 @@ func TestBrokerExecute_BrokerRefusalIsAnError(t *testing.T) {
 	}
 }
 
-// ExecuteBatch buys several offers from one Exchange in one request, and refuses
-// a set that spans Exchanges before sending — that is what a Broker is for.
-func TestExecuteBatch_OneExchangeOnly(t *testing.T) {
+// ExecuteBatch buys several offers from one Exchange in one request. A set that
+// spans Exchanges is refused before sending: purchase-refusal-vectors.json records
+// that refusal with the other local ones.
+func TestExecuteBatch_BuysSeveralOffersFromOneExchange(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingExecute{}
 	srv := serveExchange(t, sig, origin)
@@ -311,12 +254,59 @@ func TestExecuteBatch_OneExchangeOnly(t *testing.T) {
 		origin.req, origin.req.GetAgentRequestAcceptance(), vectorio.ExchangeHost, sig.pub); err != nil {
 		t.Errorf("request acceptance does not verify: %v", err)
 	}
+}
 
-	origin.req = nil
-	mixed := []core.VerifiedOffer{same[0], signedOfferAt(t, "offer-3", "exchange-b.test", "USD")}
-	_, err := client.ExecuteBatch(context.Background(), mixed)
-	wantCallError(t, err, foraconnect.CallMalformed)
-	if origin.req != nil {
-		t.Error("a mixed set must be refused before sending")
+// brokerSignatureAgentRefusal drives a Broker purchase whose client signs as
+// signatureAgent, records the refusal under name, and fails the test if the Broker
+// was contacted: every Signature-Agent refusal is local.
+func brokerSignatureAgentRefusal(t *testing.T, name, signatureAgent string) (purchaseRefusalVector, error) {
+	t.Helper()
+	sig := newSigningFixture(t)
+	broker := &relayBroker{answer: &forav1.BrokerTransactionResponse{}}
+	c := purchaseRefusalCase{
+		name, "broker_execute",
+		&purchaseRequester{ID: vectorio.AgentRequesterID, Domain: vectorio.AgentHost}, true, signatureAgent,
+		[]*purchaseOffer{{OfferID: "offer-a", Exchange: "exchange-a.test", Signature: "sig"}},
+	}
+	_, err := foraconnect.NewBrokerClient(serveBroker(t, sig, broker).URL, purchaseClientOptions(sig, c)...).
+		Execute(context.Background(), purchaseVerifiedOffers(c.offers))
+	if broker.hits.Load() != 0 {
+		t.Fatalf("%s: the Broker was contacted; the refusal must be local", name)
+	}
+	return purchaseRefusalOf(t, c, err), err
+}
+
+// The Broker purchase check reads the Signature-Agent with the reader the signer
+// uses, so an https origin followed by a path other than the key directory's is
+// refused before sending with the token that reader's error names. Go alone reads
+// the -01 key-directory URL form, so this row is not in the shared corpus: the
+// Python and TypeScript signers refuse any path as signature_agent_not_origin.
+func TestBrokerExecute_RefusesASignatureAgentThatIsNotAKeyDirectory(t *testing.T) {
+	v, err := brokerSignatureAgentRefusal(t, "broker_execute_signature_agent_not_key_directory",
+		"https://"+vectorio.AgentHost+"/")
+
+	if v.Outcome != "refused:signature_agent_not_key_directory" {
+		t.Errorf("outcome = %q, want refused:signature_agent_not_key_directory", v.Outcome)
+	}
+	if !errors.Is(err, helpers.ErrSignatureAgentNotKeyDirectory) {
+		t.Errorf("error = %v, want it to match helpers.ErrSignatureAgentNotKeyDirectory", err)
+	}
+}
+
+// A Signature-Agent can carry a credential, and the refusal names the value, so
+// the reader redacts its userinfo: no message in the error chain carries it.
+func TestBrokerExecute_RefusesASignatureAgentWithCredentialsWithoutNamingThem(t *testing.T) {
+	for _, scheme := range []string{"https", "http"} {
+		t.Run(scheme, func(t *testing.T) {
+			v, err := brokerSignatureAgentRefusal(t, "broker_execute_signature_agent_credentials",
+				scheme+"://user:pw@"+vectorio.AgentHost)
+
+			if v.Outcome != "refused:signature_agent_not_origin" {
+				t.Errorf("outcome = %q, want refused:signature_agent_not_origin", v.Outcome)
+			}
+			if strings.Contains(err.Error(), "pw") {
+				t.Errorf("error = %q, names the credential", err)
+			}
+		})
 	}
 }

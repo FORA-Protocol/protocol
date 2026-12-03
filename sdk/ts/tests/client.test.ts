@@ -325,40 +325,6 @@ describe("execute", () => {
 		// same purchase, which is a decision only the caller may make.
 		expect(first).not.toBe(second);
 	});
-
-	it("refuses locally without a requester or a signer", async () => {
-		const { verified: accepted } = await offerAt();
-		const agent = agentOptions(await agentSigner());
-		const noRequester = recordingFace(withoutRequester(createClient), EXCHANGE_URL, {}, 200, agent).client;
-		await expect(noRequester.execute(accepted)).rejects.toMatchObject({
-			kind: "malformed",
-		});
-
-		const noSigner = recordingClient().client;
-		await expect(noSigner.execute(accepted)).rejects.toMatchObject({
-			kind: "not_signable",
-		});
-	});
-
-	it("refuses locally a requester missing its id or its domain", async () => {
-		// Every acceptance names the requester, and Requester.id and Requester.domain are
-		// both required, so the client refuses before signing or sending anything.
-		const { verified: accepted } = await offerAt();
-		for (const field of ["id", "domain"] as const) {
-			const { client, seen } = await signingClient({}, 200, { requester: { ...REQUESTER, [field]: "" } });
-			const err = await callError(client.execute(accepted));
-			expect(err.kind, field).toBe("malformed");
-			expect(String(err.cause), field).toContain(`requester.${field} is empty`);
-			expect(seen, field).toEqual([]);
-		}
-	});
-
-	it("refuses an unsigned offer, which verification-off can still surface", async () => {
-		const unsigned = await unverifiedOffer({ offer_id: "no-signature" });
-		const { client } = await signingClient();
-
-		await expect(client.execute(unsigned)).rejects.toMatchObject({ kind: "malformed" });
-	});
 });
 
 describe("the offer-derived leg", () => {

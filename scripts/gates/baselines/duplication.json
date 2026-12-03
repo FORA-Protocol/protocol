@@ -633,12 +633,6 @@
     {
       "path": "sdk/ts/core/verifier.ts",
       "rule": "clone",
-      "message": "duplicated in sdk/ts/src/acceptance.ts, fragment 627f7ee741146838",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/core/verifier.ts",
-      "rule": "clone",
       "message": "duplicated in sdk/ts/src/pop.ts, fragment d43ecae545f8fb3d",
       "count": 1
     },

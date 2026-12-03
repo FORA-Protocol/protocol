@@ -1,11 +1,12 @@
 // Package core is the transport-neutral L2 substance of the FORA SDK: the unified
 // offer Verifier, the fail-closed {verified, rejected} contract (Result), the
 // per-URI discovery shape both discovery verbs return (DiscoveryResult /
-// OfferGroupResult, sorted by Verifier.SortGroups), the unforgeable VerifiedOffer
-// compile guard with the loud RejectedOffer.Unsafe escape, the client signing
-// http.RoundTripper (NewSigningTransport), the injected ReplayStore interface, and
-// the neutral request-id mint/middleware — all built on the sdk/go/helpers L1
-// primitives with net/http as the only transport dependency.
+// OfferGroupResult, sorted by Verifier.SortGroups), the VerifiedOffer compile guard
+// (its comment states what it guarantees) with the loud RejectedOffer.Unsafe
+// escape, the client signing http.RoundTripper (NewSigningTransport), the
+// injected ReplayStore interface, and the neutral request-id mint/middleware —
+// all built on the sdk/go/helpers L1 primitives with net/http as the only
+// transport dependency.
 //
 // The discovery shape is grouped rather than flat because a discovery call is
 // per-URI: a URI that yielded nothing has no offer to carry its identity back, so
@@ -23,7 +24,7 @@
 // Content-Digest is computed over the marshaled body bytes, which an RPC-framework
 // interceptor never sees — so it is realized at the HTTP seam, not as an
 // interceptor. The Verifier surfaces the fail-closed Result{Verified, Rejected};
-// only an unforgeable VerifiedOffer is executable, with RejectedOffer.Unsafe() the
-// single explicit escape. ReplayStore is defined here so the client and server
+// only a VerifiedOffer is executable, with RejectedOffer.Unsafe() the single
+// explicit escape. ReplayStore is defined here so the client and server
 // faces share one interface name.
 package core

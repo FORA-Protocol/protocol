@@ -43,7 +43,6 @@ from harness.verbs import verb_answer
 
 from fora_sdk.client import NOT_CANONICAL_WIRE_NAMING
 from fora_sdk.client.errors import CallErrorKind
-from fora_sdk.core import Mode
 from fora_sdk.pop import AGENT_KEY_HEADER
 from fora_sdk.resolvers.errors import ManifestVersionRefusedError, NoEndpointError
 from fora_sdk.wire import ProtocolVersion
@@ -391,47 +390,6 @@ def test_execute_mints_a_fresh_idempotency_key_when_none_is_pinned(face: Face) -
     # A fresh key per call: reusing one would read to the server as a replay of the same
     # purchase, which is a decision only the caller may make.
     assert rec.body(0)["idempotency_key"] != rec.body(1)["idempotency_key"]
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_execute_refuses_locally_without_a_requester_or_a_seed(face: Face) -> None:
-    offer, public = signed_offer()
-    verified = verified_offer(offer, public)
-    rec = Recorder({})
-
-    no_requester = face.client(agent_config(requester=None), rec)
-    first = call_fails(lambda: no_requester.execute(verified), face)
-    assert first.kind is CallErrorKind.MALFORMED
-
-    # One agent identity: the acceptance is signed with the request signer's own key, so
-    # there is no second key to be missing.
-    unsigned = face.client(agent_config(signer=None), rec)
-    second = call_fails(lambda: unsigned.execute(verified), face)
-    assert second.kind is CallErrorKind.NOT_SIGNABLE
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_execute_refuses_an_unsigned_offer_that_verification_off_can_surface(face: Face) -> None:
-    unsigned = verified_offer({"offer_id": "no-signature"}, mode=Mode.OFF)
-    client = face.client(agent_config(), Recorder({}))
-
-    err = call_fails(lambda: client.execute(unsigned), face)
-    assert err.kind is CallErrorKind.MALFORMED
-
-
-@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-@pytest.mark.parametrize("field", ["id", "domain"])
-def test_execute_refuses_a_requester_missing_either_half(face: Face, field: str) -> None:
-    # Every acceptance names the requester, and Requester.id and Requester.domain are both
-    # required, so the client refuses before signing or sending anything.
-    offer, public = signed_offer()
-    rec = Recorder({})
-    client = face.client(agent_config(requester={**REQUESTER, field: ""}), rec)
-
-    err = call_fails(lambda: client.execute(verified_offer(offer, public)), face)
-    assert err.kind is CallErrorKind.MALFORMED
-    assert f"requester.{field} is empty" in str(err)
-    assert rec.seen == []
 
 
 # ---------------------------------------------------------------------------

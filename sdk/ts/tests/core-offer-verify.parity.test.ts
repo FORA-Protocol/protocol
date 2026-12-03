@@ -11,7 +11,7 @@
 // protobuf binary codec. TS core reproduces JCS(protojson(offer)) via a vetted
 // JCS npm package over the generated types' JSON aligned to the pinned proto-JSON
 // option set, then ed25519-verifies, returning {verified, rejected} + the
-// unforgeable VerifiedOffer.
+// VerifiedOffer the core mints.
 //
 // This test is RED now for TWO expected reasons:
 //   1. sdk/ts/core does not exist yet (the Verifier import cannot resolve).
