@@ -17,7 +17,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TrustOptions, TrustRoots } from "../resolvers/index.ts";
-import { refusedByGuard } from "./harness/loopback.ts";
+import { refusedByGuard } from "./harness/client.ts";
 import { atOrigin, type Origin } from "./harness/origin.ts";
 import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 import { type Leg, type Target, TRUST_LEGS } from "./harness/trust-legs.ts";

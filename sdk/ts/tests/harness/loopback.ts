@@ -5,14 +5,13 @@ import { createServer, type IncomingMessage, type RequestListener, type Server }
 import type { AddressInfo, Server as NetServer } from "node:net";
 
 import type { FetchInit } from "../../resolvers/fetch.ts";
-import { SsrfBlockedError } from "../../resolvers/http.ts";
 import { ContentTypeJSON } from "../../src/wire.ts";
 
 /** The address a test's own server listens on unless it names another. */
 const LOOPBACK_ADDRESS = "127.0.0.1";
 
 /** What the address guard's refusal says before the host it refused to dial. */
-const GUARD_REFUSAL = "SSRF guard: refusing to dial ";
+export const GUARD_REFUSAL = "SSRF guard: refusing to dial ";
 
 /** What the guarded fetch's address guard says when it refuses to dial 127.0.0.1. */
 export const LOOPBACK_REFUSAL = `${GUARD_REFUSAL}${LOOPBACK_ADDRESS}`;
@@ -73,26 +72,6 @@ export function countConnections(server: NetServer): () => number {
 		connections += 1;
 	});
 	return () => connections;
-}
-
-/** The first error in `err`'s cause chain, `err` included, that `match` accepts, or
- * undefined. The chain follows `cause` while it holds an Error, and stops at a link it has
- * seen, so a cycle ends it. */
-export function causedBy(err: unknown, match: (e: Error) => boolean): Error | undefined {
-	const seen = new Set<Error>();
-	for (let e: unknown = err; e instanceof Error && !seen.has(e); e = e.cause) {
-		if (match(e)) return e;
-		seen.add(e);
-	}
-	return undefined;
-}
-
-/** Report whether `err`, or an error in its cause chain, is the guard's refusal: an
- * SsrfBlockedError, or an error whose message is the refusal's, as the delivery leg keeps
- * it. That leg redacts its cause to a plain Error carrying the message alone, because a
- * delivery URL holds a credential. */
-export function refusedByGuard(err: unknown): boolean {
-	return causedBy(err, (e) => e instanceof SsrfBlockedError || e.message.startsWith(GUARD_REFUSAL)) !== undefined;
 }
 
 /** Start a loopback server whose `/<n>` answers a 302 to `/<n-1>` and whose `/0`, or any

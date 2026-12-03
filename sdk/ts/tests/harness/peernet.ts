@@ -15,8 +15,8 @@ import { createServer } from "node:https";
 
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { settle } from "./client.ts";
-import { causedBy, countConnections, listenOn, requestPath } from "./loopback.ts";
+import { causedBy, settle } from "./client.ts";
+import { countConnections, listenOn, requestPath } from "./loopback.ts";
 import { guardedPeerAddress, leafName, tlsMaterial } from "./peer-material.ts";
 import type { Leg, PeerAnswer, Target } from "./trust-legs.ts";
 
