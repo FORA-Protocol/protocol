@@ -210,8 +210,11 @@ func TestWellKnownKeyResolver_defaultRefusesARedirectHop(t *testing.T) {
 }
 
 // The resolver's default client gives up on an origin that never answers after the
-// ten seconds the SDK's other default clients allow, on its own: the caller's
-// context, which allows longer, is still live when the call returns.
+// ten seconds the SDK's other default clients allow, on its own: the error is a
+// timeout, and the caller's context, which allows longer, is still live when the call
+// returns. The timeout is read from the error's Timeout method, not its text: net/http
+// names Client.Timeout only when its own timer wins the race with the deadline it set
+// on the request, which a transport wrapping the dialer's can lose under load.
 func TestWellKnownKeyResolver_defaultTimesOut(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
@@ -224,7 +227,8 @@ func TestWellKnownKeyResolver_defaultTimesOut(t *testing.T) {
 	start := time.Now()
 	_, err := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{}).Resolve(ctx, "ex.v1")
 	elapsed := time.Since(start)
-	if err == nil || !strings.Contains(err.Error(), "Client.Timeout exceeded") {
+	var timeout interface{ Timeout() bool }
+	if !errors.As(err, &timeout) || !timeout.Timeout() {
 		t.Fatalf("resolve err = %v, want the client's own timeout", err)
 	}
 	if ctx.Err() != nil || elapsed < 10*time.Second {
