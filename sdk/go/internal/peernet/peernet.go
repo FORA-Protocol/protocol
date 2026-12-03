@@ -50,23 +50,22 @@ const outside = "the peer suite runs only on the peer network; run scripts/peer-
 
 // Peer is a TLS server on the address its name resolves to, serving the run's leaf.
 type Peer struct {
-	// Name is the one DNS name of the run's leaf, which the container's hosts entry
-	// maps to its own address.
-	Name string
-	// Target is the peer as a leg's target: its origin https://<Name>:<port>, its host
-	// and port <Name>:<port>, and as its RootCAs the run's test CA alone.
+	// Target is the peer as a leg's target: its origin https://<name>:<port>, its host
+	// and port <name>:<port>, where name is the one DNS name of the run's leaf, which
+	// the container's hosts entry maps to its own address; and as its RootCAs the
+	// run's test CA alone.
 	trustlegs.Target
 
-	mu    sync.Mutex
-	paths []string
+	mu       sync.Mutex
+	received []string
 }
 
-// Paths returns the path of every request the peer received, in arrival order. A
+// paths returns the path of every request the peer received, in arrival order. A
 // TLS handshake the client refused never reaches the handler, so it adds nothing.
-func (p *Peer) Paths() []string {
+func (p *Peer) paths() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return append([]string(nil), p.paths...)
+	return append([]string(nil), p.received...)
 }
 
 // Refused fails the test unless err is the TLS verification failure of a client
@@ -78,7 +77,7 @@ func (p *Peer) Refused(t testing.TB, err error) {
 	if !errors.As(err, &unknown) {
 		t.Fatalf("peernet: want a TLS verification failure against the test CA, got %v", err)
 	}
-	if paths := p.Paths(); len(paths) != 0 {
+	if paths := p.paths(); len(paths) != 0 {
 		t.Fatalf("peernet: the peer received %v, want no request", paths)
 	}
 }
@@ -89,7 +88,7 @@ func (p *Peer) Refused(t testing.TB, err error) {
 // refuses, so it is not itself the verdict.
 func (p *Peer) Reached(t testing.TB, path string, err error) {
 	t.Helper()
-	paths := p.Paths()
+	paths := p.paths()
 	if !slices.Contains(paths, path) {
 		t.Fatalf("peernet: the peer received %v, want a request for %s (the leg returned %v)", paths, path, err)
 	}
@@ -98,7 +97,7 @@ func (p *Peer) Reached(t testing.TB, path string, err error) {
 func (p *Peer) record(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
-		p.paths = append(p.paths, r.URL.Path)
+		p.received = append(p.received, r.URL.Path)
 		p.mu.Unlock()
 		next.ServeHTTP(w, r)
 	})
@@ -127,7 +126,7 @@ func Serve(t testing.TB, handler func(*Peer) http.Handler) *Peer {
 		_ = ln.Close()
 		t.Fatalf("peernet: %s resolves to %s: %v", m.name, addr, err)
 	}
-	p := &Peer{Name: m.name, Target: trustlegs.Target{URL: "https://" + host, Host: host, RootCAs: m.roots}}
+	p := &Peer{Target: trustlegs.Target{URL: "https://" + host, Host: host, RootCAs: m.roots}}
 	srv := &http.Server{
 		Handler:           p.record(handler(p)),
 		ReadHeaderTimeout: 10 * time.Second,
