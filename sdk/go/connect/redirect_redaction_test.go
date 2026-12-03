@@ -11,34 +11,8 @@ package connect_test
 
 import (
 	"net/http"
-	"strings"
 	"testing"
-
-	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 )
-
-// redirectTarget carries a credential in every part a URL can carry one: userinfo,
-// the query and the fragment.
-const redirectTarget = "https://user:pw-6c1f0e@elsewhere.test/next?token=s3cret-6c1f0e#frag-6c1f0e"
-
-var redirectSecrets = []string{"pw-6c1f0e", "s3cret-6c1f0e", "frag-6c1f0e"}
-
-// assertRedirectRedacted fails unless err is the refusal of a redirect whose message
-// names no secret of the target, while still naming where it pointed.
-func assertRedirectRedacted(t *testing.T, err error) {
-	t.Helper()
-	wantCallError(t, err, foraconnect.CallUnreachable)
-	cerr := callErrorFrom(t, err)
-	msg := cerr.Error()
-	for _, secret := range redirectSecrets {
-		if strings.Contains(msg, secret) {
-			t.Errorf("the message names %q from the redirect target: %s", secret, msg)
-		}
-	}
-	if !strings.Contains(msg, "elsewhere.test/next") {
-		t.Errorf("the message no longer says where the redirect pointed: %s", msg)
-	}
-}
 
 func TestARefusedRedirectNeverNamesItsTarget(t *testing.T) {
 	t.Parallel()

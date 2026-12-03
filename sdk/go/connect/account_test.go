@@ -8,23 +8,11 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"google.golang.org/protobuf/types/known/structpb"
-
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
-
-// registrationData builds the Struct a RegisterRequest carries.
-func registrationData(t *testing.T, m map[string]any) *structpb.Struct {
-	t.Helper()
-	s, err := structpb.NewStruct(m)
-	if err != nil {
-		t.Fatalf("build registration_data: %v", err)
-	}
-	return s
-}
 
 // ---------------------------------------------------------------------------
 // Register

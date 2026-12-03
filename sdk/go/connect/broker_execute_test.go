@@ -12,8 +12,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -62,16 +60,6 @@ func (b *relayBroker) received() *forav1.TransactionRequest {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.got
-}
-
-func serveBroker(t *testing.T, sig signingFixture, svc forav1connect.BrokerServiceHandler) *httptest.Server {
-	t.Helper()
-	path, h := foraserver.NewBrokerServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
 }
 
 // signedOfferAt mints an offer issued by exchange, priced in currency, signed by

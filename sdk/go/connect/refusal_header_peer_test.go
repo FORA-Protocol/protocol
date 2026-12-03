@@ -16,13 +16,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// refusalEdge is refusalAnswer served as a peer, for the delivery leg: that leg dials
-// https only, through the SSRF guard, so its edge is a peer on the peer network.
-func refusalEdge(t *testing.T, status int, contentType, body string, lines ...fieldLine) *peernet.Peer {
-	t.Helper()
-	return peernet.Answering(t, refusalHandler(status, contentType, body, lines...).ServeHTTP)
-}
-
 // TestPeerTheOfferDerivedLegCarriesARefusalsHeaderFields covers the leg a usage report
 // takes: an Exchange the offer named, resolved from its own manifest, over the
 // guarded transport.

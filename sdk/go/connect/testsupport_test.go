@@ -12,12 +12,17 @@ import (
 	"testing"
 	"time"
 
+	connectrpc "connectrpc.com/connect"
 	foraadminv1 "github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1"
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -280,4 +285,118 @@ func refusalHandler(status int, contentType, body string, lines ...fieldLine) ht
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
 	})
+}
+
+// registrationData builds the Struct a RegisterRequest carries.
+func registrationData(t *testing.T, m map[string]any) *structpb.Struct {
+	t.Helper()
+	s, err := structpb.NewStruct(m)
+	if err != nil {
+		t.Fatalf("build registration_data: %v", err)
+	}
+	return s
+}
+
+// offerFixture is a discovery-scenario worth of offers: an offer signed by the
+// exchange's genuine offer-signing key (good) and one signed by a foreign key
+// (doctored). The server returns both; the SDK Verifier must sort them.
+type offerFixture struct {
+	exchangePub ed25519.PublicKey
+	good        *forav1.Offer
+	doctored    *forav1.Offer
+}
+
+// newOfferFixture mints two offers, signs the first with the exchange key and the
+// second with an attacker key, and returns the exchange public key the client's
+// KeyResolver will resolve for offer verification.
+func newOfferFixture(t *testing.T) offerFixture {
+	t.Helper()
+	exPub, exPriv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("generate exchange offer key: %v", err)
+	}
+	_, attackerPriv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("generate attacker key: %v", err)
+	}
+	good := sampleOffer("offer-good")
+	goodSig, err := helpers.SignOffer(exPriv, good)
+	if err != nil {
+		t.Fatalf("sign good offer: %v", err)
+	}
+	good.Signature = goodSig
+	good.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
+
+	doctored := sampleOffer("offer-doctored")
+	badSig, err := helpers.SignOffer(attackerPriv, doctored) // wrong key
+	if err != nil {
+		t.Fatalf("sign doctored offer: %v", err)
+	}
+	doctored.Signature = badSig
+	doctored.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
+
+	return offerFixture{exchangePub: exPub, good: good, doctored: doctored}
+}
+
+// sampleOffer builds a minimal, valid Offer carrying a future expiry so it is not
+// rejected on freshness grounds.
+func sampleOffer(id string) *forav1.Offer {
+	return &forav1.Offer{
+		OfferId: id,
+		// A wire-valid offer always names its exchange, and the execute path
+		// signs a request acceptance only for offers that do — leaving this
+		// empty would route every test around the production branch.
+		Exchange:  vectorio.ExchangeHost,
+		ExpiresAt: timestampProto(time.Now().Add(1 * time.Hour)),
+		Pricing:   &forav1.Pricing{Rate: "0.05", Currency: "USD"},
+	}
+}
+
+func serveBroker(t *testing.T, sig signingFixture, svc forav1connect.BrokerServiceHandler) *httptest.Server {
+	t.Helper()
+	path, h := foraserver.NewBrokerServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
+	mux := http.NewServeMux()
+	mux.Handle(path, h)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// groupExchange serves a ResourceResponse in whichever offer representation a
+// test needs, and records the report and dispute it received.
+type groupExchange struct {
+	forav1connect.UnimplementedExchangeServiceHandler
+	groups []*forav1.OfferGroup
+	flat   []*forav1.Offer
+
+	gotReport  *forav1.UsageReport
+	gotDispute *forav1.DisputeRequest
+}
+
+func (g *groupExchange) DiscoverResources(
+	_ context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
+) (*connectrpc.Response[forav1.ResourceResponse], error) {
+	return connectrpc.NewResponse(&forav1.ResourceResponse{
+		Exchange:    vectorio.ExchangeHost,
+		Offers:      g.flat,
+		OfferGroups: g.groups,
+	}), nil
+}
+
+func (g *groupExchange) ReportUsage(
+	_ context.Context, req *connectrpc.Request[forav1.UsageReport],
+) (*connectrpc.Response[forav1.UsageReportResponse], error) {
+	g.gotReport = req.Msg
+	return connectrpc.NewResponse(&forav1.UsageReportResponse{
+		Ver: helpers.ProtocolVersion, ReportId: "report-1",
+	}), nil
+}
+
+func (g *groupExchange) DisputeTransaction(
+	_ context.Context, req *connectrpc.Request[forav1.DisputeRequest],
+) (*connectrpc.Response[forav1.DisputeResponse], error) {
+	g.gotDispute = req.Msg
+	return connectrpc.NewResponse(&forav1.DisputeResponse{
+		Ver: helpers.ProtocolVersion, DisputeId: proto.String("dispute-1"),
+	}), nil
 }

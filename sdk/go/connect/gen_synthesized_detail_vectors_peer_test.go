@@ -32,8 +32,8 @@ package connect_test
 //
 // Both halves need a live peer (the Exchange's published schema, the delivery edge), so
 // this emitter is a peer test: its drift check runs in the peer suite
-// (scripts/peer-suites.sh go). The record types are declared beside the in-process
-// replay, synthesized_detail_corpus_test.go.
+// (scripts/peer-suites.sh go). The record types are declared in
+// synthesized_detail_rows_test.go, which the in-process replay shares.
 //
 // It only compares; a mismatch leaves a .got file beside the corpus (vectorio.Check). TEST
 // INFRASTRUCTURE.

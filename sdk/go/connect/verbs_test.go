@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
@@ -29,45 +28,6 @@ import (
 // ---------------------------------------------------------------------------
 // Origins
 // ---------------------------------------------------------------------------
-
-// groupExchange serves a ResourceResponse in whichever offer representation a
-// test needs, and records the report and dispute it received.
-type groupExchange struct {
-	forav1connect.UnimplementedExchangeServiceHandler
-	groups []*forav1.OfferGroup
-	flat   []*forav1.Offer
-
-	gotReport  *forav1.UsageReport
-	gotDispute *forav1.DisputeRequest
-}
-
-func (g *groupExchange) DiscoverResources(
-	_ context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
-) (*connectrpc.Response[forav1.ResourceResponse], error) {
-	return connectrpc.NewResponse(&forav1.ResourceResponse{
-		Exchange:    vectorio.ExchangeHost,
-		Offers:      g.flat,
-		OfferGroups: g.groups,
-	}), nil
-}
-
-func (g *groupExchange) ReportUsage(
-	_ context.Context, req *connectrpc.Request[forav1.UsageReport],
-) (*connectrpc.Response[forav1.UsageReportResponse], error) {
-	g.gotReport = req.Msg
-	return connectrpc.NewResponse(&forav1.UsageReportResponse{
-		Ver: helpers.ProtocolVersion, ReportId: "report-1",
-	}), nil
-}
-
-func (g *groupExchange) DisputeTransaction(
-	_ context.Context, req *connectrpc.Request[forav1.DisputeRequest],
-) (*connectrpc.Response[forav1.DisputeResponse], error) {
-	g.gotDispute = req.Msg
-	return connectrpc.NewResponse(&forav1.DisputeResponse{
-		Ver: helpers.ProtocolVersion, DisputeId: proto.String("dispute-1"),
-	}), nil
-}
 
 // stubBroker serves one DiscoveryResponse.
 type stubBroker struct {

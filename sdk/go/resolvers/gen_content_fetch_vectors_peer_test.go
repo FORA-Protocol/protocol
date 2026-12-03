@@ -30,8 +30,8 @@ package resolvers_test
 // the same projection through their own failure type.
 //
 // The reading vectors need a live edge, so this emitter is a peer test: its drift check
-// runs in the peer suite (scripts/peer-suites.sh go). The record types are declared beside
-// the in-process replay, content_fetch_corpus_test.go.
+// runs in the peer suite (scripts/peer-suites.sh go). The record types are declared in
+// content_fetch_rows_test.go, which the in-process and peer replays share.
 //
 // It only compares (it asserts the committed file matches a fresh emit); a mismatch leaves
 // a .got file beside the corpus (vectorio.Check). TEST INFRASTRUCTURE.
@@ -39,10 +39,8 @@ package resolvers_test
 import (
 	"context"
 	"errors"
-	"net/http"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -174,24 +172,6 @@ func buildURLRefusalVectors(t *testing.T) []urlRefusalVector {
 		})
 	}
 	return out
-}
-
-// answeringEdge is a delivery edge on the peer network that answers every request with
-// status, body and contentType, or with no Content-Type at all when contentType is empty.
-func answeringEdge(t *testing.T, status int, body, contentType string) *peernet.Peer {
-	t.Helper()
-	return peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
-		if contentType != "" {
-			w.Header().Set("Content-Type", contentType)
-		} else {
-			// Suppressed rather than merely unset: net/http sniffs a type from the
-			// first bytes when the handler names none, which would make the
-			// no-header case record a header after all.
-			w.Header()["Content-Type"] = nil
-		}
-		w.WriteHeader(status)
-		_, _ = w.Write([]byte(body))
-	})
 }
 
 func buildContentFetchVectors(t *testing.T) []contentFetchVector {

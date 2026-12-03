@@ -23,47 +23,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
-// fieldValue reads a field the way the Python and TypeScript clients return it: every
-// line of it, joined with ", ".
-func fieldValue(h http.Header, name string) string {
-	return strings.Join(h.Values(name), ", ")
-}
-
-// assertFieldsNotRendered fails when a carried value appears in the error's message.
-// The values are the peer's, so a log line must never repeat them.
-func assertFieldsNotRendered(t *testing.T, cerr *foraconnect.CallError) {
-	t.Helper()
-	for name, values := range cerr.Header {
-		for _, value := range values {
-			if strings.Contains(cerr.Error(), value) {
-				t.Errorf("the message renders the %s value %q: %s", name, value, cerr.Error())
-			}
-		}
-	}
-}
-
-const (
-	unauthenticatedEnvelope = `{"code":"unauthenticated","message":"the request is not signed"}`
-	// headerProbe is a value no message carries by accident, so its absence from
-	// Error() is evidence rather than luck.
-	headerProbe = "probe-6c1f0e"
-)
-
-var acceptSignatureLine = fieldLine{helpers.AcceptSignatureHeader, helpers.AcceptSignature(false)}
-
-// wantSignatureAsked fails the test unless err is a CallError of a 401 answer
-// carrying the Accept-Signature a request verifier writes.
-func wantSignatureAsked(t *testing.T, err error) {
-	t.Helper()
-	cerr := callErrorFrom(t, err)
-	if cerr.Status != http.StatusUnauthorized {
-		t.Errorf("Status = %d, want 401: %v", cerr.Status, cerr)
-	}
-	if got := fieldValue(cerr.Header, helpers.AcceptSignatureHeader); got != helpers.AcceptSignature(false) {
-		t.Errorf("Accept-Signature = %q, want %q", got, helpers.AcceptSignature(false))
-	}
-}
-
 // unauthenticated is the 401 envelope refusal that names what the verifier requires.
 var unauthenticated = refusal{
 	http.StatusUnauthorized, "application/json", unauthenticatedEnvelope, []fieldLine{acceptSignatureLine},

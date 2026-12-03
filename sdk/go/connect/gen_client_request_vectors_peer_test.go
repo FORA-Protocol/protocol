@@ -27,7 +27,9 @@ package connect_test
 //
 // The offer-derived verbs reach the recorder through the client's guarded leg, so this
 // emitter is a peer test: its drift check runs in the peer suite (scripts/peer-suites.sh
-// go), and so does its replay, client_request_corpus_peer_test.go.
+// go), and so does its replay, client_request_corpus_peer_test.go. Its test sits alone in
+// gen_client_request_corpus_peer_test.go, so the builders here declare no test and the
+// replay may share them.
 //
 // It only compares; a mismatch leaves a .got file beside the corpus (vectorio.Check). TEST
 // INFRASTRUCTURE.
@@ -73,18 +75,6 @@ type clientRequestVector struct {
 	KeyMinted bool `json:"key_minted"`
 	// The requester the client forwarded, empty when the verb carries none.
 	RequesterID string `json:"requester_id"`
-}
-
-// TestPeerGenerateClientRequestVectors emits the client-request golden corpus.
-func TestPeerGenerateClientRequestVectors(t *testing.T) {
-	doc := map[string]any{
-		"note": "Where each client verb sends and what it stamps, captured from the real " +
-			"Go client. The body's BYTES are deliberately not pinned: Go serializes " +
-			"through protojson and the JSON clients build the object directly, so the " +
-			"same message legitimately renders differently.",
-		"vectors": buildClientRequestVectors(t),
-	}
-	vectorio.Require(t, clientRequestVectorsPath, doc)
 }
 
 // capturedRequest is what the recording server saw.

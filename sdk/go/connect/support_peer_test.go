@@ -145,3 +145,10 @@ func selfAdvertising(
 	mux.Handle("/", rest)
 	return mux
 }
+
+// refusalEdge is refusalAnswer served as a peer, for the delivery leg: that leg dials
+// https only, through the SSRF guard, so its edge is a peer on the peer network.
+func refusalEdge(t *testing.T, status int, contentType, body string, lines ...fieldLine) *peernet.Peer {
+	t.Helper()
+	return peernet.Answering(t, refusalHandler(status, contentType, body, lines...).ServeHTTP)
+}

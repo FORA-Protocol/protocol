@@ -38,25 +38,6 @@ func requirementsManifest(role string, digest *string, schema json.RawMessage, h
 	})
 }
 
-// loopbackReader builds a reader against a loopback TLS manifest server. The default
-// client is SSRF-guarded and would refuse the address, so the test supplies
-// loopbackClient exactly as the endpoint-resolver tests do.
-func loopbackReader(allow func(string) bool) *resolvers.WellKnownRequirementsReader {
-	return resolvers.NewWellKnownRequirementsReader(resolvers.WellKnownOptions{
-		HTTP:  loopbackClient,
-		Allow: allow,
-	})
-}
-
-// requirementsServed is what loopbackReader answers for the host of a loopback TLS
-// server running h.
-func requirementsServed(t *testing.T, h http.Handler) (resolvers.RegistrationRequirements, error) {
-	t.Helper()
-	srv := httptest.NewTLSServer(h)
-	t.Cleanup(srv.Close)
-	return loopbackReader(nil).ResolveRegistrationRequirements(context.Background(), srv.Listener.Addr().String())
-}
-
 // writing is a handler that answers every request with body and no Content-Type.
 func writing(body string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

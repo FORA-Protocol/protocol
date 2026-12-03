@@ -13,7 +13,6 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/tlsloopback"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -33,28 +32,6 @@ func manifestHandler(endpoint *string, hits *int) http.Handler {
 		}
 		_ = json.NewEncoder(w).Encode(doc)
 	})
-}
-
-// loopbackClient reaches the suite's httptest TLS servers, the way a deployment
-// reaches a private Exchange: the guarded default refuses loopback and dials https
-// only, and no option turns either off.
-var loopbackClient = tlsloopback.Client()
-
-// loopbackEndpointResolver is a well-known endpoint resolver that reaches the suite's
-// httptest TLS servers through loopbackClient, with no timeout: the default client
-// would refuse the loopback origin, and these tests exercise the fetch, the decode
-// and the endpoint rule, not the guard.
-func loopbackEndpointResolver() *resolvers.WellKnownEndpointResolver {
-	return resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{TTL: time.Hour, HTTP: loopbackClient})
-}
-
-// resolveServed is what loopbackEndpointResolver answers for the host of a loopback
-// TLS server running h.
-func resolveServed(t *testing.T, h http.Handler) (string, error) {
-	t.Helper()
-	srv := httptest.NewTLSServer(h)
-	t.Cleanup(srv.Close)
-	return loopbackEndpointResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
 }
 
 // TestWellKnownEndpointResolver_perHostIsolation verifies per-host isolation: two

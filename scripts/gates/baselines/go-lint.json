@@ -1533,17 +1533,17 @@
       ]
     },
     {
-      "path": "sdk/go/connect/account_register_peer_test.go",
-      "rule": "prealloc",
-      "message": "Consider preallocating paths with capacity len(detail.GetRegistrationFailure().GetFieldErrors())",
-      "source": "var paths []string",
+      "path": "sdk/go/connect/account_exchange_peer_test.go",
+      "rule": "unparam",
+      "message": "refusedByTheSchema - result 1 (*github.com/FORA-Protocol/protocol/sdk/go/connect_test.recordingAccount) is never used",
+      "source": ") (*foraconnect.CallError, *recordingAccount) {",
       "count": 1
     },
     {
       "path": "sdk/go/connect/account_register_peer_test.go",
-      "rule": "unparam",
-      "message": "refusedByTheSchema - result 1 (*github.com/FORA-Protocol/protocol/sdk/go/connect_test.recordingAccount) is never used",
-      "source": ") (*foraconnect.CallError, *recordingAccount) {",
+      "rule": "prealloc",
+      "message": "Consider preallocating paths with capacity len(detail.GetRegistrationFailure().GetFieldErrors())",
+      "source": "var paths []string",
       "count": 1
     },
     {
@@ -4532,6 +4532,16 @@
       ]
     },
     {
+      "path": "sdk/go/resolvers/document_origin_test.go",
+      "rule": "lll",
+      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
+      "source": "const readerJWK = `{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"x\":\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\",\"not_before\":\"2026-05-01T00:00:00Z\",\"not_after\":\"2027-05-01T00:00:00Z\"}`",
+      "count": 1,
+      "sizes": [
+        196
+      ]
+    },
+    {
       "path": "sdk/go/resolvers/documents.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function getDocument is N, max is 10",
@@ -4556,16 +4566,6 @@
       "count": 1,
       "sizes": [
         23
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/documents_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "const readerJWK = `{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"x\":\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\",\"not_before\":\"2026-05-01T00:00:00Z\",\"not_after\":\"2027-05-01T00:00:00Z\"}`",
-      "count": 1,
-      "sizes": [
-        196
       ]
     },
     {

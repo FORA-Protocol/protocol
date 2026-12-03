@@ -24,7 +24,6 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
-	"time"
 
 	connectrpc "connectrpc.com/connect"
 
@@ -34,7 +33,6 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -57,47 +55,6 @@ func (f signingFixture) discoverServed(
 	return client, res
 }
 
-// offerFixture is a discovery-scenario worth of offers: an offer signed by the
-// exchange's genuine offer-signing key (good) and one signed by a foreign key
-// (doctored). The server returns both; the SDK Verifier must sort them.
-type offerFixture struct {
-	exchangePub ed25519.PublicKey
-	good        *forav1.Offer
-	doctored    *forav1.Offer
-}
-
-// newOfferFixture mints two offers, signs the first with the exchange key and the
-// second with an attacker key, and returns the exchange public key the client's
-// KeyResolver will resolve for offer verification.
-func newOfferFixture(t *testing.T) offerFixture {
-	t.Helper()
-	exPub, exPriv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate exchange offer key: %v", err)
-	}
-	_, attackerPriv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate attacker key: %v", err)
-	}
-	good := sampleOffer("offer-good")
-	goodSig, err := helpers.SignOffer(exPriv, good)
-	if err != nil {
-		t.Fatalf("sign good offer: %v", err)
-	}
-	good.Signature = goodSig
-	good.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
-
-	doctored := sampleOffer("offer-doctored")
-	badSig, err := helpers.SignOffer(attackerPriv, doctored) // wrong key
-	if err != nil {
-		t.Fatalf("sign doctored offer: %v", err)
-	}
-	doctored.Signature = badSig
-	doctored.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
-
-	return offerFixture{exchangePub: exPub, good: good, doctored: doctored}
-}
-
 // signedMeteredOffer is sampleOffer priced PER_UNIT per token with the given
 // estimate (nil leaves it unset), genuinely signed with priv.
 func signedMeteredOffer(t *testing.T, priv ed25519.PrivateKey, id string, estimate *int32) *forav1.Offer {
@@ -113,20 +70,6 @@ func signedMeteredOffer(t *testing.T, priv ed25519.PrivateKey, id string, estima
 	}
 	o.Signature, o.SignatureAlgorithm = sigHex, helpers.OfferSignatureAlgorithm
 	return o
-}
-
-// sampleOffer builds a minimal, valid Offer carrying a future expiry so it is not
-// rejected on freshness grounds.
-func sampleOffer(id string) *forav1.Offer {
-	return &forav1.Offer{
-		OfferId: id,
-		// A wire-valid offer always names its exchange, and the execute path
-		// signs a request acceptance only for offers that do — leaving this
-		// empty would route every test around the production branch.
-		Exchange:  vectorio.ExchangeHost,
-		ExpiresAt: timestampProto(time.Now().Add(1 * time.Hour)),
-		Pricing:   &forav1.Pricing{Rate: "0.05", Currency: "USD"},
-	}
 }
 
 // ---------------------------------------------------------------------------
