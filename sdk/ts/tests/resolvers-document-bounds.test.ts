@@ -25,6 +25,7 @@ import {
 	MAX_DOC_BYTES,
 } from "../resolvers/fetch.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { rejection } from "./harness/client.ts";
 import { countdownLocation, fetchRouting, listenAnswering } from "./harness/loopback.ts";
 import { httpsToLoopback, stalledBody } from "./harness/origin.ts";
@@ -182,12 +183,12 @@ describe.each(RUNTIMES)("on $name", ({ abort }) => {
 			expect(directory.calls).toHaveLength(1);
 		});
 
-		it("refuses as a redirect a Location no URL parser reads, on a key-directory read", async () => {
-			// The read sees the status before it looks at the Location, so this is a refused
-			// redirect here. Go's and Python's HTTP clients reject that answer before their
-			// reads see its status, and report an unavailable document.
+		it("refuses a Location no URL parser reads as malformed_url, on a key-directory read too", async () => {
 			const { fetch, calls } = fetchRouting(() => redirect("http://[::1"));
-			await rejection(fetchDocument(fetch, "https://doc.example/dir", { noRedirect: true }), RedirectRefused);
+			const read = fetchDocument(fetch, "https://doc.example/dir", { noRedirect: true });
+			const err = await rejection(read, DirectoryUnavailable);
+			expect(err).not.toBeInstanceOf(RedirectRefused);
+			expect(refusalReason(err)).toBe("malformed_url");
 			expect(calls).toHaveLength(1);
 		});
 

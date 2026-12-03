@@ -21,9 +21,8 @@ package resolvers
 //
 // Only terminal answers are recorded: a read that follows a redirect needs a second
 // answer, and following is not this decision. A Location the HTTP client cannot parse
-// is left out too: Go's and Python's clients reject that answer before the read sees
-// its status, TypeScript's read sees the status first, and each SDK pins its own side
-// in its tests.
+// is left out too: the clients each SDK builds reject that answer as malformed_url
+// before the read sees its status, and each SDK pins it in its tests.
 //
 // The verdicts are emitted by RUNNING the shared GET against a server that answers each
 // case — Go is the oracle, never a hand-authored table. `go test` asserts the committed

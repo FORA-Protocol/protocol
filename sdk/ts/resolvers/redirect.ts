@@ -36,6 +36,25 @@ function refuseHop(reason: string): RedirectStep {
 }
 
 /**
+ * redirectTarget is where an answer with `status` and `location` leads from `current`: the
+ * answer itself for a status outside REDIRECT_STATUSES or a redirect with no Location, the
+ * malformed-URL refusal for a Location that does not parse, and otherwise the hop to the
+ * Location resolved against `current`, before any rule of the chain is applied. A read that
+ * follows no redirect takes its answer through it too, so a Location that does not parse is
+ * malformed_url on every read, as in Go and Python, whose clients parse it first.
+ */
+export function redirectTarget(current: URL, status: number, location: string | null | undefined): RedirectStep {
+	if (!REDIRECT_STATUSES.has(status)) return { kind: "answer" };
+	if (location === null || location === undefined || location === "") return { kind: "answer" };
+	try {
+		return { kind: "follow", next: new URL(location, current) };
+	} catch (err) {
+		const reason = "a redirect to an unparseable Location";
+		return { kind: "refuse", reason, refusal: malformedURLRefusal(String(err)) };
+	}
+}
+
+/**
  * redirectStep decides what an answer with `status` and `location`, from `current`, comes
  * to, when `followed` redirects of its chain were followed before it.
  *
@@ -54,15 +73,9 @@ export function redirectStep(
 	location: string | null | undefined,
 	followed: number,
 ): RedirectStep {
-	if (!REDIRECT_STATUSES.has(status)) return { kind: "answer" };
-	if (location === null || location === undefined || location === "") return { kind: "answer" };
-	let next: URL;
-	try {
-		next = new URL(location, current);
-	} catch (err) {
-		const reason = "a redirect to an unparseable Location";
-		return { kind: "refuse", reason, refusal: malformedURLRefusal(String(err)) };
-	}
+	const target = redirectTarget(current, status, location);
+	if (target.kind !== "follow") return target;
+	const next = target.next;
 	if (redirectChainRefused(followed + 1)) return refuseHop(`more than ${MAX_REDIRECTS} redirects`);
 	if (next.username !== "" || next.password !== "") return refuseHop("a redirect carrying credentials");
 	const scheme = next.protocol.replace(/:$/, "");

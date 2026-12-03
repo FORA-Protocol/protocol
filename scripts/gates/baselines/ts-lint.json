@@ -226,7 +226,7 @@
       "source": "export async function fetchDocument(",
       "count": 1,
       "sizes": [
-        22
+        19
       ]
     },
     {
@@ -586,16 +586,6 @@
       "count": 1,
       "sizes": [
         82
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/harness/origin.ts",
-      "rule": "lint/complexity/noExcessiveCognitiveComplexity",
-      "message": "Excessive complexity of N detected (max: 15).",
-      "source": "function route(state: OriginState, path: string): { code: number; body: string } | undefined {",
-      "count": 1,
-      "sizes": [
-        18
       ]
     },
     {

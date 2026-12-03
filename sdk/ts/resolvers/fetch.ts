@@ -16,7 +16,7 @@
 // runtime can make one.
 
 import { DirectoryUnavailable, DocumentNotFound, RedirectRefused } from "./errors.ts";
-import { redirectStep } from "./redirect.ts";
+import { redirectStep, redirectTarget } from "./redirect.ts";
 import { allowedScheme, malformedURLRefusal, schemeRefusal } from "./ssrf.ts";
 
 /** The most bytes one document read accepts. A body past it is refused, never truncated:
@@ -109,6 +109,17 @@ export function mediaTypeEssence(header: string | null | undefined): string | un
 	return essence === "" ? undefined : essence;
 }
 
+/** The failure of an answer the read does not take: a 3xx on a key-directory read
+ * (`noRedirect`), which is RedirectRefused unless its Location does not parse, or an answer
+ * the transport reached by following a redirect it was asked not to follow. */
+function unfollowedRedirect(resp: FetchResponse, current: URL, url: string, noRedirect: boolean): Error {
+	if (!noRedirect) return new DirectoryUnavailable(`the transport followed a redirect it was asked not to: ${url}`);
+	const target = redirectTarget(current, resp.status, resp.headers?.get("location"));
+	if (target.kind === "refuse")
+		return new DirectoryUnavailable(`${target.reason} for ${url}`, { cause: target.refusal });
+	return new RedirectRefused(`a key directory is never fetched through a redirect: ${url}`);
+}
+
 /** GET `url` and return the body, its media type and its headers. A transport failure
  * or a non-200 status throws DirectoryUnavailable (fail-closed halt) — the taxonomy a
  * composite relies on to distinguish an outage from an unknown key — and a 404 throws its
@@ -131,7 +142,9 @@ export function mediaTypeEssence(header: string | null | undefined): string | un
  *  - `noRedirect` is set for a key directory, which is never fetched through a redirect:
  *    its address is the origin its signer committed to, and a redirect would hand key
  *    lookup to another one, so any 3xx fails the read as RedirectRefused, a subclass of
- *    DirectoryUnavailable that names the read and never the Location.
+ *    DirectoryUnavailable that names the read and never the Location, except a redirect
+ *    whose Location does not parse, which fails as malformed_url (redirectTarget), as
+ *    every read reports it.
  *
  * A response the transport marks `redirected` is refused either way, as RedirectRefused on
  * a key-directory read: the read asked it not to follow, so the hops it took were never
@@ -152,10 +165,7 @@ export async function fetchDocument(
 			const isRedirect = resp.status >= 300 && resp.status < 400;
 			if (resp.redirected === true || (isRedirect && opts.noRedirect === true)) {
 				discardBody(resp);
-				if (opts.noRedirect === true) {
-					throw new RedirectRefused(`a key directory is never fetched through a redirect: ${url}`);
-				}
-				throw new DirectoryUnavailable(`the transport followed a redirect it was asked not to: ${url}`);
+				throw unfollowedRedirect(resp, current, url, opts.noRedirect === true);
 			}
 			const step = redirectStep(current, resp.status, resp.headers?.get("location"), followed);
 			if (step.kind === "refuse") {
