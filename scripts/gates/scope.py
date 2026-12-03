@@ -153,6 +153,11 @@ def read(path: str) -> str:
     return (REPO_ROOT / path).read_text(encoding="utf-8", errors="replace")
 
 
+# The environment of a go command that builds one of the gates' own Go modules: as a
+# module of its own, whatever go.work is around.
+GO_OWN_MODULE = {"GOWORK": "off"}
+
+
 class ToolError(Exception):
     """A command could not start, or exited with a code its caller does not accept."""
 

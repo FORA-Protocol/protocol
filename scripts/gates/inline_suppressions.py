@@ -71,7 +71,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from formats import row
 from lexers import lex
-from scope import lines, sources
+from scope import ToolError, lines, sources
 
 if TYPE_CHECKING:
     from lexers import Lexed
@@ -148,11 +148,11 @@ def suppressions(language: str, text: str, lexed: Lexed) -> list[tuple[str, int]
     `lexed` is the file's comments and code (lexers.py); each form of `language` is
     matched against what it reads, and JSCPD_IGNORE against the raw lines.
     """
-    # Text no reader reads, such as an Astro template, is matched against every form:
-    # a form there counts wherever it appears.
+    # Text no reader reads, such as an Astro template, is matched against every form,
+    # comment and code alike: a form there counts wherever it appears.
     read = {
         "comment": lexed.comments + lexed.unread,
-        "code": list(enumerate(lexed.code, start=1)),
+        "code": list(enumerate(lexed.code, start=1)) + lexed.unread,
     }
     found = {
         (number, form.kind)
@@ -173,7 +173,10 @@ def suppressions(language: str, text: str, lexed: Lexed) -> list[tuple[str, int]
 def main() -> int:
     """Print one `path<TAB>line<TAB>kind<TAB>-<TAB>inline suppression` row per suppression."""
     files = list(sources("inline-suppressions"))
-    lexed = lex(files)
+    try:
+        lexed = lex(files)
+    except ToolError as err:
+        raise SystemExit(f"inline_suppressions: {err}") from err
     for source in files:
         for kind, number in suppressions(source.language, source.text, lexed[source.path]):
             print(row(source.path, kind, "inline suppression", line=number))

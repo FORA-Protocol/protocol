@@ -19,6 +19,7 @@ from scope import LANGUAGES
 from suppression_harness import (
     ASTRO_FORMS,
     CAST,
+    CAST_EXPR,
     FENCE,
     GO_FORMS,
     HASH,
@@ -119,8 +120,8 @@ class InlineSuppressionsTest(SuppressionsTestCase):
             f"{HASH} {JSCPD.upper()}START",
             f"{HASH} {JSCPD.replace(':', ': ')}end",
         ]
-        self.repo.write("sdk/ts/e.ts", "".join(line + "\n" for line in ts))
-        self.repo.write("sdk/python/f.py", "".join(line + "\n" for line in python))
+        self.plant("sdk/ts/e.ts", ts)
+        self.plant("sdk/python/f.py", python)
         self.repo.write("sdk/go/n.go", f"{SLASHES} lint:ignore U1000 reason\n")
         self.assertEqual(self.named_lines(), [])
 
@@ -133,7 +134,7 @@ class InlineSuppressionsTest(SuppressionsTestCase):
                 f'const q = s.split(\'"\').join("{TS_NOCHECK}");',
                 f'const t = "/{TS_NOCHECK}";',
                 f"const m = `\n{TS_NOCHECK}\n`;",
-                f"const r = /{CAST.removeprefix('const x = ').removesuffix(';')}/;",
+                f"const r = /{CAST_EXPR}/;",
                 f'const k = "{CAST}";',
             ],
             "sdk/python/d.py": [

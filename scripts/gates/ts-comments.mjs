@@ -1,23 +1,21 @@
 // Read TypeScript, JavaScript and Astro sources with their own compilers and print
-// where each one's comments and literals are. scripts/gates/lexers.py runs it for the
-// inline-suppression gate, so the gate reads a suppression form only where a compiler
-// finds a comment, never inside a string, template or regular expression literal.
+// where each one's comments and literals are. scripts/gates/lexers.py runs it.
 // - TypeScript and JavaScript: the TypeScript parser. The comments are the ranges tsc
 //   reads its own directives from: the leading and trailing comment ranges of every
 //   token the parser produces, JSDoc comments included and never entered.
 // - Astro: the Astro compiler, which `astro check` runs, finds the frontmatter and
 //   each script element's code; each of those regions is parsed as TypeScript on its
 //   own. The rest of the component, the template and its styles, is returned as
-//   unread: no reader here reads it, and lexers.py says what is matched there.
+//   unread: no parser here reads it.
 //
 // Input, on stdin: a JSON array of {"name": path, "language": "typescript",
 // "javascript" or "astro", "text": source}, the language as scope.py assigns it.
 // Output, on stdout: a JSON array, in the same order, of {"name": path, "comments":
 // [[start, end], ...], "literals": [...], "unread": [...]}, each span in UTF-16 code
-// units, as JavaScript strings index them; lexers.py turns spans into lines.
+// units, as JavaScript strings index them.
 //
-// Exit: 0, or 2, with each diagnostic on stderr, when a source or region has a syntax
-// error: every file in scope parses, so the gate refuses one that does not.
+// Exit: 0; or 2, with each error on stderr as path:line:column: message, when the
+// TypeScript parser or the Astro compiler reports an error in a source.
 //
 // The typescript and @astrojs/compiler packages are pinned in scripts/gates/package.json.
 
@@ -41,7 +39,11 @@ const LITERALS = new Set([
 // the file already parsed.
 const PROGRAM = { noLib: true, noResolve: true, allowJs: true };
 const host = ts.createCompilerHost(PROGRAM);
-// The script types a browser runs as JavaScript; a script of another type is data.
+// The severity of an Astro compiler error: DiagnosticSeverity.Error, which the package
+// declares only as a type.
+const ASTRO_ERROR = 1;
+// The script types read as TypeScript: none, the two JavaScript types, and module. A
+// script of any other type, such as JSON data, is left unread.
 const SCRIPT_TYPES = new Set(["", "module", "text/javascript", "application/javascript"]);
 
 /**
@@ -115,25 +117,6 @@ function script(name, text, kind) {
 }
 
 /**
- * The UTF-16 index of each UTF-8 byte offset of `text`, and of its end.
- *
- * @param {string} text
- * @returns {number[]}
- */
-function fromBytes(text) {
-	/** @type {number[]} */
-	const table = [];
-	for (let i = 0; i < text.length; i++) {
-		const point = text.codePointAt(i) ?? 0;
-		const bytes = Buffer.byteLength(String.fromCodePoint(point));
-		for (let b = 0; b < bytes; b++) table.push(i);
-		if (point > 0xffff) i++;
-	}
-	table.push(text.length);
-	return table;
-}
-
-/**
  * The byte spans of an Astro component's TypeScript: its frontmatter's code and each
  * JavaScript script element's code, from the Astro compiler's tree.
  *
@@ -166,8 +149,12 @@ function* regions(node) {
  * @param {Source} source
  */
 async function astro({ name, text }) {
-	const { ast } = await parse(text, { position: true });
-	const unit = fromBytes(text);
+	const { ast, diagnostics } = await parse(text, { position: true });
+	const errors = diagnostics.filter((d) => d.severity === ASTRO_ERROR);
+	if (errors.length > 0) {
+		throw new SyntaxError(errors.map((d) => `${name}:${d.location.line}:${d.location.column}: ${d.text}`).join("\n"));
+	}
+	const bytes = Buffer.from(text, "utf8");
 	/** @type {Span[]} */
 	const comments = [];
 	/** @type {Span[]} */
@@ -175,12 +162,10 @@ async function astro({ name, text }) {
 	/** @type {Span[]} */
 	const unread = [];
 	let after = 0;
+	// The compiler counts in UTF-8 bytes: the bytes before an offset, decoded, are the
+	// UTF-16 code units before it.
 	/** @param {number} byte */
-	const at = (byte) => {
-		const index = unit[byte];
-		if (index === undefined) throw new RangeError(`${name}: no character at byte ${byte}`);
-		return index;
-	};
+	const at = (byte) => bytes.subarray(0, byte).toString("utf8").length;
 	for (const [start, end] of regions(ast)) {
 		const from = at(start);
 		const to = at(end);

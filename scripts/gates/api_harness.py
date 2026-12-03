@@ -23,8 +23,8 @@ from typing import TYPE_CHECKING
 
 from api_diff import GOAPI, SDKS
 from ratchet_harness import GATES, RepoTestCase
-from scope import run
-from tool_harness import NPM_CHECK, ROOT, gate_tool_files, link
+from scope import REPO_ROOT, run
+from tool_harness import NPM_CHECK, gate_tool_files, link
 from toolfiles import declared, words
 
 if TYPE_CHECKING:
@@ -137,7 +137,6 @@ class LinkedToolsTestCase(ApiTestCase):
     def setUp(self) -> None:
         super().setUp()
         link(self.repo, VENV, *(f"{d}/node_modules" for d in NPM_DIRS))
-        self.repo.git("add", ".gitignore")
 
 
 class PythonTestCase(LinkedToolsTestCase):
@@ -159,7 +158,7 @@ class PythonTestCase(LinkedToolsTestCase):
         self.repo.baseline = self.repo.root / baseline
         if not self.repo.baseline.exists():
             self.repo.write_entries([])
-        path = {"PATH": f"{ROOT / VENV / 'bin'}:{os.environ['PATH']}"}
+        path = {"PATH": f"{REPO_ROOT / VENV / 'bin'}:{os.environ['PATH']}"}
         self.proc = self.repo.ratchet("check", fmt, tool=command, env=path)
         return self.proc
 
@@ -200,7 +199,7 @@ class TsTestCase(LinkedToolsTestCase):
         # The SDK's manifest, whose devDependencies name the gate's tools, with the test's
         # entry points.
         manifest = SDKS["ts"].manifest
-        sdk = json.loads((ROOT / manifest).read_text())
+        sdk = json.loads((REPO_ROOT / manifest).read_text())
         self.repo.write(manifest, json.dumps({**sdk, "exports": TS_EXPORTS}))
         self.manifests()
         self.repo.write("gen/ts/package.json", json.dumps({"exports": GEN_EXPORTS}))

@@ -49,7 +49,7 @@ from typing import TYPE_CHECKING
 
 import history
 from api_rules import ReleaseError, last_release, major_release, manifest_version
-from scope import REPO_ROOT, ToolError, generated_by, run, tracked_paths
+from scope import GO_OWN_MODULE, REPO_ROOT, ToolError, generated_by, run, tracked_paths
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -73,8 +73,7 @@ def go(tag: str, _base_ref: str | None, manifest: str) -> tuple[str, int]:
     """Return goapi's rows and its exit code, 1 when it printed one."""
     with tempfile.TemporaryDirectory() as tmp:
         command = str(Path(tmp) / "goapi")
-        # goapi is a module of its own, built as such, whatever go.work is around.
-        run(["go", "-C", GOAPI, "build", "-o", command, "."], env={"GOWORK": "off"})
+        run(["go", "-C", GOAPI, "build", "-o", command, "."], env=GO_OWN_MODULE)
         argv = [command, "-version", manifest_version(manifest)]
         paths = tracked_paths("*.go")
         if not major_release(manifest, tag):

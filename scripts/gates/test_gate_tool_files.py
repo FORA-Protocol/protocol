@@ -109,7 +109,7 @@ class GoLintModulesTest(unittest.TestCase):
 
 class InlineSuppressionGateToolFilesTest(unittest.TestCase):
     """gate-inline-suppressions.sh passes the scanner, its comment readers and the pin of
-    the TypeScript parser one of them runs."""
+    each package the TypeScript reader imports."""
 
     def test_each_file_of_the_comment_readers_is_a_tool_file(self) -> None:
         tools = declared((GATES / "gate-inline-suppressions.sh").read_text()).tool_files
@@ -118,9 +118,12 @@ class InlineSuppressionGateToolFilesTest(unittest.TestCase):
             *(f"scripts/gates/{name}" for name in ("lexers.py", TS_LEXER_NAME)),
         }
         self.assertEqual(readers - tools, set())
+        reader = (GATES / TS_LEXER_NAME).read_text()
+        imported = set(re.findall(r'^import .* from "([^":]+)";$', reader, re.MULTILINE))
+        self.assertTrue(imported)
         pins = {
             f"scripts/gates/{manifest}#{key}{name}"
-            for name in ("typescript", "@astrojs/compiler")
+            for name in imported
             for manifest, key in (
                 ("package.json", "devDependencies."),
                 ("package-lock.json", "packages.node_modules/"),

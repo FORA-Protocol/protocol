@@ -29,6 +29,8 @@ TS_EXPECT = f"{SLASHES} {TS}expect-error"
 TS_NOCHECK = f"{SLASHES} {TS}nocheck"
 ESLINT = "/* eslint-disable no-console */"
 CAST = "const x = y as " + "unknown as Z;"
+# The cast of CAST alone, to write inside a literal or an expression.
+CAST_EXPR = CAST.removeprefix("const x = ").removesuffix(";")
 NO_TYPE_CHECK = "no_type_" + "check"
 JSCPD = "jscpd:" + "ignore-"
 # jscpd's markers in each place jscpd honors one, and in a string, where it does not,
@@ -112,8 +114,8 @@ TS_FORMS = [
     ("const x = <Z><" + "unknown>y;", "unknown-assertion"),
 ]
 # An Astro component: the TypeScript forms in its frontmatter, the TypeScript parser
-# reads, one in a script block, and in the template the comment forms and the HTML
-# comment form biome reads there.
+# reads, one in a script block, and in the template the comment forms, the HTML
+# comment form biome reads there, and a cast in a template expression.
 FENCE = "---"
 ASTRO_FORMS = [
     (f"{FENCE}\n{TS_FORMS[0][0]}", TS_FORMS[0][1]),
@@ -122,6 +124,7 @@ ASTRO_FORMS = [
     ("</script>\n{/* biome-ignore lint/a11y/useAltText: reason */}", "biome-ignore"),
     ("<!-- biome-ignore lint/a11y/useAltText: reason -->", "biome-ignore"),
     ("<!--biome-ignore-all format: reason-->", "biome-ignore"),
+    (f"<p>{{{CAST_EXPR}}}</p>", "as-unknown-as"),
 ]
 
 
@@ -169,8 +172,9 @@ class SuppressionsTestCase(ScannerTestCase):
         self.assertEqual(self.named_lines(), expected)
 
     def refusal(self) -> str:
-        """Run the scanner, assert that it stops with an error, and return its message."""
+        """Run the scanner, assert that it stops with exit 1 and prints no row, and return
+        its message."""
         proc = self.repo.script(self.scanner)
-        self.assertNotEqual(proc.returncode, 0, proc.stdout)
+        self.assert_exit(proc, 1)
         self.assertEqual(proc.stdout, "")
         return proc.stderr

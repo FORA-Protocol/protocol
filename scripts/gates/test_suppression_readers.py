@@ -12,7 +12,7 @@ from __future__ import annotations
 import unittest
 
 from suppression_harness import (
-    CAST,
+    CAST_EXPR,
     FENCE,
     NO_TYPE_CHECK,
     NOLINT,
@@ -20,9 +20,6 @@ from suppression_harness import (
     TS_IGNORE,
     SuppressionsTestCase,
 )
-
-# The cast of CAST without its declaration, to write inside a literal.
-CAST_EXPR = CAST.removeprefix("const x = ").removesuffix(";")
 
 
 class ReaderRefusalTest(SuppressionsTestCase):
@@ -34,9 +31,11 @@ class ReaderRefusalTest(SuppressionsTestCase):
         message = self.refusal()
         self.assertIn(path, message)
         self.assertIn(reason, message)
+        # A source a reader refuses is the author's to fix, not a missing tool.
+        self.assertNotIn("Install it with", message)
 
     def test_python_that_does_not_tokenize_is_refused(self) -> None:
-        self.assert_refused("sdk/python/r.py", "x = (\n", "tokenize")
+        self.assert_refused("sdk/python/r.py", "x = (\n", "unexpected EOF")
 
     def test_go_that_does_not_scan_is_refused(self) -> None:
         self.assert_refused("sdk/go/r.go", 'package r\n\nvar s = "open\n', "not terminated")
@@ -53,6 +52,10 @@ class ReaderRefusalTest(SuppressionsTestCase):
         text = f"{FENCE}\nconst s = `open\n{FENCE}\n<p>x</p>\n"
         self.assert_refused("website/src/R.astro", text, "Unterminated template")
 
+    def test_an_astro_template_the_compiler_cannot_parse_is_refused(self) -> None:
+        text = '<div title="open>\n<p>x</p>\n'
+        self.assert_refused("website/src/T.astro", text, "Unterminated quoted attribute")
+
     def test_a_line_end_the_ratchet_does_not_split_at_is_refused(self) -> None:
         for path, end in (("sdk/python/c.py", "\u2029"), ("sdk/ts/l.ts", "\u2028")):
             with self.subTest(path=path):
@@ -63,6 +66,13 @@ class ReaderRefusalTest(SuppressionsTestCase):
 class ReaderRowsTest(SuppressionsTestCase):
     """Each comment is reported on the row scope.lines gives it, whatever the reader's
     own idea of lines, and only text the reader calls a comment is one."""
+
+    def test_a_go_comment_after_non_ascii_text_is_read_at_its_characters(self) -> None:
+        # The Go scanner counts in bytes; most Go files here hold a non-ASCII character
+        # in a comment or a string before a later comment.
+        self.assert_files(
+            {"sdk/go/u.go": [(f'package u\n\n// é — ü\nvar s = "ß"\nvar x = 1 {NOLINT}', "nolint")]}
+        )
 
     def test_a_go_line_directive_does_not_move_a_comment(self) -> None:
         directive = f"{SLASHES}line other.go:100"
@@ -103,7 +113,8 @@ class AstroRegionsTest(SuppressionsTestCase):
     def test_each_region_is_parsed_on_its_own(self) -> None:
         # The frontmatter ends without a semicolon and the script opens with a regular
         # expression: parsed as one text, the `/` would read as division. The non-ASCII
-        # text before each region moves the compiler's byte offsets off the characters.
+        # text in the frontmatter and the template moves the compiler's byte offsets off
+        # the characters of each later region.
         first = f'/x/.test(s) || "a"{TS_IGNORE}'
         second = f'const t = "it\'s"{TS_IGNORE}'
         component = (

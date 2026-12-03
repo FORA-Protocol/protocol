@@ -11,13 +11,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ratchet_harness import GATES
-from toolfiles import declare
+from scope import REPO_ROOT
+from toolfiles import declare, path_of
 
 if TYPE_CHECKING:
     from ratchet_harness import GateRepo
 
-ROOT = GATES.parent.parent
 # What node-tools.sh check runs besides itself, to compare node_modules with its lock.
 NPM_CHECK = ("tool-helper.sh", "npm_installed.py")
 
@@ -26,17 +25,18 @@ def gate_tool_files(name: str, *, parts: bool = False) -> list[str]:
     """Return the files gate-`name`.sh and its helper pass as tool files: the whole files
     only, or with `parts` also each file the gate names only a part of."""
     script = f"scripts/gates/gate-{name}.sh"
-    found = declare((ROOT / script).read_text(), script, lambda p: (ROOT / p).read_text())
-    files = {t.partition("#")[0] for t in found.tool_files if parts or "#" not in t}
+    found = declare((REPO_ROOT / script).read_text(), script, lambda p: (REPO_ROOT / p).read_text())
+    files = {path_of(t) for t in found.tool_files if parts or path_of(t) == t}
     return sorted(files)
 
 
 def link(repo: GateRepo, *paths: str) -> None:
     """Link each of `paths`, from the repository root, to this checkout's, and keep it out
-    of the repository's commits."""
+    of the repository's commits through its staged .gitignore."""
     for path in paths:
         target = repo.root / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.symlink_to(ROOT / path)
+        target.symlink_to(REPO_ROOT / path)
     with (repo.root / ".gitignore").open("a") as ignore:
         ignore.write("".join(f"/{path}\n" for path in paths))
+    repo.git("add", ".gitignore")

@@ -1,20 +1,17 @@
 // Command gocomments reads Go sources with the standard library's scanner and prints
-// where each one's comments are. scripts/gates/lexers.py runs it for the
-// inline-suppression gate, so the gate reads a suppression form only where the Go
-// scanner finds a comment, never inside a string, rune or raw-string literal.
+// where each one's comments and literals are. scripts/gates/lexers.py runs it.
 //
 // It is a module of its own, with no requirements: it needs only the standard library.
 //
 // Input, on stdin: a JSON array of {"name": path, "language": "go", "text": source}.
 // Output, on stdout: a JSON array, in the same order, of {"name": path, "comments":
-// [[start, end], ...], "literals": [], "unread": []}, each span in bytes of the source;
-// lexers.py turns spans into lines. A span is the token's own text, so a //line
-// directive, which the scanner applies to positions, changes nothing. No Go form is
-// read in code, so the literal spans, which only blank code, stay empty, and the
-// scanner reads all of a Go file, so none of it is unread.
+// [[start, end], ...], "literals": [[start, end], ...], "unread": []}, each span in
+// bytes of the source. A comment's span is the token's own text, so a //line
+// directive, which the scanner applies to positions, changes nothing. The scanner
+// reads all of a Go file, so none of it is unread.
 //
-// Exit: 0, or 2 when the input is not that JSON or a source does not scan: every file
-// in scope compiles, so the gate refuses one that does not.
+// Exit: 0; or 2, with each error on stderr as path:line:column: message, when a
+// source does not scan; or 2 when the input is not that JSON.
 package main
 
 import (
@@ -47,9 +44,12 @@ func main() {
 	}
 	out := make([]spans, 0, len(sources))
 	for _, s := range sources {
-		found, err := scan(s)
-		if err != nil {
-			fail(err)
+		found, errs := scan(s)
+		if len(errs) > 0 {
+			for _, e := range errs {
+				fmt.Fprintln(os.Stderr, e)
+			}
+			os.Exit(2)
 		}
 		out = append(out, found)
 	}
@@ -58,10 +58,10 @@ func main() {
 	}
 }
 
-// scan returns the spans of a source's comments. A comment's text is its source text:
-// the scanner leaves only a carriage return out of it, and the gate reads sources with
-// universal newlines, so none reaches it.
-func scan(s source) (spans, error) {
+// scan returns the spans of a source's comments and literals. A token's text is its
+// source text: the scanner leaves only a carriage return out of a comment or a raw
+// string, and the gate reads sources with universal newlines, so none reaches it.
+func scan(s source) (spans, scanner.ErrorList) {
 	src := []byte(s.Text)
 	file := token.NewFileSet().AddFile(s.Name, -1, len(src))
 	var errs scanner.ErrorList
@@ -73,15 +73,16 @@ func scan(s source) (spans, error) {
 		if tok == token.EOF {
 			break
 		}
-		if tok == token.COMMENT {
-			start := file.Offset(pos)
+		start := file.Offset(pos)
+		switch tok {
+		case token.COMMENT:
 			out.Comments = append(out.Comments, span{start, start + len(lit)})
+		case token.STRING, token.CHAR:
+			out.Literals = append(out.Literals, span{start, start + len(lit)})
+		default:
 		}
 	}
-	if err := errs.Err(); err != nil {
-		return spans{}, err
-	}
-	return out, nil
+	return out, errs
 }
 
 func fail(err error) {
