@@ -35,9 +35,9 @@ symbols in exactly that way.
      commit of the module: x/exp has no releases, and x/tools is pinned at the commit
      x/exp requires) and `golang.org/x/mod`, so they are
      not requirements of the published module, and the go command fetches them when
-     the gate builds the command. `scripts/gates/go-tools.sh` lists the two modules
-     for the Go gates. The last release is written out of git (`git archive`) and
-     loaded beside the tree; no release is downloaded.
+     the gate builds the command. `scripts/gates/go-tools.sh` lists it with the
+     repository's other Go modules for the Go gates. The last release is written
+     out of git (`git archive`) and loaded beside the tree; no release is downloaded.
    - Python: `griffe check`, over the `fora_sdk` package under `sdk/python`,
      pinned in the `gates` dependency group of `sdk/python/pyproject.toml` and
      locked in `sdk/python/uv.lock` (`scripts/gates/python-tools.sh`). griffe

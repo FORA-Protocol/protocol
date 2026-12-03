@@ -5,7 +5,8 @@
 // delivery fetch, and never a redirect or a 2xx the client could not read. Each row serves
 // its own answer from a real server, so the fields arrive through undici exactly as they
 // would in production, and the replay checks what ForaCallError.headers carries, the status
-// beside it, and the discovery hint a caller parses from the two.
+// beside it, the failure's kind where the row records one, and the discovery hint a caller
+// parses from the two.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/refusal-header-vectors.json";
 import type { ForaCallError } from "../client/errors.ts";
@@ -25,6 +26,7 @@ interface Row {
 	body: string;
 	headers: [string, string][];
 	carried: Record<string, string>;
+	kind: string;
 	hint: { content_rules: string; content_rules_state: string; exchange: string; exchange_state: string };
 }
 
@@ -60,6 +62,7 @@ describe("refusal-header corpus", () => {
 					expect(err.message).not.toContain(value);
 				}
 			}
+			if (row.kind !== "") expect(err.kind).toBe(row.kind);
 			const hint = parseDiscoveryHint(err.status ?? 0, err.headers);
 			expect({
 				content_rules: hint.contentRules ?? "",
@@ -73,7 +76,8 @@ describe("refusal-header corpus", () => {
 	it("pins both outcomes on both legs", () => {
 		const seen = new Set(rows.map((r) => `${r.leg} ${Object.keys(r.carried).length > 0}`));
 		expect([...seen].sort()).toEqual(["content false", "content true", "rpc false", "rpc true"]);
-		expect(rows.some((r) => r.strict)).toBe(true);
+		// A strict row whose kind strict decoding decides, or no row needs the option.
+		expect(rows.some((r) => r.strict && r.kind === "malformed")).toBe(true);
 		expect(rows.some((r) => r.hint.exchange_state === "valid")).toBe(true);
 	});
 });

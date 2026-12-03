@@ -97,6 +97,10 @@ _EXCLUDED = tuple(EXCLUDED)
 
 GENERATED_HEADER = re.compile(r"\bCode generated\b.*\bDO NOT EDIT\b", re.DOTALL)
 COMMENT_LINE = re.compile(r"\s*(?:$|#|//|/\*|\*)")
+# A carriage return that no line feed follows. Go reads one as white space, so a `//`
+# comment runs on past it, while Python, TypeScript and HTML end a line there: no split
+# of the text gives every language its own lines, so read refuses a file that holds one.
+LONE_CR = re.compile(r"\r(?!\n)")
 
 
 @dataclass(frozen=True)
@@ -149,8 +153,27 @@ def generated_by(path: str) -> str | None:
 
 
 def read(path: str) -> str:
-    """Return the text of the file at `path`, relative to the repository root."""
-    return (REPO_ROOT / path).read_text(encoding="utf-8", errors="replace")
+    """Return the text of the file at `path`, relative to the repository root.
+
+    The bytes are read as UTF-8, an invalid sequence as U+FFFD, and each CRLF as one
+    newline, so a CRLF checkout reads as its LF text. A file that holds a carriage
+    return no line feed follows (LONE_CR) stops the gate, with its path, the line counted
+    at each line feed and the column in characters.
+    """
+    text = (REPO_ROOT / path).read_bytes().decode("utf-8", errors="replace")
+    if (cr := LONE_CR.search(text)) is not None:
+        at = cr.start()
+        line, column = text.count("\n", 0, at) + 1, at - text.rfind("\n", 0, at)
+        raise SystemExit(
+            f"scope.py: {path}:{line}:{column}: a carriage return that no line feed follows,"
+            " which Go reads as white space and Python and TypeScript as a line end"
+        )
+    return text.replace("\r\n", "\n")
+
+
+# The environment of a go command that builds one of the gates' own Go modules: as a
+# module of its own, whatever go.work is around.
+GO_OWN_MODULE = {"GOWORK": "off"}
 
 
 class ToolError(Exception):
@@ -158,10 +181,13 @@ class ToolError(Exception):
 
 
 def run(
-    argv: list[str], ok: Collection[int] | None = (0,), env: Mapping[str, str] | None = None
+    argv: list[str],
+    ok: Collection[int] | None = (0,),
+    env: Mapping[str, str] | None = None,
+    stdin: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run `argv` in the repository root, capturing its text output, with `env` added to
-    the environment.
+    the environment and `stdin`, when given, as its input.
 
     Raise ToolError when it cannot start, or when its exit code is not in `ok`. With
     `ok` None, any exit code is returned, for the caller to read.
@@ -169,7 +195,13 @@ def run(
     environ = {**os.environ, **(env or {})}
     try:
         proc = subprocess.run(
-            argv, cwd=REPO_ROOT, capture_output=True, text=True, check=False, env=environ
+            argv,
+            cwd=REPO_ROOT,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=environ,
         )
     except OSError as exc:
         raise ToolError(f"cannot run {argv[0]}: {exc}") from exc
