@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -86,20 +85,20 @@ type chainCase struct {
 
 func buildDelegationChains(t *testing.T) []chainCase {
 	t.Helper()
-	issuerPub, issuer := delegationTestKey(0xA1)
-	principalPub, principal := delegationTestKey(0xA2)
-	agentPub, agent := delegationTestKey(0xA3)
-	subPub, sub := delegationTestKey(0xA4)
-	holderPub, _ := delegationTestKey(0xA5)
-	otherPub, other := delegationTestKey(0xA6)
-	issuer2Pub, issuer2 := delegationTestKey(0xA7) // the replacement key for iss
+	issuer, issuerPub := vectorio.KeyFromSeed(fixedSeed(0xA1))
+	principal, principalPub := vectorio.KeyFromSeed(fixedSeed(0xA2))
+	agent, agentPub := vectorio.KeyFromSeed(fixedSeed(0xA3))
+	sub, subPub := vectorio.KeyFromSeed(fixedSeed(0xA4))
+	_, holderPub := vectorio.KeyFromSeed(fixedSeed(0xA5))
+	other, otherPub := vectorio.KeyFromSeed(fixedSeed(0xA6))
+	issuer2, issuer2Pub := vectorio.KeyFromSeed(fixedSeed(0xA7)) // the replacement key for iss
 	_ = subPub
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 	exp := float64(now.Add(time.Hour).Unix())
 	expStr := now.Add(time.Hour).UTC().Format(time.RFC3339)
 	nowStr := now.Format(time.RFC3339)
 	nowF := float64(now.Unix())
-	aud := []string{"exchange.example"}
+	aud := []string{vectorio.ExchangeHost}
 	const iss = "marketdata.example"
 	trusted := []chainTrust{{Identity: iss, KeyX: base64.RawURLEncoding.EncodeToString(issuerPub)}}
 	trustedBoth := append(trusted, chainTrust{Identity: iss, KeyX: base64.RawURLEncoding.EncodeToString(issuer2Pub)})
@@ -139,7 +138,7 @@ func buildDelegationChains(t *testing.T) []chainCase {
 			Note:     note,
 			Token:    token,
 			Trusted:  trusted,
-			Audience: "exchange.example",
+			Audience: vectorio.ExchangeHost,
 			Holder:   holder,
 			Now:      nowStr,
 			Expect:   expect,
@@ -393,7 +392,7 @@ func buildDelegationChains(t *testing.T) []chainCase {
 				2,
 				"quote:*",
 				tokenSpec{},
-				tokenSpec{claims: map[string]any{"aud": []string{"exchange.example", "eu.exchange.example"}}},
+				tokenSpec{claims: map[string]any{"aud": []string{vectorio.ExchangeHost, "eu.exchange.example"}}},
 			),
 			fail(DelegationAudienceWidened, 2),
 		),
@@ -403,7 +402,7 @@ func buildDelegationChains(t *testing.T) []chainCase {
 			mint(
 				2,
 				"quote:*",
-				tokenSpec{claims: map[string]any{"aud": []string{"exchange.example", "eu.exchange.example"}}},
+				tokenSpec{claims: map[string]any{"aud": []string{vectorio.ExchangeHost, "eu.exchange.example"}}},
 				tokenSpec{},
 			),
 			ok([]string{"quote:*"}, 2),
@@ -627,7 +626,7 @@ func buildDelegationChains(t *testing.T) []chainCase {
 	// Raw-byte syntax cases: a valid signature over bytes the JSON marshaller
 	// never produces, so only the syntax checks can refuse them.
 	rawHeader := `{"alg":"EdDSA","typ":"fora-delegation+jwt"}`
-	rawPayload := `{"iss":"` + iss + `","aud":["exchange.example"],"exp":` + fmt.Sprintf(
+	rawPayload := `{"iss":"` + iss + `","aud":["` + vectorio.ExchangeHost + `"],"exp":` + fmt.Sprintf(
 		"%d",
 		int64(exp),
 	) + `,"scope":"quote:*","cnf":{"jkt":"` + holder + `"}}`
@@ -715,14 +714,14 @@ func documentedChains(t *testing.T) []chainCase {
 			Depth:      depth,
 		}
 	}
-	marketPub, market := delegationTestKey(0xB0)
-	finbotPub, _ := delegationTestKey(0xB1)
-	iamPub, iam := delegationTestKey(0xB2)
-	legalPub, legal := delegationTestKey(0xB3)
-	subAgentPub, _ := delegationTestKey(0xB4)
-	hedgePub, _ := delegationTestKey(0xB5)
-	calderHillPub, calderHill := delegationTestKey(0xB6)
-	litrevPub, _ := delegationTestKey(0xB7)
+	market, marketPub := vectorio.KeyFromSeed(fixedSeed(0xB0))
+	_, finbotPub := vectorio.KeyFromSeed(fixedSeed(0xB1))
+	iam, iamPub := vectorio.KeyFromSeed(fixedSeed(0xB2))
+	legal, legalPub := vectorio.KeyFromSeed(fixedSeed(0xB3))
+	_, subAgentPub := vectorio.KeyFromSeed(fixedSeed(0xB4))
+	_, hedgePub := vectorio.KeyFromSeed(fixedSeed(0xB5))
+	calderHill, calderHillPub := vectorio.KeyFromSeed(fixedSeed(0xB6))
+	_, litrevPub := vectorio.KeyFromSeed(fixedSeed(0xB7))
 
 	hour := now.Add(time.Hour)
 	yearEnd := time.Date(2026, 12, 31, 23, 59, 59, 0, time.UTC)
@@ -735,7 +734,7 @@ func documentedChains(t *testing.T) []chainCase {
 				[]ed25519.PrivateKey{market},
 				finbotPub,
 				"marketdata.example.com",
-				[]string{"exchange.example"},
+				[]string{vectorio.ExchangeHost},
 				"subscription:marketdata-2026 quote:* earnings:*",
 				float64(hour.Unix()),
 				[]tokenSpec{{claims: map[string]any{"jti": "md-sub-2026-0481"}}},
@@ -744,7 +743,7 @@ func documentedChains(t *testing.T) []chainCase {
 				"marketdata.example.com",
 				marketPub,
 			),
-			Audience: "exchange.example",
+			Audience: vectorio.ExchangeHost,
 			Holder:   mustThumbprint(t, finbotPub),
 			Now:      nowStr,
 			Expect: expect(
@@ -763,7 +762,7 @@ func documentedChains(t *testing.T) []chainCase {
 				[]ed25519.PrivateKey{iam},
 				legalPub,
 				"iam.lawfirm.example",
-				[]string{"exchange.example"},
+				[]string{vectorio.ExchangeHost},
 				"legal:case-law legal:statutes credit:read",
 				float64(hour.Unix()),
 				[]tokenSpec{{claims: map[string]any{"jti": "iam-7c1e", "sub": "user@lawfirm.example"}}},
@@ -772,7 +771,7 @@ func documentedChains(t *testing.T) []chainCase {
 				"iam.lawfirm.example",
 				iamPub,
 			),
-			Audience: "exchange.example",
+			Audience: vectorio.ExchangeHost,
 			Holder:   mustThumbprint(t, legalPub),
 			Now:      nowStr,
 			Expect: expect(
@@ -791,7 +790,7 @@ func documentedChains(t *testing.T) []chainCase {
 				[]ed25519.PrivateKey{iam, legal},
 				subAgentPub,
 				"iam.lawfirm.example",
-				[]string{"exchange.example"},
+				[]string{vectorio.ExchangeHost},
 				"legal:case-law legal:statutes credit:read",
 				float64(hour.Unix()),
 				[]tokenSpec{
@@ -810,7 +809,7 @@ func documentedChains(t *testing.T) []chainCase {
 				"iam.lawfirm.example",
 				iamPub,
 			),
-			Audience: "exchange.example",
+			Audience: vectorio.ExchangeHost,
 			Holder:   mustThumbprint(t, subAgentPub),
 			Now:      nowStr,
 			Expect: expect(
@@ -909,12 +908,9 @@ func TestGenerateDelegationChains(t *testing.T) {
 // TestDelegationChainsReplay drives the committed file through VerifyDelegation
 // and compares with the declared outcome of every case.
 func TestDelegationChainsReplay(t *testing.T) {
-	raw, err := os.ReadFile(delegationChainsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var doc chainFile
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	err := vectorio.Load(delegationChainsPath, &doc)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if len(doc.Cases) == 0 {

@@ -29,15 +29,15 @@ remaining debt instead of quietly absorbing new drift.
 
 from __future__ import annotations
 
-import json
-import pathlib
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from harness.corpus import REPO_ROOT, TS_PACKAGE, load_json
 
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
-_ROOT_PKG = _REPO_ROOT / "package.json"
-_SDK_TS_PKG = _REPO_ROOT / "sdk" / "ts" / "package.json"
+if TYPE_CHECKING:
+    import pathlib
+
+_ROOT_PKG = REPO_ROOT / "package.json"
 
 # Root values are the sdk/ts value with this prefix: "./src/wire.ts" -> "./sdk/ts/src/wire.ts".
 _PREFIX = "./sdk/ts/"
@@ -55,11 +55,13 @@ UNREACHABLE: dict[str, str] = {}
 
 
 def _exports(path: pathlib.Path) -> dict[str, str]:
-    return json.loads(path.read_text(encoding="utf-8"))["exports"]
+    exports: dict[str, str] = load_json(path)["exports"]
+    return exports
 
 
 def _manifest(path: pathlib.Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8"))
+    manifest: dict[str, Any] = load_json(path)
+    return manifest
 
 
 #: The manifest members that decide whether a declared module actually RESOLVES once
@@ -71,7 +73,7 @@ _DEPENDENCY_KEYS = ("dependencies", "peerDependencies", "peerDependenciesMeta")
 
 @pytest.fixture(scope="module")
 def maps() -> tuple[dict[str, str], dict[str, str]]:
-    root, sdk = _exports(_ROOT_PKG), _exports(_SDK_TS_PKG)
+    root, sdk = _exports(_ROOT_PKG), _exports(TS_PACKAGE)
     assert sdk, "sdk/ts/package.json declares no exports — the gate would pass vacuously"
     assert root, "root package.json declares no exports — the gate would pass vacuously"
     return root, sdk
@@ -108,8 +110,8 @@ def test_mirrored_paths_use_the_root_prefix(maps: tuple[dict[str, str], dict[str
 def _target_exists(target: str) -> bool:
     """A file target exists; a wildcard target (``./jsonschema/*``) matches at least one file."""
     if "*" in target:
-        return any(p.is_file() for p in _REPO_ROOT.glob(target[2:]))
-    return (_REPO_ROOT / target[2:]).is_file()
+        return any(p.is_file() for p in REPO_ROOT.glob(target[2:]))
+    return (REPO_ROOT / target[2:]).is_file()
 
 
 def test_root_export_targets_exist(maps: tuple[dict[str, str], dict[str, str]]) -> None:
@@ -146,7 +148,7 @@ def test_the_two_manifests_agree_on_what_a_declared_module_needs(key: str) -> No
     the map, and ``peerDependenciesMeta`` is part of it — a peer marked optional in one
     manifest and required in the other changes whether an install succeeds at all.
     """
-    root, sdk = _manifest(_ROOT_PKG), _manifest(_SDK_TS_PKG)
+    root, sdk = _manifest(_ROOT_PKG), _manifest(TS_PACKAGE)
     theirs, ours = sdk.get(key, {}), root.get(key, {})
     missing = {k: v for k, v in theirs.items() if k not in ours}
     differing = {k: (v, ours[k]) for k, v in theirs.items() if k in ours and ours[k] != v}

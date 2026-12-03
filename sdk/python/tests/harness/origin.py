@@ -1,35 +1,9 @@
-"""Shared test harness of the Python SDK suites.
-
-It holds the served-directory origin the resolver integration suites read. What the
-signing and verify replays share is in ``replay_harness``.
-
-Per the FORA testing doctrine the ported resolver faces are IO-BOUND, so the
-suites drive them against a REAL in-process ``http.server.ThreadingHTTPServer``
-on 127.0.0.1:0 — never a mocked HTTP callable. The WBA suites inject
-``loopback_client()`` (a plain, unguarded httpx.Client) so the guarded default
-does not refuse the loopback origin; only the clock (and the poll timer/seams for
-the WBA poller) are injected for determinism.
-
-A key directory is served under the Web Bot Auth profile: its own media type and a
-response signed, for the authority it was fetched from, by every listed key a test
-minted. Every key ``make_key`` mints is registered by its public half, and a test that
-mints keys elsewhere registers them with ``register_directory_key``; a listed key
-nobody registered is left unsigned, which a reader treats as absent. A member is an
-https origin and ``WBAKeyResolver`` always fetches it over https, so a WBA suite builds
-``Origin(tls=True)``: the origin serves TLS with a certificate for 127.0.0.1 that
-``loopback_client()`` trusts, and ``Origin.origin`` is the member. The listener and that
-certificate are in ``resolvers_listener``.
-
-This module imports ONLY the byte-parity-pinned SDK primitives (``thumbprint``,
-``b64url_nopad``, the directory response signer) and never the ``fora_sdk.resolvers``
-faces, so a RED run points at the faces rather than at this fixture.
-"""
+"""The well-known documents the resolver suites read, and the in-process origin that serves them."""
 
 from __future__ import annotations
 
 import json
 import queue
-import ssl
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -37,22 +11,22 @@ from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from typing import Any
 
-import httpx
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from resolvers_listener import listen, tls_files
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from fora_sdk.b64 import b64url_nopad
 from fora_sdk.directory_signature import sign_directory_response
+from fora_sdk.identity import generate_key
+from fora_sdk.resolvers import WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH
 from fora_sdk.thumbprint import thumbprint
-from fora_sdk.wire import WellKnownManifestVersion
+from fora_sdk.wire import WellKnownManifestVersion, WellKnownPath
 
-# Well-known paths the origin serves. The WBA directory path is the fixed Web Bot
-# Auth path; the JWKS key doc and the endpoint manifest sit on distinct paths so
-# the key face (fixed URL) and endpoint face (host-keyed fora.json) never collide.
-WBA_DIR_PATH = "/.well-known/http-message-signatures-directory"
+from .loopback import serve
+
+# Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
+# WellKnownPath. The JWKS key doc sits apart from the endpoint manifest so the key
+# face (fixed URL) and endpoint face (host-keyed fora.json) never collide.
 REVOCATION_PATH = "/.well-known/fora-key-revocations.json"
-MANIFEST_PATH = "/.well-known/fora.json"
 JWKS_PATH = "/keys.json"
 LICENSE_PATH = "/licensing/terms.txt"
 
@@ -61,86 +35,90 @@ LICENSE_PATH = "/licensing/terms.txt"
 ANCHOR = datetime(2026, 5, 1, 12, 0, 0, tzinfo=UTC)
 HOUR = timedelta(hours=1)
 
-_FETCH_TIMEOUT_S = 10.0
-
-#: The media type a key directory is served under (WG-00 §5.5).
-WBA_MEDIA_TYPE = "application/http-message-signatures-directory+json"
 
 # A window wide enough to contain every injected test clock.
 _DIRECTORY_SIGNATURE_CREATED = 1
 _DIRECTORY_SIGNATURE_EXPIRES = 1 << 40
 
-# base64url public key -> the private key that signs a directory listing it.
-_DIRECTORY_KEYS: dict[str, Ed25519PrivateKey] = {}
+# base64url public key -> the seed that signs a directory listing it.
+_DIRECTORY_KEYS: dict[str, bytes] = {}
 _DIRECTORY_KEYS_LOCK = threading.Lock()
 
 
-def register_directory_key(priv: Ed25519PrivateKey) -> None:
-    """Make ``priv`` sign every served directory that lists its public key."""
-    x = b64url_nopad(priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
-    with _DIRECTORY_KEYS_LOCK:
-        _DIRECTORY_KEYS[x] = priv
-
-
-def signed_directory_headers(
-    authority: str,
+def send_directory(
+    handler: BaseHTTPRequestHandler,
     body: bytes,
     *,
-    created: int = _DIRECTORY_SIGNATURE_CREATED,
-    expires: int = _DIRECTORY_SIGNATURE_EXPIRES,
-) -> dict[str, str]:
-    """The response-signature headers for a directory ``body`` served under
-    ``authority``: one signature per listed key a test registered, none when the
-    body lists no registered key or is not a directory at all. The window is the wide
-    default unless ``created`` and ``expires`` (unix seconds) give one: a test of the
-    clock a read judges the signatures at signs for a narrow one."""
+    content_type: str | None = WBA_DIRECTORY_MEDIA_TYPE,
+    window: tuple[int, int] | None = None,
+) -> None:
+    """Answer ``handler``'s request with the key directory ``body``, signed for the
+    authority it was fetched from by every listed key a test registered.
+
+    ``content_type`` ``None`` sends no Content-Type. The signatures cover the wide default
+    window unless ``window`` gives ``(created, expires)`` in unix seconds. A body that
+    lists no registered key, or is not a directory at all, goes unsigned."""
+    created, expires = window or (_DIRECTORY_SIGNATURE_CREATED, _DIRECTORY_SIGNATURE_EXPIRES)
+    handler.send_response(200)
+    if content_type is not None:
+        handler.send_header("content-type", content_type)
+    authority = (handler.headers.get("host") or "").lower()
+    for name, value in _directory_signature(authority, body, created, expires).items():
+        handler.send_header(name, value)
+    handler.send_header("content-length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
+def _directory_signature(authority: str, body: bytes, created: int, expires: int) -> dict[str, str]:
     try:
         listed = [k.get("x") for k in json.loads(body).get("keys") or []]
     except (ValueError, AttributeError, TypeError):
         return {}
     with _DIRECTORY_KEYS_LOCK:
-        privs = [_DIRECTORY_KEYS[x] for x in listed if isinstance(x, str) and x in _DIRECTORY_KEYS]
-    if not privs:
+        seeds = [_DIRECTORY_KEYS[x] for x in listed if isinstance(x, str) and x in _DIRECTORY_KEYS]
+    if not seeds:
         return {}
-    seeds = [p.private_bytes_raw() for p in privs]
-    signed = sign_directory_response(authority, body, seeds, created, expires)
-    return signed.headers()
+    return sign_directory_response(authority, body, seeds, created, expires).headers()
 
 
-def loopback_client() -> httpx.Client:
-    """An UNGUARDED httpx.Client the resolver suites inject to reach the in-process
-    origin.
-
-    The origin listens on 127.0.0.1, which the SDK's default SSRF-guarded transport
-    refuses to dial (loopback is a reserved target). Mirroring the Go oracle — whose
-    httptest suites inject their own client past the guarded default — the
-    integration suites inject this plain client via ``http=`` to REACH the private
-    test directory. It is the escape hatch: a maintained httpx.Client with no SSRF
-    guard, so 127.0.0.1 is reachable. It trusts the certificate a TLS origin serves
-    (``Origin(tls=True)``, ``resolvers_listener.serve_tls``), the way the Go suites use the
-    client of an ``httptest.NewTLSServer``.
-    """
-    verify = ssl.create_default_context(cafile=tls_files()[0])
-    return httpx.Client(follow_redirects=True, timeout=_FETCH_TIMEOUT_S, verify=verify)
-
-
-@dataclass
+@dataclass(frozen=True)
 class TestKey:
-    """A real Ed25519 key: raw 32-byte public key, its base64url ``x``, and its
-    RFC 7638 thumbprint (the WBA keyid), derived through the SDK's own primitive."""
+    """A real Ed25519 key: raw 32-byte public key, its base64url ``x``, its RFC 7638
+    thumbprint (the WBA keyid), and the seed that signs with it."""
 
     raw_pub: bytes
     x: str
     tp: str
+    seed: bytes
+
+    def sign(self, message: bytes) -> bytes:
+        """The Ed25519 signature of ``message`` under this key."""
+        return Ed25519PrivateKey.from_private_bytes(self.seed).sign(message)
 
 
-def make_key() -> TestKey:
-    """Mint a fresh Ed25519 key and derive its SDK thumbprint."""
-    priv = Ed25519PrivateKey.generate()
-    register_directory_key(priv)
-    raw = priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    x = b64url_nopad(raw)
-    return TestKey(raw_pub=raw, x=x, tp=thumbprint(raw))
+def make_key(seed: bytes | None = None, *, register: bool = True) -> TestKey:
+    """The Ed25519 key a 32-byte ``seed`` derives, or a fresh one from the SDK's
+    ``generate_key``; it signs every served directory that lists it unless ``register``
+    is false."""
+    if seed is None:
+        seed = generate_key()[0].private_bytes_raw()
+    raw = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
+    key = TestKey(raw_pub=raw, x=b64url_nopad(raw), tp=thumbprint(raw), seed=seed)
+    if register:
+        with _DIRECTORY_KEYS_LOCK:
+            _DIRECTORY_KEYS[key.x] = seed
+    return key
+
+
+def ed25519_verifies(public: bytes, signature: bytes, message: bytes) -> bool:
+    """Whether ``signature`` is the Ed25519 signature of ``message`` under the raw public
+    key ``public``."""
+    try:
+        Ed25519PublicKey.from_public_bytes(public).verify(signature, message)
+    except (InvalidSignature, ValueError):
+        return False
+    return True
 
 
 def rfc3339(instant: datetime) -> str:
@@ -148,15 +126,18 @@ def rfc3339(instant: datetime) -> str:
     return instant.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
+def ed25519_jwk(x: str) -> dict[str, Any]:
+    """The public JWK of the Ed25519 key whose raw public key is ``x``."""
+    return {"kty": "OKP", "crv": "Ed25519", "x": x}
+
+
 def wba_jwk(x: str, not_before: datetime, not_after: datetime) -> dict[str, Any]:
     """One JWK member of a WBA directory, snake_case exactly as the Go oracle
     emits it via protojson (UseProtoNames)."""
     return {
-        "kty": "OKP",
-        "crv": "Ed25519",
+        **ed25519_jwk(x),
         "use": "sig",
         "alg": "EdDSA",
-        "x": x,
         "not_before": rfc3339(not_before),
         "not_after": rfc3339(not_after),
     }
@@ -177,7 +158,7 @@ def revocation_json(as_of: datetime, revoked: list[str]) -> str:
 
 def jwks_entry(kid: str, x: str) -> dict[str, Any]:
     """A valid Ed25519 JWKS entry keyed by kid (the ad-hoc doc shape)."""
-    return {"kid": kid, "kty": "OKP", "crv": "Ed25519", "x": x}
+    return {"kid": kid, **ed25519_jwk(x)}
 
 
 def jwks_key_doc_json(entries: list[dict[str, Any]]) -> str:
@@ -186,23 +167,35 @@ def jwks_key_doc_json(entries: list[dict[str, Any]]) -> str:
 
 
 def manifest_json(
-    endpoint: str | None = None, *, ver: str | None = WellKnownManifestVersion
+    endpoint: str | None = None, *, ver: str | None = WellKnownManifestVersion, **extra: Any
 ) -> str:
-    """Serialize a WellKnownManifest projection ({ver, role, endpoint}); omit
-    endpoint to model a valid-but-inert manifest, and pass ``ver=None`` to omit
-    the version member and model a manifest with no version at all."""
+    """Serialize a WellKnownManifest projection ({ver, role, endpoint}) with ``extra``
+    members over it; omit endpoint to model a valid-but-inert manifest, and pass
+    ``ver=None`` to omit the version member and model a manifest with no version at all."""
     doc: dict[str, Any] = {"role": "ROLE_EXCHANGE"}
     if ver is not None:
         doc["ver"] = ver
     if endpoint is not None:
         doc["endpoint"] = endpoint
+    doc.update(extra)
     return json.dumps(doc)
 
 
 @dataclass
+class Gate:
+    """Holds each request for one path until ``opened`` is set; each held request first
+    puts one item on ``arrived``."""
+
+    opened: threading.Event = field(default_factory=threading.Event)
+    arrived: queue.Queue[bool] = field(default_factory=queue.Queue)
+
+
+@dataclass
 class _State:
+    lock: threading.Lock = field(default_factory=threading.Lock)
     wba: str | None = None
     wba_status: int = 0
+    wba_hits: int = 0
     # The directory's response-signature window (created, expires); None is the wide one.
     wba_window: tuple[int, int] | None = None
     rev: str | None = None
@@ -217,10 +210,12 @@ class _State:
     content_types: dict[str, str | None] = field(default_factory=dict)
     # A path answered with a 302 to the given location instead of its document.
     redirects: dict[str, str] = field(default_factory=dict)
+    gates: dict[str, Gate] = field(default_factory=dict)
 
 
 def _resolve_route(state: _State, path: str) -> tuple[int, bytes] | None:  # noqa: PLR0911 — flat route table
-    if path == WBA_DIR_PATH:
+    if path == WBA_DIRECTORY_PATH:
+        state.wba_hits += 1
         if state.wba_status != 0:
             return state.wba_status, b""
         if state.wba is None:
@@ -237,7 +232,7 @@ def _resolve_route(state: _State, path: str) -> tuple[int, bytes] | None:  # noq
         if state.jwks is None:
             return 404, b""
         return 200, state.jwks.encode()
-    if path == MANIFEST_PATH:
+    if path == WellKnownPath:
         state.manifest_hits += 1
         if state.manifest_status != 0:
             return state.manifest_status, b""
@@ -265,54 +260,58 @@ class Origin:
         class _Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
                 path = self.path.split("?")[0]
+                gate = state.gates.get(path)
+                if gate is not None:
+                    gate.arrived.put(True)
+                    gate.opened.wait()
                 if path in state.redirects:
                     self.send_response(302)
                     self.send_header("location", state.redirects[path])
                     self.end_headers()
                     return
-                hit = _resolve_route(state, path)
+                with state.lock:
+                    hit = _resolve_route(state, path)
                 if hit is None:
                     self.send_response(404)
                     self.end_headers()
                     return
                 code, body = hit
-                self.send_response(code)
-                default_type = WBA_MEDIA_TYPE if path == WBA_DIR_PATH else "application/json"
+                default_type = (
+                    WBA_DIRECTORY_MEDIA_TYPE if path == WBA_DIRECTORY_PATH else "application/json"
+                )
                 content_type = state.content_types.get(path, default_type)
+                if path == WBA_DIRECTORY_PATH and code == 200:
+                    send_directory(self, body, content_type=content_type, window=state.wba_window)
+                    return
+                self.send_response(code)
                 if content_type is not None:
                     self.send_header("content-type", content_type)
-                if path == WBA_DIR_PATH and code == 200:
-                    authority = (self.headers.get("Host") or "").lower()
-                    window = state.wba_window
-                    signed = (
-                        signed_directory_headers(authority, body)
-                        if window is None
-                        else signed_directory_headers(
-                            authority, body, created=window[0], expires=window[1]
-                        )
-                    )
-                    for name, value in signed.items():
-                        self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(body)
 
             def log_message(self, *_args: Any) -> None:  # silence the test server
                 return
 
-        self._server = listen(_Handler, tls=tls)
-        self.host = f"127.0.0.1:{self._server.server_address[1]}"
-        self.url = f"{'https' if tls else 'http'}://{self.host}"
+        self._server = serve(_Handler, tls=tls)
+        self.host = self._server.host
+        self.url = self._server.url
         #: The https origin a Signature-Agent member names for this origin's directory.
         #: Only an ``Origin(tls=True)`` answers it.
         self.origin = f"https://{self.host}"
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
-        self._thread.start()
 
     def set_wba(self, body: str) -> None:
         self._state.wba = body
 
     def set_wba_status(self, code: int) -> None:
         self._state.wba_status = code
+
+    def wba_hits(self) -> int:
+        return self._state.wba_hits
+
+    def hold(self, path: str) -> Gate:
+        """Hold each request for ``path`` on the returned gate until it opens."""
+        gate = self._state.gates[path] = Gate()
+        return gate
 
     def set_wba_signature_window(self, created: int, expires: int) -> None:
         """Sign the directory's response for ``[created, expires]`` (unix seconds)."""
@@ -340,7 +339,7 @@ class Origin:
         return self._state.manifest_hits
 
     def connections(self) -> int:
-        """How many connections the origin has accepted (``resolvers_listener.CountingServer``)."""
+        """How many connections the origin has accepted (``loopback.CountingServer``)."""
         return self._server.connections
 
     def revocation_url(self) -> str:
@@ -361,8 +360,7 @@ class Origin:
         self._state.content_types[path] = value
 
     def close(self) -> None:
-        self._server.shutdown()
-        self._server.server_close()
+        self._server.stop()
 
 
 class MutableClock:

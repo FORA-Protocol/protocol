@@ -31,7 +31,7 @@ func TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	fetch := resolvers.NewWBADirectoryFetcher(srv.Client(), "http", "")
-	domain := hostOf(t, srv)
+	domain := srv.Listener.Addr().String()
 	ctx := context.Background()
 
 	answer.Store(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { writeSignedDirectory(w, r, body) }))
@@ -119,7 +119,7 @@ func TestWBADirectoryFetcherJudgesResponseSignaturesAtItsClock(t *testing.T) {
 		writeSignedDirectoryWindow(w, r, body, created, expires)
 	}))
 	t.Cleanup(srv.Close)
-	domain := hostOf(t, srv)
+	domain := srv.Listener.Addr().String()
 	ctx := context.Background()
 
 	// The wall clock is long past the window, so the response signature has expired

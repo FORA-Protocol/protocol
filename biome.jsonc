@@ -90,5 +90,28 @@
 				}
 			}
 		}
-	}
+	},
+	"overrides": [
+		{
+			// A test file never imports another test file: shared test code is in sdk/ts/tests/harness.
+			"includes": ["sdk/ts/tests/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["**/*.test", "**/*.test.ts", "**/*.test.js"],
+										"message": "Import shared test code from sdk/ts/tests/harness, not from a test file."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		}
+	]
 }

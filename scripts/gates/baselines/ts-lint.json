@@ -475,7 +475,7 @@
       "source": "describe(\"sdk/ts offer-acceptance matches the shared Go oracle (byte-identical)\", () => {",
       "count": 1,
       "sizes": [
-        76
+        61
       ]
     },
     {
@@ -485,17 +485,7 @@
       "source": "describe(\"register\", () => {",
       "count": 1,
       "sizes": [
-        152
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/admin-client.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"AdminClient\", () => {",
-      "count": 1,
-      "sizes": [
-        68
+        142
       ]
     },
     {
@@ -505,7 +495,7 @@
       "source": "describe(\"beforeSign\", () => {",
       "count": 1,
       "sizes": [
-        99
+        93
       ]
     },
     {
@@ -515,37 +505,7 @@
       "source": "describe(\"BrokerClient.execute\", () => {",
       "count": 1,
       "sizes": [
-        185
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/broker-execute.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "it(\"relays a mixed batch as one signed request and decodes the combined answer\", async () => {",
-      "count": 1,
-      "sizes": [
-        61
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/client-content-encoding.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"content coding\", () => {",
-      "count": 1,
-      "sizes": [
-        67
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/client-refusal-reclaim.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"a refusal above the read\", () => {",
-      "count": 1,
-      "sizes": [
-        111
+        149
       ]
     },
     {
@@ -559,23 +519,13 @@
       ]
     },
     {
-      "path": "sdk/ts/tests/client-request.parity.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "async function call(name: string): Promise<UnaryRequest> {",
-      "count": 1,
-      "sizes": [
-        69
-      ]
-    },
-    {
       "path": "sdk/ts/tests/client.test.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
       "source": "describe(\"discover\", () => {",
       "count": 1,
       "sizes": [
-        144
+        118
       ]
     },
     {
@@ -585,17 +535,7 @@
       "source": "describe(\"execute\", () => {",
       "count": 1,
       "sizes": [
-        157
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/client.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"fetch\", () => {",
-      "count": 1,
-      "sizes": [
-        74
+        102
       ]
     },
     {
@@ -605,7 +545,7 @@
       "source": "describe(\"the offer-derived leg\", () => {",
       "count": 1,
       "sizes": [
-        90
+        70
       ]
     },
     {
@@ -615,7 +555,7 @@
       "source": "describe(\"sdk/ts reads a Connect error envelope the way the sdk/go oracle does\", () => {",
       "count": 1,
       "sizes": [
-        86
+        74
       ]
     },
     {
@@ -659,13 +599,23 @@
       ]
     },
     {
+      "path": "sdk/ts/tests/harness/origin.ts",
+      "rule": "lint/complexity/noExcessiveCognitiveComplexity",
+      "message": "Excessive complexity of N detected (max: 15).",
+      "source": "function route(state: OriginState, path: string): { code: number; body: string } | undefined {",
+      "count": 1,
+      "sizes": [
+        18
+      ]
+    },
+    {
       "path": "sdk/ts/tests/identity.test.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
       "source": "describe(\"identity helpers\", () => {",
       "count": 1,
       "sizes": [
-        76
+        70
       ]
     },
     {
@@ -710,7 +660,7 @@
       "source": "describe(\"sdk/ts multi-signature append+verify mirrors the Go oracle\", () => {",
       "count": 1,
       "sizes": [
-        158
+        141
       ]
     },
     {
@@ -758,7 +708,7 @@
       "source": "describe(\"RawBody\", () => {",
       "count": 1,
       "sizes": [
-        76
+        75
       ]
     },
     {
@@ -782,7 +732,7 @@
       "source": "describe(\"the registration-requirements reader\", () => {",
       "count": 1,
       "sizes": [
-        100
+        94
       ]
     },
     {
@@ -816,20 +766,10 @@
       "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"the document read ends at its deadline\", () => {",
-      "count": 1,
-      "sizes": [
-        82
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
       "source": "describe(\"the document read follows redirects itself\", () => {",
       "count": 1,
       "sizes": [
-        104
+        89
       ]
     },
     {
@@ -839,27 +779,7 @@
       "source": "describe.each(RUNTIMES)(\"on $name\", ({ abort }) => {",
       "count": 1,
       "sizes": [
-        227
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-harness.ts",
-      "rule": "lint/complexity/noExcessiveCognitiveComplexity",
-      "message": "Excessive complexity of N detected (max: 15).",
-      "source": "function route(state: OriginState, path: string): { code: number; body: string } | undefined {",
-      "count": 1,
-      "sizes": [
-        18
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-http-wiring.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"guardedFetch transport wiring\", () => {",
-      "count": 1,
-      "sizes": [
-        70
+        176
       ]
     },
     {
@@ -873,13 +793,13 @@
       ]
     },
     {
-      "path": "sdk/ts/tests/resolvers-wba.integration.test.ts",
+      "path": "sdk/ts/tests/resolvers-wba-profile.integration.test.ts",
       "rule": "lint/complexity/noExcessiveLinesPerFunction",
       "message": "This function has too many lines (N). Maximum allowed is 60.",
       "source": "describe(\"createWBAKeyResolver under the Web Bot Auth profile\", () => {",
       "count": 1,
       "sizes": [
-        135
+        119
       ]
     },
     {
@@ -889,7 +809,7 @@
       "source": "describe(\"createWBAKeyResolver.resolve\", () => {",
       "count": 1,
       "sizes": [
-        209
+        194
       ]
     },
     {
@@ -899,7 +819,7 @@
       "source": "describe(\"createWellKnownEndpointResolver\", () => {",
       "count": 1,
       "sizes": [
-        165
+        163
       ]
     },
     {
@@ -909,7 +829,7 @@
       "source": "describe(\"createWellKnownKeyResolver\", () => {",
       "count": 1,
       "sizes": [
-        98
+        96
       ]
     },
     {
@@ -919,17 +839,7 @@
       "source": "describe(\"signing transport nonce\", () => {",
       "count": 1,
       "sizes": [
-        93
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/signedurl-pop.parity.test.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "describe(\"sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vectors\", () => {",
-      "count": 1,
-      "sizes": [
-        66
+        86
       ]
     },
     {
@@ -946,7 +856,7 @@
       "source": "describe(\"strict decoding\", () => {",
       "count": 1,
       "sizes": [
-        69
+        64
       ]
     },
     {
@@ -956,7 +866,7 @@
       "source": "describe(\"the test signers stay out of the SDK\", () => {",
       "count": 1,
       "sizes": [
-        70
+        64
       ]
     },
     {
@@ -973,7 +883,7 @@
       "source": "describe(\"sdk/ts single-sig server-verify mirrors the Go connectserver oracle\", () => {",
       "count": 1,
       "sizes": [
-        158
+        147
       ]
     },
     {
@@ -993,7 +903,7 @@
       "source": "describe(\"hex decoding refuses what the oracle refuses\", () => {",
       "count": 1,
       "sizes": [
-        63
+        61
       ]
     },
     {

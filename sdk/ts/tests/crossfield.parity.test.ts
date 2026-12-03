@@ -36,6 +36,8 @@ import { parseWire, underWirePolicy, WireNamingError } from "../../../gen/ts/wir
 import * as baseSchemas from "../../../gen/ts/wire/schemas.ts";
 import * as crossfieldModule from "../src/crossfield.ts";
 import { crossFieldRuleIds } from "../src/crossfield.ts";
+import { ProtocolVersion, WellKnownManifestVersion } from "../src/wire.ts";
+import { EXCHANGE_HOST, EXCHANGE_URL, TERMS_DIGEST } from "./harness/client.ts";
 
 // Contract mirrored from the Go oracle's ValidationRuleIDs(err): given a message
 // name and a proto-JSON instance, return the cross-field rule-ids the SDK's
@@ -99,6 +101,9 @@ describe("sdk/ts cross-field refinements reject the Go crossfield mutants with m
 // VALID instances (one per message) — invert each mutant's single violated
 // predicate so the instance is legitimately cross-field-clean. These catch
 // OVER-rejection: the SDK must report NO cross-field rule-ids for them.
+// The account status every GetAccountStatusResponse instance below starts from.
+const ACCOUNT = { ver: ProtocolVersion, billing_ref: "acct-1", active: true };
+
 const validInstances: { name: string; message: string; json: unknown }[] = [
 	{
 		// License.digest_required_with_uri: a uri present WITH a digest satisfies it.
@@ -147,7 +152,7 @@ const validInstances: { name: string; message: string; json: unknown }[] = [
 		message: "Offer",
 		json: {
 			offer_id: "offer-metered",
-			exchange: "exchange.example",
+			exchange: EXCHANGE_HOST,
 			pricing: {
 				model: "PRICING_MODEL_PER_UNIT",
 				rate: "0.00002",
@@ -181,7 +186,7 @@ const validInstances: { name: string; message: string; json: unknown }[] = [
 		message: "Offer",
 		json: {
 			offer_id: "offer-flat",
-			exchange: "exchange.example",
+			exchange: EXCHANGE_HOST,
 			pricing: { model: "PRICING_MODEL_FLAT", rate: "1" },
 		},
 	},
@@ -192,7 +197,7 @@ const validInstances: { name: string; message: string; json: unknown }[] = [
 		message: "Offer",
 		json: {
 			offer_id: "offer-metered-unestimated",
-			exchange: "exchange.example",
+			exchange: EXCHANGE_HOST,
 			pricing: { model: "PRICING_MODEL_PER_UNIT", rate: "0.00002", unit: "tokens" },
 			terms: [{ semantics: "TERM_SEMANTICS_ENUMERATED" }],
 		},
@@ -228,12 +233,7 @@ const validInstances: { name: string; message: string; json: unknown }[] = [
 		// terms_digest_requires_billing_ref: a digest WITH the account it hangs on.
 		name: "GetAccountStatusResponse with billing_ref+terms_digest",
 		message: "GetAccountStatusResponse",
-		json: {
-			ver: "1.0",
-			billing_ref: "acct-1",
-			active: true,
-			terms_digest: `sha256:${"ab".repeat(32)}`,
-		},
+		json: { ...ACCOUNT, terms_digest: TERMS_DIGEST },
 	},
 	{
 		// An account whose Exchange publishes no terms digest, so none was recorded.
@@ -241,23 +241,21 @@ const validInstances: { name: string; message: string; json: unknown }[] = [
 		// terms_digest rather than on an accountless one.
 		name: "GetAccountStatusResponse with an account and no digest",
 		message: "GetAccountStatusResponse",
-		json: { ver: "1.0", billing_ref: "acct-1", active: true },
+		json: ACCOUNT,
 	},
 	{
 		// The answer to an agent that has not registered: no account, so no digest
 		// either. Catches a predicate that fires on a missing billing_ref alone.
 		name: "GetAccountStatusResponse with no account at all",
 		message: "GetAccountStatusResponse",
-		json: { ver: "1.0", billing_ref: "", active: false },
+		json: { ver: ProtocolVersion, billing_ref: "", active: false },
 	},
 	{
 		// balances: one complete entry per currency, with the account it belongs to.
 		name: "GetAccountStatusResponse with balances in two currencies",
 		message: "GetAccountStatusResponse",
 		json: {
-			ver: "1.0",
-			billing_ref: "acct-1",
-			active: true,
+			...ACCOUNT,
 			balances: [
 				{ amount: "10.00", currency: "EUR" },
 				{ amount: "12.50", currency: "USD" },
@@ -268,30 +266,30 @@ const validInstances: { name: string; message: string; json: unknown }[] = [
 		// A reported zero is an entry with amount "0", not an empty amount.
 		name: "GetAccountStatusResponse with a zero balance",
 		message: "GetAccountStatusResponse",
-		json: { ver: "1.0", billing_ref: "acct-1", active: true, balances: [{ amount: "0", currency: "EUR" }] },
+		json: { ...ACCOUNT, balances: [{ amount: "0", currency: "EUR" }] },
 	},
 	{
 		// An empty list means "not reported" and is always allowed.
 		name: "GetAccountStatusResponse with an empty balances list",
 		message: "GetAccountStatusResponse",
-		json: { ver: "1.0", billing_ref: "acct-1", active: true, balances: [] },
+		json: { ...ACCOUNT, balances: [] },
 	},
 	{
 		// An inactive account can still report its balance.
 		name: "GetAccountStatusResponse inactive account with balances",
 		message: "GetAccountStatusResponse",
-		json: { ver: "1.0", billing_ref: "acct-1", active: false, balances: [{ amount: "10.00", currency: "EUR" }] },
+		json: { ...ACCOUNT, active: false, balances: [{ amount: "10.00", currency: "EUR" }] },
 	},
 	{
 		// terms_digest_requires_terms_uri: a digest WITH the address it pins.
 		name: "WellKnownManifest with terms_uri+terms_digest",
 		message: "WellKnownManifest",
 		json: {
-			ver: "1.0",
+			ver: WellKnownManifestVersion,
 			role: "ROLE_EXCHANGE",
-			domain: "exchange.example",
-			terms_uri: "https://exchange.example/terms",
-			terms_digest: `sha256:${"ab".repeat(32)}`,
+			domain: EXCHANGE_HOST,
+			terms_uri: `${EXCHANGE_URL}/terms`,
+			terms_digest: TERMS_DIGEST,
 		},
 	},
 	{
@@ -301,7 +299,7 @@ const validInstances: { name: string; message: string; json: unknown }[] = [
 		// terms_uri rather than on an unpinned digest.
 		name: "WellKnownManifest with neither terms member",
 		message: "WellKnownManifest",
-		json: { ver: "1.0", role: "ROLE_EXCHANGE", domain: "exchange.example" },
+		json: { ver: WellKnownManifestVersion, role: "ROLE_EXCHANGE", domain: EXCHANGE_HOST },
 	},
 ];
 
@@ -403,9 +401,9 @@ describe("sdk/ts composed schemas parse under the same wire policy as their base
 		const composed = crossfieldModule.GetAccountStatusResponseCrossFieldSchema;
 		expect(() =>
 			parseWire(composed, {
-				ver: "1.0",
+				ver: ProtocolVersion,
 				billingRef: "acct-1",
-				termsDigest: "sha256:abababababababababababababababababababababababababababababababab",
+				termsDigest: TERMS_DIGEST,
 			}),
 		).toThrow(WireNamingError);
 	});
@@ -413,9 +411,7 @@ describe("sdk/ts composed schemas parse under the same wire policy as their base
 	it("a null still means unset, so a valid message is accepted", () => {
 		const composed = crossfieldModule.GetAccountStatusResponseCrossFieldSchema;
 		const got = parseWire(composed, {
-			ver: "1.0",
-			billing_ref: "acct-1",
-			active: true,
+			...ACCOUNT,
 			terms_digest: null,
 		});
 		expect(got.success, "a null on an unset field must not be a refusal").toBe(true);
@@ -426,8 +422,8 @@ describe("sdk/ts composed schemas parse under the same wire policy as their base
 		// the issues. The block above owns rule-id coverage, through a direct safeParse.
 		const composed = crossfieldModule.GetAccountStatusResponseCrossFieldSchema;
 		const got = parseWire(composed, {
-			ver: "1.0",
-			terms_digest: "sha256:abababababababababababababababababababababababababababababababab",
+			ver: ProtocolVersion,
+			terms_digest: TERMS_DIGEST,
 		});
 		expect(got.success, "the composed schema accepted a payload its own rule forbids").toBe(false);
 	});

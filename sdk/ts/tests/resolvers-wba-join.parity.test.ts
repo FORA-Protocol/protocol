@@ -32,6 +32,8 @@ import { describe, expect, it } from "vitest";
 
 import corpus from "../../go/resolvers/testdata/wba-join-vectors.json";
 import { createWBAOfferDirectoryFetch, wbaDirectoryURL } from "../resolvers/index.ts";
+import { missingLabels } from "./harness/corpus.ts";
+import { fetchAnswering } from "./harness/loopback.ts";
 
 interface WbaJoinVector {
 	label: string;
@@ -75,25 +77,14 @@ describe("WBA fetcher host+port join parity with the Go oracle", () => {
 	});
 
 	it("the corpus covers every required behavior", () => {
-		const labels = new Set(c.vectors.map((v) => v.label));
-		const missing = REQUIRED_LABELS.filter((l) => !labels.has(l));
-		expect(missing).toEqual([]);
+		expect(missingLabels(c.vectors, REQUIRED_LABELS)).toEqual([]);
 	});
 
 	for (const vec of c.vectors) {
 		it(`dials the host the Go oracle joins: ${vec.label}`, async () => {
-			const dialled: string[] = [];
-			const recordingFetch = async (url: string) => {
-				// Parse before recording, the way globalThis fetch does: an authority
-				// no URL parser accepts never becomes a request, and the TypeError is
-				// what the fetcher's catch arm contains as undefined.
-				new URL(url);
-				dialled.push(url);
-				// An empty body is enough: the fetch's decode arm turns it into
-				// undefined, and this suite asserts on the URL rather than on the
-				// decoded directory.
-				return { status: 200, text: async () => "" };
-			};
+			// An empty body is enough: the fetch's decode arm turns it into undefined, and this
+			// suite asserts on the URL rather than on the decoded directory.
+			const { fetch: recordingFetch, seen: dialled } = fetchAnswering(200);
 
 			const fetch = createWBAOfferDirectoryFetch({
 				fetch: recordingFetch,

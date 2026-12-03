@@ -28,7 +28,9 @@ sibling's use of the FUNCTION token vocabulary.
 from __future__ import annotations
 
 import pytest
-from conftest import CONFORMANCE_CORPUS, load_json
+from harness.client import EXCHANGE_HOST, EXCHANGE_URL
+from harness.corpus import CONFORMANCE_CORPUS, load_json
+from harness.verbs import TERMS_DIGEST
 
 # Reference generated vocabulary tokens rather than string literals for the
 # restriction FUNCTION axis-values (PYTHONPATH=gen/python at test time).
@@ -37,6 +39,7 @@ from vocab.functiontokens import AI_INPUT, AI_TRAIN
 # RED: sdk/python/fora_sdk/crossfield.py (exposing cross_field_rule_ids) does not
 # exist yet (TDD red).
 from fora_sdk import cross_field_rule_ids
+from fora_sdk.wire import ProtocolVersion, WellKnownManifestVersion
 
 _CASES = load_json(CONFORMANCE_CORPUS / "crossfield.json")
 
@@ -82,6 +85,9 @@ def test_crossfield_mutant_rejected_with_matching_rule_ids(case: dict[str, objec
 # VALID instances (one per message) — invert each mutant's single violated
 # predicate so the instance is legitimately cross-field-clean. These catch
 # OVER-rejection: the SDK must report NO cross-field rule-ids for them.
+# The account status every GetAccountStatusResponse instance below starts from.
+_ACCOUNT = {"ver": ProtocolVersion, "billing_ref": "acct-1", "active": True}
+
 _VALID_INSTANCES: list[dict[str, object]] = [
     {
         # License.digest_required_with_uri: a uri present WITH a digest satisfies it.
@@ -131,7 +137,7 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         "message": "Offer",
         "json": {
             "offer_id": "offer-metered",
-            "exchange": "exchange.example",
+            "exchange": EXCHANGE_HOST,
             "pricing": {
                 "model": "PRICING_MODEL_PER_UNIT",
                 "rate": "0.00002",
@@ -168,7 +174,7 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         "message": "Offer",
         "json": {
             "offer_id": "offer-flat",
-            "exchange": "exchange.example",
+            "exchange": EXCHANGE_HOST,
             "pricing": {"model": "PRICING_MODEL_FLAT", "rate": "1"},
         },
     },
@@ -179,7 +185,7 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         "message": "Offer",
         "json": {
             "offer_id": "offer-metered-unestimated",
-            "exchange": "exchange.example",
+            "exchange": EXCHANGE_HOST,
             "pricing": {
                 "model": "PRICING_MODEL_PER_UNIT",
                 "rate": "0.00002",
@@ -219,12 +225,7 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         # terms_digest_requires_billing_ref: a digest WITH the account it hangs on.
         "name": "GetAccountStatusResponse with billing_ref+terms_digest",
         "message": "GetAccountStatusResponse",
-        "json": {
-            "ver": "1.0",
-            "billing_ref": "acct-1",
-            "active": True,
-            "terms_digest": "sha256:" + "ab" * 32,
-        },
+        "json": {**_ACCOUNT, "terms_digest": TERMS_DIGEST},
     },
     {
         # An account whose Exchange publishes no terms digest, so none was recorded.
@@ -232,23 +233,21 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         # terms_digest rather than on an accountless one.
         "name": "GetAccountStatusResponse with an account and no digest",
         "message": "GetAccountStatusResponse",
-        "json": {"ver": "1.0", "billing_ref": "acct-1", "active": True},
+        "json": _ACCOUNT,
     },
     {
         # The answer to an agent that has not registered: no account, so no digest
         # either. Catches a predicate that fires on a missing billing_ref alone.
         "name": "GetAccountStatusResponse with no account at all",
         "message": "GetAccountStatusResponse",
-        "json": {"ver": "1.0", "billing_ref": "", "active": False},
+        "json": {"ver": ProtocolVersion, "billing_ref": "", "active": False},
     },
     {
         # balances: one complete entry per currency, with the account it belongs to.
         "name": "GetAccountStatusResponse with balances in two currencies",
         "message": "GetAccountStatusResponse",
         "json": {
-            "ver": "1.0",
-            "billing_ref": "acct-1",
-            "active": True,
+            **_ACCOUNT,
             "balances": [
                 {"amount": "10.00", "currency": "EUR"},
                 {"amount": "12.50", "currency": "USD"},
@@ -259,40 +258,30 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         # A reported zero is an entry with amount "0", not an empty amount.
         "name": "GetAccountStatusResponse with a zero balance",
         "message": "GetAccountStatusResponse",
-        "json": {
-            "ver": "1.0",
-            "billing_ref": "acct-1",
-            "active": True,
-            "balances": [{"amount": "0", "currency": "EUR"}],
-        },
+        "json": {**_ACCOUNT, "balances": [{"amount": "0", "currency": "EUR"}]},
     },
     {
         # An empty list means "not reported" and is always allowed.
         "name": "GetAccountStatusResponse with an empty balances list",
         "message": "GetAccountStatusResponse",
-        "json": {"ver": "1.0", "billing_ref": "acct-1", "active": True, "balances": []},
+        "json": {**_ACCOUNT, "balances": []},
     },
     {
         # An inactive account can still report its balance.
         "name": "GetAccountStatusResponse inactive account with balances",
         "message": "GetAccountStatusResponse",
-        "json": {
-            "ver": "1.0",
-            "billing_ref": "acct-1",
-            "active": False,
-            "balances": [{"amount": "10.00", "currency": "EUR"}],
-        },
+        "json": {**_ACCOUNT, "active": False, "balances": [{"amount": "10.00", "currency": "EUR"}]},
     },
     {
         # terms_digest_requires_terms_uri: a digest WITH the address it pins.
         "name": "WellKnownManifest with terms_uri+terms_digest",
         "message": "WellKnownManifest",
         "json": {
-            "ver": "1.0",
+            "ver": WellKnownManifestVersion,
             "role": "ROLE_EXCHANGE",
-            "domain": "exchange.example",
-            "terms_uri": "https://exchange.example/terms",
-            "terms_digest": "sha256:" + "ab" * 32,
+            "domain": EXCHANGE_HOST,
+            "terms_uri": f"{EXCHANGE_URL}/terms",
+            "terms_digest": TERMS_DIGEST,
         },
     },
     {
@@ -302,7 +291,11 @@ _VALID_INSTANCES: list[dict[str, object]] = [
         # missing terms_uri rather than on an unpinned digest.
         "name": "WellKnownManifest with neither terms member",
         "message": "WellKnownManifest",
-        "json": {"ver": "1.0", "role": "ROLE_EXCHANGE", "domain": "exchange.example"},
+        "json": {
+            "ver": WellKnownManifestVersion,
+            "role": "ROLE_EXCHANGE",
+            "domain": EXCHANGE_HOST,
+        },
     },
 ]
 

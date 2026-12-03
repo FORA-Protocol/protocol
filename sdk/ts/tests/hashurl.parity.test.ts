@@ -11,15 +11,10 @@
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/hashurl-vectors.json";
 import { hashUrl } from "../src/hashurl.ts";
-import { ACCEPTED, cases, expectedOutcome } from "./corpus-harness.ts";
+import { ACCEPTED, cases, expectedOutcome } from "./harness/corpus.ts";
+import { bytesToHex } from "./harness/keys.ts";
 
 const vectors = vectorsFile.vectors;
-
-function toHex(bytes: Uint8Array): string {
-	let out = "";
-	for (let i = 0; i < bytes.length; i += 1) out += (bytes[i] as number).toString(16).padStart(2, "0");
-	return out;
-}
 
 describe("sdk/ts hashUrl matches the sdk/go oracle vectors", () => {
 	it("hashurl vector set is non-empty", () => {
@@ -32,7 +27,7 @@ describe("sdk/ts hashUrl matches the sdk/go oracle vectors", () => {
 			// hashUrl digests any string and refuses none: returning is its accepted outcome.
 			expect(expectedOutcome(pointer, v.outcome)).toBe(ACCEPTED);
 			expect(digest.length).toBe(32);
-			expect(toHex(digest)).toBe(v.sha256_hex);
+			expect(bytesToHex(digest)).toBe(v.sha256_hex);
 		});
 	}
 });

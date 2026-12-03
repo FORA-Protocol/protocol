@@ -15,22 +15,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from harness.client import EXCHANGE_HOST, offer_verifier
+
 from fora_sdk.core import (
     DiscoveryResult,
     Mode,
     OfferGroupResult,
-    StaticOfferKeyResolver,
-    Verifier,
 )
-
-_NOW = 1_700_000_000
-
-
-def _verifier(mode: Mode) -> Verifier:
-    # An EMPTY key map: under STRICT nothing resolves, so every offer is rejected
-    # fail-closed. That is what makes "the group's offers went through the Verifier"
-    # observable without any key material.
-    return Verifier(mode=mode, resolver=StaticOfferKeyResolver({}), now=lambda: _NOW)
 
 
 def _group(uri: str, **rest: Any) -> dict[str, Any]:
@@ -38,7 +29,7 @@ def _group(uri: str, **rest: Any) -> dict[str, Any]:
 
 
 def test_every_requested_uri_keeps_its_group_and_its_reason() -> None:
-    groups = _verifier(Mode.OFF).sort_groups(
+    groups = offer_verifier(mode=Mode.OFF).sort_groups(
         [
             _group("https://site.test/a", offers=[{"offer_id": "one"}]),
             _group(
@@ -67,15 +58,18 @@ def test_every_requested_uri_keeps_its_group_and_its_reason() -> None:
 
 
 def test_a_responder_that_stated_no_reason_says_nothing_rather_than_unspecified() -> None:
-    (group,) = _verifier(Mode.OFF).sort_groups([_group("https://site.test/a")])
+    (group,) = offer_verifier(mode=Mode.OFF).sort_groups([_group("https://site.test/a")])
     assert group.absence_reason is None
     assert group.discovery_method is None
     assert group.restriction_filters == []
 
 
+# offer_verifier with no key: under STRICT nothing resolves, so every offer is rejected
+# fail-closed. That is what makes "the group's offers went through the Verifier"
+# observable without any key material.
 def test_group_offers_run_through_the_same_fail_closed_verifier() -> None:
-    groups = _verifier(Mode.STRICT).sort_groups(
-        [_group("https://site.test/a", offers=[{"exchange": "exchange.test", "signature": "00"}])],
+    groups = offer_verifier(mode=Mode.STRICT).sort_groups(
+        [_group("https://site.test/a", offers=[{"exchange": EXCHANGE_HOST, "signature": "00"}])],
     )
     assert groups[0].result.verified == [], "an unresolvable key must not verify"
     assert len(groups[0].result.rejected) == 1
@@ -83,7 +77,7 @@ def test_group_offers_run_through_the_same_fail_closed_verifier() -> None:
 
 
 def test_a_non_group_element_is_skipped_rather_than_given_an_empty_uri() -> None:
-    groups = _verifier(Mode.OFF).sort_groups(
+    groups = offer_verifier(mode=Mode.OFF).sort_groups(
         [None, "not a group", 7, _group("https://site.test/a")]
     )
     assert [g.uri for g in groups] == ["https://site.test/a"], (
@@ -93,11 +87,11 @@ def test_a_non_group_element_is_skipped_rather_than_given_an_empty_uri() -> None
 
 
 def test_no_groups_yields_no_groups() -> None:
-    assert _verifier(Mode.OFF).sort_groups([]) == []
+    assert offer_verifier(mode=Mode.OFF).sort_groups([]) == []
 
 
 def test_flatteners_span_groups_and_ignore_the_ones_that_carry_nothing() -> None:
-    verifier = _verifier(Mode.OFF)
+    verifier = offer_verifier(mode=Mode.OFF)
     result = DiscoveryResult(
         groups=verifier.sort_groups(
             [
@@ -106,7 +100,7 @@ def test_flatteners_span_groups_and_ignore_the_ones_that_carry_nothing() -> None
                 _group("https://site.test/c", offers=[{"offer_id": "two"}]),
             ],
         ),
-        exchange="exchange.test",
+        exchange=EXCHANGE_HOST,
     )
 
     assert [v.offer["offer_id"] for v in result.verified()] == ["one", "two"]

@@ -29,7 +29,9 @@ import json
 from typing import Any
 
 import pytest
-from conftest import GO_CONNECT_TESTDATA, load_json
+from harness.client import call_fails
+from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.replay import assert_recorded_reason
 from wire.models import ResourceResponse
 
 from fora_sdk.client._call import decode
@@ -68,13 +70,16 @@ def test_reader_extracts_go_projection_from_the_envelope(vector: dict[str, Any])
     # transport's synthesized text is not that — connect-go writes a status line where
     # this client writes nothing — so filling the field from the envelope would make its
     # value a property of the language rather than of the answer.
-    with pytest.raises(CallError) as caught:
-        decode("discover", vector["http_status"], json.dumps(vector["envelope"]), ResourceResponse)
-    assert (caught.value.peer_message or "") == vector["peer_message"], vector["name"]
+    caught = call_fails(
+        lambda: decode(
+            "discover", vector["http_status"], json.dumps(vector["envelope"]), ResourceResponse
+        )
+    )
+    assert (caught.peer_message or "") == vector["peer_message"], vector["name"]
     # The Connect code the server classified the failure as, on its own field: the class a
     # caller branches on when it needs more than refused-or-unreachable.
-    assert caught.value.code == vector["code"], vector["name"]
-    _assert_strict_read(vector, caught.value)
+    assert caught.code == vector["code"], vector["name"]
+    _assert_strict_read(vector, caught)
 
     if not expect["has_detail"]:
         assert detail is None, "an envelope carrying no ErrorDetail must read as none"
@@ -90,41 +95,30 @@ def test_reader_extracts_go_projection_from_the_envelope(vector: dict[str, Any])
     # The whole detail, under the proto names: a nested member lost on the way
     # (field_errors, a metadata entry) fails here even when the projection matches.
     assert to_wire(detail) == expect["detail"], vector["name"]
-    assert caught.value.detail is not None
-    assert to_wire(caught.value.detail) == expect["detail"]
+    assert caught.detail is not None
+    assert to_wire(caught.detail) == expect["detail"]
 
     # Metadata keys are the EMITTER's, not the proto's. The corpus carries a
     # deliberately lowerCamelCase key so a normalizer that walked into the map would
     # rewrite it and fail here.
     assert (detail.metadata or {}) == (expect["metadata"] or {})
 
-    got = reason(detail)
-    if not expect["reason_field"]:
-        assert got is None, f"reader invented a reason ({got}) the oracle does not report"
-        return
-    assert got is not None, (
-        f"reader lost the typed reason {expect['reason_enum']} the Exchange sent — "
-        "a fail-open read of the one field a caller branches on"
-    )
-    assert got.value == expect["reason_enum"]
-    block = getattr(detail, expect["reason_field"])
-    assert block is not None, (
-        f"reason arrived under a different oneof member than {expect['reason_field']!r}"
-    )
+    assert_recorded_reason(detail, expect)
 
 
 def _assert_strict_read(vector: dict[str, Any], lenient: CallError) -> None:
     """The row through a strict decode: refused as MALFORMED with the code kept and no
     detail when the corpus marks it ``strict_malformed``, otherwise the lenient read."""
-    with pytest.raises(CallError) as caught:
-        decode(
+    caught = call_fails(
+        lambda: decode(
             "discover",
             vector["http_status"],
             json.dumps(vector["envelope"]),
             ResourceResponse,
             strict=True,
         )
-    strict = caught.value
+    )
+    strict = caught
     assert strict.code == vector["code"], vector["name"]
     assert strict.status == vector["http_status"], vector["name"]
     if vector["strict_malformed"]:

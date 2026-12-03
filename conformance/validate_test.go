@@ -12,7 +12,6 @@ import (
 
 	protovalidate "buf.build/go/protovalidate"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -453,7 +452,7 @@ func licensingCases() []validationCase {
 		{
 			"push request with one entry ok",
 			&forav1.PushResourcesRequest{
-				Exchange: "exchange.example",
+				Exchange: exampleExchange,
 				Entries:  []*forav1.ResourceEntry{{Domain: "publisher.example", Path: "/x"}},
 			},
 			true,
@@ -461,14 +460,14 @@ func licensingCases() []validationCase {
 		},
 		{
 			"push request without entries rejected",
-			&forav1.PushResourcesRequest{Exchange: "exchange.example"},
+			&forav1.PushResourcesRequest{Exchange: exampleExchange},
 			false,
 			"repeated.min_items",
 		},
 		{
 			"remove request with one resource ok",
 			&forav1.RemoveResourcesRequest{
-				Exchange:  "exchange.example",
+				Exchange:  exampleExchange,
 				Resources: []*forav1.ResourceRef{{Domain: "publisher.example", Path: "/x"}},
 			},
 			true,
@@ -476,20 +475,20 @@ func licensingCases() []validationCase {
 		},
 		{
 			"remove request without resources rejected",
-			&forav1.RemoveResourcesRequest{Exchange: "exchange.example"},
+			&forav1.RemoveResourcesRequest{Exchange: exampleExchange},
 			false,
 			"repeated.min_items",
 		},
 		{
 			"remove request with only deprecated paths rejected",
-			&forav1.RemoveResourcesRequest{Exchange: "exchange.example", Paths: []string{"/x"}},
+			&forav1.RemoveResourcesRequest{Exchange: exampleExchange, Paths: []string{"/x"}},
 			false,
 			"repeated.min_items",
 		},
 		{
 			"remove request relative path rejected",
 			&forav1.RemoveResourcesRequest{
-				Exchange:  "exchange.example",
+				Exchange:  exampleExchange,
 				Resources: []*forav1.ResourceRef{{Domain: "publisher.example", Path: "x"}},
 			},
 			false,
@@ -498,7 +497,7 @@ func licensingCases() []validationCase {
 		{
 			"remove request schemed domain rejected",
 			&forav1.RemoveResourcesRequest{
-				Exchange:  "exchange.example",
+				Exchange:  exampleExchange,
 				Resources: []*forav1.ResourceRef{{Domain: "https://publisher.example", Path: "/x"}},
 			},
 			false,
@@ -730,12 +729,8 @@ func licensingCases() []validationCase {
 		{
 			"term reporting under none metering rejected",
 			&forav1.LicenseTerm{
-				Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
-				Pricing: &forav1.Pricing{
-					Model:    forav1.PricingModel_PRICING_MODEL_FREE,
-					Rate:     "0",
-					Metering: forav1.PricingMetering_PRICING_METERING_NONE.Enum(),
-				},
+				Semantics:   forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
+				Pricing:     unmeteredPricing(),
 				Obligations: []*forav1.Obligation{reportingObligation(nil)},
 			},
 			false,
@@ -940,7 +935,7 @@ func licensingCases() []validationCase {
 		}, true, ""},
 		{"well_known_manifest terms_digest with terms_uri ok", &forav1.WellKnownManifest{
 			Role:        forav1.Role_ROLE_EXCHANGE,
-			TermsUri:    proto.String("https://exchange.example/terms"),
+			TermsUri:    proto.String("https://" + exampleExchange + "/terms"),
 			TermsDigest: proto.String("sha256:" + strings.Repeat("ab", 32)),
 		}, true, ""},
 		// field_errors is member-level detail for the schema refusal; any other
@@ -958,7 +953,7 @@ func licensingCases() []validationCase {
 		}, true, ""},
 		{"well_known_manifest terms_uri without digest ok", &forav1.WellKnownManifest{
 			Role:     forav1.Role_ROLE_EXCHANGE,
-			TermsUri: proto.String("https://exchange.example/terms"),
+			TermsUri: proto.String("https://" + exampleExchange + "/terms"),
 		}, true, ""},
 		{
 			"dispute_request reason set ok",
@@ -1164,6 +1159,14 @@ func reportingOffer(r *forav1.ReportingObligation) *forav1.Offer {
 
 func freePricing() *forav1.Pricing {
 	return &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"}
+}
+
+// unmeteredPricing is freePricing with its metering set to NONE: a price that needs
+// no usage report.
+func unmeteredPricing() *forav1.Pricing {
+	p := freePricing()
+	p.Metering = forav1.PricingMetering_PRICING_METERING_NONE.Enum()
+	return p
 }
 
 // freeTerms is the single term a valid Offer sells. Offer.terms is bounded to
@@ -1402,21 +1405,7 @@ var standardRuleIDs = map[string]bool{
 // runValidationCases: that proves each claimed rule actually fires; this proves
 // every declared rule is claimed. Together: every declared CEL actually fires.
 func TestCELRuleCoverage(t *testing.T) {
-	declared := map[string]bool{}
-	EachMessage(func(md protoreflect.MessageDescriptor) {
-		if mr, err := protovalidate.ResolveMessageRules(md); err == nil && mr != nil {
-			for _, r := range mr.GetCel() {
-				declared[r.GetId()] = true
-			}
-		}
-		for j := 0; j < md.Fields().Len(); j++ {
-			if fr, err := protovalidate.ResolveFieldRules(md.Fields().Get(j)); err == nil && fr != nil {
-				for _, r := range fr.GetCel() {
-					declared[r.GetId()] = true
-				}
-			}
-		}
-	})
+	declared := declaredCELIDs()
 	if len(declared) == 0 {
 		t.Fatal("no custom CEL ids found in the descriptor — the resolver path drifted; INV-5 would be vacuous.")
 	}

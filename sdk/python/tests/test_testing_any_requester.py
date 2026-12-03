@@ -9,13 +9,13 @@ by no module of it.
 from __future__ import annotations
 
 import ast
-import base64
 import pathlib
 from typing import Any
 
 import pytest
-from conftest import GO_TESTDATA, load_json
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from harness.acceptance import assert_recorded_signature_verifies, offer_input, request_input
+from harness.client import REQUESTER
+from harness.corpus import GO_TESTDATA, load_json
 
 import fora_sdk
 from fora_sdk import testing
@@ -32,32 +32,9 @@ _OFFER = load_json(GO_TESTDATA / "acceptance-vectors.json")
 _REQUEST = load_json(GO_TESTDATA / "request-acceptance-vectors.json")
 
 
-def _requester(row: dict[str, Any]) -> dict[str, str]:
-    return {
-        "requester_id": row["requester_id"],
-        "requester_domain": row["requester_domain"],
-        "idempotency_key": row["idempotency_key"],
-    }
-
-
-def _offer_fields(row: dict[str, Any]) -> dict[str, Any]:
-    return {"offer_sig": row["offer_sig"], **_requester(row)}
-
-
-def _request_fields(row: dict[str, Any]) -> dict[str, Any]:
-    return {"items": [(i["offer_sig"], i["exchange"]) for i in row["items"]], **_requester(row)}
-
-
-def _assert_the_recorded_signature_verifies(row: dict[str, Any], payload: bytes) -> None:
-    """The row's signature verifies over its bytes, so a refusal of them is a refusal of
-    the requester alone. Raises InvalidSignature otherwise."""
-    public = Ed25519PublicKey.from_public_bytes(base64.b64decode(row["pubkey_b64"]))
-    public.verify(bytes.fromhex(row["signature_hex"]), payload)
-
-
 @pytest.mark.parametrize("row", _OFFER["refused"], ids=[r["name"] for r in _OFFER["refused"]])
 def test_a_refused_offer_acceptance_is_reproduced(row: dict[str, Any]) -> None:
-    fields = _offer_fields(row)
+    fields = offer_input(row)
     payload = testing.jcs_acceptance_payload_any_requester(**fields)
     signed = testing.sign_offer_acceptance_any_requester(
         seed=bytes.fromhex(row["seed_hex"]), **fields
@@ -65,7 +42,7 @@ def test_a_refused_offer_acceptance_is_reproduced(row: dict[str, Any]) -> None:
 
     assert payload == row["canonical_jcs"].encode()
     assert signed == (row["signature_hex"], "EdDSA")
-    _assert_the_recorded_signature_verifies(row, payload)
+    assert_recorded_signature_verifies(row)
     # The protocol's own canonicalizer and verifier refuse the same bytes.
     with pytest.raises(ValueError, match="empty requester"):
         jcs_acceptance_payload(**fields)
@@ -77,7 +54,7 @@ def test_a_refused_offer_acceptance_is_reproduced(row: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("row", _REQUEST["refused"], ids=[r["name"] for r in _REQUEST["refused"]])
 def test_a_refused_request_acceptance_is_reproduced(row: dict[str, Any]) -> None:
-    fields = _request_fields(row)
+    fields = request_input(row)
     payload = testing.jcs_request_acceptance_payload_any_requester(**fields)
     signed = testing.sign_request_acceptance_any_requester(
         seed=bytes.fromhex(row["seed_hex"]), **fields
@@ -85,7 +62,7 @@ def test_a_refused_request_acceptance_is_reproduced(row: dict[str, Any]) -> None
 
     assert payload == row["canonical_jcs"].encode()
     assert signed == (row["signature_hex"], "EdDSA")
-    _assert_the_recorded_signature_verifies(row, payload)
+    assert_recorded_signature_verifies(row)
     with pytest.raises(ValueError, match="empty requester"):
         jcs_request_acceptance_payload(**fields)
     assert not verify_request_acceptance_jcs(
@@ -100,7 +77,7 @@ def test_the_refused_rows_cover_both_requester_fields() -> None:
 
 @pytest.mark.parametrize("row", _OFFER["vectors"], ids=[r["name"] for r in _OFFER["vectors"]])
 def test_the_offer_twins_are_the_signers_on_a_named_requester(row: dict[str, Any]) -> None:
-    fields = _offer_fields(row)
+    fields = offer_input(row)
     seed = bytes.fromhex(row["seed_hex"])
 
     assert testing.jcs_acceptance_payload_any_requester(**fields) == (
@@ -113,7 +90,7 @@ def test_the_offer_twins_are_the_signers_on_a_named_requester(row: dict[str, Any
 
 @pytest.mark.parametrize("row", _REQUEST["vectors"], ids=[r["name"] for r in _REQUEST["vectors"]])
 def test_the_request_twins_are_the_signers_on_a_named_requester(row: dict[str, Any]) -> None:
-    fields = _request_fields(row)
+    fields = request_input(row)
     seed = bytes.fromhex(row["seed_hex"])
 
     assert testing.jcs_request_acceptance_payload_any_requester(**fields) == (
@@ -124,7 +101,11 @@ def test_the_request_twins_are_the_signers_on_a_named_requester(row: dict[str, A
     )
 
 
-_NAMED = {"requester_id": "agent-1", "requester_domain": "agent.example", "idempotency_key": "i"}
+_NAMED = {
+    "requester_id": REQUESTER["id"],
+    "requester_domain": REQUESTER["domain"],
+    "idempotency_key": "i",
+}
 
 
 @pytest.mark.parametrize(

@@ -19,7 +19,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbacorpus"
 )
 
 // wbaSignerRefusals binds each signer refusal token to the Go sentinel a caller
@@ -32,18 +31,11 @@ var wbaSignerRefusals = map[string]error{
 
 func TestSigningTransport_ReplaysTheWBASignerCorpus(t *testing.T) {
 	t.Parallel()
-	rows, err := wbacorpus.Signer(os.DirFS(filepath.Join("..", "helpers", "testdata")))
+	rows, err := vectorio.WBASigners(os.DirFS(filepath.Join("..", "helpers", "testdata")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := helpers.NewEd25519Signer("agent.v1", priv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer, _, _, pub := vectorio.FreshSigner(t, vectorio.KeyUnder(vectorio.AgentKeyID), helpers.NewEd25519Signer)
 	created := time.Now().Unix()
 	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{signer.KeyID(): pub})
 	for _, r := range rows {
@@ -58,7 +50,7 @@ func replayWBASignerRow(
 	signer helpers.Signer,
 	resolver helpers.KeyResolver,
 	created int64,
-	r wbacorpus.SignerRow,
+	r vectorio.WBASignerRow,
 ) {
 	t.Helper()
 	cap := &captureTransport{}
@@ -100,7 +92,7 @@ func assertSentKeyDirectory(
 	sent *http.Request,
 	resolver helpers.KeyResolver,
 	created int64,
-	r wbacorpus.SignerRow,
+	r vectorio.WBASignerRow,
 ) {
 	t.Helper()
 	if sent == nil {

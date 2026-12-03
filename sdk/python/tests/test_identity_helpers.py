@@ -28,13 +28,24 @@ from typing import TYPE_CHECKING
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from resolvers_harness import Origin, loopback_client, register_directory_key
-from signed_peer import SignedPeer
-from test_client import _IDS, FACES, Face
+from harness.client import (
+    AGENT,
+    EXCHANGE_HOST,
+    EXCHANGE_URL,
+    FACE_IDS,
+    FACES,
+    REQUESTER,
+    Face,
+    agent_config,
+    call_fails,
+)
+from harness.loopback import loopback_client
+from harness.origin import Origin, make_key
+from harness.signed_peer import SignedPeer
 
 import fora_sdk
 from fora_sdk.b64 import b64url_nopad
-from fora_sdk.client import CallError, CallErrorKind, ClientConfig
+from fora_sdk.client import CallErrorKind
 from fora_sdk.resolvers import (
     DirectoryUnavailableError,
     ResolverError,
@@ -89,19 +100,16 @@ def _exchange_peer() -> SignedPeer:
 def _minted() -> tuple[Ed25519PrivateKey, str]:
     """A fresh identity whose key signs the served directory that lists it."""
     key, keyid = fora_sdk.generate_key()
-    register_directory_key(key)
+    make_key(key.private_bytes_raw())
     return key, keyid
 
 
 def _discover_as(face: Face, signer: SigningTransport, peer: SignedPeer) -> None:
-    config = ClientConfig(base_url="https://exchange.test", signer=signer)
-    # A query names its requester; on a direct request that is the host of the
-    # directory the request is signed as.
+    # On a direct request the requester is the host of the directory the request is
+    # signed as.
     domain = urllib.parse.urlsplit(signer.signature_agent).netloc
-    requester = {"id": "agent", "domain": domain, "type": "REQUESTER_TYPE_AGENT"}
-    face.run(
-        face.client(config, peer).discover({"exchange": "exchange.test", "requester": requester})
-    )
+    config = agent_config(signer=signer, requester={**REQUESTER, "domain": domain})
+    face.run(face.client(config, peer).discover({"exchange": EXCHANGE_HOST}))
 
 
 # ---------------------------------------------------------------------------
@@ -198,19 +206,18 @@ def test_a_listed_key_that_did_not_sign_the_directory_does_not_resolve(origin: O
 
 def test_signing_transport_for_signs_as_the_identity() -> None:
     key, keyid = fora_sdk.generate_key()
-    directory = "https://agent.example"
 
-    transport = fora_sdk.signing_transport_for(key, directory)
+    transport = fora_sdk.signing_transport_for(key, AGENT.directory)
 
     assert isinstance(transport, SigningTransport)
     signed = transport.sign_outbound(
-        method="POST", url="https://exchange.test/x", body=b"{}", authorization=""
+        method="POST", url=f"{EXCHANGE_URL}/x", body=b"{}", authorization=""
     )
-    assert signed.headers["signature-agent"] == f'sig1="{directory}"'
+    assert signed.headers["signature-agent"] == f'sig1="{AGENT.directory}"'
     assert f'keyid="{keyid}"' in signed.headers["signature-input"]
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_fresh_identity_is_accepted_by_a_verifier_reading_its_directory(
     face: Face, origin: Origin
 ) -> None:
@@ -227,7 +234,7 @@ def test_a_fresh_identity_is_accepted_by_a_verifier_reading_its_directory(
     assert f'keyid="{keyid}"' in (got.header("signature-input") or "")
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_identity_its_directory_does_not_list_is_refused(face: Face, origin: Origin) -> None:
     """Signing with one fresh key while the served directory lists another: the peer
     resolves no key, the verifier refuses the signature, and the client reports the
@@ -237,12 +244,13 @@ def test_an_identity_its_directory_does_not_list_is_refused(face: Face, origin: 
     origin.set_wba(json.dumps(fora_sdk.directory_document([listed.public_key()])))
     peer = _exchange_peer()
 
-    with pytest.raises(CallError) as caught:
-        _discover_as(face, fora_sdk.signing_transport_for(impostor, origin.origin), peer)
+    caught = call_fails(
+        lambda: _discover_as(face, fora_sdk.signing_transport_for(impostor, origin.origin), peer)
+    )
 
     got = peer.only()
     assert not got.verdict.valid
     assert got.verdict.reason == "signature"
-    assert caught.value.kind is CallErrorKind.REFUSED
-    assert caught.value.status == 401
-    assert caught.value.reason == "unauthenticated"
+    assert caught.kind is CallErrorKind.REFUSED
+    assert caught.status == 401
+    assert caught.reason == "unauthenticated"

@@ -1,63 +1,30 @@
-"""A real in-process Exchange: the WBA directory, fora.json, the three agent RPCs and
-the delivery edge, over one ``ThreadingHTTPServer``.
-
-``resolvers_harness`` serves the well-known documents the resolvers read, and stops
-there on purpose — its docstring pins the constraint that it imports only
-byte-parity-guarded primitives so a red run points at a missing resolver face. An
-Exchange needs more: POST routing, a JCS-signed offer, an Ed25519 signed delivery URL
-and a delivery leg that checks the proof of possession. That belongs in its own module,
-which imports the shared document builders rather than restating them.
-
-**Everything it answers is really signed, and everything an agent sends is really
-checked.** The offer carries a signature the strict Verifier resolves against the key
-this origin publishes in its directory; the delivery URL is bound to the agent's
-thumbprint and the edge refuses a fetch whose proof does not present that key; and every
-one of the three RPCs is verified with ``verify_request_server`` before it is answered,
-resolving the caller's key through the covered Signature-Agent header exactly as the
-protocol's Key Lookup section describes. Without that, a test could only prove the calls
-did not raise — not that an Exchange would have accepted them. The RPC leg went
-unverified for a while, and in that window an example could ship a client no real
-Exchange would authenticate and the suite stayed green.
-
-**The exchange domain IS the origin string** (``127.0.0.1:<port>``), and that is
-load-bearing rather than convenient. It passes ``is_bare_domain``, so the wire fields
-carrying a recipient validate; it passes ``is_bare_host``, so the client's own
-``vet_exchange_endpoint`` lets a usage report through; and it anchors under
-``endpoint_refusal``, which compares hostname AND canonical port, so the manifest may
-advertise this origin as its own endpoint. Serving the Exchange on a different port from
-the one its domain names breaks the third of those.
-"""
+"""An in-process Exchange that signs what it answers and verifies what an agent sends."""
 
 from __future__ import annotations
 
 import json
-import threading
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from resolvers_harness import (
-    MANIFEST_PATH,
-    WBA_DIR_PATH,
-    WBA_MEDIA_TYPE,
+from fora_sdk.pop import verify_agent_binding
+from fora_sdk.resolvers import WBA_DIRECTORY_PATH
+from fora_sdk.signedurl import sign_ed25519_signed_url, verify_ed25519_signed_url
+from fora_sdk.wire import ProtocolVersion, WellKnownPath
+
+from .client import signed_offer
+from .loopback import serve
+from .origin import (
     make_key,
     manifest_json,
-    register_directory_key,
     rfc3339,
-    signed_directory_headers,
+    send_directory,
     wba_file_json,
     wba_jwk,
 )
-
-from fora_sdk.b64 import b64url_nopad
-from fora_sdk.core import sign_offer_jcs
-from fora_sdk.pop import verify_agent_binding
-from fora_sdk.server_verify import verify_request_server
-from fora_sdk.signedurl import sign_ed25519_signed_url, verify_ed25519_signed_url
-from fora_sdk.thumbprint import thumbprint
+from .signed_peer import server_verdict, unauthenticated
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -91,33 +58,6 @@ class FakeExchange:
         self._shutdown()
 
 
-def _signed_offer(*, seed: bytes, exchange: str, uri: str) -> dict[str, Any]:
-    """An offer in WIRE form, signed over its CANONICAL form.
-
-    That split is what a real Exchange does, and keeping it here is what makes the
-    offer survive the client's ``from_wire_offer`` inversion: the client verifies the
-    signature over the canonical projection of whatever it received, so signing the
-    canonical form is the only thing that agrees with it.
-    """
-    # `identity.canonical_url` is how an Offer names its resource. Offer has no `uri`
-    # field — that one belongs to OfferGroup, which carries it below — and signing a
-    # field the schema does not define would have this harness prove the example
-    # against a message no Exchange can send.
-    offer: dict[str, Any] = {
-        "offer_id": "offer-1",
-        "exchange": exchange,
-        "identity": {
-            "canonical_url": uri,
-            # Required, and {not_in:[0]} — an Exchange must state mutability
-            # explicitly rather than leave it UNSPECIFIED.
-            "resource_mutability": "RESOURCE_MUTABILITY_STATIC",
-        },
-        "expires_at": rfc3339(datetime.now(UTC) + _SLACK),
-    }
-    signature, algorithm = sign_offer_jcs(seed=seed, offer=offer)
-    return {**offer, "signature": signature, "signature_algorithm": algorithm}
-
-
 class _Exchange:
     """The mutable state one running origin serves."""
 
@@ -130,14 +70,8 @@ class _Exchange:
         content: bytes,
         tamper_offer: bool,
     ) -> None:
-        self.offer_key = Ed25519PrivateKey.generate()
-        register_directory_key(self.offer_key)
-        self.offer_seed = self.offer_key.private_bytes_raw()
-        self.offer_pub = self.offer_key.public_key().public_bytes_raw()
-        self.delivery_key = Ed25519PrivateKey.generate()
-        register_directory_key(self.delivery_key)
-        self.delivery_seed = self.delivery_key.private_bytes_raw()
-        self.delivery_pub = self.delivery_key.public_key().public_bytes_raw()
+        self.offer_key = make_key()
+        self.delivery_key = make_key()
         self.agent_thumbprint = agent_thumbprint
         self.agent_public = agent_public
         self.agent_directory = agent_directory
@@ -174,20 +108,31 @@ class _Exchange:
         return wba_file_json(
             [
                 wba_jwk(key.x, now - 2 * _SLACK, now - _SLACK),
-                wba_jwk(_b64(self.offer_pub), now - _SLACK, now + _SLACK),
+                wba_jwk(self.offer_key.x, now - _SLACK, now + _SLACK),
                 # The delivery-URL key. A URL names it by thumbprint in kid, and a
                 # client verifying a delivery resolves it from this same directory.
-                wba_jwk(_b64(self.delivery_pub), now - _SLACK, now + _SLACK),
+                wba_jwk(self.delivery_key.x, now - _SLACK, now + _SLACK),
             ]
         )
 
     def discover(self, body: dict[str, Any]) -> dict[str, Any]:
         uri = (body.get("uris") or ["https://publisher.example/article"])[0]
-        offer = _signed_offer(seed=self.offer_seed, exchange=self.domain, uri=uri)
+        # The offer goes out in wire form, signed over its canonical form, as a real
+        # Exchange signs it: the client verifies the signature over the canonical
+        # projection of what it received. An Offer names its resource by
+        # `identity.canonical_url` (`uri` belongs to the OfferGroup below), and must state
+        # its mutability explicitly.
+        offer, _ = signed_offer(
+            self.domain,
+            "offer-1",
+            seed=self.offer_key.seed,
+            identity={"canonical_url": uri, "resource_mutability": "RESOURCE_MUTABILITY_STATIC"},
+            expires_at=rfc3339(datetime.now(UTC) + _SLACK),
+        )
         if self.tamper_offer:
             offer["signature"] = _flip_one_nibble(offer["signature"])
         return {
-            "ver": "1.0",
+            "ver": ProtocolVersion,
             "exchange": self.domain,
             "offer_groups": [{"uri": uri, "offers": [offer]}],
         }
@@ -195,13 +140,13 @@ class _Exchange:
     def execute(self, _body: dict[str, Any]) -> dict[str, Any]:
         signed = sign_ed25519_signed_url(
             self.url + CONTENT_PATH,
-            seed=self.delivery_seed,
-            kid=thumbprint(self.delivery_pub),
+            seed=self.delivery_key.seed,
+            kid=self.delivery_key.tp,
             agent_id=self.agent_thumbprint,
             exp=int(time.time() + _SLACK.total_seconds()),
         )
         return {
-            "ver": "1.0",
+            "ver": ProtocolVersion,
             "agent_identity_hash": self.agent_thumbprint,
             "items": [
                 {
@@ -213,10 +158,6 @@ class _Exchange:
                 }
             ],
         }
-
-
-def _b64(raw: bytes) -> str:
-    return b64url_nopad(raw)
 
 
 def _flip_one_nibble(signature_hex: str) -> str:
@@ -240,30 +181,18 @@ def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(body)
 
-        def _send_directory(self, body: bytes) -> None:
-            """A key directory as the profile serves it: its own media type and a
-            response signed, for the authority it was fetched from, by its keys."""
-            authority = (self.headers.get("host") or "").lower()
-            self.send_response(200)
-            self.send_header("content-type", WBA_MEDIA_TYPE)
-            for name, value in signed_directory_headers(authority, body).items():
-                self.send_header(name, value)
-            self.send_header("content-length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
         def _json(self, code: int, payload: dict[str, Any]) -> None:
             self._send(code, json.dumps(payload).encode(), "application/json")
 
         def do_GET(self) -> None:
             path = self.path.split("?")[0]
-            if path == WBA_DIR_PATH:
+            if path == WBA_DIRECTORY_PATH:
                 if not state.serve_directory:
                     self._send(404, b"", "application/json")
                     return
-                self._send_directory(state.directory().encode())
+                send_directory(self, state.directory().encode())
                 return
-            if path == MANIFEST_PATH:
+            if path == WellKnownPath:
                 self._send(200, manifest_json(endpoint=state.url).encode(), "application/json")
                 return
             if path == CONTENT_PATH:
@@ -295,7 +224,7 @@ def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:
             target = f"http://{self.headers['host']}{self.path}"
             now = int(time.time())
             verdict = verify_ed25519_signed_url(
-                target, now=now, resolve_key=lambda _kid: state.delivery_pub
+                target, now=now, resolve_key=lambda _kid: state.delivery_key.raw_pub
             )
             if not verdict.valid or verdict.expired:
                 self._refuse(verdict.reason or "signature_mismatch")
@@ -313,27 +242,15 @@ def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:
                 return
             self._send(200, state.content, "text/plain; charset=utf-8")
 
-        def _verify_signature(self, raw: bytes) -> str | None:
-            """Verify the RFC 9421 signature on this request; return a reason if bad."""
-            headers = {k.lower(): v for k, v in self.headers.items()}
-            verdict = verify_request_server(
-                method="POST",
-                url=f"http://{self.headers.get('host', state.domain)}{self.path}",
-                body=raw,
-                headers=headers,
-                resolver=state,
-                now=int(time.time()),
-            )
-            return None if verdict.valid else (verdict.reason or "invalid signature")
-
         def do_POST(self) -> None:
             raw = self.rfile.read(int(self.headers.get("content-length") or 0))
-            reason = self._verify_signature(raw)
-            if reason is not None:
+            url = f"http://{self.headers.get('host', state.domain)}{self.path}"
+            verdict = server_verdict("POST", url, raw, dict(self.headers.items()), state)
+            if not verdict.valid:
                 # The reference Exchange answers 401 here, and the SDK's own
                 # WithSignatureAgent doc predicts the symptom: "a 401 from a healthy
                 # Exchange" for a client that never named its directory.
-                self._json(401, {"code": "unauthenticated", "message": reason})
+                self._json(401, unauthenticated(verdict.reason))
                 return
             try:
                 body = json.loads(raw or b"{}")
@@ -347,7 +264,7 @@ def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:
             elif path == EXECUTE_PATH:
                 self._json(200, state.execute(body))
             elif path == REPORT_PATH:
-                self._json(200, {"ver": "1.0", "report_id": "report-1"})
+                self._json(200, {"ver": ProtocolVersion, "report_id": "report-1"})
             else:
                 self._json(404, {"code": "unimplemented", "message": path})
 
@@ -376,30 +293,26 @@ def fake_exchange(
     DIFFERENT reasons: one is an offer whose signature does not check out, the other an
     exchange whose key never resolved.
     """
-    agent_public = Ed25519PrivateKey.from_private_bytes(agent_seed).public_key().public_bytes_raw()
+    agent = make_key(agent_seed, register=False)
     state = _Exchange(
-        agent_thumbprint=thumbprint(agent_public),
-        agent_public=agent_public,
+        agent_thumbprint=agent.tp,
+        agent_public=agent.raw_pub,
         agent_directory=agent_directory,
         content=content,
         tamper_offer=tamper_offer,
     )
     state.serve_directory = serve_directory
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(state))
-    state.domain = f"127.0.0.1:{server.server_address[1]}"
-    state.url = f"http://{state.domain}"
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-
-    def shutdown() -> None:
-        server.shutdown()
-        server.server_close()
+    server = serve(_make_handler(state))
+    # The domain is the origin string: the wire fields take a bare host:port, and the
+    # manifest advertises this origin as its own endpoint, port included.
+    state.domain = server.host
+    state.url = server.url
 
     return FakeExchange(
         domain=state.domain,
         url=state.url,
         content=state.content,
         seen=state.seen,
-        _shutdown=shutdown,
+        _shutdown=server.stop,
     )

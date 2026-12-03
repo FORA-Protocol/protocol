@@ -7,12 +7,10 @@ package helperstest_test
 import (
 	"crypto/ed25519"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"go/parser"
 	"go/token"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -23,61 +21,8 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/helperstest"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-type acceptanceRow struct {
-	Name            string `json:"name"`
-	Empty           string `json:"empty"`
-	OfferSig        string `json:"offer_sig"`
-	RequesterID     string `json:"requester_id"`
-	RequesterDomain string `json:"requester_domain"`
-	IdempotencyKey  string `json:"idempotency_key"`
-	CanonicalJCS    string `json:"canonical_jcs"`
-	SignatureHex    string `json:"signature_hex"`
-	SeedHex         string `json:"seed_hex"`
-}
-
-func (r acceptanceRow) inputs() (*forav1.Offer, *forav1.Requester) {
-	return &forav1.Offer{Signature: r.OfferSig}, &forav1.Requester{Id: r.RequesterID, Domain: r.RequesterDomain}
-}
-
-type requestRow struct {
-	Name  string `json:"name"`
-	Empty string `json:"empty"`
-	Items []struct {
-		OfferSig string `json:"offer_sig"`
-		Exchange string `json:"exchange"`
-	} `json:"items"`
-	RequesterID     string `json:"requester_id"`
-	RequesterDomain string `json:"requester_domain"`
-	IdempotencyKey  string `json:"idempotency_key"`
-	CanonicalJCS    string `json:"canonical_jcs"`
-	SignatureHex    string `json:"signature_hex"`
-	SeedHex         string `json:"seed_hex"`
-}
-
-func (r requestRow) request() *forav1.TransactionRequest {
-	req := &forav1.TransactionRequest{
-		Requester:      &forav1.Requester{Id: r.RequesterID, Domain: r.RequesterDomain},
-		IdempotencyKey: r.IdempotencyKey,
-	}
-	for _, it := range r.Items {
-		req.Items = append(req.Items, &forav1.TransactionItem{
-			Offer: &forav1.Offer{Signature: it.OfferSig, Exchange: it.Exchange},
-		})
-	}
-	return req
-}
-
-func (r requestRow) payload() *forav1.AgentRequestAcceptancePayload {
-	p := &forav1.AgentRequestAcceptancePayload{
-		RequesterId: r.RequesterID, RequesterDomain: r.RequesterDomain, IdempotencyKey: r.IdempotencyKey,
-	}
-	for _, it := range r.Items {
-		p.Items = append(p.Items, &forav1.AgentRequestAcceptanceItem{OfferSig: it.OfferSig, Exchange: it.Exchange})
-	}
-	return p
-}
 
 type corpus[T any] struct {
 	Vectors []T `json:"vectors"`
@@ -87,13 +32,9 @@ type corpus[T any] struct {
 func load[T any](t *testing.T, name string) corpus[T] {
 	t.Helper()
 	path := filepath.Join("..", "helpers", "testdata", name)
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
 	var c corpus[T]
-	if err := json.Unmarshal(raw, &c); err != nil {
-		t.Fatalf("parse %s: %v", path, err)
+	if err := vectorio.Load(path, &c); err != nil {
+		t.Fatal(err)
 	}
 	if len(c.Vectors) == 0 || len(c.Refused) == 0 {
 		t.Fatalf("%s carries %d vectors and %d refused rows; both are needed", path, len(c.Vectors), len(c.Refused))
@@ -101,22 +42,12 @@ func load[T any](t *testing.T, name string) corpus[T] {
 	return c
 }
 
-func keyOf(t *testing.T, seedHex string) (ed25519.PrivateKey, ed25519.PublicKey) {
-	t.Helper()
-	seed, err := hex.DecodeString(seedHex)
-	if err != nil {
-		t.Fatalf("decode seed: %v", err)
-	}
-	priv := ed25519.NewKeyFromSeed(seed)
-	return priv, priv.Public().(ed25519.PublicKey)
-}
-
 func TestTheRefusedOfferAcceptancesAreReproduced(t *testing.T) {
 	empties := map[string]bool{}
-	for _, row := range load[acceptanceRow](t, "acceptance-vectors.json").Refused {
+	for _, row := range load[vectorio.OfferAcceptanceRow](t, "acceptance-vectors.json").Refused {
 		t.Run(row.Name, func(t *testing.T) {
-			priv, pub := keyOf(t, row.SeedHex)
-			offer, requester := row.inputs()
+			priv, pub := vectorio.SeedKey(t, row.SeedHex)
+			offer, requester := row.OfferInput()
 			canonical, err := helperstest.CanonicalAcceptanceBytesAnyRequester(offer, requester, row.IdempotencyKey)
 			if err != nil {
 				t.Fatalf("render: %v", err)
@@ -170,25 +101,25 @@ func TestTheRefusedOfferAcceptancesAreReproduced(t *testing.T) {
 
 func TestTheRefusedRequestAcceptancesAreReproduced(t *testing.T) {
 	empties := map[string]bool{}
-	for _, row := range load[requestRow](t, "request-acceptance-vectors.json").Refused {
+	for _, row := range load[vectorio.RequestAcceptanceRow](t, "request-acceptance-vectors.json").Refused {
 		t.Run(row.Name, func(t *testing.T) {
-			priv, pub := keyOf(t, row.SeedHex)
-			canonical, err := helperstest.CanonicalRequestAcceptanceBytesAnyRequester(row.payload())
+			priv, pub := vectorio.SeedKey(t, row.SeedHex)
+			canonical, err := helperstest.CanonicalRequestAcceptanceBytesAnyRequester(row.Payload())
 			if err != nil {
 				t.Fatalf("render: %v", err)
 			}
 			if string(canonical) != row.CanonicalJCS {
 				t.Errorf("bytes = %s, want %s", canonical, row.CanonicalJCS)
 			}
-			acceptance, err := helperstest.SignRequestAcceptanceAnyRequester(priv, row.request())
+			acceptance, err := helperstest.SignRequestAcceptanceAnyRequester(priv, row.RequestInput())
 			if err != nil {
 				t.Fatalf("sign: %v", err)
 			}
 			if acceptance.GetSignature() != row.SignatureHex {
 				t.Errorf("signature = %s, want %s", acceptance.GetSignature(), row.SignatureHex)
 			}
-			if !proto.Equal(acceptance.GetPayload(), row.payload()) {
-				t.Errorf("payload = %v, want %v", acceptance.GetPayload(), row.payload())
+			if !proto.Equal(acceptance.GetPayload(), row.Payload()) {
+				t.Errorf("payload = %v, want %v", acceptance.GetPayload(), row.Payload())
 			}
 			if acceptance.GetSignatureAlgorithm() != helpers.AcceptanceSignatureAlgorithm {
 				t.Errorf(
@@ -198,7 +129,7 @@ func TestTheRefusedRequestAcceptancesAreReproduced(t *testing.T) {
 				)
 			}
 			if _, err := helpers.VerifyRequestAcceptance(
-				row.request(),
+				row.RequestInput(),
 				acceptance,
 				pub,
 			); !errors.Is(
@@ -209,7 +140,7 @@ func TestTheRefusedRequestAcceptancesAreReproduced(t *testing.T) {
 			}
 			if _, err := helpers.SignRequestAcceptance(
 				priv,
-				row.request(),
+				row.RequestInput(),
 			); !errors.Is(
 				err,
 				helpers.ErrAcceptanceRequesterEmpty,
@@ -226,19 +157,19 @@ func TestTheRefusedRequestAcceptancesAreReproduced(t *testing.T) {
 
 // On a requester that is named, the twins are the signers: same bytes, same signature.
 func TestTheTwinsMatchTheSignersOnANamedRequester(t *testing.T) {
-	for _, row := range load[acceptanceRow](t, "acceptance-vectors.json").Vectors {
-		priv, _ := keyOf(t, row.SeedHex)
-		offer, requester := row.inputs()
+	for _, row := range load[vectorio.OfferAcceptanceRow](t, "acceptance-vectors.json").Vectors {
+		priv, _ := vectorio.SeedKey(t, row.SeedHex)
+		offer, requester := row.OfferInput()
 		want, wantErr := helpers.SignOfferAcceptance(priv, offer, requester, row.IdempotencyKey)
 		got, err := helperstest.SignOfferAcceptanceAnyRequester(priv, offer, requester, row.IdempotencyKey)
 		if wantErr != nil || err != nil || got != want || got != row.SignatureHex {
 			t.Errorf("%s: twin %q (%v), signer %q (%v), corpus %q", row.Name, got, err, want, wantErr, row.SignatureHex)
 		}
 	}
-	for _, row := range load[requestRow](t, "request-acceptance-vectors.json").Vectors {
-		priv, _ := keyOf(t, row.SeedHex)
-		want, wantErr := helpers.SignRequestAcceptance(priv, row.request())
-		got, err := helperstest.SignRequestAcceptanceAnyRequester(priv, row.request())
+	for _, row := range load[vectorio.RequestAcceptanceRow](t, "request-acceptance-vectors.json").Vectors {
+		priv, _ := vectorio.SeedKey(t, row.SeedHex)
+		want, wantErr := helpers.SignRequestAcceptance(priv, row.RequestInput())
+		got, err := helperstest.SignRequestAcceptanceAnyRequester(priv, row.RequestInput())
 		if wantErr != nil || err != nil || !proto.Equal(got, want) || got.GetSignature() != row.SignatureHex {
 			t.Errorf("%s: twin %v (%v), signer %v (%v)", row.Name, got, err, want, wantErr)
 		}
@@ -251,24 +182,19 @@ func TestEveryOtherRefusalIsKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	named := &forav1.Requester{Id: "agent-1", Domain: "agent.example"}
-	noID := &forav1.Requester{Domain: "agent.example"}
+	named := vectorio.Requester()
+	noID := &forav1.Requester{Domain: vectorio.AgentHost}
 	signed := &forav1.Offer{Signature: "sig", Exchange: "one.example"}
 	unsigned := &forav1.Offer{Exchange: "one.example"}
-	item := func(o *forav1.Offer) *forav1.TransactionItem { return &forav1.TransactionItem{Offer: o} }
-	req := func(r *forav1.Requester, items ...*forav1.TransactionItem) *forav1.TransactionRequest {
-		return &forav1.TransactionRequest{Requester: r, IdempotencyKey: "idem", Items: items}
+	req := vectorio.TransactionRequest
+	payload := func(items ...vectorio.RequestAcceptanceItem) *forav1.AgentRequestAcceptancePayload {
+		return vectorio.RequestAcceptanceRow{
+			Items: items, RequesterID: vectorio.AgentRequesterID, RequesterDomain: vectorio.AgentHost,
+		}.Payload()
 	}
-	payload := func(items ...*forav1.AgentRequestAcceptanceItem) *forav1.AgentRequestAcceptancePayload {
-		return &forav1.AgentRequestAcceptancePayload{
-			Items:           items,
-			RequesterId:     "agent-1",
-			RequesterDomain: "agent.example",
-		}
-	}
-	tooMany := make([]*forav1.AgentRequestAcceptanceItem, 257)
+	tooMany := make([]vectorio.RequestAcceptanceItem, 257)
 	for i := range tooMany {
-		tooMany[i] = &forav1.AgentRequestAcceptanceItem{OfferSig: "sig", Exchange: "one.example"}
+		tooMany[i] = vectorio.RequestAcceptanceItem{OfferSig: "sig", Exchange: "one.example"}
 	}
 
 	offerBytes := func(o *forav1.Offer, r *forav1.Requester) (func() error, func() error) {
@@ -306,29 +232,29 @@ func TestEveryOtherRefusalIsKept(t *testing.T) {
 		{"too many items", func() (func() error, func() error) { return requestBytes(payload(tooMany...)) }, ""},
 		{
 			"an item with no signature", func() (func() error, func() error) {
-				return requestBytes(payload(&forav1.AgentRequestAcceptanceItem{Exchange: "one.example"}))
+				return requestBytes(payload(vectorio.RequestAcceptanceItem{Exchange: "one.example"}))
 			}, "",
 		},
 		{
 			"an item naming no exchange", func() (func() error, func() error) {
-				return requestBytes(payload(&forav1.AgentRequestAcceptanceItem{OfferSig: "sig"}))
+				return requestBytes(payload(vectorio.RequestAcceptanceItem{OfferSig: "sig"}))
 			}, "",
 		},
 		{
 			"request: short key",
-			func() (func() error, func() error) { return requestSign(priv[:3], req(named, item(signed))) },
+			func() (func() error, func() error) { return requestSign(priv[:3], req(named, "idem", signed)) },
 			"",
 		},
 		{"request: nil request", func() (func() error, func() error) { return requestSign(priv, nil) }, ""},
-		{"request: no items", func() (func() error, func() error) { return requestSign(priv, req(named)) }, ""},
+		{"request: no items", func() (func() error, func() error) { return requestSign(priv, req(named, "idem")) }, ""},
 		{
 			"request: an unsigned item",
-			func() (func() error, func() error) { return requestSign(priv, req(named, item(unsigned))) },
+			func() (func() error, func() error) { return requestSign(priv, req(named, "idem", unsigned)) },
 			"",
 		},
 		{
 			"request: no requester id and no items",
-			func() (func() error, func() error) { return requestSign(priv, req(noID)) },
+			func() (func() error, func() error) { return requestSign(priv, req(noID, "idem")) },
 			"helpers: transaction request has no items",
 		},
 	}
