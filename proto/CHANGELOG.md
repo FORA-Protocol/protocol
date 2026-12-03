@@ -31,18 +31,23 @@ keep what those rows covered: `audience.audience#many_first_mismatch`, `audience
 `audience.audience#many_first_malformed` put the one fault on the first value, and
 `licenseterm.validate#restriction_collision_on_a_later_token_rejected` puts the one collision on a
 later token. `signedurl#missing_exp` and `signedurl#exp_not_an_integer` now carry a valid
-signature, so their one fault is `exp`. Renamed: `audience.audience#malformed_claim_outranks_a_mismatch`
+signature, so their one fault is `exp`, and the new rows `signedurl#exp_with_a_minus_sign`,
+`signedurl#exp_with_a_plus_sign`, `signedurl#exp_of_arabic_indic_digits` and
+`signedurl#exp_of_a_superscript_digit` replace a Go test and a Python test that paired such an
+`exp` with a signature that does not verify. The new dependency row
+`registration-schema.registration_data#too_deep_is_never_measured` pins that a payload past the
+depth cap is never measured against the byte cap. Renamed: `audience.audience#malformed_claim_outranks_a_mismatch`
 is now `audience.audience#malformed_claim_naming_another_host`, and
 `licenseterm.entry#structural_padded_token_fails_wire_before_fold` is now
 `licenseterm.entry#structural_padded_token_fails_the_wire_tier`. The tests that pinned depth before
 a non-finite value (Go, Python and TypeScript) and member count before a non-finite value (Go) are
-removed. Python and TypeScript gain tests for the byte-cap dependency, and TypeScript for the
-depth dependency, which only Go and Python tested before.
+removed. Python and TypeScript gain tests for the byte-cap dependency on a non-finite value, which
+only Go tested before and which JSON cannot carry in the shared corpus.
 
 **Every SDK refuses a signed URL at its `exp`, and checks expiry last (SDK behaviour change; no wire
 change).** The Go verifier accepted a signed URL at exactly its `exp`; it now refuses it as
 `expired`, as the Python and TypeScript verifiers did. Expiry is now checked last in all three, so
-`expired` means every other check passed. `signedurl#expired_at_exp` pins the boundary, and
+`expired` comes only after every other check passed. `signedurl#expired_at_exp` pins the boundary, and
 `signedurl#expired_and_tampered` pins that a URL whose signature does not verify is never refused
 as expired. In TypeScript the
 expired result now also carries `kid` and `agentId`, as the Python one does. The TypeScript and

@@ -1747,7 +1747,7 @@ func CheckRegistrationData(data map[string]any) RegistrationDataVerdict {
 //	admits nesting far past this bound, so the payloads this skips are ones that
 //	really do arrive over the wire, not only ones built in memory;
 //
-//	the byte bound is measured only on a payload that passed the non-finite check,
+//	the byte bound is measured only on a payload that passed the no-JSON-form check,
 //	because it is defined as the length of the canonical encoding, and a payload with
 //	no canonical form has no length to compare — answering "too large" for it would
 //	state something untrue.

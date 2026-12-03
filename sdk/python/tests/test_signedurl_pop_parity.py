@@ -41,7 +41,6 @@ from harness.replay import key_directory_of, verify_signedurl_row
 from harness.wba01_pending import Wba01Observer, verify_outcome, wba01_cases
 
 from fora_sdk.pop import AGENT_KEY_HEADER, Ed25519Verify, PopResult, verify_agent_binding
-from fora_sdk.signedurl import verify_ed25519_signed_url
 
 _SIGNEDURL_VECTORS = load_json(GO_TESTDATA / "signedurl-vectors.json")
 _POP_VECTORS = load_json(GO_TESTDATA / "pop-vectors.json")
@@ -57,18 +56,6 @@ def test_signedurl_verify_matches_go_oracle(pointer: str, vector: dict[str, Any]
     result = verify_signedurl_row(vector, int(vector["now_unix"]))
     want = expected_outcome(pointer, str(vector["outcome"]))
     assert outcome_of(result.valid, result.reason) == want
-
-
-@pytest.mark.parametrize("exp", ["%D9%A1%D9%A7%D9%A0%D9%A0", "%C2%B2"])
-def test_signedurl_verify_refuses_an_exp_of_non_ascii_digits(exp: str) -> None:
-    # Arabic-Indic digits, and a superscript two, are digits to str.isdigit but not the
-    # ASCII digits exp is written in: the verifier refuses them as bad_exp_encoding.
-    result = verify_ed25519_signed_url(
-        f"https://cdn.example/d?exp={exp}&kid=k&sig=AAAA",
-        now=1,
-        resolve_key=lambda _kid: bytes(32),
-    )
-    assert outcome_of(result.valid, result.reason) == "refused:bad_exp_encoding"
 
 
 # ---- RFC 9421 GET-PoP verify ----------------------------------------------

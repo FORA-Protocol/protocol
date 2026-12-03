@@ -43,6 +43,9 @@ import {
 } from "../src/regschema";
 import { b64urlToBytes } from "./harness/keys.ts";
 
+// The non-finite numbers, the members of the uncanonicalizable class a decoded object can hold.
+const nonFinite = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN];
+
 type CompileVector = {
 	name: string;
 	schema?: string;
@@ -273,15 +276,15 @@ describe("registration-schema parity", () => {
 		// or Infinity, which is exactly why a payload holding one has no canonical form
 		// — and a decoded object can still hold one, because the value came from a
 		// language rather than from a JSON document.
-		for (const n of [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN]) {
+		for (const n of nonFinite) {
 			expect(checkRegistrationData({ n })).toBe("uncanonicalizable");
 		}
 	});
 });
 
-// The two dependencies between the payload bounds that a verdict shows. Which verdict a
-// payload that breaks two independent bounds gets is each implementation's choice, so
-// nothing here pins one.
+// The dependency between the payload bounds that the shared corpus cannot carry, because
+// JSON cannot write a non-finite number. Which verdict a payload that breaks two
+// independent bounds gets is each implementation's choice, so nothing here pins one.
 describe("registration_data dependencies", () => {
 	it("never measures a payload that has no canonical form", () => {
 		// The byte cap is defined as the length of the canonical encoding, so a padded
@@ -289,17 +292,8 @@ describe("registration_data dependencies", () => {
 		// non-finite member of the class has a JavaScript spelling; Go covers the other.
 		const pad = "x".repeat(maxRegistrationDataBytes + 1);
 		expect(checkRegistrationData({ pad })).toBe("too_large");
-		for (const n of [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN]) {
+		for (const n of nonFinite) {
 			expect(checkRegistrationData({ pad, n })).toBe("uncanonicalizable");
 		}
-	});
-
-	it("knows the depth before it canonicalizes", () => {
-		// Canonicalizing walks the payload recursively, and the depth bound exists to
-		// limit that walk. A payload nested far past the bound is too_deep, not a crash
-		// or an uncanonicalizable verdict from a walk that ran out of stack.
-		let deep: Record<string, unknown> = { leaf: "x" };
-		for (let i = 0; i < 100_000; i++) deep = { n: deep };
-		expect(checkRegistrationData(deep)).toBe("too_deep");
 	});
 });

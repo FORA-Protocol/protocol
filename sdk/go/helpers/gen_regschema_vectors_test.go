@@ -248,6 +248,19 @@ func buildRegDataVectors(t *testing.T) []regDataVector {
 		// The byte cap, on the nose and one over.
 		{"bytes_at_the_cap", atCap(MaxRegistrationDataBytes), RegistrationDataAccepted},
 		{"bytes_over_the_cap", atCap(MaxRegistrationDataBytes + 1), RegistrationDataTooLarge},
+		// A dependency row, which ADR-002 rule 9 allows: one level past the depth cap and
+		// padded past the byte cap. The byte cap is measured on the canonical encoding,
+		// and a payload is canonicalised only once its depth is within the bound, so this
+		// payload is too_deep and never too_large.
+		{
+			"too_deep_is_never_measured",
+			func() map[string]any {
+				out := nestedPayload(MaxRegistrationDataDepth + 1)
+				out["pad"] = strings.Repeat("x", MaxRegistrationDataBytes+1)
+				return out
+			}(),
+			RegistrationDataTooDeep,
+		},
 		// ONE top-level member, far over the byte cap. The member count alone would
 		// admit this, and so would a flattened count — the bulk is nested.
 		{

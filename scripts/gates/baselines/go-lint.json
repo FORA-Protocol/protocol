@@ -3154,7 +3154,7 @@
       "source": "func buildRegDataVectors(t *testing.T) []regDataVector {",
       "count": 1,
       "sizes": [
-        94
+        103
       ]
     },
     {

@@ -135,8 +135,9 @@ func buildBareDomainVectors(t *testing.T) []bareDomainVector {
 		{"non_ascii", "exchänge.example", false},
 		{"punycode_of_the_same_name", "xn--exchnge-8wa.example", true},
 		// Two homographs that look like ASCII labels and are not. They are here
-		// because the ONLY thing that refuses them is running this shape check
-		// before any case or width normalization, and they fail differently:
+		// because the ONLY thing that refuses them is the shape check, and case or
+		// width normalization is defined only on a value of the right shape. They
+		// fail differently:
 		//
 		//   U+212A KELVIN SIGN lowercases to a plain ASCII "k" — so lowercasing
 		//   first turns this value INTO a valid domain, and an implementation
@@ -147,7 +148,8 @@ func buildBareDomainVectors(t *testing.T) []bareDomainVector {
 		//   untouched. It becomes ASCII only under NFKC.
 		//
 		// Neither is redundant: each is the only case in the corpus that catches
-		// its own wrong ordering. Deleting either re-opens a homograph bypass.
+		// its own kind of normalizing a value whose shape was never checked.
+		// Deleting either re-opens a homograph bypass.
 		{"kelvin_sign_label", "mar\u212Aet.example", false},
 		{"fullwidth_letter", "\uFF25xchange.example", false},
 

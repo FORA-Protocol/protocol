@@ -70,22 +70,26 @@ func buildSignedURLVectors(t *testing.T) []signedURLVector {
 			SignerSeedHex: exSeedHex, SourceURL: source, AgentID: agentID, ExpUnix: expUnix,
 		}
 	}
-	// unsigned records a URL no signer produced, refused before the signature check on
-	// a fresh clock; the sign-face loops take accepted rows only, so they skip it.
-	unsigned := func(name, rawURL string) signedURLVector {
+	// refused records a URL the verifier refuses on a fresh clock: one no signer
+	// produced, or one signedAsIs signed. The sign-face loops take accepted rows only,
+	// so they skip it.
+	refused := func(name, rawURL string) signedURLVector {
 		return signedURLVector{Name: name, PubB64URL: pub, KID: kid, SignedURL: rawURL, NowUnix: freshNow}
 	}
 	// signedAsIs signs rawURL with the real signer's core, setting no exp, so the row's
 	// one fault is its exp: a row whose sig were bogus too would carry two faults, and
-	// which one a verifier reports is its own choice. The verifiers refuse the exp
-	// without reading sig, so the emitter checks the signature itself.
+	// which one a verifier reports is its own choice. A verifier may refuse the exp
+	// without verifying sig, so the emitter verifies it through the verifier's own
+	// signature check.
 	signedAsIs := func(name, rawURL string) signedURLVector {
 		signed, err := signURLParams(exPriv, rawURL, nil)
 		if err != nil {
 			t.Fatalf("%s: sign: %v", name, err)
 		}
-		requireSignatureVerifies(t, name, signed, exPub)
-		return signedURLVector{Name: name, PubB64URL: pub, KID: kid, SignedURL: signed, NowUnix: freshNow}
+		if err := verifyURLSignature(signed, exPub); err != nil {
+			t.Fatalf("%s: %v, so the row carries a second fault", name, err)
+		}
+		return refused(name, signed)
 	}
 
 	// Tampered: flip a byte in the signed valid URL's path so verify fails. Its
@@ -108,10 +112,16 @@ func buildSignedURLVectors(t *testing.T) []signedURLVector {
 		// verifies and the clock is at or after exp, so a URL whose signature does not
 		// verify is never expired: it is a signature mismatch.
 		tamperedAt("expired_and_tampered", staleNow),
-		unsigned("missing_sig", "https://cdn.example/d?exp=1700000300&kid=ex.v1"),
+		refused("missing_sig", "https://cdn.example/d?exp=1700000300&kid=ex.v1"),
 		signedAsIs("missing_exp", "https://cdn.example/d?kid=ex.v1"),
 		signedAsIs("exp_not_an_integer", "https://cdn.example/d?exp=soon&kid=ex.v1"),
-		unsigned("sig_not_base64url", "https://cdn.example/d?exp=1700000300&kid=ex.v1&sig=%21%21"),
+		// An exp written with a sign, and one of digits that are not ASCII: each is
+		// bad_exp_encoding, and each row's signature verifies.
+		signedAsIs("exp_with_a_minus_sign", "https://cdn.example/d?exp=-5&kid=ex.v1"),
+		signedAsIs("exp_with_a_plus_sign", "https://cdn.example/d?exp=%2B1700000300&kid=ex.v1"),
+		signedAsIs("exp_of_arabic_indic_digits", "https://cdn.example/d?exp=%D9%A1%D9%A7%D9%A0%D9%A0&kid=ex.v1"),
+		signedAsIs("exp_of_a_superscript_digit", "https://cdn.example/d?exp=%C2%B2&kid=ex.v1"),
+		refused("sig_not_base64url", "https://cdn.example/d?exp=1700000300&kid=ex.v1&sig=%21%21"),
 		// TRICKY vectors — the cases a `new URL()`/urlsplit-normalizing sign face
 		// gets WRONG: mixed-case host, an explicit default :443, and a raw space or
 		// percent in the PATH. Signed as OPAQUE BYTES, they MUST round-trip verbatim.
@@ -136,26 +146,4 @@ func signedURLOutcome(t *testing.T, v signedURLVector) string {
 	}
 	_, err = VerifyURLEd25519(v.SignedURL, ed25519.PublicKey(pubBytes), time.Unix(v.NowUnix, 0))
 	return corpusOutcome(t, vectorio.SignedURLPointer(v.Name), err)
-}
-
-// requireSignatureVerifies fails the emitter unless signedURL's sig verifies under pub
-// over the message the verifier rebuilds.
-func requireSignatureVerifies(t *testing.T, name, signedURL string, pub ed25519.PublicKey) {
-	t.Helper()
-	_, rawQuery := splitURL(signedURL)
-	pairs, err := parseQueryPairs(rawQuery)
-	if err != nil {
-		t.Fatalf("%s: parse query: %v", name, err)
-	}
-	sig, err := base64.RawURLEncoding.DecodeString(pairsToMap(pairs)[urlSigParam])
-	if err != nil {
-		t.Fatalf("%s: decode sig: %v", name, err)
-	}
-	unsigned, err := canonicalSignedURL(signedURL, nil)
-	if err != nil {
-		t.Fatalf("%s: canonical form: %v", name, err)
-	}
-	if !ed25519.Verify(pub, urlSigningInput(unsigned), sig) {
-		t.Fatalf("%s: the signature does not verify, so the row carries a second fault", name)
-	}
 }

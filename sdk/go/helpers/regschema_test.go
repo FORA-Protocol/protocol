@@ -377,6 +377,10 @@ func kindlessStruct(t *testing.T, position string) *structpb.Struct {
 	return &back
 }
 
+// payloadPositions are the places in a payload where nonFiniteStruct and kindlessStruct
+// put the value: a test ranging over the class ranges over these too.
+var payloadPositions = []string{"top level", "nested object", "list element"}
+
 // uncanonicalizableMembers is the whole class the raw entry point refuses: every value
 // the binary codec accepts and protojson cannot render. Tests range over it rather than
 // naming one member, so adding a third member to the class fails whatever it breaks
@@ -397,7 +401,7 @@ func uncanonicalizableMembers(t *testing.T, position string) map[string]*structp
 // walk refuses it, and the map-based face accepts it — because AsMap renders an unset
 // kind as nil, which is also what a real JSON null gives, so the evidence is gone.
 func TestOnlyTheRawStructEntryPointSeesTheUncanonicalizableClass(t *testing.T) {
-	for _, position := range []string{"top level", "nested object", "list element"} {
+	for _, position := range payloadPositions {
 		for name, payload := range uncanonicalizableMembers(t, position) {
 			t.Run(position+"/"+name, func(t *testing.T) {
 				if _, err := protojson.Marshal(payload); err == nil {
@@ -434,7 +438,7 @@ func TestARealJSONNullIsStillAccepted(t *testing.T) {
 // one ACCEPTS the very same payload once structpb has converted it. Drop the raw check
 // and two conformant Exchanges answer the same signed request differently.
 func TestOnlyTheRawStructEntryPointSeesANonFiniteNumber(t *testing.T) {
-	for _, position := range []string{"top level", "nested object", "list element"} {
+	for _, position := range payloadPositions {
 		for _, tc := range []struct {
 			name string
 			n    float64
@@ -495,7 +499,7 @@ func TestAPayloadWithNoCanonicalFormIsNeverMeasured(t *testing.T) {
 	if got := helpers.CheckRegistrationData(map[string]any{"pad": padding}); got != helpers.RegistrationDataTooLarge {
 		t.Fatalf("the padding alone answers %s, so the payloads below do not break the byte cap", got)
 	}
-	for _, position := range []string{"top level", "nested object", "list element"} {
+	for _, position := range payloadPositions {
 		for name, payload := range uncanonicalizableMembers(t, position) {
 			t.Run(position+"/"+name, func(t *testing.T) {
 				payload.Fields["pad"] = structpb.NewStringValue(padding)

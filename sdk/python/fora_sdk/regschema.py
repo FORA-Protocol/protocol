@@ -624,7 +624,8 @@ def _scan(node: Any) -> SchemaVerdict:
         verdict = _check_keywords(node)
         if verdict != "accepted":
             return verdict
-        # Sorted so a document with two faults answers the same way on every run.
+        # Sorted so the verdict does not depend on the order the document lists its
+        # members in.
         for key in sorted(node):
             # A non-schema keyword's value is DATA. Its contents are not read as
             # keywords at all, so a ``const`` carrying a "$ref" member is a value a

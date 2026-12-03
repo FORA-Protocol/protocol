@@ -54,6 +54,9 @@ from fora_sdk.regschema import (
     is_safe_schema_pattern,
 )
 
+#: The non-finite numbers, the members of the uncanonicalizable class a decoded map can hold.
+NON_FINITE = (float("inf"), float("-inf"), float("nan"))
+
 _DOC = load_json(GO_TESTDATA / "registration-schema-vectors.json")
 _COMPILE = _DOC["compile"]
 _VALIDATE = _DOC["validate"]
@@ -269,7 +272,7 @@ def test_a_non_finite_number_is_a_verdict_not_an_exception() -> None:
     Infinity, which is exactly why a payload holding one has no canonical form — and a
     decoded map can still hold one, because the value came from a language rather than
     from a JSON document."""
-    for value in (float("inf"), float("-inf"), float("nan")):
+    for value in NON_FINITE:
         assert check_registration_data({"n": value}) == "uncanonicalizable"
 
 
@@ -280,7 +283,7 @@ def test_a_payload_with_no_canonical_form_is_never_measured() -> None:
     no test pins one. Only the non-finite member of the class has a Python spelling."""
     pad = "x" * (MAX_REGISTRATION_DATA_BYTES + 1)
     assert check_registration_data({"pad": pad}) == "too_large"
-    for value in (float("inf"), float("-inf"), float("nan")):
+    for value in NON_FINITE:
         assert check_registration_data({"pad": pad, "n": value}) == "uncanonicalizable"
 
 
