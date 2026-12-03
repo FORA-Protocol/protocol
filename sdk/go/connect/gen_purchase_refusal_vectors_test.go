@@ -132,6 +132,7 @@ func purchaseRefusalCases() []purchaseRefusalCase {
 		{"broker_execute_no_signature_agent", "broker_execute", agent, true, "", one},
 		{"broker_execute_signature_agent_no_host", "broker_execute", agent, true, "https://", one},
 		{"broker_execute_signature_agent_host_not_bare", "broker_execute", agent, true, "https://agent_x.test", one},
+		{"broker_execute_signature_agent_not_https", "broker_execute", agent, true, "http://agent.test", one},
 		{"broker_execute_requester_not_signer", "broker_execute", elsewhere, true, vectorio.AgentDirectory, one},
 		ok("broker_execute_no_offers", "broker_execute", []*purchaseOffer{}),
 		ok("broker_execute_zero_offer_between", "broker_execute", []*purchaseOffer{offerA, nil, offerB}),

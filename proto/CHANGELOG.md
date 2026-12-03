@@ -11,8 +11,11 @@ implementation: a signer, a requester with an id and a domain, the Broker's chec
 each item carries an offer, the verb's own rule: one Exchange for a direct purchase, an Exchange
 named by every offer for one relayed through a Broker; and each offer carries a signature). Which
 check runs first is not part of the contract: a purchase with several faults may be refused for
-any of them, and the SDKs may differ there. A Signature-Agent that names no usable host is
-refused as `signature_agent_not_origin`. An item that carries
+any of them, and the SDKs may differ there. The Broker's check reads the Signature-Agent with the
+reader its signer uses, so a value the signer would refuse, such as `http://agent.test`, is refused
+before sending as `signature_agent_not_origin` (in Go, an https origin followed by another path is
+`signature_agent_not_key_directory`); before, it passed the check and the signer refused it with no
+token. An item that carries
 no offer, such as Go's `core.VerifiedOffer{}` or one minted from no offer by `RejectedOffer.unsafe()`
 or a verifier in mode off, is refused as malformed with "item N carries no offer". The verbs gave
 the reason of a symptom for it (an unsigned offer, an item issued by `""`, an item that names no

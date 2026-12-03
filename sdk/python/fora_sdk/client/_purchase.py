@@ -14,9 +14,10 @@ from typing import TYPE_CHECKING, Any, TypeAlias
 
 from fora_sdk._hostref import _redact_userinfo as redact_userinfo
 from fora_sdk.core import ACCEPTANCE_SIGNATURE_ALGORITHM, VerifiedOffer
-from fora_sdk.hosts import check_audience, host_of
+from fora_sdk.hosts import check_audience
 from fora_sdk.idempotency import generate_idempotency_key
 from fora_sdk.refusal import RefusalError
+from fora_sdk.wba import check_https_origin
 from fora_sdk.wire import ProtocolVersion
 
 from ._fields import _str_field
@@ -248,7 +249,9 @@ def _require_requester_is_signer(op: str, requester: dict[str, Any], signature_a
     Signature-Agent directory and requires ``requester.domain`` to name that directory:
     every Exchange it relays to resolves the agent's acceptance keys from requester.domain.
     The comparison is the recipient-identity rule — exact, case-folded, an explicit :443
-    the same as no port. An empty Signature-Agent names no directory, so it fails too.
+    the same as no port. An empty Signature-Agent names no directory, so it fails too. The
+    value is read by :func:`fora_sdk.wba.check_https_origin`, the signer's own reader, so a
+    value the signer would refuse is refused here, before sending, with its token.
     """
     if signature_agent == "":
         raise _refused(
@@ -258,12 +261,14 @@ def _require_requester_is_signer(op: str, requester: dict[str, Any], signature_a
             "directory the request is signed from (set signature_agent on the signer)",
         )
     try:
-        host = host_of(signature_agent)
+        check_https_origin(signature_agent)  # the signer's own reader of the value
+        host = signature_agent.removeprefix("https://")
         verdict = check_audience(host, _str_field(requester, "domain"))
     except ValueError as exc:
         refusal = RefusalError(
             "signature_agent_not_origin",
-            f"signature agent {redact_userinfo(signature_agent)!r} names no usable host",
+            f"signature agent {redact_userinfo(signature_agent)!r} is not a value the signer "
+            "accepts, or its host is not a bare domain",
             exc,
         )
         raise malformed(op, refusal) from refusal

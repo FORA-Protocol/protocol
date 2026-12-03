@@ -6,8 +6,9 @@
 // Each refusal is malformed (no signer: not_signable) and its cause is a RefusalError
 // naming its token, as the Go oracle's are; the purchase-refusal corpus records them.
 import { isVerifiedOffer, type VerifiedOffer } from "../core/verifier.ts";
+import { checkHttpsOrigin } from "../core/wba.ts";
 import { ACCEPTANCE_SIGNATURE_ALGORITHM, signOfferAcceptance, signRequestAcceptance } from "../src/acceptance.ts";
-import { checkAudience, hostOf } from "../src/hosts.ts";
+import { checkAudience } from "../src/hosts.ts";
 import { generateIdempotencyKey } from "../src/idempotency.ts";
 import { RefusalError } from "../src/refusal.ts";
 import { ProtocolVersion } from "../src/wire.ts";
@@ -258,7 +259,9 @@ function requireNamedRequester(op: string, requester: Record<string, unknown>): 
  * request_auth_failure SIGNATURE_INVALID; this client refuses it first, before sending.
  *
  * The comparison is the recipient-identity rule: exact, case-folded, an explicit :443
- * the same as no port. An unset Signature-Agent names no directory, so it fails too.
+ * the same as no port. An unset Signature-Agent names no directory, so it fails too. The
+ * value is read by checkHttpsOrigin, the signer's own reader, so a value the signer would
+ * refuse is refused here, before sending, with its token.
  */
 function requireRequesterIsSigner(op: string, requester: Record<string, unknown>, signatureAgent: string): void {
 	if (signatureAgent === "") {
@@ -272,10 +275,16 @@ function requireRequesterIsSigner(op: string, requester: Record<string, unknown>
 	let host: string;
 	let verdict: string;
 	try {
-		host = hostOf(signatureAgent);
+		checkHttpsOrigin(signatureAgent); // the signer's own reader of the value
+		host = signatureAgent.slice("https://".length);
 		verdict = checkAudience(host, stringField(requester, "domain"));
 	} catch (cause) {
-		throw refused(op, "signature_agent_not_origin", "signature agent names no usable host", cause);
+		throw refused(
+			op,
+			"signature_agent_not_origin",
+			"signature agent is not a value the signer accepts, or its host is not a bare domain",
+			cause,
+		);
 	}
 	if (verdict !== "accepted") {
 		throw refused(

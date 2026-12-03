@@ -322,6 +322,26 @@
       "outcome": "refused:signature_agent_not_origin"
     },
     {
+      "name": "broker_execute_signature_agent_not_https",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "http://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
       "name": "broker_execute_requester_not_signer",
       "verb": "broker_execute",
       "requester": {

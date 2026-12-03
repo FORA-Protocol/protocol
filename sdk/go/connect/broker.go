@@ -169,8 +169,8 @@ func (b *BrokerClient) discoveryResult(ctx context.Context, msg *forav1.Discover
 // result.
 //
 // Refused locally, with nothing sent: no signer (CallNotSignable); no requester,
-// or one with an empty id or domain; no Signature-Agent, one that names no usable
-// host, or a requester.domain that is not the host of the directory this client
+// or one with an empty id or domain; no Signature-Agent, one the signer would
+// refuse (the reader its signer uses), or a requester.domain that is not the host of the directory this client
 // signs as; no offers, an item that carries no offer (such as the zero
 // VerifiedOffer), an offer that names no exchange, and an unsigned offer (all
 // CallMalformed). Which one a request with several faults is refused for is not

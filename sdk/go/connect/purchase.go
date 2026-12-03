@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // purchase is what every purchase verb builds a TransactionRequest from: the
@@ -36,17 +38,18 @@ type purchase struct {
 // is a helpers.RefusalError carrying one of them; the purchase-refusal corpus
 // records them, and the Python and TypeScript clients report the same tokens.
 const (
-	reasonNoRequester             = "no_requester"
-	reasonUnnamedRequester        = "unnamed_requester"
-	reasonNoSigner                = "no_signer"
-	reasonNoOffers                = "no_offers"
-	reasonNoOffer                 = "no_offer"
-	reasonUnsignedOffer           = "unsigned_offer"
-	reasonMixedExchanges          = "mixed_exchanges"
-	reasonUnaddressedOffer        = "unaddressed_offer"
-	reasonSignatureAgentRequired  = "signature_agent_required"
-	reasonSignatureAgentNotOrigin = "signature_agent_not_origin"
-	reasonRequesterNotSigner      = "requester_not_signer"
+	reasonNoRequester                   = "no_requester"
+	reasonUnnamedRequester              = "unnamed_requester"
+	reasonNoSigner                      = "no_signer"
+	reasonNoOffers                      = "no_offers"
+	reasonNoOffer                       = "no_offer"
+	reasonUnsignedOffer                 = "unsigned_offer"
+	reasonMixedExchanges                = "mixed_exchanges"
+	reasonUnaddressedOffer              = "unaddressed_offer"
+	reasonSignatureAgentRequired        = "signature_agent_required"
+	reasonSignatureAgentNotOrigin       = "signature_agent_not_origin"
+	reasonSignatureAgentNotKeyDirectory = "signature_agent_not_key_directory"
+	reasonRequesterNotSigner            = "requester_not_signer"
 )
 
 // refused is a purchase's local refusal of kind CallMalformed: nothing sent, the
@@ -247,19 +250,25 @@ func requireRoutable(op string, offers []*forav1.Offer) error {
 //
 // The comparison is the recipient-identity rule: exact, case-folded, with an
 // explicit :443 the same as no port. An unset Signature-Agent names no directory
-// at all (signature_agent_required), and one whose host is not a bare domain names
-// no origin to compare (signature_agent_not_origin).
+// at all (signature_agent_required). The value is read by wbadir.ReadKeyDirectory,
+// the reader the signer uses, so a value the signer would refuse is refused here
+// with its token (signature_agent_not_origin or signature_agent_not_key_directory),
+// as is one whose host is not a bare domain (signature_agent_not_origin).
 func requireRequesterIsSigner(op string, requester *forav1.Requester, signatureAgent string) error {
 	if signatureAgent == "" {
 		return refused(op, reasonSignatureAgentRequired, fmt.Errorf(
 			"%w: a Broker checks that requester.domain names the directory the request is signed from "+
 				"(see WithSignatureAgent)", helpers.ErrSignatureAgentRequired))
 	}
-	host, err := helpers.HostOf(signatureAgent)
+	origin, err := wbadir.ReadKeyDirectory(signatureAgent)
 	if err != nil {
-		return refused(op, reasonSignatureAgentNotOrigin, fmt.Errorf("%w: signature agent %q names no host: %w",
-			helpers.ErrSignatureAgentNotOrigin, helpers.RedactURL(signatureAgent), err))
+		reason := reasonSignatureAgentNotOrigin
+		if errors.Is(err, helpers.ErrSignatureAgentNotKeyDirectory) {
+			reason = reasonSignatureAgentNotKeyDirectory
+		}
+		return refused(op, reason, err)
 	}
+	host := strings.TrimPrefix(origin, "https://")
 	verdict, err := helpers.CheckAudience(host, requester.GetDomain())
 	if err != nil {
 		return refused(op, reasonSignatureAgentNotOrigin, fmt.Errorf(

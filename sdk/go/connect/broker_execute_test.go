@@ -254,3 +254,31 @@ func TestExecuteBatch_BuysSeveralOffersFromOneExchange(t *testing.T) {
 		t.Errorf("request acceptance does not verify: %v", err)
 	}
 }
+
+// The Broker purchase check reads the Signature-Agent with the reader the signer
+// uses, so an https origin followed by a path other than the key directory's is
+// refused before sending with the token that reader's error names. Go alone reads
+// the -01 key-directory URL form, so this row is not in the shared corpus: the
+// Python and TypeScript signers refuse any path as signature_agent_not_origin.
+func TestBrokerExecute_RefusesASignatureAgentThatIsNotAKeyDirectory(t *testing.T) {
+	sig := newSigningFixture(t)
+	broker := &relayBroker{answer: &forav1.BrokerTransactionResponse{}}
+	c := purchaseRefusalCase{
+		"broker_execute_signature_agent_not_key_directory", "broker_execute",
+		&purchaseRequester{ID: vectorio.AgentRequesterID, Domain: vectorio.AgentHost}, true,
+		"https://" + vectorio.AgentHost + "/",
+		[]*purchaseOffer{{OfferID: "offer-a", Exchange: "exchange-a.test", Signature: "sig"}},
+	}
+	_, err := foraconnect.NewBrokerClient(serveBroker(t, sig, broker).URL, purchaseClientOptions(sig, c)...).
+		Execute(context.Background(), purchaseVerifiedOffers(c.offers))
+
+	if got := purchaseRefusalOf(t, c, err).Outcome; got != "refused:signature_agent_not_key_directory" {
+		t.Errorf("outcome = %q, want refused:signature_agent_not_key_directory", got)
+	}
+	if !errors.Is(err, helpers.ErrSignatureAgentNotKeyDirectory) {
+		t.Errorf("error = %v, want it to match helpers.ErrSignatureAgentNotKeyDirectory", err)
+	}
+	if broker.hits.Load() != 0 {
+		t.Error("the Broker was contacted; the refusal must be local")
+	}
+}

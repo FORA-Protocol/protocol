@@ -4050,16 +4050,6 @@
     {
       "path": "sdk/go/helpers/wba.go",
       "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function CheckHTTPSOrigin is N, max is 10",
-      "source": "func CheckHTTPSOrigin(s string) error {",
-      "count": 1,
-      "sizes": [
-        22
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/wba.go",
-      "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function signatureDirectory is N, max is 10",
       "source": "func signatureDirectory(h http.Header, p sigParams, sigCount int) (string, error) {",
       "count": 1,
@@ -4080,31 +4070,11 @@
     {
       "path": "sdk/go/helpers/wba.go",
       "rule": "gocognit",
-      "message": "cognitive complexity N of func `CheckHTTPSOrigin` is high (> 15)",
-      "source": "func CheckHTTPSOrigin(s string) error {",
-      "count": 1,
-      "sizes": [
-        21
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/wba.go",
-      "rule": "gocognit",
       "message": "cognitive complexity N of func `signatureDirectory` is high (> 15)",
       "source": "func signatureDirectory(h http.Header, p sigParams, sigCount int) (string, error) {",
       "count": 1,
       "sizes": [
         23
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/wba.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `CheckHTTPSOrigin` is high (> 10)",
-      "source": "func CheckHTTPSOrigin(s string) error {",
-      "count": 1,
-      "sizes": [
-        22
       ]
     },
     {
