@@ -557,7 +557,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 	return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** Per-object rules, in one fixed order, so a document breaking two answers alike each run. */
+/** Per-object rules: the dialect, the references, then the patterns. */
 function checkKeywords(obj: Record<string, unknown>): SchemaVerdict {
 	const dialect = obj.$schema;
 	if (typeof dialect === "string" && !isDialect(dialect)) return "wrong_dialect";

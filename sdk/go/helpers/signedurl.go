@@ -52,7 +52,8 @@ var (
 // verifiers, which report them on their verdict's reason.
 type URLFailure string
 
-// The URLFailure tokens, in the order the checks run.
+// The URLFailure tokens. Two depend on another check: signature_mismatch needs a sig
+// that is present and decodes, and expired a signature that verifies.
 const (
 	URLMissingSignature     URLFailure = "missing_sig"
 	URLMissingExpiry        URLFailure = "missing_exp"
@@ -209,7 +210,7 @@ func SignURLEd25519(priv ed25519.PrivateKey, keyID, rawURL, agentID string, expi
 
 // signURLParams signs rawURL after mutate has set its parameters, and returns the
 // canonical URL with sig added. SignURLEd25519 is its one public caller; the corpus
-// emitter also calls it with no mutate, to sign a URL that lacks exp.
+// emitter also calls it with no mutate, to sign a URL whose exp is absent or malformed.
 func signURLParams(priv ed25519.PrivateKey, rawURL string, mutate func([][2]string) [][2]string) (string, error) {
 	unsigned, err := canonicalSignedURL(rawURL, mutate)
 	if err != nil {
@@ -232,20 +233,12 @@ func urlParams(rawURL string) (map[string]string, error) {
 	return pairsToMap(pairs), nil
 }
 
-// verifyURLSignature verifies rawURL's sig parameter under pub over the bytes the
-// signer covered: the URL with sig dropped, scheme, host and path verbatim, the query
-// deterministically re-encoded. It refuses a sig that is absent as missing_sig, one
-// that is not base64url as bad_sig_encoding, and one that does not verify as
-// signature_mismatch.
-func verifyURLSignature(rawURL string, pub ed25519.PublicKey) error {
-	q, err := urlParams(rawURL)
-	if err != nil {
-		return err
-	}
-	if q[urlSigParam] == "" {
-		return refusedFor(URLMissingSignature, ErrURLMissingSignature)
-	}
-	sig, err := base64.RawURLEncoding.DecodeString(q[urlSigParam])
+// verifyURLSignature verifies sigB64, rawURL's sig parameter, under pub over the bytes
+// the signer covered: the URL with sig dropped, scheme, host and path verbatim, the
+// query deterministically re-encoded. It refuses a sig that is not base64url as
+// bad_sig_encoding and one that does not verify as signature_mismatch.
+func verifyURLSignature(rawURL, sigB64 string, pub ed25519.PublicKey) error {
+	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
 	if err != nil {
 		return refusedFor(URLBadSignatureEncoding, fmt.Errorf("%w: bad base64url", ErrURLSignatureInvalid))
 	}
@@ -285,6 +278,10 @@ func VerifyURLEd25519(rawURL string, pub ed25519.PublicKey, now time.Time) (Veri
 	if err != nil {
 		return VerifiedURL{}, err
 	}
+	sigB64 := q[urlSigParam]
+	if sigB64 == "" {
+		return VerifiedURL{}, refusedFor(URLMissingSignature, ErrURLMissingSignature)
+	}
 	expRaw := q[urlExpParam]
 	if expRaw == "" {
 		return VerifiedURL{}, refusedFor(URLMissingExpiry, ErrURLMissingExpiry)
@@ -294,7 +291,7 @@ func VerifyURLEd25519(rawURL string, pub ed25519.PublicKey, now time.Time) (Veri
 	if err != nil {
 		return VerifiedURL{}, refusedFor(URLBadExpiryEncoding, fmt.Errorf("%w: cannot parse it", ErrURLMissingExpiry))
 	}
-	if err := verifyURLSignature(rawURL, pub); err != nil {
+	if err := verifyURLSignature(rawURL, sigB64, pub); err != nil {
 		return VerifiedURL{}, err
 	}
 

@@ -24,8 +24,9 @@ a request whose signature verifies, and a first registration with a stale digest
 fault may get either refusal. The signed-URL verification page no longer lists its refusals in
 order, and states the two dependencies: `signature_mismatch` needs a `sig` that is present and
 decodes, and `expired` needs a verified signature. The fora-music-v1 profile's "Order of Checks
-and Errors" section is now "Checks and Errors", and keeps one dependency: the value of an
-undeclared key has no format to check, so it gets `UNIMPLEMENTED`. A request with a malformed
+and Errors" section is now "Checks and Errors", and keeps two rules that are not an order:
+explicit `uris` replace the search, so the filters are not checked, and the value of an undeclared
+key has no format to check, so it gets `UNIMPLEMENTED`. A request with a malformed
 filter value to a Broker whose catalog search is off may get `INVALID_ARGUMENT` or
 `UNIMPLEMENTED`. ADR-002 gains rule 9: a corpus row carries one fault, unless it pins a stated
 dependency. Removed rows: `registration-schema.registration_data#members_over_the_cap_and_nesting_over_the_depth_cap`;
@@ -48,7 +49,8 @@ is now `audience.audience#malformed_claim_naming_another_host`, and
 `licenseterm.entry#structural_padded_token_fails_the_wire_tier`. The tests that pinned depth before
 a non-finite value (Go, Python and TypeScript) and member count before a non-finite value (Go) are
 removed. Python and TypeScript gain tests for the byte-cap dependency on a non-finite value, which
-only Go tested before and which JSON cannot carry in the shared corpus.
+only Go tested before and which JSON cannot carry in the shared corpus, and TypeScript gains a test
+that a payload nested far past the depth cap is `too_deep` rather than a walk out of stack.
 
 **Every SDK refuses a signed URL at its `exp`, and checks expiry last (SDK behaviour change; no wire
 change).** The Go verifier accepted a signed URL at exactly its `exp`; it now refuses it as

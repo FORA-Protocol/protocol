@@ -282,9 +282,10 @@ describe("registration-schema parity", () => {
 	});
 });
 
-// The dependency between the payload bounds that the shared corpus cannot carry, because
-// JSON cannot write a non-finite number. Which verdict a payload that breaks two
-// independent bounds gets is each implementation's choice, so nothing here pins one.
+// What the shared corpus cannot carry about the payload bounds: JSON cannot write a
+// non-finite number, and a corpus row nested deep enough to exhaust a stack would only
+// test the reader of the corpus. Which verdict a payload that breaks two independent
+// bounds gets is each implementation's choice, so nothing here pins one.
 describe("registration_data dependencies", () => {
 	it("never measures a payload that has no canonical form", () => {
 		// The byte cap is defined as the length of the canonical encoding, so a padded
@@ -295,5 +296,14 @@ describe("registration_data dependencies", () => {
 		for (const n of nonFinite) {
 			expect(checkRegistrationData({ pad, n })).toBe("uncanonicalizable");
 		}
+	});
+
+	it("knows the depth before it canonicalizes", () => {
+		// Canonicalizing walks the payload recursively, and the depth bound exists to
+		// limit that walk. A payload nested far past the bound is too_deep, not an
+		// uncanonicalizable verdict from a walk that ran out of stack.
+		let deep: Record<string, unknown> = { leaf: "x" };
+		for (let i = 0; i < 100_000; i++) deep = { n: deep };
+		expect(checkRegistrationData(deep)).toBe("too_deep");
 	});
 });

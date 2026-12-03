@@ -485,8 +485,10 @@ func TestALiteralNonFiniteStringIsAccepted(t *testing.T) {
 	}
 }
 
-// TestAPayloadWithNoCanonicalFormIsNeverMeasured pins the one dependency between the
-// payload bounds that a verdict shows. The byte cap is defined as the length of the
+// TestAPayloadWithNoCanonicalFormIsNeverMeasured pins the dependency between the payload
+// bounds that the shared corpus cannot carry, because JSON cannot write the values. The
+// other, depth before the byte cap, is the corpus row
+// registration-schema.registration_data#too_deep_is_never_measured. The byte cap is defined as the length of the
 // canonical encoding, so a payload that has none is refused as uncanonicalizable even
 // when it is also padded past the cap: "too large" would assert a measurement that was
 // never taken. Which verdict a payload that breaks two independent bounds gets is the
