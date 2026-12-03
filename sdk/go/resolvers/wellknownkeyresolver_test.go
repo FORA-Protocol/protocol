@@ -255,7 +255,7 @@ func TestWellKnownKeyResolver_defaultTimesOut(t *testing.T) {
 	if !errors.As(err, &timeout) || !timeout.Timeout() {
 		t.Fatalf("resolve err = %v, want the client's own timeout", err)
 	}
-	if ctx.Err() != nil || elapsed < 10*time.Second {
+	if ctx.Err() != nil || elapsed < 10*time.Second || elapsed > 15*time.Second {
 		t.Fatalf("returned after %v with the caller's context %v; want the client's ten-second bound", elapsed, ctx.Err())
 	}
 }

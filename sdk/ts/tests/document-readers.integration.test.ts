@@ -184,8 +184,11 @@ describe("the refusal token a read reports", () => {
 
 	// A redirect with no Location names no target, so it is the read's answer, as in Go and
 	// Python: a status that is not 200, refused for no reason token.
-	it("answers a redirect with no Location as its status", async () => {
-		const recorder = fetchAnswering(302);
+	it.each([
+		["no Location", {}],
+		["an empty Location", { location: "" }],
+	])("answers a redirect with %s as its status", async (_name, headers) => {
+		const recorder = fetchAnswering(302, "", headers);
 		const err = await rejection(readManifest("publisher.example", { fetch: recorder.fetch }), DirectoryUnavailable);
 		expect(err.message).toContain("status 302");
 		expect(refusalReason(err)).toBe("");
