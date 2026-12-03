@@ -120,7 +120,7 @@ const LICENSE_TEXT = "the license terms";
 const LICENSE_DIGEST = await sha256Digest(LICENSE_TEXT);
 
 /** A key directory listing `key`, signed by it for the authority the peer is reached at. */
-async function directory(peer: Target, key: TestKey): Promise<PeerAnswer> {
+async function signedDirectoryAnswer(peer: Target, key: TestKey): Promise<PeerAnswer> {
 	const body = wbaFileJson([activeJwk(key.x)]);
 	return { status: 200, body, headers: await signedDirectoryHeaders(peer.host, body) };
 }
@@ -184,7 +184,7 @@ const RESOLVER_LEGS: readonly Leg[] = [
 	{
 		name: "readWBADirectory",
 		path: WBA_DIRECTORY_PATH,
-		answer: (peer) => directory(peer, key),
+		answer: (peer) => signedDirectoryAnswer(peer, key),
 		drive: (target, trust) => readWBADirectory(target.host, { ...trust, now }),
 		accepted: (value) => expect(value).toMatchObject({ message: { keys: [{ x: key.x }] } }),
 	},
@@ -205,7 +205,7 @@ const RESOLVER_LEGS: readonly Leg[] = [
 	{
 		name: "createWBAKeyResolver",
 		path: WBA_DIRECTORY_PATH,
-		answer: (peer) => directory(peer, key),
+		answer: (peer) => signedDirectoryAnswer(peer, key),
 		drive: (target, trust) => createWBAKeyResolver({ ...trust, now }).resolve(key.tp, target.url),
 		accepted: (value) => expect(value).toEqual(key.rawPub),
 	},
@@ -234,7 +234,7 @@ const RESOLVER_LEGS: readonly Leg[] = [
 	{
 		name: "createWBAOfferDirectoryFetch",
 		path: WBA_DIRECTORY_PATH,
-		answer: (peer) => directory(peer, key),
+		answer: (peer) => signedDirectoryAnswer(peer, key),
 		drive: (target, trust) =>
 			createWBAOfferDirectoryFetch({ ...trust, port: new URL(target.url).port, now })(new URL(target.url).hostname),
 		soft: true,
