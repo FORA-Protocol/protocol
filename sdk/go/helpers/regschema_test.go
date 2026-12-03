@@ -324,11 +324,11 @@ func nonFiniteStruct(t *testing.T, position string, n float64) *structpb.Struct 
 	t.Helper()
 	var payload map[string]any
 	switch position {
-	case "top level":
+	case positionTopLevel:
 		payload = map[string]any{"n": n}
-	case "nested object":
+	case positionNestedObject:
 		payload = map[string]any{"address": map[string]any{"lat": n}}
-	case "list element":
+	case positionListElement:
 		payload = map[string]any{"scores": []any{1.0, n}}
 	default:
 		t.Fatalf("unknown position %q", position)
@@ -349,15 +349,15 @@ func kindlessStruct(t *testing.T, position string) *structpb.Struct {
 	t.Helper()
 	var payload *structpb.Struct
 	switch position {
-	case "top level":
+	case positionTopLevel:
 		payload = &structpb.Struct{Fields: map[string]*structpb.Value{"n": {}}}
-	case "nested object":
+	case positionNestedObject:
 		payload = &structpb.Struct{Fields: map[string]*structpb.Value{
 			"address": structpb.NewStructValue(&structpb.Struct{
 				Fields: map[string]*structpb.Value{"lat": {}},
 			}),
 		}}
-	case "list element":
+	case positionListElement:
 		payload = &structpb.Struct{Fields: map[string]*structpb.Value{
 			"scores": structpb.NewListValue(&structpb.ListValue{
 				Values: []*structpb.Value{structpb.NewNumberValue(1), {}},
@@ -377,9 +377,15 @@ func kindlessStruct(t *testing.T, position string) *structpb.Struct {
 	return &back
 }
 
-// payloadPositions are the places in a payload where nonFiniteStruct and kindlessStruct
-// put the value: a test ranging over the class ranges over these too.
-var payloadPositions = []string{"top level", "nested object", "list element"}
+// The places in a payload where nonFiniteStruct and kindlessStruct put the value. A test
+// ranging over the class ranges over payloadPositions too.
+const (
+	positionTopLevel     = "top level"
+	positionNestedObject = "nested object"
+	positionListElement  = "list element"
+)
+
+var payloadPositions = []string{positionTopLevel, positionNestedObject, positionListElement}
 
 // uncanonicalizableMembers is the whole class the raw entry point refuses: every value
 // the binary codec accepts and protojson cannot render. Tests range over it rather than

@@ -9830,9 +9830,8 @@ type RegisterRequest struct {
 	// choice. Four things depend on another check's result:
 	//
 	//   - An Exchange decides them only for a request whose signature verifies,
-	//     because they apply only when an account is being created, and that
-	//     depends on the caller the signature identifies (see "Repeat
-	//     registration" in the Agent Account Registration section header).
+	//     as "Repeat registration" in the Agent Account Registration section
+	//     header says.
 	//   - The byte cap is DEFINED as the length of the canonical encoding, so it
 	//     is measured only on a payload that has one. A payload with no JSON
 	//     representation is refused as that, never as too large: "too large"
@@ -9874,9 +9873,9 @@ type RegisterRequest struct {
 	// refused value until the cache expired. Registration happens once per
 	// Exchange, so the extra fetch is cheap.
 	//
-	// The gate is decided only for a request whose signature verifies, because
-	// whether the request creates an account depends on the caller the signature
-	// identifies. A first registration that a stale or absent digest and a
+	// The gate is decided only for a request whose signature verifies, as "Repeat
+	// registration" in the Agent Account Registration section header says. A
+	// first registration that a stale or absent digest and a
 	// registration_data fault would both refuse is refused for either one: which
 	// one is the Exchange's choice. TERMS_DIGEST_STALE tells the
 	// caller to re-fetch the manifest and echo its digest; the payload refusals
