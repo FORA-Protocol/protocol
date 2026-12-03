@@ -63,7 +63,6 @@ package connect_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -77,7 +76,6 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
-	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -418,25 +416,11 @@ func expectationOf(detail *forav1.ErrorDetail) connectErrorExpectation {
 		Metadata:  detail.GetMetadata(),
 		Detail:    protoJSONOf(detail),
 	}
-	switch r := helpers.Reason(detail).(type) {
-	case nil:
-	case forav1.DenialReason:
-		exp.ReasonFrom, exp.ReasonEnum = "transaction_denial", r.String()
-	case forav1.CatalogRejectionReason:
-		exp.ReasonFrom, exp.ReasonEnum = "catalog_rejection", r.String()
-	case forav1.RegistrationFailureReason:
-		exp.ReasonFrom, exp.ReasonEnum = "registration_failure", r.String()
-	case forav1.DisputeFailureReason:
-		exp.ReasonFrom, exp.ReasonEnum = "dispute_failure", r.String()
-	case forav1.DomainVerificationFailureReason:
-		exp.ReasonFrom, exp.ReasonEnum = "domain_verification_failure", r.String()
-	case forav1.RetrievalAuthFailureReason:
-		exp.ReasonFrom, exp.ReasonEnum = "retrieval_auth_failure", r.String()
-	case forav1.UsageReportRejectionReason:
-		exp.ReasonFrom, exp.ReasonEnum = "usage_report_rejection", r.String()
-	case forav1.RequestAuthFailureReason:
-		exp.ReasonFrom, exp.ReasonEnum = "request_auth_failure", r.String()
+	from, enum, err := vectorio.ReasonProjection(detail, helpers.Reason(detail))
+	if err != nil {
+		panic("expectationOf: " + err.Error())
 	}
+	exp.ReasonFrom, exp.ReasonEnum = from, enum
 	return exp
 }
 
@@ -487,13 +471,8 @@ func captureEnvelope(t *testing.T, c errorCase) (int, any, string) {
 	// restate `expect.message` on every row and assert nothing; captured, it records
 	// what a caller actually reads — including on the row where the envelope carries a
 	// message and the client reports none.
-	_, derr := foraconnect.NewClient(srv.URL).Discover(
-		context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
-	var callErr *foraconnect.CallError
-	if !errors.As(derr, &callErr) {
-		t.Fatalf("%s: the client did not report a typed failure: %v", c.name, derr)
-	}
-	return resp.StatusCode, envelope, callErr.PeerMessage
+	derr := discoverError(context.Background(), srv.URL)
+	return resp.StatusCode, envelope, callErrorFrom(t, derr).PeerMessage
 }
 
 // failingExchange answers ExecuteTransaction with one classified failure.
@@ -505,11 +484,7 @@ type failingExchange struct {
 func (f *failingExchange) ExecuteTransaction(
 	context.Context, *connectrpc.Request[forav1.TransactionRequest],
 ) (*connectrpc.Response[forav1.TransactionResponse], error) {
-	cerr := connectrpc.NewError(f.c.code, errStatic(f.c.msg))
-	if f.c.detail == nil {
-		return nil, cerr
-	}
-	return nil, connectserver.AttachDetail(cerr, f.c.detail)
+	return nil, f.failure()
 }
 
 // DiscoverResources answers the same classified failure, so the peer message can be
@@ -517,11 +492,16 @@ func (f *failingExchange) ExecuteTransaction(
 func (f *failingExchange) DiscoverResources(
 	context.Context, *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
+	return nil, f.failure()
+}
+
+// failure is the case's classified failure, with its detail attached when it has one.
+func (f *failingExchange) failure() error {
 	cerr := connectrpc.NewError(f.c.code, errStatic(f.c.msg))
 	if f.c.detail == nil {
-		return nil, cerr
+		return cerr
 	}
-	return nil, connectserver.AttachDetail(cerr, f.c.detail)
+	return connectserver.AttachDetail(cerr, f.c.detail)
 }
 
 // errStatic is a fixed error value, so the envelope's `message` is the case's own text

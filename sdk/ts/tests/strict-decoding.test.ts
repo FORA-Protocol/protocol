@@ -7,67 +7,64 @@
 // answer's Connect envelope and every ErrorDetail in it are checked the same way.
 import { describe, expect, it } from "vitest";
 
-import { type ClientOptions, createClient, ForaCallError } from "../client/index.ts";
+import type { ClientOptions } from "../client/index.ts";
 import { decodeResponse } from "../client/transport.ts";
-
-const RESPONSE = { ver: "1.0", exchange: "exchange.test" };
+import { ProtocolVersion } from "../src/wire.ts";
+import {
+	callError,
+	discoverFails,
+	EXCHANGE_HOST,
+	REQUESTER,
+	recordingClient,
+	TERMS_DIGEST,
+	thrownCallError,
+	VERB_ANSWER,
+} from "./harness/client.ts";
 
 function client(answer: unknown, opts: ClientOptions = {}) {
-	return createClient("https://exchange.test", {
-		send: async () => ({ status: 200, body: JSON.stringify(answer) }),
-		guardedSend: async () => ({ status: 200, body: JSON.stringify(answer) }),
-		endpointResolver: { resolveEndpoint: async (host) => `https://${host}` },
+	return recordingClient(answer, 200, {
+		endpointResolver: { resolveEndpoint: async (host: string) => `https://${host}` },
 		...opts,
-	});
+	}).client;
 }
 
 // A query names its requester: the message is required, and the client validates
 // what it sends before sending it.
 const QUERY = {
-	exchange: "exchange.test",
-	requester: { id: "agent", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" },
+	exchange: EXCHANGE_HOST,
+	requester: REQUESTER,
 	uris: ["https://site.test/a"],
 };
 
-async function failure(p: Promise<unknown>): Promise<ForaCallError> {
-	try {
-		await p;
-	} catch (e) {
-		expect(e).toBeInstanceOf(ForaCallError);
-		return e as ForaCallError;
-	}
-	throw new Error("the call did not fail");
-}
-
 describe("strict decoding", () => {
 	it("accepts a well-formed answer", async () => {
-		const result = await client(RESPONSE, { strict: true }).discover(QUERY);
-		expect(result.exchange).toBe("exchange.test");
+		const result = await client(VERB_ANSWER, { strict: true }).discover(QUERY);
+		expect(result.exchange).toBe(EXCHANGE_HOST);
 	});
 
 	it("refuses an unknown field at the top level", async () => {
-		const answer = { ...RESPONSE, surprise: true };
+		const answer = { ...VERB_ANSWER, surprise: true };
 		// The default stays forward-compatible: the field is dropped.
 		await expect(client(answer).discover(QUERY)).resolves.toBeDefined();
-		const f = await failure(client(answer, { strict: true }).discover(QUERY));
+		const f = await callError(client(answer, { strict: true }).discover(QUERY));
 		expect(f.kind).toBe("malformed");
 		expect(f.message).toContain("surprise");
 	});
 
 	it("refuses an unknown field nested in a message", async () => {
 		const answer = {
-			...RESPONSE,
-			offers: [{ exchange: "exchange.test", offer_id: "o-1", surprise: 1 }],
+			...VERB_ANSWER,
+			offers: [{ exchange: EXCHANGE_HOST, offer_id: "o-1", surprise: 1 }],
 		};
-		const f = await failure(client(answer, { strict: true }).discover(QUERY));
+		const f = await callError(client(answer, { strict: true }).discover(QUERY));
 		expect(f.kind).toBe("malformed");
 		expect(f.message).toContain("/offers/0");
 	});
 
 	it("refuses a camelCase spelling, which is an unknown field", async () => {
-		const answer = { ver: "1.0", reportId: "r-1" };
-		const f = await failure(
-			client(answer, { strict: true }).reportUsage({ exchange: "exchange.test", transaction_id: "t" }),
+		const answer = { ver: ProtocolVersion, reportId: "r-1" };
+		const f = await callError(
+			client(answer, { strict: true }).reportUsage({ exchange: EXCHANGE_HOST, transaction_id: "t" }),
 		);
 		expect(f.kind).toBe("malformed");
 	});
@@ -75,26 +72,26 @@ describe("strict decoding", () => {
 	it("applies the cross-field rules to the answer itself", async () => {
 		// terms_digest set with no billing_ref breaks
 		// get_account_status_response.terms_digest_requires_billing_ref.
-		const answer = { ver: "1.0", terms_digest: `sha256:${"a".repeat(64)}` };
+		const answer = { ver: ProtocolVersion, terms_digest: TERMS_DIGEST };
 		const opts = { strict: true } as const;
-		const f = await failure(client(answer, opts).getAccountStatus({ exchange: "exchange.test" }));
+		const f = await callError(client(answer, opts).getAccountStatus({ exchange: EXCHANGE_HOST }));
 		expect(f.kind).toBe("malformed");
 		expect(f.message).toContain("get_account_status_response.terms_digest_requires_billing_ref");
 	});
 
 	it("applies the cross-field rules to a nested message", async () => {
 		const answer = {
-			...RESPONSE,
-			offers: [{ exchange: "exchange.test", pricing: { model: "PRICING_MODEL_FREE", rate: "5" } }],
+			...VERB_ANSWER,
+			offers: [{ exchange: EXCHANGE_HOST, pricing: { model: "PRICING_MODEL_FREE", rate: "5" } }],
 		};
-		const f = await failure(client(answer, { strict: true }).discover(QUERY));
+		const f = await callError(client(answer, { strict: true }).discover(QUERY));
 		expect(f.message).toContain("pricing.free.zero_rate");
 		expect(f.message).toContain("/offers/0/pricing");
 	});
 
 	it("reads a null member of a message as absent, and leaves an ext open", async () => {
 		const answer = {
-			...RESPONSE,
+			...VERB_ANSWER,
 			rate_limit: null,
 			ext: { anything: { goes: null } },
 		};
@@ -102,20 +99,13 @@ describe("strict decoding", () => {
 	});
 
 	it("refuses an error envelope carrying an unknown member, keeping the code", async () => {
-		const answering = (strict: boolean) =>
-			createClient("https://exchange.test", {
-				strict,
-				send: async () => ({
-					status: 403,
-					body: JSON.stringify({ code: "permission_denied", message: "no", unknown_member: 1 }),
-				}),
-			}).discover(QUERY);
+		const envelope = { code: "permission_denied", message: "no", unknown_member: 1 };
 
 		// The default client reads the peer's refusal and ignores the member.
-		const lenient = await failure(answering(false));
+		const lenient = await discoverFails(envelope, 403);
 		expect(lenient.kind).toBe("refused");
 
-		const f = await failure(answering(true));
+		const f = await discoverFails(envelope, 403, { strict: true });
 		expect(f.kind).toBe("malformed");
 		expect(f.code).toBe("permission_denied");
 		expect(f.status).toBe(403);
@@ -208,23 +198,13 @@ const ENVELOPE_CASES: Array<[string, number, string, boolean]> = [
 	],
 ];
 
-function thrownBy(fn: () => unknown): ForaCallError {
-	try {
-		fn();
-	} catch (e) {
-		expect(e).toBeInstanceOf(ForaCallError);
-		return e as ForaCallError;
-	}
-	throw new Error("the decode did not fail");
-}
-
 describe("strict decoding of an error envelope", () => {
 	for (const [name, status, body, refused] of ENVELOPE_CASES) {
 		it(name, () => {
-			const lenient = thrownBy(() => decodeResponse("discover", { status, body }));
+			const lenient = thrownCallError(() => decodeResponse("discover", { status, body }));
 			expect(lenient.kind).not.toBe("malformed");
 
-			const strict = thrownBy(() => decodeResponse("discover", { status, body }, true));
+			const strict = thrownCallError(() => decodeResponse("discover", { status, body }, true));
 			expect(strict.kind === "malformed", String(strict.cause)).toBe(refused);
 			// The strict read keeps the code the lenient read reports, refused or not.
 			expect(strict.code).toBe(lenient.code);

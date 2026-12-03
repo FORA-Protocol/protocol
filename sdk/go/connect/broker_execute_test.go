@@ -27,11 +27,8 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-// agentDirectory is the WBA directory the test agent signs as; testRequester's
-// domain is its host, which is what a Broker requires.
-const agentDirectory = "https://agent.test"
 
 // relayBroker records the purchase it received and answers with a canned
 // combined response, or with a refusal of its own.
@@ -98,12 +95,9 @@ func signedOfferAt(t *testing.T, id, exchange, currency string) core.VerifiedOff
 	return core.RejectedOffer{Offer: offer}.Unsafe()
 }
 
+// brokerClient is a Broker client of srvURL built with sig's agent options, then extra.
 func brokerClient(srvURL string, sig signingFixture) *foraconnect.BrokerClient {
-	return foraconnect.NewBrokerClient(srvURL,
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithSignatureAgent(agentDirectory),
-		foraconnect.WithRequester(testRequester()),
-	)
+	return foraconnect.NewBrokerClient(srvURL, sig.agentOptions()...)
 }
 
 // A purchase across two Exchanges is one request whose every item carries a
@@ -149,7 +143,7 @@ func TestBrokerExecute_RelaysAMixedBatchAndDecodesTheCombinedAnswer(t *testing.T
 	if got.GetVer() != helpers.ProtocolVersion || got.GetIdempotencyKey() != "relay-key" {
 		t.Errorf("envelope ver=%q key=%q", got.GetVer(), got.GetIdempotencyKey())
 	}
-	if !proto.Equal(got.GetRequester(), testRequester()) {
+	if !proto.Equal(got.GetRequester(), vectorio.Requester()) {
 		t.Errorf("requester = %+v, want the configured identity", got.GetRequester())
 	}
 	if len(got.GetItems()) != len(offers) {
@@ -243,18 +237,11 @@ func TestExecuteBatch_BuysSeveralOffersFromOneExchange(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingExecute{}
 	srv := serveExchange(t, sig, origin)
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-	)
+	client := sig.agentClient(srv.URL)
 
 	same := []core.VerifiedOffer{
-		signedOfferAt(t, "offer-1", "exchange.test", "USD"),
-		signedOfferAt(t, "offer-2", "exchange.test", "USD"),
+		signedOfferAt(t, "offer-1", vectorio.ExchangeHost, "USD"),
+		signedOfferAt(t, "offer-2", vectorio.ExchangeHost, "USD"),
 	}
 	if _, err := client.ExecuteBatch(context.Background(), same); err != nil {
 		t.Fatalf("ExecuteBatch: %v", err)
@@ -263,7 +250,7 @@ func TestExecuteBatch_BuysSeveralOffersFromOneExchange(t *testing.T) {
 		t.Fatalf("items = %d, want 2", n)
 	}
 	if _, err := helpers.VerifyRequestAcceptanceProjection(
-		origin.req, origin.req.GetAgentRequestAcceptance(), "exchange.test", sig.pub); err != nil {
+		origin.req, origin.req.GetAgentRequestAcceptance(), vectorio.ExchangeHost, sig.pub); err != nil {
 		t.Errorf("request acceptance does not verify: %v", err)
 	}
 }

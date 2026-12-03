@@ -5,8 +5,13 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
+	"buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/FORA-Protocol/protocol/conformance"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
 )
 
 // RefusingSchemaLoaderForTest exposes the SSRF backstop to the package's external
@@ -20,16 +25,6 @@ func RefusingSchemaLoaderForTest() jsonschema.URLLoader { return refusingSchemaL
 // AgentRequestAcceptancePayload.items. Declared in a _test.go file, so it never
 // reaches the API-parity gate.
 const MaxRequestAcceptanceItemsForTest = canonicalsign.MaxRequestAcceptanceItems
-
-// The authentication page's documented example inputs (docexamples_test.go), for
-// the tests in package helpers_test that reproduce the page. Declared in a _test.go
-// file, so they never reach the API-parity gate.
-const (
-	DocAuthorityForTest     = docAuthority
-	DocSingleHopBodyForTest = docSingleHopBody
-	DocBrokerBodyForTest    = docBrokerBody
-	DocDirectoryBodyForTest = docBody
-)
 
 // RawSignature describes a signature by its exact covered set and parameters, for
 // the tests that need a signature the shipped signers refuse to make: no tag, a
@@ -72,6 +67,47 @@ func SignRawForTest(req *http.Request, signer Signer, raw RawSignature, appendMo
 // FORACovered is the covered set the shipped signer gives a FORA RPC signature
 // labelled label on req.
 func FORACovered(req *http.Request, label string) []CoveredComponent { return coveredFor(req, label) }
+
+// CorruptFirstMemberForTest flips the first base64 character after the opening colon
+// of the first Signature dictionary member: the member's signature bytes change and
+// the wire form stays well formed, so a verifier refuses it as a signature failure,
+// not a parse error.
+func CorruptFirstMemberForTest(sig string) string {
+	b := []byte(sig)
+	for i := 0; i < len(b); i++ {
+		if b[i] == ':' && i+1 < len(b) {
+			if b[i+1] == 'A' {
+				b[i+1] = 'B'
+			} else {
+				b[i+1] = 'A'
+			}
+			break
+		}
+	}
+	return string(b)
+}
+
+// CrossFieldRuleIDsForTest is every message-level CEL id the contract declares, read
+// from the generated descriptors rather than listed here. The license-term emitter
+// and its replay both classify a violation as cross-field or field-level by this
+// set, so they classify it alike.
+func CrossFieldRuleIDsForTest(t *testing.T) map[string]bool {
+	t.Helper()
+	ids := map[string]bool{}
+	conformance.EachMessage(func(md protoreflect.MessageDescriptor) {
+		if opts := md.Options(); proto.HasExtension(opts, validate.E_Message) {
+			rules, _ := proto.GetExtension(opts, validate.E_Message).(*validate.MessageRules)
+			for _, c := range rules.GetCel() {
+				ids[c.GetId()] = true
+			}
+		}
+	})
+	if len(ids) == 0 {
+		t.Fatal("no message-level CEL ids found in the descriptor — every cross-field " +
+			"violation would be classified as field-level")
+	}
+	return ids
+}
 
 // CorpusOutcomeForTest is the corpus outcome of err for the row at pointer, as the
 // emitters write it, for the external replays: a refusal that carries no reason token

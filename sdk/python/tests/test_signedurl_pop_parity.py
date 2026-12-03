@@ -27,13 +27,20 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from conftest import GO_TESTDATA, load_json
-from corpus_harness import cases, expected_outcome, outcome_of, own_result_applies
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from replay_harness import key_directory_of, verify_signedurl_row
-from wba01_pending import Wba01Observer, verify_outcome, wba01_marks
+from harness.corpus import (
+    GO_TESTDATA,
+    cases,
+    expected_outcome,
+    load_json,
+    outcome_of,
+    own_result_applies,
+    row_named,
+)
+from harness.origin import ed25519_verifies
+from harness.replay import key_directory_of, verify_signedurl_row
+from harness.wba01_pending import Wba01Observer, verify_outcome, wba01_cases
 
-from fora_sdk.pop import PopResult, verify_agent_binding
+from fora_sdk.pop import AGENT_KEY_HEADER, Ed25519Verify, PopResult, verify_agent_binding
 from fora_sdk.signedurl import verify_ed25519_signed_url
 
 _SIGNEDURL_VECTORS = load_json(GO_TESTDATA / "signedurl-vectors.json")
@@ -73,7 +80,7 @@ def _pop_headers(vector: dict[str, object]) -> dict[str, str]:
     """RFC 9421 PoP headers as the verifier receives them off the wire. An empty
     ``signature_agent``, ``signature_input`` or ``signature`` is a header the request
     does not carry at all."""
-    headers = {"x-fora-agent-key": str(vector["presented_key_b64url"])}
+    headers = {AGENT_KEY_HEADER: str(vector["presented_key_b64url"])}
     for field, name in (
         ("signature_agent", "signature-agent"),
         ("signature_input", "signature-input"),
@@ -101,40 +108,39 @@ def _assert_oracle_verdict(
             assert key_directory_of(result) == vector["expected_key_directory"]
 
 
-def _pop_verify_cases() -> list[object]:
-    """One case per pop row, named by its pointer, and marked when the WG-01 pending
-    list holds the row's verify face."""
-    return [
-        pytest.param(
-            *case.values,
-            id=case.id,
-            marks=wba01_marks("pop-vectors", str(case.values[1]["name"]), "verify"),
-        )
-        for case in cases("pop", _POP_VECTORS)
-    ]
+def _verify_pop_vector(
+    vector: dict[str, object], verify_ed25519: Ed25519Verify | None = None
+) -> PopResult:
+    """Verify the proof a pop vector carries, at the vector's own instant."""
+    return verify_agent_binding(
+        method=str(vector["method"]),
+        url=str(vector["url"]),
+        headers=_pop_headers(vector),
+        agent_id=str(vector["agent_id"]),
+        now=int(vector["now_unix"]),
+        verify_ed25519=verify_ed25519,
+    )
 
 
-@pytest.mark.parametrize(("pointer", "vector"), _pop_verify_cases())
+#: One case per pop row, marked when the WG-01 pending list holds the row's verify face.
+_POP_VERIFY_CASES = wba01_cases("pop", _POP_VECTORS, "pop-vectors", "verify")
+
+
+@pytest.mark.parametrize(("pointer", "vector"), _POP_VERIFY_CASES)
 def test_pop_verify_default_primitive_matches_go_oracle(
     pointer: str, vector: dict[str, object], wba01: Wba01Observer
 ) -> None:
     # DEFAULT-primitive path: verify_agent_binding uses its built-in
     # `cryptography` Ed25519 verify. Observes byte-identical verdict on the
     # default path — no injected primitive.
-    result = verify_agent_binding(
-        method=str(vector["method"]),
-        url=str(vector["url"]),
-        headers=_pop_headers(vector),
-        agent_id=str(vector["agent_id"]),
-        now=int(vector["now_unix"]),
-    )
+    result = _verify_pop_vector(vector)
     _assert_oracle_verdict(pointer, result, vector, wba01)
     # A proof that verifies names the agent's key directory, as its member carries it.
     if result.ok:
         assert result.signature_agent == str(vector["agent_directory"])
 
 
-@pytest.mark.parametrize(("pointer", "vector"), _pop_verify_cases())
+@pytest.mark.parametrize(("pointer", "vector"), _POP_VERIFY_CASES)
 def test_pop_verify_injected_primitive_matches_go_oracle(
     pointer: str, vector: dict[str, object], wba01: Wba01Observer
 ) -> None:
@@ -142,21 +148,7 @@ def test_pop_verify_injected_primitive_matches_go_oracle(
     # Ed25519 verify primitive (the non-default-crypto path). The verdict MUST
     # match the default path — the byte contract is the signature base, not the
     # primitive.
-    def injected_verify(pub: bytes, sig: bytes, msg: bytes) -> bool:
-        try:
-            Ed25519PublicKey.from_public_bytes(pub).verify(sig, msg)
-            return True
-        except Exception:
-            return False
-
-    result = verify_agent_binding(
-        method=str(vector["method"]),
-        url=str(vector["url"]),
-        headers=_pop_headers(vector),
-        agent_id=str(vector["agent_id"]),
-        now=int(vector["now_unix"]),
-        verify_ed25519=injected_verify,
-    )
+    result = _verify_pop_vector(vector, verify_ed25519=ed25519_verifies)
     _assert_oracle_verdict(pointer, result, vector, wba01)
 
 
@@ -166,10 +158,10 @@ def test_pop_a_covered_component_the_request_cannot_supply_is_refused_with_accep
     # does this face: the fetcher fixes it by covering what it sends.
     from fora_sdk.pop import POP_ACCEPT_SIGNATURE
 
-    vector = next(v for v in _POP_VECTORS if v["name"] == "superset_authority_first_and_agent_key")
+    vector = row_named(_POP_VECTORS, "superset_authority_first_and_agent_key")
     headers = _pop_headers(vector)
     headers["signature-input"] = str(vector["signature_input"]).replace(
-        '"x-fora-agent-key"', '"x-missing-header"'
+        f'"{AGENT_KEY_HEADER}"', '"x-missing-header"'
     )
     result = verify_agent_binding(
         method=str(vector["method"]),

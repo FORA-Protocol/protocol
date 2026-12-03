@@ -12,7 +12,7 @@ domains used to escape as raw codec errors rather than as ``None``, and
 ``CachedOfferKeyResolver.prefetch`` gathers these calls, so one of them emptied the
 map for every other exchange in the batch.
 
-Driven against the real in-process origin from ``resolvers_harness``, never a mocked
+Driven against the real in-process origin from ``harness.origin``, never a mocked
 HTTP callable: the face under test is IO-bound and the doctrine is that its transport
 is the thing most likely to be wrong.
 """
@@ -24,26 +24,27 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from resolvers_harness import (
+from harness.loopback import loopback_client
+from harness.origin import (
     ANCHOR,
     HOUR,
-    WBA_DIR_PATH,
     MutableClock,
     Origin,
-    loopback_client,
     make_key,
     wba_file_json,
     wba_jwk,
 )
 
-from fora_sdk.b64 import b64url_nopad
-from fora_sdk.resolvers import CachedOfferKeyResolver, create_wba_offer_directory_fetch
+from fora_sdk.resolvers import (
+    WBA_DIRECTORY_PATH,
+    CachedOfferKeyResolver,
+    create_wba_offer_directory_fetch,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from resolvers_harness import TestKey
+    from harness.origin import TestKey
 
 
 @pytest.fixture
@@ -62,7 +63,7 @@ def _serve_directory(o: Origin) -> str:
 
 def _unregistered_x() -> str:
     """A key no test registered with the harness signer, so nothing signs for it."""
-    return b64url_nopad(Ed25519PrivateKey.generate().public_key().public_bytes_raw())
+    return make_key(register=False).x
 
 
 def _run(o: Origin, **kwargs: Any) -> Any:
@@ -100,10 +101,10 @@ def test_resolves_a_served_directory(origin: Origin) -> None:
             "jwk_set_media_type",
             lambda o: (
                 _serve_directory(o),
-                o.set_content_type(WBA_DIR_PATH, "application/jwk-set+json"),
+                o.set_content_type(WBA_DIRECTORY_PATH, "application/jwk-set+json"),
             ),
         ),
-        ("redirected", lambda o: o.set_redirect(WBA_DIR_PATH, o.url + "/elsewhere")),
+        ("redirected", lambda o: o.set_redirect(WBA_DIRECTORY_PATH, o.url + "/elsewhere")),
         (
             "unsigned",
             lambda o: o.set_wba(wba_file_json([wba_jwk(_unregistered_x(), ANCHOR, ANCHOR + HOUR)])),

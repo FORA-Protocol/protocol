@@ -13,7 +13,7 @@
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/thumbprint-vectors.json";
 import { thumbprint } from "../src/thumbprint.ts";
-import { b64urlToBytes } from "./wba-fixtures.ts";
+import { b64urlToBytes } from "./harness/keys.ts";
 
 type ThumbVector = { public_key_b64url: string; thumbprint: string };
 type ThumbVectorsFile = { vectors: ThumbVector[] };

@@ -12,8 +12,8 @@ import vectorsFile from "../../go/connect/testdata/purchase-refusal-vectors.json
 import { createBrokerClient, createClient, ForaCallError, type UnarySend } from "../client/index.ts";
 import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
 import { RefusalError } from "../src/refusal.ts";
-import { cases, expectedOutcome, outcomeOf, ownResultApplies } from "./corpus-harness.ts";
-import { genSigner, recordingSend } from "./wba-fixtures.ts";
+import { agentSigner, recordingSend } from "./harness/client.ts";
+import { cases, expectedOutcome, outcomeOf, ownResultApplies } from "./harness/corpus.ts";
 
 type PurchaseRefusalVector = {
 	name: string;
@@ -42,7 +42,7 @@ async function verifiedOffers(row: PurchaseRefusalVector): Promise<VerifiedOffer
 }
 
 async function call(row: PurchaseRefusalVector, send: UnarySend): Promise<unknown> {
-	const { privKey, keyid } = await genSigner();
+	const { privKey, keyid } = await agentSigner();
 	const options = {
 		...(row.requester === null ? {} : { requester: { ...row.requester, type: "REQUESTER_TYPE_AGENT" } }),
 		...(row.signer ? { signer: { privKey, keyid } } : {}),

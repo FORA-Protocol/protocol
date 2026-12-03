@@ -17,14 +17,19 @@ import re
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from conftest import GO_CONNECT_TESTDATA, load_json
-from corpus_harness import cases, expected_outcome, outcome_of, own_result_applies
-from test_client import _IDS, AGENT_SEED, FACES, REQUESTER, Face, Recorder, _config
+from harness.client import FACE_IDS, FACES, REQUESTER, Face, Recorder, agent_config, agent_signer
+from harness.corpus import (
+    GO_CONNECT_TESTDATA,
+    cases,
+    expected_outcome,
+    load_json,
+    outcome_of,
+    own_result_applies,
+)
 
 from fora_sdk import RefusalError
 from fora_sdk.client.errors import CallError
 from fora_sdk.core import RejectedOffer, VerifiedOffer
-from fora_sdk.signing_transport import SigningTransport
 
 if TYPE_CHECKING:
     from fora_sdk.client import ClientConfig
@@ -39,13 +44,9 @@ _ITEM_NAMED = re.compile(r"\bitem (\d+)\b")
 def _row_config(row: dict[str, Any]) -> ClientConfig:
     """The client configuration a row states. The Signature-Agent belongs to the signer
     here, and a row without a signer states none."""
-    signer = None
-    if row["signer"]:
-        signer = SigningTransport(
-            signer_seed=AGENT_SEED, keyid="agent.v1", signature_agent=row["signature_agent"]
-        )
+    signer = agent_signer(row["signature_agent"]) if row["signer"] else None
     requester = None if row["requester"] is None else {**REQUESTER, **row["requester"]}
-    return _config(requester=requester, signer=signer)
+    return agent_config(requester=requester, signer=signer)
 
 
 def _offers(row: dict[str, Any]) -> list[VerifiedOffer]:
@@ -60,10 +61,10 @@ def _call(face: Face, row: dict[str, Any], recorder: Recorder) -> Any:
     if row["verb"] == "execute_batch":
         return face.client(_row_config(row), recorder).execute(offers)
     assert row["verb"] == "broker_execute", row["verb"]
-    return face.broker(_row_config(row), recorder).execute(offers)
+    return face.build("BrokerClient", _row_config(row), recorder).execute(offers)
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize(("pointer", "row"), cases("purchase-refusal", _VECTORS))
 def test_purchase_refusal_row(face: Face, pointer: str, row: dict[str, Any]) -> None:
     assert row["signer"] or row["signature_agent"] == "", "a row without a signer states no agent"

@@ -7,39 +7,39 @@
 // offer exactly as it was minted. A spread of a VerifiedOffer is refused, and a minted one
 // cannot be changed in place.
 import { describe, expect, it } from "vitest";
-import { ForaCallError, type UnaryRequest } from "../client/index.ts";
-import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
-import type { RefusalError } from "../src/refusal.ts";
-import { agentKeys, bodyOf, buyingClient, recordingSend, signedOffer, verifiedOffer } from "./wba-fixtures.ts";
+import type { UnaryRequest } from "../client/index.ts";
+import type { createVerifier, VerifiedOffer } from "../core/verifier.ts";
+import { RefusalError } from "../src/refusal.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import { bodyOf, callError, signedOffer, signingClient, strictVerifier, unverifiedOffer } from "./harness/client.ts";
 
-describe("a verified offer", () => {
-	const pricing = { model: "PRICING_MODEL_FLAT", rate: "0.05", currency: "USD" };
-	type Offer = Record<string, unknown> & { pricing: { rate: string } };
-	const mints: Record<
-		string,
-		(source: Offer, publicKey: Uint8Array<ArrayBuffer>) => Promise<VerifiedOffer | undefined>
-	> = {
-		"Verifier.sort strict": (source, publicKey) => verifiedOffer(publicKey, source),
-		"Verifier.sort off": async (source) =>
-			(await createVerifier("off", { resolve: async () => undefined, now: () => 0 }).sort([source])).verified[0],
-		"RejectedOffer.unsafe": async (source) =>
-			(
-				await createVerifier("strict", { resolve: async () => undefined, now: () => 0 }).sort([source])
-			).rejected[0]?.unsafe(),
-		"Verifier.sort strict, changed during the check": async (source, publicKey) => {
-			const changing = createVerifier("strict", {
-				resolve: async () => {
+type Offer = Record<string, unknown> & { pricing: { rate: string } };
+const pricing = { model: "PRICING_MODEL_FLAT", rate: "0.05", currency: "USD" };
+
+/** The VerifiedOffer `verifier` surfaces for `source`, or undefined. */
+async function sortOne(verifier: ReturnType<typeof createVerifier>, source: Offer): Promise<VerifiedOffer | undefined> {
+	return (await verifier.sort([source])).verified[0];
+}
+
+const mints: Record<string, (source: Offer, publicKey: Uint8Array<ArrayBuffer>) => Promise<VerifiedOffer | undefined>> =
+	{
+		"Verifier.sort strict": (source, publicKey) => sortOne(strictVerifier(publicKey), source),
+		"Verifier.sort off": (source) => unverifiedOffer(source),
+		"RejectedOffer.unsafe": async (source) => (await strictVerifier(undefined).sort([source])).rejected[0]?.unsafe(),
+		"Verifier.sort strict, changed during the check": (source, publicKey) =>
+			sortOne(
+				strictVerifier(async () => {
 					source.pricing.rate = "0.00";
 					return publicKey;
-				},
-				now: () => Date.parse("2024-01-01T00:00:00Z"),
-			});
-			return (await changing.sort([source])).verified[0];
-		},
+				}),
+				source,
+			),
 	};
+
+describe("a verified offer", () => {
 	for (const [name, mint] of Object.entries(mints)) {
 		it(`sends the offer as it was minted, nested fields included: ${name}`, async () => {
-			const signed = await signedOffer("exchange.test", { pricing: { ...pricing } });
+			const signed = await signedOffer("offer-1", undefined, { pricing: { ...pricing } });
 			const source = signed.offer as Offer;
 			const verified = await mint(source, signed.publicKey);
 			if (verified === undefined) throw new Error("nothing was minted");
@@ -51,8 +51,8 @@ describe("a verified offer", () => {
 			read.pricing.rate = "0.02";
 			expect(verified.offer).toMatchObject({ offer_id: "offer-1", pricing: { rate: "0.05" } });
 
-			const { send, seen } = recordingSend({ ver: "1.0" });
-			await buyingClient((await agentKeys()).privateKey, send).execute(verified);
+			const { client, seen } = await signingClient({ ver: ProtocolVersion });
+			await client.execute(verified);
 			const items = bodyOf(seen[0] as UnaryRequest).items as Array<{ offer: Offer }>;
 			expect(items[0]?.offer).toMatchObject({ offer_id: "offer-1", pricing: { rate: "0.05" } });
 		});
@@ -60,17 +60,14 @@ describe("a verified offer", () => {
 
 	it("refuses a copy of a VerifiedOffer, and a minted one cannot be changed in place", async () => {
 		const { offer } = await signedOffer();
-		const off = createVerifier("off", { resolve: async () => undefined, now: () => 0 });
-		const minted = (await off.sort([offer])).verified[0] as VerifiedOffer;
+		const minted = await unverifiedOffer(offer);
 		const spread: VerifiedOffer = { ...minted, offer: { ...offer, offer_id: "forged" } };
 		expect(() => Object.defineProperty(minted, "offer", { value: { offer_id: "forged" } })).toThrow(TypeError);
 
-		const { send, seen } = recordingSend({ ver: "1.0" });
-		const err = await buyingClient((await agentKeys()).privateKey, send)
-			.execute(spread)
-			.catch((e: unknown) => e);
-		expect(err).toBeInstanceOf(ForaCallError);
-		expect(((err as ForaCallError).cause as RefusalError).reason).toBe("no_offer");
+		const { client, seen } = await signingClient({ ver: ProtocolVersion });
+		const err = await callError(client.execute(spread));
+		expect(err.cause).toBeInstanceOf(RefusalError);
+		expect((err.cause as RefusalError).reason).toBe("no_offer");
 		expect(seen).toEqual([]);
 	});
 });

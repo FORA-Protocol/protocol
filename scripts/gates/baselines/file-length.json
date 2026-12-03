@@ -24,7 +24,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1456
+        1445
       ]
     },
     {
@@ -42,7 +42,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        751
+        731
       ]
     },
     {
@@ -60,7 +60,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        671
+        551
       ]
     },
     {
@@ -69,7 +69,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        531
+        511
       ]
     },
     {
@@ -78,7 +78,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        917
+        857
       ]
     },
     {
@@ -96,7 +96,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        528
+        525
       ]
     },
     {
@@ -105,7 +105,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        970
+        966
       ]
     },
     {
@@ -114,7 +114,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1001
+        970
       ]
     },
     {
@@ -132,7 +132,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1527
+        1432
       ]
     },
     {
@@ -154,15 +154,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/request_acceptance_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        507
-      ]
-    },
-    {
       "path": "sdk/go/helpers/verify.go",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
@@ -177,7 +168,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        546
+        532
       ]
     },
     {
@@ -195,7 +186,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        565
+        563
       ]
     },
     {
@@ -280,21 +271,12 @@
       ]
     },
     {
-      "path": "sdk/python/tests/test_account.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        540
-      ]
-    },
-    {
       "path": "sdk/python/tests/test_api_surface_parity.py",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        836
+        829
       ]
     },
     {
@@ -303,7 +285,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        849
+        691
       ]
     },
     {
@@ -429,7 +411,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        624
+        516
       ]
     },
     {
@@ -438,25 +420,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        468
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        418
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-wba.integration.test.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        629
+        464
       ]
     },
     {
@@ -465,7 +429,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        419
+        409
       ]
     },
     {

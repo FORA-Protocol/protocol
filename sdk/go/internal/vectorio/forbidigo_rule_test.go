@@ -1,7 +1,6 @@
 package vectorio_test
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,11 +12,14 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// The forbidigo rule in .golangci.yml refuses, in the Go SDK's tests and in vectorio.go,
-// the identifiers through which a test could read a switch (ADR-002 rule 7). Its entries
-// hold only a pattern, so forbidigo names the pattern that matched in every report.
+// The forbidigo rule in .golangci.yml refuses, in the Go SDK's tests and in every Go file
+// of vectorio, the identifiers through which a test could read a switch (ADR-002 rule
+// 7). Its entries hold only a pattern, so forbidigo names the pattern that matched in
+// every report.
 // testdata/forbidigo-plants.json plants a module and lists the reads forbidigo reports on
 // it; what scripts/gates/test_forbidigo_rule.py checks with the pinned tool is stated in
 // its docstring. These tests read the rule with a YAML library and hold it to the
@@ -122,12 +124,8 @@ func forbidPatterns(t *testing.T) []string {
 
 func loadPlants(t *testing.T) plantsFile {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "forbidigo-plants.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var plants plantsFile
-	if err := json.Unmarshal(raw, &plants); err != nil {
+	if err := vectorio.Load(filepath.Join("testdata", "forbidigo-plants.json"), &plants); err != nil {
 		t.Fatal(err)
 	}
 	if len(plants.Findings) == 0 || len(plants.Negatives) == 0 {

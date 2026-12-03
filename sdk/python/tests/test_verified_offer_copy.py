@@ -14,17 +14,17 @@ import dataclasses
 from typing import Any
 
 import pytest
-from replay_harness import signed_offer as _signed_offer
-from test_client import _IDS, _NOW, FACES, Face, Recorder, _config, _verifier
-
-from fora_sdk.core import (
-    Mode,
-    OfferKeyResolver,
-    RejectedOffer,
-    StaticOfferKeyResolver,
-    VerifiedOffer,
-    Verifier,
+from harness.client import (
+    FACE_IDS,
+    FACES,
+    Face,
+    Recorder,
+    agent_config,
+    offer_verifier,
+    signed_offer,
 )
+
+from fora_sdk.core import Mode, OfferKeyResolver, RejectedOffer, VerifiedOffer, Verifier
 
 _PRICING = {"model": "PRICING_MODEL_FLAT", "rate": "0.05", "currency": "USD"}
 
@@ -50,16 +50,14 @@ def _sort_one(verifier: Verifier, offer: dict[str, Any]) -> VerifiedOffer:
 
 def _mint(how: str, offer: dict[str, Any], public: bytes) -> VerifiedOffer:
     if how == "Verifier.sort strict":
-        return _sort_one(_verifier(public), offer)
+        return _sort_one(offer_verifier(public), offer)
     if how == "Verifier.sort off":
-        return _sort_one(
-            Verifier(mode=Mode.OFF, resolver=StaticOfferKeyResolver({}), now=lambda: _NOW), offer
-        )
+        return _sort_one(offer_verifier(mode=Mode.OFF), offer)
     if how == "RejectedOffer.unsafe":
         return RejectedOffer(offer=offer, reason="caller's choice").unsafe()
     assert how == "Verifier.sort strict, changed during the check", how
     return _sort_one(
-        Verifier(mode=Mode.STRICT, resolver=_ChangingResolver(public, offer), now=lambda: _NOW),
+        offer_verifier(resolver=_ChangingResolver(public, offer)),
         offer,
     )
 
@@ -72,12 +70,12 @@ _MINTS = [
 ]
 
 
-@pytest.mark.parametrize("face", FACES, ids=_IDS)
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("how", _MINTS)
 def test_a_verified_offer_is_not_changed_through_the_offers_it_was_minted_from_or_hands_out(
     face: Face, how: str
 ) -> None:
-    source, public = _signed_offer(pricing=dict(_PRICING))
+    source, public = signed_offer(pricing=dict(_PRICING))
     verified = _mint(how, source, public)
 
     source["offer_id"], source["pricing"]["rate"] = "changed-at-the-source", "0.01"
@@ -86,13 +84,13 @@ def test_a_verified_offer_is_not_changed_through_the_offers_it_was_minted_from_o
 
     assert (verified.offer["offer_id"], verified.offer["pricing"]["rate"]) == ("offer-1", "0.05")
     rec = Recorder({"ver": "1.0"})
-    face.run(face.client(_config(), rec).execute(verified))
+    face.run(face.client(agent_config(), rec).execute(verified))
     sent = rec.body(0)["items"][0]["offer"]
     assert (sent["offer_id"], sent["pricing"]["rate"]) == ("offer-1", "0.05")
 
 
 def test_a_verified_offer_cannot_be_built_around_the_guard() -> None:
-    source, _public = _signed_offer()
+    source, _public = signed_offer()
     verified = RejectedOffer(offer=source, reason="caller's choice").unsafe()
 
     with pytest.raises(TypeError):

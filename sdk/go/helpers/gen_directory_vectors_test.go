@@ -56,14 +56,13 @@ func buildDirectoryResponseVectors(t *testing.T) []directoryResponseVector {
 		created = int64(1790812200)
 		expires = int64(1790815800)
 		now     = int64(1790812300)
+		docHost = vectorio.DocAgentHost
+		docBody = vectorio.DocDirectoryBody
 	)
-	agent := rfc8037Seed
+	agent := vectorio.SeedBytes(vectorio.RFC8037SeedHex)
 	second := fixedSeed(0xA1)
-	pubOf := func(seed []byte) string {
-		return b64urlNoPad(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
-	}
-	twoKeyBody := `{"keys":[{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + pubOf(agent) +
-		`"},{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + pubOf(second) + `"}]}`
+	twoKeyBody := `{"keys":[{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + seedPublicB64(agent) +
+		`"},{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","x":"` + seedPublicB64(second) + `"}]}`
 
 	signed := func(name, authority, body string, seeds [][]byte, keys []string, c, e int64) directoryResponseVector {
 		signers := make([]Signer, 0, len(seeds))
@@ -86,11 +85,11 @@ func buildDirectoryResponseVectors(t *testing.T) []directoryResponseVector {
 			Keys: keys, SignerSeedsHex: hexSeeds, Created: c, Expires: e, Now: now,
 		}
 	}
-	one := []string{pubOf(agent)}
-	both := []string{pubOf(agent), pubOf(second)}
+	one := []string{seedPublicB64(agent)}
+	both := []string{seedPublicB64(agent), seedPublicB64(second)}
 	out := []directoryResponseVector{
 		// The authentication page's Key Directory example, byte for byte.
-		signed("doc_directory_example", docAuthority, docBody, [][]byte{agent}, one, created, expires),
+		signed("doc_directory_example", docHost, docBody, [][]byte{agent}, one, created, expires),
 		signed(
 			"two_keys_both_signed",
 			"agent.example:8443",
@@ -101,24 +100,16 @@ func buildDirectoryResponseVectors(t *testing.T) []directoryResponseVector {
 			expires,
 		),
 		signed("two_keys_one_signed", "agent.example:8443", twoKeyBody, [][]byte{agent}, both, created, expires),
-		signed("expired", docAuthority, docBody, [][]byte{agent}, one, created-20000, created-10000),
-		signed(
-			"created_in_the_future",
-			docAuthority,
-			docBody,
-			[][]byte{agent},
-			one,
-			created+10000,
-			expires+10000,
-		),
-		signed("key_not_listed", docAuthority, docBody, [][]byte{second}, one, created, expires),
+		signed("expired", docHost, docBody, [][]byte{agent}, one, created-20000, created-10000),
+		signed("created_in_the_future", docHost, docBody, [][]byte{agent}, one, created+10000, expires+10000),
+		signed("key_not_listed", docHost, docBody, [][]byte{second}, one, created, expires),
 	}
 	wrongHost := signed("signed_for_another_authority", "evil.example", docBody, [][]byte{agent}, one, created, expires)
-	wrongHost.Authority = docAuthority
-	changed := signed("body_changed", docAuthority, docBody, [][]byte{agent}, one, created, expires)
+	wrongHost.Authority = docHost
+	changed := signed("body_changed", docHost, docBody, [][]byte{agent}, one, created, expires)
 	changed.Body = docBody + " "
 	unsigned := directoryResponseVector{
-		Name: "unsigned", Authority: docAuthority, Body: docBody,
+		Name: "unsigned", Authority: docHost, Body: docBody,
 		ContentDigest: ContentDigest([]byte(docBody)), Keys: one, Now: now,
 	}
 	// Tag and covered set are checked per signature: signed by hand with another
@@ -126,7 +117,7 @@ func buildDirectoryResponseVectors(t *testing.T) []directoryResponseVector {
 	wrongTag := signedDirectoryByHand(
 		t,
 		"wrong_tag",
-		docAuthority,
+		docHost,
 		docBody,
 		agent,
 		directoryResponseCovered,
@@ -137,14 +128,14 @@ func buildDirectoryResponseVectors(t *testing.T) []directoryResponseVector {
 		now,
 		algShipped,
 	)
-	noAuthority := signedDirectoryByHand(t, "no_authority_covered", docAuthority, docBody, agent,
+	noAuthority := signedDirectoryByHand(t, "no_authority_covered", docHost, docBody, agent,
 		[]CoveredComponent{{Name: "content-digest"}}, DirectoryResponseTag, one, created, expires, now, algShipped)
 	out = append(out, wrongHost, changed, unsigned, wrongTag, noAuthority)
 	// A response signature with no alg verifies: the key, which is Ed25519, decides
 	// the algorithm. An alg that is present must name ed25519, so an empty one and
 	// another algorithm verify no key.
 	byAlg := func(name string, a sigAlg) directoryResponseVector {
-		return signedDirectoryByHand(t, name, docAuthority, docBody, agent, directoryResponseCovered,
+		return signedDirectoryByHand(t, name, docHost, docBody, agent, directoryResponseCovered,
 			DirectoryResponseTag, one, created, expires, now, a)
 	}
 	out = append(out, byAlg("no_alg", algOmitted), byAlg("empty_alg", algEmpty), byAlg("unsupported_alg", algOther))
@@ -188,7 +179,7 @@ func signedDirectoryByHand(
 	keys []string, created, expires, now int64, alg sigAlg,
 ) directoryResponseVector {
 	t.Helper()
-	priv := ed25519.NewKeyFromSeed(seed)
+	priv, _ := vectorio.KeyFromSeed(seed)
 	p := sigParams{
 		Label: "sig1", Covered: covered, KeyID: seedThumbprint(t, seed),
 		Created: created, Expires: expires, Tag: tag,

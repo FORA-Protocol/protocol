@@ -32,7 +32,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -105,9 +104,7 @@ func recordingOrigin(t *testing.T, seen *capturedRequest) *httptest.Server {
 
 func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 	t.Helper()
-	requester := &forav1.Requester{
-		Id: "agent-1", Domain: "agent.test", Type: forav1.RequesterType_REQUESTER_TYPE_AGENT,
-	}
+	requester := vectorio.Requester()
 	// The offer-derived leg dials a loopback recorder here. That leg exists precisely
 	// because the address comes off a signed message rather than configuration, and its
 	// rule has its own corpus next door; what this one records is the path and the
@@ -141,7 +138,7 @@ func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 		var seen capturedRequest
 		srv := recordingOrigin(t, &seen)
 		defer srv.Close()
-		host := strings.TrimPrefix(srv.URL, "http://")
+		host := srv.Listener.Addr().String()
 		opts := append(append([]foraconnect.ClientOption{}, baseOpts...),
 			foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: srv.URL}))
 		if err := run(foraconnect.NewClient(srv.URL, opts...), host); err != nil {
@@ -223,7 +220,7 @@ func catalogVectors(t *testing.T, baseOpts []foraconnect.ClientOption) []clientR
 		var seen capturedRequest
 		srv := recordingOrigin(t, &seen)
 		defer srv.Close()
-		host := strings.TrimPrefix(srv.URL, "http://")
+		host := srv.Listener.Addr().String()
 		if err := run(foraconnect.NewCatalogClient(srv.URL, baseOpts...), host); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -285,28 +282,18 @@ func catalogVectors(t *testing.T, baseOpts []foraconnect.ClientOption) []clientR
 // What it does carry is pinned by content-fetch-vectors.json.
 func executeVector(t *testing.T, baseOpts []foraconnect.ClientOption) clientRequestVector {
 	t.Helper()
-	sig := newSigningFixture(t)
-	offers := newOfferFixture(t)
-	var seen capturedRequest
-	srv := recordingOrigin(t, &seen)
-	defer srv.Close()
+	p := newPurchaseCapture(t)
 
-	client := foraconnect.NewClient(srv.URL, append(append([]foraconnect.ClientOption{}, baseOpts...),
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithOfferKey(offers.exchangePub),
+	client := foraconnect.NewClient(p.srv.URL, append(append([]foraconnect.ClientOption{}, baseOpts...),
+		foraconnect.WithSigner(p.sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		foraconnect.WithOfferKey(p.offers.exchangePub),
 	)...)
-	verified := verifyOne(t, offers)
+	verified := verifyOne(t, p.offers)
 	if _, err := client.Execute(context.Background(), verified,
 		foraconnect.WithIdempotencyKey(pinnedKey)); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	ver, _ := seen.body["ver"].(string)
-	key, _ := seen.body["idempotency_key"].(string)
-	return clientRequestVector{
-		Name: "execute_key_pinned", Verb: "execute", Path: seen.path, Ver: ver,
-		IdempotencyKey: pinnedOrMinted("execute_key_pinned", key),
-		RequesterID:    requesterIDOf(seen.body),
-	}
+	return p.vector("execute_key_pinned", "execute")
 }
 
 // verifyOne runs the fixture's genuine offer through the real Verifier, because Execute
@@ -316,7 +303,7 @@ func verifyOne(t *testing.T, offers offerFixture) core.VerifiedOffer {
 	t.Helper()
 	sorted := core.NewVerifier(
 		core.Strict,
-		helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{"exchange.test": offers.exchangePub}),
+		helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{vectorio.ExchangeHost: offers.exchangePub}),
 		time.Now,
 	).Sort(context.Background(), []*forav1.Offer{offers.good})
 	if len(sorted.Verified) != 1 {
@@ -372,25 +359,43 @@ func brokerResolveVector(t *testing.T, opts []foraconnect.ClientOption) clientRe
 // client checks before sending.
 func brokerExecuteVector(t *testing.T, baseOpts []foraconnect.ClientOption) clientRequestVector {
 	t.Helper()
-	sig := newSigningFixture(t)
-	offers := newOfferFixture(t)
-	var seen capturedRequest
-	srv := recordingOrigin(t, &seen)
-	defer srv.Close()
+	p := newPurchaseCapture(t)
 
-	client := foraconnect.NewBrokerClient(srv.URL, append(append([]foraconnect.ClientOption{}, baseOpts...),
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
+	client := foraconnect.NewBrokerClient(p.srv.URL, append(append([]foraconnect.ClientOption{}, baseOpts...),
+		foraconnect.WithSigner(p.sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 	)...)
-	if _, err := client.Execute(context.Background(), []core.VerifiedOffer{verifyOne(t, offers)},
+	if _, err := client.Execute(context.Background(), []core.VerifiedOffer{verifyOne(t, p.offers)},
 		foraconnect.WithIdempotencyKey(pinnedKey)); err != nil {
 		t.Fatalf("broker execute: %v", err)
 	}
-	ver, _ := seen.body["ver"].(string)
-	key, _ := seen.body["idempotency_key"].(string)
+	return p.vector("broker_execute_key_pinned", "brokerExecute")
+}
+
+// purchaseCapture is what both purchase vectors start from: a signer, an offer the
+// Exchange signed, and an origin that records the request it is sent.
+type purchaseCapture struct {
+	sig    signingFixture
+	offers offerFixture
+	seen   capturedRequest
+	srv    *httptest.Server
+}
+
+func newPurchaseCapture(t *testing.T) *purchaseCapture {
+	t.Helper()
+	p := &purchaseCapture{sig: newSigningFixture(t), offers: newOfferFixture(t)}
+	p.srv = recordingOrigin(t, &p.seen)
+	t.Cleanup(p.srv.Close)
+	return p
+}
+
+// vector records the captured purchase as the vector called name, of verb.
+func (p *purchaseCapture) vector(name, verb string) clientRequestVector {
+	ver, _ := p.seen.body["ver"].(string)
+	key, _ := p.seen.body["idempotency_key"].(string)
 	return clientRequestVector{
-		Name: "broker_execute_key_pinned", Verb: "brokerExecute", Path: seen.path, Ver: ver,
-		IdempotencyKey: pinnedOrMinted("broker_execute_key_pinned", key),
-		RequesterID:    requesterIDOf(seen.body),
+		Name: name, Verb: verb, Path: p.seen.path, Ver: ver,
+		IdempotencyKey: pinnedOrMinted(name, key),
+		RequesterID:    requesterIDOf(p.seen.body),
 	}
 }
 

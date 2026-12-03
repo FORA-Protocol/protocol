@@ -4,9 +4,7 @@
 // the check", answer exactly as the signers they twin for every other input, produce
 // nothing the SDK's verifiers accept, and stay out of the SDK: no source file imports
 // them. Mirrors sdk/python/tests/test_testing_any_requester.py.
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import acceptanceVectors from "../../go/helpers/testdata/acceptance-vectors.json";
@@ -25,69 +23,52 @@ import {
 	signOfferAcceptanceAnyRequester,
 	signRequestAcceptanceAnyRequester,
 } from "../src/testing.ts";
-import { hexToBytes, importSigningKey as signingKey, importVerifyKey as verifyingKey } from "./wba-fixtures.ts";
+import {
+	type AcceptanceRequester,
+	type AcceptanceSigned,
+	expectTheRecordedSignatureVerifies,
+	offerInput,
+	requestInput,
+} from "./harness/acceptance.ts";
+import { REQUESTER, thrown } from "./harness/client.ts";
+import { importSigningKey, importVerifyKey } from "./harness/keys.ts";
+import { here, sourcesUnder, sourceText } from "./harness/paths.ts";
 
-type Requester = { requester_id: string; requester_domain: string; idempotency_key: string };
-type Signed = { canonical_jcs: string; signature_hex: string; pubkey_b64: string; seed_hex: string };
-type OfferRow = Requester & Signed & { name: string; empty?: string; offer_sig: string };
-type RequestRow = Requester &
-	Signed & { name: string; empty?: string; items: { offer_sig: string; exchange: string }[] };
+type OfferRow = AcceptanceRequester & AcceptanceSigned & { name: string; empty?: string; offer_sig: string };
+type RequestRow = AcceptanceRequester &
+	AcceptanceSigned & { name: string; empty?: string; items: { offer_sig: string; exchange: string }[] };
 
 const offers = acceptanceVectors as { vectors: OfferRow[]; refused: OfferRow[] };
 const requests = requestVectors as unknown as { vectors: RequestRow[]; refused: RequestRow[] };
 
 const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 
-function offerInput(row: OfferRow) {
-	return {
-		offerSig: row.offer_sig,
-		requesterId: row.requester_id,
-		requesterDomain: row.requester_domain,
-		idempotencyKey: row.idempotency_key,
-	};
-}
-
-function requestInput(row: RequestRow) {
-	return {
-		items: row.items.map((i) => ({ offerSig: i.offer_sig, exchange: i.exchange })),
-		requesterId: row.requester_id,
-		requesterDomain: row.requester_domain,
-		idempotencyKey: row.idempotency_key,
-	};
-}
-
-// The row's signature verifies over its bytes, so a refusal of them is a refusal of the
-// requester alone.
-async function expectTheRecordedSignatureVerifies(row: Signed): Promise<void> {
-	const ok = await crypto.subtle.verify(
-		"Ed25519",
-		await verifyingKey(row.pubkey_b64),
-		hexToBytes(row.signature_hex),
-		new TextEncoder().encode(row.canonical_jcs),
-	);
-	expect(ok).toBe(true);
-}
-
 describe("the refused rows are reproduced", () => {
 	for (const row of offers.refused) {
 		it(`offer acceptance ${row.name}`, async () => {
 			const input = offerInput(row);
 			expect(text(acceptancePayloadAnyRequester(input))).toBe(row.canonical_jcs);
-			expect(await signOfferAcceptanceAnyRequester(input, await signingKey(row.seed_hex))).toBe(row.signature_hex);
+			expect(await signOfferAcceptanceAnyRequester(input, await importSigningKey(row.seed_hex))).toBe(
+				row.signature_hex,
+			);
 			await expectTheRecordedSignatureVerifies(row);
 			// The protocol's own canonicalizer and verifier refuse the same bytes.
 			expect(() => acceptancePayload(input)).toThrow(/empty requester/);
-			expect(await verifyOfferAcceptance(input, row.signature_hex, await verifyingKey(row.pubkey_b64))).toBe(false);
+			expect(await verifyOfferAcceptance(input, row.signature_hex, await importVerifyKey(row.pubkey_b64))).toBe(false);
 		});
 	}
 	for (const row of requests.refused) {
 		it(`request acceptance ${row.name}`, async () => {
 			const input = requestInput(row);
 			expect(text(requestAcceptancePayloadAnyRequester(input))).toBe(row.canonical_jcs);
-			expect(await signRequestAcceptanceAnyRequester(input, await signingKey(row.seed_hex))).toBe(row.signature_hex);
+			expect(await signRequestAcceptanceAnyRequester(input, await importSigningKey(row.seed_hex))).toBe(
+				row.signature_hex,
+			);
 			await expectTheRecordedSignatureVerifies(row);
 			expect(() => requestAcceptancePayload(input)).toThrow(/empty requester/);
-			expect(await verifyRequestAcceptance(input, row.signature_hex, await verifyingKey(row.pubkey_b64))).toBe(false);
+			expect(await verifyRequestAcceptance(input, row.signature_hex, await importVerifyKey(row.pubkey_b64))).toBe(
+				false,
+			);
 		});
 	}
 
@@ -102,7 +83,7 @@ describe("on a named requester the twins are the signers", () => {
 	for (const row of offers.vectors) {
 		it(`offer acceptance ${row.name}`, async () => {
 			const input = offerInput(row);
-			const key = await signingKey(row.seed_hex);
+			const key = await importSigningKey(row.seed_hex);
 			expect(text(acceptancePayloadAnyRequester(input))).toBe(text(acceptancePayload(input)));
 			expect(await signOfferAcceptanceAnyRequester(input, key)).toBe(await signOfferAcceptance(input, key));
 		});
@@ -110,7 +91,7 @@ describe("on a named requester the twins are the signers", () => {
 	for (const row of requests.vectors) {
 		it(`request acceptance ${row.name}`, async () => {
 			const input = requestInput(row);
-			const key = await signingKey(row.seed_hex);
+			const key = await importSigningKey(row.seed_hex);
 			expect(text(requestAcceptancePayloadAnyRequester(input))).toBe(text(requestAcceptancePayload(input)));
 			expect(await signRequestAcceptanceAnyRequester(input, key)).toBe(await signRequestAcceptance(input, key));
 		});
@@ -118,15 +99,8 @@ describe("on a named requester the twins are the signers", () => {
 });
 
 describe("every other refusal is the signers'", () => {
-	const named = { requesterId: "agent-1", requesterDomain: "agent.example", idempotencyKey: "i" };
-	const errorOf = (run: () => unknown): string => {
-		try {
-			run();
-		} catch (err) {
-			return (err as Error).message;
-		}
-		throw new Error("expected a refusal");
-	};
+	const named = { requesterId: REQUESTER.id, requesterDomain: REQUESTER.domain, idempotencyKey: "i" };
+	const errorOf = (run: () => unknown): string => thrown(run, Error).message;
 	for (const input of [
 		{ ...named, offerSig: "" },
 		// An unsigned offer is refused before the requester is looked at, by both.
@@ -165,7 +139,7 @@ describe("the test signers stay out of the SDK", () => {
 	// languages' parsers. So an extensionless or .js specifier, the package's own name and
 	// a literal import() are all caught, and a comment or a string that merely names the
 	// module is not. Only an import() of a computed string is beyond a static check.
-	const root = fileURLToPath(new URL("..", import.meta.url));
+	const root = here("..");
 	const tsconfig = ts.parseJsonConfigFileContent(
 		ts.readConfigFile(join(root, "tsconfig.json"), ts.sys.readFile).config,
 		ts.sys,
@@ -181,15 +155,8 @@ describe("the test signers stay out of the SDK", () => {
 			return resolved !== undefined && resolve(resolved.resolvedFileName) === module;
 		});
 
-	const sources = (dir: string): string[] =>
-		readdirSync(join(root, dir)).flatMap((name) => {
-			const path = join(root, dir, name);
-			if (statSync(path).isDirectory()) return sources(relative(root, path));
-			return name.endsWith(".ts") ? [relative(root, path)] : [];
-		});
-	const files = ["src", "core", "client", "resolvers", "hono"].flatMap(sources);
-	const importsOf = (file: string, module: string): boolean =>
-		imports(join(root, file), readFileSync(join(root, file), "utf8"), module);
+	const files = ["src", "core", "client", "resolvers", "hono"].flatMap(sourcesUnder);
+	const importsOf = (file: string, module: string): boolean => imports(join(root, file), sourceText(file), module);
 
 	it("no source file imports ./testing", () => {
 		expect(tsconfig.errors).toEqual([]);

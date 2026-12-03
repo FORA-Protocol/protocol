@@ -18,8 +18,9 @@ import json
 from typing import Any
 
 import pytest
-from conftest import GO_TESTDATA, load_json
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from harness.corpus import GO_TESTDATA, cases, load_json, row_named
+from harness.origin import make_key
+from harness.replay import vector_headers
 
 import fora_sdk
 from fora_sdk._sigbase import parse_all_signatures
@@ -53,14 +54,6 @@ _ERRORS: dict[str, type[Exception]] = {
 }
 
 
-def _headers(v: dict[str, Any]) -> dict[str, str]:
-    headers = {"content-digest": v["content_digest"]}
-    if v.get("signature_input"):
-        headers["signature-input"] = v["signature_input"]
-        headers["signature"] = v["signature"]
-    return headers
-
-
 def test_the_corpus_covers_every_case() -> None:
     names = {v["name"] for v in _VECTORS}
     assert (
@@ -82,28 +75,30 @@ def test_the_corpus_covers_every_case() -> None:
     )
 
 
-@pytest.mark.parametrize("v", _VECTORS, ids=[v["name"] for v in _VECTORS])
-def test_verify_directory_response_matches_the_oracle(v: dict[str, Any]) -> None:
+@pytest.mark.parametrize(("pointer", "v"), cases("directory-response", _VECTORS))
+def test_verify_directory_response_matches_the_oracle(pointer: str, v: dict[str, Any]) -> None:
     if "expected_base" in v:
-        first = parse_all_signatures(_headers(v))[0][0]
+        first = parse_all_signatures(vector_headers(v))[0][0]
         assert _base_for(v["authority"], v["content_digest"], first) == v["expected_base"]
     keys = [b64url_decode_strict(k) for k in v["keys"]]
 
     def verify() -> set[str]:
         return verify_directory_response(
-            v["authority"], _headers(v), v["body"].encode(), keys, v["now"]
+            v["authority"], vector_headers(v), v["body"].encode(), keys, v["now"]
         )
 
     if v["expected_error"]:
         with pytest.raises(_ERRORS[v["expected_error"]]):
             verify()
         return
-    assert sorted(verify()) == v["expected_verified"]
+    assert sorted(verify()) == v["expected_verified"], pointer
 
 
-@pytest.mark.parametrize("name", _RESIGNABLE)
-def test_sign_directory_response_reproduces_the_oracle(name: str) -> None:
-    v = next(x for x in _VECTORS if x["name"] == name)
+@pytest.mark.parametrize(
+    ("pointer", "v"),
+    cases("directory-response", [row_named(_VECTORS, name) for name in _RESIGNABLE]),
+)
+def test_sign_directory_response_reproduces_the_oracle(pointer: str, v: dict[str, Any]) -> None:
     signed = sign_directory_response(
         v["authority"],
         v["body"].encode(),
@@ -113,17 +108,17 @@ def test_sign_directory_response_reproduces_the_oracle(name: str) -> None:
     )
     assert signed.content_digest == v["content_digest"]
     assert signed.signature_input == v["signature_input"]
-    assert signed.signature == v["signature"]
+    assert signed.signature == v["signature"], pointer
 
 
 def test_a_response_signed_for_one_authority_does_not_verify_under_another() -> None:
-    v = next(x for x in _VECTORS if x["name"] == "doc_directory_example")
+    v = row_named(_VECTORS, "doc_directory_example")
     keys = [b64url_decode_strict(k) for k in v["keys"]]
     assert verify_directory_response(
-        v["authority"], _headers(v), v["body"].encode(), keys, v["now"]
+        v["authority"], vector_headers(v), v["body"].encode(), keys, v["now"]
     )
     assert not verify_directory_response(
-        "other.example", _headers(v), v["body"].encode(), keys, v["now"]
+        "other.example", vector_headers(v), v["body"].encode(), keys, v["now"]
     )
 
 
@@ -139,7 +134,7 @@ def test_a_publisher_signs_the_directory_it_builds() -> None:
 
     signed = fora_sdk.sign_directory_response("agent.example", body, seeds, 100, 200)
 
-    keys = [k.public_key().public_bytes_raw() for k in (first, second)]
+    keys = [make_key(seed, register=False).raw_pub for seed in seeds]
     verified = fora_sdk.verify_directory_response(
         "agent.example", signed.headers(), body, keys, 150
     )
@@ -164,8 +159,7 @@ def test_sign_directory_response_refuses_what_it_cannot_sign(
 
 
 def test_a_signature_by_a_key_the_body_does_not_list_verifies_nothing() -> None:
-    lister = Ed25519PrivateKey.generate()
-    stranger = Ed25519PrivateKey.generate()
-    signed = sign_directory_response("agent.example", b"{}", [stranger.private_bytes_raw()], 1, 9)
-    listed = [lister.public_key().public_bytes_raw()]
+    lister, stranger = make_key(register=False), make_key(register=False)
+    signed = sign_directory_response("agent.example", b"{}", [stranger.seed], 1, 9)
+    listed = [lister.raw_pub]
     assert verify_directory_response("agent.example", signed.headers(), b"{}", listed, 5) == set()

@@ -15,6 +15,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -64,26 +65,10 @@ func TestReportUsage_TransientResolveFailureIsUnreachable(t *testing.T) {
 	// A closed port: the manifest fetch fails at the transport, which is exactly
 	// the shape of a DNS blip or a restarting Exchange.
 	dead := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	domain := strings.TrimPrefix(dead.URL, "http://")
+	domain := dead.Listener.Addr().String()
 	dead.Close()
 
-	sig := newSigningFixture(t)
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-
-	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange:      domain,
-		TransactionId: "txn-1",
-	})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
+	cerr, _ := reportUsageError(context.Background(), t, domain)
 	if cerr.Kind != foraconnect.CallUnreachable {
 		t.Errorf("kind = %v, want CallUnreachable — a transport failure is retryable, "+
 			"and reporting it as a refusal tells a caller to give up", cerr.Kind)
@@ -99,23 +84,7 @@ func TestReportUsage_NoAdvertisedEndpointIsNotSent(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	sig := newSigningFixture(t)
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-
-	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange:      strings.TrimPrefix(srv.URL, "http://"),
-		TransactionId: "txn-1",
-	})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
+	cerr, err := reportUsageError(context.Background(), t, srv.Listener.Addr().String())
 	if cerr.Kind != foraconnect.CallNotSent {
 		t.Errorf("kind = %v, want CallNotSent — the Exchange answered and advertises nothing", cerr.Kind)
 	}
@@ -133,23 +102,7 @@ func TestReportUsage_UnacceptedManifestVersionIsNotSent(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	sig := newSigningFixture(t)
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-
-	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange:      strings.TrimPrefix(srv.URL, "http://"),
-		TransactionId: "txn-1",
-	})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
+	cerr, err := reportUsageError(context.Background(), t, srv.Listener.Addr().String())
 	if cerr.Kind != foraconnect.CallNotSent {
 		t.Errorf("kind = %v, want CallNotSent — the manifest was read and its version refused", cerr.Kind)
 	}
@@ -162,29 +115,13 @@ func TestReportUsage_UnacceptedManifestVersionIsNotSent(t *testing.T) {
 // CallTooLarge rather than as a generic refusal, so a caller can tell "raise your
 // budget" from "the Exchange said no".
 func TestSendError_ResourceExhaustedIsTooLarge(t *testing.T) {
-	sig := newSigningFixture(t)
 	domain, _ := loopbackManifestServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusTooManyRequests)
 		_, _ = w.Write([]byte(`{"code":"resource_exhausted","message":"too big"}`))
 	}))
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-
-	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange:      domain,
-		TransactionId: "txn-1",
-	})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
+	cerr, err := reportUsageError(context.Background(), t, domain)
 	if cerr.Kind != foraconnect.CallTooLarge {
 		t.Errorf("kind = %v, want CallTooLarge for a resource-exhausted peer", cerr.Kind)
 	}
@@ -202,7 +139,6 @@ func TestSendError_ResourceExhaustedIsTooLarge(t *testing.T) {
 // Exchange may never have finished reading — a final verdict, invented locally,
 // about a peer that said nothing.
 func TestSendError_CallerCancellationIsNotARefusal(t *testing.T) {
-	sig := newSigningFixture(t)
 	release, reached := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	domain, _ := loopbackManifestServer(t, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
@@ -219,22 +155,7 @@ func TestSendError_CallerCancellationIsNotARefusal(t *testing.T) {
 		cancel()
 	}()
 
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-	_, err := client.ReportUsage(ctx, &forav1.UsageReport{
-		Exchange:      domain,
-		TransactionId: "txn-1",
-	})
-
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
+	cerr, _ := reportUsageError(ctx, t, domain)
 	if cerr.Kind != foraconnect.CallUnreachable {
 		t.Errorf("kind = %v, want CallUnreachable — the caller gave up; the peer did not refuse", cerr.Kind)
 	}
@@ -310,19 +231,13 @@ func TestCallError_CarriesThePeersSentence(t *testing.T) {
 	// that separates "fill it from the detail" from "fill it where the peer's own
 	// answer was decoded", and the only one where the two differ.
 	t.Run("a detail this SDK synthesized leaves it empty", func(t *testing.T) {
-		sig := newSigningFixture(t)
 		edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"reason":"pop_expired"}`))
 		}))
 		defer edge.Close()
 
-		client := foraconnect.NewClient("http://home.invalid",
-			append(allowLoopback(t),
-				foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-				foraconnect.WithAgentKey(sig.pub),
-			)...)
-		_, err := client.Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
+		_, err := signedContentClient(t).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
 
 		// The typed reason still reaches the caller — this is not about losing it.
 		if _, ok := foraconnect.ErrorDetailFrom(err); !ok {
@@ -347,10 +262,7 @@ func TestCallError_CarriesThePeersSentence(t *testing.T) {
 
 func assertPeerMessage(t *testing.T, err error, want string) {
 	t.Helper()
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("not a typed failure: %v", err)
-	}
+	cerr := callErrorFrom(t, err)
 	if cerr.PeerMessage != want {
 		t.Fatalf("peer message = %q, want %q", cerr.PeerMessage, want)
 	}
@@ -359,4 +271,16 @@ func assertPeerMessage(t *testing.T, err error, want string) {
 	if strings.Contains(cerr.Reason, " ") {
 		t.Fatalf("reason %q is prose, not a machine token", cerr.Reason)
 	}
+}
+
+// signedContentClient is a client that signs its content fetches with a fresh signing
+// fixture as https://agent.test, under allowLoopback's posture.
+func signedContentClient(t *testing.T) *foraconnect.Client {
+	t.Helper()
+	sig := newSigningFixture(t)
+	return foraconnect.NewClient("http://home.invalid",
+		append(allowLoopback(t),
+			foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+			foraconnect.WithAgentKey(sig.pub),
+		)...)
 }

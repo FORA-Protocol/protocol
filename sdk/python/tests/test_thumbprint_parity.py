@@ -15,10 +15,11 @@ Ed25519 test-vector public key.
 from __future__ import annotations
 
 import pytest
-from conftest import GO_TESTDATA, load_json
+from harness.corpus import GO_TESTDATA, load_json
+
+from fora_sdk.b64 import b64url_decode
 
 # RED: sdk/python/fora_sdk/thumbprint.py does not exist yet (TDD red).
-from fora_sdk.b64 import b64url_decode
 from fora_sdk.thumbprint import thumbprint
 
 _VECTORS = load_json(GO_TESTDATA / "thumbprint-vectors.json")["vectors"]

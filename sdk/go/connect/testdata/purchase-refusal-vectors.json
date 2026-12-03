@@ -5,7 +5,7 @@
       "name": "execute_no_signer",
       "verb": "execute",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "agent.test"
       },
       "signer": false,
@@ -62,7 +62,7 @@
       "name": "execute_requester_no_domain",
       "verb": "execute",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": ""
       },
       "signer": true,
@@ -82,7 +82,7 @@
       "name": "execute_zero_offer",
       "verb": "execute",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "agent.test"
       },
       "signer": true,
@@ -98,7 +98,7 @@
       "name": "execute_unsigned_offer",
       "verb": "execute",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "agent.test"
       },
       "signer": true,
@@ -118,7 +118,7 @@
       "name": "execute_batch_no_offers",
       "verb": "execute_batch",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "agent.test"
       },
       "signer": true,
@@ -132,7 +132,7 @@
       "name": "execute_batch_zero_offer_between",
       "verb": "execute_batch",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "agent.test"
       },
       "signer": true,
@@ -158,7 +158,7 @@
       "name": "execute_batch_two_exchanges",
       "verb": "execute_batch",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "agent.test"
       },
       "signer": true,
@@ -183,7 +183,7 @@
       "name": "execute_batch_unsigned_offer",
       "verb": "execute_batch",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "agent.test"
       },
       "signer": true,
@@ -245,7 +245,7 @@
       "name": "broker_execute_no_signature_agent",
       "verb": "broker_execute",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "agent.test"
       },
       "signer": true,
@@ -265,7 +265,7 @@
       "name": "broker_execute_signature_agent_no_host",
       "verb": "broker_execute",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "agent.test"
       },
       "signer": true,
@@ -285,7 +285,7 @@
       "name": "broker_execute_signature_agent_host_not_bare",
       "verb": "broker_execute",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "agent.test"
       },
       "signer": true,
@@ -305,7 +305,7 @@
       "name": "broker_execute_requester_not_signer",
       "verb": "broker_execute",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "someone-else.test"
       },
       "signer": true,
@@ -325,7 +325,7 @@
       "name": "broker_execute_no_offers",
       "verb": "broker_execute",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "agent.test"
       },
       "signer": true,
@@ -339,7 +339,7 @@
       "name": "broker_execute_zero_offer_between",
       "verb": "broker_execute",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "agent.test"
       },
       "signer": true,
@@ -365,7 +365,7 @@
       "name": "broker_execute_offer_names_no_exchange",
       "verb": "broker_execute",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "agent.test"
       },
       "signer": true,
@@ -390,7 +390,7 @@
       "name": "broker_execute_unsigned_offer",
       "verb": "broker_execute",
       "requester": {
-        "id": "https://agent.test",
+        "id": "agent-1",
         "domain": "agent.test"
       },
       "signer": true,

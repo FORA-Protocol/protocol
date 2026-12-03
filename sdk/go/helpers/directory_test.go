@@ -3,47 +3,34 @@ package helpers_test
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// The authentication page's Key Directory example: the directory of the agent in
-// the single-hop example, signed with the RFC 8037 test key.
-const (
-	docAuthority     = helpers.DocAuthorityForTest
-	docDirectoryBody = helpers.DocDirectoryBodyForTest
-)
-
-func rfc8037Signer(t *testing.T) (helpers.Signer, ed25519.PublicKey) {
+// seedSigner is a signer over the key the hex seed seedHex derives, under the key's
+// RFC 7638 thumbprint, and the key's public half.
+func seedSigner(t *testing.T, seedHex string) (helpers.Signer, ed25519.PublicKey) {
 	t.Helper()
-	seed, err := base64.RawURLEncoding.DecodeString("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-	if err != nil {
-		t.Fatal(err)
-	}
-	priv := ed25519.NewKeyFromSeed(seed)
-	pub := priv.Public().(ed25519.PublicKey)
+	_, pub := vectorio.SeedKey(t, seedHex)
 	tp, err := helpers.Thumbprint(pub)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := helpers.NewEd25519Signer(tp, priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return signer, pub
+	return signerFor(t, seedHex, tp)
 }
 
 // TestSignDirectoryResponse_reproducesTheDocumentedExample signs the page's
 // directory response and requires its exact headers, then verifies it.
 func TestSignDirectoryResponse_reproducesTheDocumentedExample(t *testing.T) {
-	signer, pub := rfc8037Signer(t)
-	got, err := helpers.SignDirectoryResponse(context.Background(), docAuthority,
-		[]byte(docDirectoryBody), []helpers.Signer{signer}, 1790812200, 1790815800)
+	signer, pub := seedSigner(t, vectorio.RFC8037SeedHex)
+	got, err := helpers.SignDirectoryResponse(context.Background(), vectorio.DocAgentHost,
+		[]byte(vectorio.DocDirectoryBody), []helpers.Signer{signer}, 1790812200, 1790815800)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +44,7 @@ func TestSignDirectoryResponse_reproducesTheDocumentedExample(t *testing.T) {
 	}
 	h := http.Header{}
 	got.Apply(h)
-	verified, err := helpers.VerifyDirectoryResponse(docAuthority, h, []byte(docDirectoryBody),
+	verified, err := helpers.VerifyDirectoryResponse(vectorio.DocAgentHost, h, []byte(vectorio.DocDirectoryBody),
 		[]ed25519.PublicKey{pub}, time.Unix(1790812300, 0))
 	if err != nil || !verified[signer.KeyID()] {
 		t.Fatalf("verify: %v %v", verified, err)
@@ -69,8 +56,8 @@ func TestSignDirectoryResponse_reproducesTheDocumentedExample(t *testing.T) {
 // directory tag, and only for a key the body lists. A body that does not match its
 // Content-Digest, or a response carrying no signature, fails as a whole.
 func TestVerifyDirectoryResponse_judgesEachSignature(t *testing.T) {
-	signer, pub := rfc8037Signer(t)
-	body := []byte(docDirectoryBody)
+	signer, pub := seedSigner(t, vectorio.RFC8037SeedHex)
+	body := []byte(vectorio.DocDirectoryBody)
 	sign := func(authority string, created, expires int64) http.Header {
 		t.Helper()
 		d, err := helpers.SignDirectoryResponse(
@@ -90,6 +77,9 @@ func TestVerifyDirectoryResponse_judgesEachSignature(t *testing.T) {
 	}
 	now := time.Unix(1790812300, 0)
 	keys := []ed25519.PublicKey{pub}
+	const host = vectorio.DocAgentHost
+	fresh := sign(host, 1790812200, 1790815800)
+	unsigned := http.Header{"Content-Digest": {helpers.ContentDigest(body)}}
 	for _, tc := range []struct {
 		name      string
 		authority string
@@ -99,25 +89,14 @@ func TestVerifyDirectoryResponse_judgesEachSignature(t *testing.T) {
 		want      bool
 		wantErr   error
 	}{
-		{"valid", docAuthority, sign(docAuthority, 1790812200, 1790815800), keys, body, true, nil},
-		{
-			"authority compared case-insensitively", "Research.Example",
-			sign(docAuthority, 1790812200, 1790815800), keys, body, true, nil,
-		},
-		{"signed for another host", docAuthority, sign("evil.example", 1790812200, 1790815800), keys, body, false, nil},
-		{"expired", docAuthority, sign(docAuthority, 1790800000, 1790810000), keys, body, false, nil},
-		{"created in the future", docAuthority, sign(docAuthority, 1790822200, 1790825800), keys, body, false, nil},
-		{"key not listed", docAuthority, sign(docAuthority, 1790812200, 1790815800), nil, body, false, nil},
-		{
-			"body changed", docAuthority, sign(docAuthority, 1790812200, 1790815800), keys,
-			append([]byte("x"), body...), false, helpers.ErrDigestMismatch,
-		},
-		{
-			"unsigned", docAuthority,
-			http.Header{"Content-Digest": {helpers.ContentDigest(body)}},
-			keys, body,
-			false, helpers.ErrDirectoryResponseUnsigned,
-		},
+		{"valid", host, fresh, keys, body, true, nil},
+		{"authority compared case-insensitively", strings.ToUpper(host), fresh, keys, body, true, nil},
+		{"signed for another host", host, sign("evil.example", 1790812200, 1790815800), keys, body, false, nil},
+		{"expired", host, sign(host, 1790800000, 1790810000), keys, body, false, nil},
+		{"created in the future", host, sign(host, 1790822200, 1790825800), keys, body, false, nil},
+		{"key not listed", host, fresh, nil, body, false, nil},
+		{"body changed", host, fresh, keys, append([]byte("x"), body...), false, helpers.ErrDigestMismatch},
+		{"unsigned", host, unsigned, keys, body, false, helpers.ErrDirectoryResponseUnsigned},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			verified, err := helpers.VerifyDirectoryResponse(tc.authority, tc.header, tc.body, tc.keys, now)
@@ -134,13 +113,13 @@ func TestVerifyDirectoryResponse_judgesEachSignature(t *testing.T) {
 // TestVerifyDirectoryResponse_eachKeySignsForItself: with two listed keys, a
 // response signed by only one verifies only that one.
 func TestVerifyDirectoryResponse_eachKeySignsForItself(t *testing.T) {
-	a, aPub := rfc8037Signer(t)
+	a, aPub := seedSigner(t, vectorio.RFC8037SeedHex)
 	_, bPriv, _ := ed25519.GenerateKey(nil)
 	bPub := bPriv.Public().(ed25519.PublicKey)
 	body := []byte(`{"keys":[]}`)
 	d, err := helpers.SignDirectoryResponse(
 		context.Background(),
-		"agent.example",
+		vectorio.AgentHost,
 		body,
 		[]helpers.Signer{a},
 		1790812200,
@@ -152,7 +131,7 @@ func TestVerifyDirectoryResponse_eachKeySignsForItself(t *testing.T) {
 	h := http.Header{}
 	d.Apply(h)
 	verified, err := helpers.VerifyDirectoryResponse(
-		"agent.example",
+		vectorio.AgentHost,
 		h,
 		body,
 		[]ed25519.PublicKey{aPub, bPub},

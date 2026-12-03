@@ -13,9 +13,9 @@ import (
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
-	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // changingResolver resolves the Exchange's key and, while it does, changes the offer
@@ -33,20 +33,24 @@ func (r changingResolver) Resolve(context.Context, string) (ed25519.PublicKey, e
 func TestVerifiedOffer_IsNotChangedThroughTheOffersItWasMintedFromOrHandsOut(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingExecute{}
-	client := foraconnect.NewClient(serveExchange(t, sig, origin).URL, foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent(agentDirectory), foraconnect.WithRequester(testRequester()))
+	client := sig.agentClient(serveExchange(t, sig, origin).URL)
 
-	mints := map[string]func(*forav1.Offer, ed25519.PublicKey) core.VerifiedOffer{
-		"Verifier.Sort strict": func(o *forav1.Offer, key ed25519.PublicKey) core.VerifiedOffer {
-			return sortOne(t, core.Strict, helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{"exchange.test": key}), o)
-		},
-		"Verifier.Sort off": func(o *forav1.Offer, _ ed25519.PublicKey) core.VerifiedOffer {
+	type mint = func(*testing.T, *forav1.Offer, ed25519.PublicKey) core.VerifiedOffer
+	strict := func(t *testing.T, o *forav1.Offer, key ed25519.PublicKey) core.VerifiedOffer {
+		keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{vectorio.ExchangeHost: key})
+		return sortOne(t, core.Strict, keys, o)
+	}
+	mints := map[string]mint{
+		"Verifier.Sort strict": strict,
+		"Verifier.Sort off": func(t *testing.T, o *forav1.Offer, _ ed25519.PublicKey) core.VerifiedOffer {
 			return sortOne(t, core.Off, nil, o)
 		},
-		"RejectedOffer.Unsafe": func(o *forav1.Offer, _ ed25519.PublicKey) core.VerifiedOffer {
+		"RejectedOffer.Unsafe": func(_ *testing.T, o *forav1.Offer, _ ed25519.PublicKey) core.VerifiedOffer {
 			return core.RejectedOffer{Offer: o}.Unsafe()
 		},
-		"Verifier.Sort strict, changed during the check": func(o *forav1.Offer, key ed25519.PublicKey) core.VerifiedOffer {
+		"Verifier.Sort strict, changed during the check": func(
+			t *testing.T, o *forav1.Offer, key ed25519.PublicKey,
+		) core.VerifiedOffer {
 			return sortOne(t, core.Strict, changingResolver{key: key, source: o}, o)
 		},
 	}
@@ -55,7 +59,7 @@ func TestVerifiedOffer_IsNotChangedThroughTheOffersItWasMintedFromOrHandsOut(t *
 			offers := newOfferFixture(t)
 			source := offers.good
 			wantID, wantRate := source.GetOfferId(), source.GetPricing().GetRate()
-			verified := mint(source, offers.exchangePub)
+			verified := mint(t, source, offers.exchangePub)
 
 			source.OfferId, source.Pricing.Rate = "changed-at-the-source", "0.01"
 			read := verified.Offer()

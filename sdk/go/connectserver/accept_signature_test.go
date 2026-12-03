@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -31,7 +32,7 @@ func TestReject_AcceptSignatureNamesWhatTheVerifierRequires(t *testing.T) {
 		wantAccept bool
 	}{
 		{"unsigned", nil, true},
-		{"the v1.0.8 bare Signature-Agent", rewriteAgent(p.signAs(f.signer), "https://agent.example"), true},
+		{"the v1.0.8 bare Signature-Agent", rewriteAgent(p.signAs(f.signer), vectorio.AgentDirectory), true},
 		{"a key the verifier does not know", p.signAs(stranger.signer), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -57,7 +58,7 @@ func TestReject_TheMessageNamesTheSignatureAgentRule(t *testing.T) {
 			helpers.ErrSignatureAgentIgnored.Error(),
 		},
 		{
-			"a key set at another path", `sig1="https://agent.example/jwks.json"`,
+			"a key set at another path", `sig1="` + vectorio.AgentDirectory + `/jwks.json"`,
 			helpers.ErrSignatureAgentNotKeyDirectory.Error(),
 		},
 	} {
@@ -94,11 +95,11 @@ func newRejectProbe(t *testing.T, f serverFixture) rejectProbe {
 	}
 }
 
-// signAs signs as signer with the SDK signer, naming https://agent.example.
+// signAs signs as signer with the SDK signer, naming vectorio.AgentDirectory.
 func (p rejectProbe) signAs(signer helpers.Signer) func(*http.Request) error {
 	return func(req *http.Request) error {
 		return helpers.SignRequest(context.Background(), req, p.body, signer,
-			helpers.SignOptions{Created: p.now, Expires: p.now + 60, SignatureAgent: "https://agent.example"})
+			helpers.SignOptions{Created: p.now, Expires: p.now + 60, SignatureAgent: vectorio.AgentDirectory})
 	}
 }
 
@@ -152,7 +153,7 @@ func assertAcceptSignature(t *testing.T, resp probeResponse, wantAccept bool) {
 }
 
 // wellKnownAgent is the key directory URL a WG-01 signer names.
-var wellKnownAgent = wbadir.URL("https://agent.example")
+var wellKnownAgent = wbadir.URL(vectorio.AgentDirectory)
 
 // rewriteAgent signs with sign and then replaces the Signature-Agent field.
 func rewriteAgent(sign func(*http.Request) error, value string) func(*http.Request) error {
@@ -166,7 +167,7 @@ func rewriteAgent(sign func(*http.Request) error, value string) func(*http.Reque
 }
 
 // originFormSigner signs a base as if its Signature-Agent member were the bare origin
-// sig1="https://agent.example", the form SDK v1.2 and earlier sent and agents still
+// sig1="<vectorio.AgentDirectory>", the form SDK v1.2 and earlier sent and agents still
 // send. helpers.SignRequest completes an origin to the well-known URL, so the test
 // injects this Signer, a collaborator the public API takes: it signs the production
 // base with that one member line set back to the origin, and rewriteAgent sends the
@@ -176,7 +177,7 @@ type originFormSigner struct{ helpers.Signer }
 func (s originFormSigner) Sign(ctx context.Context, base []byte) ([]byte, error) {
 	const memberLine = `"signature-agent";key="sig1": `
 	origin := bytes.Replace(base, []byte(memberLine+`"`+wellKnownAgent+`"`),
-		[]byte(memberLine+`"https://agent.example"`), 1)
+		[]byte(memberLine+`"`+vectorio.AgentDirectory+`"`), 1)
 	if bytes.Equal(origin, base) {
 		return nil, fmt.Errorf("the signature base carries no well-known member line:\n%s", base)
 	}
@@ -194,7 +195,7 @@ func TestVerify_ReachesTheOriginWithTheKeyDirectory(t *testing.T) {
 	p := newRejectProbe(t, f)
 	for form, sign := range map[string]func(*http.Request) error{
 		"well-known URL": p.signAs(f.signer),
-		"bare origin":    rewriteAgent(p.signAs(originFormSigner{f.signer}), `sig1="https://agent.example"`),
+		"bare origin":    rewriteAgent(p.signAs(originFormSigner{f.signer}), `sig1="`+vectorio.AgentDirectory+`"`),
 	} {
 		if resp := p.post(t, sign); resp.status != http.StatusOK {
 			t.Errorf("%s: status = %d, want 200", form, resp.status)
@@ -205,9 +206,9 @@ func TestVerify_ReachesTheOriginWithTheKeyDirectory(t *testing.T) {
 		t.Fatalf("origin calls = %d, want 2", len(calls))
 	}
 	for i, vr := range calls {
-		if vr.SignatureAgent != "https://agent.example" || vr.KeyDirectory != wellKnownAgent {
+		if vr.SignatureAgent != vectorio.AgentDirectory || vr.KeyDirectory != wellKnownAgent {
 			t.Errorf("call %d verified (%q, %q), want (%q, %q)", i, vr.SignatureAgent, vr.KeyDirectory,
-				"https://agent.example", wellKnownAgent)
+				vectorio.AgentDirectory, wellKnownAgent)
 		}
 	}
 }
