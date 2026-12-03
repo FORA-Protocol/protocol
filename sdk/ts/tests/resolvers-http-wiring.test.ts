@@ -50,10 +50,7 @@ describe("the read over a real socket", () => {
 	});
 
 	it("refuses a redirect out of https (deny-by-default)", async () => {
-		const refusals: [string, RegExp][] = [
-			["ftp://ftp.example.com/secret", /a redirect to a ftp: URL/],
-			["http://plain.example.com/secret", /a redirect from https to plaintext http/],
-		];
+		const refusals: [string, RegExp][] = [["ftp://ftp.example.com/secret", /a redirect to a ftp: URL/]];
 		for (const [location, reason] of refusals) {
 			const server = await listenAnswering(302, "", { location });
 			try {

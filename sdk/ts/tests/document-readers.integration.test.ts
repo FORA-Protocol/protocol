@@ -143,14 +143,6 @@ describe("readManifest", () => {
 });
 
 describe("the refusal token a read reports", () => {
-	// The read follows its redirects itself, through the same step as the Node transports,
-	// so a step down to plaintext http is the scheme refusal and carries its token.
-	it("refuses a redirect to plaintext http with the scheme refusal", async () => {
-		docs.set(WellKnownPath, { body: "", status: 302, location: `http://${host}/elsewhere` });
-		const err = await rejection(readManifest(host, plain), DirectoryUnavailable);
-		expect(refusalReason(err)).toBe("scheme_refused");
-	});
-
 	// A read starts only at an http(s) URL. Any other scheme is refused with the scheme
 	// refusal, as the same scheme in a redirect's Location is, before anything is dialled.
 	it("refuses a start URL out of http(s) with scheme_refused", async () => {
@@ -166,12 +158,15 @@ describe("the refusal token a read reports", () => {
 	// A Location that does not parse names no request, so the step refuses it with
 	// malformed_url, the token a URL that does not parse carries everywhere else; one that
 	// carries credentials would send a different request from the one the URL names, so the
-	// step refuses it with redirect_refused. The step runs above whatever fetch the read is
+	// step refuses it with redirect_refused; and a step down from https to plaintext http is
+	// the scheme refusal, scheme_refused. The read follows its redirects itself, through the
+	// same step as the Node transports, and the step runs above whatever fetch the read is
 	// given, so an in-memory one that answers the redirect shows it, and nothing past the
 	// first request is handed to it.
 	it.each([
 		["https://[::1/", "malformed_url"],
 		["https://user:secret@publisher.example/elsewhere", "redirect_refused"],
+		["http://publisher.example/elsewhere", "scheme_refused"],
 	])("refuses a redirect to %s with %s", async (location, token) => {
 		const recorder = fetchAnswering(302, "", { location });
 		const err = await rejection(readManifest("publisher.example", { fetch: recorder.fetch }), DirectoryUnavailable);
