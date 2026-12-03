@@ -431,9 +431,8 @@ short:
   Search for the call a helper wraps, not only its name. Import the SDK's own
   codecs, types and functions instead of copying them.
 - No module imports a test module. Biome's `noRestrictedImports` (`biome.jsonc`)
-  refuses one in TypeScript; in Python, ruff's banned-api list
-  (`sdk/python/pyproject.toml`) refuses the test modules named there and
-  `sdk/python/tests/test_harness_boundary.py` refuses any. In Go,
+  refuses one in TypeScript, and `sdk/python/tests/test_harness_boundary.py` in
+  Python. In Go,
   `sdk/go/internal/harnessboundary` refuses a `_test.go` file that declares no
   test and names something a `_test.go` file declaring a test declares. Review
   enforces the rest: a test file that names a helper declared in another test
