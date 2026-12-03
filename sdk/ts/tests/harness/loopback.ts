@@ -56,6 +56,11 @@ export function listenLoopback(handler: RequestListener): Promise<Loopback> {
 	return listenOn(createServer(handler));
 }
 
+/** The path `req` asked for, without its query. */
+export function requestPath(req: IncomingMessage): string {
+	return (req.url ?? "").split("?")[0] ?? "";
+}
+
 /** Count the TCP connections `server` accepts from now on, and return what reads the count.
  * A dial refused before it connects adds none, so the count, not a request count, tells a
  * refused dial from one that reached the server and then failed (on a TLS handshake, say). */

@@ -16,7 +16,7 @@ import { createServer } from "node:https";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { settle } from "./client.ts";
-import { causedBy, countConnections, listenOn } from "./loopback.ts";
+import { causedBy, countConnections, listenOn, requestPath } from "./loopback.ts";
 import { guardedPeerAddress, leafName, tlsMaterial } from "./peer-material.ts";
 import type { Leg, PeerAnswer, Target } from "./trust-legs.ts";
 
@@ -45,7 +45,7 @@ export async function startPeer(answer: (path: string) => PeerAnswer | Promise<P
 	const address = await guardedPeerAddress(name);
 	const paths: string[] = [];
 	const server = createServer({ cert: tls.cert, key: tls.key }, (req, res) => {
-		const path = (req.url ?? "").split("?")[0] ?? "";
+		const path = requestPath(req);
 		paths.push(path);
 		// Drain the request body before answering, so a POST's bytes never reset the socket.
 		req.resume();

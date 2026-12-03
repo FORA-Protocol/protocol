@@ -8,7 +8,7 @@ import { createWBAKeyResolver, type WBAKeyResolver, type WBAKeyResolverOptions }
 import { encodeBase64Url } from "../../src/base64url.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../../src/wire.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
-import { countConnections, fetchAnswering, JSON_TYPE, listenLoopback } from "./loopback.ts";
+import { countConnections, fetchAnswering, JSON_TYPE, listenLoopback, requestPath } from "./loopback.ts";
 import { fixedClock } from "./requests.ts";
 
 // Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
@@ -241,7 +241,7 @@ export async function startOrigin(): Promise<Origin> {
 		manifestHits: 0,
 	};
 	const { server, host, url, stop } = await listenLoopback((req, res) => {
-		const path = (req.url ?? "").split("?")[0] ?? "";
+		const path = requestPath(req);
 		const hit = route(state, path);
 		if (hit === undefined) {
 			res.writeHead(404);
