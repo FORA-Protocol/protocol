@@ -1,11 +1,12 @@
-// A VerifiedOffer holds its own copy of the offer it was minted from, and the API mints
-// one only in the core (mirror of the Go oracle's sdk/go/connect/verified_offer_copy_test.go).
+// A VerifiedOffer holds its own copy of the offer it was minted from (mirror of the Go
+// oracle's sdk/go/connect/verified_offer_copy_test.go).
 //
 // Neither the offer the caller passed to sort or unsafe(), nor the offer `offer` hands
 // out, can change it afterwards, nested fields included, and a change the caller makes
 // while sort checks the offer does not reach what was verified. So execute sends the
-// offer exactly as it was minted. A spread of a VerifiedOffer is refused, and a minted one
-// cannot be changed in place.
+// offer exactly as it was minted. A minted one cannot be changed in place. execute refuses
+// as no_offer, sending nothing, an item that is a copy of a VerifiedOffer (a spread, a
+// clone that keeps its prototype, or an object given its prototype) or not an object.
 import { describe, expect, it } from "vitest";
 import type { UnaryRequest } from "../client/index.ts";
 import type { VerifiedOffer } from "../core/verifier.ts";
@@ -62,17 +63,33 @@ describe("a verified offer", () => {
 		});
 	}
 
-	it("refuses a copy of a VerifiedOffer, and a minted one cannot be changed in place", async () => {
-		const { offer } = await signedOffer();
-		const minted = await unverifiedOffer(offer);
-		const spread: VerifiedOffer = { ...minted, offer: { ...offer, offer_id: "forged" } };
+	it("cannot be changed in place", async () => {
+		const minted = await unverifiedOffer((await signedOffer()).offer);
 		expect(() => Object.defineProperty(minted, "offer", { value: { offer_id: "forged" } })).toThrow(TypeError);
-
-		const { client, seen } = await signingClient({ ver: ProtocolVersion });
-		const err = await callError(client.execute(spread));
-		expect(err.kind).toBe("malformed");
-		expect(err.cause).toBeInstanceOf(RefusalError);
-		expect((err.cause as RefusalError).reason).toBe("no_offer");
-		expect(seen).toEqual([]);
 	});
+});
+
+// What execute is handed in place of a VerifiedOffer the core minted.
+const notMinted: Record<string, (minted: VerifiedOffer, offer: Record<string, unknown>) => VerifiedOffer> = {
+	"a spread": (minted, offer) => ({ ...minted, offer: { ...offer, offer_id: "forged" } }),
+	"a clone that keeps the prototype": (minted) => Object.assign(Object.create(Object.getPrototypeOf(minted)), minted),
+	"an object given the prototype": (minted, offer) =>
+		Object.setPrototypeOf({ offer: { ...offer, offer_id: "forged" } }, Object.getPrototypeOf(minted)),
+	"a value that is not an object": () => undefined as never,
+};
+
+describe("an item that is not a VerifiedOffer the core minted", () => {
+	for (const [name, make] of Object.entries(notMinted)) {
+		it(`is refused as no_offer, with nothing sent: ${name}`, async () => {
+			const { offer } = await signedOffer();
+			const { client, seen } = await signingClient({ ver: ProtocolVersion });
+
+			const err = await callError(client.execute(make(await unverifiedOffer(offer), offer)));
+
+			expect(err.kind).toBe("malformed");
+			expect(err.cause).toBeInstanceOf(RefusalError);
+			expect((err.cause as RefusalError).reason).toBe("no_offer");
+			expect(seen).toEqual([]);
+		});
+	}
 });

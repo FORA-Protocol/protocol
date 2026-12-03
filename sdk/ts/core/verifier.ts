@@ -1,8 +1,7 @@
-// sdk/ts/core — the transport-neutral L2 core (Verifier + {verified, rejected} +
-// the unforgeable VerifiedOffer). Mirror of sdk/go/core, translated to idiomatic
-// TS. It imposes NOTHING beyond the WHATWG Fetch/WebCrypto web standard — no Hono,
-// no Connect-ES. Framework bindings (sdk/ts/hono) depend one-directionally on this
-// core, never the reverse.
+// sdk/ts/core — the transport-neutral L2 core (Verifier + {verified, rejected} + the
+// VerifiedOffer the core mints). Mirror of sdk/go/core, translated to idiomatic TS. It imposes
+// NOTHING beyond the WHATWG Fetch/WebCrypto web standard — no Hono, no Connect-ES. Framework
+// bindings (sdk/ts/hono) depend one-directionally on this core, never the reverse.
 //
 // The Verifier splits received offers into {verified, rejected} by ed25519-
 // verifying the canonical offer signature. The signed payload is RFC 8785 JCS
@@ -13,9 +12,8 @@
 //
 // so the core reproduces the exact signed bytes without a protobuf binary codec.
 //
-// VerifiedOffer is a BRANDED/opaque type that the API mints only in this core; see its
-// comment for what that guarantees. That is the TS analogue of the Go compile guard
-// (unexported field + no exported constructor).
+// VerifiedOffer is the TS analogue of the Go compile guard (unexported field + no exported
+// constructor); its comment states what it guarantees.
 
 import canonicalize from "canonicalize";
 
@@ -61,14 +59,14 @@ export type Ed25519Verify = (
 const VERIFIED_BRAND: unique symbol = Symbol("fora.core.VerifiedOffer");
 
 /**
- * VerifiedOffer wraps an offer that passed the core's fail-closed verification
- * (genuine exchange signature, not expired) — OR was surfaced under mode "off" /
- * RejectedOffer.unsafe(). The core mints it as a frozen instance of a module-private
- * class; isVerifiedOffer accepts only such an instance, and the purchase verbs refuse
- * any other item. A literal without the brand does not compile, and one that copies it
- * (a spread) is refused at run time. It holds its own copy of the offer it was minted
- * from, and `offer` returns a copy of that, so neither the offer the caller passed in
- * nor one it reads out can change what a purchase sends.
+ * VerifiedOffer wraps an offer that passed the core's fail-closed verification (genuine exchange signature, not
+ * expired) — OR was surfaced under mode "off" / RejectedOffer.unsafe(). The core mints it as a frozen instance
+ * of a module-private class, and isVerifiedOffer accepts only a value that carries that class's private offer
+ * field: a literal without the brand does not compile, and a copy of one (a spread, structuredClone, or a clone
+ * that keeps the prototype) carries none, so the purchase verbs refuse it as no_offer. Like unsafe(), code that
+ * reaches the class through an instance's constructor can still mint one for any offer; the Exchange verifies
+ * every offer's signature. It holds its own copy of the offer it was minted from, and `offer` returns a copy of
+ * that, so neither the offer the caller passed in nor one it reads out can change what a purchase sends.
  */
 export interface VerifiedOffer {
 	readonly [VERIFIED_BRAND]: true;
@@ -186,9 +184,8 @@ export function rejectedOffers(result: DiscoveryResult): RejectedOffer[] {
 	return result.groups.flatMap((g) => g.result.rejected);
 }
 
-// MintedOffer is the module-private class of every VerifiedOffer: its #offer field is
-// out of reach of a spread or of Object.defineProperty on a frozen instance.
-// structuredClone is the runtime's own deep copy.
+// MintedOffer is the module-private class of every VerifiedOffer. isInstance checks for its #offer field, which
+// no spread or Object.defineProperty on a frozen instance can reach; structuredClone is the runtime's deep copy.
 class MintedOffer implements VerifiedOffer {
 	readonly [VERIFIED_BRAND] = true as const;
 	readonly #offer: unknown;
@@ -198,6 +195,9 @@ class MintedOffer implements VerifiedOffer {
 	}
 	get offer(): unknown {
 		return structuredClone(this.#offer);
+	}
+	static isInstance(value: unknown): value is MintedOffer {
+		return typeof value === "object" && value !== null && #offer in value;
 	}
 }
 
@@ -210,9 +210,9 @@ function makeRejected(offer: unknown, reason: string): RejectedOffer {
 	return { offer, reason, unsafe: () => mintVerified(offer) };
 }
 
-/** Runtime check that value is an instance of the core's VerifiedOffer class, not a spread. */
+/** Runtime check that value is an instance the core's VerifiedOffer class constructed, not a copy of one. */
 export function isVerifiedOffer(value: unknown): value is VerifiedOffer {
-	return value instanceof MintedOffer;
+	return MintedOffer.isInstance(value);
 }
 
 const defaultVerifyEd25519: Ed25519Verify = async (pubkey, sig, message) => {

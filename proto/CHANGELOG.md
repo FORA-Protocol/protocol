@@ -31,8 +31,9 @@ the verifier copies the offer first and checks the copy it keeps, and reading th
 application passed to `Sort` or `Unsafe`, or the one it read back, changed what `Execute` sent
 and the acceptance it signed. In Python, `dataclasses.replace` and a reused construction token no
 longer build a `VerifiedOffer`; in TypeScript, one is a frozen instance of a class the core
-does not export, `isVerifiedOffer` accepts only its instances, and the purchase verbs refuse a
-copy of one (a spread) as `no_offer`. Go's `VerifiedOffer` comment now states
+does not export, `isVerifiedOffer` accepts only a value that carries that class's private offer
+field, and the purchase verbs refuse any copy of one (a spread, `structuredClone`, or a clone that
+keeps its prototype) as `no_offer`. Go's `VerifiedOffer` comment now states
 what the type guarantees, and the comments that called it unforgeable refer to it: a composite
 literal that sets the offer does not compile, while the zero value, which carries no offer, is
 refused by the purchase verbs before sending.

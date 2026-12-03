@@ -69,7 +69,8 @@ function admitConfiguration(
  * An item carries an offer when it is a VerifiedOffer the core minted and its offer is an
  * object; anything else (the null an "off" sort or an unsafe() escape mints from no offer,
  * a value that is not an offer, or an item that is not a minted VerifiedOffer, such as a
- * spread of one) carries none, the counterpart of the Go oracle's zero VerifiedOffer.
+ * spread of one or a clone that keeps its prototype) carries none, the counterpart of the
+ * Go oracle's zero VerifiedOffer.
  */
 function admitOffers(op: string, offers: readonly VerifiedOffer[], rules: PurchaseRules): Record<string, unknown>[] {
 	if (offers.length === 0) {
