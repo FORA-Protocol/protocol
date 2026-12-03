@@ -209,6 +209,18 @@ class NodeToolsTest(ScriptTestCase):
         )
         self.assertEqual(proc.stdout, "")
 
+    def test_check_with_a_directory_checks_only_that_directory(self) -> None:
+        self.repo.stub("npm", "exit 0")
+        for pkg in ("sdk/ts", "scripts/gates"):
+            self.repo.write(f"{pkg}/package-lock.json", json.dumps({"packages": {"": {}}}))
+        proc = self.repo.sh("node-tools.sh", "check", "scripts/gates")
+        self.assert_exit(proc, 1, "scripts/gates")
+        self.assertNotIn("sdk/ts", proc.stderr)
+
+    def test_check_refuses_a_directory_the_gates_do_not_install(self) -> None:
+        proc = self.repo.sh("node-tools.sh", "check", "docs")
+        self.assert_exit(proc, 2, "node-tools.sh: docs is not a package directory of the gates")
+
 
 # What `tsc --showConfig` prints for a project that checks JavaScript under strict.
 STRICT_JS = '{"compilerOptions": {"strict": true, "allowJs": true, "checkJs": true}}'

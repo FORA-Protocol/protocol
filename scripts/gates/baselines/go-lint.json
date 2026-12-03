@@ -1929,36 +1929,6 @@
       ]
     },
     {
-      "path": "sdk/go/connect/refusal_header_corpus_test.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function TestRefusalHeaderCorpusReplay is N, max is 10",
-      "source": "func TestRefusalHeaderCorpusReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        15
-      ]
-    },
-    {
-      "path": "sdk/go/connect/refusal_header_corpus_test.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `TestRefusalHeaderCorpusReplay` is high (> 15)",
-      "source": "func TestRefusalHeaderCorpusReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        32
-      ]
-    },
-    {
-      "path": "sdk/go/connect/refusal_header_corpus_test.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `TestRefusalHeaderCorpusReplay` is high (> 10)",
-      "source": "func TestRefusalHeaderCorpusReplay(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        15
-      ]
-    },
-    {
       "path": "sdk/go/connect/refusal_header_test.go",
       "rule": "gocognit",
       "message": "cognitive complexity N of func `TestARefusalCarriesItsStatusAndHeaderFields` is high (> 15)",

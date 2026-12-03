@@ -23,13 +23,13 @@ from typing import TYPE_CHECKING
 
 from api_diff import GOAPI, SDKS
 from ratchet_harness import GATES, RepoTestCase
-from scope import run
-from toolfiles import declare, declared, words
+from scope import REPO_ROOT, run
+from tool_harness import NPM_CHECK, gate_tool_files, link
+from toolfiles import declared, words
 
 if TYPE_CHECKING:
     import subprocess
 
-ROOT = GATES.parent.parent
 TESTDATA_API = GATES / "testdata" / "api"
 
 
@@ -88,12 +88,6 @@ class ApiTestCase(RepoTestCase):
         """Copy each of `paths` from this checkout, keeping its mode, and stage it."""
         self.repo.copy_paths(*paths, stage=True)
 
-    def gate_tool_files(self, name: str) -> list[str]:
-        """Return the whole files gate-`name`.sh and its helper pass as tool files."""
-        script = f"scripts/gates/gate-{name}.sh"
-        found = declare((ROOT / script).read_text(), script, lambda p: (ROOT / p).read_text())
-        return sorted(t for t in found.tool_files if "#" not in t)
-
     def gate(self, name: str, *args: str, commit: bool = True) -> subprocess.CompletedProcess[str]:
         """Commit the change unless `commit` is False, and run gate-`name`.sh with `args`."""
         if commit:
@@ -121,7 +115,7 @@ class GoTestCase(ApiTestCase):
         super().setUp()
         self.use_gate("api-go")
         self.repo.copy("go-tools.sh", "tool-helper.sh")
-        goapi = [t for t in self.gate_tool_files("api-go") if t.startswith(f"{GOAPI}/")]
+        goapi = [t for t in gate_tool_files("api-go") if t.startswith(f"{GOAPI}/")]
         self.from_checkout("go.mod", "go.sum", *goapi)
 
     def move_module(self, suffix: str) -> None:
@@ -140,16 +134,9 @@ class LinkedToolsTestCase(ApiTestCase):
     """An ApiTestCase with this checkout's installed Python environment and npm packages
     linked in."""
 
-    LINKED = (VENV, *(f"{d}/node_modules" for d in NPM_DIRS))
-
     def setUp(self) -> None:
         super().setUp()
-        for linked in self.LINKED:
-            target = self.repo.root / linked
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.symlink_to(ROOT / linked)
-        ignored = "__pycache__/\n" + "".join(f"/{p}\n" for p in self.LINKED)
-        self.repo.write(".gitignore", ignored)
+        link(self.repo, VENV, *(f"{d}/node_modules" for d in NPM_DIRS))
 
 
 class PythonTestCase(LinkedToolsTestCase):
@@ -171,7 +158,7 @@ class PythonTestCase(LinkedToolsTestCase):
         self.repo.baseline = self.repo.root / baseline
         if not self.repo.baseline.exists():
             self.repo.write_entries([])
-        path = {"PATH": f"{ROOT / VENV / 'bin'}:{os.environ['PATH']}"}
+        path = {"PATH": f"{REPO_ROOT / VENV / 'bin'}:{os.environ['PATH']}"}
         self.proc = self.repo.ratchet("check", fmt, tool=command, env=path)
         return self.proc
 
@@ -204,15 +191,15 @@ class TsTestCase(LinkedToolsTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.use_gate("api-ts")
-        self.repo.copy("tool-helper.sh", "npm_installed.py")
+        self.repo.copy(*NPM_CHECK)
         # The gate's tools and configs, and each package directory's lockfile, which the
         # helper checks the linked node_modules against.
-        self.from_checkout(*self.gate_tool_files("api-ts"))
+        self.from_checkout(*gate_tool_files("api-ts"))
         self.from_checkout(*(f"{d}/package-lock.json" for d in NPM_DIRS))
         # The SDK's manifest, whose devDependencies name the gate's tools, with the test's
         # entry points.
         manifest = SDKS["ts"].manifest
-        sdk = json.loads((ROOT / manifest).read_text())
+        sdk = json.loads((REPO_ROOT / manifest).read_text())
         self.repo.write(manifest, json.dumps({**sdk, "exports": TS_EXPORTS}))
         self.manifests()
         self.repo.write("gen/ts/package.json", json.dumps({"exports": GEN_EXPORTS}))
