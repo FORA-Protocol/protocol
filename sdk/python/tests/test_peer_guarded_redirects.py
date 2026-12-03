@@ -236,3 +236,20 @@ def test_each_redirect_chain_of_the_shared_corpus_is_followed_or_refused(
         sent = REDIRECT_CAP + 1 if refused else row["hops"] + 1
         assert peer.paths() == [f"/{row['hops'] - n}" for n in range(sent)]
 
+
+@pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
+def test_the_cap_decides_a_hop_past_it_that_also_steps_down(get: Get) -> None:
+    """The hop past the cap is refused with redirect_refused even when it also steps down to
+    plaintext http, as in Go and TypeScript, which check the cap first."""
+
+    def answer(path: str, peer: peernet.Peer) -> peernet.Answer:
+        hops = int(path.removeprefix("/"))
+        location = f"http://{peer.host}/end" if hops == 0 else f"/{hops - 1}"
+        return 302, {"Location": location}
+
+    with peernet.serve(peernet.by_path(answer)) as peer:
+        with pytest.raises(httpx.TooManyRedirects) as caught:
+            get(f"{peer.url}/{REDIRECT_CAP}", peer.trust())
+        assert refusal_outcome(caught.value) == "refused:redirect_refused", repr(caught.value)
+
+        assert peer.paths() == [f"/{REDIRECT_CAP - n}" for n in range(REDIRECT_CAP + 1)]

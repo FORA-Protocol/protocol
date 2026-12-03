@@ -15,6 +15,8 @@ redirect. A response hook runs on every answer of a chain, before httpx reads it
 - a ``Location`` httpx cannot parse is refused with httpx's own ``RemoteProtocolError``,
   caused by the ``malformed_url`` refusal; httpx parses it whether or not it follows it, so
   so does the hook;
+- the redirect past ``max_redirects`` is left to httpx, which refuses it before a dial, so
+  the cap decides that hop's token, as in Go and TypeScript;
 - a ``Location`` that carries credentials is refused, when the send follows redirects, with
   an ``httpx.RequestError`` caused by the ``redirect_refused`` refusal;
 - a ``Location`` whose scheme is not http or https, or that steps down from https to
@@ -24,9 +26,9 @@ redirect. A response hook runs on every answer of a chain, before httpx reads it
   ``ws`` and ``wss`` as http.
 
 A send that does not follow gets the 3xx, as in Go and TypeScript. httpx does not pass its
-follow setting to the hook, so :class:`PolicyClient`'s ``send`` puts it in a context variable
-the hook reads; a context variable, so each thread and each asyncio task sees its own send's
-setting.
+follow setting or its count of redirects to the hook, so :class:`PolicyClient`'s ``send``
+puts both in a context variable the hook reads; a context variable, so each thread and each
+asyncio task sees its own send's.
 
 ``send`` refuses a request whose scheme is not http or https with the scheme refusal, as the
 TypeScript reads refuse one, and gives httpx's refusal of the redirect past ``max_redirects``
@@ -37,6 +39,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -46,9 +49,18 @@ from fora_sdk.resolvers import _ssrf
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-#: Whether the send under way follows redirects. A hook that runs outside a send of these
-#: clients refuses a credentialed ``Location``: the default fails closed.
-_FOLLOWING: ContextVar[bool] = ContextVar("fora_sdk_resolvers_following", default=True)
+
+@dataclass
+class _Send:
+    """The send under way: whether it follows redirects, and how many more it may follow."""
+
+    following: bool
+    redirects_left: int
+
+
+#: The send under way. A hook that runs outside a send of these clients has none, and then
+#: applies every rule to every redirect: the default fails closed.
+_SEND: ContextVar[_Send | None] = ContextVar("fora_sdk_resolvers_send", default=None)
 
 _CREDENTIALS = "a redirect carrying credentials"
 
@@ -69,8 +81,13 @@ def vet_answer(response: httpx.Response) -> None:
     except httpx.InvalidURL as exc:
         message = f"invalid URL in a redirect's Location: {exc}"
         raise httpx.RemoteProtocolError(message, request=request) from _ssrf.malformed_url(exc)
-    if not _FOLLOWING.get():
-        return
+    send = _SEND.get()
+    if send is not None:
+        if not send.following:
+            return
+        send.redirects_left -= 1
+        if send.redirects_left < 0:
+            return
     if target.userinfo:
         raise httpx.RequestError(
             f"refusing {_CREDENTIALS}", request=request
@@ -104,11 +121,11 @@ def _policy(
     client: httpx.Client | httpx.AsyncClient, request: httpx.Request, follow_redirects: Any
 ) -> Iterator[None]:
     """Around one send of ``client``: the scheme of the request, the follow setting for the
-    hook, the token of httpx's own refusal of the redirect past the cap, and the refusal of
-    a Location httpx cannot build a request from."""
+    hook, with the number of redirects it may follow, the token of httpx's own refusal of the
+    redirect past the cap, and the refusal of a Location httpx cannot build a request from."""
     if request.url.scheme not in _SCHEMES:
         raise _ssrf.SchemeRefusedError(request.url.scheme)
-    token = _FOLLOWING.set(_follows(client, follow_redirects))
+    token = _SEND.set(_Send(_follows(client, follow_redirects), client.max_redirects))
     try:
         yield
     except httpx.TooManyRedirects as exc:
@@ -120,7 +137,7 @@ def _policy(
         message = f"invalid URL in a redirect's Location: {exc}"
         raise httpx.RemoteProtocolError(message, request=request) from _ssrf.malformed_url(exc)
     finally:
-        _FOLLOWING.reset(token)
+        _SEND.reset(token)
 
 
 class PolicyClient(httpx.Client):
