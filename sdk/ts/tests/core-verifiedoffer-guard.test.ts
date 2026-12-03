@@ -1,19 +1,12 @@
 // sdk/ts/core VerifiedOffer guard, the TS mirror of the Go compile guard (sdk/go/core's
 // VerifiedOffer comment states the guarantee). These tests check isVerifiedOffer at run
 // time: it recognizes a VerifiedOffer the core minted, and not a hand-built object shaped
-// like one, a copy of a minted one (a spread, or a clone that keeps its prototype) or a
-// rejected offer, which becomes executable only through the explicit .unsafe() escape.
+// like one, a value that is not an object, or a rejected offer, which becomes executable
+// only through the explicit .unsafe() escape. verified-offer-copy.test.ts checks that a
+// copy of a minted one is refused.
 import { describe, expect, it } from "vitest";
 import { isVerifiedOffer } from "../core/verifier.ts";
-import { strictVerifier, unverifiedOffer } from "./harness/client.ts";
-
-// TYPE-GUARD NOTE (enforced by tsc --strict, not by these tests):
-// `execute(offer: VerifiedOffer)` accepts ONLY the branded type. The following,
-// were it uncommented, MUST be a compile error — a literal cannot carry the brand,
-// because the brand Symbol is module-private to sdk/ts/core:
-//   const forged = { offer: {} } as VerifiedOffer;  // ← tsc error: missing brand
-// We do NOT write that as a live compile-failure test (wrong-reason red); this note
-// pins the intent and the CI `tsc --strict` job is the enforcer.
+import { strictVerifier } from "./harness/client.ts";
 
 describe("sdk/ts/core isVerifiedOffer recognizes only a minted VerifiedOffer, and rejected offers need .unsafe()", () => {
 	it("a hand-built VerifiedOffer-shaped object is NOT recognized", () => {
@@ -21,11 +14,10 @@ describe("sdk/ts/core isVerifiedOffer recognizes only a minted VerifiedOffer, an
 		expect(isVerifiedOffer(forged)).toBe(false);
 	});
 
-	it("a minted VerifiedOffer is recognized, and a copy of it is NOT", async () => {
-		const minted = await unverifiedOffer({ offer_id: "minted" });
-		expect(isVerifiedOffer(minted)).toBe(true);
-		expect(isVerifiedOffer({ ...minted })).toBe(false);
-		expect(isVerifiedOffer(Object.assign(Object.create(Object.getPrototypeOf(minted)), minted))).toBe(false);
+	it("a value that is not an object is NOT recognized", () => {
+		for (const value of [undefined, null, 0, "offer", Symbol("offer")]) {
+			expect(isVerifiedOffer(value), String(value)).toBe(false);
+		}
 	});
 
 	it("a rejected offer requires explicit .unsafe() to yield an executable VerifiedOffer", async () => {

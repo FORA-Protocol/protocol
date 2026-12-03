@@ -5,8 +5,8 @@
 // out, can change it afterwards, nested fields included, and a change the caller makes
 // while sort checks the offer does not reach what was verified. So execute sends the
 // offer exactly as it was minted. A minted one cannot be changed in place. execute refuses
-// as no_offer, sending nothing, an item that is a copy of a VerifiedOffer (a spread, a
-// clone that keeps its prototype, or an object given its prototype) or not an object.
+// as no_offer, sending nothing, a copy of a VerifiedOffer (a spread, a structured clone, or
+// a clone that keeps its prototype) and an object given its prototype.
 import { describe, expect, it } from "vitest";
 import type { UnaryRequest } from "../client/index.ts";
 import type { VerifiedOffer } from "../core/verifier.ts";
@@ -72,10 +72,10 @@ describe("a verified offer", () => {
 // What execute is handed in place of a VerifiedOffer the core minted.
 const notMinted: Record<string, (minted: VerifiedOffer, offer: Record<string, unknown>) => VerifiedOffer> = {
 	"a spread": (minted, offer) => ({ ...minted, offer: { ...offer, offer_id: "forged" } }),
+	"a structured clone": (minted) => structuredClone(minted),
 	"a clone that keeps the prototype": (minted) => Object.assign(Object.create(Object.getPrototypeOf(minted)), minted),
 	"an object given the prototype": (minted, offer) =>
 		Object.setPrototypeOf({ offer: { ...offer, offer_id: "forged" } }, Object.getPrototypeOf(minted)),
-	"a value that is not an object": () => undefined as never,
 };
 
 describe("an item that is not a VerifiedOffer the core minted", () => {

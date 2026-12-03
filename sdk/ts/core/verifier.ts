@@ -62,7 +62,7 @@ const VERIFIED_BRAND: unique symbol = Symbol("fora.core.VerifiedOffer");
  * VerifiedOffer wraps an offer that passed the core's fail-closed verification (genuine exchange signature, not
  * expired) — OR was surfaced under mode "off" / RejectedOffer.unsafe(). The core mints it as a frozen instance
  * of a module-private class, and isVerifiedOffer accepts only a value that carries that class's private offer
- * field: a literal without the brand does not compile, and a copy of one (a spread, structuredClone, or a clone
+ * field: a literal without the brand is not assignable to one, and a copy (a spread, structuredClone, or a clone
  * that keeps the prototype) carries none, so the purchase verbs refuse it as no_offer. Like unsafe(), code that
  * reaches the class through an instance's constructor can still mint one for any offer; the Exchange verifies
  * every offer's signature. It holds its own copy of the offer it was minted from, and `offer` returns a copy of
