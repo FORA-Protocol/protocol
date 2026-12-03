@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 import pytest
 from harness.client import ASYNC_FACE, SYNC_FACE, Recorder
-from harness.corpus import ACCEPTED, ACCEPTED_ROWS, GO_RESOLVERS_TESTDATA, load_json
+from harness.corpus import ACCEPTED_ROWS, GO_RESOLVERS_TESTDATA, load_json
 from harness.loopback import LOOPBACK_REFUSAL, loopback_client
 
 from fora_sdk import refusal_reason
@@ -25,12 +25,10 @@ from fora_sdk.resolvers._http import guarded_async_client, guarded_client
 from fora_sdk.resolvers._ssrf import (
     SsrfError,
     blocked_address,
-    redirect_chain_refused,
 )
 from fora_sdk.resolvers.errors import DirectoryUnavailableError
 
 # The shared adversarial corpora (Go emits, all SDKs consume — never edited here).
-_REDIRECT_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-redirect-vectors.json")["vectors"]
 _HOSTSET_VECTORS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-hostset-vectors.json")["vectors"]
 
 
@@ -46,17 +44,6 @@ def test_address_corpus_parity(vec: dict[str, Any]) -> None:
 
 # The scheme corpus is replayed by its token through the well-known key resolver's plain
 # client, against a live redirect, in test_peer_guarded_redirects.py.
-
-
-# The redirect corpus is replayed by its token through both guarded clients, against a live
-# chain of redirects, in test_peer_guarded_redirects.py; this checks the cap's predicate.
-@pytest.mark.parametrize("vec", _REDIRECT_VECTORS, ids=lambda v: v["name"])
-def test_redirect_corpus_parity(vec: dict[str, Any]) -> None:
-    """redirect_chain_refused must agree with the Go oracle on EVERY hop count."""
-    assert _REDIRECT_VECTORS, "redirect corpus must be non-empty"
-    assert redirect_chain_refused(vec["hops"]) is (vec["outcome"] != ACCEPTED), (
-        f"{vec['name']} (hops={vec['hops']}): expected {vec['outcome']}"
-    )
 
 
 @pytest.mark.parametrize("vec", _HOSTSET_VECTORS, ids=lambda v: v["name"])

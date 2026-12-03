@@ -262,9 +262,9 @@ function gateScheme(url: string, allowScheme: (scheme: string) => boolean): void
  * own request through `hop`, so the scheme check and the address pin run on every hop. A
  * redirect the step refuses, the one past the cap included, is never dialled. It raises
  * the step's typed refusal: the RefusalError malformed_url for a Location that does not
- * parse, and otherwise an SsrfBlockedError whose cause carries redirect_refused (the hop
- * past the cap, credentials in the Location) or scheme_refused (a hop refused for its
- * scheme).
+ * parse, the RefusalError redirect_refused for the hop past the cap or credentials in the
+ * Location, and an SsrfBlockedError whose cause carries scheme_refused for a hop refused
+ * for its scheme.
  */
 async function followRedirects(hop: (url: string) => Promise<FetchResponse>, url: string): Promise<FetchResponse> {
 	let target = url;

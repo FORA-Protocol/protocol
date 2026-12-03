@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import redirectVectorsFile from "../../go/resolvers/testdata/ssrf-redirect-vectors.json";
 import { createGuardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
-import { refusalReason } from "../src/refusal.ts";
+import { RefusalError, refusalReason } from "../src/refusal.ts";
 import { expectReservedRefusal, RESERVED_ROWS, refusalOutcome, urlHost } from "./harness/corpus.ts";
 import { countdownLocation } from "./harness/loopback.ts";
 import { type Peer, type PeerAnswer, settle, startPeer } from "./harness/peernet.ts";
@@ -108,7 +108,8 @@ describe("createGuardedFetch follows redirects through the document read's step"
 	// URL names: redirect_refused, before the target is dialled.
 	it("refuses a redirect with credentials in the Location with redirect_refused without dialling it", async () => {
 		const { error } = await refusedRedirect((p) => `https://user:secret@${p.host}/0`);
-		expect(error).toBeInstanceOf(SsrfBlockedError);
+		expect(error).toBeInstanceOf(RefusalError);
+		expect(error).not.toBeInstanceOf(SsrfBlockedError);
 		expect(refusalReason(error)).toBe("redirect_refused");
 	});
 

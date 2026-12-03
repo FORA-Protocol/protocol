@@ -27,6 +27,8 @@ SCHEME_REFUSED = "scheme_refused"
 ADDRESS_REFUSED = "address_refused"
 #: The reason token of :func:`malformed_url` (``sdk/parity/reasons.json``).
 MALFORMED_URL = "malformed_url"
+#: The reason token of the deprecated port argument's refusal (``sdk/parity/reasons.json``).
+PORT_REFUSED = "port_refused"
 #: The reason token of :func:`redirect_refusal` (``sdk/parity/reasons.json``).
 REDIRECT_REFUSED = "redirect_refused"
 
@@ -90,19 +92,9 @@ def require_https(scheme: str) -> None:
 # SDKs (Go maxWBARedirects / TypeScript MAX_REDIRECTS): the guarded client follows
 # at most this many redirect hops and refuses the next, so no SDK inherits its
 # HTTP library's looser default (httpx's default is 20). httpx enforces it via the
-# guarded client's ``max_redirects`` kwarg; the corpus pins the predicate below.
+# guarded client's ``max_redirects`` kwarg, and the shared redirect corpus is replayed
+# through the guarded clients by its token.
 MAX_REDIRECTS = 5
-
-
-def redirect_chain_refused(hops: int) -> bool:
-    """Report whether a chain of ``hops`` redirects must be refused.
-
-    The shared redirect-depth policy: a chain is refused iff it EXCEEDS
-    :data:`MAX_REDIRECTS`. Corpus-tested identically against the Go oracle's
-    ``redirectChainRefused`` so the three SDKs agree on the boundary; the real
-    httpx client is configured to the same cap (``max_redirects=MAX_REDIRECTS``).
-    """
-    return hops > MAX_REDIRECTS
 
 
 class AddressRefusedError(SsrfError, RefusalError):

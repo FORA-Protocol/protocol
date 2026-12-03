@@ -17,9 +17,6 @@ from fora_sdk.wire import WellKnownPath
 
 WBA_DIRECTORY_PATH = "/.well-known/http-message-signatures-directory"
 
-#: The reason token of :func:`refuse_port_option` (``sdk/parity/reasons.json``).
-PORT_REFUSED = "port_refused"
-
 _DEFAULT_PORTS = ("", "443")
 """The values of the deprecated ``port`` argument :func:`refuse_port_option` accepts:
 empty and ``"443"``, https's default."""
@@ -55,7 +52,7 @@ def manifest_url(host: str) -> str:
     return f"https://{host}{WellKnownPath}"
 
 
-def scheme_option_accepted(scheme: str) -> bool:
+def _scheme_option_accepted(scheme: str) -> bool:
     """Report whether a deprecated ``scheme`` argument is accepted: empty, or https in any
     letter case."""
     return not scheme or scheme.lower() == "https"
@@ -77,7 +74,7 @@ def refuse_scheme_option(
     is not the scheme guard's :class:`_ssrf.SchemeRefusedError`. Port of the Go oracle's
     ``refuseSchemeOption``.
     """
-    if scheme_option_accepted(scheme):
+    if _scheme_option_accepted(scheme):
         return
     message = f"the scheme argument {scheme!r} is refused; the SDK dials https only"
     raise error(message) from RefusalError(_ssrf.SCHEME_REFUSED, message)
@@ -96,7 +93,7 @@ def refuse_port_option(port: str) -> None:
     if port in _DEFAULT_PORTS:
         return
     message = f"the port argument {port!r} is refused; the domain carries its own port"
-    raise DirectoryUnavailableError(message) from RefusalError(PORT_REFUSED, message)
+    raise DirectoryUnavailableError(message) from RefusalError(_ssrf.PORT_REFUSED, message)
 
 
 def wba_directory_target(url_or_domain: str, scheme: str) -> str:

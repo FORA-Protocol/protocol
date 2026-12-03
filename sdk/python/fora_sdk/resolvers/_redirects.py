@@ -104,7 +104,8 @@ def _policy(
     client: httpx.Client | httpx.AsyncClient, request: httpx.Request, follow_redirects: Any
 ) -> Iterator[None]:
     """Around one send of ``client``: the scheme of the request, the follow setting for the
-    hook, and the token of httpx's own refusal of the redirect past the cap."""
+    hook, the token of httpx's own refusal of the redirect past the cap, and the refusal of
+    a Location httpx cannot build a request from."""
     if request.url.scheme not in _SCHEMES:
         raise _ssrf.SchemeRefusedError(request.url.scheme)
     token = _FOLLOWING.set(_follows(client, follow_redirects))
@@ -112,6 +113,12 @@ def _policy(
         yield
     except httpx.TooManyRedirects as exc:
         raise exc from _ssrf.redirect_refusal(f"more than {client.max_redirects} redirects")
+    except httpx.InvalidURL as exc:
+        # The request was built before the send, so httpx only meets a URL it cannot build
+        # here when it builds a redirect's next hop from a Location the hook's parse
+        # accepted (``https:<path>`` names no host, and httpx then cannot set one).
+        message = f"invalid URL in a redirect's Location: {exc}"
+        raise httpx.RemoteProtocolError(message, request=request) from _ssrf.malformed_url(exc)
     finally:
         _FOLLOWING.reset(token)
 

@@ -47,9 +47,10 @@ export function schemeGuardAllows(scheme: string): boolean {
 }
 
 // The reason tokens of the refusals the guard's two checks, the URL parse, the redirect
-// step and the deprecated scheme option (scheme-option.ts) report (sdk/parity/reasons.json);
-// refusalReason reads them from an error's cause chain.
+// step and the deprecated scheme and port options (scheme-option.ts) report
+// (sdk/parity/reasons.json); refusalReason reads them from an error's cause chain.
 export const SCHEME_REFUSED = "scheme_refused";
+export const PORT_REFUSED = "port_refused";
 const ADDRESS_REFUSED = "address_refused";
 const MALFORMED_URL = "malformed_url";
 const REDIRECT_REFUSED = "redirect_refused";
@@ -75,11 +76,11 @@ export function schemeRefusal(scheme: string): SsrfBlockedError {
 /** The one refusal of a redirect the redirect step does not follow, token redirect_refused:
  * the hop past MAX_REDIRECTS, or one whose Location carries credentials, which would send
  * a different request from the one the URL names. `reason` names which. Nothing is
- * dialled. Like the scheme refusal, its message does not name the SSRF guard: the step
- * is a redirect rule, and the document read takes it through any transport. Mirrors Go's
- * redirectRefusal. */
-export function redirectRefusal(reason: string): SsrfBlockedError {
-	return guardRefusal(REDIRECT_REFUSED, `refusing ${reason}`);
+ * dialled. It is a plain RefusalError, not a guard refusal: the step is a redirect rule,
+ * which the document read and the unguarded transports take too, as Go's redirectRefusal
+ * and Python's redirect_refusal are. */
+export function redirectRefusal(reason: string): RefusalError {
+	return new RefusalError(REDIRECT_REFUSED, `refusing ${reason}`);
 }
 
 /** The one refusal of a URL that does not parse, so does not form a request, token

@@ -100,15 +100,17 @@ def _redirecting(location: str) -> Iterator[peernet.Peer]:
     [
         ("https://user:secret@{host}/0", "refused:redirect_refused"),
         ("https://[::1/", "refused:malformed_url"),
+        ("https:{host}/0", "refused:malformed_url"),
     ],
-    ids=["credentials", "unparseable"],
+    ids=["credentials", "unparseable", "hostless"],
 )
 @pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
 def test_a_redirect_hop_the_client_does_not_take_is_refused_before_a_dial(
     get: Get, location: str, outcome: str
 ) -> None:
     """A Location that carries credentials is refused with redirect_refused, and one that
-    does not parse with malformed_url, as in Go and TypeScript; neither is dialled."""
+    does not parse, or names no host httpx can build a request for, with malformed_url, as in
+    Go and TypeScript; none is dialled."""
     with _redirecting(location) as peer:
         with pytest.raises(httpx.RequestError) as caught:
             get(f"{peer.url}/start", peer.trust())

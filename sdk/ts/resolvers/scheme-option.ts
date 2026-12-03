@@ -7,7 +7,7 @@
 
 import { RefusalError } from "../src/refusal.ts";
 import { DirectoryUnavailable, type ResolverError } from "./errors.ts";
-import { SCHEME_REFUSED, schemeGuardAllows } from "./ssrf.ts";
+import { PORT_REFUSED, SCHEME_REFUSED, schemeGuardAllows } from "./ssrf.ts";
 
 /** Report whether a deprecated `scheme` option is accepted: unset, empty, or "https" in
  * any letter case. */
@@ -32,9 +32,6 @@ export function refuseSchemeOption(
 	const cause = new RefusalError(SCHEME_REFUSED, `the scheme option "${scheme}" is refused; the SDK dials https only`);
 	throw new refusal(`${op}: ${cause.message}`, { cause });
 }
-
-/** The reason token of refusePortOption's refusal (sdk/parity/reasons.json). */
-const PORT_REFUSED = "port_refused";
 
 /** Refuse a deprecated `port` option that names a port other than https's default, before
  * anything is dialled: unset, empty and "443" are accepted. The domain an offer names
