@@ -8,9 +8,7 @@
 // live peer is a peer test (internal/peernet). Every httptest TLS server presents
 // the same test certificate, so one trusting client reaches all of them.
 //
-// It is test support, imported only by _test.go files. Like vectorio it takes no
-// *testing.T: a non-test package that imports testing registers the -test.* flags on
-// every binary that links it.
+// It is test support, imported only by _test.go files.
 package tlsloopback
 
 import (

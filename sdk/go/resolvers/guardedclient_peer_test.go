@@ -151,10 +151,10 @@ func TestPeerGuardedClientAnswersARedirectWithNoLocation(t *testing.T) {
 // redirecting request reaches the peer. The Python and TypeScript peer suites follow the
 // same redirects (test_peer_guarded_redirects.py, resolvers-guarded-redirects.peer.test.ts).
 func TestPeerGuardedClientRefusesARedirectIntoEachReservedAddress(t *testing.T) {
-	rows := resolvers.ReservedRows(t)
+	rows := resolvers.ReservedRowsForTest(t)
 	targets := make(map[string]string, len(rows))
 	for i, row := range rows {
-		targets["/to/"+strconv.Itoa(i)] = resolvers.ReservedURL(row.Addr, "443") + "latest/"
+		targets["/to/"+strconv.Itoa(i)] = resolvers.ReservedURLForTest(row.Addr, "443") + "latest/"
 	}
 	peer := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, targets[r.URL.Path], http.StatusFound)

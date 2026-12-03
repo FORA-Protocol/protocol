@@ -31,9 +31,6 @@ from fora_sdk.resolvers import DirectoryUnavailableError, SsrfError, WellKnownEn
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-# Every test starts from a cleared SSRF environment (conftest.ssrf_env).
-pytestmark = pytest.mark.usefixtures("ssrf_env")
-
 
 def _guard_refusal(resolve: Callable[[], object]) -> SsrfError:
     """The guard refusal a resolve ends in: a DirectoryUnavailableError (a failed read,

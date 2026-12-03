@@ -1,6 +1,7 @@
 // The read's wiring over a real socket, which the address corpus cannot express as data:
 // a non-2xx is surfaced as a status rather than a crash, the redirect chain is bounded to the
-// shared cap, and a redirect out of https is refused. Cross-language parity: sdk/go
+// shared cap, and a redirect to a scheme other than http and https is refused with
+// scheme_refused. Cross-language parity: sdk/go
 // TestPeerGuardedClientSurfacesNon2xx / TestPeerGuardedClientFollowsTheSharedRedirectCorpus
 // / TestPeerGuardedClientRefusesRedirectScheme and sdk/python
 // test_a_non_2xx_is_a_status_not_a_crash / test_a_redirect_to_ftp_is_a_directory_outage.
@@ -16,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { fetchSoft, fetchStrict } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { rejection } from "./harness/client.ts";
 import { listenAnswering, listenRedirectChain } from "./harness/loopback.ts";
 import { httpsToLoopback } from "./harness/origin.ts";
@@ -50,17 +52,13 @@ describe("the read over a real socket", () => {
 		}
 	});
 
-	it("refuses a redirect out of https (deny-by-default)", async () => {
-		const refusals: [string, RegExp][] = [["ftp://ftp.example.com/secret", /a redirect to a ftp: URL/]];
-		for (const [location, reason] of refusals) {
-			const server = await listenAnswering(302, "", { location });
-			try {
-				const url = `https://${server.host}`;
-				const err = await rejection(fetchStrict(httpsToLoopback, url), DirectoryUnavailable, location);
-				expect(String(err), location).toMatch(reason);
-			} finally {
-				await server.stop();
-			}
+	it("refuses a redirect to a non-http(s) scheme with scheme_refused", async () => {
+		const server = await listenAnswering(302, "", { location: "ftp://ftp.example.com/secret" });
+		try {
+			const err = await rejection(fetchStrict(httpsToLoopback, `https://${server.host}`), DirectoryUnavailable);
+			expect(refusalReason(err)).toBe("scheme_refused");
+		} finally {
+			await server.stop();
 		}
 	});
 });

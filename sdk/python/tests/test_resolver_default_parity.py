@@ -110,7 +110,6 @@ def _run(vector: dict[str, Any], host: str) -> BaseException | None:
 
 
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
-@pytest.mark.usefixtures("ssrf_env")
 def test_resolver_default_matches_the_oracle(vector: dict[str, Any]) -> None:
     if vector["host"]:
         exc, reached = _run(vector, vector["host"]), False

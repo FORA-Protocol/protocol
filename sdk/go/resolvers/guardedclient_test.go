@@ -28,7 +28,7 @@ var retiredSwitches = []string{"SKIP_SSRF", "ALLOW_INSECURE"}
 // token the refusal carries.
 func refusedWith(t *testing.T, client *http.Client, url, outcome string) {
 	t.Helper()
-	err := resolvers.GuardedGet(t, client, url)
+	err := resolvers.GuardedGetForTest(t, client, url)
 	if got := vectorio.Outcome(helpers.RefusalReason(err)); got != outcome {
 		t.Fatalf("GET %s: refused as %s (%v), want %s", url, got, err, outcome)
 	}
@@ -42,8 +42,8 @@ func TestGuardedClient_TheRetiredSwitchesRelaxNothing(t *testing.T) {
 	port := origin.Port()
 	// The deprecated name returns the same client, so it is held to the same refusals.
 	for _, client := range []*http.Client{resolvers.NewGuardedClient(), resolvers.NewGuardedClientFromEnv()} {
-		for _, row := range resolvers.ReservedRows(t) {
-			refusedWith(t, client, resolvers.ReservedURL(row.Addr, port), row.Outcome)
+		for _, row := range resolvers.ReservedRowsForTest(t) {
+			refusedWith(t, client, resolvers.ReservedURLForTest(row.Addr, port), row.Outcome)
 		}
 		// A plaintext URL for an address the address check also refuses: only the
 		// token tells the two checks apart.
@@ -70,7 +70,7 @@ func TestGuardedClientRefusesEveryAnswerAlike(t *testing.T) {
 	hosts := []string{"localhost", "no-answer.invalid"}
 	messages := make([]string, 0, len(hosts))
 	for _, host := range hosts {
-		err := resolvers.GuardedGet(t, client, "https://"+host+":"+origin.Port()+"/")
+		err := resolvers.GuardedGetForTest(t, client, "https://"+host+":"+origin.Port()+"/")
 		if got := helpers.RefusalReason(err); got != "address_refused" {
 			t.Errorf("GET %s: refused as %q (%v), want address_refused", host, got, err)
 		}
@@ -107,7 +107,7 @@ func TestGuardedClientNoProxyTunnel(t *testing.T) {
 		t.Error("SSRFGuard cleared the caller's own transport; it must work on a clone")
 	}
 
-	err = resolvers.GuardedGet(t, &http.Client{Transport: resolvers.NewGuardedTransport(base)}, "https://10.0.0.1/")
+	err = resolvers.GuardedGetForTest(t, &http.Client{Transport: resolvers.NewGuardedTransport(base)}, "https://10.0.0.1/")
 	if !strings.Contains(err.Error(), `refusing to dial "10.0.0.1"`) {
 		t.Errorf("refusal = %v, want it to name the target 10.0.0.1 and not the proxy", err)
 	}

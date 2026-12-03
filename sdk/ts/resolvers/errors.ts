@@ -51,14 +51,15 @@ export class DocumentNotFound extends DirectoryUnavailable {
 }
 
 /** A key directory answered with a redirect: any 3xx status, or a response the
- * transport marks `redirected`. A directory answers 200 itself, because its address
- * is the origin its signer committed to and a redirect would hand key lookup to
- * another one. A VERDICT on what the party serves, like MediaTypeRefused, and it
- * extends DirectoryUnavailable because the directory still could not be read; the
- * message names the read, never the Location. Only a key directory read refuses a
- * redirect outright: a manifest or revocation list read follows up to five, and a hop
- * it will not follow is a plain DirectoryUnavailable. Peer of Go `ErrRedirectRefused`
- * / Python `RedirectRefusedError`. */
+ * transport marks `redirected`, except a redirect whose Location does not parse, which
+ * fails as a DirectoryUnavailable caused by the malformed_url refusal. A directory
+ * answers 200 itself, because its address is the origin its signer committed to and a
+ * redirect would hand key lookup to another one. A VERDICT on what the party serves,
+ * like MediaTypeRefused, and it extends DirectoryUnavailable because the directory still
+ * could not be read; the message names the read, never the Location. Only a key
+ * directory read refuses a redirect outright: a manifest or revocation list read follows
+ * up to five, and a hop it will not follow is a plain DirectoryUnavailable. Peer of Go
+ * `ErrRedirectRefused` / Python `RedirectRefusedError`. */
 export class RedirectRefused extends DirectoryUnavailable {
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);

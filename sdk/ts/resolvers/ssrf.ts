@@ -74,7 +74,7 @@ export function guardRefusal(reason: string, message: string): SsrfBlockedError 
  * wherever it is thrown, and does not name the SSRF guard. Mirrors Go's
  * peerleg.SchemeRefusal. */
 export function schemeRefusal(scheme: string): SsrfBlockedError {
-	return guardRefusal(SCHEME_REFUSED, `refusing to dial disallowed scheme ${scheme}`);
+	return guardRefusal(SCHEME_REFUSED, `refusing to dial disallowed scheme ${JSON.stringify(scheme)}`);
 }
 
 /** The one refusal of a redirect the redirect step does not follow, token redirect_refused:

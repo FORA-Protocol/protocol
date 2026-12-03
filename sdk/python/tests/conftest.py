@@ -6,21 +6,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 from harness.loopback import close_loopback_clients
-from harness.ssrf_env import SSRF_ENV
 from harness.wba01_pending import Wba01Observer, check_marked_items_request_the_fixture
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-
-
-@pytest.fixture
-def ssrf_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-    """Clear every variable in ``SSRF_ENV`` for one test and return ``monkeypatch``, for a
-    test that drives a client the SDK builds by default, so the developer's shell cannot
-    decide its verdict. ``monkeypatch`` restores the shell's values afterwards."""
-    for name in SSRF_ENV:
-        monkeypatch.delenv(name, raising=False)
-    return monkeypatch
 
 
 @pytest.fixture(autouse=True)

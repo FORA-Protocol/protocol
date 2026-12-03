@@ -63,6 +63,7 @@ def test_each_factory_relaxes_nothing(get: Get, listener: Origin) -> None:
         with pytest.raises(SsrfError) as caught:
             get(f"{listener.url}/")
         _assert_refused(caught.value, "refused:scheme_refused")
+        assert str(caught.value) == 'refusing to dial disallowed scheme "http"'
 
     assert listener.counting(refuse).connections == 0, "a refused target is never dialed"
 

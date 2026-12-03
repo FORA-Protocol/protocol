@@ -1,7 +1,5 @@
 """The SSRF environment a test runs under: the proxy variables, and the system resolver's
-answer, as a test chooses it.
-
-``conftest.py`` turns :data:`SSRF_ENV` into the ``ssrf_env`` fixture."""
+answer, as a test chooses it."""
 
 from __future__ import annotations
 
@@ -14,9 +12,8 @@ if TYPE_CHECKING:
 #: The proxy variables httpx reads through ``urllib.request.getproxies`` for a client
 #: built with its default ``trust_env=True`` and no transport of its own. No client the
 #: SDK builds reads them, and neither do the harness's loopback clients: each sets
-#: ``trust_env=False``. A test whose verdict a proxy would change if the SDK did read one
-#: clears them with the ``ssrf_env`` fixture, so the developer's shell cannot decide it;
-#: ``test_proxy_env_does_not_tunnel_past_guard`` sets each of them instead.
+#: ``trust_env=False``. ``test_proxy_env_does_not_tunnel_past_guard`` sets each of them
+#: to show the guarded clients take no proxy from them.
 SSRF_ENV = (
     "HTTP_PROXY",
     "HTTPS_PROXY",

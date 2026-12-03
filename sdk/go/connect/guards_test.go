@@ -203,9 +203,10 @@ func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
 }
 
 // A plaintext endpoint is refused before anything is dialed, by the https check of the
-// guarded leg itself: a report carries a signature, and no option puts a transport in
-// place of that leg, so nothing a caller supplies can carry it over plaintext. The
-// endpoint is a loopback origin anchored to the domain, which counts the connections it
+// offer-derived leg: a report carries a signature, and that check stays above every
+// transport the leg can have, the guarded one the client builds and a WithPeerTransport
+// transport alike (peerleg.New), so nothing a caller supplies can carry it over
+// plaintext. The endpoint is a loopback origin anchored to the domain, which counts the connections it
 // accepts, so the test sees that nothing was dialed; the refusal carries the scheme
 // check's token, and the client reports the leg unreachable.
 func TestReportUsage_RefusesAPlaintextEndpointBeforeDialing(t *testing.T) {

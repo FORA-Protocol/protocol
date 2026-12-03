@@ -98,7 +98,7 @@ describe("createGuardedFetch follows redirects through the document read's step"
 	])("refuses a redirect with %s for its scheme without dialling it", async (_name, location, scheme) => {
 		const { error } = await refusedRedirect(location);
 		expect(error).toBeInstanceOf(SsrfBlockedError);
-		expect((error as Error).message).toBe(`refusing to dial disallowed scheme ${scheme}`);
+		expect((error as Error).message).toBe(`refusing to dial disallowed scheme "${scheme}"`);
 		expect(refusalReason(error)).toBe("scheme_refused");
 	});
 

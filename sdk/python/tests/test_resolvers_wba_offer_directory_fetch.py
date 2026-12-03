@@ -131,7 +131,6 @@ def test_unreachable_origin_is_contained_as_none(origin: Origin) -> None:
     assert _run(origin) is None
 
 
-@pytest.mark.usefixtures("ssrf_env")
 def test_default_client_is_guarded() -> None:
     """With no injected client the fetch refuses a loopback target before it dials.
 
@@ -144,8 +143,8 @@ def test_default_client_is_guarded() -> None:
     the count stays 0. A default without the address guard dials the origin, its https
     handshake then fails against the plaintext listener and the fetch still returns
     None, but the count is 1. The directory URL is https, so the scheme check cannot be
-    what refuses it. The proxy variables (``SSRF_ENV``) are cleared, so a developer's proxy
-    cannot be what the client dials instead.
+    what refuses it. The client takes no proxy from the environment, so a developer's proxy
+    cannot be what it dials instead.
     """
     with Origin() as plaintext:
         _serve_directory(plaintext)

@@ -8,8 +8,7 @@
 // server's certificate or answer.
 //
 // It is test support: only _test.go files and other test-support packages under
-// sdk/go/internal (trustlegs, peernet) import it, so no SDK build links it. It does
-// not import testing.
+// sdk/go/internal (trustlegs, peernet) import it, so no SDK build links it.
 package loopback
 
 import (
@@ -21,6 +20,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"sync/atomic"
+	"testing"
 )
 
 // Origin is a started httptest server that counts each connection when it accepts it,
@@ -78,13 +78,8 @@ func (o *Origin) Accepted() int64 { return o.accepted.Load() }
 // Port returns the port the origin listens on.
 func (o *Origin) Port() string { return strconv.Itoa(o.Listener.Addr().(*net.TCPAddr).Port) }
 
-// TB is the part of testing.TB that Serve uses.
-type TB interface {
-	Cleanup(f func())
-}
-
 // Serve starts an Origin in plaintext on 127.0.0.1 and closes it when the test ends.
-func Serve(t TB) *Origin {
+func Serve(t testing.TB) *Origin {
 	o := Start(Options{})
 	t.Cleanup(o.Close)
 	return o

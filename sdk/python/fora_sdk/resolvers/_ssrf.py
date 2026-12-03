@@ -18,6 +18,7 @@ three SDKs classify identically.
 from __future__ import annotations
 
 import ipaddress
+import json
 
 from fora_sdk.refusal import RefusalError
 
@@ -62,7 +63,9 @@ class SchemeRefusedError(SsrfError, RefusalError):
     """
 
     def __init__(self, scheme: str) -> None:
-        SsrfError.__init__(self, f"refusing to dial disallowed scheme {scheme!r}")
+        # The scheme in double quotes, as Go's %q and TypeScript's JSON.stringify quote it.
+        quoted = json.dumps(scheme, ensure_ascii=False)
+        SsrfError.__init__(self, f"refusing to dial disallowed scheme {quoted}")
         self.reason = SCHEME_REFUSED
 
 
