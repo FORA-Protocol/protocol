@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,40 +16,12 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-func jwksHandler(keys map[string]ed25519.PublicKey, hits *int) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if hits != nil {
-			*hits++
-		}
-		// RFC 7517 member names are lowercase (kty/crv/x/kid). The json tags are
-		// required: go-jose parses JWK members case-sensitively, so a tag-less
-		// struct (capitalized "Kty"/"Crv"/"X") produces a non-RFC document that a
-		// spec-conformant parser rejects. The prior hand-rolled decoder accepted it
-		// via Go's case-insensitive struct-tag matching — a leniency bug, not a
-		// contract; a real well-known endpoint emits lowercase members.
-		type jwk struct {
-			Kid string `json:"kid"`
-			Kty string `json:"kty"`
-			Crv string `json:"crv"`
-			X   string `json:"x"`
-		}
-		doc := struct {
-			Keys []jwk `json:"keys"`
-		}{}
-		for kid, pub := range keys {
-			doc.Keys = append(doc.Keys, jwk{kid, "OKP", "Ed25519", base64.RawURLEncoding.EncodeToString(pub)})
-		}
-		_ = json.NewEncoder(w).Encode(doc)
-	})
-}
-
 func TestWellKnownKeyResolver_fetchCacheMiss(t *testing.T) {
 	pub, _, _ := ed25519.GenerateKey(nil)
-	hits := 0
-	srv := httptest.NewServer(jwksHandler(map[string]ed25519.PublicKey{"ex.v1": pub}, &hits))
-	defer srv.Close()
+	origin := newJWKSOrigin(map[string]ed25519.PublicKey{"ex.v1": pub})
+	defer origin.Close()
 
-	r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{TTL: time.Hour})
+	r := resolvers.NewWellKnownKeyResolver(origin.URL, resolvers.WellKnownOptions{TTL: time.Hour})
 	got, err := r.Resolve(context.Background(), "ex.v1")
 	if err != nil || !got.Equal(pub) {
 		t.Fatalf("resolve: %v", err)
@@ -59,7 +30,7 @@ func TestWellKnownKeyResolver_fetchCacheMiss(t *testing.T) {
 	if _, err := r.Resolve(context.Background(), "ex.v1"); err != nil {
 		t.Fatal(err)
 	}
-	if hits != 1 {
+	if hits := origin.count(); hits != 1 {
 		t.Errorf("fetch hits = %d, want 1 (cached)", hits)
 	}
 	// Unknown kid (within cache) does not refetch and is unknown.
@@ -70,12 +41,11 @@ func TestWellKnownKeyResolver_fetchCacheMiss(t *testing.T) {
 
 func TestWellKnownKeyResolver_ttlRefresh(t *testing.T) {
 	pub, _, _ := ed25519.GenerateKey(nil)
-	hits := 0
-	srv := httptest.NewServer(jwksHandler(map[string]ed25519.PublicKey{"ex.v1": pub}, &hits))
-	defer srv.Close()
+	origin := newJWKSOrigin(map[string]ed25519.PublicKey{"ex.v1": pub})
+	defer origin.Close()
 
 	now := time.Unix(1700000000, 0)
-	r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{
+	r := resolvers.NewWellKnownKeyResolver(origin.URL, resolvers.WellKnownOptions{
 		TTL: time.Minute,
 		Now: func() time.Time { return now },
 	})
@@ -86,14 +56,14 @@ func TestWellKnownKeyResolver_ttlRefresh(t *testing.T) {
 	if _, err := r.Resolve(context.Background(), "ex.v1"); err != nil {
 		t.Fatal(err)
 	}
-	if hits != 2 {
+	if hits := origin.count(); hits != 2 {
 		t.Errorf("fetch hits = %d, want 2 (TTL expired → refetch)", hits)
 	}
 }
 
 func TestWellKnownKeyResolver_allowlist(t *testing.T) {
 	pub, _, _ := ed25519.GenerateKey(nil)
-	srv := httptest.NewServer(jwksHandler(map[string]ed25519.PublicKey{"ex.v1": pub}, nil))
+	srv := httptest.NewServer(jwksHandler(map[string]ed25519.PublicKey{"ex.v1": pub}))
 	defer srv.Close()
 	r := resolvers.NewWellKnownKeyResolver(srv.URL, resolvers.WellKnownOptions{
 		Allow: func(k string) bool { return k == "allowed" },
@@ -140,7 +110,7 @@ func TestWellKnownKeyResolver_isNotGatedOnAManifestVersion(t *testing.T) {
 func TestWellKnownKeyResolver_defaultCapsRedirects(t *testing.T) {
 	t.Parallel()
 	pub, _, _ := ed25519.GenerateKey(nil)
-	keys := jwksHandler(map[string]ed25519.PublicKey{"ex.v1": pub}, nil)
+	keys := jwksHandler(map[string]ed25519.PublicKey{"ex.v1": pub})
 	chain := resolvers.RedirectChainForTest(t, keys)
 
 	r := resolvers.NewWellKnownKeyResolver(chain(resolvers.MaxRedirectsForTest), resolvers.WellKnownOptions{})

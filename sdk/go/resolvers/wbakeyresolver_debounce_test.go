@@ -12,18 +12,15 @@ package resolvers_test
 // assert the SAME rate/count bound — a burst of N unknown lookups yields a
 // bounded (independent-of-N) fetch count; the window resumes after SyncDebounce;
 // a concurrent burst singleflights to one fetch. Reuses newSigningKey,
-// mustThumbprint and wbaAnchor from wba_keys_test.go and marshalWBA from
-// wba_origin_test.go (same package).
+// mustThumbprint and wbaAnchor from wba_keys_test.go, and marshalWBA and the
+// fetch-counting wbaOrigin from wba_origin_test.go (same package).
 
 import (
 	"context"
 	"crypto/ed25519"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,48 +28,17 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// ── countingOrigin ───────────────────────────────────────────────────────────
-
-// countingOrigin serves a single WBA directory document and counts every fetch
-// of it, so a test can assert HOW MANY outbound directory GETs a burst produced.
-// An optional gate blocks each WBA response until released, and arrived signals
-// each blocked arrival — together they hold the singleflight leader in-flight so
-// a concurrent burst's coalescing is observable.
-type countingOrigin struct {
-	*httptest.Server
-	doc     atomic.Pointer[[]byte]
-	hits    atomic.Int32
-	gate    chan struct{} // if non-nil, each WBA response blocks until closed
-	arrived chan struct{} // if non-nil, receives one value per WBA arrival
+// knownKeyOrigin starts a wbaOrigin serving a directory that holds one key, valid
+// from an hour before wbaAnchor on, closes it when the test ends, and returns it with
+// that key's thumbprint.
+func knownKeyOrigin(t *testing.T) (*wbaOrigin, string) {
+	t.Helper()
+	priv, jwk := newSigningKey("known.v1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
+	origin := newWBAOrigin(nil)
+	t.Cleanup(origin.Close)
+	origin.setWBA(marshalWBA(jwk))
+	return origin, mustThumbprint(t, priv.Public().(ed25519.PublicKey))
 }
-
-func newCountingOrigin() *countingOrigin {
-	o := &countingOrigin{}
-	mux := http.NewServeMux()
-	mux.HandleFunc(resolvers.WBADirectoryPath, o.serve)
-	o.Server = httptest.NewTLSServer(mux)
-	return o
-}
-
-func (o *countingOrigin) serve(w http.ResponseWriter, r *http.Request) {
-	o.hits.Add(1)
-	if o.arrived != nil {
-		o.arrived <- struct{}{}
-	}
-	if o.gate != nil {
-		<-o.gate
-	}
-	p := o.doc.Load()
-	if p == nil {
-		w.WriteHeader(http.StatusNotFound)
-		return
-	}
-	writeSignedDirectory(w, r, *p)
-}
-
-func (o *countingOrigin) setWBA(b []byte) { o.doc.Store(&b) }
-func (o *countingOrigin) resetHits()      { o.hits.Store(0) }
-func (o *countingOrigin) count() int32    { return o.hits.Load() }
 
 // ── Test: burst bound + window resume ────────────────────────────────────────
 
@@ -85,12 +51,7 @@ func (o *countingOrigin) count() int32    { return o.hits.Load() }
 // yields N (=50) fetches, not 1.
 func TestWBAKeyResolver_UnknownThumbprintBurstDebounced(t *testing.T) {
 	t.Parallel()
-	priv, jwk := newSigningKey("known.v1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
-	knownTP := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-
-	origin := newCountingOrigin()
-	defer origin.Close()
-	origin.setWBA(marshalWBA(jwk))
+	origin, knownTP := knownKeyOrigin(t)
 
 	now := wbaAnchor
 	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
@@ -140,12 +101,7 @@ func TestWBAKeyResolver_UnknownThumbprintBurstDebounced(t *testing.T) {
 // so the whole burst produces a single outbound GET.
 func TestWBAKeyResolver_ConcurrentRefreshSingleflight(t *testing.T) {
 	t.Parallel()
-	priv, jwk := newSigningKey("known.v1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
-	knownTP := mustThumbprint(t, priv.Public().(ed25519.PublicKey))
-
-	origin := newCountingOrigin()
-	defer origin.Close()
-	origin.setWBA(marshalWBA(jwk))
+	origin, knownTP := knownKeyOrigin(t)
 	origin.gate = make(chan struct{})
 	origin.arrived = make(chan struct{}, 1)
 

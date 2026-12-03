@@ -192,11 +192,7 @@ func TestDiscover_RejectsOfferWhoseTermCarriesPricing(t *testing.T) {
 	}
 	unpriced := sampleOffer("offer-unpriced-term")
 	unpriced.Terms = []*forav1.LicenseTerm{{Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED}}
-	sigHex, err := helpers.SignOffer(exPriv, unpriced)
-	if err != nil {
-		t.Fatalf("sign unpriced: %v", err)
-	}
-	unpriced.Signature, unpriced.SignatureAlgorithm = sigHex, helpers.OfferSignatureAlgorithm
+	unpriced = signOffer(t, exPriv, unpriced)
 
 	priced := sampleOffer("offer-priced-term")
 	priced.Terms = []*forav1.LicenseTerm{{

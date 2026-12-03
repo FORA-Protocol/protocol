@@ -415,18 +415,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/resolvers/wbakeyresolver_debounce_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/resolvers/wellknownkeyresolver_singleflight_test.go, fragment 00b6e83c99be36fc",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_debounce_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 073d741c97a23116",
-      "count": 1
-    },
-    {
       "path": "sdk/go/resolvers/wbakeyresolver_test.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment 18ee6544e1aec498",
@@ -520,18 +508,6 @@
       "path": "sdk/go/resolvers/wbakeyresolver_test.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment f02b0b809006b939",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wellknownkeyresolver_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment c83de8008f985b97",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wellknownkeyresolver_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment e1f6adc2fa7806f7",
       "count": 1
     },
     {
