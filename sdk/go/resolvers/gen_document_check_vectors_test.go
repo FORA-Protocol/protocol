@@ -197,7 +197,7 @@ func documentCheckInputs() []documentCheckVector {
 		{
 			Label:       "wba-key-with-kid",
 			Document:    "wba_directory",
-			ContentType: jwksType,
+			ContentType: WBADirectoryMediaType,
 			Body:        `{"keys":[{"kid":"k1","kty":"OKP","crv":"Ed25519","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}]}`,
 		},
 		{Label: "wba-keys-not-array", Document: "wba_directory", ContentType: jwksType, Body: `{"keys":{}}`},

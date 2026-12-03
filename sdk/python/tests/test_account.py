@@ -77,7 +77,7 @@ def _refused_by_the_schema(face: Face, schema_source: bytes, payload: dict[str, 
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-def test_register_addresses_the_rpc_and_stamps_ver(face: Face) -> None:
+def test_register_addresses_the_rpc(face: Face) -> None:
     rec = Recorder({**_REGISTERED, "active": True})
     client = face.client(account_config(), rec)
     resp = face.run(
@@ -88,7 +88,6 @@ def test_register_addresses_the_rpc_and_stamps_ver(face: Face) -> None:
     assert resp.billing_ref == "acct-1"
     assert rec.seen[0].url.path == "/fora.v1.ExchangeService/Register"
     body = rec.body()
-    assert body["ver"] == "1.0"
     assert body["exchange"] == EXCHANGE_HOST
     # No idempotency key is minted: the message carries none.
     assert "idempotency_key" not in body
@@ -241,7 +240,6 @@ def test_get_account_status_reads_an_accountless_answer_as_normal(face: Face) ->
     assert resp.billing_ref == ""
     assert resp.active is False
     assert rec.seen[0].url.path == "/fora.v1.ExchangeService/GetAccountStatus"
-    assert rec.body()["ver"] == "1.0"
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)

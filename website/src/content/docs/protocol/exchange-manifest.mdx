@@ -15,7 +15,7 @@ The manifest answers: "What can this Exchange do, where are its endpoints, and w
 |---|---|
 | Transport | TLS required (HTTPS) |
 | Authentication | None (public endpoint) |
-| Cache-Control | `max-age=3600, must-revalidate` — keys carry their own `not_before`/`not_after`; use the WBA directory's `revocation_url` channel for emergency revocation |
+| Cache-Control | `max-age=3600, must-revalidate` — keys carry their own `not_before`/`not_after`; use the WBA directory's `revocation_url` channel for emergency revocation. A publisher's file has an upper bound for every cache in front of it ([Who may issue](/protocol/authentication/#who-may-issue-and-which-scopes-unlock-a-term)) |
 | Content-Type | `application/json` |
 | Generation | Static JSON from config at startup |
 
@@ -103,7 +103,7 @@ The Exchange's offer-signing keys are **not** carried in `fora.json`. They live 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `ver` | string | Yes | Version of this manifest **document**'s layout — `"1.0"`, stamped from `WellKnownManifestVersion`, the constant generated from `fora.proto`, a namespace separate from the RPC envelope `ver` and never derived from it. A manifest layout change bumps both numbers; a protocol change that leaves the manifest untouched bumps only the envelope's. Consumers read it before any other member: a recognised major is accepted whatever the minor, an unrecognised major, a malformed value, or an absent `ver` is refused |
+| `ver` | string | Yes | Version of this manifest **document**'s layout, stamped from `WellKnownManifestVersion`, the constant generated from `fora.proto`, a namespace separate from the RPC envelope `ver` and never derived from it. A manifest layout change bumps both numbers; a protocol change that leaves the manifest untouched bumps only the envelope's. Consumers read it before any other member: a recognised major is accepted whatever the minor, an unrecognised major, a malformed value, or an absent `ver` is refused |
 | `role` | string | Yes | `ROLE_EXCHANGE` for an Exchange manifest |
 | `domain` | string | Yes | Canonical domain of this Exchange |
 | `name` | string | No | Human-readable Exchange name |
@@ -376,7 +376,7 @@ The Exchange manifest is a `WellKnownManifest` with `role=ROLE_EXCHANGE`, define
 
 ```protobuf
 message WellKnownManifest {
-  string ver = 1;                                  // "1.0" — document schema, not the RPC envelope
+  string ver = 1;                                  // document layout version, not the RPC envelope
   Role role = 2;                                   // ROLE_EXCHANGE here
   string domain = 3;
   optional string contact = 4;

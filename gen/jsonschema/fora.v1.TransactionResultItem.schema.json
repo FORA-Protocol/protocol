@@ -132,6 +132,21 @@
       "title": "Domain Verification Failure",
       "type": "object"
     },
+    "fora.v1.EntitlementPeriod": {
+      "description": "EntitlementPeriod — a paid period, `start` inclusive and `end` exclusive. On\n an offer or a result it is the covering entitlement's fora_period_start and\n fora_period_end; on a Subscription, the period the issuer reports.",
+      "properties": {
+        "end": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "start": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "title": "Entitlement Period",
+      "type": "object"
+    },
     "fora.v1.ErrorDetail": {
       "description": "ErrorDetail — the structured detail attached to every non-OK transport error.",
       "properties": {
@@ -397,12 +412,14 @@
                 "DENIAL_REASON_ENTITLEMENT_NOT_GRANTED",
                 "DENIAL_REASON_ACCOUNT_NOT_REGISTERED",
                 "DENIAL_REASON_RELAY_NOT_ACCEPTED",
-                "DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION"
+                "DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION",
+                "DENIAL_REASON_ENTITLEMENT_INVALID",
+                "DENIAL_REASON_ENTITLEMENT_UNAVAILABLE"
               ],
               "type": "string"
             },
             {
-              "maximum": 20,
+              "maximum": 22,
               "minimum": 1,
               "type": "integer"
             }
@@ -562,7 +579,9 @@
             "DENIAL_REASON_ENTITLEMENT_NOT_GRANTED",
             "DENIAL_REASON_ACCOUNT_NOT_REGISTERED",
             "DENIAL_REASON_RELAY_NOT_ACCEPTED",
-            "DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION"
+            "DENIAL_REASON_UNKNOWN_CRITICAL_EXTENSION",
+            "DENIAL_REASON_ENTITLEMENT_INVALID",
+            "DENIAL_REASON_ENTITLEMENT_UNAVAILABLE"
           ],
           "type": "string"
         },
@@ -575,8 +594,17 @@
       "description": "Set if this specific item was denied (others may succeed). Every per-item\n denial is answered here, in a successful response, also when the request\n carried only this item: a denied one-item purchase is never a non-OK error.",
       "title": "Denial Reason"
     },
+    "entitlement_period": {
+      "$ref": "#/$defs/fora.v1.EntitlementPeriod",
+      "description": "Profile 1.1. The paid period of the covering entitlement (see\n LicenseTerm.scopes). Unset when that entitlement carries no period, and on\n an item bought under a public term."
+    },
     "expires_at": {
       "description": "When retrieval_endpoint expires.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "license_ends_at": {
+      "description": "Profile 1.1. When the rights this purchase grants end; absent when they\n never end. Every term grants rights for its Pricing.license_duration_months\n from the purchase, or forever when it sets none. One exception: rights from\n a gated term whose pricing model is not PRICING_MODEL_FLAT, bought under a\n covering entitlement that carries a period, end at that entitlement's\n fora_period_end when it comes first. The result states the end, so the\n agent never works it out.",
       "format": "date-time",
       "type": "string"
     },
@@ -626,12 +654,12 @@
       "type": "string"
     },
     "subscription_id": {
-      "description": "If under subscription, no per-request charge.",
+      "description": "DEPRECATED in profile 1.1, and removed in 2.0. The 1.0 subscription the\n item was bought under. In 1.1 the item carries `entitlement_period`.",
       "type": "string"
     },
     "subscription_unit_value": {
       "$ref": "#/$defs/fora.v1.Cost",
-      "description": "Computed per-unit cost for financial attribution on subscription transactions.\n Even when cost.amount=\"0\" (subscription), this field carries the value\n of the access for accounting purposes (e.g., ASC 606 prepaid drawdown)."
+      "description": "DEPRECATED in profile 1.1, and removed in 2.0. A 1.0 accounting value for\n a zero-cost subscription item. In 1.1 a gated term carries its own price."
     },
     "transaction_id": {
       "default": "",

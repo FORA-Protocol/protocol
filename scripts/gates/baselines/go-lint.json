@@ -1215,16 +1215,6 @@
       "path": "conformance/reachability_test.go",
       "rule": "lll",
       "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"KeyRevocationList\":      \"served key-revocation document (thumbprint list), fetched out of band from WBAFile.revocation_url\",",
-      "count": 1,
-      "sizes": [
-        127
-      ]
-    },
-    {
-      "path": "conformance/reachability_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
       "source": "\"WBAFile\":                \"served at /.well-known/http-message-signatures-directory \u2014 the pure WBA JWK Set (identity keys + revocation_url)\",",
       "count": 1,
       "sizes": [
@@ -1437,13 +1427,6 @@
         5
       ],
       "lower_is_worse": true
-    },
-    {
-      "path": "conformance/validate_test.go",
-      "rule": "prealloc",
-      "message": "Consider preallocating all",
-      "source": "var all []validationCase",
-      "count": 1
     },
     {
       "path": "conformance/ver_field_contract_test.go",

@@ -35,7 +35,7 @@ export const ExchangeHeader = "X-FORA-Exchange";
 export function manifestVersionRefusal(ver: unknown): string | undefined;
 
 // @public
-export const ProtocolVersion = "1.0";
+export const ProtocolVersion = "1.1";
 
 // @public
 export const RequestIDHeader = "X-Request-ID";
@@ -47,7 +47,7 @@ export const SignatureAgentHeader = "Signature-Agent";
 export const WBATag = "web-bot-auth";
 
 // @public
-export const WellKnownManifestVersion = "1.0";
+export const WellKnownManifestVersion = "1.1";
 
 // @public
 export const WellKnownPath = "/.well-known/fora.json";

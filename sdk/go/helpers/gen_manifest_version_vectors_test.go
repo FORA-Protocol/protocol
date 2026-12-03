@@ -18,6 +18,8 @@ package helpers
 
 import (
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -44,7 +46,7 @@ func buildManifestVersionVectors(t *testing.T) []manifestVersionVector {
 		want    bool
 	}{
 		{"current", WellKnownManifestVersion, true, true},
-		{"same_major_next_minor", "1.1", true, true},
+		{"same_major_next_minor", nextMinor(t, WellKnownManifestVersion), true, true},
 		{"same_major_large_minor", "1.99", true, true},
 		{"next_major", "2.0", true, false},
 		{"prerelease_major", "0.3", true, false},
@@ -69,6 +71,18 @@ func buildManifestVersionVectors(t *testing.T) []manifestVersionVector {
 		out = append(out, manifestVersionVector{Name: r.name, Ver: r.ver, Present: r.present, Accepted: got})
 	}
 	return out
+}
+
+// nextMinor is ver with its minor raised by one, so the next-minor row moves
+// with the constant.
+func nextMinor(t *testing.T, ver string) string {
+	t.Helper()
+	major, minor, _ := strings.Cut(ver, ".")
+	n, err := strconv.Atoi(minor)
+	if err != nil {
+		t.Fatalf("nextMinor(%q): %v", ver, err)
+	}
+	return major + "." + strconv.Itoa(n+1)
 }
 
 // TestGenerateManifestVersionVectors emits testdata/manifest-version-vectors.json.

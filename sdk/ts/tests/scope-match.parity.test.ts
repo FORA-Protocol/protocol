@@ -2,7 +2,7 @@
 //
 // sdk/ts scopeCovers/scopesCover/scopesSubset MUST give the verdicts in
 // sdk/go/helpers/testdata/scope-match-vectors.json, which is written by hand
-// from the protocol's segment-wise scope-matching rule (Requester.scopes), not
+// from the protocol's segment-wise scope-matching rule (LicenseTerm.scopes), not
 // emitted by an implementation:
 //   - covers:     {granted:string, required:string, expected:boolean}
 //   - cover_sets: {granted:string[], required:string[], expected:boolean};

@@ -485,7 +485,7 @@
       "source": "describe(\"register\", () => {",
       "count": 1,
       "sizes": [
-        142
+        141
       ]
     },
     {
@@ -495,7 +495,7 @@
       "source": "describe(\"beforeSign\", () => {",
       "count": 1,
       "sizes": [
-        93
+        91
       ]
     },
     {
@@ -505,7 +505,7 @@
       "source": "describe(\"BrokerClient.execute\", () => {",
       "count": 1,
       "sizes": [
-        149
+        148
       ]
     },
     {
@@ -525,7 +525,7 @@
       "source": "describe(\"discover\", () => {",
       "count": 1,
       "sizes": [
-        118
+        117
       ]
     },
     {
@@ -545,7 +545,7 @@
       "source": "describe(\"the offer-derived leg\", () => {",
       "count": 1,
       "sizes": [
-        70
+        69
       ]
     },
     {

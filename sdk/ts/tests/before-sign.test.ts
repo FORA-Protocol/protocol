@@ -40,7 +40,7 @@ async function withBody(req: Request, body: string): Promise<Request> {
 }
 
 describe("beforeSign", () => {
-	it("is handed the stamped request, before it is signed", async () => {
+	it("is handed the request before it is signed", async () => {
 		const { peer, client } = await fixture();
 		let seen: Request | undefined;
 		await client({
@@ -52,8 +52,6 @@ describe("beforeSign", () => {
 		expect(seen?.method).toBe("POST");
 		expect(seen?.url).toBe(PUSH_URL);
 		expect(seen?.headers.get("signature")).toBeNull();
-		const sent = JSON.parse(peer.only().body) as Record<string, unknown>;
-		expect(sent.ver).toBe("1.0");
 		expect(peer.only().valid).toBe(true);
 	});
 

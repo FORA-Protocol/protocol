@@ -43,7 +43,7 @@ function discoveryClient(members: Record<string, unknown>, publicKey?: Uint8Arra
 }
 
 describe("discover", () => {
-	it("addresses the Connect unary path and stamps the envelope it owns", async () => {
+	it("addresses the Connect unary path and stamps the requester", async () => {
 		const { client, seen } = recordingClient(VERB_ANSWER, 200, {}, `${EXCHANGE_URL}/`);
 
 		await client.discover({ exchange: EXCHANGE_HOST, uris: ["https://site.test/a"] });
@@ -52,7 +52,6 @@ describe("discover", () => {
 		expect(seen[0]?.headers["content-type"]).toBe("application/json");
 		expect(seen[0]?.headers["Connect-Protocol-Version"]).toBe("1");
 		const body = bodyOf(seen[0] as UnaryRequest);
-		expect(body.ver).toBe("1.0");
 		expect(body.requester).toEqual(REQUESTER);
 		// The recipient is the caller's to state. A value the transport filled in from
 		// the address it was already dialling would restate the dial target, not check it.
@@ -377,7 +376,6 @@ describe("the offer-derived leg", () => {
 		// Never the configured home Exchange: the destination came off the signed message.
 		expect(routed[0]?.url).toBe("https://api.issuer.test/fora.v1.ExchangeService/ReportUsage");
 		const body = bodyOf(routed[0] as UnaryRequest);
-		expect(body.ver).toBe("1.0");
 		expect(body.idempotency_key).toBeTypeOf("string");
 	});
 

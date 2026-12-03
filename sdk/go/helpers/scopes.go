@@ -46,8 +46,9 @@ func NormalizeScopes(scopes []string) []string {
 	return out
 }
 
-// ApplyScopes sets the requester's held scopes (normalized). It is how the caller
-// supplies the entitlements it holds for a discover/resolve call.
+// ApplyScopes sets Requester.scopes (normalized). Profile 1.1 deprecates that
+// field: the Exchange ignores it, and entitlements travel in the delegation's
+// presentation.
 func ApplyScopes(r *forav1.Requester, scopes ...string) {
 	if r == nil {
 		return
@@ -56,8 +57,7 @@ func ApplyScopes(r *forav1.Requester, scopes ...string) {
 }
 
 // ScopeCovers reports whether one granted scope covers one required scope under
-// the protocol's scope-matching rule (the rule stated on Requester.scopes, which
-// LicenseTerm.scopes and delegation attenuation share):
+// the protocol's scope-matching rule (the rule stated on LicenseTerm.scopes):
 //
 //   - both scopes are split on ":" into segments;
 //   - each granted segment must equal the required segment at the same position

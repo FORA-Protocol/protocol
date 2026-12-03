@@ -114,7 +114,7 @@ describe("RawBody", () => {
 		expect(peer.only().body).toBe('{"items":[]}');
 		expect(result.items?.[0]?.transaction_id).toBe("tx-1");
 		const broker = await createBrokerClient(BROKER_URL, options).execute(new RawBody("{}"));
-		expect(broker.ver).toBe("1.0");
+		expect(broker.ver).toBe(ProtocolVersion);
 	});
 
 	it("passes through the pre-signing hook", async () => {
