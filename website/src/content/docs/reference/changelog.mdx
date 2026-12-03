@@ -32,7 +32,7 @@ the reason of a symptom for it (an unsigned offer, an item issued by `""`, an it
 exchange), and the TypeScript verbs threw a plain `TypeError`. Each refusal of a purchase's inputs now
 carries, as its error's cause (in Python, also its `__cause__`), a `RefusalError` whose `reason` is a token from the conformance
 vocabulary: Go's `helpers.RefusalError` (added for the signed-URL refusals), and, new here, `fora_sdk.RefusalError`
-in Python and `RefusalError` from `@fora-protocol/sdk-l1/refusal` in TypeScript. The new corpus `purchase-refusal-vectors.json`
+in Python and `RefusalError` from `@fora-protocol/sdk/refusal` in TypeScript. The new corpus `purchase-refusal-vectors.json`
 records each of those refusals with its token, one fault per row except one that pins a dependency (a
 Signature-Agent host that is not a bare domain is refused whatever `requester.domain` says), and the Python
 and TypeScript clients replay it. The Python client's unsigned-offer refusal now names its item, as Go's does.
@@ -44,7 +44,9 @@ and the acceptance it signed. In Python, `dataclasses.replace` and a reused cons
 longer build a `VerifiedOffer`; in TypeScript, one is a frozen instance of a class the core
 does not export, `isVerifiedOffer` accepts only a value that carries that class's private offer
 field, and the purchase verbs refuse any copy of one (a spread, `structuredClone`, or a clone that
-keeps its prototype) as `no_offer`. Go's `VerifiedOffer` comment now states
+keeps its prototype) as `no_offer`. A TypeScript `VerifiedOffer`'s `offer` is now a getter on that
+class, not an own property, so `JSON.stringify` of one gives `{}` and a spread or `Object.keys` does
+not list it. Go's `VerifiedOffer` comment now states
 what the type guarantees, and the comments that called it unforgeable refer to it: a composite
 literal that sets the offer does not compile, while the zero value, which carries no offer, is
 refused by the purchase verbs before sending.
