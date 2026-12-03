@@ -17,7 +17,7 @@ import json
 from typing import TYPE_CHECKING
 
 import pytest
-from harness.client import EXCHANGE_URL
+from harness.client import EXCHANGE_URL, caused_by
 from harness.origin import (
     ANCHOR,
     LICENSE_PATH,
@@ -164,33 +164,31 @@ def test_read_manifest_refuses_a_value_that_is_not_a_bare_host(origin: Origin) -
     assert origin.manifest_hits() == 0
 
 
-def test_read_manifest_dials_through_the_ssrf_guard(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With the guards on, the default client refuses the loopback origin."""
-    monkeypatch.delenv("SKIP_SSRF", raising=False)
-    monkeypatch.setenv("ALLOW_INSECURE", "true")
+def _plaintext_read_is_refused_by_the_guard() -> None:
+    """A plaintext ``read_manifest`` of a served manifest ends in the guard's
+    ``SsrfError``, and the origin serves nothing."""
     served = Origin()
     try:
         served.set_manifest(manifest_json())
         with pytest.raises(DirectoryUnavailableError) as caught:
             read_manifest(served.host, scheme="http")
-        assert _caused_by(caught.value, SsrfError)
+        assert caused_by(caught.value, SsrfError) is not None
         assert served.manifest_hits() == 0
     finally:
         served.close()
+
+
+def test_read_manifest_dials_through_the_ssrf_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the guards on, the default client refuses the loopback origin."""
+    monkeypatch.delenv("SKIP_SSRF", raising=False)
+    monkeypatch.setenv("ALLOW_INSECURE", "true")
+    _plaintext_read_is_refused_by_the_guard()
 
 
 def test_read_manifest_refuses_plaintext_without_the_relax(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SKIP_SSRF", "true")
     monkeypatch.delenv("ALLOW_INSECURE", raising=False)
-    served = Origin()
-    try:
-        served.set_manifest(manifest_json())
-        with pytest.raises(DirectoryUnavailableError) as caught:
-            read_manifest(served.host, scheme="http")
-        assert _caused_by(caught.value, SsrfError)
-        assert served.manifest_hits() == 0
-    finally:
-        served.close()
+    _plaintext_read_is_refused_by_the_guard()
 
 
 # --- WBA directory ----------------------------------------------------------------------
@@ -402,12 +400,3 @@ def test_check_strict_reads_null_as_absent() -> None:
 def test_check_strict_raises_for_a_message_with_no_schema() -> None:
     with pytest.raises(KeyError):
         check_strict("fora.v1.NoSuchMessage", {})
-
-
-def _caused_by(exc: BaseException, kind: type[BaseException]) -> bool:
-    seen: BaseException | None = exc
-    while seen is not None:
-        if isinstance(seen, kind):
-            return True
-        seen = seen.__cause__ or seen.__context__
-    return False

@@ -29,7 +29,7 @@ from fora_sdk.resolvers import RegistrationRequirements
 from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.wire import WellKnownManifestVersion
 
-from .loopback import CountingServer, serve_responder
+from .loopback import LOOPBACK_ADDRESS, CountingServer, Tls, serve_responder
 from .origin import TestKey, make_key, manifest_json
 
 if TYPE_CHECKING:
@@ -177,14 +177,18 @@ def unaddressed_offer() -> VerifiedOffer:
     return verified_offer(signed_offer(exchange="")[0], mode=Mode.OFF)
 
 
-def issued_offer(exchange: str, offer_id: str) -> tuple[VerifiedOffer, bytes]:
-    """An offer ``offer_id`` issued by ``exchange`` and verified, with the raw public key
-    that signed it: ``exchange``'s own offer key, seeded from the SHA-256 of its name, so
-    two Exchanges get two keys."""
-    offer, public = signed_offer(
-        exchange, offer_id, seed=hashlib.sha256(exchange.encode()).digest()
-    )
-    return verified_offer(offer, public), public
+def exchange_offer_key(exchange: str) -> TestKey:
+    """``exchange``'s own offer key, seeded from the SHA-256 of its name, so two Exchanges
+    get two keys."""
+    return make_key(hashlib.sha256(exchange.encode()).digest(), register=False)
+
+
+def issued_offer(exchange: str, offer_id: str) -> VerifiedOffer:
+    """An offer ``offer_id`` issued by ``exchange`` under its ``exchange_offer_key``, and
+    verified under that key."""
+    key = exchange_offer_key(exchange)
+    offer, _ = signed_offer(exchange, offer_id, seed=key.seed)
+    return verified_offer(offer, key.raw_pub)
 
 
 #: What an answerer records of each request it answers.
@@ -206,9 +210,12 @@ class Answerer(Generic[Seen]):
     def async_(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self._respond))
 
-    def serve(self, *, tls: bool = False) -> CountingServer:
-        """This answerer on a loopback server, started and stopped as ``loopback.serve``'s."""
-        return serve_responder(self._respond, tls=tls)
+    def serve(
+        self, *, tls: Tls = False, address: tuple[str, int] = LOOPBACK_ADDRESS
+    ) -> CountingServer:
+        """This answerer on a server, by default on loopback, started and stopped as
+        ``loopback.serve``'s."""
+        return serve_responder(self._respond, tls=tls, address=address)
 
     def only(self) -> Seen:
         """What this answerer recorded of the single request it received; fails the test
@@ -278,22 +285,20 @@ class Face:
         return CLIENT_CLASSES[face_class][0 if self._async else 1]
 
     def build(
-        self, face_class: str, config: ClientConfig, answer: Answerer[Any] | None = None
+        self,
+        face_class: str,
+        config: ClientConfig,
+        answer: Answerer[Any] | None = None,
+        *,
+        verify: ssl.SSLContext | None = None,
     ) -> Any:
-        """The ``face_class`` client of this face over ``answer``. With no ``answer`` the
-        client builds its own default transport."""
-        cls = self.client_class(face_class)
-        if answer is None:
-            return cls(config)
-        return cls(config, http=answer.async_() if self._async else answer.sync())
+        """The ``face_class`` client of this face over ``answer``, with ``verify`` as its
+        trust parameter. With no ``answer`` the client builds its own default transport."""
+        http = None if answer is None else answer.async_() if self._async else answer.sync()
+        return self.client_class(face_class)(config, http=http, verify=verify)
 
     def client(self, config: ClientConfig, answer: Answerer[Any] | None = None) -> Any:
         return self.build("Client", config, answer)
-
-    def own(self, face_class: str, config: ClientConfig, verify: ssl.SSLContext | None) -> Any:
-        """The ``face_class`` client of this face over the httpx client the SDK builds
-        itself, with ``verify`` as its trust parameter."""
-        return self.client_class(face_class)(config, verify=verify)
 
     def closing(self, client: Any, call: Callable[[Any], Any]) -> Any:
         """``call(client)`` run on this face, with ``client`` closed when it returns or
@@ -312,7 +317,11 @@ class Face:
         return asyncio.run(call) if self._async else call
 
 
-FACES = [Face("async", True), Face("sync", False)]
+#: The async face: the ``fora_sdk.client`` classes, each call run under ``asyncio.run``.
+ASYNC_FACE = Face("async", True)
+#: The blocking face: the ``fora_sdk.sync`` classes, each call run as it is.
+SYNC_FACE = Face("sync", False)
+FACES = [ASYNC_FACE, SYNC_FACE]
 FACE_IDS = [f.name for f in FACES]
 
 
@@ -377,6 +386,19 @@ def call_fails(call: Callable[[], object], face: Face | None = None) -> CallErro
         else:
             face.run(call())
     return caught.value
+
+
+def caused_by(exc: BaseException | None, kind: type[BaseException]) -> BaseException | None:
+    """The first exception of type ``kind`` in ``exc``'s chain, ``exc`` included, or
+    ``None``. The chain follows ``__cause__``, else ``__context__``, and stops at a link
+    it has seen, so a cycle ends it."""
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        if isinstance(exc, kind):
+            return exc
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return None
 
 
 def discover_query() -> dict[str, Any]:

@@ -29,13 +29,11 @@ import functools
 import ipaddress
 import json
 import socket
+import socketserver
 import ssl
-import threading
 import time
-from dataclasses import dataclass
-from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING
 
 import httpx
 import pytest
@@ -43,11 +41,14 @@ from cryptography import x509
 
 from fora_sdk.resolvers import blocked_address
 
-from .loopback import CountingServer
-from .origin import caused_by
+from . import loopback
+from .client import Recorder, caused_by
+from .trust_legs import Leg, Outcome, capath_context, drive
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+
+    from .loopback import CountingServer
 
 _TLS = Path("/peer-tls")
 
@@ -71,49 +72,15 @@ _OUTSIDE = (
 #: serves its leaf alone, so a client that does not trust the run's CA stops there.
 UNTRUSTED_ISSUER = 20
 
-Verify = ssl.SSLContext | None
-
-
-class _State:
-    """The path of every request the peer received, shared with its handler threads."""
-
-    def __init__(self) -> None:
-        self.lock = threading.Lock()
-        self.paths: list[str] = []
-
-
-def _handler(state: _State) -> type[BaseHTTPRequestHandler]:
-    class Handler(BaseHTTPRequestHandler):
-        def _answer(self) -> None:
-            length = int(self.headers.get("Content-Length") or 0)
-            if length:
-                self.rfile.read(length)
-            with state.lock:
-                state.paths.append(self.path.split("?", 1)[0])
-            self.send_response(404)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-
-        def do_GET(self) -> None:
-            self._answer()
-
-        def do_POST(self) -> None:
-            self._answer()
-
-        def log_message(self, *_args: Any) -> None:
-            return
-
-    return Handler
-
 
 class Peer:
-    """A TLS server for the leaf's name on the peer network, recording the path of every
-    request it received and answering each 404: enough for a leg whose verdict is whether
-    its request arrived."""
+    """A TLS server for the leaf's name on the peer network: a ``Recorder`` that answers
+    404 to every request and records each one, served on a ``CountingServer``. That is
+    enough for a leg whose verdict is whether its request arrived."""
 
-    def __init__(self, name: str, server: CountingServer, state: _State) -> None:
+    def __init__(self, name: str, server: CountingServer, recorder: Recorder) -> None:
         self._server = server
-        self._state = state
+        self._recorder = recorder
         #: The name the peer is served under: the one DNS name of the run's leaf.
         self.name = name
         #: The host and port the peer answers at, ``<name>:<port>``.
@@ -130,20 +97,17 @@ class Peer:
         when a handshake looks a root up, so the context holds no certificate until then."""
         return capath_context(CA_PATH)
 
-    def accepted(self) -> int:
+    def connections(self) -> int:
         """How many TCP connections the peer accepted, whether or not TLS completed."""
-        with self._server.lock:
-            return self._server.connections
+        return self._server.connections
 
     def handshakes(self) -> int:
         """How many TLS handshakes completed."""
-        with self._server.lock:
-            return self._server.handshakes
+        return self._server.handshakes
 
     def paths(self) -> list[str]:
         """The path of every request the peer read, in order."""
-        with self._state.lock:
-            return list(self._state.paths)
+        return [request.url.path for request in self._recorder.seen]
 
 
 def _leaf_name() -> str:
@@ -193,16 +157,9 @@ def serve() -> Iterator[Peer]:
     name = _leaf_name()
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(str(_LEAF_FILE), str(_KEY_FILE))
-    state = _State()
-    server = CountingServer((_guarded_peer_address(name), 0), _handler(state), context=context)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield Peer(name, server, state)
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join()
+    recorder = Recorder.raw(404)
+    with recorder.serve(tls=context, address=(_guarded_peer_address(name), 0)) as server:
+        yield Peer(name, server, recorder)
 
 
 class _Proxy:
@@ -212,28 +169,14 @@ class _Proxy:
     (``unused``)."""
 
     def __init__(self, address: tuple[str, int], variables: list[str]) -> None:
-        self._socket = socket.create_server(address)
-        self._lock = threading.Lock()
-        self._count = 0
-        self.address = f"{address[0]}:{address[1]}"
+        self._server = loopback.serve(socketserver.BaseRequestHandler, address=address)
+        self.address = self._server.host
         #: The proxy variables ``scripts/peer-suites.sh`` sets to ``address``.
         self.variables = variables
-        threading.Thread(target=self._accept, daemon=True).start()
-
-    def _accept(self) -> None:
-        while True:
-            try:
-                conn, _ = self._socket.accept()
-            except OSError:
-                return
-            with self._lock:
-                self._count += 1
-            conn.close()
 
     def connections(self) -> int:
         """How many connections the listener accepted."""
-        with self._lock:
-            return self._count
+        return self._server.connections
 
     def canary(self, name: str) -> str | None:
         """The positive control of every proxy check: one request for ``name`` through a
@@ -302,69 +245,6 @@ def _checked_proxy() -> tuple[_Proxy, str | None]:
     return proxy, proxy.canary(name)
 
 
-class Target(Protocol):
-    """What a leg is driven at: the peer in the peer suite, or an in-process target."""
-
-    @property
-    def host(self) -> str:
-        """The authority a bare-host face takes, ``<name>:<port>``."""
-        ...
-
-    @property
-    def url(self) -> str:
-        """``https://<host>``."""
-        ...
-
-
-def capath_context(directory: str) -> ssl.SSLContext:
-    """A client context whose only roots are the ``capath`` directory ``directory``. OpenSSL
-    reads such a directory only when a handshake looks a root up, so the context holds no
-    certificate when it is built; one that does would not test that layout, and fails here."""
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.load_verify_locations(capath=directory)
-    loaded = context.cert_store_stats()["x509"]
-    if loaded != 0:
-        pytest.fail(f"a context over {directory} holds {loaded} certificates before a handshake")
-    return context
-
-
-@dataclass(frozen=True)
-class Leg:
-    """One leg the SDK builds, as the private-CA cases (``trust_tests``) and the in-process
-    trust cases drive it. Every such leg is listed once, in ``trust_legs.LEGS``.
-
-    ``drive`` drives the leg at a target through the public API, with a trust parameter;
-    ``path`` is the path of a request it sends. A soft leg answers a failed read with
-    ``None`` instead of an exception (an offer-directory fetch contains every failure that
-    way), so its refusal is observed at the peer alone. An unguarded leg is one the SDK
-    builds without the SSRF guard, by design: the client's home leg, to the base URL the
-    caller configured, and the key resolver for a fixed, operator-chosen JWKS URL. Such a
-    leg dials a loopback target, so an in-process case that observes the guard's refusal
-    observes the dial instead."""
-
-    name: str
-    drive: Callable[[Target, Verify], object]
-    path: str
-    soft: bool = False
-    unguarded: bool = False
-
-
-@dataclass(frozen=True)
-class Outcome:
-    """What driving a leg came to: the value it returned, or what it raised."""
-
-    value: object = None
-    raised: BaseException | None = None
-
-
-def drive(leg: Leg, target: Target, verify: Verify) -> Outcome:
-    """Drive ``leg`` at ``target`` with ``verify`` as its trust parameter."""
-    try:
-        return Outcome(value=leg.drive(target, verify))
-    except Exception as exc:  # the verdict is read from the peer and the chain
-        return Outcome(raised=exc)
-
-
 def certificate_refused(exc: BaseException | None) -> bool:
     """Whether ``exc``'s chain holds the TLS verification failure of a client that does
     not trust the run's test CA (``UNTRUSTED_ISSUER``)."""
@@ -408,7 +288,7 @@ def trust_tests(legs: list[Leg]) -> tuple[Callable[..., None], Callable[..., Non
         with serve() as peer:
             outcome = proxy.unused(lambda: drive(leg, peer, None))
 
-            assert peer.accepted() >= 1, f"the dial never reached the peer: {outcome!r}"
+            assert peer.connections() >= 1, f"the dial never reached the peer: {outcome!r}"
             assert peer.handshakes() == 0
             assert peer.paths() == []
             if leg.soft:

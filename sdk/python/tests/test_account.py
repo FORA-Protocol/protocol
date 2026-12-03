@@ -16,6 +16,7 @@ from harness.client import (
     EXCHANGE_WITH_PATH,
     FACE_IDS,
     FACES,
+    SYNC_FACE,
     Face,
     FixedEndpoint,
     FixedRequirements,
@@ -350,38 +351,22 @@ def test_peer_message_carries_the_typed_reason_and_nothing_else(face: Face) -> N
 # Directly observable in Python, unlike TypeScript, because the client owns the transport
 # and has a close() to prove it with; the TS side pins the same invariant structurally.
 def test_client_builds_one_requirements_transport_and_closes_it() -> None:
-    from fora_sdk.sync import Client as SyncClient
-
     cfg = agent_config(endpoint_resolver=FixedEndpoint(EXCHANGE_URL))
     assert cfg.registration_requirements is None
-    client = SyncClient(
-        cfg,
-        http=Recorder(_REGISTERED).sync(),
-    )
-    try:
+    with SYNC_FACE.client(cfg, Recorder(_REGISTERED)) as client:
         # Filled in once, on a COPY: a caller may hold its config and reuse it.
         assert client._config.registration_requirements is not None
         assert cfg.registration_requirements is None
         owned = client._requirements_http
         assert owned is not None
         assert not owned.is_closed
-    finally:
-        client.close()
     assert owned.is_closed
 
 
 def test_client_leaves_an_injected_reader_alone() -> None:
     """A reader the caller injected carries a transport the caller owns, so the client
     builds nothing and closes nothing — the same rule the two RPC legs follow."""
-    from fora_sdk.sync import Client as SyncClient
-
     injected = FixedRequirements(RegistrationRequirements())
-    client = SyncClient(
-        account_config(injected),
-        http=Recorder({"ver": ProtocolVersion}).sync(),
-    )
-    try:
+    with SYNC_FACE.client(account_config(injected), Recorder({"ver": ProtocolVersion})) as client:
         assert client._requirements_http is None
         assert client._config.registration_requirements is injected
-    finally:
-        client.close()

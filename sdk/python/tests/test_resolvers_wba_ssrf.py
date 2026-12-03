@@ -11,12 +11,11 @@ and (2) that the guarded default transport refuses a loopback target.
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 import httpx
 import pytest
-from harness.client import Recorder
+from harness.client import ASYNC_FACE, SYNC_FACE, Recorder
 from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
 from harness.loopback import LOOPBACK_REFUSAL
 
@@ -139,13 +138,9 @@ def test_guarded_client_refuses_loopback() -> None:
     lets it through and the refusal is the address guard's: an ``SsrfError`` (an
     ``OSError``) raised at the dial seam.
     """
-    client = guarded_client()
-    try:
-        with pytest.raises(SsrfError) as excinfo:
-            client.get("https://127.0.0.1/")
-        assert str(excinfo.value) == LOOPBACK_REFUSAL
-    finally:
-        client.close()
+    with pytest.raises(SsrfError) as excinfo:
+        SYNC_FACE.closing(guarded_client(), lambda c: c.get("https://127.0.0.1/"))
+    assert str(excinfo.value) == LOOPBACK_REFUSAL
 
 
 def test_guarded_async_client_refuses_loopback() -> None:
@@ -154,18 +149,11 @@ def test_guarded_async_client_refuses_loopback() -> None:
     Async twin of test_guarded_client_refuses_loopback, over https for the same reason.
     The refusal is an ``SsrfError`` raised at the connect seam — the connect-time
     closure of the DNS-rebinding window the async path previously lacked. Driven
-    via ``asyncio.run`` so the suite needs no async-test plugin.
+    through the async face's ``closing``, which runs it under ``asyncio.run``, so the
+    suite needs no async-test plugin.
     """
-
-    async def _attempt() -> None:
-        client = guarded_async_client()
-        try:
-            await client.get("https://127.0.0.1/")
-        finally:
-            await client.aclose()
-
     with pytest.raises(SsrfError) as excinfo:
-        asyncio.run(_attempt())
+        ASYNC_FACE.closing(guarded_async_client(), lambda c: c.get("https://127.0.0.1/"))
     assert str(excinfo.value) == LOOPBACK_REFUSAL
 
 
@@ -278,12 +266,8 @@ def test_a_name_the_idna_codec_refuses_is_a_directory_outage(name: str, domain: 
     before resolving, and the malformed A-label in ``URL.host`` while the request is
     still being built. Neither raise is an ``OSError`` or an ``httpx.HTTPError``.
     """
-    client = guarded_client()
-    try:
-        with pytest.raises(DirectoryUnavailableError):
-            fetch_strict(client, f"https://{domain}/.well-known/http-message-signatures-directory")
-    finally:
-        client.close()
+    with guarded_client() as client, pytest.raises(DirectoryUnavailableError):
+        fetch_strict(client, f"https://{domain}/.well-known/http-message-signatures-directory")
 
 
 @pytest.mark.parametrize(
@@ -299,11 +283,8 @@ def test_the_same_name_leaves_the_soft_fetch_as_none(name: str, domain: str) -> 
     The soft fetch exists so a blip leaves the prior revocation snapshot in place. A
     raised codec error there would drop revocations instead, which fails OPEN.
     """
-    client = guarded_client()
-    try:
+    with guarded_client() as client:
         assert (
             fetch_soft(client, f"https://{domain}/.well-known/http-message-signatures-directory")
             is None
         )
-    finally:
-        client.close()
