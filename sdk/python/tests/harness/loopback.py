@@ -21,12 +21,20 @@ from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption,
 from cryptography.x509.oid import NameOID
 
 if TYPE_CHECKING:
+    import socketserver
     from collections.abc import Callable
 
 _FETCH_TIMEOUT_S = 10.0
 
 #: What the guarded client's address guard says when it refuses to dial 127.0.0.1.
 LOOPBACK_REFUSAL = "refusing to dial '127.0.0.1' (SSRF guard)"
+
+#: Where ``serve`` listens unless told otherwise: 127.0.0.1, on a free port.
+LOOPBACK_ADDRESS = ("127.0.0.1", 0)
+
+#: How a served server answers: ``False`` in plaintext, ``True`` over TLS with the test
+#: identity ``loopback_client()`` trusts, a server context over TLS with its own identity.
+Tls = bool | ssl.SSLContext
 
 
 @functools.cache
@@ -83,13 +91,12 @@ def _tls_files() -> tuple[str, str]:
     return str(cert_path), str(key_path)
 
 
-def _serve_tls(server: ThreadingHTTPServer) -> None:
-    """Make ``server`` answer over TLS with the test identity ``loopback_client()``
-    trusts. Call it before the server starts serving."""
+def _test_identity() -> ssl.SSLContext:
+    """A server context that answers with the test identity ``loopback_client()`` trusts."""
     cert_path, key_path = _tls_files()
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.load_cert_chain(cert_path, key_path)
-    server.socket = ctx.wrap_socket(server.socket, server_side=True)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert_path, key_path)
+    return context
 
 
 class CountingServer(ThreadingHTTPServer):
@@ -98,13 +105,13 @@ class CountingServer(ThreadingHTTPServer):
     A refusal before the dial makes no connection at all, so the count, not a request
     count, is what tells a refused fetch from a fetch that reached the server and then
     failed. ``verify_request`` runs once per accepted connection, before any request is
-    read. On a server whose listening socket ``serve(..., tls=True)`` wrapped, it runs
-    after the handshake, so a client whose handshake failed is not counted.
+    read.
 
-    Given a ``context``, the server runs each connection's TLS handshake itself, after
-    the count: a client that refuses the server's certificate is then counted in
-    ``connections`` and not in ``handshakes``. That is how a test tells a dial that
-    reached the server and was refused by TLS from a dial that never happened."""
+    Given a ``context``, the server answers over TLS: it runs each connection's handshake
+    itself, after the count, and counts the handshakes that complete. A client that
+    refuses the server's certificate is then counted in ``connections`` and not in
+    ``handshakes``. That is how a test tells a dial that reached the server and was
+    refused by TLS from a dial that never happened."""
 
     connections = 0
     handshakes = 0
@@ -112,25 +119,25 @@ class CountingServer(ThreadingHTTPServer):
     def __init__(
         self,
         address: tuple[str, int],
-        handler: type[BaseHTTPRequestHandler],
+        handler: type[socketserver.BaseRequestHandler],
         *,
         context: ssl.SSLContext | None = None,
     ) -> None:
         super().__init__(address, handler)
         self.context = context
         self.lock = threading.Lock()
+        self._address = address[0]
 
     @property
     def host(self) -> str:
-        """The server's authority, ``127.0.0.1:<port>``."""
-        return f"127.0.0.1:{self.server_address[1]}"
+        """The server's authority, ``<address>:<port>``."""
+        return f"{self._address}:{self.server_address[1]}"
 
     @property
     def url(self) -> str:
         """The server's origin: ``https://<host>`` when it answers over TLS,
         ``http://<host>`` otherwise."""
-        tls = self.context is not None or isinstance(self.socket, ssl.SSLSocket)
-        scheme = "https" if tls else "http"
+        scheme = "https" if self.context is not None else "http"
         return f"{scheme}://{self.host}"
 
     def stop(self) -> None:
@@ -187,13 +194,20 @@ def loopback_client() -> httpx.Client:
     return httpx.Client(follow_redirects=True, timeout=_FETCH_TIMEOUT_S, verify=verify)
 
 
-def serve(handler: type[BaseHTTPRequestHandler], *, tls: bool = False) -> CountingServer:
-    """Start a ``CountingServer`` for ``handler`` on 127.0.0.1 and a free port, on a daemon
-    thread, answering over TLS when ``tls`` is set. The caller stops it with ``stop()``,
-    or by leaving a ``with`` block."""
-    server = CountingServer(("127.0.0.1", 0), handler)
-    if tls:
-        _serve_tls(server)
+def serve(
+    handler: type[socketserver.BaseRequestHandler],
+    *,
+    tls: Tls = False,
+    address: tuple[str, int] = LOOPBACK_ADDRESS,
+) -> CountingServer:
+    """Start a ``CountingServer`` for ``handler`` at ``address``, by default 127.0.0.1 on a
+    free port, on a daemon thread, answering as ``tls`` says. The caller stops it with
+    ``stop()``, or by leaving a ``with`` block."""
+    if isinstance(tls, ssl.SSLContext):
+        context: ssl.SSLContext | None = tls
+    else:
+        context = _test_identity() if tls else None
+    server = CountingServer(address, handler, context=context)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -213,7 +227,10 @@ def serve_redirect_chain() -> CountingServer:
 
 
 def serve_responder(
-    respond: Callable[[httpx.Request], httpx.Response], *, tls: bool = False
+    respond: Callable[[httpx.Request], httpx.Response],
+    *,
+    tls: Tls = False,
+    address: tuple[str, int] = LOOPBACK_ADDRESS,
 ) -> CountingServer:
     """Start a server, as ``serve`` does, that hands each request to ``respond`` as an
     ``httpx.Request`` and sends back the ``httpx.Response`` it returns, body as given."""
@@ -249,4 +266,4 @@ def serve_responder(
         def log_message(self, *_args: object) -> None:
             return
 
-    return serve(_Handler, tls=tls)
+    return serve(_Handler, tls=tls, address=address)

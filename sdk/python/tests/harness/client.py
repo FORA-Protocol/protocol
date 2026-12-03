@@ -29,7 +29,7 @@ from fora_sdk.resolvers import RegistrationRequirements
 from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.wire import WellKnownManifestVersion
 
-from .loopback import CountingServer, serve_responder
+from .loopback import LOOPBACK_ADDRESS, CountingServer, Tls, serve_responder
 from .origin import TestKey, make_key, manifest_json
 
 if TYPE_CHECKING:
@@ -206,9 +206,12 @@ class Answerer(Generic[Seen]):
     def async_(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self._respond))
 
-    def serve(self, *, tls: bool = False) -> CountingServer:
-        """This answerer on a loopback server, started and stopped as ``loopback.serve``'s."""
-        return serve_responder(self._respond, tls=tls)
+    def serve(
+        self, *, tls: Tls = False, address: tuple[str, int] = LOOPBACK_ADDRESS
+    ) -> CountingServer:
+        """This answerer on a server, by default on loopback, started and stopped as
+        ``loopback.serve``'s."""
+        return serve_responder(self._respond, tls=tls, address=address)
 
     def only(self) -> Seen:
         """What this answerer recorded of the single request it received; fails the test
