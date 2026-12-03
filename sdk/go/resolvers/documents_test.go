@@ -176,11 +176,12 @@ func TestReadWBADirectoryRefusesARedirect(t *testing.T) {
 	}
 }
 
-// TestReadWBADirectoryALocationTheClientCannotParse: Go's HTTP client rejects an
-// answer whose Location it cannot parse before the read sees the status, so the
-// read reports an unavailable directory and not a refused redirect. Nothing is
-// fetched from that Location either way. The TypeScript read sees the status first
-// and reports a refused redirect.
+// TestReadWBADirectoryALocationTheClientCannotParse: a client the caller supplies
+// decides an answer whose Location it cannot parse. A plain net/http client, as here,
+// rejects it before the read sees the status, with an error that carries no token, so
+// the read reports an unavailable directory and not a refused redirect. Nothing is
+// fetched from that Location either way. The client the SDK builds refuses the same
+// answer as malformed_url (TestPeerKeyDirectoryReadRefusesAnUnparseableLocation).
 func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Location", "http://[::1")
@@ -188,8 +189,9 @@ func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	_, err := resolvers.ReadWBADirectory(context.Background(), srv.Listener.Addr().String(), plain)
-	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, resolvers.ErrRedirectRefused) {
-		t.Fatalf("err = %v, want ErrDirectoryUnavailable and not ErrRedirectRefused", err)
+	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, resolvers.ErrRedirectRefused) ||
+		helpers.RefusalReason(err) != "" {
+		t.Fatalf("err = %v, want ErrDirectoryUnavailable with no token and not ErrRedirectRefused", err)
 	}
 }
 

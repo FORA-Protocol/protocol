@@ -254,8 +254,9 @@ def test_read_wba_directory_refuses_any_3xx(origin: Origin, status: int) -> None
 def test_read_wba_directory_a_location_httpx_cannot_parse(origin: Origin) -> None:
     # httpx parses the Location even with redirects off, and rejects one it cannot read
     # before the read sees the status: the read reports an unavailable directory, not a
-    # refused redirect. Nothing is fetched from it either way. The TypeScript read sees
-    # the status first and reports a refused redirect.
+    # refused redirect. Nothing is fetched from it either way. This loopback client gives
+    # the failure no token; the client the SDK builds gives it malformed_url, which
+    # test_peer_document_readers.py checks at a live peer.
     origin.set_redirect(WBA_DIRECTORY_PATH, "http://[::1")
     with pytest.raises(DirectoryUnavailableError) as caught:
         read_wba_directory(origin.host, http=loopback_client())
