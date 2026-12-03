@@ -59,13 +59,20 @@ def _expected_failures() -> dict[str, str]:
     return {str(e["row"]): str(e["outcome"]) for e in entries}
 
 
+def _row_name(corpus: str, row: Mapping[str, Any]) -> str:
+    """The name of a row of ``corpus``: its value under the registry's row key. The one
+    place the row key is read, so the registered rows and the pointers cannot disagree on
+    it."""
+    return str(row[_registry()["corpora"][corpus]["row_key"]])
+
+
 def _registered_rows(corpus: str) -> dict[str, Any]:
     """The rows of ``corpus``, a registry id, read from the file and list the registry
-    names, keyed by the registry's row key."""
+    names, keyed by name."""
     entry = _registry()["corpora"][corpus]
     doc = load_json(REPO_ROOT / entry["file"])
     rows = doc[entry["list"]] if entry["list"] else doc
-    return {str(row[entry["row_key"]]): row for row in rows}
+    return {_row_name(corpus, row): row for row in rows}
 
 
 def outcome_of(accepted: bool, reason: str | None) -> str:
@@ -92,11 +99,10 @@ def cases(corpus: str, rows: Sequence[Mapping[str, Any]]) -> list[Any]:
 
     Each row must be a row of the corpus the registry names for ``corpus``, so rows
     loaded from another file fail here instead of being named under the wrong corpus."""
-    row_key = _registry()["corpora"][corpus]["row_key"]
     registered = _registered_rows(corpus)
     params = []
     for row in rows:
-        name = str(row[row_key])
+        name = _row_name(corpus, row)
         pointer = f"{corpus}#{name}"
         if registered.get(name) != row:
             raise ValueError(f"{pointer} is not a row of the corpus the registry names")
