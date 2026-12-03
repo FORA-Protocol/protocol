@@ -42,8 +42,9 @@ def test_address_corpus_parity(vec: dict[str, Any]) -> None:
     assert blocked_address(vec["addr"]) is False, f"{vec['name']} ({vec['addr']}) is accepted"
 
 
-# The scheme corpus is replayed by its token through the well-known key resolver's plain
-# client, against a live redirect, in test_peer_guarded_redirects.py.
+# The scheme corpus is replayed by its token at the request URL of the well-known key
+# resolver's plain client, and the redirect-scheme corpus at a live redirect hop of that
+# client, both in test_peer_guarded_redirects.py.
 
 
 @pytest.mark.parametrize("vec", _HOSTSET_VECTORS, ids=lambda v: v["name"])

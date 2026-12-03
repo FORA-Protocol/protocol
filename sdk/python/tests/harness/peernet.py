@@ -10,7 +10,9 @@ serves and the name the certificate proves cannot disagree.
 
 ``serve()`` listens on that address, on a free port, with the leaf, and yields a
 :class:`Peer` whose ``url`` is ``https://<name>:<port>``, answering each request with what
-``answer`` writes, given the request and the peer itself, 404 by default. Before it serves
+``answer`` writes, given the request and the peer itself, 404 by default. ``serve(tls=False)``
+is the same peer in plaintext, on the same address, recording the same way, its ``url``
+``http://<name>:<port>``: the first hop of a redirect that starts in plaintext. Before it serves
 it checks that the name resolves to exactly one address and puts that address, and every
 other address of its /16, through the SDK's own classifier, ``blocked_address``, which the
 guarded transports dial through. ``Peer.trust()`` is the test CA as the SDK's trust parameter
@@ -134,9 +136,10 @@ def _handler(
 
 
 class Peer:
-    """A TLS server for the leaf's name on the peer network, recording the path of every
-    request it received and answering each 404 unless the test gave ``serve`` an answer of
-    its own: enough for a leg whose verdict is whether its request arrived."""
+    """A server for the leaf's name on the peer network, over TLS unless ``serve`` was
+    given ``tls=False``, recording the path of every request it received and answering each
+    404 unless the test gave ``serve`` an answer of its own: enough for a leg whose verdict
+    is whether its request arrived."""
 
     def __init__(self, name: str, server: CountingServer, state: _State) -> None:
         self._server = server
@@ -145,7 +148,8 @@ class Peer:
         self.name = name
         #: The host and port the peer answers at, ``<name>:<port>``.
         self.host = f"{name}:{server.server_address[1]}"
-        self.url = f"https://{self.host}"
+        #: ``https://<host>``, or ``http://<host>`` for a peer served in plaintext.
+        self.url = f"{'https' if server.context is not None else 'http'}://{self.host}"
 
     def trust(self) -> ssl.SSLContext:
         """The run's test CA, in the form the SDK's trust parameter (``verify=``) takes."""
@@ -163,7 +167,7 @@ class Peer:
             return self._server.connections
 
     def handshakes(self) -> int:
-        """How many TLS handshakes completed."""
+        """How many TLS handshakes completed: none on a peer served in plaintext."""
         with self._server.lock:
             return self._server.handshakes
 
@@ -215,15 +219,20 @@ def _guarded_peer_address(name: str) -> str:
 @contextlib.contextmanager
 def serve(
     answer: Callable[[BaseHTTPRequestHandler, Peer], None] = not_found,
+    *,
+    tls: bool = True,
 ) -> Iterator[Peer]:
     """Serve a :class:`Peer` for the length of the ``with`` block, then close it. The peer
     records each request's path, then ``answer`` writes the response, given the request's
-    handler and the peer: an empty 404 unless a test passes its own."""
+    handler and the peer: an empty 404 unless a test passes its own. It answers over TLS
+    with the run's leaf, or in plaintext when ``tls`` is False."""
     if not Path(CA_FILE).is_file():
         pytest.fail(f"{CA_FILE} is missing: {_OUTSIDE}")
     name = _leaf_name()
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(str(_LEAF_FILE), str(_KEY_FILE))
+    context = None
+    if tls:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(str(_LEAF_FILE), str(_KEY_FILE))
     state = _State()
     server = CountingServer(
         (_guarded_peer_address(name), 0), BaseHTTPRequestHandler, context=context

@@ -137,7 +137,8 @@ func TestPeerGuardedClientRefusesARedirectHopItDoesNotTake(t *testing.T) {
 // TypeScript guarded clients do.
 func TestPeerGuardedClientAnswersARedirectWithNoLocation(t *testing.T) {
 	peer := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusFound) })
-	status, err := resolvers.GetStatus(t.Context(), t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs), peer.URL+"/start")
+	client := resolvers.NewGuardedClientWithRootCAs(peer.RootCAs)
+	status, err := resolvers.GetStatus(t.Context(), t, client, peer.URL+"/start")
 	if err != nil || status != http.StatusFound {
 		t.Fatalf("a 302 with no Location answered %d, %v; want the 302", status, err)
 	}

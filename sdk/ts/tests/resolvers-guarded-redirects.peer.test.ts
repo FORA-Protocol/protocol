@@ -7,21 +7,34 @@
 // (resolvers/redirect.ts) and dials each hop as its own request through the guarded
 // dispatcher. So these cases fail if a hop after the first stops going through the address
 // guard, if the follower stops using the step, or if each hop gets a deadline of its own.
+//
+// Two scheme corpora are replayed here too, on another client: the one
+// createWellKnownKeyResolver builds by default, which dials http and https with no address
+// guard. Each row of the scheme corpus is a read of a URL of the row's scheme at a live
+// peer. Each row of the redirect-scheme corpus is one live redirect, from a peer of the
+// row's `from` scheme to a target of its `to` scheme. Both are held to the row's token.
 
 import { describe, expect, it } from "vitest";
 
 import { createGuardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
+import { createWellKnownKeyResolver } from "../resolvers/index.ts";
 import { RefusalError, refusalReason } from "../src/refusal.ts";
 import {
+	ACCEPTED,
+	cases,
+	expectedOutcome,
 	expectReservedRefusal,
 	REDIRECT_CAP,
 	REDIRECT_CHAINS,
+	REDIRECT_SCHEME_ROWS,
 	RESERVED_ROWS,
 	refusalOutcome,
+	SCHEME_ROWS,
 	urlHost,
 } from "./harness/corpus.ts";
-import { type Answer, countdownLocation } from "./harness/loopback.ts";
-import { type Peer, type PeerAnswerer, settle, startPeer } from "./harness/peernet.ts";
+import { type Answer, countdownLocation, JSON_TYPE } from "./harness/loopback.ts";
+import { JWKS_PATH, jwksEntry, jwksKeyDocJson, makeKey, type TestKey } from "./harness/origin.ts";
+import { type Peer, type PeerAnswerer, type Settled, settle, startPeer } from "./harness/peernet.ts";
 
 /** A redirect to `location`. */
 function redirect(location: string, status = 302): Answer {
@@ -126,6 +139,76 @@ async function refusedRedirect(location: (p: Peer) => string): Promise<{ error: 
 	if (outcome.ok) throw new Error("the refused redirect was followed");
 	return { error: outcome.error };
 }
+
+/** A peer that serves the JWKS of a fresh key at every path, in plaintext when `plaintext`. */
+async function keyPeer(plaintext: boolean): Promise<{ peer: Peer; key: TestKey }> {
+	const key = await makeKey();
+	const jwks: Answer = { status: 200, body: jwksKeyDocJson([jwksEntry("k1", key.x)]), headers: JSON_TYPE };
+	return { peer: await startPeer(() => jwks, { plaintext }), key };
+}
+
+/** What resolving k1 through createWellKnownKeyResolver's default client at `url` comes to,
+ * trusting the run's CA alone. */
+function readKey(url: string, target: Peer): Promise<Settled> {
+	return settle(() => createWellKnownKeyResolver(url, { ca: target.ca }).resolve("k1"));
+}
+
+/** Asserts that `read` came to the outcome the row at `pointer` records, or the one this
+ * port's expected-failure file lists for it, by the token. An accepted read reached
+ * `target`'s JWKS_PATH and resolved its key; a refused one never dialled `target`. */
+function expectKeyRead(pointer: string, outcome: string, read: Settled, target: Peer, key: TestKey): void {
+	const want = expectedOutcome(pointer, outcome);
+	const error = read.ok ? undefined : read.error;
+	expect(refusalOutcome(error), String(error)).toBe(want);
+	if (want === ACCEPTED) {
+		expect(target.paths(), "the target was reached").toEqual([JWKS_PATH]);
+		expect(read).toEqual({ ok: true, value: key.rawPub });
+	} else {
+		expect(target.connections(), "the refused target was dialled").toBe(0);
+		expect(target.paths()).toEqual([]);
+	}
+}
+
+// Each URL names a live peer, served in plaintext for the http row, at JWKS_PATH: by its host
+// and port when the row's `port` is set, and by its name alone when not, as a file URL has no
+// port. A refused row's peer is a TLS peer, which a read that went past the scheme check
+// could dial.
+describe("createWellKnownKeyResolver's default client reads a URL of each scheme as the scheme corpus records", () => {
+	it("the corpus has an accepted row and a refused row", () => {
+		expect(new Set(SCHEME_ROWS.map((row) => row.outcome === ACCEPTED)).size).toBe(2);
+	});
+
+	for (const { pointer, row } of cases("ssrf-scheme", SCHEME_ROWS)) {
+		it(pointer, async () => {
+			const { peer, key } = await keyPeer(row.scheme.toLowerCase() === "http");
+			const read = await readKey(`${row.scheme}://${row.port ? peer.host : peer.name}${JWKS_PATH}`, peer);
+			expectKeyRead(pointer, row.outcome, read, peer, key);
+		});
+	}
+});
+
+// The start peer is served in plaintext for a row from http, and the target peer for a row to
+// http; a target of any other scheme is named by a TLS peer's host. The start peer answers
+// /start with a 302 to the target's JWKS. The start peer's record of /start shows the
+// redirect was served before the target's outcome is read.
+describe("createWellKnownKeyResolver's default client follows or refuses each hop of the redirect-scheme corpus", () => {
+	it("the corpus has an accepted row and a refused row", () => {
+		expect(new Set(REDIRECT_SCHEME_ROWS.map((row) => row.outcome === ACCEPTED)).size).toBe(2);
+	});
+
+	for (const { pointer, row } of cases("ssrf-redirect-scheme", REDIRECT_SCHEME_ROWS)) {
+		it(pointer, async () => {
+			const { peer: target, key } = await keyPeer(row.to === "http");
+			const start = await startPeer(() => redirect(`${row.to}://${target.host}${JWKS_PATH}`), {
+				plaintext: row.from === "http",
+			});
+			expect(start.url.startsWith(`${row.from}://`), start.url).toBe(true);
+			const read = await readKey(`${start.url}/start`, target);
+			expect(start.paths(), "the start URL reached its peer").toEqual(["/start"]);
+			expectKeyRead(pointer, row.outcome, read, target, key);
+		});
+	}
+});
 
 describe("createGuardedFetch re-checks the address of every hop", () => {
 	// The first hop is the peer, on an address the guard passes. Its answer redirects to a

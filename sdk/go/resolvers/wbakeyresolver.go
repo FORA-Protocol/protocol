@@ -193,18 +193,16 @@ func allowedScheme(scheme string) bool {
 	}
 }
 
-// maxWBARedirects bounds redirect following on the guarded transport: the guard
-// follows at most this many redirect hops and refuses the next. Shared, corpus-
-// tested across the three SDKs (redirectChainRefused): the Go CheckRedirect,
-// httpx max_redirects, and the TypeScript redirect step all honor this SAME cap.
+// maxWBARedirects bounds redirect following: a client follows at most this many hops
+// and refuses the next. The Go CheckRedirect, httpx's max_redirects and the TypeScript
+// redirect step honor this SAME cap, and the shared redirect corpus pins it in all three.
 const maxWBARedirects = 5
 
 // redirectChainRefused is the shared redirect-depth policy: a chain of hops
 // redirects is refused iff it EXCEEDS maxWBARedirects (deny-by-default parity).
 // Called with len(via) (the requests already made when a redirect is offered), so
-// the guard follows the first maxWBARedirects hops and refuses the next. The
-// shared corpus pins this predicate across the three SDKs so no language inherits
-// its HTTP library's looser default (~20 hops).
+// the client follows the first maxWBARedirects hops and refuses the next, and no
+// language inherits its HTTP library's looser default (~20 hops).
 func redirectChainRefused(hops int) bool { return hops > maxWBARedirects }
 
 // anyAddrBlocked reports whether ANY address in addrs is reserved / non-public.

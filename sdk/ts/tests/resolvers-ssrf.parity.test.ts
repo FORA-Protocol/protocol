@@ -11,9 +11,13 @@
 //     accepted rows are public addresses, which a guarded fetch would dial, so they
 //     are replayed here at blockedAddress, which fails if a prefix refuses a public
 //     address.
-//   sdk/go/resolvers/testdata/ssrf-scheme-vectors.json   {vectors:[{name,scheme,outcome}]}
-//     deny-by-default http/https allowlist (allowedScheme): the schemes a document URL and a
-//     redirect's Location may name; the guarded fetch narrows it to https alone.
+//   sdk/go/resolvers/testdata/ssrf-scheme-vectors.json   {vectors:[{name,scheme,port,outcome}]}
+//     deny-by-default http/https allowlist (allowedScheme), replayed here at allowedScheme;
+//     the guarded fetch narrows it to https alone. It is also replayed at the request URL of
+//     createWellKnownKeyResolver's default client, at a live peer; the same allowlist at a
+//     redirect hop, with the step down from https to plaintext http, is the redirect-scheme
+//     corpus, replayed through live redirects. Both replays are in
+//     resolvers-guarded-redirects.peer.test.ts.
 //   sdk/go/resolvers/testdata/ssrf-redirect-vectors.json and ssrf-hostset-vectors.json
 //     the redirect-depth cap and the any-reserved rule over a host's addresses. The redirect
 //     corpus is also replayed by its token through createGuardedFetch
@@ -24,21 +28,15 @@
 import { describe, expect, it } from "vitest";
 import addressVectorsFile from "../../go/resolvers/testdata/ssrf-address-vectors.json";
 import hostsetVectorsFile from "../../go/resolvers/testdata/ssrf-hostset-vectors.json";
-import schemeVectorsFile from "../../go/resolvers/testdata/ssrf-scheme-vectors.json";
-import { readWBADirectory } from "../resolvers/index.ts";
 import { allowedScheme, blockedAddress, redirectChainRefused } from "../resolvers/ssrf.ts";
-import { REDIRECT_CHAINS, refusalOutcome } from "./harness/corpus.ts";
-import { fetchAnswering } from "./harness/loopback.ts";
+import { REDIRECT_CHAINS, SCHEME_ROWS } from "./harness/corpus.ts";
 
 type AddressVector = { name: string; addr: string; outcome: string };
 type AddressVectorsFile = { vectors: AddressVector[] };
-type SchemeVector = { name: string; scheme: string; outcome: string };
-type SchemeVectorsFile = { vectors: SchemeVector[] };
 type HostsetVector = { name: string; addrs: string[]; blocked: boolean };
 type HostsetVectorsFile = { vectors: HostsetVector[] };
 
 const addressVectors = (addressVectorsFile as AddressVectorsFile).vectors;
-const schemeVectors = (schemeVectorsFile as SchemeVectorsFile).vectors;
 const hostsetVectors = (hostsetVectorsFile as HostsetVectorsFile).vectors;
 
 describe("blockedAddress passes every address the sdk/go ssrf-address-vectors oracle accepts", () => {
@@ -56,26 +54,12 @@ describe("blockedAddress passes every address the sdk/go ssrf-address-vectors or
 
 describe("allowedScheme matches the sdk/go ssrf-scheme-vectors oracle", () => {
 	it("scheme vector set is non-empty (guard against vacuous parity)", () => {
-		expect(schemeVectors.length).toBeGreaterThan(0);
+		expect(SCHEME_ROWS.length).toBeGreaterThan(0);
 	});
 
-	for (const v of schemeVectors) {
+	for (const v of SCHEME_ROWS) {
 		it(`ssrf-scheme#${v.name} (${v.scheme}) is ${v.outcome}`, () => {
 			expect(allowedScheme(v.scheme)).toBe(v.outcome === "accepted");
-		});
-	}
-});
-
-// The allowlist through the public API: a document read given a URL of the row's scheme
-// refuses it with the row's token before anything is dialled, or dials it.
-describe("readWBADirectory reads a URL of each scheme as the sdk/go ssrf-scheme-vectors oracle records", () => {
-	for (const v of schemeVectors) {
-		it(`ssrf-scheme#${v.name} through readWBADirectory`, async () => {
-			const { fetch, seen } = fetchAnswering(200);
-			const url = `${v.scheme}://publisher.example/.well-known/http-message-signatures-directory`;
-			const err = await readWBADirectory(url, { fetch }).catch((e: unknown) => e);
-			expect(refusalOutcome(err), String(err)).toBe(v.outcome);
-			expect(seen).toHaveLength(v.outcome === "accepted" ? 1 : 0);
 		});
 	}
 });

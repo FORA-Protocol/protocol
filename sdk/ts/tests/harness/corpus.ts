@@ -9,7 +9,9 @@ import { expect } from "vitest";
 import refusalHeaderFile from "../../../go/connect/testdata/refusal-header-vectors.json";
 import synthesizedDetailFile from "../../../go/connect/testdata/synthesized-detail-vectors.json";
 import addressVectorsFile from "../../../go/resolvers/testdata/ssrf-address-vectors.json";
+import redirectSchemeVectorsFile from "../../../go/resolvers/testdata/ssrf-redirect-scheme-vectors.json";
 import redirectVectorsFile from "../../../go/resolvers/testdata/ssrf-redirect-vectors.json";
+import schemeVectorsFile from "../../../go/resolvers/testdata/ssrf-scheme-vectors.json";
 import registry from "../../../parity/corpora.json";
 import type { Answer } from "./loopback.ts";
 import { repoJson } from "./paths.ts";
@@ -218,6 +220,35 @@ export const REDIRECT_CHAINS: readonly RedirectChain[] = registryRows("ssrf-redi
 
 /** The longest chain the redirect-depth corpus follows: the redirect cap. */
 export const REDIRECT_CAP = Math.max(...REDIRECT_CHAINS.filter((v) => v.outcome === ACCEPTED).map((v) => v.hops));
+
+/** A row of the shared scheme corpus (ssrf-scheme-vectors.json, which the Go oracle emits):
+ * a scheme, whether a URL of it names a port, and the outcome of a request to such a URL on a
+ * client that dials http and https. */
+export interface SchemeRow {
+	name: string;
+	scheme: string;
+	port: boolean;
+	outcome: string;
+}
+
+/** Every row of the shared scheme corpus. */
+export const SCHEME_ROWS: readonly SchemeRow[] = registryRows("ssrf-scheme", schemeVectorsFile.vectors);
+
+/** A row of the shared redirect-scheme corpus (ssrf-redirect-scheme-vectors.json, which the
+ * Go oracle emits): one redirect hop, from a URL of scheme `from` to a target of scheme `to`,
+ * and the outcome of following it on a client that dials http and https. */
+export interface RedirectSchemeRow {
+	name: string;
+	from: string;
+	to: string;
+	outcome: string;
+}
+
+/** Every row of the shared redirect-scheme corpus. */
+export const REDIRECT_SCHEME_ROWS: readonly RedirectSchemeRow[] = registryRows(
+	"ssrf-redirect-scheme",
+	redirectSchemeVectorsFile.vectors,
+);
 
 /** `addr` as the host of a URL: an IPv6 literal is bracketed, and a zone in it is written
  * the RFC 6874 way, its "%" escaped as "%25". */

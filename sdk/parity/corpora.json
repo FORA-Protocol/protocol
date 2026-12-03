@@ -289,6 +289,11 @@
       "list": "vectors",
       "row_key": "name"
     },
+    "ssrf-redirect-scheme": {
+      "file": "sdk/go/resolvers/testdata/ssrf-redirect-scheme-vectors.json",
+      "list": "vectors",
+      "row_key": "name"
+    },
     "ssrf-scheme": {
       "file": "sdk/go/resolvers/testdata/ssrf-scheme-vectors.json",
       "list": "vectors",

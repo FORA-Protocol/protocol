@@ -1,4 +1,5 @@
-// The peer harness: a live TLS peer the SDK reaches through its normal guarded path.
+// The peer harness: a live TLS peer the SDK reaches through its normal guarded path, or the
+// same peer in plaintext for a test of a leg that dials http.
 //
 // The peer suite (tests/**/*.peer.test.ts, run by `vitest run --mode peer`) serves its
 // peer through it; the in-process trust tests import only its types and `settle`. That
@@ -10,7 +11,7 @@
 // disagree. Nothing here relaxes the guard: the peer is served on an address the guard
 // checks and passes, and the test CA is trusted only through the SDK's own `ca` parameter.
 
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { createServer as createPlaintextServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer } from "node:https";
 
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -30,10 +31,13 @@ export interface Target {
 	host: string;
 }
 
-/** A live TLS peer, closed when the test that started it ends. */
+/** A live peer, closed when the test that started it ends: a TLS peer unless it was started
+ * in plaintext. */
 export interface Peer extends Target {
 	/** The name the peer is served under: the one DNS name of the run's leaf. */
 	name: string;
+	/** `https://<name>:<port>`, or `http://<name>:<port>` for a peer served in plaintext. */
+	url: string;
 	/** The run's test CA, as one PEM certificate: the value of an SDK `ca` parameter. */
 	ca: string;
 	/** The path of every request the peer received, without its query, in order. */
@@ -44,6 +48,13 @@ export interface Peer extends Target {
 	connections(): number;
 }
 
+/** How a peer is served. */
+export interface PeerOptions {
+	/** Serve plain http instead of TLS, under the same name and address, recording the same
+	 * way. */
+	plaintext?: boolean;
+}
+
 /** The path of `req`, without its query. */
 function pathOf(req: IncomingMessage): string {
 	return (req.url ?? "").split("?")[0] ?? "";
@@ -52,24 +63,27 @@ function pathOf(req: IncomingMessage): string {
 /**
  * servePeer serves `listener` over TLS, with the run's leaf, on a free port of the address
  * the leaf's name resolves to, recording each request's path before `listener` sees it, and
- * hands `listener` the peer itself, so an answer can name the peer's own URL. The listener
- * is attached once the peer listens and its URL is known: no request can arrive before then,
+ * hands `listener` the peer itself, so an answer can name the peer's own URL. With
+ * `plaintext` set it serves plain http instead, on the same address. The listener is
+ * attached once the peer listens and its URL is known: no request can arrive before then,
  * since no client knows the port. It must be called inside a test: the peer closes when that
  * test ends.
  */
 export async function servePeer(
 	listener: (req: IncomingMessage, res: ServerResponse, peer: Peer) => void,
+	opts: PeerOptions = {},
 ): Promise<Peer> {
 	const tls = tlsMaterial();
 	const name = leafName(tls.cert);
 	const address = await guardedPeerAddress(name);
 	const paths: string[] = [];
-	const server = createServer({ cert: tls.cert, key: tls.key });
+	const server = opts.plaintext === true ? createPlaintextServer() : createServer({ cert: tls.cert, key: tls.key });
 	const connections = countConnections(server);
 	const listening = await listenOn(server, address);
 	onTestFinished(listening.stop);
 	const host = `${name}:${new URL(listening.url).port}`;
-	const peer: Peer = { name, url: `https://${host}`, host, ca: tls.ca, paths: () => paths, connections };
+	const scheme = opts.plaintext === true ? "http" : "https";
+	const peer: Peer = { name, url: `${scheme}://${host}`, host, ca: tls.ca, paths: () => paths, connections };
 	server.on("request", (req: IncomingMessage, res: ServerResponse) => {
 		paths.push(pathOf(req));
 		listener(req, res, peer);
@@ -81,10 +95,10 @@ export async function servePeer(
 export type PeerAnswerer = (path: string, peer: Peer) => Answer | Promise<Answer>;
 
 /**
- * startPeer serves `answer` as servePeer does, writing what it returns for each request's
- * path. It must be called inside a test: the peer closes when that test ends.
+ * startPeer serves `answer` as servePeer does, with `opts`, writing what it returns for each
+ * request's path. It must be called inside a test: the peer closes when that test ends.
  */
-export async function startPeer(answer: PeerAnswerer): Promise<Peer> {
+export async function startPeer(answer: PeerAnswerer, opts: PeerOptions = {}): Promise<Peer> {
 	return servePeer((req, res, peer) => {
 		// Drain the request body before answering, so a POST's bytes never reset the socket.
 		req.resume();
@@ -94,7 +108,7 @@ export async function startPeer(answer: PeerAnswerer): Promise<Peer> {
 				(err: unknown) => writeAnswer(res, { status: 500, body: String(err) }),
 			);
 		});
-	});
+	}, opts);
 }
 
 /** The verification code Node reports when the peer's certificate does not chain to a
@@ -145,7 +159,7 @@ export interface Leg {
 }
 
 /** What a leg's run came to: its value, or the error it threw. */
-type Settled = { ok: true; value: unknown } | { ok: false; error: unknown };
+export type Settled = { ok: true; value: unknown } | { ok: false; error: unknown };
 
 /** Runs `run` and reports what it came to, whether it threw before it returned a promise
  * or the promise rejected. */

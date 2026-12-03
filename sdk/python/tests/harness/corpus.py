@@ -177,6 +177,20 @@ REDIRECT_CHAINS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-redirect-vectors.json"
 #: The longest chain the redirect-depth corpus follows: the redirect cap.
 REDIRECT_CAP = max(v["hops"] for v in REDIRECT_CHAINS if v["outcome"] == ACCEPTED)
 
+#: Every row of the shared scheme-allowlist corpus, ``ssrf-scheme-vectors.json``, which the
+#: Go oracle emits: a ``scheme``, whether a URL of it names a port (a file URL has none),
+#: and the outcome of a request to a URL of that scheme on a client that dials http and
+#: https. Replayed at the request URL of the well-known key resolver's plain client.
+SCHEME_ROWS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-scheme-vectors.json")["vectors"]
+
+#: Every row of the shared redirect-scheme corpus, ``ssrf-redirect-scheme-vectors.json``,
+#: which the Go oracle emits: one redirect hop from a URL of scheme ``from`` to a target of
+#: scheme ``to``, and the outcome of following it on a client that dials http and https.
+#: Replayed as a live redirect on the well-known key resolver's plain client.
+REDIRECT_SCHEME_ROWS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-redirect-scheme-vectors.json")[
+    "vectors"
+]
+
 
 def url_host(addr: str) -> str:
     """``addr`` as the host of a URL: an IPv6 literal is bracketed, and a zone in it is

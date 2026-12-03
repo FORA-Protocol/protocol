@@ -4905,13 +4905,6 @@
     },
     {
       "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := client.Get(srv.URL); err == nil { // srv.URL is loopback",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
       "rule": "lll",
       "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
       "source": "\"SSRFGuard left a custom TLS dialer installed \u2014 net/http prefers it over DialContext on https, so the address pin never runs\",",
@@ -4919,13 +4912,6 @@
       "sizes": [
         129
       ]
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "if _, err := client.Get(srv.URL); err == nil { // srv.URL is loopback",
-      "count": 1
     },
     {
       "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",

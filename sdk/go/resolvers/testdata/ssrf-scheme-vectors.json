@@ -3,66 +3,79 @@
     {
       "name": "http",
       "scheme": "http",
+      "port": true,
       "outcome": "accepted"
     },
     {
       "name": "https",
       "scheme": "https",
+      "port": true,
       "outcome": "accepted"
     },
     {
       "name": "https_upper",
       "scheme": "HTTPS",
+      "port": true,
       "outcome": "accepted"
     },
     {
       "name": "ftp",
       "scheme": "ftp",
+      "port": true,
       "outcome": "refused:scheme_refused"
     },
     {
       "name": "ftps",
       "scheme": "ftps",
+      "port": true,
       "outcome": "refused:scheme_refused"
     },
     {
       "name": "telnet",
       "scheme": "telnet",
+      "port": true,
       "outcome": "refused:scheme_refused"
     },
     {
       "name": "gopher",
       "scheme": "gopher",
+      "port": true,
       "outcome": "refused:scheme_refused"
     },
     {
       "name": "file",
       "scheme": "file",
+      "port": false,
       "outcome": "refused:scheme_refused"
     },
     {
       "name": "data",
       "scheme": "data",
+      "port": true,
       "outcome": "refused:scheme_refused"
     },
     {
       "name": "dict",
       "scheme": "dict",
+      "port": true,
       "outcome": "refused:scheme_refused"
     },
     {
       "name": "ldap",
       "scheme": "ldap",
+      "port": true,
       "outcome": "refused:scheme_refused"
     },
     {
       "name": "ws",
       "scheme": "ws",
+      "port": true,
       "outcome": "refused:scheme_refused"
     },
     {
       "name": "wss",
       "scheme": "wss",
+      "port": true,
       "outcome": "refused:scheme_refused"
     }
   ]

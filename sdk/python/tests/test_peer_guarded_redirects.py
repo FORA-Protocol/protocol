@@ -1,4 +1,5 @@
-"""Both guarded factories re-check every redirect hop, driven at a live peer.
+"""Both guarded factories, and the well-known key resolver's plain default client, re-check
+every redirect hop, driven at a live peer.
 
 The peer (``peernet.serve``) is the first hop, on an address the guard passes, reached
 through the SDK's normal path: ``guarded_client`` and ``guarded_async_client``, the guard
@@ -11,6 +12,12 @@ httpx follows it. Each time only the redirecting request reaches the peer. Each 
 the shared redirect-depth corpus is followed or refused, by the token, as the corpus
 records, and a refused chain never dials past the cap. A 302 with no Location is the
 answer.
+
+The plain client the well-known key resolver builds by default dials http and https. The
+shared scheme corpus is replayed at its request URL. The shared redirect-scheme corpus is
+replayed as a live redirect from a peer of the row's ``from`` scheme (a plaintext peer for
+http) to a second peer named with the row's ``to`` scheme: the hops it follows reach the
+second peer, and the hops it refuses, by the token, never connect to it.
 """
 
 from __future__ import annotations
@@ -22,11 +29,14 @@ import httpx
 import pytest
 from harness import peernet
 from harness.corpus import (
-    GO_RESOLVERS_TESTDATA,
+    ACCEPTED,
     REDIRECT_CAP,
     REDIRECT_CHAINS,
+    REDIRECT_SCHEME_ROWS,
     RESERVED_ROWS,
-    load_json,
+    SCHEME_ROWS,
+    cases,
+    expected_outcome,
     refusal_outcome,
     url_host,
 )
@@ -45,6 +55,9 @@ pytestmark = pytest.mark.peer
 # Every reserved row of the shared corpus, by name, as the host of a URL.
 _RESERVED = {v["name"]: url_host(v["addr"]) for v in RESERVED_ROWS}
 _OUTCOMES = {v["name"]: v["outcome"] for v in RESERVED_ROWS}
+
+#: An empty 200 to every request.
+_OK = peernet.by_path(lambda _path, _peer: (200, {}))
 
 
 def _to_reserved(path: str, _peer: peernet.Peer) -> peernet.Answer:
@@ -65,16 +78,17 @@ def test_a_redirect_into_each_reserved_address_is_refused_at_the_dial(get: Get) 
 
 
 @contextmanager
-def _redirecting(location: str) -> Iterator[peernet.Peer]:
-    """A peer on which /start redirects to ``location``, its ``{host}`` the peer's own, and
-    any other path answers 200, so a redirect that is followed succeeds."""
+def _redirecting(location: str, *, tls: bool = True) -> Iterator[peernet.Peer]:
+    """A peer, over TLS unless ``tls`` is False, on which /start redirects to ``location``,
+    its ``{host}`` the peer's own, and any other path answers 200, so a redirect that is
+    followed succeeds."""
 
     def answer(path: str, peer: peernet.Peer) -> peernet.Answer:
         if path != "/start":
             return 200, {}
         return 302, {"Location": location.format(host=peer.host)}
 
-    with peernet.serve(peernet.by_path(answer)) as peer:
+    with peernet.serve(peernet.by_path(answer), tls=tls) as peer:
         yield peer
 
 
@@ -137,26 +151,26 @@ def test_a_redirect_with_no_location_is_the_answer(get: Get, headers: dict[str, 
         assert peer.paths() == ["/start"]
 
 
-#: The shared scheme-allowlist corpus, which the Go oracle emits from SSRFCheckRedirect:
-#: each row a scheme a redirect may name, and the outcome of following it.
-_SCHEMES = load_json(GO_RESOLVERS_TESTDATA / "ssrf-scheme-vectors.json")["vectors"]
-
-
-@pytest.mark.parametrize("row", _SCHEMES, ids=[f"ssrf-scheme#{v['name']}" for v in _SCHEMES])
+# The scheme corpus at the request URL: each row a scheme, and the outcome of a request to
+# a URL of it. The redirect hook applies the same allowlist to a redirect target; the
+# redirect-scheme corpus below replays it there.
+@pytest.mark.parametrize(("pointer", "row"), cases("ssrf-scheme", SCHEME_ROWS))
 def test_the_well_known_key_resolver_reads_each_scheme_as_the_corpus_records(
-    row: dict[str, Any],
+    pointer: str, row: dict[str, Any]
 ) -> None:
     """The well-known key resolver's plain default client dials a URL of http or https and
-    refuses any other scheme with scheme_refused before a dial, as Go's SSRFCheckRedirect
-    and the TypeScript reads do. An https URL reaches the peer's /0; an http one reaches its
-    TLS listener in plaintext and fails there, with no token."""
-    assert _SCHEMES, "the scheme corpus has no row"
-    with peernet.serve(peernet.by_path(lambda _path, _peer: (200, {}))) as peer:
-        resolver = WellKnownKeyResolver(f"{row['scheme']}://{peer.host}/0", verify=peer.trust())
+    refuses any other scheme with scheme_refused before a dial, as Go's well-known key
+    resolver and the TypeScript reads do. An https URL reaches the peer's /0; an http one
+    reaches its TLS listener in plaintext and fails there, with no token."""
+    assert SCHEME_ROWS, "the scheme corpus has no row"
+    want = expected_outcome(pointer, row["outcome"])
+    with peernet.serve(_OK) as peer:
+        authority = peer.host if row["port"] else peer.name
+        resolver = WellKnownKeyResolver(f"{row['scheme']}://{authority}/0", verify=peer.trust())
         with pytest.raises(DirectoryUnavailableError) as caught:
             resolver.resolve("any-key")
-        assert refusal_outcome(caught.value) == row["outcome"], repr(caught.value)
-        if row["outcome"] != "accepted":
+        assert refusal_outcome(caught.value) == want, repr(caught.value)
+        if want != ACCEPTED:
             assert peer.accepted() == 0, "the refused URL was dialled"
         elif row["scheme"].lower() == "https":
             assert peer.paths() == ["/0"]
@@ -164,17 +178,34 @@ def test_the_well_known_key_resolver_reads_each_scheme_as_the_corpus_records(
             assert peer.accepted() == 1, "the http URL was not dialled"
 
 
-@pytest.mark.parametrize("location", ["http://{host}/0", "ws://{host}/0"], ids=["http", "ws"])
-def test_the_plain_client_refuses_a_redirect_out_of_https(location: str) -> None:
-    """A redirect from https down to plaintext http, or to a scheme other than http(s), is
-    refused with scheme_refused before the target is dialled, as in Go and TypeScript."""
-    with _redirecting(location) as peer:
-        resolver = WellKnownKeyResolver(f"{peer.url}/start", verify=peer.trust())
-        with pytest.raises(DirectoryUnavailableError) as caught:
-            resolver.resolve("any-key")
-        assert refusal_outcome(caught.value) == "refused:scheme_refused", repr(caught.value)
-        assert peer.paths() == ["/start"]
-        assert peer.accepted() == 1, "the refused target was dialled"
+@pytest.mark.parametrize(("pointer", "row"), cases("ssrf-redirect-scheme", REDIRECT_SCHEME_ROWS))
+def test_the_plain_client_follows_each_redirect_hop_as_the_corpus_records(
+    pointer: str, row: dict[str, Any]
+) -> None:
+    """The first peer, over https or in plaintext as the row's ``from`` says, redirects
+    /start to /0 on a second peer, named with the row's ``to`` scheme. The second peer
+    serves TLS when ``to`` is https and plaintext otherwise, so a target httpx would dial as
+    http (ws) reaches it if followed. The well-known key resolver's plain default client
+    follows the hop or refuses it, by the token, as the corpus records: a hop it follows
+    reaches the second peer's /0, whose empty 200 then fails to decode with no token, and a
+    hop it refuses never connects to the second peer. The first peer received /start
+    either way, so the redirect was answered."""
+    assert REDIRECT_SCHEME_ROWS, "the redirect-scheme corpus has no row"
+    want = expected_outcome(pointer, row["outcome"])
+    with peernet.serve(_OK, tls=row["to"] == "https") as target:
+        location = f"{row['to']}://{target.host}/0"
+        with _redirecting(location, tls=row["from"] == "https") as start:
+            assert start.url.startswith(f"{row['from']}://"), start.url
+            resolver = WellKnownKeyResolver(f"{start.url}/start", verify=start.trust())
+            with pytest.raises(DirectoryUnavailableError) as caught:
+                resolver.resolve("any-key")
+
+            assert start.paths() == ["/start"]
+            assert refusal_outcome(caught.value) == want, repr(caught.value)
+            if want == ACCEPTED:
+                assert target.paths() == ["/0"]
+            else:
+                assert target.accepted() == 0, "the refused target was dialled"
 
 
 def _countdown(path: str, _peer: peernet.Peer) -> peernet.Answer:
@@ -204,3 +235,4 @@ def test_each_redirect_chain_of_the_shared_corpus_is_followed_or_refused(
             assert get(url, peer.trust()).status_code == 200
         sent = REDIRECT_CAP + 1 if refused else row["hops"] + 1
         assert peer.paths() == [f"/{row['hops'] - n}" for n in range(sent)]
+

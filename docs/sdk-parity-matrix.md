@@ -12,7 +12,7 @@
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 203 symbols at cross-language parity · 29 documented divergences · 268 Go-idiomatic exclusions · 53 conformance corpora, each tri-replayed.
+**At a glance:** 203 symbols at cross-language parity · 29 documented divergences · 268 Go-idiomatic exclusions · 54 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -631,6 +631,7 @@ Go renders each corpus the registry `sdk/parity/corpora.json` lists, except the 
 | `sdk/go/resolvers/testdata/revocation-membership-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/ssrf-address-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/ssrf-hostset-vectors.json` | ✅ | ✅ | ✅ |
+| `sdk/go/resolvers/testdata/ssrf-redirect-scheme-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/ssrf-redirect-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/ssrf-scheme-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/resolvers/testdata/wba-join-vectors.json` | ✅ | ✅ | ✅ |
