@@ -65,7 +65,7 @@ export async function startPeer(answer: (path: string) => PeerAnswer | Promise<P
 	const connections = countConnections(server);
 	const listening = await listenOn(server, address);
 	onTestFinished(listening.stop);
-	const host = `${name}:${new URL(listening.url).port}`;
+	const host = `${name}:${listening.port}`;
 	return {
 		name,
 		url: `https://${host}`,

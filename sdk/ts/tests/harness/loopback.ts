@@ -3,6 +3,7 @@
 
 import { createServer, type IncomingMessage, type RequestListener, type Server } from "node:http";
 import type { AddressInfo, Server as NetServer } from "node:net";
+import { Server as TlsServer } from "node:tls";
 
 import type { FetchInit } from "../../resolvers/fetch.ts";
 import { ContentTypeJSON } from "../../src/wire.ts";
@@ -19,9 +20,11 @@ export const LOOPBACK_REFUSAL = `${GUARD_REFUSAL}${LOOPBACK_ADDRESS}`;
 /** A started server: a loopback server unless listenOn was given another address. */
 export interface Loopback<S extends NetServer = Server> {
 	server: S;
+	/** The port the server listens on: a free one unless listenOn was given one. */
+	port: number;
 	/** `<address>:<port>`, 127.0.0.1 unless listenOn was given another address. */
 	host: string;
-	/** `http://<host>`. */
+	/** `https://<host>` for a TLS server, `http://<host>` otherwise. */
 	url: string;
 	/** Close every connection the server holds, and resolve once it has stopped listening. */
 	stop: () => Promise<void>;
@@ -49,8 +52,10 @@ export async function listenOn<S extends NetServer>(
 			done();
 		});
 	});
-	const host = `${address}:${(server.address() as AddressInfo).port}`;
-	return { server, host, url: `http://${host}`, stop: () => stopServer(server) };
+	const { port: bound } = server.address() as AddressInfo;
+	const host = `${address}:${bound}`;
+	const scheme = server instanceof TlsServer ? "https" : "http";
+	return { server, port: bound, host, url: `${scheme}://${host}`, stop: () => stopServer(server) };
 }
 
 /** Start a real server on 127.0.0.1 at a free port. */
