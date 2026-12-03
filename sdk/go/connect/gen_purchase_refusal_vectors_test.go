@@ -1,7 +1,7 @@
 package connect_test
 
-// Purchase-refusal golden-vector emitter: every local refusal of the three purchase
-// verbs, Client.Execute, Client.ExecuteBatch and BrokerClient.Execute.
+// Purchase-refusal golden-vector emitter: the refusals of a purchase's inputs by the
+// three purchase verbs, Client.Execute, Client.ExecuteBatch and BrokerClient.Execute.
 //
 // A purchase is refused before anything is sent when the client's configuration or
 // the offers it is handed cannot make a purchase. Each row is one such input with
@@ -81,7 +81,7 @@ type purchaseRefusalVector struct {
 // TestGeneratePurchaseRefusalVectors emits the purchase-refusal corpus.
 func TestGeneratePurchaseRefusalVectors(t *testing.T) {
 	doc := map[string]any{
-		"note": "Every local refusal of the purchase verbs, one fault per row, captured from " +
+		"note": "Each refusal of a purchase's inputs by the purchase verbs, one fault per row, captured from " +
 			"the real Go client: nothing is sent, and the refusal carries the row's token. " +
 			"A null item is a VerifiedOffer that carries no offer. Offer signatures are " +
 			"placeholders: no purchase verb verifies an offer, and every row is refused " +

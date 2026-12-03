@@ -129,10 +129,15 @@ def _build_transaction(
     reproduces byte-identical acceptance bytes. That is the deliberate-replay semantic, not
     an accident.
 
-    Every local refusal of a purchase is made here, for every verb, so each check has one
-    implementation: the configuration (``_admit_configuration``), then the offers
-    (``_admit_offers``). Which check runs first is not part of the contract; an input with
-    several faults may be refused for any of them.
+    Every check on a purchase's own inputs, the client's configuration and the offers, is
+    made here, for every verb, so each check has one implementation: the configuration
+    (``_admit_configuration``), then the offers (``_admit_offers``). The call can still be
+    refused locally afterwards without a ``RefusalError``: on a direct purchase, for
+    example, the signing transport refuses a Signature-Agent the signer cannot use, as for
+    every signed call, with a ``SignatureProfileError`` (a Broker purchase reads that value
+    here first, so it is refused with its token), and ``validate_request`` refuses a built
+    request that fails its schema. Which check runs first is not part of the contract; an
+    input with several faults may be refused for any of them.
     """
     signer, requester = _admit_configuration(cfg, op, vet)
     wires = _admit_offers(op, offers, admit)

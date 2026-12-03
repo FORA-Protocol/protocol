@@ -118,10 +118,15 @@ function admitOffers(op: string, offers: readonly VerifiedOffer[], rules: Purcha
  * that pins the same key reproduces byte-identical acceptance bytes. That is the
  * deliberate-replay semantic, not an accident.
  *
- * Every local refusal of a purchase is made here, for every verb, so each check has one
- * implementation: the configuration (admitConfiguration), then the offers (admitOffers).
- * Which check runs first is not part of the contract; an input with several faults may be
- * refused for any of them.
+ * Every check on a purchase's own inputs, the client's configuration and the offers, is
+ * made here, for every verb, so each check has one implementation: the configuration
+ * (admitConfiguration), then the offers (admitOffers). The call can still be refused
+ * locally afterwards without a RefusalError: on a direct purchase, for example, the signer
+ * refuses a Signature-Agent it cannot use when it signs the request, as for every signed
+ * call, with its WebBotAuthError, whose reason names the token (a Broker purchase reads
+ * that value here first, so it is refused with a RefusalError), and validateRequest
+ * refuses a built request that fails its schema. Which check runs first is not part of
+ * the contract; an input with several faults may be refused for any of them.
  */
 async function buildTransaction(
 	r: Resolved,

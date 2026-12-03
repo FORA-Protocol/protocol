@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-**Every local refusal of a purchase names its reason with a token, the same in the three SDKs
-(SDK fix and additions; no wire change).** The purchase verbs, Go's `Client.Execute`,
+**A purchase's local refusals of its inputs name their reason with a token, the same in the three
+SDKs (SDK fix and additions; no wire change).** The purchase verbs, Go's `Client.Execute`,
 `Client.ExecuteBatch` and `BrokerClient.Execute` and `execute` on the Python and TypeScript
-clients and Broker clients, make every local refusal in one place, so each check has one
+clients and Broker clients, make every check on a purchase's inputs in one place, so each check has one
 implementation: a signer, a requester with an id and a domain, the Broker's check that
 `requester.domain` names the directory the client signs as, and the offers (the list is not empty,
 each item carries an offer, the verb's own rule: one Exchange for a direct purchase, an Exchange
@@ -15,15 +15,18 @@ any of them, and the SDKs may differ there. The Broker's check reads the Signatu
 reader its signer uses, so a value the signer would refuse, such as `http://agent.test`, is refused
 before sending as `signature_agent_not_origin` (in Go, an https origin followed by another path is
 `signature_agent_not_key_directory`); before, it passed the check and the signer refused it with no
-token. An item that carries
+token. A direct purchase has no such check: the signer refuses an unusable Signature-Agent when the
+request is signed, as for every signed call, without a `RefusalError` (in TypeScript the cause is the
+signer's `WebBotAuthError`, whose `reason` names the token). The Python and TypeScript clients also
+validate the built request against its schema, and that refusal carries no token. An item that carries
 no offer, such as Go's `core.VerifiedOffer{}` or one minted from no offer by `RejectedOffer.unsafe()`
 or a verifier in mode off, is refused as malformed with "item N carries no offer". The verbs gave
 the reason of a symptom for it (an unsigned offer, an item issued by `""`, an item that names no
-exchange), and the TypeScript verbs threw a plain `TypeError`. Each local refusal's error now
-carries, as its cause, a `RefusalError` whose `reason` is a token from the conformance
+exchange), and the TypeScript verbs threw a plain `TypeError`. Each refusal of a purchase's inputs now
+carries, as its error's cause, a `RefusalError` whose `reason` is a token from the conformance
 vocabulary: Go's `helpers.RefusalError` (added for the signed-URL refusals), and, new here, `fora_sdk.RefusalError`
 in Python and `RefusalError` from `@fora-protocol/sdk-l1/refusal` in TypeScript. The new corpus `purchase-refusal-vectors.json`
-records every local refusal of the three verbs with its token, one fault per row, and the Python
+records each of those refusals with its token, one fault per row, and the Python
 and TypeScript clients replay it. The Python client's unsigned-offer refusal now names its item, as Go's does.
 `VerifiedOffer` now holds its own deep copy of the offer it was minted from in the three SDKs:
 the verifier copies the offer first and checks the copy it keeps, and reading the offer (Go's
