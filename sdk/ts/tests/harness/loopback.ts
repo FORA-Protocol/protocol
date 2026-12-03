@@ -33,9 +33,20 @@ export function stopServer(server: NetServer): Promise<void> {
 	return new Promise<void>((done) => server.close(() => done()));
 }
 
-/** Start `server` on a free port of `address`, 127.0.0.1 unless given. */
-export async function listenOn<S extends NetServer>(server: S, address = LOOPBACK_ADDRESS): Promise<Loopback<S>> {
-	await new Promise<void>((done) => server.listen(0, address, () => done()));
+/** Start `server` on `port` of `address`: a free port of 127.0.0.1 unless given. The start
+ * fails with the server's error, such as a port already taken, instead of never settling. */
+export async function listenOn<S extends NetServer>(
+	server: S,
+	address = LOOPBACK_ADDRESS,
+	port = 0,
+): Promise<Loopback<S>> {
+	await new Promise<void>((done, fail) => {
+		server.once("error", fail);
+		server.listen(port, address, () => {
+			server.off("error", fail);
+			done();
+		});
+	});
 	const host = `${address}:${(server.address() as AddressInfo).port}`;
 	return { server, host, url: `http://${host}`, stop: () => stopServer(server) };
 }
