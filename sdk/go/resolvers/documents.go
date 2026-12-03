@@ -410,9 +410,9 @@ var (
 // acceptDocument checks a fetched document as kind and decodes it into msg: the media
 // type the protocol names, if any; the body as JSON; the manifest's ver; the strict
 // contract. The body is read only when served as this document, and the manifest's
-// other members only under a recognised ver, which decides what they mean. Pure: the document-check corpus replays it
-// with the bytes and the label it carries, so the three languages answer one
-// document with one verdict.
+// other members only under a recognised ver, which decides what they mean. Pure: the
+// document-check corpus replays it with the bytes and the label it carries, so the
+// three languages answer one document with one verdict.
 func acceptDocument[M proto.Message](kind docKind, f fetchedDocument, msg M) (*Document[M], error) {
 	if kind.mediaType != "" && f.mediaType != kind.mediaType {
 		served := "no media type"
