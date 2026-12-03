@@ -1,9 +1,11 @@
 {
   "name": "fora-gate-tools",
   "private": true,
-  "description": "The duplication gate's jscpd and the TypeScript SDK API gate's API Extractor, each pinned exactly and locked with its whole dependency tree in package-lock.json. scripts/gates/node-tools.sh installs them with npm ci and refuses to run a gate unless node_modules matches the lockfile.",
+  "description": "The duplication gate's jscpd, the TypeScript SDK API gate's API Extractor, and the TypeScript compiler and Astro compiler the inline-suppression gate reads comments with, each pinned exactly and locked with its whole dependency tree in package-lock.json. scripts/gates/node-tools.sh installs them with npm ci and refuses to run an npm gate unless node_modules matches the lockfile.",
   "devDependencies": {
+    "@astrojs/compiler": "3.0.0",
     "@microsoft/api-extractor": "7.60.1",
-    "jscpd": "4.0.9"
+    "jscpd": "4.0.9",
+    "typescript": "6.0.3"
   }
 }

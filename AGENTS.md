@@ -144,8 +144,10 @@ before you write one.
 
 Never suppress a finding inline. The inline-suppression gate fails on a new one,
 in every form the tools read; the ones this repository inherited are in its
-baseline. The forms are (`scripts/gates/inline_suppressions.py` holds the exact
-patterns):
+baseline. It reads a comment form only in a comment, as the language's own lexer
+finds it (Python's tokenize, Go's scanner, the TypeScript parser), so a marker in
+a string is not counted and one in a comment always is. The forms are
+(`scripts/gates/inline_suppressions.py` holds the exact patterns):
 
 - Go: `//nolint`, `//lint:ignore` and `//lint:file-ignore`, `//revive:disable`
   in each of its forms, `//gocognit:ignore` and `//gocyclo:ignore`, and gosec's
@@ -162,7 +164,10 @@ patterns):
   comment or at the start of any line of one, and the double assertion through
   `unknown` (`as unknown as`, and in TypeScript the `<unknown>` form).
 - Astro: the TypeScript forms, and `biome-ignore` in an HTML comment
-  (`<!-- biome-ignore ... -->`).
+  (`<!-- biome-ignore ... -->`). The Astro compiler finds the frontmatter and the
+  scripts, which the TypeScript parser reads; the template has no lexer, so there
+  a form is counted wherever it appears, and a component that names one builds it
+  from parts.
 - Every language the duplication gate reads, shell included: jscpd's
   `jscpd:ignore-start` and `jscpd:ignore-end`, anywhere on a line, in a string
   too, because jscpd also honors one that a comment quotes. A file that has to
