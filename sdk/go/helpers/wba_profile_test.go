@@ -9,7 +9,6 @@ package helpers_test
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"errors"
 	"net/http"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -40,7 +40,8 @@ var _ helpers.KeyResolver = (*signatureAgentSpyResolver)(nil)
 // the Content-Digest of body, ready for a hand-made signature.
 func profileRequest(t *testing.T, body []byte, signatureAgent string) *http.Request {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, "https://exchange.example/fora.v1.ExchangeService/Execute", nil)
+	req, err := http.NewRequestWithContext(
+		context.Background(), http.MethodPost, vectorio.ExchangeURL+"/fora.v1.ExchangeService/Execute", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,53 +112,35 @@ func TestSignRequest_emitsTheProfile(t *testing.T) {
 // requires the page's exact headers. If the page and the SDK ever describe two
 // wire formats, this fails.
 func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {
-	agentSeed, _ := base64.RawURLEncoding.DecodeString("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-	brokerSeed := mustDecodeHex(t, "9f8362f87a484a954e6e740c5b4c0e84229139a20aa8ab56ff66586f6a7d29c5")
 	for _, tc := range []struct {
-		name, origin, nonce, body, wantInput, wantSig string
-		seed                                          []byte
-		created                                       int64
+		name               string
+		ex                 vectorio.DocExample
+		wantInput, wantSig string
 	}{
 		{
-			name: "single hop", seed: agentSeed, origin: "https://research.acme.com", created: 1790812800,
-			nonce:     "TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg",
-			body:      `{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.acme.com","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"]}`,
+			name: "single hop", ex: vectorio.DocSingleHop,
 			wantInput: `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812800;expires=1790813100;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";nonce="TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg";tag="web-bot-auth"`,
-			wantSig:   "sig1=:o/OT4XmHp9zpsYFylY38YmM/JxvhuZI3u8hqDCF3XaXyuUDV6Gc9UkL943i5GXs4TX0ThzQ0v5LQgRHtn7R7CQ==:",
+			wantSig:   "sig1=:aULb8FS7RPjIIqkdeKtlStcLXJX4lPVgj2ua6xCJLFua1TmlzUsN6nqdgAUV0rz9w6QCkf5mZbZUD/EDP3JaDQ==:",
 		},
 		{
-			name: "broker", seed: brokerSeed, origin: "https://broker.example", created: 1790812801,
-			nonce:     "7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg",
-			body:      `{"ver":"1.0","exchange":"exchange.example","requester":{"id":"research-bot-42","domain":"research.acme.com","type":"REQUESTER_TYPE_AGENT"},"uris":["https://publisher.example/premium/ai-funding-roundup"],"deadline":"0.4s"}`,
+			name: "broker", ex: vectorio.DocBroker,
 			wantInput: `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812801;expires=1790813101;keyid="poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U";alg="ed25519";nonce="7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg";tag="web-bot-auth"`,
-			wantSig:   "sig1=:BPJqTgF5/PzShooldlRQcahgiCwdKhFLJdy3yN0uxGbh8wDFVlPyLTn+V1jCiKIxQFJ7sQIDrcq649SllVbYBw==:",
+			wantSig:   "sig1=:UxLUQx12bkE64vcjKd7SPWf2KH373Y43g+zchO7W9HPLx9DEBWXOQf1CE8dqcN6E6+cITXiBgUZ5mDaO6HZzDg==:",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			priv := ed25519.NewKeyFromSeed(tc.seed)
-			keyID, err := helpers.Thumbprint(priv.Public().(ed25519.PublicKey))
-			if err != nil {
-				t.Fatal(err)
-			}
-			signer, err := helpers.NewEd25519Signer(keyID, priv)
-			if err != nil {
-				t.Fatal(err)
-			}
-			req, err := http.NewRequest(
-				http.MethodPost,
-				"https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
-				nil,
-			)
+			signer, _ := seedSigner(t, tc.ex.SeedHex)
+			req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, vectorio.DocTarget, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			opts := helpers.SignOptions{
-				Created: tc.created, Expires: tc.created + 300, Nonce: tc.nonce, SignatureAgent: tc.origin,
+				Created: tc.ex.Created, Expires: tc.ex.Expires, Nonce: tc.ex.Nonce, SignatureAgent: tc.ex.Origin,
 			}
-			if err := helpers.SignRequest(context.Background(), req, []byte(tc.body), signer, opts); err != nil {
+			if err := helpers.SignRequest(context.Background(), req, []byte(tc.ex.Body), signer, opts); err != nil {
 				t.Fatal(err)
 			}
-			if got := req.Header.Get(helpers.SignatureAgentHeader); got != `sig1="`+wbadir.URL(tc.origin)+`"` {
+			if got := req.Header.Get(helpers.SignatureAgentHeader); got != `sig1="`+wbadir.URL(tc.ex.Origin)+`"` {
 				t.Errorf("Signature-Agent = %q", got)
 			}
 			if got := req.Header.Get("Signature-Input"); got != tc.wantInput {
@@ -175,7 +158,7 @@ func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {
 // The Signature-Agent values a signer refuses are the signer rows of
 // wba-signature-agent-vectors.json, which the emitter takes from SignRequest.
 func TestSignRequest_refusesWhatNoProfileSignatureCarries(t *testing.T) {
-	signer, _ := mustSigner(t, "agent.v1")
+	signer, _, _ := mustSigner(t, vectorio.AgentKeyID)
 	ok := helpers.SignOptions{Created: tCreated, Expires: tExpires, SignatureAgent: tAgent}
 	for _, tc := range []struct {
 		name string
@@ -232,7 +215,7 @@ func TestCheckHTTPSOrigin(t *testing.T) {
 // emits them. The Signature-Agent forms a verifier accepts are rows of
 // wba-signature-agent-vectors.json, replayed in wba_signature_agent_corpus_test.go.
 func TestVerifyRequest_acceptsWhatTheProfilePermits(t *testing.T) {
-	signer, pub := mustSigner(t, "agent.v1")
+	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
 	body := []byte("x")
 	member := `sig1="` + tWellKnown + `"`
 	for _, tc := range []struct {
@@ -271,7 +254,7 @@ func TestVerifyRequest_acceptsWhatTheProfilePermits(t *testing.T) {
 // the signature parameters, the coverage of Signature-Agent, and a member the
 // header loses after signing.
 func TestVerifyRequest_refusesWhatTheProfileDoesNot(t *testing.T) {
-	signer, pub := mustSigner(t, "agent.v1")
+	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
 	body := []byte("x")
 	member := `sig1="` + tWellKnown + `"`
 	plainAgent := func(r *helpers.RawSignature) { r.Covered = plainCovered(append(foraRPC, "signature-agent")...) }
@@ -361,7 +344,7 @@ func TestAcceptSignature_value(t *testing.T) {
 // the origin of the key directory the member the signature covers names, never
 // another member's.
 func TestVerifyRequestResolved_resolvesInTheMemberDirectory(t *testing.T) {
-	signer, pub := mustSigner(t, "agent.v1")
+	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
 	body := []byte("x")
 	req := profileRequest(t, body,
 		`other="`+wbadir.URL("https://other.example")+`", sig1="`+tWellKnown+`"`)
@@ -369,7 +352,7 @@ func TestVerifyRequestResolved_resolvesInTheMemberDirectory(t *testing.T) {
 
 	var captured string
 	spy := &signatureAgentSpyResolver{
-		delegate:  helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{"agent.v1": pub}),
+		delegate:  helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{vectorio.AgentKeyID: pub}),
 		onResolve: func(ctx context.Context, _ string) { captured = helpers.SignatureAgentFromContext(ctx) },
 	}
 	if _, err := helpers.VerifyRequestResolved(
@@ -390,7 +373,7 @@ func TestVerifyRequestResolved_resolvesInTheMemberDirectory(t *testing.T) {
 // clamp independent of the signer's five-minute limit: a verifier may accept a
 // longer window from another signer unless it sets MaxSignatureAge.
 func TestVerifyRequest_maxSignatureAgeUnchanged(t *testing.T) {
-	signer, pub := mustSigner(t, "agent.v1")
+	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
 	body := []byte("x")
 	req := profileRequest(t, body, `sig1="https://agent.example"`)
 	rawSign(t, req, signer, func(r *helpers.RawSignature) { r.Expires = r.Created + 3600 })

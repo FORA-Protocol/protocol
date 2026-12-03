@@ -4,16 +4,14 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -24,43 +22,25 @@ import (
 // header bytes exactly (Ed25519 is deterministic). Python replays the same file
 // against its own signer, which is what makes the three faces one contract.
 
-const popVectorsFile = "pop-vectors.json"
-
-type popVector struct {
-	Name               string `json:"name"`
-	Method             string `json:"method"`
-	URL                string `json:"url"`
-	AgentID            string `json:"agent_id"`
-	PresentedKeyB64URL string `json:"presented_key_b64url"`
-	SignerSeedHex      string `json:"signer_seed_hex"`
-	AgentDirectory     string `json:"agent_directory"`
-	Nonce              string `json:"nonce"`
-	SignatureAgent     string `json:"signature_agent"`
-	SignatureInput     string `json:"signature_input"`
-	Signature          string `json:"signature"`
-	NowUnix            int64  `json:"now_unix"`
-	ExpectedValid      bool   `json:"expected_valid"`
-	// ExpectedReason and ExpectedAcceptSignature are the verify face's refusal.
-	ExpectedReason          string `json:"expected_reason"`
-	ExpectedAcceptSignature string `json:"expected_accept_signature"`
-	// ExpectedKeyDirectory is the key directory URL an accepted proof names.
-	ExpectedKeyDirectory string `json:"expected_key_directory"`
-}
+type popVector = vectorio.PopRow
 
 func loadPopVectors(t *testing.T) []popVector {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", popVectorsFile))
-	if err != nil {
-		t.Fatalf("read pop vectors: %v", err)
+	return readCorpusRows[popVector](t, vectorio.PopFile)
+}
+
+// readCorpusRows returns the rows of the corpus file testdata/<file>, a bare JSON array
+// of R, and fails t when the file cannot be read or holds no row.
+func readCorpusRows[R any](t *testing.T, file string) []R {
+	t.Helper()
+	var rows []R
+	if err := vectorio.Load(filepath.Join("testdata", file), &rows); err != nil {
+		t.Fatal(err)
 	}
-	var vectors []popVector
-	if err := json.Unmarshal(raw, &vectors); err != nil {
-		t.Fatalf("unmarshal pop vectors: %v", err)
+	if len(rows) == 0 {
+		t.Fatalf("%s has no rows", file)
 	}
-	if len(vectors) == 0 {
-		t.Fatal("pop vectors file has no vectors")
-	}
-	return vectors
+	return rows
 }
 
 // validPopVector returns the vector the shipped signer produced with a nonce.
@@ -73,6 +53,18 @@ func validPopVector(t *testing.T) popVector {
 	}
 	t.Fatal("no valid pop vector found")
 	return popVector{}
+}
+
+// signValidBinding signs the valid vector's inputs with its own key.
+func signValidBinding(t *testing.T) helpers.AgentBinding {
+	t.Helper()
+	v := validPopVector(t)
+	signer, pub := signerFor(t, v.SignerSeedHex, v.AgentID)
+	got, err := helpers.SignAgentBinding(context.Background(), signer, pub, popOptions(t, v))
+	if err != nil {
+		t.Fatalf("sign agent binding: %v", err)
+	}
+	return got
 }
 
 // popOptions are the signer inputs that reproduce v.
@@ -88,18 +80,10 @@ func popOptions(t *testing.T, v popVector) helpers.PoPOptions {
 // signerFor rebuilds the keypair a vector was produced with.
 func signerFor(t *testing.T, seedHex, keyID string) (helpers.Signer, ed25519.PublicKey) {
 	t.Helper()
-	seed, err := hex.DecodeString(seedHex)
-	if err != nil {
-		t.Fatalf("decode signer seed: %v", err)
-	}
-	priv := ed25519.NewKeyFromSeed(seed)
+	priv, pub := vectorio.SeedKey(t, seedHex)
 	signer, err := helpers.NewEd25519Signer(keyID, priv)
 	if err != nil {
 		t.Fatalf("build signer: %v", err)
-	}
-	pub, ok := priv.Public().(ed25519.PublicKey)
-	if !ok {
-		t.Fatal("signing key has no ed25519 public half")
 	}
 	return signer, pub
 }
@@ -169,21 +153,15 @@ func TestSignAgentBinding_ReproducesSharedVector(t *testing.T) {
 // the presented key is base64url-no-pad, the RFC 8941 byte sequence is standard
 // base64 inside colons.
 func TestSignAgentBinding_EncodingAsymmetry(t *testing.T) {
-	v := validPopVector(t)
-	signer, pub := signerFor(t, v.SignerSeedHex, v.AgentID)
-
-	got, err := helpers.SignAgentBinding(context.Background(), signer, pub, popOptions(t, v))
-	if err != nil {
-		t.Fatalf("sign agent binding: %v", err)
-	}
+	got := signValidBinding(t)
 	if strings.ContainsAny(got.AgentKey, "+/=") {
 		t.Errorf("agent key is not base64url-no-pad: %q", got.AgentKey)
 	}
-	if _, err = base64.RawURLEncoding.DecodeString(got.AgentKey); err != nil {
+	if _, err := base64.RawURLEncoding.DecodeString(got.AgentKey); err != nil {
 		t.Errorf("agent key does not decode as base64url-no-pad: %v", err)
 	}
 	inner := strings.TrimSuffix(strings.TrimPrefix(got.Signature, "sig1=:"), ":")
-	if _, err = base64.StdEncoding.DecodeString(inner); err != nil {
+	if _, err := base64.StdEncoding.DecodeString(inner); err != nil {
 		t.Errorf("signature byte string does not decode as standard base64: %v", err)
 	}
 }
@@ -192,13 +170,7 @@ func TestSignAgentBinding_EncodingAsymmetry(t *testing.T) {
 // content-digest and authorization are absent by design: a GET has no body, and
 // the signed URL is itself the credential and is already covered by @target-uri.
 func TestSignAgentBinding_CoversExactlyMethodAndTargetURI(t *testing.T) {
-	v := validPopVector(t)
-	signer, pub := signerFor(t, v.SignerSeedHex, v.AgentID)
-
-	got, err := helpers.SignAgentBinding(context.Background(), signer, pub, popOptions(t, v))
-	if err != nil {
-		t.Fatalf("sign agent binding: %v", err)
-	}
+	got := signValidBinding(t)
 	if !strings.HasPrefix(got.SignatureInput, `sig1=("@method" "@target-uri" "signature-agent";key="sig1");`) {
 		t.Errorf("covered set is not the agent-binding set: %q", got.SignatureInput)
 	}

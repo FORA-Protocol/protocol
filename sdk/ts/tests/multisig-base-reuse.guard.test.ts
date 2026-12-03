@@ -1,6 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { sourcesUnder, sourceText } from "./harness/paths.ts";
 
 // Structural guard for the "forked signature-base builder" disease.
 //
@@ -24,8 +23,6 @@ const SRC_DIRS = ["core", "src"];
 const CANONICAL_RENDERER = "core/sign-request.ts";
 const COMPOSERS = ["core/sign.ts", "core/verify-request.ts", "core/directory-response.ts", "src/pop.ts"];
 
-const dirPath = (name: string): string => fileURLToPath(new URL(`../${name}`, import.meta.url));
-
 // The fingerprint of a signature-base renderer: the @signature-params line written as a
 // template.
 const BASE_FINGERPRINT = /"@signature-params":\s*\$\{/;
@@ -36,17 +33,11 @@ function rendersBase(source: string): boolean {
 	return BASE_FINGERPRINT.test(source);
 }
 
-function tsFilesUnder(dir: string): string[] {
-	return readdirSync(dirPath(dir), { withFileTypes: true })
-		.filter((e) => e.isFile() && e.name.endsWith(".ts") && !e.name.endsWith(".test.ts"))
-		.map((e) => `${dir}/${e.name}`);
-}
-
 function baseRenderers(): string[] {
 	const found: string[] = [];
 	for (const dir of SRC_DIRS) {
-		for (const rel of tsFilesUnder(dir)) {
-			if (rendersBase(readFileSync(dirPath(rel), "utf8"))) found.push(rel);
+		for (const rel of sourcesUnder(dir)) {
+			if (rendersBase(sourceText(rel))) found.push(rel);
 		}
 	}
 	return found.sort();
@@ -59,17 +50,17 @@ describe("signature-base builder reuse structural guard", () => {
 
 	for (const rel of COMPOSERS) {
 		it(`${rel} composes the shared builder, never a forked base`, () => {
-			const src = readFileSync(dirPath(rel), "utf8");
+			const src = sourceText(rel);
 			expect(rendersBase(src)).toBe(false);
 			expect(/buildSignatureBase\(/.test(src)).toBe(true);
 		});
 	}
 
 	it("the append face and the multisig verifier compose the shared helpers", () => {
-		const sign = readFileSync(dirPath("core/sign-request.ts"), "utf8");
+		const sign = sourceText("core/sign-request.ts");
 		const appendBody = sign.slice(sign.indexOf("function appendSignature"));
 		expect(/buildSignatureBase\(/.test(appendBody)).toBe(true);
-		const multisig = readFileSync(dirPath("core/verify-multisig-request.ts"), "utf8");
+		const multisig = sourceText("core/verify-multisig-request.ts");
 		expect(rendersBase(multisig)).toBe(false);
 		expect(/verifyParsedSignature/.test(multisig)).toBe(true);
 	});

@@ -80,7 +80,7 @@ patterns=(
   'max_display_words'
   # Underscore function tokens — the registered FORA vocabulary is dashed
   # (ai-input/ai-train/ai-index). Lowercase underscore forms are wrong; CoMP's
-  # uppercase AI_INPUT enum is unaffected (case-sensitive). (CON-05)
+  # uppercase AI_INPUT enum is unaffected (case-sensitive).
   'ai_input' 'ai_train' 'ai_index'
   # real-company example names that must stay generic. Split string literal so the
   # banned word does not appear verbatim anywhere in the repo (the runtime pattern
@@ -157,6 +157,9 @@ patterns=(
 
 # Files where naming a removed identifier is legitimate (they record history).
 exclude_re='(reference/changelog\.mdx|docs/design-history\.md|proto/CHANGELOG\.md)'
+# Drop the hits in those files from `path:line:text` hit lines, by the path alone:
+# a line elsewhere may name a history file and still carry what a section refuses.
+drop_history() { grep -Ev "^[^:]*${exclude_re}:" || true; }
 
 # Search roots. `proto/fora` is included so the gate also catches stale wire
 # identifiers / orphan comments in the source of truth itself (e.g.
@@ -172,7 +175,7 @@ status=0
 
 # Hard-coded paths the positive-fact checks below depend on. Assert up front so a
 # rename fails loudly here instead of silently skipping a check — a grep against a
-# missing file just yields no matches and would false-pass. (LR-02)
+# missing file just yields no matches and would false-pass.
 proto_fora='proto/fora/v1/fora.proto'
 event_types='website/src/content/docs/components/transaction-log/event-types.mdx'
 auth='website/src/content/docs/protocol/authentication.mdx'
@@ -197,7 +200,7 @@ assert_ere() {
 # --- 1. Denylist: removed/renamed identifiers must not reappear -------------
 for p in "${patterns[@]}"; do
   assert_ere "$p" || { status=1; continue; }
-  hits=$(grep -rEn -- "$p" "${roots[@]}" 2>/dev/null | grep -Ev "$exclude_re" || true)
+  hits=$(grep -rEn -- "$p" "${roots[@]}" 2>/dev/null | drop_history)
   if [ -n "$hits" ]; then
     echo "::error::removed/renamed identifier still present: ${p}"
     echo "$hits"
@@ -227,7 +230,7 @@ vocab=(
 for entry in "${vocab[@]}"; do
   p=${entry%%#*}; canon=${entry#*#}
   assert_ere "$p" || { status=1; continue; }
-  hits=$(grep -rEn -- "$p" "${roots[@]}" 2>/dev/null | grep -Ev "$exclude_re" || true)
+  hits=$(grep -rEn -- "$p" "${roots[@]}" 2>/dev/null | drop_history)
   if [ -n "$hits" ]; then
     echo "::error::non-canonical role vocabulary (prose) — use '${canon}' (Requester/Provider are the standard role terms):"
     echo "$hits"
@@ -238,13 +241,13 @@ done
 # --- 1c. Enum wire numbers must not appear in prose ------------------------
 # Docs cite an enum by its named constant, never its wire integer: nobody sends
 # the number, they send the name, and a hand-typed number is the one thing that
-# can silently drift from the proto (the M-5 "value 9" vs proto's 7 class). The
+# can silently drift from the proto (a page once said "value 9" for a 7). The
 # named constant is autolinked / directive-rendered and cannot drift; the number
 # adds nothing a reader needs. Ban `SOME_CONSTANT (value N)` outright so the
 # generator's guarantees aren't bypassed by a parenthesised integer in a
 # sentence. Matches an ALL_CAPS constant (optionally back-ticked) directly
 # followed by a "(value N)" annotation.
-num_hits=$(grep -rEn -- '[A-Z][A-Z0-9_]{4,}`?[[:space:]]*\(value[[:space:]]*[0-9]+\)' "${roots[@]}" 2>/dev/null | grep -Ev "$exclude_re" || true)
+num_hits=$(grep -rEn -- '[A-Z][A-Z0-9_]{4,}`?[[:space:]]*\(value[[:space:]]*[0-9]+\)' "${roots[@]}" 2>/dev/null | drop_history)
 if [ -n "$num_hits" ]; then
   echo "::error::enum wire number hand-typed in prose — cite the named constant only, drop the '(value N)':"
   echo "$num_hits"
@@ -262,7 +265,7 @@ fi
 # tables render both values from the descriptor, marked deprecated, without the
 # directive source ever naming them, so the ban does not reach the reference.
 deprecated_roots=(website/src/content docs)
-dep_hits=$(grep -rEn -- 'SCOPE_INSUFFICIENT' "${deprecated_roots[@]}" 2>/dev/null | grep -Ev "$exclude_re" || true)
+dep_hits=$(grep -rEn -- 'SCOPE_INSUFFICIENT' "${deprecated_roots[@]}" 2>/dev/null | drop_history)
 if [ -n "$dep_hits" ]; then
   echo "::error::deprecated, never-sent reason named in the guides — describe the existence-hiding rule (a URI with no visible term is answered NOT_IN_CATALOG) instead:"
   echo "$dep_hits"
@@ -361,6 +364,45 @@ if [ -n "$name_hits" ]; then
   echo "$name_hits"
   status=1
 fi
+
+# --- 5. Real companies the example cast replaced ----------------------------
+# Examples once used real companies as their actors (a publisher, an agent's
+# operator or product, a verifier, a law firm, a data vendor). The fictional cast
+# replaced them, and these are the hosts and identifiers they acted under (a
+# scanner maker's name, and its registered DICOM UID root), so an example that
+# drifts back to one fails here, in any tracked file: code, tests, corpora, pages
+# and docs. The list is the recast's, so it holds companies only. The registries
+# and public bodies the docs cite where the text is about them (arXiv, Crossref,
+# a patent office, an official journal) are not actors and are not listed, nor is
+# a host the docs still cite as a real article's source. The patterns built on
+# the name a company's examples used refuse the forms the recast replaced: its
+# hosts, its company names, and the ids, scopes and namespaces built on the name.
+# They do not refuse the bare word, because ACME is also the RFC 8555 protocol the
+# proto cites, and a host-rule test uses it after an underscore. A match is
+# case-blind and may start a line. Each pattern is built from two pieces, like the guards above,
+# so this script scans its own file too; the history files are left out, as in
+# section 1.
+replaced_hosts=(
+  'dn''b\.com' 'true''pic\.com' 'kirk''land\.com' 'wolters''kluwer\.com' 'tci''a\.org'
+  'cancerimaging''archive\.net' '(research|agents?|iam|fora-internal)\.acm''e\.com'
+  'acm''e[ -](ai|corp|gmbh|research)' '(^|[^_a-z])acm''e\.(example|internal)'
+  '[-_:/"]acm''e([-_/":<]|$)'
+  'anthro''pic\.com' 'clau''de\.ai' 'apne''ws\.com' '(^|[^a-z])a''p\.org' 'arstech''nica\.com'
+  'digi''cert\.com' 'double''verify\.com' 'elsev''ier\.com' 'gum''gum\.com' 'hea''rst\.com'
+  'integral''ads\.com' '(^|[^a-z])natu''re\.com' 'np''r\.org' 'nyti''mes\.com' 'pod''trac\.com'
+  'reu''ters\.com' 'science''direct\.com' 'sprin''ger\.com' 'springer''nature\.com'
+  'stanf''ord\.edu' 'plo''s\.org' 'core''logic'
+  '(^|[^a-z])ge medical ''systems' '(^|[^0-9.])1\.2\.840\.''113619'
+)
+for p in "${replaced_hosts[@]}"; do
+  assert_ere "$p" || { status=1; continue; }
+  host_hits=$(git grep -niIE -- "$p" -- . 2>/dev/null | drop_history)
+  if [ -n "$host_hits" ]; then
+    echo "::error::a real company the example cast replaced is back: $p"
+    echo "$host_hits"
+    status=1
+  fi
+done
 
 if [ "$status" -eq 0 ]; then
   echo "doc-conformance: clean"

@@ -129,7 +129,7 @@
       "type": "string"
     },
     "name": {
-      "description": "Human-readable name (e.g., \"Acme Research Assistant\").",
+      "description": "Human-readable name (e.g., \"Thistlecomb Research Assistant\").",
       "type": "string"
     },
     "scopes": {

@@ -1,5 +1,6 @@
-"""Delivery-URL proof of possession (ADR-013) under the Web Bot Auth profile — pure L1
-helper, both faces.
+"""Delivery-URL proof of possession (reference-implementation ADR-013) under Web Bot Auth.
+
+A pure L1 helper, both faces.
 
 When a signed URL carries an ``agent_id`` (the agent's RFC 7638 thumbprint), a
 code-capable edge requires the fetcher to prove possession of the bound key, fully

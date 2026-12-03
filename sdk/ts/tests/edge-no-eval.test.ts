@@ -10,17 +10,19 @@
 // is driven to an accepted document, and a refused one, and the check by message name is
 // run too. The context has no global ReadableStream, as the reader's bounds must not
 // need one: an over-cap body and an https-to-http redirect are refused there too. The
-// build and the context come from edge-sandbox.ts, which the Fastly Compute probe shares.
+// build and the context come from harness/edge-sandbox.ts, which the Fastly Compute probe shares.
 
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 
-import { bundleProbe, here, sandbox, WORKERS_CONDITIONS, workersGlobals } from "./edge-sandbox.ts";
+import { bundleProbe, sandbox, WORKERS_CONDITIONS, workersGlobals } from "./harness/edge-sandbox.ts";
+import { here } from "./harness/paths.ts";
 
 // The probe a Worker would run: each reader against a fetch answering one document.
 const PROBE = `
 import { readLicenseDocument, readManifest, readRevocationList, readWBADirectory, StrictViolation } from ${JSON.stringify(here("../resolvers/edge.ts"))};
 import { checkStrict } from ${JSON.stringify(here("../src/strict.ts"))};
+import { WellKnownManifestVersion } from ${JSON.stringify(here("../src/wire.ts"))};
 
 const serve = (body, contentType) => async () =>
 	new Response(body, { status: 200, headers: contentType ? { "content-type": contentType } : {} });
@@ -41,7 +43,7 @@ async function sha256(text) {
 
 globalThis.probe = async () => {
 	const manifest = JSON.stringify({
-		ver: "1.0",
+		ver: WellKnownManifestVersion,
 		role: "ROLE_PUBLISHER",
 		domain: "pub.example",
 		exchanges: [{ domain: "x.example", endpoint: "https://x.example", relationship: "PROVIDER_RELATIONSHIP_DIRECT" }],

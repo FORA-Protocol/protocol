@@ -1,6 +1,6 @@
 package helpers
 
-// Multi-signature golden-vector emitter (ADR-020 §8).
+// Multi-signature golden-vector emitter (reference-implementation ADR-020 §8).
 //
 // The sdk/ts and sdk/python multi-signature faces assert byte-parity against this
 // Go oracle: a request signed by SignRequest (sig1) and AppendSignature (sig2,
@@ -21,20 +21,20 @@ package helpers
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/hex"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // Shared request material for every multi-signature vector — one target, one
 // body, one window — so the vectors differ only in their signatures and mutation.
 const (
 	msMethod  = http.MethodPost
-	msURL     = "https://exchange.example.com/fora.v1.ExchangeService/ExecuteTransaction"
+	msURL     = "https://" + vectorio.CorpusExchangeHost + "/fora.v1.ExchangeService/ExecuteTransaction"
 	msAuth    = "Bearer chain-token"
 	msCreated = int64(1_700_000_000)
 	msExpires = int64(1_700_000_300)
@@ -107,7 +107,7 @@ func (h hopSpec) keyID(t *testing.T) string { return seedThumbprint(t, fixedSeed
 func (h hopSpec) record(t *testing.T) multisigHop {
 	seed := fixedSeed(h.seedByte)
 	return multisigHop{
-		KeyID: h.keyID(t), PubkeyB64URL: b64urlNoPad(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)),
+		KeyID: h.keyID(t), PubkeyB64URL: seedPublicB64(seed),
 		SeedHex: hex.EncodeToString(seed), Directory: h.directory, Nonce: h.nonce, CoverPrevious: h.cover,
 	}
 }
@@ -353,27 +353,8 @@ func msSwapTwoMembers(raw string) string {
 	return parts[1] + ", " + parts[0]
 }
 
-// msCorruptFirstMember flips the first base64 char after the opening colon of the
-// first Signature dictionary member — corrupting sig1's bytes while keeping the
-// wire form well-formed, so the reject is a signature failure, not a parse error.
-func msCorruptFirstMember(sig string) string {
-	b := []byte(sig)
-	for i := 0; i < len(b); i++ {
-		if b[i] == ':' && i+1 < len(b) {
-			if b[i+1] == 'A' {
-				b[i+1] = 'B'
-			} else {
-				b[i+1] = 'A'
-			}
-			break
-		}
-	}
-	return string(b)
-}
-
-// TestGenerateMultisigChainVectors emits the multi-signature golden corpus. Like TestGenerateVectors it is a verification no-op by default (asserts
-// the committed file matches a fresh emit) and (re)writes it under
-// FORA_UPDATE_VECTORS=1 — the emitter is both generator and drift gate.
+// TestGenerateMultisigChainVectors renders the multi-signature golden corpus and, like
+// TestGenerateVectors, only compares: a mismatch leaves a .got file beside it (vectorio.Require).
 func TestGenerateMultisigChainVectors(t *testing.T) {
 	vectors := buildMultisigChainVectors(t)
 	for _, v := range vectors {
@@ -382,9 +363,5 @@ func TestGenerateMultisigChainVectors(t *testing.T) {
 	path := filepath.Join("testdata", "multisig-chain-vectors.json")
 	doc := map[string]any{"vectors": vectors}
 
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		writeJSON(t, path, doc)
-		return
-	}
-	assertMatches(t, path, doc)
+	vectorio.Require(t, path, doc)
 }

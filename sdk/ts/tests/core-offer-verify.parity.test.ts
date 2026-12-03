@@ -29,7 +29,8 @@
 import { describe, expect, it } from "vitest";
 import offerVerifyVectors from "../../go/helpers/testdata/offer-verify-vectors.json";
 import { createVerifier } from "../core/verifier.ts";
-import { b64urlToBytes } from "./wba-fixtures.ts";
+import { b64urlToBytes } from "./harness/keys.ts";
+import { fixedClock } from "./harness/requests.ts";
 
 // Each vector is emitted by the Go oracle: an Offer (as canonical proto-JSON),
 // the exchange offer-signing public key, the hex Ed25519 signature over
@@ -68,7 +69,7 @@ describe("sdk/ts/core Verifier offer-verify matches the shared JCS oracle matrix
 		}
 	});
 
-	it("matrix covers the freshness dimension (M-7 fail-closed contract)", () => {
+	it("matrix covers the freshness dimension (the fail-closed contract)", () => {
 		// The fail-closed expires_at verdict must stay exercised across ports; if the
 		// corpus loses these, this guard goes red before a fail-open regression (a
 		// missing expires_at silently treated as "fresh") can ship.
@@ -103,7 +104,7 @@ describe("sdk/ts/core Verifier offer-verify matches the shared JCS oracle matrix
 			// ed25519-verifies. Clock injected for the freshness gate.
 			const verifier = createVerifier("strict", {
 				resolve: async (exchange: string) => (exchange === v.exchange ? exchangePub : undefined),
-				now: () => v.now_unix * 1000,
+				now: fixedClock(v.now_unix * 1000),
 			});
 			const result = await verifier.sort([v.offer_json]);
 			if (v.expected_verified) {

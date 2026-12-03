@@ -15,7 +15,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1289
+        1288
       ]
     },
     {
@@ -24,7 +24,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1453
+        1442
       ]
     },
     {
@@ -42,7 +42,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        751
+        731
       ]
     },
     {
@@ -60,7 +60,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        671
+        551
       ]
     },
     {
@@ -69,7 +69,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        544
+        511
       ]
     },
     {
@@ -78,7 +78,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        992
+        929
       ]
     },
     {
@@ -96,7 +96,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        528
+        525
       ]
     },
     {
@@ -105,7 +105,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        975
+        966
       ]
     },
     {
@@ -114,7 +114,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1007
+        970
       ]
     },
     {
@@ -123,7 +123,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1543
+        1538
       ]
     },
     {
@@ -132,7 +132,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1683
+        1432
       ]
     },
     {
@@ -154,15 +154,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/request_acceptance_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        507
-      ]
-    },
-    {
       "path": "sdk/go/helpers/verify.go",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
@@ -177,7 +168,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        546
+        532
       ]
     },
     {
@@ -195,7 +186,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        560
+        558
       ]
     },
     {
@@ -289,21 +280,12 @@
       ]
     },
     {
-      "path": "sdk/python/tests/test_account.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        538
-      ]
-    },
-    {
       "path": "sdk/python/tests/test_api_surface_parity.py",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        836
+        829
       ]
     },
     {
@@ -312,7 +294,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        905
+        731
       ]
     },
     {
@@ -438,7 +420,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        749
+        548
       ]
     },
     {
@@ -447,25 +429,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        468
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        418
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-wba.integration.test.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        629
+        464
       ]
     },
     {
@@ -474,7 +438,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        419
+        409
       ]
     },
     {
@@ -501,7 +465,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        2464
+        2088
       ]
     },
     {

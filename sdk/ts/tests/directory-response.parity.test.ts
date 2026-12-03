@@ -14,17 +14,19 @@ import directoryVectors from "../../go/helpers/testdata/directory-response-vecto
 import { DirectoryResponseError, signDirectoryResponse, verifyDirectoryResponse } from "../core/directory-response.ts";
 import { ed25519Verify } from "../core/verify-request.ts";
 import { utf8Bytes } from "../src/base64url.ts";
-import { thumbprint } from "../src/thumbprint.ts";
-import { b64urlToBytes, hexToBytes } from "./wba-fixtures.ts";
+import { rejection } from "./harness/client.ts";
+import { namedCases } from "./harness/corpus.ts";
+import { b64urlToBytes, ed25519Identity } from "./harness/keys.ts";
+import { headersFor } from "./harness/requests.ts";
 
 type DirectoryVector = {
 	name: string;
 	section?: string;
 	authority: string;
 	body: string;
-	content_digest: string;
-	signature_input: string;
-	signature: string;
+	content_digest?: string;
+	signature_input?: string;
+	signature?: string;
 	keys: string[];
 	signer_seeds_hex: string[] | null;
 	created?: number;
@@ -36,26 +38,11 @@ type DirectoryVector = {
 };
 
 const vectors = (directoryVectors as { vectors: DirectoryVector[] }).vectors;
-
-function headersOf(v: DirectoryVector): Record<string, string> {
-	const h: Record<string, string> = {};
-	if (v.content_digest !== "") h["content-digest"] = v.content_digest;
-	if (v.signature_input !== "") h["signature-input"] = v.signature_input;
-	if (v.signature !== "") h.signature = v.signature;
-	return h;
-}
+const [{ row: DOC_EXAMPLE }] = namedCases("directory-response", vectors, ["doc_directory_example"]);
 
 async function signerOf(seedHex: string): Promise<{ privKey: CryptoKey; keyid: string }> {
-	const prefix = Uint8Array.from([
-		0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
-	]);
-	const seed = hexToBytes(seedHex);
-	const der = new Uint8Array(prefix.length + seed.length);
-	der.set(prefix, 0);
-	der.set(seed, prefix.length);
-	const privKey = await crypto.subtle.importKey("pkcs8", der, { name: "Ed25519" }, true, ["sign"]);
-	const jwk = await crypto.subtle.exportKey("jwk", privKey);
-	return { privKey, keyid: await thumbprint(b64urlToBytes(jwk.x ?? "")) };
+	const { keyPair, thumbprint } = await ed25519Identity(seedHex);
+	return { privKey: keyPair.privateKey, keyid: thumbprint };
 }
 
 describe("verifyDirectoryResponse matches the Go oracle", () => {
@@ -88,7 +75,7 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 			const bases: string[] = [];
 			const run = verifyDirectoryResponse(
 				v.authority,
-				headersOf(v),
+				headersFor(v),
 				utf8Bytes(v.body),
 				v.keys.map(b64urlToBytes),
 				v.now,
@@ -100,9 +87,8 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 				},
 			);
 			if (v.expected_error !== "") {
-				const err = await run.catch((e: unknown) => e);
-				expect(err).toBeInstanceOf(DirectoryResponseError);
-				expect((err as DirectoryResponseError).reason).toBe(v.expected_error);
+				const err = await rejection(run, DirectoryResponseError);
+				expect(err.reason).toBe(v.expected_error);
 				return;
 			}
 			expect([...(await run)].sort()).toEqual(v.expected_verified);
@@ -111,10 +97,10 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 	}
 
 	it("a response signature names the authority it was served under: another host verifies nothing", async () => {
-		const v = vectors.find((x) => x.name === "doc_directory_example") as DirectoryVector;
+		const v = DOC_EXAMPLE;
 		const verified = await verifyDirectoryResponse(
 			"evil.example",
-			headersOf(v),
+			headersFor(v),
 			utf8Bytes(v.body),
 			v.keys.map(b64urlToBytes),
 			v.now,
@@ -124,19 +110,17 @@ describe("verifyDirectoryResponse matches the Go oracle", () => {
 });
 
 describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive", () => {
-	const doc = (): DirectoryVector => vectors.find((x) => x.name === "doc_directory_example") as DirectoryVector;
-
 	// corrupted flips one byte of every signature the Signature header carries, so the
 	// WebCrypto default refuses each.
 	function corrupted(v: DirectoryVector): Record<string, string> {
-		const h = headersOf(v);
+		const h = headersFor(v);
 		const sig = h.signature as string;
 		const flip = (b64: string): string => (b64.startsWith("A") ? `B${b64.slice(1)}` : `A${b64.slice(1)}`);
 		return { ...h, signature: sig.replace(/:([^:]+):/g, (_m, b64: string) => `:${flip(b64)}:`) };
 	}
 
 	it("the default primitive refuses a corrupted signature", async () => {
-		const v = doc();
+		const v = DOC_EXAMPLE;
 		const verified = await verifyDirectoryResponse(
 			v.authority,
 			corrupted(v),
@@ -148,7 +132,7 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 	});
 
 	it("an injected primitive that always answers true accepts the corrupted signature", async () => {
-		const v = doc();
+		const v = DOC_EXAMPLE;
 		const calls: number[] = [];
 		const verified = await verifyDirectoryResponse(
 			v.authority,
@@ -168,10 +152,10 @@ describe("verifyDirectoryResponse verifies through an injected Ed25519 primitive
 	});
 
 	it("an injected primitive that always answers false refuses the documented example", async () => {
-		const v = doc();
+		const v = DOC_EXAMPLE;
 		const verified = await verifyDirectoryResponse(
 			v.authority,
-			headersOf(v),
+			headersFor(v),
 			utf8Bytes(v.body),
 			v.keys.map(b64urlToBytes),
 			v.now,

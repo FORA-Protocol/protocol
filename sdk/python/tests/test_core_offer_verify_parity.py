@@ -31,11 +31,10 @@ single happy path: minimal / struct_ext_multi_key (forces recursive JCS key-sort
 from __future__ import annotations
 
 import pytest
-from conftest import GO_TESTDATA, load_json
+from harness.client import offer_verifier
+from harness.corpus import GO_TESTDATA, load_json
 
-# RED: sdk/python/fora_sdk/core does not exist yet (TDD red).
 from fora_sdk.b64 import b64url_decode
-from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier
 
 # RED (also): the shared offer-verify vector matrix does not exist yet. The
 # implement step's Go emitter (JCS canonicalization) produces it; referencing it by
@@ -53,7 +52,7 @@ _REQUIRED_MATRIX = {
     "tamper_negative",
 }
 
-# The freshness dimension (M-7): the port must agree with the Go oracle on the
+# The freshness dimension: the port must agree with the Go oracle on the
 # expires_at verdict, including the fail-closed cases. Pinned so a regenerated
 # corpus that silently drops the missing/expired vectors fails loudly here — a
 # port cannot revert to fail-open (missing expires_at ⇒ "fresh") undetected.
@@ -88,7 +87,7 @@ def test_offer_verify_matrix_covers_the_hard_jcs_encodings() -> None:
 
 
 def test_offer_verify_matrix_covers_the_freshness_dimension() -> None:
-    # Guards M-7: the fail-closed expires_at contract must stay exercised across
+    # The fail-closed expires_at contract must stay exercised across
     # ports. If the corpus loses these, this suite goes red before a fail-open
     # regression can ship.
     names = {str(v["name"]) for v in _VECTORS}
@@ -110,8 +109,7 @@ def test_verifier_sorts_offer_by_jcs_signature(vector: dict[str, object]) -> Non
     # Strict mode (fail-closed default): resolver knows exactly this exchange's
     # offer-signing key; the Verifier reproduces JCS(protojson(offer)) and
     # ed25519-verifies. Clock injected for the freshness gate.
-    resolver = StaticOfferKeyResolver({exchange: exchange_pub})
-    verifier = Verifier(mode=Mode.STRICT, resolver=resolver, now=lambda: now_unix)
+    verifier = offer_verifier(exchange_pub, exchange, now=now_unix)
 
     result = verifier.sort([vector["offer_json"]])
 

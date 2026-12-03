@@ -15,7 +15,6 @@ import (
 	"strings"
 	"testing"
 
-	foraadminv1 "github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1"
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 )
@@ -30,10 +29,8 @@ var redirectSecrets = []string{"pw-6c1f0e", "s3cret-6c1f0e", "frag-6c1f0e"}
 // names no secret of the target, while still naming where it pointed.
 func assertRedirectRedacted(t *testing.T, err error) {
 	t.Helper()
+	wantCallError(t, err, foraconnect.CallUnreachable)
 	cerr := callErrorFrom(t, err)
-	if cerr.Kind != foraconnect.CallUnreachable {
-		t.Errorf("Kind = %v, want CallUnreachable: %v", cerr.Kind, cerr)
-	}
 	msg := cerr.Error()
 	for _, secret := range redirectSecrets {
 		if strings.Contains(msg, secret) {
@@ -47,57 +44,18 @@ func assertRedirectRedacted(t *testing.T, err error) {
 
 func TestARefusedRedirectNeverNamesItsTarget(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	faces := []struct {
-		name string
-		call func(baseURL string) error
-	}{
-		{"discover", func(baseURL string) error {
-			_, err := foraconnect.NewClient(baseURL).Discover(ctx, &forav1.ResourceQuery{Exchange: "exchange.test"})
-			return err
-		}},
-		{"a raw body", func(baseURL string) error {
-			_, err := foraconnect.NewClient(baseURL).Discover(ctx, nil, foraconnect.WithRawBody([]byte{}))
-			return err
-		}},
-		{"the Broker", func(baseURL string) error {
-			_, err := foraconnect.NewBrokerClient(baseURL, foraconnect.WithRequester(testRequester())).
-				Resolve(ctx, &forav1.DiscoveryRequest{})
-			return err
-		}},
-		{"the catalog", func(baseURL string) error {
-			_, err := foraconnect.NewCatalogClient(baseURL).
-				PushResources(ctx, &forav1.PushResourcesRequest{Exchange: "exchange.test"})
-			return err
-		}},
-		{"the operator plane", func(baseURL string) error {
-			_, err := foraconnect.NewAdminClient(baseURL).SetTenantFeeRate(ctx, &foraadminv1.SetTenantFeeRateRequest{})
-			return err
-		}},
-	}
-	for _, face := range faces {
-		t.Run(face.name, func(t *testing.T) {
-			t.Parallel()
-			srv := refusalAnswer(t, http.StatusFound, "text/plain", "", fieldLine{"Location", redirectTarget})
-			assertRedirectRedacted(t, face.call(srv.URL))
-		})
-	}
+	redirect := refusal{status: http.StatusFound, contentType: "text/plain", lines: []fieldLine{
+		{"Location", redirectTarget},
+	}}
+	onEachRPCFace(t, redirect, assertRedirectRedacted)
 }
 
 // TestTheOfferDerivedLegNeverNamesARedirectsTarget covers the leg whose host
 // another party chose. Not parallel: the loopback posture is set in the environment.
 func TestTheOfferDerivedLegNeverNamesARedirectsTarget(t *testing.T) {
-	sig := newSigningFixture(t)
 	domain, _ := loopbackManifestServer(t,
 		refusalHandler(http.StatusFound, "text/plain", "", fieldLine{"Location", redirectTarget}))
-	client := foraconnect.NewClient(
-		"http://home.invalid",
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
-	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
+	err := reportUsage(context.Background(), t, &forav1.UsageReport{
 		Exchange:      domain,
 		TransactionId: "txn-1",
 		Usage:         &forav1.Usage{Function: []string{"ai-input"}},

@@ -91,8 +91,9 @@ type VerifiedAgentBinding struct {
 
 // VerifyAgentBinding verifies the proof of possession on a delivery fetch of
 // rawURL, the URL exactly as the request line carried it, bound to agentID, the
-// signed URL's agent_id. h is the request's headers. Every refusal is a *PoPError
-// naming its PoPFailure.
+// signed URL's agent_id. h is the request's headers. Every refusal is a
+// *RefusalError whose Reason is the PoPFailure token, wrapping the *PoPError that
+// names it.
 func VerifyAgentBinding(
 	method, rawURL string,
 	h http.Header,
@@ -150,12 +151,12 @@ func VerifyAgentBinding(
 	}, nil
 }
 
-func popRefusal(reason PoPFailure, accept bool, err error) *PoPError {
+func popRefusal(reason PoPFailure, accept bool, err error) error {
 	e := &PoPError{Reason: reason, Err: err}
 	if accept {
 		e.AcceptSignature = PoPAcceptSignature
 	}
-	return e
+	return refusedFor(reason, e)
 }
 
 // presentedAgentKey reads X-FORA-Agent-Key: base64url without padding, 32 bytes.

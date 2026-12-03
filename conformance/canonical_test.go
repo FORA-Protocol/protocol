@@ -22,7 +22,6 @@ import (
 	"os"
 	"testing"
 
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -63,12 +62,12 @@ func TestCanonicalRoundTrip(t *testing.T) {
 					if !ok {
 						t.Fatalf("emission references unknown corpus id %q", e.ID)
 					}
-					mOrig := newMessage(t, e.Message)
-					if err := protojson.Unmarshal(orig, mOrig); err != nil {
-						t.Fatalf("unmarshal original: %v", err)
+					mOrig, err := UnmarshalContractMessage(e.Message, orig)
+					if err != nil {
+						t.Fatalf("original: %v", err)
 					}
-					mClient := newMessage(t, e.Message)
-					if err := protojson.Unmarshal(e.JSON, mClient); err != nil {
+					mClient, err := UnmarshalContractMessage(e.Message, e.JSON)
+					if err != nil {
 						t.Errorf(
 							"%s emission is not ingestible by Go protojson: %v\n  emitted=%s",
 							e.Message,
@@ -84,13 +83,4 @@ func TestCanonicalRoundTrip(t *testing.T) {
 			}
 		})
 	}
-}
-
-func newMessage(t *testing.T, short string) proto.Message {
-	t.Helper()
-	mt, err := findContractMessage(short)
-	if err != nil {
-		t.Fatalf("unknown message %s (tried %v): %v", short, contractPackages, err)
-	}
-	return mt.New().Interface()
 }

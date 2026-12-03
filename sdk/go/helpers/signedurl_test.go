@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 func TestSignURL_roundTrip(t *testing.T) {
@@ -66,15 +67,6 @@ func TestVerifyURL_bearerPoP(t *testing.T) {
 	}
 }
 
-func TestVerifyURL_expired(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(nil)
-	su, _ := helpers.SignURLEd25519(priv, "", "https://cdn.example/a", "", time.Unix(1700000300, 0))
-	_, err := helpers.VerifyURLEd25519(su.URL, pub, time.Unix(1700000301, 0))
-	if !errors.Is(err, helpers.ErrURLExpired) {
-		t.Errorf("err = %v, want ErrURLExpired", err)
-	}
-}
-
 func TestVerifyURL_tamperedAgentID(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	su, _ := helpers.SignURLEd25519(priv, "", "https://cdn.example/a", "AAAA", time.Unix(1700000300, 0))
@@ -105,16 +97,39 @@ func TestVerifyURL_wrongKey(t *testing.T) {
 	}
 }
 
-func TestVerifyURL_missingSig(t *testing.T) {
+// TestVerifyURL_anExpWithASignIsBadExpEncoding refuses an exp written with a sign, "-"
+// or a percent-encoded "+", as bad_exp_encoding, before the signature is checked.
+func TestVerifyURL_anExpWithASignIsBadExpEncoding(t *testing.T) {
 	pub, _, _ := ed25519.GenerateKey(nil)
-	if _, err := helpers.VerifyURLEd25519(
-		"https://cdn.example/a?exp=1700000300",
-		pub,
-		time.Unix(1, 0),
-	); !errors.Is(
-		err,
-		helpers.ErrURLMissingSignature,
-	) {
-		t.Errorf("err = %v, want ErrURLMissingSignature", err)
+	for _, exp := range []string{"-5", "%2B1700000300"} {
+		_, err := helpers.VerifyURLEd25519(
+			"https://cdn.example/d?exp="+exp+"&kid=k&sig=AAAA", pub, time.Unix(1700000100, 0))
+		if got := helpers.RefusalReason(err); got != string(helpers.URLBadExpiryEncoding) {
+			t.Errorf("exp=%s: RefusalReason = %q, want %q (err=%v)", exp, got, helpers.URLBadExpiryEncoding, err)
+		}
+	}
+}
+
+// TestVerifyURLEd25519_KeepsARefusalBeforeExpiryPastExp verifies each signedurl row
+// refused for something other than expiry again at a clock past every row's exp, and
+// requires the same refusal.
+func TestVerifyURLEd25519_KeepsARefusalBeforeExpiryPastExp(t *testing.T) {
+	var pastExp int64
+	for _, row := range readCorpusRows[vectorio.SignedURLRow](t, vectorio.SignedURLFile) {
+		pastExp = max(pastExp, row.ExpUnix+1)
+	}
+	checked := map[helpers.URLFailure]bool{}
+	for _, row := range refusedSignedURLRows(t) {
+		reason, _ := vectorio.RefusalOf(row.Outcome)
+		token := helpers.URLFailure(reason)
+		if token == helpers.URLExpired {
+			continue
+		}
+		checked[token] = true
+		row.NowUnix = pastExp
+		t.Run(vectorio.SignedURLPointer(row.Name), func(t *testing.T) { assertSignedURLRefusal(t, row, token) })
+	}
+	if !checked[helpers.URLSignatureMismatch] {
+		t.Fatal("no signedurl row is refused as signature_mismatch, so the signature check is not covered")
 	}
 }

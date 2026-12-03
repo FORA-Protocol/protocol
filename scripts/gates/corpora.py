@@ -26,6 +26,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from formats import row
 from scope import REPO_ROOT, tracked
 
 REGISTRY = "sdk/parity/corpora.json"
@@ -115,7 +116,7 @@ class Report:
 
     def add(self, path: str, rule: str, message: str, size: int | None = None) -> None:
         """Add the finding `rule` at `path`; `size` is a count the baseline holds, if any."""
-        self.rows.append(f"{path}\t-\t{rule}\t{'-' if size is None else size}\t{message}")
+        self.rows.append(row(path, rule, message, size))
 
 
 def load_json(path: str) -> Any:

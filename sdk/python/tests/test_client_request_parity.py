@@ -19,173 +19,115 @@ rather than an encoding.
 
 from __future__ import annotations
 
-import asyncio
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
 import pytest
-from conftest import GO_CONNECT_TESTDATA, load_json
+from harness.client import (
+    EXCHANGE_HOST,
+    FACE_IDS,
+    FACES,
+    ApiSubdomain,
+    Face,
+    Recorder,
+    account_config,
+    signed_offer,
+    verified_offer,
+)
+from harness.corpus import GO_CONNECT_TESTDATA, load_json
+from harness.verbs import sample_push, verb_answer
 
-from fora_sdk.client import BrokerClient, CatalogClient, Client, ClientConfig
-from fora_sdk.core import Mode, StaticOfferKeyResolver, Verifier, sign_offer_jcs
 from fora_sdk.idempotency import validate_idempotency_key
-from fora_sdk.resolvers import RegistrationRequirements
-from fora_sdk.signing_transport import SigningTransport
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    import httpx
+
+    from fora_sdk.client import ClientConfig
+    from fora_sdk.core import VerifiedOffer
 
 _VECTORS = load_json(GO_CONNECT_TESTDATA / "client-request-vectors.json")["vectors"]
 
-_AGENT_SEED = bytes(range(32))
-_EXCHANGE_SEED = bytes([7]) * 32
-_REQUESTER = {"id": "agent-1", "domain": "agent.test", "type": "REQUESTER_TYPE_AGENT"}
 _ISSUER = "issuer.test"
-_NOW = 1_700_000_000
 #: The one key the corpus records verbatim; a minted key is fresh per call.
 _PINNED = "idem-pinned-1"
 
 
-class _Resolver:
-    def resolve_endpoint(self, host: str) -> str:
-        return f"https://api.{host}"
-
-
-def _capture() -> tuple[httpx.AsyncClient, list[httpx.Request]]:
-    seen: list[httpx.Request] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(200, json={"ver": "1.0", "exchange": "exchange.test"})
-
-    return httpx.AsyncClient(transport=httpx.MockTransport(respond)), seen
-
-
 def _config() -> ClientConfig:
-    return ClientConfig(
-        base_url="https://exchange.test",
-        requester=_REQUESTER,
-        signer=SigningTransport(
-            signer_seed=_AGENT_SEED,
-            keyid="agent.v1",
-            signature_agent="https://agent.test",
-        ),
-        endpoint_resolver=_Resolver(),
-        # Register reads an Exchange's published requirements before it signs. What this
-        # corpus records is the path and the envelope, so the read is stubbed to an
-        # Exchange that publishes neither a digest nor a schema — the ordinary
-        # pass-through case. Inert for every other verb.
-        registration_requirements=_PublishesNothing(),
-    )
+    # Register reads an Exchange's published requirements before it signs. What this
+    # corpus records is the path and the envelope, so account_config's read answers an
+    # Exchange that publishes neither a digest nor a schema.
+    return account_config(endpoint_resolver=ApiSubdomain())
 
 
-class _PublishesNothing:
-    """An Exchange that publishes neither a terms digest nor a registration schema."""
-
-    def resolve_registration_requirements(self, _exchange: str) -> RegistrationRequirements:
-        return RegistrationRequirements()
+def _verified_offer() -> VerifiedOffer:
+    return verified_offer(*signed_offer(EXCHANGE_HOST, "offer-good"))
 
 
-def _verified_offer() -> Any:
-    offer: dict[str, Any] = {
-        "offer_id": "offer-good",
-        "exchange": "exchange.test",
-        "expires_at": "2099-01-01T00:00:00Z",
-    }
-    signature, algorithm = sign_offer_jcs(seed=_EXCHANGE_SEED, offer=offer)
-    signed = {**offer, "signature": signature, "signature_algorithm": algorithm}
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    public = Ed25519PrivateKey.from_private_bytes(_EXCHANGE_SEED).public_key().public_bytes_raw()
-    verifier = Verifier(
-        mode=Mode.STRICT,
-        resolver=StaticOfferKeyResolver({"exchange.test": public}),
-        now=lambda: _NOW,
-    )
-    result = verifier.sort([signed])
-    assert result.verified, result.rejected[0].reason if result.rejected else "no offer"
-    return result.verified[0]
+def _caller_members(name: str, message: dict[str, Any]) -> dict[str, Any]:
+    """``message`` with the member a vector named ``*_caller_ver_wins`` or
+    ``*_caller_key_wins`` has the caller supply."""
+    if name.endswith("_caller_ver_wins"):
+        message["ver"] = "9.9"
+    if name.endswith("_caller_key_wins"):
+        message["idempotency_key"] = _PINNED
+    return message
 
 
-def _call(name: str) -> httpx.Request:
-    """Run the verb a vector names and return what went on the wire."""
-    http, seen = _capture()
-    config = _config()
-    if name.startswith("discover"):
-        query: dict[str, Any] = {"exchange": "exchange.test"}
-        if name == "discover_caller_ver_wins":
-            query["ver"] = "9.9"
-        asyncio.run(Client(config, http=http).discover(query))
-    elif name.startswith("report_usage"):
-        report: dict[str, Any] = {"exchange": _ISSUER, "transaction_id": "t-1"}
-        if name == "report_usage_caller_key_wins":
-            report["idempotency_key"] = _PINNED
-        asyncio.run(Client(config, http=http).report_usage(report))
-    elif name.startswith("dispute"):
-        asyncio.run(
-            Client(config, http=http).dispute(
-                {
-                    "exchange": _ISSUER,
-                    "transaction_id": "t-1",
-                    "report_id": "r-1",
-                    "reason": "DISPUTE_REASON_DELIVERY_FAILED",
-                },
-                idempotency_key=_PINNED,
-            )
-        )
-    elif name.startswith("execute"):
-        asyncio.run(Client(config, http=http).execute(_verified_offer(), idempotency_key=_PINNED))
-    elif name.startswith("register"):
-        register: dict[str, Any] = {"exchange": _ISSUER}
-        if name == "register_caller_ver_wins":
-            register["ver"] = "9.9"
-        asyncio.run(Client(config, http=http).register(register))
-    elif name == "get_account_status":
-        asyncio.run(Client(config, http=http).get_account_status({"exchange": _ISSUER}))
-    elif name == "resolve":
-        asyncio.run(BrokerClient(config, http=http).resolve({}))
-    elif name.startswith("broker_execute"):
-        # A Broker requires requester.domain to name the directory the request is signed
-        # from, and the client refuses any other pairing before sending.
-        config.signer = SigningTransport(
-            signer_seed=_AGENT_SEED, keyid="agent.v1", signature_agent="https://agent.test"
-        )
-        asyncio.run(
-            BrokerClient(config, http=http).execute([_verified_offer()], idempotency_key=_PINNED)
-        )
-    elif name.startswith("push_resources"):
-        push: dict[str, Any] = {
-            "exchange": "exchange.test",
-            "tenant_id": "tenant-1",
-            "entries": [
-                {
-                    "domain": "publisher.test",
-                    "path": "/x",
-                    "terms": [
-                        {
-                            "semantics": "TERM_SEMANTICS_ENUMERATED",
-                            "pricing": {"model": "PRICING_MODEL_FREE", "rate": "0"},
-                        }
-                    ],
-                }
-            ],
-        }
-        if name == "push_resources_caller_ver_wins":
-            push["ver"] = "9.9"
-        asyncio.run(CatalogClient(config, http=http).push_resources(push))
-    elif name == "remove_resources":
-        asyncio.run(
-            CatalogClient(config, http=http).remove_resources(
-                {"exchange": "exchange.test", "tenant_id": "tenant-1", "paths": ["/x"]}
-            )
-        )
-    elif name == "refresh_catalog":
-        asyncio.run(
-            CatalogClient(config, http=http).refresh_catalog(
-                {"exchange": "exchange.test", "tenant_id": "tenant-1"}
-            )
-        )
-    else:  # pragma: no cover - a vector this replay does not know how to drive
-        pytest.fail(f"no Python driver for vector {name!r}")
-    return seen[0]
+_DISPUTE = {
+    "exchange": _ISSUER,
+    "transaction_id": "t-1",
+    "report_id": "r-1",
+    "reason": "DISPUTE_REASON_DELIVERY_FAILED",
+}
+_CATALOG = {"exchange": EXCHANGE_HOST, "tenant_id": "tenant-1"}
+
+#: How each verb of the corpus is called, from the face, the config, the recorder and
+#: the vector's name.
+_DRIVERS: dict[str, Callable[[Face, ClientConfig, Recorder, str], Any]] = {
+    "discover": lambda face, config, rec, name: face.client(config, rec).discover(
+        _caller_members(name, {"exchange": EXCHANGE_HOST})
+    ),
+    "reportUsage": lambda face, config, rec, name: face.client(config, rec).report_usage(
+        _caller_members(name, {"exchange": _ISSUER, "transaction_id": "t-1"})
+    ),
+    "dispute": lambda face, config, rec, _name: face.client(config, rec).dispute(
+        dict(_DISPUTE), idempotency_key=_PINNED
+    ),
+    "register": lambda face, config, rec, name: face.client(config, rec).register(
+        _caller_members(name, {"exchange": _ISSUER})
+    ),
+    "getAccountStatus": lambda face, config, rec, _name: face.client(
+        config, rec
+    ).get_account_status({"exchange": _ISSUER}),
+    "execute": lambda face, config, rec, _name: face.client(config, rec).execute(
+        _verified_offer(), idempotency_key=_PINNED
+    ),
+    "resolve": lambda face, config, rec, _name: face.build("BrokerClient", config, rec).resolve({}),
+    "brokerExecute": lambda face, config, rec, _name: face.build(
+        "BrokerClient", config, rec
+    ).execute([_verified_offer()], idempotency_key=_PINNED),
+    "pushResources": lambda face, config, rec, name: face.build(
+        "CatalogClient", config, rec
+    ).push_resources(_caller_members(name, sample_push())),
+    "removeResources": lambda face, config, rec, _name: face.build(
+        "CatalogClient", config, rec
+    ).remove_resources({**_CATALOG, "paths": ["/x"]}),
+    "refreshCatalog": lambda face, config, rec, _name: face.build(
+        "CatalogClient", config, rec
+    ).refresh_catalog(dict(_CATALOG)),
+}
+
+
+def _call(face: Face, vector: dict[str, Any]) -> httpx.Request:
+    """Run the verb a vector names on ``face`` and return what went on the wire."""
+    driver = _DRIVERS.get(vector["verb"])
+    if driver is None:  # pragma: no cover - a vector this replay does not know how to drive
+        pytest.fail(f"no Python driver for vector {vector['name']!r}")
+    recorder = Recorder(verb_answer())
+    face.run(driver(face, _config(), recorder, vector["name"]))
+    return recorder.seen[0]
 
 
 def test_client_request_vector_set_nonempty() -> None:
@@ -207,11 +149,12 @@ def test_one_verb_addresses_one_rpc() -> None:
     assert not ambiguous, f"a verb addressing more than one RPC: {ambiguous}"
 
 
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
 def test_the_verb_addresses_the_same_rpc_and_stamps_the_same_envelope(
-    vector: dict[str, Any],
+    face: Face, vector: dict[str, Any]
 ) -> None:
-    request = _call(vector["name"])
+    request = _call(face, vector)
     body = json.loads(request.content)
 
     # A different method name reaches a different RPC, or none.

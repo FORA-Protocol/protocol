@@ -24,6 +24,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
@@ -87,17 +88,10 @@ func TestExecute_ReturnsEveryDeliveryURLAsIssued(t *testing.T) {
 	sig := newSigningFixture(t)
 	want := []string{unverifiableURL(t), cloudFrontURL}
 	srv := serveExchange(t, sig, &issuingExchange{urls: want})
-	client := foraconnect.NewClient(
-		srv.URL,
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithRequester(testRequester()),
-	)
+	client := sig.agentClient(srv.URL)
 	offers := []core.VerifiedOffer{
-		signedOfferAt(t, "offer-1", "exchange.test", "USD"),
-		signedOfferAt(t, "offer-2", "exchange.test", "USD"),
+		signedOfferAt(t, "offer-1", vectorio.ExchangeHost, "USD"),
+		signedOfferAt(t, "offer-2", vectorio.ExchangeHost, "USD"),
 	}
 
 	resp, err := client.ExecuteBatch(context.Background(), offers)
@@ -145,12 +139,12 @@ func TestFetch_DialsTheURLAsGivenWithTheAgentProof(t *testing.T) {
 		_, _ = w.Write([]byte("licensed bytes"))
 	}))
 	t.Cleanup(edge.Close)
-	client := foraconnect.NewClient("http://exchange.test", append(
+	client := foraconnect.NewClient(vectorio.ExchangeURL, append(
 		allowLoopback(t),
 		foraconnect.WithSigner(
 			sig.signer,
 		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithAgentKey(sig.pub),
 	)...)
 	target := edge.URL + "/content/asset-2?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F"

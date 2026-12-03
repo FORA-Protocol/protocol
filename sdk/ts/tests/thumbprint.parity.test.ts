@@ -8,14 +8,12 @@
 // expected base64url-no-pad thumbprint (= base64url(SHA-256(canonical JWK))).
 // The last vector uses the RFC 8032 Ed25519 test-vector public key.
 //
-// This test is RED now purely because sdk/ts does not exist yet (the module
-// import below cannot resolve). The implement step relocates the app's
-// src/edge/src/thumbprint.ts into sdk/ts/src/thumbprint.ts, at which point this
-// goes green with no change to the assertions.
+// sdk/ts/src/thumbprint.ts started as the edge worker's implementation, and these
+// assertions were written before the move.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/thumbprint-vectors.json";
 import { thumbprint } from "../src/thumbprint.ts";
-import { b64urlToBytes as decodeBase64UrlNoPad } from "./wba-fixtures.ts";
+import { b64urlToBytes } from "./harness/keys.ts";
 
 type ThumbVector = { public_key_b64url: string; thumbprint: string };
 type ThumbVectorsFile = { vectors: ThumbVector[] };
@@ -29,7 +27,7 @@ describe("sdk/ts thumbprint matches the sdk/go oracle vectors", () => {
 
 	for (const v of vectors) {
 		it(`thumbprint(${v.public_key_b64url}) === ${v.thumbprint}`, async () => {
-			const pub = decodeBase64UrlNoPad(v.public_key_b64url);
+			const pub = b64urlToBytes(v.public_key_b64url);
 			expect(pub.length).toBe(32);
 			const got = await thumbprint(pub);
 			expect(got).toBe(v.thumbprint);

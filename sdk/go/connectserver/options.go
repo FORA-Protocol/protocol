@@ -76,7 +76,7 @@ const DefaultMaxRequestBytes = 4 << 20 // 4 MiB
 // serverConfig is the resolved set of injected holders the server verify face runs
 // over: the request-signing KeyResolver, the ReplayStore, the hop budget, the
 // request-id source, and any application interceptors. All are injected — the SDK
-// owns no keys, no replay state, and no policy constants (ADR-020 §3).
+// owns no keys, no replay state, and no policy constants (reference-implementation ADR-020 §3).
 type serverConfig struct {
 	resolver        helpers.KeyResolver
 	replay          core.ReplayStore

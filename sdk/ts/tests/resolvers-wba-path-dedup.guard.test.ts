@@ -12,10 +12,9 @@ import * as nodeEntry from "../resolvers/index.ts";
 // (the Node barrel and the edge entry it re-exports) and DELETES the stale
 // WBA_OFFER_DIRECTORY_PATH symbol + its barrel export.
 //
-// This is a non-behavioral (naming/dedup) disease with no runtime-observable
-// change, so per the test-author structural-disease exception the red artifact is
-// the export-level guard that sweep-verify later requires: it pins that the duplicate
-// symbol is GONE and the single public constant is exported in its place. The
+// A naming change has no runtime behavior to test, so this guard checks the
+// exports: it pins that the duplicate symbol is GONE and the single public
+// constant is exported in its place. The
 // meta-tests below exercise the name detector.
 
 // The two public entries: the Node barrel re-exports the edge one, so each must carry

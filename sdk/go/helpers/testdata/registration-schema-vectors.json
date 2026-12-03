@@ -545,13 +545,13 @@
     {
       "name": "class_range",
       "pattern": "^[a-z0-9-]+$",
-      "value": "acme-gmbh",
+      "value": "thistlecomb-gmbh",
       "matches": true
     },
     {
       "name": "class_range_refuses_uppercase",
       "pattern": "^[a-z0-9-]+$",
-      "value": "Acme",
+      "value": "Thistlecomb",
       "matches": false
     },
     {
@@ -1335,7 +1335,7 @@
           "street": "Hauptstrasse 1"
         },
         "jurisdiction_country": "DE",
-        "legal_name": "Acme GmbH",
+        "legal_name": "Thistlecomb GmbH",
         "vat_id": "DE12345"
       },
       "expected_verdict": "accepted"
@@ -13668,7 +13668,7 @@
       "name": "a_conforming_payload",
       "schema": "{\"type\":\"object\",\"required\":[\"legal_name\",\"vat_id\"],\"properties\":{\"legal_name\":{\"type\":\"string\",\"minLength\":1},\"vat_id\":{\"type\":\"string\",\"pattern\":\"^[A-Z]{2}[0-9]+$\"},\"address\":{\"type\":\"object\",\"required\":[\"postal_code\"],\"properties\":{\"postal_code\":{\"type\":\"string\",\"minLength\":4}}}}}",
       "data": {
-        "legal_name": "Acme GmbH",
+        "legal_name": "Thistlecomb GmbH",
         "vat_id": "DE12345"
       },
       "expected_paths": [],
@@ -13678,7 +13678,7 @@
       "name": "a_missing_required_member",
       "schema": "{\"type\":\"object\",\"required\":[\"legal_name\",\"vat_id\"],\"properties\":{\"legal_name\":{\"type\":\"string\",\"minLength\":1},\"vat_id\":{\"type\":\"string\",\"pattern\":\"^[A-Z]{2}[0-9]+$\"},\"address\":{\"type\":\"object\",\"required\":[\"postal_code\"],\"properties\":{\"postal_code\":{\"type\":\"string\",\"minLength\":4}}}}}",
       "data": {
-        "legal_name": "Acme GmbH"
+        "legal_name": "Thistlecomb GmbH"
       },
       "expected_paths": [
         ""
@@ -13691,7 +13691,7 @@
       "name": "a_member_of_the_wrong_type",
       "schema": "{\"type\":\"object\",\"required\":[\"legal_name\",\"vat_id\"],\"properties\":{\"legal_name\":{\"type\":\"string\",\"minLength\":1},\"vat_id\":{\"type\":\"string\",\"pattern\":\"^[A-Z]{2}[0-9]+$\"},\"address\":{\"type\":\"object\",\"required\":[\"postal_code\"],\"properties\":{\"postal_code\":{\"type\":\"string\",\"minLength\":4}}}}}",
       "data": {
-        "legal_name": "Acme GmbH",
+        "legal_name": "Thistlecomb GmbH",
         "vat_id": 42
       },
       "expected_paths": [
@@ -13705,7 +13705,7 @@
       "name": "a_member_failing_its_pattern",
       "schema": "{\"type\":\"object\",\"required\":[\"legal_name\",\"vat_id\"],\"properties\":{\"legal_name\":{\"type\":\"string\",\"minLength\":1},\"vat_id\":{\"type\":\"string\",\"pattern\":\"^[A-Z]{2}[0-9]+$\"},\"address\":{\"type\":\"object\",\"required\":[\"postal_code\"],\"properties\":{\"postal_code\":{\"type\":\"string\",\"minLength\":4}}}}}",
       "data": {
-        "legal_name": "Acme GmbH",
+        "legal_name": "Thistlecomb GmbH",
         "vat_id": "not-a-vat"
       },
       "expected_paths": [
@@ -13722,7 +13722,7 @@
         "address": {
           "postal_code": "1"
         },
-        "legal_name": "Acme GmbH",
+        "legal_name": "Thistlecomb GmbH",
         "vat_id": "DE12345"
       },
       "expected_paths": [
@@ -13737,7 +13737,7 @@
       "schema": "{\"type\":\"object\",\"required\":[\"legal_name\",\"vat_id\"],\"properties\":{\"legal_name\":{\"type\":\"string\",\"minLength\":1},\"vat_id\":{\"type\":\"string\",\"pattern\":\"^[A-Z]{2}[0-9]+$\"},\"address\":{\"type\":\"object\",\"required\":[\"postal_code\"],\"properties\":{\"postal_code\":{\"type\":\"string\",\"minLength\":4}}}}}",
       "data": {
         "address": {},
-        "legal_name": "Acme GmbH",
+        "legal_name": "Thistlecomb GmbH",
         "vat_id": "DE12345"
       },
       "expected_paths": [
@@ -13767,7 +13767,7 @@
       "name": "a_whole_object_failure",
       "schema": "{\"type\":\"object\",\"minProperties\":2}",
       "data": {
-        "legal_name": "Acme GmbH"
+        "legal_name": "Thistlecomb GmbH"
       },
       "expected_paths": [
         ""
@@ -13832,7 +13832,7 @@
       "name": "a_oneOf_where_every_branch_failed_the_same_way",
       "schema": "{\"type\":\"object\",\"oneOf\":[{\"required\":[\"vat_id\"]},{\"required\":[\"tax_id\"]}]}",
       "data": {
-        "legal_name": "Acme GmbH"
+        "legal_name": "Thistlecomb GmbH"
       },
       "expected_paths": [
         ""
@@ -13845,7 +13845,7 @@
       "name": "a_oneOf_whose_branches_failed_differently",
       "schema": "{\"type\":\"object\",\"oneOf\":[{\"required\":[\"vat_id\"]},{\"minProperties\":3}]}",
       "data": {
-        "legal_name": "Acme GmbH"
+        "legal_name": "Thistlecomb GmbH"
       },
       "expected_paths": [
         "",

@@ -14,7 +14,6 @@ package connectserver_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"fmt"
 	"io"
 	"net/http"
@@ -29,6 +28,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // postRaw sends bytes straight at a procedure, bypassing the Connect client, so the
@@ -53,8 +53,8 @@ func postRaw(t *testing.T, url string, body []byte) *http.Response {
 // oversizeJSON builds a syntactically valid PushResources body of at least n bytes.
 func oversizeJSON(n int) []byte {
 	return fmt.Appendf(nil,
-		`{"ver":"1.0","exchange":"exchange.test","tenant_id":"t","entries":[{"domain":"publisher.test","path":"/%s"}]}`,
-		strings.Repeat("a", n))
+		`{"ver":%q,"exchange":%q,"tenant_id":"t","entries":[{"domain":"publisher.test","path":"/%s"}]}`,
+		helpers.ProtocolVersion, vectorio.ExchangeHost, strings.Repeat("a", n))
 }
 
 func TestReadCap_OversizeBodyIsRefusedBeforeTheOriginRuns(t *testing.T) {
@@ -116,22 +116,7 @@ func gzipCatalogClient(
 	t *testing.T, origin *catalogEcho, opts ...foraserver.ServerOption,
 ) *foraconnect.CatalogClient {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("keygen: %v", err)
-	}
-	const keyID = "publisher.v1"
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatalf("signer: %v", err)
-	}
-	srv := mountCatalog(t, origin, append([]foraserver.ServerOption{
-		foraserver.WithKeyResolver(helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub})),
-		foraserver.WithReplayStore(newCountingReplayStore()),
-	}, opts...)...)
-	return foraconnect.NewCatalogClient(srv.URL,
-		foraconnect.WithSigner(signer), foraconnect.WithSignatureAgent("https://agent.example"),
-		foraconnect.WithClientOptions(connectrpc.WithSendGzip()))
+	return newServerFixture(t).catalogClient(t, origin, opts, foraconnect.WithClientOptions(connectrpc.WithSendGzip()))
 }
 
 // inflatingPush is a CONFORMANT push — 256 entries, the wire maximum, each with a
@@ -141,7 +126,7 @@ func gzipCatalogClient(
 // ordinary large batch rather than a malformed one.
 func inflatingPush() *forav1.PushResourcesRequest {
 	req := &forav1.PushResourcesRequest{
-		Ver: helpers.ProtocolVersion, Exchange: "exchange.test",
+		Ver: helpers.ProtocolVersion, Exchange: vectorio.ExchangeHost,
 		TenantId: "tenant-1",
 	}
 	for i := 0; i < 256; i++ {

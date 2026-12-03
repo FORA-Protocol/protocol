@@ -19,10 +19,10 @@ the async face so the suite needs no async-test plugin.
 from __future__ import annotations
 
 import asyncio
-import http.server
-import threading
 
 import pytest
+from harness.client import Recorder
+from harness.loopback import LOOPBACK_REFUSAL
 
 import fora_sdk.resolvers as resolvers_pkg
 from fora_sdk.resolvers._ssrf import SsrfError
@@ -31,24 +31,19 @@ _ENV_SKIP_SSRF = "SKIP_SSRF"
 _ENV_ALLOW_INSECURE = "ALLOW_INSECURE"
 
 
-def _serve(
-    handler: type[http.server.BaseHTTPRequestHandler],
-) -> tuple[http.server.ThreadingHTTPServer, int]:
-    """Start an in-process HTTP server on 127.0.0.1; return (server, port)."""
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    return server, port
+#: The scheme guard's refusal of plaintext http. Each refusing test asserts the refusal of
+#: the guard it isolates, this or LOOPBACK_REFUSAL, so a guard refusing for the other's
+#: reason fails it.
+_SCHEME_REFUSAL = "refusing to dial non-https scheme 'http' (SSRF guard)"
 
 
-class _OkHandler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self) -> None:  # BaseHTTPRequestHandler contract
-        self.send_response(200)
-        self.end_headers()
-
-    def log_message(self, *_args: object) -> None:  # silence the test server
-        return
+def _assert_the_sync_client_refuses_loopback_http(refusal: str) -> None:
+    """The sync factory client refuses a plain-http GET of a loopback server with
+    ``refusal``."""
+    with Recorder.raw(200).serve() as server, resolvers_pkg.guarded_client() as client:
+        with pytest.raises(SsrfError) as excinfo:
+            client.get(f"{server.url}/")
+        assert str(excinfo.value) == refusal
 
 
 def test_guarded_client_blocks_loopback_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -57,16 +52,7 @@ def test_guarded_client_blocks_loopback_by_default(monkeypatch: pytest.MonkeyPat
     scheme is not the refuser — the ADDRESS guard is isolated."""
     monkeypatch.delenv(_ENV_SKIP_SSRF, raising=False)
     monkeypatch.setenv(_ENV_ALLOW_INSECURE, "true")
-    server, port = _serve(_OkHandler)
-    client = resolvers_pkg.guarded_client()
-    try:
-        with pytest.raises(SsrfError) as excinfo:
-            client.get(f"http://127.0.0.1:{port}/")
-        assert "SSRF" in str(excinfo.value)
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
+    _assert_the_sync_client_refuses_loopback_http(LOOPBACK_REFUSAL)
 
 
 def test_skip_ssrf_reaches_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -75,21 +61,17 @@ def test_skip_ssrf_reaches_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
     is permitted — proving SKIP_SSRF alone drops the address pin (async face)."""
     monkeypatch.setenv(_ENV_SKIP_SSRF, "true")
     monkeypatch.setenv(_ENV_ALLOW_INSECURE, "true")
-    server, port = _serve(_OkHandler)
 
-    async def _attempt() -> int:
+    async def _attempt(url: str) -> int:
         client = resolvers_pkg.guarded_async_client()
         try:
-            resp = await client.get(f"http://127.0.0.1:{port}/")
+            resp = await client.get(url)
             return resp.status_code
         finally:
             await client.aclose()
 
-    try:
-        assert asyncio.run(_attempt()) == 200
-    finally:
-        server.shutdown()
-        server.server_close()
+    with Recorder.raw(200).serve() as server:
+        assert asyncio.run(_attempt(f"{server.url}/")) == 200
 
 
 def test_refuses_http_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -98,16 +80,7 @@ def test_refuses_http_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     refuser — proving http is refused on its own, not merely because it is loopback."""
     monkeypatch.setenv(_ENV_SKIP_SSRF, "true")
     monkeypatch.delenv(_ENV_ALLOW_INSECURE, raising=False)
-    server, port = _serve(_OkHandler)
-    client = resolvers_pkg.guarded_client()
-    try:
-        with pytest.raises(SsrfError) as excinfo:
-            client.get(f"http://127.0.0.1:{port}/")
-        assert "SSRF" in str(excinfo.value)
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
+    _assert_the_sync_client_refuses_loopback_http(_SCHEME_REFUSAL)
 
 
 def test_allow_insecure_permits_http(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -116,14 +89,8 @@ def test_allow_insecure_permits_http(monkeypatch: pytest.MonkeyPatch) -> None:
     alone permits the http scheme."""
     monkeypatch.setenv(_ENV_SKIP_SSRF, "true")
     monkeypatch.setenv(_ENV_ALLOW_INSECURE, "true")
-    server, port = _serve(_OkHandler)
-    client = resolvers_pkg.guarded_client()
-    try:
-        assert client.get(f"http://127.0.0.1:{port}/").status_code == 200
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
+    with Recorder.raw(200).serve() as server, resolvers_pkg.guarded_client() as client:
+        assert client.get(f"{server.url}/").status_code == 200
 
 
 def test_proxy_env_does_not_tunnel_past_guard(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -136,12 +103,4 @@ def test_proxy_env_does_not_tunnel_past_guard(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv(_ENV_ALLOW_INSECURE, "true")
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
-    server, port = _serve(_OkHandler)
-    client = resolvers_pkg.guarded_client()
-    try:
-        with pytest.raises(SsrfError):
-            client.get(f"http://127.0.0.1:{port}/")
-    finally:
-        client.close()
-        server.shutdown()
-        server.server_close()
+    _assert_the_sync_client_refuses_loopback_http(LOOPBACK_REFUSAL)

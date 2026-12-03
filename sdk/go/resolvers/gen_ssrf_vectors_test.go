@@ -7,18 +7,18 @@ package resolvers
 // a per-language gap (a missed prefix, an unstripped IPv6 zone, a permitted bad
 // scheme) fails the parity suite instead of shipping as a single-language bypass.
 //
-// Verification no-op by default (asserts the committed files match a fresh emit);
-// (re)writes them under FORA_UPDATE_VECTORS=1. This is TEST INFRASTRUCTURE. It
-// lives in the resolvers (L2) package because the SSRF guard it self-checks lives
-// here, alongside the transport that applies it.
+// It only compares (it asserts the committed files match a fresh emit); a mismatch leaves a
+// .got file beside the corpus (vectorio.Check). This is TEST INFRASTRUCTURE. It lives in
+// the resolvers (L2) package because the SSRF guard it self-checks lives here, alongside
+// the transport that applies it.
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // ssrfAddressVector is one adversarial address-classification case: the input
@@ -57,7 +57,7 @@ func buildSSRFAddressVectors(t *testing.T) []ssrfAddressVector {
 		{"multicast_v4", "224.0.0.1", true},
 		{"reserved_240", "240.0.0.1", true},
 		{"broadcast", "255.255.255.255", true},
-		// IPv6 loopback / ULA / link-local, incl. ZONED forms (SEC3-NEW-1).
+		// IPv6 loopback / ULA / link-local, incl. ZONED forms.
 		{"loopback_v6", "::1", true},
 		{"ula", "fc00::1", true},
 		{"link_local_v6", "fe80::1", true},
@@ -67,7 +67,7 @@ func buildSSRFAddressVectors(t *testing.T) []ssrfAddressVector {
 		// v6 literals embedding a private v4 — must unwrap and re-check.
 		{"v4mapped_private", "::ffff:10.0.0.1", true},
 		{"nat64_imds", "64:ff9b::a9fe:a9fe", true}, // 169.254.169.254
-		// 6to4 (2002::/16) and IPv4-compatible (::a.b.c.d) — SEC3-NEW-3.
+		// 6to4 (2002::/16) and IPv4-compatible (::a.b.c.d), which embed an IPv4 address.
 		{"sixtofour_private", "2002:0a00:0001::1", true},
 		{"v4compat_private", "::a00:1", true}, // ::10.0.0.1
 	}
@@ -219,9 +219,8 @@ func buildSSRFHostSetVectors(t *testing.T) []ssrfHostSetVector {
 	return out
 }
 
-// TestGenerateSSRFVectors emits the shared SSRF address + scheme + redirect +
-// host-set corpora. Verification no-op by default, (re)writes under
-// FORA_UPDATE_VECTORS=1.
+// TestGenerateSSRFVectors renders the shared SSRF address, scheme, redirect and host-set
+// corpora and requires each committed file to match (vectorio.Check).
 func TestGenerateSSRFVectors(t *testing.T) {
 	docs := []struct {
 		file string
@@ -234,23 +233,6 @@ func TestGenerateSSRFVectors(t *testing.T) {
 	}
 	for _, d := range docs {
 		path := filepath.Join("testdata", d.file)
-		want, err := json.MarshalIndent(d.doc, "", "  ")
-		if err != nil {
-			t.Fatalf("marshal %s: %v", path, err)
-		}
-		want = append(want, '\n')
-		if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-			if err := os.WriteFile(path, want, 0o644); err != nil {
-				t.Fatalf("write %s: %v", path, err)
-			}
-			continue
-		}
-		got, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		if string(got) != string(want) {
-			t.Fatalf("%s is stale; re-run with FORA_UPDATE_VECTORS=1 to regenerate", path)
-		}
+		vectorio.Require(t, path, d.doc)
 	}
 }

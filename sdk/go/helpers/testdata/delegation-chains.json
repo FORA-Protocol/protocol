@@ -1,5 +1,5 @@
 {
-  "note": "Signed delegation chain cases with declared outcomes; regenerate with FORA_UPDATE_VECTORS=1 in sdk/go/helpers. expect.token_index is 0 when the refusal is found while decoding, before the chain depth is known (size, syntax, header and claim checks), otherwise the root-relative position, 1 for the root. mirrors are the plaintext Delegation fields next to the token; only an Exchange's own tests replay them, nothing in the protocol repository reads them.",
+  "note": "Signed delegation chain cases with declared outcomes; regenerate with scripts/vectors.sh. expect.token_index is 0 when the refusal is found while decoding, before the chain depth is known (size, syntax, header and claim checks), otherwise the root-relative position, 1 for the root. mirrors are the plaintext Delegation fields next to the token; only an Exchange's own tests replay them, nothing in the protocol repository reads them.",
   "cases": [
     {
       "name": "root_only_eddsa",
@@ -846,7 +846,7 @@
     {
       "name": "child_iss_wrong",
       "note": "signature and jwk linkage are valid but iss is not the signing key's thumbprint",
-      "token": "eyJhbGciOiJFZERTQSIsImp3ayI6eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6InlGMFNkcUx2R2Z5SFY0TFdoTE0tZ014N3JQZ19MTXhaS3BwSmRZN25SdlkifSwidHlwIjoiZm9yYS1kZWxlZ2F0aW9uK2p3dCJ9.eyJhdWQiOlsiZXhjaGFuZ2UuZXhhbXBsZSJdLCJjbmYiOnsiamt0IjoiV2ktdk5Udk84NHBvZEpwSXZYS1VsR05EVXVoS0pLUzR6VnpoblJ2VDNZNCJ9LCJleHAiOjE3ODAzMTg4MDAsImZvcmFfcGFyZW50IjoiZXlKaGJHY2lPaUpGWkVSVFFTSXNJblI1Y0NJNkltWnZjbUV0WkdWc1pXZGhkR2x2Yml0cWQzUWlmUS5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXVaWGhoYlhCc1pTSmRMQ0pqYm1ZaU9uc2lhbXQwSWpvaVdHUjNZWEpFTkV3d01WQlpObEZhTUhSaE16QnBia0pNUjNaVU5UZHBkRTFVV1Vsa01raDZRM0ZTUlNKOUxDSmxlSEFpT2pFM09EQXpNVGc0TURBc0ltbHpjeUk2SW0xaGNtdGxkR1JoZEdFdVpYaGhiWEJzWlNJc0luTmpiM0JsSWpvaWNYVnZkR1U2S2lKOS5va0dIanBoMHFCZTFvMnZSNmZ4UmEyRkdScnh0Qi1hVHZnTU1yODBZQXliV0hpMjRpOEhvLUZnSzRxWTl6ZGZUV0lrajhNem1jRnhTWG53eFBDTG9BZyIsImlzcyI6ImFjbWUiLCJzY29wZSI6InF1b3RlOioifQ.xWK3v3r9CjI6svpuZFSVGe4BtV0w3szCRNDGm4Y6XGBK-E45-jJr8Zlm7kUdzQGVPx7Hirfbt1tV3LNl35rvAA",
+      "token": "eyJhbGciOiJFZERTQSIsImp3ayI6eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6InlGMFNkcUx2R2Z5SFY0TFdoTE0tZ014N3JQZ19MTXhaS3BwSmRZN25SdlkifSwidHlwIjoiZm9yYS1kZWxlZ2F0aW9uK2p3dCJ9.eyJhdWQiOlsiZXhjaGFuZ2UuZXhhbXBsZSJdLCJjbmYiOnsiamt0IjoiV2ktdk5Udk84NHBvZEpwSXZYS1VsR05EVXVoS0pLUzR6VnpoblJ2VDNZNCJ9LCJleHAiOjE3ODAzMTg4MDAsImZvcmFfcGFyZW50IjoiZXlKaGJHY2lPaUpGWkVSVFFTSXNJblI1Y0NJNkltWnZjbUV0WkdWc1pXZGhkR2x2Yml0cWQzUWlmUS5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXVaWGhoYlhCc1pTSmRMQ0pqYm1ZaU9uc2lhbXQwSWpvaVdHUjNZWEpFTkV3d01WQlpObEZhTUhSaE16QnBia0pNUjNaVU5UZHBkRTFVV1Vsa01raDZRM0ZTUlNKOUxDSmxlSEFpT2pFM09EQXpNVGc0TURBc0ltbHpjeUk2SW0xaGNtdGxkR1JoZEdFdVpYaGhiWEJzWlNJc0luTmpiM0JsSWpvaWNYVnZkR1U2S2lKOS5va0dIanBoMHFCZTFvMnZSNmZ4UmEyRkdScnh0Qi1hVHZnTU1yODBZQXliV0hpMjRpOEhvLUZnSzRxWTl6ZGZUV0lrajhNem1jRnhTWG53eFBDTG9BZyIsImlzcyI6InRoaXN0bGVjb21iIiwic2NvcGUiOiJxdW90ZToqIn0.eNSKot0X15xaiJFXu5FnaNT5Y9o50FSEI4e0v-rlQxgKAQqqbf6hmomziv5nqBXeTSjNoJ1LZ7CZESYyZj3wAQ",
       "trusted": [
         {
           "identity": "marketdata.example",
@@ -1523,10 +1523,10 @@
     {
       "name": "docs_enterprise_agent",
       "note": "authentication page, Enterprise Agent example: an IAM root token bound to the legal research agent's key",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6ImZvcmEtZGVsZWdhdGlvbitqd3QifQ.eyJhdWQiOlsiZXhjaGFuZ2UuZXhhbXBsZSJdLCJjbmYiOnsiamt0IjoiRmVmSksyT0taSmJCUlljemdMOHlZazRrUzVUSF9UUmoxd3I3R1JyaTMyNCJ9LCJleHAiOjE3ODAzMTg4MDAsImlzcyI6ImlhbS5jYWxkZXJ2b3NzLmV4YW1wbGUiLCJqdGkiOiJpYW0tN2MxZSIsInNjb3BlIjoibGVnYWw6Y2FzZS1sYXcgbGVnYWw6c3RhdHV0ZXMgY3JlZGl0OnJlYWQiLCJzdWIiOiJ1c2VyQGNhbGRlcnZvc3MuZXhhbXBsZSJ9.N08JsicwXUT0-y1Chdv3C9u8tydHtODcBwqZmETyt8F56XYqb_4Bp28E0lCOlAPW2EEobDRsrI0MtkS8tmpdAQ",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6ImZvcmEtZGVsZWdhdGlvbitqd3QifQ.eyJhdWQiOlsiZXhjaGFuZ2UuZXhhbXBsZSJdLCJjbmYiOnsiamt0IjoiRmVmSksyT0taSmJCUlljemdMOHlZazRrUzVUSF9UUmoxd3I3R1JyaTMyNCJ9LCJleHAiOjE3ODAzMTg4MDAsImlzcyI6ImlhbS5sYXdmaXJtLmV4YW1wbGUiLCJqdGkiOiJpYW0tN2MxZSIsInNjb3BlIjoibGVnYWw6Y2FzZS1sYXcgbGVnYWw6c3RhdHV0ZXMgY3JlZGl0OnJlYWQiLCJzdWIiOiJ1c2VyQGxhd2Zpcm0uZXhhbXBsZSJ9.Zu5LAmQ3u2CiksHyd6-ENwOVpvoi6aYRvz-oJW2dswY472ZnjyLYGi74RQDNDzxS7NHJ1Ile-yzqNa2Bo7vLCQ",
       "trusted": [
         {
-          "identity": "iam.caldervoss.example",
+          "identity": "iam.lawfirm.example",
           "key_x": "f9aRjdu6IDj0_FWvwovQxY99vRgm_2PyKfwWCN2Mt5c"
         }
       ],
@@ -1535,7 +1535,7 @@
       "now": "2026-06-01T12:00:00Z",
       "expect": {
         "valid": true,
-        "root_issuer": "iam.caldervoss.example",
+        "root_issuer": "iam.lawfirm.example",
         "holder": "FefJK2OKZJbBRYczgL8yYk4kS5TH_TRj1wr7GRri324",
         "scopes": [
           "credit:read",
@@ -1549,10 +1549,10 @@
     {
       "name": "docs_delegated_sub_agent",
       "note": "authentication page, Delegated Sub-Agent example: the legal agent narrows the IAM grant to credit:read for a sub-agent, one hour shorter",
-      "token": "eyJhbGciOiJFZDI1NTE5IiwiandrIjp7ImNydiI6IkVkMjU1MTkiLCJrdHkiOiJPS1AiLCJ4IjoiZGtVeVJWNmttN1pDVkpZWWZsUTMwMXFZcmJ6NDJvZGhyYlVSWHFkbVRzOCJ9LCJ0eXAiOiJmb3JhLWRlbGVnYXRpb24rand0In0.eyJhdWQiOlsiZXhjaGFuZ2UuZXhhbXBsZSJdLCJjbmYiOnsiamt0IjoiVmliRjMyQkM1T2VyRHYtSjNtcDFYQ3V3bzk3WFJDSi1FdVNKbGxKS0JxVSJ9LCJleHAiOjE3ODAzMTcwMDAsImZvcmFfcGFyZW50IjoiZXlKaGJHY2lPaUpGWkVSVFFTSXNJblI1Y0NJNkltWnZjbUV0WkdWc1pXZGhkR2x2Yml0cWQzUWlmUS5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXVaWGhoYlhCc1pTSmRMQ0pqYm1ZaU9uc2lhbXQwSWpvaVJtVm1Ta3N5VDB0YVNtSkNVbGxqZW1kTU9IbFphelJyVXpWVVNGOVVVbW94ZDNJM1IxSnlhVE15TkNKOUxDSmxlSEFpT2pFM09EQXpNVGc0TURBc0ltbHpjeUk2SW1saGJTNWpZV3hrWlhKMmIzTnpMbVY0WVcxd2JHVWlMQ0pxZEdraU9pSnBZVzB0TjJNeFpTSXNJbk5qYjNCbElqb2liR1ZuWVd3NlkyRnpaUzFzWVhjZ2JHVm5ZV3c2YzNSaGRIVjBaWE1nWTNKbFpHbDBPbkpsWVdRaUxDSnpkV0lpT2lKMWMyVnlRR05oYkdSbGNuWnZjM011WlhoaGJYQnNaU0o5Lk4wOEpzaWN3WFVUMC15MUNoZHYzQzl1OHR5ZEh0T0RjQndxWm1FVHl0OEY1NlhZcWJfNEJwMjhFMGxDT2xBUFcyRUVvYkRSc3JJME10a1M4dG1wZEFRIiwiaXNzIjoiRmVmSksyT0taSmJCUlljemdMOHlZazRrUzVUSF9UUmoxd3I3R1JyaTMyNCIsImp0aSI6ImxlZ2FsLXN1Yi0wMDA3Iiwic2NvcGUiOiJjcmVkaXQ6cmVhZCJ9.pRh4p-xr7EGfRC7xUT-B1qXCAI9jy8qR0ETqxA91hg4n28nUDHETLpRJpT_WgPrv_qMSkF527ejGB3p_gU5jAw",
+      "token": "eyJhbGciOiJFZDI1NTE5IiwiandrIjp7ImNydiI6IkVkMjU1MTkiLCJrdHkiOiJPS1AiLCJ4IjoiZGtVeVJWNmttN1pDVkpZWWZsUTMwMXFZcmJ6NDJvZGhyYlVSWHFkbVRzOCJ9LCJ0eXAiOiJmb3JhLWRlbGVnYXRpb24rand0In0.eyJhdWQiOlsiZXhjaGFuZ2UuZXhhbXBsZSJdLCJjbmYiOnsiamt0IjoiVmliRjMyQkM1T2VyRHYtSjNtcDFYQ3V3bzk3WFJDSi1FdVNKbGxKS0JxVSJ9LCJleHAiOjE3ODAzMTcwMDAsImZvcmFfcGFyZW50IjoiZXlKaGJHY2lPaUpGWkVSVFFTSXNJblI1Y0NJNkltWnZjbUV0WkdWc1pXZGhkR2x2Yml0cWQzUWlmUS5leUpoZFdRaU9sc2laWGhqYUdGdVoyVXVaWGhoYlhCc1pTSmRMQ0pqYm1ZaU9uc2lhbXQwSWpvaVJtVm1Ta3N5VDB0YVNtSkNVbGxqZW1kTU9IbFphelJyVXpWVVNGOVVVbW94ZDNJM1IxSnlhVE15TkNKOUxDSmxlSEFpT2pFM09EQXpNVGc0TURBc0ltbHpjeUk2SW1saGJTNXNZWGRtYVhKdExtVjRZVzF3YkdVaUxDSnFkR2tpT2lKcFlXMHROMk14WlNJc0luTmpiM0JsSWpvaWJHVm5ZV3c2WTJGelpTMXNZWGNnYkdWbllXdzZjM1JoZEhWMFpYTWdZM0psWkdsME9uSmxZV1FpTENKemRXSWlPaUoxYzJWeVFHeGhkMlpwY20wdVpYaGhiWEJzWlNKOS5adTVMQW1RM3UyQ2lrc0h5ZDYtRU53T1Zwdm9pNmFZUnZ6LW9KVzJkc3dZNDcyWm5qeUxZR2k3NFJRRE5EenhTN05ISjFJbGUteXpxTmEyQm83dkxDUSIsImlzcyI6IkZlZkpLMk9LWkpiQlJZY3pnTDh5WWs0a1M1VEhfVFJqMXdyN0dScmkzMjQiLCJqdGkiOiJsZWdhbC1zdWItMDAwNyIsInNjb3BlIjoiY3JlZGl0OnJlYWQifQ.gactobN7DF3dlHY2WWu4snbvGVjwHMkr8-P4QJGvpWezxdmLjTxGq6rLUoMuUd9TmhtRMqnHlEwpRAsonpy1Cg",
       "trusted": [
         {
-          "identity": "iam.caldervoss.example",
+          "identity": "iam.lawfirm.example",
           "key_x": "f9aRjdu6IDj0_FWvwovQxY99vRgm_2PyKfwWCN2Mt5c"
         }
       ],
@@ -1561,7 +1561,7 @@
       "now": "2026-06-01T12:00:00Z",
       "expect": {
         "valid": true,
-        "root_issuer": "iam.caldervoss.example",
+        "root_issuer": "iam.lawfirm.example",
         "holder": "VibF32BC5OerDv-J3mp1XCuwo97XRCJ-EuSJllJKBqU",
         "scopes": [
           "credit:read"
@@ -1572,15 +1572,15 @@
     },
     {
       "name": "docs_walkthrough_v1",
-      "note": "walkthrough v1 scenario B: the MarketData root token for the hedge fund's agent, addressed to exchange.marketdata-data.com",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6ImZvcmEtZGVsZWdhdGlvbitqd3QifQ.eyJhdWQiOlsiZXhjaGFuZ2UubWFya2V0ZGF0YS1kYXRhLmNvbSJdLCJjbmYiOnsiamt0IjoiU2ZjeWZUQnpUUmhSby1lMVBlRC1pTC1JX1gtUURsZ0FKZ3ZVeTZON29DRSJ9LCJleHAiOjE3OTg3NjE1OTksImlzcyI6Im1hcmtldGRhdGEuZXhhbXBsZS5jb20iLCJqdGkiOiJtZC1oZi0wMDEtMjAyNiIsInNjb3BlIjoicXVvdGU6KiBlYXJuaW5nczoqIG5ld3M6cmVhZCBzdWJzY3JpcHRpb246ZW50ZXJwcmlzZS1zdWItSEYtMDAxIiwic3ViIjoiZW50ZXJwcmlzZS1zdWItSEYtMDAxIn0.I_vfPKVVHJ0aQFJxjqgyXGy1--0q86P7gef2WSOtiXvCZk_yskXuF-XTy0tTn7jT7vmLYCEe0iNQJbI1oR8bDw",
+      "note": "walkthrough v1 scenario B: the MarketData root token for the hedge fund's agent",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6ImZvcmEtZGVsZWdhdGlvbitqd3QifQ.eyJhdWQiOlsiZXhjaGFuZ2UubWFya2V0ZGF0YS5leGFtcGxlLmNvbSJdLCJjbmYiOnsiamt0IjoiU2ZjeWZUQnpUUmhSby1lMVBlRC1pTC1JX1gtUURsZ0FKZ3ZVeTZON29DRSJ9LCJleHAiOjE3OTg3NjE1OTksImlzcyI6Im1hcmtldGRhdGEuZXhhbXBsZS5jb20iLCJqdGkiOiJtZC1oZi0wMDEtMjAyNiIsInNjb3BlIjoicXVvdGU6KiBlYXJuaW5nczoqIG5ld3M6cmVhZCBzdWJzY3JpcHRpb246ZW50ZXJwcmlzZS1zdWItSEYtMDAxIiwic3ViIjoiZW50ZXJwcmlzZS1zdWItSEYtMDAxIn0.FGvrE-USJoSdLsHQmCMZ0sbMb9oyVnoByR_U43u5RRv8htY7J0gXQfnRoz8wF6kViIItG7hHfjVJUKdf6IrKDA",
       "trusted": [
         {
           "identity": "marketdata.example.com",
           "key_x": "dPyio7OJ-xpk2b9SzA3UwpZPOATAz3x1XoUTxtuBmNw"
         }
       ],
-      "audience": "exchange.marketdata-data.com",
+      "audience": "exchange.marketdata.example.com",
       "holder": "SfcyfTBzTRhRo-e1PeD-iL-I_X-QDlgAJgvUy6N7oCE",
       "now": "2026-06-01T12:00:00Z",
       "expect": {
@@ -1599,24 +1599,24 @@
     },
     {
       "name": "docs_walkthrough_academic",
-      "note": "academic walkthrough: Stanford's root token for the literature review agent, addressed to exchange.scholarsgate.com",
-      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6ImZvcmEtZGVsZWdhdGlvbitqd3QifQ.eyJhdWQiOlsiZXhjaGFuZ2Uuc2Nob2xhcnNnYXRlLmNvbSJdLCJjbmYiOnsiamt0IjoiQVNOaUFFU3NQcXU3ZFhNNThMNkNhb0tsTGRFVVhMVG5iUEpraEhpal95RSJ9LCJleHAiOjE3OTg3NjE1OTksImlzcyI6InN0YW5mb3JkLmVkdSIsImp0aSI6Imluc3Qtc3ViLXN0YW5mb3JkLTIwMjYtMDE5MyIsInNjb3BlIjoiYWNhZGVtaWM6KiBzdWJzY3JpcHRpb246aW5zdC1zdWItc3RhbmZvcmQtMjAyNiIsInN1YiI6Imluc3Qtc3ViLXN0YW5mb3JkLTIwMjYifQ.q1otny5g3OvYlg8zrQE6iCYdWxxImOJf64r04r5Z0PaYY69nTUX_MXzBqFfp5HZ4ZM45mkux6AcdVyRUlrP_Cw",
+      "note": "academic walkthrough: Calder Hill's root token for the literature review agent",
+      "token": "eyJhbGciOiJFZERTQSIsInR5cCI6ImZvcmEtZGVsZWdhdGlvbitqd3QifQ.eyJhdWQiOlsiZXhjaGFuZ2Uuc2Nob2xhcnNnYXRlLmV4YW1wbGUiXSwiY25mIjp7ImprdCI6IkFTTmlBRVNzUHF1N2RYTTU4TDZDYW9LbExkRVVYTFRuYlBKa2hIaWpfeUUifSwiZXhwIjoxNzk4NzYxNTk5LCJpc3MiOiJjYWxkZXJoaWxsLmV4YW1wbGUiLCJqdGkiOiJpbnN0LXN1Yi1jYWxkZXJoaWxsLTIwMjYtMDE5MyIsInNjb3BlIjoiYWNhZGVtaWM6KiBzdWJzY3JpcHRpb246aW5zdC1zdWItY2FsZGVyaGlsbC0yMDI2Iiwic3ViIjoiaW5zdC1zdWItY2FsZGVyaGlsbC0yMDI2In0.abodXTE_YNXeBSPaDmEXzbSljhvGapjiNNu2YgNi4PJrviS3w-R4s7nrpWXx58mZ24kGKf5ff7mj8SlYBMwGDw",
       "trusted": [
         {
-          "identity": "stanford.edu",
+          "identity": "calderhill.example",
           "key_x": "5kt46ox_9BiBFTo9HiQjl-7djqeHDWcGzCjkERqlCEs"
         }
       ],
-      "audience": "exchange.scholarsgate.com",
+      "audience": "exchange.scholarsgate.example",
       "holder": "ASNiAESsPqu7dXM58L6CaoKlLdEUXLTnbPJkhHij_yE",
       "now": "2026-06-01T12:00:00Z",
       "expect": {
         "valid": true,
-        "root_issuer": "stanford.edu",
+        "root_issuer": "calderhill.example",
         "holder": "ASNiAESsPqu7dXM58L6CaoKlLdEUXLTnbPJkhHij_yE",
         "scopes": [
           "academic:*",
-          "subscription:inst-sub-stanford-2026"
+          "subscription:inst-sub-calderhill-2026"
         ],
         "expires_at": "2026-12-31T23:59:59Z",
         "depth": 1

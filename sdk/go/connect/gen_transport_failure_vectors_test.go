@@ -21,18 +21,13 @@ package connect
 // raw bytes — rather than transcribing that table into three languages. Nothing here
 // restates the mapping; if a future connect-go changes it, the drift gate reports it.
 //
-// Like the other emitters this is a verification no-op by default and (re)writes the file
-// under FORA_UPDATE_VECTORS=1. It is TEST INFRASTRUCTURE, not the code under test.
+// Like the other emitters this only compares, and a mismatch leaves a .got file beside the
+// corpus (vectorio.Check). It is TEST INFRASTRUCTURE, not the code under test.
 
 import (
-	"context"
-	"errors"
 	"net/http"
-	"net/http/httptest"
-	"os"
 	"testing"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -79,22 +74,8 @@ var transportFailureCases = []struct {
 func buildTransportFailureVectors(t *testing.T) []transportFailureVector {
 	t.Helper()
 	out := make([]transportFailureVector, 0, len(transportFailureCases))
-	for _, c := range transportFailureCases {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", c.contentType)
-			w.WriteHeader(c.status)
-			_, _ = w.Write([]byte(c.body))
-		}))
-		client := NewClient(srv.URL)
-		_, err := client.Discover(context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
-		srv.Close()
-		if err == nil {
-			t.Fatalf("%s: the client accepted a %d answer", c.name, c.status)
-		}
-		var callErr *CallError
-		if !errors.As(err, &callErr) {
-			t.Fatalf("%s: not a typed failure: %v", c.name, err)
-		}
+	for i, c := range transportFailureCases {
+		callErr := transportFailureCallError(t, i)
 		out = append(out, transportFailureVector{
 			Name:        c.name,
 			Status:      c.status,
@@ -110,17 +91,5 @@ func buildTransportFailureVectors(t *testing.T) []transportFailureVector {
 
 func TestGenerateTransportFailureVectors(t *testing.T) {
 	doc := map[string]any{"transport_failures": buildTransportFailureVectors(t)}
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		if err := vectorio.Write(transportFailureVectorsPath, doc); err != nil {
-			t.Fatalf("write %s: %v", transportFailureVectorsPath, err)
-		}
-		return
-	}
-	stale, err := vectorio.Stale(transportFailureVectorsPath, doc)
-	if err != nil {
-		t.Fatalf("compare %s: %v", transportFailureVectorsPath, err)
-	}
-	if stale {
-		t.Fatalf("%s is stale — regenerate with FORA_UPDATE_VECTORS=1", transportFailureVectorsPath)
-	}
+	vectorio.Require(t, transportFailureVectorsPath, doc)
 }

@@ -6,7 +6,6 @@ package connect_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,19 +15,7 @@ import (
 
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbacorpus"
 )
-
-// requireMalformed requires err to be a call the client refused as malformed
-// before sending, and returns it.
-func requireMalformed(t *testing.T, err error) *foraconnect.CallError {
-	t.Helper()
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("error = %v, want CallMalformed", err)
-	}
-	return cerr
-}
 
 // TestWithSignatureAgent_ARefusedValueIsMalformedAndNothingIsSent drives every
 // value the signer rows of wba-signature-agent-vectors.json refuse through the
@@ -52,7 +39,7 @@ func TestWithSignatureAgent_ARefusedValueIsMalformedAndNothingIsSent(t *testing.
 				foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(value))
 
 			_, err := client.PushResources(context.Background(), validPush())
-			_ = requireMalformed(t, err)
+			wantCallError(t, err, foraconnect.CallMalformed)
 			if n := hits.Load(); n != 0 {
 				t.Errorf("the server received %d request(s)", n)
 			}
@@ -64,7 +51,7 @@ func TestWithSignatureAgent_ARefusedValueIsMalformedAndNothingIsSent(t *testing.
 // the value the signer was configured with.
 func refusedSignerValues(t *testing.T) map[string]string {
 	t.Helper()
-	rows, err := wbacorpus.Signer(os.DirFS(filepath.Join("..", "helpers", "testdata")))
+	rows, err := vectorio.WBASigners(os.DirFS(filepath.Join("..", "helpers", "testdata")))
 	if err != nil {
 		t.Fatal(err)
 	}

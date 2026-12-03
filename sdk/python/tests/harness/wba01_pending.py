@@ -25,11 +25,13 @@ list to them: an entry no test registers marks nothing and could never be delete
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
 import pytest
+
+from .corpus import cases
 
 _F = TypeVar("_F", bound=Callable[..., Any])
 
@@ -208,7 +210,7 @@ PENDING_WBA_01: dict[str, Pending] = {
             ("post_with_nonce", "https://agent.example"),
             ("post_empty_authorization_bound_with_nonce", "https://agent.example:8443"),
             ("append_relay_leg_with_nonce", "https://relay.example"),
-            ("doc_single_hop_example", "https://research.acme.com"),
+            ("doc_single_hop_example", "https://research.example"),
             ("doc_broker_example", "https://broker.example"),
         )
     },
@@ -323,6 +325,22 @@ def wba01_marks(corpus: str, row: str, face: str) -> list[pytest.MarkDecorator]:
 def wba01_param(value: object, corpus: str, row: str, face: str) -> Any:
     """A pytest.param for ``value``, identified by ``row`` and marked when it is pending."""
     return pytest.param(value, id=row, marks=wba01_marks(corpus, row, face))
+
+
+def wba01_cases(
+    registered: str, rows: Sequence[Mapping[str, Any]], corpus: str, face: str
+) -> list[Any]:
+    """The ``harness.corpus.cases`` of ``rows``, rows of the registry corpus
+    ``registered``: each a ``pytest.param(pointer, row)`` named by its pointer, and marked
+    when this list holds the row of ``corpus`` on ``face``."""
+    return [
+        pytest.param(
+            *case.values,
+            id=case.id,
+            marks=wba01_marks(corpus, str(case.id).partition("#")[2], face),
+        )
+        for case in cases(registered, rows)
+    ]
 
 
 def wba01_pending(corpus: str, row: str, face: str) -> Callable[[_F], _F]:
