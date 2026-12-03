@@ -4,14 +4,15 @@ package connect_test
 // three purchase verbs, Client.Execute, Client.ExecuteBatch and BrokerClient.Execute.
 //
 // A purchase is refused before anything is sent when the client's configuration or
-// the offers it is handed cannot make a purchase. Each row is one such input with
-// exactly one fault, driven through the real Go client against the SDK's own server
-// faces; the row records the reason token the refusal carries, the failure class, and
-// the item it names. The Python and TypeScript clients replay every row through their
-// own public verbs and must refuse it with the same token, so a refusal the oracle adds
-// or renames fails the ports until they follow. Which check runs first is not part of
-// the contract, so no row has two faults: an input with several may be refused for any
-// of them, and the SDKs may differ there.
+// the offers it is handed cannot make a purchase. Each row is one such input, driven
+// through the real Go client against the SDK's own server faces; the row records the
+// reason token the refusal carries, the failure class, and the item it names. The
+// Python and TypeScript clients replay every row through their own public verbs and
+// must refuse it with the same token, so a refusal the oracle adds or renames fails the
+// ports until they follow. Which check runs first is not part of the contract, so a row
+// has one fault: an input with several may be refused for any of them, and the SDKs may
+// differ there. The one row with two, broker_execute_signature_agent_host_not_bare,
+// pins a dependency, and its comment says which and why.
 //
 // The Python client keeps the Signature-Agent on its signer, so it configures none for a
 // row without a signer; such a row's one fault is the missing signer in all three.
@@ -81,8 +82,9 @@ type purchaseRefusalVector struct {
 // TestGeneratePurchaseRefusalVectors emits the purchase-refusal corpus.
 func TestGeneratePurchaseRefusalVectors(t *testing.T) {
 	doc := map[string]any{
-		"note": "Each refusal of a purchase's inputs by the purchase verbs, one fault per row, captured from " +
-			"the real Go client: nothing is sent, and the refusal carries the row's token. " +
+		"note": "Each refusal of a purchase's inputs by the purchase verbs, one fault per row except " +
+			"for a dependency the emitter names, captured from the real Go client: nothing is " +
+			"sent, and the refusal carries the row's token. " +
 			"A null item is a VerifiedOffer that carries no offer. Offer signatures are " +
 			"placeholders: no purchase verb verifies an offer, and every row is refused " +
 			"before anything is signed.",
@@ -131,6 +133,9 @@ func purchaseRefusalCases() []purchaseRefusalCase {
 		{"broker_execute_requester_no_id", "broker_execute", unnamed, true, vectorio.AgentDirectory, one},
 		{"broker_execute_no_signature_agent", "broker_execute", agent, true, "", one},
 		{"broker_execute_signature_agent_no_host", "broker_execute", agent, true, "https://", one},
+		// Two faults, pinning a dependency: requester.domain is not this host either, but
+		// it is compared with the Signature-Agent's host only once that host is a bare
+		// domain, so the host is refused whatever requester.domain says.
 		{"broker_execute_signature_agent_host_not_bare", "broker_execute", agent, true, "https://agent_x.test", one},
 		{"broker_execute_signature_agent_not_https", "broker_execute", agent, true, "http://agent.test", one},
 		{"broker_execute_requester_not_signer", "broker_execute", elsewhere, true, vectorio.AgentDirectory, one},

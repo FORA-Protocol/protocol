@@ -15,7 +15,8 @@ any of them, and the SDKs may differ there. The Broker's check reads the Signatu
 reader its signer uses, so a value the signer would refuse, such as `http://agent.test`, is refused
 before sending as `signature_agent_not_origin` (in Go, an https origin followed by another path is
 `signature_agent_not_key_directory`); before, it passed the check and the signer refused it with no
-token. A direct purchase has no such check: the signer refuses an unusable Signature-Agent when the
+token. A value whose host is not a bare domain, which no `requester.domain` can name, gets
+`signature_agent_not_origin` too. A direct purchase has no such check: the signer refuses an unusable Signature-Agent when the
 request is signed, as for every signed call, without a `RefusalError` (in TypeScript the cause is the
 signer's `WebBotAuthError`, whose `reason` names the token). The Python and TypeScript clients also
 validate the built request against its schema, and that refusal carries no token. An item that carries
@@ -26,7 +27,8 @@ exchange), and the TypeScript verbs threw a plain `TypeError`. Each refusal of a
 carries, as its error's cause (in Python, also its `__cause__`), a `RefusalError` whose `reason` is a token from the conformance
 vocabulary: Go's `helpers.RefusalError` (added for the signed-URL refusals), and, new here, `fora_sdk.RefusalError`
 in Python and `RefusalError` from `@fora-protocol/sdk-l1/refusal` in TypeScript. The new corpus `purchase-refusal-vectors.json`
-records each of those refusals with its token, one fault per row, and the Python
+records each of those refusals with its token, one fault per row except one that pins a dependency (a
+Signature-Agent host that is not a bare domain is refused whatever `requester.domain` says), and the Python
 and TypeScript clients replay it. The Python client's unsigned-offer refusal now names its item, as Go's does.
 `VerifiedOffer` now holds its own deep copy of the offer it was minted from in the three SDKs:
 the verifier copies the offer first and checks the copy it keeps, and reading the offer (Go's

@@ -1,5 +1,5 @@
 {
-  "note": "Each refusal of a purchase's inputs by the purchase verbs, one fault per row, captured from the real Go client: nothing is sent, and the refusal carries the row's token. A null item is a VerifiedOffer that carries no offer. Offer signatures are placeholders: no purchase verb verifies an offer, and every row is refused before anything is signed.",
+  "note": "Each refusal of a purchase's inputs by the purchase verbs, one fault per row except for a dependency the emitter names, captured from the real Go client: nothing is sent, and the refusal carries the row's token. A null item is a VerifiedOffer that carries no offer. Offer signatures are placeholders: no purchase verb verifies an offer, and every row is refused before anything is signed.",
   "vectors": [
     {
       "name": "execute_no_signer",

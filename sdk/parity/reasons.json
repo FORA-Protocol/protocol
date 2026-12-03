@@ -20,7 +20,7 @@
     "signature_agent_form": "The covered Signature-Agent member has a form the Web Bot Auth profile refuses, such as a value that is not a String, or no member under the covered key.",
     "signature_agent_ignored": "The covered Signature-Agent member carries parameters, which draft-ietf-webbotauth-httpsig-protocol-01 section 5.2.1 has a verifier ignore, so the signature names no key directory.",
     "signature_agent_not_key_directory": "The Signature-Agent value is an https origin followed by a path other than /.well-known/http-message-signatures-directory, a query or a fragment.",
-    "signature_agent_not_origin": "The Signature-Agent value's scheme is not https, or its authority is not a lowercase ASCII origin without credentials or a default port.",
+    "signature_agent_not_origin": "The Signature-Agent value's scheme is not https, or its authority is not a lowercase ASCII origin without credentials or a default port; or, for a purchase relayed through a Broker, the value's host is not a bare domain, which no `requester.domain` can name.",
     "signature_agent_required": "A signer was configured with no Signature-Agent value, so it signs nothing.",
     "signature_mismatch": "The signature does not verify, or `kid` resolved to no key.",
     "thumbprint_mismatch": "The JWK thumbprint of the presented key is not the agent_id the URL is bound to.",
