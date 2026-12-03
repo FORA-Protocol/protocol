@@ -13,21 +13,12 @@
 //
 // The content leg's rows need a live edge, so they are replayed in
 // synthesized-detail.parity.peer.test.ts; the rows and the check both replays apply are in
-// tests/synthesized-detail-vectors.ts.
+// tests/harness/corpus.ts.
 import { describe, expect, it } from "vitest";
-import type { UnaryRequest, UnarySend } from "../client/index.ts";
-import { createClient, ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import { expectsRecordedDetail, precheckVectors } from "./synthesized-detail-vectors.ts";
-
-const ENDPOINT = "https://exchange.test";
-
-function noSend(): UnarySend {
-	return async (_req: UnaryRequest) => {
-		throw new Error("the pre-check refusal must never reach the wire");
-	};
-}
+import { callError, EXCHANGE_HOST, EXCHANGE_URL, HOME_URL, recordingClient } from "./harness/client.ts";
+import { expectsRecordedDetail, precheckVectors } from "./harness/corpus.ts";
 
 describe("the registration pre-check's synthesized detail", () => {
 	for (const v of precheckVectors) {
@@ -39,21 +30,22 @@ describe("the registration pre-check's synthesized detail", () => {
 				schema,
 				verdict,
 			};
-			const client = createClient("https://home.invalid", {
-				endpointResolver: { resolveEndpoint: async () => ENDPOINT },
-				send: noSend(),
-				guardedSend: noSend(),
-				registrationRequirements: {
-					resolveRegistrationRequirements: async () => requirements,
+			const { client, seen, routed } = recordingClient(
+				{},
+				200,
+				{
+					endpointResolver: { resolveEndpoint: async () => EXCHANGE_URL },
+					registrationRequirements: {
+						resolveRegistrationRequirements: async () => requirements,
+					},
 				},
-			});
+				HOME_URL,
+			);
 
-			const err = (await client
-				.register({ exchange: "exchange.test", registration_data: v.data })
-				.catch((e: unknown) => e)) as ForaCallError;
+			const err = await callError(client.register({ exchange: EXCHANGE_HOST, registration_data: v.data }));
 
-			expect(err).toBeInstanceOf(ForaCallError);
 			expect(err.kind).toBe("malformed");
+			expect([...seen, ...routed], "the pre-check refusal must never reach the wire").toEqual([]);
 			expectsRecordedDetail(err, v);
 			const paths = (err.detail?.registration_failure?.field_errors ?? []).map((f) => f.path ?? "");
 			expect(paths).toEqual(v.field_error_paths);

@@ -23,7 +23,7 @@ import (
 // cross-cutting request-id / validate interceptors wired, plus the fail-closed
 // offer Verifier that sorts every discovered offer into {verified, rejected}. It
 // owns NO state — signer, keys, HTTP client, and verification policy are all
-// injected (ADR-020 §2/§3).
+// injected (reference-implementation ADR-020 §2/§3).
 type Client struct {
 	rpc      forav1connect.ExchangeServiceClient
 	verifier core.Verifier
@@ -352,7 +352,7 @@ func resolveCall(opts []CallOption) callConfig {
 // WithIdempotencyKey pins the idempotency key for this call. Reusing a key makes
 // the call a deliberate replay: the server dedupes on it (a fresh key is minted
 // per call by default). The SDK never tracks keys — the server owns dedup
-// (ADR-019 §4, ADR-020 §3).
+// (reference-implementation ADR-019 §4, reference-implementation ADR-020 §3).
 //
 // Hold the key and pass the same one back when retrying, on every verb that takes
 // this option. The key identifies the ACTION, not the attempt: a fresh key on a

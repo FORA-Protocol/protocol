@@ -13,6 +13,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // refusalEdge is refusalAnswer served as a peer, for the delivery leg: that leg dials
@@ -28,7 +29,7 @@ func refusalEdge(t *testing.T, status int, contentType, body string, lines ...fi
 func TestPeerTheOfferDerivedLegCarriesARefusalsHeaderFields(t *testing.T) {
 	peer, _ := manifestPeer(t,
 		refusalHandler(http.StatusUnauthorized, "application/json", unauthenticatedEnvelope, acceptSignatureLine))
-	assertUnauthenticatedFields(t, callErrorFrom(t, reportUsageAt(context.Background(), t, peer, peer.Host)))
+	wantSignatureAsked(t, reportUsageAt(context.Background(), t, peer, peer.Host))
 }
 
 // TestPeerTheDeliveryFetchCarriesTheEdgesRefusalFields covers the content leg: a refused
@@ -58,16 +59,16 @@ func TestPeerTheDeliveryFetchCarriesTheEdgesRefusalFields(t *testing.T) {
 	})
 
 	t.Run("a 403 names where the terms are", func(t *testing.T) {
-		const rules = "https://publisher.test/.well-known/fora.json"
+		const rules, exchange = "https://publisher.test/.well-known/fora.json", vectorio.ExchangeHost
 		edge := refusalEdge(t, http.StatusForbidden, "application/json", `{"error":"forbidden"}`,
-			fieldLine{helpers.ContentRulesHeader, rules}, fieldLine{helpers.ExchangeHeader, "exchange.test"})
+			fieldLine{helpers.ContentRulesHeader, rules}, fieldLine{helpers.ExchangeHeader, exchange})
 		cerr := fetch(t, edge)
 		hint := helpers.ParseDiscoveryHint(cerr.Status, cerr.Header)
 		if hint.ContentRulesState != helpers.HintValid || hint.ContentRules != rules {
 			t.Errorf("content rules = %q (%v), want %q valid", hint.ContentRules, hint.ContentRulesState, rules)
 		}
-		if hint.ExchangeState != helpers.HintValid || hint.Exchange != "exchange.test" {
-			t.Errorf("exchange = %q (%v), want exchange.test valid", hint.Exchange, hint.ExchangeState)
+		if hint.ExchangeState != helpers.HintValid || hint.Exchange != exchange {
+			t.Errorf("exchange = %q (%v), want %q valid", hint.Exchange, hint.ExchangeState, exchange)
 		}
 	})
 

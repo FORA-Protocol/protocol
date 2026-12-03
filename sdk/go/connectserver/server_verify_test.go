@@ -32,6 +32,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -46,6 +47,9 @@ type echoExchange struct {
 	forav1connect.UnimplementedExchangeServiceHandler
 	mu   sync.Mutex
 	hits int
+	// verified records the verified signature each business call ran under, as
+	// the handler read it from its context.
+	verified []helpers.VerifiedRequest
 }
 
 func (e *echoExchange) DiscoverResources(
@@ -58,8 +62,16 @@ func (e *echoExchange) DiscoverResources(
 	}
 	e.mu.Lock()
 	e.hits++
+	e.verified = append(e.verified, *helpers.FromContext(ctx))
 	e.mu.Unlock()
 	return connectrpc.NewResponse(&forav1.ResourceResponse{}), nil
+}
+
+// verifiedCalls is the verified signature of each business call so far, in order.
+func (e *echoExchange) verifiedCalls() []helpers.VerifiedRequest {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]helpers.VerifiedRequest(nil), e.verified...)
 }
 
 func (e *echoExchange) hitCount() int {
@@ -119,36 +131,27 @@ var _ core.ReplayStore = alwaysReplayStore{}
 // the SDK server face.
 type serverFixture struct {
 	signer   helpers.Signer
+	keyID    string
 	resolver *helpers.StaticKeyResolver
 	origin   *echoExchange
 }
 
 func newServerFixture(t *testing.T) serverFixture {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("keygen: %v", err)
-	}
-	const keyID = "agent.test.v1"
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatalf("signer: %v", err)
-	}
+	signer, keyID, _, pub := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
 	return serverFixture{
 		signer:   signer,
+		keyID:    keyID,
 		resolver: helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub}),
 		origin:   &echoExchange{},
 	}
 }
 
-// agentAt is the Signature-Agent directory every test client in this package names.
-const agentAt = "https://agent.example"
-
-// agentOptions signs as signer, naming agentAt, with extra options appended: the
-// options every client in this package's tests is built with.
-func agentOptions(signer helpers.Signer, extra ...foraconnect.ClientOption) []foraconnect.ClientOption {
+// clientOptions are the options of a client that signs with f's key as the test
+// agent, followed by extra.
+func (f serverFixture) clientOptions(extra ...foraconnect.ClientOption) []foraconnect.ClientOption {
 	return append([]foraconnect.ClientOption{
-		foraconnect.WithSigner(signer), foraconnect.WithSignatureAgent(agentAt),
+		foraconnect.WithSigner(f.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 	}, extra...)
 }
 
@@ -211,8 +214,7 @@ func TestServerVerify_RejectsReplayViaInjectedStore(t *testing.T) {
 	f := newServerFixture(t)
 	srv := f.serve(t, alwaysReplayStore{}) // every nonce is a replay
 
-	client := foraconnect.NewClient(srv.URL, agentOptions(f.signer)...)
-	_, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
+	_, err := foraconnect.NewClient(srv.URL, f.clientOptions()...).Discover(context.Background(), &forav1.ResourceQuery{})
 	if err == nil {
 		t.Fatal("a replayed request must be rejected by the verify face")
 	}
@@ -239,16 +241,12 @@ func TestServerVerify_ReExecuteWithSameKeyAndWindowPassesGate(t *testing.T) {
 	srv := serveHandler(t, &offerExchange{offer: off.offer}, f.resolver, replay)
 	now := time.Now()
 
-	client := foraconnect.NewClient(srv.URL, agentOptions(f.signer,
+	client := foraconnect.NewClient(srv.URL, f.clientOptions(
 		foraconnect.WithSignWindow(core.ClockWindow(func() time.Time { return now }, 5*time.Minute)),
 		foraconnect.WithOfferKey(off.exchangePub),
 		// A purchase carries a detached acceptance covering the requester, so a
 		// client that has not been told who it is cannot buy.
-		foraconnect.WithRequester(&forav1.Requester{
-			Id:     "https://agent.test",
-			Domain: "agent.test",
-			Type:   forav1.RequesterType_REQUESTER_TYPE_AGENT,
-		}),
+		foraconnect.WithRequester(vectorio.Requester()),
 	)...)
 	res, err := client.Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {
@@ -288,7 +286,7 @@ func TestServerVerify_RequestIDStampedOnRejectPath(t *testing.T) {
 		Next: core.NewSigningTransport(
 			f.signer,
 			http.DefaultTransport,
-			core.WithSignatureAgent(agentAt),
+			core.WithSignatureAgent(vectorio.AgentDirectory),
 		),
 	}
 	client := forav1connect.NewExchangeServiceClient(&http.Client{Transport: spy}, srv.URL)

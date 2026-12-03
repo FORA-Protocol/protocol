@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,6 +14,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/tlsloopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -35,31 +35,26 @@ func manifestHandler(endpoint *string, hits *int) http.Handler {
 	})
 }
 
-// hostOf returns the host:port of a httptest server so the host-keyed resolver
-// can be driven with the host as its ResolveEndpoint argument (the resolver
-// builds {scheme}://{host}/.well-known/fora.json internally).
 // loopbackClient reaches the suite's httptest TLS servers, the way a deployment
 // reaches a private Exchange: the guarded default refuses loopback and dials https
 // only, and no option turns either off.
 var loopbackClient = tlsloopback.Client()
 
-// resolveFrom resolves the endpoint of a TLS server answering with h, through a
-// resolver that reaches it with loopbackClient.
-func resolveFrom(t *testing.T, h http.Handler) (string, error) {
-	t.Helper()
-	srv := httptest.NewTLSServer(h)
-	defer srv.Close()
-	r := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{TTL: time.Hour, HTTP: loopbackClient})
-	return r.ResolveEndpoint(context.Background(), hostOf(t, srv))
+// loopbackEndpointResolver is a well-known endpoint resolver that reaches the suite's
+// httptest TLS servers through loopbackClient, with no timeout: the default client
+// would refuse the loopback origin, and these tests exercise the fetch, the decode
+// and the endpoint rule, not the guard.
+func loopbackEndpointResolver() *resolvers.WellKnownEndpointResolver {
+	return resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{TTL: time.Hour, HTTP: loopbackClient})
 }
 
-func hostOf(t *testing.T, srv *httptest.Server) string {
+// resolveServed is what loopbackEndpointResolver answers for the host of a loopback
+// TLS server running h.
+func resolveServed(t *testing.T, h http.Handler) (string, error) {
 	t.Helper()
-	u, err := url.Parse(srv.URL)
-	if err != nil {
-		t.Fatalf("parse server URL: %v", err)
-	}
-	return u.Host
+	srv := httptest.NewTLSServer(h)
+	t.Cleanup(srv.Close)
+	return loopbackEndpointResolver().ResolveEndpoint(context.Background(), srv.Listener.Addr().String())
 }
 
 // TestWellKnownEndpointResolver_perHostIsolation verifies per-host isolation: two
@@ -78,22 +73,19 @@ func TestWellKnownEndpointResolver_perHostIsolation(t *testing.T) {
 	epA = srvA.URL + "/fora.v1.ExchangeService"
 	epB = srvB.URL + "/fora.v1.ExchangeService"
 
-	r := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
-		TTL:  time.Hour,
-		HTTP: loopbackClient, // default is now SSRF-guarded; inject unguarded for loopback
-	})
+	r := loopbackEndpointResolver()
 
-	gotA, err := r.ResolveEndpoint(context.Background(), hostOf(t, srvA))
+	gotA, err := r.ResolveEndpoint(context.Background(), srvA.Listener.Addr().String())
 	if err != nil || gotA != epA {
 		t.Fatalf("host A resolve = %q, %v; want %q", gotA, err, epA)
 	}
-	gotB, err := r.ResolveEndpoint(context.Background(), hostOf(t, srvB))
+	gotB, err := r.ResolveEndpoint(context.Background(), srvB.Listener.Addr().String())
 	if err != nil || gotB != epB {
 		t.Fatalf("host B resolve = %q, %v; want %q", gotB, err, epB)
 	}
 	// Re-resolving host A must still return A's endpoint, never B's — proving
 	// the cache is keyed per host and the second host did not clobber the first.
-	if again, err := r.ResolveEndpoint(context.Background(), hostOf(t, srvA)); err != nil || again != epA {
+	if again, err := r.ResolveEndpoint(context.Background(), srvA.Listener.Addr().String()); err != nil || again != epA {
 		t.Fatalf("host A re-resolve = %q, %v; want %q (per-host cache isolation)", again, err, epA)
 	}
 }
@@ -107,11 +99,8 @@ func TestWellKnownEndpointResolver_cacheHit(t *testing.T) {
 	defer srv.Close()
 	ep = srv.URL + "/fora.v1.ExchangeService"
 
-	r := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
-		TTL:  time.Hour,
-		HTTP: loopbackClient,
-	})
-	host := hostOf(t, srv)
+	r := loopbackEndpointResolver()
+	host := srv.Listener.Addr().String()
 	if got, err := r.ResolveEndpoint(context.Background(), host); err != nil || got != ep {
 		t.Fatalf("first resolve = %q, %v; want %q", got, err, ep)
 	}
@@ -138,7 +127,7 @@ func TestWellKnownEndpointResolver_ttlRefresh(t *testing.T) {
 		Now:  func() time.Time { return now },
 		HTTP: loopbackClient,
 	})
-	host := hostOf(t, srv)
+	host := srv.Listener.Addr().String()
 	if _, err := r.ResolveEndpoint(context.Background(), host); err != nil {
 		t.Fatal(err)
 	}
@@ -154,10 +143,9 @@ func TestWellKnownEndpointResolver_ttlRefresh(t *testing.T) {
 // TestWellKnownEndpointResolver_non200 — a non-200 well-known response is a
 // transport failure and must surface as an error (no endpoint returned).
 func TestWellKnownEndpointResolver_non200(t *testing.T) {
-	got, err := resolveFrom(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	if got, err := resolveServed(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "nope", http.StatusServiceUnavailable)
-	}))
-	if err == nil {
+	})); err == nil {
 		t.Errorf("ResolveEndpoint = %q, nil; want error on non-200", got)
 	}
 }
@@ -165,10 +153,7 @@ func TestWellKnownEndpointResolver_non200(t *testing.T) {
 // TestWellKnownEndpointResolver_decodeFailure — a malformed body must surface as
 // an error, not a silent empty endpoint.
 func TestWellKnownEndpointResolver_decodeFailure(t *testing.T) {
-	got, err := resolveFrom(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("{not json"))
-	}))
-	if err == nil {
+	if got, err := resolveServed(t, writing("{not json")); err == nil {
 		t.Errorf("ResolveEndpoint = %q, nil; want error on malformed body", got)
 	}
 }
@@ -179,13 +164,7 @@ func TestWellKnownEndpointResolver_decodeFailure(t *testing.T) {
 // gap this resolver closes).
 func TestWellKnownEndpointResolver_missingEndpointField(t *testing.T) {
 	hits := 0
-	srv := httptest.NewTLSServer(manifestHandler(nil, &hits)) // valid manifest, no endpoint
-	defer srv.Close()
-
-	// Inject an unguarded client: the default is now SSRF-guarded (would refuse the
-	// loopback httptest origin); this test exercises the fetch/decode path, not the guard.
-	r := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{HTTP: loopbackClient})
-	got, err := r.ResolveEndpoint(context.Background(), hostOf(t, srv))
+	got, err := resolveServed(t, manifestHandler(nil, &hits)) // valid manifest, no endpoint
 	if err == nil {
 		t.Fatalf("ResolveEndpoint = %q, nil; want error on missing endpoint field", got)
 	}
@@ -211,7 +190,7 @@ func TestWellKnownEndpointResolver_refusesAnEndpointOnAnotherHost(t *testing.T) 
 	for name, ep := range cases {
 		t.Run(name, func(t *testing.T) {
 			endpoint := ep
-			got, err := resolveFrom(t, manifestHandler(&endpoint, nil))
+			got, err := resolveServed(t, manifestHandler(&endpoint, nil))
 			if err == nil {
 				t.Fatalf("resolve returned %q; the endpoint must be refused", got)
 			}
@@ -243,16 +222,10 @@ func TestWellKnownEndpointResolver_refusesASchemelessEndpointCarryingCredentials
 	var endpoint string
 	srv := httptest.NewTLSServer(manifestHandler(&endpoint, nil))
 	defer srv.Close()
-	host := hostOf(t, srv)
-
-	newResolver := func() *resolvers.WellKnownEndpointResolver {
-		return resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
-			TTL: time.Hour, HTTP: loopbackClient,
-		})
-	}
+	host := srv.Listener.Addr().String()
 
 	endpoint = "user:pass@" + host + "/fora.v1.ExchangeService"
-	got, err := newResolver().ResolveEndpoint(context.Background(), host)
+	got, err := loopbackEndpointResolver().ResolveEndpoint(context.Background(), host)
 	if err == nil {
 		t.Fatalf("resolve returned %q; an endpoint carrying credentials must be refused", got)
 	}
@@ -263,7 +236,7 @@ func TestWellKnownEndpointResolver_refusesASchemelessEndpointCarryingCredentials
 	// The control. Same shape, same host, no credential — accepted, so the refusal
 	// above cannot be read as "a schemeless endpoint is refused".
 	endpoint = host + "/fora.v1.ExchangeService"
-	got, err = newResolver().ResolveEndpoint(context.Background(), host)
+	got, err = loopbackEndpointResolver().ResolveEndpoint(context.Background(), host)
 	if err != nil {
 		t.Fatalf("resolve of the credential-free endpoint failed: %v", err)
 	}
@@ -279,7 +252,7 @@ func TestWellKnownEndpointResolver_refusesAnEndpointOnAnotherPort(t *testing.T) 
 	// Port 1 is not the manifest server's, and nothing is listening there, so a
 	// refusal arriving from anywhere but the rule would show up as a dial error.
 	endpoint := "http://127.0.0.1:1/fora.v1.ExchangeService"
-	got, err := resolveFrom(t, manifestHandler(&endpoint, nil))
+	got, err := resolveServed(t, manifestHandler(&endpoint, nil))
 	if err == nil {
 		t.Fatalf("resolve returned %q; an endpoint on another port must be refused", got)
 	}
@@ -336,14 +309,12 @@ func TestWellKnownEndpointResolver_honoursTheCallersOwnDeadline(t *testing.T) {
 	defer srv.Close()
 	defer close(release)
 
-	r := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
-		TTL: time.Hour, HTTP: loopbackClient, // no timeout, deliberately
-	})
+	r := loopbackEndpointResolver() // no timeout, deliberately
 
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := r.ResolveEndpoint(ctx, hostOf(t, srv))
+	_, err := r.ResolveEndpoint(ctx, srv.Listener.Addr().String())
 	elapsed := time.Since(start)
 
 	if err == nil {
@@ -371,11 +342,9 @@ func TestWellKnownEndpointResolver_leaderCancellationDoesNotPoisonWaiters(t *tes
 	}))
 	defer srv.Close()
 	ep = srv.URL + "/fora.v1.ExchangeService"
-	host := hostOf(t, srv)
+	host := srv.Listener.Addr().String()
 
-	r := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
-		TTL: time.Hour, HTTP: loopbackClient,
-	})
+	r := loopbackEndpointResolver()
 
 	leaderCtx, cancelLeader := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -419,20 +388,20 @@ func TestWellKnownEndpointResolver_survivesAPanickingTransport(t *testing.T) {
 		})},
 	})
 
-	got, err := r.ResolveEndpoint(context.Background(), "exchange.example")
+	got, err := r.ResolveEndpoint(context.Background(), vectorio.ExchangeHost)
 	if err == nil {
 		t.Fatalf("resolve returned %q; a panicking transport must surface as an error", got)
 	}
 	// The host is named so the failure is attributable, and the panic value is
 	// carried so it is diagnosable rather than merely reported.
-	if !strings.Contains(err.Error(), "exchange.example") ||
+	if !strings.Contains(err.Error(), vectorio.ExchangeHost) ||
 		!strings.Contains(err.Error(), "injected transport exploded") {
 		t.Errorf("error = %v, want it to name the host and carry the panic value", err)
 	}
 
 	// The resolver is still usable afterwards: a panic must not have poisoned the
 	// singleflight key or the cache.
-	if _, err := r.ResolveEndpoint(context.Background(), "exchange.example"); err == nil {
+	if _, err := r.ResolveEndpoint(context.Background(), vectorio.ExchangeHost); err == nil {
 		t.Error("the second call must fail the same way, not succeed from a poisoned cache")
 	}
 }

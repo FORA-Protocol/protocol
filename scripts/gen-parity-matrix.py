@@ -212,9 +212,10 @@ def _render_corpora(corpora: list[str]) -> list[str]:
     out = [
         "## Cross-language conformance-vector replay",
         "",
-        "Go emits each corpus the registry `sdk/parity/corpora.json` lists; Python and TS "
-        "replay it. The corpus-contract gate holds the un-replayed count at **zero with no "
-        "exemption mechanism**, so every corpus below is referenced by all three trees.",
+        "Go renders each corpus the registry `sdk/parity/corpora.json` lists, except the "
+        "ones ADR-002 rule 7 names as written by hand; Python and TS replay every one. "
+        "The corpus-contract gate holds the un-replayed count at **zero with no exemption "
+        "mechanism**, so every corpus below is referenced by all three trees.",
         "",
         "| Corpus | go | python | ts |",
         "|---|---|---|---|",

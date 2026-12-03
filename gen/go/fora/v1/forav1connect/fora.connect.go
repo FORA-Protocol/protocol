@@ -623,7 +623,7 @@ type BrokerServiceClient interface {
 	// licensable (not in catalog, no offers, entitlement/budget absence, upstream
 	// temporarily unavailable) returns OK with DiscoveryResponse.absence_reason
 	// set and empty offer_groups — "no result" is a successful answer, mirroring
-	// DiscoverResources (ADR-019 §2). Here "authz" means resource entitlement
+	// DiscoverResources (reference-implementation ADR-019 §2). Here "authz" means resource entitlement
 	// (→ OK + absence); transport authentication failures are a different axis and,
 	// like malformed requests and internal faults, are non-OK transport errors
 	// carrying an ErrorDetail.
@@ -686,7 +686,7 @@ type BrokerServiceClient interface {
 	//   - The agent's request signature does not verify: UNAUTHENTICATED with
 	//     `request_auth_failure`, exactly as at an Exchange.
 	//   - `requester.domain` is not the agent's verified signing directory — the
-	//     host of the origin the agent's covered `Signature-Agent` member names,
+	//     host of the key directory URL the agent's covered `Signature-Agent` member names,
 	//     the directory the request-signing key resolved from: UNAUTHENTICATED
 	//     with `request_auth_failure` SIGNATURE_INVALID. The signature verifies,
 	//     but not as the requester the body claims, which is a signature that
@@ -794,7 +794,7 @@ type BrokerServiceHandler interface {
 	// licensable (not in catalog, no offers, entitlement/budget absence, upstream
 	// temporarily unavailable) returns OK with DiscoveryResponse.absence_reason
 	// set and empty offer_groups — "no result" is a successful answer, mirroring
-	// DiscoverResources (ADR-019 §2). Here "authz" means resource entitlement
+	// DiscoverResources (reference-implementation ADR-019 §2). Here "authz" means resource entitlement
 	// (→ OK + absence); transport authentication failures are a different axis and,
 	// like malformed requests and internal faults, are non-OK transport errors
 	// carrying an ErrorDetail.
@@ -857,7 +857,7 @@ type BrokerServiceHandler interface {
 	//   - The agent's request signature does not verify: UNAUTHENTICATED with
 	//     `request_auth_failure`, exactly as at an Exchange.
 	//   - `requester.domain` is not the agent's verified signing directory — the
-	//     host of the origin the agent's covered `Signature-Agent` member names,
+	//     host of the key directory URL the agent's covered `Signature-Agent` member names,
 	//     the directory the request-signing key resolved from: UNAUTHENTICATED
 	//     with `request_auth_failure` SIGNATURE_INVALID. The signature verifies,
 	//     but not as the requester the body claims, which is a signature that

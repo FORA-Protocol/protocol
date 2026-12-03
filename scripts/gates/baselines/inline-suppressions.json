@@ -29,13 +29,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/internal/vectorio/vectorio.go",
-      "rule": "nolint",
-      "message": "inline suppression",
-      "source": "return os.WriteFile(path, b, corpusPerm) //nolint:gosec // committed test vector",
-      "count": 1
-    },
-    {
       "path": "sdk/go/resolvers/wbakeyresolver.go",
       "rule": "nolint",
       "message": "inline suppression",
@@ -190,7 +183,7 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/resolvers_harness.py",
+      "path": "sdk/python/tests/harness/origin.py",
       "rule": "noqa",
       "message": "inline suppression",
       "source": "def _resolve_route(state: _State, path: str) -> tuple[int, bytes] | None:  # noqa: PLR0911 \u2014 flat route table",
@@ -209,20 +202,6 @@
       "message": "inline suppression",
       "source": "def resolve_endpoint(self, host: str) -> str:  # noqa: ARG002",
       "count": 3
-    },
-    {
-      "path": "sdk/python/tests/test_client_bounds.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "do_GET = _respond  # noqa: N815 - the name BaseHTTPRequestHandler dispatches on",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_client_bounds.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "do_POST = _respond  # noqa: N815",
-      "count": 2
     },
     {
       "path": "sdk/python/tests/test_core_offer_verify_parity.py",
@@ -264,111 +243,20 @@
       "rule": "type-ignore",
       "message": "inline suppression",
       "source": "\"created\": int(v[\"created\"]),  # type: ignore[call-overload]",
-      "count": 2
+      "count": 1
     },
     {
       "path": "sdk/python/tests/test_multisig_chain_parity.py",
       "rule": "type-ignore",
       "message": "inline suppression",
       "source": "\"expires\": int(v[\"expires\"]),  # type: ignore[call-overload]",
-      "count": 2
+      "count": 1
     },
     {
       "path": "sdk/python/tests/test_multisig_chain_parity.py",
       "rule": "type-ignore",
       "message": "inline suppression",
       "source": "\"max_signatures\": int(v[\"max_signatures\"]),  # type: ignore[call-overload]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "\"resolver\": _DirectoryKeyedResolver(v[\"hops\"]),  # type: ignore[arg-type]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "**common,  # type: ignore[arg-type]",
-      "count": 3
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert \"x-entitlement-token\" in (verdict.accept_signature or \"\")  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert _positive_two_call(max_signature_age=0).valid is True  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert _positive_two_call(max_signature_age=300).valid is True  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert _positive_two_call(max_signature_age=400).valid is True  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert list(verdict.directories) == list(v[\"expected_directories\"])  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert list(verdict.keyids) == list(v[\"expected_keyids\"])  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.reason == \"signature\"  # type: ignore[attr-defined]",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.reason == str(v[\"expected_reason\"])  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.valid is False  # type: ignore[attr-defined]",
-      "count": 3
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.valid is True  # type: ignore[attr-defined]",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.valid is True, f\"{name}: {verdict.reason}\"  # type: ignore[attr-defined]",
       "count": 1
     },
     {
@@ -389,15 +277,8 @@
       "path": "sdk/python/tests/test_multisig_chain_parity.py",
       "rule": "type-ignore",
       "message": "inline suppression",
-      "source": "first = sign_request(signature_agent=\"https://agent.example\", **common)  # type: ignore[arg-type]",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
       "source": "h1 = v[\"hops\"][0]  # type: ignore[index]",
-      "count": 2
+      "count": 1
     },
     {
       "path": "sdk/python/tests/test_multisig_chain_parity.py",
@@ -417,13 +298,6 @@
       "path": "sdk/python/tests/test_multisig_chain_parity.py",
       "rule": "type-ignore",
       "message": "inline suppression",
-      "source": "resolver = _DirectoryKeyedResolver(v[\"hops\"])  # type: ignore[arg-type]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
       "source": "return verify_multisig_request_server(**kwargs)  # type: ignore[arg-type]",
       "count": 1
     },
@@ -431,91 +305,7 @@
       "path": "sdk/python/tests/test_pop_sign_helper.py",
       "rule": "type-ignore",
       "message": "inline suppression",
-      "source": "\"signature\": binding.signature,  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_pop_sign_helper.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "\"signature-agent\": binding.signature_agent,  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_pop_sign_helper.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "\"signature-input\": binding.signature_input,  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_pop_sign_helper.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "AGENT_KEY_HEADER: binding.agent_key,  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_pop_sign_helper.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert binding.agent_key == str(v[\"presented_key_b64url\"])  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_pop_sign_helper.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert binding.headers() == {  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_pop_sign_helper.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert binding.signature == str(v[\"signature\"])  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_pop_sign_helper.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert binding.signature_agent == str(v[\"signature_agent\"])  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_pop_sign_helper.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert binding.signature_input == str(v[\"signature_input\"])  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_pop_sign_helper.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "headers = _sign_valid().headers()  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_pop_sign_helper.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "headers=binding.headers(),  # type: ignore[attr-defined]",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_pop_sign_helper.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
       "source": "return sign_agent_binding(**kwargs)  # type: ignore[arg-type]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_pop_sign_helper.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "return v  # type: ignore[no-any-return]",
       "count": 1
     },
     {
@@ -610,27 +400,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_signedurl_pop_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert (result.reason or \"\") == vector[\"expected_reason\"]  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_signedurl_pop_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert result.accept_signature == expected_accept  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_signedurl_pop_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert result.ok is bool(vector[\"expected_valid\"])  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_signedurl_sign_parity.py",
       "rule": "type-ignore",
       "message": "inline suppression",
@@ -674,23 +443,9 @@
     },
     {
       "path": "sdk/python/tests/test_synthesized_detail_parity.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "def _refuse(request: httpx.Request) -> httpx.Response:  # noqa: ARG001",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_synthesized_detail_parity.py",
       "rule": "type-ignore",
       "message": "inline suppression",
       "source": "failure = err.detail.registration_failure  # type: ignore[union-attr]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_verifyrequest_server_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "\"signature-agent\": str(vector[\"emitted_headers\"][\"signature-agent\"][0]),  # type: ignore[index]",
       "count": 1
     },
     {
@@ -711,13 +466,6 @@
       "path": "sdk/python/tests/test_verifyrequest_server_parity.py",
       "rule": "type-ignore",
       "message": "inline suppression",
-      "source": "assert verdict.reason == \"signature\"  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_verifyrequest_server_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
       "source": "assert verdict.reason == str(vector[\"expected_reason\"])  # type: ignore[attr-defined]",
       "count": 1
     },
@@ -726,14 +474,7 @@
       "rule": "type-ignore",
       "message": "inline suppression",
       "source": "assert verdict.valid is False  # type: ignore[attr-defined]",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_verifyrequest_server_parity.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.valid is True  # type: ignore[attr-defined]",
-      "count": 3
+      "count": 1
     },
     {
       "path": "sdk/python/tests/test_verifyrequest_server_parity.py",
@@ -748,62 +489,6 @@
       "message": "inline suppression",
       "source": "now=int(vector[\"now\"]),  # type: ignore[call-overload]",
       "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert (verdict.accept_signature == accept_signature(False)) is answers_with_accept_signature  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert (verdict.accept_signature is not None) is accept  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.accept_signature is None  # type: ignore[attr-defined]",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.reason == \"signature_verify\"  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.reason == reason  # type: ignore[attr-defined]",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.signature_agent == _DIRECTORY  # type: ignore[attr-defined]",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.valid is False  # type: ignore[attr-defined]",
-      "count": 3
-    },
-    {
-      "path": "sdk/python/tests/test_wba_profile.py",
-      "rule": "type-ignore",
-      "message": "inline suppression",
-      "source": "assert verdict.valid is True  # type: ignore[attr-defined]",
-      "count": 1
     },
     {
       "path": "sdk/python/tests/test_wba_profile.py",
@@ -855,10 +540,17 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/edge-sandbox.ts",
+      "path": "sdk/ts/tests/harness/edge-sandbox.ts",
       "rule": "as-unknown-as",
       "message": "inline suppression",
       "source": "const host = globalThis as unknown as Record<string, unknown>;",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/tests/harness/origin.ts",
+      "rule": "as-unknown-as",
+      "message": "inline suppression",
+      "source": "fetch(url) as unknown as Promise<{ status: number; text(): Promise<string> }>;",
       "count": 1
     },
     {
@@ -904,13 +596,6 @@
       "count": 2
     },
     {
-      "path": "sdk/ts/tests/registration-requirements.test.ts",
-      "rule": "as-unknown-as",
-      "message": "inline suppression",
-      "source": "}) as unknown as typeof fetch;",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/resolvers-active-ed25519-key.test.ts",
       "rule": "as-unknown-as",
       "message": "inline suppression",
@@ -922,20 +607,6 @@
       "rule": "as-unknown-as",
       "message": "inline suppression",
       "source": "expect(activeEd25519KeyWithExpiry(null as unknown as WBAFile, ANCHOR_MS)).toBeNull();",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-harness.ts",
-      "rule": "as-unknown-as",
-      "message": "inline suppression",
-      "source": "fetch(url) as unknown as Promise<{ status: number; text(): Promise<string> }>;",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/signedurl-sign.parity.test.ts",
-      "rule": "as-unknown-as",
-      "message": "inline suppression",
-      "source": "const vectors = signedUrlVectors as unknown as SignedUrlVector[];",
       "count": 1
     },
     {

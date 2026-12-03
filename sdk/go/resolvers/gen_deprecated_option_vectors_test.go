@@ -24,8 +24,8 @@ package resolvers_test
 // fetch answers "no directory" for every failure, so its rows are replayed as "nothing
 // dialled" for a refusal; Go compares the token.
 //
-// Verification no-op by default (asserts the committed file matches a fresh emit);
-// (re)writes under FORA_UPDATE_VECTORS=1. TEST INFRASTRUCTURE.
+// It only compares (it asserts the committed file matches a fresh emit); a mismatch leaves
+// a .got file beside the corpus (vectorio.Check). TEST INFRASTRUCTURE.
 
 import (
 	"context"
@@ -38,7 +38,9 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -194,14 +196,14 @@ func buildDeprecatedOptionVectors(t *testing.T) []deprecatedOptionVector {
 		urls := rec.URLs()
 		v := deprecatedOptionVector{
 			Name: optionRowName(r), Face: r.face, Option: r.option, Value: r.value, Target: r.target,
-			Allow: r.allow, CallKind: callKind(err), Outcome: resolvers.OutcomeOf(err),
+			Allow: r.allow, CallKind: callKind(err), Outcome: vectorio.Outcome(helpers.RefusalReason(err)),
 		}
 		switch {
-		case v.Outcome != "accepted" && len(urls) != 0:
+		case v.Outcome != vectorio.Accepted && len(urls) != 0:
 			t.Fatalf("%s: refused, yet dialled %v", v.Name, urls)
-		case v.Outcome == "accepted" && len(urls) != 1:
+		case v.Outcome == vectorio.Accepted && len(urls) != 1:
 			t.Fatalf("%s: accepted, but dialled %v; want exactly one request", v.Name, urls)
-		case v.Outcome == "accepted":
+		case v.Outcome == vectorio.Accepted:
 			v.Dials = urls[0]
 		}
 		if v.Outcome != r.outcome || v.CallKind != r.callKind {
@@ -216,5 +218,5 @@ func buildDeprecatedOptionVectors(t *testing.T) []deprecatedOptionVector {
 // TestGenerateDeprecatedOptionVectors emits the deprecated-option corpus.
 func TestGenerateDeprecatedOptionVectors(t *testing.T) {
 	doc := map[string]any{"vectors": buildDeprecatedOptionVectors(t)}
-	resolvers.EmitOrCheck(t, filepath.Join("testdata", "deprecated-option-vectors.json"), doc)
+	vectorio.Require(t, filepath.Join("testdata", "deprecated-option-vectors.json"), doc)
 }

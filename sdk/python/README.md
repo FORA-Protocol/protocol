@@ -1,6 +1,6 @@
 # fora-protocol-sdk
 
-FORA protocol libraries for Python, co-located with the contract (ADR-020). One
+FORA protocol libraries for Python, co-located with the contract (reference-implementation ADR-020). One
 distribution, the `fora_sdk` package, layered so that the parts holding no keys and doing
 no I/O can be used on their own.
 
@@ -175,8 +175,8 @@ against an in-process Exchange, and fails if any name in it stops resolving.
 
 ## L1 — the protocol mechanics
 
-Stateless, **no network I/O**, no secret custody, no state. The same code the Broker,
-Exchange, MCP adapter and edge worker build on.
+Stateless, **no network I/O**, no secret custody, no state. It implements the
+mechanics the Go SDK defines, held to them by the shared corpora.
 
 ```python
 from fora_sdk import thumbprint, sign_request, verify_request

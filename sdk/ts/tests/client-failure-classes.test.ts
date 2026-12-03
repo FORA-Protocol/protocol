@@ -8,11 +8,12 @@
 // are in client-failure-classes.peer.test.ts.
 
 import { describe, expect, it } from "vitest";
-import { fetchContent } from "../client/content.ts";
-import { ForaCallError } from "../client/errors.ts";
 import { decodeResponse } from "../client/transport.ts";
 import { refusalReason } from "../src/refusal.ts";
-import { agentKeys } from "./agent-keys.ts";
+import { callError, deliveryAt, thrownCallError } from "./harness/client.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
+
+isolateSsrfEnv();
 
 describe("a redirect this client refused to follow", () => {
 	// Every leg refuses redirects, so a 3xx reaching the decode means the server did not
@@ -21,14 +22,7 @@ describe("a redirect this client refused to follow", () => {
 	// never sees one, because its transport follows them.
 	for (const status of [301, 302, 303, 307, 308]) {
 		it(`${status} is unreachable, not refused`, () => {
-			let thrown: unknown;
-			try {
-				decodeResponse("discover", { status, body: "" });
-			} catch (e) {
-				thrown = e;
-			}
-			expect(thrown).toBeInstanceOf(ForaCallError);
-			expect((thrown as ForaCallError).kind).toBe("unreachable");
+			expect(thrownCallError(() => decodeResponse("discover", { status, body: "" })).kind).toBe("unreachable");
 		});
 	}
 });
@@ -41,14 +35,9 @@ describe("a dial the guard refused", () => {
 	// It says the address check refused the dial, not why: a host that did not resolve, for
 	// a moment or for good, carries it as a reserved address does.
 	it("is unreachable with no peer token, carries address_refused, and does not echo the credential", async () => {
-		const keys = await agentKeys();
 		// Loopback is what the address pin refuses; the scheme gate is satisfied by https.
-		const failure = (await fetchContent("https://localhost/a?token=live-credential-value", {
-			keyPair: keys,
-			signatureAgent: "https://agent.test",
-		}).catch((e: unknown) => e)) as ForaCallError;
+		const failure = await callError(deliveryAt("https://localhost/a?token=live-credential-value"));
 
-		expect(failure).toBeInstanceOf(ForaCallError);
 		expect(failure.kind).toBe("unreachable");
 		expect(failure.reason, "an SDK verdict was put in the field that carries the peer's token").toBeUndefined();
 		expect(refusalReason(failure)).toBe("address_refused");

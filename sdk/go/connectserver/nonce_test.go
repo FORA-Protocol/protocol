@@ -26,6 +26,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 var nonceParam = regexp.MustCompile(`;nonce="([^"]*)"`)
@@ -73,20 +74,9 @@ func send(t *testing.T, rt http.RoundTripper, s recorder.Exchange, edit func(htt
 }
 
 func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {
-	agentPub, agentPriv, _ := ed25519.GenerateKey(nil)
-	brokerPub, brokerPriv, _ := ed25519.GenerateKey(nil)
-	agent, err := helpers.NewEd25519Signer("agent.test.v1", agentPriv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	broker, err := helpers.NewEd25519Signer(helpers.BrokerKeyIDPrefix+"test.v1", brokerPriv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{
-		agent.KeyID():  agentPub,
-		broker.KeyID(): brokerPub,
-	})
+	agent, agentKeyID, _, agentPub := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
+	broker, brokerKeyID, _, brokerPub := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
+	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{agentKeyID: agentPub, brokerKeyID: brokerPub})
 	rejects := &rejectRecorder{}
 	srv := serveHandlerWithOpts(t, &echoExchange{}, resolver, newCountingReplayStore(),
 		foraserver.WithMaxSignatureAge(5*time.Minute),
@@ -105,7 +95,7 @@ func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {
 				agent,
 				rec,
 				core.WithWindow(window),
-				core.WithSignatureAgent(agentAt),
+				core.WithSignatureAgent(vectorio.AgentDirectory),
 			),
 		},
 		srv.URL,
@@ -209,7 +199,7 @@ func TestSigningTransport_NonceMakesIdenticalRequestsUnique(t *testing.T) {
 			req,
 			body,
 			agent,
-			helpers.SignOptions{Created: created, Expires: expires, SignatureAgent: "https://agent.example"},
+			helpers.SignOptions{Created: created, Expires: expires, SignatureAgent: vectorio.AgentDirectory},
 		); err != nil {
 			t.Fatal(err)
 		}

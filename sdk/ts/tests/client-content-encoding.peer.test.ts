@@ -1,5 +1,5 @@
 // The delivery leg negotiates identity encoding, and refuses a coding it did not ask for,
-// against a live edge (tests/peernet.ts). The RPC cases, and why the check exists, are in
+// against a live edge (harness/peernet.ts). The RPC cases, and why the check exists, are in
 // client-content-encoding.test.ts. Mirrors sdk/python/tests/test_client_bounds.py's
 // encoding cases.
 //
@@ -11,8 +11,8 @@ import { gzipSync } from "node:zlib";
 
 import { describe, expect, it } from "vitest";
 
-import { expectCodingRefused } from "./call-errors.ts";
-import { deliveredFrom, type Peer, servePeer } from "./peernet.ts";
+import { deliveryAt, expectCodingRefused } from "./harness/client.ts";
+import { type Peer, servePeer } from "./harness/peernet.ts";
 
 /** An edge that answers `body` with `headers`, and records what the client negotiated. */
 async function serving(body: Buffer, headers: Record<string, string>): Promise<[Peer, () => string | undefined]> {
@@ -28,13 +28,13 @@ async function serving(body: Buffer, headers: Record<string, string>): Promise<[
 describe("content coding on the delivery leg", () => {
 	it("asks for identity rather than sending nothing", async () => {
 		const [edge, negotiated] = await serving(Buffer.from("body"), {});
-		await deliveredFrom(edge, "/x");
+		await deliveryAt(`${edge.url}/x`, {}, { ca: edge.ca });
 		expect(negotiated()).toBe("identity");
 	});
 
 	it("refuses a coding it did not negotiate", async () => {
 		const bomb = gzipSync(Buffer.alloc(64 * 1024 * 1024, 0x41));
 		const [edge] = await serving(bomb, { "content-encoding": "gzip" });
-		expectCodingRefused(await deliveredFrom(edge, "/x").catch((e: unknown) => e));
+		expectCodingRefused(await deliveryAt(`${edge.url}/x`, {}, { ca: edge.ca }).catch((e: unknown) => e));
 	});
 });

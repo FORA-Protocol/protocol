@@ -101,8 +101,11 @@ The generated code is declared in one place, `GENERATED` in
 `scripts/gates/scope.py`, and each entry there names the generator that writes
 it; a generated file also says so in its first lines (`Code generated ... DO NOT
 EDIT.`). The scope gate (`scripts/gates/gate-scope.sh`) fails when a hand-written
-file is not read by every gate of its language, or when a gate reads generated
-code. So a new generator adds its output to `GENERATED` in the same change, and
+file is not read by every gate of its language, or when a gate of a language
+reads generated code. The private-reference gate is not a gate of a language: it
+reads every tracked text file and path, generated code included, because a
+generated file can carry a reference from the proto comment it was made from. So
+a new generator adds its output to `GENERATED` in the same change, and
 a tool's config never leaves a hand-written file out. No hand-written path is
 excluded: `EXCLUDED` in `scope.py` is empty, and it only shrinks. The
 documentation site (`website/`) is gated like every other tree: its TypeScript,
@@ -174,6 +177,39 @@ skipped. The one place the gates do not run is the proto-ci workflow, which sets
 `FORA_CI_SKIP_GATES=1` for `scripts/ci-local.sh` only because the gates workflow
 runs the same gates on the same commit.
 
+## Make the wrong way not exist
+
+Prefer a design in which the wrong form cannot be written over a check that
+finds it afterwards. A check written by hand catches the forms its author
+listed. A form that cannot be written leaves no form to miss. Take the first of
+these that fits:
+
+1. **Types and construction.** One place states a fact, everything else derives
+   from it, and construction refuses a second statement.
+2. **A static refusal by an existing tool**, where types cannot express the
+   rule: a name ban per concern (`depguard` or `forbidigo` in Go, ruff TID251 in
+   Python, biome's `noRestrictedImports` or `noRestrictedGlobals` in
+   TypeScript), or a structural ban for a call or a composition that a name ban
+   cannot see (ast-grep). Where such a rule does not fit some paths, exclude
+   them for that rule in the tool's config, as [Gates](#gates) says. A new rule
+   also says in its config why it exists.
+3. **A check written by hand**, only when a change asks for one. It is a check,
+   not a refusal. A new check covers every form that the tool whose input it
+   reads accepts, taken from that tool's documentation at its pinned version. A
+   check that is a test is proven as [Test suites](#test-suites) says. A form
+   such a test does not catch yet is a known limit: record it next to the rule
+   the test enforces, in this file or in the rule's ADR, not in the test's
+   comment, because a test's comment states only what the test checks
+   ([ADR-003](docs/architecture/adr-003-sdk-test-suites.md), decision 7).
+
+When a review finding exists because the wrong way was the easy way, the fix
+removes the easy wrong way where that fits the change. When it does not fit, fix
+the instance and open an issue for the structural fix.
+
+When you describe how a rule is enforced, name only what the tooling enforces
+today. Such a sentence is a claim, and [Every change](#every-change) applies to
+it as it does to a comment.
+
 ## Every change
 
 - **No test-only switch.** No environment variable, package variable, build-tag
@@ -195,7 +231,19 @@ runs the same gates on the same commit.
   commit it, and re-check every such sentence your change makes false.
 - **This repository is public.** Tracked files never name an issue-tracker key,
   a private repository, a developer's local path or a customer. Describe the
-  behavior or the reason instead.
+  behavior or the reason instead. The one exception is the private-reference
+  gate's own pattern list, `scripts/gates/private_references.py`, and its tests:
+  a list that refuses the private repositories has to name them, as a
+  `.gitignore` names what it ignores, and the names are already in this
+  repository's history. The private-reference gate
+  (`scripts/gates/gate-private-references.sh`) fails on such a reference in any
+  tracked text file or path. The kinds it refuses are listed once, in the
+  docstring of `scripts/gates/private_references.py`. It has no exception list
+  and no inline form, and its baseline stays empty, so a reported line is
+  rewritten. A customer's name has no pattern, so review
+  catches it. Examples use a fictional cast on `.example` domains, never a real
+  company as an actor, and `scripts/check-doc-conformance.sh` refuses the hosts
+  and identifiers of the companies that cast replaced.
 - **Commits** use the subject form `Area: sentence` (for example
   `Go SDK: refuse a Signature-Agent member with parameters`), one change per
   commit.
@@ -228,8 +276,9 @@ runs the same gates on the same commit.
   subject is that a supplied client is used exactly as given may supply an
   in-memory recorder that opens no socket. Suites written before this rule
   still reach a loopback origin through a supplied client that trusts it (the
-  harness's `sdk/go/internal/tlsloopback`, `sdk/python/tests/tls_loopback.py`
-  and `httpsToLoopback` in `sdk/ts/tests/resolvers-harness.ts`); no new test
+  harness's `sdk/go/internal/tlsloopback`, `loopback_client` in
+  `sdk/python/tests/harness/loopback.py` and `httpsToLoopback` in
+  `sdk/ts/tests/harness/origin.ts`); no new test
   may, and moving those tests to the peer suites is separate work.
 - Route every outbound fetch through the SSRF-guarded transport by default.
   Never add a way to turn the guard off. The SDK
@@ -280,8 +329,10 @@ runs the same gates on the same commit.
   refuses every peer at the handshake. The
   SDK's code reads no environment variable for trust and takes no proxy from
   the environment.
-- Report a refusal as a typed error that carries a reason token, in all three
-  languages, so a test and a corpus replay can compare the reason.
+- Report a refusal with a reason token, in all three languages, so a test and a
+  corpus replay can compare the reason: through the language's one refusal error
+  type when the function refuses with an error, or in the verdict's `reason` when
+  it returns a verdict (ADR-002 rule 4).
 - A public symbol added to Go is mapped in `sdk/parity/symbol-map.json` in the
   same change, with its Python and TypeScript names or the reason it has none.
 - Within a major version an SDK's public API only grows. The API gates
@@ -309,27 +360,32 @@ runs the same gates on the same commit.
 ## Conformance corpora
 
 A behavior that more than one SDK implements is pinned by a corpus: a JSON file
-of rows that the Go emitter writes and Python and TypeScript replay. The rules
-are in
+of rows that Go renders, or that ADR-002 rule 7 names as written by hand, and
+that Python and TypeScript replay. The rules are in
 [ADR-002: Conformance corpora](docs/architecture/adr-002-conformance-corpora.md).
 In short:
 
-- The Go emitter (`gen_*_vectors_test.go`) writes its corpus and is its drift
-  check: `go test` fails when the committed file differs from what the emitter
-  writes. An emitter that needs a live peer is a peer test
-  (`gen_*_vectors_peer_test.go`, see [Test suites](#test-suites)), so its drift
-  check runs in `scripts/peer-suites.sh go`. Never edit a corpus by hand. Today an emitter rewrites its file when
-  `FORA_UPDATE_VECTORS=1` is set (`FORA_UPDATE_VECTORS=1 go test ./sdk/go/...`),
-  and it then returns before its comparison. That variable is an inherited
-  violation of the no-test-switch rule: regeneration is to move to a generator
-  command, after which the `_test.go` file only compares. Until then, regenerate
-  with it and commit the output.
+- Go renders corpora in two ways: `conformance/corpusgen` writes the validation
+  corpora under `conformance/corpus`, and every other rendered corpus has a Go
+  emitter (`gen_*_test.go`) that only compares: `go test` fails when the
+  committed file differs from the rendering, and leaves the rendering beside the
+  corpus as `<corpus>.got` (gitignored). Never edit a rendered corpus by hand:
+  run `scripts/vectors.sh`, which runs corpusgen and the emitters, moves every
+  `.got` file over its corpus and runs the tests again, and commit the result.
+  `sdk/go/internal/vectorio` holds the comparison. forbidigo refuses, in the Go
+  SDK's tests and in every Go file of vectorio, the switch reads its forbid
+  entries in `.golangci.yml` name, and `scripts/check-tree-unchanged.sh` fails
+  the Go tests when they leave the tree changed.
+  An emitter that needs a live peer is a peer test (`gen_*_vectors_peer_test.go`,
+  see [Test suites](#test-suites)): its comparison runs in `scripts/peer-suites.sh go`,
+  which `scripts/vectors.sh` does not run, so its corpus is regenerated from the
+  `.got` file that run leaves.
 - List every corpus in the registry, `sdk/parity/corpora.json`, one entry per
   case list. Every gate that enumerates corpora reads it; never list corpus
   locations anywhere else.
 - Record every row's outcome in its `outcome` column: `accepted`, or
   `refused:<token>` with a token from the vocabulary, `sdk/parity/reasons.json`.
-  Make the replay compare the token the SDK's public error reports, so a row
+  Make the replay compare the token the SDK's public API reports, so a row
   that is refused for a different reason fails.
 - Name a row by its pointer, `<corpus>#<row>`, wherever you reference it.
 - Drive the replay through the SDK's public API, the same entry point a user
@@ -356,32 +412,27 @@ short:
 - Prove that a test passes for the right reason: break the code under test in
   each way the test claims to catch, and watch it fail each time. Reverting the
   fix once is not enough.
-- Put shared test code in the language's test harness. The harness is every
-  module of an SDK's test tree that is not itself a test: in Python a module
-  under `sdk/python/tests` whose name does not start with `test_`, in TypeScript
-  a file under `sdk/ts/tests` not named `*.test.ts`, and in Go a package under
-  `sdk/go/internal` that only tests and other harness packages import, or a
-  `_test.go` file that declares no test. Search it before you write a helper,
-  add to it, and never write a second copy in a test file. Import the SDK's own
-  codecs instead of copying them. No module imports a test module: biome's
-  `noRestrictedImports` (`biome.jsonc`) refuses one in TypeScript and
-  `sdk/python/tests/test_harness_boundary.py` in Python. The files of a Go
-  package share one scope and never import each other, so in Go the rule reads:
-  a helper that more than one file of a package uses lives in a `_test.go` file
-  that declares no test, or in a harness package. The test in
-  `sdk/go/internal/harnessboundary` enforces one part of it over the whole Go
-  tree: it refuses a `_test.go` file that declares no test and names something
-  that a `_test.go` file declaring a test declares. Review enforces the rest: a
-  test file that names a helper declared in another test file, and an import of
-  a harness package from outside the harness. Helpers written before this rule
-  may still sit in a test file and be used from another; review moves one when
-  its file next changes, and every helper written or moved from now on follows
-  the rule.
-  A test harness module is split into modules by responsibility where the
-  file-length limit requires it. Shared test code such as a signer, a capturing
-  transport, a recording resolver, a replay store, a loopback origin or a reason
-  matcher belongs in it. In Go, a support file in the package itself reaches the
-  external test package through `export_test.go`.
+- Put shared test code in the language's harness: `sdk/python/tests/harness/`,
+  `sdk/ts/tests/harness/`, or in Go a test-only package under `sdk/go/internal`
+  (`vectorio` for a helper the tests of more than one package share; `peernet`,
+  `trustlegs` and `loopback` for the peer and trust-leg harness). Within one Go
+  package, a helper that more than one of its test files uses lives in a
+  `_test.go` file that declares no test.
+- For each responsibility it names, the table below lists the harness file that
+  holds it. Look there before writing a helper, add a row when you give the
+  harness a new responsibility, and never write a second copy in a test file.
+  Search for the call a helper wraps, not only its name. Import the SDK's own
+  codecs, types and functions instead of copying them.
+- No module imports a test module. Biome's `noRestrictedImports` (`biome.jsonc`)
+  refuses one in TypeScript; in Python, ruff's banned-api list
+  (`sdk/python/pyproject.toml`) refuses the test modules named there and
+  `sdk/python/tests/test_harness_boundary.py` refuses any. In Go,
+  `sdk/go/internal/harnessboundary` refuses a `_test.go` file that declares no
+  test and names something a `_test.go` file declaring a test declares. Review
+  enforces the rest: a test file that names a helper declared in another test
+  file, and an import of a harness package from outside the harness. Helpers
+  written before this rule may still sit in a test file and be used from
+  another; review moves one when its file next changes.
 - A test that needs a live peer is a peer test. `scripts/peer-suites.sh` runs
   it in a container on a Docker network of public address space, so the peer
   has an address the SSRF guard passes and the SDK reaches it through its
@@ -396,6 +447,33 @@ short:
 - A check that asserts an absence (no connection, no failure) carries a
   positive control that shows the step under it happened, and its break-check
   breaks the runner as well as the code.
+
+| Responsibility | Python, under `sdk/python/tests/` | TypeScript, under `sdk/ts/tests/` | Go, under `sdk/go/internal/vectorio/` |
+|---|---|---|---|
+| Corpus locations and reader, row pointers, outcomes | `harness/corpus.py` | `harness/corpus.ts` | `vectorio.go`, `corpusrows.go` |
+| A port's expected failures | `harness/corpus.py`; the Web Bot Auth -01 rows, `harness/wba01_pending.py` | `harness/corpus.ts`; the Web Bot Auth -01 rows, `harness/wba01-pending.ts` | |
+| Acceptance-corpus rows as SDK inputs, and a request to accept | `harness/acceptance.py` | `harness/acceptance.ts` | `acceptancerows.go`, `fixtures.go` (`TransactionRequest`) |
+| Keys and bytes, and an Ed25519 check of raw bytes | `harness/origin.py` (`make_key`, `ed25519_verifies`) | `harness/keys.ts`; the check is the SDK's own `ed25519Verify` | `fixtures.go` (`SeedKey`, `SeedBytes` and `KeyFromSeed`, `FreshSigner` and `KeyUnder`, the RFC 8037 and RFC 9421 seeds, the authentication page's example requests) |
+| Key resolvers, replay store, header bag | `harness/replay.py` | `harness/requests.ts` | |
+| The identity and the key directory URL an accepted verdict names | `harness/replay.py` (`identity_of`, `key_directory_of`) | `harness/requests.ts` (`keyDirectoryOf`) | |
+| Test clocks: a fixed instant, an instant the test moves, the poller's clock | `harness/origin.py` (`MutableClock`, `DeterministicClock`) | `harness/requests.ts` (`fixedClock`) | |
+| A signed URL verified under one key, and a signed-URL row | `harness/replay.py` (`verify_signedurl_under`, `verify_signedurl_row`) | `harness/requests.ts` (`verifySignedUrlUnder`, `verifySignedUrlRow`) | |
+| Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |
+| Client faces, agent, config, signed offer, the test Exchange's host and URL | `harness/client.py` | `harness/client.ts` | `fixtures.go` (the agent and its `Requester`, the Exchange's host and URL) |
+| A client over a send that records, on its configured leg and its routed one | `harness/client.py` (`Face.client` over a `Recorder`) | `harness/client.ts` (`recordingFace` for any client face, `withoutRequester`, `recordingClient`, `signingClient`) | |
+| Sample requests and answers for the client verbs | `harness/verbs.py` | `harness/client.ts` (`samplePush`) | |
+| The failure a call ends in | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`) | `harness/client.ts` (`rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`) | |
+| A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | |
+| Loopback server: its start, host, URL and stop | `harness/loopback.py` | `harness/loopback.ts` | |
+| A fixed answer to every request, recording each one, for a resolver's transport or on a loopback server | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`fetchAnswering`, `listenAnswering`, `listenJson`) | |
+| Served well-known documents and their keys | `harness/origin.py` | `harness/origin.ts` | |
+| Peer that verifies each request | `harness/signed_peer.py` | `harness/signed-peer.ts` | |
+| Peer harness: a live TLS peer on the peer network, its address check and the proxy canary | `harness/peernet.py` | `harness/peernet.ts`, `harness/peernet-proxy.ts` (the peer run's global setup), `harness/peer-material.ts` | the `peernet` package (`sdk/go/internal/peernet`) |
+| Every leg the SDK builds that takes a trust parameter, driven in process and against the peer | `harness/trust_legs.py` | `harness/trust-legs.ts` | the `trustlegs` package (`sdk/go/internal/trustlegs`), with each package's `root_cas_legs_test.go` |
+| In-process Exchange | `harness/exchange.py` | | |
+| SSRF environment | `conftest.py` (`ssrf_env`) | `harness/ssrf-env.ts` | |
+| Edge runtime sandbox | | `harness/edge-sandbox.ts` | |
+| Paths in the repository and the SDK tree, and the SDK's source files | `harness/corpus.py` (`REPO_ROOT`, `TS_SDK`, `TS_PACKAGE`, `SYMBOL_MAP`, `PARITY_MATRIX`); no reader of the SDK's source files | `harness/paths.ts` (`here`, `REPO_ROOT`, `repoJson`, `sourceText`, `sourcesUnder`) | |
 
 ## Release scripts
 

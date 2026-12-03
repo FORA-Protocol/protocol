@@ -11,16 +11,13 @@ and (2) that the guarded default transport refuses a loopback target.
 
 from __future__ import annotations
 
-import http.server
 from typing import Any
 
 import httpx
 import pytest
-from address_corpus import ACCEPTED_ROWS
-from client_harness import ASYNC_FACE, SYNC_FACE
-from conftest import GO_RESOLVERS_TESTDATA, load_json
-from resolvers_listener import serve
-from tls_loopback import loopback_client
+from harness.client import ASYNC_FACE, SYNC_FACE, Recorder
+from harness.corpus import ACCEPTED, ACCEPTED_ROWS, GO_RESOLVERS_TESTDATA, load_json
+from harness.loopback import LOOPBACK_REFUSAL, loopback_client
 
 from fora_sdk import refusal_reason
 from fora_sdk.resolvers._fetch import fetch_soft, fetch_strict
@@ -57,7 +54,7 @@ def test_address_corpus_parity(vec: dict[str, Any]) -> None:
 def test_redirect_corpus_parity(vec: dict[str, Any]) -> None:
     """redirect_chain_refused must agree with the Go oracle on EVERY hop count."""
     assert _REDIRECT_VECTORS, "redirect corpus must be non-empty"
-    assert redirect_chain_refused(vec["hops"]) is (vec["outcome"] != "accepted"), (
+    assert redirect_chain_refused(vec["hops"]) is (vec["outcome"] != ACCEPTED), (
         f"{vec['name']} (hops={vec['hops']}): expected {vec['outcome']}"
     )
 
@@ -132,32 +129,27 @@ def test_blocked_address_accepts_ipaddress_object() -> None:
 def test_guarded_client_refuses_loopback() -> None:
     """The guarded default transport must refuse a loopback target.
 
-    Port of TestGuardedWBAClientBlocksLoopback: an in-process server listens on
-    127.0.0.1, so a successful GET would prove the guard is absent. The refusal is
-    an ``SsrfError`` (an ``OSError``) raised at the dial seam, mentioning the guard.
+    Port of TestGuardedWBAClientBlocksLoopback. The URL is https, so the scheme guard
+    lets it through and the refusal is the address guard's: an ``SsrfError`` (an
+    ``OSError``) raised at the dial seam.
     """
-    with serve(_OkHandler, tls=False) as server:
-        url = f"https://127.0.0.1:{server.server_address[1]}/"
-        with pytest.raises(SsrfError) as excinfo:
-            SYNC_FACE.closing(guarded_client(), lambda c: c.get(url))
-        assert "SSRF" in str(excinfo.value)
+    with pytest.raises(SsrfError) as excinfo:
+        SYNC_FACE.closing(guarded_client(), lambda c: c.get("https://127.0.0.1/"))
+    assert str(excinfo.value) == LOOPBACK_REFUSAL
 
 
 def test_guarded_async_client_refuses_loopback() -> None:
     """The guarded ASYNC transport must refuse a loopback target at the dial seam.
 
-    Async twin of test_guarded_client_refuses_loopback: an in-process server
-    listens on 127.0.0.1, so a successful GET would prove the guard is absent. The
-    refusal is an ``SsrfError`` raised at the connect seam — the connect-time
+    Async twin of test_guarded_client_refuses_loopback, over https for the same reason.
+    The refusal is an ``SsrfError`` raised at the connect seam — the connect-time
     closure of the DNS-rebinding window the async path previously lacked. Driven
     through the async face's ``closing``, which runs it under ``asyncio.run``, so the
     suite needs no async-test plugin.
     """
-    with serve(_OkHandler, tls=False) as server:
-        url = f"https://127.0.0.1:{server.server_address[1]}/"
-        with pytest.raises(SsrfError) as excinfo:
-            ASYNC_FACE.closing(guarded_async_client(), lambda c: c.get(url))
-        assert "SSRF" in str(excinfo.value)
+    with pytest.raises(SsrfError) as excinfo:
+        ASYNC_FACE.closing(guarded_async_client(), lambda c: c.get("https://127.0.0.1/"))
+    assert str(excinfo.value) == LOOPBACK_REFUSAL
 
 
 def test_a_redirect_to_ftp_is_a_directory_outage() -> None:
@@ -166,17 +158,8 @@ def test_a_redirect_to_ftp_is_a_directory_outage() -> None:
     following such a redirect raises ``httpx.UnsupportedProtocol``; the ftp target is
     never dialed. The origin is reached through an injected client that trusts it.
     """
-
-    class _RedirectHandler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            self.send_response(302)
-            self.send_header("Location", "ftp://ftp.example.com/secret")
-            self.end_headers()
-
-        def log_message(self, *_a: object) -> None:
-            return
-
-    with serve(_RedirectHandler, tls=True) as server, loopback_client() as client:
+    redirect = Recorder.raw(302, headers={"location": "ftp://ftp.example.com/secret"})
+    with redirect.serve(tls=True) as server, loopback_client() as client:
         with pytest.raises(httpx.UnsupportedProtocol):
             client.get(server.url)
         with pytest.raises(DirectoryUnavailableError):
@@ -189,29 +172,11 @@ def test_a_non_2xx_is_a_status_not_a_crash() -> None:
     intact) and fetch_strict classifies it as an outage. The origin is reached through
     an injected client that trusts it.
     """
-
-    class _NotFoundHandler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            self.send_response(404)
-            self.end_headers()
-
-        def log_message(self, *_a: object) -> None:
-            return
-
-    with serve(_NotFoundHandler, tls=True) as server, loopback_client() as client:
+    with Recorder.raw(404).serve(tls=True) as server, loopback_client() as client:
         assert client.get(server.url).status_code == 404
         assert fetch_soft(client, server.url) is None
         with pytest.raises(DirectoryUnavailableError):
             fetch_strict(client, server.url)
-
-
-class _OkHandler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self) -> None:  # BaseHTTPRequestHandler contract
-        self.send_response(200)
-        self.end_headers()
-
-    def log_message(self, *_args: object) -> None:  # silence the test server
-        return
 
 
 @pytest.mark.parametrize(

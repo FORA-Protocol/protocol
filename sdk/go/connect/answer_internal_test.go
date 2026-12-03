@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // answering is a transport that returns resp, or fails with err.
@@ -180,7 +181,7 @@ func TestAnErrorAnswerThatStoresNoBodyLeavesNoEarlierOne(t *testing.T) {
 
 func TestARequestNoVerbSentPassesThroughUntouched(t *testing.T) {
 	t.Parallel()
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://exchange.test/", http.NoBody)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, vectorio.ExchangeURL+"/", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}

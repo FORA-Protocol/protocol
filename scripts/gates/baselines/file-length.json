@@ -15,7 +15,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1289
+        1288
       ]
     },
     {
@@ -24,7 +24,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1456
+        1445
       ]
     },
     {
@@ -42,7 +42,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        552
+        520
       ]
     },
     {
@@ -51,7 +51,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        544
+        511
       ]
     },
     {
@@ -60,7 +60,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        604
+        573
       ]
     },
     {
@@ -78,7 +78,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        528
+        525
       ]
     },
     {
@@ -87,7 +87,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        975
+        966
       ]
     },
     {
@@ -96,7 +96,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1007
+        970
       ]
     },
     {
@@ -105,7 +105,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1543
+        1538
       ]
     },
     {
@@ -114,7 +114,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1984
+        1366
       ]
     },
     {
@@ -136,21 +136,12 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/request_acceptance_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        507
-      ]
-    },
-    {
       "path": "sdk/go/helpers/verify.go",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        606
+        558
       ]
     },
     {
@@ -159,16 +150,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        514
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/gen_active_key_vectors_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        597
+        512
       ]
     },
     {
@@ -177,7 +159,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1294
+        1293
       ]
     },
     {
@@ -186,7 +168,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        890
+        852
       ]
     },
     {
@@ -240,7 +222,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        836
+        829
       ]
     },
     {
@@ -249,7 +231,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        758
+        733
       ]
     },
     {
@@ -357,7 +339,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        673
+        507
       ]
     },
     {
@@ -366,16 +348,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        468
-      ]
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-wba.integration.test.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        621
+        464
       ]
     },
     {
@@ -384,7 +357,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        419
+        409
       ]
     },
     {
@@ -411,7 +384,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        2464
+        2088
       ]
     },
     {

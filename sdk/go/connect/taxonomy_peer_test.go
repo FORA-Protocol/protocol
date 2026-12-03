@@ -205,7 +205,7 @@ func TestPeerCallError_CarriesThePeersSentence(t *testing.T) {
 	// field could hold. A detail is present because the schema failures are worth
 	// carrying; the sentence around them is ours.
 	t.Run("a detail the registration pre-check synthesized leaves it empty", func(t *testing.T) {
-		cerr, _ := refusedByTheSchema(t, legalEntitySchema, map[string]any{"trading_name": "Acme"})
+		cerr, _ := refusedByTheSchema(t, legalEntitySchema, map[string]any{"trading_name": "Thistlecomb"})
 
 		if _, ok := foraconnect.ErrorDetailFrom(cerr); !ok {
 			t.Fatalf("no typed detail on a refused registration: %v", cerr)
@@ -216,10 +216,7 @@ func TestPeerCallError_CarriesThePeersSentence(t *testing.T) {
 
 func assertPeerMessage(t *testing.T, err error, want string) {
 	t.Helper()
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("not a typed failure: %v", err)
-	}
+	cerr := callErrorFrom(t, err)
 	if cerr.PeerMessage != want {
 		t.Fatalf("peer message = %q, want %q", cerr.PeerMessage, want)
 	}

@@ -8,6 +8,7 @@ import {
 	acceptSignature,
 	buildSignatureBase,
 	checkHttpsOrigin,
+	contentDigest,
 	MAX_SIGNATURE_LIFETIME,
 	requestComponentValue,
 	signatureInputInner,
@@ -18,15 +19,15 @@ import { verifyMultisigRequestServer } from "../core/verify-multisig-request.ts"
 import { type VerifyVerdict, verifyRequestServer } from "../core/verify-request.ts";
 import { type CoveredComponent, keyed, plain } from "../core/wba.ts";
 import { encodeBase64Url, stdBase64 } from "../src/base64url.ts";
-import { POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
-import { thumbprint } from "../src/thumbprint.ts";
-import { agentKeysWithRaw } from "./agent-keys.ts";
-import { AGENT_DIRECTORY, b64urlToBytes, importSigningKey } from "./wba-fixtures.ts";
+import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
+import { AGENT, EXCHANGE_URL, thrown } from "./harness/client.ts";
+import { b64urlToBytes, type Ed25519Identity, ed25519Identity, importSigningKey } from "./harness/keys.ts";
+import { directoryResolver, fixedClock } from "./harness/requests.ts";
 
 const SEED = "55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374";
 // The public half of SEED, as the sign-request vectors record it.
 const PUB = "rGv1a5oEriM-jaKs3KzrFzzn4Hb180dA4XuZ0bAs_gk";
-const URL_ = "https://exchange.example/fora.v1.ExchangeService/DiscoverResources";
+const URL_ = `${EXCHANGE_URL}/fora.v1.ExchangeService/DiscoverResources`;
 const CREATED = 1_700_000_000;
 const BODY = new TextEncoder().encode("x") as Uint8Array<ArrayBuffer>;
 const FORA_RPC = ["@method", "@target-uri", "content-digest", "authorization"].map(plain);
@@ -68,14 +69,8 @@ describe("checkHttpsOrigin", () => {
 		"https://agent.example:08443",
 	]) {
 		it(`refuses ${JSON.stringify(bad)}`, () => {
-			let err: unknown;
-			try {
-				checkHttpsOrigin(bad);
-			} catch (e) {
-				err = e;
-			}
-			expect(err).toBeInstanceOf(WebBotAuthError);
-			expect((err as WebBotAuthError).reason).toBe("signature_agent_not_origin");
+			const err = thrown(() => checkHttpsOrigin(bad), WebBotAuthError);
+			expect(err.reason).toBe("signature_agent_not_origin");
 		});
 	}
 });
@@ -86,8 +81,8 @@ describe("signRequest refuses what no profile signature carries", () => {
 		url: URL_,
 		body: BODY,
 		authorization: "",
-		signatureAgent: AGENT_DIRECTORY,
-		keyid: "agent.v1",
+		signatureAgent: AGENT.directory,
+		keyid: AGENT.keyid,
 		created: CREATED,
 		expires: CREATED + MAX_SIGNATURE_LIFETIME,
 	};
@@ -110,7 +105,7 @@ describe("signRequest refuses what no profile signature carries", () => {
 
 	it("signs a window of exactly MAX_SIGNATURE_LIFETIME under an explicit label", async () => {
 		const signed = await signRequest(await importSigningKey(SEED), { ...ok, label: "agent" });
-		expect(signed.signatureAgent).toBe(`agent="${AGENT_DIRECTORY}"`);
+		expect(signed.signatureAgent).toBe(`agent="${AGENT.directory}"`);
 		expect(
 			signed.signatureInput.startsWith(
 				'agent=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="agent")',
@@ -140,15 +135,14 @@ async function rawSigned(opts: {
 }): Promise<VerifyVerdict> {
 	const label = opts.label ?? "sig1";
 	const covered = opts.covered ?? [...FORA_RPC, keyed("signature-agent", "sig1")];
-	const digest = `sha-256=:${stdBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", BODY)))}:`;
 	const headers: Record<string, string> = {
-		"content-digest": digest,
+		"content-digest": await contentDigest(BODY),
 		authorization: "",
 		"signature-agent": opts.agentHeader,
 	};
 	const inner = signatureInputInner({
 		covered,
-		keyid: "agent.v1",
+		keyid: AGENT.keyid,
 		alg: "ed25519",
 		created: CREATED,
 		expires: CREATED + 300,
@@ -167,35 +161,34 @@ async function rawSigned(opts: {
 	const raw = await crypto.subtle.sign("Ed25519", await importSigningKey(SEED), new TextEncoder().encode(base));
 	headers["signature-input"] = `${label}=${inner}`;
 	headers.signature = `${label}=:${stdBase64(new Uint8Array(raw))}:`;
-	const pub = b64urlToBytes(PUB);
 	return verifyRequestServer({
 		method: "POST",
 		url: URL_,
 		body: BODY,
 		headers,
-		resolve: { resolve: (keyid, dir) => (keyid === "agent.v1" && dir === AGENT_DIRECTORY ? pub : undefined) },
-		now: () => CREATED + 100,
+		resolve: directoryResolver([{ directory: AGENT.directory, keyid: AGENT.keyid, pub: b64urlToBytes(PUB) }]),
+		now: fixedClock(CREATED + 100),
 	});
 }
 
 describe("the verifier accepts what WG-00 permits and refuses what the profile does not", () => {
-	const member = `sig1="${AGENT_DIRECTORY}"`;
+	const member = `sig1="${AGENT.directory}"`;
 	const accepted: Array<[string, Parameters<typeof rawSigned>[0]]> = [
 		["the SDK's own form", { agentHeader: member }],
 		[
 			"legacy String form on a single signature",
-			{ agentHeader: `"${AGENT_DIRECTORY}"`, covered: [...FORA_RPC, plain("signature-agent")] },
+			{ agentHeader: `"${AGENT.directory}"`, covered: [...FORA_RPC, plain("signature-agent")] },
 		],
 		[
 			"member key different from the label",
-			{ agentHeader: `agent="${AGENT_DIRECTORY}"`, covered: [...FORA_RPC, keyed("signature-agent", "agent")] },
+			{ agentHeader: `agent="${AGENT.directory}"`, covered: [...FORA_RPC, keyed("signature-agent", "agent")] },
 		],
 		["type=directory as a Token", { agentHeader: `${member};type=directory` }],
 		["other members beside the signer's", { agentHeader: `x="https://x.example", ${member}` }],
 	];
 	for (const [name, opts] of accepted) {
 		it(`accepts ${name}`, async () => {
-			expect(await rawSigned(opts)).toEqual({ valid: true, keyid: "agent.v1", signatureAgent: AGENT_DIRECTORY });
+			expect(await rawSigned(opts)).toEqual({ valid: true, keyid: AGENT.keyid, signatureAgent: AGENT.directory });
 		});
 	}
 
@@ -211,7 +204,7 @@ describe("the verifier accepts what WG-00 permits and refuses what the profile d
 		[
 			"two members covered, neither keyed to the label",
 			{
-				agentHeader: `a="${AGENT_DIRECTORY}", b="${AGENT_DIRECTORY}"`,
+				agentHeader: `a="${AGENT.directory}", b="${AGENT.directory}"`,
 				covered: [...FORA_RPC, keyed("signature-agent", "a"), keyed("signature-agent", "b")],
 			},
 			accept,
@@ -246,16 +239,15 @@ describe("the verifier accepts what WG-00 permits and refuses what the profile d
 // A signature the test signs over exactly the components it chooses, through the SDK's
 // own base builder, so the only refusal left is the profile rule under test.
 async function rawProof(
-	kp: CryptoKeyPair,
+	id: Ed25519Identity,
 	url: string,
 	covered: CoveredComponent[],
 	headers: Record<string, string>,
 	label = "sig1",
 ): Promise<{ input: string; signature: string }> {
-	const raw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
 	const inner = signatureInputInner({
 		covered,
-		keyid: await thumbprint(raw),
+		keyid: id.thumbprint,
 		alg: "ed25519",
 		created: CREATED,
 		expires: CREATED + 300,
@@ -269,7 +261,7 @@ async function rawProof(
 	} catch {
 		base = "unresolvable";
 	}
-	const sig = await crypto.subtle.sign("Ed25519", kp.privateKey, new TextEncoder().encode(base));
+	const sig = await crypto.subtle.sign("Ed25519", id.keyPair.privateKey, new TextEncoder().encode(base));
 	return { input: `${label}=${inner}`, signature: `${label}=:${stdBase64(new Uint8Array(sig))}:` };
 }
 
@@ -279,18 +271,18 @@ async function proofFor(
 	covered: CoveredComponent[],
 	alter: (h: Headers) => void = () => {},
 ): Promise<Awaited<ReturnType<typeof verifyAgentBinding>>> {
-	const { keys: kp, pub: raw } = await agentKeysWithRaw();
-	const agentId = await thumbprint(raw);
+	const id = await ed25519Identity();
+	const agentId = id.thumbprint;
 	const url = `https://cdn.example/doc?agent_id=${agentId}`;
 	const signed: Record<string, string> = {
-		"signature-agent": `sig1="${AGENT_DIRECTORY}"`,
+		"signature-agent": `sig1="${AGENT.directory}"`,
 		"x-extra": "1",
-		"x-fora-agent-key": encodeBase64Url(raw),
+		[AGENT_KEY_HEADER]: encodeBase64Url(id.pub),
 	};
-	const proof = await rawProof(kp, url, covered, signed);
+	const proof = await rawProof(id, url, covered, signed);
 	const headers = new Headers({ ...signed, "signature-input": proof.input, signature: proof.signature });
 	alter(headers);
-	return verifyAgentBinding({ url, method: "GET", headers, agentId, now: () => (CREATED + 10) * 1000 });
+	return verifyAgentBinding({ url, method: "GET", headers, agentId, now: fixedClock((CREATED + 10) * 1000) });
 }
 
 describe("verifyAgentBinding accepts a covered set that includes the profile's", () => {
@@ -300,12 +292,12 @@ describe("verifyAgentBinding accepts a covered set that includes the profile's",
 		["@authority first, then the profile's set", [plain("@authority"), plain("@method"), plain("@target-uri"), member]],
 		[
 			"the profile's set in another order with the presented-key header",
-			[member, plain("x-fora-agent-key"), plain("@target-uri"), plain("@method")],
+			[member, plain(AGENT_KEY_HEADER), plain("@target-uri"), plain("@method")],
 		],
 	];
 	for (const [name, covered] of supersets) {
 		it(`accepts ${name}`, async () => {
-			expect(await proofFor(covered)).toEqual({ ok: true, signatureAgent: AGENT_DIRECTORY });
+			expect(await proofFor(covered)).toEqual({ ok: true, signatureAgent: AGENT.directory });
 		});
 	}
 
@@ -380,14 +372,14 @@ describe("verifyAgentBinding accepts a covered set that includes the profile's",
 describe("the legacy String form is accepted on one signature only", () => {
 	it("refuses two signatures covering the legacy form as plain signature-agent, and asks for the dictionary", async () => {
 		const covered = [...FORA_RPC, plain("signature-agent")];
-		const legacy = `"${AGENT_DIRECTORY}"`;
-		const digest = `sha-256=:${stdBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", BODY)))}:`;
+		const legacy = `"${AGENT.directory}"`;
+		const digest = await contentDigest(BODY);
 		const fields: Record<string, string> = { "content-digest": digest, authorization: "", "signature-agent": legacy };
 		const priv = await importSigningKey(SEED);
 		const sign = async (label: string) => {
 			const inner = signatureInputInner({
 				covered,
-				keyid: "agent.v1",
+				keyid: AGENT.keyid,
 				alg: "ed25519",
 				created: CREATED,
 				expires: CREATED + 300,
@@ -409,10 +401,8 @@ describe("the legacy String form is accepted on one signature only", () => {
 			url: URL_,
 			body: BODY,
 			headers: { ...fields, "signature-input": `${a.input}, ${b.input}`, signature: `${a.signature}, ${b.signature}` },
-			resolve: {
-				resolve: (keyid, dir) => (keyid === "agent.v1" && dir === AGENT_DIRECTORY ? b64urlToBytes(PUB) : undefined),
-			},
-			now: () => CREATED + 100,
+			resolve: directoryResolver([{ directory: AGENT.directory, keyid: AGENT.keyid, pub: b64urlToBytes(PUB) }]),
+			now: fixedClock(CREATED + 100),
 		});
 		expect(verdict).toEqual({ valid: false, reason: "signature", acceptSignature: acceptSignature(false) });
 	});

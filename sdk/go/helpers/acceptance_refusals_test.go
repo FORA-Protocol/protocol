@@ -13,6 +13,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // refusal is one input that must be refused, the message it must be refused with, and
@@ -52,9 +53,9 @@ func (offAlgSigner) Sign(context.Context, []byte) ([]byte, error) { return nil, 
 var (
 	signedOffer   = &forav1.Offer{Signature: "sig", Exchange: "one.example"}
 	unsignedOffer = &forav1.Offer{Exchange: "one.example"}
-	named         = &forav1.Requester{Id: "agent-1", Domain: "agent.example"}
-	noID          = &forav1.Requester{Domain: "agent.example"}
-	noDomain      = &forav1.Requester{Id: "agent-1"}
+	named         = vectorio.Requester()
+	noID          = &forav1.Requester{Domain: vectorio.AgentHost}
+	noDomain      = &forav1.Requester{Id: vectorio.AgentRequesterID}
 )
 
 const (
@@ -67,14 +68,7 @@ const (
 )
 
 func TestOfferAcceptanceRefusals(t *testing.T) {
-	_, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := helpers.NewEd25519Signer("k", priv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer, _, priv := mustSigner(t, "k")
 	canonical := func(o *forav1.Offer, r *forav1.Requester) func() error {
 		return func() error { _, err := helpers.CanonicalAcceptanceBytes(o, r, "idem"); return err }
 	}
@@ -120,35 +114,23 @@ func TestOfferAcceptanceRefusals(t *testing.T) {
 }
 
 func TestRequestAcceptanceRefusals(t *testing.T) {
-	_, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := helpers.NewEd25519Signer("k", priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	item := func(o *forav1.Offer) *forav1.TransactionItem { return &forav1.TransactionItem{Offer: o} }
-	req := func(r *forav1.Requester, items ...*forav1.TransactionItem) *forav1.TransactionRequest {
-		return &forav1.TransactionRequest{Requester: r, IdempotencyKey: "idem", Items: items}
-	}
+	signer, _, priv := mustSigner(t, "k")
+	req := vectorio.TransactionRequest
 	payloadOf := func(q *forav1.TransactionRequest) func() error {
 		return func() error { _, err := helpers.RequestAcceptancePayload(q); return err }
 	}
-	payload := func(id, domain string, items ...*forav1.AgentRequestAcceptanceItem) *forav1.AgentRequestAcceptancePayload {
-		return &forav1.AgentRequestAcceptancePayload{
-			Items: items, RequesterId: id, RequesterDomain: domain, IdempotencyKey: "idem",
-		}
+	payload := func(id, domain string, items ...vectorio.RequestAcceptanceItem) *forav1.AgentRequestAcceptancePayload {
+		return vectorio.RequestAcceptanceRow{
+			Items: items, RequesterID: id, RequesterDomain: domain, IdempotencyKey: "idem",
+		}.Payload()
 	}
-	accepted := func(sig, exchange string) *forav1.AgentRequestAcceptanceItem {
-		return &forav1.AgentRequestAcceptanceItem{OfferSig: sig, Exchange: exchange}
-	}
+	signedItem := vectorio.RequestAcceptanceItem{OfferSig: "sig", Exchange: "one.example"}
 	canonical := func(p *forav1.AgentRequestAcceptancePayload) func() error {
 		return func() error { _, err := helpers.CanonicalRequestAcceptanceBytes(p); return err }
 	}
-	tooMany := make([]*forav1.AgentRequestAcceptanceItem, helpers.MaxRequestAcceptanceItemsForTest+1)
+	tooMany := make([]vectorio.RequestAcceptanceItem, helpers.MaxRequestAcceptanceItemsForTest+1)
 	for i := range tooMany {
-		tooMany[i] = accepted("sig", "one.example")
+		tooMany[i] = signedItem
 	}
 	sign := func(k ed25519.PrivateKey, q *forav1.TransactionRequest) func() error {
 		return func() error { _, err := helpers.SignRequestAcceptance(k, q); return err }
@@ -161,101 +143,103 @@ func TestRequestAcceptanceRefusals(t *testing.T) {
 	}
 	assertRefusals(t, []refusal{
 		{"payload: nil request", payloadOf(nil), "helpers: transaction request is nil", nil},
-		{"payload: nil requester", payloadOf(req(nil, item(signedOffer))), msgRequesterNil, nil},
+		{"payload: nil requester", payloadOf(req(nil, "idem", signedOffer)), msgRequesterNil, nil},
 		{
 			"payload: no requester id",
-			payloadOf(req(noID, item(signedOffer))),
+			payloadOf(req(noID, "idem", signedOffer)),
 			msgNoID,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
 		{
 			"payload: no requester domain",
-			payloadOf(req(noDomain, item(signedOffer))),
+			payloadOf(req(noDomain, "idem", signedOffer)),
 			msgNoDomain,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
-		{"payload: no items", payloadOf(req(named)), "helpers: transaction request has no items", nil},
+		{"payload: no items", payloadOf(req(named, "idem")), "helpers: transaction request has no items", nil},
 		{
 			"payload: an empty requester before no items",
-			payloadOf(req(noID)),
+			payloadOf(req(noID, "idem")),
 			msgNoID,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
-		{"payload: an item with no offer", payloadOf(req(named, item(nil))), "helpers: item 0 offer is nil", nil},
+		{"payload: an item with no offer", payloadOf(req(named, "idem", nil)), "helpers: item 0 offer is nil", nil},
 		{
 			"payload: an unsigned item",
-			payloadOf(req(named, item(unsignedOffer))),
+			payloadOf(req(named, "idem", unsignedOffer)),
 			"helpers: item 0 offer is unsigned",
 			nil,
 		},
 		{
-			"payload: an item naming no exchange", payloadOf(req(named, item(&forav1.Offer{Signature: "sig"}))),
+			"payload: an item naming no exchange", payloadOf(req(named, "idem", &forav1.Offer{Signature: "sig"})),
 			"helpers: item 0 offer exchange is empty", nil,
 		},
 		{"canonical: nil payload", canonical(nil), "helpers: request-acceptance payload is nil", nil},
 		{
 			"canonical: no requester id",
-			canonical(payload("", "agent.example", accepted("sig", "one.example"))),
+			canonical(payload("", vectorio.AgentHost, signedItem)),
 			msgNoID,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
 		{
 			"canonical: no requester domain",
-			canonical(payload("agent-1", "", accepted("sig", "one.example"))),
+			canonical(payload(vectorio.AgentRequesterID, "", signedItem)),
 			msgNoDomain,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
 		{
 			"canonical: no items",
-			canonical(payload("agent-1", "agent.example")),
+			canonical(payload(vectorio.AgentRequesterID, vectorio.AgentHost)),
 			"helpers: request-acceptance payload has no items",
 			nil,
 		},
 		{
 			"canonical: an empty requester before no items",
-			canonical(payload("", "agent.example")),
+			canonical(payload("", vectorio.AgentHost)),
 			msgNoID,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
 		{
-			"canonical: too many items", canonical(payload("agent-1", "agent.example", tooMany...)),
+			"canonical: too many items", canonical(payload(vectorio.AgentRequesterID, vectorio.AgentHost, tooMany...)),
 			"helpers: request-acceptance payload has 257 items, the maximum is 256", nil,
 		},
 		{
 			"canonical: an item with no offer signature",
-			canonical(payload("agent-1", "agent.example", accepted("", "one.example"))),
+			canonical(payload(vectorio.AgentRequesterID, vectorio.AgentHost,
+				vectorio.RequestAcceptanceItem{Exchange: "one.example"})),
 			"helpers: request-acceptance item 0 offer signature is empty",
 			nil,
 		},
 		{
 			"canonical: an item naming no exchange",
-			canonical(payload("agent-1", "agent.example", accepted("sig", ""))),
+			canonical(payload(vectorio.AgentRequesterID, vectorio.AgentHost,
+				vectorio.RequestAcceptanceItem{OfferSig: "sig"})),
 			"helpers: request-acceptance item 0 exchange is empty",
 			nil,
 		},
 		{"sign: short key before anything", sign(priv[:3], nil), msgShortKey, nil},
 		{
 			"sign: no requester id",
-			sign(priv, req(noID, item(signedOffer))),
+			sign(priv, req(noID, "idem", signedOffer)),
 			msgNoID,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},
-		{"sign: no items", sign(priv, req(named)), "helpers: transaction request has no items", nil},
+		{"sign: no items", sign(priv, req(named, "idem")), "helpers: transaction request has no items", nil},
 		{
 			"sign with: nil signer",
-			signWith(nil, req(named, item(signedOffer))),
+			signWith(nil, req(named, "idem", signedOffer)),
 			"helpers: request-acceptance signer is nil",
 			nil,
 		},
 		{
 			"sign with: an algorithm other than ed25519",
-			signWith(offAlgSigner{}, req(noID)),
+			signWith(offAlgSigner{}, req(noID, "idem")),
 			`helpers: unsupported alg (ed25519 only): request acceptance requires "ed25519", signer offers "ecdsa-p256-sha256"`,
 			helpers.ErrUnsupportedAlgorithm,
 		},
 		{
 			"sign with: no requester domain",
-			signWith(signer, req(noDomain, item(signedOffer))),
+			signWith(signer, req(noDomain, "idem", signedOffer)),
 			msgNoDomain,
 			helpers.ErrAcceptanceRequesterEmpty,
 		},

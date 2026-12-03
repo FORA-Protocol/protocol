@@ -23,6 +23,7 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -71,8 +72,10 @@ func TestIdentityHelpers_MintAFreshAgent(t *testing.T) {
 		_, _ = w.Write(body)
 	}))
 	t.Cleanup(directory.Close)
-	// The Signature-Agent member is the directory's https origin; the resolver
-	// reaches the TLS test server through that server's own client.
+	// The transport is given the directory's https origin and sends its well-known
+	// URL as the Signature-Agent member. The verifier reads the origin back from
+	// it, and the resolver reaches the TLS test server through that server's own
+	// client.
 	origin := directory.URL
 
 	keys := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{HTTP: directory.Client()})
@@ -88,7 +91,7 @@ func TestIdentityHelpers_MintAFreshAgent(t *testing.T) {
 	}
 	client := forav1connect.NewCatalogServiceClient(&http.Client{Transport: transport}, exchange.URL)
 	resp, err := client.RefreshCatalog(context.Background(), connectrpc.NewRequest(&forav1.RefreshCatalogRequest{
-		Ver: helpers.ProtocolVersion, Exchange: "exchange.test", TenantId: "tenant-1",
+		Ver: helpers.ProtocolVersion, Exchange: vectorio.ExchangeHost, TenantId: "tenant-1",
 	}))
 	if err != nil {
 		t.Fatalf("the verifier refused the minted identity: %v", err)

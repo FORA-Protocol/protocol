@@ -1,0 +1,151 @@
+{
+  "note": "The module scripts/gates/test_forbidigo_rule.py lints with this repository's .golangci.yml. findings are the reads forbidigo must report on it, each at its path, line and column with the forbid pattern it names as the one that matched. negatives are reads in files the rule does not apply to, in the same form. What each test checks is stated in its own header: scripts/gates/test_forbidigo_rule.py and sdk/go/internal/vectorio/forbidigo_rule_test.go.",
+  "files": {
+    "go.mod": "module example.test/m\n\ngo 1.26\n",
+    "sdk/go/p/gen_p_vectors_test.go": "package p\n\nimport (\n\t\"flag\"\n\t\"os\"\n\txos \"os\"\n\t\"syscall\"\n\t\"testing\"\n)\n\nvar update = flag.Bool(\"update\", false, \"\")\n\nfunc TestGenerateP(t *testing.T) {\n\t_ = os.Getenv(\"A\") + os.Getenv(\"A2\")\n\t_, _ = xos.LookupEnv(\"B\")\n\tenviron := os.Environ\n\t_ = os.ExpandEnv(\"$C\")\n\t_, _ = syscall.Getenv(\"D\")\n\t_ = flag.CommandLine\n\t_ = len(os.Args)\n\t_ = testing.Short()\n\t_ = testing.Verbose() || *update\n\t_ = environ()\n}\n\nfunc ExampleP() {\n\t_ = os.Getenv(\"E\")\n}\n",
+    "sdk/go/p/helper_test.go": "package p\n\nimport \"os\"\n\nvar regen = os.Getenv(\"R\")\n",
+    "sdk/go/internal/vectorio/vectorio.go": "package vectorio\n\nimport \"os\"\n\nvar Regen = os.Getenv(\"R\")\n",
+    "sdk/go/internal/vectorio/fixtures.go": "package vectorio\n\nimport \"os\"\n\nvar Fixture = os.Getenv(\"F\")\n",
+    "sdk/go/internal/vectorio/corpusrows.go": "package vectorio\n\nimport \"os\"\n\nvar Rows = os.Getenv(\"C\")\n",
+    "sdk/go/p/p.go": "package p\n\nimport \"os\"\n\nvar configured = os.Getenv(\"X\")\n",
+    "conformance/c_test.go": "package conformance\n\nimport \"os\"\n\nvar x = os.Getenv(\"X\")\n",
+    "sdk/go/p/whole_example_test.go": "package p\n\nimport \"os\"\n\nvar whole = os.Getenv(\"W\")\n\nfunc Example() {}\n"
+  },
+  "findings": [
+    {
+      "path": "sdk/go/internal/vectorio/corpusrows.go",
+      "line": 5,
+      "column": 12,
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
+    },
+    {
+      "path": "sdk/go/internal/vectorio/fixtures.go",
+      "line": 5,
+      "column": 15,
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
+    },
+    {
+      "path": "sdk/go/internal/vectorio/vectorio.go",
+      "line": 5,
+      "column": 13,
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 11,
+      "column": 14,
+      "reported": "flag.Bool",
+      "pattern": "^flag\\..+$"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 14,
+      "column": 6,
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 14,
+      "column": 23,
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 15,
+      "column": 9,
+      "reported": "xos.LookupEnv",
+      "pattern": "^os\\.LookupEnv$"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 16,
+      "column": 13,
+      "reported": "os.Environ",
+      "pattern": "^os\\.Environ$"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 17,
+      "column": 6,
+      "reported": "os.ExpandEnv",
+      "pattern": "^os\\.ExpandEnv$"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 18,
+      "column": 9,
+      "reported": "syscall.Getenv",
+      "pattern": "^syscall\\.Getenv$"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 19,
+      "column": 6,
+      "reported": "flag.CommandLine",
+      "pattern": "^flag\\..+$"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 20,
+      "column": 10,
+      "reported": "os.Args",
+      "pattern": "^os\\.Args$"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 21,
+      "column": 6,
+      "reported": "testing.Short",
+      "pattern": "^testing\\.Short$"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 22,
+      "column": 6,
+      "reported": "testing.Verbose",
+      "pattern": "^testing\\.Verbose$"
+    },
+    {
+      "path": "sdk/go/p/gen_p_vectors_test.go",
+      "line": 27,
+      "column": 6,
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
+    },
+    {
+      "path": "sdk/go/p/helper_test.go",
+      "line": 5,
+      "column": 13,
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
+    },
+    {
+      "path": "sdk/go/p/whole_example_test.go",
+      "line": 5,
+      "column": 13,
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
+    }
+  ],
+  "negatives": [
+    {
+      "path": "conformance/c_test.go",
+      "line": 5,
+      "column": 9,
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
+    },
+    {
+      "path": "sdk/go/p/p.go",
+      "line": 5,
+      "column": 18,
+      "reported": "os.Getenv",
+      "pattern": "^os\\.Getenv$"
+    }
+  ]
+}

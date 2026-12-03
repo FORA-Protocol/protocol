@@ -16,10 +16,15 @@
 // A vector's `signature_agent` is the ORIGIN the signer is given; the header it emits is
 // in emitted_headers["signature-agent"]. An `append_only` vector is signed through
 // appendSignature on an unsigned request, which must equal signRequest.
+
+import { utf8Bytes } from "@fora-protocol/sdk-l1/base64url";
 import { describe, expect, it } from "vitest";
 import signRequestVectors from "../../go/helpers/testdata/sign-request-vectors.json";
 import { appendSignature, type SignedRequest, signRequest } from "../core/sign-request.ts";
-import { b64urlToBytes, hexToBytes, importSigningKey } from "./wba-fixtures.ts";
+import { ed25519Verify } from "../core/verify-request.ts";
+import { b64urlToBytes, hexToBytes, importSigningKey } from "./harness/keys.ts";
+import { headersFor } from "./harness/requests.ts";
+import { signOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
 type SignRequestVector = {
 	name: string;
@@ -72,37 +77,39 @@ describe("sdk/ts request signer matches the shared Go oracle (byte-identical)", 
 	});
 
 	for (const v of doc.vectors) {
-		it(`${v.name}: signature base, Signature-Input and Signature are byte-identical to the Go oracle`, async () => {
-			const result = await sign(v);
-			expect(result.signatureBase).toBe(v.signature_base);
-			expect(result.contentDigest).toBe(v.content_digest);
-			expect(result.signatureInput).toBe(v.signature_input);
-			expect(result.signature).toBe(v.signature);
-		});
+		wba01It(
+			"sign-request-vectors",
+			v.name,
+			"sign",
+		)(
+			`${v.name}: signature base, Signature-Input and Signature are byte-identical to the Go oracle`,
+			async (observe) => {
+				const result = await sign(v);
+				observe(signOutcome(result.signatureAgent));
+				expect(result.signatureBase).toBe(v.signature_base);
+				expect(result.contentDigest).toBe(v.content_digest);
+				expect(result.signatureInput).toBe(v.signature_input);
+				expect(result.signature).toBe(v.signature);
+			},
+		);
 
-		it(`${v.name}: the emitted header set is the oracle's`, async () => {
+		wba01It(
+			"sign-request-vectors",
+			v.name,
+			"sign",
+		)(`${v.name}: the emitted header set is the oracle's`, async (observe) => {
 			const result = await sign(v);
-			const emitted: Record<string, string[]> = {
-				authorization: [result.authorization],
-				"content-digest": [result.contentDigest],
-				signature: [result.signature],
-				"signature-agent": [result.signatureAgent],
-				"signature-input": [result.signatureInput],
-			};
+			observe(signOutcome(result.signatureAgent));
+			const emitted = Object.fromEntries(Object.entries(headersFor(result)).map(([name, value]) => [name, [value]]));
 			expect(emitted).toEqual(v.emitted_headers);
 		});
 
 		it(`${v.name}: round-trips — the signature verifies over the base under the vector's key`, async () => {
 			const result = await sign(v);
-			const pub = await crypto.subtle.importKey("raw", b64urlToBytes(v.pubkey_b64url), { name: "Ed25519" }, false, [
-				"verify",
-			]);
 			const raw = result.signature.replace(/^sig1=:/, "").replace(/:$/, "");
-			const bin = atob(raw);
-			const sig = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-			expect(await crypto.subtle.verify("Ed25519", pub, sig, new TextEncoder().encode(result.signatureBase))).toBe(
-				true,
-			);
+			const sig = b64urlToBytes(raw);
+			expect(await ed25519Verify(b64urlToBytes(v.pubkey_b64url), sig, utf8Bytes(result.signatureBase))).toBe(true);
 		});
 	}
+	wba01Owns("sign-request-vectors", "sign");
 });

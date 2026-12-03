@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 const (
@@ -39,14 +40,7 @@ func signResolvedFixture(t *testing.T, body []byte, keyID, signatureAgent string
 	*http.Request, helpers.KeyResolver, func() string,
 ) {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer, pub, _ := mustSigner(t, keyID)
 	req, err := http.NewRequest(http.MethodPost,
 		"https://exchange.example/fora.v1.ExchangeService/Execute", strings.NewReader(string(body)))
 	if err != nil {
@@ -69,14 +63,7 @@ func signResolvedFixture(t *testing.T, body []byte, keyID, signatureAgent string
 
 func signFixture(t *testing.T, body []byte, mutate func(*http.Request)) (*http.Request, ed25519.PublicKey) {
 	t.Helper()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := helpers.NewEd25519Signer("agent.v1", priv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer, pub, _ := mustSigner(t, vectorio.AgentKeyID)
 	req, err := http.NewRequest(
 		http.MethodPost,
 		"https://exchange.example/fora.v1.ExchangeService/Execute",
@@ -102,7 +89,7 @@ func TestVerifyRequest_roundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VerifyRequest: %v", err)
 	}
-	if vr.KeyID != "agent.v1" || vr.Algorithm != helpers.AlgEd25519 {
+	if vr.KeyID != vectorio.AgentKeyID || vr.Algorithm != helpers.AlgEd25519 {
 		t.Errorf("metadata = %q %q", vr.KeyID, vr.Algorithm)
 	}
 	if vr.Created != tCreated || vr.Expires != tExpires {
@@ -161,6 +148,32 @@ func TestVerifyRequest_futureCreated(t *testing.T) {
 	_, err := helpers.VerifyRequest(req, body, pub, helpers.VerifyOptions{Now: time.Unix(tCreated-10000, 0)})
 	if !errors.Is(err, helpers.ErrFutureCreated) {
 		t.Errorf("err = %v, want ErrFutureCreated", err)
+	}
+}
+
+// TestVerifyRequest_futureCreatedSkewDefault pins the default bound on how far a
+// signature's created may lead the verifier's clock: 300 seconds, the replay
+// defence VerifyOptions applies when MaxFutureSkew is zero. A signature created
+// exactly 300 seconds ahead is accepted; one created 301 seconds ahead is refused
+// with ErrFutureCreated.
+func TestVerifyRequest_futureCreatedSkewDefault(t *testing.T) {
+	body := []byte("x")
+	for _, tc := range []struct {
+		name string
+		lead int64
+		want error
+	}{
+		{"created 300s ahead, at the bound", 300, nil},
+		{"created 301s ahead, past the bound", 301, helpers.ErrFutureCreated},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, pub := signFixture(t, body, nil)
+			now := time.Unix(tCreated-tc.lead, 0)
+			_, err := helpers.VerifyRequest(req, body, pub, helpers.VerifyOptions{Now: now})
+			if !errors.Is(err, tc.want) {
+				t.Errorf("err = %v, want %v", err, tc.want)
+			}
+		})
 	}
 }
 

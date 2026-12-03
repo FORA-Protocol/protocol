@@ -168,7 +168,7 @@ for suite in "${suites[@]}"; do
     case "$suite" in
         go)
             run_suite go "$GO_IMAGE" "$GO_PEER_COMMAND" \
-                -v "$CACHE-go-mod:/go/pkg/mod" -v "$CACHE-go-build:/root/.cache/go-build" \
+                -e GOCACHE=/go-build -v "$CACHE-go-mod:/go/pkg/mod" -v "$CACHE-go-build:/go-build" \
                 || failed+=(go)
             ;;
         python)
@@ -178,7 +178,7 @@ for suite in "${suites[@]}"; do
                 uv sync --project sdk/python --locked --extra test --no-install-project --quiet
                 proxied env PYTHONPATH=gen/python:sdk/python /venv/bin/python -m pytest sdk/python/tests \
                     -m peer -q -p no:cacheprovider
-            ' -e UV_PROJECT_ENVIRONMENT=/venv -v "$CACHE-uv:/root/.cache/uv" \
+            ' -e UV_PROJECT_ENVIRONMENT=/venv -e UV_CACHE_DIR=/uv-cache -v "$CACHE-uv:/uv-cache" \
                 || failed+=(python)
             ;;
         ts)
@@ -187,7 +187,7 @@ for suite in "${suites[@]}"; do
             run_suite ts "$NODE_IMAGE" '
                 npm ci --prefix sdk/ts --no-audit --no-fund --loglevel=error
                 cd sdk/ts && proxied env NODE_USE_ENV_PROXY=1 npx vitest run --mode peer
-            ' -v "$CACHE-ts-modules:/src/sdk/ts/node_modules" -v "$CACHE-npm:/root/.npm" \
+            ' -v "$CACHE-ts-modules:/src/sdk/ts/node_modules" -e npm_config_cache=/npm-cache -v "$CACHE-npm:/npm-cache" \
                 || failed+=(ts)
             ;;
     esac

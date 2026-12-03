@@ -1,7 +1,7 @@
 // A refusal above the read must still release the socket behind the body it refused: the
-// delivery leg's cases, against a live edge (tests/peernet.ts). Why the bodies are big
+// delivery leg's cases, against a live edge (harness/peernet.ts). Why the bodies are big
 // and random, and what is asserted and why, is in client-refusal-reclaim.test.ts, which
-// holds the RPC leg's case; the shared vantage point is tests/socket-release.ts.
+// holds the RPC leg's case; the shared vantage point is `tracking` in harness/loopback.ts.
 //
 // The delivery fetch reaches the edge through its own guarded dispatcher, trusting the
 // run's test CA. The pool case bounds the pool to one connection with an Agent of the
@@ -11,31 +11,21 @@
 import { Agent } from "undici";
 import { describe, expect, it } from "vitest";
 
-import { createContentFetch } from "../client/content.ts";
 import { ssrfGuard } from "../resolvers/index.ts";
-import { agentKeys } from "./agent-keys.ts";
-import { servePeer } from "./peernet.ts";
-import {
-	type Answer,
-	BIG,
-	BIG_GZIP,
-	REFUSALS,
-	RELEASE_DEADLINE_MS,
-	tracking,
-	WEDGED,
-	within,
-} from "./socket-release.ts";
+import { deliveryAt } from "./harness/client.ts";
+import { type Answer, bigBodies, REFUSALS, RELEASE_DEADLINE_MS, tracking, WEDGED, within } from "./harness/loopback.ts";
+import { servePeer } from "./harness/peernet.ts";
+
+const { big: BIG, bigGzip: BIG_GZIP } = bigBodies();
 
 /** Fetch REFUSALS deliveries from an edge answering with `answer`, each refused above the
  * read, and assert every socket was released and every request reached the edge. */
 async function refusedRepeatedly(answer: Answer, stranded: string): Promise<void> {
 	const [listener, sockets] = tracking(answer);
 	const edge = await servePeer(listener);
-	const fetch = createContentFetch({ ca: edge.ca });
-	const keyPair = await agentKeys();
 	for (let i = 0; i < REFUSALS; i++) {
-		const opts = { keyPair, signatureAgent: "https://agent.test", timeoutMs: 5000 };
-		const failure = await fetch(`${edge.url}/a${i}`, opts).catch((e: unknown) => e);
+		const delivery = deliveryAt(`${edge.url}/a${i}`, { timeoutMs: 5000 }, { ca: edge.ca });
+		const failure = await delivery.catch((e: unknown) => e);
 		expect(failure).toBeInstanceOf(Error);
 	}
 	expect(await within(RELEASE_DEADLINE_MS, sockets.released()), stranded).not.toBe(WEDGED);
@@ -69,13 +59,12 @@ describe("a refusal above the read, on the delivery leg", () => {
 		);
 		const edge = await servePeer(listener);
 		const dispatcher = new Agent({ connections: 1, connect: ssrfGuard({ ca: edge.ca }) });
-		const fetch = createContentFetch({});
 		try {
-			const opts = { keyPair: await agentKeys(), signatureAgent: "https://agent.test", dispatcher, timeoutMs: 5000 };
-			const refused = await fetch(`${edge.url}/refuse`, opts).catch((e: unknown) => e);
+			const opts = { dispatcher, timeoutMs: 5000 };
+			const refused = await deliveryAt(`${edge.url}/refuse`, opts).catch((e: unknown) => e);
 			expect(refused).toBeInstanceOf(Error);
 
-			const answer = await within(6000, fetch(`${edge.url}/ok`, opts));
+			const answer = await within(6000, deliveryAt(`${edge.url}/ok`, opts));
 			expect(answer, "the refusal wedged the pool: nothing after it can dial").not.toBe(WEDGED);
 			expect(
 				await within(RELEASE_DEADLINE_MS, sockets.released("/refuse")),

@@ -10,66 +10,33 @@
 // verifies the RFC 9421 signature with the SDK's own server-side verifier — which is what
 // proves the signature covers the PATCHED bytes. The refusals are local and nothing is
 // sent for any of them.
+
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/connect-error-vectors.json";
-import { type ClientOptions, createCatalogClient, ForaCallError } from "../client/index.ts";
+import { type ClientOptions, createCatalogClient } from "../client/index.ts";
 import { reason } from "../src/errordetail.ts";
-import { agentKeysWithRaw } from "./agent-keys.ts";
-import { signedPeer } from "./signed-peer.ts";
+import { callError, EXCHANGE_HOST, EXCHANGE_URL, jsonAnswer, recordingFace, samplePush } from "./harness/client.ts";
+import { namedCases } from "./harness/corpus.ts";
+import { agentPeer } from "./harness/signed-peer.ts";
 
-const KEYID = "agent.v1";
-const PUSH_URL = "https://exchange.test/fora.v1.CatalogService/PushResources";
+const PUSH_URL = `${EXCHANGE_URL}/fora.v1.CatalogService/PushResources`;
 
-const CATALOG_REJECTION = (
-	vectorsFile as { vectors: { name: string; http_status: number; envelope: unknown }[] }
-).vectors.find((v) => v.name === "catalog_rejection");
-if (CATALOG_REJECTION === undefined) throw new Error("corpus has no catalog_rejection row");
+const [{ row: CATALOG_REJECTION }] = namedCases(
+	"connect-error",
+	(vectorsFile as { vectors: { name: string; http_status: number; envelope: unknown }[] }).vectors,
+	["catalog_rejection"],
+);
 
-function push(): Record<string, unknown> {
-	return {
-		exchange: "exchange.test",
-		tenant_id: "tenant-1",
-		entries: [
-			{
-				domain: "publisher.test",
-				path: "/x",
-				terms: [
-					{
-						semantics: "TERM_SEMANTICS_ENUMERATED",
-						pricing: { model: "PRICING_MODEL_FREE", rate: "0" },
-					},
-				],
-			},
-		],
-	};
-}
-
-async function fixture(answer?: Parameters<typeof signedPeer>[2]) {
-	const { keys, pub } = await agentKeysWithRaw();
-	const peer = signedPeer(KEYID, pub, answer);
+async function fixture(answer?: Parameters<typeof agentPeer>[0]) {
+	const { peer, signing } = await agentPeer(answer);
 	const client = (opts: ClientOptions = {}) =>
-		createCatalogClient("https://exchange.test", {
-			signer: { privKey: keys.privateKey, keyid: KEYID },
-			signatureAgent: "https://agent.test",
-			send: peer.send,
-			...opts,
-		});
+		createCatalogClient(EXCHANGE_URL, { ...signing, send: peer.send, ...opts });
 	return { peer, client };
 }
 
 /** A request like `req` with its body replaced, headers carried over verbatim. */
 async function withBody(req: Request, body: string): Promise<Request> {
 	return new Request(req.url, { method: req.method, headers: req.headers, body });
-}
-
-async function refusal(p: Promise<unknown>): Promise<ForaCallError> {
-	try {
-		await p;
-	} catch (e) {
-		expect(e).toBeInstanceOf(ForaCallError);
-		return e as ForaCallError;
-	}
-	throw new Error("the call did not fail");
 }
 
 describe("beforeSign", () => {
@@ -81,7 +48,7 @@ describe("beforeSign", () => {
 				seen = req;
 				return req;
 			},
-		}).pushResources(push());
+		}).pushResources(samplePush());
 		expect(seen?.method).toBe("POST");
 		expect(seen?.url).toBe(PUSH_URL);
 		expect(seen?.headers.get("signature")).toBeNull();
@@ -91,20 +58,17 @@ describe("beforeSign", () => {
 	});
 
 	it("signs the patched bytes, and a malformed patch comes back as the typed refusal", async () => {
-		const { peer, client } = await fixture(() => ({
-			status: CATALOG_REJECTION.http_status,
-			body: JSON.stringify(CATALOG_REJECTION.envelope),
-		}));
+		const { peer, client } = await fixture(() => jsonAnswer(CATALOG_REJECTION.envelope, CATALOG_REJECTION.http_status));
 		// A valid push, made malformed after validation: the recipient is removed, which the
 		// client itself would have refused to send.
-		const failure = await refusal(
+		const failure = await callError(
 			client({
 				beforeSign: async (req) => {
 					const body = JSON.parse(await req.text()) as Record<string, unknown>;
 					delete body.exchange;
 					return withBody(req, JSON.stringify(body));
 				},
-			}).pushResources(push()),
+			}).pushResources(samplePush()),
 		);
 		const received = peer.only();
 		expect(received.valid, "the signature does not cover the patched body").toBe(true);
@@ -125,9 +89,9 @@ describe("beforeSign", () => {
 			beforeSign: (req) => {
 				const headers = new Headers(req.headers);
 				headers.set("content-length", "3");
-				return new Request(req.url, { method: "POST", headers, body: '{"exchange":"exchange.test"}' });
+				return new Request(req.url, { method: "POST", headers, body: JSON.stringify({ exchange: EXCHANGE_HOST }) });
 			},
-		}).pushResources(push());
+		}).pushResources(samplePush());
 		const names = Object.keys(peer.only().request.headers).map((n) => n.toLowerCase());
 		expect(names).not.toContain("content-length");
 		expect(names).not.toContain("host");
@@ -142,7 +106,7 @@ describe("beforeSign", () => {
 				headers.set("x-probe", "1");
 				return new Request(req.url, { method: "POST", headers, body: req.body, duplex: "half" } as RequestInit);
 			},
-		}).pushResources(push());
+		}).pushResources(samplePush());
 		expect(peer.only().request.headers["x-probe"]).toBe("1");
 		expect(peer.only().valid).toBe(true);
 	});
@@ -175,7 +139,7 @@ describe("beforeSign", () => {
 		for (const [label, hook] of cases) {
 			it(label, async () => {
 				const { peer, client } = await fixture();
-				const failure = await refusal(client(hook === undefined ? {} : { beforeSign: hook }).pushResources(push()));
+				const failure = await callError(client(hook && { beforeSign: hook }).pushResources(samplePush()));
 				expect(failure.kind).toBe("malformed");
 				expect(failure.code).toBeUndefined();
 				expect(peer.seen).toHaveLength(0);
@@ -184,15 +148,10 @@ describe("beforeSign", () => {
 	});
 
 	it("runs without a signer, and the patched body is what goes out", async () => {
-		const sent: string[] = [];
-		const client = createCatalogClient("https://exchange.test", {
-			send: async (req) => {
-				sent.push(new TextDecoder().decode(req.body));
-				return { status: 200, body: "{}" };
-			},
-			beforeSign: (req) => withBody(req, '{"patched":true}'),
+		const { client, seen } = recordingFace(createCatalogClient, EXCHANGE_URL, {}, 200, {
+			beforeSign: (req: Request) => withBody(req, '{"patched":true}'),
 		});
-		await client.pushResources(push());
-		expect(sent).toEqual(['{"patched":true}']);
+		await client.pushResources(samplePush());
+		expect(seen.map((req) => new TextDecoder().decode(req.body))).toEqual(['{"patched":true}']);
 	});
 });

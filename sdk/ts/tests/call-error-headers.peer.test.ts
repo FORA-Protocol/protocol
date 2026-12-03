@@ -1,4 +1,4 @@
-// ForaCallError.headers on the delivery fetch, against a live edge (tests/peernet.ts).
+// ForaCallError.headers on the delivery fetch, against a live edge (harness/peernet.ts).
 //
 // The delivery fetch dials through the SSRF guard, so its edge is a peer on the peer
 // network, reached through the fetch's own guarded dispatcher and trusted through `ca`.
@@ -10,15 +10,15 @@ import { describe, expect, it } from "vitest";
 import { parseDiscoveryHint } from "../src/discovery-hint.ts";
 import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
 import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
-import { caughtAsync, expectNotRendered, PROBE } from "./call-errors.ts";
-import { deliveredFrom, startPeer } from "./peernet.ts";
+import { callError, deliveryAt, expectNotRendered, PROBE } from "./harness/client.ts";
+import { startPeer } from "./harness/peernet.ts";
 
 /** Fetches /doc from an edge that answers every request with `status`, `body` and
  * `headers`, and returns the ForaCallError the fetch fails with, once the edge has
  * received the request: a failure before it would carry no fields for another reason. */
 async function refusedBy(status: number, body: string, headers: Record<string, string>) {
 	const edge = await startPeer(() => ({ status, body, headers }));
-	const err = await caughtAsync(() => deliveredFrom(edge, "/doc"));
+	const err = await callError(deliveryAt(`${edge.url}/doc`, {}, { ca: edge.ca }));
 	expect(edge.paths(), "the fetch never reached the edge").toEqual(["/doc"]);
 	return err;
 }

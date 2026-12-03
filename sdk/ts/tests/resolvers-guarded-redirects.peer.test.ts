@@ -1,5 +1,5 @@
 // The redirect policy of createGuardedFetch(), driven at a live TLS peer on the peer network
-// (tests/peernet.ts) through the SDK's normal guarded path: no injected fetch, the address
+// (harness/peernet.ts) through the SDK's normal guarded path: no injected fetch, the address
 // guard on, the peer trusted through the `ca` parameter alone.
 //
 // createGuardedFetch composes a dispatcher that follows nothing with the follower of
@@ -13,8 +13,9 @@ import { describe, expect, it } from "vitest";
 import redirectVectorsFile from "../../go/resolvers/testdata/ssrf-redirect-vectors.json";
 import { createGuardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
 import { refusalReason } from "../src/refusal.ts";
-import { type Peer, type PeerAnswer, settle, startPeer } from "./peernet.ts";
-import { countdownLocation, expectReservedRefusal, outcomeOf, RESERVED_ROWS, urlHost } from "./resolvers-harness.ts";
+import { expectReservedRefusal, RESERVED_ROWS, refusalOutcome, urlHost } from "./harness/corpus.ts";
+import { countdownLocation } from "./harness/loopback.ts";
+import { type Peer, type PeerAnswer, settle, startPeer } from "./harness/peernet.ts";
 
 /** The shared redirect-depth corpus, which the Go oracle emits: each row a chain of `hops`
  * redirects, and the guarded client's outcome for it. */
@@ -63,7 +64,7 @@ describe("createGuardedFetch follows or refuses each chain of the shared redirec
 				async (resp) => expect(await resp.text(), "the chain ends at the terminal 200").toBe("terminal"),
 				(e: unknown) => e,
 			);
-			expect(outcomeOf(err)).toBe(v.outcome);
+			expect(refusalOutcome(err)).toBe(v.outcome);
 			expect(peer.paths(), "each hop is its own request").toHaveLength(Math.min(v.hops, CAP) + 1);
 		});
 	}

@@ -40,16 +40,25 @@
 //
 // The delivery leg dials through the SSRF guard, so its cases run against a live edge, in
 // client-refusal-reclaim.peer.test.ts. The RPC leg's case is here: its configured leg
-// dials the loopback listener as given. The shared vantage point is tests/socket-release.ts.
-
-import { createServer } from "node:http";
+// dials the loopback listener as given. The shared vantage point is harness/loopback.ts.
 
 import { describe, expect, it } from "vitest";
 
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
-import { withServer } from "./loopback-listener.ts";
-import { BIG_GZIP, REFUSALS, RELEASE_DEADLINE_MS, tracking, WEDGED, within } from "./socket-release.ts";
+import { callError } from "./harness/client.ts";
+import {
+	bigBodies,
+	listenLoopback,
+	REFUSALS,
+	RELEASE_DEADLINE_MS,
+	tracking,
+	WEDGED,
+	within,
+} from "./harness/loopback.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
+
+isolateSsrfEnv();
 
 describe("a refusal above the read", () => {
 	// The RPC leg builds its own dispatcher and takes no seam for one, so this case cannot
@@ -59,9 +68,10 @@ describe("a refusal above the read", () => {
 		const [listener, sockets] = tracking(() => ({
 			status: 200,
 			headers: { "content-encoding": "gzip" },
-			body: BIG_GZIP,
+			body: bigBodies().bigGzip,
 		}));
-		await withServer(createServer(listener), "", async (base) => {
+		const { url: base, stop } = await listenLoopback(listener);
+		try {
 			const send = createUnarySend({ guarded: false });
 			for (let i = 0; i < REFUSALS; i++) {
 				const req: UnaryRequest = {
@@ -72,14 +82,15 @@ describe("a refusal above the read", () => {
 					maxBytes: 1 << 20,
 					op: "discover",
 				};
-				const failure = await send(req).catch((e: unknown) => e);
-				expect(failure).toBeInstanceOf(Error);
+				await callError(send(req));
 			}
 			expect(
 				await within(RELEASE_DEADLINE_MS, sockets.released()),
 				"a refused coding never released its socket",
 			).not.toBe(WEDGED);
 			expect(sockets.served()).toBe(REFUSALS);
-		});
+		} finally {
+			await stop();
+		}
 	}, 30000);
 });

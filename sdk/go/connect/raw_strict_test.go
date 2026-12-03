@@ -6,7 +6,6 @@ package connect_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -97,10 +96,7 @@ func TestRawBody_SendsTheBodyUnchanged(t *testing.T) {
 	var built forav1.PushResourcesRequest
 	_ = proto.Unmarshal(msg, &built)
 	_, err = client.PushResources(context.Background(), &built)
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSent {
-		t.Fatalf("built push = %v, want CallNotSent", err)
-	}
+	wantCallError(t, err, foraconnect.CallNotSent)
 }
 
 // unknownCatalog answers a push carrying a field this SDK does not define.
@@ -144,12 +140,9 @@ func TestCallErrorCode_NoAnswerCarriesNoCode(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL
 	srv.Close()
-	_, err := foraconnect.NewClient(url).
-		Discover(context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallUnreachable {
-		t.Fatalf("error = %v, want CallUnreachable", err)
-	}
+	err := discoverError(context.Background(), url)
+	wantCallError(t, err, foraconnect.CallUnreachable)
+	cerr := callErrorFrom(t, err)
 	if cerr.Code != 0 {
 		t.Errorf("code = %v for a peer that never answered, want none", cerr.Code)
 	}

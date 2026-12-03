@@ -17,7 +17,7 @@
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { type Exemption, exemptionOf, SOURCE, scan } from "./guard-scan.ts";
+import { type Exemption, exemptionOf, SOURCE, scan } from "./harness/paths.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const READERS: ReadonlySet<string> = new Set(["env", "homedir", "tmpdir"]);

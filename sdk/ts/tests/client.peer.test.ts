@@ -1,4 +1,4 @@
-// The client's delivery fetch against a live edge (tests/peernet.ts): the edge reads the
+// The client's delivery fetch against a live edge (harness/peernet.ts): the edge reads the
 // proof the client presented. The client reaches the edge through its own guarded
 // delivery dispatcher, trusting the run's test CA through `ca`. The verbs are in
 // client.test.ts.
@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 
 import { verifyAgentBinding } from "../src/pop.ts";
 import { thumbprint } from "../src/thumbprint.ts";
-import { peerClient, servePeer } from "./peernet.ts";
+import { agentClient, REQUESTER } from "./harness/client.ts";
+import { servePeer } from "./harness/peernet.ts";
 
 /** Unpadded base64url, the encoding the agent-key header carries. */
 function base64url(bytes: Uint8Array): string {
@@ -31,10 +32,8 @@ describe("fetch", () => {
 			res.end("body");
 		});
 
-		const { client, keys } = await peerClient(edge, {
-			requester: { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" },
-		});
-		const raw = new Uint8Array(await crypto.subtle.exportKey("raw", keys.publicKey));
+		const { client, agent } = await agentClient({ ca: edge.ca, requester: REQUESTER });
+		const raw = agent.pub;
 		await client.fetch(`${edge.url}/x`);
 
 		expect(presented, "no proof header reached the edge").toBeDefined();

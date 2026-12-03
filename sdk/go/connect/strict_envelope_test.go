@@ -10,7 +10,6 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/base64"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -56,13 +55,7 @@ func discoverAgainst(t *testing.T, status int, body []byte, gzipped bool) *forac
 		_, _ = w.Write(out)
 	}))
 	t.Cleanup(srv.Close)
-	_, err := foraconnect.NewClient(srv.URL, foraconnect.WithStrictDecoding()).Discover(
-		context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
-	var callErr *foraconnect.CallError
-	if !errors.As(err, &callErr) {
-		t.Fatalf("no typed failure: %v", err)
-	}
-	return callErr
+	return callErrorFrom(t, discoverError(context.Background(), srv.URL, foraconnect.WithStrictDecoding()))
 }
 
 func TestStrictDecoding_ErrorEnvelopeRules(t *testing.T) {

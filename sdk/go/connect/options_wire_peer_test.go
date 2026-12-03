@@ -7,7 +7,6 @@ package connect_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -32,13 +31,7 @@ func TestPeerWithMaxContentBytes_BoundsTheFetchedBody(t *testing.T) {
 	client := fetchClient(content, sig, foraconnect.WithMaxContentBytes(16))
 
 	_, err := client.Fetch(context.Background(), content.URL+"/doc")
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
-	if cerr.Kind != foraconnect.CallTooLarge {
-		t.Errorf("kind = %v, want CallTooLarge under a 16-byte cap", cerr.Kind)
-	}
+	wantCallError(t, err, foraconnect.CallTooLarge) // under a 16-byte cap
 
 	// The same body under the default cap succeeds, so the refusal above is the
 	// supplied bound rather than something else about the response.

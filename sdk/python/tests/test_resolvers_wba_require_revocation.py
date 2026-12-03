@@ -1,4 +1,4 @@
-"""M-6: require_revocation fails closed on an UNEVALUATED revocation channel.
+"""require_revocation fails closed on an UNEVALUATED revocation channel.
 
 Port of the Go oracle's TestWBAKeyResolver_RequireRevocationUnevaluated. A
 directory that declares a revocation_url whose snapshot never lands (here:
@@ -11,7 +11,8 @@ from KeyRevokedError ("evaluated and revoked").
 from __future__ import annotations
 
 import pytest
-from resolvers_harness import (
+from harness.loopback import loopback_client
+from harness.origin import (
     ANCHOR,
     HOUR,
     MutableClock,
@@ -21,7 +22,6 @@ from resolvers_harness import (
     wba_file_json,
     wba_jwk,
 )
-from tls_loopback import loopback_client
 
 from fora_sdk.resolvers import (
     KeyRevokedError,

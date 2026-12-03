@@ -3,7 +3,6 @@ package connect_test
 import (
 	"context"
 	"crypto/ed25519"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,6 +18,8 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // The four verbs this SDK was missing, plus the two shipped ones it had to fix,
@@ -44,7 +45,7 @@ func (g *groupExchange) DiscoverResources(
 	_ context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
 ) (*connectrpc.Response[forav1.ResourceResponse], error) {
 	return connectrpc.NewResponse(&forav1.ResourceResponse{
-		Exchange:    "exchange.test",
+		Exchange:    vectorio.ExchangeHost,
 		Offers:      g.flat,
 		OfferGroups: g.groups,
 	}), nil
@@ -117,7 +118,7 @@ func TestDiscover_KeepsPerURIGroupsAndReasons(t *testing.T) {
 			RestrictionFilters: []forav1.RestrictionKind{forav1.RestrictionKind_RESTRICTION_KIND_GEOGRAPHY},
 		},
 	}})
-	client := discoverClient(srv.URL, sig, offers.exchangePub)
+	client := sig.agentClient(srv.URL, foraconnect.WithOfferKey(offers.exchangePub))
 
 	res := discover(t, client)
 	if len(res.Groups) != 3 {
@@ -138,7 +139,7 @@ func TestDiscover_KeepsPerURIGroupsAndReasons(t *testing.T) {
 	if len(res.Groups[2].RestrictionFilters) != 1 {
 		t.Errorf("group 2 must carry the filtered axis, got %v", res.Groups[2].RestrictionFilters)
 	}
-	if res.Exchange != "exchange.test" {
+	if res.Exchange != vectorio.ExchangeHost {
 		t.Errorf("Exchange = %q, want the responding Exchange", res.Exchange)
 	}
 }
@@ -152,7 +153,7 @@ func TestDiscover_GroupsWinOverTheFlatMirrorWithoutDoubleCounting(t *testing.T) 
 		groups: []*forav1.OfferGroup{{Uri: "https://site.test/a", Offers: []*forav1.Offer{offers.good}}},
 		flat:   []*forav1.Offer{offers.good}, // the same offer, mirrored
 	})
-	client := discoverClient(srv.URL, sig, offers.exchangePub)
+	client := sig.agentClient(srv.URL, foraconnect.WithOfferKey(offers.exchangePub))
 
 	res := discover(t, client)
 	if n := len(res.Verified()); n != 1 {
@@ -170,7 +171,7 @@ func TestDiscover_FlatFallback(t *testing.T) {
 	sig := newSigningFixture(t)
 	offers := newOfferFixture(t)
 	srv := serveExchange(t, sig, &groupExchange{flat: []*forav1.Offer{offers.good}})
-	client := discoverClient(srv.URL, sig, offers.exchangePub)
+	client := sig.agentClient(srv.URL, foraconnect.WithOfferKey(offers.exchangePub))
 
 	single, err := client.Discover(context.Background(),
 		&forav1.ResourceQuery{Uris: []string{"https://site.test/a"}})
@@ -207,23 +208,20 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 	// One key signs the transport, the acceptance and any later fetch proof — the
 	// protocol carries a single agent identity, so the test uses a single key and
 	// verifies the acceptance against its public half.
-	client := buyerClient(srv.URL, sig, offers.exchangePub)
+	client := sig.agentClient(srv.URL, foraconnect.WithOfferKey(offers.exchangePub))
 	res := discover(t, client)
 	verified := res.Verified()[0]
 
 	execOrigin := &recordingExecute{}
 	execSrv := serveExchange(t, sig, execOrigin)
-	execClient := foraconnect.NewClient(execSrv.URL,
-		agentOptions(sig.signer,
-			foraconnect.WithRequester(testRequester()),
-		)...)
+	execClient := sig.agentClient(execSrv.URL)
 	if _, err := execClient.Execute(context.Background(), verified,
 		foraconnect.WithIdempotencyKey("pinned-key")); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 
 	got := execOrigin.req
-	if got.GetRequester().GetId() != testRequester().GetId() {
+	if got.GetRequester().GetId() != vectorio.Requester().GetId() {
 		t.Errorf("requester = %+v, want the configured identity", got.GetRequester())
 	}
 	item := got.GetItems()[0]
@@ -243,7 +241,7 @@ func TestExecute_SendsRequesterAndAVerifyingAcceptance(t *testing.T) {
 	if ra.GetSignatureAlgorithm() != helpers.AcceptanceSignatureAlgorithm {
 		t.Errorf("request-acceptance algorithm = %q", ra.GetSignatureAlgorithm())
 	}
-	if _, err := helpers.VerifyRequestAcceptanceProjection(got, ra, "exchange.test", sig.pub); err != nil {
+	if _, err := helpers.VerifyRequestAcceptanceProjection(got, ra, vectorio.ExchangeHost, sig.pub); err != nil {
 		t.Errorf("the request acceptance an Exchange would check does not verify: %v", err)
 	}
 }
@@ -269,11 +267,7 @@ func TestExecute_SkipsRequestAcceptanceWhenTheOfferNamesNoExchange(t *testing.T)
 	offer.Signature = offerSig
 	offer.SignatureAlgorithm = helpers.OfferSignatureAlgorithm
 
-	client := foraconnect.NewClient(
-		srv.URL,
-		agentOptions(sig.signer,
-			foraconnect.WithRequester(testRequester()),
-		)...)
+	client := sig.agentClient(srv.URL)
 	if _, err := client.Execute(context.Background(),
 		core.RejectedOffer{Offer: offer}.Unsafe()); err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -296,9 +290,9 @@ func TestExecute_FailsClosedWithoutSendingAnything(t *testing.T) {
 	signedOffer := core.RejectedOffer{Offer: offers.good}.Unsafe()
 	// Every acceptance names the requester, so a requester missing either half
 	// cannot buy.
-	noID := testRequester()
+	noID := vectorio.Requester()
 	noID.Id = ""
-	noDomain := testRequester()
+	noDomain := vectorio.Requester()
 	noDomain.Domain = ""
 
 	tests := map[string]struct {
@@ -310,7 +304,7 @@ func TestExecute_FailsClosedWithoutSendingAnything(t *testing.T) {
 			signedOffer,
 		},
 		"unsigned offer": {
-			agentOptions(sig.signer, foraconnect.WithRequester(testRequester())),
+			sig.agentOptions(),
 			unsigned,
 		},
 		"requester with no id": {
@@ -326,10 +320,7 @@ func TestExecute_FailsClosedWithoutSendingAnything(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			client := foraconnect.NewClient(srv.URL, tc.opts...)
 			_, err := client.Execute(context.Background(), tc.offer)
-			var cerr *foraconnect.CallError
-			if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-				t.Fatalf("error = %v, want a CallError of kind %v", err, foraconnect.CallMalformed)
-			}
+			wantCallError(t, err, foraconnect.CallMalformed)
 			if origin.req != nil {
 				t.Error("the origin was contacted; the refusal must be local")
 			}
@@ -363,10 +354,7 @@ func TestBrokerResolve_SplitsThroughTheSameVerifier(t *testing.T) {
 
 	broker := foraconnect.NewBrokerClient(
 		srv.URL,
-		agentOptions(sig.signer,
-			foraconnect.WithOfferKey(offers.exchangePub),
-			foraconnect.WithRequester(testRequester()),
-		)...)
+		sig.agentOptions(foraconnect.WithOfferKey(offers.exchangePub))...)
 	res, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
 	if err != nil {
@@ -392,9 +380,7 @@ func TestBrokerResolve_WholeCallRefusalIsAnAnswer(t *testing.T) {
 
 	broker := foraconnect.NewBrokerClient(
 		srv.URL,
-		agentOptions(sig.signer,
-			foraconnect.WithRequester(testRequester()),
-		)...)
+		sig.agentOptions()...)
 	res, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
 	if err != nil {
@@ -435,13 +421,8 @@ func TestBrokerResolve_RefusesARequesterlessRequestLocally(t *testing.T) {
 	_, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion})
 
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
-	if cerr.Kind != foraconnect.CallMalformed {
-		t.Errorf("kind = %v, want CallMalformed — the request is unsendable, not refused", cerr.Kind)
-	}
+	// CallMalformed: the request is unsendable, not refused.
+	wantCallError(t, err, foraconnect.CallMalformed)
 	if !strings.Contains(err.Error(), "WithRequester") {
 		t.Errorf("the refusal must name the remedy, got %q", err)
 	}
@@ -457,8 +438,6 @@ func TestBrokerResolve_RefusesARequesterlessRequestLocally(t *testing.T) {
 // Every routing refusal happens before anything is sent, and says so: a caller
 // must be able to tell "we refused to dial it" from "it did not answer".
 func TestReportUsage_RefusesUnroutableAddressesWithoutSending(t *testing.T) {
-	sig := newSigningFixture(t)
-
 	tests := map[string]string{
 		"no exchange on the report": "",
 		"scheme is not a bare host": "https://exchange.test",
@@ -466,9 +445,9 @@ func TestReportUsage_RefusesUnroutableAddressesWithoutSending(t *testing.T) {
 		"query is not a bare host":  "exchange.test?x=1",
 		"trailing colon":            "exchange.test:",
 	}
+	client := homeClient(newSigningFixture(t))
 	for name, domain := range tests {
 		t.Run(name, func(t *testing.T) {
-			client := homeClient(sig)
 			report := &forav1.UsageReport{TransactionId: "txn-1"}
 			if domain != "" {
 				report.Exchange = domain
@@ -477,10 +456,7 @@ func TestReportUsage_RefusesUnroutableAddressesWithoutSending(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected a refusal")
 			}
-			var cerr *foraconnect.CallError
-			if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSent {
-				t.Fatalf("error = %v, want a CallNotSent CallError", err)
-			}
+			wantCallError(t, err, foraconnect.CallNotSent)
 		})
 	}
 }
@@ -490,26 +466,22 @@ func TestReportUsage_RefusesUnroutableAddressesWithoutSending(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // The same vetting guards both verbs, so a dispute cannot be aimed at an
-// unroutable address either.
-func TestDispute_SharesTheRoutingRefusals(t *testing.T) {
+// unroutable address either. A dispute that names no recipient cannot be routed at
+// all: the field is required on the wire, so this refusal happens before anything
+// is signed or sent, the same shape ReportUsage has.
+func TestDispute_RefusesWhatItCannotRoute(t *testing.T) {
 	sig := newSigningFixture(t)
 	client := homeClient(sig)
 
-	_, err := client.Dispute(context.Background(),
-		&forav1.DisputeRequest{TransactionId: "txn-1", Exchange: "https://exchange.test"})
-	assertNotSent(t, err)
-}
-
-// A dispute that names no recipient cannot be routed at all. The field is
-// required on the wire, so this refusal happens before anything is signed or
-// sent — the same shape ReportUsage already had, now reachable for disputes too.
-func TestDispute_RefusesAnUnaddressedRequest(t *testing.T) {
-	sig := newSigningFixture(t)
-	client := homeClient(sig)
-
-	_, err := client.Dispute(context.Background(),
-		&forav1.DisputeRequest{TransactionId: "txn-1", ReportId: "report-1"})
-	assertNotSent(t, err)
+	for name, req := range map[string]*forav1.DisputeRequest{
+		"an unroutable address": {TransactionId: "txn-1", Exchange: "https://exchange.test"},
+		"no recipient":          {TransactionId: "txn-1", ReportId: "report-1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := client.Dispute(context.Background(), req)
+			wantCallError(t, err, foraconnect.CallNotSent)
+		})
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -523,10 +495,7 @@ func TestFetch_RefusesWithoutTheAgentPublicKey(t *testing.T) {
 	client := homeClient(sig)
 
 	_, err := client.Fetch(context.Background(), "http://cdn.invalid/doc")
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSignable {
-		t.Fatalf("error = %v, want a CallNotSignable CallError", err)
-	}
+	wantCallError(t, err, foraconnect.CallNotSignable)
 }
 
 // ---------------------------------------------------------------------------
@@ -554,7 +523,7 @@ func TestWithSignatureAgent_ReachesTheWireCovered(t *testing.T) {
 
 	client := foraconnect.NewClient(srv.URL,
 		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(dir),
-		foraconnect.WithRequester(testRequester()))
+		foraconnect.WithRequester(vectorio.Requester()))
 
 	// The call must SUCCEED: the header participates in the signature, so a value
 	// that reached the wire without being covered correctly would fail here.
@@ -563,7 +532,7 @@ func TestWithSignatureAgent_ReachesTheWireCovered(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
-	if want := `sig1="` + dir + `"`; gotAgent != want {
+	if want := `sig1="` + resolvers.WBADirectoryURL("https", "agent.example") + `"`; gotAgent != want {
 		t.Errorf("Signature-Agent = %q, want %q", gotAgent, want)
 	}
 	// Present is not enough — an uncovered header is one any intermediary may
@@ -593,12 +562,12 @@ func TestWithSignatureAgent_BrokerClientStampsItToo(t *testing.T) {
 
 	broker := foraconnect.NewBrokerClient(srv.URL,
 		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(dir),
-		foraconnect.WithRequester(testRequester()))
+		foraconnect.WithRequester(vectorio.Requester()))
 	if _, err := broker.Resolve(context.Background(),
 		&forav1.DiscoveryRequest{Ver: helpers.ProtocolVersion}); err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
-	if want := `sig1="` + dir + `"`; gotAgent != want {
+	if want := `sig1="` + resolvers.WBADirectoryURL("https", "agent.example") + `"`; gotAgent != want {
 		t.Errorf("Signature-Agent = %q, want %q", gotAgent, want)
 	}
 }

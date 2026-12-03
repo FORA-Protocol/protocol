@@ -101,30 +101,12 @@ func (b *brokerEcho) hitCount() int {
 func TestServerVerify_ContextPopulated(t *testing.T) {
 	t.Parallel()
 
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("keygen: %v", err)
-	}
-	const keyID = "agent.ctx.v1"
-	signer, err := helpers.NewEd25519Signer(keyID, priv)
-	if err != nil {
-		t.Fatalf("signer: %v", err)
-	}
-	resolver := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{keyID: pub})
+	f := newServerFixture(t)
 
 	origin := &contextCapturingExchange{}
-	path, h := foraserver.NewExchangeServiceHandler(
-		origin,
-		foraserver.WithKeyResolver(resolver),
-		foraserver.WithReplayStore(newCountingReplayStore()),
-	)
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-
-	client := foraconnect.NewClient(srv.URL, agentOptions(signer)...)
-	if _, err := client.Discover(context.Background(), &forav1.ResourceQuery{}); err != nil {
+	srv := serveHandler(t, origin, f.resolver, newCountingReplayStore())
+	if _, err := foraconnect.NewClient(srv.URL, f.clientOptions()...).Discover(
+		context.Background(), &forav1.ResourceQuery{}); err != nil {
 		t.Fatalf("Discover: %v", err)
 	}
 
@@ -136,8 +118,8 @@ func TestServerVerify_ContextPopulated(t *testing.T) {
 			len(captured),
 		)
 	}
-	if captured[0].KeyID != keyID {
-		t.Errorf("sigs[0].KeyID = %q; want %q", captured[0].KeyID, keyID)
+	if captured[0].KeyID != f.keyID {
+		t.Errorf("sigs[0].KeyID = %q; want %q", captured[0].KeyID, f.keyID)
 	}
 }
 

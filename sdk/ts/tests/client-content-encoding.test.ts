@@ -12,24 +12,20 @@
 // acceptable — so a client that sent nothing would be handed gzip octets, fail to parse
 // them, and report the peer's fault for something the peer was entitled to do.
 
-import { createServer, type Server } from "node:http";
+import type { IncomingMessage } from "node:http";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { createUnarySend } from "../client/send.ts";
-import { type UnaryRequest, unaryCall } from "../client/transport.ts";
-import { expectCodingRefused } from "./call-errors.ts";
-import { withServer } from "./loopback-listener.ts";
+import type { UnaryRequest } from "../client/transport.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import { callError, discoverAt, expectCodingRefused } from "./harness/client.ts";
+import { JSON_TYPE, listenAnswering, listenJson } from "./harness/loopback.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
-/** Serves what the test asks for, and records what the client negotiated. */
-function serving(body: Buffer, headers: Record<string, string>): [Server, () => string | undefined] {
-	let negotiated: string | undefined;
-	const server = createServer((req, res) => {
-		negotiated = req.headers["accept-encoding"] as string | undefined;
-		res.writeHead(200, { "content-type": "application/json", ...headers });
-		res.end(body);
-	});
-	return [server, () => negotiated];
-}
+isolateSsrfEnv();
+
+/** What the client negotiated on the last request `seen` holds. */
+const negotiated = (seen: IncomingMessage[]): string | string[] | undefined => seen.at(-1)?.headers["accept-encoding"];
 
 function unaryRequest(url: string): UnaryRequest {
 	return {
@@ -50,34 +46,27 @@ describe("content coding", () => {
 	// Driven through unaryCall, which owns the header set: an injected send is handed the
 	// headers this tier built, so the negotiation reaches the wire either way.
 	it("the client asks for identity rather than sending nothing", async () => {
-		const [server, negotiated] = serving(Buffer.from("{}"), {});
-		await withServer(server, "", (base) =>
-			unaryCall({
-				op: "discover",
-				target: { baseURL: base, service: "fora.v1.ExchangeService", method: "DiscoverResources" },
-				message: {},
-				send: createUnarySend({ guarded: false }),
-			}),
-		);
-		expect(negotiated()).toBe("identity");
+		const { url, seen, stop } = await listenJson();
+		await discoverAt(url);
+		expect(negotiated(seen)).toBe("identity");
+		await stop();
 	});
 
 	it("a coding the client did not negotiate is refused", async () => {
 		// 200 MiB of gzip: undici would hand this back as raw octets, and no running total
 		// over them would say anything useful about the answer.
 		const bomb = gzipSync(Buffer.alloc(200 * 1024 * 1024, 0x41));
-		const [server] = serving(bomb, { "content-encoding": "gzip" });
-		const failure = await withServer(server, "/x", (url) =>
-			createUnarySend({ guarded: false })(unaryRequest(url)).catch((e: unknown) => e),
-		);
-		expectCodingRefused(failure);
+		const { url, stop } = await listenAnswering(200, bomb, { ...JSON_TYPE, "content-encoding": "gzip" });
+		expectCodingRefused(await callError(createUnarySend({ guarded: false })(unaryRequest(`${url}/x`))));
+		await stop();
 	});
 
 	it("an identity coding, and no coding at all, are both fine", async () => {
 		for (const headers of [{ "content-encoding": "identity" }, {}]) {
-			const [server] = serving(Buffer.from('{"ver":"1.0"}'), headers);
-			const response = await withServer(server, "/x", (url) => createUnarySend({ guarded: false })(unaryRequest(url)));
+			const { url, stop } = await listenJson({ ver: ProtocolVersion }, headers);
+			const response = await createUnarySend({ guarded: false })(unaryRequest(`${url}/x`));
 			expect(response.status).toBe(200);
+			await stop();
 		}
 	});
 });

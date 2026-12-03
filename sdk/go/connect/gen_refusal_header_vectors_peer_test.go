@@ -27,18 +27,16 @@ package connect_test
 // check runs in the peer suite (scripts/peer-suites.sh go), and so does its replay,
 // refusal_header_corpus_peer_test.go.
 //
-// Captured by driving the REAL client against each answer. Verification no-op by default;
-// (re)writes under FORA_UPDATE_VECTORS=1. TEST INFRASTRUCTURE.
+// Captured by driving the REAL client against each answer. It only compares; a mismatch
+// leaves a .got file beside the corpus (vectorio.Check). TEST INFRASTRUCTURE.
 
 import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
@@ -142,19 +140,7 @@ func TestPeerGenerateRefusalHeaderVectors(t *testing.T) {
 			"a repeated field joined with \", \", and is empty when no field is carried at all.",
 		"refusals": buildRefusalHeaderVectors(t),
 	}
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		if err := vectorio.Write(refusalHeaderVectorsPath, doc); err != nil {
-			t.Fatalf("write %s: %v", refusalHeaderVectorsPath, err)
-		}
-		return
-	}
-	stale, err := vectorio.Stale(refusalHeaderVectorsPath, doc)
-	if err != nil {
-		t.Fatalf("read %s: %v", refusalHeaderVectorsPath, err)
-	}
-	if stale {
-		t.Fatalf("%s is stale; re-run with FORA_UPDATE_VECTORS=1 to regenerate", refusalHeaderVectorsPath)
-	}
+	vectorio.Require(t, refusalHeaderVectorsPath, doc)
 }
 
 func buildRefusalHeaderVectors(t *testing.T) []refusalHeaderVector {
@@ -199,9 +185,7 @@ func refusalHeaderFailure(t *testing.T, v refusalHeaderVector) *foraconnect.Call
 		if v.Strict {
 			opts = append(opts, foraconnect.WithStrictDecoding())
 		}
-		_, err := foraconnect.NewClient(srv.URL, opts...).
-			Discover(ctx, &forav1.ResourceQuery{Exchange: "exchange.test"})
-		return callErrorFrom(t, err)
+		return callErrorFrom(t, discoverError(ctx, srv.URL, opts...))
 	case "content":
 		// The delivery leg dials https only, through the SSRF guard, so its edge is a
 		// peer on the peer network.

@@ -15,27 +15,16 @@
 // Node only. The edge runtimes named in the docs (Workers, Fastly) host the signed-URL
 // edge function, a different surface from the signing client, and cannot be exercised
 // from here.
-import { createServer, type Server } from "node:http";
 import { describe, expect, it } from "vitest";
 
-import { ForaCallError } from "../client/errors.ts";
 import { SignatureAgentHeader } from "../src/wire.ts";
-import { agentKeys } from "./agent-keys.ts";
-import { discoverAt } from "./call-errors.ts";
-import { withServer } from "./loopback-listener.ts";
+import { AGENT, agentOptions, agentSigner, callError, discoverAt } from "./harness/client.ts";
+import { listenJson } from "./harness/loopback.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
+
+isolateSsrfEnv();
 
 const SIGNATURE_AGENT_LOWER = SignatureAgentHeader.toLowerCase();
-
-/** Answers `{}` and records the raw name/value pairs exactly as received. */
-function recordingServer(): [Server, () => string[]] {
-	let raw: string[] = [];
-	const server = createServer((req, res) => {
-		raw = req.rawHeaders;
-		res.writeHead(200, { "content-type": "application/json" });
-		res.end("{}");
-	});
-	return [server, () => raw];
-}
 
 /** rawHeaders is a flat [name, value, name, value, …] list; collect every line under one name. */
 function linesFor(raw: string[], name: string): string[] {
@@ -48,39 +37,39 @@ function linesFor(raw: string[], name: string): string[] {
 
 describe("an empty covered header survives the transport", () => {
 	it("the empty authorization arrives present-and-empty, and every covered name exactly once", async () => {
-		const [server, raw] = recordingServer();
-		const keys = await agentKeys();
+		const { url, seen, stop } = await listenJson();
+		const agent = await agentSigner();
 
-		await withServer(server, "", async (base) => {
+		try {
 			// The configured leg's default send, which dials the loopback listener as given.
 			// No bearer token, so the covered authorization value is empty: the shape that
 			// never left the socket before.
-			await discoverAt(Number(new URL(base).port), {
-				signer: { privKey: keys.privateKey, keyid: "agent.test.v1", signatureAgent: "https://agent.test" },
-			});
+			await discoverAt(url, { signer: agent });
 
-			const received = raw();
+			const received = seen.at(-1)?.rawHeaders ?? [];
 			// PRESENT, and empty — not absent. An adapter that drops an empty value would
 			// leave zero lines here and every signed call would be refused downstream.
 			expect(linesFor(received, "authorization")).toEqual([""]);
-			expect(linesFor(received, SIGNATURE_AGENT_LOWER)).toEqual(['sig1="https://agent.test"']);
+			expect(linesFor(received, SIGNATURE_AGENT_LOWER)).toEqual([`sig1="${AGENT.directory}"`]);
 			// And exactly ONE line per covered name: two lines under one name join with
 			// ", " before the base is rebuilt, which breaks an otherwise valid signature.
 			for (const name of ["authorization", SIGNATURE_AGENT_LOWER, "content-digest", "signature-input", "signature"]) {
 				expect(linesFor(received, name), `field lines for ${name}`).toHaveLength(1);
 			}
-		});
+		} finally {
+			await stop();
+		}
 	});
 
 	it("a signer with no key directory is refused as malformed and nothing leaves the socket", async () => {
-		const [server, raw] = recordingServer();
-		const keys = await agentKeys();
-		await withServer(server, "", async (base) => {
-			const signer = { privKey: keys.privateKey, keyid: "agent.test.v1" };
-			const err = await discoverAt(Number(new URL(base).port), { signer }).catch((e: unknown) => e);
-			expect(err).toBeInstanceOf(ForaCallError);
-			expect((err as ForaCallError).kind).toBe("malformed");
-			expect(raw()).toEqual([]);
-		});
+		const { url, seen, stop } = await listenJson();
+		const agent = await agentSigner();
+		try {
+			const err = await callError(discoverAt(url, { signer: agentOptions(agent).signer }));
+			expect(err.kind).toBe("malformed");
+			expect(seen).toEqual([]);
+		} finally {
+			await stop();
+		}
 	});
 });

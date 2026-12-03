@@ -10,39 +10,41 @@
 // The RPC rows dial through the configured leg's default send, which reaches the loopback
 // listener as given. The delivery rows dial through the SSRF guard, so they are replayed
 // against a live edge in refusal-header.parity.peer.test.ts.
-import { createServer } from "node:http";
 import { describe, expect, it } from "vitest";
-import { ForaCallError } from "../client/errors.ts";
-import { discoverAt } from "./call-errors.ts";
-import { close, listen } from "./loopback-listener.ts";
-import { answering, expectRecordedFields, type Row, rows } from "./refusal-header-rows.ts";
+import type { ForaCallError } from "../client/errors.ts";
+import { callError, discoverAt } from "./harness/client.ts";
+import {
+	expectRecordedFields,
+	type RefusalHeaderRow,
+	refusalHeaderAnswer,
+	refusalHeaderRows,
+} from "./harness/corpus.ts";
+import { listenAnswering } from "./harness/loopback.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 
-async function failure(row: Row): Promise<ForaCallError> {
-	const server = createServer(answering(row));
-	const { port } = await listen(server);
+isolateSsrfEnv();
+
+async function failure(row: RefusalHeaderRow): Promise<ForaCallError> {
+	const answer = refusalHeaderAnswer(row);
+	const { url, stop } = await listenAnswering(answer.status, answer.body, answer.headers);
 	try {
-		const err = await discoverAt(Number(port), { strict: row.strict }).then(
-			() => undefined,
-			(e: unknown) => e,
-		);
-		expect(err).toBeInstanceOf(ForaCallError);
-		return err as ForaCallError;
+		return await callError(discoverAt(url, { strict: row.strict }));
 	} finally {
-		await close(server);
+		await stop();
 	}
 }
 
 describe("refusal-header corpus", () => {
-	for (const row of rows.filter((r) => r.leg === "rpc")) {
+	for (const row of refusalHeaderRows.filter((r) => r.leg === "rpc")) {
 		it(row.name, async () => {
 			expectRecordedFields(await failure(row), row);
 		});
 	}
 
 	it("pins both outcomes on both legs", () => {
-		const seen = new Set(rows.map((r) => `${r.leg} ${Object.keys(r.carried).length > 0}`));
+		const seen = new Set(refusalHeaderRows.map((r) => `${r.leg} ${Object.keys(r.carried).length > 0}`));
 		expect([...seen].sort()).toEqual(["content false", "content true", "rpc false", "rpc true"]);
-		expect(rows.some((r) => r.strict)).toBe(true);
-		expect(rows.some((r) => r.hint.exchange_state === "valid")).toBe(true);
+		expect(refusalHeaderRows.some((r) => r.strict)).toBe(true);
+		expect(refusalHeaderRows.some((r) => r.hint.exchange_state === "valid")).toBe(true);
 	});
 });

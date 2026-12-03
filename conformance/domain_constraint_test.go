@@ -212,21 +212,12 @@ func messageWith(t *testing.T, df domainField, v string) proto.Message {
 // own shape rule said, not whether the whole instance is valid.
 func validateDomainValue(t *testing.T, df domainField, v string) bool {
 	t.Helper()
-	mt, err := protoregistry.GlobalTypes.FindMessageByName(df.msg.FullName())
-	if err != nil {
-		t.Fatalf("FindMessageByName %s: %v", df.msg.FullName(), err)
-	}
 	val, err := protovalidate.New()
 	if err != nil {
 		t.Fatalf("protovalidate.New: %v", err)
 	}
-	m := mt.New()
-	if df.repeated {
-		m.Mutable(df.fd).List().Append(protoreflect.ValueOfString(v))
-	} else {
-		m.Set(df.fd, protoreflect.ValueOfString(v))
-	}
-	verr, isVE := val.Validate(m.Interface()).(*protovalidate.ValidationError)
+	var verr *protovalidate.ValidationError
+	isVE := errors.As(val.Validate(messageWith(t, df, v)), &verr)
 	if !isVE {
 		return true
 	}

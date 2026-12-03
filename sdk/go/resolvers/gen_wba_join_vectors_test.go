@@ -24,9 +24,9 @@ package resolvers_test
 // (h) empty-port-bare-ipv6: the bare literal ::1 does not form a URL, so the fetch is
 // refused:malformed_url.
 //
-// DETERMINISM: the inputs are fixed literals, so re-running reproduces
-// byte-identical output. Default `go test` asserts the committed file matches a
-// fresh emit; FORA_UPDATE_VECTORS=1 rewrites it.
+// DETERMINISM: the inputs are fixed literals, so re-running reproduces byte-identical
+// output. `go test` asserts the committed file matches a fresh emit; a mismatch leaves a
+// .got file beside the corpus (vectorio.Check).
 
 import (
 	"context"
@@ -35,7 +35,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -63,7 +65,7 @@ func driveWBADirectoryFetch(t *testing.T, label, domain, port string) wbaJoinVec
 	t.Helper()
 	rec := &recorder.Transport{Answer: emptyDirectory}
 	_, err := resolvers.NewWBADirectoryFetcher(&http.Client{Transport: rec}, "", port)(context.Background(), domain)
-	v := wbaJoinVector{Label: label, Domain: domain, Port: port, Outcome: resolvers.OutcomeOf(err)}
+	v := wbaJoinVector{Label: label, Domain: domain, Port: port, Outcome: vectorio.Outcome(helpers.RefusalReason(err))}
 	urls := rec.URLs()
 	switch {
 	case len(urls) > 1:
@@ -75,7 +77,7 @@ func driveWBADirectoryFetch(t *testing.T, label, domain, port string) wbaJoinVec
 		}
 		v.ExpectedHost = u.Host
 	}
-	if v.Outcome == "accepted" && err != nil {
+	if v.Outcome == vectorio.Accepted && err != nil {
 		t.Fatalf("%s: the fetch failed with no refusal token: %v", label, err)
 	}
 	return v
@@ -112,9 +114,10 @@ func buildWBAJoinCorpus(t *testing.T) wbaJoinCorpus {
 	}
 }
 
-// TestGenerateWBAJoinVector emits the host+port corpus. Default run asserts the
-// committed file is byte-identical to a fresh emit; FORA_UPDATE_VECTORS=1 rewrites it.
+// TestGenerateWBAJoinVector emits the host+port corpus. It asserts the committed file
+// is byte-identical to a fresh emit; a mismatch leaves a .got file beside the corpus
+// (vectorio.Check).
 func TestGenerateWBAJoinVector(t *testing.T) {
 	t.Parallel()
-	resolvers.EmitOrCheck(t, filepath.Join("testdata", "wba-join-vectors.json"), buildWBAJoinCorpus(t))
+	vectorio.Require(t, filepath.Join("testdata", "wba-join-vectors.json"), buildWBAJoinCorpus(t))
 }

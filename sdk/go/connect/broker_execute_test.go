@@ -27,11 +27,8 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-// agentDirectory is the WBA directory the test agent signs as; testRequester's
-// domain is its host, which is what a Broker requires.
-const agentDirectory = "https://agent.test"
 
 // relayBroker records the purchase it received and answers with a canned
 // combined response, or with a refusal of its own.
@@ -98,13 +95,9 @@ func signedOfferAt(t *testing.T, id, exchange, currency string) core.VerifiedOff
 	return core.RejectedOffer{Offer: offer}.Unsafe()
 }
 
+// brokerClient is a Broker client of srvURL built with sig's agent options, then extra.
 func brokerClient(srvURL string, sig signingFixture, extra ...foraconnect.ClientOption) *foraconnect.BrokerClient {
-	opts := append([]foraconnect.ClientOption{
-		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent("https://agent.test"),
-		foraconnect.WithSignatureAgent(agentDirectory),
-		foraconnect.WithRequester(testRequester()),
-	}, extra...)
-	return foraconnect.NewBrokerClient(srvURL, opts...)
+	return foraconnect.NewBrokerClient(srvURL, sig.agentOptions(extra...)...)
 }
 
 // A purchase across two Exchanges is one request whose every item carries a
@@ -150,7 +143,7 @@ func TestBrokerExecute_RelaysAMixedBatchAndDecodesTheCombinedAnswer(t *testing.T
 	if got.GetVer() != helpers.ProtocolVersion || got.GetIdempotencyKey() != "relay-key" {
 		t.Errorf("envelope ver=%q key=%q", got.GetVer(), got.GetIdempotencyKey())
 	}
-	if !proto.Equal(got.GetRequester(), testRequester()) {
+	if !proto.Equal(got.GetRequester(), vectorio.Requester()) {
 		t.Errorf("requester = %+v, want the configured identity", got.GetRequester())
 	}
 	if len(got.GetItems()) != len(offers) {
@@ -229,11 +222,11 @@ func TestBrokerExecute_RefusesLocallyWithoutSending(t *testing.T) {
 	good := []core.VerifiedOffer{signedOfferAt(t, "offer-a", "exchange-a.test", "USD")}
 	unaddressed := signedOfferAt(t, "offer-x", "exchange-a.test", "USD")
 	unaddressed.Offer().Exchange = ""
-	otherDomain := testRequester()
+	otherDomain := vectorio.Requester()
 	otherDomain.Domain = "someone-else.test"
-	noID := testRequester()
+	noID := vectorio.Requester()
 	noID.Id = ""
-	noDomain := testRequester()
+	noDomain := vectorio.Requester()
 	noDomain.Domain = ""
 
 	tests := map[string]struct {
@@ -246,11 +239,11 @@ func TestBrokerExecute_RefusesLocallyWithoutSending(t *testing.T) {
 		},
 		"no signature agent": {
 			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSigner(sig.signer),
-				foraconnect.WithRequester(testRequester())), good, foraconnect.CallMalformed,
+				foraconnect.WithRequester(vectorio.Requester())), good, foraconnect.CallMalformed,
 		},
 		"no requester": {
 			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSigner(sig.signer),
-				foraconnect.WithSignatureAgent(agentDirectory)), good, foraconnect.CallMalformed,
+				foraconnect.WithSignatureAgent(vectorio.AgentDirectory)), good, foraconnect.CallMalformed,
 		},
 		"requester with no id": {
 			brokerClient(srv.URL, sig, foraconnect.WithRequester(noID)), good, foraconnect.CallMalformed,
@@ -259,8 +252,8 @@ func TestBrokerExecute_RefusesLocallyWithoutSending(t *testing.T) {
 			brokerClient(srv.URL, sig, foraconnect.WithRequester(noDomain)), good, foraconnect.CallMalformed,
 		},
 		"no signer": {
-			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSignatureAgent(agentDirectory),
-				foraconnect.WithRequester(testRequester())), good, foraconnect.CallNotSignable,
+			foraconnect.NewBrokerClient(srv.URL, foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+				foraconnect.WithRequester(vectorio.Requester())), good, foraconnect.CallNotSignable,
 		},
 		"no offers": {brokerClient(srv.URL, sig), nil, foraconnect.CallMalformed},
 		"offer names no exchange": {
@@ -270,10 +263,7 @@ func TestBrokerExecute_RefusesLocallyWithoutSending(t *testing.T) {
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			_, err := tc.client.Execute(context.Background(), tc.offers)
-			var cerr *foraconnect.CallError
-			if !errors.As(err, &cerr) || cerr.Kind != tc.kind {
-				t.Fatalf("error = %v, want a CallError of kind %v", err, tc.kind)
-			}
+			wantCallError(t, err, tc.kind)
 		})
 	}
 	if n := origin.hits.Load(); n != 0 {
@@ -305,15 +295,11 @@ func TestExecuteBatch_OneExchangeOnly(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingExecute{}
 	srv := serveExchange(t, sig, origin)
-	client := foraconnect.NewClient(
-		srv.URL,
-		agentOptions(sig.signer,
-			foraconnect.WithRequester(testRequester()),
-		)...)
+	client := sig.agentClient(srv.URL)
 
 	same := []core.VerifiedOffer{
-		signedOfferAt(t, "offer-1", "exchange.test", "USD"),
-		signedOfferAt(t, "offer-2", "exchange.test", "USD"),
+		signedOfferAt(t, "offer-1", vectorio.ExchangeHost, "USD"),
+		signedOfferAt(t, "offer-2", vectorio.ExchangeHost, "USD"),
 	}
 	if _, err := client.ExecuteBatch(context.Background(), same); err != nil {
 		t.Fatalf("ExecuteBatch: %v", err)
@@ -322,17 +308,14 @@ func TestExecuteBatch_OneExchangeOnly(t *testing.T) {
 		t.Fatalf("items = %d, want 2", n)
 	}
 	if _, err := helpers.VerifyRequestAcceptanceProjection(
-		origin.req, origin.req.GetAgentRequestAcceptance(), "exchange.test", sig.pub); err != nil {
+		origin.req, origin.req.GetAgentRequestAcceptance(), vectorio.ExchangeHost, sig.pub); err != nil {
 		t.Errorf("request acceptance does not verify: %v", err)
 	}
 
 	origin.req = nil
 	mixed := []core.VerifiedOffer{same[0], signedOfferAt(t, "offer-3", "exchange-b.test", "USD")}
 	_, err := client.ExecuteBatch(context.Background(), mixed)
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("error = %v, want CallMalformed", err)
-	}
+	wantCallError(t, err, foraconnect.CallMalformed)
 	if origin.req != nil {
 		t.Error("a mixed set must be refused before sending")
 	}

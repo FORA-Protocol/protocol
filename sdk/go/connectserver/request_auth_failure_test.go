@@ -115,7 +115,7 @@ func TestRequestAuthFailure_EachReasonFromARealRefusal(t *testing.T) {
 			name:   "signed by a key the resolver does not know",
 			replay: newCountingReplayStore(),
 			call: func(u string) error {
-				_, err := foraconnect.NewClient(u, agentOptions(stranger.signer)...).
+				_, err := foraconnect.NewClient(u, stranger.clientOptions()...).
 					Discover(context.Background(), &forav1.ResourceQuery{})
 				return err
 			},
@@ -125,7 +125,7 @@ func TestRequestAuthFailure_EachReasonFromARealRefusal(t *testing.T) {
 			name:   "expired signature",
 			replay: newCountingReplayStore(),
 			call: func(u string) error {
-				_, err := foraconnect.NewClient(u, agentOptions(f.signer, window(now.Add(-time.Hour)))...).
+				_, err := foraconnect.NewClient(u, f.clientOptions(window(now.Add(-time.Hour)))...).
 					Discover(context.Background(), &forav1.ResourceQuery{})
 				return err
 			},
@@ -135,7 +135,7 @@ func TestRequestAuthFailure_EachReasonFromARealRefusal(t *testing.T) {
 			name:   "signature created in the future",
 			replay: newCountingReplayStore(),
 			call: func(u string) error {
-				_, err := foraconnect.NewClient(u, agentOptions(f.signer, window(now.Add(time.Hour)))...).
+				_, err := foraconnect.NewClient(u, f.clientOptions(window(now.Add(time.Hour)))...).
 					Discover(context.Background(), &forav1.ResourceQuery{})
 				return err
 			},
@@ -145,7 +145,7 @@ func TestRequestAuthFailure_EachReasonFromARealRefusal(t *testing.T) {
 			name:   "replayed signature",
 			replay: alwaysReplayStore{},
 			call: func(u string) error {
-				_, err := foraconnect.NewClient(u, agentOptions(f.signer)...).
+				_, err := foraconnect.NewClient(u, f.clientOptions()...).
 					Discover(context.Background(), &forav1.ResourceQuery{})
 				return err
 			},
@@ -176,7 +176,7 @@ func TestRequestAuthFailure_ASignedRequestCarriesNoRefusal(t *testing.T) {
 	f := newServerFixture(t)
 	srv := f.serve(t, newCountingReplayStore())
 
-	_, err := foraconnect.NewClient(srv.URL, agentOptions(f.signer)...).
+	_, err := foraconnect.NewClient(srv.URL, f.clientOptions()...).
 		Discover(context.Background(), &forav1.ResourceQuery{})
 	if err != nil {
 		t.Fatalf("a correctly signed request was refused: %v", err)

@@ -1,13 +1,15 @@
 // The content leg's synthesized detail, replayed against the Go oracle with a live edge
-// (tests/peernet.ts). The edge answers a refusal token; the client promotes it into a
+// (harness/peernet.ts). The edge answers a refusal token; the client promotes it into a
 // typed reason it writes the envelope around. Why these details are pinned at all, and
 // the registration pre-check's rows, are in synthesized-detail.parity.test.ts.
 
 import { describe, expect, it } from "vitest";
 
 import { ForaCallError } from "../client/index.ts";
-import { JSON_TYPE, peerClient, startPeer } from "./peernet.ts";
-import { edgeVectors, expectsRecordedDetail } from "./synthesized-detail-vectors.ts";
+import { agentClient } from "./harness/client.ts";
+import { edgeVectors, expectsRecordedDetail } from "./harness/corpus.ts";
+import { JSON_TYPE } from "./harness/loopback.ts";
+import { startPeer } from "./harness/peernet.ts";
 
 /** Fetches from a live edge that refuses with `token`, through the client's own guarded
  * delivery dispatcher, trusting the run's test CA. */
@@ -17,7 +19,7 @@ async function refusedByTheEdge(token: string): Promise<ForaCallError> {
 		body: JSON.stringify({ error: "denied", reason: token }),
 		headers: JSON_TYPE,
 	}));
-	const { client } = await peerClient(edge);
+	const { client } = await agentClient({ ca: edge.ca });
 	return (await client.fetch(`${edge.url}/doc`).catch((e: unknown) => e)) as ForaCallError;
 }
 

@@ -21,9 +21,9 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from dns_answers import answer_dns
-from resolvers_harness import Origin, manifest_json
-from tls_loopback import loopback_client
+from harness.client import EXCHANGE_HOST
+from harness.loopback import answer_dns, loopback_client
+from harness.origin import Origin, manifest_json
 
 from fora_sdk.resolvers import DirectoryUnavailableError, SsrfError, WellKnownEndpointResolver
 
@@ -59,15 +59,15 @@ def test_refuses_an_exchange_whose_name_resolves_to_a_reserved_address(
     address: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The default https scheme, so only the address guard can refuse.
-    asked = answer_dns(monkeypatch, {"exchange.example": address})
+    asked = answer_dns(monkeypatch, {EXCHANGE_HOST: address})
     r = WellKnownEndpointResolver()
-    refusal = _guard_refusal(lambda: r.resolve_endpoint("exchange.example"))
+    refusal = _guard_refusal(lambda: r.resolve_endpoint(EXCHANGE_HOST))
     # The generic refusal: it names the host, never the address it resolved to.
-    assert "exchange.example" in str(refusal)
+    assert EXCHANGE_HOST in str(refusal)
     assert address not in str(refusal)
     # The guard asked the fake, so the refusal is of its reserved answer; a name that did
     # not resolve at all would be refused with the same message.
-    assert "exchange.example" in asked
+    assert EXCHANGE_HOST in asked
 
 
 def test_uses_an_injected_client_exactly_as_given() -> None:

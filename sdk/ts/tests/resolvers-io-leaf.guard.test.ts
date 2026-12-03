@@ -1,6 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { sourcesUnder, sourceText } from "./harness/paths.ts";
 
 // Structural guard for the IO-leaf invariant.
 //
@@ -21,8 +20,6 @@ import { describe, expect, it } from "vitest";
 //
 // Whitespace-tolerant regex on purpose; the meta-tests exercise the detector.
 
-const dirPath = (name: string): string => fileURLToPath(new URL(`../${name}`, import.meta.url));
-
 const PURE_DIRS = ["core", "src"];
 // The trailing separator is OPTIONAL, and that is the whole fix: `from "../client/x.ts"`
 // was caught while `from "../client"` — the extensionless directory spelling, which is
@@ -42,21 +39,6 @@ const RESOLVERS_IMPORT = /from\s+["'][^"']*\/(resolvers|client)(\/|["'])/;
 const DIAL_MODULE = String.raw`(?:undici|(?:node:)?https?|(?:node:)?net|(?:node:)?dns(?:\/promises)?)`;
 const DIAL_MODULE_IMPORT = new RegExp(String.raw`(?:from|import\s*\(?|require\s*\()\s*\(?\s*["']${DIAL_MODULE}["']`);
 
-// tsFilesUnder walks `dir` RECURSIVELY (a nested pure-tree subdir must not become a
-// blind spot the way a non-recursive scan would leave one — parity with the Python
-// guard's tree walk).
-function tsFilesUnder(dir: string): string[] {
-	const out: string[] = [];
-	for (const e of readdirSync(dirPath(dir), { withFileTypes: true })) {
-		if (e.isDirectory()) {
-			out.push(...tsFilesUnder(`${dir}/${e.name}`));
-		} else if (e.isFile() && e.name.endsWith(".ts") && !e.name.endsWith(".test.ts")) {
-			out.push(`${dir}/${e.name}`);
-		}
-	}
-	return out;
-}
-
 // importsIo is the pure predicate (extracted so meta-tests can exercise it): a
 // pure-tree file leaks IO if it imports the resolvers module OR any dialing module
 // (undici / node:http / node:https / node:net / node:dns).
@@ -68,17 +50,17 @@ describe("resolver IO-leaf structural guard", () => {
 	it("no file in the pure IO-free tree (core/src) imports the IO resolvers module or undici", () => {
 		const offenders: string[] = [];
 		for (const dir of PURE_DIRS) {
-			for (const rel of tsFilesUnder(dir)) {
-				if (importsIo(readFileSync(dirPath(rel), "utf8"))) offenders.push(rel);
+			for (const rel of sourcesUnder(dir)) {
+				if (importsIo(sourceText(rel))) offenders.push(rel);
 			}
 		}
 		expect(offenders).toEqual([]);
 	});
 
 	it("the resolvers reuse the pure-tree primitives (one-directional dependency)", () => {
-		const wba = readFileSync(dirPath("resolvers/wba.ts"), "utf8");
+		const wba = sourceText("resolvers/wba.ts");
 		expect(/from\s+["'][^"']*\/src\/thumbprint/.test(wba)).toBe(true);
-		const jwks = readFileSync(dirPath("resolvers/jwks.ts"), "utf8");
+		const jwks = sourceText("resolvers/jwks.ts");
 		expect(/from\s+["'][^"']*\/src\/base64url/.test(jwks)).toBe(true);
 	});
 

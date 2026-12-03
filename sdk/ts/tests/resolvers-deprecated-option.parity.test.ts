@@ -3,7 +3,7 @@
 //
 // The Go oracle (sdk/go/resolvers/gen_deprecated_option_vectors_test.go) emits every row
 // by driving its own face through a recording client. This replay drives the same face
-// through the resolvers and client entries with the harness's recordingFetch, and compares
+// through the resolvers and client entries with the harness's fetchAnswering, and compares
 // the token refusalReason reads from the face's error with the row's outcome, the URL the face
 // requested with `dials`, and, for the two client rows, the ForaCallError kind with
 // `call_kind`.
@@ -23,9 +23,9 @@ import {
 	createWellKnownRequirementsReader,
 	SsrfBlockedError,
 } from "../resolvers/index.ts";
-import { recordingFetch, urlsOf } from "./recorders.ts";
-import { type FaceOptions, HOST_FACES } from "./resolver-faces.ts";
-import { outcomeOf } from "./resolvers-harness.ts";
+import { refusalOutcome } from "./harness/corpus.ts";
+import { fetchAnswering } from "./harness/loopback.ts";
+import { type FaceOptions, HOST_FACES } from "./harness/trust-legs.ts";
 
 interface DeprecatedOptionVector {
 	name: string;
@@ -74,13 +74,13 @@ function call(v: DeprecatedOptionVector, fetch: FetchLike): Promise<unknown> {
 /** Run the row's face through a recording transport: what it rejected with, and what it
  * dialled. */
 async function run(v: DeprecatedOptionVector): Promise<{ err: unknown; dialled: string[] }> {
-	const { fetch, calls } = recordingFetch();
+	const { fetch, seen } = fetchAnswering(200);
 	try {
 		await call(v, fetch);
 	} catch (err) {
-		return { err, dialled: urlsOf(calls) };
+		return { err, dialled: seen };
 	}
-	return { err: undefined, dialled: urlsOf(calls) };
+	return { err: undefined, dialled: seen };
 }
 
 /** Report whether an SsrfBlockedError, a guard refusal, is in `err`'s cause chain. */
@@ -96,7 +96,7 @@ describe("deprecated-option-vectors.json", () => {
 		it(`deprecated-option#${v.name}`, async () => {
 			const { err, dialled } = await run(v);
 			expect(dialled, String(err)).toEqual(v.dials === "" ? [] : [v.dials]);
-			expect(outcomeOf(err), String(err)).toBe(v.outcome);
+			expect(refusalOutcome(err), String(err)).toBe(v.outcome);
 			expect(hasGuardRefusal(err), String(err)).toBe(false);
 			if (v.call_kind !== "") {
 				expect(err).toBeInstanceOf(ForaCallError);

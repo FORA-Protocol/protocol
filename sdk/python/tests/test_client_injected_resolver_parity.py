@@ -21,10 +21,10 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from account_harness import FixedEndpoint
-from conftest import GO_RESOLVERS_TESTDATA, load_json
+from harness.client import FixedEndpoint, call_fails
+from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
 
-from fora_sdk.client import CallError, CallErrorKind
+from fora_sdk.client import CallErrorKind
 from fora_sdk.client.route import vet_exchange_endpoint
 
 _VECTORS: list[dict[str, Any]] = load_json(GO_RESOLVERS_TESTDATA / "endpoint-vet-vectors.json")[
@@ -45,7 +45,6 @@ def test_endpoint_vet_vector_set_is_non_empty() -> None:
 def test_the_client_applies_the_rule_to_an_injected_resolvers_answer(
     vector: dict[str, Any],
 ) -> None:
-    # An injected resolver that answers exactly what the vector says, checking nothing.
     resolver = FixedEndpoint(vector["endpoint"])
     if not vector["refused"]:
         assert (
@@ -53,10 +52,9 @@ def test_the_client_applies_the_rule_to_an_injected_resolvers_answer(
         )
         return
 
-    with pytest.raises(CallError) as caught:
-        vet_exchange_endpoint(resolver, vector["host"], "report usage")
-    assert caught.value.kind is CallErrorKind.NOT_SENT, (
+    caught = call_fails(lambda: vet_exchange_endpoint(resolver, vector["host"], "report usage"))
+    assert caught.kind is CallErrorKind.NOT_SENT, (
         f"{vector['name']} must be a verdict, not a transport failure"
     )
     # The refusal reaches a log; an endpoint carrying userinfo must not.
-    assert "pass@" not in str(caught.value)
+    assert "pass@" not in str(caught)

@@ -17,12 +17,18 @@
 // is a decision rather than an encoding.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/client-request-vectors.json";
-import { createBrokerClient, createCatalogClient, createClient, type UnaryRequest } from "../client/index.ts";
-import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
+import { createBrokerClient, createCatalogClient, type UnaryRequest } from "../client/index.ts";
 import { validateIdempotencyKey } from "../src/idempotency.ts";
-import { signOffer } from "../src/offer-sign.ts";
-import { agentKeys } from "./agent-keys.ts";
-import { recordingSend } from "./recorders.ts";
+import {
+	BROKER_URL,
+	bodyOf,
+	EXCHANGE_HOST,
+	EXCHANGE_URL,
+	samplePush,
+	signingClient,
+	VERB_ANSWER,
+	verifiedOffer,
+} from "./harness/client.ts";
 
 type ClientRequestVector = {
 	name: string;
@@ -35,40 +41,15 @@ type ClientRequestVector = {
 };
 const vectors = (vectorsFile as { vectors: ClientRequestVector[] }).vectors;
 
-const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 const ISSUER = "issuer.test";
 /** The one key the corpus records verbatim; a minted key is fresh per call. */
 const PINNED = "idem-pinned-1";
-
-async function verifiedOffer(): Promise<VerifiedOffer> {
-	const kp = await agentKeys();
-	const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)) as Uint8Array<ArrayBuffer>;
-	const offer: Record<string, unknown> = {
-		offer_id: "offer-good",
-		exchange: "exchange.test",
-		expires_at: "2099-01-01T00:00:00Z",
-	};
-	const signature = await signOffer(offer, kp.privateKey);
-	const signed = { ...offer, signature, signature_algorithm: "EdDSA" };
-	const sorted = await createVerifier("strict", {
-		resolve: async () => publicKey,
-		now: () => Date.parse("2024-01-01T00:00:00Z"),
-	}).sort([signed]);
-	const first = sorted.verified[0];
-	if (first === undefined) {
-		throw new Error(`fixture offer did not verify: ${sorted.rejected[0]?.reason}`);
-	}
-	return first;
-}
 
 const endpointResolver = { resolveEndpoint: async (host: string) => `https://api.${host}` };
 
 /** Run the verb a vector names and return what went on the wire. */
 async function call(name: string): Promise<UnaryRequest> {
-	const { send, seen } = recordingSend({ ver: "1.0", exchange: "exchange.test" });
-	const keys = await agentKeys();
-	const options = {
-		requester: REQUESTER,
+	const { client, options, seen, routed } = await signingClient(VERB_ANSWER, 200, {
 		// Register reads an Exchange's published requirements before it signs. What
 		// this corpus records is the path and the envelope, so the read is stubbed to
 		// an Exchange that publishes neither a digest nor a schema — the ordinary
@@ -80,17 +61,11 @@ async function call(name: string): Promise<UnaryRequest> {
 				verdict: "not_published" as const,
 			}),
 		},
-		signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-		signatureAgent: "https://agent.test",
-		agentPublicKey: keys.publicKey,
 		endpointResolver,
-		send,
-		guardedSend: send,
-	};
-	const client = createClient("https://exchange.test", options);
+	});
 
 	if (name.startsWith("discover")) {
-		const query: Record<string, unknown> = { exchange: "exchange.test" };
+		const query: Record<string, unknown> = { exchange: EXCHANGE_HOST };
 		if (name === "discover_caller_ver_wins") query.ver = "9.9";
 		await client.discover(query);
 	} else if (name.startsWith("report_usage")) {
@@ -116,48 +91,31 @@ async function call(name: string): Promise<UnaryRequest> {
 	} else if (name === "get_account_status") {
 		await client.getAccountStatus({ exchange: ISSUER });
 	} else if (name === "resolve") {
-		await createBrokerClient("https://broker.test", options).resolve({});
+		await createBrokerClient(BROKER_URL, options).resolve({});
 	} else if (name.startsWith("broker_execute")) {
-		// The client signs as the directory the requester's domain names, which a Broker
-		// requires and the client checks before sending.
-		await createBrokerClient("https://broker.test", {
-			...options,
-			signatureAgent: "https://agent.test",
-		}).execute([await verifiedOffer()], { idempotencyKey: PINNED });
+		await createBrokerClient(BROKER_URL, options).execute([await verifiedOffer()], {
+			idempotencyKey: PINNED,
+		});
 	} else if (name.startsWith("push_resources")) {
-		const push: Record<string, unknown> = {
-			exchange: "exchange.test",
-			tenant_id: "tenant-1",
-			entries: [
-				{
-					domain: "publisher.test",
-					path: "/x",
-					terms: [
-						{
-							semantics: "TERM_SEMANTICS_ENUMERATED",
-							pricing: { model: "PRICING_MODEL_FREE", rate: "0" },
-						},
-					],
-				},
-			],
-		};
+		const push = samplePush();
 		if (name === "push_resources_caller_ver_wins") push.ver = "9.9";
-		await createCatalogClient("https://exchange.test", options).pushResources(push);
+		await createCatalogClient(EXCHANGE_URL, options).pushResources(push);
 	} else if (name === "remove_resources") {
-		await createCatalogClient("https://exchange.test", options).removeResources({
-			exchange: "exchange.test",
+		await createCatalogClient(EXCHANGE_URL, options).removeResources({
+			exchange: EXCHANGE_HOST,
 			tenant_id: "tenant-1",
 			paths: ["/x"],
 		});
 	} else if (name === "refresh_catalog") {
-		await createCatalogClient("https://exchange.test", options).refreshCatalog({
-			exchange: "exchange.test",
+		await createCatalogClient(EXCHANGE_URL, options).refreshCatalog({
+			exchange: EXCHANGE_HOST,
 			tenant_id: "tenant-1",
 		});
 	} else {
 		throw new Error(`no TypeScript driver for vector ${name}`);
 	}
-	const first = seen[0];
+	// A verb that routes by the message's own exchange sends on the guarded leg.
+	const first = [...seen, ...routed][0];
 	if (first === undefined) throw new Error(`${name} sent nothing`);
 	return first;
 }
@@ -170,7 +128,7 @@ describe("sdk/ts addresses the same RPCs and stamps the same envelope as the ora
 	for (const v of vectors) {
 		it(`${v.verb}: ${v.name}`, async () => {
 			const request = await call(v.name);
-			const body = JSON.parse(new TextDecoder().decode(request.body)) as Record<string, unknown>;
+			const body = bodyOf(request);
 
 			// A different method name reaches a different RPC, or none.
 			expect(new URL(request.url).pathname).toBe(v.path);

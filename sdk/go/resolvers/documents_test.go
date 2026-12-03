@@ -2,9 +2,7 @@ package resolvers_test
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"net/http"
@@ -16,6 +14,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/tlsloopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -71,16 +70,15 @@ var plain = resolvers.ReadOptions{Client: tlsloopback.Client()}
 func TestReadManifestReturnsTheManifestAndItsMediaType(t *testing.T) {
 	srv := documentOrigin(t, map[string]served{
 		helpers.WellKnownPath: {
-			body:        `{"ver":"1.0","role":"ROLE_EXCHANGE","endpoint":"https://exchange.example/rpc"}`,
+			body:        `{"ver":"1.0","role":"ROLE_EXCHANGE","endpoint":"` + vectorio.ExchangeURL + `/rpc"}`,
 			contentType: "application/json; charset=utf-8",
 		},
 	})
-	doc, err := resolvers.ReadManifest(context.Background(), hostOf(t, srv), plain)
+	doc, err := resolvers.ReadManifest(context.Background(), srv.Listener.Addr().String(), plain)
 	if err != nil {
 		t.Fatalf("ReadManifest: %v", err)
 	}
-	if doc.Message.GetRole() != forav1.Role_ROLE_EXCHANGE ||
-		doc.Message.GetEndpoint() != "https://exchange.example/rpc" {
+	if doc.Message.GetRole() != forav1.Role_ROLE_EXCHANGE || doc.Message.GetEndpoint() != vectorio.ExchangeURL+"/rpc" {
 		t.Errorf("manifest = %v", doc.Message)
 	}
 	if doc.MediaType != resolvers.ManifestMediaType || doc.URL != srv.URL+helpers.WellKnownPath {
@@ -130,7 +128,7 @@ func TestReadManifestRefusals(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := documentOrigin(t, map[string]served{helpers.WellKnownPath: tc.doc})
-			doc, err := resolvers.ReadManifest(context.Background(), hostOf(t, srv), plain)
+			doc, err := resolvers.ReadManifest(context.Background(), srv.Listener.Addr().String(), plain)
 			if !errors.Is(err, tc.want) || doc != nil {
 				t.Fatalf("ReadManifest = %v, %v; want %v", doc, err, tc.want)
 			}
@@ -149,15 +147,15 @@ const readerJWK = `{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","x":"1
 
 func init() {
 	// The private half of readerJWK, the RFC 8037 Appendix A test key.
-	seed, _ := base64.RawURLEncoding.DecodeString("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-	registerDirectoryKey(ed25519.NewKeyFromSeed(seed))
+	priv, _ := vectorio.KeyFromSeed(vectorio.SeedBytes(vectorio.RFC8037SeedHex))
+	registerDirectoryKey(priv)
 }
 
 func TestReadWBADirectoryByDomainAndByURL(t *testing.T) {
 	srv := documentOrigin(t, map[string]served{
 		resolvers.WBADirectoryPath: {body: `{"keys":[` + readerJWK + `]}`, signed: true},
 	})
-	for _, ref := range []string{hostOf(t, srv), srv.URL + resolvers.WBADirectoryPath} {
+	for _, ref := range []string{srv.Listener.Addr().String(), srv.URL + resolvers.WBADirectoryPath} {
 		doc, err := resolvers.ReadWBADirectory(context.Background(), ref, plain)
 		if err != nil {
 			t.Fatalf("ReadWBADirectory(%q): %v", ref, err)
@@ -206,7 +204,7 @@ func TestReadWBADirectoryRefusesARedirect(t *testing.T) {
 			if _, err := resolvers.ReadWBADirectory(context.Background(), srv.URL+"/elsewhere", plain); err != nil {
 				t.Fatalf("the document the redirect names, fetched directly: %v", err)
 			}
-			_, err := resolvers.ReadWBADirectory(context.Background(), hostOf(t, srv), plain)
+			_, err := resolvers.ReadWBADirectory(context.Background(), srv.Listener.Addr().String(), plain)
 			if !errors.Is(err, resolvers.ErrRedirectRefused) || !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
 				t.Fatalf("err = %v, want ErrRedirectRefused wrapped with ErrDirectoryUnavailable", err)
 			}
@@ -233,7 +231,7 @@ func TestReadWBADirectoryALocationTheClientCannotParse(t *testing.T) {
 		w.WriteHeader(http.StatusFound)
 	}))
 	t.Cleanup(srv.Close)
-	_, err := resolvers.ReadWBADirectory(context.Background(), hostOf(t, srv), plain)
+	_, err := resolvers.ReadWBADirectory(context.Background(), srv.Listener.Addr().String(), plain)
 	if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || errors.Is(err, resolvers.ErrRedirectRefused) {
 		t.Fatalf("err = %v, want ErrDirectoryUnavailable and not ErrRedirectRefused", err)
 	}
@@ -278,7 +276,7 @@ func TestDocumentReadsReportA404AsNotFound(t *testing.T) {
 	if _, err := resolvers.ReadRevocationList(ctx, srv.URL+"/ok", plain); err != nil {
 		t.Fatalf("a document the origin has: %v", err)
 	}
-	host, missing := hostOf(t, srv), srv.URL+"/missing"
+	host, missing := srv.Listener.Addr().String(), srv.URL+"/missing"
 	for name, read := range map[string]func() error{
 		"manifest":        func() error { _, err := resolvers.ReadManifest(ctx, host, plain); return err },
 		"key directory":   func() error { _, err := resolvers.ReadWBADirectory(ctx, host, plain); return err },
@@ -389,7 +387,7 @@ func TestReadWBADirectoryRefusals(t *testing.T) {
 			srv := documentOrigin(t, map[string]served{resolvers.WBADirectoryPath: tc.doc})
 			if _, err := resolvers.ReadWBADirectory(
 				context.Background(),
-				hostOf(t, srv),
+				srv.Listener.Addr().String(),
 				plain,
 			); !errors.Is(
 				err,
@@ -498,12 +496,12 @@ func TestReadWBADirectoryJudgesResponseSignaturesAtReadOptionsNow(t *testing.T) 
 	t.Cleanup(srv.Close)
 	at := plain
 	at.Now = time.Unix(created+30, 0)
-	if _, err := resolvers.ReadWBADirectory(context.Background(), hostOf(t, srv), at); err != nil {
+	if _, err := resolvers.ReadWBADirectory(context.Background(), srv.Listener.Addr().String(), at); err != nil {
 		t.Fatalf("inside the window: %v", err)
 	}
 	if _, err := resolvers.ReadWBADirectory(
 		context.Background(),
-		hostOf(t, srv),
+		srv.Listener.Addr().String(),
 		plain,
 	); !errors.Is(
 		err,

@@ -13,18 +13,6 @@
       "count": 1
     },
     {
-      "path": "conformance/corpus_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/helpers/validate_corpus_test.go, fragment 780d75bc49cefc93",
-      "count": 1
-    },
-    {
-      "path": "conformance/corpusgen/main.go",
-      "rule": "clone",
-      "message": "duplicated in conformance/validate_test.go, fragment c847c1aa5e017f99",
-      "count": 1
-    },
-    {
       "path": "conformance/corpusgen/main.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment 0865172fdeb68ae3",
@@ -34,36 +22,6 @@
       "path": "conformance/docdelegation_test.go",
       "rule": "clone",
       "message": "duplicated in sdk/go/helpers/gen_delegation_chains_test.go, fragment e4ba1b49695fb77e",
-      "count": 1
-    },
-    {
-      "path": "conformance/domain_constraint_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 96ba9e775f3d8a79",
-      "count": 1
-    },
-    {
-      "path": "conformance/json_name_inverse_test.go",
-      "rule": "clone",
-      "message": "duplicated in conformance/licenseterm_crossfield_coverage_test.go, fragment 0d624d4b7aa912ef",
-      "count": 1
-    },
-    {
-      "path": "conformance/licenseterm_rule_ids_test.go",
-      "rule": "clone",
-      "message": "duplicated in conformance/validate_test.go, fragment 095ce00ec5449a6c",
-      "count": 1
-    },
-    {
-      "path": "conformance/manifest_version_rule_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/helpers/manifestversion.go, fragment db2add4f856e3111",
-      "count": 1
-    },
-    {
-      "path": "conformance/regschema_rule_test.go",
-      "rule": "clone",
-      "message": "duplicated in conformance/retrieval_token_record_test.go, fragment c10589d001b98cd9",
       "count": 1
     },
     {
@@ -133,36 +91,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/connect/connect_error_corpus_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 9f58cc5465a4edd0",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/gen_connect_error_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 0b4a75888234e862",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/gen_transport_failure_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/connect/transport_failure_corpus_test.go, fragment 07d4e1d9d387033f",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/redirect_redaction_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/connect/refusal_header_test.go, fragment 452489349a0a03d8",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/refusal_header_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment e96d0cf30926698b",
-      "count": 1
-    },
-    {
       "path": "sdk/go/connect/verbs.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment d44cf938771b6bb4",
@@ -223,75 +151,9 @@
       "count": 1
     },
     {
-      "path": "sdk/go/helpers/acceptance_refusals_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/helperstest/helperstest_test.go, fragment f20861e1e5e8a882",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/acceptance_refusals_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 6f7e04a2c8b4ad12",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/acceptance_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/helpers/offer_test.go, fragment 6a182a58c8e071bc",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/acceptance_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 660b1169d9312372",
-      "count": 1
-    },
-    {
       "path": "sdk/go/helpers/delegation_test.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment 6a69c125ff306bfa",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/gen_licenseterm_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/helpers/licenseterm_corpus_test.go, fragment 0acad689a0085145",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/gen_licenseterm_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/helpers/licenseterm_corpus_test.go, fragment bdcdb405e8af3d83",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/gen_multisig_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/helpers/gen_vectors_test.go, fragment 500b11990af5eded",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/gen_multisig_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/helpers/multisig_test.go, fragment cc4842f52251a0cd",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/gen_request_acceptance_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 76602341a4bab125",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/gen_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 3c74f39edbf3ca23",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/gen_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 3efd6c8663f2ce3f",
       "count": 1
     },
     {
@@ -304,12 +166,6 @@
       "path": "sdk/go/helpers/multisig_test.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment 66878b3b388cd91a",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/pop_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment ef86d991fb5cb642",
       "count": 1
     },
     {
@@ -327,55 +183,7 @@
     {
       "path": "sdk/go/helpers/request_acceptance_test.go",
       "rule": "clone",
-      "message": "duplicated within this file, fragment 098a57881ee0ec61",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/request_acceptance_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 5d453dbf6e3a3dde",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/request_acceptance_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 77d80274bb0651d2",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/request_acceptance_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 97760e88be7e54ed",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/request_acceptance_test.go",
-      "rule": "clone",
       "message": "duplicated within this file, fragment c924d74277487ea9",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/request_acceptance_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment de31317686ef9512",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/request_acceptance_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment eeab1d6af3d75f45",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/sign.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 8b597e2696ca426d",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/verify_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/helpers/verify_wireorder_test.go, fragment 124457a261fab540",
       "count": 1
     },
     {
@@ -391,57 +199,9 @@
       "count": 1
     },
     {
-      "path": "sdk/go/resolvers/document_fetch_corpus_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/resolvers/gen_document_fetch_vectors_test.go, fragment 93a392632836fbd8",
-      "count": 1
-    },
-    {
       "path": "sdk/go/resolvers/endpointresolver_test.go",
       "rule": "clone",
       "message": "duplicated in sdk/go/resolvers/registrationrequirements_test.go, fragment ab982b2160022ceb",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/gen_active_key_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/resolvers/gen_wba_url_vectors_test.go, fragment 66c91c9fd861ece8",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/gen_active_key_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/resolvers/gen_wba_url_vectors_test.go, fragment b132f11266314ced",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/gen_offer_key_clamp_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/resolvers/gen_wba_url_vectors_test.go, fragment 66c91c9fd861ece8",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/gen_offer_key_clamp_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/resolvers/gen_wba_url_vectors_test.go, fragment 8155558f7096a0d0",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/gen_revocation_membership_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/resolvers/gen_wba_url_vectors_test.go, fragment 24628233ec98014c",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/gen_revocation_membership_vectors_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/resolvers/gen_wba_url_vectors_test.go, fragment b5003cea7aa3fd02",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/registrationrequirements_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/resolvers/wellknowndoc_shared_test.go, fragment 6a4f4bc796006b3f",
       "count": 1
     },
     {
@@ -559,12 +319,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/resolvers/wellknowndoc_shared_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 7905dd250224f81f",
-      "count": 1
-    },
-    {
       "path": "sdk/go/resolvers/wellknownkeyresolver_test.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment c83de8008f985b97",
@@ -619,36 +373,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_client.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 06f4dfe73f1b2d7e",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_content_fetch_parity.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/tests/test_errordetail_parity.py, fragment 3943ba8fc162bbde",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_errordetail_parity.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/tests/test_synthesized_detail_parity.py, fragment 57e42bb1a8848916",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_multisig_chain_parity.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 2b416890fb7c8377",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_pop_sign_helper.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 2fce06ea86a3aff8",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_resolvers_offer_key_cache.py",
       "rule": "clone",
       "message": "duplicated within this file, fragment 782c49eb805ff246",
@@ -670,18 +394,6 @@
       "path": "sdk/python/tests/test_resolvers_wba_integration.py",
       "rule": "clone",
       "message": "duplicated within this file, fragment f874d1def1f72989",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_signedurl_pop_parity.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 1846dad376b745de",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_verifyrequest_server_parity.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment c8f4bae2f637a67e",
       "count": 1
     },
     {
@@ -733,132 +445,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/before-sign.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/client-request.parity.test.ts, fragment 28d38ea5ba736212",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/before-sign.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/strict-decoding.test.ts, fragment cfef90698f9bea24",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/client.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 3a2842463fabcb4f",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/client.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 55a7f9750dbe42e6",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/client.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 7ff623fa5c4b51a1",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/client.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 8dbecb5b506ef4dd",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/core-offer-verify.parity.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/signedurl-pop.parity.test.ts, fragment a40ef39aadcf5b2a",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/endpoint-vet.parity.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 05acfa670ef026cc",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/errordetail-construct.parity.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/errordetail.parity.test.ts, fragment 834b57f78c88482a",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/identity.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/signed-peer.ts, fragment 86fc8aa1801e146a",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/multisig-chain.parity.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/signing-transport.parity.test.ts, fragment 0323aeb87a366d2e",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/multisig-chain.parity.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/signing-transport.parity.test.ts, fragment 5b666e799496f710",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/multisig-chain.parity.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 8f5447bd920466bb",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/no-direct-parse.guard.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/resolvers-io-leaf.guard.test.ts, fragment 20de0825cd977316",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/request-acceptance.parity.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment dd66b7c04fd762d3",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-active-ed25519-key.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/resolvers-wba.integration.test.ts, fragment 2c6956954621807e",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 8897f22bca5974f6",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 8d7fba784d44d3cb",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-document-bounds.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment e38033d79bb770c5",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-wba.integration.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 537b4b97045b5007",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/resolvers-wba.integration.test.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment f0f7f7bec7f90564",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/resolvers-wellknown.integration.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment ad24ad47e4efd0ed",
@@ -886,18 +472,6 @@
       "path": "sdk/ts/tests/signature-nonce.test.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment e06e992b5b01c123",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/signedurl-pop.parity.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/thumbprint.parity.test.ts, fragment 0478c3aae3b63e53",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/tests/signedurl-verbatim.guard.test.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/tests/verify-injectable-verifier.test.ts, fragment 31a5f00d391f352f",
       "count": 1
     },
     {

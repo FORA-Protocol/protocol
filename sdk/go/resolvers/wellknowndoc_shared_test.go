@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -56,7 +57,7 @@ var offSpecMembers = []struct {
 	{"digest is a bool", `"terms_digest":false`},
 	{"digest is an object", `"terms_digest":{"sha256":"x"}`},
 	{"digest is null", `"terms_digest":null`},
-	{"registration is a string", `"account_registration":"https://exchange.test/signup"`},
+	{"registration is a string", `"account_registration":"` + vectorio.ExchangeURL + `/signup"`},
 	{"registration is an array", `"account_registration":[1,2]`},
 	{"registration is null", `"account_registration":null`},
 }
@@ -73,12 +74,9 @@ func TestWellKnownDoc_anOffSpecOptionalMemberDoesNotFailTheEndpointFace(t *testi
 					helpers.WellKnownManifestVersion, req.Host, tc.member)
 			}))
 			defer srv.Close()
-			host := hostOf(t, srv)
+			host := srv.Listener.Addr().String()
 
-			r := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
-				TTL: time.Hour, HTTP: loopbackClient,
-			})
-			got, err := r.ResolveEndpoint(context.Background(), host)
+			got, err := loopbackEndpointResolver().ResolveEndpoint(context.Background(), host)
 			if err != nil {
 				t.Fatalf("resolve endpoint: %v", err)
 			}
@@ -118,13 +116,9 @@ func TestWellKnownDoc_anOffSpecOptionalMemberDoesNotFailTheKeyFace(t *testing.T)
 func TestWellKnownDoc_anOffSpecOptionalMemberReadsAsAbsent(t *testing.T) {
 	for _, tc := range offSpecMembers {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewTLSServer(literalManifest(fmt.Sprintf(
-				`{"ver":%q,"role":"ROLE_EXCHANGE","endpoint":"https://exchange.test",%s}`,
-				helpers.WellKnownManifestVersion, tc.member), nil))
-			defer srv.Close()
-
-			got, err := loopbackReader(nil).ResolveRegistrationRequirements(
-				context.Background(), hostOf(t, srv))
+			got, err := requirementsServed(t, literalManifest(fmt.Sprintf(
+				`{"ver":%q,"role":"ROLE_EXCHANGE","endpoint":%q,%s}`,
+				helpers.WellKnownManifestVersion, vectorio.ExchangeURL, tc.member), nil))
 			if err != nil {
 				t.Fatalf("resolve requirements: %v", err)
 			}
@@ -147,14 +141,10 @@ func TestWellKnownDoc_anOffSpecOptionalMemberReadsAsAbsent(t *testing.T) {
 // a good digest is still returned, and a good schema still compiles.
 func TestWellKnownDoc_toleranceDoesNotSwallowAConformantMember(t *testing.T) {
 	digest := "sha256:" + repeat64("cd")
-	srv := httptest.NewTLSServer(literalManifest(fmt.Sprintf(
-		`{"ver":%q,"role":"ROLE_EXCHANGE","endpoint":"https://exchange.test","terms_digest":%q,`+
+	got, err := requirementsServed(t, literalManifest(fmt.Sprintf(
+		`{"ver":%q,"role":"ROLE_EXCHANGE","endpoint":%q,"terms_digest":%q,`+
 			`"account_registration":{"data_schema":%s}}`,
-		helpers.WellKnownManifestVersion, digest, acceptedSchema), nil))
-	defer srv.Close()
-
-	got, err := loopbackReader(nil).ResolveRegistrationRequirements(
-		context.Background(), hostOf(t, srv))
+		helpers.WellKnownManifestVersion, vectorio.ExchangeURL, digest, acceptedSchema), nil))
 	if err != nil {
 		t.Fatalf("resolve requirements: %v", err)
 	}
@@ -178,7 +168,7 @@ func TestWellKnownDoc_aMissingManifestIsNotFoundOnEveryFace(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer srv.Close()
-	ctx, host := context.Background(), hostOf(t, srv)
+	ctx, host := context.Background(), srv.Listener.Addr().String()
 	for name, read := range map[string]func() error{
 		"key": func() error {
 			r := resolvers.NewWellKnownKeyResolver(
@@ -187,10 +177,7 @@ func TestWellKnownDoc_aMissingManifestIsNotFoundOnEveryFace(t *testing.T) {
 			return err
 		},
 		"endpoint": func() error {
-			r := resolvers.NewWellKnownEndpointResolver(resolvers.WellKnownOptions{
-				TTL: time.Hour, HTTP: loopbackClient,
-			})
-			_, err := r.ResolveEndpoint(ctx, host)
+			_, err := loopbackEndpointResolver().ResolveEndpoint(ctx, host)
 			return err
 		},
 		"requirements": func() error {

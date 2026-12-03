@@ -50,8 +50,8 @@ package resolvers_test
 // (website/src/content/docs/protocol/licensing-terms.mdx), which say what a consumer
 // must apply before it fetches a URL another party named.
 //
-// Verification no-op by default (asserts the committed file matches a fresh emit);
-// (re)writes under FORA_UPDATE_VECTORS=1. TEST INFRASTRUCTURE.
+// It only compares (it asserts the committed file matches a fresh emit); a mismatch leaves
+// a .got file beside the corpus (vectorio.Check). TEST INFRASTRUCTURE.
 
 import (
 	"context"
@@ -59,7 +59,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -67,12 +66,13 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
 // The outcomes a row is meant to have.
 const (
-	outcomeAccepted       = "accepted"                // a connection reached the target listener
+	outcomeAccepted       = vectorio.Accepted         // a connection reached the target listener
 	outcomeRefusedAddress = "refused:address_refused" // the dial-time address guard, before any connection
 	outcomeRefusedScheme  = "refused:scheme_refused"  // the https-only scheme guard, before any connection
 )
@@ -177,7 +177,7 @@ func refusalOutcome(err error) string {
 	if helpers.RefusalReason(err) == "" {
 		return fmt.Sprintf("not reached, refused with no token: %v", err)
 	}
-	return resolvers.OutcomeOf(err)
+	return vectorio.Outcome(helpers.RefusalReason(err))
 }
 
 // runDefaultsRow drives one row and returns the outcome the Go face produced.
@@ -198,7 +198,7 @@ func runDefaultsRow(t *testing.T, v resolverDefaultVector) string {
 	// The loopback origin counts accepted connections, which is the observable that
 	// separates a refusal before the dial from everything else.
 	l := loopback.Serve(t)
-	err := exerciseFace(ctx, v.Face, v.Scheme, strings.TrimPrefix(l.URL, "http://"), client)
+	err := exerciseFace(ctx, v.Face, v.Scheme, l.Listener.Addr().String(), client)
 	if l.Accepted() > 0 {
 		return outcomeAccepted
 	}
@@ -272,5 +272,5 @@ func TestGenerateResolverDefaultVectors(t *testing.T) {
 		"license_digest":    defaultsLicenseDigest,
 		"resolver_defaults": buildResolverDefaultVectors(t),
 	}
-	resolvers.EmitOrCheck(t, filepath.Join("testdata", "resolver-default-vectors.json"), doc)
+	vectorio.Require(t, filepath.Join("testdata", "resolver-default-vectors.json"), doc)
 }

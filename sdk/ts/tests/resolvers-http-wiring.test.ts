@@ -10,62 +10,42 @@
 // transport it is given. The in-process origin is a loopback listener, which the guarded
 // default refuses with no switch to turn that off, so the suite reaches it through an
 // injected transport (httpsToLoopback), the way a deployment reaches a private origin.
-import { createServer, type Server } from "node:http";
-
 import { describe, expect, it } from "vitest";
 
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { fetchSoft, fetchStrict } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { listenHttps } from "./loopback-harness.ts";
-import { close } from "./loopback-listener.ts";
-import { countdownLocation, httpsToLoopback } from "./resolvers-harness.ts";
+import { rejection } from "./harness/client.ts";
+import { listenAnswering, listenRedirectChain } from "./harness/loopback.ts";
+import { httpsToLoopback } from "./harness/origin.ts";
 
-/** An origin that answers every request with a 302 to `location`. */
-function redirectingTo(location: string): Server {
-	return createServer((_req, res) => {
-		res.writeHead(302, { location });
-		res.end();
-	});
-}
+const PATH = "/.well-known/x";
 
 describe("the read over a real socket", () => {
 	it("surfaces a non-2xx as a status, and the taxonomy classifies it (no crash)", async () => {
 		// Regression parity with Python's opener bug: a non-2xx must not throw an unmapped
 		// error. fetchStrict maps it to a fail-closed outage; fetchSoft drops the refresh
 		// (revocation poller safe).
-		const server = createServer((_req, res) => {
-			res.writeHead(404);
-			res.end("nope");
-		});
-		const url = `${await listenHttps(server)}/.well-known/x`;
+		const server = await listenAnswering(404, "nope");
+		const url = `https://${server.host}${PATH}`;
 		try {
 			await expect(fetchStrict(httpsToLoopback, url)).rejects.toBeInstanceOf(DirectoryUnavailable);
 			expect(await fetchSoft(httpsToLoopback, url)).toBeUndefined();
 		} finally {
-			await close(server);
+			await server.stop();
 		}
 	});
 
 	it("bounds the redirect chain to the shared cap (follows at the cap, refuses one over)", async () => {
-		const server = createServer((req, res) => {
-			const location = countdownLocation(req.url ?? "/0");
-			if (location === undefined) {
-				res.writeHead(200);
-				res.end("ok");
-				return;
-			}
-			res.writeHead(302, { location });
-			res.end();
-		});
-		const base = await listenHttps(server);
+		const server = await listenRedirectChain();
+		const base = `https://${server.host}`;
 		try {
-			expect(await fetchStrict(httpsToLoopback, `${base}/${MAX_REDIRECTS}`)).toBe("ok");
+			expect(await fetchStrict(httpsToLoopback, `${base}/${MAX_REDIRECTS}`)).toBe("{}");
 			await expect(fetchStrict(httpsToLoopback, `${base}/${MAX_REDIRECTS + 1}`)).rejects.toBeInstanceOf(
 				DirectoryUnavailable,
 			);
 		} finally {
-			await close(server);
+			await server.stop();
 		}
 	});
 
@@ -75,14 +55,13 @@ describe("the read over a real socket", () => {
 			["http://plain.example.com/secret", /a redirect from https to plaintext http/],
 		];
 		for (const [location, reason] of refusals) {
-			const server = redirectingTo(location);
-			const url = await listenHttps(server);
+			const server = await listenAnswering(302, "", { location });
 			try {
-				const err = await fetchStrict(httpsToLoopback, url).catch((e: unknown) => e);
-				expect(err, location).toBeInstanceOf(DirectoryUnavailable);
+				const url = `https://${server.host}`;
+				const err = await rejection(fetchStrict(httpsToLoopback, url), DirectoryUnavailable, location);
 				expect(String(err), location).toMatch(reason);
 			} finally {
-				await close(server);
+				await server.stop();
 			}
 		}
 	});

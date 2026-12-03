@@ -103,10 +103,7 @@ func TestRegister_ClassifiesARefusedRequirementsRead(t *testing.T) {
 			_, err := client.Register(context.Background(),
 				&forav1.RegisterRequest{Exchange: "exchange.test"})
 
-			var cerr *foraconnect.CallError
-			if !errors.As(err, &cerr) || cerr.Kind != tc.want {
-				t.Fatalf("err = %v, want kind %v", err, tc.want)
-			}
+			wantCallError(t, err, tc.want)
 			if n := routed.calls.Load(); n != 0 {
 				t.Fatalf("a registration whose requirements read failed was routed %d times", n)
 			}
@@ -146,10 +143,7 @@ func TestRegister_RefusesAnOutOfBoundsPayloadBeforeSigning(t *testing.T) {
 				Exchange:         "exchange.test",
 				RegistrationData: registrationData(t, tc.data),
 			})
-			var cerr *foraconnect.CallError
-			if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-				t.Fatalf("err = %v, want a malformed CallError", err)
-			}
+			wantCallError(t, err, foraconnect.CallMalformed)
 			// A limit that exists to stop work runs before the work it would stop: no
 			// manifest is read and nothing is routed.
 			if n := read.calls.Load(); n != 0 {
@@ -193,11 +187,8 @@ func TestAccountVerbs_RefuseAnUnaddressedRequest(t *testing.T) {
 
 func assertNotSent(t *testing.T, err error) {
 	t.Helper()
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSent {
-		t.Fatalf("err = %v, want CallNotSent", err)
-	}
-	if cerr.Status != 0 {
+	wantCallError(t, err, foraconnect.CallNotSent)
+	if cerr := callErrorFrom(t, err); cerr.Status != 0 {
 		t.Fatalf("a refusal that never reached the wire carries status %d", cerr.Status)
 	}
 }
@@ -206,14 +197,9 @@ func assertNotSent(t *testing.T, err error) {
 // refused.
 func TestAccountVerbs_RefuseANilRequest(t *testing.T) {
 	client := foraconnect.NewClient("http://home.invalid")
-	var cerr *foraconnect.CallError
 
 	_, err := client.Register(context.Background(), nil)
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("register: err = %v, want CallMalformed", err)
-	}
+	wantCallError(t, err, foraconnect.CallMalformed)
 	_, err = client.GetAccountStatus(context.Background(), nil)
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("get account status: err = %v, want CallMalformed", err)
-	}
+	wantCallError(t, err, foraconnect.CallMalformed)
 }

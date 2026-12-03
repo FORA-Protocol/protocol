@@ -14,9 +14,9 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-import peernet
 import pytest
-from resolvers_harness import caused_by
+from harness import peernet
+from harness.origin import caused_by
 
 from fora_sdk.resolvers import read_revocation_list
 from fora_sdk.resolvers._fetch import _TOTAL_FETCH_DEADLINE_S

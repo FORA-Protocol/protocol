@@ -18,13 +18,12 @@ package resolvers_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -35,16 +34,12 @@ var contentFetchVectorsPath = filepath.Join("testdata", "content-fetch-vectors.j
 // carry rows.
 func loadContentFetchCorpus(t *testing.T) ([]contentFetchVector, []urlRefusalVector) {
 	t.Helper()
-	raw, err := os.ReadFile(contentFetchVectorsPath)
-	if err != nil {
-		t.Fatalf("read %s: %v", contentFetchVectorsPath, err)
-	}
 	var doc struct {
 		Vectors     []contentFetchVector `json:"vectors"`
 		URLRefusals []urlRefusalVector   `json:"url_refusals"`
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("parse %s: %v", contentFetchVectorsPath, err)
+	if err := vectorio.Load(contentFetchVectorsPath, &doc); err != nil {
+		t.Fatal(err)
 	}
 	if len(doc.Vectors) == 0 {
 		t.Fatalf("%s carries no vectors — the replay would assert nothing", contentFetchVectorsPath)

@@ -11,6 +11,8 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // Fetch dials whatever URL it is given, with the agent's proof of possession: the
@@ -39,5 +41,11 @@ func TestPeerFetch_DialsTheURLAsGivenWithTheAgentProof(t *testing.T) {
 	}
 	if seen.Header.Get(helpers.AgentKeyHeader) == "" || seen.Header.Get("Signature") == "" {
 		t.Error("the fetch carries no proof of possession")
+	}
+	// The proof names the agent's key directory in the WG-01 form: the
+	// configured origin completed to its well-known URL.
+	want := `sig1="` + wbadir.URL(vectorio.AgentDirectory) + `"`
+	if got := seen.Header.Get(helpers.SignatureAgentHeader); got != want {
+		t.Errorf("proof Signature-Agent = %q, want %q", got, want)
 	}
 }

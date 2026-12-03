@@ -18,13 +18,11 @@ message for a caller to pass. ``fetch`` takes a signed delivery URL, not a messa
 from __future__ import annotations
 
 import copy
-from typing import Any
+from functools import partial
 
 import pytest
-from account_harness import account_config
-from client_harness import FACE_IDS, FACES, Face
-from responders import Recorder
-from typed_input_cases import CASES, OUTSIDE_THE_CLAUSE, Case, any_answer, public_verbs, send
+from harness.client import EXCHANGE_HOST, FACE_IDS, FACES, Face, account_config, call_fails
+from harness.verbs import NO_MESSAGE_VERBS, VERB_CASE_IDS, VERB_CASES, VerbCase, public_verbs
 from wire.models import (
     GetAccountStatusRequest,
     RefreshCatalogRequest,
@@ -32,40 +30,27 @@ from wire.models import (
 )
 
 import fora_sdk
-from fora_sdk.client import CallError, CallErrorKind
-
-_CASE_IDS = [f"{c.verb}-{i}" for i, c in enumerate(CASES)]
-#: The client classes whose verbs this clause covers. AdminClient's verbs take requests the
-#: strict-request tests drive.
-_TYPED_CLASSES = ("Client", "BrokerClient", "CatalogClient")
-
-
-def _send(face: Face, case: Case, message: Any) -> Recorder:
-    rec = Recorder(any_answer())
-    send(face, case, message, account_config(), rec)
-    return rec
+from fora_sdk.client import CallErrorKind
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
-@pytest.mark.parametrize("case", CASES, ids=_CASE_IDS)
-def test_the_model_and_the_equivalent_dict_send_the_same_bytes(face: Face, case: Case) -> None:
-    from_dict = _send(face, case, copy.deepcopy(case.message))
+@pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
+def test_the_model_and_the_equivalent_dict_send_the_same_bytes(face: Face, case: VerbCase) -> None:
+    from_dict = case.send(face, account_config(), copy.deepcopy(case.message))
     model = case.model.model_validate(case.message)
     before = model.model_copy(deep=True)
 
-    from_model = _send(face, case, model)
+    from_model = case.send(face, account_config(), model)
 
-    assert len(from_dict.seen) == 1
-    assert len(from_model.seen) == 1
-    assert from_model.seen[0].url == from_dict.seen[0].url
-    assert from_model.seen[0].content == from_dict.seen[0].content
+    assert from_model.only().url == from_dict.only().url
+    assert from_model.only().content == from_dict.only().content
     # The caller's model crossed a boundary as an argument, not as a buffer to stamp.
     assert model == before
     assert model.model_fields_set == before.model_fields_set
 
 
-@pytest.mark.parametrize("case", CASES, ids=_CASE_IDS)
-def test_to_wire_renders_only_the_fields_the_caller_set_under_proto_names(case: Case) -> None:
+@pytest.mark.parametrize("case", VERB_CASES, ids=VERB_CASE_IDS)
+def test_to_wire_renders_only_the_fields_the_caller_set_under_proto_names(case: VerbCase) -> None:
     model = case.model.model_validate(case.message)
 
     assert fora_sdk.to_wire(model) == case.message
@@ -75,8 +60,8 @@ def test_to_wire_leaves_declared_defaults_off_the_wire() -> None:
     """A model built with only ``exchange`` set renders only ``exchange``. Its declared
     defaults (``ver`` is ``""``, the extension members are ``None``) stay off the wire,
     so the SDK still stamps ``ver`` the way it does for a dict."""
-    assert fora_sdk.to_wire(GetAccountStatusRequest(exchange="exchange.test")) == {
-        "exchange": "exchange.test"
+    assert fora_sdk.to_wire(GetAccountStatusRequest(exchange=EXCHANGE_HOST)) == {
+        "exchange": EXCHANGE_HOST
     }
 
 
@@ -85,15 +70,15 @@ def test_to_wire_leaves_declared_defaults_off_the_wire() -> None:
     ("case", "kind"),
     [
         (
-            Case("get_account_status", "Client", GetAccountStatusRequest, {}),
+            VerbCase("get_account_status", "Client", GetAccountStatusRequest, {}),
             CallErrorKind.NOT_SENT,
         ),
         (
-            Case("discover", "Client", ResourceQuery, {"uris": ["https://site.test/a"]}),
+            VerbCase("discover", "Client", ResourceQuery, {"uris": ["https://site.test/a"]}),
             CallErrorKind.MALFORMED,
         ),
         (
-            Case(
+            VerbCase(
                 "refresh_catalog", "CatalogClient", RefreshCatalogRequest, {"tenant_id": "tenant-1"}
             ),
             CallErrorKind.NOT_SENT,
@@ -102,18 +87,17 @@ def test_to_wire_leaves_declared_defaults_off_the_wire() -> None:
     ids=["account-no-recipient", "discover-no-recipient", "catalog-no-recipient"],
 )
 def test_a_model_is_refused_exactly_where_its_dict_is_and_nothing_is_sent(
-    face: Face, case: Case, kind: CallErrorKind
+    face: Face, case: VerbCase, kind: CallErrorKind
 ) -> None:
     """``model_construct`` builds a model that skips validation, so the required
     recipient can be missing. The verb refuses it with the same class it gives the
     equivalent dict, before anything is signed."""
     refusals = []
     for message in (dict(case.message), case.model.model_construct(**case.message)):
-        rec = Recorder(any_answer())
-        with pytest.raises(CallError) as caught:
-            send(face, case, message, account_config(), rec)
+        rec = case.recorder()
+        caught = call_fails(partial(case.send, face, account_config(), message, rec))
         assert rec.seen == []
-        refusals.append((caught.value.kind, caught.value.op))
+        refusals.append((caught.kind, caught.op))
 
     assert refusals[0] == refusals[1]
     assert refusals[0][0] is kind
@@ -121,10 +105,10 @@ def test_a_model_is_refused_exactly_where_its_dict_is_and_nothing_is_sent(
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_every_verb_that_takes_a_request_message_is_covered(face: Face) -> None:
-    """A verb added to a client face without a case here would accept a model untested.
-    Every public verb is either covered above or named as outside the clause."""
-    public = public_verbs(face.classes[cls] for cls in _TYPED_CLASSES)
-    covered = {case.verb for case in CASES}
+    """A verb added to a client face without a case in VERB_CASES would accept a model
+    untested. Each (client class, public verb) pair of the client classes the SDK exports
+    has a case there or is named in NO_MESSAGE_VERBS."""
+    covered = {(case.face_class, case.verb) for case in VERB_CASES}
 
-    assert covered | set(OUTSIDE_THE_CLAUSE) == public
-    assert covered.isdisjoint(OUTSIDE_THE_CLAUSE)
+    assert covered | set(NO_MESSAGE_VERBS) == public_verbs(face)
+    assert covered.isdisjoint(NO_MESSAGE_VERBS)

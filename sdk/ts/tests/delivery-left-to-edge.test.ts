@@ -12,12 +12,20 @@
 // dials a live edge, in delivery-left-to-edge.peer.test.ts.
 import { describe, expect, it } from "vitest";
 
-import { type ClientOptions, createBrokerClient, createClient } from "../client/index.ts";
+import { createBrokerClient } from "../client/index.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
-import { agentKeys, signingKeys } from "./agent-keys.ts";
-import { offerAt } from "./offers.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import {
+	BROKER_URL,
+	EXCHANGE_A,
+	EXCHANGE_B,
+	EXCHANGE_HOST,
+	offerAt,
+	signingClient,
+	signingFace,
+} from "./harness/client.ts";
+import { ed25519Identity } from "./harness/keys.ts";
 
-const REQUESTER = { id: "agent-1", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" };
 const CLOUDFRONT_QUERY = "?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F";
 /** A CloudFront RSA signed URL: no kid, no agent_id, a signature no Ed25519 check reads. */
 const CLOUDFRONT_URL = `https://d111111abcdef8.cloudfront.net/content/asset-2${CLOUDFRONT_QUERY}`;
@@ -27,22 +35,8 @@ async function unverifiableURL(): Promise<string> {
 	return signEd25519SignedUrl(
 		"https://edge.example/content/asset-1",
 		{ kid: "unknown-key", agentId: "someone-else", expUnix: 1 },
-		(await signingKeys()).privateKey,
+		(await ed25519Identity()).keyPair.privateKey,
 	);
-}
-
-async function options(answer: unknown, sent: { count: number }): Promise<ClientOptions> {
-	const keys = await agentKeys();
-	return {
-		requester: REQUESTER,
-		signer: { privKey: keys.privateKey, keyid: "agent.v1" },
-		agentPublicKey: keys.publicKey,
-		signatureAgent: "https://agent.test",
-		send: async () => {
-			sent.count++;
-			return { status: 200, body: JSON.stringify(answer) };
-		},
-	};
 }
 
 function items(urls: string[]) {
@@ -56,41 +50,36 @@ function items(urls: string[]) {
 describe("a purchase returns every delivery URL as issued", () => {
 	it("Client.execute", async () => {
 		const urls = [await unverifiableURL(), CLOUDFRONT_URL];
-		const sent = { count: 0 };
-		const answer = { ver: "1.0", agent_identity_hash: "agent-thumbprint", items: items(urls) };
-		const client = createClient("https://exchange.test", await options(answer, sent));
+		const answer = { ver: ProtocolVersion, agent_identity_hash: "agent-thumbprint", items: items(urls) };
+		const { client, seen } = await signingClient(answer);
 		const offers = [
-			(await offerAt("offer-0", "exchange.test")).verified,
-			(await offerAt("offer-1", "exchange.test")).verified,
+			(await offerAt("offer-0", EXCHANGE_HOST)).verified,
+			(await offerAt("offer-1", EXCHANGE_HOST)).verified,
 		];
 
 		const result = await client.execute(offers);
 
 		expect(result.items?.map((i) => i.retrieval_endpoint)).toEqual(urls);
 		// One round trip, the purchase: no key directory is read.
-		expect(sent.count).toBe(1);
+		expect(seen).toHaveLength(1);
 	});
 
 	it("BrokerClient.execute", async () => {
 		const urls = [await unverifiableURL(), CLOUDFRONT_URL];
-		const sent = { count: 0 };
 		const answer = {
-			ver: "1.0",
+			ver: ProtocolVersion,
 			items: items(urls),
 			exchanges: [
-				{ exchange: "exchange-a.test", offer_ids: ["offer-0"] },
-				{ exchange: "exchange-b.test", offer_ids: ["offer-1"] },
+				{ exchange: EXCHANGE_A, offer_ids: ["offer-0"] },
+				{ exchange: EXCHANGE_B, offer_ids: ["offer-1"] },
 			],
 		};
-		const client = createBrokerClient("https://broker.test", await options(answer, sent));
-		const offers = [
-			(await offerAt("offer-0", "exchange-a.test")).verified,
-			(await offerAt("offer-1", "exchange-b.test")).verified,
-		];
+		const { client, seen } = await signingFace(createBrokerClient, BROKER_URL, answer);
+		const offers = [(await offerAt("offer-0", EXCHANGE_A)).verified, (await offerAt("offer-1", EXCHANGE_B)).verified];
 
 		const result = await client.execute(offers);
 
 		expect(result.items?.map((i) => i.retrieval_endpoint)).toEqual(urls);
-		expect(sent.count).toBe(1);
+		expect(seen).toHaveLength(1);
 	});
 });

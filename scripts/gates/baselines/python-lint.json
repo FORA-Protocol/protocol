@@ -826,17 +826,17 @@
       ]
     },
     {
-      "path": "sdk/python/tests/exchange_harness.py",
+      "path": "sdk/python/tests/harness/exchange.py",
       "rule": "C901",
       "message": "`_make_handler` is too complex (N > 10)",
       "source": "def _make_handler(state: _Exchange) -> type[BaseHTTPRequestHandler]:",
       "count": 1,
       "sizes": [
-        22
+        19
       ]
     },
     {
-      "path": "sdk/python/tests/resolvers_harness.py",
+      "path": "sdk/python/tests/harness/origin.py",
       "rule": "C901",
       "message": "`_resolve_route` is too complex (N > 10)",
       "source": "def _resolve_route(state: _State, path: str) -> tuple[int, bytes] | None:  # noqa: PLR0911 \u2014 flat route table",
@@ -846,7 +846,7 @@
       ]
     },
     {
-      "path": "sdk/python/tests/resolvers_harness.py",
+      "path": "sdk/python/tests/harness/origin.py",
       "rule": "PLR0912",
       "message": "Too many branches (N > 12)",
       "source": "def _resolve_route(state: _State, path: str) -> tuple[int, bytes] | None:  # noqa: PLR0911 \u2014 flat route table",
@@ -922,32 +922,18 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_catalog_recipient_redaction.py",
-      "rule": "ARG002",
-      "message": "Unused method argument: `args`",
-      "source": "def stream(self, *args: object, **kwargs: object) -> None:",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_catalog_recipient_redaction.py",
-      "rule": "ARG002",
-      "message": "Unused method argument: `kwargs`",
-      "source": "def stream(self, *args: object, **kwargs: object) -> None:",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_client.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk.client import _verbs",
-      "count": 2
+      "count": 1
     },
     {
       "path": "sdk/python/tests/test_client.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk.client._call import Answer",
-      "count": 2
+      "count": 1
     },
     {
       "path": "sdk/python/tests/test_client.py",
@@ -961,33 +947,6 @@
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk.core import verify_request_acceptance_jcs",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_client_request_parity.py",
-      "rule": "C901",
-      "message": "`_call` is too complex (N > 10)",
-      "source": "def _call(name: str) -> httpx.Request:",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/python/tests/test_client_request_parity.py",
-      "rule": "PLR0912",
-      "message": "Too many branches (N > 12)",
-      "source": "def _call(name: str) -> httpx.Request:",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/python/tests/test_client_url_refusals.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "from fora_sdk import sync as blocking",
       "count": 1
     },
     {
@@ -1023,7 +982,7 @@
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk import sync as blocking",
-      "count": 2
+      "count": 1
     },
     {
       "path": "sdk/python/tests/test_hostile_response_data.py",
@@ -1050,29 +1009,8 @@
       "path": "sdk/python/tests/test_hostile_response_data.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
-      "source": "from fora_sdk.client.errors import CallError",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_hostile_response_data.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "from fora_sdk.client.errors import CallError, CallErrorKind",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/tests/test_hostile_response_data.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
       "source": "from wire.models import ResourceResponse",
       "count": 3
-    },
-    {
-      "path": "sdk/python/tests/test_hostile_response_data.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "import pathlib",
-      "count": 1
     },
     {
       "path": "sdk/python/tests/test_library_adoption_guard.py",
@@ -1127,13 +1065,6 @@
       "rule": "PERF401",
       "message": "Use a list comprehension to create a transformed list",
       "source": "survivors.append(name)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_naming_hygiene_no_transliterated_factories.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "import json",
       "count": 1
     },
     {
@@ -1245,20 +1176,6 @@
       "path": "sdk/python/tests/test_signrequest_parity.py",
       "rule": "PLC0415",
       "message": "`import` should be at the top-level of a file",
-      "source": "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_signrequest_parity.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_signrequest_parity.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
       "source": "from fora_sdk.signing_transport import SigningTransport",
       "count": 1
     },
@@ -1285,13 +1202,6 @@
       "sizes": [
         105
       ]
-    },
-    {
-      "path": "sdk/python/tests/test_wire_names_parity.py",
-      "rule": "PLC0415",
-      "message": "`import` should be at the top-level of a file",
-      "source": "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey",
-      "count": 1
     },
     {
       "path": "sdk/python/tests/test_wire_names_parity.py",

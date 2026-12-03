@@ -16,6 +16,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // The transport guarantees the offer-derived leg claims, driven end to end.
@@ -49,10 +50,7 @@ func TestReportUsage_GuardRefusesAPrivateEndpoint(t *testing.T) {
 	if err == nil {
 		t.Fatal("a signed report to a private address must be refused")
 	}
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
+	_ = callErrorFrom(t, err)
 	if reason := helpers.RefusalReason(err); reason != "address_refused" {
 		t.Errorf("error = %v (%q), want the dial-time address guard's address_refused", err, reason)
 	}
@@ -167,7 +165,7 @@ func TestNewClient_LeavesTheCallerSuppliedTransportUnchanged(t *testing.T) {
 	if base.Proxy == nil {
 		t.Fatal("the caller's Proxy was cleared; the SDK must drop it only from its copy")
 	}
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://exchange.test/", nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, vectorio.ExchangeURL+"/", nil)
 	if got, err := base.Proxy(req); err != nil || got.String() != proxy.String() {
 		t.Errorf("the caller's Proxy now answers %v, %v; want %v", got, err, proxy)
 	}
@@ -183,28 +181,20 @@ func TestNewClient_LeavesTheCallerSuppliedTransportUnchanged(t *testing.T) {
 // agent's own signature. The resolver refuses this; so must the client, because
 // the resolver is a seam a caller can replace.
 func TestReportUsage_RefusesAnInjectedEndpointCarryingUserinfo(t *testing.T) {
-	sig := newSigningFixture(t)
-	client := homeClient(sig,
+	client := homeClient(newSigningFixture(t),
 		// Anchored to the domain, so only the userinfo arm can refuse it.
-		foraconnect.WithEndpointResolver(fixedEndpoint{
-			endpoint: "http://agent:s3cret@exchange.test",
-		}),
+		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: "http://agent:s3cret@" + vectorio.ExchangeHost}),
 	)
 
 	_, err := client.ReportUsage(context.Background(), &forav1.UsageReport{
-		Exchange:      "exchange.test",
+		Exchange:      vectorio.ExchangeHost,
 		TransactionId: "txn-1",
 	})
 	if err == nil {
 		t.Fatal("a signed report to an endpoint carrying credentials must be refused")
 	}
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
-	if cerr.Kind != foraconnect.CallNotSent {
-		t.Errorf("kind = %v, want CallNotSent — nothing left the process", cerr.Kind)
-	}
+	// CallNotSent: nothing left the process.
+	wantCallError(t, err, foraconnect.CallNotSent)
 	if !strings.Contains(err.Error(), "userinfo") {
 		t.Errorf("error = %v, want it to name the credential as the reason", err)
 	}
@@ -230,10 +220,7 @@ func TestReportUsage_RefusesAPlaintextEndpointBeforeDialing(t *testing.T) {
 		Exchange:      host,
 		TransactionId: "txn-1",
 	})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) {
-		t.Fatalf("error = %v, want a CallError", err)
-	}
+	cerr := callErrorFrom(t, err)
 	if reason := helpers.RefusalReason(err); reason != "scheme_refused" {
 		t.Fatalf("error = %v (%q), want the https check of the guarded leg to refuse the plaintext endpoint",
 			err, reason)

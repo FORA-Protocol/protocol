@@ -19,9 +19,9 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
-	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // cloudFrontURL is a CloudFront RSA signed URL: no kid, no agent_id, and a
@@ -84,14 +84,10 @@ func TestExecute_ReturnsEveryDeliveryURLAsIssued(t *testing.T) {
 	sig := newSigningFixture(t)
 	want := []string{unverifiableURL(t), cloudFrontURL}
 	srv := serveExchange(t, sig, &issuingExchange{urls: want})
-	client := foraconnect.NewClient(
-		srv.URL,
-		agentOptions(sig.signer,
-			foraconnect.WithRequester(testRequester()),
-		)...)
+	client := sig.agentClient(srv.URL)
 	offers := []core.VerifiedOffer{
-		signedOfferAt(t, "offer-1", "exchange.test", "USD"),
-		signedOfferAt(t, "offer-2", "exchange.test", "USD"),
+		signedOfferAt(t, "offer-1", vectorio.ExchangeHost, "USD"),
+		signedOfferAt(t, "offer-2", vectorio.ExchangeHost, "USD"),
 	}
 
 	resp, err := client.ExecuteBatch(context.Background(), offers)

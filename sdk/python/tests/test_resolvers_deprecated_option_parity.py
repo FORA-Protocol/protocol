@@ -22,11 +22,9 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from conftest import GO_RESOLVERS_TESTDATA, load_json
-from corpus_outcome import outcome_of
-from resolver_faces import HOST_FACES
-from resolvers_harness import caused_by
-from responders import Recorder
+from harness.client import HOST_FACES, Recorder
+from harness.corpus import GO_RESOLVERS_TESTDATA, load_json, refusal_outcome
+from harness.origin import caused_by
 
 from fora_sdk import sync as blocking
 from fora_sdk.client import ClientConfig
@@ -80,13 +78,13 @@ def _call(vector: dict[str, Any], http: httpx.Client) -> object:
 
 def _run(vector: dict[str, Any]) -> tuple[BaseException | None, list[str]]:
     """The exception the face raised (or None), and what it dialled."""
-    recorder = Recorder(b"", 404)
+    recorder = Recorder.raw(404)
     with recorder.sync() as client:
         try:
             _call(vector, client)
         except Exception as exc:  # the refusal is compared, not handled
-            return exc, recorder.urls()
-        return None, recorder.urls()
+            return exc, recorder.urls
+        return None, recorder.urls
 
 
 @pytest.mark.parametrize(
@@ -100,7 +98,7 @@ def test_deprecated_option_matches_the_oracle(vector: dict[str, Any]) -> None:
     # has, so https://exchange.example:443/ names the URL the face requested.
     want_dials = [str(httpx.URL(vector["dials"]))] if vector["dials"] else []
     assert dialled == want_dials, f"dialled {dialled}, want {want_dials} (error: {exc!r})"
-    assert outcome_of(exc) == vector["outcome"], f"error: {exc!r}"
+    assert refusal_outcome(exc) == vector["outcome"], f"error: {exc!r}"
     assert caused_by(exc, SsrfError) is None, f"error: {exc!r}"
     if vector["call_kind"]:
         assert isinstance(exc, CallError)

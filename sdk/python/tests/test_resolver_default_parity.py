@@ -13,7 +13,7 @@ through this SDK's public constructor against the same harness:
 - the row's own host for the targets that have no listener.
 
 A row's outcome is ``accepted`` when a connection reached the listener, or
-``refused:<token>`` with the token of the face's refusal (``corpus_outcome``), so a face
+``refused:<token>`` with the token of the face's refusal (``harness.corpus``), so a face
 refused for another reason does not pass. The offer-directory fetch contains every failure
 as None, so its refused row is replayed as nothing reached and nothing raised. Nothing in the
 SDK is replaced: the transport under test is the face's own default, except in a control
@@ -31,11 +31,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from conftest import GO_RESOLVERS_TESTDATA, load_json
-from corpus_outcome import outcome_of
-from resolver_faces import HOST_FACES
-from resolvers_harness import Origin
-from tls_loopback import loopback_client
+from harness.client import HOST_FACES
+from harness.corpus import ACCEPTED, GO_RESOLVERS_TESTDATA, load_json, outcome_of
+from harness.loopback import loopback_client
+from harness.origin import Origin
 from wire.models import License
 
 from fora_sdk import refusal_reason
@@ -91,9 +90,10 @@ _CONTAINS_FAILURES = "offer_directory_fetch"
 def _refusal(exc: BaseException | None) -> str:
     """The outcome of a row that reached no listener: ``refused:<token>`` with the token of
     the face's refusal, or, when there is none, a description that matches no outcome."""
-    if not refusal_reason(exc):
+    reason = refusal_reason(exc)
+    if not reason:
         return f"not reached, refused with no token: {exc!r}"
-    return outcome_of(exc)
+    return outcome_of(False, reason)
 
 
 def _run(vector: dict[str, Any], host: str) -> BaseException | None:
@@ -121,13 +121,13 @@ def test_resolver_default_matches_the_oracle(vector: dict[str, Any]) -> None:
         finally:
             origin.close()
         reached = origin.connections() > 0
-    if vector["face"] == _CONTAINS_FAILURES and vector["outcome"] != "accepted":
+    if vector["face"] == _CONTAINS_FAILURES and vector["outcome"] != ACCEPTED:
         # The fetch answers None for every failure: with no connection made and nothing
         # raised, that is all its seam reports.
         assert not reached, f"{vector['name']}: a refused fetch reached the listener"
         assert exc is None, f"{vector['name']}: the fetch raised {exc!r}"
         return
-    got = "accepted" if reached else _refusal(exc)
+    got = ACCEPTED if reached else _refusal(exc)
 
     assert got == vector["outcome"], (
         f"{vector['name']}: this SDK's default transport gave {got!r}, the Go oracle "

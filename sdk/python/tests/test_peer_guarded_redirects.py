@@ -19,12 +19,16 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 import httpx
-import peernet
 import pytest
-from address_corpus import RESERVED_ROWS, url_host
-from conftest import GO_RESOLVERS_TESTDATA, load_json
-from corpus_outcome import outcome_of
-from guarded_gets import GETS
+from harness import peernet
+from harness.corpus import (
+    GO_RESOLVERS_TESTDATA,
+    RESERVED_ROWS,
+    load_json,
+    refusal_outcome,
+    url_host,
+)
+from harness.trust_legs import GETS
 
 from fora_sdk import refusal_reason
 from fora_sdk.resolvers import DirectoryUnavailableError, SsrfError, WellKnownKeyResolver
@@ -32,7 +36,7 @@ from fora_sdk.resolvers import DirectoryUnavailableError, SsrfError, WellKnownKe
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from guarded_gets import Get
+    from harness.trust_legs import Get
 
 pytestmark = pytest.mark.peer
 
@@ -53,7 +57,7 @@ def test_a_redirect_into_each_reserved_address_is_refused_at_the_dial(get: Get) 
         for name in _RESERVED:
             with pytest.raises(SsrfError) as caught:
                 get(f"{peer.url}/to/{name}", peer.trust())
-            assert outcome_of(caught.value) == _OUTCOMES[name], name
+            assert refusal_outcome(caught.value) == _OUTCOMES[name], name
 
         assert peer.paths() == [f"/to/{name}" for name in _RESERVED]
 
@@ -108,7 +112,7 @@ def test_a_redirect_hop_the_client_does_not_take_is_refused_before_a_dial(
     with _redirecting(location) as peer:
         with pytest.raises(httpx.RequestError) as caught:
             get(f"{peer.url}/start", peer.trust())
-        assert outcome_of(caught.value) == outcome, repr(caught.value)
+        assert refusal_outcome(caught.value) == outcome, repr(caught.value)
 
         assert peer.paths() == ["/start"]
 
@@ -154,7 +158,7 @@ def test_the_well_known_key_resolver_follows_each_scheme_as_the_corpus_records(
         resolver = WellKnownKeyResolver(f"{peer.url}/start", verify=peer.trust())
         with pytest.raises(DirectoryUnavailableError) as caught:
             resolver.resolve("any-key")
-        assert outcome_of(caught.value) == row["outcome"], repr(caught.value)
+        assert refusal_outcome(caught.value) == row["outcome"], repr(caught.value)
         if row["outcome"] != "accepted":
             assert peer.paths() == ["/start"]
             assert peer.accepted() == 1, "the refused target was dialled"
@@ -190,7 +194,7 @@ def test_each_redirect_chain_of_the_shared_corpus_is_followed_or_refused(
         if refused:
             with pytest.raises(httpx.TooManyRedirects) as caught:
                 get(url, peer.trust())
-            assert outcome_of(caught.value) == row["outcome"]
+            assert refusal_outcome(caught.value) == row["outcome"]
         else:
             assert get(url, peer.trust()).status_code == 200
         sent = _CAP + 1 if refused else row["hops"] + 1

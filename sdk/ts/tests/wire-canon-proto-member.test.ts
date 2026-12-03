@@ -10,53 +10,37 @@
 // free — while the VerifiedOffer handed to the caller answered attacker-chosen values for
 // any property the real offer did not own. That is the opposite of what this module's
 // header promises: an unknown member is kept verbatim so verification fails CLOSED.
+
 import { describe, expect, it } from "vitest";
-
-import { createVerifier } from "../core/verifier.ts";
 import { fromWireOffer } from "../core/wire-canon.ts";
-import { signOffer } from "../src/offer-sign.ts";
-import { signingKeys } from "./agent-keys.ts";
+import { signedOffer, strictVerifier } from "./harness/client.ts";
 
-async function signedOffer(): Promise<[string, Uint8Array<ArrayBuffer>]> {
-	const kp = await signingKeys();
-	const pub = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)) as Uint8Array<ArrayBuffer>;
-	const offer: Record<string, unknown> = {
-		offer_id: "o",
-		exchange: "e.test",
-		expires_at: "2099-01-01T00:00:00Z",
-	};
-	const signature = await signOffer(offer, kp.privateKey);
-	const body =
-		`"offer_id":"o","exchange":"e.test","expires_at":"2099-01-01T00:00:00Z",` +
-		`"signature":${JSON.stringify(signature)},"signature_algorithm":"EdDSA"`;
-	return [body, pub];
+/** A signed offer's members as JSON text without the braces, so a test can append one,
+ * and the raw public key that verifies it. */
+async function signedMembers(): Promise<[string, Uint8Array<ArrayBuffer>]> {
+	const { offer, publicKey } = await signedOffer("o", "e.test");
+	return [JSON.stringify(offer).slice(1, -1), publicKey];
 }
-
-const verifierFor = (pub: Uint8Array<ArrayBuffer>) =>
-	createVerifier("strict", {
-		resolve: async () => pub,
-		now: () => Date.parse("2024-01-01T00:00:00Z"),
-	});
 
 describe("an appended member cannot ride a signed offer", () => {
 	it("the untouched offer still verifies", async () => {
-		const [body, pub] = await signedOffer();
-		const sorted = await verifierFor(pub).sort([fromWireOffer(JSON.parse(`{${body}}`))]);
+		const [body, pub] = await signedMembers();
+		const sorted = await strictVerifier(pub).sort([fromWireOffer(JSON.parse(`{${body}}`))]);
 		expect(sorted.verified).toHaveLength(1);
 	});
 
 	for (const key of ["__proto__", "constructor", "future_field"]) {
 		it(`an appended ${key} makes it fail verification`, async () => {
-			const [body, pub] = await signedOffer();
+			const [body, pub] = await signedMembers();
 			const wire = JSON.parse(`{${body},"${key}":{"pricing":{"model":"PRICING_MODEL_FREE"}}}`);
-			const sorted = await verifierFor(pub).sort([fromWireOffer(wire)]);
+			const sorted = await strictVerifier(pub).sort([fromWireOffer(wire)]);
 			expect(sorted.verified, `${key} rode along for free`).toHaveLength(0);
 			expect(sorted.rejected).toHaveLength(1);
 		});
 	}
 
 	it("and nothing the signature did not cover is readable off the result", async () => {
-		const [body] = await signedOffer();
+		const [body] = await signedMembers();
 		const wire = JSON.parse(`{${body},"__proto__":{"pricing":{"model":"PRICING_MODEL_FREE"},"isPaid":false}}`);
 		const canonical = fromWireOffer(wire) as Record<string, unknown>;
 		// A real own member, so JCS sees it and the signature check does too.

@@ -24,9 +24,9 @@ package resolvers
 // license-digest-vectors.json: {label, body, uri_digest, verdict, digest}. verdict
 // is "ok" or "mismatch", and digest is what an accepted read reports.
 //
-// The verdicts are emitted by RUNNING acceptDocument and verifyLicenseDigest — Go
-// is the oracle, never a hand-authored table. Default `go test` asserts the
-// committed files match a fresh emit; FORA_UPDATE_VECTORS=1 rewrites them.
+// The verdicts are emitted by RUNNING acceptDocument and verifyLicenseDigest — Go is the
+// oracle, never a hand-authored table. `go test` asserts the committed files match a fresh
+// emit; a mismatch leaves a .got file beside the corpus (vectorio.Check).
 
 import (
 	"crypto/sha256"
@@ -40,6 +40,7 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 type documentCheckVector struct {
@@ -333,10 +334,10 @@ func buildLicenseDigestCorpus() licenseDigestCorpus {
 
 func TestGenerateDocumentCheckVectors(t *testing.T) {
 	t.Parallel()
-	emitOrCheck(t, filepath.Join("testdata", "document-check-vectors.json"), buildDocumentCheckCorpus())
+	vectorio.Require(t, filepath.Join("testdata", "document-check-vectors.json"), buildDocumentCheckCorpus())
 }
 
 func TestGenerateLicenseDigestVectors(t *testing.T) {
 	t.Parallel()
-	emitOrCheck(t, filepath.Join("testdata", "license-digest-vectors.json"), buildLicenseDigestCorpus())
+	vectorio.Require(t, filepath.Join("testdata", "license-digest-vectors.json"), buildLicenseDigestCorpus())
 }

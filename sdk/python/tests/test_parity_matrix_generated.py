@@ -12,18 +12,18 @@ Fix on failure: run `python3 scripts/gen-parity-matrix.py` and commit the result
 
 from __future__ import annotations
 
-import pathlib
 import subprocess
 import sys
 
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
-_GENERATOR = _REPO_ROOT / "scripts" / "gen-parity-matrix.py"
+from harness.corpus import REPO_ROOT
+
+_GENERATOR = REPO_ROOT / "scripts" / "gen-parity-matrix.py"
 
 
 def test_parity_matrix_is_not_stale() -> None:
     result = subprocess.run(
         [sys.executable, str(_GENERATOR), "--check"],
-        cwd=_REPO_ROOT,
+        cwd=REPO_ROOT,
         capture_output=True,
         text=True,
     )

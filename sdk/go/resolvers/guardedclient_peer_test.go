@@ -7,9 +7,7 @@ package resolvers_test
 // https-only check in place, trusting the run's test CA and nothing else.
 
 import (
-	"encoding/json"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -18,6 +16,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -46,15 +45,11 @@ type redirectVector struct {
 func loadRedirectCorpus(t *testing.T) []redirectVector {
 	t.Helper()
 	path := filepath.Join("testdata", "ssrf-redirect-vectors.json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
 	var doc struct {
 		Vectors []redirectVector `json:"vectors"`
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("parse %s: %v", path, err)
+	if err := vectorio.Load(path, &doc); err != nil {
+		t.Fatal(err)
 	}
 	if len(doc.Vectors) == 0 {
 		t.Fatalf("%s carries no vectors; the replay would assert nothing", path)
@@ -89,10 +84,10 @@ func TestPeerGuardedClientFollowsTheSharedRedirectCorpus(t *testing.T) {
 			peer := redirectChain(t)
 			status, err := statusAt(t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs),
 				peer.URL+"/"+strconv.Itoa(v.Hops))
-			if got := resolvers.OutcomeOf(err); got != v.Outcome {
+			if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
 				t.Fatalf("a chain of %d redirects answered %d, %v (%s); want %s", v.Hops, status, err, got, v.Outcome)
 			}
-			if v.Outcome == "accepted" && status != http.StatusOK {
+			if v.Outcome == vectorio.Accepted && status != http.StatusOK {
 				t.Fatalf("a chain of %d redirects answered %d; want it followed to the 200", v.Hops, status)
 			}
 			if got, want := len(peer.Paths()), min(v.Hops, redirectCap(t))+1; got != want {
@@ -107,7 +102,7 @@ func redirectCap(t *testing.T) int {
 	t.Helper()
 	longest := -1
 	for _, v := range loadRedirectCorpus(t) {
-		if v.Outcome == "accepted" {
+		if v.Outcome == vectorio.Accepted {
 			longest = max(longest, v.Hops)
 		}
 	}
@@ -141,7 +136,7 @@ func TestPeerGuardedClientRefusesARedirectHopItDoesNotTake(t *testing.T) {
 				})
 			})
 			_, err := statusAt(t, resolvers.NewGuardedClientWithRootCAs(peer.RootCAs), peer.URL+"/start")
-			if got := resolvers.OutcomeOf(err); got != c.want {
+			if got := vectorio.Outcome(helpers.RefusalReason(err)); got != c.want {
 				t.Fatalf("the redirect was answered %v (%s), want %s", err, got, c.want)
 			}
 			if got := peer.Paths(); !slices.Equal(got, []string{"/start"}) {
@@ -183,7 +178,7 @@ func TestPeerGuardedClientRefusesARedirectIntoEachReservedAddress(t *testing.T) 
 		path := "/to/" + strconv.Itoa(i)
 		want = append(want, path)
 		_, err := statusAt(t, client, peer.URL+path)
-		if got := resolvers.OutcomeOf(err); got != row.Outcome {
+		if got := vectorio.Outcome(helpers.RefusalReason(err)); got != row.Outcome {
 			t.Errorf("a redirect into %s (%s) was answered %v (%s), want %s",
 				row.Addr, targets[path], err, got, row.Outcome)
 		}

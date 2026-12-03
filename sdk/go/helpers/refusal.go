@@ -34,3 +34,8 @@ func RefusalReason(err error) string {
 	}
 	return ""
 }
+
+// refusedFor wraps err as a refusal for reason, a token of one of the typed sets.
+func refusedFor[T URLFailure | PoPFailure](reason T, err error) error {
+	return &RefusalError{Reason: string(reason), Err: err}
+}

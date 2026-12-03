@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from lockfile_harness import npm_entry, npm_lock, npm_text, uv_entry, uv_lock
+from lock_harness import npm_entry, npm_lock, npm_text, uv_entry, uv_lock
 from lockfiles import split, tool_name
 from ratchet_harness import replace_once
 

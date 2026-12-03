@@ -9,21 +9,17 @@
 // The RPC leg is gated only when guarded. That mirrors Go: the configured home Exchange
 // gets a plain transport, the offer-derived leg gets NewGuardedTransport. The delivery leg
 // is always guarded — its host is always named by another party.
-import { createServer, type Server } from "node:http";
 import { describe, expect, it } from "vitest";
 
 import { fetchContent } from "../client/content.ts";
-import { ForaCallError } from "../client/errors.ts";
-import { createClient } from "../client/index.ts";
+import type { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
-import { type UnaryRequest, unaryCall } from "../client/transport.ts";
+import type { UnaryRequest } from "../client/transport.ts";
 import { refusalReason } from "../src/refusal.ts";
-import { agentClient } from "./agent-client.ts";
-import { agentKeys } from "./agent-keys.ts";
-import { withServer } from "./loopback-listener.ts";
-import { recordingSend } from "./recorders.ts";
-import { recordingDispatcher } from "./recording-dispatcher.ts";
-import { UNUSED_CA } from "./unused-ca.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import { AGENT, agentClient, callError, deliveryAt, discoverAt, recordingClient } from "./harness/client.ts";
+import { listenJson, recordingDispatcher } from "./harness/loopback.ts";
+import { UNUSED_CA } from "./harness/trust-legs.ts";
 
 const RPC_PATH = "/fora.v1.ExchangeService/DiscoverResources";
 
@@ -39,13 +35,6 @@ function unaryRequest(url: string): UnaryRequest {
 	};
 }
 
-function answeringEmpty(): Server {
-	return createServer((_req, res) => {
-		res.writeHead(200, { "content-type": "application/json" });
-		res.end("{}");
-	});
-}
-
 /**
  * Run something that must be refused, and assert the refusal is TYPED before handing it
  * back for the caller-specific checks.
@@ -56,13 +45,7 @@ function answeringEmpty(): Server {
  * and nothing else; a test for a security refusal has to hold that, not just the wording.
  */
 async function refusalOf(run: () => Promise<unknown>): Promise<ForaCallError> {
-	const caught = await run().then(
-		() => undefined,
-		(e: unknown) => e,
-	);
-	expect(caught, "expected a refusal, got a result").toBeDefined();
-	expect(caught).toBeInstanceOf(ForaCallError);
-	const failure = caught as ForaCallError;
+	const failure = await callError(run());
 	expect(failure.kind).toBe("unreachable");
 	return failure;
 }
@@ -71,43 +54,21 @@ describe("the guarded RPC leg refuses plaintext", () => {
 	// Driven through unaryCall, which is where the gate lives. It sits ABOVE the send on
 	// purpose: `send` is an injectable option, so a gate inside the default dial would
 	// leave with it — see the injected-send case below.
-	const target = (baseURL: string) => ({
-		baseURL,
-		service: "fora.v1.ExchangeService",
-		method: "DiscoverResources",
-	});
 
 	it("does not dial http, and nothing reaches the listener", async () => {
-		const server = answeringEmpty();
+		const { server, url, stop } = await listenJson();
 		let hits = 0;
 		server.on("request", () => {
 			hits += 1;
 		});
-		const failure = await withServer(server, "", (base) =>
-			refusalOf(() =>
-				unaryCall({
-					op: "discover",
-					target: target(base),
-					message: {},
-					send: createUnarySend({ guarded: true }),
-					guarded: true,
-				}),
-			),
-		);
+		const failure = await refusalOf(() => discoverAt(url, { guarded: true }));
 		expect(refusalReason(failure)).toBe("scheme_refused");
 		expect(hits, "a signed request reached the listener over plaintext").toBe(0);
+		await stop();
 	});
 
 	it("refuses a scheme that is not http at all", async () => {
-		const failure = await refusalOf(() =>
-			unaryCall({
-				op: "discover",
-				target: target("ftp://example.test"),
-				message: {},
-				send: createUnarySend({ guarded: true }),
-				guarded: true,
-			}),
-		);
+		const failure = await refusalOf(() => discoverAt("ftp://example.test", { guarded: true }));
 		expect(refusalReason(failure)).toBe("scheme_refused");
 	});
 
@@ -115,25 +76,19 @@ describe("the guarded RPC leg refuses plaintext", () => {
 	// the gate lived inside createUnarySend, supplying one removed it. A signed usage
 	// report reached http://issuer.test.
 	it("and an injected send cannot reach a plaintext endpoint either", async () => {
-		let dialed = "";
-		const client = createClient("https://exchange.test", {
-			requester: { id: "a", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" },
+		const { client, routed } = recordingClient({ ver: ProtocolVersion, report_id: "r" }, 200, {
 			endpointResolver: { resolveEndpoint: async (h: string) => `http://${h}` },
-			guardedSend: async (req) => {
-				dialed = req.url;
-				return { status: 200, body: JSON.stringify({ ver: "1.0", report_id: "r" }) };
-			},
 		});
 		const failure = await refusalOf(() => client.reportUsage({ exchange: "issuer.test", transaction_id: "t-1" }));
 		expect(refusalReason(failure)).toBe("scheme_refused");
-		expect(dialed, "the injected send was reached over plaintext").toBe("");
+		expect(routed, "the injected send was reached over plaintext").toEqual([]);
 	});
 
 	it("but the configured home Exchange keeps its plain transport, as in Go", async () => {
-		const response = await withServer(answeringEmpty(), RPC_PATH, (url) =>
-			createUnarySend({ guarded: false })(unaryRequest(url)),
-		);
+		const { url, stop } = await listenJson();
+		const response = await createUnarySend({ guarded: false })(unaryRequest(`${url}${RPC_PATH}`));
 		expect(response.status).toBe(200);
+		await stop();
 	});
 });
 
@@ -141,20 +96,15 @@ describe("the guarded RPC leg refuses plaintext", () => {
 // used as given.
 describe("the guarded RPC leg over https", () => {
 	it("dials an https endpoint through the injected send", async () => {
-		const { send, seen } = recordingSend({ ver: "1.0", report_id: "r" });
-		const client = createClient("https://exchange.test", {
-			requester: { id: "a", domain: "agent.test", type: "REQUESTER_TYPE_AGENT" },
+		const { client, routed } = recordingClient({ ver: ProtocolVersion, report_id: "r" }, 200, {
 			endpointResolver: { resolveEndpoint: async (h: string) => `https://${h}` },
-			guardedSend: send,
 		});
 		await client.reportUsage({ exchange: "issuer.test", transaction_id: "t-1" });
-		expect(seen.map((req) => req.url)).toEqual(["https://issuer.test/fora.v1.ExchangeService/ReportUsage"]);
+		expect(routed.map((req) => req.url)).toEqual(["https://issuer.test/fora.v1.ExchangeService/ReportUsage"]);
 	});
 });
 
 describe("the delivery leg refuses plaintext", () => {
-	const keyPair = agentKeys();
-
 	it("refuses before a proof is minted, so custody is never called", async () => {
 		let minted = 0;
 		const watched = {
@@ -165,12 +115,12 @@ describe("the delivery leg refuses plaintext", () => {
 				return undefined as never;
 			},
 		};
-		const err = await fetchContent("http://edge.test/a?token=live-credential", {
-			keyPair: watched as never,
-			signatureAgent: "https://agent.test",
-		}).catch((e: unknown) => e);
-		expect(err).toBeInstanceOf(ForaCallError);
-		expect((err as ForaCallError).kind).toBe("unreachable");
+		await refusalOf(() =>
+			fetchContent("http://edge.test/a?token=live-credential", {
+				keyPair: watched as never,
+				signatureAgent: AGENT.directory,
+			}),
+		);
 		expect(minted, "a proof was minted for a URL that was never dialable").toBe(0);
 	});
 
@@ -194,10 +144,7 @@ describe("the delivery leg refuses plaintext", () => {
 	});
 
 	it("and does not echo the credential in its message", async () => {
-		const err = (await fetchContent("http://edge.test/a?token=live-credential", {
-			keyPair: (await keyPair) as CryptoKeyPair,
-			signatureAgent: "https://agent.test",
-		}).catch((e: unknown) => e)) as ForaCallError;
+		const err = await callError(deliveryAt("http://edge.test/a?token=live-credential"));
 		expect(String(err.cause ?? "")).not.toContain("live-credential");
 	});
 });

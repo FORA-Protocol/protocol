@@ -1,13 +1,19 @@
 package resolvers_test
 
-// The resolver faces the corpus emitters drive.
+// The resolver faces the corpus emitters drive, and the answer a recording transport
+// gives them.
 
 import (
 	"context"
 	"net/http"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
+
+// emptyDirectory answers every request with an empty directory.
+var emptyDirectory = recorder.Reply(http.StatusOK,
+	http.Header{"Content-Type": {resolvers.WBADirectoryMediaType}}, `{"keys":[]}`)
 
 // The faces that read a host another party named, by the name every replay maps to its
 // own public constructor or reader. The resolver-default and deprecated-option corpora

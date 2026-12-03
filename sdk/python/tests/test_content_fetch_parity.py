@@ -18,20 +18,19 @@ rather than a divergence.
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 import pytest
-from conftest import GO_RESOLVERS_TESTDATA, load_json
-from exchange_harness import client_config
-from responders import Recorder
+from harness.client import FACE_IDS, FACES, Face, Recorder, agent_config, fetch_fails
+from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
 
-from fora_sdk.client import Client
-from fora_sdk.client.errors import CallError, CallErrorKind
+from fora_sdk.client.errors import CallErrorKind
 
 _DOC = load_json(GO_RESOLVERS_TESTDATA / "content-fetch-vectors.json")
 _VECTORS = _DOC["vectors"]
 _URL_REFUSALS = _DOC["url_refusals"]
+#: The delivery URL each answered vector is fetched from.
+_ASSET = "https://edge.test/asset"
 
 #: The Go failure classes this leg produces, and the shared kind each is spelled as.
 _FAILURE_KINDS = {
@@ -43,30 +42,27 @@ _FAILURE_KINDS = {
 }
 
 
-def _client(vector: dict[str, Any]) -> Client:
+def _answer(vector: dict[str, Any]) -> Recorder:
     headers = {"content-type": vector["content_type"]} if vector["content_type"] else {}
-    edge = Recorder(vector["body"].encode(), vector["status"], headers)
-    return Client(client_config(requester=None), http=edge.async_())
+    return Recorder.raw(vector["status"], vector["body"].encode(), headers)
 
 
 def test_content_fetch_vector_set_nonempty() -> None:
     assert len(_VECTORS) > 0
 
 
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
-def test_reader_extracts_go_projection(vector: dict[str, Any]) -> None:
-    client = _client(vector)
+def test_fetch_returns_or_refuses_as_go_records(face: Face, vector: dict[str, Any]) -> None:
     if vector["ok"]:
-        content = asyncio.run(client.fetch("https://edge.test/asset"))
+        content = face.run(face.client(agent_config(), _answer(vector)).fetch(_ASSET))
         assert content.body == vector["body"].encode()
         # The charset belongs to whoever decodes the bytes; the content carries the media
         # type alone, and a body with no usable header is labelled rather than sniffed.
         assert content.mime_type == vector["mime_type"]
         return
 
-    with pytest.raises(CallError) as excinfo:
-        asyncio.run(client.fetch("https://edge.test/asset"))
-    err = excinfo.value
+    err = fetch_fails(face, _answer(vector), _ASSET)
     assert err.kind is _FAILURE_KINDS[vector["failure"]]
     # The empty token is the SDK declining to repeat what the publisher wrote.
     assert (err.reason or "") == vector["reason"]
@@ -82,14 +78,12 @@ def test_url_refusal_vector_set_nonempty() -> None:
 # each shipped a different answer here, in both directions — the rule is stated now rather
 # than left to whichever URL parser the language happens to ship, and this is where it is
 # held. No transport is injected: nothing on these paths reaches one.
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize("vector", _URL_REFUSALS, ids=[v["name"] for v in _URL_REFUSALS])
 def test_a_url_the_leg_will_not_dial_is_classified_the_way_the_oracle_classifies_it(
-    vector: dict[str, Any],
+    face: Face, vector: dict[str, Any]
 ) -> None:
-    client = Client(client_config(requester=None))
-    with pytest.raises(CallError) as excinfo:
-        asyncio.run(client.fetch(vector["url"]))
-    err = excinfo.value
+    err = fetch_fails(face, None, vector["url"])
     assert err.kind is _FAILURE_KINDS[vector["failure"]]
     assert err.reason_of() == vector["reason_of"]
     # The refusal reaches a log, and a delivery URL's query is a live credential.

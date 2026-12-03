@@ -14,21 +14,21 @@ package resolvers
 // address, which a guarded client would dial, so it is recorded and replayed at the
 // classifier.
 //
-// Verification no-op by default (asserts the committed files match a fresh emit);
-// (re)writes them under FORA_UPDATE_VECTORS=1. This is TEST INFRASTRUCTURE. It
-// lives in the resolvers (L2) package because the SSRF guard it self-checks lives
-// here, alongside the transport that applies it.
+// It only compares (it asserts the committed files match a fresh emit); a mismatch leaves a
+// .got file beside the corpus (vectorio.Check). This is TEST INFRASTRUCTURE. It lives in
+// the resolvers (L2) package because the SSRF guard it self-checks lives here, alongside
+// the transport that applies it.
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/netip"
 	"net/url"
-	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // ssrfAddressVector is one adversarial address-classification case: the input
@@ -68,7 +68,7 @@ func buildSSRFAddressVectors(t *testing.T) []ssrfAddressVector {
 		{"multicast_v4", "224.0.0.1", true},
 		{"reserved_240", "240.0.0.1", true},
 		{"broadcast", "255.255.255.255", true},
-		// IPv6 loopback / ULA / link-local, incl. ZONED forms (SEC3-NEW-1).
+		// IPv6 loopback / ULA / link-local, incl. ZONED forms.
 		{"loopback_v6", "::1", true},
 		{"ula", "fc00::1", true},
 		{"link_local_v6", "fe80::1", true},
@@ -78,7 +78,7 @@ func buildSSRFAddressVectors(t *testing.T) []ssrfAddressVector {
 		// v6 literals embedding a private v4 — must unwrap and re-check.
 		{"v4mapped_private", "::ffff:10.0.0.1", true},
 		{"nat64_imds", "64:ff9b::a9fe:a9fe", true}, // 169.254.169.254
-		// 6to4 (2002::/16) and IPv4-compatible (::a.b.c.d) — SEC3-NEW-3.
+		// 6to4 (2002::/16) and IPv4-compatible (::a.b.c.d), which embed an IPv4 address.
 		{"sixtofour_private", "2002:0a00:0001::1", true},
 		{"v4compat_private", "::a00:1", true}, // ::10.0.0.1
 	}
@@ -92,9 +92,9 @@ func buildSSRFAddressVectors(t *testing.T) []ssrfAddressVector {
 			t.Fatalf("ssrf policy drift: %s (%s) ssrfBlocked=%v want %v", c.name, c.addr, got, c.blocked)
 		}
 		// The guarded client refuses a literal address before any dial.
-		outcome := "accepted"
+		outcome := vectorio.Accepted
 		if c.blocked {
-			outcome = outcomeOf(guardedGet(t, NewGuardedClient(), reservedURL(c.addr, "443")))
+			outcome = vectorio.Outcome(helpers.RefusalReason(guardedGet(t, NewGuardedClient(), reservedURL(c.addr, "443"))))
 		}
 		if want := refusedUnless(!c.blocked, reasonAddressRefused); outcome != want {
 			t.Fatalf("ssrf guard drift: %s (%s) the guarded client answers %s, want %s", c.name, c.addr, outcome, want)
@@ -142,7 +142,7 @@ func buildSSRFSchemeVectors(t *testing.T) []ssrfSchemeVector {
 			t.Fatalf("ssrf scheme drift: %s (%s) allowedScheme=%v want %v", c.name, c.scheme, got, c.allowed)
 		}
 		req := &http.Request{URL: &url.URL{Scheme: c.scheme, Host: "peer.example", Path: "/"}}
-		outcome := outcomeOf(SSRFCheckRedirect(req, nil))
+		outcome := vectorio.Outcome(helpers.RefusalReason(SSRFCheckRedirect(req, nil)))
 		if want := refusedUnless(c.allowed, peerleg.ReasonSchemeRefused); outcome != want {
 			t.Fatalf("ssrf scheme drift: %s (%s) SSRFCheckRedirect answers %s, want %s", c.name, c.scheme, outcome, want)
 		}
@@ -154,9 +154,9 @@ func buildSSRFSchemeVectors(t *testing.T) []ssrfSchemeVector {
 // refusedUnless is the outcome a row is meant to have: accepted, or refused with token.
 func refusedUnless(accepted bool, token string) string {
 	if accepted {
-		return "accepted"
+		return vectorio.Accepted
 	}
-	return "refused:" + token
+	return vectorio.Outcome(token)
 }
 
 // ssrfRedirectVector is one redirect-depth case: a chain of `hops` redirects and what
@@ -195,7 +195,7 @@ func buildSSRFRedirectVectors(t *testing.T) []ssrfRedirectVector {
 			t.Fatalf("ssrf redirect drift: %s (hops=%d) redirectChainRefused=%v want %v", c.name, c.hops, got, c.refused)
 		}
 		req := &http.Request{URL: &url.URL{Scheme: "https", Host: "peer.example", Path: "/"}}
-		outcome := outcomeOf(checkRedirect(req, make([]*http.Request, c.hops)))
+		outcome := vectorio.Outcome(helpers.RefusalReason(checkRedirect(req, make([]*http.Request, c.hops))))
 		if want := refusedUnless(!c.refused, reasonRedirectRefused); outcome != want {
 			t.Fatalf("ssrf redirect drift: %s (hops=%d) the guarded client answers %s, want %s",
 				c.name, c.hops, outcome, want)
@@ -253,9 +253,8 @@ func buildSSRFHostSetVectors(t *testing.T) []ssrfHostSetVector {
 	return out
 }
 
-// TestGenerateSSRFVectors emits the shared SSRF address + scheme + redirect +
-// host-set corpora. Verification no-op by default, (re)writes under
-// FORA_UPDATE_VECTORS=1.
+// TestGenerateSSRFVectors renders the shared SSRF address, scheme, redirect and host-set
+// corpora and requires each committed file to match (vectorio.Check).
 func TestGenerateSSRFVectors(t *testing.T) {
 	docs := []struct {
 		file string
@@ -268,23 +267,6 @@ func TestGenerateSSRFVectors(t *testing.T) {
 	}
 	for _, d := range docs {
 		path := filepath.Join("testdata", d.file)
-		want, err := json.MarshalIndent(d.doc, "", "  ")
-		if err != nil {
-			t.Fatalf("marshal %s: %v", path, err)
-		}
-		want = append(want, '\n')
-		if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-			if err := os.WriteFile(path, want, 0o644); err != nil {
-				t.Fatalf("write %s: %v", path, err)
-			}
-			continue
-		}
-		got, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		if string(got) != string(want) {
-			t.Fatalf("%s is stale; re-run with FORA_UPDATE_VECTORS=1 to regenerate", path)
-		}
+		vectorio.Require(t, path, d.doc)
 	}
 }

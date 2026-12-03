@@ -18,10 +18,10 @@ import (
 
 	connectrpc "connectrpc.com/connect"
 
-	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // attempt is what the scripted transport does with one request: answer it, or fail it
@@ -76,8 +76,7 @@ func retriedFailure(t *testing.T, first, second attempt, opts ...foraconnect.Cli
 	opts = append(opts,
 		foraconnect.WithHTTPClient(&http.Client{Transport: script}),
 		foraconnect.WithInterceptors(retryOnce))
-	_, err := foraconnect.NewClient("https://exchange.test", opts...).
-		Discover(context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
+	err := discoverError(context.Background(), vectorio.ExchangeURL, opts...)
 	if sent := len(script.Seen()); sent != 2 {
 		t.Fatalf("the call sent %d requests, want 2", sent)
 	}

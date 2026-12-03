@@ -13,22 +13,22 @@
 // rewrites an IPv6 literal (::ffff:10.0.0.1 becomes ::ffff:a00:1) and refuses a zone. So
 // the rows are also replayed as the resolver's answer for a name, exactly as written,
 // which is how such a form reaches the address check in production. `lookup` from
-// node:dns/promises answers from the harness's table (dns-answers.ts); node:dns is a
-// library the SDK depends on, and nothing in the SDK is replaced.
+// node:dns/promises answers from the harness's table (dnsModule in harness/ssrf-env.ts);
+// node:dns is a library the SDK depends on, and nothing in the SDK is replaced.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("node:dns/promises", async (importOriginal) =>
-	(await import("./dns-answers.ts")).dnsModule(await importOriginal<typeof import("node:dns/promises")>()),
+	(await import("./harness/ssrf-env.ts")).dnsModule(await importOriginal<typeof import("node:dns/promises")>()),
 );
 
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
 import { createGuardedFetch, guardedFetchFor, guardedFetchFromEnv, SsrfBlockedError } from "../resolvers/http.ts";
 import { createWBAKeyResolver } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
-import { type DnsAnswer, dnsAnswers, dnsAsked, resetDns } from "./dns-answers.ts";
-import { startOrigin } from "./loopback-origin.ts";
-import { expectReservedRefusal, outcomeOf, RESERVED_ROWS, urlHost } from "./resolvers-harness.ts";
+import { expectReservedRefusal, RESERVED_ROWS, refusalOutcome, urlHost } from "./harness/corpus.ts";
+import { startOrigin } from "./harness/origin.ts";
+import { type DnsAnswer, dnsAnswers, dnsAsked, resetDns } from "./harness/ssrf-env.ts";
 
 /** The environment variables that used to relax the guard. */
 const RETIRED_SWITCHES = ["SKIP_SSRF", "ALLOW_INSECURE"];
@@ -132,7 +132,7 @@ describe("the guarded fetch, on a resolver's answer", () => {
 			const fetchFn = createGuardedFetch();
 			for (const { row, name } of answered) {
 				const outcome = await settle(fetchFn, `https://${name}:${origin.port}/`);
-				expect(outcomeOf(outcome), `${row.name} (${row.addr})`).toBe(row.outcome);
+				expect(refusalOutcome(outcome), `${row.name} (${row.addr})`).toBe(row.outcome);
 			}
 			// Each name was asked, so each refusal is of its answer.
 			expect(dnsAsked).toEqual(answered.map(({ name }) => name));

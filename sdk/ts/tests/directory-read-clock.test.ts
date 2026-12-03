@@ -12,15 +12,9 @@ import {
 	type FetchLike,
 	readWBADirectory,
 } from "../resolvers/edge.ts";
-import {
-	HOUR_MS,
-	iso,
-	makeKey,
-	signedDirectoryHeaders,
-	type TestKey,
-	wbaFileJson,
-	wbaJwk,
-} from "./resolvers-harness.ts";
+import { fetchServing } from "./harness/loopback.ts";
+import { HOUR_MS, iso, makeKey, signedDirectoryHeaders, type TestKey, wbaFileJson, wbaJwk } from "./harness/origin.ts";
+import { fixedClock } from "./harness/requests.ts";
 
 const AUTHORITY = "pub.example";
 const DIRECTORY_URL = `https://${AUTHORITY}/.well-known/http-message-signatures-directory`;
@@ -34,15 +28,13 @@ async function serve(): Promise<{ key: TestKey; fetch: FetchLike }> {
 	const key = await makeKey();
 	const body = wbaFileJson([wbaJwk(key.x, iso(IN_WINDOW_MS - HOUR_MS), iso(IN_WINDOW_MS + HOUR_MS))]);
 	const headers = await signedDirectoryHeaders(AUTHORITY, body, undefined, { created: CREATED, expires: EXPIRES });
-	const fetch: FetchLike = async (url) =>
-		url === DIRECTORY_URL ? new Response(body, { headers }) : new Response("", { status: 404 });
-	return { key, fetch };
+	return { key, fetch: fetchServing({ [DIRECTORY_URL]: { body, headers } }).fetch };
 }
 
 describe("readWBADirectory", () => {
 	it("judges the response signatures at `now`, and at the wall clock by default", async () => {
 		const { key, fetch } = await serve();
-		const doc = await readWBADirectory(AUTHORITY, { fetch, now: () => IN_WINDOW_MS });
+		const doc = await readWBADirectory(AUTHORITY, { fetch, now: fixedClock(IN_WINDOW_MS) });
 		expect(doc.message.keys?.map((k) => k.x)).toEqual([key.x]);
 		await expect(readWBADirectory(AUTHORITY, { fetch })).rejects.toBeInstanceOf(DirectoryResponseUnsigned);
 	});

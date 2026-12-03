@@ -30,18 +30,25 @@ send that a FORA verifier accepts although the SDK never emits them.
 
 from __future__ import annotations
 
-import base64
+from typing import Any
 
 import pytest
-from conftest import GO_TESTDATA, load_json
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from resolvers_harness import MemoryReplayStore
+from harness.client import AGENT, BROKER_URL
+from harness.corpus import GO_TESTDATA, load_json, row_named
+from harness.replay import (
+    MemoryReplayStore,
+    RecordingResolver,
+    vector_headers,
+    vector_keyid,
+    vector_resolver,
+)
+from harness.wba01_pending import Wba01Observer, verify_outcome, wba01_param
+
+from fora_sdk.b64 import b64url_decode
 
 # RED: ``verify_request_server`` does not exist yet on httpsig (TDD red). It is
 # the framework-agnostic single-sig server-verify entry.
-from fora_sdk.httpsig import sign_request, verify_request_server
-from fora_sdk.keyresolver import StaticKeyResolver
+from fora_sdk.httpsig import VerifiedRequest, sign_request, verify_request_server
 
 # The positive round-trip consumes the existing sign-request oracle vectors (the
 # same the request SIGNER produces); the negatives consume the Go-emitted
@@ -52,32 +59,9 @@ _SIGN_VECTORS = load_json(GO_TESTDATA / "sign-request-vectors.json")["vectors"]
 # a clean TDD-red signal that the shared negative oracle is missing.
 _NEG_VECTORS_PATH = GO_TESTDATA / "verify-request-neg-vectors.json"
 _NEG_VECTORS = load_json(_NEG_VECTORS_PATH)["vectors"]
+#: The URL the live-signed requests are signed for.
+_LIVE_URL = f"{BROKER_URL}/fora.v1.BrokerService/Fetch"
 _ACCEPT_VECTORS = load_json(GO_TESTDATA / "verify-request-accept-vectors.json")["vectors"]
-
-
-def _b64url_nopad_decode(s: str) -> bytes:
-    pad = "" if len(s) % 4 == 0 else "=" * (4 - len(s) % 4)
-    return base64.urlsafe_b64decode(s + pad)
-
-
-class _RecordingResolver:
-    """A KeyResolver that records every (directory, keyid) it was asked to resolve.
-
-    The injected-boundary probe: the server face MUST resolve keys ONLY through
-    this holder, so the recorded calls prove no key was read out-of-band, and the
-    recorded directory proves the key was looked up where the signature's member
-    points.
-    """
-
-    def __init__(self, keys: dict[str, bytes]) -> None:
-        self._keys = dict(keys)
-        self.calls: list[tuple[str, str | None]] = []
-
-    def resolve(self, keyid: str | None, directory: str) -> bytes | None:
-        self.calls.append((directory, keyid))
-        if keyid is None:
-            return None
-        return self._keys.get(keyid)
 
 
 def test_neg_vector_set_covers_every_single_sig_reject_case() -> None:
@@ -121,32 +105,33 @@ def test_neg_vector_set_covers_every_single_sig_reject_case() -> None:
     } <= names
 
 
-@pytest.mark.parametrize("vector", _SIGN_VECTORS, ids=[v["name"] for v in _SIGN_VECTORS])
-def test_oracle_signed_request_verifies_through_server_face(vector: dict[str, object]) -> None:
+@pytest.mark.parametrize(
+    "vector",
+    [wba01_param(v, "sign-request-vectors", str(v["name"]), "verify") for v in _SIGN_VECTORS],
+)
+def test_oracle_signed_request_verifies_through_server_face(
+    vector: dict[str, object], wba01: Wba01Observer
+) -> None:
     # POSITIVE round-trip: an oracle-signed request verifies (valid=True) when its
     # key is injected via the resolver and its window via the clock. The keyid is
     # resolved ONLY through the injected resolver.
-    pub = _b64url_nopad_decode(str(vector["pubkey_b64url"]))
+    pub = b64url_decode(str(vector["pubkey_b64url"]))
     keyid = str(vector["keyid"])
-    resolver = _RecordingResolver({keyid: pub})
+    resolver = RecordingResolver({(None, keyid): pub})
     store = MemoryReplayStore()
     now = (int(vector["created"]) + int(vector["expires"])) // 2  # type: ignore[call-overload]
+    emitted: Any = vector["emitted_headers"]
 
     verdict = verify_request_server(
         method=str(vector["method"]),
         url=str(vector["url"]),
         body=bytes.fromhex(str(vector["body_hex"])),
-        headers={
-            "content-digest": str(vector["content_digest"]),
-            "signature-input": str(vector["signature_input"]),
-            "signature": str(vector["signature"]),
-            "authorization": str(vector["authorization"]),
-            "signature-agent": str(vector["emitted_headers"]["signature-agent"][0]),  # type: ignore[index]
-        },
+        headers=vector_headers(vector, emitted["signature-agent"][0]),
         resolver=resolver,
         replay_store=store,
         now=now,
     )
+    wba01.observe(verify_outcome(verdict.valid, verdict.reason, verdict.accept_signature))
 
     assert verdict.valid is True
     assert verdict.signature_agent == str(vector["signature_agent"])
@@ -157,47 +142,11 @@ def test_oracle_signed_request_verifies_through_server_face(vector: dict[str, ob
 
 def test_live_signed_request_roundtrips_through_server_face() -> None:
     # A request signed live by the request SIGNER verifies through the server face.
-    seed = bytes.fromhex("55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374")
-    pub = (
-        Ed25519PrivateKey.from_private_bytes(seed)
-        .public_key()
-        .public_bytes(Encoding.Raw, PublicFormat.Raw)
-    )
-    created, expires = 1_700_000_000, 1_700_000_300
-    body = b'{"uri":"https://cdn.example/live"}'
-
-    signed = sign_request(
-        method="POST",
-        url="https://broker.example/fora.v1.BrokerService/Fetch",
-        body=body,
-        authorization="Bearer live-token",
-        signer_seed=seed,
-        keyid="mcp.v1",
-        created=created,
-        expires=expires,
-        signature_agent="https://agent.example",
-    )
-
-    resolver = _RecordingResolver({"mcp.v1": pub})
-    verdict = verify_request_server(
-        method="POST",
-        url="https://broker.example/fora.v1.BrokerService/Fetch",
-        body=body,
-        headers={
-            "content-digest": signed.content_digest,
-            "signature-input": signed.signature_input,
-            "signature": signed.signature,
-            "authorization": "Bearer live-token",
-            "signature-agent": signed.signature_agent,
-        },
-        resolver=resolver,
-        replay_store=MemoryReplayStore(),
-        now=created + 100,
-    )
+    verdict, resolver = _live_signed_call()
 
     assert verdict.valid is True
-    assert verdict.signature_agent == "https://agent.example"
-    assert resolver.calls == [("https://agent.example", "mcp.v1")]
+    assert verdict.signature_agent == AGENT.directory
+    assert resolver.calls == [(AGENT.directory, AGENT.keyid)]
 
 
 @pytest.mark.parametrize("vector", _NEG_VECTORS, ids=[v["name"] for v in _NEG_VECTORS])
@@ -205,36 +154,12 @@ def test_negative_vector_rejected_with_correct_reason(vector: dict[str, object])
     # NEGATIVE: each Go-emitted single-sig negative rejects (valid=False) with the
     # reason token the connectserver taxonomy assigns, and the guarded handler
     # never runs (fail-closed — a verdict, not an exception, at the SDK boundary).
-    keys: dict[str, bytes] = {}
-    resolver_keyid = str(vector.get("resolver_keyid") or vector["keyid"])
-    if vector.get("resolver_pubkey_b64url"):
-        keys[resolver_keyid] = _b64url_nopad_decode(str(vector["resolver_pubkey_b64url"]))
-    resolver = _RecordingResolver(keys)
+    resolver = vector_resolver(vector)
     store = MemoryReplayStore()
 
-    headers = {
-        "content-digest": str(vector["content_digest"]),
-        "signature-input": str(vector["signature_input"]),
-        "signature": str(vector["signature"]),
-        "authorization": str(vector["authorization"]),
-        "signature-agent": str(vector["signature_agent"]),
-    }
-    # A vector carrying an "entitlement" value exercises entitlement-coverage
-    # enforcement: set the X-Entitlement-Token request header to it. The base
-    # request's covered set does not cover the header, so a conformant verifier
-    # must reject with reason "signature".
-    if vector.get("entitlement"):
-        headers["X-Entitlement-Token"] = str(vector["entitlement"])
-    # A name the request does NOT carry: the key is dropped, so the face sees a
-    # covered name with no field line under it rather than an empty one. Absent is
-    # not empty, and the two must not verify alike.
-    for name in vector.get("omit_headers") or []:
-        headers.pop(str(name).lower(), None)
-    # Field lines ADDED beside the base ones, spelled in a different case so the
-    # mapping holds both. Applied AFTER, so the join order matches the order the
-    # oracle added them; the verbatim spelling is the whole point.
-    for name, value in (vector.get("extra_headers") or {}).items():
-        headers[str(name)] = str(value)
+    # An "entitlement" column sets an X-Entitlement-Token the base request's covered set
+    # does not cover, so a conformant verifier rejects with reason "signature".
+    headers = vector_headers(vector)
 
     def _verify() -> object:
         return verify_request_server(
@@ -267,21 +192,12 @@ def test_accept_vector_verifies_and_names_the_directory(vector: dict[str, object
     # and as a Token, no nonce, a nonce of another length, other members beside the
     # signer's. Each verifies, and the key is resolved in the directory the oracle names.
     assert vector["expected_reason"] == ""
-    keyid = str(vector.get("resolver_keyid") or vector["keyid"])
-    resolver = _RecordingResolver(
-        {keyid: _b64url_nopad_decode(str(vector["resolver_pubkey_b64url"]))}
-    )
+    resolver = vector_resolver(vector)
     verdict = verify_request_server(
         method=str(vector["method"]),
         url=str(vector["url"]),
         body=bytes.fromhex(str(vector["body_hex"])),
-        headers={
-            "content-digest": str(vector["content_digest"]),
-            "signature-input": str(vector["signature_input"]),
-            "signature": str(vector["signature"]),
-            "authorization": str(vector["authorization"]),
-            "signature-agent": str(vector["signature_agent"]),
-        },
+        headers=vector_headers(vector),
         resolver=resolver,
         replay_store=MemoryReplayStore(),
         now=int(vector["now"]),  # type: ignore[call-overload]
@@ -289,7 +205,7 @@ def test_accept_vector_verifies_and_names_the_directory(vector: dict[str, object
     assert verdict.valid is True, verdict.reason
     assert verdict.accept_signature is None
     assert verdict.signature_agent == str(vector["expected_signature_agent"])
-    assert resolver.calls == [(str(vector["expected_signature_agent"]), keyid)]
+    assert resolver.calls == [(str(vector["expected_signature_agent"]), vector_keyid(vector))]
 
 
 def test_replay_uses_the_injected_store_only() -> None:
@@ -297,99 +213,80 @@ def test_replay_uses_the_injected_store_only() -> None:
     # injected store. The neg_replay vector proves this — the first presentation
     # passes and mutates OUR store; the second trips OUR store's `seen`. Assert the
     # store actually recorded the nonce (state lives here, not in the SDK).
-    replay = next((v for v in _NEG_VECTORS if v["name"] == "neg_replay"), None)
-    assert replay is not None
+    replay = row_named(_NEG_VECTORS, "neg_replay")
     assert replay["expected_reason"] == "replay"
 
-    keys = {}
-    resolver_keyid = str(replay.get("resolver_keyid") or replay["keyid"])
-    if replay.get("resolver_pubkey_b64url"):
-        keys[resolver_keyid] = _b64url_nopad_decode(str(replay["resolver_pubkey_b64url"]))
     store = MemoryReplayStore()
 
     verify_request_server(
         method=str(replay["method"]),
         url=str(replay["url"]),
         body=bytes.fromhex(str(replay["body_hex"])),
-        headers={
-            "content-digest": str(replay["content_digest"]),
-            "signature-input": str(replay["signature_input"]),
-            "signature": str(replay["signature"]),
-            "authorization": str(replay["authorization"]),
-            "signature-agent": str(replay["signature_agent"]),
-        },
-        resolver=StaticKeyResolver(keys),
+        headers=vector_headers(replay),
+        resolver=vector_resolver(replay),
         replay_store=store,
         now=int(replay["now"]),
     )
-    # The nonce landed in OUR store — the SDK held none of it.
-    assert len(store.seen) == 1
+    # The nonce landed in OUR store — the SDK held none of it — kept for the server
+    # face's default replay TTL.
+    assert list(store.seen.values()) == [300]
 
 
-def _live_signed_call(*, max_signature_age: int, window: int = 300) -> object:
-    # Sign a request live over a `window`-second declared lifetime and verify it
+def _live_signed_call(
+    *, max_signature_age: int = 0, window: int = 300
+) -> tuple[VerifiedRequest, RecordingResolver]:
+    # Sign a request live as AGENT over a `window`-second declared lifetime and verify it
     # through the single-sig server face under the given max_signature_age clamp.
-    # Returns the verdict. Backs the lifetime-clamp parity tests.
-    seed = bytes.fromhex("55565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374")
-    pub = (
-        Ed25519PrivateKey.from_private_bytes(seed)
-        .public_key()
-        .public_bytes(Encoding.Raw, PublicFormat.Raw)
-    )
+    # Returns the verdict and the resolver the face read the key through.
     created = 1_700_000_000
-    expires = created + window
-    body = b'{"uri":"https://cdn.example/clamp"}'
+    body = b'{"uri":"https://cdn.example/live"}'
     signed = sign_request(
         method="POST",
-        url="https://broker.example/fora.v1.BrokerService/Fetch",
+        url=_LIVE_URL,
         body=body,
-        authorization="Bearer clamp-token",
-        signer_seed=seed,
-        keyid="mcp.v1",
+        authorization="Bearer live-token",
+        signer_seed=AGENT.seed,
+        keyid=AGENT.keyid,
         created=created,
-        expires=expires,
-        signature_agent="https://agent.example",
+        expires=created + window,
+        signature_agent=AGENT.directory,
     )
-    return verify_request_server(
+    resolver = RecordingResolver({(None, AGENT.keyid): AGENT.key.raw_pub})
+    verdict = verify_request_server(
         method="POST",
-        url="https://broker.example/fora.v1.BrokerService/Fetch",
+        url=_LIVE_URL,
         body=body,
-        headers={
-            "content-digest": signed.content_digest,
-            "signature-input": signed.signature_input,
-            "signature": signed.signature,
-            "authorization": "Bearer clamp-token",
-            "signature-agent": signed.signature_agent,
-        },
-        resolver=_RecordingResolver({"mcp.v1": pub}),
+        headers=vector_headers(signed),
+        resolver=resolver,
         replay_store=MemoryReplayStore(),
         now=created + 100,
         max_signature_age=max_signature_age,
     )
+    return verdict, resolver
 
 
 def test_single_sig_within_max_age_bound_verifies() -> None:
     # Lifetime clamp — WITHIN the bound: a 300s window under a 400s clamp verifies.
-    verdict = _live_signed_call(max_signature_age=400)
-    assert verdict.valid is True  # type: ignore[attr-defined]
+    verdict, _ = _live_signed_call(max_signature_age=400)
+    assert verdict.valid is True
 
 
 def test_single_sig_equal_to_max_age_bound_verifies() -> None:
     # Lifetime clamp — EQUAL to the bound (inclusive): 300s window under a 300s clamp
     # verifies (mirrors Go's `> maxAge` reject — equality passes).
-    verdict = _live_signed_call(max_signature_age=300)
-    assert verdict.valid is True  # type: ignore[attr-defined]
+    verdict, _ = _live_signed_call(max_signature_age=300)
+    assert verdict.valid is True
 
 
 def test_single_sig_exceeding_max_age_bound_is_rejected() -> None:
     # Lifetime clamp — EXCEEDING the bound: 300s window under a 200s clamp rejects with
     # reason "signature" (mirrors Go ErrSignatureLifetimeTooLong).
-    verdict = _live_signed_call(max_signature_age=200)
-    assert verdict.valid is False  # type: ignore[attr-defined]
-    assert verdict.reason == "signature"  # type: ignore[attr-defined]
+    verdict, _ = _live_signed_call(max_signature_age=200)
+    assert verdict.valid is False
+    assert verdict.reason == "signature"
 
 
 def test_single_sig_unbounded_max_age_default_verifies() -> None:
     # Lifetime clamp — UNBOUNDED default (0 / omitted): the 300s window is admitted.
-    verdict = _live_signed_call(max_signature_age=0)
-    assert verdict.valid is True  # type: ignore[attr-defined]
+    verdict, _ = _live_signed_call(max_signature_age=0)
+    assert verdict.valid is True

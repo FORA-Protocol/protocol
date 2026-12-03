@@ -23,15 +23,19 @@ Pure file reading: no network, no Docker.
 from __future__ import annotations
 
 import ipaddress
-import pathlib
 import re
+from typing import TYPE_CHECKING
+
+from harness.corpus import REPO_ROOT
 
 from fora_sdk.resolvers import blocked_address
 
-_ROOT = pathlib.Path(__file__).resolve().parents[3]
-_PEER_NET = _ROOT / "scripts" / "peer-net.sh"
-_PEER_SUITES = _ROOT / "scripts" / "peer-suites.sh"
-_SETUP_UV = _ROOT / ".github" / "actions" / "setup-uv" / "action.yml"
+if TYPE_CHECKING:
+    import pathlib
+
+_PEER_NET = REPO_ROOT / "scripts" / "peer-net.sh"
+_PEER_SUITES = REPO_ROOT / "scripts" / "peer-suites.sh"
+_SETUP_UV = REPO_ROOT / ".github" / "actions" / "setup-uv" / "action.yml"
 
 
 def _one(pattern: str, path: pathlib.Path) -> re.Match[str]:

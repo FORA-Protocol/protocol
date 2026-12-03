@@ -30,7 +30,7 @@
 // manifest and vets it before anything signed is sent, the CallError taxonomy that
 // tells a refusal from a failure from a local decline, the shared bidirectional
 // protovalidate interceptor (NewValidateInterceptor, the single definition the
-// server binding also composes), and the READ direction of the ADR-019
+// server binding also composes), and the READ direction of the reference-implementation ADR-019
 // ErrorDetail↔Connect bridge (ErrorDetailFrom — a client reads the typed error
 // detail behind a failure, whether a peer sent it, the content leg synthesized it
 // from an edge's refusal token, or a registration pre-check synthesized it from the
@@ -41,7 +41,7 @@
 // package must not do itself — dial. The content fetch and the offer-derived RPC
 // leg both run on the resolvers tier's guarded transport, or on the caller's own
 // (WithPeerTransport) under the https check, one rule for both legs
-// (internal/peerleg); core and helpers stay Connect-free (ADR-020 §2/§3).
+// (internal/peerleg); core and helpers stay Connect-free.
 //
 // The SERVER binding is a SEPARATE package, sdk/go/connectserver
 // (NewExchangeServiceHandler + the verify http-seam + AsConnectError / reject→code).

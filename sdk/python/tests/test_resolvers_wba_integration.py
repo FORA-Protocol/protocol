@@ -21,7 +21,8 @@ import threading
 from datetime import timedelta
 
 import pytest
-from resolvers_harness import (
+from harness.loopback import loopback_client
+from harness.origin import (
     ANCHOR,
     HOUR,
     DeterministicClock,
@@ -36,7 +37,6 @@ from resolvers_harness import (
     wba_file_json,
     wba_jwk,
 )
-from tls_loopback import loopback_client
 
 # RED: the WBA face and its typed sentinels do not exist yet (TDD red).
 from fora_sdk.resolvers import (

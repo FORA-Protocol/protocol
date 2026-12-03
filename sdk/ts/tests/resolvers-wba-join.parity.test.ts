@@ -23,8 +23,8 @@ import { describe, expect, it } from "vitest";
 import corpus from "../../go/resolvers/testdata/wba-join-vectors.json";
 import type { FetchLike } from "../resolvers/fetch.ts";
 import { createWBAOfferDirectoryFetch, type OfferDirectoryFetch, wbaDirectoryURL } from "../resolvers/index.ts";
-import { recordingFetch, urlsOf } from "./recorders.ts";
-import { outcomeOf } from "./resolvers-harness.ts";
+import { refusalOutcome } from "./harness/corpus.ts";
+import { fetchAnswering } from "./harness/loopback.ts";
 
 interface WbaJoinVector {
 	label: string;
@@ -70,13 +70,12 @@ describe("WBA fetcher host+port parity with the Go oracle", () => {
 			// The recorder's empty body is enough: the fetch's decode arm turns it into
 			// undefined, and this suite asserts on the URL rather than on the decoded
 			// directory.
-			const recorder = recordingFetch();
-			const dialled = recorder.calls;
+			const { fetch: recordingFetch, seen: dialled } = fetchAnswering(200);
 
-			const { built, err } = build(vec, recorder.fetch);
+			const { built, err } = build(vec, recordingFetch);
 			if (built === undefined) {
-				expect(outcomeOf(err), `${vec.label}: built with ${String(err)}`).toBe(vec.outcome);
-				expect(urlsOf(dialled), `${vec.label}: a refused fetch must dial nothing`).toEqual([]);
+				expect(refusalOutcome(err), `${vec.label}: built with ${String(err)}`).toBe(vec.outcome);
+				expect(dialled, `${vec.label}: a refused fetch must dial nothing`).toEqual([]);
 				return;
 			}
 			const result = await built(vec.domain);
@@ -84,14 +83,14 @@ describe("WBA fetcher host+port parity with the Go oracle", () => {
 			if (vec.outcome !== "accepted") {
 				expect(vec.outcome, `${vec.label}: the row is ${vec.outcome}, but the fetch was built`).toBe(CONTAINED);
 				expect(
-					urlsOf(dialled),
+					dialled,
 					`${vec.label}: domain=${vec.domain} port=${vec.port} is ${vec.outcome} — the fetch must dial nothing`,
 				).toEqual([]);
 				expect(result, `${vec.label}: a refused fetch must be contained as undefined`).toBeUndefined();
 				return;
 			}
 
-			expect(urlsOf(dialled)).toEqual([wbaDirectoryURL("https", vec.expected_host)]);
+			expect(dialled).toEqual([wbaDirectoryURL("https", vec.expected_host)]);
 		});
 	}
 });

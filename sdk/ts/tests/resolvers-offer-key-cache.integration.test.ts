@@ -1,6 +1,6 @@
 // Behavior suite for CachedOfferKeyResolver — the domain-keyed offer-signing-key
-// cache that consolidates the Broker's offerkeys.Resolver and the MCP shim's
-// ExchangeOfferKeyCache: per-domain TTL cache → WBA-directory fetch (injected
+// cache that consolidates the Broker's offer-key resolver and an agent-side MCP
+// adapter's offer-key cache: per-domain TTL cache → WBA-directory fetch (injected
 // seam) → revocation-aware active-key selection → not_after clamp. It IMPLEMENTS
 // core/verifier.ts OfferKeyResolver (resolve(exchange) → Promise<key|undefined>),
 // so newVerifier({ resolve }) injects it directly.
@@ -26,9 +26,10 @@ import {
 	createCachedOfferKeyResolver,
 	type OfferDirectoryFetch,
 } from "../resolvers/offer-key-cache.ts";
-import { ANCHOR_MS, activeJwk, directory, expiredJwk, HOUR_MS, makeKey, type WBAFile } from "./resolvers-harness.ts";
+import { EXCHANGE_HOST } from "./harness/client.ts";
+import { ANCHOR_MS, activeJwk, directory, expiredJwk, HOUR_MS, makeKey, type WBAFile } from "./harness/origin.ts";
+import { fixedClock } from "./harness/requests.ts";
 
-const EXCHANGE = "exchange.example";
 const MINUTE_MS = 60_000;
 
 /** An injected directory-fetch seam over a fixed per-domain table; counts calls.
@@ -54,7 +55,7 @@ describe("CachedOfferKeyResolver", () => {
 		// `var _ helpers.KeyResolver = (*CachedOfferKeyResolver)(nil)` compile-assert.
 		const resolver: OfferKeyResolver = createCachedOfferKeyResolver({
 			fetch,
-			now: () => ANCHOR_MS,
+			now: fixedClock(ANCHOR_MS),
 		});
 		expect(typeof resolver.resolve).toBe("function");
 	});
@@ -62,24 +63,24 @@ describe("CachedOfferKeyResolver", () => {
 	it("caches within the TTL — a second resolve does not refetch", async () => {
 		const key = await makeKey();
 		const { fetch, calls } = countingFetch({
-			[EXCHANGE]: directory([activeJwk(key.x)]),
+			[EXCHANGE_HOST]: directory([activeJwk(key.x)]),
 		});
 		const resolver = createCachedOfferKeyResolver({
 			fetch,
 			ttlMs: MINUTE_MS,
-			now: () => ANCHOR_MS,
+			now: fixedClock(ANCHOR_MS),
 		});
 
-		expect(await resolver.resolve(EXCHANGE)).toEqual(key.rawPub);
+		expect(await resolver.resolve(EXCHANGE_HOST)).toEqual(key.rawPub);
 		// A second resolve within the TTL is a cache hit — no second fetch.
-		expect(await resolver.resolve(EXCHANGE)).toEqual(key.rawPub);
+		expect(await resolver.resolve(EXCHANGE_HOST)).toEqual(key.rawPub);
 		expect(calls()).toBe(1);
 	});
 
 	it("refetches after the TTL expires", async () => {
 		const key = await makeKey();
 		const { fetch, calls } = countingFetch({
-			[EXCHANGE]: directory([activeJwk(key.x)]),
+			[EXCHANGE_HOST]: directory([activeJwk(key.x)]),
 		});
 		let now = ANCHOR_MS;
 		const resolver = createCachedOfferKeyResolver({
@@ -88,10 +89,10 @@ describe("CachedOfferKeyResolver", () => {
 			now: () => now,
 		});
 
-		await resolver.resolve(EXCHANGE);
+		await resolver.resolve(EXCHANGE_HOST);
 		// Advance past the TTL (still inside the key window): the entry is stale → refetch.
 		now = ANCHOR_MS + 2 * MINUTE_MS;
-		await resolver.resolve(EXCHANGE);
+		await resolver.resolve(EXCHANGE_HOST);
 		expect(calls()).toBe(2);
 	});
 
@@ -101,7 +102,7 @@ describe("CachedOfferKeyResolver", () => {
 		// verifying up to a full TTL past its validity window.
 		const key = await makeKey();
 		const { fetch, calls } = countingFetch({
-			[EXCHANGE]: directory([activeJwk(key.x)]), // not_after = ANCHOR+1h
+			[EXCHANGE_HOST]: directory([activeJwk(key.x)]), // not_after = ANCHOR+1h
 		});
 		let now = ANCHOR_MS;
 		const resolver = createCachedOfferKeyResolver({
@@ -110,16 +111,16 @@ describe("CachedOfferKeyResolver", () => {
 			now: () => now,
 		});
 
-		expect(await resolver.resolve(EXCHANGE)).toEqual(key.rawPub);
+		expect(await resolver.resolve(EXCHANGE_HOST)).toEqual(key.rawPub);
 		// Just before not_after: still a cache hit (no refetch).
 		now = ANCHOR_MS + HOUR_MS - MINUTE_MS;
-		await resolver.resolve(EXCHANGE);
+		await resolver.resolve(EXCHANGE_HOST);
 		expect(calls()).toBe(1);
 		// At not_after the clamped entry expires → refetch. The key is now also outside
 		// its window, so selection fails closed → undefined — proving the clamp evicted
 		// at not_after rather than at the far-future now+TTL.
 		now = ANCHOR_MS + HOUR_MS;
-		expect(await resolver.resolve(EXCHANGE)).toBeUndefined();
+		expect(await resolver.resolve(EXCHANGE_HOST)).toBeUndefined();
 		expect(calls()).toBe(2);
 	});
 
@@ -129,33 +130,33 @@ describe("CachedOfferKeyResolver", () => {
 		const revoked = await makeKey();
 		const live = await makeKey();
 		const { fetch } = countingFetch({
-			[EXCHANGE]: directory([activeJwk(revoked.x), activeJwk(live.x)]),
+			[EXCHANGE_HOST]: directory([activeJwk(revoked.x), activeJwk(live.x)]),
 		});
 		const asked: string[] = [];
 		const resolver = createCachedOfferKeyResolver({
 			fetch,
-			now: () => ANCHOR_MS,
+			now: fixedClock(ANCHOR_MS),
 			revoked: (tp, exchange) => {
 				asked.push(exchange);
 				return tp === revoked.tp;
 			},
 		});
 
-		expect(await resolver.resolve(EXCHANGE)).toEqual(live.rawPub);
+		expect(await resolver.resolve(EXCHANGE_HOST)).toEqual(live.rawPub);
 		// The predicate is asked about the exchange the key came from, so it can answer
 		// from that exchange's own list and no other.
 		expect(asked.length).toBeGreaterThan(0);
-		expect(new Set(asked)).toEqual(new Set([EXCHANGE]));
+		expect(new Set(asked)).toEqual(new Set([EXCHANGE_HOST]));
 	});
 
 	it("returns undefined when the fetch is unresolvable (returns undefined)", async () => {
 		// TS mapping of Go's PropagatesFetchError: Go propagates the fetch error;
 		// TS is fail-closed by ABSENCE — resolve() returns undefined, never throws.
 		// This is the confirmed API-shape decision (OfferKeyResolver contract).
-		const { fetch, calls } = countingFetch({}); // EXCHANGE absent → undefined
-		const resolver = createCachedOfferKeyResolver({ fetch, now: () => ANCHOR_MS });
+		const { fetch, calls } = countingFetch({}); // EXCHANGE_HOST absent → undefined
+		const resolver = createCachedOfferKeyResolver({ fetch, now: fixedClock(ANCHOR_MS) });
 
-		await expect(resolver.resolve(EXCHANGE)).resolves.toBeUndefined();
+		await expect(resolver.resolve(EXCHANGE_HOST)).resolves.toBeUndefined();
 		expect(calls()).toBe(1);
 	});
 
@@ -164,11 +165,11 @@ describe("CachedOfferKeyResolver", () => {
 		// yields no active key → absent (undefined), never a cached nil key.
 		const key = await makeKey();
 		const { fetch } = countingFetch({
-			[EXCHANGE]: directory([expiredJwk(key.x)]),
+			[EXCHANGE_HOST]: directory([expiredJwk(key.x)]),
 		});
-		const resolver = createCachedOfferKeyResolver({ fetch, now: () => ANCHOR_MS });
+		const resolver = createCachedOfferKeyResolver({ fetch, now: fixedClock(ANCHOR_MS) });
 
-		await expect(resolver.resolve(EXCHANGE)).resolves.toBeUndefined();
+		await expect(resolver.resolve(EXCHANGE_HOST)).resolves.toBeUndefined();
 	});
 
 	it("throws at CONSTRUCTION when fetch is missing", () => {
@@ -193,10 +194,10 @@ describe("CachedOfferKeyResolver", () => {
 			await gate; // hold the flight open so both resolves observe it in-flight
 			return dir;
 		};
-		const resolver = createCachedOfferKeyResolver({ fetch, now: () => ANCHOR_MS });
+		const resolver = createCachedOfferKeyResolver({ fetch, now: fixedClock(ANCHOR_MS) });
 
-		const p1 = resolver.resolve(EXCHANGE);
-		const p2 = resolver.resolve(EXCHANGE);
+		const p1 = resolver.resolve(EXCHANGE_HOST);
+		const p2 = resolver.resolve(EXCHANGE_HOST);
 		release();
 		const [a, b] = await Promise.all([p1, p2]);
 		expect(a).toEqual(key.rawPub);
@@ -217,26 +218,26 @@ describe("CachedOfferKeyResolver", () => {
 			};
 			const resolver = createCachedOfferKeyResolver({
 				fetch: boom,
-				now: () => ANCHOR_MS,
+				now: fixedClock(ANCHOR_MS),
 			});
 
-			await expect(resolver.resolve(EXCHANGE)).resolves.toBeUndefined();
+			await expect(resolver.resolve(EXCHANGE_HOST)).resolves.toBeUndefined();
 		});
 
 		it("returns undefined when the revoked() callback THROWS (never propagates)", async () => {
 			const key = await makeKey();
 			const { fetch } = countingFetch({
-				[EXCHANGE]: directory([activeJwk(key.x)]),
+				[EXCHANGE_HOST]: directory([activeJwk(key.x)]),
 			});
 			const resolver = createCachedOfferKeyResolver({
 				fetch,
-				now: () => ANCHOR_MS,
+				now: fixedClock(ANCHOR_MS),
 				revoked: () => {
 					throw new Error("revocation channel exploded");
 				},
 			});
 
-			await expect(resolver.resolve(EXCHANGE)).resolves.toBeUndefined();
+			await expect(resolver.resolve(EXCHANGE_HOST)).resolves.toBeUndefined();
 		});
 	});
 });

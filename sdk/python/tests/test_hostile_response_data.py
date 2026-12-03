@@ -22,10 +22,24 @@ import json
 from typing import Any
 
 import pytest
-from exchange_harness import REQUESTER, client_config
-from responders import Recorder
+from harness.client import (
+    EXCHANGE_A,
+    EXCHANGE_B,
+    EXCHANGE_HOST,
+    FACE_IDS,
+    FACES,
+    Face,
+    Recorder,
+    agent_config,
+    call_fails,
+    fetch_fails,
+    offer_verifier,
+)
+from harness.corpus import CONFORMANCE_CORPUS, load_json
+from harness.verbs import verb_answer
 
-from fora_sdk.core import Mode, Verifier
+from fora_sdk.client.errors import CallErrorKind
+from fora_sdk.core import OfferKeyResolver
 from fora_sdk.errordetail import error_detail_from, reason
 
 _HOSTILE = {"domain": 123, "message": ["not", "a", "string"]}
@@ -54,7 +68,7 @@ def test_and_the_scan_keeps_going_past_it() -> None:
     assert reason(detail) is not None
 
 
-class _Raising:
+class _Raising(OfferKeyResolver):
     """The shape the shipped resolvers take on a network failure."""
 
     def resolve(self, exchange: str) -> bytes | None:
@@ -66,9 +80,9 @@ def test_a_raising_key_resolver_rejects_one_offer_not_the_whole_answer() -> None
     # key endpoint hangs would otherwise deny the agent every offer in the response — and
     # as an untyped exception out of a call that promises a typed one. Go returns the
     # resolver's error as that offer's rejection reason and moves on.
-    verifier = Verifier(mode=Mode.STRICT, resolver=_Raising(), now=lambda: 1_700_000_000)
+    verifier = offer_verifier(resolver=_Raising())
     result = verifier.sort(
-        [{"exchange": "a.test", "signature": "00"}, {"exchange": "b.test", "signature": "00"}]
+        [{"exchange": EXCHANGE_A, "signature": "00"}, {"exchange": EXCHANGE_B, "signature": "00"}]
     )
     assert not result.verified
     assert len(result.rejected) == 2
@@ -107,18 +121,16 @@ def test_a_details_member_that_is_not_a_list_of_entries(details: Any) -> None:
 def test_a_call_on_a_closed_client_is_a_typed_refusal() -> None:
     # httpx raises a bare RuntimeError here. Nothing was sent, which is what NOT_SENT means.
     from fora_sdk import sync as blocking
-    from fora_sdk.client.errors import CallError, CallErrorKind
 
-    config = client_config(requester={**REQUESTER, "id": "a"})
+    config = agent_config()
     client = blocking.Client(config)
     client.close()
     for call in (
-        lambda: client.discover({"exchange": "e.test"}),
+        lambda: client.discover({"exchange": EXCHANGE_HOST}),
         lambda: client.fetch("https://edge.test/x"),
     ):
-        with pytest.raises(CallError) as caught:
-            call()
-        assert caught.value.kind is CallErrorKind.NOT_SENT
+        caught = call_fails(call)
+        assert caught.kind is CallErrorKind.NOT_SENT
 
 
 def _response_nesting(total: int) -> str:
@@ -138,7 +150,7 @@ def _response_nesting(total: int) -> str:
     for _ in range(total - 2):
         cursor["k"] = {}
         cursor = cursor["k"]
-    return json.dumps({"ver": "1.0", "exchange": "e.test", "ext": nested})
+    return json.dumps({**verb_answer(), "ext": nested})
 
 
 def test_a_body_at_the_depth_bound_is_read() -> None:
@@ -148,7 +160,7 @@ def test_a_body_at_the_depth_bound_is_read() -> None:
     from fora_sdk.client._call import decode
 
     msg = decode("discover", 200, _response_nesting(_MAX_BODY_DEPTH), ResourceResponse)
-    assert msg.exchange == "e.test"
+    assert msg.exchange == EXCHANGE_HOST
 
 
 # One container past the bound, refused FOR ITS DEPTH rather than for anything else about
@@ -161,11 +173,11 @@ def test_a_body_one_past_the_depth_bound_is_refused_for_its_depth(status: int) -
 
     from fora_sdk._jsondepth import _MAX_BODY_DEPTH
     from fora_sdk.client._call import decode
-    from fora_sdk.client.errors import CallError
 
-    with pytest.raises(CallError) as caught:
-        decode("discover", status, _response_nesting(_MAX_BODY_DEPTH + 1), ResourceResponse)
-    assert f"deeper than {_MAX_BODY_DEPTH}" in str(caught.value)
+    caught = call_fails(
+        lambda: decode("discover", status, _response_nesting(_MAX_BODY_DEPTH + 1), ResourceResponse)
+    )
+    assert f"deeper than {_MAX_BODY_DEPTH}" in str(caught)
 
 
 # The parse ABOVE the normalizer, which an earlier round left unguarded. json.loads
@@ -177,11 +189,9 @@ def test_a_body_deep_enough_to_exhaust_the_parser_is_still_typed(status: int) ->
     from wire.models import ResourceResponse
 
     from fora_sdk.client._call import decode
-    from fora_sdk.client.errors import CallError
 
     body = "[" * 20_000 + "]" * 20_000
-    with pytest.raises(CallError):
-        decode("discover", status, body, ResourceResponse)
+    call_fails(lambda: decode("discover", status, body, ResourceResponse))
 
 
 # The delivery leg's own reader of a peer's bytes, which the response reader's guard did
@@ -191,10 +201,8 @@ def test_a_body_deep_enough_to_exhaust_the_parser_is_still_typed(status: int) ->
 # about the nesting, and how much nesting a parser survives is a property of the release
 # rather than a verdict. Measured: this raised RecursionError out of Client.fetch on one
 # supported interpreter and decoded fine on the next.
-def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token() -> None:
-    from fora_sdk import sync as blocking
-    from fora_sdk.client.errors import CallError, CallErrorKind
-
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token(face: Face) -> None:
     # A WELL-FORMED refusal carrying a token the SDK would otherwise repeat, with the
     # nesting beside it. That is what separates the guard from the absence of one: drop the
     # guard and this body still parses on a release whose limit it does not reach, and the
@@ -203,14 +211,11 @@ def test_a_deeply_nested_refusal_body_is_a_typed_failure_with_no_token() -> None
     hostile = ('{"reason":"url_expired","x":' + "[" * depth + "]" * depth + "}").encode()
     assert len(hostile) < 4 << 10, "the point is that the size cap does not bound the nesting"
 
-    config = client_config(requester={**REQUESTER, "id": "a"})
-    client = blocking.Client(config, http=Recorder(hostile, 403).sync())
-    with pytest.raises(CallError) as caught:
-        client.fetch("https://edge.test/x")
+    caught = fetch_fails(face, Recorder.raw(403, hostile))
     # The edge said no, so the class is the SDK's own — and the token, which is the one part
     # of a refusal the SDK does not own, is absent rather than invented.
-    assert caught.value.kind is CallErrorKind.REFUSED
-    assert caught.value.reason is None
+    assert caught.kind is CallErrorKind.REFUSED
+    assert caught.reason is None
 
 
 def test_the_depth_bound_admits_every_real_message() -> None:
@@ -219,14 +224,11 @@ def test_the_depth_bound_admits_every_real_message() -> None:
     The deepest instance in the whole conformance corpus is 5 containers; the bound is 32,
     the number the protocol already sets for a stranger's JSON.
     """
-    import pathlib
-
     from fora_sdk._jsondepth import _MAX_BODY_DEPTH, _raw_nesting_depth
 
-    corpus = pathlib.Path(__file__).resolve().parents[3] / "conformance" / "corpus" / "cases.json"
     deepest = max(
         _raw_nesting_depth(json.dumps(case["json"]).encode())
-        for case in json.loads(corpus.read_text())
+        for case in load_json(CONFORMANCE_CORPUS / "cases.json")
     )
     assert deepest < _MAX_BODY_DEPTH, (
         f"the deepest contract instance nests {deepest} and the bound is {_MAX_BODY_DEPTH}"

@@ -29,7 +29,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { type Exemption, scan } from "./guard-scan.ts";
+import { type Exemption, scan } from "./harness/paths.ts";
 
 const sdkRoot = fileURLToPath(new URL("../", import.meta.url));
 const testsRoot = join(sdkRoot, "tests");

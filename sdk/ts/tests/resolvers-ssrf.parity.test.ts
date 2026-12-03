@@ -28,8 +28,8 @@ import redirectVectorsFile from "../../go/resolvers/testdata/ssrf-redirect-vecto
 import schemeVectorsFile from "../../go/resolvers/testdata/ssrf-scheme-vectors.json";
 import { readWBADirectory } from "../resolvers/index.ts";
 import { allowedScheme, blockedAddress, redirectChainRefused } from "../resolvers/ssrf.ts";
-import { recordingFetch, urlsOf } from "./recorders.ts";
-import { outcomeOf } from "./resolvers-harness.ts";
+import { refusalOutcome } from "./harness/corpus.ts";
+import { fetchAnswering } from "./harness/loopback.ts";
 
 type AddressVector = { name: string; addr: string; outcome: string };
 type AddressVectorsFile = { vectors: AddressVector[] };
@@ -75,11 +75,11 @@ describe("allowedScheme matches the sdk/go ssrf-scheme-vectors oracle", () => {
 describe("readWBADirectory reads a URL of each scheme as the sdk/go ssrf-scheme-vectors oracle records", () => {
 	for (const v of schemeVectors) {
 		it(`ssrf-scheme#${v.name} through readWBADirectory`, async () => {
-			const { fetch, calls } = recordingFetch();
+			const { fetch, seen } = fetchAnswering(200);
 			const url = `${v.scheme}://publisher.example/.well-known/http-message-signatures-directory`;
 			const err = await readWBADirectory(url, { fetch }).catch((e: unknown) => e);
-			expect(outcomeOf(err), String(err)).toBe(v.outcome);
-			expect(urlsOf(calls)).toHaveLength(v.outcome === "accepted" ? 1 : 0);
+			expect(refusalOutcome(err), String(err)).toBe(v.outcome);
+			expect(seen).toHaveLength(v.outcome === "accepted" ? 1 : 0);
 		});
 	}
 });

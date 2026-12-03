@@ -33,14 +33,13 @@ package resolvers_test
 // runs in the peer suite (scripts/peer-suites.sh go). The record types are declared beside
 // the in-process replay, content_fetch_corpus_test.go.
 //
-// Verification no-op by default (asserts the committed file matches a fresh emit);
-// (re)writes under FORA_UPDATE_VECTORS=1. TEST INFRASTRUCTURE.
+// It only compares (it asserts the committed file matches a fresh emit); a mismatch leaves
+// a .got file beside the corpus (vectorio.Check). TEST INFRASTRUCTURE.
 
 import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
@@ -149,19 +148,7 @@ func TestPeerGenerateContentFetchVectors(t *testing.T) {
 		"vectors":      buildContentFetchVectors(t),
 		"url_refusals": buildURLRefusalVectors(t),
 	}
-	if os.Getenv("FORA_UPDATE_VECTORS") == "1" {
-		if err := vectorio.Write(contentFetchVectorsPath, doc); err != nil {
-			t.Fatalf("write %s: %v", contentFetchVectorsPath, err)
-		}
-		return
-	}
-	stale, err := vectorio.Stale(contentFetchVectorsPath, doc)
-	if err != nil {
-		t.Fatalf("read %s: %v", contentFetchVectorsPath, err)
-	}
-	if stale {
-		t.Fatalf("%s is stale; re-run with FORA_UPDATE_VECTORS=1 to regenerate", contentFetchVectorsPath)
-	}
+	vectorio.Require(t, contentFetchVectorsPath, doc)
 }
 
 func buildURLRefusalVectors(t *testing.T) []urlRefusalVector {

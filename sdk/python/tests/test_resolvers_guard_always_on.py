@@ -17,18 +17,17 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
-from address_corpus import RESERVED_ROWS, url_host
-from corpus_outcome import outcome_of
-from dns_answers import NO_ADDRESS, NO_ANSWER, answer_dns
-from guarded_gets import GETS
-from resolvers_harness import Origin
+from harness.corpus import RESERVED_ROWS, refusal_outcome, url_host
+from harness.loopback import NO_ADDRESS, NO_ANSWER, answer_dns
+from harness.origin import Origin
+from harness.trust_legs import GETS
 
 from fora_sdk.resolvers import SsrfError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from guarded_gets import Get
+    from harness.trust_legs import Get
 
 #: The environment variables that used to relax the guard.
 RETIRED_SWITCHES = ("SKIP_SSRF", "ALLOW_INSECURE")
@@ -49,7 +48,7 @@ def listener(monkeypatch: pytest.MonkeyPatch) -> Iterator[Origin]:
 
 def _assert_refused(exc: BaseException, outcome: str) -> None:
     """``exc`` is the refusal ``outcome`` (``refused:<token>``) names, by its token."""
-    assert outcome_of(exc) == outcome, f"want {outcome}, got {exc!r}"
+    assert refusal_outcome(exc) == outcome, f"want {outcome}, got {exc!r}"
 
 
 @pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())

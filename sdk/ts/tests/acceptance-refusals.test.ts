@@ -14,14 +14,15 @@ import {
 	verifyOfferAcceptance,
 	verifyRequestAcceptance,
 } from "../src/acceptance.ts";
-import { agentKeys } from "./agent-keys.ts";
+import { REQUESTER } from "./harness/client.ts";
+import { ed25519Identity } from "./harness/keys.ts";
 
 const UNSIGNED = "fora/acceptance: cannot accept an unsigned offer (empty offer signature)";
 const NO_ID = "fora/acceptance: acceptance names an empty requester: requesterId is empty";
 const NO_DOMAIN = "fora/acceptance: acceptance names an empty requester: requesterDomain is empty";
 const NO_ITEMS = "fora/acceptance: request acceptance requires at least one item";
 
-const named = { requesterId: "agent-1", requesterDomain: "agent.example", idempotencyKey: "idem" };
+const named = { requesterId: REQUESTER.id, requesterDomain: REQUESTER.domain, idempotencyKey: "idem" };
 
 describe("offer acceptance refusals", () => {
 	const cases: [string, AcceptanceInput, string][] = [
@@ -33,7 +34,7 @@ describe("offer acceptance refusals", () => {
 	];
 	for (const [name, input, message] of cases) {
 		it(name, async () => {
-			const keys = await agentKeys();
+			const { keyPair: keys } = await ed25519Identity();
 			expect(() => acceptancePayload(input)).toThrow(new Error(message));
 			await expect(signOfferAcceptance(input, keys.privateKey)).rejects.toThrow(new Error(message));
 			expect(await verifyOfferAcceptance(input, "00", keys.publicKey)).toBe(false);
@@ -76,7 +77,7 @@ describe("request acceptance refusals", () => {
 	];
 	for (const [name, input, message] of cases) {
 		it(name, async () => {
-			const keys = await agentKeys();
+			const { keyPair: keys } = await ed25519Identity();
 			expect(() => requestAcceptancePayload(input)).toThrow(new Error(message));
 			await expect(signRequestAcceptance(input, keys.privateKey)).rejects.toThrow(new Error(message));
 			expect(await verifyRequestAcceptance(input, "00", keys.publicKey)).toBe(false);

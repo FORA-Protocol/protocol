@@ -15,9 +15,20 @@ version: "2"
 # scripts/gates/gate-file-length.sh, the one file-length check for every
 # language, so revive's file-length rule is not enabled here.
 #
-# depguard and forbidigo are not enabled. The SDK's import boundaries are held
-# by its guard tests (sdk/go/helpers/io_leaf_guard_test.go and the connect-free
-# guards of helpers and core). No rule denies a JCS library: the SDK is where JSON
+# depguard is not enabled. The SDK's import boundaries are held by its guard
+# tests (sdk/go/helpers/io_leaf_guard_test.go and the connect-free guards of
+# helpers and core). forbidigo refuses, in the Go SDK's tests and in every Go
+# file of sdk/go/internal/vectorio, the identifiers its forbid entries name,
+# through which a test can read a switch (ADR-002 rule 7: nothing a test reads
+# chooses between comparing and writing). The comment on those entries names the
+# tests that hold each one to a planted read. With analyze-types it resolves an
+# identifier to its package, so a renamed import or a function value is refused
+# too. A switch read in other files, or of another shape, is left to review.
+# That the tests leave no committed file changed is a behavior, checked by
+# scripts/check-tree-unchanged.sh around the Go tests, not a list of names here.
+# The exclusion rule below scopes forbidigo to those files.
+#
+# No rule denies a JCS library: the SDK is where JSON
 # canonicalization belongs, and github.com/gowebpki/jcs is the vetted one that
 # sdk/go/internal/canonicalsign, sdk/go/helpers/regschema.go and two corpus
 # emitters import. The wall clock is not banned: a config's nil clock means
@@ -76,7 +87,32 @@ linters:
     - misspell
     - prealloc
     - gocritic
+
+    # Repository rules
+    - forbidigo
   settings:
+    forbidigo:
+      analyze-types: true
+      # An Example function is test code like any other, so it is checked too.
+      exclude-godoc-examples: false
+      # A test read of any of these could choose between comparing and writing
+      # (ADR-002 rule 7), so none may appear in the files the exclusion rule below
+      # scopes the linter to. Each entry holds only its pattern, ^pkg\.Name$ for one
+      # identifier or ^pkg\..+$ for a whole package, and no two entries match one
+      # read; with no msg, forbidigo names the pattern that matched in every report.
+      # sdk/go/internal/vectorio/forbidigo_rule_test.go and
+      # scripts/gates/test_forbidigo_rule.py hold every entry to a planted read the
+      # pinned golangci-lint reports (testdata/forbidigo-plants.json there).
+      forbid:
+        - pattern: '^os\.Getenv$'
+        - pattern: '^os\.LookupEnv$'
+        - pattern: '^os\.Environ$'
+        - pattern: '^os\.ExpandEnv$'
+        - pattern: '^os\.Args$'
+        - pattern: '^syscall\.Getenv$'
+        - pattern: '^flag\..+$'
+        - pattern: '^testing\.Short$'
+        - pattern: '^testing\.Verbose$'
     cyclop:
       max-complexity: 10
     funlen:
@@ -126,6 +162,11 @@ linters:
       - path: _test\.go
         linters:
           - gosec
+      # forbidigo (see the header) applies where the emitters and the test code
+      # they share live: the Go SDK's tests and every Go file of vectorio.
+      - path-except: '^sdk/go/(.+_test\.go|internal/vectorio/[^/]+\.go)$'
+        linters:
+          - forbidigo
 
 formatters:
   enable:
@@ -145,5 +186,7 @@ issues:
   max-issues-per-linter: 0
   max-same-issues: 0
   # Report every finding on a line, not only the first: the baseline must hold
-  # each one, or fixing one would surface another as new.
+  # each one, or fixing one would surface another as new. The forbidigo rule's
+  # tests need it too: they see an overlapping entry as a second report of a read,
+  # and their fixture plants a line with two reads that each must be reported.
   uniq-by-line: false

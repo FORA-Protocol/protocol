@@ -108,7 +108,7 @@ func TestPeerRegister_EchoesTheFreshlyFetchedTermsDigest(t *testing.T) {
 
 	req := &forav1.RegisterRequest{
 		Exchange:         domain,
-		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Acme"}),
+		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Thistlecomb"}),
 	}
 	resp, err := client.Register(context.Background(), req)
 	if err != nil {
@@ -193,13 +193,10 @@ func TestPeerRegister_PreChecksThePublishedSchema(t *testing.T) {
 
 	_, err := client.Register(context.Background(), &forav1.RegisterRequest{
 		Exchange:         domain,
-		RegistrationData: registrationData(t, map[string]any{"trading_name": "Acme"}),
+		RegistrationData: registrationData(t, map[string]any{"trading_name": "Thistlecomb"}),
 	})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("err = %v, want a malformed CallError", err)
-	}
-	if !strings.Contains(cerr.Error(), "legal_entity") {
+	wantCallError(t, err, foraconnect.CallMalformed)
+	if cerr := callErrorFrom(t, err); !strings.Contains(cerr.Error(), "legal_entity") {
 		t.Fatalf("refusal does not name the offending member: %v", cerr)
 	}
 	if origin.gotRegister != nil {
@@ -209,7 +206,7 @@ func TestPeerRegister_PreChecksThePublishedSchema(t *testing.T) {
 	// The conforming payload goes through against the same schema.
 	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
 		Exchange:         domain,
-		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Acme"}),
+		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Thistlecomb"}),
 	}); err != nil {
 		t.Fatalf("conforming payload refused: %v", err)
 	}
@@ -232,14 +229,11 @@ func refusedByTheSchema(
 		RegistrationData: registrationData(t, payload),
 	})
 
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("err = %v, want a malformed CallError", err)
-	}
+	wantCallError(t, err, foraconnect.CallMalformed)
 	if origin.gotRegister != nil {
 		t.Fatal("a payload refused by the local pre-check reached the wire")
 	}
-	return cerr, origin
+	return callErrorFrom(t, err), origin
 }
 
 // What the pre-check computed is what the caller gets. An Exchange attaches this

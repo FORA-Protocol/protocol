@@ -10,14 +10,14 @@ package resolvers_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -44,16 +44,12 @@ var requiredJoinLabels = []string{
 	"empty-port-bare-ipv6",          // a bare IPv6 literal does not form a URL
 }
 
-// emptyDirectory answers every request with an empty directory.
-var emptyDirectory = recorder.Reply(http.StatusOK,
-	http.Header{"Content-Type": {resolvers.WBADirectoryMediaType}}, `{"keys":[]}`)
-
 // assertJoinOutcome holds the fetch for v to the row's outcome. An accepted row
 // dials exactly https://expected_host and decodes the directory. A refused row dials
 // nothing and fails with ErrDirectoryUnavailable carrying the row's token.
 func assertJoinOutcome(t *testing.T, v wbaJoinReplayVector, urls []string, decoded bool, err error) {
 	t.Helper()
-	if v.Outcome != "accepted" {
+	if v.Outcome != vectorio.Accepted {
 		if len(urls) != 0 {
 			t.Fatalf("%s: the row is %s, so the fetch must dial nothing, but it dialled %v",
 				v.Label, v.Outcome, urls)
@@ -61,7 +57,7 @@ func assertJoinOutcome(t *testing.T, v wbaJoinReplayVector, urls []string, decod
 		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) {
 			t.Fatalf("%s: the fetch must fail with ErrDirectoryUnavailable, got %v", v.Label, err)
 		}
-		if got := resolvers.OutcomeOf(err); got != v.Outcome {
+		if got := vectorio.Outcome(helpers.RefusalReason(err)); got != v.Outcome {
 			t.Fatalf("%s: the fetch refused as %s (%v), want %s", v.Label, got, err, v.Outcome)
 		}
 		return
@@ -82,16 +78,12 @@ func assertJoinOutcome(t *testing.T, v wbaJoinReplayVector, urls []string, decod
 func TestWBADirectoryFetcherReplaysJoinCorpus(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join("testdata", "wba-join-vectors.json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
 	var doc struct {
 		Note    string                `json:"note"`
 		Vectors []wbaJoinReplayVector `json:"vectors"`
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("parse %s: %v", path, err)
+	if err := vectorio.Load(path, &doc); err != nil {
+		t.Fatal(err)
 	}
 	if len(doc.Vectors) == 0 {
 		t.Fatalf("%s carries no vectors — the replay would assert nothing", path)

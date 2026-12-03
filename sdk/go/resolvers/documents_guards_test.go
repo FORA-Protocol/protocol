@@ -20,13 +20,13 @@ func TestReadManifestDialsThroughTheGuards(t *testing.T) {
 		resolvers.WBADirectoryPath: {body: `{"keys":[` + readerJWK + `]}`, signed: true},
 	})
 	t.Run("address guard", func(t *testing.T) {
-		_, err := resolvers.ReadManifest(context.Background(), hostOf(t, srv), resolvers.ReadOptions{})
+		_, err := resolvers.ReadManifest(context.Background(), srv.Listener.Addr().String(), resolvers.ReadOptions{})
 		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || helpers.RefusalReason(err) != "address_refused" {
 			t.Fatalf("loopback read through the guarded client: %v", err)
 		}
 	})
 	t.Run("scheme guard", func(t *testing.T) {
-		url := "http://" + hostOf(t, srv) + resolvers.WBADirectoryPath
+		url := "http://" + srv.Listener.Addr().String() + resolvers.WBADirectoryPath
 		_, err := resolvers.ReadWBADirectory(context.Background(), url, resolvers.ReadOptions{})
 		if !errors.Is(err, resolvers.ErrDirectoryUnavailable) || helpers.RefusalReason(err) != "scheme_refused" {
 			t.Fatalf("plaintext read through the guarded client: %v", err)

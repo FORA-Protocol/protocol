@@ -19,8 +19,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { DOCUMENT_READ_TIMEOUT_MS, MAX_DOC_BYTES } from "../resolvers/fetch.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
-import { bundleProbe, FASTLY_CONDITIONS, fastlyGlobals, here, sandbox } from "./edge-sandbox.ts";
-import { stalledBody } from "./resolvers-harness.ts";
+import { bundleProbe, FASTLY_CONDITIONS, fastlyGlobals, sandbox } from "./harness/edge-sandbox.ts";
+import { fetchRouting, type ResponseFetch } from "./harness/loopback.ts";
+import { stalledBody } from "./harness/origin.ts";
+import { here } from "./harness/paths.ts";
 
 const PROBE = `
 import {
@@ -34,21 +36,19 @@ import {
 	WBA_DIRECTORY_PATH,
 } from ${JSON.stringify(here("../resolvers/edge.ts"))};
 import { directoryDocument, generateKey, signDirectoryResponse } from ${JSON.stringify(here("../core/identity.ts"))};
-import { recordingFetch } from ${JSON.stringify(here("./recorders.ts"))};
+import { WellKnownManifestVersion } from ${JSON.stringify(here("../src/wire.ts"))};
 
 const REVOCATIONS = '{"as_of":"2026-05-01T12:00:00Z","revoked":[]}';
 const LICENSE = "Licensed for retrieval-augmented answers.\\n";
 
-// The harness's recording fetch answering from route, and the members of every init it
-// was handed.
+// A fetch answering from route, recording the members of every init it was handed.
 function recording(route) {
-	const { fetch, calls } = recordingFetch(route);
-	return {
-		fetch,
-		get inits() {
-			return calls.map((c) => (c.init === undefined ? "" : Object.keys(c.init).sort().join(",")));
-		},
+	const inits = [];
+	const fetch = async (url, init) => {
+		inits.push(init === undefined ? "" : Object.keys(init).sort().join(","));
+		return route(url);
 	};
+	return { fetch, inits };
 }
 
 async function outcome(run) {
@@ -95,7 +95,7 @@ globalThis.readers = async () => {
 	const file = await createWBAOfferDirectoryFetch({ fetch: keys.fetch })("pub.example");
 	const key = await createWBAKeyResolver({ fetch: keys.fetch }).resolve(directory.thumbprint, "https://pub.example");
 	const manifest = JSON.stringify({
-		ver: "1.0",
+		ver: WellKnownManifestVersion,
 		role: "ROLE_PUBLISHER",
 		domain: "pub.example",
 		exchanges: [{ domain: "x.example", endpoint: "https://x.example", relationship: "PROVIDER_RELATIONSHIP_DIRECT" }],
@@ -159,22 +159,7 @@ globalThis.readThrough = (fetch) => outcome(() => readRevocationList("https://pu
 interface FastlyProbe {
 	readers(): Promise<Record<string, unknown>>;
 	bounds(): Promise<Record<string, unknown>>;
-	readThrough(fetch: (url: string, init?: unknown) => Promise<Response>): Promise<string>;
-}
-
-/** A transport the test hands the context, counting the calls it answered. */
-function counted(route: () => Promise<Response>): {
-	fetch: (url: string, init?: unknown) => Promise<Response>;
-	calls: () => number;
-} {
-	let calls = 0;
-	return {
-		fetch: () => {
-			calls += 1;
-			return route();
-		},
-		calls: () => calls,
-	};
+	readThrough(fetch: ResponseFetch): Promise<string>;
 }
 
 describe("the edge entry where only Fastly Compute's globals exist", () => {
@@ -242,10 +227,10 @@ describe("the edge entry where only Fastly Compute's globals exist", () => {
 		const late = stalledBody();
 		let answerLate: ((resp: Response) => void) | undefined;
 		const transports = [
-			counted(() => new Promise<Response>(() => undefined)),
-			counted(async () => new Response(stalled.stream)),
-			counted(async () => new Response(cutOff.stream)),
-			counted(
+			fetchRouting(() => new Promise<Response>(() => undefined)),
+			fetchRouting(async () => new Response(stalled.stream)),
+			fetchRouting(async () => new Response(cutOff.stream)),
+			fetchRouting(
 				() =>
 					new Promise<Response>((resolve) => {
 						answerLate = resolve;
@@ -256,7 +241,7 @@ describe("the edge entry where only Fastly Compute's globals exist", () => {
 		await vi.advanceTimersByTimeAsync(DOCUMENT_READ_TIMEOUT_MS);
 		const deadline = `DirectoryUnavailable: no complete answer for https://pub.example/revoked.json within ${DOCUMENT_READ_TIMEOUT_MS} ms`;
 		expect(await reads).toEqual([deadline, deadline, deadline, deadline]);
-		expect(transports.map((t) => t.calls())).toEqual([1, 1, 1, 1]);
+		expect(transports.map((t) => t.seen.length)).toEqual([1, 1, 1, 1]);
 
 		answerLate?.(new Response(late.stream));
 		await vi.advanceTimersByTimeAsync(0);

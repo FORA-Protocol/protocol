@@ -97,7 +97,10 @@ fi
 step "go build / vet / test"
 go build ./... || fail=1
 go vet ./... || fail=1
-go test ./... || fail=1
+# A test leaves every file as it found it: one that leaves a committed file
+# changed, a corpus included, fails here whatever it writes through. -count=1, so
+# that no package's result comes from the test cache without running.
+./scripts/check-tree-unchanged.sh go test -count=1 ./... || fail=1
 
 step "SDK peer suites (Docker)"
 # The tests that need a live peer: each SDK reaches a TLS server on an address its

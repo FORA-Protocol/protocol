@@ -8,17 +8,18 @@
 // test_resolvers_wellknown_endpoint_guarded_default.py.
 //
 // Nothing in the SDK is mocked. The test replaces `lookup` from node:dns/promises, the
-// resolver the guard's connector calls, with the harness's (dns-answers.ts), so a few
-// .example names answer with reserved addresses and no listener is needed on them; it
-// records every name it is asked, so a test can show the refusal came from its answer and
-// not from a name that does not resolve. The test also wraps undici's Agent to count the
-// dispatchers built. Both are libraries the SDK depends on, not the SDK.
+// resolver the guard's connector calls, with the harness's (harness/ssrf-env.ts), so a few
+// names answer with reserved addresses and no listener is needed on them; it records every
+// name it is asked, so a test can show the refusal came from its answer and not from a name
+// that does not resolve. The test also wraps undici's Agent to count the dispatchers built.
+// Both are libraries the SDK depends on, not the SDK.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { EXCHANGE_HOST, rejection } from "./harness/client.ts";
 
 const { agents } = vi.hoisted(() => ({ agents: { built: 0 } }));
 
 vi.mock("node:dns/promises", async (importOriginal) =>
-	(await import("./dns-answers.ts")).dnsModule(await importOriginal<typeof import("node:dns/promises")>()),
+	(await import("./harness/ssrf-env.ts")).dnsModule(await importOriginal<typeof import("node:dns/promises")>()),
 );
 
 vi.mock("undici", async (importOriginal) => {
@@ -34,11 +35,8 @@ vi.mock("undici", async (importOriginal) => {
 
 import { createWellKnownEndpointResolver, DirectoryUnavailable, SsrfBlockedError } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
-import { dnsAnswers, dnsAsked, resetDns } from "./dns-answers.ts";
-import { startOrigin } from "./loopback-origin.ts";
-import { recordingFetch, urlsOf } from "./recorders.ts";
-import { httpsToLoopback, manifestJson } from "./resolvers-harness.ts";
-import { isolateSsrfEnv } from "./ssrf-env.ts";
+import { httpsToLoopback, manifestJson, startOrigin } from "./harness/origin.ts";
+import { dnsAnswers, dnsAsked, isolateSsrfEnv, resetDns } from "./harness/ssrf-env.ts";
 
 isolateSsrfEnv();
 
@@ -48,12 +46,8 @@ beforeEach(resetDns);
  * (a failed read, the only retryable exit) caused by the guarded transport's
  * SsrfBlockedError, so a refusal for any other reason does not pass. */
 async function expectGuardRefusal(resolve: Promise<unknown>): Promise<SsrfBlockedError> {
-	const err = await resolve.then(
-		() => undefined,
-		(e: unknown) => e,
-	);
-	expect(err).toBeInstanceOf(DirectoryUnavailable);
-	const cause = (err as { cause?: unknown }).cause;
+	const err = await rejection(resolve, DirectoryUnavailable);
+	const cause = err.cause;
 	expect(cause).toBeInstanceOf(SsrfBlockedError);
 	return cause as SsrfBlockedError;
 }
@@ -68,15 +62,15 @@ describe("createWellKnownEndpointResolver default transport", () => {
 	] as const) {
 		it(`refuses an Exchange whose name resolves to a ${name} address`, async () => {
 			// The default https scheme, so only the address guard can refuse.
-			dnsAnswers.set("exchange.example", [address]);
+			dnsAnswers.set(EXCHANGE_HOST, [address]);
 			const r = createWellKnownEndpointResolver();
-			const refusal = await expectGuardRefusal(r.resolveEndpoint("exchange.example"));
+			const refusal = await expectGuardRefusal(r.resolveEndpoint(EXCHANGE_HOST));
 			expect(refusalReason(refusal)).toBe("address_refused");
 			// The generic refusal: it names the host, never the address it resolved to.
-			expect(refusal.message).toBe("SSRF guard: refusing to dial exchange.example");
+			expect(refusal.message).toBe(`SSRF guard: refusing to dial ${EXCHANGE_HOST}`);
 			// The guard asked the fake, so the refusal is of its reserved answer; a name that
 			// did not resolve at all would be refused with the same message.
-			expect(dnsAsked).toContain("exchange.example");
+			expect(dnsAsked).toContain(EXCHANGE_HOST);
 		});
 	}
 
@@ -86,11 +80,16 @@ describe("createWellKnownEndpointResolver default transport", () => {
 		// harness's httpsToLoopback routes to the origin's plaintext listener.
 		const origin = await startOrigin();
 		origin.setManifest(manifestJson(`http://${origin.host}/fora.v1.ExchangeService`));
-		const { fetch, calls } = recordingFetch(httpsToLoopback);
+		const asked: string[] = [];
 		try {
-			const r = createWellKnownEndpointResolver({ fetch });
+			const r = createWellKnownEndpointResolver({
+				fetch: (url, init) => {
+					asked.push(url);
+					return httpsToLoopback(url, init);
+				},
+			});
 			expect(await r.resolveEndpoint(origin.host)).toBe(`http://${origin.host}/fora.v1.ExchangeService`);
-			expect(urlsOf(calls)).toEqual([`https://${origin.host}/.well-known/fora.json`]);
+			expect(asked).toEqual([`https://${origin.host}/.well-known/fora.json`]);
 		} finally {
 			await origin.close();
 		}

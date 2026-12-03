@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from lockfile_harness import npm_entry, npm_lock, npm_text, uv_lock
+from lock_harness import npm_entry, npm_lock, npm_text, uv_lock
 from ratchet_harness import GATE_SCRIPT, NEW, ToolChangeCase, names_tools
 
 NPM_MANIFEST = "tools/package.json"

@@ -28,18 +28,17 @@ from datetime import datetime
 from typing import Any
 
 import pytest
-from conftest import GO_RESOLVERS_TESTDATA, load_json
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from resolvers_harness import (
+from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
+from harness.loopback import loopback_client
+from harness.origin import (
     MutableClock,
     Origin,
-    register_directory_key,
+    make_key,
     revocation_json,
     wba_file_json,
+    wba_jwk,
 )
-from tls_loopback import loopback_client
 
-from fora_sdk.b64 import b64url_nopad
 from fora_sdk.resolvers import UnknownKeyError, WBAKeyResolver
 
 _VECTOR = load_json(GO_RESOLVERS_TESTDATA / "revocation-membership-vectors.json")
@@ -51,25 +50,17 @@ def _as_of() -> datetime:
 
 def _directory_keys(directory: dict[str, Any]) -> list[dict[str, Any]]:
     return [
-        {
-            "kty": "OKP",
-            "crv": "Ed25519",
-            "use": "sig",
-            "alg": "EdDSA",
-            "x": k["x"],
-            "not_before": k["not_before"],
-            "not_after": k["not_after"],
-        }
+        wba_jwk(
+            k["x"], datetime.fromisoformat(k["not_before"]), datetime.fromisoformat(k["not_after"])
+        )
         for k in directory["directory_keys"]
     ]
 
 
 def _register_the_emitters_key() -> None:
-    priv = Ed25519PrivateKey.from_private_bytes(b"present.v1".ljust(32, b"\0"))
-    x = b64url_nopad(priv.public_key().public_bytes_raw())
+    key = make_key(b"present.v1".ljust(32, b"\0"))
     listed = [k["x"] for d in _VECTOR["directories"] for k in d["directory_keys"]]
-    assert listed == [x]
-    register_directory_key(priv)
+    assert listed == [key.x]
 
 
 def _reference(origins: dict[str, Origin], case: dict[str, Any]) -> str:

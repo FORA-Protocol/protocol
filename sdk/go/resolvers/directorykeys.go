@@ -22,7 +22,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 )
 
-// fetchWBAFile GETs base+WBADirectoryPath through client, with no redirect, and
+// fetchWBAFile GETs the key directory URL dir through client, with no redirect, and
 // decodes the WBAFile leniently: an unknown member is a newer minor version, not a
 // reason to stop verifying. The media type must be WBADirectoryMediaType. The file
 // returned lists only the keys that signed the response (signedDirectoryKeys), so
@@ -35,8 +35,8 @@ import (
 // (NewWBADirectoryFetcher) share, so the two never drift.
 //
 // now is the clock the response signatures' windows are judged against.
-func fetchWBAFile(ctx context.Context, client *http.Client, base string, now time.Time) (*forav1.WBAFile, error) {
-	f, err := fetchDocumentNoRedirect(ctx, client, base+WBADirectoryPath)
+func fetchWBAFile(ctx context.Context, client *http.Client, dir string, now time.Time) (*forav1.WBAFile, error) {
+	f, err := fetchDocumentNoRedirect(ctx, client, dir)
 	if err != nil {
 		return nil, err
 	}

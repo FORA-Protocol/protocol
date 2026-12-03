@@ -1,7 +1,7 @@
-// sdk/ts injectable-Ed25519-verifier guard (DRY-02).
+// sdk/ts injectable-Ed25519-verifier guard: one verify envelope for every runtime.
 //
 // verifyEd25519SignedUrl owns the signed-URL verify ENVELOPE — param parse,
-// expiry, sig/agent decode, reason mapping. The Ed25519 primitive is the ONE
+// sig/agent decode, reason mapping, expiry. The Ed25519 primitive is the ONE
 // injectable seam (VerifyDeps.verify), defaulting to WebCrypto native. A runtime
 // whose SubtleCrypto lacks Ed25519 (Fastly Compute) injects @noble/ed25519 and
 // reuses the whole envelope instead of re-hand-rolling it. These tests pin:
@@ -13,7 +13,8 @@
 import { describe, expect, it } from "vitest";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { canonicalMessage, verifyEd25519SignedUrl } from "../src/verify.ts";
-import { importSigningKey, publicKeyForSeed } from "./wba-fixtures.ts";
+import { ed25519Identity, importSigningKey } from "./harness/keys.ts";
+import { fixedClock, verifySignedUrlUnder } from "./harness/requests.ts";
 
 const SEED_HEX = "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30";
 const SOURCE = "https://cdn.example.com/doc?z=9&a=2";
@@ -25,7 +26,7 @@ async function sign(): Promise<string> {
 	return signEd25519SignedUrl(SOURCE, { kid: "ex.v1", agentId: "", expUnix: EXP_UNIX }, priv);
 }
 
-describe("sdk/ts verifyEd25519SignedUrl: injectable Ed25519 primitive (DRY-02)", () => {
+describe("sdk/ts verifyEd25519SignedUrl: injectable Ed25519 primitive", () => {
 	it("routes through the INJECTED verifier with the resolved key + canonical message + sig, and its verdict decides validity", async () => {
 		const signed = await sign();
 
@@ -38,7 +39,7 @@ describe("sdk/ts verifyEd25519SignedUrl: injectable Ed25519 primitive (DRY-02)",
 		let sawSig: Uint8Array | undefined;
 
 		const res = await verifyEd25519SignedUrl<Uint8Array>(signed, {
-			now: () => NOW_UNIX * 1000,
+			now: fixedClock(NOW_UNIX * 1000),
 			resolveKey: async (kid) => (kid === "ex.v1" ? RAW_KEY : undefined),
 			verify: (key, message, sig) => {
 				sawKey = key;
@@ -61,7 +62,7 @@ describe("sdk/ts verifyEd25519SignedUrl: injectable Ed25519 primitive (DRY-02)",
 		const signed = await sign();
 		let called = false;
 		const res = await verifyEd25519SignedUrl<Uint8Array>(signed, {
-			now: () => NOW_UNIX * 1000,
+			now: fixedClock(NOW_UNIX * 1000),
 			resolveKey: async () => Uint8Array.from([9]),
 			verify: () => {
 				called = true;
@@ -75,11 +76,7 @@ describe("sdk/ts verifyEd25519SignedUrl: injectable Ed25519 primitive (DRY-02)",
 
 	it("default path (no verifier injected) stays byte-identical: a WebCrypto self-signed URL verifies", async () => {
 		const signed = await sign();
-		const pub = await publicKeyForSeed(SEED_HEX);
-		const res = await verifyEd25519SignedUrl(signed, {
-			now: () => NOW_UNIX * 1000,
-			resolveKey: async (kid) => (kid === "ex.v1" ? pub : undefined),
-		});
-		expect(res.valid).toBe(true);
+		const pub = (await ed25519Identity(SEED_HEX)).keyPair.publicKey;
+		expect((await verifySignedUrlUnder(signed, "ex.v1", pub, NOW_UNIX * 1000)).valid).toBe(true);
 	});
 });

@@ -18,6 +18,7 @@ import (
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -29,7 +30,7 @@ var retiredSwitches = []string{"SKIP_SSRF", "ALLOW_INSECURE"}
 func refusedWith(t *testing.T, client *http.Client, url, outcome string) {
 	t.Helper()
 	err := resolvers.GuardedGet(t, client, url)
-	if got := resolvers.OutcomeOf(err); got != outcome {
+	if got := vectorio.Outcome(helpers.RefusalReason(err)); got != outcome {
 		t.Fatalf("GET %s: refused as %s (%v), want %s", url, got, err, outcome)
 	}
 }

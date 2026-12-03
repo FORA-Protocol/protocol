@@ -16,8 +16,8 @@
 // transport failure would tell a caller to retry something that can never succeed.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/resolvers/testdata/endpoint-vet-vectors.json";
-import { ForaCallError } from "../client/errors.ts";
 import { vetExchangeEndpoint } from "../client/route.ts";
+import { callError } from "./harness/client.ts";
 
 type EndpointVetVector = {
 	name: string;
@@ -49,8 +49,7 @@ describe("an injected endpoint resolver does not get to skip the rule", () => {
 				await expect(call).resolves.toBe(v.endpoint);
 				return;
 			}
-			const err = (await call.catch((e: unknown) => e)) as ForaCallError;
-			expect(err).toBeInstanceOf(ForaCallError);
+			const err = await callError(call);
 			expect(err.kind, `${v.name} must be a verdict, not a transport failure`).toBe("not_sent");
 			// The refusal reaches a log; an endpoint carrying userinfo must not.
 			expect(String(err.cause ?? "")).not.toContain("pass@");

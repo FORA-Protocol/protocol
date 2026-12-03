@@ -21,8 +21,7 @@ the same property in their own words.
 from __future__ import annotations
 
 import pytest
-from resolvers_harness import manifest_recorder
-from responders import Recorder
+from harness.client import EXCHANGE_HOST, Recorder, manifest_client
 
 from fora_sdk.hosts import host_anchored, host_of
 from fora_sdk.resolvers import EndpointRefusedError, WellKnownEndpointResolver
@@ -32,11 +31,11 @@ _SECRET = "s3cr3t"  # noqa: S105 - a test fixture, not a credential
 # Every shape that refuses a credential-bearing reference. The first parses and is
 # refused BY THE RULE; the rest fail to parse, which is the path that leaked.
 _CREDENTIAL_REFS = [
-    f"https://u:{_SECRET}@exchange.example/v1",
-    f"https://u:{_SECRET}@exchange.example\n/v1",
+    f"https://u:{_SECRET}@{EXCHANGE_HOST}/v1",
+    f"https://u:{_SECRET}@{EXCHANGE_HOST}\n/v1",
     f"https://u:{_SECRET}\\@evil.example/v1",
-    f"https://u%zz:{_SECRET}@exchange.example/v1",
-    f"u:{_SECRET}@exchange.example",
+    f"https://u%zz:{_SECRET}@{EXCHANGE_HOST}/v1",
+    f"u:{_SECRET}@{EXCHANGE_HOST}",
     f"https://u:{_SECRET}@",
     # Every shape above carries a well-formed prefix, so none of them can reach a
     # redactor that disagrees with the parse about where the authority starts.
@@ -62,16 +61,16 @@ _CREDENTIAL_REFS = [
 # to prevent, so it is asserted where it would happen.
 @pytest.mark.parametrize("ref", _CREDENTIAL_REFS)
 def test_the_endpoint_rule_never_echoes_a_credential(ref: str) -> None:
-    r = WellKnownEndpointResolver(http=manifest_recorder(ref).sync())
+    r = WellKnownEndpointResolver(http=manifest_client(ref))
     with pytest.raises(EndpointRefusedError) as caught:
-        r.resolve_endpoint("exchange.example")
+        r.resolve_endpoint(EXCHANGE_HOST)
     assert _SECRET not in str(caught.value)
 
 
 @pytest.mark.parametrize("ref", _CREDENTIAL_REFS)
 def test_the_exported_predicates_never_echo_a_credential(ref: str) -> None:
     """The rule is not the only caller: these are public faces of this SDK."""
-    for call in (lambda: host_of(ref), lambda: host_anchored("exchange.example", ref)):
+    for call in (lambda: host_of(ref), lambda: host_anchored(EXCHANGE_HOST, ref)):
         try:
             call()
         except ValueError as exc:
@@ -85,12 +84,10 @@ def test_a_well_formed_credential_still_gets_the_rules_own_message() -> None:
     names the reason rather than the reference — which is what it did before, and
     what the parse-failure path was quietly bypassing.
     """
-    r = WellKnownEndpointResolver(
-        http=manifest_recorder(f"https://u:{_SECRET}@exchange.example/v1").sync()
-    )
+    r = WellKnownEndpointResolver(http=manifest_client(f"https://u:{_SECRET}@{EXCHANGE_HOST}/v1"))
     with pytest.raises(EndpointRefusedError) as caught:
-        r.resolve_endpoint("exchange.example")
-    assert str(caught.value) == ("host='exchange.example' advertises an endpoint carrying userinfo")
+        r.resolve_endpoint(EXCHANGE_HOST)
+    assert str(caught.value) == f"host='{EXCHANGE_HOST}' advertises an endpoint carrying userinfo"
 
 
 # The SERVING HOST, not the advertised endpoint. Every case above feeds the
@@ -100,20 +97,19 @@ def test_a_well_formed_credential_still_gets_the_rules_own_message() -> None:
 # network-supplied in the real flow — it is the exchange domain an offer named.
 @pytest.mark.parametrize(
     "host",
-    [f"user:{_SECRET}@exchange.example", f"u:{_SECRET}@exchange.example:8443"],
+    [f"user:{_SECRET}@{EXCHANGE_HOST}", f"u:{_SECRET}@{EXCHANGE_HOST}:8443"],
 )
 def test_a_credential_in_the_serving_host_is_not_echoed(host: str) -> None:
-    # Refused before the network, so the transport is never reached.
-    rec = Recorder(b"")
+    rec = Recorder({})
     r = WellKnownEndpointResolver(http=rec.sync())
     with pytest.raises(ValueError) as caught:
         r.resolve_endpoint(host)
-    assert rec.seen == []
     assert _SECRET not in str(caught.value)
     assert "not a bare host" in str(caught.value)
+    assert rec.seen == [], "refused before the network, so the transport is never reached"
 
 
 def test_an_at_sign_outside_the_authority_is_not_redacted() -> None:
     """The redaction is conservative, not indiscriminate: a path is not a credential."""
     with pytest.raises(ValueError, match=r"p%zz@x"):
-        host_of("https://exchange.example/p%zz@x")
+        host_of(f"https://{EXCHANGE_HOST}/p%zz@x")

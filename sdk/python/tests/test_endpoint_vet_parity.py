@@ -23,8 +23,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from conftest import GO_RESOLVERS_TESTDATA, load_json
-from resolvers_harness import manifest_recorder
+from harness.client import manifest_client
+from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
 
 from fora_sdk.hosts import is_bare_host
 from fora_sdk.resolvers import EndpointRefusedError, WellKnownEndpointResolver
@@ -65,7 +65,7 @@ def test_the_caller_fault_partition_stays_the_exception_it_is_written_as() -> No
 
 @pytest.mark.parametrize("vector", _ACCEPTED, ids=[v["name"] for v in _ACCEPTED])
 def test_an_accepted_endpoint_is_handed_back(vector: dict[str, Any]) -> None:
-    r = WellKnownEndpointResolver(http=manifest_recorder(vector["endpoint"]).sync())
+    r = WellKnownEndpointResolver(http=manifest_client(vector["endpoint"]))
     assert r.resolve_endpoint(vector["host"]) == vector["endpoint"]
 
 
@@ -78,7 +78,7 @@ def test_an_accepted_endpoint_is_handed_back(vector: dict[str, Any]) -> None:
     "vector", _REFUSED_BY_THE_RULE, ids=[v["name"] for v in _REFUSED_BY_THE_RULE]
 )
 def test_a_refused_endpoint_is_refused_by_the_rule(vector: dict[str, Any]) -> None:
-    r = WellKnownEndpointResolver(http=manifest_recorder(vector["endpoint"]).sync())
+    r = WellKnownEndpointResolver(http=manifest_client(vector["endpoint"]))
     with pytest.raises(EndpointRefusedError):
         r.resolve_endpoint(vector["host"])
 
@@ -91,7 +91,7 @@ def test_a_refused_endpoint_is_refused_by_the_rule(vector: dict[str, Any]) -> No
     "vector", _REFUSED_BEFORE_THE_FETCH, ids=[v["name"] for v in _REFUSED_BEFORE_THE_FETCH]
 )
 def test_an_unusable_serving_host_is_the_callers_fault(vector: dict[str, Any]) -> None:
-    r = WellKnownEndpointResolver(http=manifest_recorder(vector["endpoint"]).sync())
+    r = WellKnownEndpointResolver(http=manifest_client(vector["endpoint"]))
     with pytest.raises(ValueError) as caught:
         r.resolve_endpoint(vector["host"])
     assert not isinstance(caught.value, EndpointRefusedError)

@@ -25,10 +25,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from conftest import GO_RESOLVERS_TESTDATA, load_json
-from corpus_outcome import outcome_of
-from resolver_faces import fetch_once
-from responders import Recorder
+from harness.client import Recorder, fetch_once
+from harness.corpus import ACCEPTED, GO_RESOLVERS_TESTDATA, load_json, refusal_outcome
 
 from fora_sdk.resolvers import (
     DirectoryUnavailableError,
@@ -64,7 +62,7 @@ def test_wba_join_corpus_nonempty() -> None:
 def recorder() -> Iterator[tuple[Recorder, httpx.Client]]:
     # An empty body is enough: the fetch's decode arm turns it into None, and this module
     # asserts on the URL rather than on the decoded directory.
-    rec = Recorder(b"")
+    rec = Recorder.raw(200)
     with rec.sync() as client:
         yield rec, client
 
@@ -97,23 +95,23 @@ def test_the_fetch_dials_the_host_the_go_oracle_dials(
         else:
             fetch = create_wba_offer_directory_fetch(http=client)
     except DirectoryUnavailableError as exc:
-        assert outcome_of(exc) == vec["outcome"], f"{vec['label']}: built with {exc!r}"
-        assert rec.urls() == [], f"{vec['label']}: a refused fetch dialled {rec.urls()}"
+        assert refusal_outcome(exc) == vec["outcome"], f"{vec['label']}: built with {exc!r}"
+        assert rec.urls == [], f"{vec['label']}: a refused fetch dialled {rec.urls}"
         return
     result = fetch_once(fetch, vec["domain"])
 
-    if vec["outcome"] != "accepted":
+    if vec["outcome"] != ACCEPTED:
         assert vec["outcome"] == _CONTAINED, (
             f"{vec['label']}: the row is {vec['outcome']}, but the fetch was built"
         )
-        assert rec.urls() == [], (
+        assert rec.urls == [], (
             f"{vec['label']}: the row is {vec['outcome']} for domain={vec['domain']!r} "
-            f"port={vec['port']!r}, so the fetch must dial nothing, but it dialled {rec.urls()}"
+            f"port={vec['port']!r}, so the fetch must dial nothing, but it dialled {rec.urls}"
         )
         assert result is None, f"{vec['label']}: a refused fetch must be None, got {result!r}"
         return
 
-    assert rec.urls() == [expected_url], (
-        f"{vec['label']}: the fetch dialled {rec.urls()} for domain={vec['domain']!r} "
+    assert rec.urls == [expected_url], (
+        f"{vec['label']}: the fetch dialled {rec.urls} for domain={vec['domain']!r} "
         f"port={vec['port']!r}, but the Go oracle dials {vec['expected_host']!r}"
     )

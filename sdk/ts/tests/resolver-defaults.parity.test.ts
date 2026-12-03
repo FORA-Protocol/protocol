@@ -13,7 +13,7 @@
 //  - the row's own host for the targets that have no listener.
 //
 // A row's outcome is "accepted" when a connection reached the listener, or
-// refused:<token> with the token of the face's refusal (outcomeOf), so a face refused for
+// refused:<token> with the token of the face's refusal (refusalOutcome), so a face refused for
 // another reason does not pass. The offer-directory fetch answers undefined for every
 // failure, so its refused row is replayed as nothing reached and nothing thrown. Nothing in
 // the SDK is mocked: the transport under test is the face's own default, except in a
@@ -35,10 +35,11 @@ import {
 	readRevocationList,
 } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
-import { startOrigin } from "./loopback-origin.ts";
-import { HOST_FACES } from "./resolver-faces.ts";
-import { loopbackFetch, outcomeOf } from "./resolvers-harness.ts";
-import { isolateSsrfEnv } from "./ssrf-env.ts";
+import { rejection } from "./harness/client.ts";
+import { refusalOutcome } from "./harness/corpus.ts";
+import { loopbackFetch, startOrigin } from "./harness/origin.ts";
+import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
+import { HOST_FACES } from "./harness/trust-legs.ts";
 
 interface ResolverDefaultVector {
 	name: string;
@@ -79,14 +80,9 @@ function exercise(face: string, scheme: string, host: string, fetch: FetchLike |
 	return urlFace(`${scheme}://${host}`);
 }
 
-/** The error a face rejected with, or undefined when it resolved. */
-async function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
-	try {
-		await exercise(v.face, v.scheme, host, v.transport === "plain" ? loopbackFetch : undefined);
-		return undefined;
-	} catch (err) {
-		return err;
-	}
+/** The rejection of the row's face on `host`. */
+function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
+	return rejection(exercise(v.face, v.scheme, host, v.transport === "plain" ? loopbackFetch : undefined));
 }
 
 /** The face that answers undefined for every failure, so its refusal cannot be read here. */
@@ -94,8 +90,8 @@ const CONTAINS_FAILURES = "offer_directory_fetch";
 
 /** The outcome of a row that reached no listener: refused:<token> with the token of the
  * face's refusal, or, when there is none, a description that matches no outcome. */
-function refusalOutcome(err: unknown): string {
-	return refusalReason(err) === "" ? `not reached, refused with no token: ${String(err)}` : outcomeOf(err);
+function unreachedOutcome(err: unknown): string {
+	return refusalReason(err) === "" ? `not reached, refused with no token: ${String(err)}` : refusalOutcome(err);
 }
 
 /** Run the row, against the loopback origin when it names no host: whether a connection
@@ -127,7 +123,7 @@ describe("resolver default transports match the Go oracle", () => {
 				expect(err, `${v.name}: the fetch threw`).toBeUndefined();
 				return;
 			}
-			const got = reached ? "accepted" : refusalOutcome(err);
+			const got = reached ? "accepted" : unreachedOutcome(err);
 
 			expect(
 				got,

@@ -3,8 +3,8 @@
 // reads, and its exemption table, the paths it does not read, each with its reason.
 // Walk applies the go tool's own ignore rule and the table, and fails when it finds no
 // file or when an exemption matches no file, so both guards read one file set under one
-// rule, as the Python and TypeScript guards share theirs (sdk/python/tests/guard_scan.py,
-// sdk/ts/tests/guard-scan.ts).
+// rule, as the Python and TypeScript guards share theirs (scan in
+// sdk/python/tests/harness/corpus.py and in sdk/ts/tests/harness/paths.ts).
 package guardscan
 
 import (
