@@ -2621,6 +2621,36 @@
       "warnings": []
     },
     {
+      "name": "restriction_collision_on_a_later_token_rejected",
+      "term": {
+        "pricing": {
+          "model": "PRICING_MODEL_FREE",
+          "rate": "0"
+        },
+        "restrictions": [
+          {
+            "kind": "RESTRICTION_KIND_FUNCTION",
+            "permitted": [
+              "ai-train",
+              "tdm"
+            ],
+            "prohibited": [
+              "search",
+              "text-and-data-mining"
+            ]
+          }
+        ],
+        "semantics": "TERM_SEMANTICS_ENUMERATED"
+      },
+      "violation": {
+        "rule": "restriction.canonical_disjoint",
+        "path": "restrictions[0].permitted[1]",
+        "token": "text-and-data-mining",
+        "message": "restriction token \"text-and-data-mining\" is both permitted and prohibited after canonicalisation"
+      },
+      "warnings": []
+    },
+    {
       "name": "restriction_second_restriction_collides_rejected",
       "term": {
         "pricing": {

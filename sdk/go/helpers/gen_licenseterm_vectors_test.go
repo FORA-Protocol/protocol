@@ -581,6 +581,15 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 				ltRestriction(ltKindOther, []string{"thistlecomb:read"}, []string{"thistlecomb:write"}),
 			}
 		})},
+		// A collision on a later token of each list is found too: one collision, so the
+		// reported path is not a choice between two.
+		{
+			"restriction_collision_on_a_later_token_rejected",
+			ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
+				x.Restrictions = []*forav1.Restriction{ltRestriction(ltKindFunction,
+					[]string{"ai-train", "tdm"}, []string{"search", "text-and-data-mining"})}
+			}),
+		},
 		// A collision in a later restriction is found too.
 		{"restriction_second_restriction_collides_rejected", ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
 			x.Restrictions = []*forav1.Restriction{

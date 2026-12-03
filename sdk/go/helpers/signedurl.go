@@ -200,19 +200,32 @@ func SignURLEd25519(priv ed25519.PrivateKey, keyID, rawURL, agentID string, expi
 		}
 		return pairs
 	}
-	unsigned, err := canonicalSignedURL(rawURL, addParams)
-	if err != nil {
-		return SignedURL{}, err
-	}
-	sig := ed25519.Sign(priv, []byte("GET\n"+unsigned))
-	sigParam := base64.RawURLEncoding.EncodeToString(sig)
-	signed, err := canonicalSignedURL(unsigned, func(pairs [][2]string) [][2]string {
-		return setParam(pairs, urlSigParam, sigParam)
-	})
+	signed, err := signURLParams(priv, rawURL, addParams)
 	if err != nil {
 		return SignedURL{}, err
 	}
 	return SignedURL{URL: signed, Expiry: expiry, Hash: HashURL(signed)}, nil
+}
+
+// signURLParams signs rawURL after mutate has set its parameters, and returns the
+// canonical URL with sig added. SignURLEd25519 is its one public caller; the corpus
+// emitter also calls it with no mutate, to sign a URL that lacks exp.
+func signURLParams(priv ed25519.PrivateKey, rawURL string, mutate func([][2]string) [][2]string) (string, error) {
+	unsigned, err := canonicalSignedURL(rawURL, mutate)
+	if err != nil {
+		return "", err
+	}
+	sigParam := base64.RawURLEncoding.EncodeToString(ed25519.Sign(priv, urlSigningInput(unsigned)))
+	return canonicalSignedURL(unsigned, func(pairs [][2]string) [][2]string {
+		return setParam(pairs, urlSigParam, sigParam)
+	})
+}
+
+// urlSigningInput is the message a signed URL's signature covers: the literal GET, a
+// newline, and the canonical URL without sig. The signer and the verifier both build
+// it here.
+func urlSigningInput(canonical string) []byte {
+	return []byte("GET\n" + canonical)
 }
 
 // VerifyURLEd25519 verifies a signed URL against pub at now. Expiry is checked last:
@@ -260,7 +273,7 @@ func VerifyURLEd25519(rawURL string, pub ed25519.PublicKey, now time.Time) (Veri
 	if err != nil {
 		return VerifiedURL{}, fmt.Errorf("helpers: parse url: %w", err)
 	}
-	if !ed25519.Verify(pub, []byte("GET\n"+unsigned), sig) {
+	if !ed25519.Verify(pub, urlSigningInput(unsigned), sig) {
 		return VerifiedURL{}, refusedFor(URLSignatureMismatch, ErrURLSignatureInvalid)
 	}
 

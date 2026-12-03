@@ -486,35 +486,26 @@ func TestALiteralNonFiniteStringIsAccepted(t *testing.T) {
 // canonical encoding, so a payload that has none is refused as uncanonicalizable even
 // when it is also padded past the cap: "too large" would assert a measurement that was
 // never taken. Which verdict a payload that breaks two independent bounds gets is the
-// implementation's choice, so no test pins one.
+// implementation's choice, so no test pins one. It ranges over the whole class, at every
+// position, through uncanonicalizableMembers.
 func TestAPayloadWithNoCanonicalFormIsNeverMeasured(t *testing.T) {
-	// Ranged over the WHOLE class: the class has two members, and the dependency has
-	// to hold for both. The unset-kind member is the one structpb.NewStruct cannot
-	// build — a Value with no kind set has to be written into the Struct directly.
-	for name, bad := range map[string]*structpb.Value{
-		"NaN":        structpb.NewNumberValue(math.NaN()),
-		"+Inf":       structpb.NewNumberValue(math.Inf(1)),
-		"-Inf":       structpb.NewNumberValue(math.Inf(-1)),
-		"unset kind": {},
-	} {
-		t.Run(name, func(t *testing.T) {
-			payload := &structpb.Struct{Fields: map[string]*structpb.Value{
-				"pad": structpb.NewStringValue(strings.Repeat("x", helpers.MaxRegistrationDataBytes+1)),
-				"bad": bad,
-			}}
-			// Both faults are really present, or the test proves nothing: the padding
-			// alone must already break the byte cap.
-			if got := helpers.CheckRegistrationData(map[string]any{
-				"pad": strings.Repeat("x", helpers.MaxRegistrationDataBytes+1),
-			}); got != helpers.RegistrationDataTooLarge {
-				t.Fatalf("the padding alone answers %s, so this payload does not break the byte cap", got)
-			}
-			if got := helpers.CheckRegistrationDataStruct(
-				payload,
-			); got != helpers.RegistrationDataUncanonicalizable {
-				t.Errorf("verdict = %s, want uncanonicalizable", got)
-			}
-		})
+	padding := strings.Repeat("x", helpers.MaxRegistrationDataBytes+1)
+	// Both faults are really present, or the test proves nothing: the padding alone
+	// must already break the byte cap.
+	if got := helpers.CheckRegistrationData(map[string]any{"pad": padding}); got != helpers.RegistrationDataTooLarge {
+		t.Fatalf("the padding alone answers %s, so the payloads below do not break the byte cap", got)
+	}
+	for _, position := range []string{"top level", "nested object", "list element"} {
+		for name, payload := range uncanonicalizableMembers(t, position) {
+			t.Run(position+"/"+name, func(t *testing.T) {
+				payload.Fields["pad"] = structpb.NewStringValue(padding)
+				if got := helpers.CheckRegistrationDataStruct(
+					payload,
+				); got != helpers.RegistrationDataUncanonicalizable {
+					t.Errorf("verdict = %s, want uncanonicalizable", got)
+				}
+			})
+		}
 	}
 }
 

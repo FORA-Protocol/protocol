@@ -312,6 +312,8 @@ In short:
   Make the replay compare the token the SDK's public API reports, so a row
   that is refused for a different reason fails.
 - Name a row by its pointer, `<corpus>#<row>`, wherever you reference it.
+- Give a row one fault. A row with two pins only a dependency, where one check
+  needs the other's result, and its emitter says which and why.
 - Drive the replay through the SDK's public API, the same entry point a user
   calls.
 - When a port does not meet a row yet, list the row in that port's one

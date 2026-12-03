@@ -2830,6 +2830,16 @@
       ]
     },
     {
+      "path": "sdk/go/helpers/gen_audience_vectors_test.go",
+      "rule": "funlen",
+      "message": "Function 'buildAudienceVectors' is too long (N > 80)",
+      "source": "func buildAudienceVectors(t *testing.T) []audienceVector {",
+      "count": 1,
+      "sizes": [
+        82
+      ]
+    },
+    {
       "path": "sdk/go/helpers/gen_delegation_chains_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestDelegationChainsReplay is N, max is 10",
@@ -3068,7 +3078,7 @@
       "source": "func buildLTValidateVectors(t *testing.T) []ltValidateVector {",
       "count": 1,
       "sizes": [
-        204
+        211
       ]
     },
     {
@@ -3089,6 +3099,17 @@
       "count": 1,
       "sizes": [
         17
+      ],
+      "lower_is_worse": true
+    },
+    {
+      "path": "sdk/go/helpers/gen_licenseterm_vectors_test.go",
+      "rule": "maintidx",
+      "message": "Function name: buildLTValidateVectors, Cyclomatic Complexity: N, Halstead Volume: N, Maintainability Index: N",
+      "source": "func buildLTValidateVectors(t *testing.T) []ltValidateVector {",
+      "count": 1,
+      "sizes": [
+        19
       ],
       "lower_is_worse": true
     },

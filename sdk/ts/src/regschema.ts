@@ -558,7 +558,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 	return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** Per-object rules, in the fixed order a document breaking two must answer. */
+/** Per-object rules, in one fixed order, so a document breaking two answers alike each run. */
 function checkKeywords(obj: Record<string, unknown>): SchemaVerdict {
 	const dialect = obj.$schema;
 	if (typeof dialect === "string" && !isDialect(dialect)) return "wrong_dialect";
@@ -1324,10 +1324,9 @@ function registrationDataDepth(data: Record<string, unknown>): number {
  */
 export function checkRegistrationData(data: Record<string, unknown> | null | undefined): RegistrationDataVerdict {
 	const obj = data ?? {};
-	// Members first: it is a length check, and it bounds the document the canonical
-	// encoding below then has to walk.
+	// The member count is a length check, the cheapest of the four.
 	if (Object.keys(obj).length > maxRegistrationDataMembers) return "too_many_members";
-	// Depth SECOND, and before anything walks the payload recursively. The check is
+	// Depth before anything walks the payload recursively, as canonicalising does. The check is
 	// iterative for that reason: a recursive one would hit the very limit it exists to
 	// keep the caller away from, throwing while discovering that the payload is too deep.
 	if (registrationDataDepth(obj) > maxRegistrationDataDepth) return "too_deep";

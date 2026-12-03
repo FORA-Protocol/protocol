@@ -742,7 +742,7 @@
       "source": "describe(\"registration-schema parity\", () => {",
       "count": 1,
       "sizes": [
-        163
+        141
       ]
     },
     {

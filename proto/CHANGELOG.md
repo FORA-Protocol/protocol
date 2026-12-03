@@ -9,24 +9,35 @@ check's result, the text now states that dependency and its reason instead of a 
 `BrokerService.ExecuteTransaction` no longer lists its refusals "in this order": the Broker decides
 each of them before it sends any sub-request, and decides the `requester.domain` check only for a
 request whose signature verifies. `RegisterRequest.registration_data` drops its numbered sequence
-of four checks and keeps three dependencies: the byte cap is measured only on a payload that has a
-canonical encoding, a payload is canonicalised only once its depth is within the bound, and the
-published `data_schema` is applied only to a payload that passes all four.
-`RegisterRequest.terms_digest` drops its gate order: a first registration with a stale digest and a
-payload fault may get either refusal. The signed-URL verification page no longer lists its refusals
-in order, and states the one dependency: `expired` needs a verified signature. The fora-music-v1
-profile's "Order of Checks and Errors" section is now "Checks and Errors", and keeps one
-dependency: the value of an undeclared key has no format to check, so it gets `UNIMPLEMENTED`. The
-shared corpora carry one fault per row. Removed: the registration-data row
-`members_over_the_cap_and_nesting_over_the_depth_cap`; the audience rows `first_fault_*` (six) and
-`identity_unusable_and_claim_empty`; and the license-term rows `pricing_unit_checked_before_quota`,
-`restriction_collision_reports_first_permitted_site` and
-`quota_metric_checked_before_restriction_collision`. `signedurl#missing_exp` and
-`signedurl#exp_not_an_integer` now carry a valid signature, so their one fault is `exp`. Renamed:
-the audience row `malformed_claim_outranks_a_mismatch` is now `malformed_claim_naming_another_host`,
-and the license-term row `structural_padded_token_fails_wire_before_fold` is now
-`structural_padded_token_fails_the_wire_tier`. The Go, Python and TypeScript tests that pinned
-depth before a non-finite value, and member count before depth, are removed.
+of four checks and states four dependencies: an Exchange decides the checks only for a request
+whose signature verifies, because they apply only when an account is being created; the byte cap
+is measured only on a payload that has a canonical encoding; a payload is canonicalised only once
+its depth is within the bound; and the published `data_schema` is applied only to a payload that
+passes all four. `RegisterRequest.terms_digest` drops its gate order: the gate is decided only for
+a request whose signature verifies, and a first registration with a stale digest and a payload
+fault may get either refusal. The signed-URL verification page no longer lists its refusals in
+order, and states the two dependencies: `signature_mismatch` needs a `sig` that is present and
+decodes, and `expired` needs a verified signature. The fora-music-v1 profile's "Order of Checks
+and Errors" section is now "Checks and Errors", and keeps one dependency: the value of an
+undeclared key has no format to check, so it gets `UNIMPLEMENTED`. A request with a malformed
+filter value to a Broker whose catalog search is off may get `INVALID_ARGUMENT` or
+`UNIMPLEMENTED`. ADR-002 gains rule 9: a corpus row carries one fault, unless it pins a stated
+dependency. Removed rows: `registration-schema.registration_data#members_over_the_cap_and_nesting_over_the_depth_cap`;
+the six `audience.audience#first_fault_*` rows and `audience.audience#identity_unusable_and_claim_empty`;
+and `licenseterm.validate#pricing_unit_checked_before_quota`,
+`licenseterm.validate#restriction_collision_reports_first_permitted_site` and
+`licenseterm.validate#quota_metric_checked_before_restriction_collision`. Added single-fault rows
+keep what those rows covered: `audience.audience#many_first_mismatch`, `audience.audience#many_first_empty` and
+`audience.audience#many_first_malformed` put the one fault on the first value, and
+`licenseterm.validate#restriction_collision_on_a_later_token_rejected` puts the one collision on a
+later token. `signedurl#missing_exp` and `signedurl#exp_not_an_integer` now carry a valid
+signature, so their one fault is `exp`. Renamed: `audience.audience#malformed_claim_outranks_a_mismatch`
+is now `audience.audience#malformed_claim_naming_another_host`, and
+`licenseterm.entry#structural_padded_token_fails_wire_before_fold` is now
+`licenseterm.entry#structural_padded_token_fails_the_wire_tier`. The tests that pinned depth before
+a non-finite value (Go, Python and TypeScript) and member count before a non-finite value (Go) are
+removed. Python and TypeScript gain tests for the byte-cap dependency, and TypeScript for the
+depth dependency, which only Go and Python tested before.
 
 **Every SDK refuses a signed URL at its `exp`, and checks expiry last (SDK behaviour change; no wire
 change).** The Go verifier accepted a signed URL at exactly its `exp`; it now refuses it as

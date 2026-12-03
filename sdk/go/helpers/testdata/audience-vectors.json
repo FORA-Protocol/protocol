@@ -186,6 +186,16 @@
       "identity_error": false
     },
     {
+      "name": "many_first_mismatch",
+      "self": "exchange.example",
+      "claimed": [
+        "other.example",
+        "exchange.example"
+      ],
+      "expected_verdict": "mismatch",
+      "identity_error": false
+    },
+    {
       "name": "no_values",
       "self": "exchange.example",
       "claimed": [],
@@ -207,6 +217,16 @@
       "claimed": [
         "exchange.example",
         ""
+      ],
+      "expected_verdict": "empty",
+      "identity_error": false
+    },
+    {
+      "name": "many_first_empty",
+      "self": "exchange.example",
+      "claimed": [
+        "",
+        "exchange.example"
       ],
       "expected_verdict": "empty",
       "identity_error": false
@@ -289,6 +309,16 @@
       "claimed": [
         "exchange.example",
         "https://other.example"
+      ],
+      "expected_verdict": "malformed",
+      "identity_error": false
+    },
+    {
+      "name": "many_first_malformed",
+      "self": "exchange.example",
+      "claimed": [
+        "https://other.example",
+        "exchange.example"
       ],
       "expected_verdict": "malformed",
       "identity_error": false

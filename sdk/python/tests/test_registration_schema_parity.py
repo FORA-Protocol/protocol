@@ -273,6 +273,17 @@ def test_a_non_finite_number_is_a_verdict_not_an_exception() -> None:
         assert check_registration_data({"n": value}) == "uncanonicalizable"
 
 
+def test_a_payload_with_no_canonical_form_is_never_measured() -> None:
+    """The byte cap is defined as the length of the canonical encoding, so a padded
+    payload with no canonical form is uncanonicalizable, never too_large. Which verdict a
+    payload that breaks two independent bounds gets is each implementation's choice, so
+    no test pins one. Only the non-finite member of the class has a Python spelling."""
+    pad = "x" * (MAX_REGISTRATION_DATA_BYTES + 1)
+    assert check_registration_data({"pad": pad}) == "too_large"
+    for value in (float("inf"), float("-inf"), float("nan")):
+        assert check_registration_data({"pad": pad, "n": value}) == "uncanonicalizable"
+
+
 def test_an_integer_measures_as_the_double_the_wire_will_carry() -> None:
     """The one divergence this port could have had all to itself.
 

@@ -213,11 +213,15 @@ func buildAudienceVectors(t *testing.T) []audienceVector {
 		{"port_80_is_not_folded", self, []string{"exchange.example:80"}, "mismatch", false},
 		{"many_one_mismatch", self, []string{self, "other.example"}, "mismatch", false},
 		{"many_last_mismatch", self, []string{self, self, "other.example"}, "mismatch", false},
+		// The fault on the FIRST value, with a valid one after it, so a check that reads
+		// only the last value fails here. One fault per row, so no order is pinned.
+		{"many_first_mismatch", self, []string{"other.example", self}, "mismatch", false},
 
 		// Refused — claimed nobody.
 		{"no_values", self, nil, "empty", false},
 		{"empty_value", self, []string{""}, "empty", false},
 		{"many_one_empty", self, []string{self, ""}, "empty", false},
+		{"many_first_empty", self, []string{"", self}, "empty", false},
 
 		// Refused — the claim is not a domain.
 		{"claim_carries_a_scheme", self, []string{"https://exchange.example"}, "malformed", false},
@@ -239,6 +243,7 @@ func buildAudienceVectors(t *testing.T) []audienceVector {
 		{"claim_is_a_kelvin_homograph", "market.example", []string{"mar\u212Aet.example"}, "malformed", false},
 		{"claim_is_a_fullwidth_homograph", self, []string{"\uFF25xchange.example"}, "malformed", false},
 		{"many_one_malformed", self, []string{self, "https://other.example"}, "malformed", false},
+		{"many_first_malformed", self, []string{"https://other.example", self}, "malformed", false},
 		// Comparing is defined only on a value of the bare-domain shape, so a claim
 		// without it is malformed whatever host it names, and never a mismatch.
 		{"malformed_claim_naming_another_host", self, []string{"https://other.example"}, "malformed", false},

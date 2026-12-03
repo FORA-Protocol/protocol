@@ -820,9 +820,9 @@ def plan_register(cfg: ClientConfig, request: RequestMessage) -> Plan:
     The caller's identity is the request SIGNATURE. Nothing in the message says who is
     registering, and the business payload is not an identity claim.
 
-    Four bounds on ``registration_data`` are checked before anything is signed, in the
-    order the contract fixes, because a limit that exists to stop work belongs before the
-    work it would stop — including before the manifest read.
+    Four bounds on ``registration_data`` are checked before anything is signed, because a
+    limit that exists to stop work belongs before the work it would stop — including
+    before the manifest read.
 
     ``terms_digest`` is filled only when the caller left it ABSENT, from a freshly fetched
     manifest, and the payload is pre-checked against the schema that manifest publishes. A
