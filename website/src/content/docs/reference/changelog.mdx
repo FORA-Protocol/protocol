@@ -24,7 +24,7 @@ or a verifier in mode off, is refused as malformed with "item N carries no offer
 the reason of a symptom for it (an unsigned offer, an item issued by `""`, an item that names no
 exchange), and the TypeScript verbs threw a plain `TypeError`. Each local refusal's error now
 carries, as its cause, a `RefusalError` whose `reason` is a token from the conformance
-vocabulary: Go's `helpers.RefusalError` (see the next entry), and, new here, `fora_sdk.RefusalError`
+vocabulary: Go's `helpers.RefusalError` (added for the signed-URL refusals), and, new here, `fora_sdk.RefusalError`
 in Python and `RefusalError` from `@fora-protocol/sdk-l1/refusal` in TypeScript. The new corpus `purchase-refusal-vectors.json`
 records every local refusal of the three verbs with its token, one fault per row, and the Python
 and TypeScript clients replay it. The Python client's unsigned-offer refusal now names its item, as Go's does.

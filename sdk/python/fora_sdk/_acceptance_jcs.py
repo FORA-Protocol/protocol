@@ -9,7 +9,6 @@ proto-binary form. :mod:`fora_sdk.core` re-exports every public name here.
 from __future__ import annotations
 
 import base64
-import re
 from collections.abc import Callable
 
 import rfc8785
@@ -18,6 +17,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
+
+from ._hex import hex_bytes
 
 #: ACCEPTANCE_SIGNATURE_ALGORITHM — the JOSE/JWA algorithm identifier advertised on signed
 #: acceptances. Always EdDSA for Ed25519 (mirror the Go constant).
@@ -113,21 +114,6 @@ def _sign_payload(seed: bytes, payload: bytes) -> tuple[str, str]:
     return priv.sign(payload).hex(), ACCEPTANCE_SIGNATURE_ALGORITHM
 
 
-#: The shape a hex-encoded signature may have. Checked BEFORE ``bytes.fromhex``, which
-#: skips ASCII whitespace BETWEEN bytes — CPython has done so since 3.7 — and would read
-#: ``"00 ff"`` as two bytes where Go's ``hex.DecodeString`` and the TypeScript decoder both
-#: refuse it. The value is a peer's and carries no proto pattern constraint, so the three
-#: languages have to agree on what is a signature and what is garbage.
-_HEX = re.compile(r"\A(?:[0-9a-fA-F]{2})*\Z")
-
-
-def _hex_bytes(value: str) -> bytes | None:
-    """Decode a hex signature, or ``None`` when it is not one."""
-    if not _HEX.match(value):
-        return None
-    return bytes.fromhex(value)
-
-
 def sign_offer_acceptance_jcs(
     *,
     seed: bytes,
@@ -171,7 +157,7 @@ def verify_offer_acceptance_jcs(
         requester_domain=requester_domain,
         idempotency_key=idempotency_key,
     )
-    signature = _hex_bytes(signature_hex)
+    signature = hex_bytes(signature_hex)
     if signature is None:
         return False
     pub = base64.b64decode(pubkey_b64)
@@ -274,7 +260,7 @@ def verify_request_acceptance_jcs(
         )
     except ValueError:
         return False
-    signature = _hex_bytes(signature_hex)
+    signature = hex_bytes(signature_hex)
     if signature is None:
         return False
     try:

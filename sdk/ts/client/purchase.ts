@@ -17,8 +17,8 @@ import { isRecord, stringField } from "./stamp.ts";
 
 /** refused is a purchase's local refusal: malformed, nothing sent, the reason named by its
  * token from the conformance vocabulary (the Go oracle's tokens). */
-function refused(op: string, reason: string, message: string): ForaCallError {
-	return malformed(op, new RefusalError(reason, message));
+function refused(op: string, reason: string, message: string, cause?: unknown): ForaCallError {
+	return malformed(op, new RefusalError(reason, message, cause === undefined ? undefined : { cause }));
 }
 
 /** A verb's own rules: on the offers it accepts, run on their wire forms, and, for the
@@ -75,7 +75,10 @@ function admitOffers(op: string, offers: readonly VerifiedOffer[], rules: Purcha
 		throw refused(op, "no_offers", "no offers to buy");
 	}
 	const wires = offers.map((item, i) => {
-		const wire: unknown = isVerifiedOffer(item) ? item.offer : undefined;
+		if (!isVerifiedOffer(item)) {
+			throw refused(op, "no_offer", `item ${i} is not a VerifiedOffer the core minted`);
+		}
+		const wire = item.offer;
 		if (!isRecord(wire)) {
 			throw refused(
 				op,
@@ -272,10 +275,7 @@ function requireRequesterIsSigner(op: string, requester: Record<string, unknown>
 		host = hostOf(signatureAgent);
 		verdict = checkAudience(host, stringField(requester, "domain"));
 	} catch (cause) {
-		throw malformed(
-			op,
-			new RefusalError("signature_agent_not_origin", "signature agent names no usable host", { cause }),
-		);
+		throw refused(op, "signature_agent_not_origin", "signature agent names no usable host", cause);
 	}
 	if (verdict !== "accepted") {
 		throw refused(

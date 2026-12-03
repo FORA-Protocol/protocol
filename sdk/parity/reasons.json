@@ -10,7 +10,7 @@
     "missing_exp": "No `exp` parameter.",
     "missing_sig": "There is no signature to verify: the request carries no Signature-Input or Signature header, or the URL has no sig parameter.",
     "mixed_exchanges": "A direct purchase's offers were issued by more than one Exchange. A direct purchase goes to one Exchange, which refuses an item addressed to anyone else; a Broker buys across Exchanges.",
-    "no_offer": "An item of a purchase is a VerifiedOffer that carries no offer, such as Go's zero VerifiedOffer.",
+    "no_offer": "An item of a purchase carries no offer: a VerifiedOffer minted from no offer, such as Go's zero VerifiedOffer, or, in Python and TypeScript, an item that is not a VerifiedOffer the core minted.",
     "no_offers": "A purchase lists no offers.",
     "no_requester": "A purchase has no requester configured, so it names no buyer.",
     "no_signer": "A purchase has no signer configured, so its detached acceptances cannot be signed.",

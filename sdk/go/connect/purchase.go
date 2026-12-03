@@ -36,21 +36,22 @@ type purchase struct {
 // is a helpers.RefusalError carrying one of them; the purchase-refusal corpus
 // records them, and the Python and TypeScript clients report the same tokens.
 const (
-	reasonNoRequester            = "no_requester"
-	reasonUnnamedRequester       = "unnamed_requester"
-	reasonNoSigner               = "no_signer"
-	reasonNoOffers               = "no_offers"
-	reasonNoOffer                = "no_offer"
-	reasonUnsignedOffer          = "unsigned_offer"
-	reasonMixedExchanges         = "mixed_exchanges"
-	reasonUnaddressedOffer       = "unaddressed_offer"
-	reasonSignatureAgentRequired = "signature_agent_required"
-	reasonSignatureAgentOrigin   = "signature_agent_not_origin"
-	reasonRequesterNotSigner     = "requester_not_signer"
+	reasonNoRequester             = "no_requester"
+	reasonUnnamedRequester        = "unnamed_requester"
+	reasonNoSigner                = "no_signer"
+	reasonNoOffers                = "no_offers"
+	reasonNoOffer                 = "no_offer"
+	reasonUnsignedOffer           = "unsigned_offer"
+	reasonMixedExchanges          = "mixed_exchanges"
+	reasonUnaddressedOffer        = "unaddressed_offer"
+	reasonSignatureAgentRequired  = "signature_agent_required"
+	reasonSignatureAgentNotOrigin = "signature_agent_not_origin"
+	reasonRequesterNotSigner      = "requester_not_signer"
 )
 
-// refused is a purchase's local refusal: CallMalformed, nothing sent, the reason
-// named by its token.
+// refused is a purchase's local refusal of kind CallMalformed: nothing sent, the
+// reason named by its token. The one refusal of another kind, no signer, builds its
+// CallError itself.
 func refused(op, reason string, err error) *CallError {
 	return malformed(op, &helpers.RefusalError{Reason: reason, Err: err})
 }
@@ -256,12 +257,12 @@ func requireRequesterIsSigner(op string, requester *forav1.Requester, signatureA
 	}
 	host, err := helpers.HostOf(signatureAgent)
 	if err != nil {
-		return refused(op, reasonSignatureAgentOrigin, fmt.Errorf("%w: signature agent %q names no host: %w",
+		return refused(op, reasonSignatureAgentNotOrigin, fmt.Errorf("%w: signature agent %q names no host: %w",
 			helpers.ErrSignatureAgentNotOrigin, helpers.RedactURL(signatureAgent), err))
 	}
 	verdict, err := helpers.CheckAudience(host, requester.GetDomain())
 	if err != nil {
-		return refused(op, reasonSignatureAgentOrigin, fmt.Errorf(
+		return refused(op, reasonSignatureAgentNotOrigin, fmt.Errorf(
 			"%w: signature agent host %q is not a bare domain: %w", helpers.ErrSignatureAgentNotOrigin, host, err))
 	}
 	if verdict != helpers.AudienceAccepted {

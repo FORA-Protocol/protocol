@@ -47,7 +47,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 
 from ._acceptance_jcs import (
     ACCEPTANCE_SIGNATURE_ALGORITHM,
-    _hex_bytes,
     jcs_acceptance_payload,
     jcs_request_acceptance_payload,
     sign_offer_acceptance_jcs,
@@ -55,6 +54,7 @@ from ._acceptance_jcs import (
     verify_offer_acceptance_jcs,
     verify_request_acceptance_jcs,
 )
+from ._hex import hex_bytes
 from .money import check_metered_estimate, check_offer_terms_unpriced
 
 #: The public names: the module's own, and the acceptance signing it re-exports from
@@ -134,7 +134,7 @@ class VerifiedOffer:
     under mode OFF / RejectedOffer.unsafe().
 
     Construction requires the module-private ``_token``; ``__post_init__`` refuses any
-    other value and then clears it, so only this module mints one: a direct call, a reused
+    other value and then clears it, so the API mints one only here: a direct call, a reused
     token and ``dataclasses.replace`` are all refused.
 
     It holds its own deep copy of the offer it was minted from, and reading ``offer``
@@ -402,7 +402,7 @@ class Verifier:
         sig_hex = offer.get("signature")
         if not isinstance(sig_hex, str):
             return "offer signature is missing"
-        sig = _hex_bytes(sig_hex)
+        sig = hex_bytes(sig_hex)
         if sig is None:
             return "offer signature is not valid hex"
 

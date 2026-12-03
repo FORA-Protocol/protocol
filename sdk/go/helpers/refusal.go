@@ -2,8 +2,9 @@ package helpers
 
 import "errors"
 
-// RefusalError reports why VerifyURLEd25519 or VerifyAgentBinding refused, as a
-// reason token; errors.As finds it in the chain of either.
+// RefusalError reports why VerifyURLEd25519, VerifyAgentBinding or a local refusal of
+// the connect purchase verbs refused, as a reason token; errors.As finds it in the
+// chain of each.
 //
 // Err is the error the operation refused with. Unwrap returns it, and Error returns its
 // message unchanged.

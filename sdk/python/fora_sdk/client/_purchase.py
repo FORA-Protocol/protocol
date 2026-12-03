@@ -30,10 +30,10 @@ if TYPE_CHECKING:
     from ._verbs import ClientConfig
 
 
-def _refused(op: str, reason: str, message: str) -> CallError:
+def _refused(op: str, reason: str, message: str, cause: BaseException | None = None) -> CallError:
     """A purchase's local refusal: MALFORMED, nothing sent, the reason named by its token
     from the conformance vocabulary (the Go oracle's tokens)."""
-    return malformed(op, RefusalError(reason, message))
+    return malformed(op, RefusalError(reason, message, cause))
 
 
 #: A verb's own rule on the offers it accepts, run on their wire forms.
@@ -88,7 +88,9 @@ def _admit_offers(op: str, offers: list[VerifiedOffer], admit: _Admit) -> list[d
         raise _refused(op, "no_offers", "no offers to buy")
     wires: list[dict[str, Any]] = []
     for i, item in enumerate(offers):
-        wire = item.offer if isinstance(item, VerifiedOffer) else None
+        if not isinstance(item, VerifiedOffer):
+            raise _refused(op, "no_offer", f"item {i} is not a VerifiedOffer the core minted")
+        wire = item.offer
         if not isinstance(wire, dict):
             raise _refused(
                 op,
@@ -263,6 +265,7 @@ def _require_requester_is_signer(op: str, requester: dict[str, Any], signature_a
             op,
             "signature_agent_not_origin",
             f"signature agent {redact_userinfo(signature_agent)!r} names no usable host",
+            exc,
         ) from exc
     if verdict != "accepted":
         raise _refused(

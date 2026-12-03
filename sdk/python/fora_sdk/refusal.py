@@ -14,7 +14,9 @@ class RefusalError(Exception):
     ``str()`` of it is the sentence that states the refusal.
     """
 
-    def __init__(self, reason: str, message: str) -> None:
+    def __init__(self, reason: str, message: str, cause: BaseException | None = None) -> None:
         #: The vocabulary token.
         self.reason = reason
         super().__init__(message)
+        #: The error that led to the refusal, when there is one (``__cause__``).
+        self.__cause__ = cause
