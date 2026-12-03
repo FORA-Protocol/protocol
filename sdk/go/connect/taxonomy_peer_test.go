@@ -82,8 +82,10 @@ func TestPeerReportUsage_UnacceptedManifestVersionIsNotSent(t *testing.T) {
 // CallTooLarge rather than as a generic refusal, so a caller can tell "raise your
 // budget" from "the Exchange said no".
 func TestPeerSendError_ResourceExhaustedIsTooLarge(t *testing.T) {
-	peer, _ := manifestPeer(t, refusalHandler(http.StatusTooManyRequests, "application/json",
-		`{"code":"resource_exhausted","message":"too big"}`))
+	peer, _ := manifestPeer(t, refusal{
+		status: http.StatusTooManyRequests, contentType: "application/json",
+		body: `{"code":"resource_exhausted","message":"too big"}`,
+	}.answer())
 
 	err := reportUsageAt(context.Background(), t, peer, peer.Host)
 	if cerr := callErrorFrom(t, err); cerr.Kind != foraconnect.CallTooLarge {

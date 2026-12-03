@@ -18,8 +18,10 @@ import (
 // takes: an Exchange the offer named, resolved from its own manifest, over the
 // guarded transport.
 func TestPeerTheOfferDerivedLegCarriesARefusalsHeaderFields(t *testing.T) {
-	peer, _ := manifestPeer(t,
-		refusalHandler(http.StatusUnauthorized, "application/json", unauthenticatedEnvelope, acceptSignatureLine))
+	peer, _ := manifestPeer(t, refusal{
+		status: http.StatusUnauthorized, contentType: "application/json",
+		body: unauthenticatedEnvelope, lines: []fieldLine{acceptSignatureLine},
+	}.answer())
 	wantSignatureAsked(t, reportUsageAt(context.Background(), t, peer, peer.Host))
 }
 

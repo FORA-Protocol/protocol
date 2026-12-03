@@ -41,6 +41,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -178,7 +180,7 @@ func buildContentFetchVectors(t *testing.T) []contentFetchVector {
 	t.Helper()
 	out := make([]contentFetchVector, 0, len(contentFetchCases()))
 	for _, c := range contentFetchCases() {
-		edge := answeringEdge(t, c.status, c.body, c.contentType)
+		edge := peernet.Replying(t, loopback.Answer{Status: c.status, ContentType: c.contentType, Body: c.body})
 		content, err := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{RootCAs: edge.RootCAs}).
 			Fetch(context.Background(), edge.URL+"/asset", stubProofSigner{})
 

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
@@ -17,7 +19,7 @@ import (
 // edge decides.
 func TestPeerFetch_DialsTheURLAsGivenWithTheAgentProof(t *testing.T) {
 	sig := newSigningFixture(t)
-	edge := contentEdge(t, "licensed bytes")
+	edge := peernet.Replying(t, loopback.Answer{Body: "licensed bytes"})
 	client := peerClient(edge, sig)
 	target := edge.URL + "/content/asset-2?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F"
 

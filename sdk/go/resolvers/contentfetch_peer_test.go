@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -129,7 +130,7 @@ func TestPeerContentFetcher_MIMEFallback(t *testing.T) {
 	for header, want := range tests {
 		t.Run("content-type "+header, func(t *testing.T) {
 			signer := newPopSigner(t)
-			srv := answeringEdge(t, http.StatusOK, "bytes", header)
+			srv := peernet.Replying(t, loopback.Answer{Status: http.StatusOK, ContentType: header, Body: "bytes"})
 
 			got, err := edgeFetcher(srv, resolvers.ContentFetchOptions{}).
 				Fetch(context.Background(), srv.URL+"/doc", signer)
@@ -325,7 +326,7 @@ func TestPeerContentFetcher_ErrorsCarryNoCredential(t *testing.T) {
 // delivery leg is where those refusals are diagnosed.
 func TestPeerContentFetcher_StampsTheCorrelationHeader(t *testing.T) {
 	signer := newPopSigner(t)
-	srv := answeringEdge(t, http.StatusOK, "ok", "")
+	srv := peernet.Replying(t, loopback.Answer{Body: "ok"})
 
 	f := edgeFetcher(srv, resolvers.ContentFetchOptions{
 		RequestID: func() string { return "req-abc123" },
@@ -343,7 +344,7 @@ func TestPeerContentFetcher_StampsTheCorrelationHeader(t *testing.T) {
 // built without a mint must not conjure an id the caller cannot correlate against.
 func TestPeerContentFetcher_SendsNoCorrelationHeaderWithoutAMint(t *testing.T) {
 	signer := newPopSigner(t)
-	srv := answeringEdge(t, http.StatusOK, "ok", "")
+	srv := peernet.Replying(t, loopback.Answer{Body: "ok"})
 
 	f := edgeFetcher(srv, resolvers.ContentFetchOptions{})
 	if _, err := f.Fetch(context.Background(), srv.URL+"/doc?agent_id=tp", signer); err != nil {

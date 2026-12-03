@@ -17,6 +17,7 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 )
 
@@ -132,7 +133,7 @@ func TestPeerFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {
 // is where the gap surfaces — as two log lines under two ids and nothing joining
 // them.
 func TestPeerFetch_CarriesTheClientsCorrelationID(t *testing.T) {
-	content := contentEdge(t, "licensed bytes")
+	content := peernet.Replying(t, loopback.Answer{Body: "licensed bytes"})
 	client := peerClient(content, newSigningFixture(t),
 		foraconnect.WithRequestIDFunc(func() string { return "req-from-the-caller" }))
 
@@ -148,7 +149,7 @@ func TestPeerFetch_CarriesTheClientsCorrelationID(t *testing.T) {
 // the same default source the RPC legs use, so the id is present rather than left
 // for the edge to invent.
 func TestPeerFetch_CorrelatesEvenWithNoMintConfigured(t *testing.T) {
-	content := contentEdge(t, "bytes")
+	content := peernet.Replying(t, loopback.Answer{Body: "bytes"})
 	client := peerClient(content, newSigningFixture(t))
 
 	if _, err := client.Fetch(context.Background(), content.URL+"/doc?agent_id=tp"); err != nil {

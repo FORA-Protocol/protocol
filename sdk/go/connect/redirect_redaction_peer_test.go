@@ -14,7 +14,8 @@ import (
 // TestPeerTheOfferDerivedLegNeverNamesARedirectsTarget covers the leg whose host
 // another party chose.
 func TestPeerTheOfferDerivedLegNeverNamesARedirectsTarget(t *testing.T) {
-	peer, _ := manifestPeer(t,
-		refusalHandler(http.StatusFound, "text/plain", "", fieldLine{"Location", redirectTarget}))
+	peer, _ := manifestPeer(t, refusal{
+		status: http.StatusFound, contentType: "text/plain", lines: []fieldLine{{"Location", redirectTarget}},
+	}.answer())
 	assertRedirectRedacted(t, reportUsageAt(context.Background(), t, peer, peer.Host))
 }

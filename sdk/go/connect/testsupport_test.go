@@ -20,6 +20,7 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -259,9 +260,7 @@ type fieldLine struct{ name, value string }
 // type, the body and each header line in order, a repeated name as repeated lines.
 func refusalAnswer(t *testing.T, status int, contentType, body string, lines ...fieldLine) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewServer(refusalHandler(status, contentType, body, lines...))
-	t.Cleanup(srv.Close)
-	return srv
+	return refusal{status: status, contentType: contentType, body: body, lines: lines}.serve(t)
 }
 
 // refusal is one fixed answer, as refusalAnswer serves it.
@@ -272,10 +271,22 @@ type refusal struct {
 	lines       []fieldLine
 }
 
+// answer is r as the harness's fixed answer, which every server here and every peer
+// that gives r writes.
+func (r refusal) answer() loopback.Answer {
+	header := http.Header{}
+	for _, line := range r.lines {
+		header.Add(line.name, line.value)
+	}
+	return loopback.Answer{Status: r.status, ContentType: r.contentType, Header: header, Body: r.body}
+}
+
 // serve is a server that answers r to every request.
 func (r refusal) serve(t *testing.T) *httptest.Server {
 	t.Helper()
-	return refusalAnswer(t, r.status, r.contentType, r.body, r.lines...)
+	srv := httptest.NewServer(r.answer())
+	t.Cleanup(srv.Close)
+	return srv
 }
 
 // discover is the error a discover ends in against a server that answers r; opts
@@ -283,17 +294,6 @@ func (r refusal) serve(t *testing.T) *httptest.Server {
 func (r refusal) discover(t *testing.T, opts ...foraconnect.ClientOption) error {
 	t.Helper()
 	return discoverError(context.Background(), r.serve(t).URL, opts...)
-}
-
-func refusalHandler(status int, contentType, body string, lines ...fieldLine) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", contentType)
-		for _, line := range lines {
-			w.Header().Add(line.name, line.value)
-		}
-		w.WriteHeader(status)
-		_, _ = w.Write([]byte(body))
-	})
 }
 
 // registrationData builds the Struct a RegisterRequest carries.

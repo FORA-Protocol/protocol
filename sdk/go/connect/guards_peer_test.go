@@ -39,8 +39,10 @@ func TestPeerReportUsage_RefusesRedirectAndNeverContactsTheTarget(t *testing.T) 
 // however it failed. Before this the same method returned two unrelated types
 // depending on where it failed.
 func TestPeerReportUsage_PeerRefusalIsATypedCallError(t *testing.T) {
-	peer, _ := manifestPeer(t,
-		refusalHandler(http.StatusForbidden, "application/json", `{"code":"permission_denied","message":"no"}`))
+	peer, _ := manifestPeer(t, refusal{
+		status: http.StatusForbidden, contentType: "application/json",
+		body: `{"code":"permission_denied","message":"no"}`,
+	}.answer())
 
 	cerr := callErrorFrom(t, reportUsageAt(context.Background(), t, peer, peer.Host))
 	if cerr.Kind != foraconnect.CallRefused {

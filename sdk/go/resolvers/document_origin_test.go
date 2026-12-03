@@ -9,13 +9,14 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 type served struct {
 	body        string
 	contentType string // "" sends no Content-Type
-	status      int
+	status      int    // 0 is 200
 	// signed answers as a key directory: signed by every listed key a test
 	// registered, under the profile's media type (writeSignedDirectory).
 	signed bool
@@ -34,15 +35,7 @@ func documentOrigin(t *testing.T, docs map[string]served) *httptest.Server {
 			writeSignedDirectory(w, r, []byte(doc.body))
 			return
 		}
-		if doc.contentType != "" {
-			w.Header().Set("Content-Type", doc.contentType)
-		} else {
-			w.Header()["Content-Type"] = nil // suppress net/http's sniffed default
-		}
-		if doc.status != 0 {
-			w.WriteHeader(doc.status)
-		}
-		_, _ = w.Write([]byte(doc.body))
+		loopback.Answer{Status: doc.status, ContentType: doc.contentType, Body: doc.body}.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
 	return srv

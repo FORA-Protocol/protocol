@@ -105,13 +105,6 @@ func reportUsageAt(ctx context.Context, t *testing.T, peer *peernet.Peer, exchan
 	return err
 }
 
-// contentEdge is a delivery edge that serves body as text/plain to every request. A
-// test reads what the edge received from its Requests.
-func contentEdge(t *testing.T, body string) *peernet.Peer {
-	t.Helper()
-	return peernet.Answering(t, refusalHandler(http.StatusOK, "text/plain", body).ServeHTTP)
-}
-
 // selfAdvertising serves an Exchange's well-known manifest naming origin() as its
 // endpoint, with the extra members, counting each fetch in hits, and everything
 // else from rest. origin is read per request, so a server can learn its own URL
@@ -144,7 +137,7 @@ func selfAdvertising(
 // unless the edge received exactly the one request for /doc.
 func (r refusal) fetch(t *testing.T, sig signingFixture) *foraconnect.CallError {
 	t.Helper()
-	edge := peernet.Answering(t, refusalHandler(r.status, r.contentType, r.body, r.lines...).ServeHTTP)
+	edge := peernet.Replying(t, r.answer())
 	_, err := peerClient(edge, sig).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
 	if got := edge.Received(t).URL.Path; got != "/doc" {
 		t.Fatalf("the edge received a request for %s, want /doc", got)

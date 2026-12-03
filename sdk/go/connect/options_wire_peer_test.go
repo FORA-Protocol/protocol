@@ -15,6 +15,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 )
 
@@ -100,7 +101,7 @@ func TestPeerReportUsage_KeepsAKeyTheCallerPutOnTheMessage(t *testing.T) {
 func TestPeerWithProofWindow_ReachesTheFetchSignature(t *testing.T) {
 	const created, expires = 1_700_000_000, 1_700_000_045
 
-	content := contentEdge(t, "bytes")
+	content := peernet.Replying(t, loopback.Answer{Body: "bytes"})
 	client := peerClient(content, newSigningFixture(t),
 		foraconnect.WithProofWindow(func() (int64, int64) { return created, expires }))
 	if _, err := client.Fetch(context.Background(), content.URL+"/doc"); err != nil {
@@ -117,7 +118,7 @@ func TestPeerWithProofWindow_ReachesTheFetchSignature(t *testing.T) {
 // Without the option the proof still carries a window, so it is a default rather
 // than something a caller must supply to fetch at all.
 func TestPeerProofWindow_DefaultsWhenUnset(t *testing.T) {
-	content := contentEdge(t, "bytes")
+	content := peernet.Replying(t, loopback.Answer{Body: "bytes"})
 	if _, err := peerClient(content, newSigningFixture(t)).Fetch(context.Background(), content.URL+"/doc"); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}

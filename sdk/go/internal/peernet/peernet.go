@@ -143,6 +143,12 @@ func Answering(t testing.TB, h http.HandlerFunc) *Peer {
 	return Serve(t, func(*Peer) http.Handler { return h })
 }
 
+// Replying is Serve for a peer that gives every request the one fixed answer a.
+func Replying(t testing.TB, a loopback.Answer) *Peer {
+	t.Helper()
+	return Answering(t, a.ServeHTTP)
+}
+
 // Serve starts a peer on a free port of the address its name resolves to, serving
 // the handler handler(peer) returns, and closes it when the test ends. Before it
 // listens, it checks that the name resolves to exactly one address and that the SDK's

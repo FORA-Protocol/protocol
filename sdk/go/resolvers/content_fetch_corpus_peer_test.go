@@ -12,6 +12,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/loopback"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -19,7 +21,7 @@ func TestPeerContentFetchCorpusReplay(t *testing.T) {
 	vectors, _ := loadContentFetchCorpus(t)
 	for _, v := range vectors {
 		t.Run(v.Name, func(t *testing.T) {
-			edge := answeringEdge(t, v.Status, v.Body, v.ContentType)
+			edge := peernet.Replying(t, loopback.Answer{Status: v.Status, ContentType: v.ContentType, Body: v.Body})
 			content, err := resolvers.NewContentFetcher(resolvers.ContentFetchOptions{RootCAs: edge.RootCAs}).
 				Fetch(context.Background(), edge.URL+"/asset", stubProofSigner{})
 			assertContentReading(t, v, content, err)
