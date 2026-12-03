@@ -177,14 +177,18 @@ def unaddressed_offer() -> VerifiedOffer:
     return verified_offer(signed_offer(exchange="")[0], mode=Mode.OFF)
 
 
-def issued_offer(exchange: str, offer_id: str) -> tuple[VerifiedOffer, bytes]:
-    """An offer ``offer_id`` issued by ``exchange`` and verified, with the raw public key
-    that signed it: ``exchange``'s own offer key, seeded from the SHA-256 of its name, so
-    two Exchanges get two keys."""
-    offer, public = signed_offer(
-        exchange, offer_id, seed=hashlib.sha256(exchange.encode()).digest()
-    )
-    return verified_offer(offer, public), public
+def exchange_offer_key(exchange: str) -> TestKey:
+    """``exchange``'s own offer key, seeded from the SHA-256 of its name, so two Exchanges
+    get two keys."""
+    return make_key(hashlib.sha256(exchange.encode()).digest(), register=False)
+
+
+def issued_offer(exchange: str, offer_id: str) -> VerifiedOffer:
+    """An offer ``offer_id`` issued by ``exchange`` under its ``exchange_offer_key``, and
+    verified under that key."""
+    key = exchange_offer_key(exchange)
+    offer, _ = signed_offer(exchange, offer_id, seed=key.seed)
+    return verified_offer(offer, key.raw_pub)
 
 
 #: What an answerer records of each request it answers.
