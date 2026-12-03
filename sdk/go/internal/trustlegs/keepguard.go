@@ -41,7 +41,7 @@ const guardRefusal = "SSRF guard"
 // case needs no peer, so the peer suite does not repeat it.
 func KeepGuard(t *testing.T, legs []Leg) {
 	t.Helper()
-	roots := unpresentedRoots(t)
+	roots := UnpresentedRoots(t)
 	for _, leg := range legs {
 		t.Run(leg.Name, func(t *testing.T) {
 			keepsGuard(t, leg, roots)
@@ -103,10 +103,10 @@ func serveTLS(t testing.TB) (*loopback.Origin, Target) {
 	return origin, Target{URL: origin.URL, Host: origin.Listener.Addr().String(), RootCAs: roots}
 }
 
-// unpresentedRoots returns a pool that holds one freshly generated self-signed CA
+// UnpresentedRoots returns a pool that holds one freshly generated self-signed CA
 // certificate, whose key is discarded, so no server presents it or a certificate it
-// signed.
-func unpresentedRoots(t testing.TB) *x509.CertPool {
+// signed: a trust parameter that is set and not empty, and that no server satisfies.
+func UnpresentedRoots(t testing.TB) *x509.CertPool {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
