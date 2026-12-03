@@ -56,8 +56,10 @@ class _AddressCheck:
     """The address check both guarded backends dial through.
 
     The classifier is bound once, when the backend is built, never looked up by name at
-    dial time: a client that was built guarded stays guarded whatever later rebinds
-    :func:`_ssrf.blocked_address` in its module.
+    dial time, so rebinding :func:`_ssrf.blocked_address` later does not reach a client
+    already made. The classifier reads module state on each call, its prefix table, and a
+    test could rebind that; the patch guard (``tests/test_guards_no_sdk_patching.py``) is
+    what refuses such a test.
 
     Both backends resolve through it the same way. A resolution that raises one of
     :attr:`_UNRESOLVABLE` is a name the guard cannot resolve, and the backend answers it as
@@ -182,16 +184,20 @@ def ssrf_guard(*, verify: ssl.SSLContext | None = None) -> httpx.HTTPTransport:
 class _SchemeCheck:
     """The scheme check both scheme-guard transports run before the wrapped transport.
 
-    The check is bound once, when the transport is built, never looked up by name per
-    request: a client that was built guarded stays guarded whatever later rebinds
-    :func:`_ssrf.require_https` in its module, as :class:`_AddressCheck` binds the
-    classifier.
+    The scheme decision, :func:`_ssrf.https_allowed`, is bound once, when the transport is
+    built, never looked up by name per request, so rebinding it later does not reach a
+    client already made. It reads no module state.
     """
 
     def __init__(self, inner: httpx.BaseTransport | httpx.AsyncBaseTransport) -> None:
         super().__init__()
         self._inner = inner
-        self._require_https = _ssrf.require_https
+        self._https_allowed = _ssrf.https_allowed
+
+    def _require_https(self, scheme: str) -> None:
+        """Raise :class:`_ssrf.SchemeRefusedError` for a scheme the bound decision refuses."""
+        if not self._https_allowed(scheme):
+            raise _ssrf.SchemeRefusedError(scheme)
 
 
 class _SchemeGuardTransport(_SchemeCheck, httpx.BaseTransport):

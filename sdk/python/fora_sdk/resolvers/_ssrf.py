@@ -46,13 +46,14 @@ class SsrfError(OSError):
 class SchemeRefusedError(SsrfError, RefusalError):
     """The one refusal of a scheme a check does not allow, token ``scheme_refused``.
 
-    Two checks raise it. The https check (:func:`require_https`) refuses anything but https
-    on the guarded clients, for a request and for every redirect hop, and above a supplied
-    client on the offer-derived legs and the delivery fetch, as the cause of its
-    ``CallError``. The redirect policy of the clients that dial http and https
-    (:mod:`fora_sdk.resolvers._redirects`) refuses a request or a redirect target outside
-    http and https, and a redirect that steps down from https to http. Each reports the
-    same token and the same message, which does not name the SSRF guard.
+    Two checks raise it. The https check, on the decision :func:`https_allowed`, refuses
+    anything but https: on the guarded clients, for a request and for every redirect hop,
+    and, through :func:`require_https`, above a supplied client on the offer-derived legs
+    and the delivery fetch, as the cause of its ``CallError``. The redirect policy of the
+    clients that dial http and https (:mod:`fora_sdk.resolvers._redirects`) refuses a
+    request or a redirect target outside http and https, and a redirect that steps down
+    from https to http. Each reports the same token and the same message, which does not
+    name the SSRF guard.
     An :class:`SsrfError` too, so a fetch handles it as it handles every guard refusal.
     Port of the Go oracle's ``peerleg.SchemeRefusal``. A refused deprecated ``scheme``
     argument reports the same token through a plain

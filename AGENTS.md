@@ -316,14 +316,17 @@ it as it does to a comment.
   aimed at one of its modules. Each reads every test file except a path its
   exemption table names with a reason, and fails on an exemption that matches
   no file. Where the language allows, the guard's own state is also out of a
-  test's reach. Python's guarded transports bind the address classifier and the
-  scheme check when they are built, so a module attribute rebound later does not
-  reach a client already made. Go's classifier is a function declaration that
-  builds its prefix table on each call, so no package variable holds anything a
-  test could replace or empty. TypeScript cannot do the same: an ES module
-  import is a live binding, and `vi.mock` replaces the module before the module
-  that imports it loads, so binding at construction would hold the replacement.
-  In TypeScript the patch guard is the control.
+  test's reach. Go's classifier is a function declaration that builds its prefix
+  table on each call, so no package variable holds anything a test could replace
+  or empty. Python's guarded transports bind their entry functions, the address
+  classifier `blocked_address` and the scheme decision `https_allowed`, when the
+  client is built, so rebinding either name later does not reach a client
+  already made. Those functions read module state, though (the classifier reads
+  its prefix table on each call), and Python lets a test rebind any module
+  global. TypeScript cannot bind at all: an ES module import is a live binding,
+  and `vi.mock` replaces the module before the module that imports it loads, so
+  binding at construction would hold the replacement. In Python, as in
+  TypeScript, the patch guard is the control.
 - Trust comes from one explicit parameter per SDK, applied to every leg the SDK
   builds itself: Go's `RootCAs` fields and `connect.WithRootCAs`, Python's
   `verify=` and TypeScript's `ca`. Without it each leg uses its default store:

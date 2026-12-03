@@ -297,22 +297,27 @@ def test_what_the_guard_must_not_count_is_not_caught(source: str) -> None:
 
 
 #: The checks the guarded transports run on every request and dial: the address classifier
-#: and the scheme check, each bound in an ``__init__``.
-_BOUND_CHECKS = frozenset({"blocked_address", "require_https"})
+#: and the scheme decision, each bound in an ``__init__``.
+_BOUND_CHECKS = frozenset({"blocked_address", "https_allowed"})
+
+#: A function that looks the scheme decision up by name on each call, so binding it binds
+#: nothing: the guarded transports never name it.
+_LOOKS_UP_PER_CALL = frozenset({"require_https"})
 
 
 def check_lookups(source: str) -> list[str]:
     """Each place ``source`` names a check of :data:`_BOUND_CHECKS` outside an ``__init__``,
-    as ``line:column name``."""
+    or a function of :data:`_LOOKS_UP_PER_CALL` anywhere, as ``line:column name``."""
     found: list[str] = []
 
     def visit(node: ast.AST, in_init: bool) -> None:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             in_init = node.name == "__init__"
         match node:
-            case ast.Name(id=name) | ast.Attribute(attr=name) if name in _BOUND_CHECKS:
-                if not in_init:
-                    found.append(f"{node.lineno}:{node.col_offset} {name}")
+            case ast.Name(id=name) | ast.Attribute(attr=name) if (
+                name in _BOUND_CHECKS and not in_init
+            ) or name in _LOOKS_UP_PER_CALL:
+                found.append(f"{node.lineno}:{node.col_offset} {name}")
         for child in ast.iter_child_nodes(node):
             visit(child, in_init)
 
@@ -322,10 +327,13 @@ def check_lookups(source: str) -> list[str]:
 
 def test_the_guarded_transports_bind_their_checks_when_built() -> None:
     """The guarded backends and the scheme-guard transports look the classifier and the
-    scheme check up once, when they are built, never by name per request or dial: a client
-    built guarded stays guarded whatever later rebinds the module's ``blocked_address`` or
-    ``require_https``. The patch guard above refuses a test that would rebind either, so no
-    test can observe the binding by doing so; this reads the source instead."""
+    scheme decision up once, when they are built, never by name per request or dial, so
+    rebinding the module's ``blocked_address`` or ``https_allowed`` later does not reach a
+    client already made. They never name ``require_https``, which looks the decision up
+    on each call. The classifier still reads the module's prefix table on each
+    call; the patch guard above is what refuses a test that would rebind that, or either
+    function. Since no test may rebind them, none can observe the binding by doing so; this
+    reads the source instead."""
     assert check_lookups(_GUARDED_BACKENDS.read_text(encoding="utf-8")) == []
 
 
@@ -341,19 +349,23 @@ def test_the_guarded_transports_bind_their_checks_when_built() -> None:
             ["3:15 blocked_address"],
         ),
         (
-            "class T:\n    def handle_request(self, r):\n        _ssrf.require_https(r)\n",
-            ["3:8 require_https"],
+            "class T:\n    def handle_request(self, r):\n        _ssrf.https_allowed(r)\n",
+            ["3:8 https_allowed"],
         ),
         (
-            "CHECK = _ssrf.blocked_address\nSCHEME = require_https\n",
-            ["1:8 blocked_address", "2:9 require_https"],
+            "CHECK = _ssrf.blocked_address\nSCHEME = https_allowed\n",
+            ["1:8 blocked_address", "2:9 https_allowed"],
         ),
         ("class B:\n    def __init__(self):\n        self._blocked = _ssrf.blocked_address\n", []),
         (
-            "class T:\n    def __init__(self):\n        self._check = _ssrf.require_https\n",
+            "class T:\n    def __init__(self):\n        self._check = _ssrf.https_allowed\n",
             [],
         ),
-        ("# _ssrf.blocked_address(a) is named here\nX = 'require_https'\n", []),
+        (
+            "class T:\n    def __init__(self):\n        self._check = _ssrf.require_https\n",
+            ["3:22 require_https"],
+        ),
+        ("# _ssrf.blocked_address(a) is named here\nX = 'https_allowed'\n", []),
     ],
 )
 def test_the_check_lookup_scan_catches_a_lookup_outside_init(source: str, found: list[str]) -> None:
