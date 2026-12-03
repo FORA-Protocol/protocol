@@ -13,9 +13,8 @@ package connect_test
 // the contract, so no row has two faults: an input with several may be refused for any
 // of them, and the SDKs may differ there.
 //
-// A row without a signer configures no Signature-Agent: the Python client keeps the
-// Signature-Agent on its signer, so that is the one input all three can state. A Broker
-// purchase with neither has two faults, so the corpus has no Broker row without a signer.
+// The Python client keeps the Signature-Agent on its signer, so it configures none for a
+// row without a signer; such a row's one fault is the missing signer in all three.
 //
 // The offers carry placeholder signatures: no purchase verb verifies an offer, which
 // is the Verifier's job, and every row is refused before anything is signed. An item
@@ -127,6 +126,7 @@ func purchaseRefusalCases() []purchaseRefusalCase {
 		ok("execute_batch_zero_offer_between", "execute_batch", []*purchaseOffer{offerA, nil, offerA2}),
 		ok("execute_batch_two_exchanges", "execute_batch", []*purchaseOffer{offerA, offerB}),
 		ok("execute_batch_unsigned_offer", "execute_batch", []*purchaseOffer{offerA, unsigned}),
+		{"broker_execute_no_signer", "broker_execute", agent, false, vectorio.AgentDirectory, one},
 		{"broker_execute_no_requester", "broker_execute", nil, true, vectorio.AgentDirectory, one},
 		{"broker_execute_requester_no_id", "broker_execute", unnamed, true, vectorio.AgentDirectory, one},
 		{"broker_execute_no_signature_agent", "broker_execute", agent, true, "", one},
@@ -219,10 +219,10 @@ var purchaseRefusalSentinels = map[string]error{
 // reason token and the item its message names.
 func purchaseRefusalOf(t *testing.T, c purchaseRefusalCase, err error) purchaseRefusalVector {
 	t.Helper()
-	var cerr *foraconnect.CallError
+	cerr := callErrorFrom(t, err)
 	var refusal *helpers.RefusalError
-	if !errors.As(err, &cerr) || !errors.As(err, &refusal) {
-		t.Fatalf("%s: error = %v, want a CallError carrying a helpers.RefusalError", c.name, err)
+	if !errors.As(err, &refusal) {
+		t.Fatalf("%s: error = %v, want it to carry a helpers.RefusalError", c.name, err)
 	}
 	if sentinel, ok := purchaseRefusalSentinels[refusal.Reason]; ok && !errors.Is(err, sentinel) {
 		t.Errorf("%s: error = %v, want it to match %v with errors.Is", c.name, err, sentinel)

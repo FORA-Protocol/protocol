@@ -8,26 +8,29 @@
 // cannot be changed in place.
 import { describe, expect, it } from "vitest";
 import type { UnaryRequest } from "../client/index.ts";
-import type { createVerifier, VerifiedOffer } from "../core/verifier.ts";
+import type { VerifiedOffer } from "../core/verifier.ts";
 import { RefusalError } from "../src/refusal.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { bodyOf, callError, signedOffer, signingClient, strictVerifier, unverifiedOffer } from "./harness/client.ts";
+import {
+	bodyOf,
+	callError,
+	signedOffer,
+	signingClient,
+	strictVerifier,
+	surfacedBy,
+	unverifiedOffer,
+} from "./harness/client.ts";
 
 type Offer = Record<string, unknown> & { pricing: { rate: string } };
 const pricing = { model: "PRICING_MODEL_FLAT", rate: "0.05", currency: "USD" };
 
-/** The VerifiedOffer `verifier` surfaces for `source`, or undefined. */
-async function sortOne(verifier: ReturnType<typeof createVerifier>, source: Offer): Promise<VerifiedOffer | undefined> {
-	return (await verifier.sort([source])).verified[0];
-}
-
 const mints: Record<string, (source: Offer, publicKey: Uint8Array<ArrayBuffer>) => Promise<VerifiedOffer | undefined>> =
 	{
-		"Verifier.sort strict": (source, publicKey) => sortOne(strictVerifier(publicKey), source),
+		"Verifier.sort strict": (source, publicKey) => surfacedBy(strictVerifier(publicKey), source),
 		"Verifier.sort off": (source) => unverifiedOffer(source),
 		"RejectedOffer.unsafe": async (source) => (await strictVerifier(undefined).sort([source])).rejected[0]?.unsafe(),
 		"Verifier.sort strict, changed during the check": (source, publicKey) =>
-			sortOne(
+			surfacedBy(
 				strictVerifier(async () => {
 					source.pricing.rate = "0.00";
 					return publicKey;
@@ -53,6 +56,7 @@ describe("a verified offer", () => {
 
 			const { client, seen } = await signingClient({ ver: ProtocolVersion });
 			await client.execute(verified);
+			expect(seen).toHaveLength(1);
 			const items = bodyOf(seen[0] as UnaryRequest).items as Array<{ offer: Offer }>;
 			expect(items[0]?.offer).toMatchObject({ offer_id: "offer-1", pricing: { rate: "0.05" } });
 		});
@@ -66,6 +70,7 @@ describe("a verified offer", () => {
 
 		const { client, seen } = await signingClient({ ver: ProtocolVersion });
 		const err = await callError(client.execute(spread));
+		expect(err.kind).toBe("malformed");
 		expect(err.cause).toBeInstanceOf(RefusalError);
 		expect((err.cause as RefusalError).reason).toBe("no_offer");
 		expect(seen).toEqual([]);

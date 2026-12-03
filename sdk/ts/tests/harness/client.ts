@@ -286,7 +286,7 @@ export function strictVerifier(key: Uint8Array<ArrayBuffer> | undefined | Verifi
 }
 
 /** The VerifiedOffer `verifier` surfaces for `offer`; throws when it rejects it. */
-async function surfacedBy(verifier: Verifier, offer: Record<string, unknown>): Promise<VerifiedOffer> {
+export async function surfacedBy(verifier: Verifier, offer: Record<string, unknown>): Promise<VerifiedOffer> {
 	const sorted = await verifier.sort([offer]);
 	const verified = sorted.verified[0];
 	if (verified === undefined) {
@@ -295,9 +295,15 @@ async function surfacedBy(verifier: Verifier, offer: Record<string, unknown>): P
 	return verified;
 }
 
+/** A verifier with verification off: it surfaces every offer it is handed, whatever it
+ * carries. */
+export function offVerifier(): Verifier {
+	return createVerifier("off", { resolve: async () => undefined, now: fixedClock(0) });
+}
+
 /** `offer` as verification off surfaces it, whatever it carries. */
 export function unverifiedOffer(offer: Record<string, unknown>): Promise<VerifiedOffer> {
-	return surfacedBy(createVerifier("off", { resolve: async () => undefined, now: fixedClock(0) }), offer);
+	return surfacedBy(offVerifier(), offer);
 }
 
 /** signedOffer's offer, and the same offer as strictVerifier verifies it. */

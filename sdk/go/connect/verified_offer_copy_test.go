@@ -10,7 +10,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"testing"
-	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
@@ -79,14 +78,4 @@ func TestVerifiedOffer_IsNotChangedThroughTheOffersItWasMintedFromOrHandsOut(t *
 			}
 		})
 	}
-}
-
-// sortOne sorts one offer and requires it verified.
-func sortOne(t *testing.T, mode core.Mode, keys helpers.KeyResolver, o *forav1.Offer) core.VerifiedOffer {
-	t.Helper()
-	sorted := core.NewVerifier(mode, keys, time.Now).Sort(context.Background(), []*forav1.Offer{o})
-	if len(sorted.Verified) != 1 {
-		t.Fatalf("the offer did not verify: %+v", sorted.Rejected)
-	}
-	return sorted.Verified[0]
 }

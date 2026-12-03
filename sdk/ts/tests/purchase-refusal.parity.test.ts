@@ -5,14 +5,23 @@
 //
 // Every row is a local refusal of a purchase verb with exactly one fault. Each row is
 // driven through the public execute of the client or the Broker client and must be
-// refused before anything is sent, with the row's failure class, its reason token and the
+// refused before anything is sent, with the row's reason token, failure class and the
 // item it names.
 import { describe, expect, it } from "vitest";
 import vectorsFile from "../../go/connect/testdata/purchase-refusal-vectors.json";
-import { createBrokerClient, createClient, ForaCallError, type UnarySend } from "../client/index.ts";
-import { createVerifier, type VerifiedOffer } from "../core/verifier.ts";
+import { createBrokerClient, createClient, ForaCallError } from "../client/index.ts";
+import type { VerifiedOffer } from "../core/verifier.ts";
 import { RefusalError } from "../src/refusal.ts";
-import { agentSigner, recordingSend } from "./harness/client.ts";
+import {
+	agentOptions,
+	agentSigner,
+	BROKER_URL,
+	EXCHANGE_URL,
+	offVerifier,
+	REQUESTER,
+	recordingSend,
+	rejection,
+} from "./harness/client.ts";
 import { cases, expectedOutcome, outcomeOf, ownResultApplies } from "./harness/corpus.ts";
 
 type PurchaseRefusalVector = {
@@ -34,29 +43,31 @@ function itemNamed(message: string): number | null {
 	return m === null ? null : Number(m[1]);
 }
 
-/** Mint each item through the public escape: a verifier in mode "off" mints whatever it is
- * handed, and a null item is minted from no offer. */
-async function verifiedOffers(row: PurchaseRefusalVector): Promise<VerifiedOffer[]> {
-	const off = createVerifier("off", { resolve: async () => undefined, now: () => 0 });
-	return (await off.sort(row.offers)).verified;
+/** What the call ended in: accepted, or refused with the token its RefusalError carries
+ * ("refused:" when it carries none). */
+function outcomeOfCall(err: unknown): string {
+	if (err === undefined) return outcomeOf(true);
+	const cause = err instanceof ForaCallError ? err.cause : undefined;
+	return outcomeOf(false, cause instanceof RefusalError ? cause.reason : undefined);
 }
 
-async function call(row: PurchaseRefusalVector, send: UnarySend): Promise<unknown> {
-	const { privKey, keyid } = await agentSigner();
+async function call(row: PurchaseRefusalVector, send: ReturnType<typeof recordingSend>["send"]): Promise<unknown> {
+	const { signer } = agentOptions(await agentSigner());
 	const options = {
-		...(row.requester === null ? {} : { requester: { ...row.requester, type: "REQUESTER_TYPE_AGENT" } }),
-		...(row.signer ? { signer: { privKey, keyid } } : {}),
+		...(row.requester === null ? {} : { requester: { ...row.requester, type: REQUESTER.type } }),
+		...(row.signer ? { signer } : {}),
 		...(row.signature_agent === "" ? {} : { signatureAgent: row.signature_agent }),
 		send,
 	};
-	const offers = await verifiedOffers(row);
+	// Verification off mints whatever it is handed; a null item is minted from no offer.
+	const offers: VerifiedOffer[] = (await offVerifier().sort(row.offers)).verified;
 	switch (row.verb) {
 		case "execute":
-			return createClient("https://exchange.test", options).execute(offers[0] as VerifiedOffer);
+			return createClient(EXCHANGE_URL, options).execute(offers[0] as VerifiedOffer);
 		case "execute_batch":
-			return createClient("https://exchange.test", options).execute(offers);
+			return createClient(EXCHANGE_URL, options).execute(offers);
 		case "broker_execute":
-			return createBrokerClient("https://broker.test", options).execute(offers);
+			return createBrokerClient(BROKER_URL, options).execute(offers);
 		default:
 			throw new Error(`unknown verb ${row.verb}`);
 	}
@@ -67,20 +78,14 @@ describe("purchase-refusal corpus", () => {
 		it(pointer, async () => {
 			const { send, seen } = recordingSend({});
 
-			const err = await call(row, send).then(
-				() => undefined,
-				(e: unknown) => e,
-			);
+			const err = await rejection(call(row, send));
 
-			expect(seen, "a server was contacted; the refusal must be local").toEqual([]);
-			expect(err).toBeInstanceOf(ForaCallError);
-			const failure = err as ForaCallError;
-			expect(failure.cause).toBeInstanceOf(RefusalError);
-			const refusal = failure.cause as RefusalError;
-			expect(outcomeOf(false, refusal.reason)).toBe(expectedOutcome(pointer, row.outcome));
+			expect(outcomeOfCall(err)).toBe(expectedOutcome(pointer, row.outcome));
 			if (ownResultApplies(pointer)) {
+				expect(seen, "a server was contacted; the refusal must be local").toEqual([]);
+				const failure = err as ForaCallError;
 				expect(failure.kind).toBe(row.kind);
-				expect(itemNamed(refusal.message)).toBe(row.item);
+				expect(itemNamed((failure.cause as RefusalError).message)).toBe(row.item);
 			}
 		});
 	}

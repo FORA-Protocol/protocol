@@ -43,7 +43,7 @@ _ITEM_NAMED = re.compile(r"\bitem (\d+)\b")
 
 def _row_config(row: dict[str, Any]) -> ClientConfig:
     """The client configuration a row states. The Signature-Agent belongs to the signer
-    here, and a row without a signer states none."""
+    here, so a row without a signer configures none: its only fault is the missing signer."""
     signer = agent_signer(row["signature_agent"]) if row["signer"] else None
     requester = None if row["requester"] is None else {**REQUESTER, **row["requester"]}
     return agent_config(requester=requester, signer=signer)
@@ -64,20 +64,27 @@ def _call(face: Face, row: dict[str, Any], recorder: Recorder) -> Any:
     return face.build("BrokerClient", _row_config(row), recorder).execute(offers)
 
 
+def _outcome_of_call(face: Face, row: dict[str, Any], recorder: Recorder) -> tuple[str, Any]:
+    """What the call ended in (accepted, or refused with the token its RefusalError carries,
+    "refused:" when it carries none), and the error it raised."""
+    try:
+        face.run(_call(face, row, recorder))
+    except CallError as err:
+        reason = err.cause.reason if isinstance(err.cause, RefusalError) else None
+        return outcome_of(False, reason), err
+    return outcome_of(True, None), None
+
+
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 @pytest.mark.parametrize(("pointer", "row"), cases("purchase-refusal", _VECTORS))
 def test_purchase_refusal_row(face: Face, pointer: str, row: dict[str, Any]) -> None:
-    assert row["signer"] or row["signature_agent"] == "", "a row without a signer states no agent"
     recorder = Recorder({})
 
-    with pytest.raises(CallError) as caught:
-        face.run(_call(face, row, recorder))
+    outcome, err = _outcome_of_call(face, row, recorder)
 
-    err = caught.value
-    assert recorder.seen == [], "a server was contacted; the refusal must be local"
-    assert isinstance(err.cause, RefusalError), err
-    assert outcome_of(False, err.cause.reason) == expected_outcome(pointer, row["outcome"])
+    assert outcome == expected_outcome(pointer, row["outcome"])
     if own_result_applies(pointer):
+        assert recorder.seen == [], "a server was contacted; the refusal must be local"
         assert err.kind.value == row["kind"]
         named = _ITEM_NAMED.search(str(err.cause))
         assert (None if named is None else int(named.group(1))) == row["item"]

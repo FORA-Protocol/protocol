@@ -33,7 +33,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	connectrpc "connectrpc.com/connect"
 
@@ -301,15 +300,8 @@ func executeVector(t *testing.T, baseOpts []foraconnect.ClientOption) clientRequ
 // the guard, so the emitter goes the same way a caller does.
 func verifyOne(t *testing.T, offers offerFixture) core.VerifiedOffer {
 	t.Helper()
-	sorted := core.NewVerifier(
-		core.Strict,
-		helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{vectorio.ExchangeHost: offers.exchangePub}),
-		time.Now,
-	).Sort(context.Background(), []*forav1.Offer{offers.good})
-	if len(sorted.Verified) != 1 {
-		t.Fatalf("fixture offer did not verify: %+v", sorted.Rejected)
-	}
-	return sorted.Verified[0]
+	keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{vectorio.ExchangeHost: offers.exchangePub})
+	return sortOne(t, core.Strict, keys, offers.good)
 }
 
 // pinnedKey is the one idempotency key the corpus records verbatim. A minted key is fresh

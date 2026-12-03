@@ -205,6 +205,26 @@
       "outcome": "refused:unsigned_offer"
     },
     {
+      "name": "broker_execute_no_signer",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": false,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        }
+      ],
+      "kind": "not_signable",
+      "item": null,
+      "outcome": "refused:no_signer"
+    },
+    {
       "name": "broker_execute_no_requester",
       "verb": "broker_execute",
       "requester": null,

@@ -224,3 +224,14 @@ func reportUsageError(ctx context.Context, t *testing.T, exchange string) (*fora
 	cerr := callErrorFrom(t, err)
 	return cerr, err
 }
+
+// sortOne sorts o with a Verifier in mode, reading keys from keys, and requires it
+// verified.
+func sortOne(t *testing.T, mode core.Mode, keys helpers.KeyResolver, o *forav1.Offer) core.VerifiedOffer {
+	t.Helper()
+	sorted := core.NewVerifier(mode, keys, time.Now).Sort(context.Background(), []*forav1.Offer{o})
+	if len(sorted.Verified) != 1 {
+		t.Fatalf("the offer did not verify: %+v", sorted.Rejected)
+	}
+	return sorted.Verified[0]
+}
