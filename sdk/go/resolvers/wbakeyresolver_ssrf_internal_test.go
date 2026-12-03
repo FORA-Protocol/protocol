@@ -62,12 +62,9 @@ func TestSSRFBlocked_ReservedRanges(t *testing.T) {
 // unguarded default is a pre-auth SSRF lever. httptest servers listen on
 // 127.0.0.1, so a successful GET here would prove the guard is absent.
 func TestGuardedWBAClientBlocksLoopback(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
+	origin := plaintextOKOrigin(t)
 
-	_, err := GetStatusForTest(t, newGuardedWBAClient(nil), srv.URL) // srv.URL == http://127.0.0.1:<port>
+	_, err := GetStatusForTest(t, newGuardedWBAClient(nil), origin) // origin is http://127.0.0.1:<port>
 	if err == nil {
 		t.Fatal("guarded client dialed a loopback target — the SSRF guard did not fire")
 	}
@@ -95,11 +92,8 @@ func TestNewWBAKeyResolverDefaultsToGuardedClient(t *testing.T) {
 // loopback target, so a loopback GET through the default must fail with an SSRF
 // error (never reach the httptest origin).
 func TestNewWellKnownEndpointResolverDefaultsToGuardedClient(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-	u, _ := url.Parse(srv.URL)
+	origin := plaintextOKOrigin(t)
+	u, _ := url.Parse(origin)
 	// Scheme "http" so the scheme guard is not the refuser; the ADDRESS guard must
 	// refuse the loopback host on its own.
 	t.Setenv("ALLOW_INSECURE", "true")
@@ -121,11 +115,8 @@ func TestSSRFGuardNilsProxy(t *testing.T) {
 	if guarded.Proxy != nil {
 		t.Fatal("SSRFGuard did not nil the base transport's Proxy — a proxied CONNECT could tunnel past the dial guard")
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-	if _, err := GetStatusForTest(t, &http.Client{Transport: guarded}, srv.URL); err == nil { // srv.URL is loopback
+	origin := plaintextOKOrigin(t)
+	if _, err := GetStatusForTest(t, &http.Client{Transport: guarded}, origin); err == nil { // origin is loopback
 		t.Fatal(
 			"guarded client over a proxied base reached a loopback target — Proxy was honored, bypassing the dial guard",
 		)
@@ -189,9 +180,7 @@ func TestGuardedClientRedirectDepthCap(t *testing.T) {
 	// refusal under test is the depth cap. The scheme decision is pinned separately
 	// by TestGuardedWBAClientRefusesPlaintextByDefault.
 	t.Setenv(envAllowInsecure, "1")
-	chain := RedirectChainForTest(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
+	chain := RedirectChainForTest(t, answerOK)
 
 	// Exactly at the cap: all maxWBARedirects hops followed to the 200 terminal.
 	status, err := GetStatusForTest(t, newGuardedWBAClient(nil), chain(maxWBARedirects))
@@ -276,17 +265,6 @@ func TestGuardedClientRefusesRedirectScheme(t *testing.T) {
 	if !strings.Contains(err.Error(), "SSRF guard") {
 		t.Fatalf("redirect refused for the wrong reason (want SSRF guard): %v", err)
 	}
-}
-
-// plaintextOKOrigin starts a plaintext origin on loopback that answers 200, closed
-// when the test ends, and returns its URL.
-func plaintextOKOrigin(t *testing.T) string {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(srv.Close)
-	return srv.URL
 }
 
 // TestGuardedWBAClientRefusesPlaintextByDefault pins the scheme half of the

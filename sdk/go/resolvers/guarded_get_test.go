@@ -1,10 +1,10 @@
 package resolvers
 
-// The redirect chain and the GET that the guarded-client tests of both of this
+// The loopback origins and the GET that the guarded-client tests of both of this
 // directory's test packages share: package resolvers and the external resolvers_test.
 // They sit in a file that declares no test (ADR-003 rule 5), in package resolvers so
-// that both packages can name them, exported for the external one. Declared in a
-// _test.go file, they are not part of the shipped API.
+// that both packages can name them; what the external one uses is exported. Declared
+// in a _test.go file, they are not part of the shipped API.
 
 import (
 	"net/http"
@@ -34,6 +34,18 @@ func RedirectChainForTest(t testing.TB, terminal http.Handler) func(hops int) st
 	}))
 	t.Cleanup(srv.Close)
 	return func(hops int) string { return srv.URL + "/" + strconv.Itoa(hops) }
+}
+
+// answerOK answers every request 200 with no body.
+var answerOK = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+
+// plaintextOKOrigin starts a plaintext origin on loopback that answers 200
+// (answerOK), closed when the test ends, and returns its URL.
+func plaintextOKOrigin(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(answerOK)
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 // GetStatusForTest sends client a GET for target under the test's context and
