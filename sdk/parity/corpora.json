@@ -189,6 +189,11 @@
       "list": "",
       "row_key": "name"
     },
+    "purchase-refusal": {
+      "file": "sdk/go/connect/testdata/purchase-refusal-vectors.json",
+      "list": "vectors",
+      "row_key": "name"
+    },
     "refusal-header": {
       "file": "sdk/go/connect/testdata/refusal-header-vectors.json",
       "list": "refusals",

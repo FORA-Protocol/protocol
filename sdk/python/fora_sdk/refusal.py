@@ -18,9 +18,11 @@ class RefusalError(Exception):
 
     reason: str
 
-    def __init__(self, reason: str, message: str) -> None:
+    def __init__(self, reason: str, message: str, cause: BaseException | None = None) -> None:
         super().__init__(message)
         self.reason = reason
+        #: The error that led to the refusal, when there is one (``__cause__``).
+        self.__cause__ = cause
 
 
 def refusal_reason(exc: BaseException | None) -> str:

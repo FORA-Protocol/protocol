@@ -1,8 +1,7 @@
-// sdk/ts/core — the transport-neutral L2 core (Verifier + {verified, rejected} +
-// the unforgeable VerifiedOffer). Mirror of sdk/go/core, translated to idiomatic
-// TS. It imposes NOTHING beyond the WHATWG Fetch/WebCrypto web standard — no Hono,
-// no Connect-ES. Framework bindings (sdk/ts/hono) depend one-directionally on this
-// core, never the reverse.
+// sdk/ts/core — the transport-neutral L2 core (Verifier + {verified, rejected} + the
+// VerifiedOffer the core mints). Mirror of sdk/go/core, translated to idiomatic TS. It imposes
+// NOTHING beyond the WHATWG Fetch/WebCrypto web standard — no Hono, no Connect-ES. Framework
+// bindings (sdk/ts/hono) depend one-directionally on this core, never the reverse.
 //
 // The Verifier splits received offers into {verified, rejected} by ed25519-
 // verifying the canonical offer signature. The signed payload is RFC 8785 JCS
@@ -13,15 +12,13 @@
 //
 // so the core reproduces the exact signed bytes without a protobuf binary codec.
 //
-// VerifiedOffer is a BRANDED/opaque type: it carries a module-private Symbol tag
-// that only this core's verify path (or RejectedOffer.unsafe()) can stamp, so an
-// application cannot forge one with an object literal and slip it into
-// execute(offer: VerifiedOffer). That is the TS analogue of the Go compile guard
-// (unexported field + no exported constructor).
+// VerifiedOffer is the TS analogue of the Go compile guard (unexported field + no exported
+// constructor); its comment states what it guarantees.
 
 import canonicalize from "canonicalize";
 
 import { utf8Bytes } from "../src/base64url.ts";
+import { hexToBytes } from "../src/hex.ts";
 import { checkMeteredEstimate, checkOfferTermsUnpriced } from "../src/money.ts";
 
 // OFFER_SIGNATURE_ALGORITHM is the JOSE/JWA algorithm identifier advertised on
@@ -58,17 +55,18 @@ export type Ed25519Verify = (
 	message: Uint8Array<ArrayBuffer>,
 ) => Promise<boolean>;
 
-// The module-private brand. Only code in this module can read/stamp it, so a
-// VerifiedOffer cannot be fabricated outside the core's verify path.
+// The module-private brand, which the VerifiedOffer type names.
 const VERIFIED_BRAND: unique symbol = Symbol("fora.core.VerifiedOffer");
 
 /**
- * VerifiedOffer wraps an offer that passed the core's fail-closed verification
- * (genuine exchange signature, not expired) — OR was surfaced under mode "off" /
- * RejectedOffer.unsafe(). The brand is module-private, so `execute(offer:
- * VerifiedOffer)` accepts only offers the core minted: an app cannot construct one
- * with an object literal (tsc rejects the missing brand). Reading the wrapped
- * offer is fine; only MINTING one is gated.
+ * VerifiedOffer wraps an offer that passed the core's fail-closed verification (genuine exchange signature, not
+ * expired) — OR was surfaced under mode "off" / RejectedOffer.unsafe(). The core mints it as a frozen instance
+ * of a module-private class, and isVerifiedOffer accepts only a value that carries that class's private offer
+ * field: a literal without the brand is not assignable to one, and a copy (a spread, structuredClone, or a clone
+ * that keeps the prototype) carries none, so the purchase verbs refuse it as no_offer. Like unsafe(), code that
+ * reaches the class through an instance's constructor can still mint one for any offer; the Exchange verifies
+ * every offer's signature. It holds its own copy of the offer it was minted from, and `offer` returns a copy of
+ * that, so neither the offer the caller passed in nor one it reads out can change what a purchase sends.
  */
 export interface VerifiedOffer {
 	readonly [VERIFIED_BRAND]: true;
@@ -186,20 +184,35 @@ export function rejectedOffers(result: DiscoveryResult): RejectedOffer[] {
 	return result.groups.flatMap((g) => g.result.rejected);
 }
 
-// mintVerified is the SOLE constructor of a branded VerifiedOffer, module-private.
+// MintedOffer is the module-private class of every VerifiedOffer. isInstance checks for its #offer field, which
+// no spread or Object.defineProperty on a frozen instance can reach; structuredClone is the runtime's deep copy.
+class MintedOffer implements VerifiedOffer {
+	readonly [VERIFIED_BRAND] = true as const;
+	readonly #offer: unknown;
+	constructor(offer: unknown) {
+		this.#offer = structuredClone(offer);
+		Object.freeze(this);
+	}
+	get offer(): unknown {
+		return structuredClone(this.#offer);
+	}
+	static isInstance(value: unknown): value is MintedOffer {
+		return typeof value === "object" && value !== null && #offer in value;
+	}
+}
+
+// mintVerified is where the core mints a VerifiedOffer (the class is not exported).
 function mintVerified(offer: unknown): VerifiedOffer {
-	return { [VERIFIED_BRAND]: true, offer };
+	return new MintedOffer(offer);
 }
 
 function makeRejected(offer: unknown, reason: string): RejectedOffer {
 	return { offer, reason, unsafe: () => mintVerified(offer) };
 }
 
-/** Runtime brand check — a plain object cannot carry the module-private Symbol. */
+/** Runtime check that value is an instance the core's VerifiedOffer class constructed, not a copy of one. */
 export function isVerifiedOffer(value: unknown): value is VerifiedOffer {
-	return (
-		typeof value === "object" && value !== null && (value as Record<PropertyKey, unknown>)[VERIFIED_BRAND] === true
-	);
+	return MintedOffer.isInstance(value);
 }
 
 const defaultVerifyEd25519: Ed25519Verify = async (pubkey, sig, message) => {
@@ -222,26 +235,6 @@ function stringOr<T extends string | undefined>(value: unknown, fallback: T): st
 // nothing.
 function stringList(value: unknown): string[] {
 	return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
-}
-
-// hexToBytes decodes a hex string (the Offer.signature encoding) to bytes.
-//
-// Strict about what a hex digit is. Number.parseInt accepts a sign, leading whitespace and
-// a trailing tail — "-1", "+f" and " a" all produce a number — so a signature carrying any
-// of them would decode to bytes rather than being refused, where Go's hex.DecodeString and
-// Python's bytes.fromhex refuse it. The value comes from a peer, so the three languages
-// have to agree on what is a signature and what is garbage.
-const HEX_PAIR = /^[0-9a-fA-F]{2}$/;
-
-function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | undefined {
-	if (hex.length % 2 !== 0) return undefined;
-	const out = new Uint8Array(hex.length / 2);
-	for (let i = 0; i < out.length; i += 1) {
-		const pair = hex.slice(i * 2, i * 2 + 2);
-		if (!HEX_PAIR.test(pair)) return undefined;
-		out[i] = Number.parseInt(pair, 16);
-	}
-	return out;
 }
 
 /**
@@ -287,9 +280,13 @@ export class Verifier {
 				result.verified.push(mintVerified(offer));
 				continue;
 			}
-			const reason = await this.check(offer);
+			// The copy is what is checked and what the VerifiedOffer is minted from, so the
+			// caller's own offer can change while the check awaits without changing what
+			// was verified.
+			const held = structuredClone(offer);
+			const reason = await this.check(held);
 			if (reason === undefined) {
-				result.verified.push(mintVerified(offer));
+				result.verified.push(mintVerified(held));
 			} else {
 				result.rejected.push(makeRejected(offer, reason));
 			}

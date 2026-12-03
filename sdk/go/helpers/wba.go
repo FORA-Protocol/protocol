@@ -3,9 +3,7 @@ package helpers
 import (
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -80,15 +78,14 @@ var (
 	// https://host[:port], lowercase, with no credentials and no default port.
 	// CheckHTTPSOrigin also returns it for a value that carries anything after the
 	// origin.
-	ErrSignatureAgentNotOrigin = errors.New("helpers: Signature-Agent is not an https origin")
+	ErrSignatureAgentNotOrigin = wbadir.ErrNotOrigin
 	// ErrSignatureAgentNotKeyDirectory signals a Signature-Agent value that is an
 	// https origin followed by something other than the well-known key directory
 	// path: another path (even "/"), a query or a fragment. WG-01 lets
 	// a key set live at any URL, but an arbitrary path does not name the host's
 	// operator, and FORA identity is the host, so FORA accepts only the well-known
 	// URL and the bare origin.
-	ErrSignatureAgentNotKeyDirectory = errors.New(
-		"helpers: Signature-Agent is not the well-known key directory URL of an https origin")
+	ErrSignatureAgentNotKeyDirectory = wbadir.ErrNotKeyDirectory
 	// ErrSignatureAgentRequired signals a signing call given no Signature-Agent
 	// value. Every Web Bot Auth signature names its signer's key directory.
 	ErrSignatureAgentRequired = errors.New("helpers: a signature needs the signer's Signature-Agent key directory")
@@ -123,57 +120,7 @@ func (e *MissingComponentError) Is(target error) bool { return target == ErrMiss
 // ErrSignatureAgentNotOrigin: another scheme, uppercase, a path (even "/"), a
 // query, a fragment, credentials, or a non-ASCII host, which an origin carries
 // punycoded.
-func CheckHTTPSOrigin(s string) error {
-	rest, ok := strings.CutPrefix(s, "https://")
-	if !ok {
-		return fmt.Errorf("%w: %q does not start with https://", ErrSignatureAgentNotOrigin, s)
-	}
-	if rest == "" || strings.ContainsAny(rest, "/?#@\\%") {
-		return fmt.Errorf("%w: %q carries more than a host and port", ErrSignatureAgentNotOrigin, s)
-	}
-	for i := 0; i < len(rest); i++ {
-		if c := rest[i]; c >= 0x80 || c < 0x21 || (c >= 'A' && c <= 'Z') {
-			return fmt.Errorf("%w: %q is not a lowercase ASCII origin", ErrSignatureAgentNotOrigin, s)
-		}
-	}
-	u, err := url.Parse(s)
-	if err != nil || u.Host != rest || u.Hostname() == "" {
-		return fmt.Errorf("%w: %q is not a host[:port]", ErrSignatureAgentNotOrigin, s)
-	}
-	host := u.Hostname()
-	if strings.Contains(host, ":") && net.ParseIP(host) == nil {
-		return fmt.Errorf("%w: %q is not a host[:port]", ErrSignatureAgentNotOrigin, s)
-	}
-	if !strings.Contains(host, ":") && !isOriginHostName(host) {
-		return fmt.Errorf("%w: %q is not a host[:port]", ErrSignatureAgentNotOrigin, s)
-	}
-	if port := u.Port(); port != "" || strings.HasSuffix(rest, ":") {
-		n, perr := strconv.ParseUint(port, 10, 16)
-		if perr != nil || n == 0 || port[0] == '0' {
-			return fmt.Errorf("%w: %q carries an invalid port", ErrSignatureAgentNotOrigin, s)
-		}
-		if n == 443 {
-			return fmt.Errorf("%w: %q spells out the default port", ErrSignatureAgentNotOrigin, s)
-		}
-	}
-	return nil
-}
-
-// isOriginHostName reports whether name is a lowercase registered name or IPv4
-// literal: letters, digits, '-', '.' and '_' only, with no empty label.
-func isOriginHostName(name string) bool {
-	if name == "" || strings.HasPrefix(name, ".") || strings.Contains(name, "..") {
-		return false
-	}
-	for _, c := range name {
-		switch {
-		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '-', c == '.', c == '_':
-		default:
-			return false
-		}
-	}
-	return true
-}
+func CheckHTTPSOrigin(s string) error { return wbadir.CheckHTTPSOrigin(s) }
 
 // validLabel reports whether label is a structured-field key (RFC 8941 §3.1.2):
 // lowercase letter or '*' first, then lowercase letters, digits, '_', '-', '.' or
@@ -194,53 +141,12 @@ func validLabel(label string) bool {
 	return true
 }
 
-// readKeyDirectory reads a Signature-Agent value as the key directory it names
-// and returns that directory's https origin. Two values name one:
-//
-//   - the well-known URL https://<origin>/.well-known/http-message-signatures-directory,
-//     the form WG-01 signers send;
-//   - the bare origin https://<origin>, which FORA completes to that URL. A -01
-//     verifier would fetch the origin itself, so this is part of FORA's listed
-//     Signature-Agent departure. It keeps every signer that sends the origin
-//     working, and it does not widen whose key verifies: the identity is the host
-//     in both readings.
-//
-// <origin> is what CheckHTTPSOrigin accepts. A value with another scheme, or an
-// authority that is not such an origin, wraps ErrSignatureAgentNotOrigin. An https
-// origin followed by another path, a query or a fragment wraps
-// ErrSignatureAgentNotKeyDirectory. The path is compared byte for byte, with no
-// normalization.
-func readKeyDirectory(value string) (string, error) {
-	rest, ok := strings.CutPrefix(value, "https://")
-	if !ok {
-		return "", fmt.Errorf("%w: %q does not start with https://", ErrSignatureAgentNotOrigin, value)
-	}
-	end := strings.IndexAny(rest, "/?#")
-	if end < 0 {
-		end = len(rest)
-	}
-	origin := value[:len(value)-len(rest)+end]
-	if err := CheckHTTPSOrigin(origin); err != nil {
-		return "", err
-	}
-	switch tail := rest[end:]; {
-	case tail == "" || tail == wbadir.Path:
-		return origin, nil
-	case strings.Contains(tail, "#"):
-		return "", fmt.Errorf("%w: %q carries a fragment", ErrSignatureAgentNotKeyDirectory, value)
-	case strings.Contains(tail, "?"):
-		return "", fmt.Errorf("%w: %q carries a query", ErrSignatureAgentNotKeyDirectory, value)
-	default:
-		return "", fmt.Errorf("%w: %q names a path other than %s", ErrSignatureAgentNotKeyDirectory, value, wbadir.Path)
-	}
-}
-
 // keyDirectoryURL is the URL of the key directory served from origin, built by the
 // one builder the resolvers use too.
 func keyDirectoryURL(origin string) string { return wbadir.URL(origin) }
 
 // signatureAgentMember renders one Signature-Agent dictionary member for label.
-// The signers pass a value that has passed readKeyDirectory, so it carries no
+// The signers pass a value that has passed wbadir.ReadKeyDirectory, so it carries no
 // character a String would have to escape.
 func signatureAgentMember(label, value string) string {
 	return label + `="` + value + `"`
@@ -316,7 +222,7 @@ func directoryFromMember(m httpsfv.Member, key string) (string, error) {
 // that carries parameters is ignored (WG-01 §5.2.1), which leaves the signature
 // covering it with no directory (ErrSignatureAgentIgnored); an item that is not a
 // String is refused (ErrSignatureAgentForm); and a String must be a value
-// readKeyDirectory accepts. what names the item in the error.
+// wbadir.ReadKeyDirectory accepts. what names the item in the error.
 func itemDirectory(item httpsfv.Item, what string) (string, error) {
 	if p := item.Params; p != nil && len(p.Names()) > 0 {
 		return "", fmt.Errorf("%w: %s", ErrSignatureAgentIgnored, what)
@@ -325,7 +231,7 @@ func itemDirectory(item httpsfv.Item, what string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("%w: %s is not a String", ErrSignatureAgentForm, what)
 	}
-	return readKeyDirectory(value)
+	return wbadir.ReadKeyDirectory(value)
 }
 
 // legacyDirectory reads a Signature-Agent carried in the legacy form, a single

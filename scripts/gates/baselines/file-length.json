@@ -46,15 +46,6 @@
       ]
     },
     {
-      "path": "sdk/go/connect/verbs_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        503
-      ]
-    },
-    {
       "path": "sdk/go/helpers/delegation.go",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
@@ -177,16 +168,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1139
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/core.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        667
+        961
       ]
     },
     {
@@ -213,7 +195,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        733
+        691
       ]
     },
     {
@@ -222,7 +204,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        1184
+        958
       ]
     },
     {
@@ -249,7 +231,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        427
+        424
       ]
     },
     {
@@ -321,7 +303,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        507
+        473
       ]
     },
     {

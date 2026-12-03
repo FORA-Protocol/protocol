@@ -42,15 +42,12 @@ import {
 	ManifestUnusable,
 	type RegistrationRequirements,
 } from "../resolvers/index.ts";
-import { ACCEPTANCE_SIGNATURE_ALGORITHM, signOfferAcceptance, signRequestAcceptance } from "../src/acceptance.ts";
 import { registrationFailureDetail } from "../src/errordetail.ts";
-import { checkAudience, hostOf } from "../src/hosts.ts";
-import { generateIdempotencyKey } from "../src/idempotency.ts";
 import { checkRegistrationData } from "../src/regschema.ts";
-import { ProtocolVersion } from "../src/wire.ts";
 import type { Content } from "./content.ts";
 import { ForaCallError, malformed, notSent } from "./errors.ts";
 import { type CallOptions, type ClientOptions, call, type Resolved, resolve } from "./options.ts";
+import { buildTransaction, requireOneExchange, requireRequesterIsSigner, requireRoutable } from "./purchase.ts";
 import { RawBody, type Request, rawExchange, rawObject } from "./raw.ts";
 import { isInvalidHostRefusal, vetExchangeEndpoint } from "./route.ts";
 import { isRecord, requireRecipient, stampDiscovery, stampEnvelope, stampVer, stringField } from "./stamp.ts";
@@ -388,8 +385,7 @@ async function execute(
 		return parseMessage<TransactionResponse>(op, raw, TransactionResponseSchema);
 	}
 	const offers: readonly VerifiedOffer[] = isOfferList(offer) ? offer : [offer];
-	requireOneExchange(op, offers);
-	const request = await buildTransaction(r, op, offers, opts);
+	const request = await buildTransaction(r, op, offers, opts, { admit: requireOneExchange });
 	validateRequest(op, request, TransactionRequestSchema, r.opts.validation ?? "strict");
 	const raw = await call(
 		r,
@@ -417,12 +413,13 @@ async function execute(
  * idempotency key unchanged to every Exchange, so a retry with the same key is answered
  * from each Exchange's stored result.
  *
- * Refused locally, with nothing sent: no requester, or one with an empty id or domain, no
- * offers, an unsigned offer, an offer that names no exchange, and a requester.domain that
- * is not the host of the directory this client signs as (all malformed); no signer
- * (not_signable). The last
- * mirrors the Broker's own check, which it refuses with request_auth_failure
- * SIGNATURE_INVALID.
+ * Refused locally, with nothing sent: no signer (not_signable); no requester, or one with
+ * an empty id or domain; no signatureAgent, one that names no usable host, or a
+ * requester.domain that is not the host of the directory this client signs as; no offers,
+ * an item that carries no offer, an offer that names no exchange, and an unsigned offer
+ * (all malformed), each with a RefusalError cause naming its token; which one a request
+ * with several faults gets is not part of the contract. The requester.domain check
+ * mirrors the Broker's own (request_auth_failure SIGNATURE_INVALID).
  *
  * An Exchange that refused the Broker's whole sub-request is NOT an error here: the call
  * succeeds, and each affected item carries the refusal in `refusal` while the other
@@ -453,13 +450,10 @@ async function brokerExecute(
 		);
 		return parseMessage<BrokerTransactionResponse>(op, raw, BrokerTransactionResponseSchema);
 	}
-	if (r.opts.requester === undefined) {
-		throw malformed(op, new Error("no requester configured; a Broker resolves who is buying"));
-	}
-	requireRoutable(op, offers);
-	requireNamedRequester(op, r.opts.requester);
-	requireRequesterIsSigner(op, r.opts.requester, r.opts.signatureAgent ?? "");
-	const request = await buildTransaction(r, op, offers, opts);
+	const request = await buildTransaction(r, op, offers, opts, {
+		admit: requireRoutable,
+		vet: requireRequesterIsSigner,
+	});
 	validateRequest(op, request, TransactionRequestSchema, r.opts.validation ?? "strict");
 	const raw = await call(
 		r,
@@ -476,226 +470,6 @@ async function brokerExecute(
 
 function isOfferList(offer: VerifiedOffer | readonly VerifiedOffer[]): offer is readonly VerifiedOffer[] {
 	return Array.isArray(offer);
-}
-
-function offerRecord(offer: VerifiedOffer): Record<string, unknown> {
-	return offer.offer as Record<string, unknown>;
-}
-
-/**
- * buildTransaction assembles and signs the TransactionRequest for a purchase. The verbs
- * that buy — execute and BrokerClient.execute — differ in which offers they admit and
- * where the request goes, never in how the request is built, so the building lives here
- * once.
- *
- * Each item reflects its signed Offer back exactly as received at discovery and carries
- * the agent's detached acceptance of that one offer. The request-level acceptance over
- * the complete ordered item set is attached when every offer names its Exchange; an item
- * without one cannot appear in that payload, which requires a recipient per item.
- *
- * Every acceptance covers the offer, the requester and the idempotency key, so a retry
- * that pins the same key reproduces byte-identical acceptance bytes. That is the
- * deliberate-replay semantic, not an accident.
- */
-async function buildTransaction(
-	r: Resolved,
-	op: string,
-	offers: readonly VerifiedOffer[],
-	opts: CallOptions,
-): Promise<Record<string, unknown>> {
-	if (r.opts.requester === undefined) {
-		throw malformed(op, new Error("no requester configured; an Exchange resolves who is buying from it"));
-	}
-	requireNamedRequester(op, r.opts.requester);
-	if (r.opts.signer === undefined) {
-		// not_signable, matching what fetch answers for the same missing holder: a caller
-		// branching on the kind sees one condition under one class, whichever verb met it
-		// first.
-		throw new ForaCallError({
-			kind: "not_signable",
-			op,
-			cause: new Error(
-				"no signer configured; a purchase carries a detached acceptance signed with the agent's own key",
-			),
-		});
-	}
-	if (offers.length === 0) {
-		throw malformed(op, new Error("no offers to buy"));
-	}
-	const wires = offers.map(offerRecord);
-	const requestItems = wires.map((wire, i) => {
-		const offerSig = typeof wire.signature === "string" ? wire.signature : "";
-		// An acceptance floating free of a concrete offer is meaningless, and an unsigned
-		// offer is reachable here: verification "off" and RejectedOffer.unsafe() both mint
-		// a VerifiedOffer without a signature check.
-		if (offerSig === "") {
-			throw malformed(op, new Error(`cannot accept an unsigned offer (item ${i})`));
-		}
-		return { offerSig, exchange: stringField(wire, "exchange") };
-	});
-	// `??` would take an EMPTY pinned key as a value and send it, which fails the
-	// message's own min(1). An empty string is the absence of a key, as Go and Python
-	// both read it.
-	const key =
-		opts.idempotencyKey !== undefined && opts.idempotencyKey !== "" ? opts.idempotencyKey : generateIdempotencyKey();
-	const requester = r.opts.requester;
-	const requesterId = stringField(requester, "id");
-	const requesterDomain = stringField(requester, "domain");
-	const privKey = r.opts.signer.privKey;
-	let signatures: string[];
-	let requestSignature: string | undefined;
-	try {
-		signatures = await Promise.all(
-			requestItems.map((item) =>
-				signOfferAcceptance(
-					{
-						offerSig: item.offerSig,
-						requesterId,
-						requesterDomain,
-						idempotencyKey: key,
-					},
-					privKey,
-				),
-			),
-		);
-		if (requestItems.every((item) => item.exchange !== "")) {
-			requestSignature = await signRequestAcceptance(
-				{ items: requestItems, requesterId, requesterDomain, idempotencyKey: key },
-				privKey,
-			);
-		}
-	} catch (cause) {
-		throw new ForaCallError({ kind: "not_signable", op, cause });
-	}
-	// The authoritative identity of each item is the reflected offer; the optional
-	// top-level offer_id correlation scalar is left unset.
-	return {
-		ver: ProtocolVersion,
-		idempotency_key: key,
-		requester,
-		items: wires.map((wire, i) => ({
-			offer: wire,
-			agent_acceptance: {
-				signature: signatures[i],
-				signature_algorithm: ACCEPTANCE_SIGNATURE_ALGORITHM,
-			},
-		})),
-		...(requestSignature === undefined
-			? {}
-			: {
-					agent_request_acceptance: {
-						payload: {
-							items: requestItems.map((item) => ({
-								offer_sig: item.offerSig,
-								exchange: item.exchange,
-							})),
-							requester_id: requesterId,
-							requester_domain: requesterDomain,
-							idempotency_key: key,
-						},
-						signature: requestSignature,
-						signature_algorithm: ACCEPTANCE_SIGNATURE_ALGORITHM,
-					},
-				}),
-	};
-}
-
-/** requireOneExchange refuses a direct purchase whose offers were issued by more than one
- * Exchange: that Exchange would refuse the item addressed to someone else. */
-function requireOneExchange(op: string, offers: readonly VerifiedOffer[]): void {
-	const first = offers[0];
-	if (first === undefined) return;
-	const want = stringField(offerRecord(first), "exchange");
-	offers.forEach((offer, i) => {
-		const got = stringField(offerRecord(offer), "exchange");
-		if (got !== want) {
-			throw malformed(
-				op,
-				new Error(
-					`item ${i} is issued by ${JSON.stringify(got)} and item 0 by ${JSON.stringify(want)}; ` +
-						"a direct purchase goes to one Exchange (buy across Exchanges with BrokerClient.execute)",
-				),
-			);
-		}
-	});
-}
-
-/** requireRoutable refuses a relayed purchase carrying an offer that names no Exchange: a
- * Broker routes each item to the Exchange its offer names. */
-function requireRoutable(op: string, offers: readonly VerifiedOffer[]): void {
-	offers.forEach((offer, i) => {
-		if (stringField(offerRecord(offer), "exchange") === "") {
-			throw malformed(
-				op,
-				new Error(`item ${i} names no exchange; a Broker routes each item to the Exchange its offer names`),
-			);
-		}
-	});
-}
-
-/**
- * requireNamedRequester refuses a requester with an empty id or an empty domain as
- * malformed. Every acceptance a purchase carries names the requester, and the protocol
- * requires both fields, so the signer would refuse anyway; refusing here reports the
- * configuration fault as malformed rather than as a custody failure (not_signable).
- */
-function requireNamedRequester(op: string, requester: Record<string, unknown>): void {
-	for (const key of ["id", "domain"] as const) {
-		if (stringField(requester, key) === "") {
-			throw malformed(
-				op,
-				new Error(
-					`requester.${key} is empty; a purchase's acceptances name the requester, ` +
-						"and both requester.id and requester.domain are required",
-				),
-			);
-		}
-	}
-}
-
-/**
- * requireRequesterIsSigner refuses a request whose requester.domain is not the host of the
- * WBA directory this client signs as. A Broker verifies the agent's signature against the
- * key it resolves from the covered Signature-Agent directory and requires
- * requester.domain to name that same directory, because every Exchange it relays to
- * resolves the agent's acceptance keys from requester.domain. It refuses a mismatch with
- * request_auth_failure SIGNATURE_INVALID; this client refuses it first, before sending.
- *
- * The comparison is the recipient-identity rule: exact, case-folded, an explicit :443
- * the same as no port. An unset Signature-Agent names no directory, so it fails too.
- */
-function requireRequesterIsSigner(op: string, requester: Record<string, unknown>, signatureAgent: string): void {
-	if (signatureAgent === "") {
-		throw malformed(
-			op,
-			new Error(
-				"no signatureAgent configured; a Broker checks that requester.domain names the " +
-					"directory the request is signed from",
-			),
-		);
-	}
-	let host: string;
-	try {
-		host = hostOf(signatureAgent);
-	} catch (cause) {
-		throw malformed(op, cause);
-	}
-	let verdict: string;
-	try {
-		verdict = checkAudience(host, stringField(requester, "domain"));
-	} catch (cause) {
-		throw malformed(op, cause);
-	}
-	if (verdict !== "accepted") {
-		throw malformed(
-			op,
-			new Error(
-				`requester.domain ${JSON.stringify(stringField(requester, "domain"))} is not ` +
-					`${JSON.stringify(host)}, the host of the directory this client signs as; ` +
-					"a Broker refuses the request (request_auth_failure SIGNATURE_INVALID)",
-			),
-		);
-	}
 }
 
 /**

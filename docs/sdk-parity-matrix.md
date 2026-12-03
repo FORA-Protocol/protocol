@@ -12,7 +12,7 @@
 
 Go is the oracle (`sdk/go/{helpers,resolvers,core,connect,connectserver,profiles/music,helperstest}`); Python and TS mirror it. This document is **generated** from the same two artifacts CI already enforces against the code, so it cannot drift from the real surface — a mismatch fails the API-surface gate or the corpus-contract gate before it can reach this file.
 
-**At a glance:** 203 symbols at cross-language parity · 29 documented divergences · 268 Go-idiomatic exclusions · 54 conformance corpora, each tri-replayed.
+**At a glance:** 203 symbols at cross-language parity · 29 documented divergences · 266 Go-idiomatic exclusions · 55 conformance corpora, each tri-replayed.
 
 Layering (L1 pure trust core vs L2 I/O resolvers), the SSRF transport-wiring invariant, and naming conventions are recorded in [`design-history.md`](./design-history.md).
 
@@ -505,8 +505,6 @@ Go constructs (functional-option builders, `errors.Is` sentinels, value types, c
 | `helpers.PoPUnsupportedAlg` | Member of the PoPFailure token set. Python returns the token as a str and TypeScript as a member of the PopFailure literal union, so neither is a top-level export; pop-vectors.json pins the tokens. |
 | `helpers.PoPVerifyOptions` | Go options struct for VerifyAgentBinding; py/ts pass now (and the injectable verify primitive) as arguments. |
 | `helpers.RedactURL` | Go query-stripping helper for a signed URL headed to a log; py/ts redact inline at the log site. |
-| `helpers.RefusalError` | Go typed error carrying a refusal's reason token (ADR-002 rule 4). The Python and TypeScript signed-URL and delivery-proof verifiers return a verdict and report the token on it (Python SignedUrlResult.reason and PopResult.reason, TypeScript VerifyResult.reason and PopResult.reason), which the signedurl and pop replays compare row by row; ADR-002 names the Python and TypeScript RefusalError for a function that refuses by raising, and none of those corpora needs it yet. |
-| `helpers.RefusalReason` | Go errors.As accessor for the reason token of a refusal in an error chain; Python and TypeScript read the token as an attribute of the verdict or the error. |
 | `helpers.RegistrationDataAccepted` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
 | `helpers.RegistrationDataNoVerdict` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
 | `helpers.RegistrationDataTooDeep` | Member of the mapped helpers.RegistrationDataVerdict vocabulary. Python and TypeScript spell it as a literal; the shared registration-schema corpus pins the token. |
@@ -586,6 +584,7 @@ Go renders each corpus the registry `sdk/parity/corpora.json` lists, except the 
 | `sdk/go/connect/testdata/client-request-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/connect/testdata/connect-error-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/connect/testdata/error-detail-wire-vectors.json` | ✅ | ✅ | ✅ |
+| `sdk/go/connect/testdata/purchase-refusal-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/connect/testdata/refusal-header-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/connect/testdata/synthesized-detail-vectors.json` | ✅ | ✅ | ✅ |
 | `sdk/go/connect/testdata/transport-failure-vectors.json` | ✅ | ✅ | ✅ |

@@ -378,7 +378,8 @@ func idempotencyKeyFor(opts []CallOption, onMessage string) (string, error) {
 
 // Execute commits to a VERIFIED offer and returns the transaction response. It
 // accepts ONLY a core.VerifiedOffer — passing a RejectedOffer or a raw *forav1.Offer
-// is a COMPILE error (the unforgeable-VerifiedOffer guard). A per-call idempotency
+// is a COMPILE error (the guard core.VerifiedOffer describes), and the zero
+// VerifiedOffer, which carries no offer, is refused before sending. A per-call idempotency
 // key is minted fresh unless WithIdempotencyKey pins one. Execute builds the whole
 // TransactionRequest, so it also stamps ver from helpers.ProtocolVersion — the
 // caller neither supplies nor overrides it.
@@ -424,11 +425,9 @@ func (c *Client) executeDirect(
 		return rawCall[forav1.TransactionResponse](ctx, c.raw, op, c.baseURL,
 			forav1connect.ExchangeServiceExecuteTransactionProcedure, cc.rawBody)
 	}
-	if err := requireOneExchange(op, offers); err != nil {
-		return nil, err
-	}
 	req, err := buildTransaction(ctx, purchase{
-		op: op, signer: c.cfg.signer, requester: c.cfg.requester, offers: offers, opts: opts,
+		op: op, signer: c.cfg.signer, requester: c.cfg.requester, offers: offers,
+		admit: requireOneExchange, opts: opts,
 	})
 	if err != nil {
 		return nil, err

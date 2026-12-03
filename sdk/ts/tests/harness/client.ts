@@ -333,13 +333,15 @@ export function signingClient<O extends ClientOptions = Record<never, never>>(
 	return signingFace(createClient, EXCHANGE_URL, answer, status, options);
 }
 
-/** An offer `id` of `exchange`, signed by a fresh key, and the raw public key that verifies it. */
+/** An offer `id` of `exchange`, with any further `fields` inside the signature, signed by a
+ * fresh key, and the raw public key that verifies it. */
 export async function signedOffer(
 	id = "offer-1",
 	exchange = EXCHANGE_HOST,
+	fields: Record<string, unknown> = {},
 ): Promise<{ offer: Record<string, unknown>; publicKey: Uint8Array<ArrayBuffer> }> {
 	const { keyPair, pub } = await ed25519Identity();
-	const unsigned: Record<string, unknown> = { offer_id: id, exchange, expires_at: "2099-01-01T00:00:00Z" };
+	const unsigned: Record<string, unknown> = { offer_id: id, exchange, expires_at: "2099-01-01T00:00:00Z", ...fields };
 	const signature = await signOffer(unsigned, keyPair.privateKey);
 	return { offer: { ...unsigned, signature, signature_algorithm: OFFER_SIGNATURE_ALGORITHM }, publicKey: pub };
 }
@@ -352,7 +354,7 @@ export function strictVerifier(key: Uint8Array<ArrayBuffer> | undefined | Verifi
 }
 
 /** The VerifiedOffer `verifier` surfaces for `offer`; throws when it rejects it. */
-async function surfacedBy(verifier: Verifier, offer: Record<string, unknown>): Promise<VerifiedOffer> {
+export async function surfacedBy(verifier: Verifier, offer: Record<string, unknown>): Promise<VerifiedOffer> {
 	const sorted = await verifier.sort([offer]);
 	const verified = sorted.verified[0];
 	if (verified === undefined) {
@@ -361,9 +363,15 @@ async function surfacedBy(verifier: Verifier, offer: Record<string, unknown>): P
 	return verified;
 }
 
+/** A verifier with verification off: it surfaces every offer it is handed, whatever it
+ * carries. */
+export function offVerifier(): Verifier {
+	return createVerifier("off", { resolve: async () => undefined, now: fixedClock(0) });
+}
+
 /** `offer` as verification off surfaces it, whatever it carries. */
 export function unverifiedOffer(offer: Record<string, unknown>): Promise<VerifiedOffer> {
-	return surfacedBy(createVerifier("off", { resolve: async () => undefined, now: fixedClock(0) }), offer);
+	return surfacedBy(offVerifier(), offer);
 }
 
 /** signedOffer's offer, and the same offer as strictVerifier verifies it. */

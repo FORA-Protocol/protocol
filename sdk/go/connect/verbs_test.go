@@ -222,57 +222,6 @@ func TestExecute_SkipsRequestAcceptanceWhenTheOfferNamesNoExchange(t *testing.T)
 	}
 }
 
-// Every precondition refuses BEFORE anything leaves the process — an unsigned
-// offer is reachable through the two named opt-outs, and an acceptance floating
-// free of a concrete offer is meaningless.
-func TestExecute_FailsClosedWithoutSendingAnything(t *testing.T) {
-	sig := newSigningFixture(t)
-	offers := newOfferFixture(t)
-	origin := &recordingExecute{}
-	srv := serveExchange(t, sig, origin)
-
-	unsigned := core.RejectedOffer{Offer: sampleOffer("offer-unsigned")}.Unsafe()
-	signedOffer := core.RejectedOffer{Offer: offers.good}.Unsafe()
-	// Every acceptance names the requester, so a requester missing either half
-	// cannot buy.
-	noID := vectorio.Requester()
-	noID.Id = ""
-	noDomain := vectorio.Requester()
-	noDomain.Domain = ""
-
-	tests := map[string]struct {
-		opts  []foraconnect.ClientOption
-		offer core.VerifiedOffer
-	}{
-		"no requester": {
-			sig.agentOptions(foraconnect.WithRequester(nil)),
-			signedOffer,
-		},
-		"unsigned offer": {
-			sig.agentOptions(),
-			unsigned,
-		},
-		"requester with no id": {
-			sig.agentOptions(foraconnect.WithRequester(noID)),
-			signedOffer,
-		},
-		"requester with no domain": {
-			sig.agentOptions(foraconnect.WithRequester(noDomain)),
-			signedOffer,
-		},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			client := foraconnect.NewClient(srv.URL, tc.opts...)
-			_, err := client.Execute(context.Background(), tc.offer)
-			wantCallError(t, err, foraconnect.CallMalformed)
-			if origin.req != nil {
-				t.Error("the origin was contacted; the refusal must be local")
-			}
-		})
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Resolve: the broker face
 // ---------------------------------------------------------------------------
