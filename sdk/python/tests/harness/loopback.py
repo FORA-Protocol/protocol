@@ -193,17 +193,16 @@ def _loopback_settings() -> dict[str, Any]:
 
 
 def loopback_client() -> httpx.Client:
-    """An UNGUARDED httpx.Client the resolver suites inject to reach the in-process
-    origin.
+    """An UNGUARDED httpx.Client that suites written before the guard rule inject to reach
+    the in-process origin; a test-only loopback client, not a deployment path.
 
     The origin listens on 127.0.0.1, which the SDK's default SSRF-guarded transport
-    refuses to dial (loopback is a reserved target). Mirroring the Go oracle — whose
-    httptest suites inject their own client past the guarded default — the
-    integration suites inject this plain client via ``http=`` to REACH the private
-    test directory. It is the escape hatch: a maintained httpx.Client with no SSRF
-    guard, so 127.0.0.1 is reachable. It trusts the certificate a TLS server answers
-    with (``serve(..., tls=True)``), the way the Go suites use the client of an
-    ``httptest.NewTLSServer``.
+    refuses to dial (loopback is a reserved target), so those suites inject this plain
+    client via ``http=``, as the Go oracle's older suites inject ``tlsloopback.Client``. No
+    new test may: a test that needs a live peer is a peer test (``harness/peernet.py``),
+    as AGENTS.md says under "Our tests never supply a client to get past the guard". It
+    trusts the certificate a TLS server answers with (``serve(..., tls=True)``), the way the
+    Go suites use the client of an ``httptest.NewTLSServer``.
 
     A test may close the client itself; one it leaves open is closed when the test ends
     (:func:`close_loopback_clients`, which ``conftest`` calls after every test), so a client

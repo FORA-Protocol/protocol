@@ -121,8 +121,10 @@ type ssrfSchemeVector struct {
 
 // buildSSRFSchemeVectors is the shared scheme-allowlist corpus. A denylist is
 // unwinnable (ftp/ftps/telnet/gopher/file/data/dict/ldap/…), so the policy is an
-// allowlist. Each row's outcome is what the public SSRFCheckRedirect answers for a redirect
-// to that scheme, and the emitter self-checks it against allowedScheme.
+// allowlist. Each row's outcome is the allowlist's verdict on that scheme alone, which a
+// request URL meets. The emitter reads it from the public SSRFCheckRedirect with no
+// earlier hop, so no step down from https applies (the redirect-scheme corpus records the
+// hops), and self-checks it against allowedScheme.
 func buildSSRFSchemeVectors(t *testing.T) []ssrfSchemeVector {
 	cases := []struct {
 		name, scheme string

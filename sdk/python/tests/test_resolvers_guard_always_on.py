@@ -133,13 +133,16 @@ def test_a_name_too_long_to_resolve_is_refused_as_one_that_does_not(
 
 @pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
 def test_proxy_env_does_not_tunnel_past_guard(get: Get, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A set proxy variable, each of ``SSRF_ENV``, does not take a dial around the address
-    guard.
+    """With every proxy variable of ``SSRF_ENV`` naming a loopback proxy, each guarded
+    factory's client still refuses the target itself, naming 10.0.0.1: it took no proxy
+    from the environment.
 
-    A client that honoured the proxy would dial the proxy, and the guard would refuse the
-    proxy's address, so the refusal must name the target. The proxy needs no listener:
-    the guard refuses a loopback proxy before connecting, so a refusal naming the proxy is
-    what a proxy-honouring client produces.
+    httpx reads no environment proxy for a client built with its own transport, which each
+    guarded client is, so the test pins that the factories keep building them that way. A
+    client that took the proxy some other way, such as a mount built from the variables,
+    fails differently: refused naming the proxy's address if the guarded dial reaches it,
+    or a connection error if an unguarded transport does. Neither names the target. The
+    proxy needs no listener.
     """
     for name in SSRF_ENV:
         monkeypatch.setenv(name, "http://127.0.0.1:3128")

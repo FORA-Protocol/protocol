@@ -137,9 +137,9 @@ export interface DirectoryReadOptions {
 
 // --- the shared reads: one fetch-and-decode per document --------------------------------
 
-/** The URL of `host`'s well-known manifest. An empty scheme means https. */
-export function manifestURL(scheme: string, host: string): string {
-	return `${scheme === "" ? "https" : scheme}://${host}${WellKnownPath}`;
+/** The URL of `host`'s well-known manifest, which is always read over https. */
+export function manifestURL(host: string): string {
+	return `https://${host}${WellKnownPath}`;
 }
 
 /** GET a manifest and decode it, leniently: no media type, no strict check. Resolves to
@@ -371,7 +371,7 @@ function constantTimeEqual(a: string, b: string): boolean {
 export async function readManifest(domain: string, opts: ReadDocumentOptions): Promise<Document<WellKnownManifest>> {
 	if (!isBareHost(domain)) throw invalidHost(domain, "not a bare host");
 	refuseSchemeOption(opts.scheme, "read manifest");
-	const fetched = await fetchDocument(opts.fetch, manifestURL("", domain));
+	const fetched = await fetchDocument(opts.fetch, manifestURL(domain));
 	return accept(MANIFEST, fetched);
 }
 

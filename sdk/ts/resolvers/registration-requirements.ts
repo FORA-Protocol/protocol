@@ -104,7 +104,7 @@ export function createWellKnownRequirementsReader(opts: WellKnownRequirementsOpt
 			}
 			// Fetched and decoded where every reader of the manifest does that; `body` is the
 			// text the member below is sliced out of, decoded once.
-			const { text: body, doc } = await fetchManifest(fetchFn, manifestURL("", exchange));
+			const { text: body, doc } = await fetchManifest(fetchFn, manifestURL(exchange));
 			// The document version gate, before any other member is read — the contract's own
 			// ordering, and the same call the sibling endpoint face makes. A document that is
 			// not an object carries no `ver`, so it is refused here as an absent one rather

@@ -1,9 +1,10 @@
 """The public document readers, driven against a real in-process origin.
 
 Each reader fetches through the SDK's guarded client by default, and that client refuses
-a loopback origin with no switch to turn it off. So the origins serve TLS and the suite
-injects a client that trusts them, the way a deployment reaches a private origin; two
-tests leave the default in place and show the loopback origin and a plaintext URL refused.
+a loopback origin with no switch to turn it off. So the origins serve TLS and this suite,
+written before the guard rule, injects a test-only loopback client that trusts them, not a
+deployment path; two tests leave the default in place and show the loopback origin and a
+plaintext URL refused.
 
 The verdicts on the bytes themselves are pinned across the three languages by the
 document-check and license-digest corpora; this suite proves the readers reach those

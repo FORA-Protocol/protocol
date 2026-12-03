@@ -12,8 +12,9 @@ that come back, and not a keyword-argument rename on a dataclass, which fails on
 it is called.
 
 The origin listens on 127.0.0.1 and serves TLS. The SDK's guarded transports refuse a
-loopback address, and no switch turns that off, so the test reaches the origin the way a
-deployment reaches a private Exchange: with a client that trusts it. The README keeps the
+loopback address, and no switch turns that off, so this test, written before the guard
+rule, reaches the origin with a test-only loopback client that trusts it, not a deployment
+path. The README keeps the
 production wiring, because the one example a reader copies must not teach an escape
 hatch. So the block runs verbatim, and the test rebinds three names in the namespace the
 block executed in, before calling it: ``WellKnownEndpointResolver``,

@@ -18,9 +18,10 @@ import (
 )
 
 // The document readers, driven against a real in-process TLS origin. The guarded
-// default refuses a loopback origin and has no switch, so these tests inject a
-// client that trusts the origin, the way a deployment reaches a private one; the
-// default's refusal is pinned by TestReadManifestDialsThroughTheGuards. The verdicts on the bytes
+// default refuses a loopback origin and has no switch, so these tests, written
+// before the rule that a test never supplies a client to get past the guard,
+// supply the test-only loopbackClient, which trusts the origin; the default's
+// refusal is pinned by TestReadManifestDialsThroughTheGuards. The verdicts on the bytes
 // themselves are pinned across the three languages by the document-check and
 // license-digest corpora; this file proves the readers reach those checks over
 // HTTP and that every failure leaves as its sentinel.

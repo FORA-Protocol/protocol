@@ -17,9 +17,10 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
-// loopbackClient reaches the suite's httptest TLS servers, the way a deployment
-// reaches a private Exchange: the guarded default refuses loopback and dials https
-// only, and no option turns either off.
+// loopbackClient is the test-only client (tlsloopback) that reaches the suite's
+// httptest TLS servers. The guarded default refuses loopback, and no option turns
+// that off, so these suites, written before the rule that a test never supplies a
+// client to get past the guard, supply this one.
 var loopbackClient = tlsloopback.Client()
 
 // loopbackEndpointResolver is a well-known endpoint resolver that reaches the suite's

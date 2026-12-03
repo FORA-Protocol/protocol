@@ -119,8 +119,8 @@ def test_a_redirect_hop_the_client_does_not_take_is_refused_before_a_dial(
     get: Get, location: str, outcome: str
 ) -> None:
     """A Location that carries credentials is refused with redirect_refused, and one that
-    does not parse, or names no host httpx can build a request for, with malformed_url, as in
-    Go and TypeScript; none is dialled."""
+    does not parse, or names no host httpx can build a request for, with malformed_url;
+    none is dialled."""
     with _redirecting(location) as peer:
         with pytest.raises(httpx.RequestError) as caught:
             get(f"{peer.url}/start", peer.trust())

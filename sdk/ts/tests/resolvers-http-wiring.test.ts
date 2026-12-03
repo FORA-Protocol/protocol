@@ -8,8 +8,9 @@
 // A document read asks the transport not to follow and follows redirects itself (fetch.ts),
 // calling the transport once per hop, so the read's own cap and scheme checks apply whatever
 // transport it is given. The in-process origin is a loopback listener, which the guarded
-// default refuses with no switch to turn that off, so the suite reaches it through an
-// injected transport (httpsToLoopback), the way a deployment reaches a private origin.
+// default refuses with no switch to turn that off, so this suite, written before the rule
+// that no new test supplies a client to get past the guard, reaches it through
+// httpsToLoopback: a test-only loopback client, not a deployment path.
 import { describe, expect, it } from "vitest";
 
 import { DirectoryUnavailable } from "../resolvers/errors.ts";

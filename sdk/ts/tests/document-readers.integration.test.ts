@@ -1,9 +1,10 @@
 // The public document readers, driven against a real in-process origin.
 //
 // Each reader dials through createGuardedFetch by default, which refuses the loopback
-// origin and plaintext and has no switch. So the suite addresses the origin over https and
-// injects a fetch that routes it to the plaintext listener, the way a sandbox reaches a
-// private origin; two cases leave the default in place and show it refused. The verdicts
+// origin and plaintext and has no switch. So this suite, written before the rule that no
+// new test supplies a client to get past the guard, addresses the origin over https and
+// supplies httpsToLoopback, which routes it to the plaintext listener: a test-only loopback
+// client, not a deployment path. Two cases leave the default in place and show it refused. The verdicts
 // on the bytes themselves are pinned across the three languages by the document-check and
 // license-digest corpora; this suite proves the readers reach those checks over HTTP, and
 // that each failure rejects with its typed error rather than resolving to undefined.

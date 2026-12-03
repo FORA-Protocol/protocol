@@ -1,11 +1,12 @@
-// Package tlsloopback gives a test a client that trusts an in-process TLS server,
-// which is how the SDK's suites reach a loopback peer.
+// Package tlsloopback gives a test an unguarded client that trusts every in-process
+// httptest TLS server. It is not how a deployment reaches a peer.
 //
-// The SDK dials https only and refuses loopback addresses, and no switch turns either
-// check off. A suite that drives a fetch against an httptest server therefore serves
-// it with httptest.NewTLSServer and injects a client that trusts that server, through
-// the same option a deployment uses to reach a private peer. Every httptest TLS server
-// presents the same test certificate, so one trusting client reaches all of them.
+// The SDK's guarded clients dial https only and refuse loopback addresses, and no
+// switch turns either check off. The resolver suites written before the rule that
+// our tests never supply a client to get past the guard still reach their httptest
+// TLS servers by supplying this client. No new test uses it: a test that needs a
+// live peer is a peer test (internal/peernet). Every httptest TLS server presents
+// the same test certificate, so one trusting client reaches all of them.
 //
 // It is test support, imported only by _test.go files. Like vectorio it takes no
 // *testing.T: a non-test package that imports testing registers the -test.* flags on

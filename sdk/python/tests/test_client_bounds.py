@@ -194,7 +194,8 @@ def test_the_delivery_deadline_covers_proof_minting(face: Face) -> None:
 # The DELIVERY leg's coding refusal, which the RPC tests above do not reach. Its refusal
 # path carries the tightest bound in the client — 4 KiB — so it is the site an unnegotiated
 # coding overshoots furthest, and it was the one with no test at all. The edge serves TLS
-# and the client is handed one that trusts it, the way a deployment reaches a private edge.
+# on loopback, which the guarded default refuses, so this suite, written before the guard
+# rule, hands the client a test-only loopback client that trusts it, not a deployment path.
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_the_delivery_leg_refuses_a_coding_it_did_not_negotiate(
     face: Face, gzipping_server: str

@@ -190,7 +190,7 @@ class EndpointResolverImpl implements WellKnownEndpointResolver {
 		if (hit !== undefined) return hit; // filled while we queued behind the flight lock
 		// The manifest is read where every reader of it reads it, leniently: an unknown
 		// member is a newer minor version, not a reason to stop routing.
-		const { doc } = await fetchManifest(this.fetchFn, manifestURL("", host));
+		const { doc } = await fetchManifest(this.fetchFn, manifestURL(host));
 		// The document version gate runs before the endpoint is so much as looked
 		// at, and never caches: the next resolve fetches again.
 		const versionRefusal = manifestVersionRefusal((doc as { ver?: unknown } | null)?.ver);
