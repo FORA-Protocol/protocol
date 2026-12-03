@@ -1,30 +1,15 @@
-// The SSRF environment a test runs under: the proxy variables a suite's own fetch must not
-// inherit, and the system resolver's answer, as a test chooses it.
+// The SSRF environment a test runs under: the proxy variables a test sets to show that no
+// transport reads them, and the system resolver's answer, as a test chooses it.
 
 import type * as dns from "node:dns/promises";
 
-import { afterEach, beforeEach, vi } from "vitest";
-
 /** The proxy variables Node's global fetch reads, on a Node release that honours
- * NODE_USE_ENV_PROXY, when that is set. The suites' own loopback fetches (loopbackFetch
- * and httpsToLoopback in origin.ts) run on the global fetch, so a developer's proxy could
- * carry their requests. The SDK reads none of these variables: every transport it builds,
- * the plain one included, dials its own undici Agent. */
+ * NODE_USE_ENV_PROXY, when that is set. No client the suite runs reads them: every
+ * transport the SDK builds, the plain one included, and the suites' own loopback fetches
+ * (loopbackFetch and httpsToLoopback in origin.ts) dial an undici Agent, which takes no
+ * proxy from the environment. A test sets them on purpose to show that a guarded fetch
+ * does not tunnel through the proxy they name. */
 export const SSRF_ENV = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
-
-/** Clear every SSRF_ENV variable before each test of the calling file or describe block
- * and restore the shell's values after it. An empty value is unset to every reader:
- * Node's env proxy ignores an empty URL. It matters only to a test that fetches through
- * Node's global fetch (loopbackFetch, httpsToLoopback); the SDK's own transports read
- * none of these variables. */
-export function isolateSsrfEnv(): void {
-	beforeEach(() => {
-		for (const name of SSRF_ENV) vi.stubEnv(name, "");
-	});
-	afterEach(() => {
-		vi.unstubAllEnvs();
-	});
-}
 
 // The system resolver's answer. The SDK's guarded connector asks `lookup` from
 // node:dns/promises for a name's addresses and refuses a reserved one. A test file

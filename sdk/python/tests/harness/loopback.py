@@ -178,12 +178,17 @@ class CountingServer(ThreadingHTTPServer):
 
 
 def _loopback_settings() -> dict[str, Any]:
-    """What both loopback clients are built with: redirects followed, the fetch timeout, and
-    trust in the certificate a TLS server answers with (``serve(..., tls=True)``)."""
+    """What both loopback clients are built with: redirects followed, the fetch timeout,
+    trust in the certificate a TLS server answers with (``serve(..., tls=True)``), and
+    nothing from the environment (``trust_env=False``), as every client the SDK builds. A
+    client built with no transport of its own and ``trust_env`` left on would send its
+    127.0.0.1 requests to the proxy a developer's shell names (``SSRF_ENV``), and read
+    ``SSL_CERT_FILE`` and ``.netrc``."""
     return {
         "follow_redirects": True,
         "timeout": _FETCH_TIMEOUT_S,
         "verify": ssl.create_default_context(cafile=_tls_files()[0]),
+        "trust_env": False,
     }
 
 

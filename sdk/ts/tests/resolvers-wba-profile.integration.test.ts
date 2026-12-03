@@ -94,7 +94,7 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 		origins.push({ close: redirecting.stop });
 		const { host } = redirecting;
 
-		// The global fetch honours redirect: "manual" and answers the 302 itself.
+		// httpsToLoopback honours redirect: "manual" and answers the 302 itself.
 		const honouring = anchoredResolver();
 		await expect(honouring.resolve(k.tp, host)).rejects.toBeInstanceOf(RedirectRefused);
 

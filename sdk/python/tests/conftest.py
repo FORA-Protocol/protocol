@@ -15,8 +15,9 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def ssrf_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-    """Clear every variable in ``SSRF_ENV`` for one test and return ``monkeypatch``.
-    ``monkeypatch`` restores the shell's values afterwards."""
+    """Clear every variable in ``SSRF_ENV`` for one test and return ``monkeypatch``, for a
+    test that drives a client the SDK builds by default, so the developer's shell cannot
+    decide its verdict. ``monkeypatch`` restores the shell's values afterwards."""
     for name in SSRF_ENV:
         monkeypatch.delenv(name, raising=False)
     return monkeypatch

@@ -547,13 +547,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/tests/harness/origin.ts",
-      "rule": "as-unknown-as",
-      "message": "inline suppression",
-      "source": "fetch(url) as unknown as Promise<{ status: number; text(): Promise<string> }>;",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/tests/licenseterm-non-object.test.ts",
       "rule": "biome-ignore",
       "message": "inline suppression",

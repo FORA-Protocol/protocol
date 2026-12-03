@@ -1,5 +1,7 @@
 // A real in-process origin for the resolver suites, and the keys and documents it serves.
 
+import { Agent, fetch as undiciFetch } from "undici";
+
 import { WBAFileSchema } from "../../../../gen/ts/wire/schemas.ts";
 import { type DirectoryResponseSigner, signDirectoryResponse } from "../../core/directory-response.ts";
 import { MANIFEST_MEDIA_TYPE, WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH } from "../../resolvers/documents.ts";
@@ -305,30 +307,36 @@ export function iso(ms: number): string {
 	return new Date(ms).toISOString();
 }
 
+/** The dispatcher of the suites' own loopback fetches: an undici Agent, which takes no proxy
+ * from the environment (only undici's EnvHttpProxyAgent reads HTTP_PROXY and its
+ * siblings), so a proxy the shell names never carries their requests, as it carries none
+ * of the SDK's own transports. */
+const loopbackDispatcher = new Agent();
+
 /** The unguarded transport the integration suites inject to reach the in-process
  * 127.0.0.1 origin. The SDK's DEFAULT transport is now SSRF-guarded (it refuses
  * loopback / private targets — see resolvers/ssrf.ts), which is exactly the
  * pre-auth SSRF lever these faces close. A test origin is loopback, so — like
  * the Go oracle's tests, which inject an httptest client — the suites inject
- * this bare global-fetch transport as the escape hatch, keeping the guard on the
- * production default while still exercising the resolver logic against a real
+ * this bare undici fetch over loopbackDispatcher as the escape hatch, keeping the guard on
+ * the production default while still exercising the resolver logic against a real
  * server. It is a REAL fetch, never a mock; only the clock/poll seams are stubbed. */
 export const loopbackFetch = (url: string): Promise<{ status: number; text(): Promise<string> }> =>
-	fetch(url) as unknown as Promise<{ status: number; text(): Promise<string> }>;
+	undiciFetch(url, { dispatcher: loopbackDispatcher });
 
 /** A real fetch for the WBA key resolver, which always requests a directory over
  * https: a bare host is prefixed with https:// and there is no option to fetch an https
  * origin any other way. The in-process origins listen in plaintext, so this routes an
  * https request for a 127.0.0.1 origin to that origin's plaintext listener, leaving the
  * host (and so the response signatures' @authority) unchanged. Every other URL is
- * fetched as given. A redirect: "manual" request is passed on, so the global fetch
- * answers a 3xx itself. Only the test dials plaintext; the resolver never builds an
- * http URL for an https reference. */
+ * fetched as given, by undici's fetch over loopbackDispatcher. A redirect: "manual" request
+ * is passed on, so the fetch answers a 3xx itself. Only the test dials plaintext; the
+ * resolver never builds an http URL for an https reference. */
 export const httpsToLoopback: FetchLike = (url, init) =>
-	fetch(
-		url.replace(/^https:\/\/127\.0\.0\.1:/, "http://127.0.0.1:"),
-		init?.redirect === "manual" ? { redirect: "manual" } : {},
-	);
+	undiciFetch(url.replace(/^https:\/\/127\.0\.0\.1:/, "http://127.0.0.1:"), {
+		dispatcher: loopbackDispatcher,
+		...(init?.redirect === "manual" ? { redirect: "manual" } : {}),
+	});
 
 /** A WBA key resolver over httpsToLoopback whose clock reads ANCHOR_MS, with `opts`
  * on top. */

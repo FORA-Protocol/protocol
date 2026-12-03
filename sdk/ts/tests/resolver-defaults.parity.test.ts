@@ -38,7 +38,6 @@ import { refusalReason } from "../src/refusal.ts";
 import { rejection } from "./harness/client.ts";
 import { refusalOutcome } from "./harness/corpus.ts";
 import { loopbackFetch, startOrigin } from "./harness/origin.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 import { HOST_FACES } from "./harness/trust-legs.ts";
 
 interface ResolverDefaultVector {
@@ -55,8 +54,6 @@ interface ResolverDefaultVector {
 
 const CORPUS = vectorsFile as { license_digest: string; resolver_defaults: ResolverDefaultVector[] };
 const VECTORS = CORPUS.resolver_defaults;
-
-isolateSsrfEnv();
 
 /** The faces that read a URL given whole, called on `base`, which is scheme://host, as a
  * caller injecting nothing. The faces that build their URL from a host are the harness's

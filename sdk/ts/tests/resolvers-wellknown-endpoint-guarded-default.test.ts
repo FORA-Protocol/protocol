@@ -36,9 +36,7 @@ vi.mock("undici", async (importOriginal) => {
 import { createWellKnownEndpointResolver, DirectoryUnavailable, SsrfBlockedError } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { httpsToLoopback, manifestJson, startOrigin } from "./harness/origin.ts";
-import { dnsAnswers, dnsAsked, isolateSsrfEnv, resetDns } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
+import { dnsAnswers, dnsAsked, resetDns } from "./harness/ssrf-env.ts";
 
 beforeEach(resetDns);
 

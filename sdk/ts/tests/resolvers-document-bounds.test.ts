@@ -2,7 +2,7 @@
 // one deadline for the whole read, the redirect cap and the scheme of every hop. The edge
 // entry hands the runtime's own fetch straight to the readers, so these are exercised
 // through a fetch answering WHATWG Responses (as a Worker's does), and the body cap also
-// through the global fetch against a real server; resolvers-http-wiring.test.ts drives the
+// through httpsToLoopback against a real server; resolvers-http-wiring.test.ts drives the
 // redirect cap over a real socket. Go and Python enforce the same cap and deadline in
 // their readers; the redirect rules match their guarded clients.
 //

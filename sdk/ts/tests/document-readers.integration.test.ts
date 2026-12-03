@@ -33,9 +33,6 @@ import { EXCHANGE_URL, rejection, TERMS_DIGEST, thrown } from "./harness/client.
 import { hexToBytes, sha256Digest } from "./harness/keys.ts";
 import { fetchAnswering, type Loopback, listenLoopback } from "./harness/loopback.ts";
 import { httpsToLoopback, manifestJson, registerSeed, signedDirectoryHeaders, wbaJwk } from "./harness/origin.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
 
 const LICENSE_TEXT = "Licensed for retrieval-augmented answers, attribution required.\n";
 // The key of the authentication page's directory example; its seed is the RFC 8032
