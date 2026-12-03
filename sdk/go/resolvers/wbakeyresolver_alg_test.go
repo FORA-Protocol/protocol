@@ -21,16 +21,16 @@ func TestWBAKeyResolver_JWKAlgIsNotRead(t *testing.T) {
 	for _, alg := range []string{"EdDSA", "ed25519", ""} {
 		priv, jwk := newSigningKey("alg-"+alg, wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 		jwk.Alg = alg
-		origin := newWBAOrigin()
+		origin := newWBAOrigin(nil)
 		origin.setWBA(marshalWBA(jwk))
 
 		r := resolvers.NewWBAKeyResolver(resolvers.WBAKeyResolverOptions{
 			HTTP: origin.Client(),
 			Now:  func() time.Time { return wbaAnchor },
 		})
-		ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
+		ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
 		got, err := r.Resolve(ctx, mustThumbprint(t, priv.Public().(ed25519.PublicKey)))
-		origin.Close()
+		origin.close()
 		if err != nil {
 			t.Fatalf("alg %q: Resolve: %v", alg, err)
 		}

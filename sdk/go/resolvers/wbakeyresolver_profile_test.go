@@ -38,11 +38,11 @@ func TestWBAKeyResolver_handsOutOnlyKeysThatSignedTheResponse(t *testing.T) {
 	_, unsignedJWK := newSigningKey("unsigned-placeholder", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	unsignedJWK.X = jwkX(unsignedPub)
 
-	origin := newWBAOrigin()
-	defer origin.Close()
+	origin := newWBAOrigin(nil)
+	defer origin.close()
 	origin.setWBA(marshalWBA(signedJWK, unsignedJWK))
 	r := profileResolver(origin.Client())
-	ctx := helpers.WithSignatureAgent(context.Background(), origin.URL)
+	ctx := helpers.WithSignatureAgent(context.Background(), origin.url)
 
 	if _, err := r.Resolve(ctx, mustThumbprint(t, signedPriv.Public().(ed25519.PublicKey))); err != nil {
 		t.Fatalf("the signing key: %v", err)
@@ -102,12 +102,12 @@ func TestWBAKeyResolver_eachSignatureInItsOwnDirectory(t *testing.T) {
 	t.Parallel()
 	agentPriv, agentJWK := newSigningKey("agent-dir", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
 	brokerPriv, brokerJWK := newSigningKey("broker-dir", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(time.Hour))
-	agentOrigin, brokerOrigin := newWBAOrigin(), newWBAOrigin()
-	defer agentOrigin.Close()
-	defer brokerOrigin.Close()
+	agentOrigin, brokerOrigin := newWBAOrigin(nil), newWBAOrigin(nil)
+	defer agentOrigin.close()
+	defer brokerOrigin.close()
 	agentOrigin.setWBA(marshalWBA(agentJWK))
 	brokerOrigin.setWBA(marshalWBA(brokerJWK))
-	httpsOrigin := func(o *wbaOrigin) string { return o.URL } // a TLS origin, as a member names it
+	httpsOrigin := func(o *wbaOrigin) string { return o.url } // a TLS origin, as a member names it
 
 	signer := func(priv ed25519.PrivateKey) helpers.Signer {
 		s, err := helpers.NewEd25519Signer(mustThumbprint(t, priv.Public().(ed25519.PublicKey)), priv)

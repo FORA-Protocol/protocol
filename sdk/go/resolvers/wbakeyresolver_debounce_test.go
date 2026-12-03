@@ -34,7 +34,7 @@ import (
 func knownKeyOrigin(t *testing.T) (*wbaOrigin, string) {
 	t.Helper()
 	priv, jwk := newSigningKey("known.v1", wbaAnchor.Add(-time.Hour), wbaAnchor.Add(1000*time.Hour))
-	origin := newWBAOrigin()
+	origin := newWBAOrigin(nil)
 	t.Cleanup(origin.Close)
 	origin.setWBA(marshalWBA(jwk))
 	return origin, mustThumbprint(t, priv.Public().(ed25519.PublicKey))

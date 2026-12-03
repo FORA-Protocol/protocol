@@ -84,25 +84,29 @@ func (g *fetchGate) count() int32 { return g.hits.Load() }
 type wbaOrigin struct {
 	*httptest.Server
 	fetchGate
+	url       string
 	wbaDoc    atomic.Pointer[[]byte]
 	wbaStatus atomic.Int32
 	revDoc    atomic.Pointer[[]byte]
 }
 
-func newWBAOrigin() *wbaOrigin {
+func newWBAOrigin(_ []byte) *wbaOrigin {
 	o := &wbaOrigin{}
 	mux := http.NewServeMux()
 	mux.HandleFunc(resolvers.WBADirectoryPath, o.serveWBA)
 	mux.HandleFunc(wbaRevocationPath, o.serveRevocation)
 	o.Server = httptest.NewTLSServer(mux)
+	o.url = o.URL
 	return o
 }
+
+func (o *wbaOrigin) close() { o.Close() }
 
 func (o *wbaOrigin) setWBA(b []byte) { o.wbaDoc.Store(&b) }
 
 func (o *wbaOrigin) setRevocation(b []byte) { o.revDoc.Store(&b) }
 
-func (o *wbaOrigin) revocationURL() string { return o.URL + wbaRevocationPath }
+func (o *wbaOrigin) revocationURL() string { return o.url + wbaRevocationPath }
 
 func (o *wbaOrigin) setWBAStatus(code int) {
 	o.wbaStatus.Store(int32(code)) // small status code

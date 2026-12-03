@@ -99,13 +99,13 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 	unknownPriv, _ := newSigningKey("unknown.v1", windowStart, windowEnd)
 	tpUnknown := mustThumbprint(t, unknownPriv.Public().(ed25519.PublicKey))
 
-	originA := newWBAOrigin()
-	defer originA.Close()
+	originA := newWBAOrigin(nil)
+	defer originA.close()
 	originA.setWBA(marshalWBAWithRevocation(presentJWK, originA.revocationURL()))
 	originA.setRevocation(marshalRevocation(revMembershipAnchor, tpAbsentRevoked))
 
-	originB := newWBAOrigin()
-	defer originB.Close()
+	originB := newWBAOrigin(nil)
+	defer originB.close()
 	originB.setWBA(marshalKeylessWBAWithRevocation(originB.revocationURL()))
 	originB.setRevocation(marshalRevocation(revMembershipAnchor, tpPresent))
 
@@ -115,7 +115,7 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 	})
 	// B first, so A's key is resolved against A after B's list naming it has loaded.
 	if _, err := r.Resolve(
-		helpers.WithSignatureAgent(context.Background(), originB.URL),
+		helpers.WithSignatureAgent(context.Background(), originB.url),
 		tpUnknown,
 	); !errors.Is(
 		err,
@@ -123,11 +123,11 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 	) {
 		t.Fatalf("prime B: want ErrUnknownKey from a keyless directory, got %v", err)
 	}
-	if _, err := r.Resolve(helpers.WithSignatureAgent(context.Background(), originA.URL), tpPresent); err != nil {
+	if _, err := r.Resolve(helpers.WithSignatureAgent(context.Background(), originA.url), tpPresent); err != nil {
 		t.Fatalf("prime A: A's key must resolve although B's list names it: %v", err)
 	}
 
-	dirs := map[string]string{"A": originA.URL, "B": originB.URL, "": ""}
+	dirs := map[string]string{"A": originA.url, "B": originB.url, "": ""}
 	ask := func(label, tp, dir, form string) revMembershipCase {
 		ref := dirs[dir]
 		if form == "bare" {
