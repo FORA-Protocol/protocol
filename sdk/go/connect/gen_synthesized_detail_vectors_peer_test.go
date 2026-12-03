@@ -39,15 +39,11 @@ package connect_test
 // INFRASTRUCTURE.
 
 import (
-	"context"
-	"fmt"
-	"net/http"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -135,7 +131,7 @@ func buildEdgeRefusalVectors(t *testing.T) []edgeRefusalVector {
 
 	out := make([]edgeRefusalVector, 0, len(tokens))
 	for _, token := range tokens {
-		cerr := refusedByTheEdge(t, token)
+		cerr := edgeReason(token).fetch(t, newSigningFixture(t))
 		vector := edgeRefusalVector{
 			Name: "edge_" + token, ReasonToken: token, PeerMessage: cerr.PeerMessage,
 		}
@@ -147,19 +143,6 @@ func buildEdgeRefusalVectors(t *testing.T) []edgeRefusalVector {
 		out = append(out, vector)
 	}
 	return out
-}
-
-// refusedByTheEdge drives one bound fetch against an edge that answers a refusal token,
-// and returns the client's typed failure.
-func refusedByTheEdge(t *testing.T, token string) *foraconnect.CallError {
-	t.Helper()
-	edge := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = fmt.Fprintf(w, `{"reason":%q}`, token)
-	})
-	_, err := peerClient(edge, newSigningFixture(t)).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
-
-	return callErrorFrom(t, err)
 }
 
 // reasonProjectionOf reads which typed reason block a detail carries and what it says.

@@ -69,6 +69,15 @@ _CREDENTIALS = "a redirect carrying credentials"
 _SCHEMES = ("http", "https")
 
 
+def _malformed_location(request: httpx.Request, exc: httpx.InvalidURL) -> httpx.RemoteProtocolError:
+    """The error of a redirect whose ``Location`` gives no request: one the hook cannot
+    parse, or one httpx cannot build the next hop from. The caller raises it from the
+    ``malformed_url`` refusal of ``exc``."""
+    return httpx.RemoteProtocolError(
+        f"invalid URL in a redirect's Location: {exc}", request=request
+    )
+
+
 def vet_answer(response: httpx.Response) -> None:
     """The response hook: the rules of the module docstring, on one answer."""
     if response.headers.get("Location") == "":
@@ -79,8 +88,7 @@ def vet_answer(response: httpx.Response) -> None:
     try:
         target = request.url.join(response.headers["Location"])
     except httpx.InvalidURL as exc:
-        message = f"invalid URL in a redirect's Location: {exc}"
-        raise httpx.RemoteProtocolError(message, request=request) from _ssrf.malformed_url(exc)
+        raise _malformed_location(request, exc) from _ssrf.malformed_url(exc)
     send = _SEND.get()
     if send is not None:
         if not send.following:
@@ -134,8 +142,7 @@ def _policy(
         # The request was built before the send, so httpx only meets a URL it cannot build
         # here when it builds a redirect's next hop from a Location the hook's parse
         # accepted (``https:<path>`` names no host, and httpx then cannot set one).
-        message = f"invalid URL in a redirect's Location: {exc}"
-        raise httpx.RemoteProtocolError(message, request=request) from _ssrf.malformed_url(exc)
+        raise _malformed_location(request, exc) from _ssrf.malformed_url(exc)
     finally:
         _SEND.reset(token)
 

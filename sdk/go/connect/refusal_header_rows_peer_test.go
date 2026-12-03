@@ -8,8 +8,6 @@ package connect_test
 // a file that declares no test (ADR-003 rule 5).
 
 import (
-	"context"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -56,24 +54,18 @@ func refusalHeaderFailure(t *testing.T, v refusalHeaderVector) *foraconnect.Call
 	for _, h := range v.Headers {
 		lines = append(lines, fieldLine{h[0], h[1]})
 	}
-	ctx := context.Background()
+	answer := refusal{status: v.Status, contentType: v.ContentType, body: v.Body, lines: lines}
 	switch v.Leg {
 	case "rpc":
 		// The RPC leg dials the configured origin as given, so its origin is an
 		// in-process server.
-		srv := httptest.NewServer(refusalHandler(v.Status, v.ContentType, v.Body, lines...))
-		defer srv.Close()
 		var opts []foraconnect.ClientOption
 		if v.Strict {
 			opts = append(opts, foraconnect.WithStrictDecoding())
 		}
-		return callErrorFrom(t, discoverError(ctx, srv.URL, opts...))
+		return callErrorFrom(t, answer.discover(t, opts...))
 	case "content":
-		// The delivery leg dials https only, through the SSRF guard, so its edge is a
-		// peer on the peer network.
-		edge := refusalEdge(t, v.Status, v.ContentType, v.Body, lines...)
-		_, err := peerClient(edge, newSigningFixture(t)).Fetch(ctx, edge.URL+"/doc?agent_id=tp")
-		return callErrorFrom(t, err)
+		return answer.fetch(t, newSigningFixture(t))
 	}
 	t.Fatalf("%s: unknown leg %q", v.Name, v.Leg)
 	return nil

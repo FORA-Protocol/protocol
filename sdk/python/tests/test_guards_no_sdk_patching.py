@@ -32,10 +32,9 @@ import ast
 from pathlib import Path
 
 import pytest
-from harness.paths import scan
+from harness.paths import PY_SDK, PY_TESTS, scan
 
-_ROOT = Path(__file__).resolve().parent
-_GUARDED_BACKENDS = _ROOT.parent / "fora_sdk" / "resolvers" / "_http.py"
+_GUARDED_BACKENDS = PY_SDK / "resolvers" / "_http.py"
 _SDK = "fora_sdk"
 
 #: The guard's config: each path under ``sdk/python/tests`` it does not read, as a regular
@@ -169,7 +168,8 @@ def sdk_patches(source: str) -> list[str]:
 
 
 def test_no_test_overwrites_the_sdks_state() -> None:
-    offenders, unused = scan(_ROOT, EXEMPTIONS, sdk_patches)
+    assert PY_TESTS in Path(__file__).resolve().parents, "the guard must scan the suite it is in"
+    offenders, unused = scan(PY_TESTS, EXEMPTIONS, sdk_patches)
     assert offenders == {}, "pass what the test needs through the public API instead"
     assert unused == set(), "an exemption matches no file; remove it"
 

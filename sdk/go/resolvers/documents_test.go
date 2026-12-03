@@ -13,7 +13,6 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/tlsloopback"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
@@ -29,7 +28,7 @@ import (
 const licenseText = "Licensed for retrieval-augmented answers, attribution required.\n"
 
 // plain reads through a client that trusts every httptest TLS origin.
-var plain = resolvers.ReadOptions{Client: tlsloopback.Client()}
+var plain = resolvers.ReadOptions{Client: loopbackClient}
 
 func TestReadManifestReturnsTheManifestAndItsMediaType(t *testing.T) {
 	srv := documentOrigin(t, map[string]served{

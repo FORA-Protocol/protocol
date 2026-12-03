@@ -95,15 +95,10 @@ describe("createGuardedFetch follows redirects through the document read's step"
 		["a step down to plaintext http", (p: Peer) => `http://${p.host}/0`, "http"],
 		["a scheme that is not http(s)", () => "ftp://ftp.example/secret", "ftp"],
 	])("refuses a redirect with %s for its scheme without dialling it", async (_name, location, scheme) => {
-		const peer = await startPeer((path, p) => (path === "/0" ? { status: 200, body: "" } : redirect(location(p))));
-		const outcome = await settle(() => createGuardedFetch({ ca: peer.ca })(`${peer.url}/start`));
-		expect(outcome.ok, "the refused redirect was followed").toBe(false);
-		if (!outcome.ok) {
-			expect(outcome.error).toBeInstanceOf(SsrfBlockedError);
-			expect((outcome.error as Error).message).toBe(`refusing to dial disallowed scheme ${scheme}`);
-			expect(refusalReason(outcome.error)).toBe("scheme_refused");
-		}
-		expect(peer.paths(), "only the redirecting hop reached the peer").toEqual(["/start"]);
+		const { error } = await refusedRedirect(location);
+		expect(error).toBeInstanceOf(SsrfBlockedError);
+		expect((error as Error).message).toBe(`refusing to dial disallowed scheme ${scheme}`);
+		expect(refusalReason(error)).toBe("scheme_refused");
 	});
 
 	// A Location that carries credentials would send a different request from the one the

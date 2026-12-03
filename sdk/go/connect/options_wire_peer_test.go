@@ -100,15 +100,16 @@ func TestPeerReportUsage_KeepsAKeyTheCallerPutOnTheMessage(t *testing.T) {
 func TestPeerWithProofWindow_ReachesTheFetchSignature(t *testing.T) {
 	const created, expires = 1_700_000_000, 1_700_000_045
 
-	content, got := headerEdge(t, "Signature-Input", "bytes")
+	content := contentEdge(t, "bytes")
 	client := peerClient(content, newSigningFixture(t),
 		foraconnect.WithProofWindow(func() (int64, int64) { return created, expires }))
 	if _, err := client.Fetch(context.Background(), content.URL+"/doc"); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
+	got := content.Received(t).Header.Get("Signature-Input")
 	for _, want := range []string{"created=1700000000", "expires=1700000045"} {
-		if !strings.Contains(*got, want) {
-			t.Errorf("proof Signature-Input = %q, want it to carry %s", *got, want)
+		if !strings.Contains(got, want) {
+			t.Errorf("proof Signature-Input = %q, want it to carry %s", got, want)
 		}
 	}
 }
@@ -116,11 +117,12 @@ func TestPeerWithProofWindow_ReachesTheFetchSignature(t *testing.T) {
 // Without the option the proof still carries a window, so it is a default rather
 // than something a caller must supply to fetch at all.
 func TestPeerProofWindow_DefaultsWhenUnset(t *testing.T) {
-	content, got := headerEdge(t, "Signature-Input", "bytes")
+	content := contentEdge(t, "bytes")
 	if _, err := peerClient(content, newSigningFixture(t)).Fetch(context.Background(), content.URL+"/doc"); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
-	if !strings.Contains(*got, "created=") || !strings.Contains(*got, "expires=") {
-		t.Errorf("proof Signature-Input = %q, want a stamped window from the default", *got)
+	got := content.Received(t).Header.Get("Signature-Input")
+	if !strings.Contains(got, "created=") || !strings.Contains(got, "expires=") {
+		t.Errorf("proof Signature-Input = %q, want a stamped window from the default", got)
 	}
 }

@@ -178,20 +178,31 @@ export function expectRecordedReason(detail: ErrorDetail, row: { reason_field: s
 	expect(got?.value).toBe(row.reason_enum);
 }
 
-/** A refused row of the shared address corpus (ssrf-address-vectors.json, which the Go
- * oracle emits). */
-export interface ReservedRow {
+/** A row of the shared address corpus (ssrf-address-vectors.json, which the Go oracle
+ * emits): a resolved address and the guard's outcome for it. */
+export interface AddressRow {
 	name: string;
 	addr: string;
 	/** The outcome the row records. */
 	outcome: string;
+}
+
+/** A refused row of the shared address corpus. */
+export interface ReservedRow extends AddressRow {
 	/** The outcome this port's expected-failure file lists for the row, or undefined when
 	 * the port meets the row. */
 	expected: string | undefined;
 }
 
+/** Every row of the shared address corpus, with its pointer. */
+const addressCases: readonly Case<AddressRow>[] = cases("ssrf-address", addressVectorsFile.vectors);
+
+/** Every accepted row of the shared address corpus, with its pointer: a public address a
+ * guarded fetch would dial, so it is replayed at the classifier. */
+export const ACCEPTED_ROWS: readonly Case<AddressRow>[] = addressCases.filter(({ row }) => row.outcome === ACCEPTED);
+
 /** Every refused row of the shared address corpus. */
-export const RESERVED_ROWS: readonly ReservedRow[] = cases("ssrf-address", addressVectorsFile.vectors)
+export const RESERVED_ROWS: readonly ReservedRow[] = addressCases
 	.filter(({ row }) => row.outcome !== ACCEPTED)
 	.map(({ pointer, row }) => ({
 		...row,

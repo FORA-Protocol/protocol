@@ -14,12 +14,11 @@
 // export specifier, a property or parameter name) and any string literal or plain
 // template literal.
 
-import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { type Exemption, exemptionOf, SOURCE, scan, sourcesUnder } from "./harness/paths.ts";
+import { type Exemption, exemptionOf, here, SOURCE, scan, sourcesUnder } from "./harness/paths.ts";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
+const root = here("../");
 const READERS: ReadonlySet<string> = new Set(["env", "homedir", "tmpdir"]);
 
 /** The guard's config: each path under the SDK's root it does not read, as a regular

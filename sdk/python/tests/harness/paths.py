@@ -13,6 +13,10 @@ if TYPE_CHECKING:
 # sdk/python/tests/harness/paths.py -> repo root is parents[4]
 # (harness -> tests -> python -> sdk -> <repo root>).
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
+#: The Python SDK's package directory, the root of its library code.
+PY_SDK = REPO_ROOT / "sdk" / "python" / "fora_sdk"
+#: The Python SDK's test suite.
+PY_TESTS = REPO_ROOT / "sdk" / "python" / "tests"
 TS_SDK = REPO_ROOT / "sdk" / "ts"
 TS_PACKAGE = TS_SDK / "package.json"
 SYMBOL_MAP = REPO_ROOT / "sdk" / "parity" / "symbol-map.json"

@@ -83,11 +83,15 @@ def redirect_refusal(why: str) -> RefusalError:
     return RefusalError(REDIRECT_REFUSED, f"refusing {why}")
 
 
-def require_https(scheme: str) -> None:
+def https_allowed(scheme: str) -> bool:
     """The scheme decision of every guarded request: https, in any letter case, and
-    nothing else, plaintext http included. Any other scheme raises
-    :class:`SchemeRefusedError`. Port of the Go oracle's ``peerleg.Allows``."""
-    if scheme.lower() != "https":
+    nothing else, plaintext http included. Port of the Go oracle's ``peerleg.Allows``."""
+    return scheme.lower() == "https"
+
+
+def require_https(scheme: str) -> None:
+    """Raise :class:`SchemeRefusedError` for a scheme :func:`https_allowed` refuses."""
+    if not https_allowed(scheme):
         raise SchemeRefusedError(scheme)
 
 

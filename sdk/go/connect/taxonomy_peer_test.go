@@ -184,20 +184,13 @@ func TestPeerCallError_CarriesThePeersSentence(t *testing.T) {
 	// that separates "fill it from the detail" from "fill it where the peer's own
 	// answer was decoded", and the only one where the two differ.
 	t.Run("a detail this SDK synthesized leaves it empty", func(t *testing.T) {
-		sig := newSigningFixture(t)
-		edge := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"reason":"pop_expired"}`))
-		})
-
-		client := peerClient(edge, sig)
-		_, err := client.Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
+		cerr := edgeReason("pop_expired").fetch(t, newSigningFixture(t))
 
 		// The typed reason still reaches the caller — this is not about losing it.
-		if _, ok := foraconnect.ErrorDetailFrom(err); !ok {
-			t.Fatalf("no typed detail on a refused fetch: %v", err)
+		if _, ok := foraconnect.ErrorDetailFrom(cerr); !ok {
+			t.Fatalf("no typed detail on a refused fetch: %v", cerr)
 		}
-		assertPeerMessage(t, err, "")
+		assertPeerMessage(t, cerr, "")
 	})
 
 	// The registration pre-check is the same rule with no peer involved at all: the

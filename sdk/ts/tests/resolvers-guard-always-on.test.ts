@@ -28,7 +28,7 @@ import { createWBAKeyResolver } from "../resolvers/index.ts";
 import { refusalReason } from "../src/refusal.ts";
 import { expectReservedRefusal, RESERVED_ROWS, refusalOutcome, urlHost } from "./harness/corpus.ts";
 import { startOrigin } from "./harness/origin.ts";
-import { type DnsAnswer, dnsAnswers, dnsAsked, resetDns } from "./harness/ssrf-env.ts";
+import { type DnsAnswer, dnsAnswers, dnsAsked, resetDns, SSRF_ENV } from "./harness/ssrf-env.ts";
 
 /** The environment variables that used to relax the guard. */
 const RETIRED_SWITCHES = ["SKIP_SSRF", "ALLOW_INSECURE"];
@@ -80,13 +80,9 @@ describe("the guarded fetch, with the retired switches set", () => {
 	// would dial it, so the refusal must name the target and the proxy see no connection.
 	it("a set HTTP(S)_PROXY does not tunnel past the address guard", async () => {
 		const proxy = await startOrigin();
-		for (const name of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) {
-			vi.stubEnv(name, `http://${proxy.host}`);
-		}
+		for (const name of SSRF_ENV) vi.stubEnv(name, `http://${proxy.host}`);
 		try {
-			const outcome = await createGuardedFetch()("https://10.0.0.1/", { signal: AbortSignal.timeout(2000) }).catch(
-				(e: unknown) => e,
-			);
+			const outcome = await settle(createGuardedFetch(), "https://10.0.0.1/");
 			expect(outcome).toBeInstanceOf(SsrfBlockedError);
 			expect(String(outcome)).toContain("10.0.0.1");
 			expect(proxy.connections(), "the guarded fetch must not dial the proxy").toBe(0);

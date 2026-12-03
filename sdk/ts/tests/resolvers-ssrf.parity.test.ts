@@ -26,28 +26,23 @@
 // The corpora are read-only; do NOT edit them here.
 
 import { describe, expect, it } from "vitest";
-import addressVectorsFile from "../../go/resolvers/testdata/ssrf-address-vectors.json";
 import hostsetVectorsFile from "../../go/resolvers/testdata/ssrf-hostset-vectors.json";
 import { allowedScheme, blockedAddress, redirectChainRefused } from "../resolvers/ssrf.ts";
-import { REDIRECT_CHAINS, SCHEME_ROWS } from "./harness/corpus.ts";
+import { ACCEPTED_ROWS, REDIRECT_CHAINS, SCHEME_ROWS } from "./harness/corpus.ts";
 
-type AddressVector = { name: string; addr: string; outcome: string };
-type AddressVectorsFile = { vectors: AddressVector[] };
 type HostsetVector = { name: string; addrs: string[]; blocked: boolean };
 type HostsetVectorsFile = { vectors: HostsetVector[] };
 
-const addressVectors = (addressVectorsFile as AddressVectorsFile).vectors;
 const hostsetVectors = (hostsetVectorsFile as HostsetVectorsFile).vectors;
 
 describe("blockedAddress passes every address the sdk/go ssrf-address-vectors oracle accepts", () => {
-	const accepted = addressVectors.filter((v) => v.outcome === "accepted");
 	it("the corpus has an accepted row (guard against vacuous parity)", () => {
-		expect(accepted.length).toBeGreaterThan(0);
+		expect(ACCEPTED_ROWS.length).toBeGreaterThan(0);
 	});
 
-	for (const v of accepted) {
-		it(`${v.name} (${v.addr}) is accepted`, () => {
-			expect(blockedAddress(v.addr)).toBe(false);
+	for (const { pointer, row } of ACCEPTED_ROWS) {
+		it(`${pointer} (${row.addr}) is accepted`, () => {
+			expect(blockedAddress(row.addr)).toBe(false);
 		});
 	}
 });

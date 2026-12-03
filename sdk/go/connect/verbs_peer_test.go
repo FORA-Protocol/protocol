@@ -95,11 +95,7 @@ func TestPeerDispute_RoutesLikeAReportAndStampsTheEnvelope(t *testing.T) {
 func TestPeerFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {
 	sig := newSigningFixture(t)
 
-	var sawProof atomic.Bool
 	content := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get(helpers.AgentKeyHeader) != "" && r.Header.Get("Signature") != "" {
-			sawProof.Store(true)
-		}
 		if r.URL.Query().Get("refuse") == "1" {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"reason":"pop_expired"}`))
@@ -117,7 +113,7 @@ func TestPeerFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {
 	if string(got.Body) != "licensed bytes" || got.MIMEType != "text/plain" {
 		t.Errorf("content = %+v", got)
 	}
-	if !sawProof.Load() {
+	if seen := content.Received(t); seen.Header.Get(helpers.AgentKeyHeader) == "" || seen.Header.Get("Signature") == "" {
 		t.Error("the fetch presented no proof of possession")
 	}
 
@@ -136,15 +132,15 @@ func TestPeerFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {
 // is where the gap surfaces — as two log lines under two ids and nothing joining
 // them.
 func TestPeerFetch_CarriesTheClientsCorrelationID(t *testing.T) {
-	content, got := headerEdge(t, helpers.RequestIDHeader, "licensed bytes")
+	content := contentEdge(t, "licensed bytes")
 	client := peerClient(content, newSigningFixture(t),
 		foraconnect.WithRequestIDFunc(func() string { return "req-from-the-caller" }))
 
 	if _, err := client.Fetch(context.Background(), content.URL+"/doc?agent_id=tp"); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
-	if *got != "req-from-the-caller" {
-		t.Errorf("%s = %q, want the client's own mint", helpers.RequestIDHeader, *got)
+	if got := content.Received(t).Header.Get(helpers.RequestIDHeader); got != "req-from-the-caller" {
+		t.Errorf("%s = %q, want the client's own mint", helpers.RequestIDHeader, got)
 	}
 }
 
@@ -152,13 +148,13 @@ func TestPeerFetch_CarriesTheClientsCorrelationID(t *testing.T) {
 // the same default source the RPC legs use, so the id is present rather than left
 // for the edge to invent.
 func TestPeerFetch_CorrelatesEvenWithNoMintConfigured(t *testing.T) {
-	content, got := headerEdge(t, helpers.RequestIDHeader, "bytes")
+	content := contentEdge(t, "bytes")
 	client := peerClient(content, newSigningFixture(t))
 
 	if _, err := client.Fetch(context.Background(), content.URL+"/doc?agent_id=tp"); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
-	if *got == "" {
+	if content.Received(t).Header.Get(helpers.RequestIDHeader) == "" {
 		t.Errorf("%s is empty; the client must fall back to the default mint", helpers.RequestIDHeader)
 	}
 }

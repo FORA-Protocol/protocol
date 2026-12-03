@@ -129,17 +129,7 @@ func TestPeerContentFetcher_MIMEFallback(t *testing.T) {
 	for header, want := range tests {
 		t.Run("content-type "+header, func(t *testing.T) {
 			signer := newPopSigner(t)
-			srv := peernet.Answering(t, func(w http.ResponseWriter, _ *http.Request) {
-				if header != "" {
-					w.Header().Set("Content-Type", header)
-				} else {
-					// net/http sniffs a type on write unless the header is
-					// explicitly suppressed, and an absent Content-Type is the case
-					// under test.
-					w.Header()["Content-Type"] = nil
-				}
-				_, _ = w.Write([]byte("bytes"))
-			})
+			srv := answeringEdge(t, http.StatusOK, "bytes", header)
 
 			got, err := edgeFetcher(srv, resolvers.ContentFetchOptions{}).
 				Fetch(context.Background(), srv.URL+"/doc", signer)
@@ -335,11 +325,7 @@ func TestPeerContentFetcher_ErrorsCarryNoCredential(t *testing.T) {
 // delivery leg is where those refusals are diagnosed.
 func TestPeerContentFetcher_StampsTheCorrelationHeader(t *testing.T) {
 	signer := newPopSigner(t)
-	var got string
-	srv := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get(helpers.RequestIDHeader)
-		_, _ = w.Write([]byte("ok"))
-	})
+	srv := answeringEdge(t, http.StatusOK, "ok", "")
 
 	f := edgeFetcher(srv, resolvers.ContentFetchOptions{
 		RequestID: func() string { return "req-abc123" },
@@ -347,7 +333,7 @@ func TestPeerContentFetcher_StampsTheCorrelationHeader(t *testing.T) {
 	if _, err := f.Fetch(context.Background(), srv.URL+"/doc?agent_id=tp", signer); err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
-	if got != "req-abc123" {
+	if got := srv.Received(t).Header.Get(helpers.RequestIDHeader); got != "req-abc123" {
 		t.Errorf("%s = %q, want the injected mint's value", helpers.RequestIDHeader, got)
 	}
 }
@@ -357,17 +343,13 @@ func TestPeerContentFetcher_StampsTheCorrelationHeader(t *testing.T) {
 // built without a mint must not conjure an id the caller cannot correlate against.
 func TestPeerContentFetcher_SendsNoCorrelationHeaderWithoutAMint(t *testing.T) {
 	signer := newPopSigner(t)
-	present := true
-	srv := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
-		_, present = r.Header[http.CanonicalHeaderKey(helpers.RequestIDHeader)]
-		_, _ = w.Write([]byte("ok"))
-	})
+	srv := answeringEdge(t, http.StatusOK, "ok", "")
 
 	f := edgeFetcher(srv, resolvers.ContentFetchOptions{})
 	if _, err := f.Fetch(context.Background(), srv.URL+"/doc?agent_id=tp", signer); err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
-	if present {
+	if _, present := srv.Received(t).Header[http.CanonicalHeaderKey(helpers.RequestIDHeader)]; present {
 		t.Errorf("%s was sent with no mint configured", helpers.RequestIDHeader)
 	}
 }

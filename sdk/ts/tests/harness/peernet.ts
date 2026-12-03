@@ -42,10 +42,22 @@ export interface Peer extends Target {
 	ca: string;
 	/** The path of every request the peer received, without its query, in order. */
 	paths(): readonly string[];
+	/** Every request the peer received, in order: its method, URL and header fields. */
+	requests(): readonly PeerRequest[];
 	/** How many TCP connections the peer accepted. A dial the guard refused makes none, so
 	 * a connection with no request is a dial that reached the peer and stopped before a
 	 * request: a TLS handshake the client refused. */
 	connections(): number;
+}
+
+/** A request a peer received, recorded before its listener saw it. */
+export interface PeerRequest {
+	method: string;
+	/** The URL the request names: the peer's scheme, the Host the client sent and the
+	 * request target as it arrived, its query included. */
+	url: string;
+	/** Every header field line the client sent, in order. */
+	headers: Headers;
 }
 
 /** How a peer is served. */
@@ -60,10 +72,20 @@ function pathOf(req: IncomingMessage): string {
 	return (req.url ?? "").split("?")[0] ?? "";
 }
 
+/** `req` as a peer at `scheme`://`host` records it: its header lines copied as sent. */
+function requestOf(req: IncomingMessage, scheme: string, host: string): PeerRequest {
+	const headers = new Headers();
+	for (let i = 0; i + 1 < req.rawHeaders.length; i += 2) {
+		headers.append(req.rawHeaders[i] ?? "", req.rawHeaders[i + 1] ?? "");
+	}
+	return { method: req.method ?? "", url: `${scheme}://${req.headers.host ?? host}${req.url ?? ""}`, headers };
+}
+
 /**
  * servePeer serves `listener` over TLS, with the run's leaf, on a free port of the address
- * the leaf's name resolves to, recording each request's path before `listener` sees it, and
- * hands `listener` the peer itself, so an answer can name the peer's own URL. With
+ * the leaf's name resolves to, recording each request (its path, and its method, URL and
+ * headers) before `listener` sees it, and hands `listener` the peer itself, so an answer
+ * can name the peer's own URL. With
  * `plaintext` set it serves plain http instead, on the same address. The listener is
  * attached once the peer listens and its URL is known: no request can arrive before then,
  * since no client knows the port. It must be called inside a test: the peer closes when that
@@ -77,15 +99,18 @@ export async function servePeer(
 	const name = leafName(tls.cert);
 	const address = await guardedPeerAddress(name);
 	const paths: string[] = [];
+	const requests: PeerRequest[] = [];
 	const server = opts.plaintext === true ? createPlaintextServer() : createServer({ cert: tls.cert, key: tls.key });
 	const connections = countConnections(server);
 	const listening = await listenOn(server, address);
 	onTestFinished(listening.stop);
 	const host = `${name}:${new URL(listening.url).port}`;
 	const scheme = opts.plaintext === true ? "http" : "https";
-	const peer: Peer = { name, url: `${scheme}://${host}`, host, ca: tls.ca, paths: () => paths, connections };
+	const url = `${scheme}://${host}`;
+	const peer: Peer = { name, url, host, ca: tls.ca, paths: () => paths, requests: () => requests, connections };
 	server.on("request", (req: IncomingMessage, res: ServerResponse) => {
 		paths.push(pathOf(req));
+		requests.push(requestOf(req, scheme, host));
 		listener(req, res, peer);
 	});
 	return peer;

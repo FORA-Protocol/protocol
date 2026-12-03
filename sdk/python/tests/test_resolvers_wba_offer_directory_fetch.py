@@ -131,7 +131,8 @@ def test_unreachable_origin_is_contained_as_none(origin: Origin) -> None:
     assert _run(origin) is None
 
 
-def test_default_client_is_guarded(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.usefixtures("ssrf_env")
+def test_default_client_is_guarded() -> None:
     """With no injected client the fetch refuses a loopback target before it dials.
 
     This is the assertion that the SSRF-guarded default was not quietly swapped for a
@@ -143,12 +144,9 @@ def test_default_client_is_guarded(monkeypatch: pytest.MonkeyPatch) -> None:
     the count stays 0. A default without the address guard dials the origin, its https
     handshake then fails against the plaintext listener and the fetch still returns
     None, but the count is 1. The directory URL is https, so the scheme check cannot be
-    what refuses it. The proxy variables are cleared, so a developer's proxy cannot be
-    what the client dials instead.
+    what refuses it. The proxy variables (``SSRF_ENV``) are cleared, so a developer's proxy
+    cannot be what the client dials instead.
     """
-    for name in ("HTTP_PROXY", "HTTPS_PROXY"):
-        monkeypatch.delenv(name, raising=False)
-
     plaintext = Origin()
     try:
         _serve_directory(plaintext)

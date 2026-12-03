@@ -31,6 +31,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -58,16 +59,48 @@ type Peer struct {
 	// and port <Name>:<port>, and as its RootCAs the run's test CA alone.
 	trustlegs.Target
 
-	mu    sync.Mutex
-	paths []string
+	mu       sync.Mutex
+	requests []Request
 }
 
-// Paths returns the path of every request the peer received, in arrival order. A
-// TLS handshake the client refused never reaches the handler, so it adds nothing.
-func (p *Peer) Paths() []string {
+// Request is what the peer keeps of one request it received.
+type Request struct {
+	// Method is the request's method.
+	Method string
+	// URL is the request target as the peer received it: the path and the query.
+	URL *url.URL
+	// Header is a clone of the request's header.
+	Header http.Header
+}
+
+// Requests returns every request the peer received, in arrival order. A TLS
+// handshake the client refused never reaches the handler, so it adds nothing.
+func (p *Peer) Requests() []Request {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return append([]string(nil), p.paths...)
+	return append([]Request(nil), p.requests...)
+}
+
+// Paths returns the path of every request the peer received, in arrival order
+// (Requests).
+func (p *Peer) Paths() []string {
+	requests := p.Requests()
+	paths := make([]string, 0, len(requests))
+	for _, r := range requests {
+		paths = append(paths, r.URL.Path)
+	}
+	return paths
+}
+
+// Received fails the test unless the peer received exactly one request, and returns
+// that request.
+func (p *Peer) Received(t trustlegs.TB) Request {
+	t.Helper()
+	requests := p.Requests()
+	if len(requests) != 1 {
+		t.Fatalf("peernet: the peer received %v, want exactly one request", p.Paths())
+	}
+	return requests[0]
 }
 
 // Refused fails the test unless err is the TLS verification failure of a client
@@ -98,8 +131,9 @@ func (p *Peer) Reached(t trustlegs.TB, path string, err error) {
 
 func (p *Peer) record(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		target := *r.URL
 		p.mu.Lock()
-		p.paths = append(p.paths, r.URL.Path)
+		p.requests = append(p.requests, Request{Method: r.Method, URL: &target, Header: r.Header.Clone()})
 		p.mu.Unlock()
 		next.ServeHTTP(w, r)
 	})

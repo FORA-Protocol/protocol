@@ -11,6 +11,7 @@ package connect_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -104,16 +105,11 @@ func reportUsageAt(ctx context.Context, t *testing.T, peer *peernet.Peer, exchan
 	return err
 }
 
-// headerEdge is a delivery edge that serves body and records the value of the named
-// request header on each fetch.
-func headerEdge(t *testing.T, header, body string) (*peernet.Peer, *string) {
+// contentEdge is a delivery edge that serves body as text/plain to every request. A
+// test reads what the edge received from its Requests.
+func contentEdge(t *testing.T, body string) *peernet.Peer {
 	t.Helper()
-	var got string
-	edge := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get(header)
-		_, _ = w.Write([]byte(body))
-	})
-	return edge, &got
+	return peernet.Answering(t, refusalHandler(http.StatusOK, "text/plain", body).ServeHTTP)
 }
 
 // selfAdvertising serves an Exchange's well-known manifest naming origin() as its
@@ -142,9 +138,25 @@ func selfAdvertising(
 	return mux
 }
 
-// refusalEdge is refusalAnswer served as a peer, for the delivery leg: that leg dials
-// https only, through the SSRF guard, so its edge is a peer on the peer network.
-func refusalEdge(t *testing.T, status int, contentType, body string, lines ...fieldLine) *peernet.Peer {
+// fetch is the failure a delivery fetch ends in against an edge that answers r: the
+// client signs as sig and fetches /doc?agent_id=tp. The delivery leg dials https only,
+// through the SSRF guard, so the edge is a peer on the peer network. It fails the test
+// unless the edge received exactly the one request for /doc.
+func (r refusal) fetch(t *testing.T, sig signingFixture) *foraconnect.CallError {
 	t.Helper()
-	return peernet.Answering(t, refusalHandler(status, contentType, body, lines...).ServeHTTP)
+	edge := peernet.Answering(t, refusalHandler(r.status, r.contentType, r.body, r.lines...).ServeHTTP)
+	_, err := peerClient(edge, sig).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
+	if got := edge.Received(t).URL.Path; got != "/doc" {
+		t.Fatalf("the edge received a request for %s, want /doc", got)
+	}
+	return callErrorFrom(t, err)
+}
+
+// edgeReason is the answer a delivery edge refuses with in its own vocabulary: a 403
+// whose JSON body names the refusal token.
+func edgeReason(token string) refusal {
+	return refusal{
+		status: http.StatusForbidden, contentType: "application/json",
+		body: fmt.Sprintf(`{"reason":%q}`, token),
+	}
 }

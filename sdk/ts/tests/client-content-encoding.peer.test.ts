@@ -12,18 +12,15 @@ import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
 import { deliveryAt, expectCodingRefused, fetchFails } from "./harness/client.ts";
-import { JSON_TYPE, writeAnswer } from "./harness/loopback.ts";
-import { servePeer } from "./harness/peernet.ts";
+import { JSON_TYPE } from "./harness/loopback.ts";
+import { startPeer } from "./harness/peernet.ts";
 
 describe("content coding on the delivery leg", () => {
 	it("asks for identity rather than sending nothing", async () => {
-		let negotiated: string | undefined;
-		const edge = await servePeer((req, res) => {
-			negotiated = req.headers["accept-encoding"];
-			writeAnswer(res, { status: 200, body: "body", headers: JSON_TYPE });
-		});
+		const edge = await startPeer(() => ({ status: 200, body: "body", headers: JSON_TYPE }));
 		await deliveryAt(`${edge.url}/x`, {}, { ca: edge.ca });
-		expect(negotiated).toBe("identity");
+		expect(edge.requests(), "the fetch reached the edge once").toHaveLength(1);
+		expect(edge.requests()[0]?.headers.get("accept-encoding")).toBe("identity");
 	});
 
 	it("refuses a coding it did not negotiate", async () => {

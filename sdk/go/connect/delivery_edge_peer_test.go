@@ -6,11 +6,9 @@ package connect_test
 
 import (
 	"context"
-	"net/http"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
@@ -19,12 +17,7 @@ import (
 // edge decides.
 func TestPeerFetch_DialsTheURLAsGivenWithTheAgentProof(t *testing.T) {
 	sig := newSigningFixture(t)
-	var seen *http.Request
-	edge := peernet.Answering(t, func(w http.ResponseWriter, r *http.Request) {
-		seen = r
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte("licensed bytes"))
-	})
+	edge := contentEdge(t, "licensed bytes")
 	client := peerClient(edge, sig)
 	target := edge.URL + "/content/asset-2?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F"
 
@@ -35,9 +28,9 @@ func TestPeerFetch_DialsTheURLAsGivenWithTheAgentProof(t *testing.T) {
 	if string(content.Body) != "licensed bytes" {
 		t.Errorf("body = %q", content.Body)
 	}
-	if seen == nil ||
-		seen.URL.RequestURI() != "/content/asset-2?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F" {
-		t.Fatalf("the edge saw %v, want the URL as given", seen)
+	seen := edge.Received(t)
+	if seen.URL.RequestURI() != "/content/asset-2?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F" {
+		t.Fatalf("the edge saw %v, want the URL as given", seen.URL)
 	}
 	if seen.Header.Get(helpers.AgentKeyHeader) == "" || seen.Header.Get("Signature") == "" {
 		t.Error("the fetch carries no proof of possession")

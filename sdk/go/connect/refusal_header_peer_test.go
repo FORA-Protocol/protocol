@@ -10,9 +10,7 @@ import (
 	"net/http"
 	"testing"
 
-	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -31,17 +29,13 @@ func TestPeerTheOfferDerivedLegCarriesARefusalsHeaderFields(t *testing.T) {
 // carries nothing.
 func TestPeerTheDeliveryFetchCarriesTheEdgesRefusalFields(t *testing.T) {
 	sig := newSigningFixture(t)
-	fetch := func(t *testing.T, edge *peernet.Peer) *foraconnect.CallError {
-		t.Helper()
-		_, err := peerClient(edge, sig).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
-		return callErrorFrom(t, err)
-	}
 
 	t.Run("a refused proof is asked for again", func(t *testing.T) {
-		edge := refusalEdge(t, http.StatusUnauthorized, "application/json",
-			`{"error":"unauthorized","reason":"pop_sig_invalid"}`,
-			fieldLine{helpers.AcceptSignatureHeader, helpers.PoPAcceptSignature})
-		cerr := fetch(t, edge)
+		cerr := refusal{
+			status: http.StatusUnauthorized, contentType: "application/json",
+			body:  `{"error":"unauthorized","reason":"pop_sig_invalid"}`,
+			lines: []fieldLine{{helpers.AcceptSignatureHeader, helpers.PoPAcceptSignature}},
+		}.fetch(t, sig)
 		if cerr.Status != http.StatusUnauthorized {
 			t.Errorf("Status = %d, want 401", cerr.Status)
 		}
@@ -53,9 +47,10 @@ func TestPeerTheDeliveryFetchCarriesTheEdgesRefusalFields(t *testing.T) {
 
 	t.Run("a 403 names where the terms are", func(t *testing.T) {
 		const rules, exchange = "https://publisher.test/.well-known/fora.json", vectorio.ExchangeHost
-		edge := refusalEdge(t, http.StatusForbidden, "application/json", `{"error":"forbidden"}`,
-			fieldLine{helpers.ContentRulesHeader, rules}, fieldLine{helpers.ExchangeHeader, exchange})
-		cerr := fetch(t, edge)
+		cerr := refusal{
+			status: http.StatusForbidden, contentType: "application/json", body: `{"error":"forbidden"}`,
+			lines: []fieldLine{{helpers.ContentRulesHeader, rules}, {helpers.ExchangeHeader, exchange}},
+		}.fetch(t, sig)
 		hint := helpers.ParseDiscoveryHint(cerr.Status, cerr.Header)
 		if hint.ContentRulesState != helpers.HintValid || hint.ContentRules != rules {
 			t.Errorf("content rules = %q (%v), want %q valid", hint.ContentRules, hint.ContentRulesState, rules)
@@ -66,10 +61,13 @@ func TestPeerTheDeliveryFetchCarriesTheEdgesRefusalFields(t *testing.T) {
 	})
 
 	t.Run("a redirect carries nothing", func(t *testing.T) {
-		edge := refusalEdge(t, http.StatusFound, "text/plain", "",
-			fieldLine{"Location", "https://elsewhere.test/doc?token=" + headerProbe},
-			fieldLine{"X-Fora-Probe", headerProbe})
-		cerr := fetch(t, edge)
+		cerr := refusal{
+			status: http.StatusFound, contentType: "text/plain",
+			lines: []fieldLine{
+				{"Location", "https://elsewhere.test/doc?token=" + headerProbe},
+				{"X-Fora-Probe", headerProbe},
+			},
+		}.fetch(t, sig)
 		if cerr.Header != nil {
 			t.Errorf("Header = %v, want nil", cerr.Header)
 		}

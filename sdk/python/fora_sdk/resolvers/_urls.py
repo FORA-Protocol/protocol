@@ -56,8 +56,8 @@ def manifest_url(host: str) -> str:
 
 def _scheme_option_accepted(scheme: str) -> bool:
     """Report whether a deprecated ``scheme`` argument is accepted: empty, or https in any
-    letter case."""
-    return not scheme or scheme.lower() == "https"
+    letter case, the scheme the guard allows (:func:`_ssrf.https_allowed`)."""
+    return not scheme or _ssrf.https_allowed(scheme)
 
 
 def refuse_scheme_option(

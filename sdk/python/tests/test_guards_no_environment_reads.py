@@ -16,12 +16,10 @@ import, a definition's name, a parameter or a keyword argument.
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 
 import pytest
-from harness.paths import scan
+from harness.paths import PY_SDK, scan
 
-_ROOT = Path(__file__).resolve().parents[1] / "fora_sdk"
 _READERS = frozenset(
     {
         "environ",
@@ -69,7 +67,7 @@ def environment_readers(source: str) -> list[str]:
 
 
 def test_no_library_module_reads_the_environment() -> None:
-    offenders, unused = scan(_ROOT, EXEMPTIONS, environment_readers)
+    offenders, unused = scan(PY_SDK, EXEMPTIONS, environment_readers)
     assert offenders == {}, "pass the value in through the API instead"
     assert unused == set(), "an exemption matches no file; remove it"
 

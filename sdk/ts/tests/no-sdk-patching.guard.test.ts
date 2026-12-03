@@ -26,12 +26,11 @@
 
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { type Exemption, scan } from "./harness/paths.ts";
+import { type Exemption, here, scan } from "./harness/paths.ts";
 
-const sdkRoot = fileURLToPath(new URL("../", import.meta.url));
+const sdkRoot = here("../");
 const testsRoot = join(sdkRoot, "tests");
 const SOURCE_ROOTS = [sdkRoot, resolve(sdkRoot, "../../gen/ts")];
 const PACKAGE = "@fora-protocol/sdk-l1";

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 import pytest
 from harness.corpus import RESERVED_ROWS, refusal_outcome, url_host
 from harness.origin import Origin
-from harness.ssrf_env import NO_ADDRESS, NO_ANSWER, answer_dns
+from harness.ssrf_env import NO_ADDRESS, NO_ANSWER, SSRF_ENV, answer_dns
 from harness.trust_legs import GETS
 
 from fora_sdk.resolvers import SsrfError
@@ -133,14 +133,15 @@ def test_a_name_too_long_to_resolve_is_refused_as_one_that_does_not(
 
 @pytest.mark.parametrize("get", GETS.values(), ids=GETS.keys())
 def test_proxy_env_does_not_tunnel_past_guard(get: Get, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A set HTTP(S)_PROXY does not take a dial around the address guard.
+    """A set proxy variable, each of ``SSRF_ENV``, does not take a dial around the address
+    guard.
 
     A client that honoured the proxy would dial the proxy, and the guard would refuse the
     proxy's address, so the refusal must name the target. The proxy needs no listener:
     the guard refuses a loopback proxy before connecting, so a refusal naming the proxy is
     what a proxy-honouring client produces.
     """
-    for name in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY"):
+    for name in SSRF_ENV:
         monkeypatch.setenv(name, "http://127.0.0.1:3128")
 
     with pytest.raises(SsrfError, match=re.escape("refusing to dial '10.0.0.1'")):

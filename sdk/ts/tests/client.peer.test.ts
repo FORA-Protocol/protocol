@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { verifyAgentBinding } from "../src/pop.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import { agentClient, REQUESTER } from "./harness/client.ts";
-import { servePeer } from "./harness/peernet.ts";
+import { startPeer } from "./harness/peernet.ts";
 
 /** Unpadded base64url, the encoding the agent-key header carries. */
 function base64url(bytes: Uint8Array): string {
@@ -21,32 +21,26 @@ describe("fetch", () => {
 	// any other key presents an identity the URL was not issued to and the edge refuses
 	// it. This drives a real fetch and reads the key the client actually presented.
 	it("proves possession of the SIGNER's key, not a second one", async () => {
-		let presented: string | undefined;
-		let proof: Headers | undefined;
-		let target = "";
-		const edge = await servePeer((req, res) => {
-			presented = req.headers["x-fora-agent-key"] as string | undefined;
-			proof = new Headers(req.headers as Record<string, string>);
-			target = `https://${req.headers.host}${req.url}`;
-			res.writeHead(200, { "content-type": "text/plain" });
-			res.end("body");
-		});
+		const edge = await startPeer(() => ({ status: 200, body: "body", headers: { "content-type": "text/plain" } }));
 
 		const { client, agent } = await agentClient({ ca: edge.ca, requester: REQUESTER });
 		const raw = agent.pub;
 		await client.fetch(`${edge.url}/x`);
 
-		expect(presented, "no proof header reached the edge").toBeDefined();
-		expect(presented).toBe(base64url(raw));
+		expect(edge.requests(), "the fetch reached the edge once").toHaveLength(1);
+		const [request] = edge.requests();
+		const proof = request?.headers ?? new Headers();
+		expect(proof.get("x-fora-agent-key"), "no proof header reached the edge").not.toBeNull();
+		expect(proof.get("x-fora-agent-key")).toBe(base64url(raw));
 
 		// The proof is a Web Bot Auth signature: it names the agent's directory, carries a
 		// 64-byte nonce, and verifies for the agent the URL is bound to.
-		expect(proof?.get("signature-agent")).toBe('sig1="https://agent.test"');
-		expect(/;nonce="([^"]*)"/.exec(proof?.get("signature-input") ?? "")?.[1]).toHaveLength(86);
+		expect(proof.get("signature-agent")).toBe('sig1="https://agent.test"');
+		expect(/;nonce="([^"]*)"/.exec(proof.get("signature-input") ?? "")?.[1]).toHaveLength(86);
 		const verdict = await verifyAgentBinding({
-			url: target,
+			url: request?.url ?? "",
 			method: "GET",
-			headers: proof ?? new Headers(),
+			headers: proof,
 			agentId: await thumbprint(raw),
 		});
 		expect(verdict).toEqual({ ok: true, signatureAgent: "https://agent.test" });
