@@ -493,13 +493,15 @@ func TestALiteralNonFiniteStringIsAccepted(t *testing.T) {
 
 // TestAPayloadWithNoCanonicalFormIsNeverMeasured pins the dependency between the payload
 // bounds that the shared corpus cannot carry, because JSON cannot write the values. The
-// other, depth before the byte cap, is the corpus row
-// registration-schema.registration_data#too_deep_is_never_measured. The byte cap is defined as the length of the
-// canonical encoding, so a payload that has none is refused as uncanonicalizable even
-// when it is also padded past the cap: "too large" would assert a measurement that was
-// never taken. Which verdict a payload that breaks two independent bounds gets is the
-// implementation's choice, so no test pins one. It ranges over the whole class, at every
-// position, through uncanonicalizableMembers.
+// other, that a payload past the depth cap is never measured against the byte cap, is
+// the corpus row registration-schema.registration_data#too_deep_is_never_measured.
+//
+// The byte cap is defined as the length of the canonical encoding, so a payload that
+// has none is refused as uncanonicalizable even when it is also padded past the cap:
+// "too large" would assert a measurement that was never taken. Which verdict a payload
+// that breaks two independent bounds gets is the implementation's choice, so no test
+// pins one. It ranges over the whole class, at every position, through
+// uncanonicalizableMembers.
 func TestAPayloadWithNoCanonicalFormIsNeverMeasured(t *testing.T) {
 	padding := strings.Repeat("x", helpers.MaxRegistrationDataBytes+1)
 	// Both faults are really present, or the test proves nothing: the padding alone

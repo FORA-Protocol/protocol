@@ -5010,9 +5010,6 @@ message DomainVerificationResult {
 // billing_ref and changes nothing. The ACCOUNT-CREATION gates — every check on
 // registration_data, the terms_digest gate, and the published data_schema —
 // apply only when an account is being CREATED, and a repeat runs none of them.
-// So an Exchange decides these gates only for a request whose signature
-// verifies: whether an account is being created depends on the caller the
-// signature identifies.
 //
 // That is a decision rather than a consequence of the idempotency promise, and
 // it is written here because reading either rule on its own gives the opposite
@@ -5032,6 +5029,10 @@ message DomainVerificationResult {
 // not understand is refused with REGISTRATION_FAILURE_REASON_UNKNOWN_CRITICAL_EXTENSION
 // before the stored record is returned. A repeat from an unverified caller, or one addressed to a different
 // Exchange, is refused exactly as a first call is.
+//
+// The creation gates depend on that identity too: whether an account is being
+// created depends on the caller the signature identifies, so an Exchange decides
+// those gates only for a request whose signature verifies.
 // ============================================================================
 
 // RegisterRequest — Agent asks the Exchange to create its account.

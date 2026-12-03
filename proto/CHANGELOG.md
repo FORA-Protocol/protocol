@@ -10,7 +10,8 @@ check's result, the text now states that dependency and its reason instead of a 
 each of them before it sends any sub-request, and decides the `requester.domain` check only for a
 request whose signature verifies. `RegisterRequest.registration_data` drops its numbered sequence
 of four checks and states four dependencies: an Exchange decides the checks only for a request
-whose signature verifies, because they apply only when an account is being created; the byte cap
+whose signature verifies, because they apply only when an account is being created, which
+depends on the caller the signature identifies; the byte cap
 is measured only on a payload that has a canonical encoding; a payload is canonicalised only once
 its depth is within the bound; and the published `data_schema` is applied only to a payload that
 passes all four. `RegisterRequest.terms_digest` drops its gate order: the gate is decided only for
