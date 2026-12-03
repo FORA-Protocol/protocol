@@ -32,9 +32,8 @@ import socket
 import socketserver
 import ssl
 import time
-from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 import httpx
 import pytest
@@ -45,6 +44,7 @@ from fora_sdk.resolvers import blocked_address
 from . import loopback
 from .client import Recorder
 from .origin import caused_by
+from .trust_legs import Leg, Outcome, capath_context, drive
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -72,8 +72,6 @@ _OUTSIDE = (
 #: OpenSSL's verify code for a certificate whose issuer is in no trusted store: the peer
 #: serves its leaf alone, so a client that does not trust the run's CA stops there.
 UNTRUSTED_ISSUER = 20
-
-Verify = ssl.SSLContext | None
 
 
 class Peer:
@@ -246,69 +244,6 @@ def _checked_proxy() -> tuple[_Proxy, str | None]:
     name = _leaf_name()
     proxy = _Proxy((_guarded_peer_address(name), port), variables)
     return proxy, proxy.canary(name)
-
-
-class Target(Protocol):
-    """What a leg is driven at: the peer in the peer suite, or an in-process target."""
-
-    @property
-    def host(self) -> str:
-        """The authority a bare-host face takes, ``<name>:<port>``."""
-        ...
-
-    @property
-    def url(self) -> str:
-        """``https://<host>``."""
-        ...
-
-
-def capath_context(directory: str) -> ssl.SSLContext:
-    """A client context whose only roots are the ``capath`` directory ``directory``. OpenSSL
-    reads such a directory only when a handshake looks a root up, so the context holds no
-    certificate when it is built; one that does would not test that layout, and fails here."""
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.load_verify_locations(capath=directory)
-    loaded = context.cert_store_stats()["x509"]
-    if loaded != 0:
-        pytest.fail(f"a context over {directory} holds {loaded} certificates before a handshake")
-    return context
-
-
-@dataclass(frozen=True)
-class Leg:
-    """One leg the SDK builds, as the private-CA cases (``trust_tests``) and the in-process
-    trust cases drive it. Every such leg is listed once, in ``trust_legs.LEGS``.
-
-    ``drive`` drives the leg at a target through the public API, with a trust parameter;
-    ``path`` is the path of a request it sends. A soft leg answers a failed read with
-    ``None`` instead of an exception (an offer-directory fetch contains every failure that
-    way), so its refusal is observed at the peer alone. An unguarded leg is one the SDK
-    builds without the SSRF guard, by design: the client's home leg, to the base URL the
-    caller configured, and the key resolver for a fixed, operator-chosen JWKS URL. Such a
-    leg dials a loopback target, so an in-process case that observes the guard's refusal
-    observes the dial instead."""
-
-    name: str
-    drive: Callable[[Target, Verify], object]
-    path: str
-    soft: bool = False
-    unguarded: bool = False
-
-
-@dataclass(frozen=True)
-class Outcome:
-    """What driving a leg came to: the value it returned, or what it raised."""
-
-    value: object = None
-    raised: BaseException | None = None
-
-
-def drive(leg: Leg, target: Target, verify: Verify) -> Outcome:
-    """Drive ``leg`` at ``target`` with ``verify`` as its trust parameter."""
-    try:
-        return Outcome(value=leg.drive(target, verify))
-    except Exception as exc:  # the verdict is read from the peer and the chain
-        return Outcome(raised=exc)
 
 
 def certificate_refused(exc: BaseException | None) -> bool:
