@@ -25,12 +25,6 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// fieldValue reads a field the way the Python and TypeScript clients return it: every
-// line of it, joined with ", ".
-func fieldValue(h http.Header, name string) string {
-	return strings.Join(h.Values(name), ", ")
-}
-
 // assertFieldsNotRendered fails when a carried value appears in the error's message.
 // The values are the peer's, so a log line must never repeat them.
 func assertFieldsNotRendered(t *testing.T, cerr *foraconnect.CallError) {
@@ -44,14 +38,9 @@ func assertFieldsNotRendered(t *testing.T, cerr *foraconnect.CallError) {
 	}
 }
 
-const (
-	unauthenticatedEnvelope = `{"code":"unauthenticated","message":"the request is not signed"}`
-	// headerProbe is a value no message carries by accident, so its absence from
-	// Error() is evidence rather than luck.
-	headerProbe = "probe-6c1f0e"
-)
-
-var acceptSignatureLine = fieldLine{helpers.AcceptSignatureHeader, helpers.AcceptSignature(false)}
+// headerProbe is a value no message carries by accident, so its absence from
+// Error() is evidence rather than luck.
+const headerProbe = "probe-6c1f0e"
 
 // wantSignatureAsked fails the test unless err is a CallError of a 401 answer
 // carrying the Accept-Signature a request verifier writes.

@@ -11,9 +11,9 @@ package resolvers_test
 // Parity contract (go/ts/python): a fetch-COUNTING origin + an INJECTED clock
 // assert the SAME rate/count bound — a burst of N unknown lookups yields a
 // bounded (independent-of-N) fetch count; the window resumes after SyncDebounce;
-// a concurrent burst singleflights to one fetch. Reuses newSigningKey /
-// mustThumbprint / marshalWBA / wbaAnchor / wbaDirPath from
-// wbakeyresolver_test.go (same package).
+// a concurrent burst singleflights to one fetch. Reuses newSigningKey,
+// mustThumbprint and wbaAnchor from wba_keys_test.go and marshalWBA from
+// wba_origin_test.go (same package).
 
 import (
 	"context"
@@ -49,7 +49,7 @@ type countingOrigin struct {
 func newCountingOrigin() *countingOrigin {
 	o := &countingOrigin{}
 	mux := http.NewServeMux()
-	mux.HandleFunc(wbaDirPath, o.serve)
+	mux.HandleFunc(resolvers.WBADirectoryPath, o.serve)
 	o.Server = httptest.NewTLSServer(mux)
 	return o
 }

@@ -4,19 +4,17 @@ package resolvers_test
 // resolution, revocation poller, ErrKeyRevoked/ErrKeyExpired,
 // host-anchored revocation_url). All 14 tests drive through Resolve(ctx, keyID).
 //
-// Test-local fixtures (newWBAOrigin, newSigningKey, marshalWBA,
-// marshalRevocation, pollClock, pollSignals) are defined at the bottom of this
-// file — no shared testutil package.
+// The test-local poll clock and signals (pollClock, pollSignals) are defined at the
+// bottom of this file; the origin and documents it serves are in wba_origin_test.go,
+// and the signing keys in wba_keys_test.go.
 
 import (
 	"context"
 	"crypto/ed25519"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,14 +22,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
-
-// wbaRevocationPath is the conventional path the test origin serves revocations.
-const wbaRevocationPath = "/.well-known/fora-key-revocations.json"
-
-// wbaDirPath is the WBA directory well-known path.
-const wbaDirPath = "/.well-known/http-message-signatures-directory"
 
 // ── Test 1 ─────────────────────────────────────────────────────────────────
 
@@ -670,87 +661,6 @@ func TestWBAKeyResolver_RevokedIsScopedToItsDirectory(t *testing.T) {
 // ════════════════════════════════════════════════════════════════════════════
 // Test-local fixtures
 // ════════════════════════════════════════════════════════════════════════════
-
-// marshalWBA serializes a WBAFile (carrying keys) as canonical protojson.
-func marshalWBA(keys ...*forav1.JsonWebKey) []byte {
-	f := &forav1.WBAFile{Keys: keys}
-	raw, _ := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(f)
-	return raw
-}
-
-// marshalWBAWithRevocation serializes a WBAFile carrying keys and a
-// revocation_url pointing at revURL.
-func marshalWBAWithRevocation(jwk *forav1.JsonWebKey, revURL string) []byte {
-	f := &forav1.WBAFile{
-		Keys:          []*forav1.JsonWebKey{jwk},
-		RevocationUrl: &revURL,
-	}
-	raw, _ := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(f)
-	return raw
-}
-
-// marshalRevocation serializes a KeyRevocationList as canonical protojson.
-func marshalRevocation(asOf time.Time, revoked ...string) []byte {
-	list := &forav1.KeyRevocationList{
-		AsOf:    timestamppb.New(asOf.UTC()),
-		Revoked: revoked,
-	}
-	raw, _ := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(list)
-	return raw
-}
-
-// ── wbaOrigin ──────────────────────────────────────────────────────────────
-
-// wbaOrigin is a minimal httptest server serving a WBA directory and
-// revocation list at their conventional paths.
-type wbaOrigin struct {
-	*httptest.Server
-	url       string
-	wbaDoc    atomic.Pointer[[]byte]
-	wbaStatus atomic.Int32
-	revDoc    atomic.Pointer[[]byte]
-}
-
-func newWBAOrigin(_ []byte) *wbaOrigin {
-	o := &wbaOrigin{}
-	mux := http.NewServeMux()
-	mux.HandleFunc(wbaDirPath, o.serveWBA)
-	mux.HandleFunc(wbaRevocationPath, o.serveRevocation)
-	o.Server = httptest.NewTLSServer(mux)
-	o.url = o.URL
-	return o
-}
-
-func (o *wbaOrigin) close()                 { o.Close() }
-func (o *wbaOrigin) setWBA(b []byte)        { o.wbaDoc.Store(&b) }
-func (o *wbaOrigin) setRevocation(b []byte) { o.revDoc.Store(&b) }
-func (o *wbaOrigin) revocationURL() string  { return o.url + wbaRevocationPath }
-func (o *wbaOrigin) setWBAStatus(code int) {
-	o.wbaStatus.Store(int32(code)) // small status code
-}
-
-func (o *wbaOrigin) serveWBA(w http.ResponseWriter, r *http.Request) {
-	if code := o.wbaStatus.Load(); code != 0 {
-		w.WriteHeader(int(code))
-		return
-	}
-	p := o.wbaDoc.Load()
-	if p == nil {
-		w.WriteHeader(http.StatusNotFound)
-		return
-	}
-	writeSignedDirectory(w, r, *p)
-}
-
-func (o *wbaOrigin) serveRevocation(w http.ResponseWriter, _ *http.Request) {
-	p := o.revDoc.Load()
-	if p == nil {
-		w.WriteHeader(http.StatusNotFound)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(*p)
-}
 
 // ── pollClock ──────────────────────────────────────────────────────────────
 

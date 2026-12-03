@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	connectrpc "connectrpc.com/connect"
-	"google.golang.org/protobuf/proto"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
@@ -30,45 +29,6 @@ import (
 // Origins
 // ---------------------------------------------------------------------------
 
-// groupExchange serves a ResourceResponse in whichever offer representation a
-// test needs, and records the report and dispute it received.
-type groupExchange struct {
-	forav1connect.UnimplementedExchangeServiceHandler
-	groups []*forav1.OfferGroup
-	flat   []*forav1.Offer
-
-	gotReport  *forav1.UsageReport
-	gotDispute *forav1.DisputeRequest
-}
-
-func (g *groupExchange) DiscoverResources(
-	_ context.Context, _ *connectrpc.Request[forav1.ResourceQuery],
-) (*connectrpc.Response[forav1.ResourceResponse], error) {
-	return connectrpc.NewResponse(&forav1.ResourceResponse{
-		Exchange:    vectorio.ExchangeHost,
-		Offers:      g.flat,
-		OfferGroups: g.groups,
-	}), nil
-}
-
-func (g *groupExchange) ReportUsage(
-	_ context.Context, req *connectrpc.Request[forav1.UsageReport],
-) (*connectrpc.Response[forav1.UsageReportResponse], error) {
-	g.gotReport = req.Msg
-	return connectrpc.NewResponse(&forav1.UsageReportResponse{
-		Ver: helpers.ProtocolVersion, ReportId: "report-1",
-	}), nil
-}
-
-func (g *groupExchange) DisputeTransaction(
-	_ context.Context, req *connectrpc.Request[forav1.DisputeRequest],
-) (*connectrpc.Response[forav1.DisputeResponse], error) {
-	g.gotDispute = req.Msg
-	return connectrpc.NewResponse(&forav1.DisputeResponse{
-		Ver: helpers.ProtocolVersion, DisputeId: proto.String("dispute-1"),
-	}), nil
-}
-
 // stubBroker serves one DiscoveryResponse.
 type stubBroker struct {
 	forav1connect.UnimplementedBrokerServiceHandler
@@ -82,16 +42,6 @@ func (b *stubBroker) Resolve(
 	return connectrpc.NewResponse(&forav1.DiscoveryResponse{
 		Ver: helpers.ProtocolVersion, OfferGroups: b.groups, AbsenceReason: b.absence,
 	}), nil
-}
-
-func serveExchange(t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler) *httptest.Server {
-	t.Helper()
-	path, h := foraserver.NewExchangeServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
 }
 
 func absenceReason(r forav1.OfferAbsenceReason) *forav1.OfferAbsenceReason { return &r }
@@ -379,18 +329,6 @@ func TestExecute_FailsClosedWithoutSendingAnything(t *testing.T) {
 	}
 }
 
-type recordingExecute struct {
-	forav1connect.UnimplementedExchangeServiceHandler
-	req *forav1.TransactionRequest
-}
-
-func (r *recordingExecute) ExecuteTransaction(
-	_ context.Context, req *connectrpc.Request[forav1.TransactionRequest],
-) (*connectrpc.Response[forav1.TransactionResponse], error) {
-	r.req = req.Msg
-	return connectrpc.NewResponse(&forav1.TransactionResponse{Ver: helpers.ProtocolVersion}), nil
-}
-
 // ---------------------------------------------------------------------------
 // Resolve: the broker face
 // ---------------------------------------------------------------------------
@@ -508,37 +446,6 @@ func TestBrokerResolve_RefusesARequesterlessRequestLocally(t *testing.T) {
 // ---------------------------------------------------------------------------
 // ReportUsage: offer-driven routing and the checks before the send
 // ---------------------------------------------------------------------------
-
-// selfAdvertisingExchange stands up ONE host serving both the Exchange's RPC
-// endpoint and its own /.well-known/fora.json — which is what a real Exchange
-// does, and what the same-host check requires. The manifest advertises the
-// server's own origin, so the endpoint is anchored to the domain it was resolved
-// from. It returns the bare domain a report routes on, plus the well-known fetch
-// counter.
-func selfAdvertisingExchange(
-	t *testing.T,
-	sig signingFixture,
-	svc forav1connect.ExchangeServiceHandler,
-) (string, *atomic.Int64) {
-	t.Helper()
-	return selfAdvertisingExchangeWith(t, sig, svc, nil)
-}
-
-// selfAdvertisingExchangeWith is the same host with extra manifest members, for
-// the account verbs, which read terms_digest and the published data_schema out of
-// the very document that advertises the endpoint.
-func selfAdvertisingExchangeWith(
-	t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler,
-	extra func() map[string]any,
-) (string, *atomic.Int64) {
-	t.Helper()
-	path, h := foraserver.NewExchangeServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
-	rpc := http.NewServeMux()
-	rpc.Handle(path, h)
-	// The manifest half is loopbackManifestServer's, so the self-advertising part
-	// is written once. This is the "a real RPC handler" case its catch-all takes.
-	return loopbackManifestServerWith(t, rpc, extra)
-}
 
 // crossHost serves a manifest advertising SOMEONE ELSE's origin — the case the
 // same-host check exists to refuse.

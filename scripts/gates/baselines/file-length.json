@@ -55,15 +55,6 @@
       ]
     },
     {
-      "path": "sdk/go/connect/client_verify_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        521
-      ]
-    },
-    {
       "path": "sdk/go/connect/gen_connect_error_vectors_test.go",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
@@ -78,7 +69,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        907
+        814
       ]
     },
     {
@@ -204,7 +195,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        852
+        762
       ]
     },
     {
