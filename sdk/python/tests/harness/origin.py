@@ -362,6 +362,13 @@ class Origin:
     def close(self) -> None:
         self._server.stop()
 
+    def __enter__(self) -> Origin:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        """Leaving a ``with Origin()`` block closes the origin."""
+        self.close()
+
 
 class MutableClock:
     """A settable ``now`` seam for the non-poller cases: ``t`` is mutated between

@@ -45,11 +45,8 @@ IDS = [leg.name for leg in LEGS]
 def origin() -> Iterator[Origin]:
     """The loopback origin of this module's cases. Each case reads how many connections it
     accepted while the case drove its leg."""
-    served = Origin()
-    try:
+    with Origin() as served:
         yield served
-    finally:
-        served.close()
 
 
 @dataclass(frozen=True)
