@@ -12,9 +12,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
-
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/trustlegs"
 )
 
 // proxy counts the connections made to the address the proxy variables name. Its one
@@ -140,7 +139,7 @@ func proxyAddress() (string, string, []string, error) {
 
 // unused runs call and fails the test if the proxy listener accepted a connection
 // meanwhile; otherwise it returns call's error.
-func (p *proxy) unused(t trustlegs.TB, call func() error) error {
+func (p *proxy) unused(t testing.TB, call func() error) error {
 	t.Helper()
 	before := p.count.Load()
 	err := call()

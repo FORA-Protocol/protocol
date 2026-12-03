@@ -12,11 +12,9 @@
 // TestPeer..., which only that script selects (and checks), so an in-process
 // `go test` neither runs nor skips them.
 //
-// It is test support, imported only by _test.go files. Like vectorio and
-// importclosure it does not import testing: Serve and TrustLegs take the few methods
-// of testing.TB they use (trustlegs.TB). The legs TrustLegs drives are declared in
-// files both builds read, with the types of package trustlegs, whose KeepGuard drives
-// the same legs in process.
+// It is test support, imported only by _test.go files. The legs TrustLegs drives are
+// declared in files both builds read, with the types of package trustlegs, whose
+// KeepGuard drives the same legs in process.
 package peernet
 
 import (
@@ -36,6 +34,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/trustlegs"
@@ -73,7 +72,7 @@ func (p *Peer) Paths() []string {
 // Refused fails the test unless err is the TLS verification failure of a client
 // that does not trust the run's test CA (x509.UnknownAuthorityError, reachable
 // through errors.As), and the peer received no request.
-func (p *Peer) Refused(t trustlegs.TB, err error) {
+func (p *Peer) Refused(t testing.TB, err error) {
 	t.Helper()
 	var unknown x509.UnknownAuthorityError
 	if !errors.As(err, &unknown) {
@@ -88,7 +87,7 @@ func (p *Peer) Refused(t trustlegs.TB, err error) {
 // in the sequence: that is the verdict of a leg that reaches the peer. err is what the
 // leg returned, reported with the failure: the peer may answer in a way the leg
 // refuses, so it is not itself the verdict.
-func (p *Peer) Reached(t trustlegs.TB, path string, err error) {
+func (p *Peer) Reached(t testing.TB, path string, err error) {
 	t.Helper()
 	paths := p.Paths()
 	if !slices.Contains(paths, path) {
@@ -113,7 +112,7 @@ func (p *Peer) record(next http.Handler) http.Handler {
 // guard refuses fails here, naming the address, rather than in every leg's test.
 // Outside the peer network, with no /peer-tls, it fails and says how to run the suite;
 // it never skips.
-func Serve(t trustlegs.TB, handler func(*Peer) http.Handler) *Peer {
+func Serve(t testing.TB, handler func(*Peer) http.Handler) *Peer {
 	t.Helper()
 	m, err := loadTLS()
 	if err != nil {

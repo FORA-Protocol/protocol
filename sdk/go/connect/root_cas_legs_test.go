@@ -23,8 +23,6 @@ package connect_test
 // the peer suite (peernet.TrustLegs).
 
 import (
-	"testing"
-
 	foraadminv1 "github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1/foraadminv1connect"
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -35,16 +33,10 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-// leg is one leg the client builds, driven through a verb, and call one call of it.
-type (
-	leg  = trustlegs.Leg[*testing.T]
-	call = trustlegs.Call[*testing.T]
-)
-
 // routedReport drives the offer-derived leg: ReportUsage, routed through an injected
 // endpoint resolver that fetches nothing, so the leg's own trust is the only one in
 // play, with extra options on the client.
-func routedReport(c call, extra ...foraconnect.ClientOption) error {
+func routedReport(c trustlegs.Call, extra ...foraconnect.ClientOption) error {
 	opts := append([]foraconnect.ClientOption{
 		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: c.Target.URL}),
 	}, extra...)
@@ -55,20 +47,20 @@ func routedReport(c call, extra ...foraconnect.ClientOption) error {
 
 // roots is the call's trust parameter as client options: WithRootCAs when it is set,
 // nothing when it is not.
-func roots(c call) []foraconnect.ClientOption {
+func roots(c trustlegs.Call) []foraconnect.ClientOption {
 	if c.Roots == nil {
 		return nil
 	}
 	return []foraconnect.ClientOption{foraconnect.WithRootCAs(c.Roots)}
 }
 
-func clientLegs() []leg {
-	return []leg{
+func clientLegs() []trustlegs.Leg {
+	return []trustlegs.Leg{
 		{
 			Name:      "home Exchange",
 			Path:      forav1connect.ExchangeServiceDiscoverResourcesProcedure,
 			Unguarded: true,
-			Drive: func(c call) error {
+			Drive: func(c trustlegs.Call) error {
 				query := &forav1.ResourceQuery{Exchange: c.Target.Host, Uris: []string{"https://publisher.test/a"}}
 				_, err := foraconnect.NewClient(c.Target.URL, roots(c)...).Discover(c.T.Context(), query)
 				return err
@@ -78,7 +70,7 @@ func clientLegs() []leg {
 			Name:      "home Broker",
 			Path:      forav1connect.BrokerServiceResolveProcedure,
 			Unguarded: true,
-			Drive: func(c call) error {
+			Drive: func(c trustlegs.Call) error {
 				opts := append([]foraconnect.ClientOption{foraconnect.WithRequester(vectorio.Requester())}, roots(c)...)
 				req := &forav1.DiscoveryRequest{Uris: []string{"https://publisher.test/a"}}
 				_, err := foraconnect.NewBrokerClient(c.Target.URL, opts...).Resolve(c.T.Context(), req)
@@ -89,7 +81,7 @@ func clientLegs() []leg {
 			Name:      "home Catalog",
 			Path:      forav1connect.CatalogServicePushResourcesProcedure,
 			Unguarded: true,
-			Drive: func(c call) error {
+			Drive: func(c trustlegs.Call) error {
 				_, err := foraconnect.NewCatalogClient(c.Target.URL, roots(c)...).
 					PushResources(c.T.Context(), &forav1.PushResourcesRequest{Exchange: c.Target.Host})
 				return err
@@ -99,33 +91,33 @@ func clientLegs() []leg {
 			Name:      "home Admin",
 			Path:      foraadminv1connect.AdminServiceSetTenantFeeRateProcedure,
 			Unguarded: true,
-			Drive: func(c call) error {
+			Drive: func(c trustlegs.Call) error {
 				_, err := foraconnect.NewAdminClient(c.Target.URL, roots(c)...).
 					SetTenantFeeRate(c.T.Context(), &foraadminv1.SetTenantFeeRateRequest{})
 				return err
 			},
 		},
-		{Name: "offer-derived", Path: forav1connect.ExchangeServiceReportUsageProcedure, Drive: func(c call) error {
+		{Name: "offer-derived", Path: forav1connect.ExchangeServiceReportUsageProcedure, Drive: func(c trustlegs.Call) error {
 			return routedReport(c)
 		}},
 		{
 			Name: "offer-derived over a base transport",
 			Path: forav1connect.ExchangeServiceReportUsageProcedure,
-			Drive: func(c call) error {
+			Drive: func(c trustlegs.Call) error {
 				return routedReport(c, foraconnect.WithGuardedBaseTransport(trustlegs.UntrustingBase(c)))
 			},
 		},
-		{Name: "endpoint resolver", Path: helpers.WellKnownPath, Drive: func(c call) error {
+		{Name: "endpoint resolver", Path: helpers.WellKnownPath, Drive: func(c trustlegs.Call) error {
 			_, err := foraconnect.NewClient("https://home.test", roots(c)...).
 				ReportUsage(c.T.Context(), &forav1.UsageReport{Exchange: c.Target.Host})
 			return err
 		}},
-		{Name: "requirements reader", Path: helpers.WellKnownPath, Drive: func(c call) error {
+		{Name: "requirements reader", Path: helpers.WellKnownPath, Drive: func(c trustlegs.Call) error {
 			_, err := foraconnect.NewClient("https://home.test", roots(c)...).
 				Register(c.T.Context(), &forav1.RegisterRequest{Exchange: c.Target.Host})
 			return err
 		}},
-		{Name: "delivery fetch", Path: "/content", Drive: func(c call) error {
+		{Name: "delivery fetch", Path: "/content", Drive: func(c trustlegs.Call) error {
 			sig := newSigningFixture(c.T)
 			opts := append([]foraconnect.ClientOption{
 				foraconnect.WithSigner(sig.signer),
