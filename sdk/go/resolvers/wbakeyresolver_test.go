@@ -21,7 +21,6 @@ import (
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // ── Test 1 ─────────────────────────────────────────────────────────────────
@@ -620,7 +619,7 @@ func TestWBAKeyResolver_RevokedIsScopedToItsDirectory(t *testing.T) {
 	originB := newWBAOrigin(nil)
 	defer originB.close()
 	revB := originB.revocationURL()
-	rawB, _ := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(&forav1.WBAFile{RevocationUrl: &revB})
+	rawB := marshalProtoJSON(&forav1.WBAFile{RevocationUrl: &revB})
 	originB.setWBA(rawB)
 	originB.setRevocation(marshalRevocation(wbaAnchor, tpA))
 
