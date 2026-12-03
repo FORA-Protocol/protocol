@@ -64,12 +64,9 @@ def test_total_wall_clock_budget_bounds_slow_resolution(monkeypatch: pytest.Monk
     monkeypatch.setattr(_fetch, "_TOTAL_FETCH_DEADLINE_S", 0.3)
     monkeypatch.setenv("ALLOW_INSECURE", "true")  # http scheme; address guard stays ON
 
-    client = guarded_client()
-    start = time.monotonic()
-    try:
+    with guarded_client() as client:
+        start = time.monotonic()
         with pytest.raises(DirectoryUnavailableError):
             fetch_strict(client, "http://127.0.0.1:9/")
         elapsed = time.monotonic() - start
-        assert elapsed < 2.0, f"guarded fetch was not bounded by the budget (took {elapsed:.2f}s)"
-    finally:
-        client.close()
+    assert elapsed < 2.0, f"guarded fetch was not bounded by the budget (took {elapsed:.2f}s)"

@@ -58,13 +58,11 @@ from fora_sdk.resolvers import (
 from fora_sdk.signedurl import sign_ed25519_signed_url
 from fora_sdk.wire import WellKnownPath
 
-from .client import FACES, Face, agent_config
+from .client import ASYNC_FACE, FACES, SYNC_FACE, Face, agent_config
 from .exchange import DISCOVER_PATH
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-ASYNC_FACE, SYNC_FACE = FACES
 
 #: The trust parameter a leg takes: the roots it trusts, or ``None`` for its default.
 Verify = ssl.SSLContext | None
@@ -174,7 +172,7 @@ def _client_legs(face: Face) -> list[Leg]:
         name: str, call: Callable[[Any, Target], Any], path: str, *, unguarded: bool = False
     ) -> Leg:
         def drive(target: Target, verify: Verify) -> object:
-            client = face.own("Client", agent_config(base_url=target.url), verify)
+            client = face.build("Client", agent_config(base_url=target.url), verify=verify)
             return face.closing(client, lambda c: call(c, target))
 
         return Leg(f"{face.name}-Client-{name}", drive, path, unguarded=unguarded)

@@ -281,22 +281,20 @@ class Face:
         return CLIENT_CLASSES[face_class][0 if self._async else 1]
 
     def build(
-        self, face_class: str, config: ClientConfig, answer: Answerer[Any] | None = None
+        self,
+        face_class: str,
+        config: ClientConfig,
+        answer: Answerer[Any] | None = None,
+        *,
+        verify: ssl.SSLContext | None = None,
     ) -> Any:
-        """The ``face_class`` client of this face over ``answer``. With no ``answer`` the
-        client builds its own default transport."""
-        cls = self.client_class(face_class)
-        if answer is None:
-            return cls(config)
-        return cls(config, http=answer.async_() if self._async else answer.sync())
+        """The ``face_class`` client of this face over ``answer``, with ``verify`` as its
+        trust parameter. With no ``answer`` the client builds its own default transport."""
+        http = None if answer is None else answer.async_() if self._async else answer.sync()
+        return self.client_class(face_class)(config, http=http, verify=verify)
 
     def client(self, config: ClientConfig, answer: Answerer[Any] | None = None) -> Any:
         return self.build("Client", config, answer)
-
-    def own(self, face_class: str, config: ClientConfig, verify: ssl.SSLContext | None) -> Any:
-        """The ``face_class`` client of this face over the httpx client the SDK builds
-        itself, with ``verify`` as its trust parameter."""
-        return self.client_class(face_class)(config, verify=verify)
 
     def closing(self, client: Any, call: Callable[[Any], Any]) -> Any:
         """``call(client)`` run on this face, with ``client`` closed when it returns or
@@ -315,7 +313,11 @@ class Face:
         return asyncio.run(call) if self._async else call
 
 
-FACES = [Face("async", True), Face("sync", False)]
+#: The async face: the ``fora_sdk.client`` classes, each call run under ``asyncio.run``.
+ASYNC_FACE = Face("async", True)
+#: The blocking face: the ``fora_sdk.sync`` classes, each call run as it is.
+SYNC_FACE = Face("sync", False)
+FACES = [ASYNC_FACE, SYNC_FACE]
 FACE_IDS = [f.name for f in FACES]
 
 
