@@ -20,7 +20,7 @@
 import { createServer, type Socket } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { stopServer } from "./loopback.ts";
+import { listenOn } from "./loopback.ts";
 import { guardedPeerAddress, leafName, OUTSIDE, proxyContract, tlsMaterial } from "./peer-material.ts";
 
 /** Answers a proxy request with 502 and closes the connection, forwarding nothing. A proxy
@@ -67,23 +67,22 @@ export default async function setup(): Promise<() => Promise<void>> {
 		accepted.push(`${socket.remoteAddress ?? "?"}:${socket.remotePort ?? "?"}`);
 		refuse(socket);
 	});
-	await new Promise<void>((resolve, reject) => {
-		server.once("error", reject);
-		server.listen(port, host, resolve);
-	});
+	// The fixed port the contract names, not a free one: scripts/peer-suites.sh sets the
+	// proxy variables to it before the test process starts, and Node reads them then.
+	const proxy = await listenOn(server, host, port);
 	try {
-		await canary(name, accepted, `${host}:${port}`, variables);
+		await canary(name, accepted, proxy.host, variables);
 	} catch (err) {
-		await stopServer(server);
+		await proxy.stop();
 		throw err;
 	}
 	// The baseline: from here on, no connection may arrive.
 	accepted.length = 0;
 	return async () => {
-		await stopServer(server);
+		await proxy.stop();
 		if (accepted.length > 0) {
 			throw new Error(
-				`${accepted.length} connections reached the proxy at ${host}:${port}, which ${variables.join(", ")} name ` +
+				`${accepted.length} connections reached the proxy at ${proxy.host}, which ${variables.join(", ")} name ` +
 					`(from ${accepted.join(", ")}): a leg the SDK builds took a proxy from the environment`,
 			);
 		}

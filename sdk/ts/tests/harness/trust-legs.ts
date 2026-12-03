@@ -24,7 +24,8 @@
 // The peer suite (trust.peer.test.ts) drives every leg at a live test-CA peer
 // (describeTrustLegs in peernet.ts), and the in-process cases
 // (trust-keeps-guard.test.ts) drive every leg at a loopback origin. A leg added here is
-// driven by both.
+// driven by both. This module holds what both drivers share, the leg, its target and
+// what a target answers, and imports no peer harness, so the in-process cases load none.
 
 import { Agent, request } from "undici";
 import { expect } from "vitest";
@@ -48,7 +49,7 @@ import {
 import { ProtocolVersion, WellKnownPath } from "../../src/wire.ts";
 import { agentOptions, agentSigner, REQUESTER } from "./client.ts";
 import { sha256Digest } from "./keys.ts";
-import { JSON_TYPE } from "./loopback.ts";
+import { type Fields, JSON_TYPE } from "./loopback.ts";
 import {
 	ANCHOR_MS,
 	activeJwk,
@@ -56,21 +57,70 @@ import {
 	JWKS_PATH,
 	jwksEntry,
 	jwksKeyDocJson,
+	MANIFEST_HEADERS,
 	makeKey,
+	manifestJson,
 	REVOCATION_PATH,
 	revocationJson,
 	signedDirectoryHeaders,
 	type TestKey,
 	wbaFileJson,
 } from "./origin.ts";
-import { type Leg, manifestAnswer, type Peer, type PeerAnswer, type Target } from "./peernet.ts";
 import { fixedClock } from "./requests.ts";
+
+/** What a leg is driven at: the peer in the peer suite, or an in-process target. */
+export interface Target {
+	/** The target's host name, without a port. */
+	name: string;
+	/** `https://<name>:<port>`. */
+	url: string;
+	/** `<name>:<port>`, the authority a bare-host face takes. */
+	host: string;
+}
+
+/** What the peer answers a request with. */
+export interface PeerAnswer {
+	status: number;
+	body: string;
+	headers?: Fields;
+}
+
+/** One leg the SDK builds, as the private-CA cases (describeTrustLegs) and the in-process
+ * trust cases drive it. Every such leg is listed once, in TRUST_LEGS below. */
+export interface Leg {
+	/** The leg, as the test names it. */
+	name: string;
+	/** The path of a request the leg sends to the peer. */
+	path: string;
+	/** What the peer, served at `target`, answers the request for each path with. */
+	answer(target: Target, path: string): PeerAnswer | Promise<PeerAnswer>;
+	/** Drives the leg at `target` through the public API, with `trust` as its trust
+	 * parameter. The peer suite drives it at the peer; the in-process cases drive it at a
+	 * loopback origin. */
+	drive(target: Target, trust: TrustOptions): Promise<unknown>;
+	/** Set for a leg that answers a failed read with undefined instead of an error: its
+	 * refusal is observed at the peer alone. */
+	soft?: true;
+	/** Set for a leg the SDK builds without the SSRF guard, by design: the client's home
+	 * send, to the base URL the caller configured, and the key resolver for a fixed,
+	 * operator-chosen URL. Such a leg dials a loopback target, so the in-process case that
+	 * checks the guard still refuses one observes the dial instead. */
+	unguarded?: true;
+	/** Checks what the leg returned once it reached the peer, served at `target`: these
+	 * peers serve real answers, so the leg's value is checked on top of the verdict. */
+	accepted(value: unknown, target: Target): void;
+}
+
+/** The answer of an Exchange whose manifest names `target` itself as its endpoint. */
+function manifestAnswer(target: Target): PeerAnswer {
+	return { status: 200, body: manifestJson(target.url), headers: MANIFEST_HEADERS };
+}
 
 const LICENSE_TEXT = "the license terms";
 const LICENSE_DIGEST = await sha256Digest(LICENSE_TEXT);
 
 /** A key directory listing `key`, signed by it for the authority the peer is reached at. */
-async function directory(peer: Peer, key: TestKey): Promise<PeerAnswer> {
+async function signedDirectoryAnswer(peer: Target, key: TestKey): Promise<PeerAnswer> {
 	const body = wbaFileJson([activeJwk(key.x)]);
 	return { status: 200, body, headers: await signedDirectoryHeaders(peer.host, body) };
 }
@@ -134,7 +184,7 @@ const RESOLVER_LEGS: readonly Leg[] = [
 	{
 		name: "readWBADirectory",
 		path: WBA_DIRECTORY_PATH,
-		answer: (peer) => directory(peer, key),
+		answer: (peer) => signedDirectoryAnswer(peer, key),
 		drive: (target, trust) => readWBADirectory(target.host, { ...trust, now }),
 		accepted: (value) => expect(value).toMatchObject({ message: { keys: [{ x: key.x }] } }),
 	},
@@ -155,7 +205,7 @@ const RESOLVER_LEGS: readonly Leg[] = [
 	{
 		name: "createWBAKeyResolver",
 		path: WBA_DIRECTORY_PATH,
-		answer: (peer) => directory(peer, key),
+		answer: (peer) => signedDirectoryAnswer(peer, key),
 		drive: (target, trust) => createWBAKeyResolver({ ...trust, now }).resolve(key.tp, target.url),
 		accepted: (value) => expect(value).toEqual(key.rawPub),
 	},
@@ -184,7 +234,7 @@ const RESOLVER_LEGS: readonly Leg[] = [
 	{
 		name: "createWBAOfferDirectoryFetch",
 		path: WBA_DIRECTORY_PATH,
-		answer: (peer) => directory(peer, key),
+		answer: (peer) => signedDirectoryAnswer(peer, key),
 		drive: (target, trust) =>
 			createWBAOfferDirectoryFetch({ ...trust, port: new URL(target.url).port, now })(new URL(target.url).hostname),
 		soft: true,
@@ -213,7 +263,7 @@ const CLIENT_LEGS: readonly Leg[] = [
 	{
 		name: "the client's default registration-requirements reader",
 		path: WellKnownPath,
-		answer: (peer: Peer, path: string) =>
+		answer: (peer: Target, path: string) =>
 			path === WellKnownPath ? manifestAnswer(peer) : rpc({ billing_ref: "acct-1" }),
 		drive: (target, trust) => client(target, trust).register({ exchange: target.host }),
 		accepted: (value) => expect(value).toMatchObject({ billing_ref: "acct-1" }),

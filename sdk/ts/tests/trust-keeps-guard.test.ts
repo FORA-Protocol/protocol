@@ -16,12 +16,11 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { TrustRoots } from "../resolvers/index.ts";
+import type { TrustOptions, TrustRoots } from "../resolvers/index.ts";
 import { refusedByGuard } from "./harness/loopback.ts";
-import { type Origin, startOrigin } from "./harness/origin.ts";
-import { settle, type Target } from "./harness/peernet.ts";
+import { atOrigin, type Origin } from "./harness/origin.ts";
 import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
-import { TRUST_LEGS } from "./harness/trust-legs.ts";
+import { type Leg, type Target, TRUST_LEGS } from "./harness/trust-legs.ts";
 
 isolateSsrfEnv();
 
@@ -49,27 +48,20 @@ const target = (origin: Origin): Target => ({
 	url: `https://${origin.host}`,
 });
 
-/** Drives `run` against a fresh origin, closed once the leg has settled. */
-async function atOrigin(run: (target: Target) => Promise<unknown>) {
-	const origin = await startOrigin();
-	try {
-		return { outcome: await settle(() => run(target(origin))), connections: origin.connections() };
-	} finally {
-		await origin.close();
-	}
-}
+/** Drives `leg` with `trust` at a fresh origin (atOrigin). */
+const driveAtOrigin = (leg: Leg, trust: TrustOptions) => atOrigin((origin) => leg.drive(target(origin), trust));
 
 describe("a leg with `ca` set to a well-formed root", () => {
 	for (const leg of TRUST_LEGS) {
 		if (leg.unguarded === true) {
 			it(`${leg.name}, built without the guard by design, accepts the root and dials the target`, async () => {
-				const { connections } = await atOrigin((t) => leg.drive(t, { ca: UNUSED_CA }));
+				const { connections } = await driveAtOrigin(leg, { ca: UNUSED_CA });
 				expect(connections, "the leg never dialled the target").toBeGreaterThan(0);
 			});
 			continue;
 		}
 		it(`${leg.name} still refuses a loopback target, before any connection`, async () => {
-			const { outcome, connections } = await atOrigin((t) => leg.drive(t, { ca: UNUSED_CA }));
+			const { outcome, connections } = await driveAtOrigin(leg, { ca: UNUSED_CA });
 			if (leg.soft === true) {
 				expect(outcome).toEqual({ ok: true, value: undefined });
 			} else {
@@ -96,7 +88,7 @@ describe("a `ca` that names no certificate", () => {
 	for (const leg of TRUST_LEGS) {
 		for (const [what, ca] of NO_CERTIFICATE) {
 			it(`${leg.name} refuses ${what} with a TypeError, before any connection`, async () => {
-				const { outcome, connections } = await atOrigin((t) => leg.drive(t, { ca }));
+				const { outcome, connections } = await driveAtOrigin(leg, { ca });
 				expect(outcome.ok, "the leg accepted a ca that names no certificate").toBe(false);
 				if (!outcome.ok) {
 					expect(outcome.error).toBeInstanceOf(TypeError);

@@ -44,16 +44,44 @@ function checked<E>(err: unknown, cls: ErrorClass<E>, label?: string): E {
 	return err as E;
 }
 
+/** What a call came to: the value it returned, or the error it threw or rejected with. */
+export type Settled<T = unknown> = { ok: true; value: T } | { ok: false; error: unknown };
+
+/** What `run` came to when it ran: its value, or what it threw. */
+function ran<T>(run: () => T): Settled<T> {
+	try {
+		return { ok: true, value: run() };
+	} catch (error) {
+		return { ok: false, error };
+	}
+}
+
+/** What `p` came to: its value, or what it rejected with. */
+function resolved<T>(p: Promise<T>): Promise<Settled<T>> {
+	return p.then(
+		(value): Settled<T> => ({ ok: true, value }),
+		(error: unknown): Settled<T> => ({ ok: false, error }),
+	);
+}
+
+/** The error a call came to, or undefined when it returned. */
+const errorOf = (outcome: Settled<unknown>): unknown => (outcome.ok ? undefined : outcome.error);
+
+/** What `run` came to, whether it threw before it returned a promise or the promise
+ * rejected: a call that may refuse its arguments synchronously, as a Node reader refuses
+ * a `ca` that names no certificate, is observed the same way as one that rejects. */
+export async function settle<T>(run: () => Promise<T>): Promise<Settled<T>> {
+	const started = ran(run);
+	return started.ok ? resolved(started.value) : started;
+}
+
 /** What `p` rejects with, or undefined when it resolves. With `cls`, the rejection checked
  * to be a `cls`: the test fails, under `label` when given, when `p` resolves or rejects
  * with anything else. */
 export function rejection(p: Promise<unknown>): Promise<unknown>;
 export function rejection<E>(p: Promise<unknown>, cls: ErrorClass<E>, label?: string): Promise<E>;
 export async function rejection<E>(p: Promise<unknown>, cls?: ErrorClass<E>, label?: string): Promise<unknown> {
-	const err = await p.then(
-		() => undefined,
-		(e: unknown) => e,
-	);
+	const err = errorOf(await resolved(p));
 	return cls === undefined ? err : checked(err, cls, label);
 }
 
@@ -63,12 +91,7 @@ export async function rejection<E>(p: Promise<unknown>, cls?: ErrorClass<E>, lab
 export function thrown(run: () => unknown): unknown;
 export function thrown<E>(run: () => unknown, cls: ErrorClass<E>, label?: string): E;
 export function thrown<E>(run: () => unknown, cls?: ErrorClass<E>, label?: string): unknown {
-	let err: unknown;
-	try {
-		run();
-	} catch (e) {
-		err = e;
-	}
+	const err = errorOf(ran(run));
 	return cls === undefined ? err : checked(err, cls, label);
 }
 

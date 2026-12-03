@@ -7,8 +7,8 @@
 // and the corpus carries the license digest, so this replay keeps no copy of either. It
 // drives the same face through the Node entry against the same harness:
 //
-//  - one loopback origin (the shared harness's startOrigin) that counts the TCP
-//    connections it accepts, so a refusal before the dial is observable as zero
+//  - a loopback origin (the shared harness's startOrigin, through atOrigin) that counts
+//    the TCP connections it accepts, so a refusal before the dial is observable as zero
 //    connections; a row with an empty host dials it;
 //  - the row's own host for the targets that have no listener.
 //
@@ -38,7 +38,7 @@ import {
 	readWBADirectory,
 } from "../resolvers/index.ts";
 import { rejection } from "./harness/client.ts";
-import { loopbackFetch, startOrigin } from "./harness/origin.ts";
+import { atOrigin, loopbackFetch } from "./harness/origin.ts";
 import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
 
 interface ResolverDefaultVector {
@@ -87,9 +87,14 @@ function exercise(face: string, scheme: string, host: string, fetch: FetchLike |
 	return createWBAOfferDirectoryFetch({ scheme, fetch })(host);
 }
 
+/** The row's face, run on `host`. */
+function exerciseRow(v: ResolverDefaultVector, host: string): Promise<unknown> {
+	return exercise(v.face, v.scheme, host, v.transport === "plain" ? loopbackFetch : undefined);
+}
+
 /** The rejection of the row's face on `host`. */
 function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
-	return rejection(exercise(v.face, v.scheme, host, v.transport === "plain" ? loopbackFetch : undefined));
+	return rejection(exerciseRow(v, host));
 }
 
 /** Which check refused, by the Go oracle's classifyRefusal rule applied to the rejection's
@@ -110,15 +115,9 @@ function classify(err: unknown): string {
  * arrived, else the refusal. A face that contains its failures resolves with "no
  * directory", and with no connection made that is all its seam reports: "not_reached". */
 async function runAgainstOrigin(v: ResolverDefaultVector): Promise<string> {
-	const origin = await startOrigin();
-	let err: unknown;
-	try {
-		err = await run(v, origin.host);
-	} finally {
-		await origin.close();
-	}
-	if (origin.connections() > 0) return "reached";
-	return err === undefined ? "not_reached" : classify(err);
+	const { outcome, connections } = await atOrigin((origin) => exerciseRow(v, origin.host));
+	if (connections > 0) return "reached";
+	return outcome.ok ? "not_reached" : classify(outcome.error);
 }
 
 describe("resolver default transports match the Go oracle", () => {
