@@ -63,8 +63,8 @@ export interface WellKnownRequirementsOptions {
 	 * SSRF-GUARDED one: the domain is caller-named — an agent registers at whichever
 	 * Exchange it means to transact with, and that domain routinely arrives at runtime
 	 * rather than from configuration — so this is request-derived provenance, which
-	 * takes the guarded default. A deployment that must reach a private or loopback
-	 * Exchange injects its own transport here; nothing relaxes the guarded default. */
+	 * takes the guarded default. A transport supplied here is used as given and is the
+	 * caller's responsibility; nothing relaxes the guarded default. */
 	fetch: FetchLike;
 	/** Trust allowlist consulted BEFORE the fetch. A domain it rejects never
 	 * reaches the network. */
@@ -98,7 +98,7 @@ export function createWellKnownRequirementsReader(opts: WellKnownRequirementsOpt
 			if (!isBareDomain(exchange)) {
 				throw invalidHost(exchange, "not a bare domain");
 			}
-			refuseSchemeOption(scheme, "read registration requirements", ExchangeNotPermitted);
+			refuseSchemeOption(scheme, "registration requirements", ExchangeNotPermitted);
 			if (allow && !allow(exchange)) {
 				throw new ExchangeNotPermitted(`exchange ${exchange} not permitted by policy`);
 			}

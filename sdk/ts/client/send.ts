@@ -58,8 +58,9 @@ export interface SendOptions extends TrustOptions {
  * an ordinary response this tier can classify.
  */
 export function createUnarySend(opts: SendOptions): UnarySend {
-	// The address guard on every guarded leg; nothing turns it off. A caller that must reach
-	// a private peer injects its own send. The https check is unaryCall's, above the send.
+	// The address guard on every guarded leg; nothing turns it off. A send the caller
+	// supplies is used as given and is the caller's responsibility. The https check is
+	// unaryCall's, above the send.
 	const dispatcher: Dispatcher = dialAgent(opts.guarded ? "guarded" : "plain", trustOf(opts));
 	return async (req: UnaryRequest): Promise<UnaryResponse> => {
 		const response = await undiciRequest(req.url, {

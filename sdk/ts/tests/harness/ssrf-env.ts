@@ -1,22 +1,22 @@
-// The SSRF environment a test runs under: the environment variables it must not inherit,
-// and the system resolver's answer, as a test chooses it.
+// The SSRF environment a test runs under: the proxy variables a suite's own fetch must not
+// inherit, and the system resolver's answer, as a test chooses it.
 
 import type * as dns from "node:dns/promises";
 
 import { afterEach, beforeEach, vi } from "vitest";
 
-/** What decides a resolver's transport outcome from the environment, and so what a test
- * of that outcome must not inherit from the shell that runs it. The SDK reads no switch,
- * and every transport it builds, the plain one included, dials its own undici Agent and
- * reads no proxy variable. The proxy variables are cleared because the suites' own
- * loopback fetches (loopbackFetch and httpsToLoopback in origin.ts) run on Node's global
- * fetch, which reads them on a Node release that honours NODE_USE_ENV_PROXY when that is
- * set. */
+/** The proxy variables Node's global fetch reads, on a Node release that honours
+ * NODE_USE_ENV_PROXY, when that is set. The suites' own loopback fetches (loopbackFetch
+ * and httpsToLoopback in origin.ts) run on the global fetch, so a developer's proxy could
+ * carry their requests. The SDK reads none of these variables: every transport it builds,
+ * the plain one included, dials its own undici Agent. */
 export const SSRF_ENV = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
 
 /** Clear every SSRF_ENV variable before each test of the calling file or describe block
  * and restore the shell's values after it. An empty value is unset to every reader:
- * Node's env proxy ignores an empty URL. */
+ * Node's env proxy ignores an empty URL. It matters only to a test that fetches through
+ * Node's global fetch (loopbackFetch, httpsToLoopback); the SDK's own transports read
+ * none of these variables. */
 export function isolateSsrfEnv(): void {
 	beforeEach(() => {
 		for (const name of SSRF_ENV) vi.stubEnv(name, "");

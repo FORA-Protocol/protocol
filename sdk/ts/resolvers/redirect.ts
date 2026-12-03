@@ -40,7 +40,7 @@ function refuseHop(reason: string): RedirectStep {
  * to, when `followed` redirects of its chain were followed before it.
  *
  * A status outside REDIRECT_STATUSES is the answer, and so is a redirect with no
- * Location, which names no target, as Go's net/http and httpx answer it. A Location that
+ * Location, which names no target, as Go's net/http and the Python SDK's clients answer it. A Location that
  * does not parse is refused. A redirect past MAX_REDIRECTS is refused. The Location is
  * resolved against the current URL, as a browser resolves it, and the hop is refused
  * when it carries credentials, which would send a different request from the one the URL

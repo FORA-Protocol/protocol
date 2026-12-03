@@ -210,8 +210,8 @@ type endpointEntry struct {
 // set), NOT an unguarded one. (The fixed-URL WellKnownKeyResolver keeps a default
 // with no address guard: its URL is an operator-chosen constant, not
 // request-derived.)
-// A deployment that must reach a private/loopback exchange (tests, on-prem) injects
-// its own client via opts.HTTP.
+// A client supplied through opts.HTTP is used as given and is the caller's
+// responsibility.
 func NewWellKnownEndpointResolver(opts WellKnownOptions) *WellKnownEndpointResolver {
 	client := opts.HTTP
 	if client == nil {

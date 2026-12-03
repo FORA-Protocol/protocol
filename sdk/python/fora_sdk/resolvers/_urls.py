@@ -8,6 +8,8 @@ that reads the documents these URLs name.
 
 from __future__ import annotations
 
+import json
+
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.hosts import is_bare_host
 from fora_sdk.refusal import RefusalError
@@ -34,7 +36,7 @@ def wba_directory_url(scheme: str, host: str) -> str:
 
     Its callers inside the SDK are
     :func:`~fora_sdk.resolvers.offer_key_cache.create_wba_offer_directory_fetch`, which
-    joins any port onto the host and hands the result here, and
+    hands it the domain an offer names, its own port included, and
     :func:`read_wba_directory` when it is given a domain. :class:`WBAKeyResolver` does
     NOT use it: that class's ``_fetch_directory`` seam receives an already-joined
     ``base`` and appends :data:`WBA_DIRECTORY_PATH` directly, so the paths reach the same
@@ -59,7 +61,7 @@ def _scheme_option_accepted(scheme: str) -> bool:
 
 
 def refuse_scheme_option(
-    scheme: str, error: type[ResolverError] = DirectoryUnavailableError
+    scheme: str, op: str, error: type[ResolverError] = DirectoryUnavailableError
 ) -> None:
     """Refuse a deprecated ``scheme`` argument that names anything but https.
 
@@ -68,32 +70,35 @@ def refuse_scheme_option(
     any letter case. Any other value raises ``error``, the face's own refusal
     (:class:`DirectoryUnavailableError` for the readers, the error the face's allow
     list raises for the two well-known faces), before anything is dialled, whatever
-    client was injected, so no value of it reaches a plaintext peer. Its cause is a
-    plain :class:`~fora_sdk.refusal.RefusalError` whose token is ``scheme_refused`` and
-    whose message names the argument: nothing is dialled and no guard check runs, so it
-    is not the scheme guard's :class:`_ssrf.SchemeRefusedError`. Port of the Go oracle's
+    client was injected, so no value of it reaches a plaintext peer. Its message is
+    ``op``, the face, and then its cause's message. Its cause is a plain
+    :class:`~fora_sdk.refusal.RefusalError` whose token is ``scheme_refused`` and whose
+    message names the option: nothing is dialled and no guard check runs, so it is not
+    the scheme guard's :class:`_ssrf.SchemeRefusedError`. Port of the Go oracle's
     ``refuseSchemeOption``.
     """
     if _scheme_option_accepted(scheme):
         return
-    message = f"the scheme argument {scheme!r} is refused; the SDK dials https only"
-    raise error(message) from RefusalError(_ssrf.SCHEME_REFUSED, message)
+    message = f"the scheme option {json.dumps(scheme)} is refused; the SDK dials https only"
+    raise error(f"{op}: {message}") from RefusalError(_ssrf.SCHEME_REFUSED, message)
 
 
-def refuse_port_option(port: str) -> None:
+def refuse_port_option(port: str, op: str) -> None:
     """Refuse a deprecated ``port`` argument that names a port other than https's default.
 
     The offer-directory fetch still takes a ``port`` argument, deprecated and removed in
     2.0; the domain an offer names carries its own port when it needs one. An empty value
     or ``"443"`` is accepted. Any other value raises :class:`DirectoryUnavailableError`
-    before anything is dialled, caused by a plain :class:`~fora_sdk.refusal.RefusalError`
-    whose token is ``port_refused``. Port of the port arm of the Go oracle's
-    ``refuseDirectoryOptions``.
+    before anything is dialled, its message ``op`` and then its cause's, caused by a
+    plain :class:`~fora_sdk.refusal.RefusalError` whose token is ``port_refused``. Port of
+    the port arm of the Go oracle's ``refuseDirectoryOptions``.
     """
     if port in _DEFAULT_PORTS:
         return
-    message = f"the port argument {port!r} is refused; the domain carries its own port"
-    raise DirectoryUnavailableError(message) from RefusalError(_ssrf.PORT_REFUSED, message)
+    message = f"the port option {json.dumps(port)} is refused; the domain carries its own port"
+    raise DirectoryUnavailableError(f"{op}: {message}") from RefusalError(
+        _ssrf.PORT_REFUSED, message
+    )
 
 
 def wba_directory_target(url_or_domain: str, scheme: str) -> str:
@@ -109,5 +114,5 @@ def wba_directory_target(url_or_domain: str, scheme: str) -> str:
         return url_or_domain
     if not is_bare_host(url_or_domain):
         raise _invalid_host(url_or_domain, "neither a URL nor a bare host")
-    refuse_scheme_option(scheme)
+    refuse_scheme_option(scheme, "read WBA directory")
     return wba_directory_url("https", url_or_domain)

@@ -35,9 +35,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-# A guarded leg refuses the loopback origin only while the SSRF environment is clear.
-pytestmark = pytest.mark.usefixtures("ssrf_env")
-
 IDS = [leg.name for leg in LEGS]
 
 

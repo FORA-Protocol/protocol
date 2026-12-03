@@ -218,7 +218,7 @@ func refuseDirectoryOptions(scheme, port string) error {
 	if !isDefaultPort(port) {
 		return fmt.Errorf("%w: WBA directory: %w", ErrDirectoryUnavailable, &helpers.RefusalError{
 			Reason: reasonPortRefused,
-			Err:    fmt.Errorf("the port argument %q is refused; the domain carries its own port", port),
+			Err:    fmt.Errorf("the port option %q is refused; the domain carries its own port", port),
 		})
 	}
 	return nil

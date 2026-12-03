@@ -209,8 +209,8 @@ def create_wba_offer_directory_fetch(
     :func:`~fora_sdk.resolvers._fetch.fetch_strict` already applies — a hand-written
     ``await client.get(...)`` has neither.
     """
-    refuse_scheme_option(scheme)
-    refuse_port_option(port)
+    refuse_scheme_option(scheme, "WBA directory")
+    refuse_port_option(port, "WBA directory")
     client = http if http is not None else guarded_client(verify=verify)
 
     async def fetch(domain: str) -> WBAFile | None:

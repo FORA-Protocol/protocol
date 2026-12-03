@@ -72,10 +72,10 @@ def malformed_url(exc: Exception) -> RefusalError:
 
 
 def redirect_refusal(why: str) -> RefusalError:
-    """The one refusal of a redirect the guarded clients do not follow, token
-    ``redirect_refused``: the hop past :data:`MAX_REDIRECTS`, or a followed one whose
-    ``Location`` carries credentials. ``why`` names which. Nothing is dialled. The clients the
-    resolvers build (:mod:`fora_sdk.resolvers._redirects`) raise it as the cause of the httpx
+    """The one refusal of a redirect the clients the resolvers build do not follow,
+    token ``redirect_refused``: the hop past :data:`MAX_REDIRECTS`, or a followed one
+    whose ``Location`` carries credentials. ``why`` names which. Nothing is dialled. Those
+    clients (:mod:`fora_sdk.resolvers._redirects`) raise it as the cause of the httpx
     error they refuse the redirect with. Port of the Go oracle's ``redirectRefusal``."""
     return RefusalError(REDIRECT_REFUSED, f"refusing {why}")
 

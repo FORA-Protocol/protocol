@@ -20,9 +20,6 @@ import type { UnaryRequest } from "../client/transport.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import { callError, discoverAt, expectCodingRefused } from "./harness/client.ts";
 import { JSON_TYPE, listenAnswering, listenJson } from "./harness/loopback.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
 
 /** What the client negotiated on the last request `seen` holds. */
 const negotiated = (seen: IncomingMessage[]): string | string[] | undefined => seen.at(-1)?.headers["accept-encoding"];

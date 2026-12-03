@@ -19,9 +19,6 @@ import { AcceptSignatureHeader } from "../src/wire.ts";
 import { callError, discoverAt, expectNotRendered, PROBE, thrownCallError } from "./harness/client.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 import { unauthenticated } from "./harness/signed-peer.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
 
 const UNAUTHENTICATED = JSON.stringify(unauthenticated("the request is not signed"));
 

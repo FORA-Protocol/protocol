@@ -20,10 +20,7 @@ import type { TrustRoots } from "../resolvers/index.ts";
 import { refusedByGuard } from "./harness/loopback.ts";
 import { type Origin, startOrigin } from "./harness/origin.ts";
 import { settle, type Target } from "./harness/peernet.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
 import { TRUST_LEGS, UNUSED_CA } from "./harness/trust-legs.ts";
-
-isolateSsrfEnv();
 
 /** The origin as a leg's target: a leg takes https URLs, which the plaintext origin never
  * answers, so only its connection count is read. */

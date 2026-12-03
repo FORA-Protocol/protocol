@@ -30,11 +30,11 @@
 // as they are. The Node entry (resolvers/index.ts) defaults the transport to
 // createGuardedFetch, the one the resolvers use for an address another party chose: the
 // dial-time SSRF guard refuses loopback, private and metadata addresses, and the scheme
-// guard refuses anything but https. Nothing relaxes either; a sandbox that serves a
-// private or plaintext origin passes its own `fetch`. Whatever the transport, the read itself (fetchDocument in fetch.ts) caps a
-// body at 1 MiB and refuses it, never truncates it, past the cap; ends the whole read at
-// 30 seconds; and follows at most five redirects, refusing a hop out of http(s), from
-// https down to plaintext http, or carrying credentials.
+// guard refuses anything but https. Nothing relaxes either; a `fetch` the caller passes
+// is used as given and is the caller's responsibility. Whatever the transport, the read
+// (fetchDocument in fetch.ts) caps a body at 1 MiB and refuses it past the cap; ends the
+// whole read at 30 seconds; and follows at most five redirects, refusing a hop out of
+// http(s), from https down to plaintext http, or carrying credentials.
 
 import { strict as KEY_REVOCATION_LIST_STRICT } from "../../../gen/ts/strict/fora.v1.KeyRevocationList.ts";
 import { strict as LICENSE_STRICT } from "../../../gen/ts/strict/fora.v1.License.ts";

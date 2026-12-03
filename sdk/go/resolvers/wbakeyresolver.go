@@ -423,8 +423,8 @@ type wbaRevSet struct {
 func NewWBAKeyResolver(opts WBAKeyResolverOptions) *WBAKeyResolver {
 	client := opts.HTTP
 	if client == nil {
-		// Safe by default: block SSRF to internal networks. A caller that needs a
-		// private directory (tests, on-prem) injects its own client via opts.HTTP.
+		// Safe by default: block SSRF to internal networks. A client supplied through
+		// opts.HTTP is used as given and is the caller's responsibility.
 		client = guardedClient(opts.RootCAs)
 	}
 	ttl := opts.TTL

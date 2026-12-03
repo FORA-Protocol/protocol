@@ -56,9 +56,6 @@ import {
 	WEDGED,
 	within,
 } from "./harness/loopback.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
 
 describe("a refusal above the read", () => {
 	// The RPC leg builds its own dispatcher and takes no seam for one, so this case cannot

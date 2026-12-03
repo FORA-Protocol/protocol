@@ -20,9 +20,6 @@ import {
 	refusalHeaderRows,
 } from "./harness/corpus.ts";
 import { listenAnswering } from "./harness/loopback.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
 
 async function failure(row: RefusalHeaderRow): Promise<ForaCallError> {
 	const answer = refusalHeaderAnswer(row);

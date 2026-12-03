@@ -107,8 +107,8 @@ class WellKnownRequirementsReader:
         # means to transact with, and that domain routinely arrives at runtime rather
         # than from configuration. That is REQUEST-DERIVED provenance, which takes the
         # SSRF-guarded transport; a fixed operator-chosen URL is what takes the plain
-        # one. A deployment that must reach a private or loopback Exchange injects its
-        # own client here.
+        # one. A client supplied as ``http`` is used as given and is the caller's
+        # responsibility.
         self._http = http if http is not None else guarded_client(verify=verify)
         self._allow = allow
 
@@ -141,7 +141,7 @@ class WellKnownRequirementsReader:
             raise _invalid_host(exchange, "not a bare domain")
         # The deprecated ``scheme`` argument accepts only https (removed in 2.0); any
         # other value is refused with the allow list's own verdict, undialled.
-        refuse_scheme_option(self._scheme, ExchangeNotPermittedError)
+        refuse_scheme_option(self._scheme, "registration requirements", ExchangeNotPermittedError)
         if self._allow is not None and not self._allow(exchange):
             raise ExchangeNotPermittedError(f"exchange {exchange} not permitted by policy")
         # The manifest is fetched and decoded where every reader of it does that, and

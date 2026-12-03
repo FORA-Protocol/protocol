@@ -6,8 +6,8 @@
 // only the SSRF guard (an injectable connection-level connector), the redirect policy
 // and the bounded body read. It imports undici and node:dns, so only the Node entry
 // (resolvers/index.ts) and the client reach it; the edge entry (resolvers/edge.ts) never
-// does. Integration tests / on-prem deployments that must reach a private or plaintext
-// origin inject their own FetchLike; nothing relaxes the guarded transports themselves.
+// does. A FetchLike the caller supplies is used as given and is the caller's
+// responsibility; nothing relaxes the guarded transports themselves.
 //
 // A document read asks these transports not to follow redirects and follows them itself
 // (resolvers/fetch.ts), so the reader vets every hop's scheme and counts the chain
@@ -281,8 +281,8 @@ async function followRedirects(hop: (url: string) => Promise<FetchResponse>, url
 /** The ONE public guarded fetch factory — every consumer's fetch for any
  * third-party-influenceable request. Its policy has no switch: every dial is
  * address-checked and pinned by the SSRF connector, and the scheme must be https.
- * Nothing it reads, the environment included, relaxes either check; a deployment or
- * a test that must reach a private or plaintext peer injects its own fetch. The
+ * Nothing it reads, the environment included, relaxes either check; a fetch the
+ * caller supplies in its place is used as given and is the caller's responsibility. The
  * per-factory undici Agent ignores HTTP(S)_PROXY env, so a proxied CONNECT cannot
  * tunnel a private target past the dial guard, and every request carries the same
  * timeout, one for the whole call, every redirect hop included. Returns a FetchLike

@@ -325,7 +325,7 @@ def read_manifest(
     """
     if not is_bare_host(domain):
         raise _invalid_host(domain, "not a bare host")
-    refuse_scheme_option(scheme)
+    refuse_scheme_option(scheme, "read manifest")
     fetched = _fetch(manifest_url(domain), http, verify)
     return accept(MANIFEST, fetched)
 

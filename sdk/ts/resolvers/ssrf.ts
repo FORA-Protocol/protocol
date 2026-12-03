@@ -40,8 +40,8 @@ export function allowedScheme(scheme: string): boolean {
 
 /** The scheme decision of every guarded fetch: https, and nothing else (a scheme
  * denylist is unwinnable: http, ftp, telnet, gopher, file, data, …). Case-insensitive.
- * Nothing relaxes it, the environment included; a caller that must reach a plaintext
- * peer injects its own transport. */
+ * Nothing relaxes it, the environment included; a transport the caller supplies is used
+ * as given and is the caller's responsibility. */
 export function schemeGuardAllows(scheme: string): boolean {
 	return scheme.toLowerCase() === "https";
 }

@@ -146,10 +146,8 @@ class WBAKeyResolver:
         # derived from the caller-supplied Signature-Agent and fetched BEFORE the
         # ed25519 check, so an unguarded default would be a pre-auth SSRF lever.
         # ``guarded_client()`` resolves + pins to a checked IP (closing the
-        # DNS-rebinding window) and refuses reserved / non-public targets. A
-        # deployment that must reach a private directory (tests, on-prem) injects
-        # its own httpx.Client here — the escape hatch, mirroring the Go client
-        # injection.
+        # DNS-rebinding window) and refuses reserved / non-public targets. A client
+        # supplied here is used as given and is the caller's responsibility.
         http: httpx.Client | None = None,
     ) -> None:
         self._ttl = ttl if ttl > timedelta(0) else _DEFAULT_TTL

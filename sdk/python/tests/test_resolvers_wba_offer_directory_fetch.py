@@ -177,12 +177,12 @@ def test_a_wire_valid_domain_httpx_cannot_encode_is_contained_as_none(
     from an invalid one. So both can arrive inside an offer that a Broker relayed and
     nothing has verified yet.
 
-    What each one does to httpx is different, and that is why both are here. The
-    over-long label fails inside ``socket.getaddrinfo``, which IDNA-encodes the name
-    before resolving, so it surfaces from the SSRF guard's backend. The malformed
-    A-label fails earlier, in ``URL.host`` while the request is still being built.
-    Neither raise is an ``OSError`` or an ``httpx.HTTPError``; both are ``ValueError``
-    subclasses, which is what let them past a fold that listed only the first two.
+    They fail in different places, and that is why both are here. The malformed A-label
+    fails in ``URL.host`` while the request is still being built, so it does not form a
+    request: ``malformed_url``. The over-long label builds, and fails inside
+    ``socket.getaddrinfo``, which IDNA-encodes the name before resolving, so the guard
+    refuses it as a name it cannot resolve: ``address_refused``. The fetch contains both
+    as None.
 
     No origin and no injected client: these never reach a transport, so the guarded
     default is the honest thing to run them against.

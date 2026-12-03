@@ -213,8 +213,8 @@ export interface WBAOfferDirectoryFetchOptions {
  * SSRF-guarded transport (createGuardedFetch): the exchange domain is
  * signature-covered but attacker-influenceable and the fetch runs before the offer
  * signature is checked, so an unguarded default would be a pre-auth SSRF lever
- * (mirrors Go NewWBADirectoryFetcher). Tests inject a loopback fetch; apps may inject a
- * fetch wrapping their shared well-known client.
+ * (mirrors Go NewWBADirectoryFetcher). A fetch the caller supplies, such as one wrapping
+ * its shared well-known client, is used as given and is the caller's responsibility.
  */
 export function createWBAOfferDirectoryFetch(opts: WBAOfferDirectoryFetchOptions): OfferDirectoryFetch {
 	refuseSchemeOption(opts.scheme, "WBA directory");

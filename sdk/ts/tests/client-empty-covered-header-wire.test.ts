@@ -20,9 +20,6 @@ import { describe, expect, it } from "vitest";
 import { SignatureAgentHeader } from "../src/wire.ts";
 import { AGENT, agentOptions, agentSigner, callError, discoverAt } from "./harness/client.ts";
 import { listenJson } from "./harness/loopback.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
 
 const SIGNATURE_AGENT_LOWER = SignatureAgentHeader.toLowerCase();
 

@@ -12,9 +12,6 @@ import { decodeResponse } from "../client/transport.ts";
 import { RefusalError, refusalReason } from "../src/refusal.ts";
 import { callError, deliveryAt, thrownCallError } from "./harness/client.ts";
 import { causedBy } from "./harness/loopback.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
 
 describe("a redirect this client refused to follow", () => {
 	// Every leg refuses redirects, so a 3xx reaching the decode means the server did not
