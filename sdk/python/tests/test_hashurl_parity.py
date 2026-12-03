@@ -14,8 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from conftest import GO_TESTDATA, load_json
-from corpus_harness import ACCEPTED, cases, expected_outcome
+from harness.corpus import ACCEPTED, GO_TESTDATA, cases, expected_outcome, load_json
 
 from fora_sdk.hashurl import hash_url
 

@@ -15,7 +15,6 @@
 // exists to forbid.
 import { describe, expect, it } from "vitest";
 
-import { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
 import corpus from "../../go/resolvers/testdata/active-ed25519-key-vectors.json";
 import {
 	activeEd25519Key,
@@ -24,7 +23,8 @@ import {
 	activeEd25519KeyWithExpiryScreened,
 } from "../resolvers/index.ts";
 import { decodeBase64UrlStrict } from "../src/base64url.ts";
-import { rowRefusal } from "./wba-fixtures.ts";
+import { rowRefusal } from "./harness/corpus.ts";
+import { directory, type WBAFile } from "./harness/origin.ts";
 
 interface ActiveKeyJwk {
 	kty: string;
@@ -52,15 +52,11 @@ interface ActiveKeyCorpus {
 const c = corpus as ActiveKeyCorpus;
 const NOW = Date.parse(c.now);
 
-function directory(keys: ActiveKeyJwk[]): ReturnType<typeof WBAFileSchema.parse> {
-	return WBAFileSchema.parse({ keys });
-}
-
 // Call the selector with the vector's max_scan when set, else the default cap.
-function select(dir: ReturnType<typeof WBAFileSchema.parse>, v: ActiveKeyVector) {
+function select(dir: WBAFile, v: ActiveKeyVector) {
 	return v.max_scan === null ? activeEd25519Key(dir, NOW) : activeEd25519Key(dir, NOW, v.max_scan);
 }
-function selectWithExpiry(dir: ReturnType<typeof WBAFileSchema.parse>, v: ActiveKeyVector) {
+function selectWithExpiry(dir: WBAFile, v: ActiveKeyVector) {
 	return v.max_scan === null ? activeEd25519KeyWithExpiry(dir, NOW) : activeEd25519KeyWithExpiry(dir, NOW, v.max_scan);
 }
 
@@ -71,13 +67,13 @@ function revokedPredicate(v: ActiveKeyVector): (tp: string) => boolean {
 }
 
 // Call the REVOCATION-AWARE (async) faces with the vector's revoked set.
-function selectScreened(dir: ReturnType<typeof WBAFileSchema.parse>, v: ActiveKeyVector) {
+function selectScreened(dir: WBAFile, v: ActiveKeyVector) {
 	const revoked = revokedPredicate(v);
 	return v.max_scan === null
 		? activeEd25519KeyScreened(dir, NOW, revoked)
 		: activeEd25519KeyScreened(dir, NOW, revoked, v.max_scan);
 }
-function selectWithExpiryScreened(dir: ReturnType<typeof WBAFileSchema.parse>, v: ActiveKeyVector) {
+function selectWithExpiryScreened(dir: WBAFile, v: ActiveKeyVector) {
 	const revoked = revokedPredicate(v);
 	return v.max_scan === null
 		? activeEd25519KeyWithExpiryScreened(dir, NOW, revoked)

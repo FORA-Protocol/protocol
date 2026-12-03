@@ -1,28 +1,46 @@
-"""The conformance-corpus replay helpers the migrated Python parity suites share (ADR-002).
-
-A replay loads its corpus by the corpus file's own path, takes one case per row from
-:func:`cases`, which names the row by its pointer (``<corpus>#<row>``, rule 5), and
-compares the outcome its SDK reports (:func:`outcome_of`, rule 3) with the one
-:func:`expected_outcome` returns for that pointer: the outcome this port's
-expected-failure file records for the row, or else the row's own (rule 6).
-
-The registry, ``sdk/parity/corpora.json``, names each corpus's file, list and row key, and
-this port's expected-failure file; this module reads all of them from it. :func:`cases`
-refuses a row that is not a row of the corpus the registry names, so a replay cannot
-name its rows under another corpus. It imports nothing from ``fora_sdk``, so it never
-masks the module-missing failure a suite is meant to surface.
-"""
+"""The corpus locations and reader, and the replay helpers of ADR-002."""
 
 from __future__ import annotations
 
 import functools
+import json
+import pathlib
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from conftest import _REPO_ROOT, load_json
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
+
+# sdk/python/tests/harness/corpus.py -> repo root is parents[4]
+# (harness -> tests -> python -> sdk -> <repo root>).
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
+
+GO_TESTDATA = REPO_ROOT / "sdk" / "go" / "helpers" / "testdata"
+# The fetching resolvers (WBA / well-known / endpoint) and their SSRF + revocation
+# corpora live in the sdk/go/resolvers L2 package (the I/O layer, extracted from
+# helpers). GO_TESTDATA stays the L1 crypto-vector home; this is its L2 sibling.
+GO_RESOLVERS_TESTDATA = REPO_ROOT / "sdk" / "go" / "resolvers" / "testdata"
+# The transport tier's corpus home. A corpus lives with the tier that can produce it,
+# and the Connect error envelope can only be captured from a real connect-go handler —
+# which neither helpers nor resolvers may import, since both are Connect-free by
+# contract. Third home, same rules: emitted by Go, replayed by all three.
+GO_CONNECT_TESTDATA = REPO_ROOT / "sdk" / "go" / "connect" / "testdata"
+# The signing transport's corpus home. The signing window is a core face (core.Window,
+# core.NewSigningTransport), and helpers may not import core, so its corpus is emitted
+# from sdk/go/core. Fourth home, same rules.
+GO_CORE_TESTDATA = REPO_ROOT / "sdk" / "go" / "core" / "testdata"
+CONFORMANCE_CORPUS = REPO_ROOT / "conformance" / "corpus"
+TS_SDK = REPO_ROOT / "sdk" / "ts"
+TS_PACKAGE = TS_SDK / "package.json"
+SYMBOL_MAP = REPO_ROOT / "sdk" / "parity" / "symbol-map.json"
+PARITY_MATRIX = REPO_ROOT / "docs" / "sdk-parity-matrix.md"
+
+
+def load_json(path: pathlib.Path) -> Any:
+    """Read and parse the UTF-8 JSON file at ``path``."""
+    return json.loads(path.read_text(encoding="utf-8"))
+
 
 #: The outcome of a call that did not refuse.
 ACCEPTED = "accepted"
@@ -30,14 +48,14 @@ ACCEPTED = "accepted"
 
 @functools.cache
 def _registry() -> dict[str, Any]:
-    registry: dict[str, Any] = load_json(_REPO_ROOT / "sdk" / "parity" / "corpora.json")
+    registry: dict[str, Any] = load_json(REPO_ROOT / "sdk" / "parity" / "corpora.json")
     return registry
 
 
 @functools.cache
 def _expected_failures() -> dict[str, str]:
     """This port's expected-failure entries, as row pointer -> the outcome it gives today."""
-    entries = load_json(_REPO_ROOT / _registry()["expected_failures"]["python"])["entries"]
+    entries = load_json(REPO_ROOT / _registry()["expected_failures"]["python"])["entries"]
     return {str(e["row"]): str(e["outcome"]) for e in entries}
 
 
@@ -45,7 +63,7 @@ def _registered_rows(corpus: str) -> dict[str, Any]:
     """The rows of ``corpus``, a registry id, read from the file and list the registry
     names, keyed by the registry's row key."""
     entry = _registry()["corpora"][corpus]
-    doc = load_json(_REPO_ROOT / entry["file"])
+    doc = load_json(REPO_ROOT / entry["file"])
     rows = doc[entry["list"]] if entry["list"] else doc
     return {str(row[entry["row_key"]]): row for row in rows}
 
@@ -55,6 +73,17 @@ def outcome_of(accepted: bool, reason: str | None) -> str:
     token the SDK reported. A refusal without a token renders as ``refused:``, which
     matches no row."""
     return ACCEPTED if accepted else f"refused:{reason or ''}"
+
+
+def row_refusal(row: Mapping[str, Any]) -> str:
+    """The refusal token a corpus row's ``outcome`` records: "" for ``accepted``, the
+    token for ``refused:<token>``. ADR-002 holds the format."""
+    outcome = str(row["outcome"])
+    if outcome == ACCEPTED:
+        return ""
+    token = outcome.removeprefix("refused:")
+    assert outcome.startswith("refused:") and token, outcome
+    return token
 
 
 def cases(corpus: str, rows: Sequence[Mapping[str, Any]]) -> list[Any]:
@@ -108,3 +137,17 @@ def own_result_applies(pointer: str, entries: Mapping[str, str] | None = None) -
     ``entries`` defaults to this port's expected-failure file."""
     listed = _expected_failures() if entries is None else entries
     return pointer not in listed
+
+
+def row_named(rows: Sequence[Mapping[str, Any]], name: str) -> Any:
+    """Return the row whose ``name`` is ``name``; fail the test unless exactly one row
+    has it."""
+    found = [row for row in rows if row["name"] == name]
+    assert len(found) == 1, f"{len(found)} vectors named {name}"
+    return found[0]
+
+
+def missing_labels(rows: Sequence[Mapping[str, Any]], required: Iterable[str]) -> list[str]:
+    """Return the labels in ``required`` that no row carries, in ``required``'s order."""
+    labels = {row["label"] for row in rows}
+    return [label for label in required if label not in labels]

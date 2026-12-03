@@ -21,18 +21,18 @@ import pathlib
 from typing import Any
 
 import pytest
-import wba01_pending
-from conftest import GO_TESTDATA, load_json
-from replay_harness import (
+from harness import wba01_pending
+from harness.corpus import GO_TESTDATA, load_json, row_refusal
+from harness.origin import make_key
+from harness.replay import (
     MemoryReplayStore,
-    RecordingResolver,
-    ed25519_identity,
     identity_of,
     key_directory_of,
-    row_refusal,
-    verify_vector_headers,
+    vector_headers,
+    vector_keyid,
+    vector_resolver,
 )
-from wba01_pending import (
+from harness.wba01_pending import (
     PENDING_WBA_01,
     Wba01Observer,
     raised_outcome,
@@ -107,14 +107,14 @@ def test_the_corpus_pins_draft_01() -> None:
 
 @pytest.mark.parametrize("row", _params("vectors", "verify", _VECTORS))
 def test_verifier_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
-    keyid = str(row.get("resolver_keyid") or row["keyid"])
+    keyid = vector_keyid(row)
     pub = b64url_decode(str(row["resolver_pubkey_b64url"]))
-    resolver = RecordingResolver({keyid: pub})
+    resolver = vector_resolver(row)
     verdict = verify_request_server(
         method=str(row["method"]),
         url=str(row["url"]),
         body=bytes.fromhex(str(row["body_hex"])),
-        headers=verify_vector_headers(row),
+        headers=vector_headers(row),
         resolver=resolver,
         replay_store=MemoryReplayStore(),
         now=int(row["now"]),
@@ -177,7 +177,7 @@ def test_signer_row(row: dict[str, Any], wba01: Wba01Observer) -> None:
     wba01.observe(sign_outcome(signed.headers["signature-agent"]))
     assert refusal == "", f"signed what the oracle refuses as {refusal}"
     assert signed.headers["signature-agent"] == row["signature_agent"]
-    _, pub = ed25519_identity(_SIGNER_SEED)
+    pub = make_key(_SIGNER_SEED, register=False).raw_pub
     verdict = verify_request(
         method="POST",
         url=_SIGNER_URL,

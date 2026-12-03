@@ -9,13 +9,13 @@
 // the single TS wire module exposes all eight once.
 //
 // RED now purely because sdk/ts/src/wire.ts does not exist yet.
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import * as generated from "../../../gen/ts/wire/version.ts";
 import vectorsFile from "../../go/helpers/testdata/wire-constants-vectors.json";
 import { acceptSignature } from "../core/sign-request.ts";
 // RED: sdk/ts/src/wire.ts does not exist yet (TDD red — missing face).
 import * as wire from "../src/wire.ts";
+import { sourceText } from "./harness/paths.ts";
 
 type WireVector = { name: string; value: string };
 type WireVectorsFile = { vectors: WireVector[] };
@@ -75,7 +75,7 @@ function declaresLiteral(source: string, name: string): boolean {
 }
 
 describe("the version constants re-export the generated values", () => {
-	const source = readFileSync(new URL("../src/wire.ts", import.meta.url), "utf8");
+	const source = sourceText("src/wire.ts");
 	const versions = [
 		["ProtocolVersion", wire.ProtocolVersion, generated.ProtocolVersion],
 		["WellKnownManifestVersion", wire.WellKnownManifestVersion, generated.WellKnownManifestVersion],

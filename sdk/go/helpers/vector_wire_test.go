@@ -4,7 +4,6 @@ package helpers
 // emitter and replay in this package and, through export_test.go, its external tests.
 
 import (
-	"context"
 	"encoding/hex"
 	"maps"
 	"net/http"
@@ -64,14 +63,7 @@ func signedWire(req *http.Request, body []byte) vectorWire {
 // its body too. name labels a failure.
 func (w vectorWire) request(t *testing.T, name string) (*http.Request, []byte) {
 	t.Helper()
-	body, err := hex.DecodeString(w.BodyHex)
-	if err != nil {
-		t.Fatalf("%s: decode body: %v", name, err)
-	}
-	req, err := http.NewRequestWithContext(context.Background(), w.Method, w.URL, nil)
-	if err != nil {
-		t.Fatalf("%s: new request: %v", name, err)
-	}
+	req, body := vectorRequest(t, name, w.Method, w.URL, w.BodyHex)
 	req.Header.Set("Content-Digest", w.ContentDigest)
 	req.Header.Set("Authorization", w.Authorization)
 	req.Header.Set(SignatureAgentHeader, w.SignatureAgent)

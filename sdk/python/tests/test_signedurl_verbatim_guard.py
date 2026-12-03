@@ -29,13 +29,11 @@ RED now for reasons that are ALL intended:
 from __future__ import annotations
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from harness.origin import make_key
+from harness.replay import verify_signedurl_under
 
 # RED: sdk/python/fora_sdk/signedurl.py has no sign face yet (TDD red).
-from fora_sdk.signedurl import (
-    sign_ed25519_signed_url,
-    verify_ed25519_signed_url,
-)
+from fora_sdk.signedurl import sign_ed25519_signed_url
 
 # TRICKY URLs — mixed-case host, explicit :443, space and percent in the PATH.
 # These are exactly the inputs a urlsplit/urlunsplit-normalizing canonicalizer
@@ -53,18 +51,13 @@ _EXP_UNIX = 1_700_000_300
 
 @pytest.mark.parametrize("source", _TRICKY_SOURCE_URLS)
 def test_self_signed_tricky_url_verifies_verbatim(source: str) -> None:
-    priv = Ed25519PrivateKey.from_private_bytes(_SEED)
-    pub = priv.public_key().public_bytes_raw()
+    pub = make_key(_SEED, register=False).raw_pub
 
     signed = sign_ed25519_signed_url(source, seed=_SEED, kid="ex.v1", agent_id="", exp=_EXP_UNIX)
 
     # If EITHER face normalizes host/port/path, the sign-time and verify-time bytes
     # differ and this fails — proving the leak.
-    result = verify_ed25519_signed_url(
-        signed,
-        now=_NOW_UNIX,
-        resolve_key=lambda kid: pub if kid == "ex.v1" else None,
-    )
+    result = verify_signedurl_under(signed, "ex.v1", pub, _NOW_UNIX)
     assert result.valid is True
 
 

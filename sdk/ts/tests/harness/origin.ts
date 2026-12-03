@@ -1,42 +1,24 @@
-// Shared served-directory harness for the resolver integration suites
-// (resolvers-wellknown.integration.test.ts + resolvers-wba.integration.test.ts).
-//
-// Per the FORA testing doctrine these resolvers are IO-BOUND, so the suites
-// exercise them against a REAL in-process node:http server on 127.0.0.1:0 — never
-// a mocked fetch. The resolvers use their default global-fetch transport; only
-// the clock (and the poll timer/seams) are injected for determinism. This module
-// stands up that real origin and mints real Ed25519 keys.
-//
-// A key directory is served under the Web Bot Auth profile: its own media type and a
-// response signed by every key it lists, for the authority it was fetched from. Every
-// key this harness mints is registered by its public half, and the origin signs a
-// served directory with the registered keys it lists. A listed key nobody registered
-// is left unsigned, which a resolver treats as absent.
+// A real in-process origin for the resolver suites, and the keys and documents it serves.
 
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { WBAFileSchema } from "../../../../gen/ts/wire/schemas.ts";
+import { type DirectoryResponseSigner, signDirectoryResponse } from "../../core/directory-response.ts";
+import { MANIFEST_MEDIA_TYPE, WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH } from "../../resolvers/documents.ts";
+import type { FetchLike } from "../../resolvers/fetch.ts";
+import { createWBAKeyResolver, type WBAKeyResolver, type WBAKeyResolverOptions } from "../../resolvers/wba.ts";
+import { encodeBase64Url } from "../../src/base64url.ts";
+import { WellKnownManifestVersion, WellKnownPath } from "../../src/wire.ts";
+import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
+import { fetchAnswering, JSON_TYPE, listenLoopback } from "./loopback.ts";
+import { fixedClock } from "./requests.ts";
 
-import { WBAFileSchema } from "../../../gen/ts/wire/schemas.ts";
-import { signDirectoryResponse } from "../core/directory-response.ts";
-import { WBA_DIRECTORY_MEDIA_TYPE } from "../resolvers/documents.ts";
-import type { FetchLike } from "../resolvers/fetch.ts";
-import { decodeBase64Url } from "../src/base64url.ts";
-import { thumbprint } from "../src/thumbprint.ts";
-import { WellKnownManifestVersion } from "../src/wire.ts";
-
-// Well-known paths the origin serves. The WBA directory path is the fixed Web
-// Bot Auth path; the JWKS key doc and the endpoint manifest sit on distinct
-// paths so the key face (fixed URL) and endpoint face (host-keyed fora.json)
-// never collide.
-export const WBA_DIR_PATH = "/.well-known/http-message-signatures-directory";
+// Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
+// WellKnownPath. The JWKS key doc sits apart from the endpoint manifest so the key
+// face (fixed URL) and endpoint face (host-keyed fora.json) never collide.
 export const REVOCATION_PATH = "/.well-known/fora-key-revocations.json";
-export const MANIFEST_PATH = "/.well-known/fora.json";
 export const JWKS_PATH = "/keys.json";
 
 /** A real Ed25519 key: raw 32-byte public key, its base64url `x`, its RFC 7638
- * thumbprint (the WBA keyid), and the private key a served directory is signed with.
- * Produced through the SDK's own thumbprint primitive so lookups match the port
- * byte-for-byte. */
+ * thumbprint (the WBA keyid), and the private key a served directory is signed with. */
 export interface TestKey {
 	rawPub: Uint8Array;
 	x: string;
@@ -48,63 +30,59 @@ export interface TestKey {
 // signed by the keys it lists.
 const registered = new Map<string, TestKey>();
 
-async function register(privKey: CryptoKey, x: string): Promise<TestKey> {
-	const raw = decodeBase64Url(x);
-	if (!raw) throw new Error("harness: could not decode JWK x");
-	const key = { rawPub: raw, x, tp: await thumbprint(raw), privKey };
-	registered.set(x, key);
+function register({ keyPair, pub, thumbprint }: Ed25519Identity): TestKey {
+	const key = { rawPub: pub, x: encodeBase64Url(pub), tp: thumbprint, privKey: keyPair.privateKey };
+	registered.set(key.x, key);
 	return key;
 }
 
-/** Mint a fresh Ed25519 key, derive its SDK thumbprint, and register it. */
+/** Mint a fresh Ed25519 key and register it. */
 export async function makeKey(): Promise<TestKey> {
-	const kp = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
-	const jwk = await crypto.subtle.exportKey("jwk", kp.publicKey);
-	return register(kp.privateKey, jwk.x ?? "");
+	return register(await ed25519Identity());
 }
 
 /** Register the key a 32-byte Ed25519 seed derives, for a directory another oracle
  * minted from a fixed seed. */
 export async function registerSeed(seed: Uint8Array): Promise<TestKey> {
-	const prefix = Uint8Array.from([
-		0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
-	]);
-	const der = new Uint8Array(prefix.length + seed.length);
-	der.set(prefix, 0);
-	der.set(seed, prefix.length);
-	const priv = await crypto.subtle.importKey("pkcs8", der, { name: "Ed25519" }, true, ["sign"]);
-	const jwk = await crypto.subtle.exportKey("jwk", priv);
-	return register(priv, jwk.x ?? "");
+	return register(await ed25519Identity(seed));
 }
 
 // The response-signature window: wide enough to contain every injected test clock.
 const RESPONSE_CREATED = 1;
 const RESPONSE_EXPIRES = 2 ** 40;
 
-/** The headers a key directory response carries: the profile's media type and a
- * response signature by each listed key the harness registered (all of them, or only
- * those whose `x` is in `signedBy`), for `authority`. The signatures' window is the wide
- * default unless `window` gives one: a test of the clock a read judges them at signs for
- * a narrow one (unix seconds). */
-export async function signedDirectoryHeaders(
-	authority: string,
-	body: string,
-	signedBy?: readonly string[],
-	window: { created: number; expires: number } = { created: RESPONSE_CREATED, expires: RESPONSE_EXPIRES },
-): Promise<Record<string, string>> {
-	const headers: Record<string, string> = { "content-type": WBA_DIRECTORY_MEDIA_TYPE };
+/** The registered keys `body` lists, all of them or only those whose `x` is in `signedBy`. */
+function listedSigners(body: string, signedBy?: readonly string[]): DirectoryResponseSigner[] {
 	let listed: string[] = [];
 	try {
 		const doc = JSON.parse(body) as { keys?: Array<{ x?: string }> };
 		listed = (doc.keys ?? []).map((k) => k.x ?? "");
 	} catch {
-		return headers;
+		return [];
 	}
-	const signers = listed
+	return listed
 		.filter((x) => signedBy === undefined || signedBy.includes(x))
 		.map((x) => registered.get(x))
 		.filter((k): k is TestKey => k !== undefined)
 		.map((k) => ({ privKey: k.privKey, keyid: k.tp }));
+}
+
+/** The headers a key directory response carries: the profile's media type and a
+ * response signature for `authority` by each listed key the harness registered (all of
+ * them, or only those whose `x` is in `signedBy`), or by exactly the signers `signedBy`
+ * gives. The signatures' window is the wide default unless `window` gives one: a test of
+ * the clock a read judges them at signs for a narrow one (unix seconds). */
+export async function signedDirectoryHeaders(
+	authority: string,
+	body: string,
+	signedBy?: readonly string[] | readonly DirectoryResponseSigner[],
+	window: { created: number; expires: number } = { created: RESPONSE_CREATED, expires: RESPONSE_EXPIRES },
+): Promise<Record<string, string>> {
+	const headers: Record<string, string> = { "content-type": WBA_DIRECTORY_MEDIA_TYPE };
+	const signers =
+		signedBy !== undefined && typeof signedBy[0] === "object"
+			? (signedBy as readonly DirectoryResponseSigner[])
+			: listedSigners(body, signedBy as readonly string[] | undefined);
 	if (signers.length === 0) return headers;
 	const sig = await signDirectoryResponse(
 		authority,
@@ -119,15 +97,22 @@ export async function signedDirectoryHeaders(
 	return headers;
 }
 
+/** The public JWK of the Ed25519 key whose raw public key is `x`. */
+export function ed25519Jwk(x: string): { kty: string; crv: string; x: string } {
+	return { kty: "OKP", crv: "Ed25519", x };
+}
+
 /** One JWK member of a WBA directory, snake_case exactly as the Go oracle emits
  * it via protojson (UseProtoNames). */
-export function wbaJwk(x: string, notBefore: string, notAfter: string): Record<string, unknown> {
+export function wbaJwk(
+	x: string,
+	notBefore: string,
+	notAfter: string,
+): ReturnType<typeof ed25519Jwk> & Record<"use" | "alg" | "not_before" | "not_after", string> {
 	return {
-		kty: "OKP",
-		crv: "Ed25519",
+		...ed25519Jwk(x),
 		use: "sig",
 		alg: "EdDSA",
-		x,
 		not_before: notBefore,
 		not_after: notAfter,
 	};
@@ -153,17 +138,30 @@ export function jwksKeyDocJson(entries: Record<string, unknown>[]): string {
 
 /** A valid Ed25519 JWKS entry keyed by kid. */
 export function jwksEntry(kid: string, x: string): Record<string, unknown> {
-	return { kid, kty: "OKP", crv: "Ed25519", x };
+	return { kid, ...ed25519Jwk(x) };
 }
 
-/** Serialize a WellKnownManifest projection ({ver, role, endpoint}); omit
- * endpoint to model a valid-but-inert manifest, and pass `ver: null` to omit the
- * version member and model a manifest with no version at all. */
-export function manifestJson(endpoint?: string, ver: string | null = WellKnownManifestVersion): string {
+/** Serialize a WellKnownManifest projection ({ver, role, endpoint}) with `extra` members
+ * over it; omit endpoint to model a valid-but-inert manifest, and pass `ver: null` to omit
+ * the version member and model a manifest with no version at all. */
+export function manifestJson(
+	endpoint?: string,
+	ver: string | null = WellKnownManifestVersion,
+	extra: Record<string, unknown> = {},
+): string {
 	const doc: Record<string, unknown> = { role: "ROLE_EXCHANGE" };
 	if (ver !== null) doc.ver = ver;
 	if (endpoint !== undefined) doc.endpoint = endpoint;
-	return JSON.stringify(doc);
+	return JSON.stringify({ ...doc, ...extra });
+}
+
+/** The headers a manifest is served with: the SDK's manifest media type. */
+export const MANIFEST_HEADERS: Readonly<Record<string, string>> = { "content-type": MANIFEST_MEDIA_TYPE };
+
+/** A fetch that answers every request with the manifest manifestJson renders for `endpoint`
+ * and `ver`, under MANIFEST_HEADERS. */
+export function manifestFetch(endpoint?: string, ver: string | null = WellKnownManifestVersion): FetchLike {
+	return fetchAnswering(200, manifestJson(endpoint, ver), MANIFEST_HEADERS).fetch;
 }
 
 interface OriginState {
@@ -207,7 +205,7 @@ export interface Origin {
 }
 
 function route(state: OriginState, path: string): { code: number; body: string } | undefined {
-	if (path === WBA_DIR_PATH) {
+	if (path === WBA_DIRECTORY_PATH) {
 		state.wbaHits += 1;
 		if (state.wbaStatus !== 0) return { code: state.wbaStatus, body: "" };
 		if (state.wba === undefined) return { code: 404, body: "" };
@@ -223,7 +221,7 @@ function route(state: OriginState, path: string): { code: number; body: string }
 		if (state.jwks === undefined) return { code: 404, body: "" };
 		return { code: 200, body: state.jwks };
 	}
-	if (path === MANIFEST_PATH) {
+	if (path === WellKnownPath) {
 		state.manifestHits += 1;
 		if (state.manifestStatus !== 0) return { code: state.manifestStatus, body: "" };
 		if (state.manifest === undefined) return { code: 404, body: "" };
@@ -242,7 +240,7 @@ export async function startOrigin(): Promise<Origin> {
 		manifestStatus: 0,
 		manifestHits: 0,
 	};
-	const server: Server = createServer((req, res) => {
+	const { server, host, url, stop } = await listenLoopback((req, res) => {
 		const path = (req.url ?? "").split("?")[0] ?? "";
 		const hit = route(state, path);
 		if (hit === undefined) {
@@ -250,8 +248,8 @@ export async function startOrigin(): Promise<Origin> {
 			res.end();
 			return;
 		}
-		if (path !== WBA_DIR_PATH || hit.code !== 200) {
-			res.writeHead(hit.code, { "content-type": "application/json" });
+		if (path !== WBA_DIRECTORY_PATH || hit.code !== 200) {
+			res.writeHead(hit.code, JSON_TYPE);
 			res.end(hit.body);
 			return;
 		}
@@ -264,10 +262,6 @@ export async function startOrigin(): Promise<Origin> {
 	server.on("connection", () => {
 		connections += 1;
 	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	const addr = server.address() as AddressInfo;
-	const host = `127.0.0.1:${addr.port}`;
-	const url = `http://${host}`;
 	return {
 		url,
 		host,
@@ -298,7 +292,7 @@ export async function startOrigin(): Promise<Origin> {
 		manifestHits: () => state.manifestHits,
 		connections: () => connections,
 		revocationURL: () => url + REVOCATION_PATH,
-		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+		close: stop,
 	};
 }
 
@@ -337,6 +331,12 @@ export const httpsToLoopback: FetchLike = (url, init) =>
 		init?.redirect === "manual" ? { redirect: "manual" } : {},
 	);
 
+/** A WBA key resolver over httpsToLoopback whose clock reads ANCHOR_MS, with `opts`
+ * on top. */
+export function anchoredResolver(opts: Partial<WBAKeyResolverOptions> = {}): WBAKeyResolver {
+	return createWBAKeyResolver({ fetch: httpsToLoopback, now: fixedClock(ANCHOR_MS), ...opts });
+}
+
 /** A served body that yields `first`, when given, and then never another chunk, recording
  * whether its reader cancelled it: what a document read meets from an origin that stops
  * sending, before or after its first bytes. */
@@ -370,7 +370,7 @@ export type WBAFile = ReturnType<typeof WBAFileSchema.parse>;
 
 /** Parse raw JWK member objects into a WBAFile, exactly as an injected
  * directory-fetch seam would hand one to the cache. */
-export function directory(keys: Record<string, unknown>[]): WBAFile {
+export function directory(keys: readonly object[]): WBAFile {
 	return WBAFileSchema.parse({ keys });
 }
 
@@ -385,4 +385,9 @@ export function activeJwk(x: string): Record<string, unknown> {
  * never window-active at ANCHOR. */
 export function expiredJwk(x: string): Record<string, unknown> {
 	return wbaJwk(x, iso(ANCHOR_MS - 2 * HOUR_MS), iso(ANCHOR_MS - HOUR_MS));
+}
+
+/** A long-window JWK member: active at ANCHOR with a far `not_after` (ANCHOR+1000h). */
+export function longJwk(x: string): Record<string, unknown> {
+	return wbaJwk(x, iso(ANCHOR_MS - HOUR_MS), iso(ANCHOR_MS + 1000 * HOUR_MS));
 }

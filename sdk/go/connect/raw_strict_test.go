@@ -6,7 +6,6 @@ package connect_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +22,7 @@ import (
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // bodyRecorder records the request body every call carried, then hands the request
@@ -82,7 +82,7 @@ func TestRawBody_SendsTheBodyUnchanged(t *testing.T) {
 	client := foraconnect.NewCatalogClient(
 		srv.URL,
 		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 	)
 	resp, err := client.PushResources(context.Background(), nil, foraconnect.WithRawBody(raw))
 	if err != nil {
@@ -99,10 +99,7 @@ func TestRawBody_SendsTheBodyUnchanged(t *testing.T) {
 	var built forav1.PushResourcesRequest
 	_ = proto.Unmarshal(msg, &built)
 	_, err = client.PushResources(context.Background(), &built)
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSent {
-		t.Fatalf("built push = %v, want CallNotSent", err)
-	}
+	wantCallError(t, err, foraconnect.CallNotSent)
 }
 
 // A raw body on a verb that routes on its request still routes on the body's own
@@ -130,10 +127,7 @@ func TestRawBody_RoutesOnTheBodysExchange(t *testing.T) {
 
 	nowhere, _ := proto.Marshal(&forav1.UsageReport{TransactionId: "txn-raw"})
 	_, err := client.ReportUsage(context.Background(), nil, foraconnect.WithRawBody(nowhere))
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallNotSent {
-		t.Fatalf("error = %v, want CallNotSent", err)
-	}
+	wantCallError(t, err, foraconnect.CallNotSent)
 }
 
 // unknownCatalog answers a push carrying a field this SDK does not define.
@@ -158,7 +152,7 @@ func TestStrictDecoding_RefusesAnUnknownField(t *testing.T) {
 	lenient := foraconnect.NewCatalogClient(
 		srv.URL,
 		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 	)
 	if _, err := lenient.PushResources(context.Background(), validPush()); err != nil {
 		t.Fatalf("default decode refused the answer: %v", err)
@@ -168,14 +162,12 @@ func TestStrictDecoding_RefusesAnUnknownField(t *testing.T) {
 		foraconnect.WithSigner(
 			sig.signer,
 		),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		foraconnect.WithStrictDecoding(),
 	)
 	_, err := strict.PushResources(context.Background(), validPush())
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("error = %v, want CallMalformed", err)
-	}
+	wantCallError(t, err, foraconnect.CallMalformed)
+	cerr := callErrorFrom(t, err)
 	if cerr.Code != 0 {
 		t.Errorf("code = %v; the peer answered OK and reached no error verdict", cerr.Code)
 	}
@@ -208,7 +200,7 @@ func TestStrictDecoding_RefusesACrossFieldViolation(t *testing.T) {
 		append(
 			allowLoopback(t),
 			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
+			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 		)...)
 	if _, err := lenient.GetAccountStatus(context.Background(), req); err != nil {
 		t.Fatalf("default decode refused the answer: %v", err)
@@ -218,14 +210,11 @@ func TestStrictDecoding_RefusesACrossFieldViolation(t *testing.T) {
 		append(
 			allowLoopback(t),
 			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
+			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
 			foraconnect.WithStrictDecoding(),
 		)...)
 	_, err := strict.GetAccountStatus(context.Background(), req)
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallMalformed {
-		t.Fatalf("error = %v, want CallMalformed", err)
-	}
+	wantCallError(t, err, foraconnect.CallMalformed)
 	if !strings.Contains(err.Error(), "billing_ref") {
 		t.Errorf("error = %v, want the cross-field rule named", err)
 	}
@@ -237,12 +226,9 @@ func TestCallErrorCode_NoAnswerCarriesNoCode(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL
 	srv.Close()
-	_, err := foraconnect.NewClient(url).
-		Discover(context.Background(), &forav1.ResourceQuery{Exchange: "exchange.test"})
-	var cerr *foraconnect.CallError
-	if !errors.As(err, &cerr) || cerr.Kind != foraconnect.CallUnreachable {
-		t.Fatalf("error = %v, want CallUnreachable", err)
-	}
+	err := discoverError(context.Background(), url)
+	wantCallError(t, err, foraconnect.CallUnreachable)
+	cerr := callErrorFrom(t, err)
 	if cerr.Code != 0 {
 		t.Errorf("code = %v for a peer that never answered, want none", cerr.Code)
 	}

@@ -1,5 +1,4 @@
-// The SSRF environment isolation every resolver-transport suite shares. Kept out of
-// resolvers-harness.ts so each module stays under the file-length limit.
+// The SSRF environment a test runs under.
 
 import { afterEach, beforeEach, vi } from "vitest";
 
@@ -10,6 +9,12 @@ import { afterEach, beforeEach, vi } from "vitest";
  * NODE_USE_ENV_PROXY when that is set, so they are cleared too; the guarded transports
  * dial their own undici Agent and read none. */
 export const SSRF_ENV = ["SKIP_SSRF", "ALLOW_INSECURE", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
+
+/** One of the two flags guardedFetchFromEnv reads. */
+export type SsrfFlag = "SKIP_SSRF" | "ALLOW_INSECURE";
+
+/** Both flags: a client with them set dials a loopback, plaintext target. */
+const LOOPBACK: readonly SsrfFlag[] = ["SKIP_SSRF", "ALLOW_INSECURE"];
 
 /** Clear every SSRF_ENV variable before each test of the calling file or describe block
  * and restore the shell's values after it. A test that needs a flag sets it with
@@ -22,4 +27,22 @@ export function isolateSsrfEnv(): void {
 	afterEach(() => {
 		vi.unstubAllEnvs();
 	});
+}
+
+/** Set `flags`, both by default, to "true" with vi.stubEnv. isolateSsrfEnv's restore
+ * undoes them when the test ends. */
+export function setSsrfFlags(flags: readonly SsrfFlag[] = LOOPBACK): void {
+	for (const name of flags) vi.stubEnv(name, "true");
+}
+
+/** Set `flags`, both by default, for the duration of `run`, and give each its previous
+ * value back when `run` settles. */
+export async function withLoopback<T>(run: () => Promise<T>, flags: readonly SsrfFlag[] = LOOPBACK): Promise<T> {
+	const previous = flags.map((name) => [name, process.env[name]] as const);
+	setSsrfFlags(flags);
+	try {
+		return await run();
+	} finally {
+		for (const [name, value] of previous) vi.stubEnv(name, value);
+	}
 }

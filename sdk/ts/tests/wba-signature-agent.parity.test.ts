@@ -9,7 +9,7 @@
 // for the signer rows, whose sent request is verified again.
 //
 // The TypeScript reader still implements -00. The rows it does not meet yet are listed in
-// PENDING_WBA_01 (wba01-pending.ts, the one list every replay reads), each with the WG-01
+// PENDING_WBA_01 (harness/wba01-pending.ts, the one list every replay reads), each with the WG-01
 // rule it needs and the outcome the SDK produces today, as tests that MUST fail for that
 // outcome only. An unlisted row that fails is a regression.
 
@@ -24,18 +24,17 @@ import { parseSignatureHeaders } from "../core/multisig-parse.ts";
 import { createSigningTransport } from "../core/signing-transport.ts";
 import { verifyRequestServer } from "../core/verify-request.ts";
 import { signatureDirectory, WebBotAuthError } from "../core/wba.ts";
+import { agentSigner } from "./harness/client.ts";
+import { rowRefusal } from "./harness/corpus.ts";
+import { b64urlToBytes, hexToBytes } from "./harness/keys.ts";
 import {
-	b64urlToBytes,
 	capturingSend,
 	directoryResolver,
-	genSigner,
-	hexToBytes,
+	headersFor,
 	keyDirectoryOf,
 	memoryReplayStore,
-	rowRefusal,
 	type VerifyRequestRow,
-	verifyVectorHeaders,
-} from "./wba-fixtures.ts";
+} from "./harness/requests.ts";
 import {
 	type Observe,
 	PENDING_WBA_01,
@@ -44,7 +43,7 @@ import {
 	verifyOutcome,
 	wba01It,
 	wba01Owns,
-} from "./wba01-pending.ts";
+} from "./harness/wba01-pending.ts";
 
 const CORPUS = "wba-signature-agent-vectors";
 
@@ -83,7 +82,7 @@ async function replayVerifier(v: VerifierRow, observe: Observe): Promise<void> {
 		method: v.method,
 		url: v.url,
 		body: hexToBytes(v.body_hex),
-		headers: verifyVectorHeaders(v),
+		headers: headersFor(v),
 		resolve: resolver,
 		replayStore: memoryReplayStore(),
 		now: () => v.now,
@@ -122,7 +121,7 @@ const SIGNER_URL = "https://broker.example/fora.v1.BrokerService/Fetch";
 const SIGNER_WINDOW: [number, number] = [1_700_000_000, 1_700_000_060];
 
 async function replaySigner(v: SignerRow, observe: Observe): Promise<void> {
-	const { privKey, pub, keyid } = await genSigner(v.configured);
+	const { privKey, pub, keyid } = await agentSigner();
 	const { send, calls } = capturingSend();
 	const transport = createSigningTransport(send, {
 		privKey,

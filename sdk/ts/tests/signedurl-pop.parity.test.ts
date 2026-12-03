@@ -22,16 +22,12 @@ import { describe, expect, it } from "vitest";
 import popVectors from "../../go/helpers/testdata/pop-vectors.json";
 import signedUrlVectors from "../../go/helpers/testdata/signedurl-vectors.json";
 import { signInbound } from "../core/sign.ts";
-import { POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
-import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./corpus-harness.ts";
-import {
-	importSigningKey,
-	importVerifyKey,
-	importVerifyKeyBytes,
-	keyDirectoryOf,
-	verifySignedUrlRow,
-} from "./wba-fixtures.ts";
-import { signOutcome, verifyOutcome, wba01It, wba01Owns } from "./wba01-pending.ts";
+import { ed25519Verify } from "../core/verify-request.ts";
+import { AGENT_KEY_HEADER, POP_ACCEPT_SIGNATURE, verifyAgentBinding } from "../src/pop.ts";
+import { cases, expectedOutcome, namedCases, outcomeOf, ownResultApplies } from "./harness/corpus.ts";
+import { importSigningKey, importVerifyKey } from "./harness/keys.ts";
+import { fixedClock, keyDirectoryOf, verifySignedUrlRow } from "./harness/requests.ts";
+import { signOutcome, verifyOutcome, wba01It, wba01Owns } from "./harness/wba01-pending.ts";
 
 // ---- signed-URL vectors ----------------------------------------------------
 // The TS verify (fed the injected resolveKey that returns the vector's public key) must
@@ -75,7 +71,7 @@ describe("sdk/ts signed-URL verify matches the Go signer vectors", () => {
 // vector carries them, the three signature headers ("" means absent).
 function headersFor(v: PopVector): Headers {
 	const h = new Headers();
-	h.set("x-fora-agent-key", v.presented_key_b64url);
+	h.set(AGENT_KEY_HEADER, v.presented_key_b64url);
 	if (v.signature_input !== "") h.set("signature-input", v.signature_input);
 	if (v.signature !== "") h.set("signature", v.signature);
 	if (v.signature_agent !== "") h.set("signature-agent", v.signature_agent);
@@ -115,20 +111,29 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 		expect(vectors.filter((v) => v.expected_accept_signature !== undefined).length).toBeGreaterThan(0);
 	});
 
-	// DEFAULT-primitive path: verifyAgentBinding uses its built-in WebCrypto
-	// Ed25519 verify. This observes byte-identical output on the default path.
-	for (const { pointer, row: v } of cases("pop", vectors)) {
-		verifyRow(v.name)(`[default primitive] ${pointer} -> ${expectedOutcome(pointer, v.outcome)}`, async (observe) => {
-			const res = await verifyAgentBinding({
-				method: v.method,
-				url: v.url,
-				headers: headersFor(v),
-				agentId: v.agent_id,
-				now: () => v.now_unix * 1000,
+	// The DEFAULT primitive is verifyAgentBinding's built-in WebCrypto Ed25519 verify; the
+	// INJECTED one is a caller-supplied primitive (the Fastly-style non-WebCrypto path). The
+	// verdict MUST be the same on both: the byte contract is the signature base, not the
+	// primitive.
+	const primitives = [
+		["default primitive", {}],
+		["injected primitive", { verifyEd25519: ed25519Verify }],
+	] as const;
+	for (const [primitive, verify] of primitives) {
+		for (const { pointer, row: v } of cases("pop", vectors)) {
+			verifyRow(v.name)(`[${primitive}] ${pointer} -> ${expectedOutcome(pointer, v.outcome)}`, async (observe) => {
+				const res = await verifyAgentBinding({
+					method: v.method,
+					url: v.url,
+					headers: headersFor(v),
+					agentId: v.agent_id,
+					now: fixedClock(v.now_unix * 1000),
+					...verify,
+				});
+				expectVerdict(pointer, v, res, observe);
+				if (res.ok) expect(res.signatureAgent).toBe(v.agent_directory);
 			});
-			expectVerdict(pointer, v, res, observe);
-			if (res.ok) expect(res.signatureAgent).toBe(v.agent_directory);
-		});
+		}
 	}
 
 	// RE-SIGN: signInbound, given the vector's seed, directory, nonce and window,
@@ -148,7 +153,7 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 			expect(req.headers.get("signature-agent")).toBe(v.signature_agent);
 			expect(req.headers.get("signature-input")).toBe(v.signature_input);
 			expect(req.headers.get("signature")).toBe(v.signature);
-			expect(req.headers.get("x-fora-agent-key")).toBe(v.presented_key_b64url);
+			expect(req.headers.get(AGENT_KEY_HEADER)).toBe(v.presented_key_b64url);
 		});
 	}
 
@@ -158,32 +163,6 @@ describe("sdk/ts Web Bot Auth delivery-proof verify matches the Go signer vector
 			await expect(signInbound(keyPair, v.url, { signatureAgent: v.agent_directory })).rejects.toMatchObject({
 				reason: "signature_agent_not_origin",
 			});
-		});
-	}
-
-	// INJECTED-primitive path: the same vectors verified through a caller-supplied
-	// Ed25519 verify primitive (the Fastly-style non-WebCrypto path). The verdict
-	// MUST match the default path — the byte contract is the signature base, not
-	// the primitive.
-	for (const { pointer, row: v } of cases("pop", vectors)) {
-		verifyRow(v.name)(`[injected primitive] ${pointer} -> ${expectedOutcome(pointer, v.outcome)}`, async (observe) => {
-			const injectedVerify = async (
-				pub: Uint8Array<ArrayBuffer>,
-				sig: Uint8Array<ArrayBuffer>,
-				msg: Uint8Array<ArrayBuffer>,
-			): Promise<boolean> => {
-				const key = await importVerifyKeyBytes(pub);
-				return crypto.subtle.verify("Ed25519", key, sig, msg);
-			};
-			const res = await verifyAgentBinding({
-				method: v.method,
-				url: v.url,
-				headers: headersFor(v),
-				agentId: v.agent_id,
-				now: () => v.now_unix * 1000,
-				verifyEd25519: injectedVerify,
-			});
-			expectVerdict(pointer, v, res, observe);
 		});
 	}
 });

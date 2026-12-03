@@ -31,7 +31,6 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/canonicalsign"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/corpusrow"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/gowebpki/jcs"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -41,7 +40,7 @@ import (
 )
 
 // popVector is a row of the pop corpus, which the Go replays in helpers_test read too.
-type popVector = corpusrow.Pop
+type popVector = vectorio.PopRow
 
 // fixedSeed returns a deterministic 32-byte Ed25519 seed: byte i = (b+i) mod 256.
 func fixedSeed(b byte) []byte {
@@ -140,24 +139,8 @@ const (
 	nonce64D = "wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t_g4eLj5OXm5-jp6uvs7e7v8PHy8_T19vf4-fr7_P3-_w"
 )
 
-// The two published Ed25519 test keys the authentication page's examples are
-// signed with: RFC 8037 Appendix A (the agent) and RFC 9421 Appendix B.1.4 (the
-// Broker). Their vectors reproduce the page's example requests byte for byte.
-var (
-	rfc8037Seed = mustB64URL("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A")
-	rfc9421Seed = mustHex("9f8362f87a484a954e6e740c5b4c0e84229139a20aa8ab56ff66586f6a7d29c5")
-)
-
 func mustB64URL(s string) []byte {
 	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil {
-		panic(err)
-	}
-	return b
-}
-
-func mustHex(s string) []byte {
-	b, err := hex.DecodeString(s)
 	if err != nil {
 		panic(err)
 	}
@@ -168,51 +151,12 @@ func mustHex(s string) []byte {
 // Web Bot Auth signature names.
 func seedThumbprint(t *testing.T, seed []byte) string {
 	t.Helper()
-	tp, err := Thumbprint(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
+	_, pub := vectorio.KeyFromSeed(seed)
+	tp, err := Thumbprint(pub)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return tp
-}
-
-// acceptanceVector mirrors the AcceptanceVector shape the py parity test reads.
-// Seeded 0102..1f20 — the SAME seed the app fixture (testdata/acceptance-vectors.json)
-// uses — so the emitted canonical bytes + signature cross-check byte-for-byte
-// against the app.
-type acceptanceVector struct {
-	Name            string `json:"name"`
-	OfferSig        string `json:"offer_sig"`
-	RequesterID     string `json:"requester_id"`
-	RequesterDomain string `json:"requester_domain"`
-	IdempotencyKey  string `json:"idempotency_key"`
-	// CanonicalJCS is the exact RFC 8785 JCS UTF-8 string the acceptance signature
-	// covers (JCS(protojson(AgentAcceptancePayload))). Replaces the old
-	// proto3-field-tag canonical_bytes_hex — the canonicalization itself changed.
-	CanonicalJCS string `json:"canonical_jcs"`
-	SignatureHex string `json:"signature_hex"`
-	PubkeyB64    string `json:"pubkey_b64"`
-	SeedHex      string `json:"seed_hex"`
-}
-
-// refusedAcceptanceVector is an acceptance whose canonical bytes would name an
-// empty requester. Every SDK must refuse it three ways: the canonical-bytes
-// function refuses to render it, the signer refuses to sign it, and the verifier
-// refuses it. CanonicalJCS and SignatureHex are what a signer WITHOUT that check
-// would produce — the omit-unpopulated render and a raw Ed25519 signature over
-// it — so the verifier's refusal is proven against a signature that does verify
-// over those bytes, not merely against a bad one. Empty names the field left
-// empty.
-type refusedAcceptanceVector struct {
-	Name            string `json:"name"`
-	Empty           string `json:"empty"`
-	OfferSig        string `json:"offer_sig"`
-	RequesterID     string `json:"requester_id"`
-	RequesterDomain string `json:"requester_domain"`
-	IdempotencyKey  string `json:"idempotency_key"`
-	CanonicalJCS    string `json:"canonical_jcs"`
-	SignatureHex    string `json:"signature_hex"`
-	PubkeyB64       string `json:"pubkey_b64"`
-	SeedHex         string `json:"seed_hex"`
 }
 
 // acceptanceSeedHex is the fixed seed shared with the app's committed
@@ -278,13 +222,12 @@ func offerCanonicalProtoJSON(t *testing.T, offer *forav1.Offer) json.RawMessage 
 func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {
 	t.Helper()
 	const (
-		exchange = "exchange.example.com"
+		exchange = vectorio.CorpusExchangeHost
 		nowUnix  = int64(1_700_000_100)
 		expUnix  = int64(1_700_000_900) // after now → not expired
 	)
 	exSeed := fixedSeed(0x66)
-	exPriv := ed25519.NewKeyFromSeed(exSeed)
-	exPub := exPriv.Public().(ed25519.PublicKey)
+	exPriv, exPub := vectorio.KeyFromSeed(exSeed)
 	pubB64URL := b64urlNoPad(exPub)
 
 	// signVerdict signs offer in place and records the verdict the real verifier
@@ -559,14 +502,14 @@ func buildWireCanonicalVectors(t *testing.T) []wireCanonicalVector {
 		// DELIVERY_METHOD_UNSPECIFIED, the canonical form omits the field.
 		emit("unspecified_enum_pruned", &forav1.Offer{
 			OfferId:  "offer-wire-unspec",
-			Exchange: "exchange.example.com",
+			Exchange: vectorio.CorpusExchangeHost,
 		}),
 		// Pricing.unit is proto3 optional: set to "" it is presence-tracked and
 		// KEPT by the canonical form, while the sibling non-optional zero scalars
 		// the wire inflates are pruned.
 		emit("set_empty_optional_unit", &forav1.Offer{
 			OfferId:  "offer-wire-unit",
-			Exchange: "exchange.example.com",
+			Exchange: vectorio.CorpusExchangeHost,
 			Pricing: &forav1.Pricing{
 				Model:    forav1.PricingModel_PRICING_MODEL_FREE,
 				Currency: "EUR",
@@ -575,18 +518,18 @@ func buildWireCanonicalVectors(t *testing.T) []wireCanonicalVector {
 		}),
 		emit("struct_ext_multi_key", &forav1.Offer{
 			OfferId:  "offer-wire-struct",
-			Exchange: "exchange.example.com",
+			Exchange: vectorio.CorpusExchangeHost,
 			Ext:      structExt,
 		}),
 		emit("two_timestamps", &forav1.Offer{
 			OfferId:   "offer-wire-two-ts",
-			Exchange:  "exchange.example.com",
+			Exchange:  vectorio.CorpusExchangeHost,
 			ExpiresAt: timestamppb.New(time.Unix(1_700_000_900, 0).UTC()),
 			DataAsOf:  timestamppb.New(time.Unix(1_699_990_000, 0).UTC()),
 		}),
 		emit("repeated_terms_enum", &forav1.Offer{
 			OfferId:        "offer-wire-repeated",
-			Exchange:       "exchange.example.com",
+			Exchange:       vectorio.CorpusExchangeHost,
 			DeliveryMethod: forav1.DeliveryMethod_DELIVERY_METHOD_DIRECT,
 			Pricing: &forav1.Pricing{
 				Model: forav1.PricingModel_PRICING_MODEL_PER_UNIT, Rate: "0.05", Currency: "USD",
@@ -635,6 +578,14 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 		seed             []byte
 		keyid            string
 		created, expires int64
+	}
+	doc := func(name string, ex vectorio.DocExample) spec {
+		seed := vectorio.SeedBytes(ex.SeedHex)
+		return spec{
+			name: name, method: "POST", url: vectorio.DocTarget, body: []byte(ex.Body),
+			signatureAgent: ex.Origin, nonce: ex.Nonce,
+			seed: seed, keyid: seedThumbprint(t, seed), created: ex.Created, expires: ex.Expires,
+		}
 	}
 	specs := []spec{
 		{
@@ -696,25 +647,12 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 			appendOnly:     true,
 			nonce:          nonce64C,
 		},
-		{
-			// The authentication page's Single-Hop Example, signed with the RFC 8037
-			// test key. Reproducing it proves the page and the SDKs describe one wire
-			// format.
-			name: "doc_single_hop_example", method: "POST",
-			url:  "https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
-			body: []byte(docSingleHopBody), authorization: "", signatureAgent: "https://" + docAuthority,
-			nonce: "TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg",
-			seed:  rfc8037Seed, keyid: seedThumbprint(t, rfc8037Seed), created: 1790812800, expires: 1790813100,
-		},
-		{
-			// The page's Multi-Hop Example (Broker): a query the Broker originated and
-			// signed alone, with the RFC 9421 Appendix B.1.4 test key.
-			name: "doc_broker_example", method: "POST",
-			url:  "https://exchange.example/fora.v1.ExchangeService/DiscoverResources",
-			body: []byte(docBrokerBody), authorization: "", signatureAgent: "https://broker.example",
-			nonce: "7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg",
-			seed:  rfc9421Seed, keyid: seedThumbprint(t, rfc9421Seed), created: 1790812801, expires: 1790813101,
-		},
+		// The authentication page's Single-Hop Example. Reproducing it proves the page
+		// and the SDKs describe one wire format.
+		doc("doc_single_hop_example", vectorio.DocSingleHop),
+		// The page's Multi-Hop Example (Broker): a query the Broker originated and
+		// signed alone.
+		doc("doc_broker_example", vectorio.DocBroker),
 	}
 
 	out := make([]signRequestVector, 0, len(specs))
@@ -756,12 +694,11 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 		for name := range req.Header {
 			emitted[strings.ToLower(name)] = req.Header.Values(name)
 		}
-		pub := ed25519.NewKeyFromSeed(sSeed).Public().(ed25519.PublicKey)
 		out = append(out, signRequestVector{
 			Name: s.name, Method: s.method, URL: s.url, BodyHex: hex.EncodeToString(s.body),
 			Authorization: s.authorization, SignatureAgent: s.signatureAgent, AppendOnly: s.appendOnly,
 			KeyID: sKeyID, Created: sCreated, Expires: sExpires, Nonce: s.nonce,
-			SignerSeedHex: hex.EncodeToString(sSeed), PubkeyB64URL: b64urlNoPad(pub),
+			SignerSeedHex: hex.EncodeToString(sSeed), PubkeyB64URL: seedPublicB64(sSeed),
 			ContentDigest: req.Header.Get("Content-Digest"), SignatureBase: base,
 			SignatureInput: req.Header.Get("Signature-Input"), Signature: req.Header.Get("Signature"),
 			EmittedHeaders: emitted,
@@ -1023,8 +960,7 @@ func classifyNegReason(err error) string {
 func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 	t.Helper()
 	seed := fixedSeed(0x77)
-	pub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
-	pubB64 := b64urlNoPad(pub)
+	pubB64 := seedPublicB64(seed)
 	base := signNegBase(t, seed)
 
 	// mkFrom builds a vector template carrying r's (valid) artifacts; each case
@@ -1045,7 +981,7 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 
 	// The resolver serves a DIFFERENT key (seed 0x78) for the keyid.
 	wrongKey := mk("neg_wrong_key", negFreshNow)
-	wrongKey.ResolverPubkeyB64URL = b64urlNoPad(ed25519.NewKeyFromSeed(fixedSeed(0x78)).Public().(ed25519.PublicKey))
+	wrongKey.ResolverPubkeyB64URL = seedPublicB64(fixedSeed(0x78))
 
 	tampered := mk("neg_tampered_authorization", negFreshNow)
 	tampered.Authorization = base.authorization + "-tampered"
@@ -1148,7 +1084,7 @@ func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {
 func buildVerifyRequestAcceptVectors(t *testing.T) []verifyRequestNegVector {
 	t.Helper()
 	seed := fixedSeed(0x77)
-	pubB64 := b64urlNoPad(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
+	pubB64 := seedPublicB64(seed)
 	mk := func(name string, r negRequest) verifyRequestNegVector {
 		return verifyRequestNegVector{verifyRequestRow: negRow(name, r, pubB64, negFreshNow)}
 	}
@@ -1287,14 +1223,7 @@ func verifySignRequestVector(t *testing.T, v signRequestVector) {
 	if err != nil {
 		t.Fatalf("%s: decode pub: %v", v.Name, err)
 	}
-	body, err := hex.DecodeString(v.BodyHex)
-	if err != nil {
-		t.Fatalf("%s: decode body: %v", v.Name, err)
-	}
-	req, err := http.NewRequest(v.Method, v.URL, nil)
-	if err != nil {
-		t.Fatalf("%s: new request: %v", v.Name, err)
-	}
+	req, body := vectorRequest(t, v.Name, v.Method, v.URL, v.BodyHex)
 	for name, values := range v.EmittedHeaders {
 		for _, value := range values {
 			req.Header.Add(name, value)
@@ -1323,27 +1252,18 @@ func verifySignRequestVector(t *testing.T, v signRequestVector) {
 // them structurally (EmitUnpopulated=false); the Python and TS faces hand-build the
 // object and have to drop empty members themselves, so an omission they miss shows
 // up here as a byte mismatch and nowhere else.
-func buildAcceptanceVectors(t *testing.T) []acceptanceVector {
+func buildAcceptanceVectors(t *testing.T) []vectorio.OfferAcceptanceRow {
 	t.Helper()
-	seed, err := hex.DecodeString(acceptanceSeedHex)
-	if err != nil {
-		t.Fatalf("decode acceptance seed: %v", err)
-	}
-	priv := ed25519.NewKeyFromSeed(seed)
-	pub := priv.Public().(ed25519.PublicKey)
+	priv, pub := vectorio.SeedKey(t, acceptanceSeedHex)
 	pubB64 := base64.StdEncoding.EncodeToString(pub)
 
-	type spec struct {
-		name            string
-		offerSig        string
-		requesterID     string
-		requesterDomain string
-		idempotencyKey  string
-	}
 	// An empty requester id or domain is no longer a signable acceptance: those
 	// cases moved to buildRefusedAcceptanceVectors, which every SDK must refuse.
-	specs := []spec{
-		{"all_present", "ex-offer-sig-hex", "agent-1", "agent.example.com", "idem-1"},
+	specs := []vectorio.OfferAcceptanceRow{
+		{
+			Name: "all_present", OfferSig: "ex-offer-sig-hex", RequesterID: "agent-1",
+			RequesterDomain: "agent.example.com", IdempotencyKey: "idem-1",
+		},
 		// The one field the canonical form can still omit.
 		// TransactionRequest.idempotency_key carries min_len:1 so the wire rejects
 		// an empty one, but these accessors are the layer below that check and must
@@ -1351,38 +1271,29 @@ func buildAcceptanceVectors(t *testing.T) []acceptanceVector {
 		// keys instead of inheriting EmitUnpopulated=false, so without this vector
 		// the omission guard can be dropped in either language with every gate
 		// still green.
-		{"empty_idempotency_key", "sig4deadbeef", "agent-4", "agent.example.com", ""},
+		{
+			Name: "empty_idempotency_key", OfferSig: "sig4deadbeef", RequesterID: "agent-4",
+			RequesterDomain: "agent.example.com",
+		},
 	}
-
-	out := make([]acceptanceVector, 0, len(specs))
-	for _, s := range specs {
-		offer := &forav1.Offer{Signature: s.offerSig}
-		requester := &forav1.Requester{Id: s.requesterID, Domain: s.requesterDomain}
-		canon, err := CanonicalAcceptanceBytes(offer, requester, s.idempotencyKey)
+	for i := range specs {
+		s := &specs[i]
+		offer, requester := s.OfferInput()
+		canon, err := CanonicalAcceptanceBytes(offer, requester, s.IdempotencyKey)
 		if err != nil {
-			t.Fatalf("%s: canonical: %v", s.name, err)
+			t.Fatalf("%s: canonical: %v", s.Name, err)
 		}
-		sigHex, err := SignOfferAcceptance(priv, offer, requester, s.idempotencyKey)
+		sigHex, err := SignOfferAcceptance(priv, offer, requester, s.IdempotencyKey)
 		if err != nil {
-			t.Fatalf("%s: sign: %v", s.name, err)
+			t.Fatalf("%s: sign: %v", s.Name, err)
 		}
 		// Self-check: the oracle verifies its own signature.
-		if err := VerifyOfferAcceptance(offer, requester, s.idempotencyKey, sigHex, pub); err != nil {
-			t.Fatalf("%s: oracle rejected its own acceptance signature: %v", s.name, err)
+		if err := VerifyOfferAcceptance(offer, requester, s.IdempotencyKey, sigHex, pub); err != nil {
+			t.Fatalf("%s: oracle rejected its own acceptance signature: %v", s.Name, err)
 		}
-		out = append(out, acceptanceVector{
-			Name:            s.name,
-			OfferSig:        s.offerSig,
-			RequesterID:     s.requesterID,
-			RequesterDomain: s.requesterDomain,
-			IdempotencyKey:  s.idempotencyKey,
-			CanonicalJCS:    string(canon),
-			SignatureHex:    sigHex,
-			PubkeyB64:       pubB64,
-			SeedHex:         acceptanceSeedHex,
-		})
+		s.CanonicalJCS, s.SignatureHex, s.PubkeyB64, s.SeedHex = string(canon), sigHex, pubB64, acceptanceSeedHex
 	}
-	return out
+	return specs
 }
 
 // buildRefusedAcceptanceVectors records one acceptance per requester field left
@@ -1390,15 +1301,10 @@ func buildAcceptanceVectors(t *testing.T) []acceptanceVector {
 // all three entry points. The recorded bytes are rendered and signed BELOW the
 // refusal (canonicalsign.Render and a raw Ed25519 signature), so a port can prove
 // its verifier refuses them although the signature over them verifies.
-func buildRefusedAcceptanceVectors(t *testing.T) []refusedAcceptanceVector {
+func buildRefusedAcceptanceVectors(t *testing.T) []vectorio.OfferAcceptanceRow {
 	t.Helper()
-	seed, err := hex.DecodeString(acceptanceSeedHex)
-	if err != nil {
-		t.Fatalf("decode acceptance seed: %v", err)
-	}
-	priv := ed25519.NewKeyFromSeed(seed)
-	pub := priv.Public().(ed25519.PublicKey)
-	specs := []refusedAcceptanceVector{
+	priv, pub := vectorio.SeedKey(t, acceptanceSeedHex)
+	specs := []vectorio.OfferAcceptanceRow{
 		{
 			Name: "empty_requester_id", Empty: "requester_id", OfferSig: "sig3deadbeef",
 			RequesterDomain: "agent.example.com", IdempotencyKey: "idem-3",
@@ -1410,8 +1316,7 @@ func buildRefusedAcceptanceVectors(t *testing.T) []refusedAcceptanceVector {
 	}
 	for i := range specs {
 		v := &specs[i]
-		offer := &forav1.Offer{Signature: v.OfferSig}
-		requester := &forav1.Requester{Id: v.RequesterID, Domain: v.RequesterDomain}
+		offer, requester := v.OfferInput()
 		unchecked, err := canonicalsign.Render(&forav1.AgentAcceptancePayload{
 			OfferSig: v.OfferSig, RequesterId: v.RequesterID,
 			RequesterDomain: v.RequesterDomain, IdempotencyKey: v.IdempotencyKey,
@@ -1494,7 +1399,7 @@ func TestGenerateVectors(t *testing.T) {
 	offerVerifyVectors := buildOfferVerifyVectors(t)
 	wireCanonicalVectors := buildWireCanonicalVectors(t)
 
-	popPath := filepath.Join("testdata", corpusrow.PopFile)
+	popPath := filepath.Join("testdata", vectorio.PopFile)
 	signRequestPath := filepath.Join("testdata", "sign-request-vectors.json")
 	verifyNegPath := filepath.Join("testdata", "verify-request-neg-vectors.json")
 	verifyAcceptPath := filepath.Join("testdata", "verify-request-accept-vectors.json")

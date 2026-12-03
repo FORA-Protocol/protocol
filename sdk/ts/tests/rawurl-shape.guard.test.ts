@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { sourceText } from "./harness/paths.ts";
 
 // Structural guard for the raw-URL runtime-shape divergence, so a future edit
 // cannot silently re-introduce what the fix removed: a URL-consuming
@@ -26,12 +25,6 @@ import { describe, expect, it } from "vitest";
 // the moment a formatter wraps the args onto separate lines, so a revert would
 // slip. The "would-be-missed" meta-test below feeds exactly that reformatted
 // variant and asserts the guard still catches it.
-
-const srcPath = (name: string): string => fileURLToPath(new URL(`../${name}`, import.meta.url));
-
-function readSource(relPath: string): string {
-	return readFileSync(srcPath(relPath), "utf8");
-}
 
 interface SiteGuard {
 	/** Path relative to sdk/ts (e.g. "src/verify.ts", "core/sign.ts"). */
@@ -97,7 +90,7 @@ const GUARDS: SiteGuard[] = [
 describe("raw-URL runtime-shape structural guard", () => {
 	for (const guard of GUARDS) {
 		it(`${guard.file} coerces its URL input at the boundary`, () => {
-			expect(evalSite(readSource(guard.file), guard)).toEqual([]);
+			expect(evalSite(sourceText(guard.file), guard)).toEqual([]);
 		});
 	}
 

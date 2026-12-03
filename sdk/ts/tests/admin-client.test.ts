@@ -5,13 +5,14 @@
 // AdminService fails this suite until the client has a verb for it. Each verb is driven
 // through the injected send against a peer that verifies the signature.
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { type AdminClient, createAdminClient, RawBody, type UnaryRequest } from "../client/index.ts";
+import { ProtocolVersion } from "../src/wire.ts";
+import { ADMIN_URL, callError, EXCHANGE_HOST, EXCHANGE_URL, jsonAnswer, recordingFace } from "./harness/client.ts";
+import { REPO_ROOT } from "./harness/paths.ts";
+import { agentPeer } from "./harness/signed-peer.ts";
 
-import { type AdminClient, createAdminClient, ForaCallError, RawBody, type UnaryRequest } from "../client/index.ts";
-import { agentKeys, signedPeer } from "./signed-peer.ts";
-
-const PROTO = fileURLToPath(new URL("../../../proto/", import.meta.url));
+const PROTO = `${REPO_ROOT}proto/`;
 
 /** The RPC names a service declares in a proto file. */
 function rpcsOf(file: string, service: string): string[] {
@@ -31,33 +32,32 @@ const verbOf = (rpc: string) => `${rpc[0]?.toLowerCase()}${rpc.slice(1)}` as key
 const CALLS: Record<string, { request: Record<string, unknown>; answer: Record<string, unknown> }> = {
 	SetTenantFeeRate: {
 		request: { rate: { tenant_id: "t-1", fee_rate_bps: 250 } },
-		answer: { ver: "1.0", rate: { tenant_id: "t-1", fee_rate_bps: 250 } },
+		answer: { ver: ProtocolVersion, rate: { tenant_id: "t-1", fee_rate_bps: 250 } },
 	},
 	SetReportingPolicy: {
 		request: { policy: { tenant_id: "t-1", required_fields: ["tokens"], window_seconds: 3600 } },
-		answer: { ver: "1.0", policy: { tenant_id: "t-1", required_fields: ["tokens"], window_seconds: 3600 } },
+		answer: { ver: ProtocolVersion, policy: { tenant_id: "t-1", required_fields: ["tokens"], window_seconds: 3600 } },
 	},
 	RequestDomainVerification: {
-		request: { exchange: "exchange.test", domain: "publisher.test" },
-		answer: { ver: "1.0", token: "tok", verification_url: "https://publisher.test/.well-known/fora-verify/tok" },
+		request: { exchange: EXCHANGE_HOST, domain: "publisher.test" },
+		answer: {
+			ver: ProtocolVersion,
+			token: "tok",
+			verification_url: "https://publisher.test/.well-known/fora-verify/tok",
+		},
 	},
 	ConfirmDomainVerification: {
-		request: { exchange: "exchange.test", domain: "publisher.test", token: "tok" },
-		answer: { ver: "1.0", key_id: "k-1" },
+		request: { exchange: EXCHANGE_HOST, domain: "publisher.test", token: "tok" },
+		answer: { ver: ProtocolVersion, key_id: "k-1" },
 	},
 };
 
 async function fixture() {
-	const { keys, pub } = await agentKeys();
-	const peer = signedPeer("operator.v1", pub, (req: UnaryRequest) => {
+	const { peer, signing } = await agentPeer((req: UnaryRequest) => {
 		const rpc = req.url.slice(req.url.lastIndexOf("/") + 1);
-		return { status: 200, body: JSON.stringify(CALLS[rpc]?.answer ?? {}) };
+		return jsonAnswer(CALLS[rpc]?.answer ?? {});
 	});
-	const client = createAdminClient("https://admin.exchange.test", {
-		signer: { privKey: keys.privateKey, keyid: "operator.v1" },
-		signatureAgent: "https://agent.test",
-		send: peer.send,
-	});
+	const client = createAdminClient(ADMIN_URL, { ...signing, send: peer.send });
 	return { peer, client };
 }
 
@@ -80,9 +80,9 @@ describe("AdminClient", () => {
 				expect(typeof verb, `AdminClient has no ${verbOf(rpc)}`).toBe("function");
 				const answer = await (verb as (r: unknown) => Promise<unknown>)(call.request);
 				const received = peer.only();
-				expect(received.request.url).toBe(`https://admin.exchange.test/${service}/${rpc}`);
+				expect(received.request.url).toBe(`${ADMIN_URL}/${service}/${rpc}`);
 				expect(received.valid).toBe(true);
-				expect(JSON.parse(received.body)).toEqual({ ver: "1.0", ...call.request });
+				expect(JSON.parse(received.body)).toEqual({ ver: ProtocolVersion, ...call.request });
 				expect(answer).toMatchObject(call.answer);
 			});
 		}
@@ -94,18 +94,15 @@ describe("AdminClient", () => {
 			kind: "not_sent",
 		});
 		await expect(
-			client.confirmDomainVerification({ exchange: "https://exchange.test", domain: "p", token: "t" }),
+			client.confirmDomainVerification({ exchange: EXCHANGE_URL, domain: "p", token: "t" }),
 		).rejects.toMatchObject({ kind: "not_sent" });
 		expect(peer.seen).toHaveLength(0);
 	});
 
 	it("refuses a request its generated schema rejects, before signing it", async () => {
 		const { peer, client } = await fixture();
-		const f = await client
-			.setTenantFeeRate({ rate: { tenant_id: "t-1", fee_rate_bps: 10000 } })
-			.catch((e: unknown) => e);
-		expect(f).toBeInstanceOf(ForaCallError);
-		expect((f as ForaCallError).kind).toBe("malformed");
+		const f = await callError(client.setTenantFeeRate({ rate: { tenant_id: "t-1", fee_rate_bps: 10000 } }));
+		expect(f.kind).toBe("malformed");
 		expect(peer.seen).toHaveLength(0);
 	});
 
@@ -116,29 +113,21 @@ describe("AdminClient", () => {
 	});
 
 	it("surfaces the Exchange's refusal as a typed failure", async () => {
-		const client = createAdminClient("https://admin.exchange.test", {
-			send: async () => ({
-				status: 412,
-				body: JSON.stringify({
-					code: "failed_precondition",
-					message: "challenge not found",
-					details: [
-						{
-							type: "fora.v1.ErrorDetail",
-							debug: {
-								domain: "fora.v1.ExchangeService",
-								domainVerificationFailure: { reason: "DOMAIN_VERIFICATION_FAILURE_REASON_CHALLENGE_NOT_FOUND" },
-							},
-						},
-					],
-				}),
-			}),
-		});
-		const f = (await client.confirmDomainVerification(CALLS.ConfirmDomainVerification?.request ?? {}).then(
-			() => undefined,
-			(e: unknown) => e,
-		)) as ForaCallError;
-		expect(f).toBeInstanceOf(ForaCallError);
+		const refusal = {
+			code: "failed_precondition",
+			message: "challenge not found",
+			details: [
+				{
+					type: "fora.v1.ErrorDetail",
+					debug: {
+						domain: "fora.v1.ExchangeService",
+						domainVerificationFailure: { reason: "DOMAIN_VERIFICATION_FAILURE_REASON_CHALLENGE_NOT_FOUND" },
+					},
+				},
+			],
+		};
+		const { client } = recordingFace(createAdminClient, ADMIN_URL, refusal, 412);
+		const f = await callError(client.confirmDomainVerification(CALLS.ConfirmDomainVerification?.request ?? {}));
 		expect(f.kind).toBe("refused");
 		expect(f.code).toBe("failed_precondition");
 		expect(f.detail?.domain_verification_failure?.reason).toBe(

@@ -84,7 +84,7 @@ func mustEndpointCases(t *testing.T) map[string]endpointVetCase {
 // sentences: a sentence pinned verbatim turns every rewording into a failure and
 // teaches the next author to edit the test instead of thinking about the rule.
 func TestEndpointCommentStatesEveryClauseTheSDKEnforces(t *testing.T) {
-	comment := fieldComment(t, endpointDecl)
+	comment := declComment(t, endpointDecl)
 
 	// Guard the guard: pin the extraction to the block it is supposed to have read.
 	// A reader that over-reached — returning the whole file, or the banner above the
@@ -210,7 +210,7 @@ const catalogEndpointDecl = "optional string catalog_endpoint = 14"
 // claim to; what it does is keep the two statements of one rule from drifting apart
 // while only one of them is implemented.
 func TestCatalogEndpointCommentStatesTheSameClauses(t *testing.T) {
-	comment := fieldComment(t, catalogEndpointDecl)
+	comment := declComment(t, catalogEndpointDecl)
 
 	// Guard the guard, as above: pin the extraction to this field's own block.
 	const opening = "Exchange-only. CatalogService endpoint URL"
