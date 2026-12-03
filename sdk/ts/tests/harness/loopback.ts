@@ -3,16 +3,16 @@
 
 import { createServer, type IncomingMessage, type RequestListener, type Server } from "node:http";
 import type { AddressInfo, Server as NetServer } from "node:net";
+import { Server as TlsServer } from "node:tls";
 
 import type { FetchInit } from "../../resolvers/fetch.ts";
-import { SsrfBlockedError } from "../../resolvers/http.ts";
 import { ContentTypeJSON } from "../../src/wire.ts";
 
 /** The address a test's own server listens on unless it names another. */
 const LOOPBACK_ADDRESS = "127.0.0.1";
 
 /** What the address guard's refusal says before the host it refused to dial. */
-const GUARD_REFUSAL = "SSRF guard: refusing to dial ";
+export const GUARD_REFUSAL = "SSRF guard: refusing to dial ";
 
 /** What the guarded fetch's address guard says when it refuses to dial 127.0.0.1. */
 export const LOOPBACK_REFUSAL = `${GUARD_REFUSAL}${LOOPBACK_ADDRESS}`;
@@ -20,9 +20,11 @@ export const LOOPBACK_REFUSAL = `${GUARD_REFUSAL}${LOOPBACK_ADDRESS}`;
 /** A started server: a loopback server unless listenOn was given another address. */
 export interface Loopback<S extends NetServer = Server> {
 	server: S;
+	/** The port the server listens on: a free one unless listenOn was given one. */
+	port: number;
 	/** `<address>:<port>`, 127.0.0.1 unless listenOn was given another address. */
 	host: string;
-	/** `http://<host>`. */
+	/** `https://<host>` for a TLS server, `http://<host>` otherwise. */
 	url: string;
 	/** Close every connection the server holds, and resolve once it has stopped listening. */
 	stop: () => Promise<void>;
@@ -50,8 +52,10 @@ export async function listenOn<S extends NetServer>(
 			done();
 		});
 	});
-	const host = `${address}:${(server.address() as AddressInfo).port}`;
-	return { server, host, url: `http://${host}`, stop: () => stopServer(server) };
+	const { port: bound } = server.address() as AddressInfo;
+	const host = `${address}:${bound}`;
+	const scheme = server instanceof TlsServer ? "https" : "http";
+	return { server, port: bound, host, url: `${scheme}://${host}`, stop: () => stopServer(server) };
 }
 
 /** Start a real server on 127.0.0.1 at a free port. */
@@ -73,26 +77,6 @@ export function countConnections(server: NetServer): () => number {
 		connections += 1;
 	});
 	return () => connections;
-}
-
-/** The first error in `err`'s cause chain, `err` included, that `match` accepts, or
- * undefined. The chain follows `cause` while it holds an Error, and stops at a link it has
- * seen, so a cycle ends it. */
-export function causedBy(err: unknown, match: (e: Error) => boolean): Error | undefined {
-	const seen = new Set<Error>();
-	for (let e: unknown = err; e instanceof Error && !seen.has(e); e = e.cause) {
-		if (match(e)) return e;
-		seen.add(e);
-	}
-	return undefined;
-}
-
-/** Report whether `err`, or an error in its cause chain, is the guard's refusal: an
- * SsrfBlockedError, or an error whose message is the refusal's, as the delivery leg keeps
- * it. That leg redacts its cause to a plain Error carrying the message alone, because a
- * delivery URL holds a credential. */
-export function refusedByGuard(err: unknown): boolean {
-	return causedBy(err, (e) => e instanceof SsrfBlockedError || e.message.startsWith(GUARD_REFUSAL)) !== undefined;
 }
 
 /** Start a loopback server whose `/<n>` answers a 302 to `/<n-1>` and whose `/0`, or any
