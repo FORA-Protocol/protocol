@@ -80,7 +80,7 @@ const bothShapesSchema = `{"type":"object","required":["legal_entity"],` +
 // its account registration.
 func schemaExchange(t *testing.T, sig signingFixture, origin *recordingAccount, schema string) *peernet.Peer {
 	t.Helper()
-	peer, _ := exchangePeerWith(t, sig, origin, func() map[string]any {
+	peer := exchangePeerWith(t, sig, origin, func() map[string]any {
 		return map[string]any{
 			"account_registration": map[string]any{"data_schema": json.RawMessage(schema)},
 		}

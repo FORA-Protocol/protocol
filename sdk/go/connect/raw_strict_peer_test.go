@@ -25,7 +25,7 @@ import (
 func TestPeerRawBody_RoutesOnTheBodysExchange(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &groupExchange{}
-	peer, _ := exchangePeer(t, sig, origin)
+	peer := exchangePeer(t, sig, origin)
 	domain := peer.Host
 	client := peerClient(peer, sig)
 
@@ -55,7 +55,7 @@ type statusAccount struct {
 // Strict decoding applies the proto's cross-field rules to the answer.
 func TestPeerStrictDecoding_RefusesACrossFieldViolation(t *testing.T) {
 	sig := newSigningFixture(t)
-	peer, _ := exchangePeer(t, sig, statusAccount{})
+	peer := exchangePeer(t, sig, statusAccount{})
 	domain := peer.Host
 	req := &forav1.GetAccountStatusRequest{Exchange: domain}
 

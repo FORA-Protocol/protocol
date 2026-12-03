@@ -29,7 +29,7 @@ func TestPeerRegister_EchoesTheFreshlyFetchedTermsDigest(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1", active: true}
 	digest := digestAB
-	peer, _ := exchangePeerWith(t, sig, origin, func() map[string]any {
+	peer := exchangePeerWith(t, sig, origin, func() map[string]any {
 		return map[string]any{"terms_digest": digest}
 	})
 	domain := peer.Host
@@ -68,7 +68,7 @@ func TestPeerRegister_EchoesTheFreshlyFetchedTermsDigest(t *testing.T) {
 func TestPeerRegister_ACallerSuppliedDigestSuppressesTheRead(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1"}
-	peer, wkHits := exchangePeerWith(t, sig, origin, func() map[string]any {
+	peer := exchangePeerWith(t, sig, origin, func() map[string]any {
 		return map[string]any{"terms_digest": digestAB}
 	})
 	domain := peer.Host
@@ -86,7 +86,7 @@ func TestPeerRegister_ACallerSuppliedDigestSuppressesTheRead(t *testing.T) {
 		t.Fatalf("terms_digest = %q, want the caller's %q", got, mine)
 	}
 	// One manifest fetch, for the endpoint. The requirements read did not happen.
-	if n := wkHits.Load(); n != 1 {
+	if n := manifestReads(peer); n != 1 {
 		t.Fatalf("manifest fetches = %d, want 1 (endpoint only)", n)
 	}
 }
@@ -96,7 +96,7 @@ func TestPeerRegister_ACallerSuppliedDigestSuppressesTheRead(t *testing.T) {
 func TestPeerRegister_NoPublishedDigestLeavesTheFieldAbsent(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1"}
-	peer, _ := exchangePeer(t, sig, origin)
+	peer := exchangePeer(t, sig, origin)
 	domain := peer.Host
 
 	client := peerClient(peer, sig)
@@ -214,7 +214,7 @@ func TestPeerRegister_AnUnusableSchemaDoesNotBlockTheSend(t *testing.T) {
 func TestPeerRegister_ARepeatReturnsTheSameHandle(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1", active: true}
-	peer, _ := exchangePeer(t, sig, origin)
+	peer := exchangePeer(t, sig, origin)
 	domain := peer.Host
 
 	client := peerClient(peer, sig)
@@ -246,7 +246,7 @@ func TestPeerRegister_TypedRefusalIsReadableThroughErrorDetailFrom(t *testing.T)
 		connectrpc.NewError(connectrpc.CodeFailedPrecondition, errors.New("stale terms")), detail)
 
 	origin := &recordingAccount{refuse: refusal}
-	peer, _ := exchangePeer(t, sig, origin)
+	peer := exchangePeer(t, sig, origin)
 	domain := peer.Host
 
 	client := peerClient(peer, sig)

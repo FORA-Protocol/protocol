@@ -20,7 +20,7 @@ import (
 func TestPeerReportUsage_RefusesRedirectAndNeverContactsTheTarget(t *testing.T) {
 	target := peernet.Serve(t, peernet.NotFound)
 	// The Exchange answers the RPC with a redirect to somewhere else.
-	peer, _ := manifestPeer(t, http.RedirectHandler(target.URL+"/stolen", http.StatusFound))
+	peer := manifestPeer(t, http.RedirectHandler(target.URL+"/stolen", http.StatusFound))
 
 	err := reportUsageAt(context.Background(), t, peer, peer.Host)
 	if err == nil {
@@ -39,7 +39,7 @@ func TestPeerReportUsage_RefusesRedirectAndNeverContactsTheTarget(t *testing.T) 
 // however it failed. Before this the same method returned two unrelated types
 // depending on where it failed.
 func TestPeerReportUsage_PeerRefusalIsATypedCallError(t *testing.T) {
-	peer, _ := manifestPeer(t, refusal{
+	peer := manifestPeer(t, refusal{
 		status: http.StatusForbidden, contentType: "application/json",
 		body: `{"code":"permission_denied","message":"no"}`,
 	}.answer())

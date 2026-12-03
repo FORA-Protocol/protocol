@@ -15,7 +15,6 @@ package connect_test
 
 import (
 	"net/http"
-	"sync/atomic"
 	"testing"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peernet"
@@ -28,6 +27,5 @@ func TestPeerEveryClientLegTrustsOnlyItsRootCAs(t *testing.T) {
 // selfAdvertisingPeer serves an Exchange manifest naming the peer itself and answers
 // anything else 404.
 func selfAdvertisingPeer(peer *peernet.Peer) http.Handler {
-	var hits atomic.Int64
-	return selfAdvertising(func() string { return peer.URL }, http.NotFoundHandler(), nil, &hits)
+	return selfAdvertising(func() string { return peer.URL }, http.NotFoundHandler(), nil)
 }

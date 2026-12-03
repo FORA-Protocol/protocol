@@ -76,7 +76,7 @@ func TestPeerWithContentTimeout_BoundsTheFetch(t *testing.T) {
 func TestPeerReportUsage_KeepsAKeyTheCallerPutOnTheMessage(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &groupExchange{}
-	peer, _ := exchangePeer(t, sig, origin)
+	peer := exchangePeer(t, sig, origin)
 	domain := peer.Host
 
 	client := peerClient(peer, sig)

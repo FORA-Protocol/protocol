@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"sync/atomic"
 	"testing"
 
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
@@ -24,7 +23,7 @@ import (
 func TestPeerReportUsage_RoutesThroughTheIssuingExchangesOwnManifest(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &groupExchange{}
-	peer, wkHits := exchangePeer(t, sig, origin)
+	peer := exchangePeer(t, sig, origin)
 	domain := peer.Host
 
 	client := peerClient(peer, sig)
@@ -55,7 +54,7 @@ func TestPeerReportUsage_RoutesThroughTheIssuingExchangesOwnManifest(t *testing.
 	if _, err = client.ReportUsage(context.Background(), report); err != nil {
 		t.Fatalf("second ReportUsage: %v", err)
 	}
-	if n := wkHits.Load(); n != 1 {
+	if n := manifestReads(peer); n != 1 {
 		t.Errorf("well-known fetched %d times, want it cached per host", n)
 	}
 }
@@ -63,7 +62,7 @@ func TestPeerReportUsage_RoutesThroughTheIssuingExchangesOwnManifest(t *testing.
 func TestPeerDispute_RoutesLikeAReportAndStampsTheEnvelope(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &groupExchange{}
-	peer, _ := exchangePeer(t, sig, origin)
+	peer := exchangePeer(t, sig, origin)
 	domain := peer.Host
 
 	client := peerClient(peer, sig)
@@ -168,9 +167,8 @@ func TestPeerFetch_CorrelatesEvenWithNoMintConfigured(t *testing.T) {
 // same host by the rule under test. A refusal must be driven by a genuinely different
 // NAME, which is also the production shape.
 func TestPeerReportUsage_RefusesAnEndpointOnAnotherHostWithoutSending(t *testing.T) {
-	var hits atomic.Int64
 	advertised := func() string { return "http://evil.invalid/v1" }
-	peer := peernet.Answering(t, selfAdvertising(advertised, http.NotFoundHandler(), nil, &hits).ServeHTTP)
+	peer := peernet.Answering(t, selfAdvertising(advertised, http.NotFoundHandler(), nil).ServeHTTP)
 	_, err := peerClient(peer, newSigningFixture(t)).
 		ReportUsage(context.Background(), &forav1.UsageReport{Exchange: peer.Host, TransactionId: "txn-1"})
 	var cerr *foraconnect.CallError

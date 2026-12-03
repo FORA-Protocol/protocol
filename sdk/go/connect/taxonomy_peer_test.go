@@ -82,7 +82,7 @@ func TestPeerReportUsage_UnacceptedManifestVersionIsNotSent(t *testing.T) {
 // CallTooLarge rather than as a generic refusal, so a caller can tell "raise your
 // budget" from "the Exchange said no".
 func TestPeerSendError_ResourceExhaustedIsTooLarge(t *testing.T) {
-	peer, _ := manifestPeer(t, refusal{
+	peer := manifestPeer(t, refusal{
 		status: http.StatusTooManyRequests, contentType: "application/json",
 		body: `{"code":"resource_exhausted","message":"too big"}`,
 	}.answer())
@@ -107,7 +107,7 @@ func TestPeerSendError_ResourceExhaustedIsTooLarge(t *testing.T) {
 func TestPeerSendError_CallerCancellationIsNotARefusal(t *testing.T) {
 	release, reached := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	peer, _ := manifestPeer(t, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+	peer := manifestPeer(t, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		once.Do(func() { close(reached) })
 		<-release
 	}))
@@ -144,7 +144,7 @@ func TestPeerCallError_CarriesThePeersSentence(t *testing.T) {
 			"fora.v1.ExchangeService", "the account is not active", nil)
 		refusal := foraserver.AttachDetail(connectrpc.NewError(
 			connectrpc.CodeFailedPrecondition, errors.New("envelope prose")), detail)
-		peer, _ := exchangePeer(t, sig, &recordingAccount{refuse: refusal})
+		peer := exchangePeer(t, sig, &recordingAccount{refuse: refusal})
 		domain := peer.Host
 
 		client := peerClient(peer, sig)
@@ -161,7 +161,7 @@ func TestPeerCallError_CarriesThePeersSentence(t *testing.T) {
 	// reachable through the cause, where it reads as what it is.
 	t.Run("no typed detail leaves it empty", func(t *testing.T) {
 		sig := newSigningFixture(t)
-		peer, _ := manifestPeer(t, http.HandlerFunc(
+		peer := manifestPeer(t, http.HandlerFunc(
 			func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusServiceUnavailable)

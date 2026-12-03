@@ -26,7 +26,7 @@ import (
 func TestPeerGetAccountStatus_NoAccountIsANormalAnswer(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{}
-	peer, _ := exchangePeer(t, sig, origin)
+	peer := exchangePeer(t, sig, origin)
 	domain := peer.Host
 
 	client := peerClient(peer, sig)
@@ -51,7 +51,7 @@ func TestPeerGetAccountStatus_NoAccountIsANormalAnswer(t *testing.T) {
 func TestPeerAccountVerbs_CallerVerWins(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{}
-	peer, _ := exchangePeer(t, sig, origin)
+	peer := exchangePeer(t, sig, origin)
 	domain := peer.Host
 	client := peerClient(peer, sig)
 
@@ -75,7 +75,7 @@ func TestPeerAccountVerbs_CallerVerWins(t *testing.T) {
 // request for a target the peer chose.
 func TestPeerAccountVerbs_RefuseARedirect(t *testing.T) {
 	sig := newSigningFixture(t)
-	peer, _ := manifestPeerWith(t, http.HandlerFunc(
+	peer := manifestPeerWith(t, http.HandlerFunc(
 		func(w http.ResponseWriter, _ *http.Request) {
 			http.Redirect(w, &http.Request{}, "http://elsewhere.invalid/", http.StatusFound)
 		}), nil)
@@ -113,7 +113,7 @@ func TestPeerGetAccountStatus_IdenticalRequestsInOneSecondAreAccepted(t *testing
 			foraserver.WithReplayStore(newMemReplayStore()))
 		rpc := http.NewServeMux()
 		rpc.Handle(path, h)
-		peer, _ := manifestPeerWith(t, rpc, nil)
+		peer := manifestPeerWith(t, rpc, nil)
 		return peer
 	}
 

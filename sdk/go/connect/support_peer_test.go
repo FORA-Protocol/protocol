@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"sync/atomic"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -40,10 +39,9 @@ func trusting(peer *peernet.Peer) foraconnect.ClientOption {
 // being retyped per test, where it can quietly drift into advertising something else.
 //
 // The peer's Host is the bare domain a UsageReport carries: the exchange field names a
-// domain, never an origin. It also returns the well-known FETCH COUNT, which is how the
-// caching tests tell a second resolve that hit the cache from one that went back to the
-// network.
-func manifestPeer(t *testing.T, rest http.Handler) (*peernet.Peer, *atomic.Int64) {
+// domain, never an origin. The peer records every request, so manifestReads tells a
+// second resolve that hit the cache from one that went back to the network.
+func manifestPeer(t *testing.T, rest http.Handler) *peernet.Peer {
 	t.Helper()
 	return manifestPeerWith(t, rest, nil)
 }
@@ -52,22 +50,28 @@ func manifestPeer(t *testing.T, rest http.Handler) (*peernet.Peer, *atomic.Int64
 // account_registration block, which the account verbs read and nothing else does. The
 // extras are read per request rather than captured, so a test can revise the served
 // document between calls and prove a read went back to the network.
-func manifestPeerWith(t *testing.T, rest http.Handler, extra func() map[string]any) (*peernet.Peer, *atomic.Int64) {
+func manifestPeerWith(t *testing.T, rest http.Handler, extra func() map[string]any) *peernet.Peer {
 	t.Helper()
-	var hits atomic.Int64
-	peer := peernet.Serve(t, func(p *peernet.Peer) http.Handler {
-		return selfAdvertising(func() string { return p.URL }, rest, extra, &hits)
+	return peernet.Serve(t, func(p *peernet.Peer) http.Handler {
+		return selfAdvertising(func() string { return p.URL }, rest, extra)
 	})
-	return peer, &hits
+}
+
+// manifestReads is how many requests for its well-known manifest peer received.
+func manifestReads(peer *peernet.Peer) int {
+	n := 0
+	for _, path := range peer.Paths() {
+		if path == helpers.WellKnownPath {
+			n++
+		}
+	}
+	return n
 }
 
 // exchangePeer stands up ONE host serving both the Exchange's RPC endpoint and its own
 // /.well-known/fora.json, which is what a real Exchange does, and what the same-host
-// check requires. It returns the peer, whose Host a report routes on, plus the
-// well-known fetch counter.
-func exchangePeer(
-	t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler,
-) (*peernet.Peer, *atomic.Int64) {
+// check requires. It returns the peer, whose Host a report routes on.
+func exchangePeer(t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler) *peernet.Peer {
 	t.Helper()
 	return exchangePeerWith(t, sig, svc, nil)
 }
@@ -77,7 +81,7 @@ func exchangePeer(
 // advertises the endpoint.
 func exchangePeerWith(
 	t *testing.T, sig signingFixture, svc forav1connect.ExchangeServiceHandler, extra func() map[string]any,
-) (*peernet.Peer, *atomic.Int64) {
+) *peernet.Peer {
 	t.Helper()
 	path, h := foraserver.NewExchangeServiceHandler(svc, foraserver.WithKeyResolver(sig.resolver))
 	rpc := http.NewServeMux()
@@ -106,15 +110,11 @@ func reportUsageAt(ctx context.Context, t *testing.T, peer *peernet.Peer, exchan
 }
 
 // selfAdvertising serves an Exchange's well-known manifest naming origin() as its
-// endpoint, with the extra members, counting each fetch in hits, and everything
-// else from rest. origin is read per request, so a server can learn its own URL
-// after it starts.
-func selfAdvertising(
-	origin func() string, rest http.Handler, extra func() map[string]any, hits *atomic.Int64,
-) http.Handler {
+// endpoint, with the extra members, and everything else from rest. origin is read per
+// request, so a server can learn its own URL after it starts.
+func selfAdvertising(origin func() string, rest http.Handler, extra func() map[string]any) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc(helpers.WellKnownPath, func(w http.ResponseWriter, _ *http.Request) {
-		hits.Add(1)
 		doc := map[string]any{
 			"ver":      helpers.WellKnownManifestVersion,
 			"endpoint": origin(),
