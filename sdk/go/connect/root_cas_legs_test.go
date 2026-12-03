@@ -31,16 +31,21 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
+// reportTo sends a ReportUsage naming the call's target as its Exchange, from a client
+// built with opts and the call's trust parameter.
+func reportTo(c trustlegs.Call, opts ...foraconnect.ClientOption) error {
+	_, err := foraconnect.NewClient("https://home.test", append(opts, roots(c)...)...).
+		ReportUsage(c.T.Context(), &forav1.UsageReport{Exchange: c.Target.Host})
+	return err
+}
+
 // routedReport drives the offer-derived leg: ReportUsage, routed through an injected
 // endpoint resolver that fetches nothing, so the leg's own trust is the only one in
 // play, with extra options on the client.
 func routedReport(c trustlegs.Call, extra ...foraconnect.ClientOption) error {
-	opts := append([]foraconnect.ClientOption{
+	return reportTo(c, append([]foraconnect.ClientOption{
 		foraconnect.WithEndpointResolver(fixedEndpoint{endpoint: c.Target.URL}),
-	}, extra...)
-	_, err := foraconnect.NewClient("https://home.test", append(opts, roots(c)...)...).
-		ReportUsage(c.T.Context(), &forav1.UsageReport{Exchange: c.Target.Host})
-	return err
+	}, extra...)...)
 }
 
 // roots is the call's trust parameter as client options: WithRootCAs when it is set,
@@ -82,9 +87,7 @@ func offerLegs() []trustlegs.Leg {
 			},
 		},
 		{Name: "endpoint resolver", Path: helpers.WellKnownPath, Drive: func(c trustlegs.Call) error {
-			_, err := foraconnect.NewClient("https://home.test", roots(c)...).
-				ReportUsage(c.T.Context(), &forav1.UsageReport{Exchange: c.Target.Host})
-			return err
+			return reportTo(c)
 		}},
 		{Name: "requirements reader", Path: helpers.WellKnownPath, Drive: func(c trustlegs.Call) error {
 			_, err := foraconnect.NewClient("https://home.test", roots(c)...).
