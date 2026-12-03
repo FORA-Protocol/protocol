@@ -207,12 +207,12 @@ class _Proxy:
     def unused(self, run: Callable[[], Outcome]) -> Outcome:
         """Run ``run`` and fail the test if the listener accepted a connection meanwhile;
         otherwise return what ``run`` returned."""
-        before = self.connections()
-        outcome = run()
-        assert self.connections() == before, (
-            f"the leg used the proxy at {self.address}, which {self.variables} name: {outcome!r}"
+        counted = self._server.counting(run)
+        assert counted.connections == 0, (
+            f"the leg used the proxy at {self.address}, which {self.variables} name: "
+            f"{counted.result!r}"
         )
-        return outcome
+        return counted.result
 
 
 def _proxy() -> _Proxy:

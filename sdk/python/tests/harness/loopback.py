@@ -8,10 +8,11 @@ import ipaddress
 import ssl
 import tempfile
 import threading
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 import httpx
 from cryptography import x509
@@ -99,6 +100,18 @@ def server_context(cert_file: str, key_file: str) -> ssl.SSLContext:
     return context
 
 
+#: What a call run while a server counts its connections returned.
+Result = TypeVar("Result")
+
+
+@dataclass(frozen=True)
+class Counted(Generic[Result]):
+    """What a call returned, and how many connections a server accepted while it ran."""
+
+    result: Result
+    connections: int
+
+
 class CountingServer(ThreadingHTTPServer):
     """A ``ThreadingHTTPServer`` that counts the connections it accepts.
 
@@ -139,6 +152,13 @@ class CountingServer(ThreadingHTTPServer):
         ``http://<host>`` otherwise."""
         scheme = "https" if self.context is not None else "http"
         return f"{scheme}://{self.host}"
+
+    def counting(self, call: Callable[[], Result]) -> Counted[Result]:
+        """Run ``call`` and return what it returned with the connections the server
+        accepted while it ran."""
+        before = self.connections
+        result = call()
+        return Counted(result, self.connections - before)
 
     def stop(self) -> None:
         """Stop serving and close the listening socket."""

@@ -21,7 +21,7 @@ from fora_sdk.resolvers import WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH
 from fora_sdk.thumbprint import thumbprint
 from fora_sdk.wire import WellKnownManifestVersion, WellKnownPath
 
-from .loopback import serve
+from .loopback import Counted, Result, serve
 
 # Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
 # WellKnownPath. The JWKS key doc sits apart from the endpoint manifest so the key
@@ -341,6 +341,11 @@ class Origin:
     def connections(self) -> int:
         """How many connections the origin has accepted (``loopback.CountingServer``)."""
         return self._server.connections
+
+    def counting(self, call: Callable[[], Result]) -> Counted[Result]:
+        """Run ``call`` and return what it returned with the connections the origin accepted
+        while it ran."""
+        return self._server.counting(call)
 
     def revocation_url(self) -> str:
         return self.url + REVOCATION_PATH
