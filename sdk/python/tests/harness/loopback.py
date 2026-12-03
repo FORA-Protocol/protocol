@@ -91,11 +91,11 @@ def _tls_files() -> tuple[str, str]:
     return str(cert_path), str(key_path)
 
 
-def _test_identity() -> ssl.SSLContext:
-    """A server context that answers with the test identity ``loopback_client()`` trusts."""
-    cert_path, key_path = _tls_files()
+def server_context(cert_file: str, key_file: str) -> ssl.SSLContext:
+    """A server context that answers with the certificate chain in ``cert_file`` and its
+    private key in ``key_file``, for ``serve(..., tls=...)``."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(cert_path, key_path)
+    context.load_cert_chain(cert_file, key_file)
     return context
 
 
@@ -206,7 +206,7 @@ def serve(
     if isinstance(tls, ssl.SSLContext):
         context: ssl.SSLContext | None = tls
     else:
-        context = _test_identity() if tls else None
+        context = server_context(*_tls_files()) if tls else None
     server = CountingServer(address, handler, context=context)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

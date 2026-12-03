@@ -155,8 +155,7 @@ def serve() -> Iterator[Peer]:
     if not Path(CA_FILE).is_file():
         pytest.fail(f"{CA_FILE} is missing: {_OUTSIDE}")
     name = _leaf_name()
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(str(_LEAF_FILE), str(_KEY_FILE))
+    context = loopback.server_context(str(_LEAF_FILE), str(_KEY_FILE))
     recorder = Recorder.raw(404)
     with recorder.serve(tls=context, address=(_guarded_peer_address(name), 0)) as server:
         yield Peer(name, server, recorder)
