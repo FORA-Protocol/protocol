@@ -13,8 +13,6 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
-	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
 // changingResolver resolves the Exchange's key and, while it does, changes the offer
@@ -34,13 +32,9 @@ func TestVerifiedOffer_IsNotChangedThroughTheOffersItWasMintedFromOrHandsOut(t *
 	origin := &recordingExecute{}
 	client := sig.agentClient(serveExchange(t, sig, origin).URL)
 
-	type mint = func(*testing.T, *forav1.Offer, ed25519.PublicKey) core.VerifiedOffer
-	strict := func(t *testing.T, o *forav1.Offer, key ed25519.PublicKey) core.VerifiedOffer {
-		keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{vectorio.ExchangeHost: key})
-		return sortOne(t, core.Strict, keys, o)
-	}
-	mints := map[string]mint{
-		"Verifier.Sort strict": strict,
+	type mintFunc = func(*testing.T, *forav1.Offer, ed25519.PublicKey) core.VerifiedOffer
+	mints := map[string]mintFunc{
+		"Verifier.Sort strict": verifyStrict,
 		"Verifier.Sort off": func(t *testing.T, o *forav1.Offer, _ ed25519.PublicKey) core.VerifiedOffer {
 			return sortOne(t, core.Off, nil, o)
 		},

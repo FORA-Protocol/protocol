@@ -16,7 +16,7 @@ It carries three things:
 
     so the core reproduces the exact signed bytes without a protobuf binary codec;
 
-  * the VerifiedOffer guard (a frozen dataclass only this module can mint; see its
+  * the VerifiedOffer guard (a frozen dataclass the API mints only here; see its
     docstring) + the .unsafe() escape on a RejectedOffer;
 
   * re-exported from fora_sdk._acceptance_jcs, the JCS acceptance canonicalizer +

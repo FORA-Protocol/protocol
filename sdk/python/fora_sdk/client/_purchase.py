@@ -261,12 +261,12 @@ def _require_requester_is_signer(op: str, requester: dict[str, Any], signature_a
         host = host_of(signature_agent)
         verdict = check_audience(host, _str_field(requester, "domain"))
     except ValueError as exc:
-        raise _refused(
-            op,
+        refusal = RefusalError(
             "signature_agent_not_origin",
             f"signature agent {redact_userinfo(signature_agent)!r} names no usable host",
             exc,
-        ) from exc
+        )
+        raise malformed(op, refusal) from refusal
     if verdict != "accepted":
         raise _refused(
             op,

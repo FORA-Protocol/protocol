@@ -4,6 +4,7 @@ package connect_test
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -234,4 +235,12 @@ func sortOne(t *testing.T, mode core.Mode, keys helpers.KeyResolver, o *forav1.O
 		t.Fatalf("the offer did not verify: %+v", sorted.Rejected)
 	}
 	return sorted.Verified[0]
+}
+
+// verifyStrict is o as a strict Verifier verifies it under key, the offer-signing key
+// of vectorio.ExchangeHost; it fails the test when o does not verify.
+func verifyStrict(t *testing.T, o *forav1.Offer, key ed25519.PublicKey) core.VerifiedOffer {
+	t.Helper()
+	keys := helpers.NewStaticKeyResolver(map[string]ed25519.PublicKey{vectorio.ExchangeHost: key})
+	return sortOne(t, core.Strict, keys, o)
 }

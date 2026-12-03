@@ -13,8 +13,8 @@
 //
 // so the core reproduces the exact signed bytes without a protobuf binary codec.
 //
-// VerifiedOffer is a BRANDED/opaque type that only this core mints; see its comment
-// for what that guarantees. That is the TS analogue of the Go compile guard
+// VerifiedOffer is a BRANDED/opaque type that the API mints only in this core; see its
+// comment for what that guarantees. That is the TS analogue of the Go compile guard
 // (unexported field + no exported constructor).
 
 import canonicalize from "canonicalize";
@@ -201,7 +201,7 @@ class MintedOffer implements VerifiedOffer {
 	}
 }
 
-// mintVerified is the SOLE constructor of a VerifiedOffer, module-private.
+// mintVerified is where the core mints a VerifiedOffer (the class is not exported).
 function mintVerified(offer: unknown): VerifiedOffer {
 	return new MintedOffer(offer);
 }
@@ -210,7 +210,7 @@ function makeRejected(offer: unknown, reason: string): RejectedOffer {
 	return { offer, reason, unsafe: () => mintVerified(offer) };
 }
 
-/** Runtime check that value is a VerifiedOffer this core minted, not a copy of one. */
+/** Runtime check that value is an instance of the core's VerifiedOffer class, not a spread. */
 export function isVerifiedOffer(value: unknown): value is VerifiedOffer {
 	return value instanceof MintedOffer;
 }

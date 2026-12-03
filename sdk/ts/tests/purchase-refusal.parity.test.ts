@@ -86,6 +86,9 @@ describe("purchase-refusal corpus", () => {
 				const failure = err as ForaCallError;
 				expect(failure.kind).toBe(row.kind);
 				expect(itemNamed((failure.cause as RefusalError).message)).toBe(row.item);
+				if (row.outcome === "refused:signature_agent_not_origin") {
+					expect((failure.cause as RefusalError).cause, "the refusal lost the parse error behind it").toBeDefined();
+				}
 			}
 		});
 	}

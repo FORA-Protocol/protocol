@@ -1,5 +1,5 @@
-"""A VerifiedOffer holds its own copy of the offer it was minted from, and only the core
-mints one (mirror of the Go oracle's sdk/go/connect/verified_offer_copy_test.go).
+"""A VerifiedOffer holds its own copy of the offer it was minted from, and the API mints
+one only in the core (mirror of the Go oracle's sdk/go/connect/verified_offer_copy_test.go).
 
 Neither the offer the caller passed to ``Verifier.sort`` or ``RejectedOffer.unsafe``, nor
 the offer ``.offer`` hands out, can change it afterwards, nested fields included, and a
@@ -24,6 +24,8 @@ from harness.client import (
     verified_offer,
 )
 
+from fora_sdk import RefusalError
+from fora_sdk.client.errors import CallError
 from fora_sdk.core import Mode, OfferKeyResolver, RejectedOffer, VerifiedOffer
 from fora_sdk.wire import ProtocolVersion
 
@@ -90,3 +92,17 @@ def test_a_verified_offer_cannot_be_built_around_the_guard() -> None:
         dataclasses.replace(verified, offer={"offer_id": "forged"})
     with pytest.raises(TypeError, match="minted only by"):
         VerifiedOffer({"offer_id": "forged"}, verified._token)
+
+
+@pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
+def test_an_item_that_is_not_a_minted_verified_offer_is_refused_before_sending(face: Face) -> None:
+    offer, _public = signed_offer()
+    rec = Recorder({"ver": ProtocolVersion})
+
+    with pytest.raises(CallError) as caught:
+        face.run(face.client(agent_config(), rec).execute([offer]))
+
+    assert isinstance(caught.value.cause, RefusalError)
+    assert caught.value.cause.reason == "no_offer"
+    assert "is not a VerifiedOffer the core minted" in str(caught.value.cause)
+    assert rec.seen == []

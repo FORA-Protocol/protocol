@@ -1,5 +1,5 @@
-// A VerifiedOffer holds its own copy of the offer it was minted from, and only the core
-// mints one (mirror of the Go oracle's sdk/go/connect/verified_offer_copy_test.go).
+// A VerifiedOffer holds its own copy of the offer it was minted from, and the API mints
+// one only in the core (mirror of the Go oracle's sdk/go/connect/verified_offer_copy_test.go).
 //
 // Neither the offer the caller passed to sort or unsafe(), nor the offer `offer` hands
 // out, can change it afterwards, nested fields included, and a change the caller makes

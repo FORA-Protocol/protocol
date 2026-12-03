@@ -175,9 +175,9 @@ func buildPurchaseRefusalVectors(t *testing.T) []purchaseRefusalVector {
 func purchaseClientOptions(sig signingFixture, c purchaseRefusalCase) []foraconnect.ClientOption {
 	var opts []foraconnect.ClientOption
 	if c.requester != nil {
-		opts = append(opts, foraconnect.WithRequester(&forav1.Requester{
-			Id: c.requester.ID, Domain: c.requester.Domain, Type: forav1.RequesterType_REQUESTER_TYPE_AGENT,
-		}))
+		requester := vectorio.Requester()
+		requester.Id, requester.Domain = c.requester.ID, c.requester.Domain
+		opts = append(opts, foraconnect.WithRequester(requester))
 	}
 	if c.signer {
 		opts = append(opts, foraconnect.WithSigner(sig.signer))
