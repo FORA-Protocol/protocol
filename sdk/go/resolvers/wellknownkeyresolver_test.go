@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -136,32 +135,22 @@ func TestWellKnownKeyResolver_isNotGatedOnAManifestVersion(t *testing.T) {
 }
 
 // The resolver's default client follows the redirect cap the SDK's other default
-// clients apply: a chain of five redirects reaches the key set, and a chain of six
-// is refused for its length.
+// clients apply: a chain of as many redirects as the cap reaches the key set, and a
+// chain of one more is refused for its length.
 func TestWellKnownKeyResolver_defaultCapsRedirects(t *testing.T) {
 	t.Parallel()
 	pub, _, _ := ed25519.GenerateKey(nil)
 	keys := jwksHandler(map[string]ed25519.PublicKey{"ex.v1": pub}, nil)
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// /n redirects to /(n-1); /0 serves the key set.
-		n, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/"))
-		if n <= 0 {
-			keys.ServeHTTP(w, r)
-			return
-		}
-		http.Redirect(w, r, srv.URL+"/"+strconv.Itoa(n-1), http.StatusFound)
-	}))
-	defer srv.Close()
+	chain := resolvers.RedirectChainForTest(t, keys)
 
-	r := resolvers.NewWellKnownKeyResolver(srv.URL+"/5", resolvers.WellKnownOptions{})
+	r := resolvers.NewWellKnownKeyResolver(chain(resolvers.MaxRedirectsForTest), resolvers.WellKnownOptions{})
 	if got, err := r.Resolve(context.Background(), "ex.v1"); err != nil || !got.Equal(pub) {
-		t.Fatalf("five redirects: resolve = %v, %v; want the key", got, err)
+		t.Fatalf("%d redirects: resolve = %v, %v; want the key", resolvers.MaxRedirectsForTest, got, err)
 	}
-	r = resolvers.NewWellKnownKeyResolver(srv.URL+"/6", resolvers.WellKnownOptions{})
+	r = resolvers.NewWellKnownKeyResolver(chain(resolvers.MaxRedirectsForTest+1), resolvers.WellKnownOptions{})
 	if _, err := r.Resolve(context.Background(), "ex.v1"); err == nil ||
 		!strings.Contains(err.Error(), "too many redirects") {
-		t.Fatalf("six redirects: resolve err = %v, want too many redirects", err)
+		t.Fatalf("%d redirects: resolve err = %v, want too many redirects", resolvers.MaxRedirectsForTest+1, err)
 	}
 }
 

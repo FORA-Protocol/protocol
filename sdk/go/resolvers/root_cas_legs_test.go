@@ -137,15 +137,8 @@ func resolverLegs() []trustlegs.Leg {
 	}
 }
 
-// getGuarded sends a GET for the peer's /guarded with client.
+// getGuarded sends a GET for the target's /guarded with client.
 func getGuarded(c trustlegs.Call, client *http.Client) error {
-	req, err := http.NewRequestWithContext(c.T.Context(), http.MethodGet, c.Target.URL+"/guarded", nil)
-	if err != nil {
-		c.T.Fatal(err)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	return resp.Body.Close()
+	_, err := resolvers.GetStatusForTest(c.T, client, c.Target.URL+"/guarded")
+	return err
 }

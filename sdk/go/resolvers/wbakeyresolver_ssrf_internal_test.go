@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -57,22 +56,6 @@ func TestSSRFBlocked_ReservedRanges(t *testing.T) {
 	}
 }
 
-// guardedWBAStatus GETs target through the WBA resolver's default client (no root
-// pool) and returns the final status, closing the body.
-func guardedWBAStatus(t *testing.T, target string) (int, error) {
-	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := newGuardedWBAClient(nil).Do(req)
-	if err != nil {
-		return 0, err
-	}
-	_ = resp.Body.Close()
-	return resp.StatusCode, nil
-}
-
 // TestGuardedWBAClientBlocksLoopback: the default (caller-injected-none) client
 // must refuse to dial a loopback/private target. The WBA directory host is a
 // caller-supplied Signature-Agent fetched BEFORE the ed25519 check, so an
@@ -84,7 +67,7 @@ func TestGuardedWBAClientBlocksLoopback(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := guardedWBAStatus(t, srv.URL) // srv.URL == http://127.0.0.1:<port>
+	_, err := GetStatusForTest(t, newGuardedWBAClient(nil), srv.URL) // srv.URL == http://127.0.0.1:<port>
 	if err == nil {
 		t.Fatal("guarded client dialed a loopback target — the SSRF guard did not fire")
 	}
@@ -142,8 +125,7 @@ func TestSSRFGuardNilsProxy(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
-	client := &http.Client{Transport: guarded}
-	if _, err := client.Get(srv.URL); err == nil { // srv.URL is loopback
+	if _, err := GetStatusForTest(t, &http.Client{Transport: guarded}, srv.URL); err == nil { // srv.URL is loopback
 		t.Fatal(
 			"guarded client over a proxied base reached a loopback target — Proxy was honored, bypassing the dial guard",
 		)
@@ -187,8 +169,7 @@ func TestSSRFGuardNilsCustomTLSDialers(t *testing.T) {
 	if guarded.TLSClientConfig == nil {
 		t.Error("SSRFGuard dropped the caller's TLS config; only the dialer is mutually exclusive with the pin")
 	}
-	client := &http.Client{Transport: guarded}
-	if _, err := client.Get(srv.URL); err == nil { // srv.URL is loopback
+	if _, err := GetStatusForTest(t, &http.Client{Transport: guarded}, srv.URL); err == nil { // srv.URL is loopback
 		t.Fatal(
 			"guarded client over a base with a custom TLS dialer reached a loopback target — the dial guard was bypassed",
 		)
@@ -208,20 +189,12 @@ func TestGuardedClientRedirectDepthCap(t *testing.T) {
 	// refusal under test is the depth cap. The scheme decision is pinned separately
 	// by TestGuardedWBAClientRefusesPlaintextByDefault.
 	t.Setenv(envAllowInsecure, "1")
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// /n redirects to /(n-1); /0 is the terminal 200.
-		n, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/"))
-		if n <= 0 {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		http.Redirect(w, r, srv.URL+"/"+strconv.Itoa(n-1), http.StatusFound)
+	chain := RedirectChainForTest(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
 
 	// Exactly at the cap: all maxWBARedirects hops followed to the 200 terminal.
-	status, err := guardedWBAStatus(t, srv.URL+"/"+strconv.Itoa(maxWBARedirects))
+	status, err := GetStatusForTest(t, newGuardedWBAClient(nil), chain(maxWBARedirects))
 	if err != nil {
 		t.Fatalf("a chain of %d redirects (at the cap) was refused, want followed: %v", maxWBARedirects, err)
 	}
@@ -230,7 +203,7 @@ func TestGuardedClientRedirectDepthCap(t *testing.T) {
 	}
 
 	// One hop over the cap: refused.
-	if _, err := guardedWBAStatus(t, srv.URL+"/"+strconv.Itoa(maxWBARedirects+1)); err == nil {
+	if _, err := GetStatusForTest(t, newGuardedWBAClient(nil), chain(maxWBARedirects+1)); err == nil {
 		t.Fatalf("a chain of %d redirects (one over the cap) was followed, want refused", maxWBARedirects+1)
 	} else if !strings.Contains(err.Error(), "SSRF guard") {
 		t.Fatalf("over-cap chain refused for the wrong reason (want SSRF guard): %v", err)
@@ -271,7 +244,7 @@ func TestGuardedClientSurfacesNon2xx(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	status, err := guardedWBAStatus(t, srv.URL)
+	status, err := GetStatusForTest(t, newGuardedWBAClient(nil), srv.URL)
 	if err != nil {
 		t.Fatalf("non-2xx surfaced as a transport error, want a 404 response: %v", err)
 	}
@@ -296,7 +269,7 @@ func TestGuardedClientRefusesRedirectScheme(t *testing.T) {
 	// The initial hop is plaintext http on loopback; newGuardedWBAClient allows
 	// http+https so the request reaches the redirect. ftp is denied on EVERY hop
 	// regardless, so this proves redirect scheme re-vetting.
-	_, err := guardedWBAStatus(t, srv.URL)
+	_, err := GetStatusForTest(t, newGuardedWBAClient(nil), srv.URL)
 	if err == nil {
 		t.Fatal("guarded client followed a redirect into a non-http(s) scheme — CheckRedirect did not fire")
 	}
@@ -330,7 +303,7 @@ func TestGuardedWBAClientRefusesPlaintextByDefault(t *testing.T) {
 	allowLoopbackForWiringTest(t)
 	origin := plaintextOKOrigin(t)
 
-	if _, err := guardedWBAStatus(t, origin); err == nil {
+	if _, err := GetStatusForTest(t, newGuardedWBAClient(nil), origin); err == nil {
 		t.Fatal("plaintext http directory fetched in the default posture; want a refusal")
 	}
 }
@@ -344,7 +317,7 @@ func TestGuardedWBAClientAllowsPlaintextWhenOptedIn(t *testing.T) {
 	t.Setenv(envAllowInsecure, "1")
 	origin := plaintextOKOrigin(t)
 
-	status, err := guardedWBAStatus(t, origin)
+	status, err := GetStatusForTest(t, newGuardedWBAClient(nil), origin)
 	if err != nil {
 		t.Fatalf("ALLOW_INSECURE set but the fetch was still refused: %v", err)
 	}
@@ -364,7 +337,7 @@ func TestGuardedWBAClientAddressGuardIsNotOptOutable(t *testing.T) {
 	// No allowLoopbackForWiringTest: the address table stays in force.
 	origin := plaintextOKOrigin(t)
 
-	if _, err := guardedWBAStatus(t, origin); err == nil {
+	if _, err := GetStatusForTest(t, newGuardedWBAClient(nil), origin); err == nil {
 		t.Fatal("SKIP_SSRF disabled the address guard on the directory fetch; it must not be opt-outable here")
 	}
 }
