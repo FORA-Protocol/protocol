@@ -214,30 +214,6 @@ func buildAudienceVectors(t *testing.T) []audienceVector {
 		{"many_one_mismatch", self, []string{self, "other.example"}, "mismatch", false},
 		{"many_last_mismatch", self, []string{self, self, "other.example"}, "mismatch", false},
 
-		// Two values that fail DIFFERENTLY, in both orders, for every pair of
-		// fault kinds. Each case is decided by its FIRST element, which is the
-		// property under test: without these, an implementation that scanned for
-		// empties across the whole list before comparing any of them would agree
-		// with the oracle on every other case in this corpus and disagree here.
-		{"first_fault_mismatch_before_empty", self, []string{"other.example", ""}, "mismatch", false},
-		{"first_fault_empty_before_mismatch", self, []string{"", "other.example"}, "empty", false},
-		{
-			"first_fault_malformed_before_mismatch",
-			self,
-			[]string{"https://other.example", "other.example"},
-			"malformed",
-			false,
-		},
-		{
-			"first_fault_mismatch_before_malformed",
-			self,
-			[]string{"other.example", "https://other.example"},
-			"mismatch",
-			false,
-		},
-		{"first_fault_empty_before_malformed", self, []string{"", "https://other.example"}, "empty", false},
-		{"first_fault_malformed_before_empty", self, []string{"https://other.example", ""}, "malformed", false},
-
 		// Refused — claimed nobody.
 		{"no_values", self, nil, "empty", false},
 		{"empty_value", self, []string{""}, "empty", false},
@@ -249,23 +225,23 @@ func buildAudienceVectors(t *testing.T) []audienceVector {
 		{"claim_carries_userinfo", self, []string{"agent@exchange.example"}, "malformed", false},
 		{"claim_has_a_root_dot", self, []string{"exchange.example."}, "malformed", false},
 		{"claim_has_a_bad_port", self, []string{"exchange.example:123456"}, "malformed", false},
-		// A padded 443 is refused for its SHAPE, before folding is even reached.
-		// Folding turns ":443" into no port at all, so were the shape rule looser
-		// this would have had to be caught as a mismatch instead — the two rules
-		// have to be read together to see that neither lets it through.
+		// A padded 443 is refused for its SHAPE. Folding is defined only on a value
+		// of the bare-domain shape, and it turns ":443" into no port at all, so were
+		// the shape rule looser this would have had to be caught as a mismatch
+		// instead — the two rules have to be read together to see that neither lets
+		// it through.
 		{"claim_has_a_padded_port", self, []string{"exchange.example:0443"}, "malformed", false},
-		// A claim that becomes the identity if it is normalized before its shape
-		// is checked. Both are refused for their shape and never reach the
-		// comparison — which is the whole reason the shape check runs first, and
-		// the only place in this corpus where getting that order wrong is visible
-		// as an ACCEPTANCE rather than as a differently-worded refusal.
+		// A claim that becomes the identity if it is normalized. Normalizing and
+		// comparing are defined only on a value of the bare-domain shape, so both
+		// are refused for their shape and never compared. This is the only place in
+		// this corpus where normalizing a value of the wrong shape is visible as an
+		// ACCEPTANCE rather than as a differently-worded refusal.
 		{"claim_is_a_kelvin_homograph", "market.example", []string{"mar\u212Aet.example"}, "malformed", false},
 		{"claim_is_a_fullwidth_homograph", self, []string{"\uFF25xchange.example"}, "malformed", false},
 		{"many_one_malformed", self, []string{self, "https://other.example"}, "malformed", false},
-		// A malformed claim is refused for its shape, before it is compared — so
-		// a value that would have matched had it been spelled properly is still
-		// malformed and not a mismatch.
-		{"malformed_claim_outranks_a_mismatch", self, []string{"https://other.example"}, "malformed", false},
+		// Comparing is defined only on a value of the bare-domain shape, so a claim
+		// without it is malformed whatever host it names, and never a mismatch.
+		{"malformed_claim_naming_another_host", self, []string{"https://other.example"}, "malformed", false},
 
 		// The recipient's own configuration is unusable: no verdict, and a fault
 		// in this deployment rather than in the request.
@@ -273,9 +249,6 @@ func buildAudienceVectors(t *testing.T) []audienceVector {
 		{"identity_carries_a_scheme", "https://exchange.example", []string{self}, "no_verdict", true},
 		{"identity_carries_a_path", "exchange.example/v1", []string{self}, "no_verdict", true},
 		{"identity_has_a_root_dot", "exchange.example.", []string{self}, "no_verdict", true},
-		// Checked before the claims are read, so an unusable identity is reported
-		// even when the request itself is also wrong.
-		{"identity_unusable_and_claim_empty", "", []string{""}, "no_verdict", true},
 	}
 	out := make([]audienceVector, 0, len(cases))
 	for _, c := range cases {

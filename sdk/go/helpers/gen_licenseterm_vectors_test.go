@@ -443,13 +443,6 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 				{Metric: "thistlecomb:widgets", Limit: 10, Window: forav1.QuotaWindow_QUOTA_WINDOW_DAILY},
 			}
 		})},
-		{
-			"pricing_unit_checked_before_quota",
-			ltEnumerated(ltPerUnitPricing("frobnications"), func(x *forav1.LicenseTerm) {
-				x.Quotas = []*forav1.Quota{{Metric: "gizmos", Limit: 10, Window: forav1.QuotaWindow_QUOTA_WINDOW_DAILY}}
-				x.Restrictions = []*forav1.Restriction{ltRestriction(ltKindFunction, []string{"flibbertigibbet"}, nil)}
-			}),
-		},
 		{"distinct_kinds_disjoint_tokens_accepted", ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
 			x.Restrictions = []*forav1.Restriction{
 				ltRestriction(ltKindFunction, []string{"ai-train"}, []string{"search"}),
@@ -588,33 +581,13 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 				ltRestriction(ltKindOther, []string{"thistlecomb:read"}, []string{"thistlecomb:write"}),
 			}
 		})},
-		// Scan order, both across restrictions and within one. A term with more than
-		// one collision reports exactly one, and which one is not left to chance.
+		// A collision in a later restriction is found too.
 		{"restriction_second_restriction_collides_rejected", ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
 			x.Restrictions = []*forav1.Restriction{
 				ltRestriction(ltKindFunction, []string{"ai-train"}, []string{"search"}),
 				ltRestriction(ltKindUserType, []string{"personal"}, []string{"individual"}),
 			}
 		})},
-		{
-			"restriction_collision_reports_first_permitted_site",
-			ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
-				x.Restrictions = []*forav1.Restriction{ltRestriction(ltKindFunction,
-					[]string{"tdm", "scrape"}, []string{"crawl", "text-and-data-mining"})}
-			}),
-		},
-		// Precedence against the checks that run before it.
-		{
-			"quota_metric_checked_before_restriction_collision",
-			ltEnumerated(ltFreePricing(), func(x *forav1.LicenseTerm) {
-				x.Quotas = []*forav1.Quota{
-					{Metric: "frobnications", Limit: 10, Window: forav1.QuotaWindow_QUOTA_WINDOW_DAILY},
-				}
-				x.Restrictions = []*forav1.Restriction{
-					ltRestriction(ltKindFunction, []string{"scrape"}, []string{"crawl"}),
-				}
-			}),
-		},
 	}
 
 	// One case per REGISTERED ALIAS, derived from the generated vocabulary rather
@@ -718,7 +691,7 @@ func buildLTEntryVectors(t *testing.T) []ltEntryVector {
 			"structural_domain_with_scheme",
 			entry(func(e *forav1.ResourceEntry) { e.Domain = "https://publisher.example" }),
 		},
-		{"structural_padded_token_fails_wire_before_fold", entry(func(e *forav1.ResourceEntry) {
+		{"structural_padded_token_fails_the_wire_tier", entry(func(e *forav1.ResourceEntry) {
 			e.Terms[0].Restrictions = []*forav1.Restriction{ltRestriction(ltKindGeography, []string{" de "}, nil)}
 		})},
 		{"structural_nested_cel_only", entry(func(e *forav1.ResourceEntry) {

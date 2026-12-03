@@ -481,109 +481,41 @@ func TestALiteralNonFiniteStringIsAccepted(t *testing.T) {
 	}
 }
 
-// TestTheRawEntryPointPinsTheOrderOfItsChecks covers the two orderings that are
-// OBSERVABLE from outside, both of which the proto now states.
-//
-// The third ordering — member count and depth before AsMap — is not observable here and
-// is deliberately not asserted: reversing it would still answer too_deep, because the
-// delegate checks depth as well. What that ordering buys is that the recursive
-// conversion never runs on a payload whose depth is still unknown, and the guard for it
-// is structural: registrationStructWalk is iterative.
-func TestTheRawEntryPointPinsTheOrderOfItsChecks(t *testing.T) {
-	t.Run("an uncanonicalizable value beats the byte cap", func(t *testing.T) {
-		// Both refusals apply. The proto pins this one, because a payload with no
-		// canonical form has no length, so "too large" would assert a measurement that
-		// was never taken.
-		//
-		// Ranged over the WHOLE class, for the same reason the depth pair below is: the
-		// class has two members, and an order that held for one and not the other would
-		// be two different orders wearing one name. The unset-kind member is the one a
-		// test written before unset-kind joined the class could not have covered, and it
-		// is also the one structpb.NewStruct cannot build — a Value with no kind set has
-		// to be written into the Struct directly.
-		for name, bad := range map[string]*structpb.Value{
-			"NaN":        structpb.NewNumberValue(math.NaN()),
-			"+Inf":       structpb.NewNumberValue(math.Inf(1)),
-			"-Inf":       structpb.NewNumberValue(math.Inf(-1)),
-			"unset kind": {},
-		} {
-			t.Run(name, func(t *testing.T) {
-				payload := &structpb.Struct{Fields: map[string]*structpb.Value{
-					"pad": structpb.NewStringValue(strings.Repeat("x", helpers.MaxRegistrationDataBytes+1)),
-					"bad": bad,
-				}}
-				// Both faults are really present, or the test proves nothing: the padding
-				// alone must already break the byte cap.
-				if got := helpers.CheckRegistrationData(map[string]any{
-					"pad": strings.Repeat("x", helpers.MaxRegistrationDataBytes+1),
-				}); got != helpers.RegistrationDataTooLarge {
-					t.Fatalf("the padding alone answers %s, so this payload does not break the byte cap", got)
-				}
-				if got := helpers.CheckRegistrationDataStruct(
-					payload,
-				); got != helpers.RegistrationDataUncanonicalizable {
-					t.Errorf("verdict = %s, want uncanonicalizable", got)
-				}
-			})
-		}
-	})
-
-	t.Run("the depth bound beats an uncanonicalizable value", func(t *testing.T) {
-		// The pair the proto orders and the branch had left unpinned. Both refusals
-		// apply. Depth wins because the canonicalizability answer is only trustworthy
-		// once the payload is known to be walkable at all — and because the walk that
-		// finds a non-renderable value is the same walk the depth bound exists to stop.
-		//
-		// Ranged over the WHOLE class, not one member: the class gained unset-kind beside
-		// non-finite, and an order that held for one and not the other would be two
-		// different orders wearing one name.
-		//
-		// The offending value sits at TOP LEVEL on purpose. push() resolves every
-		// non-container child while the root frame is being processed, so the flag is
-		// set before any deeper frame runs. That makes the mutation's answer
-		// deterministic too — put the value deep instead and whether the early return
-		// has already fired depends on Go map iteration order, so a swapped
-		// implementation would fail only sometimes.
-		for name, bad := range map[string]*structpb.Value{
-			"NaN":        structpb.NewNumberValue(math.NaN()),
-			"+Inf":       structpb.NewNumberValue(math.Inf(1)),
-			"unset kind": {},
-		} {
-			t.Run(name, func(t *testing.T) {
-				deep := &structpb.Struct{Fields: map[string]*structpb.Value{"leaf": structpb.NewStringValue("x")}}
-				for i := 0; i <= helpers.MaxRegistrationDataDepth; i++ {
-					deep = &structpb.Struct{Fields: map[string]*structpb.Value{"n": structpb.NewStructValue(deep)}}
-				}
-				payload := &structpb.Struct{Fields: map[string]*structpb.Value{
-					"bad":  bad,
-					"deep": structpb.NewStructValue(deep),
-				}}
-				// Both faults are really present, or the test proves nothing.
-				if _, err := protojson.Marshal(payload); err == nil {
-					t.Fatalf("payload is renderable, so it is not uncanonicalizable")
-				}
-				if got := helpers.CheckRegistrationDataStruct(payload); got != helpers.RegistrationDataTooDeep {
-					t.Errorf("verdict = %s, want too_deep", got)
-				}
-			})
-		}
-	})
-
-	t.Run("the member count beats non-finite", func(t *testing.T) {
-		// The counts come first because they bound the document the later walks have to
-		// cross.
-		payload := map[string]any{}
-		for i := 0; i <= helpers.MaxRegistrationDataMembers; i++ {
-			payload["m"+strconv.Itoa(i)] = math.NaN()
-		}
-		raw, err := structpb.NewStruct(payload)
-		if err != nil {
-			t.Fatalf("structpb.NewStruct: %v", err)
-		}
-		if got := helpers.CheckRegistrationDataStruct(raw); got != helpers.RegistrationDataTooManyMembers {
-			t.Fatalf("verdict = %s, want too_many_members", got)
-		}
-	})
+// TestAPayloadWithNoCanonicalFormIsNeverMeasured pins the one dependency between the
+// payload bounds that a verdict shows. The byte cap is defined as the length of the
+// canonical encoding, so a payload that has none is refused as uncanonicalizable even
+// when it is also padded past the cap: "too large" would assert a measurement that was
+// never taken. Which verdict a payload that breaks two independent bounds gets is the
+// implementation's choice, so no test pins one.
+func TestAPayloadWithNoCanonicalFormIsNeverMeasured(t *testing.T) {
+	// Ranged over the WHOLE class: the class has two members, and the dependency has
+	// to hold for both. The unset-kind member is the one structpb.NewStruct cannot
+	// build — a Value with no kind set has to be written into the Struct directly.
+	for name, bad := range map[string]*structpb.Value{
+		"NaN":        structpb.NewNumberValue(math.NaN()),
+		"+Inf":       structpb.NewNumberValue(math.Inf(1)),
+		"-Inf":       structpb.NewNumberValue(math.Inf(-1)),
+		"unset kind": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			payload := &structpb.Struct{Fields: map[string]*structpb.Value{
+				"pad": structpb.NewStringValue(strings.Repeat("x", helpers.MaxRegistrationDataBytes+1)),
+				"bad": bad,
+			}}
+			// Both faults are really present, or the test proves nothing: the padding
+			// alone must already break the byte cap.
+			if got := helpers.CheckRegistrationData(map[string]any{
+				"pad": strings.Repeat("x", helpers.MaxRegistrationDataBytes+1),
+			}); got != helpers.RegistrationDataTooLarge {
+				t.Fatalf("the padding alone answers %s, so this payload does not break the byte cap", got)
+			}
+			if got := helpers.CheckRegistrationDataStruct(
+				payload,
+			); got != helpers.RegistrationDataUncanonicalizable {
+				t.Errorf("verdict = %s, want uncanonicalizable", got)
+			}
+		})
+	}
 }
 
 // TestAnAbsentPayloadIsAcceptedInEitherForm keeps the two entry points aligned on the

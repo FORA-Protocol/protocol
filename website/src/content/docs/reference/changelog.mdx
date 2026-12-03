@@ -8,12 +8,38 @@ and protocol history, see [`proto/CHANGELOG.md`](https://github.com/FORA-Protoco
 
 ## Unreleased
 
+**Checks have no pinned order (comment-only; corpus and test changes; no wire change).** The
+protocol states what is checked, not in what order. When a request or a document breaks more than
+one rule, which refusal it gets is the implementation's choice. Where one check needs another
+check's result, the text now states that dependency and its reason instead of a sequence.
+`BrokerService.ExecuteTransaction` no longer lists its refusals "in this order": the Broker decides
+each of them before it sends any sub-request, and decides the `requester.domain` check only for a
+request whose signature verifies. `RegisterRequest.registration_data` drops its numbered sequence
+of four checks and keeps three dependencies: the byte cap is measured only on a payload that has a
+canonical encoding, a payload is canonicalised only once its depth is within the bound, and the
+published `data_schema` is applied only to a payload that passes all four.
+`RegisterRequest.terms_digest` drops its gate order: a first registration with a stale digest and a
+payload fault may get either refusal. The signed-URL verification page no longer lists its refusals
+in order, and states the one dependency: `expired` needs a verified signature. The fora-music-v1
+profile's "Order of Checks and Errors" section is now "Checks and Errors", and keeps one
+dependency: the value of an undeclared key has no format to check, so it gets `UNIMPLEMENTED`. The
+shared corpora carry one fault per row. Removed: the registration-data row
+`members_over_the_cap_and_nesting_over_the_depth_cap`; the audience rows `first_fault_*` (six) and
+`identity_unusable_and_claim_empty`; and the license-term rows `pricing_unit_checked_before_quota`,
+`restriction_collision_reports_first_permitted_site` and
+`quota_metric_checked_before_restriction_collision`. `signedurl#missing_exp` and
+`signedurl#exp_not_an_integer` now carry a valid signature, so their one fault is `exp`. Renamed:
+the audience row `malformed_claim_outranks_a_mismatch` is now `malformed_claim_naming_another_host`,
+and the license-term row `structural_padded_token_fails_wire_before_fold` is now
+`structural_padded_token_fails_the_wire_tier`. The Go, Python and TypeScript tests that pinned
+depth before a non-finite value, and member count before depth, are removed.
+
 **Every SDK refuses a signed URL at its `exp`, and checks expiry last (SDK behaviour change; no wire
 change).** The Go verifier accepted a signed URL at exactly its `exp`; it now refuses it as
 `expired`, as the Python and TypeScript verifiers did. Expiry is now checked last in all three, so
-`expired` means every other check passed. The signed-URL verification page lists the shared checks
-in the order they run. `signedurl#expired_at_exp` pins the boundary, and
-`signedurl#expired_and_tampered` pins that the signature is checked before expiry. In TypeScript the
+`expired` means every other check passed. `signedurl#expired_at_exp` pins the boundary, and
+`signedurl#expired_and_tampered` pins that a URL whose signature does not verify is never refused
+as expired. In TypeScript the
 expired result now also carries `kid` and `agentId`, as the Python one does. The TypeScript and
 Python verifiers now resolve an expired URL's key before refusing it, so a resolver that throws
 makes the call fail, which the edge answers as `verify_unavailable`.

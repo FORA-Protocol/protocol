@@ -28,7 +28,7 @@ func TestGenerateSignedURLVectors(t *testing.T) {
 }
 
 // buildSignedURLVectors signs a set of URLs with the real signer, adds one URL for
-// each URLFailure refused before the signature is verified, and records the outcome
+// each URLFailure of the URL's encoding, and records the outcome
 // the real verifier reaches for each against its pinned clock.
 func buildSignedURLVectors(t *testing.T) []signedURLVector {
 	t.Helper()
@@ -70,10 +70,21 @@ func buildSignedURLVectors(t *testing.T) []signedURLVector {
 			SignerSeedHex: exSeedHex, SourceURL: source, AgentID: agentID, ExpUnix: expUnix,
 		}
 	}
-	// unsigned records a URL no signer produced, refused before the signature check on
-	// a fresh clock; the sign-face loops take accepted rows only, so they skip it.
+	// unsigned records a URL no signer produced, on a fresh clock; the sign-face loops
+	// take accepted rows only, so they skip it.
 	unsigned := func(name, rawURL string) signedURLVector {
 		return signedURLVector{Name: name, PubB64URL: pub, KID: kid, SignedURL: rawURL, NowUnix: freshNow}
+	}
+	// signedAsIs signs rawURL exactly as written, with no exp added, so the signature
+	// verifies and the row's one fault is its exp. A row whose sig were bogus too would
+	// carry two faults, and which one a verifier reports is its own choice.
+	signedAsIs := func(name, rawURL string) signedURLVector {
+		canonical, err := canonicalSignedURL(rawURL, nil)
+		if err != nil {
+			t.Fatalf("%s: canonical form: %v", name, err)
+		}
+		sig := base64.RawURLEncoding.EncodeToString(ed25519.Sign(exPriv, []byte("GET\n"+canonical)))
+		return unsigned(name, rawURL+"&sig="+sig)
 	}
 
 	// Tampered: flip a byte in the signed valid URL's path so verify fails. Its
@@ -92,11 +103,13 @@ func buildSignedURLVectors(t *testing.T) []signedURLVector {
 		// A URL is valid strictly before its exp, so at exp itself it is refused.
 		emit("expired_at_exp", "https://cdn.example/d", "", expUnix),
 		tamperedAt("tampered_path", freshNow),
-		// The tampered URL at a clock past its exp.
+		// The tampered URL at a clock past its exp. "expired" means the signature
+		// verifies and the clock is at or after exp, so a URL whose signature does not
+		// verify is never expired: it is a signature mismatch.
 		tamperedAt("expired_and_tampered", staleNow),
 		unsigned("missing_sig", "https://cdn.example/d?exp=1700000300&kid=ex.v1"),
-		unsigned("missing_exp", "https://cdn.example/d?kid=ex.v1&sig=AAAA"),
-		unsigned("exp_not_an_integer", "https://cdn.example/d?exp=soon&kid=ex.v1&sig=AAAA"),
+		signedAsIs("missing_exp", "https://cdn.example/d?kid=ex.v1"),
+		signedAsIs("exp_not_an_integer", "https://cdn.example/d?exp=soon&kid=ex.v1"),
 		unsigned("sig_not_base64url", "https://cdn.example/d?exp=1700000300&kid=ex.v1&sig=%21%21"),
 		// TRICKY vectors — the cases a `new URL()`/urlsplit-normalizing sign face
 		// gets WRONG: mixed-case host, an explicit default :443, and a raw space or

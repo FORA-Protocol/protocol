@@ -88,9 +88,9 @@ Two behaviours here are deliberate and neither is obvious.
 
 **Verification fails closed.** If the key-resolution leg throws — the directory is unreachable, the response is malformed — the edge answers `503 verify_unavailable`. It never falls through to the origin.
 
-**Expiry is checked last, in every SDK.** In the shared conformance corpus, `signedurl#expired_and_tampered` pins that the signature is checked before expiry in all three, and `signedurl#expired_at_exp` pins the boundary.
+**A URL is expired only if its signature verifies.** `expired` means the URL is genuine and its time has passed, so a URL whose signature does not verify is refused as `signature_mismatch`, whatever its `exp` says. In the shared conformance corpus, `signedurl#expired_and_tampered` pins that dependency in all three SDKs, and `signedurl#expired_at_exp` pins the boundary.
 
-Refusals from the checks all three verifiers run, in the order they run them. A URL is refused for the first check it fails:
+Refusals from the checks all three verifiers run. A URL that fails more than one check is refused for any one of them, which is the verifier's choice; the one dependency is the `expired` row's:
 
 | Reason | Meaning |
 |---|---|

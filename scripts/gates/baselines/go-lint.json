@@ -2830,16 +2830,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/gen_audience_vectors_test.go",
-      "rule": "funlen",
-      "message": "Function 'buildAudienceVectors' is too long (N > 80)",
-      "source": "func buildAudienceVectors(t *testing.T) []audienceVector {",
-      "count": 1,
-      "sizes": [
-        99
-      ]
-    },
-    {
       "path": "sdk/go/helpers/gen_delegation_chains_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestDelegationChainsReplay is N, max is 10",
@@ -3078,7 +3068,7 @@
       "source": "func buildLTValidateVectors(t *testing.T) []ltValidateVector {",
       "count": 1,
       "sizes": [
-        229
+        204
       ]
     },
     {
@@ -3099,17 +3089,6 @@
       "count": 1,
       "sizes": [
         17
-      ],
-      "lower_is_worse": true
-    },
-    {
-      "path": "sdk/go/helpers/gen_licenseterm_vectors_test.go",
-      "rule": "maintidx",
-      "message": "Function name: buildLTValidateVectors, Cyclomatic Complexity: N, Halstead Volume: N, Maintainability Index: N",
-      "source": "func buildLTValidateVectors(t *testing.T) []ltValidateVector {",
-      "count": 1,
-      "sizes": [
-        18
       ],
       "lower_is_worse": true
     },
@@ -3154,7 +3133,7 @@
       "source": "func buildRegDataVectors(t *testing.T) []regDataVector {",
       "count": 1,
       "sizes": [
-        103
+        94
       ]
     },
     {
@@ -3816,40 +3795,10 @@
     },
     {
       "path": "sdk/go/helpers/regschema_test.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function TestTheRawEntryPointPinsTheOrderOfItsChecks is N, max is 10",
-      "source": "func TestTheRawEntryPointPinsTheOrderOfItsChecks(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema_test.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `TestTheRawEntryPointPinsTheOrderOfItsChecks` is high (> 15)",
-      "source": "func TestTheRawEntryPointPinsTheOrderOfItsChecks(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        30
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema_test.go",
       "rule": "gocritic",
       "message": "argOrder: \"/\"+seg+\"/\"+seg+\"/\"+seg+\"/\"+seg+\"/\"+seg+\"/\"+seg and p arguments order looks reversed",
       "source": "if !strings.HasPrefix(\"/\"+seg+\"/\"+seg+\"/\"+seg+\"/\"+seg+\"/\"+seg+\"/\"+seg, p) {",
       "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/regschema_test.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `TestTheRawEntryPointPinsTheOrderOfItsChecks` is high (> 10)",
-      "source": "func TestTheRawEntryPointPinsTheOrderOfItsChecks(t *testing.T) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
     },
     {
       "path": "sdk/go/helpers/request_acceptance.go",

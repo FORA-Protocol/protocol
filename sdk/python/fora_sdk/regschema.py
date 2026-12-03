@@ -574,7 +574,7 @@ def _is_dialect(value: str) -> bool:
 
 
 def _check_keywords(obj: dict[str, Any]) -> SchemaVerdict:
-    """Per-object rules, in the fixed order a document breaking two must answer."""
+    """Per-object rules, in one fixed order, so a document breaking two answers alike each run."""
     schema_id = obj.get("$schema")
     if isinstance(schema_id, str) and not _is_dialect(schema_id):
         return "wrong_dialect"
