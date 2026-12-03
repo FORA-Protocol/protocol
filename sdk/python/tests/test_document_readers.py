@@ -63,21 +63,15 @@ LICENSE_TEXT = b"Licensed for retrieval-augmented answers, attribution required.
 def origin(monkeypatch: pytest.MonkeyPatch) -> Iterator[Origin]:
     monkeypatch.setenv("SKIP_SSRF", "true")
     monkeypatch.setenv("ALLOW_INSECURE", "true")
-    served = Origin()
-    try:
+    with Origin() as served:
         yield served
-    finally:
-        served.close()
 
 
 @pytest.fixture
 def other() -> Iterator[Origin]:
     """A second origin, the target of a redirect."""
-    served = Origin()
-    try:
+    with Origin() as served:
         yield served
-    finally:
-        served.close()
 
 
 def _license(origin: Origin, body: bytes = LICENSE_TEXT, method: str = "sha256") -> License:
@@ -167,15 +161,12 @@ def test_read_manifest_refuses_a_value_that_is_not_a_bare_host(origin: Origin) -
 def _plaintext_read_is_refused_by_the_guard() -> None:
     """A plaintext ``read_manifest`` of a served manifest ends in the guard's
     ``SsrfError``, and the origin serves nothing."""
-    served = Origin()
-    try:
+    with Origin() as served:
         served.set_manifest(manifest_json())
         with pytest.raises(DirectoryUnavailableError) as caught:
             read_manifest(served.host, scheme="http")
         assert caused_by(caught.value, SsrfError) is not None
         assert served.manifest_hits() == 0
-    finally:
-        served.close()
 
 
 def test_read_manifest_dials_through_the_ssrf_guard(monkeypatch: pytest.MonkeyPatch) -> None:

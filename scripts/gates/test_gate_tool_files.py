@@ -11,15 +11,17 @@ from __future__ import annotations
 
 import os
 import re
-import tempfile
 import unittest
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from api_diff import GOAPI, SDK_TSCONFIG
-from ratchet_harness import GATES
+from ratchet_harness import GATES, ProcessTestCase
 from scope import tracked
 from scope_coverage import go_files, golangci_build_tags, golangci_exclusions, golangci_list
 from toolfiles import declared, tool_args, words
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 # A tsconfig's `extends`: one path, or a list of them.
 EXTENDS = re.compile(r'"extends"\s*:\s*(\[[^\]]*\]|"[^"]*")')
@@ -105,16 +107,14 @@ class GoLintModulesTest(unittest.TestCase):
         self.assertTrue(set(tracked(f"{GOAPI}/*.go")) <= linted)
 
 
-class GolangciListTest(unittest.TestCase):
+class GolangciListTest(ProcessTestCase):
     """The scope gate lists Go files under the build tags golangci-lint is given, minus
     its exclusion paths, both read by one reader of .golangci.yml's lists. The reader
     exits on any other form of the key it is asked for, naming the line, instead of
     returning a list that is wrong."""
 
     def config(self, text: str) -> Path:
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        path = Path(directory.name) / ".golangci.yml"
+        path = self.tempdir() / ".golangci.yml"
         path.write_text(text)
         return path
 

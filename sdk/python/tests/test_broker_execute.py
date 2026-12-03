@@ -32,6 +32,7 @@ from harness.client import (
     exchange_offer_key,
     issued_offer,
     unaddressed_offer,
+    verified_offer,
 )
 from harness.signed_peer import SignedPeer, unauthenticated
 
@@ -77,12 +78,15 @@ _MIXED_ANSWER: dict[str, Any] = {
 
 
 def test_the_exchanges_of_a_mixed_batch_sign_with_keys_of_their_own() -> None:
-    # The keys are written out, not derived again here, so a harness that seeds both
-    # Exchanges alike, or seeds them any other way, fails this test.
-    public_a = exchange_offer_key(EXCHANGE_A).raw_pub
-    public_b = exchange_offer_key(EXCHANGE_B).raw_pub
-    assert public_a.hex() == "530a0f80d0741d7f0141877beca8e071e1afb5b41650e95d00cd4620cc41e088"
-    assert public_b.hex() == "69f1a2215e09bd1d625ba15cac16213ff1c879844e3bfcab547e775b4a641dbd"
+    # The keys are written out, not derived again here, and each Exchange's issued offer
+    # must verify under its own written-out key, so a harness that seeds both Exchanges
+    # alike, or seeds them any other way, fails this test.
+    public_a = bytes.fromhex("530a0f80d0741d7f0141877beca8e071e1afb5b41650e95d00cd4620cc41e088")
+    public_b = bytes.fromhex("69f1a2215e09bd1d625ba15cac16213ff1c879844e3bfcab547e775b4a641dbd")
+    assert exchange_offer_key(EXCHANGE_A).raw_pub == public_a
+    assert exchange_offer_key(EXCHANGE_B).raw_pub == public_b
+    verified_offer(issued_offer(EXCHANGE_A, "a1").offer, public_a)
+    verified_offer(issued_offer(EXCHANGE_B, "b1").offer, public_b)
 
 
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)

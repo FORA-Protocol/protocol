@@ -155,8 +155,7 @@ def serve() -> Iterator[Peer]:
     if not Path(CA_FILE).is_file():
         pytest.fail(f"{CA_FILE} is missing: {_OUTSIDE}")
     name = _leaf_name()
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(str(_LEAF_FILE), str(_KEY_FILE))
+    context = loopback.server_context(str(_LEAF_FILE), str(_KEY_FILE))
     recorder = Recorder.raw(404)
     with recorder.serve(tls=context, address=(_guarded_peer_address(name), 0)) as server:
         yield Peer(name, server, recorder)
@@ -208,12 +207,12 @@ class _Proxy:
     def unused(self, run: Callable[[], Outcome]) -> Outcome:
         """Run ``run`` and fail the test if the listener accepted a connection meanwhile;
         otherwise return what ``run`` returned."""
-        before = self.connections()
-        outcome = run()
-        assert self.connections() == before, (
-            f"the leg used the proxy at {self.address}, which {self.variables} name: {outcome!r}"
+        counted = self._server.counting(run)
+        assert counted.connections == 0, (
+            f"the leg used the proxy at {self.address}, which {self.variables} name: "
+            f"{counted.result!r}"
         )
-        return outcome
+        return counted.result
 
 
 def _proxy() -> _Proxy:
