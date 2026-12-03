@@ -46,6 +46,11 @@ Changed:
   refuse a followed redirect whose `Location` carries credentials, with `redirect_refused`,
   as TypeScript does, and Go's `SSRFCheckRedirect` refuses it too. Before, both followed
   it, and Go sent the credentials as the hop's Basic authorization.
+- Go and Python: the well-known key resolver's default client, and Go's
+  `SSRFCheckRedirect`, refuse a followed redirect that steps down from https to plaintext
+  http, with `scheme_refused`, as TypeScript does. Python's also refuses a request or a
+  followed redirect whose scheme is not http or https, `ws` and `wss` included. Before, both
+  followed a step down, and Python dialled `ws` and `wss` as http.
 - Python: those clients answer a 3xx whose `Location` is empty, as Go and TypeScript do.
   Before, httpx followed it to the same URL until the redirect cap.
 - Python: the guarded transports (`ssrf_guard`, `async_ssrf_guard`, and so
@@ -74,8 +79,8 @@ Added:
   one whose `Location` carries credentials, report `redirect_refused` on those clients, and
   in Go's `SSRFCheckRedirect`. In Python those refusals stay httpx's own errors
   (`RemoteProtocolError`, `TooManyRedirects`, and `RequestError` for credentials), with the
-  refusal as their cause, and so does the well-known key resolver's default client's
-  `UnsupportedProtocol` for a scheme out of http(s), caused by `scheme_refused`.
+  refusal as their cause; the scheme refusal of a request or a redirect is the
+  `SchemeRefusedError` the guarded clients raise, `scheme_refused`, on every client.
   The offer-directory fetch reports `port_refused` for its deprecated port argument. The
   Python and TypeScript offer-directory fetches contain every failure of a fetch as `None`
   and `undefined`, so a fetch reports no token there. In

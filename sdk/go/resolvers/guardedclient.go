@@ -19,6 +19,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/peerleg"
@@ -138,8 +139,10 @@ func redirectRefusal(why string) error {
 
 // checkRedirectHop is the redirect policy the guarded client and SSRFCheckRedirect share,
 // with allows the scheme decision each applies: the depth cap (redirectChainRefused), a
-// target carrying credentials, then the target's scheme. The target's ADDRESS is re-pinned
-// by the guarded dialer when the hop is dialed.
+// target carrying credentials, then the target's scheme, refused when allows refuses it or
+// when the hop steps down from https to plaintext http (an on-path party could then answer
+// for the origin). The target's ADDRESS is re-pinned by the guarded dialer when the hop is
+// dialed.
 func checkRedirectHop(req *http.Request, via []*http.Request, allows func(string) bool) error {
 	if redirectChainRefused(len(via)) {
 		return redirectRefusal(fmt.Sprintf("more than %d redirects", maxWBARedirects))
@@ -147,10 +150,16 @@ func checkRedirectHop(req *http.Request, via []*http.Request, allows func(string
 	if req.URL.User != nil {
 		return redirectRefusal("a redirect carrying credentials")
 	}
-	if !allows(req.URL.Scheme) {
+	if !allows(req.URL.Scheme) || stepsDown(req, via) {
 		return fmt.Errorf("resolvers: refusing redirect: %w", peerleg.SchemeRefusal(req.URL.Scheme))
 	}
 	return nil
+}
+
+// stepsDown reports whether the hop to req leaves https for plaintext http.
+func stepsDown(req *http.Request, via []*http.Request) bool {
+	return len(via) > 0 && strings.EqualFold(via[len(via)-1].URL.Scheme, "https") &&
+		strings.EqualFold(req.URL.Scheme, "http")
 }
 
 // schemeCheckRedirect is the guarded client's CheckRedirect: checkRedirectHop under the

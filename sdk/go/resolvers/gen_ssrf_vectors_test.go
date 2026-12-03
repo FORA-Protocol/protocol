@@ -135,6 +135,8 @@ func buildSSRFSchemeVectors(t *testing.T) []ssrfSchemeVector {
 		{"data", "data", false},
 		{"dict", "dict", false},
 		{"ldap", "ldap", false},
+		{"ws", "ws", false},
+		{"wss", "wss", false},
 	}
 	out := make([]ssrfSchemeVector, 0, len(cases))
 	for _, c := range cases {
@@ -195,7 +197,11 @@ func buildSSRFRedirectVectors(t *testing.T) []ssrfRedirectVector {
 			t.Fatalf("ssrf redirect drift: %s (hops=%d) redirectChainRefused=%v want %v", c.name, c.hops, got, c.refused)
 		}
 		req := &http.Request{URL: &url.URL{Scheme: "https", Host: "peer.example", Path: "/"}}
-		outcome := vectorio.Outcome(helpers.RefusalReason(checkRedirect(req, make([]*http.Request, c.hops))))
+		via := make([]*http.Request, c.hops)
+		for i := range via {
+			via[i] = req
+		}
+		outcome := vectorio.Outcome(helpers.RefusalReason(checkRedirect(req, via)))
 		if want := refusedUnless(!c.refused, reasonRedirectRefused); outcome != want {
 			t.Fatalf("ssrf redirect drift: %s (hops=%d) the guarded client answers %s, want %s",
 				c.name, c.hops, outcome, want)

@@ -3,6 +3,7 @@ package resolvers_test
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -206,6 +208,28 @@ func TestWellKnownKeyResolver_defaultRefusesARedirectHop(t *testing.T) {
 				t.Fatalf("the origin saw %v, want only the redirecting request", paths)
 			}
 		})
+	}
+}
+
+// The resolver's default client refuses a redirect that steps down from https to
+// plaintext http, with scheme_refused, before the plaintext target is dialed: an on-path
+// party could answer for the origin there.
+func TestWellKnownKeyResolver_defaultRefusesAStepDownToHTTP(t *testing.T) {
+	t.Parallel()
+	var plainHits atomic.Int64
+	plain := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { plainHits.Add(1) }))
+	defer plain.Close()
+	origin := httptest.NewTLSServer(http.RedirectHandler(plain.URL+"/jwks.json", http.StatusFound))
+	defer origin.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(origin.Certificate())
+
+	r := resolvers.NewWellKnownKeyResolver(origin.URL+"/start", resolvers.WellKnownOptions{RootCAs: roots})
+	if _, err := r.Resolve(context.Background(), "ex.v1"); helpers.RefusalReason(err) != "scheme_refused" {
+		t.Fatalf("resolve err = %v, want the scheme_refused refusal", err)
+	}
+	if n := plainHits.Load(); n != 0 {
+		t.Fatalf("the plaintext target was reached %d times", n)
 	}
 }
 

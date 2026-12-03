@@ -310,8 +310,9 @@ func ssrfResolveChecked(ctx context.Context, host string) ([]netip.Addr, error) 
 
 // SSRFCheckRedirect is an http.Client.CheckRedirect with the guarded client's redirect
 // policy and the http/https allowlist (allowedScheme): the hop past the shared cap, and a
-// target carrying credentials, refused with redirect_refused, then a scheme out of http(s)
-// with scheme_refused. Address re-vetting is automatic over an SSRFGuard-wrapped transport.
+// target carrying credentials, refused with redirect_refused, then a scheme out of http(s),
+// or a step down from https to http, with scheme_refused. Address re-vetting is automatic
+// over an SSRFGuard-wrapped transport.
 func SSRFCheckRedirect(req *http.Request, via []*http.Request) error {
 	return checkRedirectHop(req, via, allowedScheme)
 }

@@ -54,6 +54,16 @@
       "name": "ldap",
       "scheme": "ldap",
       "outcome": "refused:scheme_refused"
+    },
+    {
+      "name": "ws",
+      "scheme": "ws",
+      "outcome": "refused:scheme_refused"
+    },
+    {
+      "name": "wss",
+      "scheme": "wss",
+      "outcome": "refused:scheme_refused"
     }
   ]
 }

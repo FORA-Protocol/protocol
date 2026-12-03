@@ -16,14 +16,21 @@ redirect. A response hook runs on every answer of a chain, before httpx reads it
   caused by the ``malformed_url`` refusal; httpx parses it whether or not it follows it, so
   so does the hook;
 - a ``Location`` that carries credentials is refused, when the send follows redirects, with
-  an ``httpx.RequestError`` caused by the ``redirect_refused`` refusal. A send that does not
-  follow gets the 3xx, as in Go and TypeScript. httpx does not pass its follow setting to the
-  hook, so :class:`PolicyClient`'s ``send`` puts it in a context variable the hook reads; a
-  context variable, so each thread and each asyncio task sees its own send's setting.
+  an ``httpx.RequestError`` caused by the ``redirect_refused`` refusal;
+- a ``Location`` whose scheme is not http or https, or that steps down from https to
+  plaintext http (an on-path party could then answer for the origin), is refused, when the
+  send follows redirects, with the scheme refusal, ``scheme_refused``, as Go's
+  ``SSRFCheckRedirect`` and the TypeScript redirect step refuse it. httpx alone would follow
+  ``ws`` and ``wss`` as http.
 
-``send`` also gives httpx's refusal of the redirect past ``max_redirects`` (``TooManyRedirects``)
-the ``redirect_refused`` refusal as its cause, and its refusal of a URL whose scheme it has no
-transport for (``UnsupportedProtocol``) the ``scheme_refused`` refusal.
+A send that does not follow gets the 3xx, as in Go and TypeScript. httpx does not pass its
+follow setting to the hook, so :class:`PolicyClient`'s ``send`` puts it in a context variable
+the hook reads; a context variable, so each thread and each asyncio task sees its own send's
+setting.
+
+``send`` refuses a request whose scheme is not http or https with the scheme refusal, as the
+TypeScript reads refuse one, and gives httpx's refusal of the redirect past ``max_redirects``
+(``TooManyRedirects``) the ``redirect_refused`` refusal as its cause.
 """
 
 from __future__ import annotations
@@ -39,8 +46,6 @@ from fora_sdk.resolvers import _ssrf
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from fora_sdk.refusal import RefusalError
-
 #: Whether the send under way follows redirects. A hook that runs outside a send of these
 #: clients refuses a credentialed ``Location``: the default fails closed.
 _FOLLOWING: ContextVar[bool] = ContextVar("fora_sdk_resolvers_following", default=True)
@@ -48,8 +53,12 @@ _FOLLOWING: ContextVar[bool] = ContextVar("fora_sdk_resolvers_following", defaul
 _CREDENTIALS = "a redirect carrying credentials"
 
 
+#: The schemes these clients dial, on a request and on every redirect they follow.
+_SCHEMES = ("http", "https")
+
+
 def vet_answer(response: httpx.Response) -> None:
-    """The response hook: the three rules of the module docstring, on one answer."""
+    """The response hook: the rules of the module docstring, on one answer."""
     if response.headers.get("Location") == "":
         del response.headers["Location"]
     if not response.has_redirect_location:
@@ -60,10 +69,15 @@ def vet_answer(response: httpx.Response) -> None:
     except httpx.InvalidURL as exc:
         message = f"invalid URL in a redirect's Location: {exc}"
         raise httpx.RemoteProtocolError(message, request=request) from _ssrf.malformed_url(exc)
-    if target.userinfo and _FOLLOWING.get():
+    if not _FOLLOWING.get():
+        return
+    if target.userinfo:
         raise httpx.RequestError(
             f"refusing {_CREDENTIALS}", request=request
         ) from _ssrf.redirect_refusal(_CREDENTIALS)
+    steps_down = request.url.scheme == "https" and target.scheme == "http"
+    if target.scheme not in _SCHEMES or steps_down:
+        raise _ssrf.SchemeRefusedError(target.scheme)
 
 
 async def _vet_answer_async(response: httpx.Response) -> None:
@@ -85,26 +99,19 @@ def _follows(client: httpx.Client | httpx.AsyncClient, follow_redirects: Any) ->
     return bool(follow_redirects)
 
 
-def _refusal(exc: httpx.HTTPError, cap: int) -> RefusalError | None:
-    """The refusal that gives httpx's own refusal ``exc`` its token, or None."""
-    if isinstance(exc, httpx.TooManyRedirects):
-        return _ssrf.redirect_refusal(f"more than {cap} redirects")
-    scheme = exc.request.url.scheme
-    return _ssrf.scheme_refusal(scheme) if scheme else None
-
-
 @contextmanager
-def _policy(client: httpx.Client | httpx.AsyncClient, follow_redirects: Any) -> Iterator[None]:
-    """Around one send of ``client``: the follow setting for the hook, and the token for
-    httpx's own refusal of the send."""
+def _policy(
+    client: httpx.Client | httpx.AsyncClient, request: httpx.Request, follow_redirects: Any
+) -> Iterator[None]:
+    """Around one send of ``client``: the scheme of the request, the follow setting for the
+    hook, and the token of httpx's own refusal of the redirect past the cap."""
+    if request.url.scheme not in _SCHEMES:
+        raise _ssrf.SchemeRefusedError(request.url.scheme)
     token = _FOLLOWING.set(_follows(client, follow_redirects))
     try:
         yield
-    except (httpx.TooManyRedirects, httpx.UnsupportedProtocol) as exc:
-        refusal = _refusal(exc, client.max_redirects)
-        if refusal is None:
-            raise
-        raise exc from refusal
+    except httpx.TooManyRedirects as exc:
+        raise exc from _ssrf.redirect_refusal(f"more than {client.max_redirects} redirects")
     finally:
         _FOLLOWING.reset(token)
 
@@ -122,7 +129,7 @@ class PolicyClient(httpx.Client):
         follow_redirects: Any = httpx.USE_CLIENT_DEFAULT,
         **kwargs: Any,
     ) -> httpx.Response:
-        with _policy(self, follow_redirects):
+        with _policy(self, request, follow_redirects):
             return super().send(request, follow_redirects=follow_redirects, **kwargs)
 
 
@@ -139,5 +146,5 @@ class AsyncPolicyClient(httpx.AsyncClient):
         follow_redirects: Any = httpx.USE_CLIENT_DEFAULT,
         **kwargs: Any,
     ) -> httpx.Response:
-        with _policy(self, follow_redirects):
+        with _policy(self, request, follow_redirects):
             return await super().send(request, follow_redirects=follow_redirects, **kwargs)

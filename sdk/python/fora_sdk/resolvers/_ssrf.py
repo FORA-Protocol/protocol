@@ -78,13 +78,6 @@ def redirect_refusal(why: str) -> RefusalError:
     return RefusalError(REDIRECT_REFUSED, f"refusing {why}")
 
 
-def scheme_refusal(scheme: str) -> RefusalError:
-    """The refusal of a URL whose scheme a client has no transport for, token
-    ``scheme_refused``: the cause the SDK's clients give httpx's ``UnsupportedProtocol``.
-    Nothing is dialled."""
-    return RefusalError(SCHEME_REFUSED, f"refusing to dial disallowed scheme {scheme!r}")
-
-
 def require_https(scheme: str) -> None:
     """The scheme decision of every guarded request: https, in any letter case, and
     nothing else, plaintext http included. Any other scheme raises

@@ -145,23 +145,38 @@ _SCHEMES = load_json(GO_RESOLVERS_TESTDATA / "ssrf-scheme-vectors.json")["vector
 
 
 @pytest.mark.parametrize("row", _SCHEMES, ids=[f"ssrf-scheme#{v['name']}" for v in _SCHEMES])
-def test_the_well_known_key_resolver_follows_each_scheme_as_the_corpus_records(
+def test_the_well_known_key_resolver_reads_each_scheme_as_the_corpus_records(
     row: dict[str, Any],
 ) -> None:
-    """The well-known key resolver's plain default client follows a redirect to http or
-    https and refuses any other scheme with scheme_refused, before a dial, as Go's
-    SSRFCheckRedirect does: httpx has no transport for it and raises UnsupportedProtocol,
-    which the client gives the token. A followed hop fails later (an empty key set, or http
-    to a TLS peer), with no token."""
+    """The well-known key resolver's plain default client dials a URL of http or https and
+    refuses any other scheme with scheme_refused before a dial, as Go's SSRFCheckRedirect
+    and the TypeScript reads do. An https URL reaches the peer's /0; an http one reaches its
+    TLS listener in plaintext and fails there, with no token."""
     assert _SCHEMES, "the scheme corpus has no row"
-    with _redirecting(f"{row['scheme']}://{{host}}/0") as peer:
-        resolver = WellKnownKeyResolver(f"{peer.url}/start", verify=peer.trust())
+    with peernet.serve(peernet.by_path(lambda _path: (200, {}))) as peer:
+        resolver = WellKnownKeyResolver(f"{row['scheme']}://{peer.host}/0", verify=peer.trust())
         with pytest.raises(DirectoryUnavailableError) as caught:
             resolver.resolve("any-key")
         assert refusal_outcome(caught.value) == row["outcome"], repr(caught.value)
         if row["outcome"] != "accepted":
-            assert peer.paths() == ["/start"]
-            assert peer.accepted() == 1, "the refused target was dialled"
+            assert peer.accepted() == 0, "the refused URL was dialled"
+        elif row["scheme"].lower() == "https":
+            assert peer.paths() == ["/0"]
+        else:
+            assert peer.accepted() == 1, "the http URL was not dialled"
+
+
+@pytest.mark.parametrize("location", ["http://{host}/0", "ws://{host}/0"], ids=["http", "ws"])
+def test_the_plain_client_refuses_a_redirect_out_of_https(location: str) -> None:
+    """A redirect from https down to plaintext http, or to a scheme other than http(s), is
+    refused with scheme_refused before the target is dialled, as in Go and TypeScript."""
+    with _redirecting(location) as peer:
+        resolver = WellKnownKeyResolver(f"{peer.url}/start", verify=peer.trust())
+        with pytest.raises(DirectoryUnavailableError) as caught:
+            resolver.resolve("any-key")
+        assert refusal_outcome(caught.value) == "refused:scheme_refused", repr(caught.value)
+        assert peer.paths() == ["/start"]
+        assert peer.accepted() == 1, "the refused target was dialled"
 
 
 #: The shared redirect-depth corpus, which the Go oracle emits: each row a chain of
