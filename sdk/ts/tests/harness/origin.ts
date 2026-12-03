@@ -7,6 +7,7 @@ import type { FetchLike } from "../../resolvers/fetch.ts";
 import { createWBAKeyResolver, type WBAKeyResolver, type WBAKeyResolverOptions } from "../../resolvers/wba.ts";
 import { encodeBase64Url } from "../../src/base64url.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../../src/wire.ts";
+import { type Settled, settle } from "./client.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
 import { countConnections, fetchAnswering, JSON_TYPE, listenLoopback, requestPath } from "./loopback.ts";
 import { fixedClock } from "./requests.ts";
@@ -291,6 +292,19 @@ export async function startOrigin(): Promise<Origin> {
 		revocationURL: () => url + REVOCATION_PATH,
 		close: stop,
 	};
+}
+
+/** Drives `run` against a fresh origin, closed once the call has settled, and reports what
+ * the call came to and how many connections the origin accepted. */
+export async function atOrigin<T>(
+	run: (origin: Origin) => Promise<T>,
+): Promise<{ outcome: Settled<T>; connections: number }> {
+	const origin = await startOrigin();
+	try {
+		return { outcome: await settle(() => run(origin)), connections: origin.connections() };
+	} finally {
+		await origin.close();
+	}
 }
 
 // Time constants shared by the suites. The anchor sits well inside the validity
