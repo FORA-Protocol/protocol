@@ -17,11 +17,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { TrustRoots } from "../resolvers/index.ts";
+import { settle } from "./harness/client.ts";
 import { refusedByGuard } from "./harness/loopback.ts";
 import { type Origin, startOrigin } from "./harness/origin.ts";
-import { settle, type Target } from "./harness/peernet.ts";
 import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
-import { TRUST_LEGS } from "./harness/trust-legs.ts";
+import { type Target, TRUST_LEGS } from "./harness/trust-legs.ts";
 
 isolateSsrfEnv();
 
