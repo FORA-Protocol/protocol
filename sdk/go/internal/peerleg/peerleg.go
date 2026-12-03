@@ -60,10 +60,13 @@ func Allows(scheme string) bool {
 	return strings.EqualFold(scheme, "https")
 }
 
-// SchemeRefusal is the one refusal of a scheme other than https, token scheme_refused,
-// wherever the check fires: above a supplied transport, in the guarded transport, and on
-// a guarded client's redirect target. Its message is the same in each place, and does not
-// call it the SSRF guard's: above a supplied transport no guard runs.
+// SchemeRefusal is the one refusal of a scheme a check does not allow, token
+// scheme_refused. The https check (Allows) refuses anything but https above a supplied
+// transport, in the guarded transport and on a guarded client's redirect target. The
+// clients that dial http and https (resolvers.SSRFCheckRedirect and the well-known key
+// resolver's client) refuse a request or redirect target outside http and https, and a
+// redirect that steps down from https to http. Its message is the same in each place, and
+// does not call it the SSRF guard's: above a supplied transport no guard runs.
 func SchemeRefusal(scheme string) error {
 	return &helpers.RefusalError{
 		Reason: ReasonSchemeRefused,

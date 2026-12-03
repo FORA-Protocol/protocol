@@ -16,11 +16,13 @@
 
 import { RefusalError } from "../src/refusal.ts";
 
-/** An SSRF error surfaced when the guarded transport refuses to dial a target.
- * fetchStrict/fetchSoft see it as an ordinary transport failure (fail-closed
- * DirectoryUnavailable / best-effort undefined), so the guard never resolves a
- * blocked host as a valid — merely empty — directory. A scheme refusal carries its
- * RefusalError as its `cause`. */
+/** The error of the two checks this SDK applies before a dial: the address check, on the
+ * guarded transports only, and the scheme check, on every transport, the document read
+ * and above a supplied send. fetchStrict/fetchSoft see it as an ordinary transport failure
+ * (fail-closed DirectoryUnavailable / best-effort undefined), so a refused host never
+ * resolves as a valid, merely empty, directory. Its cause is the RefusalError carrying the
+ * token. The edge entry does not export this class: read the token with refusalReason, from
+ * the package's ./refusal entry. */
 export class SsrfBlockedError extends Error {
 	constructor(message: string) {
 		super(message);
@@ -63,10 +65,12 @@ export function guardRefusal(reason: string, message: string): SsrfBlockedError 
 	return refusal;
 }
 
-/** The one refusal of a scheme other than https (`scheme` without its colon): the
- * guarded fetch's scheme check throws it for a request and for every redirect hop, and
- * requireScheme above a supplied send or dispatcher, and each reports the token
- * scheme_refused through the RefusalError in its cause chain. Its message is the same
+/** The one refusal of a scheme a check does not allow (`scheme` without its colon). The
+ * https check throws it on the guarded fetch, for a request and for every redirect hop, and
+ * in requireScheme above a supplied send or dispatcher. The http/https allowlist of the
+ * plain transport and the document read throws it for a request or redirect target outside
+ * http and https, and the redirect step for a step down from https to http. Each reports
+ * the token scheme_refused through the RefusalError in its cause chain. Its message is the same
  * wherever it is thrown, and does not name the SSRF guard. Mirrors Go's
  * peerleg.SchemeRefusal. */
 export function schemeRefusal(scheme: string): SsrfBlockedError {
