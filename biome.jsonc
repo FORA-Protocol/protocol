@@ -71,30 +71,24 @@
 				"noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 15 } },
 				"useMaxParams": { "level": "error", "options": { "max": 5 } },
 				"noExcessiveLinesPerFunction": { "level": "error", "options": { "maxLines": 60 } }
-			}
-		}
-	},
-	"overrides": [
-		{
-			// A test file never imports another test file: shared test code is in sdk/ts/tests/harness.
-			"includes": ["sdk/ts/tests/**"],
-			"linter": {
-				"rules": {
-					"style": {
-						"noRestrictedImports": {
-							"level": "error",
-							"options": {
-								"patterns": [
-									{
-										"group": ["**/*.test", "**/*.test.ts", "**/*.test.js"],
-										"message": "Import shared test code from sdk/ts/tests/harness, not from a test file."
-									}
-								]
+			},
+			// No module imports a test module: shared test code lives in the harness, every
+			// module of an SDK's test tree that is not itself a test (ADR-003 rule 5). The
+			// patterns match an import of a `*.test` module from any file, with or without
+			// its extension, static or dynamic.
+			"style": {
+				"noRestrictedImports": {
+					"level": "error",
+					"options": {
+						"patterns": [
+							{
+								"group": ["**/*.test", "**/*.test.ts", "**/*.test.mts", "**/*.test.js", "**/*.test.mjs"],
+								"message": "This module imports a test module. Move the shared code into the harness, a module of the test tree that is not a test (ADR-003 rule 5)."
 							}
-						}
+						]
 					}
 				}
 			}
 		}
-	]
+	}
 }
