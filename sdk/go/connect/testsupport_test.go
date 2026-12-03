@@ -15,7 +15,9 @@ import (
 	"time"
 
 	foraadminv1 "github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1"
+	"github.com/FORA-Protocol/protocol/gen/go/fora/admin/v1/foraadminv1connect"
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
@@ -174,40 +176,62 @@ func callErrorFrom(t *testing.T, err error) *foraconnect.CallError {
 	return cerr
 }
 
-// onEachRPCFace calls the server that answers r on each RPC face of the client, a
-// discover, a raw body, the Broker, the catalog and the operator plane, each in a
+// rpcFace is the home leg of one client: the call it makes to the server at baseURL
+// on a client built with opts, and the procedure that call sends.
+type rpcFace struct {
+	name      string
+	procedure string
+	call      func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error
+}
+
+// homeFaces is the home leg of each client, in one call each: the Exchange's discover,
+// the Broker's resolve, the catalog's push and the operator plane's fee-rate call.
+func homeFaces() []rpcFace {
+	return []rpcFace{
+		{"Exchange", forav1connect.ExchangeServiceDiscoverResourcesProcedure, discoverError},
+		{
+			"Broker", forav1connect.BrokerServiceResolveProcedure,
+			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
+				opts = append([]foraconnect.ClientOption{foraconnect.WithRequester(vectorio.Requester())}, opts...)
+				_, err := foraconnect.NewBrokerClient(baseURL, opts...).Resolve(ctx, &forav1.DiscoveryRequest{})
+				return err
+			},
+		},
+		{
+			"Catalog", forav1connect.CatalogServicePushResourcesProcedure,
+			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
+				_, err := foraconnect.NewCatalogClient(baseURL, opts...).
+					PushResources(ctx, &forav1.PushResourcesRequest{Exchange: vectorio.ExchangeHost})
+				return err
+			},
+		},
+		{
+			"Admin", foraadminv1connect.AdminServiceSetTenantFeeRateProcedure,
+			func(ctx context.Context, baseURL string, opts ...foraconnect.ClientOption) error {
+				_, err := foraconnect.NewAdminClient(baseURL, opts...).
+					SetTenantFeeRate(ctx, &foraadminv1.SetTenantFeeRateRequest{})
+				return err
+			},
+		},
+	}
+}
+
+// onEachRPCFace calls the server that answers r on each RPC face of the client, the
+// home leg of each client (homeFaces) and a discover with a raw body, each in a
 // parallel subtest, and hands check the error the call ended in.
 func onEachRPCFace(t *testing.T, r refusal, check func(t *testing.T, err error)) {
 	t.Helper()
-	ctx := context.Background()
-	faces := []struct {
-		name string
-		call func(baseURL string) error
-	}{
-		{"discover", func(baseURL string) error { return discoverError(ctx, baseURL) }},
-		{"a raw body", func(baseURL string) error {
+	rawBody := rpcFace{
+		name: "a raw body",
+		call: func(ctx context.Context, baseURL string, _ ...foraconnect.ClientOption) error {
 			_, err := foraconnect.NewClient(baseURL).Discover(ctx, nil, foraconnect.WithRawBody([]byte{}))
 			return err
-		}},
-		{"the Broker", func(baseURL string) error {
-			_, err := foraconnect.NewBrokerClient(baseURL, foraconnect.WithRequester(vectorio.Requester())).
-				Resolve(ctx, &forav1.DiscoveryRequest{})
-			return err
-		}},
-		{"the catalog", func(baseURL string) error {
-			_, err := foraconnect.NewCatalogClient(baseURL).
-				PushResources(ctx, &forav1.PushResourcesRequest{Exchange: vectorio.ExchangeHost})
-			return err
-		}},
-		{"the operator plane", func(baseURL string) error {
-			_, err := foraconnect.NewAdminClient(baseURL).SetTenantFeeRate(ctx, &foraadminv1.SetTenantFeeRateRequest{})
-			return err
-		}},
+		},
 	}
-	for _, face := range faces {
+	for _, face := range append(homeFaces(), rawBody) {
 		t.Run(face.name, func(t *testing.T) {
 			t.Parallel()
-			check(t, face.call(r.serve(t).URL))
+			check(t, face.call(context.Background(), r.serve(t).URL))
 		})
 	}
 }
