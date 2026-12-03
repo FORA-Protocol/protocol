@@ -322,11 +322,11 @@ REVOCATION_LIST = _Kind(_REVOCATION_LIST, KeyRevocationList, None)
 def accept(kind: _Kind, fetched: Fetched) -> Document[Any]:
     """Check a fetched document as ``kind`` and parse it, or raise.
 
-    The checks run in the order the contract reads a document: the media type, when the
-    protocol names one; the body as JSON; for the manifest, ``ver`` before any other
-    member; then the strict schema and the cross-field rules. Pure: the document-check
-    corpus replays it with the bytes and the label it carries, so the three languages
-    answer one document with one verdict.
+    Checks the media type the protocol names, if any, the body as JSON, the manifest's
+    ``ver``, and the strict schema and cross-field rules. The body is read only when
+    served as this document, and the manifest's other members only under a recognised
+    ``ver``, which decides what they mean. Pure: the document-check corpus replays it
+    with the bytes and the label it carries, so the languages answer alike.
     """
     if kind.media_type is not None and fetched.media_type != kind.media_type:
         served = "no media type" if fetched.media_type is None else repr(fetched.media_type)
@@ -387,10 +387,10 @@ def read_manifest(
 ) -> Document[WellKnownManifest]:
     """Fetch and check ``domain``'s ``/.well-known/fora.json``.
 
-    The checks run in the order the contract reads the document: the media type must be
-    ``application/json``; the body must be JSON; ``ver`` must carry a recognised major
-    version before any other member is read; and the whole document must pass the
-    strict ``WellKnownManifest`` schema and the cross-field rules.
+    The media type must be ``application/json``, the body JSON, ``ver`` a recognised
+    major version, and the document must pass the strict ``WellKnownManifest`` schema
+    and cross-field rules. The body is read only when served as this document, and other
+    members only under a recognised ``ver``, which decides what they mean.
 
     Raises ``ValueError`` when ``domain`` is not a bare host (a port is allowed), before
     anything is dialled; :class:`DirectoryUnavailableError` when the fetch fails or the
