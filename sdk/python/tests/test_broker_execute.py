@@ -32,7 +32,6 @@ from harness.client import (
     call_fails,
     exchange_offer_key,
     issued_offer,
-    signed_offer,
     verified_offer,
 )
 from harness.signed_peer import SignedPeer, unauthenticated
@@ -214,9 +213,7 @@ def test_a_signature_agent_with_credentials_is_refused_without_naming_them(
     config = broker_config(signer=agent_signer(directory))
 
     caught = call_fails(
-        lambda: face.build("BrokerClient", config, peer).execute(
-            [verified_offer(*signed_offer(EXCHANGE_A, "a1"))]
-        ),
+        lambda: face.build("BrokerClient", config, peer).execute([issued_offer(EXCHANGE_A, "a1")]),
         face,
     )
 
