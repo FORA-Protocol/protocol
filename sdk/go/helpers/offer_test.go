@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -420,7 +421,7 @@ func TestVerifyOffer_rejectsANewerCanonicalFormWhicheverCheckFires(t *testing.T)
 		t.Fatal(err)
 	}
 	// JCS sorts keys, so a member sorting last is appended before the closing brace.
-	peerSigned := append(baseCanon[:len(baseCanon)-1:len(baseCanon)-1], []byte(`,"zz_new_field":"7"}`)...)
+	peerSigned := slices.Concat(baseCanon[:len(baseCanon)-1], []byte(`,"zz_new_field":"7"}`))
 	peerSig := hex.EncodeToString(ed25519.Sign(priv, peerSigned))
 
 	var newer forav1.Offer

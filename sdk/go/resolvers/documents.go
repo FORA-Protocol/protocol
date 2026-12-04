@@ -400,7 +400,7 @@ func acceptDocument[M proto.Message](kind docKind, f fetchedDocument, msg M) (*D
 		return nil, fmt.Errorf("resolvers: %w", err)
 	}
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(f.body, msg); err != nil {
-		return nil, fmt.Errorf("resolvers: %w: %s: %v", helpers.ErrStrictViolation, kind.message, err)
+		return nil, fmt.Errorf("resolvers: %w: %s: %s", helpers.ErrStrictViolation, kind.message, err.Error())
 	}
 	return &Document[M]{Message: msg, MediaType: f.mediaType, URL: f.url, Body: f.body}, nil
 }

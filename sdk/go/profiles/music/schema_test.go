@@ -2,6 +2,7 @@ package music_test
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"regexp"
 	"slices"
@@ -156,8 +157,8 @@ func TestSchemaRejectsInvalidValuesAtTheKey(t *testing.T) {
 			if err == nil {
 				t.Fatal("valid, want an error")
 			}
-			verr, ok := err.(*jsonschema.ValidationError)
-			if !ok {
+			var verr *jsonschema.ValidationError
+			if !errors.As(err, &verr) {
 				t.Fatalf("got %T, want *jsonschema.ValidationError: %v", err, err)
 			}
 			if !locatedAt(verr, c.at) {

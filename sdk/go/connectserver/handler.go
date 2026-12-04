@@ -91,10 +91,11 @@ func NewCatalogServiceHandler(svc forav1connect.CatalogServiceHandler, opts ...S
 func (cfg serverConfig) connectHandlerOptions() []connectrpc.HandlerOption {
 	// The caller's options come last so an application can tighten (or widen) a
 	// default the SDK chose — the same ordering the client face uses.
-	out := []connectrpc.HandlerOption{
+	out := make([]connectrpc.HandlerOption, 0, 2+len(cfg.handlerOpts))
+	out = append(out,
 		connectrpc.WithInterceptors(handlerInterceptors(cfg)...),
 		connectrpc.WithReadMaxBytes(int(cfg.maxRequestBytes)),
-	}
+	)
 	return append(out, cfg.handlerOpts...)
 }
 

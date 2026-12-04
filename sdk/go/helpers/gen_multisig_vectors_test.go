@@ -114,7 +114,7 @@ func (h hopSpec) record(t *testing.T) multisigHop {
 // msRequest is a fresh request carrying the given Authorization field lines.
 func msRequest(t *testing.T, authorizationLines []string) *http.Request {
 	t.Helper()
-	req, err := http.NewRequest(msMethod, msURL, nil)
+	req, err := http.NewRequestWithContext(t.Context(), msMethod, msURL, nil)
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}

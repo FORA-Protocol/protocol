@@ -170,7 +170,7 @@ func TestAnOverlongPointerDegradesToAnAncestor(t *testing.T) {
 			t.Fatalf("pointer %q holds a partial token %q — it was truncated, not degraded", p, tok)
 		}
 	}
-	if !strings.HasPrefix("/"+seg+"/"+seg+"/"+seg+"/"+seg+"/"+seg+"/"+seg, p) {
+	if full := strings.Repeat("/"+seg, 6); !strings.HasPrefix(full, p) {
 		t.Errorf("pointer %q is not an ancestor of the failing member", p)
 	}
 }

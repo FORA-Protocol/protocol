@@ -216,9 +216,7 @@ func TestRegister_PreChecksThePublishedSchema(t *testing.T) {
 
 // refusedByTheSchema drives a pre-check refusal against schema, so the tests below
 // share one arrangement and differ only in what they read off the failure.
-func refusedByTheSchema(
-	t *testing.T, schema string, payload map[string]any,
-) (*foraconnect.CallError, *recordingAccount) {
+func refusedByTheSchema(t *testing.T, schema string, payload map[string]any) *foraconnect.CallError {
 	t.Helper()
 	sig := newSigningFixture(t)
 	origin := &recordingAccount{billingRef: "acct-1"}
@@ -234,7 +232,7 @@ func refusedByTheSchema(
 	if origin.gotRegister != nil {
 		t.Fatal("a payload refused by the local pre-check reached the wire")
 	}
-	return callErrorFrom(t, err), origin
+	return callErrorFrom(t, err)
 }
 
 // What the pre-check computed is what the caller gets. An Exchange attaches this
@@ -242,7 +240,7 @@ func refusedByTheSchema(
 // consumer that renders one refusal renders both, and nothing has to parse the
 // members back out of a sentence.
 func TestRegister_PreCheckRefusalCarriesItsFieldErrors(t *testing.T) {
-	cerr, _ := refusedByTheSchema(t, bothShapesSchema, map[string]any{"vat_id": "de1"})
+	cerr := refusedByTheSchema(t, bothShapesSchema, map[string]any{"vat_id": "de1"})
 
 	detail, ok := foraconnect.ErrorDetailFrom(cerr)
 	if !ok {
@@ -256,8 +254,9 @@ func TestRegister_PreCheckRefusalCarriesItsFieldErrors(t *testing.T) {
 	// The PATHS are what this asserts, never the constraint prose beside them: that
 	// text comes from each language's validator library, and the contract calls it
 	// non-authoritative for exactly that reason.
-	var paths []string
-	for _, f := range detail.GetRegistrationFailure().GetFieldErrors() {
+	fieldErrors := detail.GetRegistrationFailure().GetFieldErrors()
+	paths := make([]string, 0, len(fieldErrors))
+	for _, f := range fieldErrors {
 		paths = append(paths, f.GetPath())
 	}
 	if got, want := strings.Join(paths, ","), ",/vat_id"; got != want {
@@ -268,7 +267,7 @@ func TestRegister_PreCheckRefusalCarriesItsFieldErrors(t *testing.T) {
 // An empty path addresses the whole object, which is how a missing required member
 // is reported. Rendering a bare ": ..." there would read as a member with no name.
 func TestRegister_ARootViolationRendersWithNoMemberName(t *testing.T) {
-	cerr, _ := refusedByTheSchema(t, bothShapesSchema, map[string]any{"vat_id": "de1"})
+	cerr := refusedByTheSchema(t, bothShapesSchema, map[string]any{"vat_id": "de1"})
 
 	msg := cerr.Error()
 	if strings.Contains(msg, "publishes: : ") {

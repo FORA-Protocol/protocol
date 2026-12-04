@@ -26,8 +26,7 @@ import (
 func wireOrderSignedRequest(t *testing.T, body []byte) (*http.Request, ed25519.PublicKey) {
 	t.Helper()
 	priv, pub := harness.Key(t, "helpers/wireOrderSignedRequest/1").Pair()
-	req, err := http.NewRequest(
-		http.MethodPost,
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
 		"https://exchange.example/fora.v1.ExchangeService/Execute",
 		strings.NewReader(string(body)),
 	)

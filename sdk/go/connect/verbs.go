@@ -171,7 +171,7 @@ func (c *Client) Fetch(ctx context.Context, signedURL string, _ ...CallOption) (
 	}
 	content, err := c.fetcher.Fetch(ctx, signedURL, signer)
 	if err != nil {
-		return resolvers.Content{}, fetchCallError(op, signedURL, err)
+		return resolvers.Content{}, fetchCallError(op, err)
 	}
 	return content, nil
 }
@@ -253,7 +253,7 @@ func (p proofSigner) SignFetch(ctx context.Context, target string) (helpers.Agen
 // error-detail corpus already uses for this reason block. Deliberately not the
 // fetched URL: domain mirrors google.rpc.ErrorInfo.domain so generic tooling can
 // group errors, and a per-URL value has unbounded cardinality and groups nothing.
-func fetchCallError(op, signedURL string, err error) error {
+func fetchCallError(op string, err error) error {
 	var ferr *resolvers.FetchError
 	if !errors.As(err, &ferr) {
 		return &CallError{Kind: CallUnknown, Op: op, Err: err}

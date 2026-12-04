@@ -1534,23 +1534,9 @@
     },
     {
       "path": "sdk/go/connect/account_test.go",
-      "rule": "prealloc",
-      "message": "Consider preallocating paths with capacity len(detail.GetRegistrationFailure().GetFieldErrors())",
-      "source": "var paths []string",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/account_test.go",
       "rule": "staticcheck",
       "message": "SA1019: core.MonotonicWindow is deprecated: use ClockWindow. MonotonicWindow is kept so existing callers compile, and behaves identically. ",
       "source": "if err := call(t, core.MonotonicWindow(frozen, 5*time.Minute)); err != nil {",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/account_test.go",
-      "rule": "unparam",
-      "message": "refusedByTheSchema - result 1 (*github.com/FORA-Protocol/protocol/sdk/go/connect_test.recordingAccount) is never used",
-      "source": ") (*foraconnect.CallError, *recordingAccount) {",
       "count": 1
     },
     {
@@ -1689,20 +1675,6 @@
       "sizes": [
         15
       ]
-    },
-    {
-      "path": "sdk/go/connect/errordetail_test.go",
-      "rule": "gocritic",
-      "message": "singleCaseSwitch: should rewrite switch statement to if statement",
-      "source": "switch r := helpers.Reason(ed).(type) {",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/connect/gen_client_request_vectors_test.go",
-      "rule": "unparam",
-      "message": "pinnedOrMinted - name is unused",
-      "source": "func pinnedOrMinted(name, key string) string {",
-      "count": 1
     },
     {
       "path": "sdk/go/connect/gen_error_detail_wire_vectors_test.go",
@@ -1999,13 +1971,6 @@
       ]
     },
     {
-      "path": "sdk/go/connect/verbs.go",
-      "rule": "unparam",
-      "message": "fetchCallError - signedURL is unused",
-      "source": "func fetchCallError(op, signedURL string, err error) error {",
-      "count": 1
-    },
-    {
       "path": "sdk/go/connect/verbs_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestFetch_PresentsTheProofAndSurfacesATypedRefusal is N, max is 10",
@@ -2034,13 +1999,6 @@
       "sizes": [
         121
       ]
-    },
-    {
-      "path": "sdk/go/connectserver/handler.go",
-      "rule": "prealloc",
-      "message": "Consider preallocating out with capacity 2 + len(cfg.handlerOpts)",
-      "source": "out := []connectrpc.HandlerOption{",
-      "count": 1
     },
     {
       "path": "sdk/go/connectserver/nonce_test.go",
@@ -2113,13 +2071,6 @@
       ]
     },
     {
-      "path": "sdk/go/connectserver/request_auth_failure_test.go",
-      "rule": "noctx",
-      "message": "net/http/httptest.NewRequest must not be called. use net/http/httptest.NewRequestWithContext",
-      "source": "req := httptest.NewRequest(http.MethodPost, \"/fora.v1.ExchangeService/DiscoverResources\", strings.NewReader(\"{}\"))",
-      "count": 1
-    },
-    {
       "path": "sdk/go/core/library_adoption_guard_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestCoreConnectrpcFree is N, max is 10",
@@ -2180,20 +2131,6 @@
       ]
     },
     {
-      "path": "sdk/go/core/transport_options_test.go",
-      "rule": "gocritic",
-      "message": "offBy1: Index() can return -1; maybe you wanted to do Index()+1",
-      "source": "sig2 := in[strings.Index(in, \"sig2=\"):]",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/core/transport_options_test.go",
-      "rule": "prealloc",
-      "message": "Consider preallocating sigs with capacity 2",
-      "source": "var sigs []string",
-      "count": 1
-    },
-    {
       "path": "sdk/go/examples/agent/agent.go",
       "rule": "gosec",
       "message": "G115: integer overflow conversion int -> int32",
@@ -2219,13 +2156,6 @@
       "sizes": [
         130
       ]
-    },
-    {
-      "path": "sdk/go/helpers/append_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(body))",
-      "count": 1
     },
     {
       "path": "sdk/go/helpers/audience_test.go",
@@ -2498,13 +2428,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/discoveryhint_test.go",
-      "rule": "errcheck",
-      "message": "Error return value of `resp.Body.Close` is not checked",
-      "source": "defer resp.Body.Close()",
-      "count": 1
-    },
-    {
       "path": "sdk/go/helpers/doc.go",
       "rule": "lll",
       "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
@@ -2533,13 +2456,6 @@
       "sizes": [
         53
       ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_delegation_chains_test.go",
-      "rule": "gocritic",
-      "message": "appendAssign: append result not assigned to the same slice",
-      "source": "trustedBoth := append(trusted, chainTrust{Identity: iss, KeyX: base64.RawURLEncoding.EncodeToString(issuer2Pub)})",
-      "count": 1
     },
     {
       "path": "sdk/go/helpers/gen_delegation_chains_test.go",
@@ -2597,13 +2513,6 @@
       "rule": "prealloc",
       "message": "Consider preallocating cases",
       "source": "cases := []chainCase{",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/gen_delegation_chains_test.go",
-      "rule": "prealloc",
-      "message": "Consider preallocating trusted with capacity 2",
-      "source": "trusted := []chainTrust{{Identity: iss, KeyX: base64.RawURLEncoding.EncodeToString(issuerPub)}}",
       "count": 1
     },
     {
@@ -2810,13 +2719,6 @@
     },
     {
       "path": "sdk/go/helpers/gen_multisig_vectors_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, err := http.NewRequest(msMethod, msURL, nil)",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/gen_multisig_vectors_test.go",
       "rule": "prealloc",
       "message": "Consider preallocating recs with capacity 2",
       "source": "recs := []multisigHop{signHopByHand(t, req, agent, \"sig1\", legacy, \"\")}",
@@ -2945,13 +2847,6 @@
     },
     {
       "path": "sdk/go/helpers/gen_vectors_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, err := http.NewRequest(s.method, s.url, nil)",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/gen_vectors_test.go",
       "rule": "unparam",
       "message": "buildVerifyRequestNegVectors$3 - now always receives negFreshNow (1700000100)",
       "source": "mkEmpty := func(name string, now int64) verifyRequestNegVector { return mkFrom(emptyBase, name, now) }",
@@ -2996,13 +2891,6 @@
       "sizes": [
         151
       ]
-    },
-    {
-      "path": "sdk/go/helpers/keyresolver_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, _ := http.NewRequest(http.MethodPost, \"https://e.example/fora.v1.S/M\", strings.NewReader(string(body)))",
-      "count": 1
     },
     {
       "path": "sdk/go/helpers/licenseterm.go",
@@ -3123,34 +3011,6 @@
       "sizes": [
         151
       ]
-    },
-    {
-      "path": "sdk/go/helpers/nonce_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, _ := http.NewRequest(http.MethodPost, \"https://broker.example/x\", nil)",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/helpers/offer.go",
-      "rule": "errorlint",
-      "message": "non-wrapping format verb for fmt.Errorf. Use `%w` to format errors",
-      "source": "return fmt.Errorf(\"%w: decode hex: %v\", ErrOfferSignatureInvalid, err)",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/offer_test.go",
-      "rule": "gocritic",
-      "message": "appendAssign: append result not assigned to the same slice",
-      "source": "peerSigned := append(baseCanon[:len(baseCanon)-1:len(baseCanon)-1], []byte(`,\"zz_new_field\":\"7\"}`)...)",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/pop_base_internal_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, err := http.NewRequest(method, rawURL, nil)",
-      "count": 1
     },
     {
       "path": "sdk/go/helpers/pop_base_internal_test.go",
@@ -3311,13 +3171,6 @@
       "sizes": [
         13
       ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "errorlint",
-      "message": "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors",
-      "source": "verr, ok := err.(*jsonschema.ValidationError)",
-      "count": 1
     },
     {
       "path": "sdk/go/helpers/regschema.go",
@@ -3521,13 +3374,6 @@
     },
     {
       "path": "sdk/go/helpers/regschema_test.go",
-      "rule": "gocritic",
-      "message": "argOrder: \"/\"+seg+\"/\"+seg+\"/\"+seg+\"/\"+seg+\"/\"+seg+\"/\"+seg and p arguments order looks reversed",
-      "source": "if !strings.HasPrefix(\"/\"+seg+\"/\"+seg+\"/\"+seg+\"/\"+seg+\"/\"+seg+\"/\"+seg, p) {",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/regschema_test.go",
       "rule": "gocyclo",
       "message": "cyclomatic complexity N of func `TestTheRawEntryPointPinsTheOrderOfItsChecks` is high (> 10)",
       "source": "func TestTheRawEntryPointPinsTheOrderOfItsChecks(t *testing.T) {",
@@ -3597,20 +3443,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/sign_internal_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, err := http.NewRequest(",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/strict.go",
-      "rule": "errorlint",
-      "message": "non-wrapping format verb for fmt.Errorf. Use `%w` to format errors",
-      "source": "return fmt.Errorf(\"%w: %s: %v\", ErrStrictViolation, name, err)",
-      "count": 1
-    },
-    {
       "path": "sdk/go/helpers/strict.go",
       "rule": "gocognit",
       "message": "cognitive complexity N of func `unknownFieldPath` is high (> 15)",
@@ -3619,13 +3451,6 @@
       "sizes": [
         17
       ]
-    },
-    {
-      "path": "sdk/go/helpers/validate.go",
-      "rule": "errorlint",
-      "message": "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors",
-      "source": "verr, ok := err.(*protovalidate.ValidationError)",
-      "count": 1
     },
     {
       "path": "sdk/go/helpers/verify.go",
@@ -3718,34 +3543,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/verify_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, err := http.NewRequest(",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/verify_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, err := http.NewRequest(http.MethodPost,",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/verify_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, err0 := http.NewRequest(http.MethodPost, \"https://e.example/x\", strings.NewReader(\"x\"))",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/verify_test.go",
-      "rule": "unused",
-      "message": "func signResolvedFixture is unused",
-      "source": "func signResolvedFixture(t *testing.T, body []byte, keyID, signatureAgent string) (",
-      "count": 1
-    },
-    {
       "path": "sdk/go/helpers/verify_wireorder_test.go",
       "rule": "lll",
       "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
@@ -3754,13 +3551,6 @@
       "sizes": [
         149
       ]
-    },
-    {
-      "path": "sdk/go/helpers/verify_wireorder_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, err := http.NewRequest(",
-      "count": 1
     },
     {
       "path": "sdk/go/helpers/wba.go",
@@ -4124,13 +3914,6 @@
     },
     {
       "path": "sdk/go/profiles/music/filters_schema_test.go",
-      "rule": "errorlint",
-      "message": "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors",
-      "source": "verr, ok := err.(*jsonschema.ValidationError)",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/profiles/music/filters_schema_test.go",
       "rule": "funlen",
       "message": "Function 'TestFilterSchemaUsesTheOfferSchemaFormats' has too many statements (N > 50)",
       "source": "func TestFilterSchemaUsesTheOfferSchemaFormats(t *testing.T) {",
@@ -4250,13 +4033,6 @@
       ]
     },
     {
-      "path": "sdk/go/profiles/music/schema_test.go",
-      "rule": "errorlint",
-      "message": "type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors",
-      "source": "verr, ok := err.(*jsonschema.ValidationError)",
-      "count": 1
-    },
-    {
       "path": "sdk/go/resolvers/content_fetch_corpus_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestContentFetchCorpusReplay is N, max is 10",
@@ -4317,13 +4093,6 @@
       ]
     },
     {
-      "path": "sdk/go/resolvers/contentfetch_test.go",
-      "rule": "gocritic",
-      "message": "offBy1: Index() can return -1; maybe you wanted to do Index()+1",
-      "source": "rest, ok := strings.CutPrefix(s[strings.Index(s, key):], key+`\"`)",
-      "count": 1
-    },
-    {
       "path": "sdk/go/resolvers/document_fetch_corpus_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestDocumentFetchCorpusReplay is N, max is 10",
@@ -4372,13 +4141,6 @@
       "sizes": [
         11
       ]
-    },
-    {
-      "path": "sdk/go/resolvers/documents.go",
-      "rule": "errorlint",
-      "message": "non-wrapping format verb for fmt.Errorf. Use `%w` to format errors",
-      "source": "return nil, fmt.Errorf(\"resolvers: %w: %s: %v\", helpers.ErrStrictViolation, kind.message, err)",
-      "count": 1
     },
     {
       "path": "sdk/go/resolvers/documents.go",
@@ -4611,13 +4373,6 @@
       ]
     },
     {
-      "path": "sdk/go/resolvers/registrationrequirements.go",
-      "rule": "errorlint",
-      "message": "non-wrapping format verb for fmt.Errorf. Use `%w` to format errors",
-      "source": "return RegistrationRequirements{}, fmt.Errorf(\"%w: %v\", ErrManifestUnusable, verr)",
-      "count": 1
-    },
-    {
       "path": "sdk/go/resolvers/wba_join_corpus_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestWBADirectoryFetcherReplaysJoinCorpus is N, max is 10",
@@ -4664,15 +4419,8 @@
       "source": "func TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered(t *testing.T) {",
       "count": 1,
       "sizes": [
-        15
+        13
       ]
-    },
-    {
-      "path": "sdk/go/resolvers/wbadirectoryfetcher_test.go",
-      "rule": "errorlint",
-      "message": "comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error",
-      "source": "want = want || a == sentinel",
-      "count": 1
     },
     {
       "path": "sdk/go/resolvers/wbadirectoryfetcher_test.go",
@@ -4681,7 +4429,7 @@
       "source": "func TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered(t *testing.T) {",
       "count": 1,
       "sizes": [
-        31
+        26
       ]
     },
     {
@@ -4691,7 +4439,7 @@
       "source": "func TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered(t *testing.T) {",
       "count": 1,
       "sizes": [
-        15
+        13
       ]
     },
     {
@@ -4777,13 +4525,6 @@
       "sizes": [
         123
       ]
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_profile_test.go",
-      "rule": "noctx",
-      "message": "net/http.NewRequest must not be called. use net/http.NewRequestWithContext",
-      "source": "req, err := http.NewRequest(",
-      "count": 1
     },
     {
       "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",

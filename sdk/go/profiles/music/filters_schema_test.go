@@ -3,6 +3,7 @@ package music_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"reflect"
 	"regexp"
@@ -406,8 +407,8 @@ func TestFilterSchemaVectors(t *testing.T) {
 			if err == nil {
 				t.Fatal("valid, want an error")
 			}
-			verr, ok := err.(*jsonschema.ValidationError)
-			if !ok {
+			var verr *jsonschema.ValidationError
+			if !errors.As(err, &verr) {
 				t.Fatalf("got %T, want *jsonschema.ValidationError: %v", err, err)
 			}
 			if c.At == "" {

@@ -20,8 +20,7 @@ func newSignedReq(t *testing.T, body []byte, mutate func(*http.Request)) (*http.
 		t.Fatal(err)
 	}
 	pub := agent.Public
-	req, err := http.NewRequest(
-		http.MethodPost,
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
 		"https://broker.example/fora.v1.BrokerService/Resolve",
 		strings.NewReader(string(body)),
 	)

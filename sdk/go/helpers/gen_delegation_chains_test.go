@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,7 +102,10 @@ func buildDelegationChains(t *testing.T) []chainCase {
 	aud := []string{vectorio.ExchangeHost}
 	const iss = "marketdata.example"
 	trusted := []chainTrust{{Identity: iss, KeyX: base64.RawURLEncoding.EncodeToString(issuerPub)}}
-	trustedBoth := append(trusted, chainTrust{Identity: iss, KeyX: base64.RawURLEncoding.EncodeToString(issuer2Pub)})
+	trustedBoth := slices.Concat(
+		trusted,
+		[]chainTrust{{Identity: iss, KeyX: base64.RawURLEncoding.EncodeToString(issuer2Pub)}},
+	)
 	trustedNew := trustedBoth[1:]
 	trustedBy := func(tr []chainTrust) func(*chainCase) { return func(e *chainCase) { e.Trusted = tr } }
 	holder := mustThumbprint(t, holderPub)

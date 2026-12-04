@@ -258,7 +258,7 @@ func TestWithSignerSource_SignsAsTheSourcesIdentity(t *testing.T) {
 	frozen := harness.NewClock(t, time.Unix(1_700_000_000, 0))
 	tr := newTransport(t, peer, nil, core.WithSignerSource(src),
 		core.WithWindow(core.ClockWindow(frozen.Now, time.Minute)))
-	var sigs []string
+	sigs := make([]string, 0, 2)
 	for range 2 {
 		err := sendBodied(t, tr, peer, discoverPath, func(h http.Header) { h.Set("X-Tenant", "alice") })
 		if err != nil {
@@ -339,7 +339,11 @@ func TestWithCoverPrevious_CoversTheEarlierSignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := lastSent(t, peer).Get("Signature-Input")
-	sig2 := in[strings.Index(in, "sig2="):]
+	at := strings.Index(in, "sig2=")
+	if at < 0 {
+		t.Fatalf("no sig2 in %s", in)
+	}
+	sig2 := in[at:]
 	for _, want := range []string{
 		`"signature";key="sig1"`, `"signature-input";key="sig1"`, `"signature-agent";key="sig1"`,
 	} {

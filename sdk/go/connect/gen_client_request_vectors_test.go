@@ -145,8 +145,8 @@ func buildClientRequestVectors(t *testing.T) []clientRequestVector {
 		ver, _ := seen.body["ver"].(string)
 		out = append(out, clientRequestVector{
 			Name: name, Verb: verb, Path: seen.path, Ver: ver,
-			IdempotencyKey: pinnedOrMinted(name, key),
-			KeyMinted:      key != "" && pinnedOrMinted(name, key) == "",
+			IdempotencyKey: pinnedOrMinted(key),
+			KeyMinted:      key != "" && pinnedOrMinted(key) == "",
 			RequesterID:    requesterIDOf(seen.body),
 		})
 	}
@@ -295,7 +295,7 @@ func executeVector(t *testing.T, baseOpts []foraconnect.ClientOption) clientRequ
 // about a minted key is that it exists and is not the caller's.
 const pinnedKey = "idem-pinned-1"
 
-func pinnedOrMinted(name, key string) string {
+func pinnedOrMinted(key string) string {
 	if key == pinnedKey {
 		return key
 	}
@@ -383,7 +383,7 @@ func (p *purchaseCapture) vector(t *testing.T, name, verb string) clientRequestV
 	key, _ := seen.body["idempotency_key"].(string)
 	return clientRequestVector{
 		Name: name, Verb: verb, Path: seen.path, Ver: ver,
-		IdempotencyKey: pinnedOrMinted(name, key),
+		IdempotencyKey: pinnedOrMinted(key),
 		RequesterID:    requesterIDOf(seen.body),
 	}
 }

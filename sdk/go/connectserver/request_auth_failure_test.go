@@ -288,7 +288,12 @@ func TestRequestAuthFailure_EnvelopeIsWhatConnectGoWrites(t *testing.T) {
 	); err == nil {
 		t.Fatal("AttachDetail returned nil")
 	}
-	req := httptest.NewRequest(http.MethodPost, "/fora.v1.ExchangeService/DiscoverResources", strings.NewReader("{}"))
+	req := httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost,
+		"/fora.v1.ExchangeService/DiscoverResources",
+		strings.NewReader("{}"),
+	)
 	req.Header.Set("Content-Type", helpers.ContentTypeJSON)
 	req.Header.Set(helpers.ConnectProtocolVersionHeader, helpers.ConnectProtocolVersion)
 	theirs := httptest.NewRecorder()

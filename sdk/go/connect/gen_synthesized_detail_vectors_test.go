@@ -136,7 +136,7 @@ func buildPrecheckVectors(t *testing.T) []precheckVector {
 
 	out := make([]precheckVector, 0, len(cases))
 	for _, c := range cases {
-		cerr, _ := refusedByTheSchema(t, c.schema, c.data)
+		cerr := refusedByTheSchema(t, c.schema, c.data)
 		detail, ok := foraconnect.ErrorDetailFrom(cerr)
 		if !ok {
 			t.Fatalf("%s: the pre-check refusal carries no typed detail", c.name)

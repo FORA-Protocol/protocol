@@ -652,7 +652,7 @@ func buildSignRequestVectors(t *testing.T) []signRequestVector {
 		if s.seed != nil {
 			sSeed, sKeyID, sCreated, sExpires = s.seed, s.keyid, s.created, s.expires
 		}
-		req, err := http.NewRequest(s.method, s.url, nil)
+		req, err := http.NewRequestWithContext(t.Context(), s.method, s.url, nil)
 		if err != nil {
 			t.Fatalf("%s: new request: %v", s.name, err)
 		}

@@ -75,7 +75,11 @@ func verifyProofLikeTheEdge(t *testing.T, r *http.Request) {
 }
 
 func betweenQuotes(s, key string) string {
-	rest, ok := strings.CutPrefix(s[strings.Index(s, key):], key+`"`)
+	at := strings.Index(s, key)
+	if at < 0 {
+		return ""
+	}
+	rest, ok := strings.CutPrefix(s[at:], key+`"`)
 	if !ok {
 		return ""
 	}

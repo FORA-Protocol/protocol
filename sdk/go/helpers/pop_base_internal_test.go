@@ -25,7 +25,7 @@ import (
 // builders can be compared directly.
 func foraBaseFor(t *testing.T, method, rawURL, keyID string, created, expires int64) string {
 	t.Helper()
-	req, err := http.NewRequest(method, rawURL, nil)
+	req, err := http.NewRequestWithContext(t.Context(), method, rawURL, nil)
 	if err != nil {
 		t.Fatalf("build request for %q: %v", rawURL, err)
 	}

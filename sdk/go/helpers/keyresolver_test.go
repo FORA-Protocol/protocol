@@ -32,7 +32,12 @@ func TestStaticKeyResolver(t *testing.T) {
 func TestVerifyRequestResolved_endToEnd(t *testing.T) {
 	signer, pub, _ := mustSigner(t, "ex.v1")
 	body := []byte(`{"x":1}`)
-	req, _ := http.NewRequest(http.MethodPost, "https://e.example/fora.v1.S/M", strings.NewReader(string(body)))
+	req, _ := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost,
+		"https://e.example/fora.v1.S/M",
+		strings.NewReader(string(body)),
+	)
 	if err := helpers.SignRequest(
 		context.Background(),
 		req,

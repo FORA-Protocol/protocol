@@ -22,7 +22,7 @@ import (
 
 func appendReq(t *testing.T, target string, body []byte, auth string) *http.Request {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}

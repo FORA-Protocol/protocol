@@ -215,7 +215,7 @@ func (r *WellKnownRequirementsReader) ResolveRegistrationRequirements(
 	// the operator, and ErrManifestVersionRefused stays unreachable through errors.Is
 	// on this seam, which is what stops a caller classifying against the wrong contract.
 	if verr := helpers.CheckWellKnownManifestVersion(manifestVer(doc.Ver)); verr != nil {
-		return RegistrationRequirements{}, fmt.Errorf("%w: %v", ErrManifestUnusable, verr)
+		return RegistrationRequirements{}, fmt.Errorf("%w: %s", ErrManifestUnusable, verr.Error())
 	}
 	if !doc.describesExchange() {
 		return RegistrationRequirements{}, fmt.Errorf("%w: host=%q", ErrManifestNotExchange, exchange)

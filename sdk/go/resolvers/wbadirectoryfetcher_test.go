@@ -12,6 +12,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -80,10 +81,7 @@ func TestWBADirectoryFetcherNamesWhatTheDirectoryAnswered(t *testing.T) {
 				t.Fatalf("err = %v, want ErrDirectoryUnavailable and never ErrUnknownKey", err)
 			}
 			for _, sentinel := range all {
-				want := false
-				for _, a := range tc.also {
-					want = want || a == sentinel
-				}
+				want := slices.Contains(tc.also, sentinel)
 				if errors.Is(err, sentinel) != want {
 					t.Errorf("err = %v: errors.Is(%v) = %v, want %v", err, sentinel, !want, want)
 				}

@@ -3,6 +3,7 @@ package helpers
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -516,8 +517,8 @@ func (s *RegistrationSchema) violations(inst any) []schemaViolation {
 	if err == nil {
 		return nil
 	}
-	verr, ok := err.(*jsonschema.ValidationError)
-	if !ok {
+	var verr *jsonschema.ValidationError
+	if !errors.As(err, &verr) {
 		// The library returns only *ValidationError from Validate. If that ever stops
 		// being true, report the whole object as failing rather than claim it passed.
 		return []schemaViolation{{Path: "", Keyword: "schema", Text: "does not conform to the published schema"}}

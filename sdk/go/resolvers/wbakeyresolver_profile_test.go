@@ -109,8 +109,7 @@ func TestWBAKeyResolver_eachSignatureInItsOwnDirectory(t *testing.T) {
 		return s
 	}
 	body := []byte(`{"q":"two directories"}`)
-	req, err := http.NewRequest(
-		http.MethodPost,
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
 		vectorio.ExchangeURL+"/fora.v1.ExchangeService/DiscoverResources",
 		bytes.NewReader(body),
 	)

@@ -59,7 +59,7 @@ func CheckStrict(name string, payload []byte) error {
 	}
 	msg := mt.New().Interface()
 	if err := protojson.Unmarshal(payload, msg); err != nil {
-		return fmt.Errorf("%w: %s: %v", ErrStrictViolation, name, err)
+		return fmt.Errorf("%w: %s: %s", ErrStrictViolation, name, err.Error())
 	}
 	if where := spellingViolation(mt.Descriptor(), value, ""); where != "" {
 		return fmt.Errorf("%w: %s: %s", ErrStrictViolation, name, where)

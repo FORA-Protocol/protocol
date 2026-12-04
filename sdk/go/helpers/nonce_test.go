@@ -24,7 +24,7 @@ func TestSignHelpers_RejectNonceOutsideBase64url(t *testing.T) {
 	for name, fn := range sign {
 		for _, nonce := range []string{`abc";expires=1`, `a\b`, "a b", "abc=", "a+b/c", "é"} {
 			t.Run(name+"/"+nonce, func(t *testing.T) {
-				req, _ := http.NewRequest(http.MethodPost, "https://broker.example/x", nil)
+				req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://broker.example/x", nil)
 				err := fn(
 					context.Background(),
 					req,
@@ -41,7 +41,7 @@ func TestSignHelpers_RejectNonceOutsideBase64url(t *testing.T) {
 			})
 		}
 		t.Run(name+"/valid", func(t *testing.T) {
-			req, _ := http.NewRequest(http.MethodPost, "https://broker.example/x", nil)
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://broker.example/x", nil)
 			if err := fn(
 				context.Background(),
 				req,

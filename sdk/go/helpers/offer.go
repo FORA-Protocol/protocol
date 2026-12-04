@@ -85,7 +85,7 @@ func VerifyOffer(offer *forav1.Offer, signatureHex string, pub ed25519.PublicKey
 		// Malformed encoding is a signature-verification failure like any
 		// other: callers branch on the sentinel (errors.Is), and a garbage
 		// signature must land on the same rejected path as a forged one.
-		return fmt.Errorf("%w: decode hex: %v", ErrOfferSignatureInvalid, err)
+		return fmt.Errorf("%w: decode hex: %s", ErrOfferSignatureInvalid, err.Error())
 	}
 	payload, err := CanonicalOfferBytes(offer)
 	if err != nil {
