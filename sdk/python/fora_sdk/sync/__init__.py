@@ -27,21 +27,22 @@ from fora_sdk.client import (
     _registration,
     _verbs,
 )
-from fora_sdk.client._call import Answer, as_call_error
+from fora_sdk.client._call import Answer
 from fora_sdk.client._planning import ClientConfig
 from fora_sdk.client._read import (
-    IDENTITY_ENCODING,
     bounded_chunks,
+    delivery_stream_args,
+    refuse_redirect,
     refuse_unrequested_encoding,
     require_dialable_scheme,
-    rpc_headers,
+    rpc_failure,
+    rpc_stream_args,
 )
 from fora_sdk.client.content import (
     MAX_ERROR_BODY_BYTES,
     Content,
     edge_refusal,
     read_content,
-    redact_url,
     transport_failure,
 )
 from fora_sdk.client.errors import CallError, CallErrorKind
@@ -138,30 +139,14 @@ class _Face:
             require_dialable_scheme(plan.op, plan.url)
         http = self._guarded if plan.guarded else self._http
         try:
-            with http.stream(
-                "POST",
-                plan.url,
-                content=plan.body,
-                headers=rpc_headers(plan),
-                timeout=plan.timeout,
-                follow_redirects=False,
-            ) as response:
+            with http.stream("POST", plan.url, **rpc_stream_args(plan)) as response:
                 refuse_unrequested_encoding(plan.op, response)
                 read = bounded_chunks(plan.op, plan.max_bytes, response)
                 for chunk in response.iter_bytes():
                     read.add(chunk)
                 return Answer(response.status_code, read.text(), response.headers)
-        except httpx.HTTPError as exc:
-            raise as_call_error(plan.op, exc) from exc
-        except _ssrf.SsrfError as exc:
-            # The guard's refusal is an OSError, not an httpx error, so it would otherwise
-            # escape untyped and break the contract this package states.
-            #
-            # UNREACHABLE, not NOT_SENT, because that is what the oracle answers: in Go the
-            # same refusal comes out of the RoundTripper, so the client reads it as a dial
-            # that did not happen — measured, not assumed. Nothing was sent either way, and
-            # a caller who retries gets the identical refusal.
-            raise CallError(CallErrorKind.UNREACHABLE, plan.op, cause=str(exc)) from exc
+        except (httpx.HTTPError, _ssrf.SsrfError) as exc:
+            raise rpc_failure(plan.op, exc) from exc
 
 
 class Client(_Face):
@@ -217,26 +202,10 @@ class Client(_Face):
             # Redirects are REFUSED, and the body is STREAMED under the cap, for the
             # reasons the async face records.
             with self._guarded.stream(
-                "GET",
-                url,
-                headers={**headers, **IDENTITY_ENCODING},
-                timeout=timeout,
-                follow_redirects=False,
+                "GET", url, **delivery_stream_args(headers, timeout)
             ) as response:
                 refuse_unrequested_encoding(op, response)
-                # A 3xx reached this client only because the dial refused to follow it,
-                # so it is a server that did not answer rather than one that declined —
-                # the class every failure taxonomy here already documents for a redirect.
-                # Checked BEFORE the refusal reader, which would otherwise promote a token
-                # out of the redirect body.
-                if response.is_redirect:
-                    raise CallError(
-                        CallErrorKind.UNREACHABLE,
-                        op,
-                        status=response.status_code,
-                        cause="peer answered with a redirect, which this client does not follow",
-                        headers=response.headers,
-                    )
+                refuse_redirect(response, op)
                 if not response.is_success:
                     refusal = b""
                     for chunk in response.iter_bytes():
@@ -248,12 +217,9 @@ class Client(_Face):
                 for chunk in response.iter_bytes():
                     read.add(chunk)
                 return read_content(url, response, read.body())
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, _ssrf.SsrfError) as exc:
+            # The guard's refusal is UNREACHABLE for the reason ``rpc_failure`` records.
             raise transport_failure(exc) from exc
-        except _ssrf.SsrfError as exc:
-            # UNREACHABLE for the reason _send records: it is what Go answers, because the
-            # refusal reaches it through the transport.
-            raise CallError(CallErrorKind.UNREACHABLE, op, cause=redact_url(exc)) from exc
 
 
 class BrokerClient(_Face):

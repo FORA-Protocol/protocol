@@ -185,16 +185,8 @@ def sign_request(
         "authorization": authorization,
         "signature-agent": agent,
     }
-    base, member_input, member_sig = _sign(
+    return _signed_request(
         method=method, url=url, headers=headers, params=params, signer_seed=signer_seed
-    )
-    return SignedRequest(
-        content_digest=digest_header,
-        signature_input=member_input,
-        signature=member_sig,
-        signature_base=base,
-        authorization=authorization,
-        signature_agent=agent,
     )
 
 
@@ -288,16 +280,13 @@ def append_signature(
         "authorization": authorization,
         "signature-agent": agent,
     }
-    base, member_input, member_sig = _sign(
-        method=method, url=url, headers=headers, params=params, signer_seed=signer_seed
-    )
-    return SignedRequest(
-        content_digest=digest_header,
-        signature_input=_append_member(prev.get("signature-input"), member_input),
-        signature=_append_member(prev.get("signature"), member_sig),
-        signature_base=base,
-        authorization=authorization,
-        signature_agent=agent,
+    return _signed_request(
+        method=method,
+        url=url,
+        headers=headers,
+        params=params,
+        signer_seed=signer_seed,
+        prev=prev,
     )
 
 
@@ -310,6 +299,32 @@ def _last_signature(prev: dict[str, str]) -> SigParams | None:
     except SignatureCheckError as exc:
         raise ValueError(f"cover previous signature: {exc}") from exc
     return all_params[-1]
+
+
+def _signed_request(
+    *,
+    method: str,
+    url: str,
+    headers: dict[str, str],
+    params: SigParams,
+    signer_seed: bytes,
+    prev: dict[str, str] | None = None,
+) -> SignedRequest:
+    """Sign ``headers`` and return the headers to send: the digest, the authorization and
+    the Signature-Agent dictionary as they went into the base, and the new signature's
+    members added to those of ``prev``, the signatures already on the request."""
+    prev = prev or {}
+    base, member_input, member_sig = _sign(
+        method=method, url=url, headers=headers, params=params, signer_seed=signer_seed
+    )
+    return SignedRequest(
+        content_digest=headers["content-digest"],
+        signature_input=_append_member(prev.get("signature-input"), member_input),
+        signature=_append_member(prev.get("signature"), member_sig),
+        signature_base=base,
+        authorization=headers["authorization"],
+        signature_agent=headers["signature-agent"],
+    )
 
 
 def _append_member(existing: str | None, member: str) -> str:

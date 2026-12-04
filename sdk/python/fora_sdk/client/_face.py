@@ -15,13 +15,13 @@ from fora_sdk.resolvers import _ssrf, guarded_async_client
 from . import _defaults, _planning
 from ._call import (
     Answer,
-    as_call_error,
 )
 from ._read import (
     bounded_chunks,
     refuse_unrequested_encoding,
     require_dialable_scheme,
-    rpc_headers,
+    rpc_failure,
+    rpc_stream_args,
 )
 from .errors import CallError, CallErrorKind
 
@@ -113,27 +113,11 @@ class _Face:
             require_dialable_scheme(plan.op, plan.url)
         http = self._guarded if plan.guarded else self._http
         try:
-            async with http.stream(
-                "POST",
-                plan.url,
-                content=plan.body,
-                headers=rpc_headers(plan),
-                timeout=plan.timeout,
-                follow_redirects=False,
-            ) as response:
+            async with http.stream("POST", plan.url, **rpc_stream_args(plan)) as response:
                 refuse_unrequested_encoding(plan.op, response)
                 read = bounded_chunks(plan.op, plan.max_bytes, response)
                 async for chunk in response.aiter_bytes():
                     read.add(chunk)
                 return Answer(response.status_code, read.text(), response.headers)
-        except httpx.HTTPError as exc:
-            raise as_call_error(plan.op, exc) from exc
-        except _ssrf.SsrfError as exc:
-            # The guard's refusal is an OSError, not an httpx error, so it would otherwise
-            # escape untyped and break the contract this package states.
-            #
-            # UNREACHABLE, not NOT_SENT, because that is what the oracle answers: in Go the
-            # same refusal comes out of the RoundTripper, so the client reads it as a dial
-            # that did not happen — measured, not assumed. Nothing was sent either way, and
-            # a caller who retries gets the identical refusal.
-            raise CallError(CallErrorKind.UNREACHABLE, plan.op, cause=str(exc)) from exc
+        except (httpx.HTTPError, _ssrf.SsrfError) as exc:
+            raise rpc_failure(plan.op, exc) from exc

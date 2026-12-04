@@ -44,8 +44,9 @@ from ._call import (
 from ._face import _Face
 from ._planning import ClientConfig
 from ._read import (
-    IDENTITY_ENCODING,
     bounded_chunks,
+    delivery_stream_args,
+    refuse_redirect,
     refuse_unrequested_encoding,
     require_dialable_scheme,
 )
@@ -58,7 +59,6 @@ from .content import (
     edge_refusal,
     proof_headers,
     read_content,
-    redact_url,
     transport_failure,
 )
 from .errors import NOT_CANONICAL_WIRE_NAMING, CallError, CallErrorKind
@@ -221,26 +221,10 @@ class Client(_Face):
             # Streamed for the reason the RPC legs are: the cap has to bound the read, and
             # a delivery edge is a host another party named.
             async with self._guarded.stream(
-                "GET",
-                url,
-                headers={**headers, **IDENTITY_ENCODING},
-                timeout=timeout,
-                follow_redirects=False,
+                "GET", url, **delivery_stream_args(headers, timeout)
             ) as response:
                 refuse_unrequested_encoding(op, response)
-                # A 3xx reached this client only because the dial refused to follow it,
-                # so it is a server that did not answer rather than one that declined —
-                # the class every failure taxonomy here already documents for a redirect.
-                # Checked BEFORE the refusal reader, which would otherwise promote a token
-                # out of the redirect body.
-                if response.is_redirect:
-                    raise CallError(
-                        CallErrorKind.UNREACHABLE,
-                        op,
-                        status=response.status_code,
-                        cause="peer answered with a redirect, which this client does not follow",
-                        headers=response.headers,
-                    )
+                refuse_redirect(response, op)
                 if not response.is_success:
                     # A refusal body is a small JSON object carrying a reason token. It is
                     # TRUNCATED rather than refused: past the reason bound there is nothing
@@ -257,12 +241,9 @@ class Client(_Face):
                 async for chunk in response.aiter_bytes():
                     read.add(chunk)
                 return read_content(url, response, read.body())
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, _ssrf.SsrfError) as exc:
+            # The guard's refusal is UNREACHABLE for the reason ``rpc_failure`` records.
             raise transport_failure(exc) from exc
-        except _ssrf.SsrfError as exc:
-            # UNREACHABLE for the reason _send records: it is what Go answers, because the
-            # refusal reaches it through the transport.
-            raise CallError(CallErrorKind.UNREACHABLE, op, cause=redact_url(exc)) from exc
 
 
 class BrokerClient(_Face):

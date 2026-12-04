@@ -187,30 +187,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/fora_sdk/_regschema_pattern.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment b73f17d1b6410345",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/client/__init__.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/fora_sdk/sync/__init__.py, fragment 1549dc2e85a9acb4",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/client/__init__.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/fora_sdk/sync/__init__.py, fragment 75cf3396555f992c",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/httpsig.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 13b1fa7afa556c8b",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/client/content.ts",
       "rule": "clone",
       "message": "duplicated in sdk/ts/client/send.ts, fragment 5e18b0157cbc33f4",

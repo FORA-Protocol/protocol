@@ -44,13 +44,15 @@ TS object factories carry the create* prefix and value generators the generate* 
 from __future__ import annotations
 
 import inspect
+import re
+import shutil
+import subprocess
 
 from harness.api_surface import (
     BASELINE_ALLOWLIST,
     BASELINE_PY_ONLY_GAP,
     ParityMap,
     completeness_failures,
-    enumerate_go,
     enumerate_python,
     enumerate_ts,
     go_available,
@@ -60,11 +62,120 @@ from harness.api_surface import (
     staleness_failures,
     undocumented_gaps,
 )
-from harness.corpus import PARITY_MATRIX
+from harness.corpus import PARITY_MATRIX, REPO_ROOT
 
 import fora_sdk
 from fora_sdk import client, resolvers
 from fora_sdk import sync as blocking
+
+_GO_PACKAGES = (
+    "helpers",
+    "resolvers",
+    "core",
+    "connect",
+    "connectserver",
+    "profiles/music",
+    "helperstest",
+)
+
+
+_SECTION_RE = re.compile(r"^(CONSTANTS|VARIABLES|FUNCTIONS|TYPES)\s*$")
+
+
+_TOP_FUNC_RE = re.compile(r"^func ([A-Z][A-Za-z0-9_]*)\(")
+
+
+_TOP_TYPE_RE = re.compile(r"^type ([A-Z][A-Za-z0-9_]*)\b")
+
+
+_TOP_CONST_RE = re.compile(r"^const ([A-Z][A-Za-z0-9_]*)\b")
+
+
+_TOP_VAR_RE = re.compile(r"^var ([A-Z][A-Za-z0-9_]*)\b")
+
+
+_GROUP_OPEN_RE = re.compile(r"^(const|var) \($")
+
+
+# A group member, which go doc renders tab-indented. The trailing name may stand ALONE:
+# after the first line of an iota run every later constant is written as just its name, so
+# requiring a following token missed all but the first member of every enum-like type.
+_GROUP_ENTRY_RE = re.compile(r"^\t([A-Z][A-Za-z0-9_]*)(?:\s|$)")
+
+
+def _declared_name(section: str | None, line: str) -> str | None:
+    """The exported name a ``go doc`` line outside a group declares in ``section``, if any."""
+    if section in ("CONSTANTS", "VARIABLES"):
+        match = _TOP_CONST_RE.match(line) or _TOP_VAR_RE.match(line)
+    elif section == "FUNCTIONS":
+        match = _TOP_FUNC_RE.match(line)
+    elif section == "TYPES":
+        match = _TOP_TYPE_RE.match(line) or _TOP_FUNC_RE.match(line)
+    else:
+        match = None
+    return str(match.group(1)) if match else None
+
+
+def _parse_go_doc(text: str) -> set[str]:
+    """Extract exported top-level symbol names from ``go doc -all`` output.
+
+    Grouped ``const (...)`` / ``var (...)`` blocks are expanded (plain ``go doc``
+    truncates them with ``...``). Methods (``func (recv T) M``) are NOT captured — they
+    are part of their type, matching the top-level surface.
+
+    A const group is expanded WHEREVER it appears, and that is the part this originally got
+    wrong. ``go doc`` renders the constants of an enum-like type under that type, inside
+    TYPES rather than CONSTANTS, so a parser that only opened groups under CONSTANTS could
+    not see them: 46 exported members across the five packages — every CallErrorKind, every
+    FetchFailure, every AudienceVerdict, both core Modes — were outside the surface this
+    gate compares, and the gate exists precisely to refuse an export that is neither mapped
+    nor excluded.
+    """
+    syms: set[str] = set()
+    section: str | None = None
+    in_group = False
+    for line in text.splitlines():
+        m = _SECTION_RE.match(line)
+        if m:
+            section = str(m.group(1))
+            in_group = False
+            continue
+        # A group is expanded in ANY section — see the docstring. Checked before the
+        # per-section branches, because the group's own members are what matter and the
+        # section only says where go doc chose to render them.
+        if _GROUP_OPEN_RE.match(line):
+            in_group = True
+            continue
+        if in_group:
+            if line == ")":
+                in_group = False
+                continue
+            gm = _GROUP_ENTRY_RE.match(line)
+            if gm:
+                syms.add(gm.group(1))
+            continue
+        name = _declared_name(section, line)
+        if name:
+            syms.add(name)
+    return syms
+
+
+def enumerate_go() -> dict[str, str]:
+    """pkg-qualified -> bare name for every exported symbol in the SDK Go packages."""
+    go_bin = shutil.which("go")
+    assert go_bin is not None  # callers gate on go_available()
+    out: dict[str, str] = {}
+    for pkg in _GO_PACKAGES:
+        proc = subprocess.run(  # noqa: S603 — fixed argv, resolved `go` binary, repo-local package path
+            [go_bin, "doc", "-all", f"./sdk/go/{pkg}"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        for name in _parse_go_doc(proc.stdout):
+            out[f"{pkg}.{name}"] = name
+    return out
 
 
 # --------------------------------------------------------------------------- #

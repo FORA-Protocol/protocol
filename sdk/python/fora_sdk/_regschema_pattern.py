@@ -1,10 +1,15 @@
 """The portable pattern alphabet of a registration schema and the corrections that make
 one pattern mean the same in all three SDK languages.
 
-Split from :mod:`fora_sdk.regschema`; see is_safe_schema_pattern there for the argument.
+Split from :mod:`fora_sdk.regschema`; see ``is_safe_schema_pattern`` below for the argument.
 """
 
 from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 # Escape letters every engine spells the same way AND reads the same way. This is an
 # ALLOWLIST, and that is the point: the set of escapes the three engines disagree
@@ -66,14 +71,13 @@ def _quantifier_len(s: str) -> int:
     return end + 1
 
 
-def _group_body(p: str, open_at: int) -> tuple[str, int] | None:
-    """The text between the parenthesis at ``open_at`` and its match, plus the index
-    just past the closing parenthesis."""
-    depth = 0
+def _unescaped(p: str, start: int = 0) -> Iterator[tuple[int, str, bool]]:
+    """Walk ``p`` from ``start``, yielding the index and character of each one that is not
+    the backslash or the character it escapes, and whether it sits inside a bracket
+    expression."""
     in_class = False
-    i = open_at
-    n = len(p)
-    while i < n:
+    i = start
+    while i < len(p):
         ch = p[i]
         if ch == "\\":
             i += 2
@@ -82,13 +86,23 @@ def _group_body(p: str, open_at: int) -> tuple[str, int] | None:
             in_class = True
         elif ch == "]":
             in_class = False
-        elif ch == "(" and not in_class:
+        yield i, ch, in_class
+        i += 1
+
+
+def _group_body(p: str, open_at: int) -> tuple[str, int] | None:
+    """The text between the parenthesis at ``open_at`` and its match, plus the index
+    just past the closing parenthesis."""
+    depth = 0
+    for i, ch, in_class in _unescaped(p, open_at):
+        if in_class:
+            continue
+        if ch == "(":
             depth += 1
-        elif ch == ")" and not in_class:
+        elif ch == ")":
             depth -= 1
             if depth == 0:
                 return p[open_at + 1 : i], i + 1
-        i += 1
     return None
 
 
@@ -122,31 +136,20 @@ def _has_nested_quantifier(p: str) -> bool:
     general, and the conservative answer costs an author a rewrite while the permissive
     one costs a service its availability.
     """
-    in_class = False
-    i = 0
-    n = len(p)
-    while i < n:
-        ch = p[i]
-        if ch == "\\":
-            i += 2
+    for i, ch, in_class in _unescaped(p):
+        if ch != "(" or in_class:
             continue
-        if ch == "[":
-            in_class = True
-        elif ch == "]":
-            in_class = False
-        elif ch == "(" and not in_class:
-            found = _group_body(p, i)
-            if found is not None:
-                body, after = found
-                # A non-capturing group's "?:" is syntax, not content.
-                body = body.removeprefix("?:")
-                if (
-                    after < n
-                    and p[after] in "*+?{"
-                    and any(c in _strip_escapes(body) for c in "*+?{|")
-                ):
-                    return True
-        i += 1
+        found = _group_body(p, i)
+        if found is not None:
+            body, after = found
+            # A non-capturing group's "?:" is syntax, not content.
+            body = body.removeprefix("?:")
+            if (
+                after < len(p)
+                and p[after] in "*+?{"
+                and any(c in _strip_escapes(body) for c in "*+?{|")
+            ):
+                return True
     return False
 
 
@@ -307,27 +310,8 @@ def _rewrite_dollar(pattern: str) -> str:
     pattern and only the verdicts differed. The scan is bracket- and escape-aware, so
     a literal dollar sign in ``[$]`` or ``\\$`` is left alone.
     """
-    out: list[str] = []
-    in_class = False
-    i = 0
-    n = len(pattern)
-    while i < n:
-        ch = pattern[i]
-        if ch == "\\":
-            out.append(pattern[i : i + 2])
-            i += 2
-            continue
-        if ch == "[":
-            in_class = True
-        elif ch == "]":
-            in_class = False
-        elif ch == "$" and not in_class:
-            out.append("\\Z")
-            i += 1
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
+    anchors = {i for i, ch, in_class in _unescaped(pattern) if ch == "$" and not in_class}
+    return "".join("\\Z" if i in anchors else ch for i, ch in enumerate(pattern))
 
 
 _ASCII_SCOPE_OPEN = "(?a:"
