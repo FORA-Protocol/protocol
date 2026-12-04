@@ -229,9 +229,11 @@ it does to a comment.
   branch, option, or field may exist so that a test can relax a check, exported
   or not. A parameter that production code never sets is such a switch even when
   it is an argument. A test that needs different behavior supplies its own
-  client, resolver, clock, or key through the public API. This repository
-  inherited two such variables, `SKIP_SSRF` and `ALLOW_INSECURE` (see
-  [SDK code](#sdk-code)); they are to be removed, and no change may add another.
+  client, resolver, clock, or key through the public API. No SDK reads
+  `SKIP_SSRF` or `ALLOW_INSECURE` (see [SDK code](#sdk-code)), and no Go emitter
+  reads `FORA_UPDATE_VECTORS` (see
+  [Conformance corpora](#conformance-corpora)). No change may add a variable
+  like them.
 - **No duplication.** Before you write a helper, fixture, or constant, search
   for an existing one. Shared test code lives in the language's test harness
   (see [Test suites](#test-suites)). Write data that several places need, such
@@ -270,13 +272,13 @@ it does to a comment.
   address the attacker chooses. The rule that follows supersedes the second
   section's two flags, as that section's own note says.
 - Route every outbound fetch through the SSRF-guarded transport by default. A
-  caller may pass its own client. Never add a way to turn the guard off. All
-  three SDKs read the `SKIP_SSRF` and `ALLOW_INSECURE` environment variables,
-  through Go's `NewGuardedClientFromEnv`, Python's `guarded_client`, and
-  TypeScript's `guardedFetchFromEnv`. They are inherited violations of the
-  no-test-switch rule, to be removed from all three SDKs at once, Go included.
-  The tests that set them are part of the same violation. Do not add another
-  such flag, and do not write a test that depends on these two.
+  caller may pass its own client. Never add a way to turn the guard off. In all
+  three SDKs, the dial-time address guard and the https-only scheme guard are
+  always on, and no environment variable relaxes either. Go's
+  `NewGuardedClientFromEnv` and TypeScript's `guardedFetchFromEnv` keep their
+  names as deprecated aliases that read no environment variable, and Python's
+  `guarded_client` reads none. Do not add a flag that relaxes a guard, and do
+  not write a test that needs one.
 - Trust comes from one explicit parameter per SDK. The SDK applies it to every
   request path that the SDK builds itself: Go's `RootCAs` fields and
   `connect.WithRootCAs`, Python's `verify=`, and TypeScript's `ca`. Without the
