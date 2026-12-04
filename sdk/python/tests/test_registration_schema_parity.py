@@ -34,11 +34,13 @@ import pytest
 import referencing.exceptions
 from harness.corpus import GO_TESTDATA, load_json
 
-from fora_sdk.regschema import (
+from fora_sdk._regschema_pattern import (
     _PORTABLE_ESCAPES,
     _PORTABLE_SYNTAX_ESCAPES,
-    _REFUSING_REGISTRY,
     MAX_PORTABLE_REPEAT,
+)
+from fora_sdk.regschema import (
+    _REFUSING_REGISTRY,
     MAX_REGISTRATION_DATA_BYTES,
     MAX_REGISTRATION_DATA_DEPTH,
     MAX_REGISTRATION_DATA_MEMBERS,
