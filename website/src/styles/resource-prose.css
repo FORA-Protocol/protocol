@@ -1,0 +1,26 @@
+/* Prose between components on the resource pages that carry their copy as paragraphs
+   (identity, Web Bot Auth, the standards map). A paragraph that sits beside a component
+   takes the class `res-prose`; a few lines in the page's own stylesheet add what it alone needs. */
+.res-prose {
+	color: var(--lp-text);
+	line-height: 1.65;
+	max-width: 44rem;
+}
+.res-prose + .res-prose {
+	margin-top: 1rem;
+}
+* + .res-prose {
+	margin-top: 1.25rem;
+}
+.res-prose a {
+	color: var(--lp-link);
+}
+.res-prose b {
+	color: var(--lp-strong);
+	font-weight: 600;
+}
+.res-prose code {
+	font-family: var(--mono);
+	font-size: 0.875em;
+	color: var(--lp-heading);
+}

@@ -20,8 +20,9 @@ unpacked; point FORA_FONTS at its package/files directory.
 import math
 import os
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(__file__))
+sys.path.insert(0, str(Path(__file__).parent))
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.ttLib import TTFont
 from glyphs import font_table, outline
@@ -29,8 +30,8 @@ from shapely import affinity
 from shapely.geometry import MultiPolygon, Point, Polygon, box
 from shapely.geometry.base import BaseGeometry
 
-OUT = sys.argv[1]
-FONTS = os.environ.get("FORA_FONTS", os.path.join(os.path.dirname(__file__), "fonts"))
+OUT = Path(sys.argv[1])
+FONTS = os.environ.get("FORA_FONTS", str(Path(__file__).parent / "fonts"))
 SANS600 = f"{FONTS}/instrument-sans-latin-600-normal.woff"
 SANS700 = f"{FONTS}/instrument-sans-latin-700-normal.woff"
 SANS400 = f"{FONTS}/instrument-sans-latin-400-normal.woff"
@@ -85,7 +86,7 @@ def _corners(
     return parts
 
 
-IMPRESSION = [_ring(19.5, 2.2)] + _corners()
+IMPRESSION = [_ring(19.5, 2.2), *_corners()]
 POINT = Point(C).buffer(3.3, quad_segs=32)
 
 FULL = SEAL
@@ -136,7 +137,10 @@ def mark(
     elif point is None:
         body = f'<path fill="{seal}" fill-rule="evenodd" d="{D_FULL_MONO}"/>'
     else:
-        body = f'<path fill="{seal}" fill-rule="evenodd" d="{D_FULL}"/><path fill="{point}" d="{D_POINT}"/>'
+        body = (
+            f'<path fill="{seal}" fill-rule="evenodd" d="{D_FULL}"/>'
+            f'<path fill="{point}" d="{D_POINT}"/>'
+        )
     return f'<g transform="translate({tx:g} {ty:g}) scale({scale:g})">{body}</g>'
 
 
@@ -149,11 +153,11 @@ def svg(w: float, h: float, body: str, title: str) -> str:
 
 
 def write(name: str, text: str) -> None:
-    with open(os.path.join(OUT, name), "w") as f:
+    with (OUT / name).open("w") as f:
         f.write(text)
 
 
-os.makedirs(OUT, exist_ok=True)
+OUT.mkdir(parents=True, exist_ok=True)
 
 # Variants: name -> (seal colour, point colour or None for mono, wordmark colour)
 VARIANTS = {
@@ -242,7 +246,8 @@ for v, (sc, pc, wc) in VARIANTS.items():
 # 3. Favicon: the compact seal; blue reads on light and dark tabs alike.
 write(
     "favicon.svg",
-    f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="{BLUE}" fill-rule="evenodd" d="{D_COMPACT}"/></svg>\n',
+    f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    f'<path fill="{BLUE}" fill-rule="evenodd" d="{D_COMPACT}"/></svg>\n',
 )
 
 # 4. Avatar: the compact seal on an ink tile. Platforms shrink avatars to 20 px in lists.
@@ -259,14 +264,18 @@ write(
 # 5. Social card 1200x630.
 d_h1, w_h1 = outline(SANS700, "Every AI agent is a customer.", 72, 96, 330, tracking_em=-0.03)
 d_h2, w_h2 = outline(SANS700, "FORA is your storefront.", 72, 96, 418, tracking_em=-0.03)
-assert 96 + max(w_h1, w_h2) <= 1200 - 96, ("headline too wide", w_h1, w_h2)
+if 96 + max(w_h1, w_h2) > 1200 - 96:
+    raise ValueError(f"headline too wide: {w_h1}, {w_h2}")
 d_sub, _w_sub = outline(SANS400, "Open protocol · Apache 2.0 · fora-protocol.org", 28, 96, 520)
 card = (
     f'<defs><radialGradient id="g" cx="50%" cy="0%" r="80%">'
-    f'<stop offset="0" stop-color="{BLUE}" stop-opacity=".22"/><stop offset="1" stop-color="{BLUE}" stop-opacity="0"/></radialGradient></defs>'
-    f'<rect width="1200" height="630" fill="{INK}"/><rect width="1200" height="630" fill="url(#g)"/>'
+    f'<stop offset="0" stop-color="{BLUE}" stop-opacity=".22"/>'
+    f'<stop offset="1" stop-color="{BLUE}" stop-opacity="0"/></radialGradient></defs>'
+    f'<rect width="1200" height="630" fill="{INK}"/>'
+    f'<rect width="1200" height="630" fill="url(#g)"/>'
     f'<g transform="translate(88 84) scale(0.55)">{lockup("full", BLUE, WHITE, WHITE)}</g>'
-    f'<path fill="{WHITE}" d="{d_h1}"/><path fill="{BLUE_TEXT}" d="{d_h2}"/><path fill="{GRAY}" d="{d_sub}"/>'
+    f'<path fill="{WHITE}" d="{d_h1}"/><path fill="{BLUE_TEXT}" d="{d_h2}"/>'
+    f'<path fill="{GRAY}" d="{d_sub}"/>'
 )
 write(
     "fora-social-card.svg",

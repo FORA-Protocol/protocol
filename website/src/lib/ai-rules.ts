@@ -6,8 +6,9 @@
 // Applebot-Extended, __usage_ai-training) and Microsoft training per page.
 // Leaving AI search and answers also refuses the AI search crawlers, the live
 // fetchers and Copilot grounding.
-import { AI_BOTS, type BotKind } from "../data/ai-bots";
+
 import { SEARCH_ONLY_CONTRACT_URL } from "../consts";
+import { AI_BOTS, type BotKind } from "../data/ai-bots";
 
 export interface RuleChoices {
 	/** Stay visible in AI search and answers. */

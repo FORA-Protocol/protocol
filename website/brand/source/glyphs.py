@@ -14,6 +14,10 @@ Kern = dict[Any, Any]
 _PAIR_ADJUSTMENT = 2
 _EXTENSION = 9
 
+# GPOS pair-adjustment subtable formats: by glyph pair, and by glyph class.
+_PAIR_BY_GLYPH = 1
+_PAIR_BY_CLASS = 2
+
 
 def font_table(font: TTFont, tag: str) -> Any:
     """Return a font table. fontTools builds a table's attributes when it decompiles it."""
@@ -42,13 +46,13 @@ def _pair_subtables(lk: Any) -> list[Any]:
 def _add_pairs(kern: Kern, st: Any) -> None:
     """Add one pair subtable to `kern`: format 1 by glyph pair, format 2 by class."""
     cov = st.Coverage.glyphs
-    if st.Format == 1:
-        for g, ps in zip(cov, st.PairSet):
+    if st.Format == _PAIR_BY_GLYPH:
+        for g, ps in zip(cov, st.PairSet, strict=True):
             for r in ps.PairValueRecord:
                 v = r.Value1.XAdvance if r.Value1 and hasattr(r.Value1, "XAdvance") else 0
                 if v:
                     kern.setdefault((g, r.SecondGlyph), v)
-    elif st.Format == 2:
+    elif st.Format == _PAIR_BY_CLASS:
         c1 = st.ClassDef1.classDefs
         c2 = st.ClassDef2.classDefs
         kern.setdefault("__class__", []).append((c1, c2, st, set(cov)))
@@ -112,6 +116,10 @@ def metrics(path: str) -> dict[str, Any]:
     f = TTFont(path)
     os2 = font_table(f, "OS/2")
     upm = font_table(f, "head").unitsPerEm
-    return dict(
-        upm=upm, xh=os2.sxHeight, cap=os2.sCapHeight, asc=f["hhea"].ascent, desc=f["hhea"].descent
-    )
+    return {
+        "upm": upm,
+        "xh": os2.sxHeight,
+        "cap": os2.sCapHeight,
+        "asc": f["hhea"].ascent,
+        "desc": f["hhea"].descent,
+    }

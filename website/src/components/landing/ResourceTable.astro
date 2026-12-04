@@ -13,6 +13,8 @@
 //
 //   <ResourceTable cols={['Who', 'What signs', 'How you can tell']}
 //     rows={[['OpenAI', 'ChatGPT agent signs', 'Its key directory answers']]} />
+import "../../styles/resource-table-cards.css";
+
 interface Props {
 	/** Column headings; the first heads the row-heading column. */
 	cols: string[];
@@ -119,37 +121,6 @@ tbody th :global(.status-tag) {
 	overflow-wrap: anywhere;
 }
 
-.cards {
-	display: none;
-	border-top: 1px solid var(--lp-heading);
-}
-details {
-	border-bottom: 1px solid var(--lp-rule);
-}
-summary {
-	display: grid;
-	gap: 0.25rem;
-	padding: 0.875rem 1.75rem 0.875rem 0;
-	cursor: pointer;
-	list-style: none;
-	position: relative;
-	color: var(--lp-text);
-	line-height: 1.5;
-}
-summary::-webkit-details-marker {
-	display: none;
-}
-summary::after {
-	content: "+";
-	position: absolute;
-	right: 0.25rem;
-	top: 0.8rem;
-	font-family: var(--mono);
-	color: var(--lp-label);
-}
-details[open] summary::after {
-	content: "−";
-}
 .nm {
 	display: flex;
 	flex-wrap: wrap;
@@ -163,33 +134,5 @@ details[open] summary::after {
 }
 .first {
 	font-size: 0.9375rem;
-}
-dl {
-	display: grid;
-	gap: 0.75rem;
-	padding: 0 0 1rem;
-}
-dt {
-	font-family: var(--mono);
-	font-size: 0.6875rem;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	color: var(--lp-label);
-	margin-bottom: 0.25rem;
-}
-dd {
-	color: var(--lp-text);
-	font-size: 0.9375rem;
-	line-height: 1.55;
-	overflow-wrap: anywhere;
-}
-
-@container (max-width: 640px) {
-	table {
-		display: none;
-	}
-	.cards {
-		display: block;
-	}
 }
 </style>

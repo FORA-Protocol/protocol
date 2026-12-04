@@ -1,0 +1,91 @@
+---
+// "The detail, for engineers" on /resources/web-bot-auth/: what to do if you sign, if you
+// verify, and what FORA signs, with the two example messages from the draft. The copy is
+// in src/data/web-bot-auth.ts.
+
+import {
+	DIRECTORY,
+	DIRECTORY_NOTE,
+	ENG_FORA,
+	ENG_SIGN,
+	ENG_VERIFY,
+	SIGNED_REQUEST,
+	SIGNED_REQUEST_NOTE,
+} from "../../data/web-bot-auth";
+import Band from "./Band.astro";
+import Callout from "./Callout.astro";
+---
+
+<Band tone="near" id="engineers" title="The detail, for engineers">
+	<Callout kind="engineers" collapse="Show the detail">
+		<div class="eng">
+			<h3>If you sign</h3>
+			<ul
+				>{ENG_SIGN.map((t) => <li set:html={t} />)}</ul
+			>
+			<p set:html={SIGNED_REQUEST_NOTE} />
+			<pre><code>{SIGNED_REQUEST}</code></pre>
+			<p set:html={DIRECTORY_NOTE} />
+			<pre><code>{DIRECTORY}</code></pre>
+			<h3>If you verify</h3>
+			<ul
+				>{ENG_VERIFY.map((t) => <li set:html={t} />)}</ul
+			>
+			<h3>What FORA signs</h3>
+			<ul
+				>{ENG_FORA.map((t) => <li set:html={t} />)}</ul
+			>
+		</div>
+	</Callout>
+</Band>
+
+<style>
+/* The engineers' detail: three groups inside the callout, two code blocks. */
+.eng h3 {
+	margin: 2rem 0 0.75rem;
+	color: var(--lp-heading);
+	font-size: 1.0625rem;
+	font-weight: 600;
+}
+.eng h3:first-child {
+	margin-top: 0;
+}
+.eng ul {
+	display: grid;
+	gap: 0.5rem;
+	margin: 0;
+	padding-left: 1.25rem;
+}
+.eng li,
+.eng p {
+	color: var(--lp-text);
+	line-height: 1.6;
+}
+.eng p {
+	margin: 1.25rem 0 0.5rem;
+}
+.eng :global(code) {
+	font-family: var(--mono);
+	font-size: 0.8125em;
+	color: var(--lp-heading);
+	overflow-wrap: anywhere;
+}
+.eng pre {
+	margin: 0;
+	padding: 1rem;
+	overflow-x: auto;
+	border: 1px solid var(--lp-rule);
+	border-radius: 6px;
+	background: var(--lp-bg);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+}
+.eng pre code {
+	overflow-wrap: normal;
+	white-space: pre;
+	font-size: inherit;
+}
+.eng :global(a) {
+	color: var(--lp-link);
+}
+</style>

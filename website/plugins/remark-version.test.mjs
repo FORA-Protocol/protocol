@@ -9,25 +9,19 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { visit } from "unist-util-visit";
+import { code, file, para, t, texts } from "./remark-fixtures.mjs";
 import remarkVersion, { sdkVersion, stalePins } from "./remark-version.mjs";
 
 const VERSION = sdkVersion();
 const OLD = "0.9.1"; // never the current version, whatever the tree is on
 
+/** @param {import("mdast").Root} tree */
 const run = (tree) => {
-	remarkVersion()(tree, { path: "fixture.mdx" });
+	remarkVersion()(tree, file("fixture.mdx"));
 	return tree;
 };
-const para = (...children) => ({ type: "root", children: [{ type: "paragraph", children }] });
-const t = (value) => ({ type: "text", value });
-const code = (value) => ({ type: "inlineCode", value });
+/** @returns {import("mdast-util-directive").TextDirective} */
 const directive = () => ({ type: "textDirective", name: "sdk-version", children: [] });
-const texts = (tree) => {
-	const v = [];
-	visit(tree, "text", (n) => v.push(n.value));
-	return v;
-};
 
 test("the version comes from the root package.json and looks like a version", () => {
 	assert.match(VERSION, /^\d+\.\d+\.\d+/);
@@ -38,6 +32,7 @@ test(":sdk-version becomes the current version", () => {
 });
 
 test("the directive resolves inside a table cell, which is where the pins live", () => {
+	/** @type {import("mdast").Root} */
 	const cell = {
 		type: "root",
 		children: [
@@ -56,10 +51,13 @@ test("the directive resolves inside a table cell, which is where the pins live",
 });
 
 test("an unrelated directive is left alone", () => {
+	/** @type {import("mdast-util-directive").TextDirective} */
 	const other = { type: "textDirective", name: "proto-enum", children: [] };
 	const tree = para(other);
 	run(tree);
-	assert.equal(tree.children[0].children[0].type, "textDirective");
+	const [paragraph] = tree.children;
+	assert.ok(paragraph && paragraph.type === "paragraph");
+	assert.equal(paragraph.children[0]?.type, "textDirective");
 });
 
 // ---- the rejection half ----
@@ -83,7 +81,7 @@ test("a stale pin inside a CODE SPAN fails too — the install command is the ca
 test("the failure names the file and the offending version", () => {
 	assert.throws(
 		() => run(para(t(`@fora-protocol/sdk ${OLD}`))),
-		(e) => e.message.includes("fixture.mdx") && e.message.includes(OLD),
+		(e) => e instanceof Error && e.message.includes("fixture.mdx") && e.message.includes(OLD),
 	);
 });
 
@@ -107,6 +105,7 @@ test("a floating version in a command is the sanctioned form", () => {
 
 test("stalePins reports the package it matched, so the message can name it", () => {
 	const [hit] = stalePins(`fora-protocol-sdk==${OLD}`, VERSION);
+	assert.ok(hit, "the stale pin is reported");
 	assert.equal(hit.found, OLD);
 	assert.equal(hit.package, "fora-protocol-sdk");
 });

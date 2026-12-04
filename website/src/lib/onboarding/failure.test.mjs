@@ -17,6 +17,7 @@ test("the rate limit asks the visitor to wait", () => {
 });
 
 test("error kinds remain distinct while content-read failures share wording", () => {
+	/** @type {[number, string, string, string][]} */
 	const cases = [
 		[400, "invalid_request", "invalid_request", "We could not read that request"],
 		[422, "terms_rejected", "terms_rejected", "The Exchange would refuse those terms"],
@@ -84,11 +85,13 @@ test("a response with no violations array yields an empty list, never undefined"
 
 // The onboarding service has two timeout budgets, and one shared message covers both.
 test("upstream and both timeout budgets share retry guidance without exposing raw errors", () => {
-	for (const [status, kind, error] of [
+	/** @type {[number, string, string][]} */
+	const budgets = [
 		[502, "upstream", "address refused"],
 		[504, "timeout", "site did not answer in time"],
 		[504, "timeout", "preview ran out of time"],
-	]) {
+	];
+	for (const [status, kind, error] of budgets) {
 		const failure = describeFailure({ status, body: { kind, error } });
 		assert.equal(failure.kind, kind);
 		assert.equal(failure.headline, "We couldn’t read this page.");

@@ -7,6 +7,7 @@
 // Each entry: { id, name, title, url, aliases }. `aliases` are the literal,
 // word-bounded terms that link to this entry (case-sensitive — list case variants
 // explicitly, e.g. Ed25519/ed25519). RFC-defined acronyms fold into the RFC entry.
+/** @param {number | string} n */
 const rfc = (n) => `https://www.rfc-editor.org/rfc/rfc${n}`;
 
 export const STANDARDS = [

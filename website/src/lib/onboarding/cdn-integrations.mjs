@@ -1,4 +1,14 @@
+/**
+ * @typedef {object} CdnIntegration
+ * @property {string} name
+ * @property {string} scheme
+ * @property {string} path
+ * @property {string} [guidance]
+ * @property {boolean} [contact]
+ */
+
 // Integration choices shown by the preview, keyed by service provider tokens.
+/** @type {Record<string, CdnIntegration>} */
 export const CDN_INTEGRATIONS = {
 	fastly: {
 		name: "Fastly",
@@ -20,9 +30,23 @@ export const CDN_INTEGRATIONS = {
 	},
 };
 
-/** The CDN as a visitor would name it, or '' when none was recognized. */
+/**
+ * The integration for a provider token, or null when the token has none.
+ * @param {unknown} provider
+ */
+function integrationFor(provider) {
+	return typeof provider === "string" && Object.hasOwn(CDN_INTEGRATIONS, provider)
+		? (CDN_INTEGRATIONS[provider] ?? null)
+		: null;
+}
+
+/**
+ * The CDN as a visitor would name it, or '' when none was recognized.
+ * @param {unknown} provider
+ */
 export function cdnName(provider) {
-	if (Object.hasOwn(CDN_INTEGRATIONS, provider)) return CDN_INTEGRATIONS[provider].name;
+	const integration = integrationFor(provider);
+	if (integration) return integration.name;
 	return provider === "akamai" ? "Akamai" : "";
 }
 
@@ -40,9 +64,10 @@ export const CONTACT_LABEL = "Write to us";
  * `contact` is CONTACT_LABEL when the outcome needs a link to the publisher
  * contact address, or '' when it needs none; the page owns the address, so this
  * mapping stays pure.
+ * @param {unknown} provider
  */
 export function cdnPresentation(provider) {
-	const integration = Object.hasOwn(CDN_INTEGRATIONS, provider) ? CDN_INTEGRATIONS[provider] : null;
+	const integration = integrationFor(provider);
 	if (integration)
 		return {
 			badge: `${integration.name} detected`,

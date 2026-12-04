@@ -1,0 +1,657 @@
+/* The publisher onboarding page's stylesheet. It is global, not scoped to the page's
+   components: the result section is built by the page script with innerHTML, so those
+   nodes never carry the astro-* scope class and a scoped rule would never match them.
+   Imported by this page alone, so global here means "this page", not "the site". */
+		/* Syntax colours for the generated manifest and offer, plus the
+       result states. The shared palette is in styles/brand.css. */
+		:root {
+			--key: #9cdcfe;
+			--str: #7ec8a0;
+			--num: #d4a56a;
+			--brace: #666;
+			--warn: #e0a458;
+			--bad: #e74c3c;
+			color-scheme: dark;
+		}
+
+		body {
+			font-size: 16px;
+			line-height: 1.55;
+		}
+		a {
+			color: var(--accent);
+		}
+		code,
+		pre,
+		kbd {
+			font-family: var(--mono);
+		}
+		h1,
+		h2,
+		h3 {
+			text-wrap: balance;
+			letter-spacing: -0.02em;
+			color: var(--white);
+		}
+		:focus-visible {
+			outline: 2px solid var(--accent);
+			outline-offset: 2px;
+		}
+
+		.wrap {
+			max-width: 1100px;
+			margin: 0 auto;
+			padding-inline: clamp(16px, 4vw, 40px);
+		}
+
+		/* hero */
+		.hero-head {
+			position: relative;
+			overflow: hidden;
+			background: linear-gradient(180deg, var(--near-black) 0%, var(--black) 100%);
+		}
+		.hero-head:before {
+			content: "";
+			position: absolute;
+			inset: 0;
+			background: radial-gradient(ellipse 80% 60% at 50% 0%, var(--accent-glow) 0%, transparent 70%);
+			pointer-events: none;
+		}
+		.hero-head .wrap {
+			position: relative;
+			z-index: 1;
+		}
+		.hero-body {
+			display: grid;
+			grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+			gap: 3rem;
+			align-items: center;
+			padding-block: 3rem 4.5rem;
+		}
+		.badge {
+			display: inline-block;
+			font-family: var(--mono);
+			font-size: 0.75rem;
+			color: var(--accent);
+			text-transform: uppercase;
+			letter-spacing: 0.15em;
+			padding: 0.4rem 1rem;
+			border: 1px solid var(--accent);
+			border-radius: 2px;
+			margin-bottom: 1.5rem;
+		}
+		.hero-body h1 {
+			font-size: clamp(2rem, 4.6vw, 3.25rem);
+			font-weight: 700;
+			line-height: 1.1;
+			letter-spacing: -0.03em;
+			margin-bottom: 1.25rem;
+		}
+		.hero-body h1 em {
+			font-style: normal;
+			color: var(--accent);
+		}
+		.hero-body p.sub {
+			font-size: 1.125rem;
+			color: var(--gray);
+			line-height: 1.6;
+			max-width: 36rem;
+		}
+		/* form panel */
+		.panel {
+			background: var(--near-black);
+			border: 1px solid var(--mid);
+			border-radius: 4px;
+			padding: 1.5rem;
+		}
+		.panel h2 {
+			font-size: 1rem;
+			font-weight: 600;
+			margin-bottom: 1rem;
+		}
+		.field {
+			display: flex;
+			flex-direction: column;
+			gap: 0.375rem;
+			margin-bottom: 1rem;
+		}
+		.field label {
+			font-size: 0.8125rem;
+			font-weight: 600;
+			color: var(--light-gray);
+		}
+		.field input {
+			background: var(--black);
+			border: 1px solid var(--mid);
+			border-radius: 3px;
+			color: var(--white);
+			font-family: var(--mono);
+			font-size: 0.9375rem;
+			padding: 0.7rem 0.875rem;
+			width: 100%;
+		}
+		.field input::placeholder {
+			color: #5a5a70;
+		}
+		.field input:focus {
+			border-color: var(--accent);
+			outline: none;
+			box-shadow: 0 0 0 3px var(--accent-glow);
+		}
+		.field input[aria-invalid="true"] {
+			border-color: var(--bad);
+		}
+		.field-error {
+			font-size: 0.75rem;
+			color: #f0a08c;
+		}
+		.field-error:empty {
+			display: none;
+		}
+		.hint {
+			font-size: 0.75rem;
+			color: var(--gray);
+			margin-top: 0.5rem;
+			line-height: 1.5;
+		}
+
+		/* The shared .btn family is in brand.css, each variant's border included,
+       so nothing here may reset a border; these are the additions this design
+       needs. */
+		.btn {
+			padding: 0.75rem 1.5rem;
+			cursor: pointer;
+		}
+		.btn-block {
+			width: 100%;
+			justify-content: center;
+		}
+		.btn[disabled] {
+			opacity: 0.6;
+			cursor: progress;
+		}
+
+		/* sections */
+		section.block {
+			padding-block: 4.5rem;
+			border-top: 1px solid var(--dark);
+		}
+		.label {
+			font-family: var(--mono);
+			font-size: 0.75rem;
+			color: var(--accent);
+			text-transform: uppercase;
+			letter-spacing: 0.15em;
+			margin-bottom: 0.75rem;
+		}
+
+		/* result */
+		#result[hidden] {
+			display: none;
+		}
+		.result-head {
+			display: flex;
+			flex-wrap: wrap;
+			justify-content: space-between;
+			align-items: baseline;
+			gap: 0.5rem 1rem;
+			margin-bottom: 1rem;
+		}
+		.result-head h2 {
+			font-size: 1.6rem;
+			overflow-wrap: anywhere;
+		}
+		.preview-meta {
+			color: var(--gray);
+			font-size: 0.875rem;
+			margin-top: 0.75rem;
+			overflow-wrap: anywhere;
+		}
+		#content-status {
+			font-size: 1rem;
+		}
+		#preview-heading {
+			scroll-margin-top: 1rem;
+		}
+		#result {
+			padding-block: 2rem 3.5rem;
+			scroll-margin-top: 0;
+		}
+		.card {
+			background: var(--near-black);
+			border: 1px solid var(--mid);
+			border-radius: 4px;
+			padding: 1.5rem;
+		}
+		.card h3 {
+			font-size: 1.0625rem;
+			font-weight: 600;
+			margin-bottom: 0.25rem;
+		}
+		.card .pill {
+			margin-bottom: 0.75rem;
+		}
+		.pill {
+			display: inline-flex;
+			align-items: center;
+			gap: 0.4rem;
+			font-family: var(--mono);
+			font-size: 0.75rem;
+			letter-spacing: 0.06em;
+			text-transform: uppercase;
+			padding: 0.3rem 0.7rem;
+			border-radius: 2px;
+			border: 1px solid;
+		}
+		.pill.ok {
+			color: var(--str);
+			border-color: #7ec8a066;
+			background: #7ec8a014;
+		}
+		.pill.none {
+			color: var(--warn);
+			border-color: #e0a45866;
+			background: #e0a45814;
+		}
+		.card p {
+			color: var(--gray);
+			font-size: 0.9375rem;
+		}
+		.cdn-contact {
+			margin-top: 1rem;
+		}
+		.evidence {
+			margin-top: 1rem;
+			border-top: 1px solid var(--mid);
+			padding-top: 0.875rem;
+		}
+		.evidence p {
+			margin-bottom: 0.75rem;
+		}
+		.evidence .k {
+			font-family: var(--mono);
+			font-size: 0.6875rem;
+			color: var(--gray);
+			letter-spacing: 0.1em;
+			text-transform: uppercase;
+			margin-bottom: 0.5rem;
+		}
+		.evidence dl {
+			display: grid;
+			grid-template-columns: max-content minmax(0, 1fr);
+			gap: 0.3rem 1rem;
+			font-family: var(--mono);
+			font-size: 0.75rem;
+		}
+		.evidence dt {
+			color: var(--key);
+		}
+		.evidence dd {
+			color: var(--light-gray);
+			overflow-wrap: anywhere;
+		}
+
+		/* configuration */
+		.configuration {
+			border-top: 1px solid var(--dark);
+			margin-top: 2rem;
+			padding-top: 2rem;
+		}
+		.configuration h2 {
+			font-size: 1.6rem;
+			margin-bottom: 0.75rem;
+		}
+		.configuration > p {
+			color: var(--gray);
+			max-width: 46rem;
+		}
+		.configuration h3 {
+			margin-top: 1.75rem;
+			margin-bottom: 0.5rem;
+		}
+		.configuration > p code {
+			color: var(--str);
+			background: #7ec8a01a;
+			padding: 0.1rem 0.35rem;
+			border-radius: 2px;
+		}
+		.configuration .cmd {
+			max-width: none;
+			width: 100%;
+		}
+		.configuration .card h3 {
+			margin-top: 0;
+		}
+		.embed {
+			margin-top: 1.25rem;
+		}
+		/* brand.css resets every element's padding, which takes a list's numbers with it. */
+		.configuration ol {
+			color: var(--gray);
+			max-width: 46rem;
+			margin-top: 1rem;
+			padding-left: 1.5rem;
+		}
+		.configuration li + li {
+			margin-top: 0.35rem;
+		}
+		.configuration li strong {
+			color: var(--light-gray);
+			font-weight: 600;
+		}
+
+		/* sample */
+		.sample {
+			margin-block: 1.25rem;
+		}
+		.controls {
+			min-width: 0;
+			display: grid;
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+			gap: 1rem;
+			background: var(--near-black);
+			border: 1px solid var(--mid);
+			border-bottom: 0;
+			border-radius: 4px 4px 0 0;
+			padding: 1.25rem 1.5rem;
+		}
+		.ctl {
+			display: flex;
+			flex-direction: column;
+			gap: 0.5rem;
+			min-width: 0;
+		}
+		.ctl .k {
+			font-family: var(--mono);
+			font-size: 0.6875rem;
+			color: var(--gray);
+			letter-spacing: 0.1em;
+			text-transform: uppercase;
+		}
+		.seg {
+			display: inline-flex;
+			border: 1px solid var(--mid);
+			border-radius: 3px;
+			overflow: hidden;
+			position: relative;
+		}
+		.seg label {
+			flex: 1;
+			text-align: center;
+			font-size: 0.8125rem;
+			font-weight: 500;
+			padding: 0.45rem 0.6rem;
+			cursor: pointer;
+			color: var(--gray);
+			background: var(--black);
+		}
+		.seg input {
+			position: absolute;
+			opacity: 0;
+			pointer-events: none;
+		}
+		.seg input:checked + label {
+			background: var(--accent);
+			color: #fff;
+		}
+		.seg input:focus-visible + label {
+			outline: 2px solid var(--accent);
+			outline-offset: -2px;
+		}
+		.price {
+			display: flex;
+			align-items: center;
+			border: 1px solid var(--mid);
+			border-radius: 3px;
+			background: var(--black);
+			overflow: hidden;
+		}
+		.price span {
+			font-family: var(--mono);
+			font-size: 0.8125rem;
+			color: var(--gray);
+			padding: 0 0.6rem;
+			border-right: 1px solid var(--mid);
+		}
+		.price input {
+			flex: 1;
+			min-width: 0;
+			background: transparent;
+			border: 0;
+			color: var(--white);
+			font-family: var(--mono);
+			font-size: 0.9375rem;
+			padding: 0.45rem 0.6rem;
+			font-variant-numeric: tabular-nums;
+		}
+		.price input:disabled {
+			color: #5a5a70;
+		}
+		.checks {
+			display: flex;
+			flex-direction: column;
+			gap: 0.35rem;
+		}
+		.checks label {
+			display: flex;
+			align-items: center;
+			gap: 0.5rem;
+			font-size: 0.875rem;
+			color: var(--light-gray);
+			cursor: pointer;
+		}
+		.checks input {
+			accent-color: var(--accent);
+			width: 15px;
+			height: 15px;
+		}
+		.switch {
+			display: flex;
+			align-items: center;
+			gap: 0.6rem;
+			font-size: 0.875rem;
+			color: var(--light-gray);
+			cursor: pointer;
+			padding-top: 0.15rem;
+		}
+		.switch input {
+			appearance: none;
+			width: 34px;
+			height: 20px;
+			border-radius: 10px;
+			background: var(--mid);
+			position: relative;
+			cursor: pointer;
+			flex-shrink: 0;
+			transition: background 0.2s;
+		}
+		.switch input:after {
+			content: "";
+			position: absolute;
+			top: 2px;
+			left: 2px;
+			width: 16px;
+			height: 16px;
+			border-radius: 50%;
+			background: var(--light-gray);
+			transition: transform 0.2s;
+		}
+		.switch input:checked {
+			background: var(--accent);
+		}
+		.switch input:checked:after {
+			transform: translateX(14px);
+			background: #fff;
+		}
+		.codebox {
+			background: var(--black);
+			border: 1px solid var(--mid);
+			border-radius: 0 0 4px 4px;
+		}
+		.cmd {
+			background: var(--black);
+			border: 1px solid var(--mid);
+			border-radius: 4px;
+			padding: 1rem 1.25rem;
+			font-family: var(--mono);
+			font-size: 0.8rem;
+			line-height: 1.55;
+			color: var(--light-gray);
+			overflow-x: auto;
+			white-space: pre;
+			max-width: 46rem;
+		}
+		.cmd .c {
+			color: #5a5a70;
+		}
+		.cmd .k {
+			color: var(--key);
+		}
+		.cmd .s {
+			color: var(--str);
+		}
+		.cmd .n {
+			color: var(--num);
+		}
+		.cmd .b {
+			color: var(--brace);
+		}
+		/* The offer an agent receives, as an outline rather than a JSON dump. */
+		.offer {
+			padding: 1.25rem 1.5rem;
+			font-family: var(--mono);
+			font-size: 0.875rem;
+			line-height: 1.75;
+			color: var(--light-gray);
+			overflow-x: auto;
+		}
+		.offer[aria-busy="true"] {
+			opacity: 0.5;
+			transition: opacity 0.15s;
+		}
+		/* Depth is the indent alone -- no bullets, no dashes. */
+		.offer ul {
+			list-style: none;
+			margin: 0;
+			padding-left: 0;
+		}
+		.offer ul ul {
+			padding-left: 1.75rem;
+		}
+		#offer-unavailable {
+			margin-top: 1.25rem;
+		}
+		#offer-unavailable h3 {
+			color: var(--warn);
+		}
+		#offer-unavailable p {
+			margin-bottom: 0;
+		}
+		.offer .lbl {
+			color: var(--key);
+		}
+		.offer .lbl:after {
+			content: ":";
+			color: var(--brace);
+		}
+		.offer .val {
+			color: var(--str);
+		}
+
+		/* register */
+		.cta {
+			background: var(--near-black);
+			border: 1px solid var(--mid);
+			border-radius: 4px;
+			padding: 2.5rem 2.5rem 2rem;
+			max-width: 44rem;
+		}
+		.cta h2 {
+			font-size: clamp(1.5rem, 3vw, 2rem);
+			margin-bottom: 0.75rem;
+		}
+		.cta p {
+			color: var(--gray);
+			margin-bottom: 1.5rem;
+		}
+		.cta-actions {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.75rem;
+		}
+		/* On a narrow screen the longer label wraps; keep both lines centred. */
+		.cta-actions .btn {
+			text-align: center;
+			text-wrap: balance;
+		}
+
+		.note {
+			font-size: 0.8125rem;
+			color: var(--gray);
+			border-left: 2px solid var(--mid);
+			padding-left: 0.75rem;
+			margin-top: 1rem;
+		}
+		.notes {
+			list-style: none;
+			padding: 0;
+			margin: 1.25rem 0 0;
+			display: grid;
+			gap: 0.5rem;
+		}
+		.notes:empty {
+			display: none;
+		}
+		.warning {
+			margin-top: 1rem;
+		}
+		.notes li,
+		.warning {
+			font-size: 0.8125rem;
+			color: var(--light-gray);
+			border-left: 2px solid var(--warn);
+			padding-left: 0.75rem;
+			overflow-wrap: anywhere;
+		}
+		.terms-source {
+			font-size: 0.8125rem;
+			color: var(--gray);
+			background: var(--near-black);
+			border: 1px solid var(--mid);
+			border-top: 0;
+			border-bottom: 0;
+			padding: 0 1.5rem 0.75rem;
+			margin: 0;
+		}
+		.terms-source:empty {
+			display: none;
+		}
+
+		@media (max-width: 900px) {
+			.hero-body {
+				grid-template-columns: 1fr;
+			}
+			.controls {
+				grid-template-columns: repeat(2, minmax(0, 1fr));
+			}
+		}
+		@media (max-width: 560px) {
+			.controls {
+				grid-template-columns: 1fr;
+			}
+			.cta {
+				padding: 1.5rem;
+			}
+			.cta-actions .btn {
+				width: 100%;
+				justify-content: center;
+			}
+		}
+		@media (prefers-reduced-motion: reduce) {
+			html {
+				scroll-behavior: auto;
+			}
+			* {
+				transition: none !important;
+			}
+		}

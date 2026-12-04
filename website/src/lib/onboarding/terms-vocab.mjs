@@ -19,6 +19,7 @@ export const OFFERED_USES = ["search", "ai-input", "ai-train"];
  * English rather than as a token. Each key is checked against the proto
  * function axis by terms-vocab.guard.mjs.
  */
+/** @type {Record<string, string>} */
 export const USE_LABELS = {
 	search: "Search",
 	"ai-input": "AI input",
@@ -31,6 +32,7 @@ export const USE_LABELS = {
  * Split the offered uses into what the visitor permitted and what they did
  * not. Every offered token lands in exactly one list, so the two can never
  * overlap and an unchecked use is refused rather than left unsaid.
+ * @param {(token: string) => boolean} isPermitted
  */
 export function partitionUses(isPermitted) {
 	const functions = OFFERED_USES.filter((token) => isPermitted(token));

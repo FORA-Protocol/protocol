@@ -12,6 +12,10 @@ import {
 	useLabel,
 } from "./offer-outline.mjs";
 
+/**
+ * An offer as the Exchange sends it; the shape belongs to fora.v1, so the fixture stays open.
+ * @type {any}
+ */
 const PAID_OFFER = {
 	offer_id: "of_01",
 	title: "Socrates",
@@ -102,6 +106,28 @@ test("an obligation names the duty, when it bites and its detail", () => {
 	);
 });
 
+/**
+ * @template T
+ * @param {T[]} list
+ * @param {number} index
+ * @returns {T}
+ */
+function at(list, index) {
+	const item = list[index];
+	assert.ok(item !== undefined, `no item at ${index}`);
+	return item;
+}
+
+/**
+ * The children of the outline's "terms" node.
+ * @param {ReturnType<typeof offerOutline>} outline
+ */
+function termsNode(outline) {
+	const node = outline.nodes.find((n) => n.label === "terms");
+	assert.ok(node?.children, "the terms node has children");
+	return node.children;
+}
+
 test("the outline shows every field the offer carries, in reading order", () => {
 	const outline = offerOutline(PAID_OFFER);
 	assert.equal("heading" in outline, false, "no article heading");
@@ -109,18 +135,18 @@ test("the outline shows every field the offer carries, in reading order", () => 
 		outline.nodes.map((n) => n.label),
 		["title", "offer id", "sold by", "price", "delivery", "expires", "terms"],
 	);
-	assert.deepEqual(outline.nodes[0], { label: "title", value: "Socrates" });
-	assert.deepEqual(outline.nodes[2], { label: "sold by", value: "exchange.example" });
-	assert.equal(outline.nodes[4].value, "direct");
-	assert.equal(outline.nodes[5].value, "2026-09-17 06:44 UTC");
+	assert.deepEqual(at(outline.nodes, 0), { label: "title", value: "Socrates" });
+	assert.deepEqual(at(outline.nodes, 2), { label: "sold by", value: "exchange.example" });
+	assert.equal(at(outline.nodes, 4).value, "direct");
+	assert.equal(at(outline.nodes, 5).value, "2026-09-17 06:44 UTC");
 
-	assert.equal(outline.nodes[3].value, "EUR 0.02 per access");
+	assert.equal(at(outline.nodes, 3).value, "EUR 0.02 per access");
 
 	// The term carries no price of its own: an offer states its price once, in
 	// Offer.pricing, so the price line is the offer's.
-	const terms = outline.nodes.find((n) => n.label === "terms");
+	const terms = termsNode(outline);
 	assert.deepEqual(
-		terms.children.map((c) => c.label),
+		terms.map((c) => c.label),
 		["condition", "obligation", "semantics"],
 	);
 });
@@ -139,7 +165,11 @@ test("an empty field is left out rather than shown blank", () => {
 		outline.nodes.map((n) => n.label),
 		["title", "terms"],
 	);
-	assert.deepEqual(outline.nodes[0], { label: "title", value: "A" }, "a one-word title is not mistaken for an enum");
+	assert.deepEqual(
+		at(outline.nodes, 0),
+		{ label: "title", value: "A" },
+		"a one-word title is not mistaken for an enum",
+	);
 });
 
 // The protocol gives an offer exactly one term, so this is the tolerant path,
@@ -149,12 +179,12 @@ test("two terms each get their own group", () => {
 		...PAID_OFFER,
 		terms: [PAID_OFFER.terms[0], { restrictions: [], pricing: { model: "PRICING_MODEL_FREE" } }],
 	});
-	const terms = outline.nodes.find((n) => n.label === "terms");
+	const terms = termsNode(outline);
 	assert.deepEqual(
-		terms.children.map((c) => c.label),
+		terms.map((c) => c.label),
 		["term 1", "term 2"],
 	);
-	assert.equal(terms.children[1].children.find((c) => c.label === "price").value, "free");
+	assert.equal(at(terms, 1).children?.find((c) => c.label === "price")?.value, "free");
 });
 
 test("an offer with no terms says so rather than rendering nothing", () => {
@@ -207,7 +237,7 @@ test("a use the offer permits but the controls do not show is left out", () => {
 		},
 		["search", "ai-input", "ai-train"],
 	);
-	assert.deepEqual(controls.permittedFunctions, ["search"]);
+	assert.deepEqual(controls?.permittedFunctions, ["search"]);
 });
 
 test("an offer with no terms leaves the controls alone", () => {

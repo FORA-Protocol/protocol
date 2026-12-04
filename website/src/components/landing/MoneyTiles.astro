@@ -25,10 +25,10 @@ const ARROW =
 		{tiles.map((t) => (
       <li class:list={['tile', { fora: t.fora }]}>
         <div class="tile-title">{t.title}</div>
-        <div class="flow" role="group" aria-label={t.flow.join(' to ')}>
+        <div class="flow">
           {t.flow.map((b, i) => (
             <>
-              {i > 0 && <span class="arrow" set:html={ARROW} />}
+              {i > 0 && <span class="arrow"><span class="vh">to</span><Fragment set:html={ARROW} /></span>}
               <span class:list={['box', { payee: i === t.flow.length - 1 }]}>{b}</span>
             </>
           ))}
@@ -89,6 +89,14 @@ const ARROW =
 }
 .box.payee {
 	border: 1.5px solid var(--lp-label);
+}
+.vh {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
 }
 .arrow {
 	flex: none;

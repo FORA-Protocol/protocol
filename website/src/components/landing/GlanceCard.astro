@@ -71,6 +71,20 @@ table {
 col.l {
 	width: 21%;
 }
+tbody th,
+td {
+	text-align: left;
+	vertical-align: top;
+	padding: 0.75rem 1.25rem;
+	border-top: 1px solid var(--lp-rule);
+}
+tbody th {
+	color: var(--lp-strong);
+	font-weight: 600;
+}
+td {
+	color: var(--lp-text);
+}
 thead th,
 thead td {
 	text-align: left;
@@ -86,20 +100,6 @@ thead td {
 thead th.fora {
 	color: var(--lp-fora);
 	box-shadow: inset 0 2px 0 var(--accent);
-}
-tbody th,
-td {
-	text-align: left;
-	vertical-align: top;
-	padding: 0.75rem 1.25rem;
-	border-top: 1px solid var(--lp-rule);
-}
-tbody th {
-	color: var(--lp-strong);
-	font-weight: 600;
-}
-td {
-	color: var(--lp-text);
 }
 .v {
 	display: block;
