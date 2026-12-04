@@ -1,6 +1,6 @@
 // The Licensing Core explorer on /protocol/: the same licenses, seen through
-// RSL 1.0 and IAB CoMP 1.0. For each license in LicensingCore.astro's
-// LICENSES, `rows[i]` says how the other standard expresses that license's
+// RSL 1.0 and IAB CoMP 1.0. For each license in
+// licensing-core-licenses.ts's LICENSES, `rows[i]` says how the other standard expresses that license's
 // clause `rows[i]`, and `file` is the declaration that says as much of the
 // license as the standard can.
 //
