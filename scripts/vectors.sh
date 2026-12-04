@@ -11,13 +11,13 @@
 # <corpus>.got, fails the test and goes on, so one run leaves a .got file beside
 # every stale corpus (sdk/go/internal/vectorio).
 #
-# This script runs corpusgen, runs the Go SDK's emitters once (the tests named
-# TestGenerate...: a test that sends a request runs only on the peer network, see
-# scripts/peer-suites.sh, so the SDK's replays are not run here), moves every .got
-# file over its corpus, and runs the emitters again with the conformance tests. A
-# .got file left after that last run comes from an emitter whose rendering changes
-# from run to run; the script names it and fails, leaving it in place to compare. It
-# also fails when the last run fails.
+# This script runs corpusgen, runs the Go SDK's tests once on the peer network
+# (scripts/peer-suites.sh go: an emitter that sends a request runs only there, so no
+# emitter runs on the host), moves every .got file over its corpus, and runs the SDK's
+# tests on the peer network again, then the conformance tests on the host. A .got file
+# left after that last run comes from an emitter whose rendering changes from run to
+# run; the script names it and fails, leaving it in place to compare. It also fails
+# when the last run fails. Docker is required.
 #
 # Usage:  scripts/vectors.sh
 # Exit:   0 = every rendered corpus matches its renderer; 1 = otherwise.
@@ -46,11 +46,11 @@ gots -delete
 
 go run ./conformance/corpusgen >/dev/null
 # This run fails when a corpus is stale; the .got files it leaves are the point.
-go test -count=1 ./sdk/go/... -run 'TestGenerate' >/dev/null 2>&1 || true
+scripts/peer-suites.sh go >/dev/null 2>&1 || true
 moved=$(move_gots)
 
 status=0
-go test -count=1 ./sdk/go/... -run 'TestGenerate' || status=$?
+scripts/peer-suites.sh go || status=$?
 go test -count=1 ./conformance/... || status=$?
 if [ -n "$(gots -print -quit)" ]; then
   echo "vectors: these emitters render something new on every run;" \
