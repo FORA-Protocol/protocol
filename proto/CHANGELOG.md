@@ -102,6 +102,13 @@ Changed:
   `guarded_client` and `guarded_async_client`) take the address classifier when they are
   built. Before, they looked `blocked_address` up in its module at every dial, so
   rebinding that module attribute turned the guard off for clients already built.
+- Python: `guarded_client` and `guarded_async_client` refuse, with a `TypeError`, every
+  keyword argument but those that shape a request: `auth`, `params`, `headers`, `cookies`,
+  `timeout`, `follow_redirects`, `event_hooks`, `base_url` and `default_encoding`. Before,
+  `proxy=` (or httpx 0.27's `proxies=`) and `mounts=` gave a client that sent requests
+  through a transport httpx built itself, around the address pin and the https-only check,
+  and `max_redirects=` raised the redirect cap. A deployment that needs a proxy passes its
+  own client as `http=`.
 
 Added:
 

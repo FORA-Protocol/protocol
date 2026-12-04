@@ -9,18 +9,26 @@ connection was made. This is the replay of the corpus's refused rows through the
 clients; its accepted rows are public addresses, which a guarded client would dial, so
 they are replayed at the classifier (``test_resolvers_wba_ssrf.py``). Nothing here needs a
 network: a refusal for the wrong reason fails offline.
+
+No argument to a guarded factory is a switch either. Each factory refuses, with a
+``TypeError`` that names it, every keyword argument that is not a request setting: a proxy
+or a mount, which httpx would dial instead of the guarded transport, a transport of its
+own, the redirect cap and the environment policy the factory sets, and the settings of a
+transport httpx would build itself. A client built with every request setting carries
+them and still refuses a reserved address and a plaintext URL by their tokens.
 """
 
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
-from harness.corpus import RESERVED_ROWS, refusal_outcome, url_host
+from harness.corpus import REDIRECT_CAP, RESERVED_ROWS, refusal_outcome, url_host
 from harness.origin import Origin
 from harness.ssrf_env import NO_ADDRESS, NO_ANSWER, SSRF_ENV, answer_dns
-from harness.trust_legs import GETS
+from harness.trust_legs import FACTORIES, GETS
 
 from fora_sdk.resolvers import SsrfError
 
@@ -160,3 +168,86 @@ def test_proxy_env_does_not_tunnel_past_guard(get: Get, monkeypatch: pytest.Monk
 
     with pytest.raises(SsrfError, match=re.escape("refusing to dial '10.0.0.1'")):
         get("https://10.0.0.1/")
+
+
+def _answer(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200)
+
+
+#: Each keyword argument a guarded factory refuses, with a value httpx itself takes, so a
+#: factory that passed it on would build a client. ``proxies`` and ``app`` are httpx 0.27's.
+_NOT_REQUEST_SETTINGS: dict[str, Any] = {
+    "proxy": "http://proxy.example:3128",
+    "proxies": {"all://": "http://proxy.example:3128"},
+    "mounts": {"all://": httpx.MockTransport(_answer)},
+    "transport": httpx.MockTransport(_answer),
+    "trust_env": True,
+    "max_redirects": 50,
+    "limits": httpx.Limits(max_connections=1),
+    "cert": "client.pem",
+    "http1": False,
+    "http2": True,
+    "app": _answer,
+}
+
+#: A value for each request setting a guarded factory passes on to httpx. The event hooks
+#: are empty lists, because the async client awaits each hook.
+_REQUEST_SETTINGS: dict[str, Any] = {
+    "auth": ("user", "secret"),
+    "params": {"q": "1"},
+    "headers": {"x-probe": "1"},
+    "cookies": {"c": "1"},
+    "timeout": 3.0,
+    "follow_redirects": False,
+    "event_hooks": {"request": [], "response": []},
+    "base_url": "https://base.example",
+    "default_encoding": "utf-8",
+}
+
+
+@pytest.mark.parametrize("key", _NOT_REQUEST_SETTINGS)
+@pytest.mark.parametrize("name", FACTORIES)
+def test_each_factory_refuses_an_argument_that_is_not_a_request_setting(
+    name: str, key: str
+) -> None:
+    """Each guarded factory refuses each argument that is not a request setting with a
+    ``TypeError`` that names the factory and the argument."""
+    _face, factory = FACTORIES[name]
+    with pytest.raises(TypeError, match=re.escape(f"{name}() takes no {key}:")):
+        factory(**{key: _NOT_REQUEST_SETTINGS[key]})
+
+
+def _carries_the_settings(client: Any) -> Any:
+    """``client``, once it is shown to carry the request settings and the factory's own."""
+    assert client.headers["x-probe"] == "1"
+    assert client.timeout == httpx.Timeout(3.0)
+    settings = (client.follow_redirects, client.max_redirects, client.trust_env)
+    assert settings == (False, REDIRECT_CAP, False), settings
+    return client
+
+
+@pytest.mark.parametrize("name", FACTORIES)
+def test_the_request_settings_a_factory_takes_leave_its_guard_on(
+    name: str, listener: Origin
+) -> None:
+    """A client a factory builds with every request setting carries them, keeps the
+    redirect cap and the environment policy the factory sets, and still refuses a reserved
+    address and a plaintext URL, each by its token, with no connection made."""
+    face, factory = FACTORIES[name]
+
+    def get(url: str) -> Any:
+        client = factory(**_REQUEST_SETTINGS)
+        return face.closing(client, lambda c: _carries_the_settings(c).get(url))
+
+    def refuse() -> list[BaseException]:
+        refusals: list[BaseException] = []
+        for url in (f"https://127.0.0.1:{listener.port}/", f"{listener.url}/"):
+            with pytest.raises(SsrfError) as caught:
+                get(url)
+            refusals.append(caught.value)
+        return refusals
+
+    refused = listener.counting(refuse)
+    assert refused.connections == 0, "a refused target is never dialed"
+    _assert_refused(refused.result[0], "refused:address_refused")
+    _assert_refused(refused.result[1], "refused:scheme_refused")

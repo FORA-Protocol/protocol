@@ -349,8 +349,13 @@ given and is your responsibility; the protocol [changelog entry on the SSRF guar
   asks of a registration from the same manifest, and holds no document cache: the contract
   requires the terms digest to come from a freshly fetched document.
 - **The guarded client** — `guarded_client` and `guarded_async_client` are the one
-  construction path a third-party-influenceable fetch uses. `ssrf_guard` and
-  `async_ssrf_guard` are the transports underneath, for a caller wiring its own.
+  construction path a third-party-influenceable fetch uses. They pass on to httpx only the
+  keyword arguments that shape a request (`auth`, `params`, `headers`, `cookies`,
+  `timeout`, `follow_redirects`, `event_hooks`, `base_url`, `default_encoding`); any other,
+  such as `proxy=` or `mounts=`, which httpx would dial through instead of the guarded
+  transport, raises `TypeError`. A deployment that needs a proxy passes its own client as
+  `http=`. `ssrf_guard` and `async_ssrf_guard` are the transports underneath, for a caller
+  wiring its own.
 
 **Which default a resolver takes follows its URL's provenance, and that is the whole
 rule.** A fixed, operator-chosen address — an on-premise JWKS — may legitimately be
@@ -394,7 +399,8 @@ clients of `fora_sdk.client` and `fora_sdk.sync` take `verify=` too and apply it
 leg they build: the home leg, the guarded leg (the offer-derived calls and the delivery
 fetch) and the default registration-requirements reader. The
 SDK reads no environment variable for a client it builds: `SSL_CERT_FILE`, `SSL_CERT_DIR`
-and the proxy variables are ignored, so no proxy is ever used. A client passed as `http=`
+and the proxy variables are ignored, and the guarded factories refuse a `proxy=` or
+`mounts=` argument, so no proxy is ever used. A client passed as `http=`
 is used as given, `verify=` included, and is the caller's responsibility (see AGENTS.md, "SDK code").
 
 ---

@@ -17,8 +17,9 @@ The legs, which are every place the SDK builds an HTTP client or transport itsel
   reader (``register``). ``BrokerClient``, ``CatalogClient`` and ``AdminClient`` share
   ``Client``'s constructor.
 
-``GETS`` is one GET through each guarded factory; the two factories' legs are built on it,
-and so is every suite that drives both factories alike.
+``FACTORIES`` names the two guarded factories, each with the face its client is driven on,
+and ``GETS`` is one GET through each; the two factories' legs are built on it, and so is
+every suite that drives both factories alike.
 
 Beside the legs: ``HOST_FACES``, the one table of the resolver faces that read a host
 another party named, as the corpus replays call them.
@@ -159,14 +160,20 @@ def _guarded_get(face: Face, factory: Callable[..., Any]) -> Get:
     return get
 
 
+#: The SDK's public guarded factories, by name, each with the face its client is driven
+#: on: the sync one as it is, the async one under ``asyncio.run``.
+FACTORIES: dict[str, tuple[Face, Callable[..., Any]]] = {
+    "guarded_client": (SYNC_FACE, guarded_client),
+    "guarded_async_client": (ASYNC_FACE, guarded_async_client),
+}
+
 #: One GET through each of the SDK's public guarded factories, by the factory's name, for
 #: the suites that drive both alike. Each builds a client from its factory with ``verify``
 #: as its trust parameter, sends one GET of a URL and closes the client, running the async
 #: one's loop to completion, so a test drives either the same way and a refusal raises out
 #: of the call. Any other keyword goes to the client's ``get``.
 GETS: dict[str, Get] = {
-    "guarded_client": _guarded_get(SYNC_FACE, guarded_client),
-    "guarded_async_client": _guarded_get(ASYNC_FACE, guarded_async_client),
+    name: _guarded_get(face, factory) for name, (face, factory) in FACTORIES.items()
 }
 
 

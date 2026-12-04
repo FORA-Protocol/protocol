@@ -12,25 +12,20 @@ test_peer_fetch_deadline.py.
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
 
 import httpx
 import pytest
+from harness.trust_legs import FACTORIES
 
-from fora_sdk.resolvers._http import guarded_async_client, guarded_client
 from fora_sdk.resolvers._ssrf import MAX_REDIRECTS
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
-
-@pytest.mark.parametrize("factory", [guarded_client, guarded_async_client])
-def test_the_guarded_clients_carry_the_shared_redirect_cap(
-    factory: Callable[[], httpx.Client | httpx.AsyncClient],
-) -> None:
+@pytest.mark.parametrize("name", FACTORIES)
+def test_the_guarded_clients_carry_the_shared_redirect_cap(name: str) -> None:
     """Each guarded factory, the sync one and the async one, builds its client to follow
     redirects with the corpus's redirect cap, not httpx's default of 20. This reads the
     built client's settings; the peer test dials a redirect chain through each."""
+    _face, factory = FACTORIES[name]
     client = factory()
     try:
         assert client.max_redirects == MAX_REDIRECTS

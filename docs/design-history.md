@@ -2753,7 +2753,11 @@ of the language's environment readers (`sdk/go/internal/envguard`,
 code", and each guard holds its set of names and its exemption table. Failing on the name
 rather than on known spellings of a read means an alias, a reflective lookup or a string
 key is refused too; a name assembled at run time is not caught. Every guarded fetch
-refuses a reserved or non-public address and accepts https only. The policy for a private
+refuses a reserved or non-public address and accepts https only. No argument relaxes them
+either: Python's guarded factories pass on to httpx only the arguments that shape a
+request, and refuse the rest, because a proxy or a mount would have httpx send requests
+through a transport it builds itself, around both checks. A deployment that needs a proxy
+supplies its own client. The policy for a private
 or plaintext peer moves to the caller, as an injected client or transport, and the SDK's
 own suites take that route: the Go and Python suites serve their origins over TLS and
 inject a client that trusts them, and the TypeScript suites inject a fetch that routes the

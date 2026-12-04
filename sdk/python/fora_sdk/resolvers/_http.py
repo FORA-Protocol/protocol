@@ -51,6 +51,47 @@ if TYPE_CHECKING:
 
 _TIMEOUT_S = 10.0
 
+#: The ``httpx`` client arguments a guarded factory passes on: httpx's own client settings,
+#: less the redirect cap and the environment policy the factory sets itself. Each shapes the
+#: requests the client sends, and none decides how it connects. Any other argument is
+#: refused, because the guarded transport is the only way the client dials: ``proxy`` (and
+#: httpx 0.27's ``proxies``) and ``mounts`` would have httpx send some requests through a
+#: transport it builds itself, around the address pin and the https-only check;
+#: ``transport`` would replace the guarded one; and the settings of a transport httpx
+#: builds itself (``cert``, ``limits``, ``http1``, ``http2``) would do nothing.
+_REQUEST_ARGUMENTS = frozenset(
+    {
+        "auth",
+        "params",
+        "headers",
+        "cookies",
+        "timeout",
+        "follow_redirects",
+        "event_hooks",
+        "base_url",
+        "default_encoding",
+    }
+)
+
+
+def _client_arguments(factory: str, httpx_kwargs: dict[str, Any]) -> dict[str, Any]:
+    """The client arguments of a guarded client ``factory`` builds: the caller's
+    ``httpx_kwargs`` over the factory's own settings. An argument that is not one of
+    :data:`_REQUEST_ARGUMENTS` raises ``TypeError`` before anything is built."""
+    refused = sorted(httpx_kwargs.keys() - _REQUEST_ARGUMENTS)
+    if refused:
+        raise TypeError(
+            f"{factory}() takes no {', '.join(refused)}: a guarded client dials only through "
+            "its guarded transport; pass your own client as http= for other transport settings"
+        )
+    return {
+        "follow_redirects": True,
+        "max_redirects": _ssrf.MAX_REDIRECTS,  # shared deny-by-default cap
+        "timeout": _TIMEOUT_S,
+        "trust_env": False,  # the environment policy of every SDK client
+        **httpx_kwargs,
+    }
+
 
 class _AddressCheck:
     """The address check both guarded backends dial through.
@@ -218,18 +259,19 @@ class _SchemeGuardTransport(_SchemeCheck, httpx.BaseTransport):
 def guarded_client(*, verify: ssl.SSLContext | None = None, **httpx_kwargs: Any) -> httpx.Client:
     """The ONE public sync guarded-client factory — every consumer's sync client
     for any third-party-influenceable fetch. It has no switch: the dial-time address
-    guard is always on and https is the only scheme, and nothing it reads, the
+    guard is always on and https is the only scheme, and nothing it reads or takes, the
     environment included, relaxes either. A client a caller passes to a fetch instead is
     used as given and is the caller's responsibility (AGENTS.md, "SDK code"). httpx consults no
     HTTP(S)_PROXY for a client given its own transport, and the client and its transport
     both take ``trust_env=False``, so a set proxy cannot tunnel a private target past the
-    dial guard. ``verify`` is as for :func:`ssrf_guard`. Extra kwargs pass to
-    ``httpx.Client``."""
-    httpx_kwargs.setdefault("follow_redirects", True)
-    httpx_kwargs.setdefault("max_redirects", _ssrf.MAX_REDIRECTS)  # shared deny-by-default cap
-    httpx_kwargs.setdefault("timeout", _TIMEOUT_S)
-    httpx_kwargs.setdefault("trust_env", False)  # the environment policy of every SDK client
-    return PolicyClient(transport=_SchemeGuardTransport(ssrf_guard(verify=verify)), **httpx_kwargs)
+    dial guard. ``verify`` is as for :func:`ssrf_guard`. The keyword arguments that shape a
+    request (``auth``, ``params``, ``headers``, ``cookies``, ``timeout``,
+    ``follow_redirects``, ``event_hooks``, ``base_url``, ``default_encoding``) pass to
+    ``httpx.Client``; any other raises ``TypeError`` before anything is built, so no
+    argument routes a request around the guarded transport (``proxy``, ``mounts``) or
+    changes the redirect cap or the environment policy the factory sets."""
+    kwargs = _client_arguments("guarded_client", httpx_kwargs)
+    return PolicyClient(transport=_SchemeGuardTransport(ssrf_guard(verify=verify)), **kwargs)
 
 
 class _AsyncGuardedBackend(_AddressCheck, httpcore.AnyIOBackend):
@@ -312,14 +354,11 @@ def guarded_async_client(
     :func:`guarded_client` for third-party-influenceable fetches (a broker-relayed
     exchange domain, a signed-URL content origin). The same policy, with no switch:
     the address guard is always on and https is the only scheme, and, as there, no
-    HTTP(S)_PROXY is consulted; ``verify`` is as for :func:`guarded_client`. Extra
-    keyword arguments pass through to ``httpx.AsyncClient``."""
-    httpx_kwargs.setdefault("follow_redirects", True)
-    httpx_kwargs.setdefault("max_redirects", _ssrf.MAX_REDIRECTS)  # shared deny-by-default cap
-    httpx_kwargs.setdefault("timeout", _TIMEOUT_S)
-    httpx_kwargs.setdefault("trust_env", False)  # the environment policy of every SDK client
+    HTTP(S)_PROXY is consulted; ``verify`` and the keyword arguments it takes are as for
+    :func:`guarded_client`, which pass to ``httpx.AsyncClient``."""
+    kwargs = _client_arguments("guarded_async_client", httpx_kwargs)
     return AsyncPolicyClient(
-        transport=_AsyncSchemeGuardTransport(async_ssrf_guard(verify=verify)), **httpx_kwargs
+        transport=_AsyncSchemeGuardTransport(async_ssrf_guard(verify=verify)), **kwargs
     )
 
 
