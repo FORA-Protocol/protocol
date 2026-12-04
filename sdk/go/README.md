@@ -315,10 +315,12 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
   cache's own clock, so the directory's response signatures and the key selection are
   judged at one time.
 - **SSRF-guarded client** — `NewGuardedTransport` is the one guard composition
-  every leg dials through: the content fetch and the offer-derived connect legs
-  compose it over their base transport, so application settings ride UNDER the
-  guard rather than replacing it, and `NewGuardedClient` is the client over it
-  that the resolver faces default to; `SSRFGuard` / `SSRFCheckRedirect` are the injectable dial-time
+  every leg the SDK builds for a third-party-influenceable fetch dials through: the
+  content fetch and the offer-derived connect legs compose it over their base transport,
+  so application settings ride UNDER the guard rather than replacing it, and
+  `NewGuardedClient` is the client over it that the faces whose host another party names
+  default to (`WellKnownKeyResolver`, whose URL the operator fixes, defaults to a plain
+  client); `SSRFGuard` / `SSRFCheckRedirect` are the injectable dial-time
   address guard and redirect re-vet for callers wiring their own `http.Client`.
 - **Content fetch** — `NewContentFetcher` retrieves the bytes a signed delivery URL
   names, presenting a proof of possession through the injected `ProofSigner` seam
@@ -338,7 +340,8 @@ is the origin the signer committed to in its covered `Signature-Agent` member.
 The guard has no switch: nothing, the environment included, turns off the address
 pin or permits plaintext http. Every leg also takes your own client or transport, and
 uses one you supply as given: `ReadOptions.Client`, `WellKnownOptions.HTTP`,
-`WBAKeyResolverOptions.HTTP`, `WithHTTPClient` for the home leg, and, for the
+`WBAKeyResolverOptions.HTTP`, the `client` argument of `NewWBADirectoryFetcher`,
+`WithHTTPClient` for the home leg, and, for the
 offer-derived RPC legs and the content fetch, `WithPeerTransport` and
 `ContentFetchOptions.Transport`. A client or transport you supply is your
 responsibility, and on the offer-derived RPC legs and the content fetch the https check

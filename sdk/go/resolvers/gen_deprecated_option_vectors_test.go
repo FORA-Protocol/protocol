@@ -21,8 +21,9 @@ package resolvers_test
 // The emitter drives the Go faces through a recording client and fails when a face's
 // verdict differs from the intent in the table below. Python and TypeScript replay
 // every row through their public API with their recording client. Their offer-directory
-// fetch answers "no directory" for every failure, so its rows are replayed as "nothing
-// dialled" for a refusal; Go compares the token.
+// fetch answers "no directory" for every failure of a fetch, but refuses a deprecated
+// option when it is built, so its refused rows are compared by token too; Go's fetcher
+// refuses the option on each fetch.
 //
 // It only compares (it asserts the committed file matches a fresh emit); a mismatch leaves
 // a .got file beside the corpus (vectorio.Check). TEST INFRASTRUCTURE.
