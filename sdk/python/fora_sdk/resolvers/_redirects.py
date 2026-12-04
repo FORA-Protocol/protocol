@@ -33,10 +33,15 @@ setting.
 ``send`` refuses a request whose scheme is not http or https with the scheme refusal, as the
 TypeScript reads refuse one, and gives httpx's refusal of the redirect past ``max_redirects``
 (``TooManyRedirects``) the ``redirect_refused`` refusal as its cause.
+
+The hook stays first however a client's hooks are set: when it is built with
+``event_hooks``, and when a new mapping is assigned to its ``event_hooks`` later. A change
+made in place to the lists the client returns is the caller's own.
 """
 
 from __future__ import annotations
 
+import inspect
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
@@ -46,7 +51,7 @@ import httpx
 from fora_sdk.resolvers import _ssrf
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 #: Whether the send under way follows redirects. A hook that runs outside a send of these
 #: clients applies every rule to every redirect: the default fails closed.
@@ -95,11 +100,22 @@ async def _vet_answer_async(response: httpx.Response) -> None:
     vet_answer(response)
 
 
+#: httpx's own ``event_hooks`` property, whose setter the two clients wrap. The sync and the
+#: async client inherit the one property from httpx's base client.
+_EVENT_HOOKS = inspect.getattr_static(httpx.Client, "event_hooks")
+
+
+def _policy_first(hooks: dict[str, list[Any]], hook: Any) -> dict[str, list[Any]]:
+    """``hooks`` with ``hook`` first among the response hooks, ahead of the caller's own, and
+    nowhere else, so assigning a client's own hooks back adds no second copy."""
+    rest = [h for h in hooks.get("response", []) if h is not hook]
+    return {**hooks, "response": [hook, *rest]}
+
+
 def _hooked(kwargs: dict[str, Any], hook: Any) -> dict[str, Any]:
     """``kwargs`` with ``hook`` first among the response hooks, ahead of the caller's own."""
     hooks = dict(kwargs.pop("event_hooks", None) or {})
-    hooks["response"] = [hook, *hooks.get("response", [])]
-    return {**kwargs, "event_hooks": hooks}
+    return {**kwargs, "event_hooks": _policy_first(hooks, hook)}
 
 
 def _follows(client: httpx.Client | httpx.AsyncClient, follow_redirects: Any) -> bool:
@@ -132,11 +148,32 @@ def _policy(
         _FOLLOWING.reset(token)
 
 
-class PolicyClient(httpx.Client):
+class _PolicyHooks:
+    """What both policy clients share: their ``event_hooks`` is httpx's own, except that
+    assigning a new mapping keeps the client's policy hook first."""
+
+    def _policy_hook(self) -> Callable[..., Any]:
+        """The hook the client keeps first: :func:`vet_answer`, or its async twin."""
+        raise NotImplementedError
+
+    @property
+    def event_hooks(self) -> dict[str, list[Callable[..., Any]]]:
+        hooks: dict[str, list[Callable[..., Any]]] = _EVENT_HOOKS.fget(self)
+        return hooks
+
+    @event_hooks.setter
+    def event_hooks(self, event_hooks: dict[str, list[Callable[..., Any]]]) -> None:
+        _EVENT_HOOKS.fset(self, _policy_first(event_hooks, self._policy_hook()))
+
+
+class PolicyClient(_PolicyHooks, httpx.Client):
     """An ``httpx.Client`` with the redirect policy of the module docstring."""
 
     def __init__(self, **kwargs: Any) -> None:
-        super().__init__(**_hooked(kwargs, vet_answer))
+        super().__init__(**_hooked(kwargs, self._policy_hook()))
+
+    def _policy_hook(self) -> Callable[..., Any]:
+        return vet_answer
 
     def send(
         self,
@@ -149,11 +186,14 @@ class PolicyClient(httpx.Client):
             return super().send(request, follow_redirects=follow_redirects, **kwargs)
 
 
-class AsyncPolicyClient(httpx.AsyncClient):
+class AsyncPolicyClient(_PolicyHooks, httpx.AsyncClient):
     """The async twin of :class:`PolicyClient`."""
 
     def __init__(self, **kwargs: Any) -> None:
-        super().__init__(**_hooked(kwargs, _vet_answer_async))
+        super().__init__(**_hooked(kwargs, self._policy_hook()))
+
+    def _policy_hook(self) -> Callable[..., Any]:
+        return _vet_answer_async
 
     async def send(
         self,

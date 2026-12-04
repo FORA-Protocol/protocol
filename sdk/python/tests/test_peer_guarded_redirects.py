@@ -8,7 +8,8 @@ comes from the next hop, which httpx sends through the same guarded transport as
 first. A redirect into each reserved address of the shared corpus is refused at that
 hop's dial, and a redirect to plaintext http is refused by its scheme before any dial.
 A redirect whose Location carries credentials or does not parse is refused before
-httpx follows it. Each time only the redirecting request reaches the peer. Each chain of
+httpx follows it, also by a client whose event hooks were assigned after it was built.
+Each time only the redirecting request reaches the peer. Each chain of
 the shared redirect-depth corpus is followed or refused, by the token, as the corpus
 records, and a refused chain never dials past the cap. A 302 with no Location is the
 answer.
@@ -40,7 +41,7 @@ from harness.corpus import (
     refusal_outcome,
     url_host,
 )
-from harness.trust_legs import GETS
+from harness.trust_legs import FACTORIES, GETS, TIMEOUT_S
 
 from fora_sdk import refusal_reason
 from fora_sdk.resolvers import DirectoryUnavailableError, SsrfError, WellKnownKeyResolver
@@ -125,6 +126,24 @@ def test_a_redirect_hop_the_client_does_not_take_is_refused_before_a_dial(
         with pytest.raises(httpx.RequestError) as caught:
             get(f"{peer.url}/start", peer.trust())
         assert refusal_outcome(caught.value) == outcome, repr(caught.value)
+
+        assert peer.paths() == ["/start"]
+
+
+@pytest.mark.parametrize("name", FACTORIES)
+def test_a_client_whose_event_hooks_are_assigned_still_refuses_a_credentialed_hop(
+    name: str,
+) -> None:
+    """A guarded client whose ``event_hooks`` is assigned a mapping with no response hook
+    still refuses a Location that carries credentials with redirect_refused, and does not
+    dial it."""
+    face, factory = FACTORIES[name]
+    with _redirecting("https://user:secret@{host}/0") as peer:
+        client = factory(verify=peer.trust(), timeout=TIMEOUT_S)
+        client.event_hooks = {"response": []}
+        with pytest.raises(httpx.RequestError) as caught:
+            face.closing(client, lambda c: c.get(f"{peer.url}/start"))
+        assert refusal_outcome(caught.value) == "refused:redirect_refused", repr(caught.value)
 
         assert peer.paths() == ["/start"]
 
