@@ -298,28 +298,7 @@ func (r *WellKnownEndpointResolver) ResolveEndpoint(ctx context.Context, host st
 				v, err = "", fmt.Errorf("resolvers: resolve endpoint for %q: panic: %v", host, p)
 			}
 		}()
-		if ep, ok := r.cached(host); ok {
-			return ep, nil // another goroutine fetched while we waited
-		}
-		url := r.scheme + "://" + host + helpers.WellKnownPath
-		doc, ferr := fetchWellKnownDoc(fetchCtx, r.http, url)
-		if ferr != nil {
-			return "", ferr
-		}
-		// The document version gate runs before the endpoint is so much as looked
-		// at, and only on this face: the key face reads a JWKS document that
-		// carries no manifest version.
-		if verr := helpers.CheckWellKnownManifestVersion(manifestVer(doc.Ver)); verr != nil {
-			return "", fmt.Errorf("resolvers: %w", verr)
-		}
-		if doc.Endpoint == "" {
-			return "", fmt.Errorf("%w: host=%q", ErrNoEndpoint, host)
-		}
-		if verr := vetAdvertisedEndpoint(host, doc.Endpoint); verr != nil {
-			return "", verr
-		}
-		r.store(host, doc.Endpoint)
-		return doc.Endpoint, nil
+		return r.fetchEndpoint(fetchCtx, host)
 	})
 	var v any
 	select {
@@ -332,6 +311,34 @@ func (r *WellKnownEndpointResolver) ResolveEndpoint(ctx context.Context, host st
 		return "", err
 	}
 	return v.(string), nil
+}
+
+// fetchEndpoint reads host's endpoint out of its manifest and caches it. It is the body of
+// the shared fetch, so it re-checks the cache first: another goroutine may have fetched
+// while this one waited.
+func (r *WellKnownEndpointResolver) fetchEndpoint(ctx context.Context, host string) (any, error) {
+	if ep, ok := r.cached(host); ok {
+		return ep, nil // another goroutine fetched while we waited
+	}
+	url := r.scheme + "://" + host + helpers.WellKnownPath
+	doc, ferr := fetchWellKnownDoc(ctx, r.http, url)
+	if ferr != nil {
+		return "", ferr
+	}
+	// The document version gate runs before the endpoint is so much as looked
+	// at, and only on this face: the key face reads a JWKS document that
+	// carries no manifest version.
+	if verr := helpers.CheckWellKnownManifestVersion(manifestVer(doc.Ver)); verr != nil {
+		return "", fmt.Errorf("resolvers: %w", verr)
+	}
+	if doc.Endpoint == "" {
+		return "", fmt.Errorf("%w: host=%q", ErrNoEndpoint, host)
+	}
+	if verr := vetAdvertisedEndpoint(host, doc.Endpoint); verr != nil {
+		return "", verr
+	}
+	r.store(host, doc.Endpoint)
+	return doc.Endpoint, nil
 }
 
 // vetAdvertisedEndpoint decides whether an endpoint a manifest advertises may be

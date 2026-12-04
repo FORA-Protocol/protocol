@@ -214,48 +214,14 @@ func selectActiveEd25519Key(
 		return nil, time.Time{}, fmt.Errorf("%w: no active key in directory", helpers.ErrUnknownKey)
 	}
 	keys := directory.GetKeys()
-	scan := len(keys) // unbounded default: scan every key
-	bounded := opt.MaxScan != nil
-	if bounded {
-		scan = *opt.MaxScan
-		if scan < 0 {
-			scan = 0 // negative bound scans none (clamp), matching py max(0,n) / ts Math.max(0,n)
-		}
-		if scan > len(keys) {
-			scan = len(keys)
-		}
-	}
+	scan, bounded := activeKeyScanBound(opt, len(keys))
 	sawCandidate := false
 	for _, k := range keys[:scan] {
-		pub, err := wbaPublicKey(k)
-		if err != nil {
-			continue // malformed / wrong key type — not a candidate
+		pub, notAfter, candidate, selected := classifyActiveKey(k, now, revoked)
+		sawCandidate = sawCandidate || candidate
+		if selected {
+			return pub, notAfter, nil
 		}
-		sawCandidate = true // a well-formed OKP/Ed25519 key, in or out of window
-		if !wbaKeyActiveAt(k, now) {
-			continue // a candidate, but outside its validity window
-		}
-		// Revocation screen (verification-path callers): skip a window-active key
-		// whose thumbprint is revoked, so an emergency-revoked key still listed in a
-		// CDN-cached directory is never selected. Thumbprint via helpers.Thumbprint
-		// (RFC 7638) — the SAME keying WBAKeyResolver.Resolve uses. A key whose
-		// thumbprint cannot be computed cannot be proven un-revoked, so it is skipped.
-		if revoked != nil {
-			tp, err := helpers.Thumbprint(pub)
-			if err != nil {
-				continue
-			}
-			if revoked(tp) {
-				continue
-			}
-		}
-		// not_after is guaranteed parseable: wbaKeyActiveAt above rejects any key
-		// whose window bounds do not parse, so the selected key always has one.
-		notAfter, err := time.Parse(time.RFC3339, k.GetNotAfter())
-		if err != nil { // unreachable: wbaKeyActiveAt required a parseable bound
-			continue
-		}
-		return pub, notAfter, nil
 	}
 	// Bounded-scan exhaustion signal: a positive explicit bound was exhausted while
 	// the directory held MORE keys than the bound, so a valid key beyond the cap is
@@ -275,6 +241,49 @@ func selectActiveEd25519Key(
 	// No well-formed candidate at all (empty / nil / all-malformed / bound scanned
 	// none): the "unknown" sentinel, matching Resolve's no-such-key verdict.
 	return nil, time.Time{}, fmt.Errorf("%w: no active key in directory", helpers.ErrUnknownKey)
+}
+
+// activeKeyScanBound is how many of total keys the scan reads, and whether the caller bound
+// it. The unbounded default scans every key; a negative bound scans none (clamp), matching py
+// max(0,n) / ts Math.max(0,n).
+func activeKeyScanBound(opt ActiveKeyScanOptions, total int) (scan int, bounded bool) {
+	if opt.MaxScan == nil {
+		return total, false
+	}
+	return min(max(*opt.MaxScan, 0), total), true
+}
+
+// classifyActiveKey judges one key of the scan. candidate is whether it is a well-formed
+// OKP/Ed25519 key, in or out of its window; selected is whether it is also window-active
+// and, when revoked is non-nil, not revoked, in which case pub and notAfter are the answer.
+func classifyActiveKey(
+	k *forav1.JsonWebKey, now time.Time, revoked func(thumbprint string) bool,
+) (pub ed25519.PublicKey, notAfter time.Time, candidate, selected bool) {
+	pub, err := wbaPublicKey(k)
+	if err != nil {
+		return nil, time.Time{}, false, false // malformed / wrong key type — not a candidate
+	}
+	if !wbaKeyActiveAt(k, now) {
+		return nil, time.Time{}, true, false // a candidate, but outside its validity window
+	}
+	// Revocation screen (verification-path callers): skip a window-active key
+	// whose thumbprint is revoked, so an emergency-revoked key still listed in a
+	// CDN-cached directory is never selected. Thumbprint via helpers.Thumbprint
+	// (RFC 7638) — the SAME keying WBAKeyResolver.Resolve uses. A key whose
+	// thumbprint cannot be computed cannot be proven un-revoked, so it is skipped.
+	if revoked != nil {
+		tp, err := helpers.Thumbprint(pub)
+		if err != nil || revoked(tp) {
+			return nil, time.Time{}, true, false
+		}
+	}
+	// not_after is guaranteed parseable: wbaKeyActiveAt above rejects any key
+	// whose window bounds do not parse, so the selected key always has one.
+	notAfter, err = time.Parse(time.RFC3339, k.GetNotAfter())
+	if err != nil { // unreachable: wbaKeyActiveAt required a parseable bound
+		return nil, time.Time{}, true, false
+	}
+	return pub, notAfter, true, true
 }
 
 // activeKeyScanLogger resolves the logger for the bounded-exhaustion warning,

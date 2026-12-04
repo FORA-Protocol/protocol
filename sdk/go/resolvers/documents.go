@@ -312,15 +312,21 @@ func signedDirectoryKeys(f fetchedDocument, file *forav1.WBAFile, now time.Time)
 	out := proto.Clone(file).(*forav1.WBAFile)
 	out.Keys = out.Keys[:0]
 	for _, k := range file.GetKeys() {
-		pub, perr := wbaPublicKey(k)
-		if perr != nil {
-			continue
-		}
-		if tp, terr := helpers.Thumbprint(pub); terr == nil && verified[tp] {
+		if keyVerified(k, verified) {
 			out.Keys = append(out.Keys, k)
 		}
 	}
 	return out, nil
+}
+
+// keyVerified reports whether k is an Ed25519 key whose thumbprint is among the verified.
+func keyVerified(k *forav1.JsonWebKey, verified map[string]bool) bool {
+	pub, err := wbaPublicKey(k)
+	if err != nil {
+		return false
+	}
+	tp, err := helpers.Thumbprint(pub)
+	return err == nil && verified[tp]
 }
 
 // requestAuthority is the RFC 9421 @authority of a fetch of rawURL: the host,

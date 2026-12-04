@@ -58,14 +58,8 @@ func getDocument(ctx context.Context, client *http.Client, url string, refuseRed
 		return fetchedDocument{}, fmt.Errorf("%w: fetch: %w", ErrDirectoryUnavailable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	switch status := resp.StatusCode; {
-	case status == http.StatusOK:
-	case refuseRedirect && status >= 300 && status < 400:
-		return fetchedDocument{}, fmt.Errorf("%w: %w: status %d", ErrDirectoryUnavailable, ErrRedirectRefused, status)
-	case status == http.StatusNotFound:
-		return fetchedDocument{}, fmt.Errorf("%w: %w: status %d", ErrDirectoryUnavailable, ErrDocumentNotFound, status)
-	default:
-		return fetchedDocument{}, fmt.Errorf("%w: status %d", ErrDirectoryUnavailable, status)
+	if err := documentStatusError(resp.StatusCode, refuseRedirect); err != nil {
+		return fetchedDocument{}, err
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxWellKnownDocBytes+1))
 	if err != nil {
@@ -81,6 +75,21 @@ func getDocument(ctx context.Context, client *http.Client, url string, refuseRed
 	return fetchedDocument{
 		url: url, body: body, mediaType: mediaTypeEssence(resp.Header.Get("Content-Type")), header: resp.Header,
 	}, nil
+}
+
+// documentStatusError classifies the status of a document read: nil for a 200, else the
+// error that names the read and its status.
+func documentStatusError(status int, refuseRedirect bool) error {
+	switch {
+	case status == http.StatusOK:
+		return nil
+	case refuseRedirect && status >= 300 && status < 400:
+		return fmt.Errorf("%w: %w: status %d", ErrDirectoryUnavailable, ErrRedirectRefused, status)
+	case status == http.StatusNotFound:
+		return fmt.Errorf("%w: %w: status %d", ErrDirectoryUnavailable, ErrDocumentNotFound, status)
+	default:
+		return fmt.Errorf("%w: status %d", ErrDirectoryUnavailable, status)
+	}
 }
 
 // mediaTypeEssence is the type/subtype of a Content-Type value, lowercased, with

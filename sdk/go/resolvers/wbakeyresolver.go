@@ -285,22 +285,9 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 	if err != nil {
 		return nil, err
 	}
-	key, ok := wbaKeyByThumbprint(f, keyID)
-	if !ok {
-		// The force-refresh below bypasses the TTL cache, so it is the lever an
-		// unauthenticated caller could pull once per unknown thumbprint. Gate it
-		// to one fetch per SyncDebounce window per host: outside the window the
-		// thumbprint is reported unknown WITHOUT a fetch. Removal-vs-rotation
-		// self-heal still works — the first unknown lookup in each window refetches.
-		if !r.beginSync(host) {
-			return nil, fmt.Errorf("%w: keyid=%q host=%q (refresh debounced)", helpers.ErrUnknownKey, keyID, host)
-		}
-		if f, err = r.syncRefresh(ctx, base, host); err != nil {
-			return nil, err
-		}
-		if key, ok = wbaKeyByThumbprint(f, keyID); !ok {
-			return nil, fmt.Errorf("%w: keyid=%q host=%q", helpers.ErrUnknownKey, keyID, host)
-		}
+	key, f, err := r.keyByThumbprint(ctx, f, base, host, keyID)
+	if err != nil {
+		return nil, err
 	}
 	if r.isRevoked(host, keyID) {
 		return nil, fmt.Errorf("%w: keyid=%q", ErrKeyRevoked, keyID)
@@ -315,6 +302,34 @@ func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.Pub
 		return nil, fmt.Errorf("%w: keyid=%q", ErrKeyExpired, keyID)
 	}
 	return wbaPublicKey(key)
+}
+
+// keyByThumbprint finds keyID in f, the directory just read. A thumbprint it does not hold
+// earns one force-refresh, and then the answer of the refreshed directory; it returns the
+// directory the key was found in.
+func (r *WBAKeyResolver) keyByThumbprint(
+	ctx context.Context, f *forav1.WBAFile, base, host, keyID string,
+) (*forav1.JsonWebKey, *forav1.WBAFile, error) {
+	if key, ok := wbaKeyByThumbprint(f, keyID); ok {
+		return key, f, nil
+	}
+	// The force-refresh below bypasses the TTL cache, so it is the lever an
+	// unauthenticated caller could pull once per unknown thumbprint. Gate it
+	// to one fetch per SyncDebounce window per host: outside the window the
+	// thumbprint is reported unknown WITHOUT a fetch. Removal-vs-rotation
+	// self-heal still works — the first unknown lookup in each window refetches.
+	if !r.beginSync(host) {
+		return nil, nil, fmt.Errorf("%w: keyid=%q host=%q (refresh debounced)", helpers.ErrUnknownKey, keyID, host)
+	}
+	f, err := r.syncRefresh(ctx, base, host)
+	if err != nil {
+		return nil, nil, err
+	}
+	key, ok := wbaKeyByThumbprint(f, keyID)
+	if !ok {
+		return nil, nil, fmt.Errorf("%w: keyid=%q host=%q", helpers.ErrUnknownKey, keyID, host)
+	}
+	return key, f, nil
 }
 
 // Run drives the revocation poller until ctx is cancelled. Each tick refreshes

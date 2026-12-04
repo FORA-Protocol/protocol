@@ -288,37 +288,8 @@ func (f *ContentFetcher) request(ctx context.Context, op, signedURL string, sign
 			Err: errors.New("delivery url is not parseable (value withheld: it carries a live credential)"),
 		}
 	}
-	// A value that PARSES and still names no scheme or no host. net/url accepts
-	// "edge.test/asset" and "/asset" as relative references, so nothing above catches
-	// them, and the transport would refuse them a layer later as a dial that did not
-	// happen — putting a value that can never work into the retryable class. Which
-	// side of the line a URL falls on is the VALUE's fault or the DIAL's, not a
-	// question of which parser the language ships: a URL naming no scheme or no host
-	// is the caller's to fix and will refuse identically forever.
-	//
-	// The value is NOT echoed, for the reason the branch above does not echo it.
-	if req.URL.Scheme == "" || req.URL.Host == "" {
-		return nil, &FetchError{
-			Failure: FetchMalformed, Op: op,
-			Err: errors.New("delivery url names no scheme or no host (value withheld: it carries a live credential)"),
-		}
-	}
-	// A port outside the range a port has. net/url checks only that it is digits, so
-	// ":99999999999" parses and is then refused a layer later as a dial that did not
-	// happen — the same misfiling as the branch above, on the same reasoning: no
-	// value with this port will ever reach anything. The HOST rule is deliberately
-	// left alone, because its own corpus pins what a bare host may say; this is the
-	// delivery leg vetting a value it is about to dial.
-	if port := req.URL.Port(); port != "" {
-		if n, convErr := strconv.Atoi(port); convErr != nil || n < 1 || n > maxPort {
-			return nil, &FetchError{
-				Failure: FetchMalformed,
-				Op:      op,
-				Err: errors.New(
-					"delivery url names a port outside 1-65535 (value withheld: it carries a live credential)",
-				),
-			}
-		}
+	if err := checkDeliveryAddress(req.URL, op); err != nil {
+		return nil, err
 	}
 	// The proof covers @target-uri as the VERBATIM string, while the request line
 	// carries whatever the URL value re-serializes to. The signed-URL contract
@@ -352,6 +323,44 @@ func (f *ContentFetcher) request(ctx context.Context, op, signedURL string, sign
 	}
 	binding.Apply(req.Header)
 	return req, nil
+}
+
+// checkDeliveryAddress refuses a delivery URL that names no scheme, no host or a port out of
+// range. None of the messages echoes the value, which carries a live credential.
+func checkDeliveryAddress(u *url.URL, op string) error {
+	// A value that PARSES and still names no scheme or no host. net/url accepts
+	// "edge.test/asset" and "/asset" as relative references, so nothing above catches
+	// them, and the transport would refuse them a layer later as a dial that did not
+	// happen — putting a value that can never work into the retryable class. Which
+	// side of the line a URL falls on is the VALUE's fault or the DIAL's, not a
+	// question of which parser the language ships: a URL naming no scheme or no host
+	// is the caller's to fix and will refuse identically forever.
+	//
+	// The value is NOT echoed, for the reason request does not echo an unparseable one.
+	if u.Scheme == "" || u.Host == "" {
+		return &FetchError{
+			Failure: FetchMalformed, Op: op,
+			Err: errors.New("delivery url names no scheme or no host (value withheld: it carries a live credential)"),
+		}
+	}
+	// A port outside the range a port has. net/url checks only that it is digits, so
+	// ":99999999999" parses and is then refused a layer later as a dial that did not
+	// happen — the same misfiling as a URL naming no host, on the same reasoning: no
+	// value with this port will ever reach anything. The HOST rule is deliberately
+	// left alone, because its own corpus pins what a bare host may say; this is the
+	// delivery leg vetting a value it is about to dial.
+	if port := u.Port(); port != "" {
+		if n, convErr := strconv.Atoi(port); convErr != nil || n < 1 || n > maxPort {
+			return &FetchError{
+				Failure: FetchMalformed,
+				Op:      op,
+				Err: errors.New(
+					"delivery url names a port outside 1-65535 (value withheld: it carries a live credential)",
+				),
+			}
+		}
+	}
+	return nil
 }
 
 // redactTransportError strips the credential out of a transport failure.
