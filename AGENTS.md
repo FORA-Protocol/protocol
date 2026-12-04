@@ -261,9 +261,9 @@ it as it does to a comment.
   fetch: two flags, a corpus-locked transport". The second section's two flags
   are superseded by the rule below, as its own note says.
 - **A caller may substitute its own networking.** An SDK has two layers: the
-  types and primitives, which have no dependencies, with the parts that dial
-  nothing, such as crypto verification; and the network calls, where the SDK
-  takes care of all protection, SSRF included. The SDK cannot foresee every
+  types and primitives, which depend on no networking library, with the parts
+  that dial nothing, such as crypto verification; and the network calls, where
+  the SDK takes care of all protection, SSRF included. The SDK cannot foresee every
   deployment, so every network leg in all three SDKs also keeps a public way to
   supply the caller's own client or transport, even one without the SDK's SSRF
   protection: in Go a reader's or resolver's client option, `WithHTTPClient`,
@@ -271,10 +271,12 @@ it as it does to a comment.
   TypeScript `fetch`, `send`, `guardedSend` and `contentDispatcher`. The guard
   and the trust parameter apply to the clients the SDK builds. A client the
   caller supplies is used as given and is the caller's responsibility, and each
-  option's documentation says so. One check stays above any supplied client: on
-  the offer-derived RPC legs and the delivery fetch a URL must be https. That is
-  a protocol rule, not SSRF protection: those legs carry a signature or a proof
-  of possession, which never travels over plaintext, whatever client dials it.
+  option's documentation says so. The checks the protocol requires stay above any
+  supplied client, because they are not SSRF protection: on the offer-derived RPC
+  legs and the delivery fetch a URL must be https, because those legs carry a
+  signature or a proof of possession, which never travels over plaintext,
+  whatever client dials it; a face that builds a URL from a host builds an https
+  one; and a key-directory read follows no redirect.
 - **Our tests never supply a client to get past the guard.** A test that needs
   a live peer is a peer test (see [Test suites](#test-suites)). A test whose
   subject is that a supplied client is used exactly as given may supply an
