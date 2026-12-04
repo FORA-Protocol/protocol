@@ -54,6 +54,9 @@ from fora_sdk.regschema import (
     is_safe_schema_pattern,
 )
 
+#: The non-finite numbers, the members of the uncanonicalizable class a decoded map can hold.
+NON_FINITE = (float("inf"), float("-inf"), float("nan"))
+
 _DOC = load_json(GO_TESTDATA / "registration-schema-vectors.json")
 _COMPILE = _DOC["compile"]
 _VALIDATE = _DOC["validate"]
@@ -269,8 +272,19 @@ def test_a_non_finite_number_is_a_verdict_not_an_exception() -> None:
     Infinity, which is exactly why a payload holding one has no canonical form — and a
     decoded map can still hold one, because the value came from a language rather than
     from a JSON document."""
-    for value in (float("inf"), float("-inf"), float("nan")):
+    for value in NON_FINITE:
         assert check_registration_data({"n": value}) == "uncanonicalizable"
+
+
+def test_a_payload_with_no_canonical_form_is_never_measured() -> None:
+    """The byte cap is defined as the length of the canonical encoding, so a padded
+    payload with no canonical form is uncanonicalizable, never too_large. Which verdict a
+    payload that breaks two independent bounds gets is each implementation's choice, so
+    no test pins one. Only the non-finite member of the class has a Python spelling."""
+    pad = "x" * (MAX_REGISTRATION_DATA_BYTES + 1)
+    assert check_registration_data({"pad": pad}) == "too_large"
+    for value in NON_FINITE:
+        assert check_registration_data({"pad": pad, "n": value}) == "uncanonicalizable"
 
 
 def test_an_integer_measures_as_the_double_the_wire_will_carry() -> None:
@@ -333,44 +347,6 @@ def test_the_depth_verdict_does_not_depend_on_the_runtime() -> None:
     assert check_registration_data(nest(MAX_REGISTRATION_DATA_DEPTH + 1)) == "too_deep"
     # Far past every runtime limit measured, and still a verdict rather than a crash.
     assert check_registration_data(nest(5000)) == "too_deep"
-
-
-def test_the_depth_bound_is_checked_before_the_payload_is_canonicalized() -> None:
-    """The order the proto states, on the one adjacent pair this port can get wrong.
-
-    A payload that breaks BOTH the depth bound and canonicalizability is refused for its
-    depth: the canonicalizability answer is only trustworthy once the payload is known to
-    be walkable at all.
-
-    Deliberately SHALLOW — one container past the cap, not thousands. The line above,
-    nest(5000), also answers too_deep under a swapped implementation, but only because
-    rfc8785 raises RecursionError on an input that deep and the caller reads that as
-    "uncanonicalizable"... which is the wrong verdict for the right reason, and it stops
-    being wrong-but-caught the moment rfc8785 canonicalizes iteratively or the recursion
-    limit is raised. This payload does not depend on any of that: nothing here is deep
-    enough for a runtime to complain, so the verdict can only come from the bound in the
-    contract.
-
-    Only the non-finite member of the uncanonicalizable class is testable here. The other
-    member — a protobuf Value with no kind set — has no Python spelling, because this port
-    is handed a decoded object rather than protobuf nodes. Go covers that one.
-
-    Mirrors the TypeScript test in sdk/ts/tests/registration-schema.parity.test.ts.
-    """
-
-    def nest(n: int) -> dict[str, Any]:
-        inner: dict[str, Any] = {"leaf": "x"}
-        for _ in range(n):
-            inner = {"n": inner}
-        return inner
-
-    deep = nest(MAX_REGISTRATION_DATA_DEPTH + 1)
-    payload = {"bad": float("nan"), "deep": deep}
-
-    # Both faults are really present, or the test proves nothing.
-    assert check_registration_data({"bad": float("nan")}) == "uncanonicalizable"
-    assert check_registration_data({"deep": deep}) == "too_deep"
-    assert check_registration_data(payload) == "too_deep"
 
 
 def test_a_long_flat_reference_chain_is_refused_without_exhausting_the_stack() -> None:

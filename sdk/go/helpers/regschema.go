@@ -1699,12 +1699,11 @@ func (v RegistrationDataVerdict) String() string {
 // REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA, which names non-conformance
 // to a published schema and applies only when one is published.
 func CheckRegistrationData(data map[string]any) RegistrationDataVerdict {
-	// Members first: it is a length check, and it bounds the document the canonical
-	// encoding below then has to walk.
+	// The member count is a length check, the cheapest of the four.
 	if len(data) > MaxRegistrationDataMembers {
 		return RegistrationDataTooManyMembers
 	}
-	// Depth SECOND, and before anything walks the payload recursively. The check is
+	// Depth before anything walks the payload recursively, as canonicalising does. The check is
 	// iterative for that reason: a recursive one would hit the very limit it exists to
 	// keep the caller away from, raising while discovering that the payload is too deep.
 	if registrationDataDepth(data) > MaxRegistrationDataDepth {
@@ -1739,18 +1738,19 @@ func CheckRegistrationData(data map[string]any) RegistrationDataVerdict {
 // as the strings "NaN", "Infinity" and "-Infinity", which a payload may legitimately
 // carry, and renders an unset kind as nil, which is also what a real JSON null gives.
 //
-// The order is the one RegisterRequest.registration_data states, and each step is where
-// it is for a reason:
+// The contract fixes no order between the four bounds. Two steps here depend on another,
+// for the reasons RegisterRequest.registration_data gives:
 //
-//	member count and depth run FIRST, on the raw Struct, so that a payload already
-//	known to be too deep is never converted at all. AsMap walks the whole payload
-//	RECURSIVELY, and refusing first skips that work: the binary decoder admits
-//	nesting far past this bound, so the payloads this skips are ones that really do
-//	arrive over the wire, not only ones built in memory;
+//	depth is known before AsMap converts the raw Struct, because converting is the first
+//	step of canonicalising here, and the contract canonicalises only within the depth
+//	bound. AsMap walks the whole payload RECURSIVELY, and refusing first skips that work:
+//	the binary decoder admits nesting far past this bound, so the payloads this skips are
+//	ones that really do arrive over the wire, not only ones built in memory;
 //
-//	the non-finite check runs before the byte bound, because the byte bound is defined
-//	as the length of the canonical encoding, and a payload with no canonical form has
-//	no length to compare — answering "too large" for it would state something untrue.
+//	the byte bound is measured only on a payload that passed the no-JSON-form check,
+//	because it is defined as the length of the canonical encoding, and a payload with
+//	no canonical form has no length to compare — answering "too large" for it would
+//	state something untrue.
 //
 // A nil or empty Struct is accepted, exactly as a nil map is.
 func CheckRegistrationDataStruct(data *structpb.Struct) RegistrationDataVerdict {

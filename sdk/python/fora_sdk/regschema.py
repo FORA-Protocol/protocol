@@ -574,7 +574,7 @@ def _is_dialect(value: str) -> bool:
 
 
 def _check_keywords(obj: dict[str, Any]) -> SchemaVerdict:
-    """Per-object rules, in the fixed order a document breaking two must answer."""
+    """Per-object rules: the dialect, the references, then the patterns."""
     schema_id = obj.get("$schema")
     if isinstance(schema_id, str) and not _is_dialect(schema_id):
         return "wrong_dialect"
@@ -624,8 +624,8 @@ def _scan(node: Any) -> SchemaVerdict:
         verdict = _check_keywords(node)
         if verdict != "accepted":
             return verdict
-        # Sorted so a document with two faults answers the same way on every run and
-        # in every language.
+        # Sorted so the verdict does not depend on the order the document lists its
+        # members in.
         for key in sorted(node):
             # A non-schema keyword's value is DATA. Its contents are not read as
             # keywords at all, so a ``const`` carrying a "$ref" member is a value a
@@ -1387,11 +1387,10 @@ def check_registration_data(data: dict[str, Any] | None) -> RegistrationDataVerd
     REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA, which names non-conformance
     to a published schema and applies only when one is published.
     """
-    # Members first: it is a length check, and it bounds the document the canonical
-    # encoding below then has to walk.
+    # The member count is a length check, the cheapest of the four.
     if data is not None and len(data) > MAX_REGISTRATION_DATA_MEMBERS:
         return "too_many_members"
-    # Depth SECOND, and before anything walks the payload recursively. The check is
+    # Depth before anything walks the payload recursively, as canonicalising does. The check is
     # iterative for that reason: a recursive one would hit the very limit it exists to
     # keep the caller away from, raising while discovering that the payload is too deep.
     if _registration_data_depth(data) > MAX_REGISTRATION_DATA_DEPTH:

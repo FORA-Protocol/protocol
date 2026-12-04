@@ -161,10 +161,10 @@ func TestRefusalReason_ReadsARefusalACallerWrapped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, refused := helpers.VerifyURLEd25519("https://cdn.example/d?kid=k&sig=AAAA", pub, time.Unix(1, 0))
+	_, refused := helpers.VerifyURLEd25519("https://cdn.example/d?exp=1700000300&kid=k", pub, time.Unix(1, 0))
 	wrapped := fmt.Errorf("fetching the document: %w", refused)
-	if got := helpers.RefusalReason(wrapped); got != string(helpers.URLMissingExpiry) {
-		t.Errorf("RefusalReason(wrapped) = %q, want %q", got, helpers.URLMissingExpiry)
+	if got := helpers.RefusalReason(wrapped); got != string(helpers.URLMissingSignature) {
+		t.Errorf("RefusalReason(wrapped) = %q, want %q", got, helpers.URLMissingSignature)
 	}
 }
 
