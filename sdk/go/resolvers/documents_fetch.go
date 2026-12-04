@@ -1,0 +1,91 @@
+package resolvers
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+)
+
+// fetchedDocument is one document as it was served.
+type fetchedDocument struct {
+	url       string
+	body      []byte
+	mediaType string // the Content-Type essence, lowercased; "" when absent
+	header    http.Header
+}
+
+// fetchDocumentNoRedirect is the read of a key directory, which answers 200
+// itself: its address is the origin its signer committed to, and a redirect would
+// hand key lookup to another one. It reads over a copy of client that takes every
+// redirect back as the answer, whatever policy the injected client carries, and
+// refuses any 3xx as ErrRedirectRefused. The client's own redirect hook would see
+// only a 301, 302, 303, 307 or 308 carrying a Location, and would carry that
+// Location into the error.
+func fetchDocumentNoRedirect(ctx context.Context, client *http.Client, url string) (fetchedDocument, error) {
+	noRedirect := *client
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return getDocument(ctx, &noRedirect, url, true)
+}
+
+// fetchDocument GETs url through client and returns the body and its media type
+// on 200. Every failure wraps ErrDirectoryUnavailable: a transport failure, a
+// non-200 status, and a body past maxWellKnownDocBytes, which is refused rather
+// than truncated. A truncated document that happens to decode is worse than a
+// refusal, and a truncated license document would be reported as a digest
+// mismatch it is not. A 404 also wraps ErrDocumentNotFound.
+//
+// It is the one GET every document read shares: the public readers, the three
+// well-known faces through fetchWellKnownDoc, and the WBA directory and revocation
+// reads of WBAKeyResolver and NewWBADirectoryFetcher.
+func fetchDocument(ctx context.Context, client *http.Client, url string) (fetchedDocument, error) {
+	return getDocument(ctx, client, url, false)
+}
+
+// getDocument is fetchDocument, and fetchDocumentNoRedirect when refuseRedirect is
+// set. The status is classified here, once, so the error names the read and its
+// status and never a Location the server chose.
+func getDocument(ctx context.Context, client *http.Client, url string, refuseRedirect bool) (fetchedDocument, error) {
+	ctx, cancel := context.WithTimeout(ctx, maxDocumentFetch)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return fetchedDocument{}, fmt.Errorf("%w: request: %w", ErrDirectoryUnavailable, err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fetchedDocument{}, fmt.Errorf("%w: fetch: %w", ErrDirectoryUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch status := resp.StatusCode; {
+	case status == http.StatusOK:
+	case refuseRedirect && status >= 300 && status < 400:
+		return fetchedDocument{}, fmt.Errorf("%w: %w: status %d", ErrDirectoryUnavailable, ErrRedirectRefused, status)
+	case status == http.StatusNotFound:
+		return fetchedDocument{}, fmt.Errorf("%w: %w: status %d", ErrDirectoryUnavailable, ErrDocumentNotFound, status)
+	default:
+		return fetchedDocument{}, fmt.Errorf("%w: status %d", ErrDirectoryUnavailable, status)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxWellKnownDocBytes+1))
+	if err != nil {
+		return fetchedDocument{}, fmt.Errorf("%w: read: %w", ErrDirectoryUnavailable, err)
+	}
+	if len(body) > maxWellKnownDocBytes {
+		return fetchedDocument{}, fmt.Errorf(
+			"%w: document exceeds the %d byte cap",
+			ErrDirectoryUnavailable,
+			maxWellKnownDocBytes,
+		)
+	}
+	return fetchedDocument{
+		url: url, body: body, mediaType: mediaTypeEssence(resp.Header.Get("Content-Type")), header: resp.Header,
+	}, nil
+}
+
+// mediaTypeEssence is the type/subtype of a Content-Type value, lowercased, with
+// its parameters dropped. "" when the header is absent.
+func mediaTypeEssence(header string) string {
+	essence, _, _ := strings.Cut(header, ";")
+	return strings.ToLower(strings.TrimSpace(essence))
+}

@@ -10,7 +10,7 @@ package helpers_test
 // Scope (ONLY these two sites):
 //  1. thumbprint.go       — hand-rolled fmt.Sprintf canonical-JWK + sha256.Sum256
 //                           -> go-jose JSONWebKey.Thumbprint(crypto.SHA256)
-//  2. verify.go           — hand-rolled RFC 8941 parser cluster
+//  2. siginput.go         — hand-rolled RFC 8941 parser cluster
 //                           (parseSignatureInput/parseComponentList/splitParams/
 //                            parseSignatureField)
 //                           -> dunglas/httpsfv UnmarshalDictionary
@@ -71,7 +71,8 @@ func TestLibraryAdoptionGuard_ThumbprintUsesGoJose(t *testing.T) {
 // JWKS-decode adoption, now against wellknownkeyresolver.go + endpointresolver.go.
 // See sdk/go/resolvers/library_adoption_guard_test.go.
 
-// TestLibraryAdoptionGuard_VerifyUsesHTTPSFVParser pins that verify.go no longer
+// TestLibraryAdoptionGuard_VerifyUsesHTTPSFVParser pins that siginput.go, the parser of the
+// signature headers verify.go reads, no longer
 // hand-rolls the RFC 8941 structured-field parser cluster and instead parses the
 // Signature-Input / Signature dictionaries via dunglas/httpsfv.
 //
@@ -79,7 +80,7 @@ func TestLibraryAdoptionGuard_ThumbprintUsesGoJose(t *testing.T) {
 // buildSignatureBase and its helpers stay hand-built: they are the byte contract the corpora pin.
 func TestLibraryAdoptionGuard_VerifyUsesHTTPSFVParser(t *testing.T) {
 	assertSite(t, siteGuard{
-		file: "verify.go",
+		file: "siginput.go",
 		forbidden: []string{
 			"func parseSignatureInput(",
 			"func parseComponentList(",

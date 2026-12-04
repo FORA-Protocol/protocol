@@ -1533,7 +1533,7 @@
       ]
     },
     {
-      "path": "sdk/go/connect/account_test.go",
+      "path": "sdk/go/connect/account_verbs_test.go",
       "rule": "staticcheck",
       "message": "SA1019: core.MonotonicWindow is deprecated: use ClockWindow. MonotonicWindow is kept so existing callers compile, and behaves identically. ",
       "source": "if err := call(t, core.MonotonicWindow(frozen, 5*time.Minute)); err != nil {",
@@ -1941,7 +1941,7 @@
       ]
     },
     {
-      "path": "sdk/go/connect/verbs_test.go",
+      "path": "sdk/go/connect/verbs_fetch_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestFetch_PresentsTheProofAndSurfacesATypedRefusal is N, max is 10",
       "source": "func TestFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {",
@@ -1951,7 +1951,7 @@
       ]
     },
     {
-      "path": "sdk/go/connect/verbs_test.go",
+      "path": "sdk/go/connect/verbs_fetch_test.go",
       "rule": "gocyclo",
       "message": "cyclomatic complexity N of func `TestFetch_PresentsTheProofAndSurfacesATypedRefusal` is high (> 10)",
       "source": "func TestFetch_PresentsTheProofAndSurfacesATypedRefusal(t *testing.T) {",
@@ -2336,7 +2336,7 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/gen_licenseterm_vectors_test.go",
+      "path": "sdk/go/helpers/gen_licenseterm_entry_vectors_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function buildLTEntryVectors is N, max is 10",
       "source": "func buildLTEntryVectors(t *testing.T) []ltEntryVector {",
@@ -2346,7 +2346,7 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/gen_licenseterm_vectors_test.go",
+      "path": "sdk/go/helpers/gen_licenseterm_entry_vectors_test.go",
       "rule": "funlen",
       "message": "Function 'buildLTEntryVectors' is too long (N > 80)",
       "source": "func buildLTEntryVectors(t *testing.T) []ltEntryVector {",
@@ -2356,17 +2356,7 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/gen_licenseterm_vectors_test.go",
-      "rule": "funlen",
-      "message": "Function 'buildLTValidateVectors' is too long (N > 80)",
-      "source": "func buildLTValidateVectors(t *testing.T) []ltValidateVector {",
-      "count": 1,
-      "sizes": [
-        229
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_licenseterm_vectors_test.go",
+      "path": "sdk/go/helpers/gen_licenseterm_entry_vectors_test.go",
       "rule": "maintidx",
       "message": "Function name: buildLTEntryVectors, Cyclomatic Complexity: N, Halstead Volume: N, Maintainability Index: N",
       "source": "func buildLTEntryVectors(t *testing.T) []ltEntryVector {",
@@ -2377,7 +2367,17 @@
       "lower_is_worse": true
     },
     {
-      "path": "sdk/go/helpers/gen_licenseterm_vectors_test.go",
+      "path": "sdk/go/helpers/gen_licenseterm_validate_vectors_test.go",
+      "rule": "funlen",
+      "message": "Function 'buildLTValidateVectors' is too long (N > 80)",
+      "source": "func buildLTValidateVectors(t *testing.T) []ltValidateVector {",
+      "count": 1,
+      "sizes": [
+        229
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/gen_licenseterm_validate_vectors_test.go",
       "rule": "maintidx",
       "message": "Function name: buildLTValidateVectors, Cyclomatic Complexity: N, Halstead Volume: N, Maintainability Index: N",
       "source": "func buildLTValidateVectors(t *testing.T) []ltValidateVector {",
@@ -2415,47 +2415,27 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/gen_regschema_vectors_test.go",
+      "path": "sdk/go/helpers/gen_offer_verify_vectors_test.go",
       "rule": "funlen",
-      "message": "Function 'buildRegDataVectors' is too long (N > 80)",
-      "source": "func buildRegDataVectors(t *testing.T) []regDataVector {",
+      "message": "Function 'buildOfferVerifyVectors' is too long (N > 80)",
+      "source": "func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {",
       "count": 1,
       "sizes": [
-        103
+        166
       ]
     },
     {
-      "path": "sdk/go/helpers/gen_regschema_vectors_test.go",
+      "path": "sdk/go/helpers/gen_regschema_compile_vectors_test.go",
       "rule": "funlen",
       "message": "Function 'buildRegSchemaCompileVectors' is too long (N > 80)",
       "source": "func buildRegSchemaCompileVectors(t *testing.T) []compileVector {",
       "count": 1,
       "sizes": [
-        218
+        214
       ]
     },
     {
-      "path": "sdk/go/helpers/gen_regschema_vectors_test.go",
-      "rule": "funlen",
-      "message": "Function 'buildRegSchemaPatternVectors' is too long (N > 80)",
-      "source": "func buildRegSchemaPatternVectors(t *testing.T) []patternVector {",
-      "count": 1,
-      "sizes": [
-        103
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_regschema_vectors_test.go",
-      "rule": "funlen",
-      "message": "Function 'buildRegSchemaValidateVectors' is too long (N > 80)",
-      "source": "func buildRegSchemaValidateVectors(t *testing.T) []validateVector {",
-      "count": 1,
-      "sizes": [
-        160
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_regschema_vectors_test.go",
+      "path": "sdk/go/helpers/gen_regschema_compile_vectors_test.go",
       "rule": "maintidx",
       "message": "Function name: buildRegSchemaCompileVectors, Cyclomatic Complexity: N, Halstead Volume: N, Maintainability Index: N",
       "source": "func buildRegSchemaCompileVectors(t *testing.T) []compileVector {",
@@ -2466,17 +2446,37 @@
       "lower_is_worse": true
     },
     {
-      "path": "sdk/go/helpers/gen_vectors_test.go",
+      "path": "sdk/go/helpers/gen_regschema_data_vectors_test.go",
       "rule": "funlen",
-      "message": "Function 'buildOfferVerifyVectors' is too long (N > 80)",
-      "source": "func buildOfferVerifyVectors(t *testing.T) []offerVerifyVector {",
+      "message": "Function 'buildRegDataVectors' is too long (N > 80)",
+      "source": "func buildRegDataVectors(t *testing.T) []regDataVector {",
       "count": 1,
       "sizes": [
-        166
+        103
       ]
     },
     {
-      "path": "sdk/go/helpers/gen_vectors_test.go",
+      "path": "sdk/go/helpers/gen_regschema_pattern_vectors_test.go",
+      "rule": "funlen",
+      "message": "Function 'buildRegSchemaPatternVectors' is too long (N > 80)",
+      "source": "func buildRegSchemaPatternVectors(t *testing.T) []patternVector {",
+      "count": 1,
+      "sizes": [
+        103
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/gen_regschema_validate_vectors_test.go",
+      "rule": "funlen",
+      "message": "Function 'buildRegSchemaValidateVectors' is too long (N > 80)",
+      "source": "func buildRegSchemaValidateVectors(t *testing.T) []validateVector {",
+      "count": 1,
+      "sizes": [
+        160
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/gen_sign_request_vectors_test.go",
       "rule": "funlen",
       "message": "Function 'buildSignRequestVectors' is too long (N > 80)",
       "source": "func buildSignRequestVectors(t *testing.T) []signRequestVector {",
@@ -2486,17 +2486,7 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/gen_vectors_test.go",
-      "rule": "funlen",
-      "message": "Function 'buildVerifyRequestNegVectors' has too many statements (N > 50)",
-      "source": "func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {",
-      "count": 1,
-      "sizes": [
-        55
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_vectors_test.go",
+      "path": "sdk/go/helpers/gen_sign_request_vectors_test.go",
       "rule": "gocognit",
       "message": "cognitive complexity N of func `buildSignRequestVectors` is high (> 15)",
       "source": "func buildSignRequestVectors(t *testing.T) []signRequestVector {",
@@ -2506,7 +2496,17 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/gen_vectors_test.go",
+      "path": "sdk/go/helpers/gen_verify_request_vectors_test.go",
+      "rule": "funlen",
+      "message": "Function 'buildVerifyRequestNegVectors' has too many statements (N > 50)",
+      "source": "func buildVerifyRequestNegVectors(t *testing.T) []verifyRequestNegVector {",
+      "count": 1,
+      "sizes": [
+        55
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/gen_verify_request_vectors_test.go",
       "rule": "unparam",
       "message": "buildVerifyRequestNegVectors$3 - now always receives negFreshNow (1700000100)",
       "source": "mkEmpty := func(name string, now int64) verifyRequestNegVector { return mkFrom(emptyBase, name, now) }",
@@ -2653,6 +2653,46 @@
       ]
     },
     {
+      "path": "sdk/go/helpers/registrationdata.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function registrationStructWalk is N, max is 10",
+      "source": "func registrationStructWalk(data *structpb.Struct) (depth int, noJSONForm bool) {",
+      "count": 1,
+      "sizes": [
+        14
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/registrationdata.go",
+      "rule": "gocognit",
+      "message": "cognitive complexity N of func `registrationDataDepth` is high (> 15)",
+      "source": "func registrationDataDepth(data map[string]any) int {",
+      "count": 1,
+      "sizes": [
+        16
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/registrationdata.go",
+      "rule": "gocognit",
+      "message": "cognitive complexity N of func `registrationStructWalk` is high (> 15)",
+      "source": "func registrationStructWalk(data *structpb.Struct) (depth int, noJSONForm bool) {",
+      "count": 1,
+      "sizes": [
+        20
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/registrationdata.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `registrationStructWalk` is high (> 10)",
+      "source": "func registrationStructWalk(data *structpb.Struct) (depth int, noJSONForm bool) {",
+      "count": 1,
+      "sizes": [
+        14
+      ]
+    },
+    {
       "path": "sdk/go/helpers/regschema.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function CompileRegistrationSchema is N, max is 10",
@@ -2665,181 +2705,11 @@
     {
       "path": "sdk/go/helpers/regschema.go",
       "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function IsSafeSchemaPattern is N, max is 10",
-      "source": "func IsSafeSchemaPattern(p string) bool {",
-      "count": 1,
-      "sizes": [
-        36
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function String is N, max is 10",
       "source": "func (v SchemaVerdict) String() string {",
       "count": 1,
       "sizes": [
         16
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function checkSchemaKeywords is N, max is 10",
-      "source": "func checkSchemaKeywords(obj map[string]any) SchemaVerdict {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function cost is N, max is 10",
-      "source": "func (w *costWalker) cost(node any, hops int) (int, int) {",
-      "count": 1,
-      "sizes": [
-        17
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function describeViolation is N, max is 10",
-      "source": "func describeViolation(k jsonschema.ErrorKind) (keyword, text string) {",
-      "count": 1,
-      "sizes": [
-        28
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function hasNestedQuantifier is N, max is 10",
-      "source": "func hasNestedQuantifier(p string) bool {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function registrationStructWalk is N, max is 10",
-      "source": "func registrationStructWalk(data *structpb.Struct) (depth int, noJSONForm bool) {",
-      "count": 1,
-      "sizes": [
-        14
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function resolve is N, max is 10",
-      "source": "func (w *costWalker) resolve(ref string) (any, bool) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function scanRegistrationSchema is N, max is 10",
-      "source": "func scanRegistrationSchema(node any) SchemaVerdict {",
-      "count": 1,
-      "sizes": [
-        13
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "funlen",
-      "message": "Function 'IsSafeSchemaPattern' has too many statements (N > 50)",
-      "source": "func IsSafeSchemaPattern(p string) bool {",
-      "count": 1,
-      "sizes": [
-        55
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "funlen",
-      "message": "Function 'describeViolation' has too many statements (N > 50)",
-      "source": "func describeViolation(k jsonschema.ErrorKind) (keyword, text string) {",
-      "count": 1,
-      "sizes": [
-        57
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `(*costWalker).cost` is high (> 15)",
-      "source": "func (w *costWalker) cost(node any, hops int) (int, int) {",
-      "count": 1,
-      "sizes": [
-        23
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `IsSafeSchemaPattern` is high (> 15)",
-      "source": "func IsSafeSchemaPattern(p string) bool {",
-      "count": 1,
-      "sizes": [
-        59
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `hasNestedQuantifier` is high (> 15)",
-      "source": "func hasNestedQuantifier(p string) bool {",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `registrationDataDepth` is high (> 15)",
-      "source": "func registrationDataDepth(data map[string]any) int {",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `registrationStructWalk` is high (> 15)",
-      "source": "func registrationStructWalk(data *structpb.Struct) (depth int, noJSONForm bool) {",
-      "count": 1,
-      "sizes": [
-        20
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `scanRegistrationSchema` is high (> 15)",
-      "source": "func scanRegistrationSchema(node any) SchemaVerdict {",
-      "count": 1,
-      "sizes": [
-        37
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `(*costWalker).cost` is high (> 10)",
-      "source": "func (w *costWalker) cost(node any, hops int) (int, int) {",
-      "count": 1,
-      "sizes": [
-        17
       ]
     },
     {
@@ -2863,7 +2733,57 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/regschema.go",
+      "path": "sdk/go/helpers/regschema_pattern.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function IsSafeSchemaPattern is N, max is 10",
+      "source": "func IsSafeSchemaPattern(p string) bool {",
+      "count": 1,
+      "sizes": [
+        36
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_pattern.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function hasNestedQuantifier is N, max is 10",
+      "source": "func hasNestedQuantifier(p string) bool {",
+      "count": 1,
+      "sizes": [
+        11
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_pattern.go",
+      "rule": "funlen",
+      "message": "Function 'IsSafeSchemaPattern' has too many statements (N > 50)",
+      "source": "func IsSafeSchemaPattern(p string) bool {",
+      "count": 1,
+      "sizes": [
+        55
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_pattern.go",
+      "rule": "gocognit",
+      "message": "cognitive complexity N of func `IsSafeSchemaPattern` is high (> 15)",
+      "source": "func IsSafeSchemaPattern(p string) bool {",
+      "count": 1,
+      "sizes": [
+        59
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_pattern.go",
+      "rule": "gocognit",
+      "message": "cognitive complexity N of func `hasNestedQuantifier` is high (> 15)",
+      "source": "func hasNestedQuantifier(p string) bool {",
+      "count": 1,
+      "sizes": [
+        16
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_pattern.go",
       "rule": "gocyclo",
       "message": "cyclomatic complexity N of func `IsSafeSchemaPattern` is high (> 10)",
       "source": "func IsSafeSchemaPattern(p string) bool {",
@@ -2873,27 +2793,7 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `checkSchemaKeywords` is high (> 10)",
-      "source": "func checkSchemaKeywords(obj map[string]any) SchemaVerdict {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `describeViolation` is high (> 10)",
-      "source": "func describeViolation(k jsonschema.ErrorKind) (keyword, text string) {",
-      "count": 1,
-      "sizes": [
-        28
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
+      "path": "sdk/go/helpers/regschema_pattern.go",
       "rule": "gocyclo",
       "message": "cyclomatic complexity N of func `hasNestedQuantifier` is high (> 10)",
       "source": "func hasNestedQuantifier(p string) bool {",
@@ -2903,27 +2803,7 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `registrationStructWalk` is high (> 10)",
-      "source": "func registrationStructWalk(data *structpb.Struct) (depth int, noJSONForm bool) {",
-      "count": 1,
-      "sizes": [
-        14
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `scanRegistrationSchema` is high (> 10)",
-      "source": "func scanRegistrationSchema(node any) SchemaVerdict {",
-      "count": 1,
-      "sizes": [
-        13
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema_test.go",
+      "path": "sdk/go/helpers/regschema_rawentry_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestTheRawEntryPointPinsTheOrderOfItsChecks is N, max is 10",
       "source": "func TestTheRawEntryPointPinsTheOrderOfItsChecks(t *testing.T) {",
@@ -2933,7 +2813,7 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/regschema_test.go",
+      "path": "sdk/go/helpers/regschema_rawentry_test.go",
       "rule": "gocognit",
       "message": "cognitive complexity N of func `TestTheRawEntryPointPinsTheOrderOfItsChecks` is high (> 15)",
       "source": "func TestTheRawEntryPointPinsTheOrderOfItsChecks(t *testing.T) {",
@@ -2943,13 +2823,133 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/regschema_test.go",
+      "path": "sdk/go/helpers/regschema_rawentry_test.go",
       "rule": "gocyclo",
       "message": "cyclomatic complexity N of func `TestTheRawEntryPointPinsTheOrderOfItsChecks` is high (> 10)",
       "source": "func TestTheRawEntryPointPinsTheOrderOfItsChecks(t *testing.T) {",
       "count": 1,
       "sizes": [
         11
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_scan.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function checkSchemaKeywords is N, max is 10",
+      "source": "func checkSchemaKeywords(obj map[string]any) SchemaVerdict {",
+      "count": 1,
+      "sizes": [
+        11
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_scan.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function cost is N, max is 10",
+      "source": "func (w *costWalker) cost(node any, hops int) (int, int) {",
+      "count": 1,
+      "sizes": [
+        17
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_scan.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function resolve is N, max is 10",
+      "source": "func (w *costWalker) resolve(ref string) (any, bool) {",
+      "count": 1,
+      "sizes": [
+        11
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_scan.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function scanRegistrationSchema is N, max is 10",
+      "source": "func scanRegistrationSchema(node any) SchemaVerdict {",
+      "count": 1,
+      "sizes": [
+        13
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_scan.go",
+      "rule": "gocognit",
+      "message": "cognitive complexity N of func `(*costWalker).cost` is high (> 15)",
+      "source": "func (w *costWalker) cost(node any, hops int) (int, int) {",
+      "count": 1,
+      "sizes": [
+        23
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_scan.go",
+      "rule": "gocognit",
+      "message": "cognitive complexity N of func `scanRegistrationSchema` is high (> 15)",
+      "source": "func scanRegistrationSchema(node any) SchemaVerdict {",
+      "count": 1,
+      "sizes": [
+        37
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_scan.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `(*costWalker).cost` is high (> 10)",
+      "source": "func (w *costWalker) cost(node any, hops int) (int, int) {",
+      "count": 1,
+      "sizes": [
+        17
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_scan.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `checkSchemaKeywords` is high (> 10)",
+      "source": "func checkSchemaKeywords(obj map[string]any) SchemaVerdict {",
+      "count": 1,
+      "sizes": [
+        11
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_scan.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `scanRegistrationSchema` is high (> 10)",
+      "source": "func scanRegistrationSchema(node any) SchemaVerdict {",
+      "count": 1,
+      "sizes": [
+        13
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_violations.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function describeViolation is N, max is 10",
+      "source": "func describeViolation(k jsonschema.ErrorKind) (keyword, text string) {",
+      "count": 1,
+      "sizes": [
+        28
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_violations.go",
+      "rule": "funlen",
+      "message": "Function 'describeViolation' has too many statements (N > 50)",
+      "source": "func describeViolation(k jsonschema.ErrorKind) (keyword, text string) {",
+      "count": 1,
+      "sizes": [
+        57
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/regschema_violations.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `describeViolation` is high (> 10)",
+      "source": "func describeViolation(k jsonschema.ErrorKind) (keyword, text string) {",
+      "count": 1,
+      "sizes": [
+        28
       ]
     },
     {
@@ -3013,6 +3013,36 @@
       ]
     },
     {
+      "path": "sdk/go/helpers/siginput.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function applySignatureParams is N, max is 10",
+      "source": "func applySignatureParams(p *sigParams, params *httpsfv.Params) error {",
+      "count": 1,
+      "sizes": [
+        14
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/siginput.go",
+      "rule": "gocognit",
+      "message": "cognitive complexity N of func `applySignatureParams` is high (> 15)",
+      "source": "func applySignatureParams(p *sigParams, params *httpsfv.Params) error {",
+      "count": 1,
+      "sizes": [
+        20
+      ]
+    },
+    {
+      "path": "sdk/go/helpers/siginput.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `applySignatureParams` is high (> 10)",
+      "source": "func applySignatureParams(p *sigParams, params *httpsfv.Params) error {",
+      "count": 1,
+      "sizes": [
+        14
+      ]
+    },
+    {
       "path": "sdk/go/helpers/strict.go",
       "rule": "gocognit",
       "message": "cognitive complexity N of func `unknownFieldPath` is high (> 15)",
@@ -3020,16 +3050,6 @@
       "count": 1,
       "sizes": [
         17
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/verify.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function applySignatureParams is N, max is 10",
-      "source": "func applySignatureParams(p *sigParams, params *httpsfv.Params) error {",
-      "count": 1,
-      "sizes": [
-        14
       ]
     },
     {
@@ -3045,31 +3065,11 @@
     {
       "path": "sdk/go/helpers/verify.go",
       "rule": "gocognit",
-      "message": "cognitive complexity N of func `applySignatureParams` is high (> 15)",
-      "source": "func applySignatureParams(p *sigParams, params *httpsfv.Params) error {",
-      "count": 1,
-      "sizes": [
-        20
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/verify.go",
-      "rule": "gocognit",
       "message": "cognitive complexity N of func `enforceEarlierCoverage` is high (> 15)",
       "source": "func enforceEarlierCoverage(allParams []sigParams) error {",
       "count": 1,
       "sizes": [
         19
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/verify.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `applySignatureParams` is high (> 10)",
-      "source": "func applySignatureParams(p *sigParams, params *httpsfv.Params) error {",
-      "count": 1,
-      "sizes": [
-        14
       ]
     },
     {
@@ -3625,16 +3625,6 @@
     {
       "path": "sdk/go/resolvers/documents.go",
       "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function getDocument is N, max is 10",
-      "source": "func getDocument(ctx context.Context, client *http.Client, url string, refuseRedirect bool) (fetchedDocument, error) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/documents.go",
-      "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function signedDirectoryKeys is N, max is 10",
       "source": "func signedDirectoryKeys(f fetchedDocument, file *forav1.WBAFile, now time.Time) (*forav1.WBAFile, error) {",
       "count": 1,
@@ -3647,6 +3637,16 @@
       "rule": "gocyclo",
       "message": "cyclomatic complexity N of func `signedDirectoryKeys` is high (> 10)",
       "source": "func signedDirectoryKeys(f fetchedDocument, file *forav1.WBAFile, now time.Time) (*forav1.WBAFile, error) {",
+      "count": 1,
+      "sizes": [
+        11
+      ]
+    },
+    {
+      "path": "sdk/go/resolvers/documents_fetch.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function getDocument is N, max is 10",
+      "source": "func getDocument(ctx context.Context, client *http.Client, url string, refuseRedirect bool) (fetchedDocument, error) {",
       "count": 1,
       "sizes": [
         11
@@ -3743,6 +3743,13 @@
       ]
     },
     {
+      "path": "sdk/go/resolvers/ssrfguard.go",
+      "rule": "staticcheck",
+      "message": "SA1019: base.DialTLS has been deprecated since Go 1.14: Use DialTLSContext instead, which allows the transport to cancel dials as soon as they are no longer needed. If both are set, DialTLSContext takes priority. ",
+      "source": "base.DialTLSContext, base.DialTLS = nil, nil",
+      "count": 1
+    },
+    {
       "path": "sdk/go/resolvers/wba_join_corpus_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestWBADirectoryFetcherReplaysJoinCorpus is N, max is 10",
@@ -3770,6 +3777,36 @@
       "count": 1,
       "sizes": [
         14
+      ]
+    },
+    {
+      "path": "sdk/go/resolvers/wbaactivekey.go",
+      "rule": "cyclop",
+      "message": "calculated cyclomatic complexity for function selectActiveEd25519Key is N, max is 10",
+      "source": "func selectActiveEd25519Key(",
+      "count": 1,
+      "sizes": [
+        17
+      ]
+    },
+    {
+      "path": "sdk/go/resolvers/wbaactivekey.go",
+      "rule": "gocognit",
+      "message": "cognitive complexity N of func `selectActiveEd25519Key` is high (> 15)",
+      "source": "func selectActiveEd25519Key(",
+      "count": 1,
+      "sizes": [
+        25
+      ]
+    },
+    {
+      "path": "sdk/go/resolvers/wbaactivekey.go",
+      "rule": "gocyclo",
+      "message": "cyclomatic complexity N of func `selectActiveEd25519Key` is high (> 10)",
+      "source": "func selectActiveEd25519Key(",
+      "count": 1,
+      "sizes": [
+        17
       ]
     },
     {
@@ -3803,6 +3840,13 @@
       ]
     },
     {
+      "path": "sdk/go/resolvers/wbahost.go",
+      "rule": "nilerr",
+      "message": "error is not nil (line N) but it returns nil",
+      "source": "return nil",
+      "count": 1
+    },
+    {
       "path": "sdk/go/resolvers/wbakeyresolver.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function Resolve is N, max is 10",
@@ -3814,26 +3858,6 @@
     },
     {
       "path": "sdk/go/resolvers/wbakeyresolver.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function selectActiveEd25519Key is N, max is 10",
-      "source": "func selectActiveEd25519Key(",
-      "count": 1,
-      "sizes": [
-        17
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `selectActiveEd25519Key` is high (> 15)",
-      "source": "func selectActiveEd25519Key(",
-      "count": 1,
-      "sizes": [
-        25
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver.go",
       "rule": "gocyclo",
       "message": "cyclomatic complexity N of func `(*WBAKeyResolver).Resolve` is high (> 10)",
       "source": "func (r *WBAKeyResolver) Resolve(ctx context.Context, keyID string) (ed25519.PublicKey, error) {",
@@ -3841,30 +3865,6 @@
       "sizes": [
         14
       ]
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `selectActiveEd25519Key` is high (> 10)",
-      "source": "func selectActiveEd25519Key(",
-      "count": 1,
-      "sizes": [
-        17
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver.go",
-      "rule": "nilerr",
-      "message": "error is not nil (line N) but it returns nil",
-      "source": "return nil",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver.go",
-      "rule": "staticcheck",
-      "message": "SA1019: base.DialTLS has been deprecated since Go 1.14: Use DialTLSContext instead, which allows the transport to cancel dials as soon as they are no longer needed. If both are set, DialTLSContext takes priority. ",
-      "source": "base.DialTLSContext, base.DialTLS = nil, nil",
-      "count": 1
     },
     {
       "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
