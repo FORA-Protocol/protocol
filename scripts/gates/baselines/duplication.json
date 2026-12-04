@@ -145,48 +145,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/fora_sdk/client/__init__.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/fora_sdk/sync/__init__.py, fragment 1549dc2e85a9acb4",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/client/__init__.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/fora_sdk/sync/__init__.py, fragment 186b71eee20a0bfb",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/client/__init__.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/fora_sdk/sync/__init__.py, fragment 75cf3396555f992c",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/client/__init__.py",
-      "rule": "clone",
-      "message": "duplicated in sdk/python/fora_sdk/sync/__init__.py, fragment bd98454dcd9b9378",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/httpsig.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 13b1fa7afa556c8b",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/regschema.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 40bef2bdf0a00d47",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/regschema.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment b73f17d1b6410345",
-      "count": 1
-    },
-    {
       "path": "website/plugins/remark-standards.test.mjs",
       "rule": "clone",
       "message": "duplicated in website/plugins/remark-version.test.mjs, fragment 96d86b479594879e",

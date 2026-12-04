@@ -19,51 +19,6 @@
       ]
     },
     {
-      "path": "sdk/python/fora_sdk/client/__init__.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        557
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/client/_call.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        509
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/client/_verbs.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        958
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/regschema.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        1421
-      ]
-    },
-    {
-      "path": "sdk/python/tests/test_api_surface_parity.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        824
-      ]
-    },
-    {
       "path": "website/src/components/LicensingCore.astro",
       "rule": "file-length",
       "message": "over the limit of 400 lines",

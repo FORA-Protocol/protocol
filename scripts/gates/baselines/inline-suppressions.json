@@ -1,27 +1,6 @@
 {
   "findings": [
     {
-      "path": "sdk/python/fora_sdk/acceptance.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "from wire.models import AgentAcceptancePayload as AgentAcceptancePayload  # noqa: PLC0414",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/httpsig.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "from .server_verify import (  # noqa: E402",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/keyresolver.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "def resolve(self, keyid: str | None, directory: str = \"\") -> bytes | None:  # noqa: ARG002 - one key set answers for every directory",
-      "count": 1
-    },
-    {
       "path": "sdk/python/fora_sdk/music.py",
       "rule": "noqa",
       "message": "inline suppression",
@@ -50,53 +29,11 @@
       "count": 1
     },
     {
-      "path": "sdk/python/fora_sdk/resolvers/wellknown.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "def resolve(self, keyid: str, directory: str = \"\") -> bytes | None:  # noqa: ARG002 - one fixed JWKS answers for every directory",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_api_surface_parity.py",
       "rule": "noqa",
       "message": "inline suppression",
       "source": "proc = subprocess.run(  # noqa: S603 \u2014 fixed argv, resolved `go` binary, repo-local package path",
       "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_hosts_credential_redaction.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "_SECRET = \"s3cr3t\"  # noqa: S105 - a test fixture, not a credential",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_idempotency_validate_parity.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "with pytest.raises(Exception):  # noqa: B017 \u2014 surface choice is the port's",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_money_parity.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "with pytest.raises(Exception):  # noqa: B017 \u2014 surface choice is the port's",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_readme_agent_example.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "exec(compiled, namespace)  # noqa: S102 \u2014 running the README IS the assertion",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_profile.py",
-      "rule": "fmt-off",
-      "message": "inline suppression",
-      "source": ")  # fmt: skip",
-      "count": 3
     }
   ]
 }
