@@ -13,7 +13,7 @@ interface Props {
 	title: string;
 	sub: string;
 	/** ISO date (YYYY-MM-DD) a resource page was last updated; shown under the lead. */
-	updated?: string;
+	updated?: string | undefined;
 }
 const { current, badge, title, sub, updated } = Astro.props;
 const fmt = (d: string) =>

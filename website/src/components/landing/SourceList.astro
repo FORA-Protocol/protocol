@@ -23,18 +23,21 @@ interface Props {
 	numbered?: boolean;
 }
 const { groups, compact = false, numbered = false } = Astro.props;
-// The number of each group's first entry.
-const starts = groups.map((_, i) => groups.slice(0, i).reduce((n, g) => n + g.items.length, 1));
+// Each group with the number of its first entry.
+const numberedGroups = groups.map((g, i) => ({
+	...g,
+	start: groups.slice(0, i).reduce((n, earlier) => n + earlier.items.length, 1),
+}));
 const shown = (href: string) => (href.startsWith("/") ? `fora-protocol.org${href}` : href.replace(/^https?:\/\//, ""));
 ---
 
 <div class:list={['src', { compact, numbered }]}>
-	{groups.map((g, gi) => (
+	{numberedGroups.map((g) => (
     <section class="src-group">
       <h3>{g.name}</h3>
-      <ol start={numbered ? starts[gi] : undefined}>
+      <ol start={numbered ? g.start : undefined}>
         {g.items.map((s, i) => (
-          <li id={numbered ? `src-${starts[gi] + i}` : undefined} data-n={numbered ? starts[gi] + i : undefined}>
+          <li id={numbered ? `src-${g.start + i}` : undefined} data-n={numbered ? g.start + i : undefined}>
             {s.href ? <a href={s.href}>{s.title}</a> : <b>{s.title}</b>}
             <span class="src-meta">{s.publisher}</span>
             {(!compact || !s.href) && <span class="src-url">{s.href ? shown(s.href) : s.where}</span>}

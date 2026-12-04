@@ -28,7 +28,7 @@ const total = EVIDENCE.reduce((sum, g) => sum + g.claims.length, 0);
 
 // Claims in a group, split by topic where the group has topics.
 const parts = (claims: EvidenceClaim[]) => {
-	const out: { topic?: string; claims: EvidenceClaim[] }[] = [];
+	const out: { topic?: string | undefined; claims: EvidenceClaim[] }[] = [];
 	for (const c of claims) {
 		const last = out[out.length - 1];
 		if (last && last.topic === c.topic) last.claims.push(c);
