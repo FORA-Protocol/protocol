@@ -27,10 +27,10 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-const require = createRequire(path.join(process.cwd(), "package.json"));
-const Ajv2020 = require("ajv/dist/2020").default;
-const standaloneCode = require("ajv/dist/standalone").default;
-const ajvVersion = require("ajv/package.json").version;
+const requireFromCwd = createRequire(path.join(process.cwd(), "package.json"));
+const Ajv2020 = requireFromCwd("ajv/dist/2020").default;
+const standaloneCode = requireFromCwd("ajv/dist/standalone").default;
+const ajvVersion = requireFromCwd("ajv/package.json").version;
 
 // The messages the SDK checks by name: what a client verb decodes, the ErrorDetail an
 // error answer carries, and the four documents the readers fetch. This list is the one
@@ -58,11 +58,13 @@ const MESSAGES = [
 	"fora.v1.WellKnownManifest",
 ];
 
-const [, , schemaDir, outDir] = process.argv;
-if (!schemaDir || !outDir) {
+const [, , schemaArg, outArg] = process.argv;
+if (!schemaArg || !outArg) {
 	console.error("usage: node gen_strict_validators.mjs <gen/jsonschema dir> <out dir>");
 	process.exit(2);
 }
+const schemaDir = schemaArg;
+const outDir = outArg;
 
 const ANNOTATIONS = new Set(["description", "title", "$comment", "examples"]);
 // Keywords whose value maps a name to a schema: the names are data, the values schemas.
@@ -84,8 +86,13 @@ const SCHEMA_LIST = new Set(["anyOf", "allOf", "oneOf", "prefixItems"]);
 
 // withoutAnnotations returns `node` with the annotation keywords removed from every
 // schema in it. A property NAMED "description" is data and is kept.
+/**
+ * @param {unknown} node
+ * @returns {unknown}
+ */
 function withoutAnnotations(node) {
 	if (node === null || typeof node !== "object" || Array.isArray(node)) return node;
+	/** @type {Record<string, unknown>} */
 	const out = {};
 	for (const [k, v] of Object.entries(node)) {
 		if (ANNOTATIONS.has(k)) continue;
@@ -199,14 +206,14 @@ function indexModule() {
 		"",
 		'import type { StrictMessage } from "./types.ts";',
 	];
-	MESSAGES.forEach((m, i) => lines.push(`import { strict as m${i} } from "./${m}.ts";`));
+	for (const [i, m] of MESSAGES.entries()) lines.push(`import { strict as m${i} } from "./${m}.ts";`);
 	lines.push(
 		"",
 		"/** The precompiled strict check of every message the SDK checks by name. Importing this",
 		" * module carries all of them; a program that checks one message imports its module. */",
 		"export const STRICT_MESSAGES: Readonly<Record<string, StrictMessage>> = {",
 	);
-	MESSAGES.forEach((m, i) => lines.push(`\t"${m}": m${i},`));
+	for (const [i, m] of MESSAGES.entries()) lines.push(`\t"${m}": m${i},`);
 	lines.push("};", "");
 	return lines.join("\n");
 }

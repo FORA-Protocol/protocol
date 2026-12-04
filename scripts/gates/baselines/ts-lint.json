@@ -32,27 +32,6 @@
       "count": 1
     },
     {
-      "path": "scripts/backfill-proto-comments.mjs",
-      "rule": "lint/suspicious/noAssignInExpressions",
-      "message": "The assignment should not be in an expression.",
-      "source": "for (const p of plan) (byMessage[p.key.split(\".\")[0]] = byMessage[p.key.split(\".\")[0]] || []).push(p);",
-      "count": 1
-    },
-    {
-      "path": "scripts/sdk-types/gen_strict_validators.mjs",
-      "rule": "lint/suspicious/useIterableCallbackReturn",
-      "message": "This callback passed to forEach() iterable method should not return a value.",
-      "source": "MESSAGES.forEach((m, i) => lines.push(`\\t\"${m}\": m${i},`));",
-      "count": 1
-    },
-    {
-      "path": "scripts/sdk-types/gen_strict_validators.mjs",
-      "rule": "lint/suspicious/useIterableCallbackReturn",
-      "message": "This callback passed to forEach() iterable method should not return a value.",
-      "source": "MESSAGES.forEach((m, i) => lines.push(`import { strict as m${i} } from \"./${m}.ts\";`));",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/client/index.ts",
       "rule": "lint/complexity/useMaxParams",
       "message": "Function has N parameters, but only 5 are allowed.",
