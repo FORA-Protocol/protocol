@@ -25,6 +25,7 @@ from harness.client import (
     Recorder,
     agent_config,
     broker_config,
+    issued_offer,
     signed_offer,
     verified_offer,
 )
@@ -85,10 +86,7 @@ def test_the_broker_purchase_hands_back_every_url_as_issued(face: Face) -> None:
     }
     rec = Recorder(answer)
     broker = face.build("BrokerClient", broker_config(), rec)
-    offers = [
-        verified_offer(*signed_offer(EXCHANGE_A, "offer-0")),
-        verified_offer(*signed_offer(EXCHANGE_B, "offer-1")),
-    ]
+    offers = [issued_offer(EXCHANGE_A, "offer-0"), issued_offer(EXCHANGE_B, "offer-1")]
 
     result = face.run(broker.execute(offers))
 

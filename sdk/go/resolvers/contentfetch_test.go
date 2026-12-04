@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 )
 
@@ -21,32 +20,6 @@ import (
 // The server verifies the proof the way the edge does — rebuilding the signature
 // base from the raw request line and the Signature-Input as received — so these
 // tests assert the wire contract rather than the SDK agreeing with itself.
-
-// popSigner is the application-supplied ProofSigner seam. The SDK never holds a
-// key; this is the caller composing one.
-type popSigner struct {
-	signer  helpers.Signer
-	pub     ed25519.PublicKey
-	created int64
-	expires int64
-	err     error
-}
-
-func (p popSigner) SignFetch(ctx context.Context, target string) (helpers.AgentBinding, error) {
-	if p.err != nil {
-		return helpers.AgentBinding{}, p.err
-	}
-	return helpers.SignAgentBinding(ctx, p.signer, p.pub, helpers.PoPOptions{
-		URL: target, Created: p.created, Expires: p.expires, SignatureAgent: "https://agent.example",
-	})
-}
-
-func newPopSigner(t *testing.T) popSigner {
-	t.Helper()
-	signer, _, _, pub := vectorio.FreshSigner(t, helpers.GenerateKey, helpers.NewEd25519Signer)
-	now := time.Now().Unix()
-	return popSigner{signer: signer, pub: pub, created: now, expires: now + 30}
-}
 
 // verifyProofLikeTheEdge reproduces the offline three-way identity check a
 // code-capable edge runs: the presented key's thumbprint must equal the keyid on

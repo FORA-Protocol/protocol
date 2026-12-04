@@ -5111,48 +5111,6 @@
     },
     {
       "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "_, err := newGuardedWBAClient().Get(srv.URL)",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "_, err := newGuardedWBAClient().Get(srv.URL) // srv.URL == http://127.0.0.1:<port>",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := client.Get(srv.URL); err == nil { // srv.URL is loopback",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := newGuardedWBAClient().Get(srv.URL + \"/\" + strconv.Itoa(maxWBARedirects+1)); err == nil {",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := newGuardedWBAClient().Get(srv.URL); err == nil {",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "errcheck",
-      "message": "Error return value of `resp.Body.Close` is not checked",
-      "source": "defer resp.Body.Close()",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
       "rule": "lll",
       "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
       "source": "\"SSRFGuard left a custom TLS dialer installed \u2014 net/http prefers it over DialContext on https, so the address pin never runs\",",
@@ -5160,55 +5118,6 @@
       "sizes": [
         129
       ]
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "_, err := newGuardedWBAClient().Get(srv.URL)",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "_, err := newGuardedWBAClient().Get(srv.URL) // srv.URL == http://127.0.0.1:<port>",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "if _, err := client.Get(srv.URL); err == nil { // srv.URL is loopback",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "if _, err := newGuardedWBAClient().Get(srv.URL + \"/\" + strconv.Itoa(maxWBARedirects+1)); err == nil {",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "if _, err := newGuardedWBAClient().Get(srv.URL); err == nil {",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "resp, err := newGuardedWBAClient().Get(srv.URL + \"/\" + strconv.Itoa(maxWBARedirects))",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "resp, err := newGuardedWBAClient().Get(srv.URL)",
-      "count": 2
     },
     {
       "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",

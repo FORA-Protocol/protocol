@@ -107,7 +107,7 @@ export class DocumentNotFound extends DirectoryUnavailable {
 // @public
 export type EndpointOptions = Omit<EndpointOptions_2, "fetch"> & {
     fetch?: FetchLike;
-};
+} & TrustOptions;
 
 // @public
 export class EndpointRefused extends ResolverError {
@@ -165,6 +165,9 @@ export interface FetchResponse {
 
 // @public
 export function guardedFetchFromEnv(): FetchLike;
+
+// @public
+export function guardedFetchFromEnv(trust: TrustOptions): FetchLike;
 
 // @public
 export class KeyExpired extends ResolverError {
@@ -238,7 +241,7 @@ export type OfferDirectoryFetch = (domain: string) => Promise<WBAFile | undefine
 // @public
 export type ReadDocumentOptions = Omit<ReadDocumentOptions_2, "fetch"> & {
     fetch?: FetchLike;
-};
+} & TrustOptions;
 
 // @public
 export function readLicenseDocument(license: License, opts?: ReadDocumentOptions): Promise<LicenseDocument>;
@@ -286,6 +289,9 @@ export class SsrfBlockedError extends Error {
 export function ssrfGuard(): buildConnector.connector;
 
 // @public
+export function ssrfGuard(trust: TrustOptions): buildConnector.connector;
+
+// @public
 export interface StaticKeyResolver {
     // (undocumented)
     put(keyid: string, pub: Uint8Array): void;
@@ -301,6 +307,14 @@ export class StrictViolation extends Error {
     readonly messageName: string;
     readonly violation: string;
 }
+
+// @public
+export interface TrustOptions {
+    ca?: TrustRoots;
+}
+
+// @public
+export type TrustRoots = string | readonly string[];
 
 // @public
 export class UnknownKey extends ResolverError {
@@ -333,12 +347,12 @@ export interface WBAKeyResolver {
 // @public
 export type WBAKeyResolverOptions = Omit<WBAKeyResolverOptions_2, "fetch"> & {
     fetch?: FetchLike;
-};
+} & TrustOptions;
 
 // @public
 export type WBAOfferDirectoryFetchOptions = Omit<WBAOfferDirectoryFetchOptions_2, "fetch"> & {
     fetch?: FetchLike;
-};
+} & TrustOptions;
 
 // @public
 export interface WellKnownEndpointResolver {
@@ -358,12 +372,12 @@ export type WellKnownManifest = ReturnType<typeof WellKnownManifestSchema.parse>
 // @public
 export type WellKnownOptions = Omit<WellKnownOptions_2, "fetch"> & {
     fetch?: FetchLike;
-};
+} & TrustOptions;
 
 // @public
 export type WellKnownRequirementsOptions = Omit<WellKnownRequirementsOptions_2, "fetch"> & {
     fetch?: FetchLike;
-};
+} & TrustOptions;
 
 // @public
 export interface WellKnownRequirementsReader {

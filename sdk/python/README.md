@@ -374,6 +374,27 @@ Two orthogonal environment flags drive the guard, both defaulting to the guarded
 http. The transport caps redirect depth, bounds well-known bodies at 1 MiB, and fails
 closed if **any** resolved address of a host is reserved.
 
+**TLS trust: one parameter for every leg.** Every client the SDK builds trusts httpx's
+default roots, certifi's bundle, unless it is given `verify=`, an `ssl.SSLContext` whose
+roots replace them. It cannot turn verification off: a value that is not an
+`ssl.SSLContext`, `False` included, raises `TypeError`, and a context that is not
+`CERT_REQUIRED` with `check_hostname` on raises `ValueError`. Its roots are never read as
+certifi's bundle: a context with no roots refuses every peer at the handshake, and a
+context whose roots are a `capath` directory, which loads its certificates only when one
+is used, works as given. Give the SDK a context of its
+own: httpcore sets the ALPN protocols on the context at each connection, so a context
+another client also uses would have them overwritten. The guarded factories (`guarded_client`, `guarded_async_client`,
+`ssrf_guard`, `async_ssrf_guard`), the four document readers, `WellKnownKeyResolver`,
+`WellKnownEndpointResolver`, `WellKnownRequirementsReader` and
+`create_wba_offer_directory_fetch` take it. `WBAKeyResolver` takes no `verify`; pass it
+`http=guarded_client(verify=context)`, the SDK's own guarded client with those roots. The
+clients of `fora_sdk.client` and `fora_sdk.sync` take `verify=` too and apply it to every
+leg they build: the home leg, the guarded leg (the offer-derived calls and the delivery
+fetch) and the default registration-requirements reader. Besides the two flags above, the
+SDK reads no environment variable for a client it builds: `SSL_CERT_FILE`, `SSL_CERT_DIR`
+and the proxy variables are ignored, so no proxy is ever used. A client passed as `http=`
+is the caller's own and is used as given, `verify=` included.
+
 ---
 
 ## L2 · transport — `fora_sdk.client` and `fora_sdk.sync`

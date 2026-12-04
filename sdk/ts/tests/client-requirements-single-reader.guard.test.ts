@@ -28,14 +28,15 @@ function readClient(): string {
 /** Every construction of the default reader, wherever it appears. */
 const CONSTRUCTS = /createWellKnownRequirementsReader\s*\(/g;
 
-/** The one construction that is allowed: the field on the resolved-once record. */
+/** The one construction that is allowed: the field on the resolved-once record, with or
+ * without the client's trust roots as its argument. */
 const IN_RESOLVED =
-	/requirements\s*:\s*\n?\s*opts\.registrationRequirements\s*\?\?\s*\n?\s*createWellKnownRequirementsReader\s*\(\s*\)/;
+	/requirements\s*:\s*\n?\s*opts\.registrationRequirements\s*\?\?\s*\n?\s*createWellKnownRequirementsReader\s*\(\s*\w*\s*\)/;
 
 /** The shape this replaced, and the one a revert would reintroduce: the reader built
  * inside the verb's own helper, where it runs per registration. */
 const AT_THE_CALL_SITE =
-	/const\s+reader\s*=\s*\n?\s*r?\.?opts\.registrationRequirements\s*\?\?\s*\n?\s*createWellKnownRequirementsReader\s*\(\s*\)/;
+	/const\s+reader\s*=\s*\n?\s*r?\.?opts\.registrationRequirements\s*\?\?\s*\n?\s*createWellKnownRequirementsReader\s*\(\s*\w*\s*\)/;
 
 describe("the default requirements reader is constructed once per client", () => {
 	it("is constructed in exactly one place", () => {
@@ -63,6 +64,17 @@ describe("the default requirements reader is constructed once per client", () =>
 	it("detects the resolved-once shape across a line break", () => {
 		expect(
 			IN_RESOLVED.test("requirements:\n\t\t\topts.registrationRequirements ?? createWellKnownRequirementsReader(),"),
+		).toBe(true);
+	});
+
+	it("detects both shapes with the trust roots as the argument", () => {
+		expect(
+			IN_RESOLVED.test("requirements: opts.registrationRequirements ?? createWellKnownRequirementsReader(trust),"),
+		).toBe(true);
+		expect(
+			AT_THE_CALL_SITE.test(
+				"const reader = r.opts.registrationRequirements ?? createWellKnownRequirementsReader(trust);",
+			),
 		).toBe(true);
 	});
 });

@@ -2,6 +2,7 @@ package resolvers
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,7 +70,9 @@ type ContentFetchOptions struct {
 	//
 	// A custom TLS dialer on this base is dropped rather than honoured: net/http
 	// would prefer it over the pinned dialer on https and the address check would
-	// never run. Configure TLS through TLSClientConfig, which is kept.
+	// never run. Configure TLS through TLSClientConfig, which is kept. A proxy on
+	// this base is dropped too, on every path, SKIP_SSRF included: it would tunnel
+	// the dial past the address check, and the SDK honours none.
 	//
 	// The redirect policy is likewise a property of this profile rather than a
 	// detail a caller supplies. A caller that could inject a whole client would be
@@ -79,6 +82,11 @@ type ContentFetchOptions struct {
 	// deployment-level SKIP_SSRF / ALLOW_INSECURE opt-out, which is one decision
 	// recorded in one place instead of a per-caller copy of it.
 	BaseTransport *http.Transport
+	// RootCAs, when non-nil, is the only set of roots a delivery edge's certificate
+	// chain is verified against, in place of the system pool. It replaces the root
+	// set of BaseTransport's TLSClientConfig, whose other settings are kept. Nil
+	// leaves the root set as BaseTransport has it, the system pool by default.
+	RootCAs *x509.CertPool
 	// Timeout bounds one fetch, proof minting included. Defaults to
 	// DefaultContentTimeout.
 	Timeout time.Duration
@@ -199,7 +207,7 @@ func NewContentFetcher(opts ContentFetchOptions) *ContentFetcher {
 	// The redirect policy is this profile's own, which is why the guarded CLIENT
 	// is not reused: it follows up to five hops, which is right for a public
 	// well-known document and wrong for anything carrying a credential.
-	transport := NewGuardedTransport(opts.BaseTransport)
+	transport := NewGuardedTransportWithRootCAs(opts.BaseTransport, opts.RootCAs)
 	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = DefaultContentTimeout

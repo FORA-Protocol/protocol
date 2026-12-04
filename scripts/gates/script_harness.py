@@ -1,6 +1,18 @@
 """Shared fixtures for the tests of shell scripts: a throwaway repository whose PATH
 holds only the system tools a script uses and the stubs a test writes.
 
+The self-tests of the repository scripts CI runs live in scripts/gates/, whatever
+directory the script is in, because scripts/gates/run.sh discovers tests there. Such a
+test copies its script into the throwaway repository at the script's path from the root
+and runs it from there: test_peer_go_step.py copies scripts/peer-go-step.sh. A check
+that needs an SDK lives in that SDK's suite instead, together with the checks that share
+its readers: the peer network's layout and uv-pin checks sit beside its classifier check
+in sdk/python/tests/test_peer_network_addresses.py.
+
+Each test case names the system tools its scripts run in TOOLS, so a tool installed on
+the developer's machine cannot change the outcome. A stub stands in for an external
+tool: the tests are about what the scripts do with its answers.
+
 Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 """
 
@@ -15,6 +27,23 @@ from ratchet_harness import GateRepo, ProcessTestCase
 if TYPE_CHECKING:
     import subprocess
     from pathlib import Path
+
+# The system tools the gate scripts run. A test case whose script runs more adds them to
+# these in its own TOOLS.
+SYSTEM_TOOLS = (
+    "bash",
+    "cat",
+    "cksum",
+    "cut",
+    "dirname",
+    "env",
+    "git",
+    "grep",
+    "mktemp",
+    "python3",
+    "rm",
+    "sh",
+)
 
 
 class ToolRepo(GateRepo):

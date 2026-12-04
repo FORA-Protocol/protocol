@@ -51,16 +51,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        506
-      ]
-    },
-    {
-      "path": "sdk/go/connect/client_verify_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        551
+        504
       ]
     },
     {
@@ -78,7 +69,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        857
+        734
       ]
     },
     {
@@ -132,7 +123,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1432
+        1362
       ]
     },
     {
@@ -168,7 +159,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        532
+        505
       ]
     },
     {
@@ -177,7 +168,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        551
+        514
       ]
     },
     {
@@ -195,7 +186,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1329
+        1302
       ]
     },
     {
@@ -204,7 +195,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        890
+        761
       ]
     },
     {
@@ -213,7 +204,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        563
+        557
       ]
     },
     {
@@ -231,7 +222,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1075
+        961
       ]
     },
     {
@@ -241,33 +232,6 @@
       "count": 1,
       "sizes": [
         1421
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/_http.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        521
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/documents.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        536
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/wba.py",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        671
       ]
     },
     {
@@ -294,7 +258,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        533
+        410
       ]
     },
     {
@@ -303,7 +267,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        961
+        959
       ]
     },
     {

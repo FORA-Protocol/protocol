@@ -8,9 +8,10 @@ L2 tiers ship as one distribution and the version ceilings that guard the
 private-internals SSRF seam must bind every install — so "dependency-free"
 scopes the CORE IMPORT surface, not the wheel; see pyproject.) httpx owns the
 response state machine — status codes, redirects, 1xx,
-decompression — so this module owns only two things: the SSRF guard (a
-connection-level hook) and the fail-closed status→body taxonomy the resolvers
-rely on. There is no hand-rolled ``urllib`` handler chain to keep correct.
+decompression — so this module owns only the SSRF guard (a connection-level hook)
+and the clients built on it; the reads and the fail-closed status→body taxonomy the
+resolvers rely on are in :mod:`fora_sdk.resolvers._fetch`. There is no hand-rolled
+``urllib`` handler chain to keep correct.
 
 SSRF CONTRACT (mirrors the Go oracle): the WBA directory host is derived from a
 caller-supplied Signature-Agent header and is fetched BEFORE the ed25519
@@ -36,39 +37,19 @@ from __future__ import annotations
 import asyncio
 import os
 import socket
-import threading
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import httpcore
 import httpx
 
-from fora_sdk.resolvers import _ssrf
-from fora_sdk.resolvers.errors import (
-    DirectoryUnavailableError,
-    DocumentNotFoundError,
-    RedirectRefusedError,
-)
+from fora_sdk.resolvers import _fetch, _ssrf
+from fora_sdk.resolvers._trust import plain_client, tls_async_transport, tls_transport
 
 if TYPE_CHECKING:
+    import ssl
     from collections.abc import Iterable
 
-_MAX_DOC_BYTES = 1 << 20  # 1 MiB — well-known documents are small
 _TIMEOUT_S = 10.0
-_HTTP_OK = 200
-_HTTP_NOT_FOUND = 404
-_HTTP_REDIRECTS = range(300, 400)
-
-# Overall wall-clock budget for ONE guarded GET. httpx's timeout is PER-PHASE
-# (connect / read / write / pool) and does NOT cover the getaddrinfo the guarded
-# backend runs before handing off to httpcore, so a slow or hostile DNS answer
-# could otherwise pin a Resolve call or the revocation poller with no total bound.
-# This caps the whole operation: the blocking work runs in a daemon thread the
-# caller abandons on timeout (see _call_with_deadline), so a stuck getaddrinfo
-# leaks a harmless daemon thread rather than blocking forever. Module-level so a
-# test can shrink it. Generous vs _TIMEOUT_S so a genuinely slow-but-alive fetch is
-# not cut, yet the previously-unbounded resolution now has a ceiling.
-_TOTAL_FETCH_DEADLINE_S = 30.0
 
 # The two orthogonal env flags the ONE guarded-client factory reads. Both default
 # off (the guarded posture); an operator opts out of a guard by setting its flag.
@@ -167,7 +148,7 @@ def _install_guarded_backend(
         )
 
 
-def ssrf_guard() -> httpx.HTTPTransport:
+def ssrf_guard(*, verify: ssl.SSLContext | None = None) -> httpx.HTTPTransport:
     """An SSRF-guarded httpx transport, injectable into any ``httpx.Client``.
 
     DX::
@@ -177,8 +158,12 @@ def ssrf_guard() -> httpx.HTTPTransport:
     The guard runs at the connection (dial) seam — where the DNS-rebinding window
     is actually closed — so httpx keeps owning status/redirects/1xx. A blocked
     target raises :class:`~fora_sdk.resolvers._ssrf.SsrfError` (an ``OSError``).
+    ``verify`` replaces the TLS roots, which are certifi's by default. It must be an
+    ``ssl.SSLContext`` that checks the certificate and the hostname, or it is refused, and
+    it should be made for the SDK: httpcore sets the ALPN protocols on it at each
+    connection, overwriting those another client set.
     """
-    transport = httpx.HTTPTransport()
+    transport = tls_transport(verify)
     # httpx.HTTPTransport builds an httpcore ConnectionPool with all the right ssl
     # context/limits; we only swap its network backend so every connection dials
     # through the SSRF check. Set before first use so all connections pick it up.
@@ -214,19 +199,19 @@ class _SchemeGuardTransport(httpx.BaseTransport):
         self._inner.close()
 
 
-def guarded_client(**httpx_kwargs: Any) -> httpx.Client:
+def guarded_client(*, verify: ssl.SSLContext | None = None, **httpx_kwargs: Any) -> httpx.Client:
     """The ONE public sync guarded-client factory — every consumer's sync client
     for any third-party-influenceable fetch. Two orthogonal env flags drive it:
     SKIP_SSRF toggles the dial-time address guard (default: on), ALLOW_INSECURE
     toggles the scheme guard (default: https-only). The guarded path dials through
     a no-proxy transport (``trust_env=False``), so a set HTTP(S)_PROXY cannot
-    tunnel a private target past the dial guard. Extra kwargs pass to
-    ``httpx.Client``."""
+    tunnel a private target past the dial guard. ``verify`` is as for
+    :func:`ssrf_guard`. Extra kwargs pass to ``httpx.Client``."""
     httpx_kwargs.setdefault("follow_redirects", True)
     httpx_kwargs.setdefault("max_redirects", _ssrf.MAX_REDIRECTS)  # shared deny-by-default cap
     httpx_kwargs.setdefault("timeout", _TIMEOUT_S)
     httpx_kwargs.setdefault("trust_env", False)  # no env proxy tunnels past the dial guard
-    inner = httpx.HTTPTransport() if _skip_ssrf() else ssrf_guard()
+    inner = tls_transport(verify) if _skip_ssrf() else ssrf_guard(verify=verify)
     return httpx.Client(
         transport=_SchemeGuardTransport(inner, allow_http=_allow_insecure()), **httpx_kwargs
     )
@@ -267,7 +252,7 @@ class _AsyncGuardedBackend(httpcore.AnyIOBackend):
         try:
             infos = await asyncio.wait_for(
                 loop.getaddrinfo(host, port, proto=socket.IPPROTO_TCP),
-                timeout=_TOTAL_FETCH_DEADLINE_S,
+                timeout=_fetch._TOTAL_FETCH_DEADLINE_S,
             )
         except OSError as exc:  # OSError covers TimeoutError (asyncio.wait_for) too
             raise _ssrf.refusal(host) from exc
@@ -278,15 +263,16 @@ class _AsyncGuardedBackend(httpcore.AnyIOBackend):
         return await super().connect_tcp(pinned, port, timeout, local_address, socket_options)
 
 
-def async_ssrf_guard() -> httpx.AsyncHTTPTransport:
+def async_ssrf_guard(*, verify: ssl.SSLContext | None = None) -> httpx.AsyncHTTPTransport:
     """An SSRF-guarded async httpx transport, injectable into any ``httpx.AsyncClient``.
 
     The async twin of :func:`ssrf_guard`: the guard runs at the connection (dial)
     seam — where the DNS-rebinding window is actually closed — so httpx keeps
     owning status/redirects/1xx. A blocked target raises
-    :class:`~fora_sdk.resolvers._ssrf.SsrfError` (an ``OSError``).
+    :class:`~fora_sdk.resolvers._ssrf.SsrfError` (an ``OSError``). ``verify`` is as
+    for :func:`ssrf_guard`.
     """
-    transport = httpx.AsyncHTTPTransport()
+    transport = tls_async_transport(verify)
     # Fail-closed if the private seam moved — never return an unguarded transport.
     _install_guarded_backend(transport, _AsyncGuardedBackend())
     return transport
@@ -308,27 +294,29 @@ class _AsyncSchemeGuardTransport(httpx.AsyncBaseTransport):
         await self._inner.aclose()
 
 
-def guarded_async_client(**httpx_kwargs: Any) -> httpx.AsyncClient:
+def guarded_async_client(
+    *, verify: ssl.SSLContext | None = None, **httpx_kwargs: Any
+) -> httpx.AsyncClient:
     """The ONE public async guarded-client factory — the async twin of
     :func:`guarded_client` for third-party-influenceable fetches (a broker-relayed
     exchange domain, a signed-URL content origin). The same two orthogonal env
     flags drive it: SKIP_SSRF toggles the dial-time address guard (default: on),
     ALLOW_INSECURE toggles the scheme guard (default: https-only). The guarded path
-    dials through a no-proxy transport (``trust_env=False``). Extra keyword
-    arguments pass through to ``httpx.AsyncClient``."""
+    dials through a no-proxy transport (``trust_env=False``); ``verify`` is as for
+    :func:`guarded_client`. Extra keyword arguments pass through to ``httpx.AsyncClient``."""
     httpx_kwargs.setdefault("follow_redirects", True)
     httpx_kwargs.setdefault("max_redirects", _ssrf.MAX_REDIRECTS)  # shared deny-by-default cap
     httpx_kwargs.setdefault("timeout", _TIMEOUT_S)
     httpx_kwargs.setdefault("trust_env", False)  # no env proxy tunnels past the dial guard
-    inner = httpx.AsyncHTTPTransport() if _skip_ssrf() else async_ssrf_guard()
+    inner = tls_async_transport(verify) if _skip_ssrf() else async_ssrf_guard(verify=verify)
     return httpx.AsyncClient(
         transport=_AsyncSchemeGuardTransport(inner, allow_http=_allow_insecure()), **httpx_kwargs
     )
 
 
-def default_client() -> httpx.Client:
+def default_client(*, verify: ssl.SSLContext | None = None) -> httpx.Client:
     """The default for a resolver whose URL is FIXED and operator-chosen: a plain
-    (UNGUARDED) client.
+    (UNGUARDED) client. ``verify`` is as for :func:`ssrf_guard`.
 
     Which default a resolver takes follows its URL's PROVENANCE, and that is the whole
     rule — the Go oracle states it in the options struct these ports mirror. A fixed
@@ -341,181 +329,6 @@ def default_client() -> httpx.Client:
     Do not reach for this client for a new resolver without first asking where its URL
     comes from.
     """
-    return httpx.Client(
-        follow_redirects=True, max_redirects=_ssrf.MAX_REDIRECTS, timeout=_TIMEOUT_S
+    return plain_client(
+        verify, follow_redirects=True, max_redirects=_ssrf.MAX_REDIRECTS, timeout=_TIMEOUT_S
     )
-
-
-def _call_with_deadline(fn: Any, deadline_s: float, url: str) -> _Answer:
-    """Run ``fn`` under an OVERALL wall-clock budget and return its result.
-
-    The blocking work (getaddrinfo + the httpx stream) runs in a DAEMON thread; if
-    it has not finished within ``deadline_s`` the caller returns with a
-    ``TimeoutError`` (an ``OSError``, so it flows through fetch_document/fetch_soft's
-    transport-failure arms) and the stuck thread is abandoned — a hostile DNS /
-    origin cannot pin the caller past the budget. A daemon thread never blocks
-    interpreter exit, so an abandoned getaddrinfo leaks harmlessly.
-    """
-    box: dict[str, Any] = {}
-    done = threading.Event()
-
-    def _worker() -> None:
-        try:
-            box["value"] = fn()
-        except Exception as exc:  # captured and re-raised on the caller thread
-            box["error"] = exc
-        finally:
-            done.set()
-
-    threading.Thread(target=_worker, daemon=True).start()
-    if not done.wait(deadline_s):
-        raise TimeoutError(f"guarded fetch exceeded {deadline_s}s budget for {url}")
-    if "error" in box:
-        raise box["error"]
-    result: _Answer = box["value"]
-    return result
-
-
-@dataclass(frozen=True)
-class _Answer:
-    status: int
-    body: bytes
-    content_type: str | None
-    headers: dict[str, str] = field(default_factory=dict)
-
-
-class _TooLargeError(OSError):
-    """A document past ``_MAX_DOC_BYTES``. An ``OSError`` so it leaves through the same
-    transport-failure arm as every other way a fetch can fail: a document the reader
-    did not read whole is a document it did not read."""
-
-
-def _stream_bounded(client: httpx.Client, url: str, *, follow_redirects: bool = True) -> _Answer:
-    """GET ``url``; the body bounded to ``_MAX_DOC_BYTES``.
-
-    Streams so a hostile origin cannot force an unbounded read, and REFUSES a body past
-    the cap rather than truncating it: a truncated document that happens to decode is
-    worse than a refusal, and a truncated license document would be reported as a
-    digest mismatch it is not. A non-2xx returns an empty body for the caller to
-    classify. httpx owns redirect following and status handling — a non-2xx is an
-    ordinary response, never a crash. With ``follow_redirects`` off, a 3xx is returned
-    as itself, which :func:`fetch_document` refuses as a :class:`RedirectRefusedError`.
-    """
-    with client.stream("GET", url, follow_redirects=follow_redirects) as resp:
-        content_type = resp.headers.get("content-type")
-        if resp.status_code != _HTTP_OK:
-            return _Answer(resp.status_code, b"", content_type)
-        chunks: list[bytes] = []
-        total = 0
-        for chunk in resp.iter_bytes():
-            total += len(chunk)
-            if total > _MAX_DOC_BYTES:
-                raise _TooLargeError(f"document exceeds the {_MAX_DOC_BYTES} byte cap")
-            chunks.append(chunk)
-        # httpx joins a repeated field's lines with ", ", the RFC 9421 reading of a header.
-        headers = dict(resp.headers.items())
-        return _Answer(_HTTP_OK, b"".join(chunks), content_type, headers)
-
-
-def _get_bounded(client: httpx.Client, url: str, *, follow_redirects: bool = True) -> _Answer:
-    """GET ``url`` under the overall wall-clock budget.
-
-    Wraps :func:`_stream_bounded` in :func:`_call_with_deadline` so the whole GET —
-    including the getaddrinfo the guarded backend runs, which httpx's per-phase
-    timeout does not cover — is bounded by ``_TOTAL_FETCH_DEADLINE_S``.
-    """
-    return _call_with_deadline(
-        lambda: _stream_bounded(client, url, follow_redirects=follow_redirects),
-        _TOTAL_FETCH_DEADLINE_S,
-        url,
-    )
-
-
-@dataclass(frozen=True)
-class Fetched:
-    """One document as it was served: its bytes and the media type it was labelled with."""
-
-    url: str
-    body: bytes
-    #: The ``Content-Type`` essence (type/subtype), lowercased, parameters stripped.
-    #: ``None`` when the response carried none.
-    media_type: str | None
-    #: The response headers, lowercase-keyed, a repeated field's lines joined with
-    #: ", ". A key directory's response signatures are read from them.
-    headers: dict[str, str] = field(default_factory=dict)
-
-
-def media_type_essence(header: str | None) -> str | None:
-    """The type/subtype of a ``Content-Type`` value, lowercased, parameters dropped."""
-    if header is None:
-        return None
-    essence = header.split(";", 1)[0].strip().lower()
-    return essence or None
-
-
-def fetch_document(client: httpx.Client, url: str, *, follow_redirects: bool = True) -> Fetched:
-    """GET ``url``; return the body and its media type on 200, else raise
-    DirectoryUnavailableError. A 404 raises its subclass DocumentNotFoundError.
-
-    A transport failure (an ``httpx.HTTPError`` — including a redirect to an
-    unsupported scheme — or an ``OSError``, which ``SsrfError`` and the over-cap refusal
-    are) or a non-200 status is a fail-closed halt: the taxonomy a composite relies on to
-    distinguish an outage from an unknown key. A blocked SSRF target surfaces here
-    as an outage, never a valid empty doc.
-
-    ``httpx.InvalidURL`` and ``ValueError`` are folded in HERE, at the one place every
-    caller passes through, rather than by each caller. ``url`` is built from a domain
-    that arrives off an UNVERIFIED offer, and two wire-valid domains make httpx raise
-    something that is neither an ``HTTPError`` nor an ``OSError``: a malformed ``xn--``
-    A-label makes ``URL.host`` raise ``idna.IDNAError`` while building the request, and
-    an over-long label raises ``UnicodeEncodeError``. Both are ``ValueError``
-    subclasses. Leaving them to escape made a single bad exchange raise out of a caller
-    that had promised to contain it.
-
-    ``follow_redirects=False`` refuses every redirect, whatever policy the client
-    carries: a key directory answers 200 itself, because its address is the origin its
-    signer committed to and a redirect would hand key lookup to another one. Any 3xx then
-    raises the subclass RedirectRefusedError, naming the read and its status and never
-    the Location. A Location httpx cannot parse fails inside the client before the
-    status is seen, and is a plain DirectoryUnavailableError.
-    """
-    try:
-        answer = _get_bounded(client, url, follow_redirects=follow_redirects)
-    except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:
-        raise DirectoryUnavailableError(f"fetch {url}") from exc
-    if answer.status != _HTTP_OK:
-        if not follow_redirects and answer.status in _HTTP_REDIRECTS:
-            raise RedirectRefusedError(
-                f"status {answer.status} for {url}: "
-                "a key directory is never fetched through a redirect"
-            )
-        if answer.status == _HTTP_NOT_FOUND:
-            raise DocumentNotFoundError(f"status {answer.status} for {url}")
-        raise DirectoryUnavailableError(f"status {answer.status} for {url}")
-    return Fetched(
-        url=url,
-        body=answer.body,
-        media_type=media_type_essence(answer.content_type),
-        headers=answer.headers,
-    )
-
-
-def fetch_strict(client: httpx.Client, url: str) -> bytes:
-    """GET ``url``; return the body on 200, else raise DirectoryUnavailableError.
-
-    :func:`fetch_document` without the media type, for a reader that has no use for it.
-    """
-    return fetch_document(client, url).body
-
-
-def fetch_soft(client: httpx.Client, url: str) -> bytes | None:
-    """Best-effort GET: body on 200, else None.
-
-    It absorbs the same set ``fetch_document`` folds, for the same reason: the host
-    comes off untrusted input, so a name httpx cannot encode must yield None rather
-    than raise into a caller that promised to contain it.
-    """
-    try:
-        return fetch_strict(client, url)
-    except DirectoryUnavailableError:
-        return None

@@ -3,16 +3,19 @@ package connect_test
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/trustlegs"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
@@ -21,15 +24,6 @@ import (
 // These sit apart from the verb tests because the verb tests deliberately opt out
 // of the production dial posture to reach a loopback server. The point here is the
 // opposite: leave the guard installed and prove it bites.
-
-// fixedEndpoint is an EndpointResolver that answers with one endpoint, so a test
-// can drive the dial without standing up a manifest server. It is the seam's
-// stated purpose.
-type fixedEndpoint struct{ endpoint string }
-
-func (f fixedEndpoint) ResolveEndpoint(_ context.Context, _ string) (string, error) {
-	return f.endpoint, nil
-}
 
 // A private address is refused at DIAL time even when it passes every routing
 // check — the endpoint is anchored to the domain that advertised it, so the
@@ -144,6 +138,37 @@ func TestFetch_GuardSurvivesACallerSuppliedTLSDialer(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "SSRF guard") {
 		t.Errorf("error = %v, want the dial-time address guard to be the refusal", err)
+	}
+}
+
+// The base a caller hands over is read, never written. Both legs that take it, the
+// offer-derived RPCs and the delivery fetch, build their transport from a copy:
+// dropping its proxy and replacing its root set with WithRootCAs's pool happen on
+// that copy, so the caller's own transport, which it may use elsewhere, keeps both.
+func TestNewClient_LeavesTheCallerSuppliedTransportUnchanged(t *testing.T) {
+	sig := newSigningFixture(t)
+	proxy, _ := url.Parse("http://proxy.invalid:3128")
+	// WithRootCAs's pool holds a certificate: a pool that holds none is refused before
+	// any transport is built, so it would leave the base untouched for another reason.
+	callerRoots, sdkRoots := x509.NewCertPool(), trustlegs.UnpresentedRoots(t)
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: callerRoots}
+	base := &http.Transport{Proxy: http.ProxyURL(proxy), TLSClientConfig: tlsCfg}
+
+	foraconnect.NewClient("https://home.invalid",
+		foraconnect.WithSigner(sig.signer), foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
+		foraconnect.WithGuardedBaseTransport(base),
+		foraconnect.WithRootCAs(sdkRoots),
+	)
+
+	if base.TLSClientConfig != tlsCfg || tlsCfg.RootCAs != callerRoots {
+		t.Error("the caller's TLSClientConfig or its root set was replaced; the SDK must change only its copy")
+	}
+	if base.Proxy == nil {
+		t.Fatal("the caller's Proxy was cleared; the SDK must drop it only from its copy")
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, vectorio.ExchangeURL+"/", nil)
+	if got, err := base.Proxy(req); err != nil || got.String() != proxy.String() {
+		t.Errorf("the caller's Proxy now answers %v, %v; want %v", got, err, proxy)
 	}
 }
 

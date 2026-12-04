@@ -21,7 +21,7 @@ from fora_sdk.resolvers import (
     ManifestVersionRefusedError,
     MediaTypeRefusedError,
 )
-from fora_sdk.resolvers._http import Fetched, media_type_essence
+from fora_sdk.resolvers._fetch import Fetched, media_type_essence
 from fora_sdk.resolvers.documents import (
     MANIFEST,
     REVOCATION_LIST,

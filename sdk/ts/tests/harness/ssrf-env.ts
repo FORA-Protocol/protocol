@@ -4,10 +4,11 @@ import { afterEach, beforeEach, vi } from "vitest";
 
 /** What decides a resolver's transport outcome from the environment, and so what a test
  * of that outcome must not inherit from the shell that runs it. SKIP_SSRF and
- * ALLOW_INSECURE are the two flags guardedFetchFromEnv reads. The plain transport is
- * Node's global fetch, which reads the proxy variables on a Node release that honours
- * NODE_USE_ENV_PROXY when that is set, so they are cleared too; the guarded transports
- * dial their own undici Agent and read none. */
+ * ALLOW_INSECURE are the two flags guardedFetchFromEnv reads. Every transport the SDK
+ * builds, the plain one included, dials its own undici Agent and reads no proxy
+ * variable. The proxy variables are cleared too because the suites' own loopback fetches
+ * (loopbackFetch and httpsToLoopback in origin.ts) run on Node's global fetch, which reads
+ * them on a Node release that honours NODE_USE_ENV_PROXY when that is set. */
 export const SSRF_ENV = ["SKIP_SSRF", "ALLOW_INSECURE", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
 
 /** One of the two flags guardedFetchFromEnv reads. */
@@ -29,10 +30,10 @@ export function isolateSsrfEnv(): void {
 	});
 }
 
-/** Set `flags`, both by default, to "true" with vi.stubEnv. isolateSsrfEnv's restore
- * undoes them when the test ends. */
-export function setSsrfFlags(flags: readonly SsrfFlag[] = LOOPBACK): void {
-	for (const name of flags) vi.stubEnv(name, "true");
+/** Set `flags`, both by default, to `value`, "true" by default, with vi.stubEnv.
+ * isolateSsrfEnv's restore undoes them when the test ends. */
+export function setSsrfFlags(flags: readonly SsrfFlag[] = LOOPBACK, value = "true"): void {
+	for (const name of flags) vi.stubEnv(name, value);
 }
 
 /** Set `flags`, both by default, for the duration of `run`, and give each its previous

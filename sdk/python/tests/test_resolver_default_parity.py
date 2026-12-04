@@ -145,19 +145,16 @@ def test_resolver_default_matches_the_oracle(
     if vector["host"]:
         got = _classify(_run(vector, vector["host"]))
     else:
-        origin = Origin()
-        try:
-            exc = _run(vector, origin.host)
-        finally:
-            origin.close()
+        with Origin() as origin:
+            run = origin.counting(lambda: _run(vector, origin.host))
         # A face that contains its failures returns "no directory": with no connection
         # made, that is all its seam reports.
-        if origin.connections() > 0:
+        if run.connections > 0:
             got = "reached"
-        elif exc is None:
+        elif run.result is None:
             got = "not_reached"
         else:
-            got = _classify(exc)
+            got = _classify(run.result)
 
     assert got == vector["outcome"], (
         f"{vector['name']}: this SDK's default transport gave {got!r}, the Go oracle "

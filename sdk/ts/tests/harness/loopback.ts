@@ -1,39 +1,82 @@
-// Loopback servers and fixed answers.
+// Loopback servers and fixed answers, and the guard's refusal of a loopback dial. Nothing
+// here imports vitest, so the peer run's global setup (peernet-proxy.ts) loads it too.
 
 import { createServer, type IncomingMessage, type RequestListener, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Server as NetServer } from "node:net";
+import { Server as TlsServer } from "node:tls";
 
 import type { FetchInit } from "../../resolvers/fetch.ts";
 import { ContentTypeJSON } from "../../src/wire.ts";
 
-/** What the guarded fetch's address guard says when it refuses to dial 127.0.0.1. */
-export const LOOPBACK_REFUSAL = "SSRF guard: refusing to dial 127.0.0.1";
+/** The address a test's own server listens on unless it names another. */
+const LOOPBACK_ADDRESS = "127.0.0.1";
 
-/** A started loopback server. */
-export interface Loopback {
-	server: Server;
-	/** `127.0.0.1:<port>`. */
+/** What the address guard's refusal says before the host it refused to dial. */
+export const GUARD_REFUSAL = "SSRF guard: refusing to dial ";
+
+/** What the guarded fetch's address guard says when it refuses to dial 127.0.0.1. */
+export const LOOPBACK_REFUSAL = `${GUARD_REFUSAL}${LOOPBACK_ADDRESS}`;
+
+/** A started server: a loopback server unless listenOn was given another address. */
+export interface Loopback<S extends NetServer = Server> {
+	server: S;
+	/** The port the server listens on: a free one unless listenOn was given one. */
+	port: number;
+	/** `<address>:<port>`, 127.0.0.1 unless listenOn was given another address. */
 	host: string;
-	/** `http://<host>`. */
+	/** `https://<host>` for a TLS server, `http://<host>` otherwise. */
 	url: string;
 	/** Close every connection the server holds, and resolve once it has stopped listening. */
 	stop: () => Promise<void>;
 }
 
+/** Close `server` and resolve once it has stopped listening. An http or https server first
+ * drops the connections it still holds, so a client that keeps a socket open, idle in its
+ * pool or stalled mid-answer, does not hold the close open. */
+export function stopServer(server: NetServer): Promise<void> {
+	if ("closeAllConnections" in server) (server as Server).closeAllConnections();
+	return new Promise<void>((done) => server.close(() => done()));
+}
+
+/** Start `server` on `port` of `address`: a free port of 127.0.0.1 unless given. The start
+ * fails with the server's error, such as a port already taken, instead of never settling. */
+export async function listenOn<S extends NetServer>(
+	server: S,
+	address = LOOPBACK_ADDRESS,
+	port = 0,
+): Promise<Loopback<S>> {
+	await new Promise<void>((done, fail) => {
+		server.once("error", fail);
+		server.listen(port, address, () => {
+			server.off("error", fail);
+			done();
+		});
+	});
+	const { port: bound } = server.address() as AddressInfo;
+	const host = `${address}:${bound}`;
+	const scheme = server instanceof TlsServer ? "https" : "http";
+	return { server, port: bound, host, url: `${scheme}://${host}`, stop: () => stopServer(server) };
+}
+
 /** Start a real server on 127.0.0.1 at a free port. */
-export async function listenLoopback(handler: RequestListener): Promise<Loopback> {
-	const server = createServer(handler);
-	await new Promise<void>((done) => server.listen(0, "127.0.0.1", () => done()));
-	const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
-	return {
-		server,
-		host,
-		url: `http://${host}`,
-		stop: () => {
-			server.closeAllConnections();
-			return new Promise<void>((done) => server.close(() => done()));
-		},
-	};
+export function listenLoopback(handler: RequestListener): Promise<Loopback> {
+	return listenOn(createServer(handler));
+}
+
+/** The path `req` asked for, without its query. */
+export function requestPath(req: IncomingMessage): string {
+	return (req.url ?? "").split("?")[0] ?? "";
+}
+
+/** Count the TCP connections `server` accepts from now on, and return what reads the count.
+ * A dial refused before it connects adds none, so the count, not a request count, tells a
+ * refused dial from one that reached the server and then failed (on a TLS handshake, say). */
+export function countConnections(server: NetServer): () => number {
+	let connections = 0;
+	server.on("connection", () => {
+		connections += 1;
+	});
+	return () => connections;
 }
 
 /** Start a loopback server whose `/<n>` answers a 302 to `/<n-1>` and whose `/0`, or any
@@ -111,6 +154,28 @@ function answer(status: number, body: string | Uint8Array<ArrayBuffer>, headers:
 		(Array.isArray(value) ? value : [value]).map((v): [string, string] => [name, v]),
 	);
 	return new Response(body.length === 0 ? null : body, { status, headers: lines });
+}
+
+/** A served body that yields `first`, when given, and then never another chunk, recording
+ * whether its reader cancelled it: what a document read meets from an origin that stops
+ * sending, before or after its first bytes. */
+export function stalledBody(first?: Uint8Array): { stream: ReadableStream<Uint8Array>; cancelled: () => boolean } {
+	let cancelled = false;
+	let sent = false;
+	const stream = new ReadableStream<Uint8Array>({
+		pull(controller) {
+			if (first !== undefined && !sent) {
+				sent = true;
+				controller.enqueue(first);
+				return;
+			}
+			return new Promise<void>(() => undefined);
+		},
+		cancel() {
+			cancelled = true;
+		},
+	});
+	return { stream, cancelled: () => cancelled };
 }
 
 /** fetchRouting, answering every request with `status`, `body` and `headers`. */

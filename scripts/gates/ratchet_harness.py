@@ -182,11 +182,15 @@ class GateRepo:
     def run_command(
         self, argv: list[str], env: dict[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
-        """Run `argv` from the root, with git kept out of the developer's config and `env`
-        added."""
+        """Run `argv` from the root, with git kept out of the developer's config and `env` added.
+
+        Its stdin is empty, so a script that reads stdin by mistake reads nothing at once instead
+        of waiting for input.
+        """
         return subprocess.run(
             argv,
             cwd=self.root,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             check=False,
@@ -305,6 +309,9 @@ class RatchetRepo(GateRepo):
 
 
 class ProcessTestCase(unittest.TestCase):
+    """A test case with a temporary directory per test (tempdir) that runs commands and
+    asserts how each one exited."""
+
     def tempdir(self) -> Path:
         """Return a new directory that is removed when the test ends."""
         return Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -316,6 +323,15 @@ class ProcessTestCase(unittest.TestCase):
         self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
         for text in expected:
             self.assertIn(text, proc.stdout + proc.stderr)
+
+    def assert_fails(
+        self, proc: subprocess.CompletedProcess[str], *expected: str, code: int = 1
+    ) -> None:
+        """Assert that `proc` exited `code` and printed each of `expected`."""
+        self.assert_exit(proc, code, *expected)
+
+    def assert_passes(self, proc: subprocess.CompletedProcess[str]) -> None:
+        self.assert_exit(proc, 0)
 
 
 class RepoTestCase(ProcessTestCase):
@@ -340,15 +356,6 @@ class RepoTestCase(ProcessTestCase):
         proc = self.repo.run("record", rows)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertTrue(self.repo.baseline.exists())
-
-    def assert_fails(
-        self, proc: subprocess.CompletedProcess[str], *expected: str, code: int = 1
-    ) -> None:
-        """Assert that `proc` exited `code` and printed each of `expected`."""
-        self.assert_exit(proc, code, *expected)
-
-    def assert_passes(self, proc: subprocess.CompletedProcess[str]) -> None:
-        self.assert_exit(proc, 0)
 
 
 # The tool-change tests (test_ratchet_tool_change.py and test_ratchet_lock_tools.py).

@@ -33,6 +33,8 @@ from fora_sdk.resolvers.documents import fetch_wba_directory, wba_directory_url
 from fora_sdk.resolvers.wba import active_ed25519_key_with_expiry_screened
 
 if TYPE_CHECKING:
+    import ssl
+
     import httpx
 
 _DEFAULT_TTL_SECONDS = 300
@@ -187,6 +189,7 @@ def create_wba_offer_directory_fetch(
     scheme: str = "",
     port: str = "",
     now: Callable[[], datetime] | None = None,
+    verify: ssl.SSLContext | None = None,
 ) -> DirectoryFetch:
     """The default :data:`DirectoryFetch`: GET one exchange's Web Bot Auth directory,
     with no redirect, check its media type and response signatures, and decode the
@@ -199,7 +202,8 @@ def create_wba_offer_directory_fetch(
     hand-wrote it, including the fail-closed contract below, which is the part that is
     easy to get wrong.
 
-    ``http`` defaults to the SSRF-guarded :func:`~fora_sdk.resolvers._http.guarded_client`.
+    ``http`` defaults to the SSRF-guarded :func:`~fora_sdk.resolvers._http.guarded_client`,
+    built with ``verify`` (TLS roots replacing certifi's; not applied to an ``http=`` client).
     Which default a fetch takes follows its URL's PROVENANCE: the exchange domain
     arrives inside an offer, so the party choosing the address is not the party running
     the process. A caller that must reach a private directory injects its own client,
@@ -224,10 +228,10 @@ def create_wba_offer_directory_fetch(
     blocking tier would be a Python-only public face with no Go or TypeScript
     counterpart, for a seam a thread already crosses correctly. Crossing with a thread
     also keeps the 1 MiB body bound and the overall wall-clock deadline that
-    :func:`~fora_sdk.resolvers._http.fetch_strict` already applies — a hand-written
+    :func:`~fora_sdk.resolvers._fetch.fetch_strict` already applies — a hand-written
     ``await client.get(...)`` has neither.
     """
-    client = http if http is not None else guarded_client()
+    client = http if http is not None else guarded_client(verify=verify)
 
     async def fetch(domain: str) -> WBAFile | None:
         url = wba_directory_url(scheme, _join_host_port(domain, port))

@@ -150,11 +150,13 @@ def test_a_routed_verb_still_reads_its_destination_from_the_body(face: Face) -> 
 @pytest.mark.parametrize("body", [b"{}", b"not json", b'{"exchange": 5}'])
 def test_a_routed_raw_body_with_no_usable_exchange_is_not_sent(face: Face, body: bytes) -> None:
     peer = SignedPeer.answering({})
-    client = face.build("Client", agent_config(endpoint_resolver=FixedEndpoint(EXCHANGE_URL)), peer)
+    resolver = FixedEndpoint(EXCHANGE_URL)
+    client = face.build("Client", agent_config(endpoint_resolver=resolver), peer)
 
     caught = call_fails(lambda: client.dispute(RawBody(body)), face)
 
     assert caught.kind is CallErrorKind.NOT_SENT
+    assert resolver.asked == []
     assert peer.seen == []
 
 

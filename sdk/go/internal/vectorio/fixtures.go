@@ -156,6 +156,19 @@ func FreshSigner[S any](
 	return signer, keyID, priv, priv.Public().(ed25519.PublicKey)
 }
 
+// Thumbprint is the RFC 7638 thumbprint of pub, as thumbprint computes it: the keyid a
+// signature under pub names. The caller passes helpers.Thumbprint; vectorio cannot
+// import helpers, whose tests import vectorio. It fails tb when thumbprint returns an
+// error.
+func Thumbprint(tb testing.TB, thumbprint func(ed25519.PublicKey) (string, error), pub ed25519.PublicKey) string {
+	tb.Helper()
+	tp, err := thumbprint(pub)
+	if err != nil {
+		tb.Fatalf("thumbprint: %v", err)
+	}
+	return tp
+}
+
 // KeyUnder is a generate for FreshSigner that names the fresh key keyID instead of
 // its thumbprint.
 func KeyUnder(keyID string) func() (ed25519.PrivateKey, string, error) {

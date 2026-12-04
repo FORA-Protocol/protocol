@@ -153,7 +153,10 @@ def test_explicit_bound_exhaustion_returns_none_and_logs(
     directory = _directory([*fillers, active_jwk(target.x)])
     with caplog.at_level(logging.WARNING, logger="fora_sdk.resolvers.wba"):
         assert active_ed25519_key(directory, ANCHOR, max_scan=10) is None
-    assert any("max_scan" in r.getMessage() for r in caplog.records)
+    # Under the name of the module that publishes the selector, which a caller configures.
+    assert any(
+        r.name == "fora_sdk.resolvers.wba" and "max_scan" in r.getMessage() for r in caplog.records
+    )
 
 
 def test_negative_max_scan_clamps_to_scan_none() -> None:

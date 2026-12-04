@@ -129,7 +129,12 @@ NIST SP 500-235 recommends; cognitive complexity 15 is the default of the tools
 that measure it. Ruff measures no cognitive complexity and biome no cyclomatic
 complexity, so each language has the measures its tools provide. When a
 limit trips, split the function or the file along its responsibilities; do not
-move code around only to get under the number.
+move code around only to get under the number. When a change must grow a file
+that sits at its file-length entry, split the file along its responsibilities
+first, in a commit of its own; never shorten, reword or restyle text, or change
+an import style, to make room. A type or an import spelled differently from its
+siblings to save a line (`SSLContext` where the sibling modules write
+`ssl.SSLContext`) is the same shortcut.
 
 The gates catch textual copies and limits. They cannot catch a copy that was
 rewritten instead of pasted: the same test in two languages, a short helper
@@ -220,8 +225,8 @@ it as it does to a comment.
   inherited two such variables, `SKIP_SSRF` and `ALLOW_INSECURE` (see
   [SDK code](#sdk-code)); they are to be removed, and no change may add another.
 - **No duplication.** Before you write a helper, fixture or constant, search for
-  the one that exists. Shared test code has one home per language (see
-  [Test suites](#test-suites)). Data that several places need, such as a list of
+  the one that exists. Shared test code lives in the language's test harness
+  (see [Test suites](#test-suites)). Data that several places need, such as a list of
   corpora or a set of labels, is written once and read everywhere else. The
   duplication gate catches textual copies; reviewers catch the rest.
 - **A comment is a claim.** A comment, docstring, changelog line or step name
@@ -262,6 +267,16 @@ it as it does to a comment.
   no-test-switch rule, to be removed from all three at once, Go included. The
   tests that set them today are part of the same violation; no new code or test
   may add another such flag or depend on these two.
+- Trust comes from one explicit parameter per SDK, applied to every leg the SDK
+  builds itself: Go's `RootCAs` fields and `connect.WithRootCAs`, Python's
+  `verify=` and TypeScript's `ca`. Without it each leg uses its default store:
+  Go's system pool and Node's default store, which may consult their runtime's
+  standard variables, and certifi in Python, which reads none. A trust value
+  that names no certificate is never read as the default store: Go and
+  TypeScript refuse an empty pool or list, and a Python context with no roots
+  refuses every peer at the handshake. The
+  SDK's code reads no environment variable for trust and takes no proxy from
+  the environment.
 - Report a refusal with a reason token, in all three languages, so a test and a
   corpus replay can compare the reason: through the language's one refusal error
   type when the function refuses with an error, or in the verdict's `reason` when
@@ -341,39 +356,65 @@ short:
 - Prove that a test passes for the right reason: break the code under test in
   each way the test claims to catch, and watch it fail each time. Reverting the
   fix once is not enough.
-- Put shared test code in the language's harness module:
-  `sdk/python/tests/harness/`, `sdk/ts/tests/harness/` or
-  `sdk/go/internal/vectorio`. A Go helper that the tests of more than one
-  package share goes in vectorio; one that the tests of one package share goes
-  in that package's test files.
+- Put shared test code in the language's harness: `sdk/python/tests/harness/`,
+  `sdk/ts/tests/harness/`, or in Go a test-only package under `sdk/go/internal`
+  (`vectorio` for a helper the tests of more than one package share; `peernet`
+  and `trustlegs` for the peer and trust-leg harness; `loopback` for every server
+  those packages start). Within one Go
+  package, a helper that more than one of its test files uses lives in a
+  `_test.go` file that declares no test.
 - For each responsibility it names, the table below lists the harness file that
   holds it. Look there before writing a helper, add a row when you give the
   harness a new responsibility, and never write a second copy in a test file.
   Search for the call a helper wraps, not only its name. Import the SDK's own
   codecs, types and functions instead of copying them.
+- No module imports a test module. Biome's `noRestrictedImports` (`biome.jsonc`)
+  refuses one in TypeScript, and `sdk/python/tests/test_harness_boundary.py` in
+  Python. In Go,
+  `sdk/go/internal/harnessboundary` refuses a `_test.go` file that declares no
+  test and names something a `_test.go` file declaring a test declares. Review
+  enforces the rest: a test file that names a helper declared in another test
+  file, and an import of a harness package from outside the harness. Helpers
+  written before this rule may still sit in a test file and be used from
+  another; review moves one when its file next changes.
+- A test that needs a live peer is a peer test. `scripts/peer-suites.sh` runs
+  it in a container on a Docker network of public address space, so the peer
+  has an address the SSRF guard passes and the SDK reaches it through its
+  normal guarded path; the test trusts the run's test CA only through the
+  SDK's trust parameter. Select it explicitly (the Go build tag `peernet`, a
+  test name starting with `TestPeer` and a file named `*_peer_test.go`, the
+  pytest marker `peer`, a `*.peer.test.ts` file) and serve the peer with the
+  language's peer harness, the harness modules whose names start with `peer`.
+  Never route a dial around the guard's address check to reach a peer.
 - Assert the precondition before the step that depends on it, and assert that
   the step happened before you read its result.
+- A check that asserts an absence (no connection, no failure) carries a
+  positive control that shows the step under it happened, and its break-check
+  breaks the runner as well as the code.
 
-| Responsibility | Python, under `sdk/python/tests/` | TypeScript, under `sdk/ts/tests/` | Go, under `sdk/go/internal/vectorio/` |
+| Responsibility | Python, under `sdk/python/tests/` | TypeScript, under `sdk/ts/tests/` | Go, under `sdk/go/internal/vectorio/` unless a package is named |
 |---|---|---|---|
 | Corpus locations and reader, row pointers, outcomes | `harness/corpus.py` | `harness/corpus.ts` | `vectorio.go`, `corpusrows.go` |
 | A port's expected failures | `harness/corpus.py`; the Web Bot Auth -01 rows, `harness/wba01_pending.py` | `harness/corpus.ts`; the Web Bot Auth -01 rows, `harness/wba01-pending.ts` | |
 | Acceptance-corpus rows as SDK inputs, and a request to accept | `harness/acceptance.py` | `harness/acceptance.ts` | `acceptancerows.go`, `fixtures.go` (`TransactionRequest`) |
-| Keys and bytes, and an Ed25519 check of raw bytes | `harness/origin.py` (`make_key`, `ed25519_verifies`) | `harness/keys.ts`; the check is the SDK's own `ed25519Verify` | `fixtures.go` (`SeedKey`, `SeedBytes` and `KeyFromSeed`, `FreshSigner` and `KeyUnder`, the RFC 8037 and RFC 9421 seeds, the authentication page's example requests) |
+| Keys and bytes, and an Ed25519 check of raw bytes | `harness/origin.py` (`make_key`, `ed25519_verifies`); an Exchange's own offer key, `harness/client.py` (`exchange_offer_key`) | `harness/keys.ts`; the check is the SDK's own `ed25519Verify` | `fixtures.go` (`SeedKey`, `SeedBytes` and `KeyFromSeed`, `FreshSigner` and `KeyUnder`, `Thumbprint`, the RFC 8037 and RFC 9421 seeds, the authentication page's example requests) |
 | Key resolvers, replay store, header bag | `harness/replay.py` | `harness/requests.ts` | |
 | The identity and the key directory URL an accepted verdict names | `harness/replay.py` (`identity_of`, `key_directory_of`) | `harness/requests.ts` (`keyDirectoryOf`) | |
 | Test clocks: a fixed instant, an instant the test moves, the poller's clock | `harness/origin.py` (`MutableClock`, `DeterministicClock`) | `harness/requests.ts` (`fixedClock`) | |
 | A signed URL verified under one key, and a signed-URL row | `harness/replay.py` (`verify_signedurl_under`, `verify_signedurl_row`) | `harness/requests.ts` (`verifySignedUrlUnder`, `verifySignedUrlRow`) | |
 | Reason check | `harness/replay.py` | `harness/corpus.ts` | `fixtures.go` |
-| Client faces, agent, config, signed offer, the test Exchange's host and URL | `harness/client.py` | `harness/client.ts` | `fixtures.go` (the agent and its `Requester`, the Exchange's host and URL) |
+| Client faces, agent, config, signed offer, the test Exchange's host and URL | `harness/client.py` (`ASYNC_FACE`, `SYNC_FACE`; `Face.build` takes `verify=`; `Face.closing` runs a call and closes the client) | `harness/client.ts` | `fixtures.go` (the agent and its `Requester`, the Exchange's host and URL) |
 | A client over a send that records, on its configured leg and its routed one | `harness/client.py` (`Face.client` over a `Recorder`) | `harness/client.ts` (`recordingFace` for any client face, `withoutRequester`, `recordingClient`, `signingClient`) | |
 | Sample requests and answers for the client verbs | `harness/verbs.py` | `harness/client.ts` (`samplePush`) | |
-| The failure a call ends in | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`) | `harness/client.ts` (`rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`) | |
+| The failure a call ends in, and an error's cause chain | `harness/client.py` (`call_fails`, `discover_fails`, `fetch_fails`, `caused_by`) | `harness/client.ts` (`settle` and its `Settled`, `rejection`, `thrown`, `callError`, `thrownCallError`, `discoverFails`, `causedBy`, `refusedByGuard`) | |
 | A send that records what a client or signer sent | `harness/client.py` (`Recorder`) | `harness/client.ts` (`recordingSend`), `harness/requests.ts` (`capturingSend`) | |
-| Loopback server: its start, host, URL and stop | `harness/loopback.py` | `harness/loopback.ts` | |
-| A fixed answer to every request, recording each one, for a resolver's transport or on a loopback server | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`fetchAnswering`, `listenAnswering`, `listenJson`) | |
+| A server the harness starts: its address (loopback unless given), TLS, host, port, URL, connection count and stop, and a call run while counting its connections | `harness/loopback.py` (`serve`, `server_context`, `CountingServer` and its `counting`); `harness/origin.py` (`Origin.counting`, `with Origin()`) | `harness/loopback.ts` (`listenLoopback`, `listenOn`, `stopServer`, `countConnections`, `requestPath`); `harness/origin.ts` (`atOrigin`) | the `loopback` package (`sdk/go/internal/loopback`: `Start`, `Options`) for the harness packages' servers; a package's support files serve its own documents with `httptest` |
+| A fixed answer to every request, recording each one, for a resolver's transport or on a server the harness starts | `harness/client.py` (`Recorder`, its `serve`) | `harness/loopback.ts` (`fetchAnswering`, `listenAnswering`, `listenJson`) | |
+| A response body that stalls after its first bytes | | `harness/loopback.ts` (`stalledBody`) | |
 | Served well-known documents and their keys | `harness/origin.py` | `harness/origin.ts` | |
 | Peer that verifies each request | `harness/signed_peer.py` | `harness/signed-peer.ts` | |
+| Peer harness: a live TLS peer on the peer network, its address check and the proxy canary | `harness/peernet.py` | `harness/peernet.ts`, `harness/peernet-proxy.ts` (the peer run's global setup), `harness/peer-material.ts` | the `peernet` package (`sdk/go/internal/peernet`) |
+| Every leg the SDK builds that takes a trust parameter, driven in process and against the peer, and its contract (a leg, its target, its outcome) | `harness/trust_legs.py` (`Leg`, `Target`, `Outcome`, `drive`) | `harness/trust-legs.ts` (`Leg`, `Target`); the peer harness imports it | the `trustlegs` package (`sdk/go/internal/trustlegs`), with each package's `root_cas_legs_test.go` |
 | In-process Exchange | `harness/exchange.py` | | |
 | SSRF environment | `conftest.py` (`ssrf_env`) | `harness/ssrf-env.ts` | |
 | Edge runtime sandbox | | `harness/edge-sandbox.ts` | |
