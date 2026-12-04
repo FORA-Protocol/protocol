@@ -10,11 +10,9 @@ const gtmInlineScript = [
 ].join("\n");
 ---
 
-{
-	isProductionAmplify && (
-		<>
-			<script is:inline async src="https://www.googletagmanager.com/gtm.js?id=GTM-5Q88BDBB"></script>
-			<script is:inline set:html={gtmInlineScript}></script>
-		</>
-	)
-}
+{isProductionAmplify && (
+	<>
+		<script is:inline async src="https://www.googletagmanager.com/gtm.js?id=GTM-5Q88BDBB"></script>
+		<script is:inline set:html={gtmInlineScript}></script>
+	</>
+)}
