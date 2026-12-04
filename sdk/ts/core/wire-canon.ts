@@ -84,7 +84,7 @@ function innerOf(schema: AnyZod): AnyZod {
 }
 
 function shapeOf(schema: AnyZod): Record<string, AnyZod> {
-	return (schema as unknown as { shape: Record<string, AnyZod> }).shape;
+	return (schema as AnyZod & { shape: Record<string, AnyZod> }).shape;
 }
 
 // coreType strips presence/decoration wrappers to the underlying kind (ZodObject,
@@ -195,5 +195,5 @@ function canonMessage(objectSchema: AnyZod, wire: Record<string, unknown>): Reco
  * offer signature covers.
  */
 export function fromWireOffer(offerWire: Record<string, unknown>): Record<string, unknown> {
-	return canonMessage(OfferSchema as unknown as AnyZod, offerWire);
+	return canonMessage(OfferSchema as AnyZod, offerWire);
 }

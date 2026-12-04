@@ -21,6 +21,7 @@ import {
 	wbaJwk,
 } from "./harness/origin.ts";
 import { expect, type Keys, test } from "./harness/test.ts";
+import { viewAs } from "./harness/view.ts";
 
 function futureJwk(x: string): Record<string, unknown> {
 	return wbaJwk(x, iso(ANCHOR_MS + HOUR_MS), iso(ANCHOR_MS + 2 * HOUR_MS));
@@ -156,8 +157,8 @@ describe("activeEd25519Key", () => {
 
 	test("returns null for a null directory instead of throwing", () => {
 		// A null directory is guarded (returns null, never throws), matching Go's nil guard.
-		expect(activeEd25519Key(null as unknown as WBAFile, ANCHOR_MS)).toBeNull();
-		expect(activeEd25519KeyWithExpiry(null as unknown as WBAFile, ANCHOR_MS)).toBeNull();
+		expect(activeEd25519Key(viewAs<WBAFile>(null), ANCHOR_MS)).toBeNull();
+		expect(activeEd25519KeyWithExpiry(viewAs<WBAFile>(null), ANCHOR_MS)).toBeNull();
 	});
 
 	test("returns null for an empty directory", () => {

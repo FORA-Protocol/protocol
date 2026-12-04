@@ -20,6 +20,7 @@ import { callError } from "./harness/client.ts";
 import { expectRecordedReason } from "./harness/corpus.ts";
 import type { Peer } from "./harness/peers.ts";
 import { expect, type Fixtures, test } from "./harness/test.ts";
+import { viewAs } from "./harness/view.ts";
 
 interface PrecheckVector {
 	name: string;
@@ -43,10 +44,10 @@ interface EdgeRefusalVector {
 	peer_message: string;
 }
 
-const { registration_precheck: precheckVectors, edge_refusal: edgeVectors } = vectorsFile as unknown as {
+const { registration_precheck: precheckVectors, edge_refusal: edgeVectors } = viewAs<{
 	registration_precheck: PrecheckVector[];
 	edge_refusal: EdgeRefusalVector[];
-};
+}>(vectorsFile);
 
 /** Assert the detail on `err` matches what the oracle recorded for `v`. */
 function expectsRecordedDetail(

@@ -38,8 +38,7 @@ interface AjvEngine {
 	compile(schema: object): ValidateFunction;
 }
 type AjvConstructor = new (options: { strict: boolean; validateFormats: boolean; addUsedSchema: boolean }) => AjvEngine;
-const Ajv2020 = ((Ajv2020Module as unknown as { default?: unknown }).default ??
-	Ajv2020Module) as unknown as AjvConstructor;
+const Ajv2020: AjvConstructor = (Ajv2020Module as { default?: AjvConstructor }).default ?? Ajv2020Module;
 
 // One engine for the process, built on the first caller-given schema. The options are
 // the ones gen/ts/strict is compiled with: strict, `format` an annotation (asserting

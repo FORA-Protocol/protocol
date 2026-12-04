@@ -12,6 +12,7 @@ import { describe } from "vitest";
 import vectorsFile from "../../go/helpers/testdata/wire-canonical-vectors.json";
 import { fromWireOffer } from "../core/wire-canon.ts";
 import { expect, test } from "./harness/test.ts";
+import { viewAs } from "./harness/view.ts";
 
 type WireCanonVector = {
 	name: string;
@@ -20,7 +21,7 @@ type WireCanonVector = {
 };
 type WireCanonVectorsFile = { canonicalization: string; vectors: WireCanonVector[] };
 
-const vectors = (vectorsFile as unknown as WireCanonVectorsFile).vectors;
+const vectors = viewAs<WireCanonVectorsFile>(vectorsFile).vectors;
 
 describe("fromWireOffer matches the sdk/go wire-canonical-vectors oracle", () => {
 	test("wire-canonical vector set is non-empty (guard against vacuous parity)", () => {

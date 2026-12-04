@@ -24,6 +24,7 @@ import type { ResponseFetch } from "./harness/loopback.ts";
 import { stalledBody } from "./harness/origin.ts";
 import { here } from "./harness/paths.ts";
 import { expect, test } from "./harness/test.ts";
+import { viewAs } from "./harness/view.ts";
 
 const PROBE = `
 import {
@@ -174,7 +175,7 @@ describe("the edge entry where only Fastly Compute's globals exist", () => {
 	function fastly(): FastlyProbe {
 		const context = sandbox(fastlyGlobals());
 		vm.runInContext(bundle, context);
-		return context as unknown as FastlyProbe;
+		return viewAs<FastlyProbe>(context);
 	}
 
 	test("has no AbortController and no AbortSignal, as Fastly Compute has neither", () => {

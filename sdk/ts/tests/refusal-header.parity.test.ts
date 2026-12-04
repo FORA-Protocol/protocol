@@ -15,6 +15,7 @@ import { Answer } from "./harness/answers.ts";
 import { callError } from "./harness/client.ts";
 import type { Peer } from "./harness/peers.ts";
 import { expect, type Fixtures, test } from "./harness/test.ts";
+import { viewAs } from "./harness/view.ts";
 
 interface Row {
 	name: string;
@@ -29,9 +30,9 @@ interface Row {
 	hint: { content_rules: string; content_rules_state: string; exchange: string; exchange_state: string };
 }
 
-// Through unknown: the JSON module's inferred type keys each row's `carried` by that row's
-// own field names, so no one Row type overlaps them all; the replay reads rows generically.
-const rows = (vectorsFile as unknown as { refusals: Row[] }).refusals;
+// The JSON module's inferred type keys each row's `carried` by that row's own field names,
+// so no one Row type overlaps them all; the replay reads rows generically.
+const rows = viewAs<{ refusals: Row[] }>(vectorsFile).refusals;
 
 async function failure(row: Row, peer: Peer, client: Fixtures["client"]): Promise<ForaCallError> {
 	// One field line per pair, so a repeated name goes out as separate lines.

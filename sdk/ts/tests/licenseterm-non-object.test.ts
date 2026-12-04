@@ -21,8 +21,10 @@
 //
 // Mirrors sdk/python/tests/test_licenseterm_non_object.py.
 import { describe } from "vitest";
+import type { Obj } from "../src/licenseterm.ts";
 import { RULE_RESTRICTION_CANONICAL_DISJOINT, validateLicenseTerm, validateResourceEntry } from "../src/licenseterm.ts";
 import { expect, test } from "./harness/test.ts";
+import { viewAs } from "./harness/view.ts";
 
 describe("validateResourceEntry on a value that is not an object", () => {
 	for (const [label, value] of [
@@ -32,8 +34,7 @@ describe("validateResourceEntry on a value that is not an object", () => {
 		["an array", []],
 	] as const) {
 		test(`refuses ${label} with a verdict rather than throwing`, () => {
-			// biome-ignore lint/suspicious/noExplicitAny: the point is the untyped caller
-			const verdict = validateResourceEntry(value as any);
+			const verdict = validateResourceEntry(viewAs<Obj>(value));
 			expect(verdict.ok).toBe(false);
 			expect(verdict.violations.length).toBeGreaterThan(0);
 			expect(verdict.warnings).toEqual([]);
@@ -61,21 +62,22 @@ describe("canonical disjointness on ill-typed restriction tokens", () => {
 	});
 
 	test("does not read two ill-typed elements as a collision on the empty token", () => {
-		// biome-ignore lint/suspicious/noExplicitAny: the point is the untyped caller
-		const verdict = validateLicenseTerm(term(["ai-train", 5], ["search", null]) as any);
+		const verdict = validateLicenseTerm(
+			viewAs<Parameters<typeof validateLicenseTerm>[0]>(term(["ai-train", 5], ["search", null])),
+		);
 		expect(verdict.violation).toBeNull();
 	});
 
 	test("still refuses a token genuinely named on both sides", () => {
-		// biome-ignore lint/suspicious/noExplicitAny: the point is the untyped caller
-		const verdict = validateLicenseTerm(term(["scrape", 5], ["crawl", null]) as any);
+		const verdict = validateLicenseTerm(
+			viewAs<Parameters<typeof validateLicenseTerm>[0]>(term(["scrape", 5], ["crawl", null])),
+		);
 		expect(verdict.violation?.rule).toBe(RULE_RESTRICTION_CANONICAL_DISJOINT);
 		expect(verdict.violation?.token).toBe("crawl");
 	});
 
 	test("keeps the empty token colliding, which is what the Go oracle answers", () => {
-		// biome-ignore lint/suspicious/noExplicitAny: the point is the untyped caller
-		const verdict = validateLicenseTerm(term([""], [""]) as any);
+		const verdict = validateLicenseTerm(viewAs<Parameters<typeof validateLicenseTerm>[0]>(term([""], [""])));
 		expect(verdict.violation?.rule).toBe(RULE_RESTRICTION_CANONICAL_DISJOINT);
 		expect(verdict.violation?.token).toBe("");
 	});

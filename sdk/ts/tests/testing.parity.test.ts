@@ -35,13 +35,14 @@ import { thrown } from "./harness/client.ts";
 import { importVerifyKey } from "./harness/keys.ts";
 import { here, sourcesUnder, sourceText } from "./harness/paths.ts";
 import { expect, test } from "./harness/test.ts";
+import { viewAs } from "./harness/view.ts";
 
 type OfferRow = AcceptanceRequester & AcceptanceSigned & { name: string; empty?: string; offer_sig: string };
 type RequestRow = AcceptanceRequester &
 	AcceptanceSigned & { name: string; empty?: string; items: { offer_sig: string; exchange: string }[] };
 
 const offers = acceptanceVectors as { vectors: OfferRow[]; refused: OfferRow[] };
-const requests = requestVectors as unknown as { vectors: RequestRow[]; refused: RequestRow[] };
+const requests = viewAs<{ vectors: RequestRow[]; refused: RequestRow[] }>(requestVectors);
 
 const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 

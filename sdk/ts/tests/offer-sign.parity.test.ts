@@ -29,6 +29,7 @@ import { canonicalOfferPayload } from "../core/verifier.ts";
 import { signOffer } from "../src/offer-sign.ts";
 import { bytesToHex } from "./harness/keys.ts";
 import { expect, test } from "./harness/test.ts";
+import { viewAs } from "./harness/view.ts";
 
 type OfferVerifyVector = {
 	name: string;
@@ -42,14 +43,13 @@ type OfferVerifyVector = {
 };
 
 describe("sdk/ts offer sign is byte-identical to the Go oracle", () => {
-	// Cast through `unknown`: the committed vectors do not yet carry
-	// `exchange_seed_hex` (the Go-emitter extension is a later step), so the inferred
-	// JSON type does not structurally overlap OfferVerifyVector — which is exactly
-	// the TDD-red condition this suite pins.
-	const doc = offerVerifyVectors as unknown as {
+	// The committed vectors do not yet carry `exchange_seed_hex` (the Go-emitter extension
+	// is a later step), so the inferred JSON type does not structurally overlap
+	// OfferVerifyVector — which is exactly the TDD-red condition this suite pins.
+	const doc = viewAs<{
 		canonicalization: string;
 		vectors: OfferVerifyVector[];
-	};
+	}>(offerVerifyVectors);
 
 	test("vector matrix is JCS-canonicalized and non-empty", () => {
 		expect(doc.canonicalization).toBe("jcs");
