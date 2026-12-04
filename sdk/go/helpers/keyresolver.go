@@ -78,7 +78,10 @@ func VerifyRequestResolved(
 	if err != nil {
 		return nil, err
 	}
-	return verifySingleSignature(req, allParams[0], sigMap, body, ctxResolver(ctx, resolver), opts, len(allParams))
+	return verifySingleSignature(signatureCheck{
+		req: req, params: allParams[0], sigMap: sigMap, body: body,
+		resolve: ctxResolver(ctx, resolver), opts: opts, sigCount: len(allParams),
+	})
 }
 
 // ctxResolver adapts a KeyResolver (ctx-carrying Resolve) to the resolveFunc

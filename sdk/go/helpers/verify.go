@@ -67,7 +67,10 @@ func VerifyRequest(
 	if err != nil {
 		return nil, err
 	}
-	return verifySingleSignature(req, allParams[0], sigMap, body, staticPub(pub), opts, len(allParams))
+	return verifySingleSignature(signatureCheck{
+		req: req, params: allParams[0], sigMap: sigMap, body: body,
+		resolve: staticPub(pub), opts: opts, sigCount: len(allParams),
+	})
 }
 
 // resolveFunc adapts a fixed public key or a KeyResolver to the lookup shape
@@ -79,6 +82,19 @@ func staticPub(pub ed25519.PublicKey) resolveFunc {
 	return func(string, string) (ed25519.PublicKey, error) { return pub, nil }
 }
 
+// signatureCheck is one signature to judge: the request, the signature's parsed
+// parameters, the raw signatures by label, the body, the key lookup, the caller's
+// options, and sigCount, the number of signatures on the request.
+type signatureCheck struct {
+	req      *http.Request
+	params   sigParams
+	sigMap   map[string][]byte
+	body     []byte
+	resolve  resolveFunc
+	opts     VerifyOptions
+	sigCount int
+}
+
 // verifySingleSignature runs the full per-signature validation chain (alg, which
 // when present must be ed25519; the Web Bot Auth tag; the FORA RPC components; the
 // signature's own Signature-Agent member; entitlement coverage; the created/expires
@@ -87,52 +103,73 @@ func staticPub(pub ed25519.PublicKey) resolveFunc {
 // paths so both judge a signature by identical rules. sigCount is the number of
 // signatures on the request: the legacy String form of Signature-Agent is accepted
 // only when it is one.
-func verifySingleSignature(
-	req *http.Request, params sigParams, sigMap map[string][]byte,
-	body []byte, resolve resolveFunc, opts VerifyOptions, sigCount int,
-) (*VerifiedRequest, error) {
-	now := opts.Now
-	if now.IsZero() {
-		now = time.Now()
-	}
-	maxSkew := opts.MaxFutureSkew
-	if maxSkew == 0 {
-		maxSkew = defaultMaxFutureSkew
-	}
-	if !params.algAccepted() {
-		return nil, fmt.Errorf("%w: alg=%q", ErrUnsupportedAlgorithm, params.Alg)
-	}
-	if params.Tag != WBATag {
-		return nil, fmt.Errorf("%w: tag=%q", ErrSignatureTag, params.Tag)
-	}
-	if err := enforceRequiredComponents(params.Covered); err != nil {
+func verifySingleSignature(c signatureCheck) (*VerifiedRequest, error) {
+	if err := c.checkParameters(); err != nil {
 		return nil, err
 	}
-	directory, err := signatureDirectory(req.Header, params, sigCount)
+	directory, err := c.checkRequest()
 	if err != nil {
 		return nil, err
 	}
-	if err := enforceEntitlementCoverage(req.Header, params.Covered); err != nil {
-		return nil, err
+	return c.checkSignature(directory)
+}
+
+// checkParameters judges the signature's own parameters: its algorithm, its tag and
+// the components it covers.
+func (c signatureCheck) checkParameters() error {
+	if !c.params.algAccepted() {
+		return fmt.Errorf("%w: alg=%q", ErrUnsupportedAlgorithm, c.params.Alg)
 	}
-	if err := enforceCreatedExpires(params, now, maxSkew, opts.MaxSignatureAge); err != nil {
-		return nil, err
+	if c.params.Tag != WBATag {
+		return fmt.Errorf("%w: tag=%q", ErrSignatureTag, c.params.Tag)
 	}
-	if err := verifyContentDigest(req.Header, body, params.Covered); err != nil {
-		return nil, err
+	return enforceRequiredComponents(c.params.Covered)
+}
+
+// checkRequest judges what the signature covers of the request: its Signature-Agent
+// member, which it returns, the entitlement header, the created/expires window and
+// the content digest.
+func (c signatureCheck) checkRequest() (string, error) {
+	now := c.opts.Now
+	if now.IsZero() {
+		now = time.Now()
 	}
-	pub, err := resolve(directory, params.KeyID)
+	maxSkew := c.opts.MaxFutureSkew
+	if maxSkew == 0 {
+		maxSkew = defaultMaxFutureSkew
+	}
+	directory, err := signatureDirectory(c.req.Header, c.params, c.sigCount)
+	if err != nil {
+		return "", err
+	}
+	if err := enforceEntitlementCoverage(c.req.Header, c.params.Covered); err != nil {
+		return "", err
+	}
+	if err := enforceCreatedExpires(c.params, now, maxSkew, c.opts.MaxSignatureAge); err != nil {
+		return "", err
+	}
+	if err := verifyContentDigest(c.req.Header, c.body, c.params.Covered); err != nil {
+		return "", err
+	}
+	return directory, nil
+}
+
+// checkSignature resolves the key the directory publishes for the signature's keyid and
+// checks the Ed25519 signature over the signature base.
+func (c signatureCheck) checkSignature(directory string) (*VerifiedRequest, error) {
+	params := c.params
+	pub, err := c.resolve(directory, params.KeyID)
 	if err != nil {
 		return nil, err
 	}
 	if len(pub) != ed25519.PublicKeySize {
 		return nil, fmt.Errorf("helpers: public key length %d != %d", len(pub), ed25519.PublicKeySize)
 	}
-	base, err := buildSignatureBase(req, params)
+	base, err := buildSignatureBase(c.req, params)
 	if err != nil {
 		return nil, err
 	}
-	sigBytes, ok := sigMap[params.Label]
+	sigBytes, ok := c.sigMap[params.Label]
 	if !ok {
 		return nil, fmt.Errorf("%w: label %q not in Signature", ErrMalformedSignatureInput, params.Label)
 	}
@@ -498,7 +535,10 @@ func VerifyMultisigRequest(
 	}
 	verified := make([]VerifiedRequest, 0, len(allParams))
 	for _, params := range allParams {
-		v, verr := verifySingleSignature(req, params, sigMap, body, resolve, opts, len(allParams))
+		v, verr := verifySingleSignature(signatureCheck{
+			req: req, params: params, sigMap: sigMap, body: body,
+			resolve: resolve, opts: opts, sigCount: len(allParams),
+		})
 		if verr != nil {
 			return nil, verr
 		}

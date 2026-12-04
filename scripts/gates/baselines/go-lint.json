@@ -3154,16 +3154,6 @@
     },
     {
       "path": "sdk/go/helpers/verify.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function verifySingleSignature is N, max is 10",
-      "source": "func verifySingleSignature(",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/verify.go",
       "rule": "gocognit",
       "message": "cognitive complexity N of func `applySignatureParams` is high (> 15)",
       "source": "func applySignatureParams(p *sigParams, params *httpsfv.Params) error {",
@@ -3200,26 +3190,6 @@
       "count": 1,
       "sizes": [
         11
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/verify.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `verifySingleSignature` is high (> 10)",
-      "source": "func verifySingleSignature(",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/verify.go",
-      "rule": "revive",
-      "message": "argument-limit: maximum number of arguments per function exceeded; max 5 but got N",
-      "source": "func verifySingleSignature(",
-      "count": 1,
-      "sizes": [
-        7
       ]
     },
     {
