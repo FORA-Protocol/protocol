@@ -25,7 +25,8 @@ explicit `uris` replace the search, so the filters are not checked, and the valu
 key has no format to check, so it gets `UNIMPLEMENTED`. A request with a malformed
 filter value to a Broker whose catalog search is off may get `INVALID_ARGUMENT` or
 `UNIMPLEMENTED`. ADR-002 gains rule 9: a corpus row carries one fault, unless it pins a stated
-dependency. Removed rows: `registration-schema.registration_data#members_over_the_cap_and_nesting_over_the_depth_cap`;
+dependency. It holds for every row added from now on; older rows that still carry two faults are
+brought to it one corpus at a time. Removed rows: `registration-schema.registration_data#members_over_the_cap_and_nesting_over_the_depth_cap`;
 the six `audience.audience#first_fault_*` rows and `audience.audience#identity_unusable_and_claim_empty`;
 and `licenseterm.validate#pricing_unit_checked_before_quota`,
 `licenseterm.validate#restriction_collision_reports_first_permitted_site` and
