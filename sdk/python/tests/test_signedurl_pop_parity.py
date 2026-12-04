@@ -39,7 +39,14 @@ from harness.origin import ed25519_verifies
 from harness.replay import key_directory_of, verify_signedurl_row
 from harness.wba01_pending import Wba01Observer, verify_outcome, wba01_cases
 
-from fora_sdk.pop import AGENT_KEY_HEADER, Ed25519Verify, PopResult, verify_agent_binding
+from fora_sdk._sigbase import authority_of
+from fora_sdk.pop import (
+    AGENT_KEY_HEADER,
+    POP_ACCEPT_SIGNATURE,
+    Ed25519Verify,
+    PopResult,
+    verify_agent_binding,
+)
 from fora_sdk.signedurl import verify_ed25519_signed_url
 
 _SIGNEDURL_VECTORS = load_rows(GO_TESTDATA / "signedurl-vectors.json")
@@ -155,7 +162,6 @@ def test_pop_a_covered_component_the_request_cannot_supply_is_refused_with_accep
     # A superset proof covering a header the request does not carry cannot have its base
     # rebuilt. The Go oracle answers bad_covered_components with Accept-Signature, and so
     # does this face: the fetcher fixes it by covering what it sends.
-    from fora_sdk.pop import POP_ACCEPT_SIGNATURE
 
     vector = row_named(_POP_VECTORS, "superset_authority_first_and_agent_key")
     headers = _pop_headers(vector)
@@ -186,6 +192,5 @@ def test_pop_a_covered_component_the_request_cannot_supply_is_refused_with_accep
     ],
 )
 def test_authority_is_read_off_the_url_text(url: str, authority: str) -> None:
-    from fora_sdk._sigbase import authority_of
 
     assert authority_of(url) == authority

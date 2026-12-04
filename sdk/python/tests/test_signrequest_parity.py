@@ -27,6 +27,7 @@ from harness.wba01_pending import Wba01Observer, sign_outcome, verify_outcome, w
 
 from fora_sdk.b64 import b64url_decode
 from fora_sdk.httpsig import append_signature, sign_request, verify_request
+from fora_sdk.signing_transport import SigningTransport
 
 #: The shared Go-emitted oracle every port replays.
 if TYPE_CHECKING:
@@ -85,7 +86,6 @@ def test_sign_outbound_emits_the_header_set_the_oracle_emits(
     hold a duplicate at all, so each value wraps to a one-element list: the shape says
     where a duplicate CAN arise, which is the merge in a transport wrapper, not here.
     """
-    from fora_sdk.signing_transport import SigningTransport
 
     created, expires = int(vector["created"]), int(vector["expires"])
     transport = SigningTransport(

@@ -14,6 +14,7 @@ answer, so a passing refusal cannot come from something other than ``strict``.
 
 from __future__ import annotations
 
+import base64
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -24,7 +25,7 @@ from harness.exchange import EXCHANGE_HOST
 from harness.verbs import TERMS_DIGEST, verb_answer
 from wire.models import ResourceResponse
 
-from fora_sdk.client import CallError, CallErrorKind
+from fora_sdk.client import CallError, CallErrorKind, RawBody
 from fora_sdk.client._call import decode
 from fora_sdk.wire import ProtocolVersion
 
@@ -174,7 +175,6 @@ def test_an_error_envelope_with_an_unknown_member_is_refused(
 
 def _denial_value(extra: bytes = b"") -> str:
     """A binary ErrorDetail (a transaction denial), base64 the way connect-go writes it."""
-    import base64
 
     reason = b"\x08\x02"  # TransactionDenial.reason = INSUFFICIENT_BALANCE
     raw = b"\x12\x02ok" + b"\x52" + bytes([len(reason)]) + reason + extra
@@ -301,6 +301,5 @@ def test_error_envelope_rules(status: int, body: str, refused: bool) -> None:
 
 
 def _raw() -> Any:
-    from fora_sdk.client import RawBody
 
     return RawBody(b"{}")

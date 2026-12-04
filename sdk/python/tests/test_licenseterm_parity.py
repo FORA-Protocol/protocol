@@ -50,7 +50,8 @@ _TERM_RULES = {case["violation"]["rule"] for case in _VALIDATE if case["violatio
 # requiring them pins that it is still being read.
 for _id in (RULE_PRICING_UNIT_REGISTERED, RULE_QUOTA_METRIC_REGISTERED):
     assert _id in _TERM_RULES, (
-        f"the per-term list carries no {_id} — the column this classification is derived from has moved"
+        f"the per-term list carries no {_id} — the column this classification is derived "
+        "from has moved"
     )
 
 # The registered cross-field rule ids, read from the generated cross-field corpus —

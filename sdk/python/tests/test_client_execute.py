@@ -28,6 +28,7 @@ from harness.exchange import (
 
 from fora_sdk.client import CallError
 from fora_sdk.client.errors import CallErrorKind
+from fora_sdk.core import verify_offer_acceptance_jcs, verify_request_acceptance_jcs
 from fora_sdk.resolvers.errors import ManifestVersionRefusedError, NoEndpointError
 from fora_sdk.wire import ProtocolVersion
 
@@ -44,7 +45,6 @@ if TYPE_CHECKING:
 def test_execute_sends_the_reflected_offer_and_a_verifying_acceptance(
     face: Face, peer: Peer, client: ClientFactory, agent: Agent
 ) -> None:
-    from fora_sdk.core import verify_offer_acceptance_jcs
 
     offer, public = signed_offer()
     peer.answer(Answer.json({"ver": ProtocolVersion}))
@@ -70,7 +70,6 @@ def test_execute_sends_the_reflected_offer_and_a_verifying_acceptance(
     # The request-level acceptance travels beside the per-item one. The wire
     # payload must spell exactly what was signed, and the signature must verify
     # the way a receiving Exchange would check it.
-    from fora_sdk.core import verify_request_acceptance_jcs
 
     request_acceptance = body["agent_request_acceptance"]
     assert request_acceptance["payload"] == {

@@ -14,6 +14,7 @@ import pytest
 from harness.corpus import GO_TESTDATA, load_json, row_named
 from harness.wba01_pending import Wba01Observer, sign_outcome, wba01_pending
 
+import fora_sdk
 from fora_sdk.pop import (
     AGENT_KEY_HEADER,
     AgentBinding,
@@ -141,7 +142,6 @@ def test_a_proof_whose_member_was_repointed_does_not_verify() -> None:
 
 def test_sign_agent_binding_in_fora_sdk_all() -> None:
     """fora_sdk.__all__ includes sign_agent_binding."""
-    import fora_sdk
 
     assert "sign_agent_binding" in fora_sdk.__all__
 

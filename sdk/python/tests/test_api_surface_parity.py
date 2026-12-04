@@ -51,6 +51,10 @@ from typing import TYPE_CHECKING, Any
 
 from harness.corpus import PARITY_MATRIX, REPO_ROOT, SYMBOL_MAP, TS_PACKAGE, TS_SDK, load_json
 
+import fora_sdk
+from fora_sdk import client, music, resolvers, testing
+from fora_sdk import sync as blocking
+
 if TYPE_CHECKING:
     from types import ModuleType
 
@@ -154,6 +158,19 @@ _GROUP_OPEN_RE = re.compile(r"^(const|var) \($")
 _GROUP_ENTRY_RE = re.compile(r"^\t([A-Z][A-Za-z0-9_]*)(?:\s|$)")
 
 
+def _declared_name(section: str | None, line: str) -> str | None:
+    """The exported name a ``go doc`` line outside a group declares in ``section``, if any."""
+    if section in ("CONSTANTS", "VARIABLES"):
+        match = _TOP_CONST_RE.match(line) or _TOP_VAR_RE.match(line)
+    elif section == "FUNCTIONS":
+        match = _TOP_FUNC_RE.match(line)
+    elif section == "TYPES":
+        match = _TOP_TYPE_RE.match(line) or _TOP_FUNC_RE.match(line)
+    else:
+        match = None
+    return match.group(1) if match else None
+
+
 def _parse_go_doc(text: str) -> set[str]:
     """Extract exported top-level symbol names from ``go doc -all`` output.
 
@@ -192,18 +209,9 @@ def _parse_go_doc(text: str) -> set[str]:
             if gm:
                 syms.add(gm.group(1))
             continue
-        if section in ("CONSTANTS", "VARIABLES"):
-            single = _TOP_CONST_RE.match(line) or _TOP_VAR_RE.match(line)
-            if single:
-                syms.add(single.group(1))
-        elif section == "FUNCTIONS":
-            fm = _TOP_FUNC_RE.match(line)
-            if fm:
-                syms.add(fm.group(1))
-        elif section == "TYPES":
-            tm = _TOP_TYPE_RE.match(line) or _TOP_FUNC_RE.match(line)
-            if tm:
-                syms.add(tm.group(1))
+        name = _declared_name(section, line)
+        if name:
+            syms.add(name)
     return syms
 
 
@@ -230,9 +238,6 @@ def enumerate_go() -> dict[str, str]:
 #: list; keeping two copies is how they came to disagree, with ``fora_sdk.sync`` present
 #: in one and absent from the other.
 def _public_modules() -> list[ModuleType]:
-    import fora_sdk
-    from fora_sdk import client, music, resolvers, testing
-    from fora_sdk import sync as blocking
 
     return [fora_sdk, resolvers, client, blocking, music, testing]
 
@@ -636,9 +641,6 @@ def test_reading_the_sync_facade_is_load_bearing_or_it_is_not() -> None:
     face, this assertion fails and whoever added it learns the gate now covers them, rather
     than the enumeration silently doing nothing forever.
     """
-    import fora_sdk
-    from fora_sdk import client, resolvers
-    from fora_sdk import sync as blocking
 
     aggregated = set(fora_sdk.__all__) | set(resolvers.__all__) | set(client.__all__)
     sync_only = set(blocking.__all__) - aggregated
@@ -664,9 +666,6 @@ def test_the_sync_facade_exports_every_class_it_defines() -> None:
     fail on a name that is legitimately not this module's. Filtering on ``__module__`` is
     what keeps the check to the classes this file actually owns.
     """
-    import inspect
-
-    from fora_sdk import sync as blocking
 
     defined = {
         name

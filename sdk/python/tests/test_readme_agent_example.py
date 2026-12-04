@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+import fora_sdk
 from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.resolvers import WellKnownEndpointResolver, create_wba_offer_directory_fetch
 from fora_sdk.sync import Client
@@ -231,7 +232,6 @@ def test_every_l1_face_the_readme_names_in_prose_exists() -> None:
     to a name that fails here is to ship it or to stop claiming it, never to move it
     outside the markers.
     """
-    import fora_sdk
 
     named = sorted(set(_BACKTICKED.findall(_marked_faces_source())))
     assert named, "the l1-faces region names nothing — the markers or the regex moved"

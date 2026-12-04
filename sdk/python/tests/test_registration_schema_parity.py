@@ -29,12 +29,15 @@ import base64
 import json
 from typing import Any, get_args
 
+import jsonschema
 import pytest
+import referencing.exceptions
 from harness.corpus import GO_TESTDATA, load_json
 
 from fora_sdk.regschema import (
     _PORTABLE_ESCAPES,
     _PORTABLE_SYNTAX_ESCAPES,
+    _REFUSING_REGISTRY,
     MAX_PORTABLE_REPEAT,
     MAX_REGISTRATION_DATA_BYTES,
     MAX_REGISTRATION_DATA_DEPTH,
@@ -232,10 +235,6 @@ def test_the_refusing_registry_blocks_a_reference_the_scan_did_not_catch() -> No
     request — verified against a local listener before this was installed. The scan is
     the rule; a reference that escapes it must still not dial.
     """
-    import jsonschema
-    import referencing.exceptions
-
-    from fora_sdk.regschema import _REFUSING_REGISTRY
 
     validator = jsonschema.Draft202012Validator(
         {"$ref": "http://127.0.0.1:1/pwned"}, registry=_REFUSING_REGISTRY

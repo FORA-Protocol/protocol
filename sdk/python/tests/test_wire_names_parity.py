@@ -26,6 +26,7 @@ from harness.corpus import GO_TESTDATA, load_json
 from harness.exchange import EXCHANGE_HOST, offer_verifier
 
 from fora_sdk._wire_names import snake_from_json_name
+from fora_sdk.core import sign_offer_acceptance_jcs, verify_offer_acceptance_jcs
 
 if TYPE_CHECKING:
     from harness.agent import Agent
@@ -88,8 +89,6 @@ def test_a_value_only_a_lenient_decoder_would_accept_does_not_verify(agent: Agen
     space inserted decodes to the identical bytes there and is refused by the strict check.
     That is the mutation this test exists to fail.
     """
-
-    from fora_sdk.core import sign_offer_acceptance_jcs, verify_offer_acceptance_jcs
 
     public = base64.b64encode(agent.keys.public).decode()
     fields = {
