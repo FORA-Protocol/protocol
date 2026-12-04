@@ -18,6 +18,7 @@ from wire.models import RetrievalAuthFailureReason
 
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.client import CallError, CallErrorKind
+from fora_sdk.errordetail import retrieval_auth_failure_detail
 from fora_sdk.regschema import compile_registration_schema
 from fora_sdk.resolvers import (
     ExchangeNotPermittedError,
@@ -278,7 +279,6 @@ def test_peer_message_stays_empty_for_a_detail_the_sdk_synthesized() -> None:
     the token is the edge's, the sentence around it is this SDK's. So a detail is present
     and the peer's message is still empty — the one case that separates "fill it from the
     detail" from "fill it where the peer's own answer was decoded"."""
-    from fora_sdk.errordetail import retrieval_auth_failure_detail
 
     err = CallError(
         CallErrorKind.REFUSED,

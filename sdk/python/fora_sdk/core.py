@@ -384,6 +384,9 @@ class Verifier:
     def _check(self, offer: Any) -> str | None:
         if not isinstance(offer, dict):
             return "offer is not an object"
+        return self._signature_refusal(offer) or self._terms_refusal(offer)
+
+    def _signature_refusal(self, offer: dict[str, Any]) -> str | None:
         exchange = offer.get("exchange")
         exchange_str = exchange if isinstance(exchange, str) else ""
         # A resolver that RAISES rejects this offer and nothing else. The shipped
@@ -411,7 +414,9 @@ class Verifier:
             Ed25519PublicKey.from_public_bytes(pub).verify(sig, payload)
         except (InvalidSignature, ValueError):
             return "offer signature invalid"
+        return None
 
+    def _terms_refusal(self, offer: dict[str, Any]) -> str | None:
         if self._expired(offer):
             return "offer expires_at is in the past"
         # An offer states its price once, in Offer.pricing; a term carrying a second

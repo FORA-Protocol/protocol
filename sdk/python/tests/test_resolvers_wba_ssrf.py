@@ -11,6 +11,7 @@ and (2) that the guarded default transport refuses a loopback target.
 
 from __future__ import annotations
 
+import ipaddress
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -130,7 +131,6 @@ def test_blocked_address_allows_public(addr: str) -> None:
 
 
 def test_blocked_address_accepts_ipaddress_object() -> None:
-    import ipaddress
 
     assert blocked_address(ipaddress.ip_address("10.0.0.1")) is True
     assert blocked_address(ipaddress.ip_address("8.8.8.8")) is False
@@ -239,14 +239,15 @@ def test_guarded_client_non_2xx_returns_status_not_crash(
         fetch_strict(client, url)
 
 
-@pytest.mark.parametrize(
-    ("name", "domain"),
-    [
-        ("over_long_label", "a" * 64 + ".example"),
-        ("malformed_a_label", "xn--zz.example"),
-    ],
-)
-def test_a_name_the_idna_codec_refuses_is_a_directory_outage(name: str, domain: str) -> None:
+#: Names the IDNA codec refuses, by where it refuses them.
+_UNENCODABLE_DOMAINS = [
+    pytest.param("a" * 64 + ".example", id="over_long_label"),
+    pytest.param("xn--zz.example", id="malformed_a_label"),
+]
+
+
+@pytest.mark.parametrize("domain", _UNENCODABLE_DOMAINS)
+def test_a_name_the_idna_codec_refuses_is_a_directory_outage(domain: str) -> None:
     """``fetch_strict`` folds a name httpx cannot encode into DirectoryUnavailableError.
 
     This is the SHARED fold, asserted at the shared layer rather than through a caller
@@ -265,14 +266,8 @@ def test_a_name_the_idna_codec_refuses_is_a_directory_outage(name: str, domain: 
         fetch_strict(client, f"https://{domain}/.well-known/http-message-signatures-directory")
 
 
-@pytest.mark.parametrize(
-    ("name", "domain"),
-    [
-        ("over_long_label", "a" * 64 + ".example"),
-        ("malformed_a_label", "xn--zz.example"),
-    ],
-)
-def test_the_same_name_leaves_the_soft_fetch_as_none(name: str, domain: str) -> None:
+@pytest.mark.parametrize("domain", _UNENCODABLE_DOMAINS)
+def test_the_same_name_leaves_the_soft_fetch_as_none(domain: str) -> None:
     """``fetch_soft`` absorbs it too, so a revocation refresh keeps its snapshot.
 
     The soft fetch exists so a blip leaves the prior revocation snapshot in place. A

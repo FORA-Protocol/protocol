@@ -26,17 +26,20 @@ client that accepted one would be handed octets it then blamed the peer for.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from fora_sdk.resolvers._http import _allow_insecure, _require_scheme
+from fora_sdk.resolvers._http import _require_scheme
 from fora_sdk.resolvers._ssrf import SsrfError as _SsrfError
 
+from ._call import as_call_error
 from .errors import CallError, CallErrorKind
 
 if TYPE_CHECKING:
-    from . import _verbs
+    from collections.abc import Mapping
+
+    from . import _planning
 
 #: Asks the peer for no content coding. See the module docstring.
 IDENTITY_ENCODING = {"accept-encoding": "identity"}
@@ -56,8 +59,8 @@ def require_dialable_scheme(op: str, url: str) -> None:
     delivery fetch. The configured home Exchange keeps its latitude, which is the same split
     TypeScript makes in ``unaryCall`` and Go makes with ``NewGuardedTransport``.
 
-    One owner for the rule: the predicate and the ``ALLOW_INSECURE`` relax are the
-    resolvers' own, imported rather than restated.
+    One owner for the rule: the predicate is the resolvers' own, imported rather than
+    restated.
 
     The refusal names the scheme and never the URL — a delivery URL's query IS a
     credential — and reports UNREACHABLE, matching what the guard's own refusal reports
@@ -65,7 +68,7 @@ def require_dialable_scheme(op: str, url: str) -> None:
     RoundTripper.
     """
     try:
-        _require_scheme(httpx.URL(url).scheme, allow_http=_allow_insecure())
+        _require_scheme(httpx.URL(url).scheme)
     except _SsrfError as exc:
         raise CallError(CallErrorKind.UNREACHABLE, op, cause=str(exc)) from exc
     except (ValueError, TypeError, httpx.InvalidURL) as exc:
@@ -121,12 +124,70 @@ def decode_body(chunks: list[bytes]) -> str:
     return b"".join(chunks).decode("utf-8", errors="replace")
 
 
-def rpc_headers(plan: _verbs.Plan) -> dict[str, str]:
+def rpc_stream_args(plan: _planning.Plan) -> dict[str, Any]:
+    """The keyword arguments of the streamed POST that sends one plan. Redirects are never
+    followed, and the body is the plan's own."""
+    return {
+        "content": plan.body,
+        "headers": rpc_headers(plan),
+        "timeout": plan.timeout,
+        "follow_redirects": False,
+    }
+
+
+def delivery_stream_args(headers: Mapping[str, str], timeout: float) -> dict[str, Any]:
+    """The keyword arguments of the streamed GET of a delivery URL.
+
+    Redirects are REFUSED. Following one would either replay a proof bound to the old URL,
+    which the edge's own check rejects, or hand a fresh proof of possession of the agent's
+    key to whatever host the first hop named.
+    """
+    return {
+        "headers": {**headers, **IDENTITY_ENCODING},
+        "timeout": timeout,
+        "follow_redirects": False,
+    }
+
+
+def refuse_redirect(response: httpx.Response, op: str) -> None:
+    """Refuse a 3xx on a delivery leg.
+
+    A 3xx reached this client only because the dial refused to follow it, so it is a server
+    that did not answer rather than one that declined — the class every failure taxonomy
+    here already documents for a redirect. Checked BEFORE the refusal reader, which would
+    otherwise promote a token out of the redirect body.
+    """
+    if response.is_redirect:
+        raise CallError(
+            CallErrorKind.UNREACHABLE,
+            op,
+            status=response.status_code,
+            cause="peer answered with a redirect, which this client does not follow",
+            headers=response.headers,
+        )
+
+
+def rpc_failure(op: str, exc: httpx.HTTPError | _SsrfError) -> CallError:
+    """The typed failure of a transport error on an RPC leg.
+
+    The guard's refusal is an OSError, not an httpx error, so it would otherwise escape
+    untyped and break the contract this package states. It is UNREACHABLE, not NOT_SENT,
+    because that is what the oracle answers: in Go the same refusal comes out of the
+    RoundTripper, so the client reads it as a dial that did not happen — measured, not
+    assumed. Nothing was sent either way, and a caller who retries gets the identical
+    refusal.
+    """
+    if isinstance(exc, _SsrfError):
+        return CallError(CallErrorKind.UNREACHABLE, op, cause=str(exc))
+    return as_call_error(op, exc)
+
+
+def rpc_headers(plan: _planning.Plan) -> dict[str, str]:
     """The plan's own headers plus the encoding request every leg makes."""
     return {**plan.headers, **IDENTITY_ENCODING}
 
 
-def guarded_leg(plan: _verbs.Plan) -> bool:
+def guarded_leg(plan: _planning.Plan) -> bool:
     """Whether this plan dials a host another party named.
 
     Mirrors the Go client's split: a second, address-guarded transport carries the

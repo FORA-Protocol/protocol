@@ -27,9 +27,12 @@ from harness.clients import client_config
 from harness.corpus import CONFORMANCE_CORPUS, load_json
 from harness.exchange import EXCHANGE_A, EXCHANGE_B, EXCHANGE_HOST, offer_verifier
 from harness.verbs import verb_answer
+from wire.models import ResourceResponse
 
 from fora_sdk import sync as blocking
+from fora_sdk._jsondepth import _MAX_BODY_DEPTH, _raw_nesting_depth
 from fora_sdk.client import CallError
+from fora_sdk.client._answer import decode
 from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.core import OfferKeyResolver
 from fora_sdk.errordetail import error_detail_from, reason
@@ -151,10 +154,6 @@ def _response_nesting(total: int) -> str:
 
 
 def test_a_body_at_the_depth_bound_is_read() -> None:
-    from wire.models import ResourceResponse
-
-    from fora_sdk._jsondepth import _MAX_BODY_DEPTH
-    from fora_sdk.client._call import decode
 
     msg = decode("discover", 200, _response_nesting(_MAX_BODY_DEPTH), ResourceResponse)
     assert msg.exchange == EXCHANGE_HOST
@@ -166,10 +165,6 @@ def test_a_body_at_the_depth_bound_is_read() -> None:
 # where a hostile peer is expected.
 @pytest.mark.parametrize("status", [200, 500])
 def test_a_body_one_past_the_depth_bound_is_refused_for_its_depth(status: int) -> None:
-    from wire.models import ResourceResponse
-
-    from fora_sdk._jsondepth import _MAX_BODY_DEPTH
-    from fora_sdk.client._call import decode
 
     with pytest.raises(CallError) as caught:
         decode("discover", status, _response_nesting(_MAX_BODY_DEPTH + 1), ResourceResponse)
@@ -182,9 +177,6 @@ def test_a_body_one_past_the_depth_bound_is_refused_for_its_depth(status: int) -
 # far under the 1 MiB read cap, threw an untyped exception out of every verb.
 @pytest.mark.parametrize("status", [200, 500])
 def test_a_body_deep_enough_to_exhaust_the_parser_is_still_typed(status: int) -> None:
-    from wire.models import ResourceResponse
-
-    from fora_sdk.client._call import decode
 
     body = "[" * 20_000 + "]" * 20_000
     with pytest.raises(CallError):
@@ -225,7 +217,6 @@ def test_the_depth_bound_admits_every_real_message() -> None:
     The deepest instance in the whole conformance corpus is 5 containers; the bound is 32,
     the number the protocol already sets for a stranger's JSON.
     """
-    from fora_sdk._jsondepth import _MAX_BODY_DEPTH, _raw_nesting_depth
 
     deepest = max(
         _raw_nesting_depth(json.dumps(case["json"]).encode())

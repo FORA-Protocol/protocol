@@ -103,5 +103,5 @@ def test_offer_sign_refuses_a_priced_term(vector: dict[str, Any]) -> None:
     # and every verifier rejects one (expected_verified is false).
     assert vector["expected_verified"] is False
     seed = bytes.fromhex(str(vector["exchange_seed_hex"]))
-    with pytest.raises(ValueError, match="Offer.pricing"):
+    with pytest.raises(ValueError, match=r"Offer\.pricing"):
         sign_offer_jcs(seed=seed, offer=vector["offer_json"])

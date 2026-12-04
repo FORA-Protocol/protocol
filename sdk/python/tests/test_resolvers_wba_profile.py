@@ -144,24 +144,32 @@ def test_each_signature_resolves_in_its_own_directory(
         "expires": _CREATED + 300,
     }
     first = sign_request(
-        signer_seed=agent.seed, keyid=agent.thumbprint, signature_agent=origin.url,
+        signer_seed=agent.seed,
+        keyid=agent.thumbprint,
+        signature_agent=origin.url,
         **common,
-    )  # fmt: skip
+    )
     second = append_signature(
-        signer_seed=broker.seed, keyid=broker.thumbprint, signature_agent=other.url,
-        prev_signature_input=first.signature_input, prev_signature=first.signature,
+        signer_seed=broker.seed,
+        keyid=broker.thumbprint,
+        signature_agent=other.url,
+        prev_signature_input=first.signature_input,
+        prev_signature=first.signature,
         prev_signature_agent=first.signature_agent,
         **common,
-    )  # fmt: skip
+    )
     headers = vector_headers(second)
     http = own_client(origin)
 
     def verify(signature_agent: str) -> MultisigVerdict:
         return verify_multisig_request_server(
-            method="POST", url=_URL, body=_BODY,
+            method="POST",
+            url=_URL,
+            body=_BODY,
             headers={**headers, "signature-agent": signature_agent},
-            resolver=_resolver(http, clock), now=_CREATED + 10,
-        )  # fmt: skip
+            resolver=_resolver(http, clock),
+            now=_CREATED + 10,
+        )
 
     verdict = verify(second.signature_agent)
     assert verdict.valid is True, verdict.reason

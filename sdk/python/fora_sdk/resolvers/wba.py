@@ -22,9 +22,7 @@ import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-
-import httpx
-from wire.models import JsonWebKey, KeyRevocationList, WBAFile
+from typing import TYPE_CHECKING
 
 from fora_sdk.hosts import check_audience, host_anchored
 from fora_sdk.resolvers._active_key import (
@@ -51,6 +49,10 @@ from fora_sdk.resolvers.errors import (
     UnknownKeyError,
 )
 from fora_sdk.thumbprint import thumbprint
+
+if TYPE_CHECKING:
+    import httpx
+    from wire.models import JsonWebKey, KeyRevocationList, WBAFile
 
 # The resolver, its hooks, and the active-key selectors, which are defined in
 # fora_sdk.resolvers._active_key and published here beside the resolver.

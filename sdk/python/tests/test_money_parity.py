@@ -42,5 +42,5 @@ def test_canonicalize_matches_go_oracle(vector: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("vector", _INVALID, ids=[v["name"] for v in _INVALID])
 def test_canonicalize_rejects_invalid_wire_money(vector: dict[str, Any]) -> None:
-    with pytest.raises(Exception):  # noqa: B017 — surface choice is the port's
+    with pytest.raises(ValueError):
         canonicalize_money(vector["input"])

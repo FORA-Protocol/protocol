@@ -38,31 +38,31 @@ if TYPE_CHECKING:
     from harness.origin import Origin
     from harness.peers import Peer
 
-_SECRET = "s3cr3t"  # noqa: S105 - a test fixture, not a credential
+_CANARY = "s3cr3t"
 
 # Every shape that refuses a credential-bearing reference. The first parses and is
 # refused BY THE RULE; the rest fail to parse, which is the path that leaked.
 _CREDENTIAL_REFS = [
-    f"https://u:{_SECRET}@{EXCHANGE_HOST}/v1",
-    f"https://u:{_SECRET}@{EXCHANGE_HOST}\n/v1",
-    f"https://u:{_SECRET}\\@evil.example/v1",
-    f"https://u%zz:{_SECRET}@{EXCHANGE_HOST}/v1",
-    f"u:{_SECRET}@{EXCHANGE_HOST}",
-    f"https://u:{_SECRET}@",
+    f"https://u:{_CANARY}@{EXCHANGE_HOST}/v1",
+    f"https://u:{_CANARY}@{EXCHANGE_HOST}\n/v1",
+    f"https://u:{_CANARY}\\@evil.example/v1",
+    f"https://u%zz:{_CANARY}@{EXCHANGE_HOST}/v1",
+    f"u:{_CANARY}@{EXCHANGE_HOST}",
+    f"https://u:{_CANARY}@",
     # Every shape above carries a well-formed prefix, so none of them can reach a
     # redactor that disagrees with the parse about where the authority starts.
     # These are that class: a "://" that is not a scheme separator, and an authority
     # opened by a bare "//" with no "://" in the reference at all.
-    f"u:{_SECRET}@evil.example/x://a.example",
-    f"ftp:{_SECRET}@a.example://x",
-    f"u:{_SECRET}@a.example?q=x://y",
-    f"u:{_SECRET}@a.example#f://y",
-    f"//u:{_SECRET}@a.example",
+    f"u:{_CANARY}@evil.example/x://a.example",
+    f"ftp:{_CANARY}@a.example://x",
+    f"u:{_CANARY}@a.example?q=x://y",
+    f"u:{_CANARY}@a.example#f://y",
+    f"//u:{_CANARY}@a.example",
     # A scheme may not begin with a digit, so the parse refuses this outright —
     # but the credential still sits behind a "://" that a laxer reader would take
     # for a separator. Pinned because a redactor that reads ONLY by the parse's
     # rule leaves it untouched.
-    f"1https://u:{_SECRET}@a.example/",
+    f"1https://u:{_CANARY}@a.example/",
 ]
 
 
@@ -77,7 +77,7 @@ def test_the_endpoint_rule_never_echoes_a_credential(ref: str, origin: Origin) -
     r = WellKnownEndpointResolver(verify=origin.trust)
     with pytest.raises(EndpointRefusedError) as caught:
         r.resolve_endpoint(origin.host)
-    assert _SECRET not in str(caught.value)
+    assert _CANARY not in str(caught.value)
 
 
 @pytest.mark.parametrize("ref", _CREDENTIAL_REFS)
@@ -87,7 +87,7 @@ def test_the_exported_predicates_never_echo_a_credential(ref: str) -> None:
         try:
             call()
         except ValueError as exc:
-            assert _SECRET not in str(exc)
+            assert _CANARY not in str(exc)
 
 
 def test_a_well_formed_credential_still_gets_the_rules_own_message(origin: Origin) -> None:
@@ -97,7 +97,7 @@ def test_a_well_formed_credential_still_gets_the_rules_own_message(origin: Origi
     names the reason rather than the reference — which is what it did before, and
     what the parse-failure path was quietly bypassing.
     """
-    origin.manifest(manifest(endpoint=f"https://u:{_SECRET}@{EXCHANGE_HOST}/v1"))
+    origin.manifest(manifest(endpoint=f"https://u:{_CANARY}@{EXCHANGE_HOST}/v1"))
     r = WellKnownEndpointResolver(verify=origin.trust)
     with pytest.raises(EndpointRefusedError) as caught:
         r.resolve_endpoint(origin.host)
@@ -111,13 +111,13 @@ def test_a_well_formed_credential_still_gets_the_rules_own_message(origin: Origi
 # network-supplied in the real flow — it is the exchange domain an offer named.
 @pytest.mark.parametrize(
     "host",
-    [f"user:{_SECRET}@{EXCHANGE_HOST}", f"u:{_SECRET}@{EXCHANGE_HOST}:8443"],
+    [f"user:{_CANARY}@{EXCHANGE_HOST}", f"u:{_CANARY}@{EXCHANGE_HOST}:8443"],
 )
 def test_a_credential_in_the_serving_host_is_not_echoed(host: str, peer: Peer) -> None:
     r = WellKnownEndpointResolver(verify=peer.trust)
     with pytest.raises(ValueError) as caught:
         r.resolve_endpoint(host)
-    assert _SECRET not in str(caught.value)
+    assert _CANARY not in str(caught.value)
     assert "not a bare host" in str(caught.value)
     assert peer.requests == [], "refused before the network, so the peer is never reached"
     # The control: a bare host is fetched from this peer, so the empty list above is the

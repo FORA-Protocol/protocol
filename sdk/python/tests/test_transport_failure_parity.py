@@ -23,7 +23,7 @@ import pytest
 from harness.corpus import GO_CONNECT_TESTDATA, load_json
 from wire.models import ResourceResponse
 
-from fora_sdk.client._call import decode
+from fora_sdk.client._answer import decode
 from fora_sdk.client.errors import CallError, CallErrorKind
 
 _VECTORS: list[dict[str, Any]] = load_json(GO_CONNECT_TESTDATA / "transport-failure-vectors.json")[

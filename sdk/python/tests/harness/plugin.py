@@ -42,19 +42,6 @@ if TYPE_CHECKING:
 
     from fora_sdk.client import ClientConfig
 
-#: The flags of the SDK's guarded clients that a developer's shell may set. No test sets
-#: them: the guard is on in every test that sends a request.
-_SWITCHES = ("SKIP_SSRF", "ALLOW_INSECURE")
-
-
-@pytest.fixture(autouse=True)
-def _guard_on() -> Iterator[None]:
-    """Start every test with the SDK's guard flags unset, whatever the shell that runs it
-    sets, and give the shell's values back afterwards."""
-    saved = {name: os.environ.pop(name) for name in _SWITCHES if name in os.environ}
-    yield
-    os.environ.update(saved)
-
 
 @pytest.fixture
 def peers() -> Iterator[Callable[..., Peer]]:

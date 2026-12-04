@@ -304,10 +304,12 @@ def _registration_failure_rules(o: dict[str, Any]) -> list[str]:
     detail that does not apply to the refusal.
     """
     field_errors = _field(o, "field_errors")
-    if isinstance(field_errors, list) and field_errors:
-        if _str(_field(o, "reason")) != _REGISTRATION_FAILURE_INVALID_DATA:
-            return ["registration_failure.field_errors_scoped_to_invalid_data"]
-    return []
+    scoped = (
+        isinstance(field_errors, list)
+        and bool(field_errors)
+        and _str(_field(o, "reason")) != _REGISTRATION_FAILURE_INVALID_DATA
+    )
+    return ["registration_failure.field_errors_scoped_to_invalid_data"] if scoped else []
 
 
 _RULES_BY_MESSAGE: dict[str, Callable[[dict[str, Any]], list[str]]] = {

@@ -145,10 +145,13 @@ def _is_namespaced(token: str) -> bool:
     return ":" in token
 
 
+_ISO_ALPHA2_LENGTH = 2
+
+
 def _is_iso_alpha2(token: str) -> bool:
     # Two uppercase ASCII letters — the structural shape of an ISO 3166-1 alpha-2
     # code, which the geography registry deliberately does not enumerate.
-    return len(token) == 2 and all("A" <= c <= "Z" for c in token)
+    return len(token) == _ISO_ALPHA2_LENGTH and all("A" <= c <= "Z" for c in token)
 
 
 def canonical_restriction_token(kind: str, token: str) -> str:
@@ -238,7 +241,9 @@ def _restriction_token_warning(kind: str, tok: str, path: str) -> RuleWarning | 
         rule=RULE_RESTRICTION_TOKEN_REGISTERED,
         path=path,
         token=tok,
-        message=f'unregistered {kind or _KIND_UNSPECIFIED} restriction token "{tok}" (term accepted)',
+        message=(
+            f'unregistered {kind or _KIND_UNSPECIFIED} restriction token "{tok}" (term accepted)'
+        ),
     )
 
 
@@ -274,67 +279,71 @@ def _canonical_disjoint_violation(i: int, restriction: dict[str, Any]) -> RuleVi
             rule=RULE_RESTRICTION_CANONICAL_DISJOINT,
             path=f"restrictions[{i}].permitted[{j}]",
             token=canon,
-            message=f'restriction token "{canon}" is both permitted and prohibited after canonicalisation',
+            message=(
+                f'restriction token "{canon}" is both permitted and '
+                "prohibited after canonicalisation"
+            ),
         )
     return None
 
 
-def validate_license_term(term: dict[str, Any]) -> TermVerdict:
-    """Run the ingest-tier checks over one term, in a fixed order.
-
-    A bare ``pricing.unit`` that is not registered, then the first offending
-    ``quotas[].metric``, then the first restriction whose permitted and prohibited
-    lists name one token once canonicalised. An accepted term carries one warning
-    per unregistered bare restriction token — restriction order, permitted before
-    prohibited — then one per ``OBLIGATION_KIND_OTHER`` obligation without detail.
-
-    Every check but the disjointness one reads the term as already canonical. The
-    wire tier is not re-run here; disjointness is the one property both tiers assert,
-    over different values, so a term the boundary clears can still fail here.
-    """
+def _unregistered_unit_violation(term: dict[str, Any]) -> RuleViolation | None:
     pricing = _as_obj(term.get("pricing")) or {}
     unit = _str(pricing.get("unit"))
-    if _bare_unregistered(unit, pricingunits.is_registered):
-        return TermVerdict(
-            violation=RuleViolation(
-                rule=RULE_PRICING_UNIT_REGISTERED,
-                path="pricing.unit",
-                token=unit,
-                message=f'pricing unit "{unit}" is not a registered metering token',
-            )
-        )
+    if not _bare_unregistered(unit, pricingunits.is_registered):
+        return None
+    return RuleViolation(
+        rule=RULE_PRICING_UNIT_REGISTERED,
+        path="pricing.unit",
+        token=unit,
+        message=f'pricing unit "{unit}" is not a registered metering token',
+    )
+
+
+def _unregistered_metric_violation(term: dict[str, Any]) -> RuleViolation | None:
     for i, q in enumerate(_as_list(term.get("quotas"))):
         metric = _str((_as_obj(q) or {}).get("metric"))
         if _bare_unregistered(metric, quotametrics.is_registered):
-            return TermVerdict(
-                violation=RuleViolation(
-                    rule=RULE_QUOTA_METRIC_REGISTERED,
-                    path=f"quotas[{i}].metric",
-                    token=metric,
-                    message=f'quota metric "{metric}" is not a registered quota token',
-                )
+            return RuleViolation(
+                rule=RULE_QUOTA_METRIC_REGISTERED,
+                path=f"quotas[{i}].metric",
+                token=metric,
+                message=f'quota metric "{metric}" is not a registered quota token',
             )
+    return None
+
+
+def _first_disjoint_violation(term: dict[str, Any]) -> RuleViolation | None:
     for i, r in enumerate(_as_list(term.get("restrictions"))):
         restriction = _as_obj(r)
         if restriction is None:
             continue
         violation = _canonical_disjoint_violation(i, restriction)
         if violation is not None:
-            return TermVerdict(violation=violation)
+            return violation
+    return None
+
+
+def _token_warnings(term: dict[str, Any]) -> list[RuleWarning]:
+    """One warning per unregistered bare restriction token, in restriction order, permitted
+    before prohibited."""
     warnings: list[RuleWarning] = []
     for i, r in enumerate(_as_list(term.get("restrictions"))):
         restriction = _as_obj(r)
         if restriction is None:
             continue
         kind = _str(restriction.get("kind"))
-        for j, tok in enumerate(_as_list(restriction.get("permitted"))):
-            w = _restriction_token_warning(kind, _str(tok), f"restrictions[{i}].permitted[{j}]")
-            if w is not None:
-                warnings.append(w)
-        for j, tok in enumerate(_as_list(restriction.get("prohibited"))):
-            w = _restriction_token_warning(kind, _str(tok), f"restrictions[{i}].prohibited[{j}]")
-            if w is not None:
-                warnings.append(w)
+        for side in ("permitted", "prohibited"):
+            found = (
+                _restriction_token_warning(kind, _str(tok), f"restrictions[{i}].{side}[{j}]")
+                for j, tok in enumerate(_as_list(restriction.get(side)))
+            )
+            warnings.extend(w for w in found if w is not None)
+    return warnings
+
+
+def _obligation_warnings(term: dict[str, Any]) -> list[RuleWarning]:
+    warnings: list[RuleWarning] = []
     for i, o in enumerate(_as_list(term.get("obligations"))):
         obligation = _as_obj(o)
         if obligation is None:
@@ -351,6 +360,31 @@ def validate_license_term(term: dict[str, Any]) -> TermVerdict:
                     message="obligation of kind OTHER has no detail (term accepted)",
                 )
             )
+    return warnings
+
+
+def validate_license_term(term: dict[str, Any]) -> TermVerdict:
+    """Run the ingest-tier checks over one term, in a fixed order.
+
+    A bare ``pricing.unit`` that is not registered, then the first offending
+    ``quotas[].metric``, then the first restriction whose permitted and prohibited
+    lists name one token once canonicalised. An accepted term carries one warning
+    per unregistered bare restriction token — restriction order, permitted before
+    prohibited — then one per ``OBLIGATION_KIND_OTHER`` obligation without detail.
+
+    Every check but the disjointness one reads the term as already canonical. The
+    wire tier is not re-run here; disjointness is the one property both tiers assert,
+    over different values, so a term the boundary clears can still fail here.
+    """
+    violation = (
+        _unregistered_unit_violation(term)
+        or _unregistered_metric_violation(term)
+        or _first_disjoint_violation(term)
+    )
+    if violation is not None:
+        return TermVerdict(violation=violation)
+    warnings = _token_warnings(term)
+    warnings.extend(_obligation_warnings(term))
     return TermVerdict(violation=None, warnings=warnings)
 
 
@@ -412,15 +446,15 @@ def validate_resource_entry(entry: dict[str, Any]) -> EntryVerdict:
     try:
         ResourceEntry.model_validate(entry)
     except ValidationError as e:
-        for err in e.errors():
-            violations.append(
-                RuleViolation(
-                    rule=f"field.{err['type']}",
-                    path=_loc_path(tuple(err["loc"])),
-                    token="",
-                    message=str(err["msg"]),
-                )
+        violations.extend(
+            RuleViolation(
+                rule=f"field.{err['type']}",
+                path=_loc_path(tuple(err["loc"])),
+                token="",
+                message=str(err["msg"]),
             )
+            for err in e.errors()
+        )
     # Everything below reads members off the entry, so a value that is not a dict has
     # nothing to walk. The model above has already said so — a non-dict yields its own
     # type violation — and continuing would raise AttributeError instead of returning
@@ -430,15 +464,15 @@ def validate_resource_entry(entry: dict[str, Any]) -> EntryVerdict:
     if not isinstance(entry, dict):
         return EntryVerdict(violations=violations, warnings=[])
     for path, message, value in _cross_field_sites(entry):
-        for rule_id in cross_field_rule_ids(message, value):
-            violations.append(
-                RuleViolation(
-                    rule=rule_id,
-                    path=path,
-                    token="",
-                    message=f"cross-field rule violated: {rule_id}",
-                )
+        violations.extend(
+            RuleViolation(
+                rule=rule_id,
+                path=path,
+                token="",
+                message=f"cross-field rule violated: {rule_id}",
             )
+            for rule_id in cross_field_rule_ids(message, value)
+        )
     warnings: list[RuleWarning] = []
     normalized = normalize_resource_entry(entry)
     for i, t in enumerate(_as_list(normalized.get("terms"))):
@@ -453,8 +487,8 @@ def validate_resource_entry(entry: dict[str, Any]) -> EntryVerdict:
                 RuleViolation(rule=v.rule, path=prefix + v.path, token=v.token, message=v.message)
             )
             continue
-        for w in verdict.warnings:
-            warnings.append(
-                RuleWarning(rule=w.rule, path=prefix + w.path, token=w.token, message=w.message)
-            )
+        warnings.extend(
+            RuleWarning(rule=w.rule, path=prefix + w.path, token=w.token, message=w.message)
+            for w in verdict.warnings
+        )
     return EntryVerdict(violations=violations, warnings=warnings)

@@ -221,6 +221,21 @@ def _vet_userinfo(ref: str, userinfo: str) -> None:
         raise _invalid_host(ref, "malformed percent-escape in userinfo")
 
 
+def _vet_host_characters(ref: str, host: str) -> None:
+    """Refuse a host that holds a percent-escape or an ASCII character a host never has."""
+    for c in host:
+        # A percent-escape is refused in the HOST, and only there. The oracle admits
+        # just the escapes decoding to a byte at or above 0x80, plus %25 — none of
+        # which a domain name carries — so refusing the lot costs nothing a caller
+        # can use and removes an unescaping step the three languages would each get
+        # subtly wrong. Every value the two answers differ on refuses downstream
+        # anyway: a host holding a raw high byte anchors to no bare domain.
+        if c == "%":
+            raise _invalid_host(ref, "percent-escape in the host component")
+        if ord(c) < _ASCII_MAX and c not in _HOST_ASCII:
+            raise _invalid_host(ref, f"invalid character {c!r} in host")
+
+
 def _parse_ref(ref: str) -> ParsedRef:
     """Read a bare domain, a host:port pair, or a full URL into its authority.
 
@@ -275,17 +290,7 @@ def _parse_ref(ref: str) -> ParsedRef:
     if host == "":
         raise _invalid_host(ref, "no host")
     _vet_userinfo(ref, userinfo)
-    for c in host:
-        # A percent-escape is refused in the HOST, and only there. The oracle admits
-        # just the escapes decoding to a byte at or above 0x80, plus %25 — none of
-        # which a domain name carries — so refusing the lot costs nothing a caller
-        # can use and removes an unescaping step the three languages would each get
-        # subtly wrong. Every value the two answers differ on refuses downstream
-        # anyway: a host holding a raw high byte anchors to no bare domain.
-        if c == "%":
-            raise _invalid_host(ref, "percent-escape in the host component")
-        if ord(c) < _ASCII_MAX and c not in _HOST_ASCII:
-            raise _invalid_host(ref, f"invalid character {c!r} in host")
+    _vet_host_characters(ref, host)
 
     hostname, port = _split_host(ref, host)
     return ParsedRef(host, hostname, port, had_scheme, scheme, has_userinfo)
@@ -310,7 +315,7 @@ def _vet_ip_literal(ref: str, literal: str) -> None:
         parsed = ipaddress.ip_address(literal)
     except ValueError:
         raise _invalid_host(ref, "brackets enclose no IP literal") from None
-    if parsed.version != 6:
+    if not isinstance(parsed, ipaddress.IPv6Address):
         raise _invalid_host(ref, "brackets enclose an IPv4 literal")
 
 

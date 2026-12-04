@@ -31,8 +31,7 @@ and the manifest may follow up to five redirects.
 Every fetch goes through the SDK's guarded client by default, the same one the
 resolvers use for an address another party chose: the dial-time SSRF guard refuses
 loopback, private and metadata addresses, and the scheme guard refuses anything but
-https. ``SKIP_SSRF`` and ``ALLOW_INSECURE`` relax them for a sandbox, exactly as
-they do for every other guarded fetch. A body is capped at 1 MiB and refused, never
+https. Nothing in the environment relaxes either. A body is capped at 1 MiB and refused, never
 truncated, past it.
 """
 

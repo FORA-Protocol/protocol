@@ -34,13 +34,16 @@ def _read_source(name: str) -> str:
 
 def eval_site(src: str, guard: SiteGuard) -> list[str]:
     """Pure predicate: forbidden substrings must be ABSENT, required must be PRESENT."""
-    violations: list[str] = []
-    for bad in guard.forbidden:
-        if bad in src:
-            violations.append(f"{guard.file} still contains disease instance {bad!r}")
-    for req in guard.required:
-        if req not in src:
-            violations.append(f"{guard.file} is missing the canonical marker {req!r}")
+    violations = [
+        f"{guard.file} still contains disease instance {bad!r}"
+        for bad in guard.forbidden
+        if bad in src
+    ]
+    violations.extend(
+        f"{guard.file} is missing the canonical marker {req!r}"
+        for req in guard.required
+        if req not in src
+    )
     return violations
 
 

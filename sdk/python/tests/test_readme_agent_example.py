@@ -22,12 +22,15 @@ from __future__ import annotations
 
 import ast
 import functools
+import importlib.util
 import re
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+import fora_sdk
 from fora_sdk.client import CallError, CallErrorKind
 from fora_sdk.resolvers import WellKnownEndpointResolver, create_wba_offer_directory_fetch
 from fora_sdk.sync import Client
@@ -104,13 +107,25 @@ def test_the_example_is_shaped_so_that_exec_runs_nothing() -> None:
     assert not entry.args.args, "the example's entry point takes keyword arguments only"
 
 
+def _run_example(source: str) -> dict[str, Any]:
+    """Run the README block as a module and hand back its namespace: running the README
+    IS the assertion. The block is written to a file for the import system to load, so
+    the module's functions see the names this test replaces afterwards."""
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "fora_readme_example.py"
+        path.write_text(source, encoding="utf-8")
+        spec = importlib.util.spec_from_file_location("fora_readme_example", path)
+        assert spec is not None
+        assert spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return vars(module)
+
+
 def _load(exchange: Exchange) -> dict[str, Any]:
     """Execute the README block and hand back its namespace, with each call that builds a
     client given the Exchange's test CA through the SDK's own trust parameter."""
-    namespace: dict[str, Any] = {"__name__": "fora_readme_example"}
-    source = _example_source()
-    compiled = compile(source, "sdk/python/README.md#fora:agent-example", "exec")
-    exec(compiled, namespace)  # noqa: S102 — running the README IS the assertion
+    namespace = _run_example(_example_source())
     trust = exchange.trust
     namespace["WellKnownEndpointResolver"] = functools.partial(
         WellKnownEndpointResolver, verify=trust
@@ -231,7 +246,6 @@ def test_every_l1_face_the_readme_names_in_prose_exists() -> None:
     to a name that fails here is to ship it or to stop claiming it, never to move it
     outside the markers.
     """
-    import fora_sdk
 
     named = sorted(set(_BACKTICKED.findall(_marked_faces_source())))
     assert named, "the l1-faces region names nothing — the markers or the regex moved"

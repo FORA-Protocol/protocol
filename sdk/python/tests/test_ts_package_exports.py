@@ -129,7 +129,8 @@ def test_unreachable_entries_are_used_and_necessary() -> None:
     for key, reason in UNREACHABLE.items():
         assert reason, f"UNREACHABLE[{key!r}] carries no reason"
         assert key in sdk, (
-            f"stale entry: {key} is no longer declared in sdk/ts/package.json — drop it from UNREACHABLE"
+            f"stale entry: {key} is no longer declared in sdk/ts/package.json — "
+            "drop it from UNREACHABLE"
         )
         assert key not in root, (
             f"stale entry: {key} IS mirrored into the root map now — drop it from UNREACHABLE"

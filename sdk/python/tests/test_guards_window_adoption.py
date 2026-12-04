@@ -35,9 +35,11 @@ def _eval(source: str) -> list[str]:
     out: list[str] = []
     if _FORBIDDEN.search(source):
         out.append("signing_transport.py: forbidden inline now+ttl mint")
-    for pat in _REQUIRED:
-        if not pat.search(source):
-            out.append(f"signing_transport.py: missing Window adoption {pat.pattern}")
+    out.extend(
+        f"signing_transport.py: missing Window adoption {pat.pattern}"
+        for pat in _REQUIRED
+        if not pat.search(source)
+    )
     return out
 
 

@@ -75,10 +75,12 @@ class TestNoForkedRequestSignatureBase:
     def test_append_face_reuses_shared_base(self) -> None:
         src = (_FORA_SDK / "httpsig.py").read_text(encoding="utf8")
         assert "def append_signature" in src
-        # Both the fresh and the appended signature go through _sign, the one place
-        # the generic builder is called on the signing side.
-        assert "_sign(" in src[src.index("def append_signature") :]
-        assert "_sign(" in src[src.index("def sign_request") : src.index("def append_signature")]
+        # Both the fresh and the appended signature go through _signed_request, which
+        # calls _sign, the one place the generic builder is called on the signing side.
+        fresh = src[src.index("def sign_request") : src.index("def append_signature")]
+        assert "_signed_request(" in fresh
+        assert "_signed_request(" in src[src.index("def append_signature") :]
+        assert "_sign(" in src[src.index("def _signed_request(") :]
         assert _BUILDER in src[src.index("def _sign(") :]
 
     def test_delivery_proof_reuses_shared_base(self) -> None:

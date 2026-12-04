@@ -163,7 +163,7 @@ def test_read_manifest_dials_through_the_ssrf_guard(blocked: Blocked) -> None:
     assert blocked.connections == 0
 
 
-def test_read_manifest_refuses_plaintext_without_the_relax(origin: Origin) -> None:
+def test_read_manifest_refuses_plaintext(origin: Origin) -> None:
     origin.manifest(manifest())
     with pytest.raises(DirectoryUnavailableError) as caught:
         read_manifest(origin.host, scheme="http", verify=origin.trust)

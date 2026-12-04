@@ -41,6 +41,19 @@ from ._sigbase import (
     signature_input_inner,
 )
 from ._sigverify import Request, failure_reason, verify_first
+from ._verified_request import VerifiedRequest
+
+# The framework-agnostic SERVER-verify faces live in server_verify.py (they compose the
+# shared verification core with the injected resolver / replay store / clock).
+# Re-export them here so a Broker/Exchange imports the whole request-verify surface —
+# primitive + server entry — from fora_sdk.httpsig.
+from .server_verify import (
+    MultisigVerdict,
+    RejectReason,
+    ReplayStore,
+    verify_multisig_request_server,
+    verify_request_server,
+)
 from .wba import (
     MAX_SIGNATURE_LIFETIME,
     InvalidNonceError,
@@ -88,27 +101,6 @@ class SignedRequest:
     #: The Signature-Agent header value to send: the request's dictionary with this
     #: signature's member ``<label>="<origin>"`` in it.
     signature_agent: str
-
-
-@dataclass(frozen=True)
-class VerifiedRequest:
-    """Verdict of an RFC 9421 request verification.
-
-    ``signature_agent`` is, on success, the https origin of the key directory the
-    signature's own covered Signature-Agent member names. ``accept_signature`` is, on a
-    refusal for a missing component, a wrong tag, a Signature-Agent form the profile
-    refuses or a request carrying no signature, the Accept-Signature value to answer
-    with (:func:`fora_sdk.wba.accept_signature`); None otherwise. ``missing_component``
-    is, when :func:`verify_request` refuses with reason ``"missing_component"``, the
-    lowercase name of the component the signature omits (Go
-    ``MissingComponentError.Component``); None otherwise.
-    """
-
-    valid: bool
-    reason: str | None = None
-    signature_agent: str | None = None
-    accept_signature: str | None = None
-    missing_component: str | None = None
 
 
 def _check_sign_options(signature_agent: str, label: str, created: int, expires: int) -> None:
@@ -193,16 +185,8 @@ def sign_request(
         "authorization": authorization,
         "signature-agent": agent,
     }
-    base, member_input, member_sig = _sign(
+    return _signed_request(
         method=method, url=url, headers=headers, params=params, signer_seed=signer_seed
-    )
-    return SignedRequest(
-        content_digest=digest_header,
-        signature_input=member_input,
-        signature=member_sig,
-        signature_base=base,
-        authorization=authorization,
-        signature_agent=agent,
     )
 
 
@@ -296,16 +280,13 @@ def append_signature(
         "authorization": authorization,
         "signature-agent": agent,
     }
-    base, member_input, member_sig = _sign(
-        method=method, url=url, headers=headers, params=params, signer_seed=signer_seed
-    )
-    return SignedRequest(
-        content_digest=digest_header,
-        signature_input=_append_member(prev.get("signature-input"), member_input),
-        signature=_append_member(prev.get("signature"), member_sig),
-        signature_base=base,
-        authorization=authorization,
-        signature_agent=agent,
+    return _signed_request(
+        method=method,
+        url=url,
+        headers=headers,
+        params=params,
+        signer_seed=signer_seed,
+        prev=prev,
     )
 
 
@@ -318,6 +299,32 @@ def _last_signature(prev: dict[str, str]) -> SigParams | None:
     except SignatureCheckError as exc:
         raise ValueError(f"cover previous signature: {exc}") from exc
     return all_params[-1]
+
+
+def _signed_request(
+    *,
+    method: str,
+    url: str,
+    headers: dict[str, str],
+    params: SigParams,
+    signer_seed: bytes,
+    prev: dict[str, str] | None = None,
+) -> SignedRequest:
+    """Sign ``headers`` and return the headers to send: the digest, the authorization and
+    the Signature-Agent dictionary as they went into the base, and the new signature's
+    members added to those of ``prev``, the signatures already on the request."""
+    prev = prev or {}
+    base, member_input, member_sig = _sign(
+        method=method, url=url, headers=headers, params=params, signer_seed=signer_seed
+    )
+    return SignedRequest(
+        content_digest=headers["content-digest"],
+        signature_input=_append_member(prev.get("signature-input"), member_input),
+        signature=_append_member(prev.get("signature"), member_sig),
+        signature_base=base,
+        authorization=headers["authorization"],
+        signature_agent=headers["signature-agent"],
+    )
 
 
 def _append_member(existing: str | None, member: str) -> str:
@@ -368,18 +375,6 @@ def verify_request(
         )
     return VerifiedRequest(valid=True, signature_agent=verified.signature_agent)
 
-
-# The framework-agnostic SERVER-verify faces live in server_verify.py (they compose the
-# shared verification core with the injected resolver / replay store / clock).
-# Re-export them here so a Broker/Exchange imports the whole request-verify surface —
-# primitive + server entry — from fora_sdk.httpsig.
-from .server_verify import (  # noqa: E402
-    MultisigVerdict,
-    RejectReason,
-    ReplayStore,
-    verify_multisig_request_server,
-    verify_request_server,
-)
 
 __all__ = [
     "MultisigVerdict",

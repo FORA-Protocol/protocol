@@ -29,7 +29,9 @@ from __future__ import annotations
 
 from typing import Any
 
+import pydantic
 import pytest
+import wire.models as _wire
 from harness.corpus import CONFORMANCE_CORPUS, load_rows
 from harness.exchange import EXCHANGE_HOST
 from harness.verbs import TERMS_DIGEST
@@ -41,6 +43,7 @@ from vocab.functiontokens import AI_INPUT, AI_TRAIN
 # RED: sdk/python/fora_sdk/crossfield.py (exposing cross_field_rule_ids) does not
 # exist yet (TDD red).
 from fora_sdk import cross_field_rule_ids
+from fora_sdk import crossfield as _cf
 from fora_sdk.wire import ProtocolVersion, WellKnownManifestVersion
 
 _CASES = load_rows(CONFORMANCE_CORPUS / "crossfield.json")
@@ -325,7 +328,6 @@ def test_every_registered_rule_has_a_composed_model() -> None:
     failure being guarded is a MISSING model: a check that iterates over the models
     that exist can never see the one that was never created.
     """
-    from fora_sdk import crossfield as _cf
 
     composed = {n[: -len("CrossField")] for n in dir(_cf) if n.endswith("CrossField")}
     registered = set(_cf._RULES_BY_MESSAGE)
@@ -349,10 +351,6 @@ def test_the_composed_model_actually_refuses_a_corpus_mutant() -> None:
     are skipped deliberately, and the count is asserted so the skip cannot quietly
     become "all of them".
     """
-    import pydantic
-    import wire.models as _wire
-
-    from fora_sdk import crossfield as _cf
 
     checked = 0
     for case in _CASES:

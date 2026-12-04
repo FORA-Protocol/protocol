@@ -41,5 +41,5 @@ def test_validate_accepts_valid_key(vector: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("vector", _INVALID, ids=[v["name"] for v in _INVALID])
 def test_validate_rejects_empty_key(vector: dict[str, Any]) -> None:
-    with pytest.raises(Exception):  # noqa: B017 — surface choice is the port's
+    with pytest.raises(ValueError):
         validate_idempotency_key(vector["key"])
