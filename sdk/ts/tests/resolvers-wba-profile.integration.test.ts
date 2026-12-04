@@ -20,7 +20,6 @@ import {
 	anchoredResolver,
 	httpsToLoopback,
 	longJwk,
-	loopbackFetch,
 	makeKey,
 	signedDirectoryHeaders,
 	startOrigin,
@@ -56,14 +55,14 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 		const unsigned = await makeKey();
 		const origin = await startOrigin();
 		origins.push(origin);
-		const port = origin.host.split(":")[1] ?? "";
-		const fetchDir = createWBAOfferDirectoryFetch({ fetch: loopbackFetch, scheme: "http", port });
+		// The exchange domain is the origin's host, its port included, as an offer names it.
+		const fetchDir = createWBAOfferDirectoryFetch({ fetch: httpsToLoopback });
 
 		origin.setWBA(wbaFileJson([activeJwk(signed.x), activeJwk(unsigned.x)]), [signed.x]);
-		expect((await fetchDir("127.0.0.1"))?.keys?.map((k) => k.x)).toEqual([signed.x]);
+		expect((await fetchDir(origin.host))?.keys?.map((k) => k.x)).toEqual([signed.x]);
 
 		origin.setWBA(wbaFileJson([activeJwk(signed.x)]), []);
-		expect(await fetchDir("127.0.0.1")).toBeUndefined();
+		expect(await fetchDir(origin.host)).toBeUndefined();
 	});
 
 	it("refuses a directory with no response signature at all", async () => {
@@ -95,7 +94,7 @@ describe("createWBAKeyResolver under the Web Bot Auth profile", () => {
 		origins.push({ close: redirecting.stop });
 		const { host } = redirecting;
 
-		// The global fetch honours redirect: "manual" and answers the 302 itself.
+		// httpsToLoopback honours redirect: "manual" and answers the 302 itself.
 		const honouring = anchoredResolver();
 		await expect(honouring.resolve(k.tp, host)).rejects.toBeInstanceOf(RedirectRefused);
 

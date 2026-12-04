@@ -2,80 +2,6 @@
 
 ## Unreleased
 
-**Each SDK takes one trust parameter, and no SDK takes a proxy from the environment
-(SDK API additions; no wire change).** Go's `RootCAs` fields and `connect.WithRootCAs`,
-Python's `verify=` and TypeScript's `ca` replace the default certificate store (the
-runtime's in Go and TypeScript, certifi in Python) on every leg the SDK builds itself;
-without them Go and TypeScript use that default store, as before, and Python uses certifi.
-No transport the SDKs build takes a proxy from the environment, and the Python SDK no
-longer lets `SSL_CERT_FILE` or `SSL_CERT_DIR` replace the roots of any client it builds,
-its unguarded well-known key resolver included: a deployment with a private CA passes it
-through the trust parameter. A trust value that names no certificate is never read as the
-default store: Go and TypeScript refuse an empty pool or list, and a Python context with no
-roots refuses every peer at the handshake.
-
-In Go, `RootCAs *x509.CertPool` is added on `resolvers.ReadOptions`,
-`resolvers.WellKnownOptions`, `resolvers.WBAKeyResolverOptions`,
-`resolvers.WBADirectoryFetcherOptions` and `resolvers.ContentFetchOptions`, with
-`connect.WithRootCAs`. The connect clients apply it to their home leg (when
-`WithHTTPClient` supplies no transport), and the exchange client also to its offer-derived
-leg, delivery fetch, and default endpoint resolver and registration-requirements reader. An
-injected client keeps its own trust. An empty pool fails every request on its leg with an
-error that names the empty pool, before any dial, because the constructors return no
-error. `resolvers.NewGuardedClientWithRootCAs(pool)` is the guarded client of
-`NewGuardedClientFromEnv`, with `pool` as its only roots, and
-`resolvers.NewGuardedTransportWithRootCAs(base, pool)` is `NewGuardedTransport(base)` with
-`pool` as its only roots: one transport that composes the dial guard, the https-only scheme
-check and the pool. It has no Python or TypeScript counterpart. Those SDKs keep the dial
-guard (`ssrf_guard`, `ssrfGuard`, the counterparts of `SSRFGuard`) separate and add the
-scheme check in their guarded client. The fallbacks that were
-`http.DefaultTransport` or `http.DefaultClient` (the signing transport's nil base, the
-clients' home leg, `WellKnownKeyResolver`'s default client, and `NewGuardedTransport`'s nil
-base under `SKIP_SSRF`) are now the SDK's own transport: `Proxy` is nil, and the dial,
-connection-pool and timeout values are the ones net/http gives `http.DefaultTransport`,
-written out in the SDK instead of read from that global, `ForceAttemptHTTP2` included, so a
-guarded leg with no base of the caller's now offers HTTP/2 to a server that supports it, where it
-spoke HTTP/1.1 before. A change another package makes to
-`http.DefaultTransport` (an `InsecureSkipVerify`, a root set, a proxy) no longer reaches any
-leg the SDK builds. The SDK's guarded default clients and `NewGuardedTransport(nil)`, on
-both of its paths, start from the same transport. A `Proxy` set on `ContentFetchOptions.BaseTransport`, on
-`connect.WithGuardedBaseTransport`'s base or on a base passed to `NewGuardedTransport` is no
-longer honoured on any path, `SKIP_SSRF` included. `WellKnownKeyResolver`'s default client
-follows at most five redirects and gives up after ten seconds, the bounds the SDK's other
-default clients apply; it followed ten redirects and had no timeout.
-
-In Python, `verify=`, an `ssl.SSLContext` whose roots replace certifi's, is added on every
-client the SDK builds: `guarded_client`, `guarded_async_client`, `ssrf_guard`,
-`async_ssrf_guard`, `read_manifest`, `read_wba_directory`, `read_revocation_list`,
-`read_license_document`, `WellKnownKeyResolver`, `WellKnownEndpointResolver`,
-`WellKnownRequirementsReader`, `create_wba_offer_directory_fetch`, and the `Client`,
-`BrokerClient`, `CatalogClient` and `AdminClient` of `fora_sdk.client` and `fora_sdk.sync`,
-which apply it to their home leg, their guarded leg and their default
-registration-requirements reader. `WBAKeyResolver` takes `http=guarded_client(verify=...)`.
-`verify=` replaces the roots and never turns verification off: a value that is not an
-`ssl.SSLContext`, `False` included, raises `TypeError`, and a context that is not
-`CERT_REQUIRED` with `check_hostname` on raises `ValueError`. A `capath` context works as
-given. Before, every guarded transport took its roots from `SSL_CERT_FILE` or
-`SSL_CERT_DIR` when one was set, and the well-known key resolver's default client took its
-roots from them too and also used the proxy variables. A deployment that set
-`SSL_CERT_FILE` passes `verify=` instead.
-
-In TypeScript, the Node transports gain `TrustOptions` and `TrustRoots` (`./resolvers`), the
-overloads `guardedFetchFromEnv(trust)` and `ssrfGuard(trust)`, a `ca` member on the options
-of `readManifest`, `readWBADirectory`, `readRevocationList`, `readLicenseDocument`,
-`createWBAKeyResolver`, `createWellKnownKeyResolver`, `createWellKnownEndpointResolver`,
-`createWellKnownRequirementsReader` and `createWBAOfferDirectoryFetch`, and
-`ClientOptions.ca` (`./client`), which the client applies to its home send, its guarded
-send, its default registration-requirements reader and its delivery fetch. A `ca` that names
-no certificate (an empty string or list, or a string with no PEM certificate block) raises a
-`TypeError` when the transport or the client is built. `createWellKnownKeyResolver`'s
-default transport dials an undici `Agent` instead of Node's global `fetch`, which a Node
-release that supports `NODE_USE_ENV_PROXY` routes through `HTTP_PROXY` when that is set.
-Each of its requests now also gives up after ten seconds, the per-request timeout of the
-guarded transports; before, the 30-second deadline of the whole document read was its only
-time bound, so a JWKS endpoint that answers in 10 to 30 seconds now fails with
-`DirectoryUnavailable`.
-
 **The purchase verbs' own local refusals name their reason with a token, the same in the three
 SDKs (SDK fix and additions; no wire change).** The purchase verbs, Go's `Client.Execute`,
 `Client.ExecuteBatch` and `BrokerClient.Execute` and `execute` on the Python and TypeScript
@@ -120,6 +46,221 @@ not list it. Go's `VerifiedOffer` comment now states
 what the type guarantees, and the comments that called it unforgeable refer to it: a composite
 literal that sets the offer does not compile, while the zero value, which carries no offer, is
 refused by the purchase verbs before sending.
+
+**The SDKs read no environment variable: the SSRF guard is always on and https is the only
+scheme (SDK API additions, deprecations and behaviour changes; no wire change).** All three SDKs used to read
+`SKIP_SSRF`, which dropped the dial-time address guard for the whole process, and
+`ALLOW_INSECURE`, which let the guarded fetches and the offer-derived and delivery legs dial
+plaintext http. Neither is read any more, and a structural test in each SDK, which parses
+its library code with the language's own parser, fails if that code names one of the
+language's environment readers again. Every guarded fetch refuses a reserved or non-public address and accepts https only.
+Every leg also takes the caller's own client or transport and uses it as given: the guard
+and the trust parameter apply only to the clients the SDK builds, and a client the caller
+supplies is the caller's responsibility, SSRF protection included. On the offer-derived RPC
+legs and the delivery fetch those are Go's `connect.WithPeerTransport` and
+`resolvers.ContentFetchOptions.Transport`, Python's `http=`, and TypeScript's `guardedSend`
+and `ClientOptions.contentDispatcher`. Go's `WithGuardedBaseTransport` and
+`ContentFetchOptions.BaseTransport` differ: they carry a base transport under the guard, and
+a supplied transport wins when both are set. On those legs the https check runs above any
+supplied client or transport, as a protocol rule rather than SSRF protection, so a signature
+or a proof of possession never travels over plaintext.
+
+Removed, in all three SDKs:
+
+- The `SKIP_SSRF` and `ALLOW_INSECURE` environment variables. A process that sets them gets the
+  guarded posture regardless. A sandbox serves its peers over TLS and injects a client that
+  trusts them.
+- The Python README example no longer reads `FORA_WELLKNOWN_SCHEME`.
+
+Changed:
+
+- TypeScript: the WBA key resolver's default fetch accepted plaintext http; it is now
+  https-only, like Go and Python.
+- TypeScript: a call of `createGuardedFetch()`, or of a resolver's default transport, that
+  does not ask for `redirect: "manual"` follows redirects with the policy of the document reads.
+  It follows a 301, 302, 303, 307 or 308, the statuses Go's and Python's guarded clients
+  follow, and answers any other 3xx, a 300 included, and a redirect with no `Location`, as
+  they do. It refuses, before dialling it, the redirect past the fifth, as Go and Python do,
+  and one whose `Location` does not parse, carries credentials, leaves http(s), or steps
+  from https to plaintext http. A `Location` that does not parse is refused with
+  `malformed_url`, the redirect past the fifth and credentials with `redirect_refused`, and
+  a scheme with `scheme_refused`. Before, undici's redirect handler followed a 300, a step
+  down to http and a `Location` with credentials, answered the one past the fifth with its
+  3xx, and threw a `TypeError` for a `Location` that does not parse.
+- Go and Python: the guarded clients and the well-known key resolver's default client
+  refuse a followed redirect whose `Location` carries credentials, with `redirect_refused`,
+  as TypeScript does, and Go's `SSRFCheckRedirect` refuses it too. Before, both followed
+  it, and Go sent the credentials as the hop's Basic authorization.
+- Go and Python: the well-known key resolver's default client, and Go's
+  `SSRFCheckRedirect`, refuse a followed redirect that steps down from https to plaintext
+  http, with `scheme_refused`, as TypeScript does. Python's also refuses a request or a
+  followed redirect whose scheme is not http or https, `ws` and `wss` included. Before, both
+  followed a step down, and Python dialled `ws` and `wss` as http.
+- Python: those clients answer a 3xx whose `Location` is empty, as Go and TypeScript do.
+  Before, httpx followed it to the same URL until the redirect cap.
+- Python: the guarded transports (`ssrf_guard`, `async_ssrf_guard`, and so
+  `guarded_client` and `guarded_async_client`) take the address classifier when they are
+  built. Before, they looked `blocked_address` up in its module at every dial, so
+  rebinding that module attribute turned the guard off for clients already built.
+- Python: `guarded_client` and `guarded_async_client` refuse, with a `TypeError`, every
+  keyword argument but those that shape a request: `auth`, `params`, `headers`, `cookies`,
+  `timeout`, `follow_redirects`, `event_hooks`, `base_url` and `default_encoding`. Before,
+  `proxy=` (or httpx 0.27's `proxies=`) and `mounts=` gave a client that sent requests
+  through a transport httpx built itself, around the address pin and the https-only check,
+  and `max_redirects=` raised the redirect cap. A deployment that needs a proxy passes its
+  own client as `http=`.
+
+Added:
+
+- The reader of a refusal's reason token in Python and TypeScript, beside Go's
+  `helpers.RefusalReason`: Python's `fora_sdk.refusal_reason`, which reads the token of the
+  first `RefusalError` in an exception's `__cause__` chain, and TypeScript's
+  `refusalReason`, which reads it from an error's `cause` chain (`./refusal`). The client errors' `ReasonOf()`,
+  `reason_of()` and `reasonOf()` methods answer as before, the peer's token or the failure
+  class, so a refusal the SDK made itself reads as its class there and as its token
+  through the new function. The guarded clients' address check reports
+  `address_refused`, one token for a host that does not resolve, an empty answer and a
+  reserved address alike, as its message is one. That message is
+  `refusing to dial "<host>" (SSRF guard)` in the three SDKs, after Go's package prefix,
+  with the host quoted alike; before, Python quoted it with single quotes, and
+  TypeScript's read `SSRF guard: refusing to dial <host>`. Their scheme check, for a
+  request and for every redirect hop, and the deprecated scheme options report `scheme_refused`. A URL
+  that does not form a request reports `malformed_url`: a document read's URL in all three
+  SDKs, a redirect's `Location` on the clients the SDKs build that follow redirects, and in
+  TypeScript also a guarded fetch's request URL. The redirect past the fifth, and a followed
+  one whose `Location` carries credentials, report `redirect_refused` on those clients, and
+  in Go's `SSRFCheckRedirect`. In Python those refusals stay httpx's own errors
+  (`RemoteProtocolError`, `TooManyRedirects`, and `RequestError` for credentials), with the
+  refusal as their cause; the scheme refusal of a request or a redirect is an `SsrfError`
+  that is also a `RefusalError`, `scheme_refused`, on every client.
+  The offer-directory fetch reports `port_refused` for its deprecated port argument. The
+  Python and TypeScript offer-directory fetches contain every failure of a fetch as `None`
+  and `undefined`, so a fetch reports no token there. In
+  TypeScript the guard's address and scheme refusals are `SsrfBlockedError`s, and every
+  refusal is the `RefusalError` in the thrown error's `cause` chain; in Python the address
+  and scheme refusals are `SsrfError`s that are also `RefusalError`s. A refused deprecated
+  scheme option and a URL that does not form a request are a plain `RefusalError` in all
+  three SDKs, and a face that reports one through its own error carries it as that error's
+  cause.
+- Go: `resolvers.NewGuardedClient`, the guarded client; and `connect.WithPeerTransport` and
+  `resolvers.ContentFetchOptions.Transport`, the caller's own transport for the
+  offer-derived RPC legs and the delivery fetch.
+- TypeScript: `createGuardedFetch`, the guarded fetch factory (`./resolvers`), with the
+  overload `createGuardedFetch(trust)`; and `ClientOptions.contentDispatcher` (`./client`),
+  the caller's own dispatcher for the delivery fetch.
+
+Deprecated in 1.x, for removal in 2.0:
+
+- Go: `resolvers.NewGuardedClientFromEnv`; use `resolvers.NewGuardedClient`, and the old
+  name returns the same client.
+- TypeScript: `guardedFetchFromEnv`, and its `guardedFetchFromEnv(trust)` overload; use
+  `createGuardedFetch`. The old name reads no environment variable and returns the same
+  fetch.
+- The scheme options of the document readers and well-known faces: Go's
+  `resolvers.ReadOptions.Scheme` and `resolvers.WellKnownOptions.Scheme`; Python's
+  `scheme=` on `read_manifest`, `read_wba_directory`, `WellKnownEndpointResolver` and
+  `WellKnownRequirementsReader`; TypeScript's `scheme` on `readManifest`,
+  `readWBADirectory`, `createWellKnownEndpointResolver` and
+  `createWellKnownRequirementsReader`. Omit them. Python warns `DeprecationWarning` when
+  the argument is passed, whatever its value. Only an empty value or `https`, in any letter
+  case, is accepted, and anything else fails before anything is dialled and before the
+  allow overlay is asked: the two readers fail with directory
+  unavailable (`ErrDirectoryUnavailable`, `DirectoryUnavailableError`,
+  `DirectoryUnavailable`), and the two well-known faces with the error their allow
+  overlay returns, no endpoint and exchange not permitted, which the connect clients
+  report as not sent rather than retrying. A WBA directory read uses the scheme only to
+  build a bare host's URL; given a full URL, it reads the URL as given, and Python still
+  warns that the argument was passed.
+- The scheme and port arguments of the offer-directory fetch: Go's `scheme` and `port`
+  arguments of `resolvers.NewWBADirectoryFetcher` (pass `""` for each), Python's `scheme=`
+  and `port=` of `create_wba_offer_directory_fetch`, and TypeScript's `scheme` and `port`
+  options of `createWBAOfferDirectoryFetch` (omit them; Python warns
+  `DeprecationWarning` when either is passed). Only an empty value or `https`, in any
+  letter case, is accepted for the scheme, and only an empty value or `443` for the port.
+  Anything else fails before anything is dialled: in Go every fetch fails with
+  `ErrDirectoryUnavailable`, and in Python and TypeScript building the fetch fails with
+  `DirectoryUnavailableError` and `DirectoryUnavailable`, which carry `scheme_refused` or
+  `port_refused`. The domain an offer names carries its own port when it needs one, so a port
+  has nothing left to add. An accepted `"443"` is not joined onto the domain, so a domain
+  that names its own port keeps it.
+
+The pure URL builders `WBADirectoryURL`, `wba_directory_url` and `wbaDirectoryURL` are
+unchanged.
+
+**Each SDK takes one trust parameter, and no SDK takes a proxy from the environment
+(SDK API additions; no wire change).** Go's `RootCAs` fields and `connect.WithRootCAs`,
+Python's `verify=` and TypeScript's `ca` replace the default certificate store (the
+runtime's in Go and TypeScript, certifi in Python) on every leg the SDK builds itself;
+without them Go and TypeScript use that default store, as before, and Python uses certifi.
+No transport the SDKs build takes a proxy from the environment, and the Python SDK no
+longer lets `SSL_CERT_FILE` or `SSL_CERT_DIR` replace the roots of any client it builds,
+its unguarded well-known key resolver included: a deployment with a private CA passes it
+through the trust parameter. A trust value that names no certificate is never read as the
+default store: Go and TypeScript refuse an empty pool or list, and a Python context with no
+roots refuses every peer at the handshake.
+
+In Go, `RootCAs *x509.CertPool` is added on `resolvers.ReadOptions`,
+`resolvers.WellKnownOptions`, `resolvers.WBAKeyResolverOptions`,
+`resolvers.WBADirectoryFetcherOptions` and `resolvers.ContentFetchOptions`, with
+`connect.WithRootCAs`. The connect clients apply it to their home leg (when
+`WithHTTPClient` supplies no transport), and the exchange client also to its offer-derived
+leg, delivery fetch, and default endpoint resolver and registration-requirements reader. An
+injected client keeps its own trust. An empty pool fails every request on its leg with an
+error that names the empty pool, before any dial, because the constructors return no
+error. `resolvers.NewGuardedClientWithRootCAs(pool)` is the guarded client of
+`NewGuardedClient`, with `pool` as its only roots, and
+`resolvers.NewGuardedTransportWithRootCAs(base, pool)` is `NewGuardedTransport(base)` with
+`pool` as its only roots: one transport that composes the dial guard, the https-only scheme
+check and the pool. It has no Python or TypeScript counterpart. Those SDKs keep the dial
+guard (`ssrf_guard`, `ssrfGuard`, the counterparts of `SSRFGuard`) separate and add the
+scheme check in their guarded client. The fallbacks that were
+`http.DefaultTransport` or `http.DefaultClient` (the signing transport's nil base, the
+clients' home leg, `WellKnownKeyResolver`'s default client, and `NewGuardedTransport`'s nil
+base) are now the SDK's own transport: `Proxy` is nil, and the dial,
+connection-pool and timeout values are the ones net/http gives `http.DefaultTransport`,
+written out in the SDK instead of read from that global, `ForceAttemptHTTP2` included, so a
+guarded leg with no base of the caller's now offers HTTP/2 to a server that supports it, where it
+spoke HTTP/1.1 before. A change another package makes to
+`http.DefaultTransport` (an `InsecureSkipVerify`, a root set, a proxy) no longer reaches any
+leg the SDK builds. The SDK's guarded default clients and `NewGuardedTransport(nil)` start
+from the same transport. A `Proxy` set on `ContentFetchOptions.BaseTransport`, on
+`connect.WithGuardedBaseTransport`'s base or on a base passed to `NewGuardedTransport` is no
+longer honoured. `WellKnownKeyResolver`'s default client
+follows at most five redirects and gives up after ten seconds, the bounds the SDK's other
+default clients apply; it followed ten redirects and had no timeout.
+
+In Python, `verify=`, an `ssl.SSLContext` whose roots replace certifi's, is added on every
+client the SDK builds: `guarded_client`, `guarded_async_client`, `ssrf_guard`,
+`async_ssrf_guard`, `read_manifest`, `read_wba_directory`, `read_revocation_list`,
+`read_license_document`, `WellKnownKeyResolver`, `WellKnownEndpointResolver`,
+`WellKnownRequirementsReader`, `create_wba_offer_directory_fetch`, and the `Client`,
+`BrokerClient`, `CatalogClient` and `AdminClient` of `fora_sdk.client` and `fora_sdk.sync`,
+which apply it to their home leg, their guarded leg and their default
+registration-requirements reader. `WBAKeyResolver` takes `http=guarded_client(verify=...)`.
+`verify=` replaces the roots and never turns verification off: a value that is not an
+`ssl.SSLContext`, `False` included, raises `TypeError`, and a context that is not
+`CERT_REQUIRED` with `check_hostname` on raises `ValueError`. A `capath` context works as
+given. Before, every guarded transport took its roots from `SSL_CERT_FILE` or
+`SSL_CERT_DIR` when one was set, and the well-known key resolver's default client took its
+roots from them too and also used the proxy variables. A deployment that set
+`SSL_CERT_FILE` passes `verify=` instead.
+
+In TypeScript, the Node transports gain `TrustOptions` and `TrustRoots` (`./resolvers`), the
+overloads `createGuardedFetch(trust)`, `guardedFetchFromEnv(trust)` (deprecated with its
+alias) and `ssrfGuard(trust)`, a `ca` member on the options
+of `readManifest`, `readWBADirectory`, `readRevocationList`, `readLicenseDocument`,
+`createWBAKeyResolver`, `createWellKnownKeyResolver`, `createWellKnownEndpointResolver`,
+`createWellKnownRequirementsReader` and `createWBAOfferDirectoryFetch`, and
+`ClientOptions.ca` (`./client`), which the client applies to its home send, its guarded
+send, its default registration-requirements reader and its delivery fetch. A `ca` that names
+no certificate (an empty string or list, or a string with no PEM certificate block) raises a
+`TypeError` when the transport or the client is built. `createWellKnownKeyResolver`'s
+default transport dials an undici `Agent` instead of Node's global `fetch`, which a Node
+release that supports `NODE_USE_ENV_PROXY` routes through `HTTP_PROXY` when that is set.
+Each of its requests now also gives up after ten seconds, the per-request timeout of the
+guarded transports; before, the 30-second deadline of the whole document read was its only
+time bound, so a JWKS endpoint that answers in 10 to 30 seconds now fails with
+`DirectoryUnavailable`.
 
 **Every SDK refuses a signed URL at its `exp`, and checks expiry last (SDK behaviour change; no wire
 change).** The Go verifier accepted a signed URL at exactly its `exp`; it now refuses it as
@@ -242,12 +383,11 @@ the application passed none, so they dialled a host that resolves to a loopback,
 link-local address, and followed a redirect into one. That host is an `Offer.exchange` domain,
 which another party chose, and Go's `NewWellKnownEndpointResolver` already defaults to the
 guarded client for that reason. Both ports now do the same: TypeScript defaults to
-`guardedFetchFromEnv()` and Python to `guarded_client()`, built once per resolver. A reserved
+`createGuardedFetch()` and Python to `guarded_client()`, built once per resolver. A reserved
 address is refused before any connection is made, on the first request and on every redirect,
 and the manifest is fetched over https only. A deployment whose Exchange sits on a private
 address or serves plaintext http, and that passed no transport, is now refused. It can pass
-its own transport (`fetch` in TypeScript, `http=` in Python), which the resolver uses as given,
-or set `SKIP_SSRF` or `ALLOW_INSECURE`, which the guarded transport reads.
+its own transport (`fetch` in TypeScript, `http=` in Python), which the resolver uses as given.
 `WellKnownKeyResolver` keeps its plain default, because its JWKS URL is fixed and chosen by the
 operator.
 

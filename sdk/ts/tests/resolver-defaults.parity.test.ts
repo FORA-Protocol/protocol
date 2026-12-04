@@ -12,10 +12,13 @@
 //    connections; a row with an empty host dials it;
 //  - the row's own host for the targets that have no listener.
 //
-// A refusal is classified by the oracle's own rule (classifyRefusal), so a face refused
-// for another reason does not pass. Nothing in the SDK is mocked: the transport under test
-// is the face's own default, except in a control row, which injects the harness's plain
-// loopbackFetch.
+// A row's outcome is "accepted" when a connection reached the listener, or
+// refused:<token> with the token of the face's refusal (refusalOutcome), so a face refused for
+// another reason does not pass. The offer-directory fetch answers undefined for every
+// failure, so its refused row is replayed as nothing reached and nothing thrown (ADR-002
+// rule 4). Nothing in
+// the SDK is mocked: the transport under test is the face's own default, except in a
+// control row, which injects the harness's plain loopbackFetch.
 //
 // The rule the rows pin is that a resolver's default follows its URL's provenance: a
 // fixed, operator-chosen address takes the plain transport, a host another party named
@@ -28,18 +31,15 @@ import vectorsFile from "../../go/resolvers/testdata/resolver-default-vectors.js
 import type { FetchLike } from "../resolvers/fetch.ts";
 import {
 	createWBAKeyResolver,
-	createWBAOfferDirectoryFetch,
-	createWellKnownEndpointResolver,
 	createWellKnownKeyResolver,
-	createWellKnownRequirementsReader,
 	readLicenseDocument,
-	readManifest,
 	readRevocationList,
-	readWBADirectory,
 } from "../resolvers/index.ts";
+import { refusalReason } from "../src/refusal.ts";
 import { rejection } from "./harness/client.ts";
+import { refusalOutcome } from "./harness/corpus.ts";
 import { atOrigin, loopbackFetch } from "./harness/origin.ts";
-import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
+import { HOST_FACES } from "./harness/trust-legs.ts";
 
 interface ResolverDefaultVector {
 	name: string;
@@ -48,7 +48,6 @@ interface ResolverDefaultVector {
 	scheme: string;
 	/** The address dialled; empty for the loopback listener. */
 	host: string;
-	allow_insecure: boolean;
 	/** "default" runs the face's own transport; "plain" injects the harness's plain one. */
 	transport: string;
 	outcome: string;
@@ -57,34 +56,26 @@ interface ResolverDefaultVector {
 const CORPUS = vectorsFile as { license_digest: string; resolver_defaults: ResolverDefaultVector[] };
 const VECTORS = CORPUS.resolver_defaults;
 
-isolateSsrfEnv();
-
-/** Each face's DEFAULT construction, as a caller injecting nothing; `base` is scheme://host. */
-const FACES: Record<string, (scheme: string, host: string, base: string) => Promise<unknown>> = {
-	wellknown_key_resolver: (_s, _h, base) =>
-		createWellKnownKeyResolver(`${base}/.well-known/fora.json`).resolve("ex.v1"),
-	wellknown_endpoint_resolver: (scheme, host) => createWellKnownEndpointResolver({ scheme }).resolveEndpoint(host),
-	registration_requirements_reader: (scheme, host) =>
-		createWellKnownRequirementsReader({ scheme }).resolveRegistrationRequirements(host),
-	manifest_reader: (scheme, host) => readManifest(host, { scheme }),
-	wba_directory_reader: (scheme, host) => readWBADirectory(host, { scheme }),
-	revocation_list_reader: (_s, _h, base) => readRevocationList(`${base}/revocation`),
-	license_document_reader: (_s, _h, base) =>
-		readLicenseDocument({ uri: `${base}/license`, uri_digest: CORPUS.license_digest }),
-	wba_key_resolver: (_s, _h, base) => createWBAKeyResolver().resolve("ex.v1", base),
-	offer_directory_fetch: (scheme, host) => createWBAOfferDirectoryFetch({ scheme })(host),
+/** The faces that read a URL given whole, called on `base`, which is scheme://host, as a
+ * caller injecting nothing. The faces that build their URL from a host are the harness's
+ * HOST_FACES; they read over https and are not given the scheme, which is
+ * deprecated-option-vectors.json's subject. */
+const URL_FACES: Record<string, (base: string) => Promise<unknown>> = {
+	wellknown_key_resolver: (base) => createWellKnownKeyResolver(`${base}/.well-known/fora.json`).resolve("ex.v1"),
+	revocation_list_reader: (base) => readRevocationList(`${base}/revocation`),
+	license_document_reader: (base) => readLicenseDocument({ uri: `${base}/license`, uri_digest: CORPUS.license_digest }),
+	wba_key_resolver: (base) => createWBAKeyResolver().resolve("ex.v1", base),
 };
 
 /** Run one face against `scheme://host` as a caller would: with its own default transport,
- * or with `fetch` injected. Only the offer-directory fetch has a control row. */
+ * or with `fetch` injected. Only a host face takes an injected transport here. */
 function exercise(face: string, scheme: string, host: string, fetch: FetchLike | undefined): Promise<unknown> {
-	if (fetch === undefined) {
-		const run = FACES[face];
-		if (run === undefined) throw new Error(`unknown face ${face}`);
-		return run(scheme, host, `${scheme}://${host}`);
-	}
-	if (face !== "offer_directory_fetch") throw new Error(`${face} takes no injected transport in this replay`);
-	return createWBAOfferDirectoryFetch({ scheme, fetch })(host);
+	const hostFace = HOST_FACES[face];
+	if (hostFace !== undefined) return hostFace(host, fetch === undefined ? {} : { fetch });
+	const urlFace = URL_FACES[face];
+	if (urlFace === undefined) throw new Error(`unknown face ${face}`);
+	if (fetch !== undefined) throw new Error(`${face} takes no injected transport in this replay`);
+	return urlFace(`${scheme}://${host}`);
 }
 
 /** The row's face, run on `host`. */
@@ -97,27 +88,22 @@ function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
 	return rejection(exerciseRow(v, host));
 }
 
-/** Which check refused, by the Go oracle's classifyRefusal rule applied to the rejection's
- * message and the messages of its cause chain, as Go applies it to a wrapped error. */
-function classify(err: unknown): string {
-	if (err === undefined) return "no error";
-	const messages: string[] = [];
-	for (let cur: unknown = err; cur !== undefined && cur !== null; cur = (cur as { cause?: unknown }).cause) {
-		messages.push(cur instanceof Error ? cur.message : String(cur));
-	}
-	const text = messages.join(": ");
-	if (text.includes("disallowed scheme") && text.includes("SSRF guard")) return "refused_scheme";
-	if (text.includes("refusing to dial") && text.includes("SSRF guard")) return "refused_address";
-	return `other: ${text}`;
+/** The face that answers undefined for every failure, so its refusal cannot be read here
+ * (ADR-002 rule 4). */
+const CONTAINS_FAILURES = "offer_directory_fetch";
+
+/** The outcome of a row that reached no listener: refused:<token> with the token of the
+ * face's refusal, or, when there is none, a description that matches no outcome. */
+function unreachedOutcome(err: unknown): string {
+	return refusalReason(err) === "" ? `not reached, refused with no token: ${String(err)}` : refusalOutcome(err);
 }
 
-/** The outcome of a row whose target is the loopback origin: "reached" when a connection
- * arrived, else the refusal. A face that contains its failures resolves with "no
- * directory", and with no connection made that is all its seam reports: "not_reached". */
-async function runAgainstOrigin(v: ResolverDefaultVector): Promise<string> {
+/** Run the row, against a fresh loopback origin (atOrigin) when it names no host: whether a
+ * connection reached the origin, and what the face rejected with. */
+async function runRow(v: ResolverDefaultVector): Promise<{ reached: boolean; err: unknown }> {
+	if (v.host !== "") return { reached: false, err: await run(v, v.host) };
 	const { outcome, connections } = await atOrigin((origin) => exerciseRow(v, origin.host));
-	if (connections > 0) return "reached";
-	return outcome.ok ? "not_reached" : classify(outcome.error);
+	return { reached: connections > 0, err: outcome.ok ? undefined : outcome.error };
 }
 
 describe("resolver default transports match the Go oracle", () => {
@@ -127,11 +113,15 @@ describe("resolver default transports match the Go oracle", () => {
 
 	for (const v of VECTORS) {
 		it(v.name, async () => {
-			// The replay sets what the corpus's Go generator sets, "1", the spelling the
-			// "true"-setting tests leave untested.
-			if (v.allow_insecure) setSsrfFlags(["ALLOW_INSECURE"], "1");
-
-			const got = v.host !== "" ? classify(await run(v, v.host)) : await runAgainstOrigin(v);
+			const { reached, err } = await runRow(v);
+			if (v.face === CONTAINS_FAILURES && v.outcome !== "accepted") {
+				// The fetch answers undefined for every failure: with no connection made and
+				// nothing thrown, that is all its seam reports.
+				expect(reached, `${v.name}: a refused fetch reached the listener`).toBe(false);
+				expect(err, `${v.name}: the fetch threw`).toBeUndefined();
+				return;
+			}
+			const got = reached ? "accepted" : unreachedOutcome(err);
 
 			expect(
 				got,

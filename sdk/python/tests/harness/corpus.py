@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import functools
 import json
-import pathlib
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+from fora_sdk import refusal_reason
 
-# sdk/python/tests/harness/corpus.py -> repo root is parents[4]
-# (harness -> tests -> python -> sdk -> <repo root>).
-REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
+from .paths import REPO_ROOT
+
+if TYPE_CHECKING:
+    import pathlib
+    from collections.abc import Iterable, Mapping, Sequence
 
 GO_TESTDATA = REPO_ROOT / "sdk" / "go" / "helpers" / "testdata"
 # The fetching resolvers (WBA / well-known / endpoint) and their SSRF + revocation
@@ -31,10 +31,6 @@ GO_CONNECT_TESTDATA = REPO_ROOT / "sdk" / "go" / "connect" / "testdata"
 # from sdk/go/core. Fourth home, same rules.
 GO_CORE_TESTDATA = REPO_ROOT / "sdk" / "go" / "core" / "testdata"
 CONFORMANCE_CORPUS = REPO_ROOT / "conformance" / "corpus"
-TS_SDK = REPO_ROOT / "sdk" / "ts"
-TS_PACKAGE = TS_SDK / "package.json"
-SYMBOL_MAP = REPO_ROOT / "sdk" / "parity" / "symbol-map.json"
-PARITY_MATRIX = REPO_ROOT / "docs" / "sdk-parity-matrix.md"
 
 
 def load_json(path: pathlib.Path) -> Any:
@@ -80,6 +76,15 @@ def outcome_of(accepted: bool, reason: str | None) -> str:
     token the SDK reported. A refusal without a token renders as ``refused:``, which
     matches no row."""
     return ACCEPTED if accepted else f"refused:{reason or ''}"
+
+
+def refusal_outcome(exc: BaseException | None) -> str:
+    """``exc`` as a row records it: :func:`outcome_of` with the token
+    :func:`fora_sdk.refusal_reason` reads from its cause chain, or ``accepted`` when there
+    is none, so a call that returned and a failure that is not a refusal both render as
+    ``accepted``."""
+    reason = refusal_reason(exc)
+    return outcome_of(not reason, reason)
 
 
 def row_refusal(row: Mapping[str, Any]) -> str:
@@ -157,3 +162,43 @@ def missing_labels(rows: Sequence[Mapping[str, Any]], required: Iterable[str]) -
     """Return the labels in ``required`` that no row carries, in ``required``'s order."""
     labels = {row["label"] for row in rows}
     return [label for label in required if label not in labels]
+
+
+_ADDRESS_ROWS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-address-vectors.json")["vectors"]
+
+#: Every refused row of the shared address corpus, ``ssrf-address-vectors.json``, which the
+#: Go oracle emits: ``name``, ``addr`` and ``outcome``. They are replayed through the
+#: guarded clients.
+RESERVED_ROWS = [v for v in _ADDRESS_ROWS if v["outcome"] != ACCEPTED]
+
+#: Every accepted row of the shared address corpus, in the same form: a public address a
+#: guarded client would dial, so it is replayed at the classifier.
+ACCEPTED_ROWS = [v for v in _ADDRESS_ROWS if v["outcome"] == ACCEPTED]
+
+
+#: Every row of the shared redirect-depth corpus, ``ssrf-redirect-vectors.json``, which the
+#: Go oracle emits: a chain of ``hops`` redirects, and the guarded client's outcome for it.
+REDIRECT_CHAINS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-redirect-vectors.json")["vectors"]
+
+#: The longest chain the redirect-depth corpus follows: the redirect cap.
+REDIRECT_CAP = max(v["hops"] for v in REDIRECT_CHAINS if v["outcome"] == ACCEPTED)
+
+#: Every row of the shared scheme-allowlist corpus, ``ssrf-scheme-vectors.json``, which the
+#: Go oracle emits: a ``scheme``, whether a URL of it names a port (a file URL has none),
+#: and the outcome of a request to a URL of that scheme on a client that dials http and
+#: https. Replayed at the request URL of the well-known key resolver's plain client.
+SCHEME_ROWS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-scheme-vectors.json")["vectors"]
+
+#: Every row of the shared redirect-scheme corpus, ``ssrf-redirect-scheme-vectors.json``,
+#: which the Go oracle emits: one redirect hop from a URL of scheme ``from`` to a target of
+#: scheme ``to``, and the outcome of following it on a client that dials http and https.
+#: Replayed as a live redirect on the well-known key resolver's plain client.
+REDIRECT_SCHEME_ROWS = load_json(GO_RESOLVERS_TESTDATA / "ssrf-redirect-scheme-vectors.json")[
+    "vectors"
+]
+
+
+def url_host(addr: str) -> str:
+    """``addr`` as the host of a URL: an IPv6 literal is bracketed, and a zone in it is
+    written the RFC 6874 way, its "%" escaped as "%25"."""
+    return f"[{addr.replace('%', '%25')}]" if ":" in addr else addr

@@ -59,6 +59,11 @@
       "list": "",
       "row_key": "id"
     },
+    "deprecated-option": {
+      "file": "sdk/go/resolvers/testdata/deprecated-option-vectors.json",
+      "list": "vectors",
+      "row_key": "name"
+    },
     "directory-response": {
       "file": "sdk/go/helpers/testdata/directory-response-vectors.json",
       "list": "vectors",
@@ -286,6 +291,11 @@
     },
     "ssrf-redirect": {
       "file": "sdk/go/resolvers/testdata/ssrf-redirect-vectors.json",
+      "list": "vectors",
+      "row_key": "name"
+    },
+    "ssrf-redirect-scheme": {
+      "file": "sdk/go/resolvers/testdata/ssrf-redirect-scheme-vectors.json",
       "list": "vectors",
       "row_key": "name"
     },

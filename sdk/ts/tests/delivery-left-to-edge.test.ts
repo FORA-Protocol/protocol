@@ -9,11 +9,10 @@
 // and refusing it locally would lose the purchase answer.
 //
 // The purchase verbs run through the injected send, as the other execute tests do; fetch
-// dials a real loopback server.
+// dials a live edge, in delivery-left-to-edge.peer.test.ts.
 import { describe, expect, it } from "vitest";
 
 import { createBrokerClient } from "../client/index.ts";
-import { AGENT_KEY_HEADER } from "../src/pop.ts";
 import { signEd25519SignedUrl } from "../src/signurl.ts";
 import { ProtocolVersion } from "../src/wire.ts";
 import {
@@ -26,10 +25,6 @@ import {
 	signingFace,
 } from "./harness/client.ts";
 import { ed25519Identity } from "./harness/keys.ts";
-import { listenAnswering } from "./harness/loopback.ts";
-import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
 
 const CLOUDFRONT_QUERY = "?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F";
 /** A CloudFront RSA signed URL: no kid, no agent_id, a signature no Ed25519 check reads. */
@@ -86,23 +81,5 @@ describe("a purchase returns every delivery URL as issued", () => {
 
 		expect(result.items?.map((i) => i.retrieval_endpoint)).toEqual(urls);
 		expect(seen).toHaveLength(1);
-	});
-});
-
-describe("fetch dials the URL as given with the agent's proof", () => {
-	it("sends a CloudFront URL to the edge, proof attached", async () => {
-		const { url, seen, stop } = await listenAnswering(200, "body", { "content-type": "text/plain" });
-		try {
-			await withLoopback(async () => {
-				const { client } = await signingClient();
-				const content = await client.fetch(`${url}/content/asset-2${CLOUDFRONT_QUERY}`);
-				expect(new TextDecoder().decode(content.body)).toBe("body");
-				expect(seen.at(-1)?.url).toBe(`/content/asset-2${CLOUDFRONT_QUERY}`);
-				expect(seen.at(-1)?.headers[AGENT_KEY_HEADER]).toBeTruthy();
-				expect(seen.at(-1)?.headers.signature).toBeTruthy();
-			});
-		} finally {
-			await stop();
-		}
 	});
 });

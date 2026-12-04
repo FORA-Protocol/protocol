@@ -31,6 +31,7 @@ import (
 	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -274,15 +275,15 @@ func TestServerVerify_ReExecuteWithSameKeyAndWindowPassesGate(t *testing.T) {
 // response still carries the stamped X-Request-ID (reject-path log correlation
 // must not regress). A replayed (rejected) request must come back with a
 // non-empty X-Request-ID response header. The header is read directly off a real
-// HTTP response through a spying RoundTripper wrapped around the SDK's signing
+// HTTP response through a recording RoundTripper wrapped around the SDK's signing
 // transport, so the request is properly signed yet rejected on replay.
 func TestServerVerify_RequestIDStampedOnRejectPath(t *testing.T) {
 	t.Parallel()
 	f := newServerFixture(t)
 	srv := f.serve(t, alwaysReplayStore{})
 
-	spy := &headerSpyTransport{
-		next: core.NewSigningTransport(
+	spy := &recorder.Transport{
+		Next: core.NewSigningTransport(
 			f.signer,
 			http.DefaultTransport,
 			core.WithSignatureAgent(vectorio.AgentDirectory),
@@ -297,25 +298,9 @@ func TestServerVerify_RequestIDStampedOnRejectPath(t *testing.T) {
 	if got := connectrpc.CodeOf(err); got != connectrpc.CodeUnauthenticated {
 		t.Fatalf("replay: want CodeUnauthenticated, got %v", got)
 	}
-	if spy.respRequestID == "" {
+	if last := spy.Last(); last == nil || last.ResponseHeader.Get("X-Request-ID") == "" {
 		t.Fatal("reject path must carry a stamped X-Request-ID (request-id is OUTERMOST)")
 	}
-}
-
-// headerSpyTransport records the X-Request-ID from the response, letting the test
-// assert the reject path is stamped. It wraps the SDK signing transport so the
-// request is still properly signed.
-type headerSpyTransport struct {
-	next          http.RoundTripper
-	respRequestID string
-}
-
-func (s *headerSpyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := s.next.RoundTrip(req)
-	if resp != nil {
-		s.respRequestID = resp.Header.Get("X-Request-ID")
-	}
-	return resp, err
 }
 
 // ---------------------------------------------------------------------------

@@ -8,31 +8,19 @@
 // test_resolvers_wellknown_endpoint_guarded_default.py.
 //
 // Nothing in the SDK is mocked. The test replaces `lookup` from node:dns/promises, the
-// resolver the guard's connector calls, so a few .example names answer with reserved
-// addresses and no listener is needed on them; the fake records every name it is asked,
-// so a test can show the refusal came from the fake's answer and not from a name that does
-// not resolve. It also wraps undici's Agent to count the dispatchers built. Both are
-// libraries the SDK depends on, not the SDK.
-
+// resolver the guard's connector calls, with the harness's (harness/ssrf-env.ts), so a few
+// names answer with reserved addresses and no listener is needed on them; it records every
+// name it is asked, so a test can show the refusal came from its answer and not from a name
+// that does not resolve. The test also wraps undici's Agent to count the dispatchers built.
+// Both are libraries the SDK depends on, not the SDK.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EXCHANGE_HOST, rejection } from "./harness/client.ts";
 
-const { dnsAnswers, dnsAsked, agents } = vi.hoisted(() => ({
-	dnsAnswers: new Map<string, string>(),
-	dnsAsked: [] as string[],
-	agents: { built: 0 },
-}));
+const { agents } = vi.hoisted(() => ({ agents: { built: 0 } }));
 
-vi.mock("node:dns/promises", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("node:dns/promises")>();
-	const lookup = (async (host: string, opts?: unknown) => {
-		dnsAsked.push(host);
-		const address = dnsAnswers.get(host);
-		if (address === undefined) return actual.lookup(host, opts as never);
-		return [{ address, family: address.includes(":") ? 6 : 4 }];
-	}) as typeof actual.lookup;
-	return { ...actual, lookup, default: { ...actual, lookup } };
-});
+vi.mock("node:dns/promises", async (importOriginal) =>
+	(await import("./harness/ssrf-env.ts")).dnsModule(await importOriginal<typeof import("node:dns/promises")>()),
+);
 
 vi.mock("undici", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("undici")>();
@@ -46,15 +34,11 @@ vi.mock("undici", async (importOriginal) => {
 });
 
 import { createWellKnownEndpointResolver, DirectoryUnavailable, SsrfBlockedError } from "../resolvers/index.ts";
-import { loopbackFetch, manifestJson, startOrigin } from "./harness/origin.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
+import { refusalReason } from "../src/refusal.ts";
+import { httpsToLoopback, manifestJson, startOrigin } from "./harness/origin.ts";
+import { dnsAnswers, dnsAsked, resetDns } from "./harness/ssrf-env.ts";
 
-isolateSsrfEnv();
-
-beforeEach(() => {
-	dnsAnswers.clear();
-	dnsAsked.length = 0;
-});
+beforeEach(resetDns);
 
 /** The rejection a resolve ends in, asserted to be a guard refusal: a DirectoryUnavailable
  * (a failed read, the only retryable exit) caused by the guarded transport's
@@ -75,12 +59,13 @@ describe("createWellKnownEndpointResolver default transport", () => {
 		["link-local IPv6", "fe80::1"],
 	] as const) {
 		it(`refuses an Exchange whose name resolves to a ${name} address`, async () => {
-			// The default https scheme with no flag set, so only the address guard can refuse.
-			dnsAnswers.set(EXCHANGE_HOST, address);
+			// The default https scheme, so only the address guard can refuse.
+			dnsAnswers.set(EXCHANGE_HOST, [address]);
 			const r = createWellKnownEndpointResolver();
 			const refusal = await expectGuardRefusal(r.resolveEndpoint(EXCHANGE_HOST));
+			expect(refusalReason(refusal)).toBe("address_refused");
 			// The generic refusal: it names the host, never the address it resolved to.
-			expect(refusal.message).toBe(`SSRF guard: refusing to dial ${EXCHANGE_HOST}`);
+			expect(refusal.message).toBe(`refusing to dial "${EXCHANGE_HOST}" (SSRF guard)`);
 			// The guard asked the fake, so the refusal is of its reserved answer; a name that
 			// did not resolve at all would be refused with the same message.
 			expect(dnsAsked).toContain(EXCHANGE_HOST);
@@ -88,28 +73,28 @@ describe("createWellKnownEndpointResolver default transport", () => {
 	}
 
 	it("uses an injected transport exactly as given, with no guard of its own", async () => {
-		// No flags are set, so the guarded default would refuse this loopback origin: only
-		// the injected transport, used as given, can reach it.
+		// The guarded default would refuse this loopback origin: only the injected
+		// transport, used as given, can reach it. The manifest is read over https, which the
+		// harness's httpsToLoopback routes to the origin's plaintext listener.
 		const origin = await startOrigin();
 		origin.setManifest(manifestJson(`http://${origin.host}/fora.v1.ExchangeService`));
 		const asked: string[] = [];
 		try {
 			const r = createWellKnownEndpointResolver({
-				scheme: "http",
-				fetch: (url) => {
+				fetch: (url, init) => {
 					asked.push(url);
-					return loopbackFetch(url);
+					return httpsToLoopback(url, init);
 				},
 			});
 			expect(await r.resolveEndpoint(origin.host)).toBe(`http://${origin.host}/fora.v1.ExchangeService`);
-			expect(asked).toEqual([`http://${origin.host}/.well-known/fora.json`]);
+			expect(asked).toEqual([`https://${origin.host}/.well-known/fora.json`]);
 		} finally {
 			await origin.close();
 		}
 	});
 
 	it("builds its guarded transport once per resolver, not once per resolve", async () => {
-		// guardedFetchFromEnv() constructs an undici Agent, so a default built per resolve
+		// createGuardedFetch() constructs an undici Agent, so a default built per resolve
 		// would leave one dispatcher behind per call. A refusal is never cached, so each of
 		// the three resolves below goes back to the transport.
 		const before = agents.built;

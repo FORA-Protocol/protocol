@@ -156,8 +156,10 @@ func (e *CallError) Error() string {
 // resolver sentinel after the failure has been classified here.
 func (e *CallError) Unwrap() error { return e.Err }
 
-// ReasonOf returns the most specific machine-readable reason available: the
-// peer's own token when it sent one, otherwise the failure class.
+// ReasonOf returns the peer's own token when it sent one, otherwise the failure
+// class. It reads only those two; a refusal the SDK made itself, such as a deprecated
+// scheme option, answers the class here (not_sent), and helpers.RefusalReason reads
+// that refusal's token from the error chain.
 func (e *CallError) ReasonOf() string { return failure.ReasonOr(e.Reason, e.Kind.String()) }
 
 // notSent builds the refusal for an address that failed a routing check. It is

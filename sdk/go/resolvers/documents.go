@@ -2,7 +2,6 @@ package resolvers
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/subtle"
@@ -13,9 +12,7 @@ import (
 	"hash"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -140,7 +137,11 @@ func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Docume
 	if bare, err := helpers.IsBareHost(domain); err != nil || !bare {
 		return nil, fmt.Errorf("resolvers: read manifest: %w: %q is not a bare host", helpers.ErrInvalidHost, domain)
 	}
-	f, err := fetchDocument(ctx, opts.client(), opts.scheme()+"://"+domain+helpers.WellKnownPath)
+	url, err := opts.builtURL("read manifest", domain, helpers.WellKnownPath)
+	if err != nil {
+		return nil, err
+	}
+	f, err := fetchDocument(ctx, opts.client(), url)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +150,7 @@ func ReadManifest(ctx context.Context, domain string, opts ReadOptions) (*Docume
 
 // ReadWBADirectory fetches and checks a WBA key directory. urlOrDomain is the
 // directory's full URL, or a bare host whose directory is read from
-// scheme://host/.well-known/http-message-signatures-directory.
+// https://host/.well-known/http-message-signatures-directory.
 //
 // The directory is fetched with no redirect: a redirect fails the fetch. The media
 // type must be application/http-message-signatures-directory+json, the body must
@@ -174,7 +175,11 @@ func ReadWBADirectory(ctx context.Context, urlOrDomain string, opts ReadOptions)
 			return nil, fmt.Errorf("resolvers: read WBA directory: %w: %q is neither a URL nor a bare host",
 				helpers.ErrInvalidHost, urlOrDomain)
 		}
-		url = WBADirectoryURL(opts.scheme(), urlOrDomain)
+		built, err := opts.builtURL("read WBA directory", urlOrDomain, WBADirectoryPath)
+		if err != nil {
+			return nil, err
+		}
+		url = built
 	}
 	f, err := fetchDocumentNoRedirect(ctx, opts.client(), url)
 	if err != nil {
@@ -241,104 +246,6 @@ func ReadLicenseDocument(ctx context.Context, license *forav1.License, opts Read
 		return nil, err
 	}
 	return verifyLicenseDigest(license.GetUriDigest(), f)
-}
-
-// fetchWBAFile GETs the key directory URL dir through client, with no redirect, and
-// decodes the WBAFile leniently: an unknown member is a newer minor version, not a
-// reason to stop verifying. The media type must be WBADirectoryMediaType. The file
-// returned lists only the keys that signed the response (signedDirectoryKeys), so
-// no caller can hand out a key the directory did not sign for. Any failure wraps
-// ErrDirectoryUnavailable, together with ErrDocumentNotFound for a 404,
-// ErrRedirectRefused for any 3xx, ErrMediaTypeRefused for the wrong media type, and
-// helpers.ErrDirectoryResponseUnsigned for a response whose signatures cannot be
-// checked; a body that does not decode wraps it alone. It is the one read of a
-// directory WBAKeyResolver.fetchDirectory and the domain-keyed offer-key fetcher
-// (NewWBADirectoryFetcher) share, so the two never drift.
-//
-// now is the clock the response signatures' windows are judged against.
-func fetchWBAFile(ctx context.Context, client *http.Client, dir string, now time.Time) (*forav1.WBAFile, error) {
-	f, err := fetchDocumentNoRedirect(ctx, client, dir)
-	if err != nil {
-		return nil, err
-	}
-	if f.mediaType != WBADirectoryMediaType {
-		return nil, fmt.Errorf(
-			"%w: %w: %s was served as %q",
-			ErrDirectoryUnavailable,
-			ErrMediaTypeRefused,
-			f.url,
-			f.mediaType,
-		)
-	}
-	var file forav1.WBAFile
-	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(f.body, &file); err != nil {
-		return nil, fmt.Errorf("%w: decode: %w", ErrDirectoryUnavailable, err)
-	}
-	signed, err := signedDirectoryKeys(f, &file, now)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrDirectoryUnavailable, err)
-	}
-	return signed, nil
-}
-
-// signedDirectoryKeys returns a copy of file listing only the keys whose response
-// signature verifies, checked against the authority f was fetched from. A key that
-// is not an Ed25519 key cannot sign and is dropped with the rest. The error is a
-// response listing keys that cannot be checked at all: a Content-Digest that does
-// not match the body, or no response signature. Either way it wraps
-// helpers.ErrDirectoryResponseUnsigned, as the Python and TypeScript readers report
-// it, with helpers.ErrDigestMismatch kept for the first. A directory listing no key
-// has nothing to sign and is returned as it is.
-func signedDirectoryKeys(f fetchedDocument, file *forav1.WBAFile, now time.Time) (*forav1.WBAFile, error) {
-	if len(file.GetKeys()) == 0 {
-		return file, nil // nothing listed, so nothing to have signed
-	}
-	authority, err := requestAuthority(f.url)
-	if err != nil {
-		return nil, err
-	}
-	pubs := make([]ed25519.PublicKey, 0, len(file.GetKeys()))
-	for _, k := range file.GetKeys() {
-		if pub, perr := wbaPublicKey(k); perr == nil {
-			pubs = append(pubs, pub)
-		}
-	}
-	verified, err := helpers.VerifyDirectoryResponse(authority, f.header, f.body, pubs, now)
-	if err != nil {
-		if !errors.Is(err, helpers.ErrDirectoryResponseUnsigned) {
-			err = fmt.Errorf("%w: %w", helpers.ErrDirectoryResponseUnsigned, err)
-		}
-		return nil, err
-	}
-	out := proto.Clone(file).(*forav1.WBAFile)
-	out.Keys = out.Keys[:0]
-	for _, k := range file.GetKeys() {
-		pub, perr := wbaPublicKey(k)
-		if perr != nil {
-			continue
-		}
-		if tp, terr := helpers.Thumbprint(pub); terr == nil && verified[tp] {
-			out.Keys = append(out.Keys, k)
-		}
-	}
-	return out, nil
-}
-
-// requestAuthority is the RFC 9421 @authority of a fetch of rawURL: the host,
-// lowercased, with the port only when it is not the scheme's default.
-func requestAuthority(rawURL string) (string, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("%w: cannot derive the authority of %q", ErrDirectoryUnavailable, rawURL)
-	}
-	host, port := strings.ToLower(u.Hostname()), u.Port()
-	if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
-	if port == "" || (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
-		return host, nil
-	}
-	return host + ":" + port, nil
 }
 
 // fetchRevocationList GETs url through client and decodes the KeyRevocationList
@@ -457,7 +364,8 @@ func fetchDocumentNoRedirect(ctx context.Context, client *http.Client, url strin
 // non-200 status, and a body past maxWellKnownDocBytes, which is refused rather
 // than truncated. A truncated document that happens to decode is worse than a
 // refusal, and a truncated license document would be reported as a digest
-// mismatch it is not. A 404 also wraps ErrDocumentNotFound.
+// mismatch it is not. A 404 also wraps ErrDocumentNotFound, and a URL that does not
+// form a request the malformed_url refusal (helpers.RefusalReason).
 //
 // It is the one GET every document read shares: the public readers, the three
 // well-known faces through fetchWellKnownDoc, and the WBA directory and revocation
@@ -474,7 +382,7 @@ func getDocument(ctx context.Context, client *http.Client, url string, refuseRed
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return fetchedDocument{}, fmt.Errorf("%w: request: %w", ErrDirectoryUnavailable, err)
+		return fetchedDocument{}, fmt.Errorf("%w: request: %w", ErrDirectoryUnavailable, malformedURL(err))
 	}
 	resp, err := client.Do(req)
 	if err != nil {

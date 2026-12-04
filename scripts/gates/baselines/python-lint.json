@@ -1113,13 +1113,6 @@
       "path": "sdk/python/tests/test_resolvers_wba_ssrf.py",
       "rule": "ARG001",
       "message": "Unused function argument: `name`",
-      "source": "def test_a_name_the_idna_codec_refuses_is_a_directory_outage(name: str, domain: str) -> None:",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/tests/test_resolvers_wba_ssrf.py",
-      "rule": "ARG001",
-      "message": "Unused function argument: `name`",
       "source": "def test_the_same_name_leaves_the_soft_fetch_as_none(name: str, domain: str) -> None:",
       "count": 1
     },

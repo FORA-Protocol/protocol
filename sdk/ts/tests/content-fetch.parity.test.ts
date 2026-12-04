@@ -77,7 +77,7 @@ describe("sdk/ts reads a delivery answer the way the sdk/go oracle does", () => 
 					headers: v.content_type !== "" ? { "content-type": v.content_type } : {},
 				});
 
-			const call = deliveryAt(`${ORIGIN}${PATH}`, { dispatcher: agent }, []);
+			const call = deliveryAt(`${ORIGIN}${PATH}`, { dispatcher: agent });
 
 			if (v.ok) {
 				const content = await call;
@@ -119,7 +119,7 @@ describe("sdk/ts declines a URL the way the sdk/go oracle declines it", () => {
 
 	for (const v of urlRefusals) {
 		it(`${v.name}: ${v.failure}`, async () => {
-			const err = await callError(deliveryAt(v.url, {}, []));
+			const err = await callError(deliveryAt(v.url));
 
 			expect(err.kind).toBe(FAILURE_KINDS[v.failure]);
 			expect(err.reasonOf()).toBe(v.reason_of);

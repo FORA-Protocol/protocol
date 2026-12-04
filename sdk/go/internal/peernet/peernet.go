@@ -18,15 +18,18 @@
 package peernet
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,22 +52,58 @@ const outside = "the peer suite runs only on the peer network; run scripts/peer-
 
 // Peer is a TLS server on the address its name resolves to, serving the run's leaf.
 type Peer struct {
-	// Target is the peer as a leg's target: its origin https://<name>:<port>, its host
-	// and port <name>:<port>, where name is the one DNS name of the run's leaf, which
-	// the container's hosts entry maps to its own address; and as its RootCAs the
-	// run's test CA alone.
+	// Name is the one DNS name of the run's leaf, which the container's hosts entry
+	// maps to its own address. A test that dials another port of the peer's address
+	// names it with this.
+	Name string
+	// Target is the peer as a leg's target: its origin https://<Name>:<port>, its host
+	// and port <Name>:<port>, and as its RootCAs the run's test CA alone.
 	trustlegs.Target
 
 	mu       sync.Mutex
-	received []string
+	received []Request
 }
 
-// paths returns the path of every request the peer received, in arrival order. A
-// TLS handshake the client refused never reaches the handler, so it adds nothing.
-func (p *Peer) paths() []string {
+// Request is what the peer keeps of one request it received.
+type Request struct {
+	// Method is the request's method.
+	Method string
+	// URL is the request target as the peer received it: the path and the query.
+	URL *url.URL
+	// Header is a clone of the request's header.
+	Header http.Header
+	// Body is the request's body as the peer received it, nil when it had none. The
+	// handler reads the same bytes.
+	Body []byte
+}
+
+// requests returns every request the peer received, in arrival order. A TLS
+// handshake the client refused never reaches the handler, so it adds nothing.
+func (p *Peer) requests() []Request {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return append([]string(nil), p.received...)
+	return append([]Request(nil), p.received...)
+}
+
+// Paths returns the path of every request the peer received, in arrival order.
+func (p *Peer) Paths() []string {
+	requests := p.requests()
+	paths := make([]string, 0, len(requests))
+	for _, r := range requests {
+		paths = append(paths, r.URL.Path)
+	}
+	return paths
+}
+
+// Received fails the test unless the peer received exactly one request, and returns
+// that request.
+func (p *Peer) Received(t testing.TB) Request {
+	t.Helper()
+	requests := p.requests()
+	if len(requests) != 1 {
+		t.Fatalf("peernet: the peer received %v, want exactly one request", p.Paths())
+	}
+	return requests[0]
 }
 
 // refused fails the test unless err is the TLS verification failure of a client
@@ -76,18 +115,18 @@ func (p *Peer) refused(t testing.TB, err error) {
 	if !errors.As(err, &unknown) {
 		t.Fatalf("peernet: want a TLS verification failure against the test CA, got %v", err)
 	}
-	if paths := p.paths(); len(paths) != 0 {
+	if paths := p.Paths(); len(paths) != 0 {
 		t.Fatalf("peernet: the peer received %v, want no request", paths)
 	}
 }
 
-// reached fails the test unless the peer received a request for path, at any point
+// Reached fails the test unless the peer received a request for path, at any point
 // in the sequence: that is the verdict of a leg that reaches the peer. err is what the
 // leg returned, reported with the failure: the peer may answer in a way the leg
 // refuses, so it is not itself the verdict.
-func (p *Peer) reached(t testing.TB, path string, err error) {
+func (p *Peer) Reached(t testing.TB, path string, err error) {
 	t.Helper()
-	paths := p.paths()
+	paths := p.Paths()
 	if !slices.Contains(paths, path) {
 		t.Fatalf("peernet: the peer received %v, want a request for %s (the leg returned %v)", paths, path, err)
 	}
@@ -95,11 +134,30 @@ func (p *Peer) reached(t testing.TB, path string, err error) {
 
 func (p *Peer) record(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		target := *r.URL
+		var body []byte
+		if r.Body != nil && r.Body != http.NoBody {
+			body, _ = io.ReadAll(r.Body)
+			_ = r.Body.Close()
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
 		p.mu.Lock()
-		p.received = append(p.received, r.URL.Path)
+		p.received = append(p.received, Request{Method: r.Method, URL: &target, Header: r.Header.Clone(), Body: body})
 		p.mu.Unlock()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// Answering is Serve for a peer that answers every request with h.
+func Answering(t testing.TB, h http.HandlerFunc) *Peer {
+	t.Helper()
+	return Serve(t, func(*Peer) http.Handler { return h })
+}
+
+// Replying is Serve for a peer that gives every request the one fixed answer a.
+func Replying(t testing.TB, a loopback.Answer) *Peer {
+	t.Helper()
+	return Answering(t, a.ServeHTTP)
 }
 
 // Serve starts a peer on a free port of the address its name resolves to, serving
@@ -125,7 +183,7 @@ func Serve(t testing.TB, handler func(*Peer) http.Handler) *Peer {
 		_ = ln.Close()
 		t.Fatalf("peernet: %s resolves to %s: %v", m.name, addr, err)
 	}
-	p := &Peer{Target: trustlegs.Target{URL: "https://" + host, Host: host, RootCAs: m.roots}}
+	p := &Peer{Name: m.name, Target: trustlegs.Target{URL: "https://" + host, Host: host, RootCAs: m.roots}}
 	origin := loopback.Start(loopback.Options{
 		Listener: ln,
 		Handler:  p.record(handler(p)),

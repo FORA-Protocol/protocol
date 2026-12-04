@@ -1,14 +1,15 @@
 // The public document readers, driven against a real in-process origin.
 //
-// Each reader dials through guardedFetchFromEnv by default, so the suite relaxes the
-// guards the way a sandbox does (SKIP_SSRF, ALLOW_INSECURE) rather than injecting a plain
-// fetch: the path under test is the default one. One case leaves the guards on and shows
-// the loopback origin refused. The verdicts on the bytes themselves are pinned across the
-// three languages by the document-check and license-digest corpora; this suite proves the
-// readers reach those checks over HTTP, and that each failure rejects with its typed error
-// rather than resolving to undefined.
+// Each reader dials through createGuardedFetch by default, which refuses the loopback
+// origin and plaintext and has no switch. So this suite, written before the rule that no
+// new test supplies a client to get past the guard, addresses the origin over https and
+// supplies httpsToLoopback, which routes it to the plaintext listener: a test-only loopback
+// client, not a deployment path. Two cases leave the default in place and show it refused. The verdicts
+// on the bytes themselves are pinned across the three languages by the document-check and
+// license-digest corpora; this suite proves the readers reach those checks over HTTP, and
+// that each failure rejects with its typed error rather than resolving to undefined.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkStrict, StrictViolation } from "../client/index.ts";
 import {
 	DigestMismatch,
@@ -23,17 +24,16 @@ import {
 	readManifest,
 	readRevocationList,
 	readWBADirectory,
+	SsrfBlockedError,
 	WBA_DIRECTORY_MEDIA_TYPE,
 	WBA_DIRECTORY_PATH,
 } from "../resolvers/index.ts";
+import { RefusalError, refusalReason } from "../src/refusal.ts";
 import { WellKnownPath } from "../src/wire.ts";
 import { EXCHANGE_URL, rejection, TERMS_DIGEST, thrown } from "./harness/client.ts";
 import { hexToBytes, sha256Digest } from "./harness/keys.ts";
-import { type Loopback, listenLoopback } from "./harness/loopback.ts";
-import { manifestJson, registerSeed, signedDirectoryHeaders, wbaJwk } from "./harness/origin.ts";
-import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
+import { fetchAnswering, type Loopback, listenLoopback } from "./harness/loopback.ts";
+import { httpsToLoopback, manifestJson, registerSeed, signedDirectoryHeaders, wbaJwk } from "./harness/origin.ts";
 
 const LICENSE_TEXT = "Licensed for retrieval-augmented answers, attribution required.\n";
 // The key of the authentication page's directory example; its seed is the RFC 8032
@@ -56,7 +56,6 @@ let host: string;
 let docs: Map<string, Served>;
 
 beforeEach(async () => {
-	setSsrfFlags();
 	docs = new Map();
 	origin = await listenLoopback((req, res) => {
 		const doc = docs.get((req.url ?? "").split("?")[0] ?? "");
@@ -83,7 +82,7 @@ afterEach(async () => {
 	await origin.stop();
 });
 
-const plain = { scheme: "http" };
+const plain = { fetch: httpsToLoopback };
 
 describe("readManifest", () => {
 	it("returns the parsed manifest and its media type", async () => {
@@ -95,7 +94,7 @@ describe("readManifest", () => {
 		expect(doc.message.role).toBe("ROLE_EXCHANGE");
 		expect(doc.message.endpoint).toBe(`${EXCHANGE_URL}/rpc`);
 		expect(doc.mediaType).toBe(MANIFEST_MEDIA_TYPE);
-		expect(doc.url).toBe(`http://${host}${WellKnownPath}`);
+		expect(doc.url).toBe(`https://${host}${WellKnownPath}`);
 	});
 
 	it.each([
@@ -132,15 +131,76 @@ describe("readManifest", () => {
 	});
 
 	it("dials through the address guard", async () => {
-		vi.stubEnv("SKIP_SSRF", "");
 		docs.set(WellKnownPath, { body: manifestJson(), contentType: MANIFEST_MEDIA_TYPE });
-		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(DirectoryUnavailable);
+		const err = await rejection(readManifest(host), DirectoryUnavailable);
+		expect(refusalReason(err)).toBe("address_refused");
 	});
 
 	it("dials through the scheme guard", async () => {
-		vi.stubEnv("ALLOW_INSECURE", "");
-		docs.set(WellKnownPath, { body: manifestJson(), contentType: MANIFEST_MEDIA_TYPE });
-		await expect(readManifest(host, plain)).rejects.toBeInstanceOf(DirectoryUnavailable);
+		docs.set(WBA_DIRECTORY_PATH, { body: JSON.stringify({ keys: [] }), contentType: WBA_DIRECTORY_MEDIA_TYPE });
+		const err = await rejection(readWBADirectory(`http://${host}${WBA_DIRECTORY_PATH}`), DirectoryUnavailable);
+		expect(refusalReason(err)).toBe("scheme_refused");
+	});
+});
+
+describe("the refusal token a read reports", () => {
+	// A read starts only at an http(s) URL. Any other scheme is refused with the scheme
+	// refusal, as the same scheme in a redirect's Location is, before anything is dialled.
+	it("refuses a start URL out of http(s) with scheme_refused", async () => {
+		const recorder = fetchAnswering(200);
+		const err = await rejection(
+			readRevocationList(`ftp://${host}/revoked`, { fetch: recorder.fetch }),
+			DirectoryUnavailable,
+		);
+		expect(refusalReason(err)).toBe("scheme_refused");
+		expect(recorder.seen).toEqual([]);
+	});
+
+	// A Location that does not parse names no request, so the step refuses it with
+	// malformed_url, the token a URL that does not parse carries everywhere else; one that
+	// carries credentials would send a different request from the one the URL names, so the
+	// step refuses it with redirect_refused; and a step down from https to plaintext http is
+	// the scheme refusal, scheme_refused. The read follows its redirects itself, through the
+	// same step as the Node transports, and the step runs above whatever fetch the read is
+	// given, so an in-memory one that answers the redirect shows it, and nothing past the
+	// first request is handed to it.
+	it.each([
+		["https://[::1/", "malformed_url"],
+		["https://user:secret@publisher.example/elsewhere", "redirect_refused"],
+		["http://publisher.example/elsewhere", "scheme_refused"],
+	])("refuses a redirect to %s with %s", async (location, token) => {
+		const recorder = fetchAnswering(302, "", { location });
+		const err = await rejection(readManifest("publisher.example", { fetch: recorder.fetch }), DirectoryUnavailable);
+		expect(refusalReason(err)).toBe(token);
+		expect(recorder.seen).toEqual([`https://publisher.example${WellKnownPath}`]);
+	});
+
+	// A redirect with no Location names no target, so it is the read's answer, as in Go and
+	// Python: a status that is not 200, refused for no reason token.
+	it.each([
+		["no Location", {}],
+		["an empty Location", { location: "" }],
+	])("answers a redirect with %s as its status", async (_name, headers) => {
+		const recorder = fetchAnswering(302, "", headers);
+		const err = await rejection(readManifest("publisher.example", { fetch: recorder.fetch }), DirectoryUnavailable);
+		expect(err.message).toContain("status 302");
+		expect(refusalReason(err)).toBe("");
+		expect(recorder.seen).toEqual([`https://publisher.example${WellKnownPath}`]);
+	});
+
+	// A full URL is read as given, so one that does not form a request is refused with
+	// malformed_url before anything is dialled. No guard check runs, so the refusal is a
+	// plain RefusalError, as in Go and Python, and not a guard refusal.
+	it("refuses a URL that does not form a request with malformed_url", async () => {
+		const recorder = fetchAnswering(200);
+		const err = await rejection(
+			readWBADirectory(`https://::1${WBA_DIRECTORY_PATH}`, { fetch: recorder.fetch }),
+			DirectoryUnavailable,
+		);
+		expect(refusalReason(err)).toBe("malformed_url");
+		expect(err.cause).toBeInstanceOf(RefusalError);
+		expect(err.cause).not.toBeInstanceOf(SsrfBlockedError);
+		expect(recorder.seen).toEqual([]);
 	});
 });
 
@@ -155,7 +215,7 @@ describe("readWBADirectory", () => {
 			contentType: WBA_DIRECTORY_MEDIA_TYPE,
 			signedBy: "all",
 		});
-		for (const ref of [host, `http://${host}${WBA_DIRECTORY_PATH}`]) {
+		for (const ref of [host, `https://${host}${WBA_DIRECTORY_PATH}`]) {
 			const doc = await readWBADirectory(ref, plain);
 			expect(doc.message.keys?.map((k) => k.x)).toEqual([JWK.x]);
 			expect(doc.mediaType).toBe(WBA_DIRECTORY_MEDIA_TYPE);
@@ -205,7 +265,7 @@ describe("readWBADirectory", () => {
 			contentType: WBA_DIRECTORY_MEDIA_TYPE,
 			signedBy: "all",
 		});
-		await expect(readWBADirectory(`http://${host}/elsewhere`, plain)).resolves.toBeDefined();
+		await expect(readWBADirectory(`https://${host}/elsewhere`, plain)).resolves.toBeDefined();
 		const err = await rejection(readWBADirectory(host, plain), RedirectRefused);
 		expect(err).toBeInstanceOf(DirectoryUnavailable);
 	});
@@ -219,7 +279,7 @@ describe("readWBADirectory", () => {
 describe("readRevocationList", () => {
 	it("returns the snapshot whatever media type it is served under", async () => {
 		docs.set("/revoked", { body: '{"as_of":"2026-05-01T12:00:00Z","revoked":["tp"]}', contentType: "text/plain" });
-		const doc = await readRevocationList(`http://${host}/revoked`, plain);
+		const doc = await readRevocationList(`https://${host}/revoked`, plain);
 		expect(doc.message.revoked).toEqual(["tp"]);
 		expect(doc.mediaType).toBe("text/plain");
 	});
@@ -229,7 +289,7 @@ describe("readRevocationList", () => {
 		["a timestamp that is not RFC 3339", '{"as_of":"yesterday","revoked":[]}'],
 	])("refuses %s", async (_name, body) => {
 		docs.set("/revoked", { body, contentType: "application/json" });
-		await expect(readRevocationList(`http://${host}/revoked`, plain)).rejects.toBeInstanceOf(StrictViolation);
+		await expect(readRevocationList(`https://${host}/revoked`, plain)).rejects.toBeInstanceOf(StrictViolation);
 	});
 });
 
@@ -237,7 +297,7 @@ describe("readLicenseDocument", () => {
 	it("verifies the digest", async () => {
 		docs.set("/terms", { body: LICENSE_TEXT, contentType: "text/plain; charset=utf-8" });
 		const doc = await readLicenseDocument(
-			{ uri: `http://${host}/terms`, uri_digest: await sha256Digest(LICENSE_TEXT) },
+			{ uri: `https://${host}/terms`, uri_digest: await sha256Digest(LICENSE_TEXT) },
 			plain,
 		);
 		expect(new TextDecoder().decode(doc.body)).toBe(LICENSE_TEXT);
@@ -248,12 +308,12 @@ describe("readLicenseDocument", () => {
 	it("refuses a digest mismatch", async () => {
 		docs.set("/terms", { body: `${LICENSE_TEXT}Amended after the offer was signed.\n`, contentType: "text/plain" });
 		await expect(
-			readLicenseDocument({ uri: `http://${host}/terms`, uri_digest: await sha256Digest(LICENSE_TEXT) }, plain),
+			readLicenseDocument({ uri: `https://${host}/terms`, uri_digest: await sha256Digest(LICENSE_TEXT) }, plain),
 		).rejects.toBeInstanceOf(DigestMismatch);
 	});
 
 	it("refuses a uri without a digest before dialling", async () => {
-		await expect(readLicenseDocument({ uri: `http://${host}/terms` }, plain)).rejects.toBeInstanceOf(StrictViolation);
+		await expect(readLicenseDocument({ uri: `https://${host}/terms` }, plain)).rejects.toBeInstanceOf(StrictViolation);
 	});
 
 	it("reports a scheme it will not dial as unavailable", async () => {

@@ -1,3 +1,5 @@
+//go:build peernet
+
 package connect_test
 
 // Synthesized-detail golden-vector emitter: the typed details this SDK BUILDS rather
@@ -28,14 +30,15 @@ package connect_test
 // Vectors are captured by driving the REAL client until it refuses, so this records what
 // the oracle does rather than a description of it.
 //
+// Both halves need a live peer (the Exchange's published schema, the delivery edge), so
+// this emitter is a peer test: its drift check runs in the peer suite
+// (scripts/peer-suites.sh go). The record types are declared in
+// synthesized_detail_rows_test.go, which the in-process replay shares.
+//
 // It only compares; a mismatch leaves a .got file beside the corpus (vectorio.Check). TEST
 // INFRASTRUCTURE.
 
 import (
-	"context"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
@@ -44,66 +47,7 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-const synthesizedDetailVectorsPath = "testdata/synthesized-detail-vectors.json"
-
-// precheckVector is one registration the client refused before sending anything, and the
-// typed detail that refusal carries.
-type precheckVector struct {
-	Name string `json:"name"`
-	// The data_schema the Exchange published, verbatim, as the reader would serve it.
-	Schema string `json:"schema"`
-	// The registration_data the caller offered against that schema.
-	Data map[string]any `json:"data"`
-	// The failing surface. A refusal computed here names the CLIENT's own tier: the
-	// Exchange never saw the request, so naming it would attribute a local verdict to a
-	// party that reached none.
-	Domain string `json:"domain"`
-	// The detail's developer message. Authored by the SDK, so the three must write it
-	// identically or a consumer reads two problems where there is one.
-	Message string `json:"message"`
-	// Which typed reason block is populated, as its proto-JSON key.
-	ReasonField string `json:"reason_field"`
-	// The reason enum's name.
-	ReasonEnum string `json:"reason_enum"`
-	// The offending members, as RFC 6901 pointers relative to registration_data — the
-	// empty pointer addressing the whole object. PATHS ONLY: the constraint prose beside
-	// each comes from each language's validator library and is documented
-	// non-authoritative, so pinning it here would pin an accident.
-	FieldErrorPaths []string `json:"field_error_paths"`
-	// The peer's own sentence, which for every row here is EMPTY. These details are
-	// authored by this SDK, and the field exists so a consumer can attribute prose to a
-	// remote party — so a sentence of ours reaching it would make the field a liar. Both
-	// ports once derived it from any detail at hand, including these; the column is what
-	// notices if that comes back.
-	PeerMessage string `json:"peer_message"`
-}
-
-// edgeRefusalVector is one delivery-edge refusal, promoted from the edge's own token into
-// a typed reason the SDK wrote the envelope around.
-type edgeRefusalVector struct {
-	Name string `json:"name"`
-	// The token the edge answered in its own vocabulary.
-	ReasonToken string `json:"reason_token"`
-	// The failing surface: the delivery edge, not the fetched resource. A per-URL value
-	// has unbounded cardinality and groups nothing. EMPTY when the protocol records no
-	// typed reason for this token — there is then no detail at all, and the caller falls
-	// back to the failure class and the raw token, which is the honest answer.
-	Domain string `json:"domain"`
-	// The detail's developer message. The token is the edge's; this sentence is ours.
-	Message string `json:"message"`
-	// Which typed reason block is populated, as its proto-JSON key.
-	ReasonField string `json:"reason_field"`
-	// The reason enum's name.
-	ReasonEnum string `json:"reason_enum"`
-	// The peer's own sentence, which for every row here is EMPTY. These details are
-	// authored by this SDK, and the field exists so a consumer can attribute prose to a
-	// remote party — so a sentence of ours reaching it would make the field a liar. Both
-	// ports once derived it from any detail at hand, including these; the column is what
-	// notices if that comes back.
-	PeerMessage string `json:"peer_message"`
-}
-
-func TestGenerateSynthesizedDetailVectors(t *testing.T) {
+func TestPeerGenerateSynthesizedDetailVectors(t *testing.T) {
 	doc := map[string]any{
 		"note": "Typed error details this SDK builds itself rather than receiving, " +
 			"captured from the real Go client. Each row records what the three " +
@@ -187,7 +131,7 @@ func buildEdgeRefusalVectors(t *testing.T) []edgeRefusalVector {
 
 	out := make([]edgeRefusalVector, 0, len(tokens))
 	for _, token := range tokens {
-		cerr := refusedByTheEdge(t, token)
+		cerr := edgeReason(token).fetch(t, newSigningFixture(t))
 		vector := edgeRefusalVector{
 			Name: "edge_" + token, ReasonToken: token, PeerMessage: cerr.PeerMessage,
 		}
@@ -199,21 +143,6 @@ func buildEdgeRefusalVectors(t *testing.T) []edgeRefusalVector {
 		out = append(out, vector)
 	}
 	return out
-}
-
-// refusedByTheEdge drives one bound fetch against an edge that answers a refusal token,
-// and returns the client's typed failure.
-func refusedByTheEdge(t *testing.T, token string) *foraconnect.CallError {
-	t.Helper()
-	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = fmt.Fprintf(w, `{"reason":%q}`, token)
-	}))
-	defer edge.Close()
-
-	_, err := signedContentClient(t).Fetch(context.Background(), edge.URL+"/doc?agent_id=tp")
-
-	return callErrorFrom(t, err)
 }
 
 // reasonProjectionOf reads which typed reason block a detail carries and what it says.

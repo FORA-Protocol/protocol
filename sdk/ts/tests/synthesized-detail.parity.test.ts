@@ -10,74 +10,15 @@
 // Field errors are compared by PATH and never by text. The constraint prose comes from a
 // different validator library in each language and the contract calls it
 // non-authoritative, so pinning it here would pin an accident.
+//
+// The content leg's rows need a live edge, so they are replayed in
+// synthesized-detail.parity.peer.test.ts; the rows and the check both replays apply are in
+// tests/harness/corpus.ts.
 import { describe, expect, it } from "vitest";
-import vectorsFile from "../../go/connect/testdata/synthesized-detail-vectors.json";
-import { createClient, type ForaCallError } from "../client/index.ts";
 import type { RegistrationRequirements } from "../resolvers/index.ts";
 import { compileRegistrationSchema } from "../src/regschema.ts";
-import {
-	agentOptions,
-	agentSigner,
-	callError,
-	EXCHANGE_HOST,
-	EXCHANGE_URL,
-	HOME_URL,
-	recordingClient,
-} from "./harness/client.ts";
-import { expectRecordedReason } from "./harness/corpus.ts";
-import { listenAnswering } from "./harness/loopback.ts";
-import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
-
-interface PrecheckVector {
-	name: string;
-	schema: string;
-	data: Record<string, unknown>;
-	domain: string;
-	message: string;
-	reason_field: string;
-	reason_enum: string;
-	field_error_paths: string[];
-	peer_message: string;
-}
-
-interface EdgeRefusalVector {
-	name: string;
-	reason_token: string;
-	domain: string;
-	message: string;
-	reason_field: string;
-	reason_enum: string;
-	peer_message: string;
-}
-
-const { registration_precheck: precheckVectors, edge_refusal: edgeVectors } = vectorsFile as unknown as {
-	registration_precheck: PrecheckVector[];
-	edge_refusal: EdgeRefusalVector[];
-};
-
-/** Assert the detail on `err` matches what the oracle recorded for `v`. */
-function expectsRecordedDetail(
-	err: ForaCallError,
-	v: {
-		domain: string;
-		message: string;
-		reason_field: string;
-		reason_enum: string;
-		peer_message: string;
-	},
-): void {
-	expect(err.detail).toBeDefined();
-	const detail = err.detail as NonNullable<typeof err.detail>;
-	expect(detail.domain ?? "").toBe(v.domain);
-	expect(detail.message ?? "").toBe(v.message);
-	expectRecordedReason(detail, v);
-	// Nothing this SDK wrote itself is attributed to a peer. Every detail in this corpus
-	// is one the SDK authored, so the recorded peer_message is empty on every row; this
-	// port once derived the field from whatever detail was at hand, including these.
-	expect(err.peerMessage ?? "").toBe(v.peer_message);
-}
+import { callError, EXCHANGE_HOST, EXCHANGE_URL, HOME_URL, recordingClient } from "./harness/client.ts";
+import { expectsRecordedDetail, precheckVectors } from "./harness/corpus.ts";
 
 describe("the registration pre-check's synthesized detail", () => {
 	for (const v of precheckVectors) {
@@ -108,45 +49,6 @@ describe("the registration pre-check's synthesized detail", () => {
 			expectsRecordedDetail(err, v);
 			const paths = (err.detail?.registration_failure?.field_errors ?? []).map((f) => f.path ?? "");
 			expect(paths).toEqual(v.field_error_paths);
-		});
-	}
-});
-
-describe("the content leg's synthesized detail", () => {
-	/** One loopback edge that refuses with whatever token the path asks for. A real
-	 * socket, because this port has no seam to inject the content fetch through — the
-	 * guard and the scheme gate both refuse loopback and plaintext by default, which is
-	 * what the two flags are for. */
-	async function refusedByTheEdge(token: string): Promise<ForaCallError> {
-		const { url, stop } = await listenAnswering(403, JSON.stringify({ error: "denied", reason: token }), {
-			"content-type": "application/json",
-		});
-		try {
-			return await withLoopback(async () => {
-				const client = createClient(EXCHANGE_URL, agentOptions(await agentSigner()));
-				return await callError(client.fetch(`${url}/doc`));
-			});
-		} finally {
-			await stop();
-		}
-	}
-
-	for (const v of edgeVectors) {
-		it(v.name, async () => {
-			const err = await refusedByTheEdge(v.reason_token);
-
-			// The raw token reaches the caller either way; only the typed reason is at
-			// stake, so a row that records none must still carry the refusal.
-			expect(err.reasonOf()).toBe(v.reason_token);
-
-			if (v.reason_field === "") {
-				// The protocol records no reason for this token, or records two and so
-				// cannot say which check ran. Promoting one would attribute a failure the
-				// wire never attributed.
-				expect(err.detail).toBeUndefined();
-				return;
-			}
-			expectsRecordedDetail(err, v);
 		});
 	}
 });

@@ -1,6 +1,7 @@
 // What a client test builds its client from and drives it with.
 
 import {
+	type Client,
 	type ClientOptions,
 	createClient,
 	ForaCallError,
@@ -11,15 +12,14 @@ import {
 import { createVerifier, type VerifiedOffer, type Verifier, type VerifierOptions } from "@fora-protocol/sdk-l1/core";
 import { OFFER_SIGNATURE_ALGORITHM, signOffer } from "@fora-protocol/sdk-l1/offer-sign";
 import { expect } from "vitest";
-import { type Content, type ContentFetchOptions, fetchContent } from "../../client/content.ts";
+import { type Content, type ContentFetchOptions, createContentFetch, fetchContent } from "../../client/content.ts";
 import { createUnarySend } from "../../client/send.ts";
 import { type UnaryCallOptions, unaryCall } from "../../client/transport.ts";
-import { SsrfBlockedError } from "../../resolvers/http.ts";
+import type { TrustOptions } from "../../resolvers/index.ts";
+import { refusalReason } from "../../src/refusal.ts";
 import { ProtocolVersion } from "../../src/wire.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
-import { GUARD_REFUSAL } from "./loopback.ts";
 import { fixedClock } from "./requests.ts";
-import { type SsrfFlag, withLoopback } from "./ssrf-env.ts";
 
 /** The Exchange a client is configured for: its host, and its URL. */
 export const EXCHANGE_HOST = "exchange.test";
@@ -109,12 +109,10 @@ export function causedBy(err: unknown, match: (e: Error) => boolean): Error | un
 	return undefined;
 }
 
-/** Report whether `err`, or an error in its cause chain, is the guard's refusal: an
- * SsrfBlockedError, or an error whose message is the refusal's, as the delivery leg keeps
- * it. That leg redacts its cause to a plain Error carrying the message alone, because a
- * delivery URL holds a credential. */
+/** Report whether `err` is the address check's refusal, by the token in its cause chain:
+ * every leg keeps it, the delivery leg too, which redacts the rest of its cause. */
 export function refusedByGuard(err: unknown): boolean {
-	return causedBy(err, (e) => e instanceof SsrfBlockedError || e.message.startsWith(GUARD_REFUSAL)) !== undefined;
+	return refusalReason(err) === "address_refused";
 }
 
 /** The ForaCallError `p` rejects with; fails the test when it resolves or rejects with
@@ -127,6 +125,24 @@ export function callError(p: Promise<unknown>): Promise<ForaCallError> {
  * returns or throws anything else. */
 export function thrownCallError(run: () => unknown, label?: string): ForaCallError {
 	return thrown(run, ForaCallError, label);
+}
+
+/** A value no message carries by accident, so its absence from a message is evidence. */
+export const PROBE = "probe-6c1f0e";
+
+/** Fails when a carried value appears in the error's message: the values are the peer's,
+ * so a log line must never repeat them. */
+export function expectNotRendered(err: ForaCallError): void {
+	for (const [name, value] of err.headers) {
+		expect(err.message, `the message renders ${name}`).not.toContain(value);
+	}
+}
+
+/** A coding the client did not negotiate is refused as malformed, and says so. */
+export function expectCodingRefused(failure: unknown): void {
+	expect(failure).toBeInstanceOf(ForaCallError);
+	expect((failure as ForaCallError).kind).toBe("malformed");
+	expect(String((failure as ForaCallError).cause ?? "")).toContain("content-encoding");
 }
 
 /** The ForaCallError a discover of EXCHANGE_HOST ends in, on a client of EXCHANGE_URL that
@@ -177,36 +193,35 @@ export function recordingSend(answer: unknown, status = 200): { send: UnarySend;
 	return { send, seen };
 }
 
-/** A discover call to `base` through the guarded send, run under withLoopback with `flags`,
- * both by default; `opts` adds a signer, the strict envelope check or the guarded leg's
- * scheme gate. */
+/** A discover call to `base` through the configured leg's default send, which is not
+ * guarded: the home Exchange is the operator's own address, so the send dials `base` as
+ * given, a loopback listener over plaintext included. `opts` adds a signer, the strict
+ * envelope check or the guarded leg's scheme gate, which runs above the send. */
 export function discoverAt(
 	base: string,
 	opts: Pick<UnaryCallOptions, "signer" | "strict" | "guarded"> = {},
-	flags?: readonly SsrfFlag[],
 ): Promise<unknown> {
-	return withLoopback(
-		() =>
-			unaryCall({
-				op: "discover",
-				target: { baseURL: base, service: "fora.v1.ExchangeService", method: "DiscoverResources" },
-				message: {},
-				send: createUnarySend({ guarded: true }),
-				...opts,
-			}),
-		flags,
-	);
+	return unaryCall({
+		op: "discover",
+		target: { baseURL: base, service: "fora.v1.ExchangeService", method: "DiscoverResources" },
+		message: {},
+		send: createUnarySend({ guarded: false }),
+		...opts,
+	});
 }
 
-/** A delivery fetch of `url` as a fresh agentSigner, run under withLoopback with `flags`, both
- * by default; `opts` adds a dispatcher, a timeout or a byte cap. */
+/** A delivery fetch of `url` as a fresh agentSigner: the shared fetchContent, or, with
+ * `trust`, one built for it (a peer test passes the peer's `ca`). It dials through the
+ * fetch's own guarded dispatcher unless `opts` supplies one; `opts` also adds a timeout or
+ * a byte cap. */
 export async function deliveryAt(
 	url: string,
 	opts: Pick<ContentFetchOptions, "dispatcher" | "timeoutMs" | "maxBytes"> = {},
-	flags?: readonly SsrfFlag[],
+	trust?: TrustOptions,
 ): Promise<Content> {
 	const agent = await agentSigner();
-	return withLoopback(() => fetchContent(url, { ...agent, ...opts }), flags);
+	const fetch = trust === undefined ? fetchContent : createContentFetch(trust);
+	return fetch(url, { ...agent, ...opts });
 }
 
 /** The JSON body a client sent. */
@@ -251,6 +266,14 @@ export function agentOptions(
 		signatureAgent: agent.signatureAgent,
 		agentPublicKey: agent.keyPair.publicKey,
 	};
+}
+
+/** A client of EXCHANGE_URL signing as a fresh agentSigner, over the SDK's own sends, with
+ * `opts` on top (a peer test passes the peer's `ca`); and the agent, the key its proofs of
+ * possession are minted under. */
+export async function agentClient(opts: ClientOptions = {}): Promise<{ client: Client; agent: AgentSigner }> {
+	const agent = await agentSigner();
+	return { client: createClient(EXCHANGE_URL, { ...agentOptions(agent), ...opts }), agent };
 }
 
 /** One of the SDK's client factories: createClient, createBrokerClient, createCatalogClient

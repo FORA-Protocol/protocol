@@ -1,0 +1,263 @@
+//go:build peernet
+
+package connect_test
+
+// The registration verb against a live Exchange on the peer network: the manifest the
+// client reads its requirements from and the RPC it then sends both come from the peer.
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+
+	connectrpc "connectrpc.com/connect"
+
+	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
+	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
+)
+
+const digestAB = "sha256:abababababababababababababababababababababababababababababababab"
+
+// The whole first-registration path: the request is signed, `ver` is stamped, the
+// caller's recipient survives, and terms_digest is echoed from the manifest the
+// Exchange served on THIS call.
+func TestPeerRegister_EchoesTheFreshlyFetchedTermsDigest(t *testing.T) {
+	sig := newSigningFixture(t)
+	origin := &recordingAccount{billingRef: "acct-1", active: true}
+	digest := digestAB
+	peer := exchangePeerWith(t, sig, origin, func() map[string]any {
+		return map[string]any{"terms_digest": digest}
+	})
+	domain := peer.Host
+
+	client := peerClient(peer, sig)
+
+	req := &forav1.RegisterRequest{
+		Exchange:         domain,
+		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Thistlecomb"}),
+	}
+	resp, err := client.Register(context.Background(), req)
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if resp.GetBillingRef() != "acct-1" || !resp.GetActive() {
+		t.Fatalf("response = %v", resp)
+	}
+	if got := origin.gotRegister.GetTermsDigest(); got != digest {
+		t.Fatalf("terms_digest on the wire = %q, want the manifest's %q", got, digest)
+	}
+	if got := origin.gotRegister.GetVer(); got != helpers.ProtocolVersion {
+		t.Fatalf("ver = %q, want %q", got, helpers.ProtocolVersion)
+	}
+	if got := origin.gotRegister.GetExchange(); got != domain {
+		t.Fatalf("exchange = %q, want the caller's %q", got, domain)
+	}
+	// The caller's message crossed a package boundary as an argument, not as a
+	// buffer to fill in.
+	if req.TermsDigest != nil {
+		t.Fatalf("the caller's request was modified: terms_digest = %q", *req.TermsDigest)
+	}
+}
+
+// A caller that sets the digest is managing its own requirements: its value is
+// sent unchanged and no requirements read happens at all.
+func TestPeerRegister_ACallerSuppliedDigestSuppressesTheRead(t *testing.T) {
+	sig := newSigningFixture(t)
+	origin := &recordingAccount{billingRef: "acct-1"}
+	peer := exchangePeerWith(t, sig, origin, func() map[string]any {
+		return map[string]any{"terms_digest": digestAB}
+	})
+	domain := peer.Host
+
+	client := peerClient(peer, sig)
+
+	mine := "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
+		Exchange:    domain,
+		TermsDigest: &mine,
+	}); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if got := origin.gotRegister.GetTermsDigest(); got != mine {
+		t.Fatalf("terms_digest = %q, want the caller's %q", got, mine)
+	}
+	// One manifest fetch, for the endpoint. The requirements read did not happen.
+	if n := manifestReads(peer); n != 1 {
+		t.Fatalf("manifest fetches = %d, want 1 (endpoint only)", n)
+	}
+}
+
+// An Exchange publishing no digest is the ordinary pass-through case: the field
+// stays absent rather than becoming an empty string, which is a different request.
+func TestPeerRegister_NoPublishedDigestLeavesTheFieldAbsent(t *testing.T) {
+	sig := newSigningFixture(t)
+	origin := &recordingAccount{billingRef: "acct-1"}
+	peer := exchangePeer(t, sig, origin)
+	domain := peer.Host
+
+	client := peerClient(peer, sig)
+
+	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
+		Exchange: domain,
+	}); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if origin.gotRegister.TermsDigest != nil {
+		t.Fatalf("terms_digest = %q, want absent", *origin.gotRegister.TermsDigest)
+	}
+}
+
+// The published schema is the client's pre-check, and it runs before signing: a
+// payload the Exchange would refuse never reaches the wire.
+func TestPeerRegister_PreChecksThePublishedSchema(t *testing.T) {
+	sig := newSigningFixture(t)
+	origin := &recordingAccount{billingRef: "acct-1"}
+	peer := schemaExchange(t, sig, origin, legalEntitySchema)
+	domain := peer.Host
+
+	client := peerClient(peer, sig)
+
+	_, err := client.Register(context.Background(), &forav1.RegisterRequest{
+		Exchange:         domain,
+		RegistrationData: registrationData(t, map[string]any{"trading_name": "Thistlecomb"}),
+	})
+	wantCallError(t, err, foraconnect.CallMalformed)
+	if cerr := callErrorFrom(t, err); !strings.Contains(cerr.Error(), "legal_entity") {
+		t.Fatalf("refusal does not name the offending member: %v", cerr)
+	}
+	if origin.gotRegister != nil {
+		t.Fatal("a payload refused by the local pre-check reached the wire")
+	}
+
+	// The conforming payload goes through against the same schema.
+	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
+		Exchange:         domain,
+		RegistrationData: registrationData(t, map[string]any{"legal_entity": "Thistlecomb"}),
+	}); err != nil {
+		t.Fatalf("conforming payload refused: %v", err)
+	}
+}
+
+// What the pre-check computed is what the caller gets. An Exchange attaches this
+// same list, from this same validator, when it refuses the same payload — so a
+// consumer that renders one refusal renders both, and nothing has to parse the
+// members back out of a sentence.
+func TestPeerRegister_PreCheckRefusalCarriesItsFieldErrors(t *testing.T) {
+	cerr, _ := refusedByTheSchema(t, bothShapesSchema, map[string]any{"vat_id": "de1"})
+
+	detail, ok := foraconnect.ErrorDetailFrom(cerr)
+	if !ok {
+		t.Fatalf("the pre-check refusal carries no typed detail: %v", cerr)
+	}
+	if got := detail.GetRegistrationFailure().GetReason(); got !=
+		forav1.RegistrationFailureReason_REGISTRATION_FAILURE_REASON_INVALID_REGISTRATION_DATA {
+		t.Fatalf("reason = %v, want INVALID_REGISTRATION_DATA", got)
+	}
+
+	// The PATHS are what this asserts, never the constraint prose beside them: that
+	// text comes from each language's validator library, and the contract calls it
+	// non-authoritative for exactly that reason.
+	var paths []string
+	for _, f := range detail.GetRegistrationFailure().GetFieldErrors() {
+		paths = append(paths, f.GetPath())
+	}
+	if got, want := strings.Join(paths, ","), ",/vat_id"; got != want {
+		t.Fatalf("field-error paths = %q, want %q", got, want)
+	}
+}
+
+// An empty path addresses the whole object, which is how a missing required member
+// is reported. Rendering a bare ": ..." there would read as a member with no name.
+func TestPeerRegister_ARootViolationRendersWithNoMemberName(t *testing.T) {
+	cerr, _ := refusedByTheSchema(t, bothShapesSchema, map[string]any{"vat_id": "de1"})
+
+	msg := cerr.Error()
+	if strings.Contains(msg, "publishes: : ") {
+		t.Fatalf("a whole-object violation rendered as a member with no name: %v", msg)
+	}
+	// The member that HAS a name still carries it, so the fix did not drop the
+	// separator everywhere.
+	if !strings.Contains(msg, "/vat_id: ") {
+		t.Fatalf("refusal does not address the offending member: %v", msg)
+	}
+}
+
+// A schema this SDK refuses must not become a local veto. Refusing here would turn
+// a rule about reading a third party's document into a denial of service against
+// the caller's own user, so the request is sent and the Exchange decides.
+func TestPeerRegister_AnUnusableSchemaDoesNotBlockTheSend(t *testing.T) {
+	sig := newSigningFixture(t)
+	origin := &recordingAccount{billingRef: "acct-1"}
+	peer := schemaExchange(t, sig, origin, `{"$schema":"https://json-schema.org/draft/2019-09/schema","type":"object"}`)
+	domain := peer.Host
+
+	client := peerClient(peer, sig)
+
+	if _, err := client.Register(context.Background(), &forav1.RegisterRequest{
+		Exchange:         domain,
+		RegistrationData: registrationData(t, map[string]any{"anything": "goes"}),
+	}); err != nil {
+		t.Fatalf("an unusable published schema blocked the send: %v", err)
+	}
+	if origin.gotRegister == nil {
+		t.Fatal("the request never reached the Exchange")
+	}
+}
+
+// A repeat registration is answered from the stored record and returns the same
+// account handle. The client neither mints nor stamps an idempotency key, because
+// the message carries none.
+func TestPeerRegister_ARepeatReturnsTheSameHandle(t *testing.T) {
+	sig := newSigningFixture(t)
+	origin := &recordingAccount{billingRef: "acct-1", active: true}
+	peer := exchangePeer(t, sig, origin)
+	domain := peer.Host
+
+	client := peerClient(peer, sig)
+
+	first, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: domain})
+	if err != nil {
+		t.Fatalf("first register: %v", err)
+	}
+	second, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: domain})
+	if err != nil {
+		t.Fatalf("repeat register: %v", err)
+	}
+	if first.GetBillingRef() != second.GetBillingRef() {
+		t.Fatalf("repeat returned %q, want %q", second.GetBillingRef(), first.GetBillingRef())
+	}
+	if origin.registers != 2 {
+		t.Fatalf("Exchange saw %d registrations, want 2", origin.registers)
+	}
+}
+
+// A refused registration travels as a non-OK call carrying a typed reason, and the
+// caller reads it through the same accessor every other verb uses.
+func TestPeerRegister_TypedRefusalIsReadableThroughErrorDetailFrom(t *testing.T) {
+	sig := newSigningFixture(t)
+	detail := helpers.RegistrationFailureDetail(
+		"fora.v1.ExchangeService", "terms have moved",
+		forav1.RegistrationFailureReason_REGISTRATION_FAILURE_REASON_TERMS_DIGEST_STALE)
+	refusal := foraserver.AttachDetail(
+		connectrpc.NewError(connectrpc.CodeFailedPrecondition, errors.New("stale terms")), detail)
+
+	origin := &recordingAccount{refuse: refusal}
+	peer := exchangePeer(t, sig, origin)
+	domain := peer.Host
+
+	client := peerClient(peer, sig)
+
+	_, err := client.Register(context.Background(), &forav1.RegisterRequest{Exchange: domain})
+	got, ok := foraconnect.ErrorDetailFrom(err)
+	if !ok {
+		t.Fatalf("no typed detail on %v", err)
+	}
+	if got.GetRegistrationFailure().GetReason() !=
+		forav1.RegistrationFailureReason_REGISTRATION_FAILURE_REASON_TERMS_DIGEST_STALE {
+		t.Fatalf("reason = %v", got.GetRegistrationFailure().GetReason())
+	}
+}

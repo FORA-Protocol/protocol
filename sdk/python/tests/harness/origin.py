@@ -293,6 +293,7 @@ class Origin:
                 return
 
         self._server = serve(_Handler, tls=tls)
+        self.port: int = self._server.server_address[1]
         self.host = self._server.host
         self.url = self._server.url
         #: The https origin a Signature-Agent member names for this origin's directory.

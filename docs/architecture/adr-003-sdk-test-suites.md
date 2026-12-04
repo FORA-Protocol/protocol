@@ -57,6 +57,8 @@ found tests that prove less than they claim:
    harness. Helpers written before this rule may still sit in a test file and
    be used from another; review moves one when its file next changes, and every
    helper written or moved from now on follows the rule.
+   The harness is split into modules by responsibility when the file-length
+   limit requires it.
 6. A test asserts each precondition before the step that depends on it, and
    asserts that a step happened before it reads the step's result.
 7. A comment or docstring in a test states only what the test checks.
@@ -67,3 +69,9 @@ found tests that prove less than they claim:
   in the public API. The fix is that injection point, or dropping the case and
   recording why.
 - The harness grows; test files shrink.
+- A case whose first hop must reach a live peer through the address guard is a
+  peer test, run on the network `scripts/peer-suites.sh` builds, where the
+  peer's address is public address space the guard passes. The Python and
+  TypeScript tests that a redirect into a reserved address in the middle of a
+  chain is refused are written that way: the first hop is the peer, and the
+  second is a reserved address of the shared address corpus.

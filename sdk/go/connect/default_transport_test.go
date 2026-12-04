@@ -5,9 +5,9 @@ package connect_test
 // WithHTTPClient supplies no transport, and WellKnownKeyResolver's default client.
 // Another package that turns certificate checks off on that global must not turn
 // them off on any of them: a self-signed origin is still refused for its
-// certificate, and receives no request. NewGuardedTransport's nil base under
-// SKIP_SSRF is the fourth such leg. This test does not drive it: driving it means
-// setting SKIP_SSRF, and no new test may depend on that variable.
+// certificate, and receives no request. NewGuardedTransport's nil base is a fourth
+// such base, but its leg is guarded, so it cannot reach this loopback origin and is not
+// driven here.
 //
 // The test changes a process-wide value, so it must not run in parallel.
 

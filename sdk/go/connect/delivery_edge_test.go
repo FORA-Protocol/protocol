@@ -12,8 +12,6 @@ package connect_test
 import (
 	"context"
 	"crypto/ed25519"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -21,11 +19,9 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/gen/go/fora/v1/forav1connect"
-	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
 	"github.com/FORA-Protocol/protocol/sdk/go/core"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
 
 // cloudFrontURL is a CloudFront RSA signed URL: no kid, no agent_id, and a
@@ -125,48 +121,5 @@ func TestBrokerExecute_ReturnsEveryDeliveryURLAsIssued(t *testing.T) {
 	}
 	if got := endpoints(resp.GetItems()); got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("retrieval endpoints = %v, want %v", got, want)
-	}
-}
-
-// Fetch dials whatever URL it is given, with the agent's proof of possession: the
-// edge decides.
-func TestFetch_DialsTheURLAsGivenWithTheAgentProof(t *testing.T) {
-	sig := newSigningFixture(t)
-	var seen *http.Request
-	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen = r
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte("licensed bytes"))
-	}))
-	t.Cleanup(edge.Close)
-	client := foraconnect.NewClient(vectorio.ExchangeURL, append(
-		allowLoopback(t),
-		foraconnect.WithSigner(
-			sig.signer,
-		),
-		foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		foraconnect.WithAgentKey(sig.pub),
-	)...)
-	target := edge.URL + "/content/asset-2?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F"
-
-	content, err := client.Fetch(context.Background(), target)
-	if err != nil {
-		t.Fatalf("Fetch: %v", err)
-	}
-	if string(content.Body) != "licensed bytes" {
-		t.Errorf("body = %q", content.Body)
-	}
-	if seen == nil ||
-		seen.URL.RequestURI() != "/content/asset-2?Expires=4102444800&Signature=c2lnbmF0dXJl&Key-Pair-Id=K2JCJMDEHXQW5F" {
-		t.Fatalf("the edge saw %v, want the URL as given", seen)
-	}
-	if seen.Header.Get(helpers.AgentKeyHeader) == "" || seen.Header.Get("Signature") == "" {
-		t.Error("the fetch carries no proof of possession")
-	}
-	// The proof names the agent's key directory in the WG-01 form: the
-	// configured origin completed to its well-known URL.
-	want := `sig1="` + wbadir.URL("https://agent.test") + `"`
-	if got := seen.Header.Get(helpers.SignatureAgentHeader); got != want {
-		t.Errorf("proof Signature-Agent = %q, want %q", got, want)
 	}
 }

@@ -1621,12 +1621,10 @@ contract, not a gap in the docs.
 > directory in plaintext is gone from all three SDKs. The address guard described
 > below stands. See "Signing under the Web Bot Auth profile".
 >
-> **Superseded in part.** The two environment flags are no longer the design.
-> `SKIP_SSRF` and `ALLOW_INSECURE` turn a guard off for a whole process, and the
-> SDKs' own tests set them to reach loopback origins. The no-test-switch rule in
-> `AGENTS.md` and ADR-003 decision 2 makes both an inherited violation, to be
-> removed from all three SDKs. A caller that needs another policy injects its own
-> client, as described below.
+> **Superseded.** The two environment flags are removed from all three SDKs; see
+> "The SSRF guard has no switch". Nothing below about `SKIP_SSRF` or
+> `ALLOW_INSECURE` describes the SDK any more. A caller that needs another policy
+> injects its own client.
 
 Every third-party-influenceable fetch across all three SDKs runs through a guarded
 client governed by exactly two orthogonal environment flags and nothing else — no
@@ -1669,6 +1667,9 @@ non-2xx surfaces as a status rather than a crash) is covered behaviorally per la
 
 ## Which transport a resolver defaults to is decided by its URL's provenance
 
+> **Superseded in part.** The `SKIP_SSRF` / `ALLOW_INSECURE` opt-out this section names
+> is removed from all three SDKs; see "The SSRF guard has no switch".
+
 The rule behind the sentence above, stated because the ports mirrored the options struct
 that carries it without carrying the rule itself.
 
@@ -1706,18 +1707,20 @@ a host is a row. The Go emitter drives each face's default transport against a l
 listener that counts connections, over http and over https, IP literals for private and
 link-local targets, and plaintext http, and records what Go did. Each row carries the scheme
 and host it dials, so the ports keep no copy of either. Both ports replay every row through
-their public constructors and readers, with nothing in the SDK replaced, and classify a
-refusal by the emitter's own rule, so a face refused for another reason fails its row. There
+their public constructors and readers, with nothing in the SDK replaced, and compare the
+row's outcome, `accepted` or `refused:<token>`, with the token of the face's refusal, so a
+face refused for another reason fails its row. There
 is no row for a public address, which a guarded and a plain default both reach, and none for
 a redirect into a reserved address, whose first hop would need a local listener the guard
 lets through; so the corpus shows no guarded face reaching anything, and its refusal rows are
 the contract.
 
-The offer-directory fetch needs one more outcome. The ports contain its failures as "no
-directory" where Go returns the error, so its row records `not_reached`: the ports observe
-that no connection was made, and Go also requires the address guard to be the reason. A
-control row runs the same input through an injected plain client and records `reached`, so
-a check that rejects the input before any dial cannot pass for the guard.
+The offer-directory fetch is the one face whose refusal the ports cannot read. They contain
+its failures as "no directory" where Go returns the error, so its row records Go's
+`refused:address_refused`, and the ports observe that no connection was made and nothing
+was raised; ADR-002 rule 4 states the rule. A control row runs the same input through an
+injected plain client and records `accepted`, so a check that rejects the input before any
+dial cannot pass for the guard.
 
 ## Active-key selection: deterministic, non-normative, unbounded by default
 
@@ -2075,6 +2078,9 @@ and has its own answer.
 
 ## Four client defaults where the ports differ from Go on purpose
 
+> **Superseded in part.** The `SKIP_SSRF` / `ALLOW_INSECURE` opt-out this section names
+> is removed from all three SDKs; see "The SSRF guard has no switch".
+
 > **Superseded in part.** The signature-window difference is gone: Python's default
 > is now five minutes, as Go's and TypeScript's are, and every signer refuses a
 > window longer than five minutes. The other three differences below still stand.
@@ -2105,7 +2111,10 @@ injectable dial far more than Go does, whose `httptest` seam is a `*http.Transpo
 is a real difference and it is why the scheme gate does not live in the dial. It sits above
 it, in `unaryCall` and in the content leg's own pre-flight, so no injected send reaches a
 plaintext endpoint carrying a signature. A signature over plaintext is not a latitude any
-of the three offers.
+of the three offers. The difference in latitude is gone: Go now takes a caller's transport
+in place of the guard on those legs too (`connect.WithPeerTransport`,
+`resolvers.ContentFetchOptions.Transport`), under the https check, as "The SSRF guard has
+no switch" records.
 
 **The two JSON clients bound how deep an answer may nest; Go does not.** A response body
 is refused past 32 nested containers in TypeScript and Python — the number the protocol
@@ -2328,6 +2337,12 @@ different value.
 it is captured from the real fetcher rather than described, so the three answers are held
 by the same mechanism that holds the reading of an answer.
 
+> **Superseded in part.** A guard refusal now carries the SDK's own token, `address_refused`
+> or `scheme_refused`, as the `RefusalError` in the failure's cause chain, in all three
+> SDKs, so a caller tells an address-pin refusal from a momentary blip through the reason
+> function (`helpers.RefusalReason`, `refusal_reason`, `refusalReason`). The `reason` field
+> still holds only the peer's own token, as below.
+
 **A refused dial carries no reason token.** TypeScript minted `ssrf_guard` on the delivery
 leg, which no other language produced and which put the SDK's own verdict in a field
 documented in all three as the peer's own refusal token —
@@ -2339,6 +2354,12 @@ one; distinguishing them means adding a value to the shared taxonomy, not a toke
 language.
 
 ## Bounds on a leg that dials wherever an offer points
+
+> **Superseded in part.** The `SKIP_SSRF` / `ALLOW_INSECURE` opt-out this section names
+> is removed from all three SDKs, and the rule that no option may replace the guard on
+> this leg is withdrawn for SDK users: `connect.WithPeerTransport` and
+> `resolvers.ContentFetchOptions.Transport` take a caller's transport in its place, under
+> the https check; see "The SSRF guard has no switch".
 
 `ReportUsage` and `Dispute` reach an Exchange named inside an offer, so the origin
 is discovered at runtime and chosen by another party. Everything about that leg is
@@ -2666,6 +2687,9 @@ forbids.
 
 ## The TypeScript document reader carries its own bounds
 
+> **Superseded in part.** The `SKIP_SSRF` / `ALLOW_INSECURE` opt-out this section names
+> is removed from all three SDKs; see "The SSRF guard has no switch".
+
 Go and Python bound a document read in the reader: Go reads the body through a limit and
 puts the whole fetch under one deadline, and Python streams the body against the same cap
 inside a total deadline. Whatever client a caller injects, the read stays bounded.
@@ -2715,6 +2739,61 @@ to http whatever the configuration, where Go and Python permit one when a sandbo
 `ALLOW_INSECURE`. A sandbox that serves documents over plaintext starts the read over
 plaintext, and http to http is still followed. On Node, document reads therefore no longer
 follow a redirect from https to http either, which the undici redirect handler had done.
+
+## The SSRF guard has no switch
+
+The guarded fetch of all three SDKs once read two environment variables: `SKIP_SSRF`
+dropped the dial-time address guard for the whole process, and `ALLOW_INSECURE` let the
+guarded fetches, and the offer-derived and delivery legs, dial plaintext http. The SDKs'
+own suites set both to reach their loopback origins, which is the shape the no-test-switch
+rule forbids: a value that relaxes a security check, set by whoever controls the
+environment, with production and tests on the same path.
+
+Neither is read now, and nothing else relaxes either check. Each SDK has a structural test
+that parses its own library code with its language's parser and fails on the name of any
+of the language's environment readers (`sdk/go/internal/envguard`,
+`sdk/python/tests/test_guards_no_environment_reads.py`,
+`sdk/ts/tests/no-environment-reads.guard.test.ts`); AGENTS.md states the rule under "SDK
+code", and each guard holds its set of names and its exemption table. Failing on the name
+rather than on known spellings of a read means an alias, a reflective lookup or a string
+key is refused too; a name assembled at run time is not caught. Every guarded fetch
+refuses a reserved or non-public address and accepts https only. No argument relaxes them
+either: Python's guarded factories pass on to httpx only the arguments that shape a
+request, and refuse the rest, because a proxy or a mount would have httpx send requests
+through a transport it builds itself, around both checks. A deployment that needs a proxy
+supplies its own client. The policy for a private
+or plaintext peer moves to the caller, as an injected client or transport, and the SDK's
+own suites take that route: the Go and Python suites serve their origins over TLS and
+inject a client that trusts them, and the TypeScript suites inject a fetch that routes the
+https URL to the origin's plaintext listener, so a test exercises the production code path
+and not a relaxed one.
+
+Every network leg keeps a public way to supply the caller's own client or transport, in
+all three SDKs (AGENTS.md, "SDK code"). The SDK takes care of all protection on the clients
+it builds, SSRF included, but it cannot foresee every deployment, so a user may substitute
+whatever networking library fits, even one without the SDK's SSRF protection. A supplied
+client is used as given and is the user's responsibility; the guard and the trust parameter
+apply only to the clients the SDK builds. Go's `connect.WithPeerTransport` and
+`resolvers.ContentFetchOptions.Transport`, and TypeScript's `ClientOptions.contentDispatcher`,
+are that way for the legs that dial a peer another party named; Python's `http=` and
+TypeScript's `guardedSend` already were. On the offer-derived RPC legs and the delivery fetch
+the https check stays above a supplied transport (in Go one constructor,
+`sdk/go/internal/peerleg`, builds both legs), because those legs carry a signature or a proof
+of possession: the check is a protocol rule, not SSRF protection. For a while during this change those options were removed instead, under a rule
+that a caller supplies only what sits under the guard, never what replaces it. That rule is
+withdrawn for SDK users and kept for the SDK's own tests: a test never supplies a client to
+get past the guard. A test that needs a live peer is a peer test, run on a Docker network of
+public address space where the SDK reaches the peer through its guarded path and trusts the
+run's test CA through its trust parameter (`scripts/peer-suites.sh`), and a test whose
+subject is a supplied client supplies an in-memory recorder that opens no socket. The
+loopback suites described above predate that test rule; moving them to the peer suites is
+separate work.
+
+The scheme and port options that existed so a test could reach a plaintext loopback peer are
+deprecated: they accept only https and its default port, and anything else is refused before
+anything is dialed. `NewGuardedClientFromEnv` and `guardedFetchFromEnv` are renamed
+`NewGuardedClient` and `createGuardedFetch`. The old names stay as deprecated aliases through
+1.x and go in 2.0.
 
 ## The hop cap counts signatures; max_hops waits for multi-hop Broker discovery
 

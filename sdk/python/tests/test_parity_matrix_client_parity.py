@@ -24,7 +24,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from harness.corpus import PARITY_MATRIX, SYMBOL_MAP, load_json
+from harness.corpus import load_json
+from harness.paths import PARITY_MATRIX, SYMBOL_MAP
 
 #: The client symbols that must carry a face in BOTH languages. Not the whole client
 #: surface — the API-surface gate owns completeness — but the ones whose absence WAS the

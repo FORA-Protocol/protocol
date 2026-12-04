@@ -17,6 +17,7 @@ import { AGENT_KEY_HEADER } from "../src/pop.ts";
 import { RequestIDHeader, SignatureAgentHeader } from "../src/wire.ts";
 import { edgeRefusal } from "./edge-refusal.ts";
 import { ForaCallError } from "./errors.ts";
+import { dialFailure, redact } from "./redaction.ts";
 import { concat, reclaim } from "./send.ts";
 import { answerHeaders, IDENTITY_ENCODING, refuseUnrequestedEncoding } from "./transport.ts";
 
@@ -76,18 +77,19 @@ export interface ContentFetchOptions {
 	timeoutMs?: number;
 	maxBytes?: number;
 	requestId?: () => string;
-	/** The dialing seam, guarded by default. An edge runtime with no undici injects its
-	 * own; the same obligations come with it — no redirects, the address pin, and a body
-	 * whose socket is released even when this leg refuses without reading it. */
+	/** The dialing seam, guarded by default. A dispatcher the caller supplies (the client's
+	 * `contentDispatcher`) is used as given and is the caller's responsibility, and the
+	 * https check runs before it (AGENTS.md, "SDK code"). The request still asks for no
+	 * redirect, and a refused body's socket is released. */
 	dispatcher?: Dispatcher;
 }
 
 // The delivery leg's dispatcher, built here and nowhere else, over the client's roots. It
-// always composes the address guard, unless the deployment set SKIP_SSRF: a delivery URL
-// names a host chosen by another party. An Agent holds a connection pool, so one per fetch
-// would discard every kept-alive connection and re-dial for each item of a batch; a client
-// that names no roots shares one, and a client that names roots holds its own. The scheme
-// gate in vetDialable is separate from the dispatcher and applies to both.
+// always composes the address guard: a delivery URL names a host chosen by another party.
+// A caller's own dispatcher replaces it and is used as given. An Agent holds a connection
+// pool, so one per fetch would discard every kept-alive connection and re-dial for each
+// item of a batch; a client that names no roots shares one, and a client that names roots
+// holds its own. The https check in vetDialable runs above whichever dials.
 const deliveryDispatcher = sharedUnlessRoots((trust) => dialAgent("guarded", trust));
 
 /** One client's delivery fetch. */
@@ -132,7 +134,7 @@ async function deliver(signedURL: string, opts: ContentFetchOptions, dispatcher:
 			headers,
 			signal: controller.signal,
 			maxRedirections: 0,
-			// Built by createContentFetch, which composes the address pin over the roots.
+			// createContentFetch's, the address pin over the roots, unless opts named one.
 			dispatcher,
 		}).catch((cause: unknown) => {
 			throw dialFailure(op, cause);
@@ -369,42 +371,4 @@ function headerValue(headers: Record<string, string | string[] | undefined>, nam
 	const value = headers[name];
 	if (Array.isArray(value)) return value[0];
 	return value;
-}
-
-// redact strips a credential out of a failure that names the URL it was dialing. For a
-// delivery fetch that query IS the credential, and on a refused redirect it is the
-// credential of a URL the FIRST HOP chose, so a message carrying it leaks even when this
-// module's own wording is already redacted.
-//
-// It returns a fresh Error rather than wrapping, which is the point: attaching the original
-// as a `cause` would put the URL straight back into anything that walks the chain. So the
-// CLASS has to be read off the original before it is discarded — see dialFailure.
-function redact(cause: unknown): Error {
-	const message = cause instanceof Error ? cause.message : String(cause);
-	return new Error(message.replace(/\bhttps?:\/\/\S+/gi, "<url redacted>"));
-}
-
-// dialFailure is what a refusal of the DIAL answers, redacted.
-//
-// It carries NO reason. `reason` holds the peer's own refusal token, and a dial that was
-// refused reached no peer — there is nothing for it to carry. This leg used to mint
-// "ssrf_guard" here, which put the SDK's own verdict in a field documented across all
-// three languages as the peer's; `not_canonical_wire_naming` says outright that it is the
-// one place that happens. The shared corpus records `unreachable` for these rows, which is
-// what Go and Python already answered.
-//
-// What that costs is worth naming: an address-pin refusal is a verdict about where this URL
-// points and will refuse identically forever, while a momentary blip will not, and after
-// this the two are indistinguishable to a caller. None of the three SDKs distinguishes
-// them, so the answer is now the same everywhere rather than better in one — telling them
-// apart is a change to the shared taxonomy, not to this function.
-function dialFailure(op: string, cause: unknown): ForaCallError {
-	return new ForaCallError({
-		// A guard refusal is unreachable rather than not_sent, matching what Go answers for
-		// the same condition: there it surfaces through the RoundTripper, so the client
-		// reads it as a dial that did not happen. Both mean nothing was sent.
-		kind: "unreachable",
-		op,
-		cause: redact(cause),
-	});
 }

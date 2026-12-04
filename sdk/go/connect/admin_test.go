@@ -100,8 +100,7 @@ func TestAdminClient_CoversEveryAdminRPC(t *testing.T) {
 	plane := &operatorPlane{}
 	client := foraconnect.NewAdminClient(
 		serveOperatorPlane(t, sig, plane),
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		sig.agentOptions()...,
 	)
 
 	methods := foraadminv1.File_fora_admin_v1_admin_proto.Services().ByName("AdminService").Methods()
@@ -155,8 +154,7 @@ func TestAdminClient_DomainVerification(t *testing.T) {
 	plane := &operatorPlane{}
 	client := foraconnect.NewAdminClient(
 		serveOperatorPlane(t, sig, plane),
-		foraconnect.WithSigner(sig.signer),
-		foraconnect.WithSignatureAgent("https://agent.test"),
+		sig.agentOptions()...,
 	)
 	ctx := context.Background()
 

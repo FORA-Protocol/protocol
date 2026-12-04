@@ -25,10 +25,10 @@ from harness.client import (
     FACE_IDS,
     FACES,
     REQUESTER,
-    ApiSubdomain,
     Face,
     Recorder,
     agent_config,
+    api_subdomain,
     broker_config,
     call_fails,
     discover_fails,
@@ -400,7 +400,7 @@ def test_execute_mints_a_fresh_idempotency_key_when_none_is_pinned(face: Face) -
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_usage_report_goes_to_the_exchange_the_report_names(face: Face) -> None:
     rec = Recorder({"ver": ProtocolVersion, "report_id": "r-1"})
-    client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
+    client = face.client(agent_config(endpoint_resolver=api_subdomain()), rec)
 
     face.run(client.report_usage({"exchange": "issuer.test", "transaction_id": "t-1"}))
 
@@ -414,7 +414,7 @@ def test_a_usage_report_goes_to_the_exchange_the_report_names(face: Face) -> Non
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_an_idempotency_key_the_caller_already_set_is_kept(face: Face) -> None:
     rec = Recorder({"ver": ProtocolVersion})
-    client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
+    client = face.client(agent_config(endpoint_resolver=api_subdomain()), rec)
 
     face.run(client.report_usage({"exchange": "issuer.test", "idempotency_key": "mine"}))
 
@@ -426,7 +426,7 @@ def test_an_idempotency_key_the_caller_already_set_is_kept(face: Face) -> None:
 @pytest.mark.parametrize("face", FACES, ids=FACE_IDS)
 def test_a_dispute_is_routed_the_same_way(face: Face) -> None:
     rec = Recorder({"ver": ProtocolVersion, "dispute_id": "d-1"})
-    client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
+    client = face.client(agent_config(endpoint_resolver=api_subdomain()), rec)
 
     face.run(
         client.dispute(
@@ -446,7 +446,7 @@ def test_a_dispute_is_routed_the_same_way(face: Face) -> None:
 @pytest.mark.parametrize("exchange", ["", "issuer.test/path", "https://issuer.test"])
 def test_only_a_bare_domain_is_resolved_and_nothing_is_sent(face: Face, exchange: str) -> None:
     rec = Recorder({})
-    client = face.client(agent_config(endpoint_resolver=ApiSubdomain()), rec)
+    client = face.client(agent_config(endpoint_resolver=api_subdomain()), rec)
 
     err = call_fails(lambda: client.report_usage({"exchange": exchange}), face)
 

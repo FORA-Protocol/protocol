@@ -37,39 +37,12 @@
       ]
     },
     {
-      "path": "sdk/go/connect/account_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        731
-      ]
-    },
-    {
-      "path": "sdk/go/connect/client.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        504
-      ]
-    },
-    {
       "path": "sdk/go/connect/gen_connect_error_vectors_test.go",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
         511
-      ]
-    },
-    {
-      "path": "sdk/go/connect/verbs_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        734
       ]
     },
     {
@@ -154,39 +127,12 @@
       ]
     },
     {
-      "path": "sdk/go/resolvers/contentfetch_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        505
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/documents.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        514
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/documents_test.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        563
-      ]
-    },
-    {
       "path": "sdk/go/resolvers/wbakeyresolver.go",
       "rule": "file-length",
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        1302
+        1292
       ]
     },
     {
@@ -253,21 +199,12 @@
       ]
     },
     {
-      "path": "sdk/ts/client/content.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        410
-      ]
-    },
-    {
       "path": "sdk/ts/client/index.ts",
       "rule": "file-length",
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        959
+        958
       ]
     },
     {
@@ -303,16 +240,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        468
-      ]
-    },
-    {
-      "path": "sdk/ts/resolvers/fetch.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        404
+        459
       ]
     },
     {
@@ -375,7 +303,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        516
+        473
       ]
     },
     {

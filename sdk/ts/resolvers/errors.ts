@@ -51,14 +51,15 @@ export class DocumentNotFound extends DirectoryUnavailable {
 }
 
 /** A key directory answered with a redirect: any 3xx status, or a response the
- * transport marks `redirected`. A directory answers 200 itself, because its address
- * is the origin its signer committed to and a redirect would hand key lookup to
- * another one. A VERDICT on what the party serves, like MediaTypeRefused, and it
- * extends DirectoryUnavailable because the directory still could not be read; the
- * message names the read, never the Location. Only a key directory read refuses a
- * redirect outright: a manifest or revocation list read follows up to five, and a hop
- * it will not follow is a plain DirectoryUnavailable. Peer of Go `ErrRedirectRefused`
- * / Python `RedirectRefusedError`. */
+ * transport marks `redirected`, except a redirect whose Location does not parse, which
+ * fails as a DirectoryUnavailable caused by the malformed_url refusal. A directory
+ * answers 200 itself, because its address is the origin its signer committed to and a
+ * redirect would hand key lookup to another one. A VERDICT on what the party serves,
+ * like MediaTypeRefused, and it extends DirectoryUnavailable because the directory still
+ * could not be read; the message names the read, never the Location. Only a key
+ * directory read refuses a redirect outright: a manifest or revocation list read follows
+ * up to five, and a hop it will not follow is a plain DirectoryUnavailable. Peer of Go
+ * `ErrRedirectRefused` / Python `RedirectRefusedError`. */
 export class RedirectRefused extends DirectoryUnavailable {
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);
@@ -97,7 +98,12 @@ export class RevocationUnevaluated extends ResolverError {
 }
 
 /** A well-known manifest was fetched and decoded, but advertises no endpoint.
- * DISTINCT from DirectoryUnavailable: the manifest is reachable, simply inert. */
+ * DISTINCT from DirectoryUnavailable: the manifest is reachable, simply inert.
+ * createWellKnownEndpointResolver also throws it, before anything is dialled, for a host
+ * its allow overlay rejects, and for every host when its deprecated scheme option names
+ * a scheme other than https; the second carries the RefusalError whose
+ * reason is scheme_refused as its cause. Both are final, so the client reports
+ * them as not sent. */
 export class NoEndpoint extends ResolverError {
 	constructor(message: string, options?: { cause?: unknown }) {
 		super(message, options);
@@ -120,8 +126,10 @@ export class EndpointRefused extends ResolverError {
 	}
 }
 
-/** The deployment's allow overlay excluded this Exchange domain, before anything
- * was dialled — the class face of Go `ErrExchangeNotPermitted` / Python
+/** The deployment's allow overlay excluded this Exchange domain, or the reader's
+ * deprecated scheme option names a scheme other than https (the RefusalError whose reason
+ * is scheme_refused is then its cause), before anything was
+ * dialled — the class face of Go `ErrExchangeNotPermitted` / Python
  * `ExchangeNotPermittedError`. It says nothing about whether the Exchange exists
  * or answers, only that this deployment declined to ask, so the remedy is a
  * configuration change rather than a retry. */

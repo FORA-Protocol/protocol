@@ -15,15 +15,11 @@
 import type { IncomingMessage } from "node:http";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import type { ForaCallError } from "../client/errors.ts";
 import { createUnarySend } from "../client/send.ts";
 import type { UnaryRequest } from "../client/transport.ts";
 import { ProtocolVersion } from "../src/wire.ts";
-import { callError, deliveryAt, discoverAt } from "./harness/client.ts";
+import { callError, discoverAt, expectCodingRefused } from "./harness/client.ts";
 import { JSON_TYPE, listenAnswering, listenJson } from "./harness/loopback.ts";
-import { isolateSsrfEnv, withLoopback } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
 
 /** What the client negotiated on the last request `seen` holds. */
 const negotiated = (seen: IncomingMessage[]): string | string[] | undefined => seen.at(-1)?.headers["accept-encoding"];
@@ -39,11 +35,9 @@ function unaryRequest(url: string): UnaryRequest {
 	};
 }
 
-/** The refusal of an answer in a coding the client did not ask for. */
-function expectCodingRefused(failure: ForaCallError): void {
-	expect(failure.kind).toBe("malformed");
-	expect(String(failure.cause ?? "")).toContain("content-encoding");
-}
+// The RPC cases dial through the configured leg's default send, which reaches the loopback
+// listener as given. The delivery leg dials through the SSRF guard, so its cases run
+// against a live edge in client-content-encoding.peer.test.ts.
 
 describe("content coding", () => {
 	// Driven through unaryCall, which owns the header set: an injected send is handed the
@@ -55,39 +49,19 @@ describe("content coding", () => {
 		await stop();
 	});
 
-	// The delivery leg builds its own header set, so it is asserted separately.
-	it("the delivery leg asks for identity too", async () => {
-		const { url, seen, stop } = await listenAnswering(200, "body", JSON_TYPE);
-		await deliveryAt(`${url}/x`).catch(() => undefined);
-		expect(negotiated(seen)).toBe("identity");
-		await stop();
-	});
-
 	it("a coding the client did not negotiate is refused", async () => {
 		// 200 MiB of gzip: undici would hand this back as raw octets, and no running total
 		// over them would say anything useful about the answer.
 		const bomb = gzipSync(Buffer.alloc(200 * 1024 * 1024, 0x41));
 		const { url, stop } = await listenAnswering(200, bomb, { ...JSON_TYPE, "content-encoding": "gzip" });
-		expectCodingRefused(
-			await callError(withLoopback(() => createUnarySend({ guarded: true })(unaryRequest(`${url}/x`)))),
-		);
-		await stop();
-	});
-
-	// The DELIVERY leg, which the cases above do not reach. Its refusal path carries the
-	// tightest bound in the client — 4 KiB — so it is the site an unnegotiated coding
-	// overshoots furthest, and it was the one with no test at all.
-	it("the delivery leg refuses one too", async () => {
-		const bomb = gzipSync(Buffer.alloc(64 * 1024 * 1024, 0x41));
-		const { url, stop } = await listenAnswering(200, bomb, { ...JSON_TYPE, "content-encoding": "gzip" });
-		expectCodingRefused(await callError(deliveryAt(`${url}/x`)));
+		expectCodingRefused(await callError(createUnarySend({ guarded: false })(unaryRequest(`${url}/x`))));
 		await stop();
 	});
 
 	it("an identity coding, and no coding at all, are both fine", async () => {
 		for (const headers of [{ "content-encoding": "identity" }, {}]) {
 			const { url, stop } = await listenJson({ ver: ProtocolVersion }, headers);
-			const response = await withLoopback(() => createUnarySend({ guarded: true })(unaryRequest(`${url}/x`)));
+			const response = await createUnarySend({ guarded: false })(unaryRequest(`${url}/x`));
 			expect(response.status).toBe(200);
 			await stop();
 		}

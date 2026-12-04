@@ -34,7 +34,7 @@ func versionedManifestHandler(ver *string, endpoint string, hits *int) http.Hand
 func TestWellKnownEndpointResolver_acceptsASameMajorHigherMinor(t *testing.T) {
 	ver := "1.1"
 	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		versionedManifestHandler(&ver, srv.URL+"/fora.v1.ExchangeService", nil).ServeHTTP(w, r)
 	}))
 	defer srv.Close()
@@ -54,7 +54,7 @@ func TestWellKnownEndpointResolver_refusesAnUnrecognisedMajorAndDoesNotCacheIt(t
 	ver := "2.0"
 	var hits int
 	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		versionedManifestHandler(&ver, srv.URL+"/fora.v1.ExchangeService", &hits).ServeHTTP(w, r)
 	}))
 	defer srv.Close()
@@ -85,7 +85,7 @@ func TestWellKnownEndpointResolver_refusesAnUnrecognisedMajorAndDoesNotCacheIt(t
 // endpoint is a perfectly usable one, so the refusal can only be the version gate.
 func TestWellKnownEndpointResolver_refusesAManifestWithNoVersion(t *testing.T) {
 	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		versionedManifestHandler(nil, srv.URL+"/fora.v1.ExchangeService", nil).ServeHTTP(w, r)
 	}))
 	defer srv.Close()
@@ -126,7 +126,7 @@ func TestWellKnownEndpointResolver_refusesANonStringVersionAsAVerdict(t *testing
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var srv *httptest.Server
-			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = fmt.Fprintf(w, tc.doc, srv.URL+"/fora.v1.ExchangeService")
 			}))
 			defer srv.Close()

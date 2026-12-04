@@ -27,10 +27,10 @@ from harness.client import (
     EXCHANGE_HOST,
     FACE_IDS,
     FACES,
-    ApiSubdomain,
     Face,
     Recorder,
     account_config,
+    api_subdomain,
     signed_offer,
     verified_offer,
 )
@@ -58,7 +58,7 @@ def _config() -> ClientConfig:
     # Register reads an Exchange's published requirements before it signs. What this
     # corpus records is the path and the envelope, so account_config's read answers an
     # Exchange that publishes neither a digest nor a schema.
-    return account_config(endpoint_resolver=ApiSubdomain())
+    return account_config(endpoint_resolver=api_subdomain())
 
 
 def _verified_offer() -> VerifiedOffer:

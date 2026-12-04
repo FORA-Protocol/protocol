@@ -1,5 +1,7 @@
 // The SSRF address guard for the fetching resolvers' DEFAULT transport. Ports
-// sdk/go/helpers/wbakeyresolver.go (ssrfBlockedPrefixes / ssrfBlocked) 1:1.
+// sdk/go/resolvers/wbakeyresolver.go (ssrfBlockedPrefixes / ssrfBlocked) 1:1. It also
+// holds the guard's refusals (guardRefusal and the scheme and address refusals built
+// with it) and the refusal of a URL that does not parse.
 //
 // A WBA/well-known resolver fetches a directory from a caller-supplied
 // Signature-Agent host BEFORE the ed25519 signature check, so an unguarded
@@ -12,6 +14,22 @@
 // forms are unwrapped and their embedded v4 re-checked, so an IPv6 literal
 // cannot smuggle a private v4 past a v6-form-only test.
 
+import { RefusalError } from "../src/refusal.ts";
+
+/** The error of the two checks this SDK applies before a dial: the address check, on the
+ * guarded transports only, and the scheme check, on every transport, the document read
+ * and above a supplied send. fetchStrict/fetchSoft see it as an ordinary transport failure
+ * (fail-closed DirectoryUnavailable / best-effort undefined), so a refused host never
+ * resolves as a valid, merely empty, directory. Its cause is the RefusalError carrying the
+ * token. The edge entry does not export this class: read the token with refusalReason, from
+ * the package's ./refusal entry. */
+export class SsrfBlockedError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "SsrfBlockedError";
+	}
+}
+
 /** The scheme allowlist the SSRF guard enforces: deny-by-default, only http and
  * https may be dialed (mirrors the Go oracle's allowedScheme). Blocks
  * file/data/gopher/dict/ftp/ldap and every other exotic scheme that would let a
@@ -22,12 +40,77 @@ export function allowedScheme(scheme: string): boolean {
 	return s === "http" || s === "https";
 }
 
+/** The scheme decision of every guarded fetch: https, and nothing else (a scheme
+ * denylist is unwinnable: http, ftp, telnet, gopher, file, data, …). Case-insensitive.
+ * Nothing relaxes it, the environment included; a transport the caller supplies is used
+ * as given and is the caller's responsibility. */
+export function schemeGuardAllows(scheme: string): boolean {
+	return scheme.toLowerCase() === "https";
+}
+
+// The reason tokens of the refusals the guard's two checks, the URL parse, the redirect
+// step and the deprecated scheme and port options (scheme-option.ts) report
+// (sdk/parity/reasons.json); refusalReason reads them from an error's cause chain.
+export const SCHEME_REFUSED = "scheme_refused";
+export const PORT_REFUSED = "port_refused";
+const ADDRESS_REFUSED = "address_refused";
+const MALFORMED_URL = "malformed_url";
+const REDIRECT_REFUSED = "redirect_refused";
+
+/** A guard refusal: an SsrfBlockedError whose cause is the RefusalError carrying `reason`,
+ * so refusalReason reads the token from it. The one shape every guard refusal takes. */
+export function guardRefusal(reason: string, message: string): SsrfBlockedError {
+	const refusal = new SsrfBlockedError(message);
+	refusal.cause = new RefusalError(reason, message);
+	return refusal;
+}
+
+/** The one refusal of a scheme a check does not allow (`scheme` without its colon). The
+ * https check throws it on the guarded fetch, for a request and for every redirect hop, and
+ * in requireScheme above a supplied send or dispatcher. The http/https allowlist of the
+ * plain transport and the document read throws it for a request or redirect target outside
+ * http and https, and the redirect step for a step down from https to http. Each reports
+ * the token scheme_refused through the RefusalError in its cause chain. Its message is the same
+ * wherever it is thrown, and does not name the SSRF guard. Mirrors Go's
+ * peerleg.SchemeRefusal. */
+export function schemeRefusal(scheme: string): SsrfBlockedError {
+	return guardRefusal(SCHEME_REFUSED, `refusing to dial disallowed scheme ${JSON.stringify(scheme)}`);
+}
+
+/** The one refusal of a redirect the redirect step does not follow, token redirect_refused:
+ * the hop past MAX_REDIRECTS, or one whose Location carries credentials, which would send
+ * a different request from the one the URL names. `reason` names which. Nothing is
+ * dialled. It is a plain RefusalError, not a guard refusal: the step is a redirect rule,
+ * which the document read and the unguarded transports take too, as Go's redirectRefusal
+ * and Python's redirect_refusal are. */
+export function redirectRefusal(reason: string): RefusalError {
+	return new RefusalError(REDIRECT_REFUSED, `refusing ${reason}`);
+}
+
+/** The one refusal of a URL that does not parse, so does not form a request, token
+ * malformed_url. `detail` is the parser's complaint; neither carries the URL, whose query
+ * may be a credential. Nothing is dialled and no guard check runs, so it is a plain
+ * RefusalError, as Go's malformedURL and Python's malformed_url are. */
+export function malformedURLRefusal(detail: string): RefusalError {
+	return new RefusalError(MALFORMED_URL, `the URL does not form a request: ${detail}`);
+}
+
+/** The one refusal of the dial-time address check, token address_refused. It is the same
+ * error for every reason the check refuses (a host that does not resolve, an empty answer,
+ * a reserved address), and it names only the host the caller supplied, so neither the
+ * token nor the message can serve as a DNS oracle against internal networks. Mirrors Go's
+ * addressRefusal. */
+export function addressRefusal(host: string): SsrfBlockedError {
+	return guardRefusal(ADDRESS_REFUSED, `refusing to dial ${JSON.stringify(host)} (SSRF guard)`);
+}
+
 /** The shared redirect-depth cap. Deny-by-default and IDENTICAL across the three
  * SDKs (Go maxWBARedirects / httpx max_redirects): the guarded transport follows at
  * most this many redirect hops and refuses the next, so no SDK inherits its HTTP
- * library's looser default (undici/fetch follow ~20). The real transport enforces
- * it via undici's `interceptors.redirect({ maxRedirections })`; the corpus pins the
- * predicate below. */
+ * library's looser default (undici/fetch follow ~20). The document read and the Node
+ * transports enforce it through redirectStep (resolvers/redirect.ts). The shared redirect
+ * corpus is replayed through createGuardedFetch by its token, and pins the predicate
+ * below. */
 export const MAX_REDIRECTS = 5;
 
 /** Report whether a chain of `hops` redirects must be refused — the shared

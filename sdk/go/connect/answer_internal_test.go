@@ -14,16 +14,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/recorder"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
-
 // answering is a transport that returns resp, or fails with err.
 func answering(resp *http.Response, err error) http.RoundTripper {
-	return roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	return recorder.Func(func(req *http.Request) (*http.Response, error) {
 		if resp != nil {
 			resp.Request = req
 		}

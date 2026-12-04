@@ -89,16 +89,14 @@ describe("guardedFetchFor (default transport)", () => {
 	it("refuses to dial a loopback (127.0.0.1) origin with an SSRF error", async () => {
 		// A REAL loopback origin: the guard must refuse to CONNECT to it, proving the
 		// default transport closes the pre-auth SSRF lever even against a live server.
-		const { url, stop } = await listenJson();
+		const { host, stop } = await listenJson();
+		// https, so the scheme check passes the URL and the address check is what refuses it.
+		const url = `https://${host}/.well-known/x`;
 		try {
-			await expect(guardedFetchFor({})(`${url}/.well-known/x`)).rejects.toBeInstanceOf(SsrfBlockedError);
-			await expect(guardedFetchFor({})(`${url}/.well-known/x`)).rejects.toThrow(/SSRF/);
+			await expect(guardedFetchFor({})(url)).rejects.toBeInstanceOf(SsrfBlockedError);
+			await expect(guardedFetchFor({})(url)).rejects.toThrow(/SSRF/);
 		} finally {
 			await stop();
 		}
-	});
-
-	it("refuses an IPv6 loopback ([::1]) target", async () => {
-		await expect(guardedFetchFor({})("http://[::1]:80/x")).rejects.toBeInstanceOf(SsrfBlockedError);
 	});
 });

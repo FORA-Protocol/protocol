@@ -8,31 +8,19 @@
 // whose Location names a URL the peer chose.
 //
 // The constructor owns the rule, so every case below is the same rule seen from a different
-// site that builds the failure. Mirrors sdk/python/tests/test_call_error_headers.py.
+// site that builds the failure. The delivery fetch's sites need a live edge, so they are in
+// call-error-headers.peer.test.ts. Mirrors sdk/python/tests/test_call_error_headers.py.
 import { describe, expect, it } from "vitest";
 
 import { ForaCallError } from "../client/errors.ts";
 import { answerHeaders, decodeResponse, type UnaryResponse } from "../client/transport.ts";
 import { acceptSignature } from "../core/wba.ts";
-import { parseDiscoveryHint } from "../src/discovery-hint.ts";
-import { POP_ACCEPT_SIGNATURE } from "../src/pop.ts";
-import { AcceptSignatureHeader, ContentRulesHeader, ExchangeHeader } from "../src/wire.ts";
-import { callError, deliveryAt, discoverAt, EXCHANGE_HOST, thrownCallError } from "./harness/client.ts";
+import { AcceptSignatureHeader } from "../src/wire.ts";
+import { callError, discoverAt, expectNotRendered, PROBE, thrownCallError } from "./harness/client.ts";
 import { listenAnswering } from "./harness/loopback.ts";
 import { unauthenticated } from "./harness/signed-peer.ts";
-import { isolateSsrfEnv } from "./harness/ssrf-env.ts";
-
-isolateSsrfEnv();
 
 const UNAUTHENTICATED = JSON.stringify(unauthenticated("the request is not signed"));
-// A value no message carries by accident, so its absence from `message` is evidence.
-const PROBE = "probe-6c1f0e";
-
-function expectNotRendered(err: ForaCallError): void {
-	for (const [name, value] of err.headers) {
-		expect(err.message, `the message renders ${name}`).not.toContain(value);
-	}
-}
 
 function answer(status: number, body: string, fields: Record<string, string> = {}): UnaryResponse {
 	return { status, body, headers: new Headers(fields) };
@@ -187,48 +175,5 @@ describe("the RPC leg, over a socket", () => {
 		expect(err.kind).toBe("malformed");
 		expect(err.status).toBe(401);
 		expect(err.headers.get("x-probe")).toBe(PROBE);
-	});
-});
-
-describe("the delivery fetch, over a socket", () => {
-	it("a refused proof is asked for again", async () => {
-		const { url, stop } = await listenAnswering(
-			401,
-			JSON.stringify({ error: "unauthorized", reason: "pop_sig_invalid" }),
-			{
-				"content-type": "application/json",
-				[AcceptSignatureHeader]: POP_ACCEPT_SIGNATURE,
-			},
-		);
-		const err = await callError(deliveryAt(`${url}/doc`));
-		await stop();
-		expect(err.status).toBe(401);
-		expect(err.headers.get(AcceptSignatureHeader)).toBe(POP_ACCEPT_SIGNATURE);
-		expectNotRendered(err);
-	});
-
-	it("a 403 names where the terms are", async () => {
-		const rules = "https://publisher.test/.well-known/fora.json";
-		const { url, stop } = await listenAnswering(403, JSON.stringify({ error: "forbidden" }), {
-			"content-type": "application/json",
-			[ContentRulesHeader]: rules,
-			[ExchangeHeader]: EXCHANGE_HOST,
-		});
-		const err = await callError(deliveryAt(`${url}/doc`));
-		await stop();
-		const hint = parseDiscoveryHint(err.status ?? 0, err.headers);
-		expect([hint.contentRules, hint.contentRulesState]).toEqual([rules, "valid"]);
-		expect([hint.exchange, hint.exchangeState]).toEqual([EXCHANGE_HOST, "valid"]);
-	});
-
-	it("a redirect carries no fields", async () => {
-		const { url, stop } = await listenAnswering(302, "", {
-			location: `https://elsewhere.test/doc?token=${PROBE}`,
-			"x-probe": PROBE,
-		});
-		const err = await callError(deliveryAt(`${url}/doc`));
-		await stop();
-		expect(err.kind).toBe("unreachable");
-		expect([...err.headers]).toEqual([]);
 	});
 });

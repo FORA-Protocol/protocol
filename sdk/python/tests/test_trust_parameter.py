@@ -37,9 +37,6 @@ if TYPE_CHECKING:
 
     from harness.loopback import Counted
 
-# A guarded leg refuses the loopback origin only while the SSRF environment is clear.
-pytestmark = pytest.mark.usefixtures("ssrf_env")
-
 IDS = [leg.name for leg in LEGS]
 
 

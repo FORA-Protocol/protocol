@@ -35,15 +35,25 @@ type recordingCatalog struct {
 	reject  *forav1.ErrorDetail // when set, PushResources fails with this typed detail
 }
 
-func (c *recordingCatalog) PushResources(
-	ctx context.Context, req *connectrpc.Request[forav1.PushResourcesRequest],
-) (*connectrpc.Response[forav1.PushResourcesResponse], error) {
+// admit refuses a caller the verify face did not admit, and otherwise counts the call and
+// holds the origin's lock until the returned function runs.
+func (c *recordingCatalog) admit(ctx context.Context) (func(), error) {
 	if helpers.FromContext(ctx) == nil {
 		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.hits++
+	return c.mu.Unlock, nil
+}
+
+func (c *recordingCatalog) PushResources(
+	ctx context.Context, req *connectrpc.Request[forav1.PushResourcesRequest],
+) (*connectrpc.Response[forav1.PushResourcesResponse], error) {
+	unlock, err := c.admit(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	c.push = req.Msg
 	if c.reject != nil {
 		cerr := connectrpc.NewError(connectrpc.CodeInvalidArgument, errors.New("push rejected"))
@@ -58,12 +68,11 @@ func (c *recordingCatalog) PushResources(
 func (c *recordingCatalog) RemoveResources(
 	ctx context.Context, req *connectrpc.Request[forav1.RemoveResourcesRequest],
 ) (*connectrpc.Response[forav1.RemoveResourcesResponse], error) {
-	if helpers.FromContext(ctx) == nil {
-		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
+	unlock, err := c.admit(ctx)
+	if err != nil {
+		return nil, err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.hits++
+	defer unlock()
 	c.remove = req.Msg
 	return connectrpc.NewResponse(&forav1.RemoveResourcesResponse{
 		Ver: helpers.ProtocolVersion, Removed: int32(len(req.Msg.GetPaths())),
@@ -73,12 +82,11 @@ func (c *recordingCatalog) RemoveResources(
 func (c *recordingCatalog) RefreshCatalog(
 	ctx context.Context, req *connectrpc.Request[forav1.RefreshCatalogRequest],
 ) (*connectrpc.Response[forav1.RefreshCatalogResponse], error) {
-	if helpers.FromContext(ctx) == nil {
-		return nil, connectrpc.NewError(connectrpc.CodeUnauthenticated, errors.New("origin: unverified caller"))
+	unlock, err := c.admit(ctx)
+	if err != nil {
+		return nil, err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.hits++
+	defer unlock()
 	c.refresh = req.Msg
 	return connectrpc.NewResponse(&forav1.RefreshCatalogResponse{Ver: helpers.ProtocolVersion, Started: true}), nil
 }
@@ -100,15 +108,15 @@ func serveCatalog(t *testing.T, sig signingFixture, svc forav1connect.CatalogSer
 	return srv
 }
 
-func catalogEntry() *forav1.ResourceEntry {
-	return &forav1.ResourceEntry{
-		Domain: "publisher.test",
-		Path:   "/premium/article-42.html",
-		Terms: []*forav1.LicenseTerm{{
-			Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
-			Pricing:   &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"},
-		}},
-	}
+// signedCatalogClient serves svc behind the SDK's Catalog server binding and returns a
+// client of it that signs as the fixture.
+func signedCatalogClient(
+	t *testing.T, sig signingFixture, svc forav1connect.CatalogServiceHandler,
+) *foraconnect.CatalogClient {
+	t.Helper()
+	srv := serveCatalog(t, sig, svc)
+	return foraconnect.NewCatalogClient(srv.URL,
+		sig.agentOptions()...)
 }
 
 // A signed push reaches the origin through the SDK's server verify face, with the
@@ -117,14 +125,7 @@ func catalogEntry() *forav1.ResourceEntry {
 func TestCatalog_PushIsSignedStampedAndAnswered(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingCatalog{}
-	srv := serveCatalog(t, sig, origin)
-	client := foraconnect.NewCatalogClient(
-		srv.URL,
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := signedCatalogClient(t, sig, origin)
 
 	req := validPush()
 	resp, err := client.PushResources(context.Background(), req)
@@ -150,14 +151,7 @@ func TestCatalog_PushIsSignedStampedAndAnswered(t *testing.T) {
 func TestCatalog_RemoveAndRefreshKeepTheCallersVersion(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingCatalog{}
-	srv := serveCatalog(t, sig, origin)
-	client := foraconnect.NewCatalogClient(
-		srv.URL,
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := signedCatalogClient(t, sig, origin)
 
 	if _, err := client.RemoveResources(context.Background(), &forav1.RemoveResourcesRequest{
 		Exchange: vectorio.ExchangeHost, TenantId: "tenant-1", Ver: "9.9",
@@ -188,14 +182,7 @@ func TestCatalog_RemoveAndRefreshKeepTheCallersVersion(t *testing.T) {
 func TestCatalog_RefusesAnUnaddressedRequestBeforeSending(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingCatalog{}
-	srv := serveCatalog(t, sig, origin)
-	client := foraconnect.NewCatalogClient(
-		srv.URL,
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent("https://agent.test"),
-		)...)
+	client := signedCatalogClient(t, sig, origin)
 
 	// The last three are the reason this preflight uses the wire-domain rule rather
 	// than the routing one: every one of them is a perfectly usable HOST, so the
@@ -250,7 +237,7 @@ func TestCatalog_UnsignedPushNeverReachesTheOrigin(t *testing.T) {
 	sig := newSigningFixture(t)
 	origin := &recordingCatalog{}
 	srv := serveCatalog(t, sig, origin)
-	client := foraconnect.NewCatalogClient(srv.URL, allowLoopback(t)...)
+	client := foraconnect.NewCatalogClient(srv.URL)
 
 	_, err := client.PushResources(context.Background(), validPush())
 	if err == nil {
@@ -268,14 +255,7 @@ func TestCatalog_TypedRejectionIsReadable(t *testing.T) {
 	origin := &recordingCatalog{reject: helpers.CatalogRejectionDetail(
 		"fora.v1.CatalogService", "caller is not a contributor for publisher.test",
 		forav1.CatalogRejectionReason_CATALOG_REJECTION_REASON_NOT_CATALOG_CONTRIBUTOR)}
-	srv := serveCatalog(t, sig, origin)
-	client := foraconnect.NewCatalogClient(
-		srv.URL,
-		append(
-			allowLoopback(t),
-			foraconnect.WithSigner(sig.signer),
-			foraconnect.WithSignatureAgent(vectorio.AgentDirectory),
-		)...)
+	client := signedCatalogClient(t, sig, origin)
 
 	_, err := client.PushResources(context.Background(), validPush())
 	if err == nil {

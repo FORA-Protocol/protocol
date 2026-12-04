@@ -314,10 +314,13 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
   directory fetch it runs on; give it `WBADirectoryFetcherOptions{Now: …}` with the
   cache's own clock, so the directory's response signatures and the key selection are
   judged at one time.
-- **SSRF-guarded client** — `NewGuardedClientFromEnv` is the single construction path
-  every fetch uses; `NewGuardedTransport` composes the same guard over a caller's
-  own base transport, so application settings ride UNDER the guard rather than
-  replacing it; `SSRFGuard` / `SSRFCheckRedirect` are the injectable dial-time
+- **SSRF-guarded client** — `NewGuardedTransport` is the one guard composition
+  every leg the SDK builds for a third-party-influenceable fetch dials through: the
+  content fetch and the offer-derived connect legs compose it over their base transport,
+  so application settings ride UNDER the guard rather than replacing it, and
+  `NewGuardedClient` is the client over it that the faces whose host another party names
+  default to (`WellKnownKeyResolver`, whose URL the operator fixes, defaults to a plain
+  client); `SSRFGuard` / `SSRFCheckRedirect` are the injectable dial-time
   address guard and redirect re-vet for callers wiring their own `http.Client`.
 - **Content fetch** — `NewContentFetcher` retrieves the bytes a signed delivery URL
   names, presenting a proof of possession through the injected `ProofSigner` seam
@@ -327,18 +330,32 @@ import "github.com/FORA-Protocol/protocol/sdk/go/resolvers"
 **Redirects: the guarded client follows, a signed leg and a key directory refuse.**
 Following five hops is right for a revocation list or a `fora.json` manifest — the
 address is re-pinned and the scheme re-vetted on each. It is wrong for anything
-carrying a credential, so the content fetch and the RPC legs take only the guarded
-`.Transport` and install their own refusal: following a redirect either replays a
+carrying a credential, so the content fetch and the RPC legs take the guarded
+transport, not the guarded client, and install their own refusal, whichever transport
+dials: following a redirect either replays a
 proof bound to the old URL, or hands a fresh proof of possession of the agent's key to
 whatever host the first hop named. A key directory refuses a redirect too: its address
 is the origin the signer committed to in its covered `Signature-Agent` member.
 
-The guard is driven by exactly two orthogonal env flags — `SKIP_SSRF` (drop the
-dial-time address guard) and `ALLOW_INSECURE` (permit plaintext http) — both
-defaulting to the guarded posture. The transport caps redirect depth at 5, caps
+The guard has no switch: nothing, the environment included, turns off the address
+pin or permits plaintext http. Every leg also takes your own client or transport, and
+uses one you supply as given: `ReadOptions.Client`, `WellKnownOptions.HTTP`,
+`WBAKeyResolverOptions.HTTP`, the `client` argument of `NewWBADirectoryFetcher`,
+`WithHTTPClient` for the home leg, and, for the
+offer-derived RPC legs and the content fetch, `WithPeerTransport` and
+`ContentFetchOptions.Transport`. A client or transport you supply is your
+responsibility, and on the offer-derived RPC legs and the content fetch the https check
+stays above it; the protocol [changelog entry on the SSRF guard](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md) states both rules.
+`WithGuardedBaseTransport` and `ContentFetchOptions.BaseTransport` are different: they
+carry your transport settings under the guard, and a supplied transport wins when both are
+set. The transport caps redirect depth at 5, caps
 well-known/JWKS bodies at 1 MiB, and fails closed if **any** resolved address of a
 host is reserved. The address/scheme decisions are corpus-locked
 (`resolvers/testdata/ssrf-*-vectors.json`).
+
+The names and options this SDK deprecates in 1.x, for removal in 2.0, are listed in the
+protocol [changelog](https://github.com/FORA-Protocol/protocol/blob/main/proto/CHANGELOG.md),
+in the entry on the SSRF guard.
 
 **Trust: the system pool, or one root pool you pass.** By default every leg verifies
 the peer's certificate against Go's system pool. Set a pool and it is the only set of

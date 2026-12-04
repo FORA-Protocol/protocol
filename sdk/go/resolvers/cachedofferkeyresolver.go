@@ -4,11 +4,12 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/x509"
-	"net"
+	"fmt"
 	"net/http"
 	"time"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
+	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/lrucache"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/wbadir"
 )
@@ -28,8 +29,8 @@ const maxCachedOfferKeys = 256
 
 // OfferDirectoryFetcher fetches a domain's WBA identity directory. It is the
 // injected IO seam of CachedOfferKeyResolver: the default (NewWBADirectoryFetcher)
-// GETs scheme://domain[:port]/.well-known/http-message-signatures-directory through
-// an SSRF-guarded client, but an application injects its own (wrapping its shared
+// GETs https://domain/.well-known/http-message-signatures-directory through an
+// SSRF-guarded client, but an application injects its own (wrapping its shared
 // well-known fetch) and a test injects a directory table with no network.
 type OfferDirectoryFetcher func(ctx context.Context, domain string) (*forav1.WBAFile, error)
 
@@ -155,15 +156,24 @@ func clampOfferKeyExpiry(now time.Time, ttl time.Duration, notAfter time.Time) t
 }
 
 // NewWBADirectoryFetcher returns the default OfferDirectoryFetcher: it GETs
-// scheme://domain[:port]/.well-known/http-message-signatures-directory through
-// client, with no redirect, checks its media type and response signatures, and
+// https://domain/.well-known/http-message-signatures-directory through client,
+// with no redirect, checks its media type and response signatures, and
 // protojson-decodes the WBAFile, keeping only the keys that signed the response.
-// client nil installs the same SSRF-guarded default WBAKeyResolver uses — the
-// exchange domain is signature-covered but attacker-influenceable, so the guard
-// costs nothing. scheme empty → https; port empty → the scheme default.
+// client nil installs NewGuardedClientWithRootCAs with the RootCAs option, the
+// same SSRF-guarded default WBAKeyResolver uses — the exchange domain is
+// signature-covered but attacker-influenceable, so the guard costs nothing. The
+// domain is used as the offer names it, an optional port included. A client the caller
+// supplies is used as given and is the caller's responsibility (AGENTS.md, "SDK code").
 //
-// Any failure wraps ErrDirectoryUnavailable. A 404 also wraps ErrDocumentNotFound,
-// a redirect ErrRedirectRefused, the wrong media type ErrMediaTypeRefused, and a
+// scheme and port are deprecated: scheme accepts only "" and "https", in any letter
+// case, and port only "" and "443". Any other value makes every fetch fail with
+// ErrDirectoryUnavailable before anything is dialed, wrapping a refusal whose token
+// (helpers.RefusalReason) is scheme_refused or port_refused. Both are removed in 2.0; pass
+// "" for each.
+//
+// Any failure wraps ErrDirectoryUnavailable. A domain that does not form a URL also
+// wraps the malformed_url refusal, a 404 ErrDocumentNotFound, a redirect
+// ErrRedirectRefused, the wrong media type ErrMediaTypeRefused, and a
 // response whose signatures cannot be checked helpers.ErrDirectoryResponseUnsigned
 // (with helpers.ErrDigestMismatch when its Content-Digest does not match). A body
 // that does not decode is ErrDirectoryUnavailable alone. A response no listed key
@@ -182,18 +192,36 @@ func NewWBADirectoryFetcher(
 		o = opts[0]
 	}
 	if client == nil {
-		client = newGuardedWBAClient(o.RootCAs)
+		client = guardedClient(o.RootCAs)
 	}
-	if scheme == "" {
-		scheme = "https"
-	}
+	refused := refuseDirectoryOptions(scheme, port)
 	now := time.Now
 	if o.Now != nil {
 		now = o.Now
 	}
 	return func(ctx context.Context, domain string) (*forav1.WBAFile, error) {
-		return fetchWBAFile(ctx, client, wbadir.URL(scheme+"://"+joinDirectoryHost(domain, port)), now())
+		if refused != nil {
+			return nil, refused
+		}
+		return fetchWBAFile(ctx, client, wbadir.URL("https://"+domain), now())
 	}
+}
+
+// refuseDirectoryOptions is the refusal of NewWBADirectoryFetcher's deprecated scheme
+// and port arguments: a scheme other than https (the token scheme_refused), or a port
+// other than https's default (port_refused). The domain an offer names carries its
+// own port when it needs one.
+func refuseDirectoryOptions(scheme, port string) error {
+	if err := refuseSchemeOption(scheme); err != nil {
+		return fmt.Errorf("%w: WBA directory: %w", ErrDirectoryUnavailable, err)
+	}
+	if !isDefaultPort(port) {
+		return fmt.Errorf("%w: WBA directory: %w", ErrDirectoryUnavailable, &helpers.RefusalError{
+			Reason: reasonPortRefused,
+			Err:    fmt.Errorf("the port option %q is refused; the domain carries its own port", port),
+		})
+	}
+	return nil
 }
 
 // WBADirectoryFetcherOptions tunes NewWBADirectoryFetcher; omitting it is its zero
@@ -210,33 +238,8 @@ type WBADirectoryFetcherOptions struct {
 	RootCAs *x509.CertPool
 }
 
-// joinDirectoryHost joins an exchange domain and a configured port into the
-// authority the directory URL is built on. It is the ORACLE for the fetcher-level
-// port join: sdk/python and sdk/ts replay wba-join-vectors.json (emitted by running
-// this function) and must reproduce it for every vector, so the three SDKs cannot
-// answer a different URL for the same exchange.
-//
-// An empty port leaves the domain alone so the scheme default applies. Otherwise
-// net.JoinHostPort does the join, which brackets ANY host containing a colon. That
-// covers two shapes: a host that already carries brackets, giving [[::1]]:8443, and
-// a host that already carries a port, giving [exchange.example:8443]:9000.
-//
-// The first cannot arrive through a validated offer. Offer.exchange
-// (proto/fora/v1/fora.proto) is constrained to a bare domain with an OPTIONAL
-// NUMERIC PORT, so no bracket and no bare IPv6 literal passes. The second is
-// reachable in production, because that optional port is exactly what admits
-// "exchange.example:8443" — the spelling the field's own doc comment uses as its
-// example. An Exchange whose offers name a port, read by a fetcher configured with a
-// port of its own, joins to an authority no transport accepts. The directory is then
-// never fetched and every offer from that Exchange fails to verify, silently, down
-// the fail-closed path.
-//
-// The vectors pin all of it, dialability included: three SDKs agreeing on an
-// unreachable URL is a property worth having, and three SDKs quietly disagreeing is
-// not.
-func joinDirectoryHost(domain, port string) string {
-	if port == "" {
-		return domain
-	}
-	return net.JoinHostPort(domain, port)
+// isDefaultPort reports whether the deprecated port argument names https's default:
+// empty or "443". It is the only port the fetcher accepts.
+func isDefaultPort(port string) bool {
+	return port == "" || port == "443"
 }

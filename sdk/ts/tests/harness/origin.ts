@@ -1,5 +1,7 @@
 // A real in-process origin for the resolver suites, and the keys and documents it serves.
 
+import { Agent, fetch as undiciFetch } from "undici";
+
 import { WBAFileSchema } from "../../../../gen/ts/wire/schemas.ts";
 import { type DirectoryResponseSigner, signDirectoryResponse } from "../../core/directory-response.ts";
 import { MANIFEST_MEDIA_TYPE, WBA_DIRECTORY_MEDIA_TYPE, WBA_DIRECTORY_PATH } from "../../resolvers/documents.ts";
@@ -9,7 +11,15 @@ import { encodeBase64Url } from "../../src/base64url.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../../src/wire.ts";
 import { type Settled, settle } from "./client.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
-import { countConnections, fetchAnswering, JSON_TYPE, listenLoopback, requestPath } from "./loopback.ts";
+import {
+	type Answer,
+	countConnections,
+	fetchAnswering,
+	JSON_TYPE,
+	listenLoopback,
+	requestPath,
+	writeAnswer,
+} from "./loopback.ts";
 import { fixedClock } from "./requests.ts";
 
 // Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
@@ -185,6 +195,7 @@ interface OriginState {
 export interface Origin {
 	url: string;
 	host: string;
+	port: number;
 	/** Serve `body` as the key directory, signed by every listed registered key, or only
 	 * by those whose `x` is in `signedBy`. */
 	setWBA(body: string, signedBy?: readonly string[]): void;
@@ -205,30 +216,33 @@ export interface Origin {
 	close(): Promise<void>;
 }
 
-function route(state: OriginState, path: string): { code: number; body: string } | undefined {
-	if (path === WBA_DIRECTORY_PATH) {
-		state.wbaHits += 1;
-		if (state.wbaStatus !== 0) return { code: state.wbaStatus, body: "" };
-		if (state.wba === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.wba };
+/** What the origin serves at a path: the status a test forced (0 for none) and the document,
+ * if one is set. Reading it counts a hit on the paths whose hits a test reads. */
+function documentAt(state: OriginState, path: string): { status: number; body: string | undefined } | undefined {
+	switch (path) {
+		case WBA_DIRECTORY_PATH:
+			state.wbaHits += 1;
+			return { status: state.wbaStatus, body: state.wba };
+		case REVOCATION_PATH:
+			return { status: 0, body: state.rev };
+		case JWKS_PATH:
+			state.jwksHits += 1;
+			return { status: state.jwksStatus, body: state.jwks };
+		case WellKnownPath:
+			state.manifestHits += 1;
+			return { status: state.manifestStatus, body: state.manifest };
+		default:
+			return undefined;
 	}
-	if (path === REVOCATION_PATH) {
-		if (state.rev === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.rev };
-	}
-	if (path === JWKS_PATH) {
-		state.jwksHits += 1;
-		if (state.jwksStatus !== 0) return { code: state.jwksStatus, body: "" };
-		if (state.jwks === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.jwks };
-	}
-	if (path === WellKnownPath) {
-		state.manifestHits += 1;
-		if (state.manifestStatus !== 0) return { code: state.manifestStatus, body: "" };
-		if (state.manifest === undefined) return { code: 404, body: "" };
-		return { code: 200, body: state.manifest };
-	}
-	return undefined;
+}
+
+/** The origin's answer at `path`: the forced status with no body, else the document, else a
+ * 404; undefined at a path the origin does not serve. */
+function route(state: OriginState, path: string): (Answer & { body: string }) | undefined {
+	const doc = documentAt(state, path);
+	if (doc === undefined) return undefined;
+	if (doc.status !== 0) return { status: doc.status, body: "" };
+	return doc.body === undefined ? { status: 404, body: "" } : { status: 200, body: doc.body };
 }
 
 /** Start a real origin on 127.0.0.1:0. */
@@ -241,28 +255,26 @@ export async function startOrigin(): Promise<Origin> {
 		manifestStatus: 0,
 		manifestHits: 0,
 	};
-	const { server, host, url, stop } = await listenLoopback((req, res) => {
+	const { server, port, host, url, stop } = await listenLoopback((req, res) => {
 		const path = requestPath(req);
 		const hit = route(state, path);
 		if (hit === undefined) {
-			res.writeHead(404);
-			res.end();
+			writeAnswer(res, { status: 404, body: "" });
 			return;
 		}
-		if (path !== WBA_DIRECTORY_PATH || hit.code !== 200) {
-			res.writeHead(hit.code, JSON_TYPE);
-			res.end(hit.body);
+		if (path !== WBA_DIRECTORY_PATH || hit.status !== 200) {
+			writeAnswer(res, { ...hit, headers: JSON_TYPE });
 			return;
 		}
 		void signedDirectoryHeaders(req.headers.host ?? "", hit.body, state.wbaSignedBy).then((headers) => {
-			res.writeHead(200, headers);
-			res.end(hit.body);
+			writeAnswer(res, { ...hit, headers });
 		});
 	});
 	const connections = countConnections(server);
 	return {
 		url,
 		host,
+		port,
 		setWBA: (b, signedBy) => {
 			state.wba = b;
 			state.wbaSignedBy = signedBy;
@@ -317,30 +329,35 @@ export function iso(ms: number): string {
 	return new Date(ms).toISOString();
 }
 
-/** The unguarded transport the integration suites inject to reach the in-process
- * 127.0.0.1 origin. The SDK's DEFAULT transport is now SSRF-guarded (it refuses
- * loopback / private targets — see resolvers/ssrf.ts), which is exactly the
- * pre-auth SSRF lever these faces close. A test origin is loopback, so — like
- * the Go oracle's tests, which inject an httptest client — the suites inject
- * this bare global-fetch transport as the escape hatch, keeping the guard on the
- * production default while still exercising the resolver logic against a real
- * server. It is a REAL fetch, never a mock; only the clock/poll seams are stubbed. */
-export const loopbackFetch = (url: string): Promise<{ status: number; text(): Promise<string> }> =>
-	fetch(url) as unknown as Promise<{ status: number; text(): Promise<string> }>;
+/** The dispatcher of the suites' own loopback fetches: an undici Agent, which takes no proxy
+ * from the environment (only undici's EnvHttpProxyAgent reads HTTP_PROXY and its
+ * siblings), so a proxy the shell names never carries their requests, as it carries none
+ * of the SDK's own transports. */
+const loopbackDispatcher = new Agent();
 
-/** A real fetch for the WBA key resolver, which always requests a directory over
- * https: a bare host is prefixed with https:// and there is no option to fetch an https
+/** The unguarded transport that integration suites written before the guard rule supply
+ * to reach the in-process 127.0.0.1 origin: a test-only loopback client, not a deployment
+ * path. The SDK's DEFAULT transport is SSRF-guarded (it refuses loopback / private targets
+ * — see resolvers/ssrf.ts), and no new test supplies a client to get past it; a test that
+ * needs a live peer is a peer test. It is a REAL fetch, an undici fetch over
+ * loopbackDispatcher, never a mock. */
+export const loopbackFetch = (url: string): Promise<{ status: number; text(): Promise<string> }> =>
+	undiciFetch(url, { dispatcher: loopbackDispatcher });
+
+/** A test-only loopback fetch, for the suites written before the guard rule, as
+ * loopbackFetch is: a real fetch for the WBA key resolver, which always requests a directory
+ * over https: a bare host is prefixed with https:// and there is no option to fetch an https
  * origin any other way. The in-process origins listen in plaintext, so this routes an
  * https request for a 127.0.0.1 origin to that origin's plaintext listener, leaving the
  * host (and so the response signatures' @authority) unchanged. Every other URL is
- * fetched as given. A redirect: "manual" request is passed on, so the global fetch
- * answers a 3xx itself. Only the test dials plaintext; the resolver never builds an
- * http URL for an https reference. */
+ * fetched as given, by undici's fetch over loopbackDispatcher. A redirect: "manual" request
+ * is passed on, so the fetch answers a 3xx itself. Only the test dials plaintext; the
+ * resolver never builds an http URL for an https reference. */
 export const httpsToLoopback: FetchLike = (url, init) =>
-	fetch(
-		url.replace(/^https:\/\/127\.0\.0\.1:/, "http://127.0.0.1:"),
-		init?.redirect === "manual" ? { redirect: "manual" } : {},
-	);
+	undiciFetch(url.replace(/^https:\/\/127\.0\.0\.1:/, "http://127.0.0.1:"), {
+		dispatcher: loopbackDispatcher,
+		...(init?.redirect === "manual" ? { redirect: "manual" } : {}),
+	});
 
 /** A WBA key resolver over httpsToLoopback whose clock reads ANCHOR_MS, with `opts`
  * on top. */

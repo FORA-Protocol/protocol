@@ -22,7 +22,6 @@ const reader = (body: string, allow?: (d: string) => boolean) => {
 	return {
 		r: createWellKnownRequirementsReader({
 			fetch,
-			scheme: "http",
 			...(allow !== undefined ? { allow } : {}),
 		}),
 		hits: () => seen.length,

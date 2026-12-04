@@ -12,10 +12,13 @@ through this SDK's public constructor against the same harness:
   empty host dials it;
 - the row's own host for the targets that have no listener.
 
-A refusal is classified by the oracle's own rule (``classifyRefusal``), so a face refused for
-another reason does not pass. Nothing in the SDK is replaced: the transport under test is the
-face's own default, except in a control row, which injects the harness's plain
-``loopback_client()``.
+A row's outcome is ``accepted`` when a connection reached the listener, or
+``refused:<token>`` with the token of the face's refusal (``harness.corpus``), so a face
+refused for another reason does not pass. The offer-directory fetch contains every failure
+as None, so its refused row is replayed as nothing reached and nothing raised (ADR-002
+rule 4). Nothing in the
+SDK is replaced: the transport under test is the face's own default, except in a control
+row, which injects the harness's plain ``loopback_client()``.
 
 The rule the rows pin is that a resolver's default follows its URL's provenance: a fixed,
 operator-chosen address takes the plain client, a host another party named takes the guarded
@@ -26,25 +29,21 @@ what a consumer must apply before it fetches a URL another party named.
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from harness.corpus import GO_RESOLVERS_TESTDATA, load_json
+from harness.corpus import ACCEPTED, GO_RESOLVERS_TESTDATA, load_json, outcome_of
 from harness.loopback import loopback_client
 from harness.origin import Origin
+from harness.trust_legs import HOST_FACES
 from wire.models import License
 
+from fora_sdk import refusal_reason
 from fora_sdk.resolvers import (
     WBAKeyResolver,
-    WellKnownEndpointResolver,
     WellKnownKeyResolver,
-    WellKnownRequirementsReader,
-    create_wba_offer_directory_fetch,
     read_license_document,
-    read_manifest,
     read_revocation_list,
-    read_wba_directory,
 )
 
 if TYPE_CHECKING:
@@ -56,70 +55,47 @@ _CORPUS = load_json(GO_RESOLVERS_TESTDATA / "resolver-default-vectors.json")
 _VECTORS = _CORPUS["resolver_defaults"]
 
 
-def _offer_directory(scheme: str, host: str, http: httpx.Client | None = None) -> None:
-    fetch = create_wba_offer_directory_fetch(scheme=scheme, http=http)
-
-    async def read() -> None:
-        await fetch(host)
-
-    asyncio.run(read())
-
-
 def _license(base: str) -> None:
     read_license_document(License(uri=f"{base}/license", uri_digest=_CORPUS["license_digest"]))
 
 
-# Each face's DEFAULT construction, as a caller injecting nothing: (scheme, host, base),
-# where base is scheme://host.
-_FACES: dict[str, Callable[[str, str, str], object]] = {
-    "wellknown_key_resolver": lambda _s, _h, base: WellKnownKeyResolver(
+# The faces that read a URL given whole, called on base, which is scheme://host, as a
+# caller injecting nothing. The faces that build their URL from a host are the harness's
+# HOST_FACES; they read over https and are not given the scheme, which is
+# deprecated-option-vectors.json's subject.
+_URL_FACES: dict[str, Callable[[str], object]] = {
+    "wellknown_key_resolver": lambda base: WellKnownKeyResolver(
         f"{base}/.well-known/fora.json"
     ).resolve("ex.v1"),
-    "wellknown_endpoint_resolver": lambda s, h, _b: WellKnownEndpointResolver(
-        scheme=s
-    ).resolve_endpoint(h),
-    "registration_requirements_reader": lambda s, h, _b: WellKnownRequirementsReader(
-        scheme=s
-    ).resolve_registration_requirements(h),
-    "manifest_reader": lambda s, h, _b: read_manifest(h, scheme=s),
-    "wba_directory_reader": lambda s, h, _b: read_wba_directory(h, scheme=s),
-    "revocation_list_reader": lambda _s, _h, base: read_revocation_list(f"{base}/revocation"),
-    "license_document_reader": lambda _s, _h, base: _license(base),
-    "wba_key_resolver": lambda _s, _h, base: WBAKeyResolver().resolve("ex.v1", base),
-    "offer_directory_fetch": lambda s, h, _b: _offer_directory(s, h),
+    "revocation_list_reader": lambda base: read_revocation_list(f"{base}/revocation"),
+    "license_document_reader": _license,
+    "wba_key_resolver": lambda base: WBAKeyResolver().resolve("ex.v1", base),
 }
 
 
 def _exercise(face: str, scheme: str, host: str, http: httpx.Client | None) -> None:
     """Run one face against ``scheme://host`` as a caller would: with its own default
-    client, or with ``http`` injected. Only the offer-directory fetch has a control row."""
-    if http is None:
-        _FACES[face](scheme, host, f"{scheme}://{host}")
-    elif face == "offer_directory_fetch":
-        _offer_directory(scheme, host, http)
+    client, or with ``http`` injected. Only a host face takes an injected client here."""
+    if face in HOST_FACES:
+        HOST_FACES[face](host, **({} if http is None else {"http": http}))
+    elif http is None:
+        _URL_FACES[face](f"{scheme}://{host}")
     else:
         raise AssertionError(f"{face} takes no injected client in this replay")
 
 
-def _classify(exc: BaseException | None) -> str:
-    """Which check refused, by the Go oracle's ``classifyRefusal`` rule applied to the
-    exception's message and the messages of its ``__cause__`` chain, as Go applies it to
-    a wrapped error. Python words the scheme refusal "non-https scheme" where Go says
-    "disallowed scheme", and both Python refusals say "refusing to dial", so the scheme
-    phrase is checked first."""
-    if exc is None:
-        return "no error"
-    messages: list[str] = []
-    cur: BaseException | None = exc
-    while cur is not None:
-        messages.append(str(cur))
-        cur = cur.__cause__
-    text = ": ".join(messages)
-    if "non-https scheme" in text and "SSRF guard" in text:
-        return "refused_scheme"
-    if "refusing to dial" in text and "SSRF guard" in text:
-        return "refused_address"
-    return f"other: {text}"
+#: The face that contains every failure as None, so its refusal cannot be read here
+#: (ADR-002 rule 4).
+_CONTAINS_FAILURES = "offer_directory_fetch"
+
+
+def _refusal(exc: BaseException | None) -> str:
+    """The outcome of a row that reached no listener: ``refused:<token>`` with the token of
+    the face's refusal, or, when there is none, a description that matches no outcome."""
+    reason = refusal_reason(exc)
+    if not reason:
+        return f"not reached, refused with no token: {exc!r}"
+    return outcome_of(False, reason)
 
 
 def _run(vector: dict[str, Any], host: str) -> BaseException | None:
@@ -136,25 +112,20 @@ def _run(vector: dict[str, Any], host: str) -> BaseException | None:
 
 
 @pytest.mark.parametrize("vector", _VECTORS, ids=[v["name"] for v in _VECTORS])
-def test_resolver_default_matches_the_oracle(
-    vector: dict[str, Any], ssrf_env: pytest.MonkeyPatch
-) -> None:
-    if vector["allow_insecure"]:
-        ssrf_env.setenv("ALLOW_INSECURE", "1")
-
+def test_resolver_default_matches_the_oracle(vector: dict[str, Any]) -> None:
     if vector["host"]:
-        got = _classify(_run(vector, vector["host"]))
+        exc, reached = _run(vector, vector["host"]), False
     else:
         with Origin() as origin:
             run = origin.counting(lambda: _run(vector, origin.host))
-        # A face that contains its failures returns "no directory": with no connection
-        # made, that is all its seam reports.
-        if run.connections > 0:
-            got = "reached"
-        elif run.result is None:
-            got = "not_reached"
-        else:
-            got = _classify(run.result)
+        exc, reached = run.result, run.connections > 0
+    if vector["face"] == _CONTAINS_FAILURES and vector["outcome"] != ACCEPTED:
+        # The fetch answers None for every failure: with no connection made and nothing
+        # raised, that is all its seam reports.
+        assert not reached, f"{vector['name']}: a refused fetch reached the listener"
+        assert exc is None, f"{vector['name']}: the fetch raised {exc!r}"
+        return
+    got = ACCEPTED if reached else _refusal(exc)
 
     assert got == vector["outcome"], (
         f"{vector['name']}: this SDK's default transport gave {got!r}, the Go oracle "

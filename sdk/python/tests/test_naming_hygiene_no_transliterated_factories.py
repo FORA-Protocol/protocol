@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import re
 
-from harness.corpus import TS_PACKAGE, TS_SDK, load_json
+from harness.corpus import load_json
+from harness.paths import TS_PACKAGE, TS_SDK
 
 import fora_sdk
 
