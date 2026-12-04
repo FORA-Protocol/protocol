@@ -64,8 +64,10 @@ export function redirectTarget(current: URL, status: number, location: string | 
  * resolved against the current URL, as a browser resolves it, and the hop is refused
  * when it carries credentials, which would send a different request from the one the URL
  * names, when it leaves http(s), or when it steps down from https to plaintext http (an
- * on-path party could then answer for the origin). The checks run in the order the Go
- * and Python guarded clients run them, so the three report the same token.
+ * on-path party could then answer for the origin). Go's guarded clients check in this order
+ * too. The protocol says what is checked, not in what order, so a redirect that breaks two
+ * rules may be refused for either: the Python clients check the Location before httpx
+ * counts the hop against the cap.
  */
 export function redirectStep(
 	current: URL,
