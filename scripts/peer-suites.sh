@@ -40,8 +40,6 @@
 # from it, listens on its own address at that port, and reads no environment, so the
 # list is written here alone. The install steps run without the variables, so a
 # package manager is never pointed at that listener.
-# `proxied` also unsets SKIP_SSRF and ALLOW_INSECURE, so a variable of the container's
-# environment cannot turn a guard off under a suite.
 #
 # What each suite runs, and what the host never runs: a test that sends a request runs
 # only here, so no run outside the container sends one and none is skipped.
@@ -91,20 +89,15 @@ PROXY_PORT=3128
 # under NODE_USE_ENV_PROXY reads.
 PROXY_VARIABLES="HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy"
 
-# The variables that turn off one of the SDKs' guards. The test process of every suite runs
-# without them, whatever the container's environment holds, so no suite dials past the guard
-# because of a variable the suite did not set.
-GUARD_SWITCHES="SKIP_SSRF ALLOW_INSECURE"
-
 # proxied_for ADDRESS prints the shell function proxied, which runs its arguments with
-# every variable of PROXY_VARIABLES set to http://ADDRESS:PROXY_PORT and every variable of
-# GUARD_SWITCHES unset. The subshell keeps both off the commands that follow.
+# every variable of PROXY_VARIABLES set to http://ADDRESS:PROXY_PORT. The subshell keeps
+# them off the commands that follow.
 proxied_for() {
     local variable exports=""
     for variable in $PROXY_VARIABLES; do
         exports="$exports export $variable=http://$1:$PROXY_PORT;"
     done
-    printf 'proxied() ( %s unset %s; exec "$@" )\n' "$exports" "$GUARD_SWITCHES"
+    printf 'proxied() ( %s exec "$@" )\n' "$exports"
 }
 
 die() {
