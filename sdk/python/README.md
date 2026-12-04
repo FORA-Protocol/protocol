@@ -70,8 +70,7 @@ AGENT = {"id": "agent-1", "domain": "agent.example", "type": "REQUESTER_TYPE_AGE
 # with no path. Publish before you call.
 AGENT_DIRECTORY = f"https://{AGENT['domain']}"
 
-# https in production. A local sandbox serving plaintext sets FORA_WELLKNOWN_SCHEME=http,
-# and ALLOW_INSECURE=true for the guarded transports.
+# https in production. A local sandbox serving plaintext sets FORA_WELLKNOWN_SCHEME=http.
 SCHEME = os.environ.get("FORA_WELLKNOWN_SCHEME", "https")
 
 
@@ -369,9 +368,8 @@ fetch and the RPC legs install their own refusal: following a redirect either re
 proof bound to the old URL, or hands a fresh proof of possession of the agent's key to
 whatever host the first hop named.
 
-Two orthogonal environment flags drive the guard, both defaulting to the guarded posture:
-`SKIP_SSRF` drops the dial-time address check, and `ALLOW_INSECURE` permits plaintext
-http. The transport caps redirect depth, bounds well-known bodies at 1 MiB, and fails
+The dial-time address check and the https-only scheme check are always on: no environment
+variable or argument relaxes either. The transport caps redirect depth, bounds well-known bodies at 1 MiB, and fails
 closed if **any** resolved address of a host is reserved.
 
 **TLS trust: one parameter for every leg.** Every client the SDK builds trusts httpx's
@@ -390,7 +388,7 @@ another client also uses would have them overwritten. The guarded factories (`gu
 `http=guarded_client(verify=context)`, the SDK's own guarded client with those roots. The
 clients of `fora_sdk.client` and `fora_sdk.sync` take `verify=` too and apply it to every
 leg they build: the home leg, the guarded leg (the offer-derived calls and the delivery
-fetch) and the default registration-requirements reader. Besides the two flags above, the
+fetch) and the default registration-requirements reader. The
 SDK reads no environment variable for a client it builds: `SSL_CERT_FILE`, `SSL_CERT_DIR`
 and the proxy variables are ignored, so no proxy is ever used. A client passed as `http=`
 is the caller's own and is used as given, `verify=` included.
@@ -590,11 +588,19 @@ a service through the SDK and check every answer through it:
 
 ### Running against a local Exchange
 
-Three environment variables. WHEN each is read matters, because setting one after the
-object that reads it was built has no effect:
+One environment variable, which is yours and not the SDK's. WHEN it is read matters, because
+setting it after the object that reads it was built has no effect:
 
 | Variable | Effect |
 |---|---|
+| `FORA_WELLKNOWN_SCHEME=http` | the resolvers that take `scheme=` read manifests and offer-key directories over plaintext. Consumer-side: the SDK never reads it for you, which is why the example above passes `scheme=` explicitly. `WBAKeyResolver` takes no scheme: a Signature-Agent directory is always fetched over https |
+
+The guarded clients refuse plaintext `http` and loopback or private addresses in every
+configuration. A sandbox that needs either gives the SDK its own client as `http=`, which is
+used as given; the RPC and delivery legs of `fora_sdk.client` still refuse a plaintext URL
+another party named, so a sandbox serves those over https.
+
+---|---|
 | `FORA_WELLKNOWN_SCHEME=http` | the resolvers that take `scheme=` read manifests and offer-key directories over plaintext. Consumer-side: the SDK never reads it for you, which is why the example above passes `scheme=` explicitly. `WBAKeyResolver` takes no scheme: a Signature-Agent directory is always fetched over https |
 | `ALLOW_INSECURE=true` | the scheme gate permits a plaintext `http` origin. Needed for the RPC and delivery legs, which check the scheme ABOVE the transport, so injecting a client is not enough |
 | `SKIP_SSRF=true` | the dial-time address guard is dropped, so loopback and private addresses are reachable. Read when `guarded_client` BUILDS a client, so set it before constructing a resolver |
