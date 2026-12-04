@@ -24,7 +24,7 @@ import (
 
 // ModulePath reads the module path from the go.mod file in root.
 func ModulePath(root string) (string, error) {
-	f, err := os.Open(filepath.Join(root, "go.mod")) //nolint:gosec // the module's own go.mod
+	f, err := os.Open(filepath.Clean(filepath.Join(root, "go.mod")))
 	if err != nil {
 		return "", fmt.Errorf("importclosure: %w", err)
 	}

@@ -15,27 +15,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/internal/importclosure/importclosure.go",
-      "rule": "nolint",
-      "message": "inline suppression",
-      "source": "f, err := os.Open(filepath.Join(root, \"go.mod\")) //nolint:gosec // the module's own go.mod",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/internal/vectorio/vectorio.go",
-      "rule": "nolint",
-      "message": "inline suppression",
-      "source": "got, err := os.ReadFile(path) //nolint:gosec // a path this package's callers own",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver.go",
-      "rule": "nolint",
-      "message": "inline suppression",
-      "source": "//nolint:gosec // G404: poll jitter is not security-sensitive",
-      "count": 1
-    },
-    {
       "path": "sdk/python/fora_sdk/acceptance.py",
       "rule": "noqa",
       "message": "inline suppression",

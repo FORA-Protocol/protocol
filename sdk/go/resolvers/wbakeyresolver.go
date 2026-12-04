@@ -3,12 +3,13 @@ package resolvers
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
+	"math/big"
 	"net"
 	"net/http"
 	"net/netip"
@@ -956,9 +957,11 @@ func (r *WBAKeyResolver) jitteredInterval() time.Duration {
 	if delta <= 0 {
 		return r.pollInterval
 	}
-	//nolint:gosec // G404: poll jitter is not security-sensitive
-	jitter := rand.Int64N(2*delta+1) - delta
-	return time.Duration(int64(r.pollInterval) + jitter)
+	n, err := rand.Int(rand.Reader, big.NewInt(2*delta+1))
+	if err != nil {
+		return r.pollInterval
+	}
+	return time.Duration(int64(r.pollInterval) + n.Int64() - delta)
 }
 
 // wbaKeyByThumbprint returns the key in f whose RFC 7638 thumbprint equals
