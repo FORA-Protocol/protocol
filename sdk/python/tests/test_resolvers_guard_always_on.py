@@ -166,7 +166,7 @@ def test_proxy_env_does_not_tunnel_past_guard(get: Get, monkeypatch: pytest.Monk
     for name in SSRF_ENV:
         monkeypatch.setenv(name, "http://127.0.0.1:3128")
 
-    with pytest.raises(SsrfError, match=re.escape("refusing to dial '10.0.0.1'")):
+    with pytest.raises(SsrfError, match=re.escape('refusing to dial "10.0.0.1"')):
         get("https://10.0.0.1/")
 
 

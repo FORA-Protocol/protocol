@@ -156,7 +156,7 @@ describe("the guarded fetch, on a resolver's answer", () => {
 			expect(dnsAsked).toEqual(answers.map(() => name));
 			for (const [i, refusal] of refusals.entries()) {
 				expect(refusalReason(refusal), String(answers[i])).toBe("address_refused");
-				expect(String(refusal), String(answers[i])).toBe(`SsrfBlockedError: SSRF guard: refusing to dial ${name}`);
+				expect(String(refusal), String(answers[i])).toBe(`SsrfBlockedError: refusing to dial "${name}" (SSRF guard)`);
 			}
 			expect(origin.connections(), "a refused target is never dialed").toBe(0);
 		} finally {

@@ -35,7 +35,7 @@ _OPEN: list[httpx.Client] = []
 _OPEN_ASYNC: list[httpx.AsyncClient] = []
 
 #: What the guarded client's address guard says when it refuses to dial 127.0.0.1.
-LOOPBACK_REFUSAL = "refusing to dial '127.0.0.1' (SSRF guard)"
+LOOPBACK_REFUSAL = 'refusing to dial "127.0.0.1" (SSRF guard)'
 
 #: Where ``serve`` listens unless told otherwise: 127.0.0.1, on a free port.
 LOOPBACK_ADDRESS = ("127.0.0.1", 0)

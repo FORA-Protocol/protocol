@@ -65,7 +65,7 @@ describe("createWellKnownEndpointResolver default transport", () => {
 			const refusal = await expectGuardRefusal(r.resolveEndpoint(EXCHANGE_HOST));
 			expect(refusalReason(refusal)).toBe("address_refused");
 			// The generic refusal: it names the host, never the address it resolved to.
-			expect(refusal.message).toBe(`SSRF guard: refusing to dial ${EXCHANGE_HOST}`);
+			expect(refusal.message).toBe(`refusing to dial "${EXCHANGE_HOST}" (SSRF guard)`);
 			// The guard asked the fake, so the refusal is of its reserved answer; a name that
 			// did not resolve at all would be refused with the same message.
 			expect(dnsAsked).toContain(EXCHANGE_HOST);

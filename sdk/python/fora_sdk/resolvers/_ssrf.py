@@ -116,7 +116,9 @@ class AddressRefusedError(SsrfError, RefusalError):
     """
 
     def __init__(self, host: str) -> None:
-        SsrfError.__init__(self, f"refusing to dial {host!r} (SSRF guard)")
+        # The host in double quotes, as Go's %q and TypeScript's JSON.stringify quote it.
+        quoted = json.dumps(host, ensure_ascii=False)
+        SsrfError.__init__(self, f"refusing to dial {quoted} (SSRF guard)")
         self.reason = ADDRESS_REFUSED
 
 

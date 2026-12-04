@@ -101,7 +101,7 @@ export function malformedURLRefusal(detail: string): RefusalError {
  * token nor the message can serve as a DNS oracle against internal networks. Mirrors Go's
  * addressRefusal. */
 export function addressRefusal(host: string): SsrfBlockedError {
-	return guardRefusal(ADDRESS_REFUSED, `SSRF guard: refusing to dial ${host}`);
+	return guardRefusal(ADDRESS_REFUSED, `refusing to dial ${JSON.stringify(host)} (SSRF guard)`);
 }
 
 /** The shared redirect-depth cap. Deny-by-default and IDENTICAL across the three

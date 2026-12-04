@@ -120,8 +120,11 @@ Added:
   class, so a refusal the SDK made itself reads as its class there and as its token
   through the new function. The guarded clients' address check reports
   `address_refused`, one token for a host that does not resolve, an empty answer and a
-  reserved address alike, as its message is one. Their scheme check, for a request and
-  for every redirect hop, and the deprecated scheme options report `scheme_refused`. A URL
+  reserved address alike, as its message is one. That message is
+  `refusing to dial "<host>" (SSRF guard)` in the three SDKs, after Go's package prefix,
+  with the host quoted alike; before, Python quoted it with single quotes, and
+  TypeScript's read `SSRF guard: refusing to dial <host>`. Their scheme check, for a
+  request and for every redirect hop, and the deprecated scheme options report `scheme_refused`. A URL
   that does not form a request reports `malformed_url`: a document read's URL in all three
   SDKs, a redirect's `Location` on the clients the SDKs build that follow redirects, and in
   TypeScript also a guarded fetch's request URL. The redirect past the fifth, and a followed
