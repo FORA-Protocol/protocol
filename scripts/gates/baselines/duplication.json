@@ -469,24 +469,6 @@
       "count": 1
     },
     {
-      "path": "website/src/pages/index.astro",
-      "rule": "clone",
-      "message": "duplicated in website/src/pages/protocol/index.astro, fragment 7001cb42440b0f7a",
-      "count": 1
-    },
-    {
-      "path": "website/src/pages/index.astro",
-      "rule": "clone",
-      "message": "duplicated in website/src/pages/publishers/onboarding.astro, fragment 5270230b57e63427",
-      "count": 1
-    },
-    {
-      "path": "website/src/pages/protocol/index.astro",
-      "rule": "clone",
-      "message": "duplicated in website/src/pages/publishers/onboarding.astro, fragment 48fae3ba98e2f5e4",
-      "count": 1
-    },
-    {
       "path": "website/src/pages/publishers/index.astro",
       "rule": "clone",
       "message": "duplicated in website/src/pages/resources/ai-crawlers.astro, fragment 66c9cd95469523a4",
