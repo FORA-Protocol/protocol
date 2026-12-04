@@ -309,7 +309,8 @@ func WithGuardedBaseTransport(base *http.Transport) ClientOption {
 // dial an address another party named, the content fetch and the RPCs that route to
 // the Exchange an offer identified, IN PLACE of the guarded transport the client
 // builds. WithGuardedBaseTransport and WithRootCAs are then unused on those two legs.
-// Nil keeps the guarded default.
+// Nil keeps the guarded default. A nil pointer in the interface, such as a nil
+// *http.Transport, is not nil: it is used as given, as http.Client uses one.
 //
 // The transport is used as given and is the caller's responsibility; the https check
 // stays above it (AGENTS.md, "SDK code"), so a URL that is not https is refused with

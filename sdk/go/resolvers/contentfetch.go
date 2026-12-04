@@ -85,7 +85,9 @@ type ContentFetchOptions struct {
 	// then unused. It is used as given and is the caller's responsibility; the https
 	// check stays above it (AGENTS.md, "SDK code"), so a delivery URL that is not
 	// https is refused with scheme_refused before Transport sees it. Redirects are
-	// refused as on the default. Nil keeps the guarded transport.
+	// refused as on the default. Nil keeps the guarded transport. A nil pointer in the
+	// interface, such as a nil *http.Transport, is not nil: it is used as given, as
+	// http.Client uses one.
 	Transport http.RoundTripper
 	// RootCAs, when non-nil, is the only set of roots a delivery edge's certificate
 	// chain is verified against, in place of the system pool. It replaces the root

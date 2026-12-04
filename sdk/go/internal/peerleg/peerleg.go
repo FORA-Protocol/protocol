@@ -23,8 +23,9 @@ const ReasonSchemeRefused = "scheme_refused"
 
 // New returns the round-tripper of a peer leg. When supplied is non-nil it is the
 // caller's own transport, used as given under the https check (RequireHTTPS); base and
-// pool are then unused. Otherwise it is guard over base with pool as its trust parameter
-// (trust.Leg), which is the transport the SDK builds.
+// pool are then unused. A nil pointer in the interface, such as a nil *http.Transport, is
+// non-nil and used as given, as http.Client uses one. Otherwise it is guard over base with
+// pool as its trust parameter (trust.Leg), which is the transport the SDK builds.
 func New(
 	supplied http.RoundTripper,
 	base *http.Transport,
