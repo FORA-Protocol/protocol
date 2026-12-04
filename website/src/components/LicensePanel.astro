@@ -40,7 +40,7 @@ const { l } = Astro.props;
               <div class="lic-map">
                 <h4>{l.name} <span class="lic-in">in {st.name}</span></h4>
                 <p class="lic-blurb">{st.intro}</p>
-                <div class="fit" role="group" aria-label={`${st.name}: ${c.map((x) => `${STATUSES[x.k].label} ${x.n}`).join(', ')}`}>
+                <div class="fit">
                   <span class="fit-bar">{c.map((x) => <i class={`st-${x.k}`} style={`flex:${x.n}`} />)}</span>
                   <span class="fit-legend">{c.map((x) => <span title={STATUSES[x.k].meaning}><b class={`st-dot st-${x.k}`} />{STATUSES[x.k].label} {x.n}</span>)}</span>
                   <span class="fit-hint">Click a row to see why.</span>

@@ -188,6 +188,25 @@ tbody tr:last-child td::after {
 	font-weight: 700;
 	line-height: 1;
 }
+.aj-key {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem 1.75rem;
+	margin: 1.5rem 0 0 10.25rem;
+	font-size: 1rem;
+	color: var(--aj-muted);
+}
+.aj-key span {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+.aj-key i {
+	display: inline-block;
+	width: 1rem;
+	height: 1rem;
+	border-radius: 3px;
+}
 .box.closed {
 	background: var(--aj-closed);
 	color: var(--aj-closed-text);
@@ -222,25 +241,6 @@ tbody tr:last-child td::after {
 .box.plain b {
 	font-weight: 500;
 	font-size: 1rem;
-}
-.aj-key {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0.5rem 1.75rem;
-	margin: 1.5rem 0 0 10.25rem;
-	font-size: 1rem;
-	color: var(--aj-muted);
-}
-.aj-key span {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.5rem;
-}
-.aj-key i {
-	display: inline-block;
-	width: 1rem;
-	height: 1rem;
-	border-radius: 3px;
 }
 .k-closed {
 	background: var(--aj-closed);

@@ -239,14 +239,16 @@ input:focus-visible {
 
 <script>
 import { buildRules } from "../../lib/ai-rules";
+import { query } from "../../lib/dom";
 
-document.querySelectorAll<HTMLElement>("[data-gen]").forEach((root) => {
-	const opt = (k: string) => root.querySelector<HTMLInputElement>(`[data-opt="${k}"]`)!.checked;
-	const out = (k: string) => root.querySelector<HTMLElement>(`[data-out="${k}"]`)!;
+for (const root of document.querySelectorAll<HTMLElement>("[data-gen]")) {
+	const opt = (k: string) => query(root, `[data-opt="${k}"]`, HTMLInputElement).checked;
+	const out = (k: string) => query(root, `[data-out="${k}"]`, HTMLElement);
+	const termsField = query(root, '[data-opt-text="termsUrl"]', HTMLInputElement);
+	const termsRow = query(root, "[data-terms]", HTMLElement);
 
 	const render = () => {
-		const termsField = root.querySelector<HTMLInputElement>('[data-opt-text="termsUrl"]')!;
-		root.querySelector<HTMLElement>("[data-terms]")!.hidden = !opt("contract");
+		termsRow.hidden = !opt("contract");
 		const rules = buildRules({
 			visible: opt("visible"),
 			contract: opt("contract"),
@@ -260,12 +262,12 @@ document.querySelectorAll<HTMLElement>("[data-gen]").forEach((root) => {
 		out("steps").innerHTML = rules.steps.map((s) => `<li>${s}</li>`).join("");
 	};
 
-	root.querySelectorAll<HTMLInputElement>("[data-opt]").forEach((i) => i.addEventListener("change", render));
-	root.querySelector<HTMLInputElement>('[data-opt-text="termsUrl"]')!.addEventListener("input", render);
-	root.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((b) =>
+	for (const i of root.querySelectorAll<HTMLInputElement>("[data-opt]")) i.addEventListener("change", render);
+	termsField.addEventListener("input", render);
+	for (const b of root.querySelectorAll<HTMLButtonElement>("[data-copy]")) {
 		b.addEventListener("click", async () => {
 			try {
-				await navigator.clipboard.writeText(out(b.dataset.copy!).textContent ?? "");
+				await navigator.clipboard.writeText(out(b.dataset.copy ?? "").textContent ?? "");
 				b.textContent = "Copied";
 				setTimeout(() => {
 					b.textContent = "Copy";
@@ -273,8 +275,8 @@ document.querySelectorAll<HTMLElement>("[data-gen]").forEach((root) => {
 			} catch {
 				// Clipboard blocked: the text stays selectable.
 			}
-		}),
-	);
+		});
+	}
 	render();
-});
+}
 </script>

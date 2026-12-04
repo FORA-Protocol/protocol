@@ -1,4 +1,5 @@
 ---
+import { SERIES } from "../../data/content-marketplaces";
 // "More in this series": the other pages of the content-marketplaces series,
 // in the series' order, with the current page left out. The same block ends
 // every page of the series, before the closing call. The list is SERIES in
@@ -6,7 +7,6 @@
 //
 //   <SeriesNav current="/resources/content-marketplaces/tollbit/" />
 import LinkRow from "./LinkRow.astro";
-import { SERIES } from "../../data/content-marketplaces";
 
 interface Props {
 	/** The href of the page this block sits on. */

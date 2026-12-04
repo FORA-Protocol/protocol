@@ -10,7 +10,7 @@ interface Props {
 }
 const { kind, title, steps } = Astro.props;
 const SVG = {
-	music: String.raw`<svg viewBox="0 0 360 660" role="img" aria-labelledby="mus-t mus-d" xmlns="http://www.w3.org/2000/svg">
+	music: `<svg viewBox="0 0 360 660" role="img" aria-labelledby="mus-t mus-d" xmlns="http://www.w3.org/2000/svg">
   <title id="mus-t">How money moves in music streaming</title>
   <desc id="mus-d">Listeners and advertisers pay the service. About two-thirds of its net music revenue in each market goes into a monthly royalty pool, split between recordings and compositions, and each rights holder gets the pool times its share of the streams. In the US the Copyright Royalty Board sets the mechanical rate, the service reports the number of streams of each recording to The MLC each month, and The MLC can audit it.</desc>
   <defs>
@@ -64,7 +64,7 @@ const SVG = {
   <text class="mc" x="26" y="628">✓ The MLC may audit the service</text>
   <path class="arrow check" d="M350,120 H356 V592 H352" marker-end="url(#m-ah3)"/>
 </svg>`,
-	pool: String.raw`<svg viewBox="0 0 360 660" role="img" aria-labelledby="pool-t pool-d" xmlns="http://www.w3.org/2000/svg">
+	pool: `<svg viewBox="0 0 360 660" role="img" aria-labelledby="pool-t pool-d" xmlns="http://www.w3.org/2000/svg">
   <title id="pool-t">How money moves in a pool on FORA</title>
   <desc id="pool-d">An AI company's revenue share and its metered fetches set the pool, capped. The operator deducts its published fee, checks the reports against FORA's records, publishers' referral logs and audits, and splits the rest by the published weights.</desc>
   <defs>
