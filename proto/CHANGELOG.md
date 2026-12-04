@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-**Checks have no pinned order (comment-only; corpus and test changes; no wire change).** The
+**Checks have no pinned order (comments, corpora and tests, and an internal Go SDK refactor; no wire
+change).** The
 protocol states what is checked, not in what order. When a request or a document breaks more than
 one rule, which refusal it gets is the implementation's choice. Where one check needs another
 check's result, the text now states that dependency and its reason instead of a sequence.
@@ -48,6 +49,9 @@ a non-finite value (Go, Python and TypeScript) and member count before a non-fin
 removed. Python and TypeScript gain tests for the byte-cap dependency on a non-finite value, which
 only Go tested before and which JSON cannot carry in the shared corpus, and TypeScript gains a test
 that a payload nested far past the depth cap is `too_deep` rather than a walk out of stack.
+In the Go SDK, the signed-URL signing input now has one home, which the signer, the verifier and the
+corpus emitter share, and so does the signature check, which the verifier and the emitter share; no
+SDK's behaviour changes.
 
 **The purchase verbs' own local refusals name their reason with a token, the same in the three
 SDKs (SDK fix and additions; no wire change).** The purchase verbs, Go's `Client.Execute`,
