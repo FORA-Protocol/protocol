@@ -9788,7 +9788,10 @@ type RegisterRequest struct {
 	//	past roughly five hundred containers on one release of its language and
 	//	accepted nine hundred on the next, while two others accepted every depth
 	//	tried. A payload is canonicalised only once its depth is known to be within
-	//	this bound, because the bound exists to limit that walk.
+	//	this bound, because the bound exists to limit that walk. A check made before
+	//	the depth is known, such as the scan for a value with no JSON representation,
+	//	walks the payload without recursing, so that its verdict too is a property of
+	//	the payload rather than of the reader's runtime.
 	//
 	//	At most 16384 bytes, measured as this member's RFC 8785 (JCS) CANONICAL JSON
 	//	encoding. The unit is named on purpose and is the load-bearing half of the

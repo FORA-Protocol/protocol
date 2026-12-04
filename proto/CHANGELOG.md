@@ -13,7 +13,8 @@ of four checks and states four dependencies: an Exchange decides the checks only
 whose signature verifies, because they apply only when an account is being created, which
 depends on the caller the signature identifies; the byte cap
 is measured only on a payload that has a canonical encoding; a payload is canonicalised only once
-its depth is within the bound; and the published `data_schema` is applied only to a payload that
+its depth is within the bound, and a check made before then walks it without recursing; and the
+published `data_schema` is applied only to a payload that
 passes all four. `RegisterRequest.terms_digest` drops its gate order: the gate is decided only for
 a request whose signature verifies, and a first registration with a stale digest and a payload
 fault may get either refusal. The signed-URL verification page no longer lists its refusals in

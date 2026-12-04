@@ -415,6 +415,9 @@ func TestRegistrationDataCommentStatesItsBounds(t *testing.T) {
 		{"the top-level qualifier on the member cap", "top level"},
 		// The dependency, which is what makes the bound a bound rather than a report.
 		{"that the schema applies only to a payload within the bounds", "applied only to a payload that passes all"},
+		// The walk the depth bound exists to limit, and how a check made before the bound walks.
+		{"that a payload is canonicalised only within the depth bound", "canonicalised only once its depth is known"},
+		{"that a check made before the depth is known does not recurse", "walks the payload without recursing"},
 	}
 	for _, c := range checks {
 		if !strings.Contains(comment, c.phrase) {
