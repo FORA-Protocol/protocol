@@ -1,0 +1,62 @@
+/* The phone layout of a resource table, shared by ResourceTable and
+   StandardsMapTable: below 640px the table gives way to one closed <details>
+   per row. The components' own rules style their tables. */
+:is(.rt, .smt) .cards {
+	display: none;
+	border-top: 1px solid var(--lp-heading);
+}
+:is(.rt, .smt) details {
+	border-bottom: 1px solid var(--lp-rule);
+}
+:is(.rt, .smt) summary {
+	display: grid;
+	gap: 0.25rem;
+	padding: 0.875rem 1.75rem 0.875rem 0;
+	cursor: pointer;
+	list-style: none;
+	position: relative;
+	color: var(--lp-text);
+	line-height: 1.5;
+}
+:is(.rt, .smt) summary::-webkit-details-marker {
+	display: none;
+}
+:is(.rt, .smt) summary::after {
+	content: "+";
+	position: absolute;
+	right: 0.25rem;
+	top: 0.8rem;
+	font-family: var(--mono);
+	color: var(--lp-label);
+}
+:is(.rt, .smt) details[open] summary::after {
+	content: "−";
+}
+:is(.rt, .smt) dl {
+	display: grid;
+	gap: 0.75rem;
+	padding: 0 0 1rem;
+}
+:is(.rt, .smt) dt {
+	font-family: var(--mono);
+	font-size: 0.6875rem;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--lp-label);
+	margin-bottom: 0.25rem;
+}
+:is(.rt, .smt) dd {
+	color: var(--lp-text);
+	font-size: 0.9375rem;
+	line-height: 1.55;
+	overflow-wrap: anywhere;
+}
+
+@container (max-width: 640px) {
+	:is(.rt, .smt) table {
+		display: none;
+	}
+	:is(.rt, .smt) .cards {
+		display: block;
+	}
+}
