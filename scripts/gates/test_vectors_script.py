@@ -1,10 +1,11 @@
 """Tests for scripts/vectors.sh, the command that regenerates the corpora Go renders.
 
 Each test copies the script into a throwaway tree with two corpus files, on a PATH
-that holds only the system tools the script uses and a stub `go`. The stub stands in
-for corpusgen and the Go emitters: on each call it writes the .got files the test's
-scenario names and exits as the emitters would, and it logs every call, so a test
-can assert the commands the script ran.
+that holds only the system tools the script uses and a stub `go`, beside a stub
+scripts/peer-suites.sh. The stubs stand in for corpusgen, the conformance tests and the
+Go suite on the peer network, which holds the emitters: on each call a stub writes the
+.got files the test's scenario names and exits as the emitters would, and it logs every
+call, so a test can assert the commands the script ran.
 
 Run: python3 -m unittest discover -s scripts/gates -p 'test_*.py'
 """
@@ -22,32 +23,33 @@ if TYPE_CHECKING:
     import subprocess
 
 CORPORA = ("sdk/go/a/testdata/a-vectors.json", "sdk/go/b/testdata/b-vectors.json")
-# The commands vectors.sh runs, in order: corpusgen, the run that writes the .got
-# files, and the last run, which adds the conformance tests. The Go SDK's emitters are
-# the tests named TestGenerate...: its other tests send requests, which only the peer
-# network runs (scripts/peer-suites.sh).
+# The commands vectors.sh runs, in order: corpusgen, the Go suite on the peer network, which
+# writes the .got files, the same suite again, and the conformance tests. The Go SDK's
+# emitters run on the peer network because some of them send requests, which only that
+# network serves (scripts/peer-suites.sh).
 CALLS = [
     "run ./conformance/corpusgen",
-    "test -count=1 ./sdk/go/... -run TestGenerate",
-    "test -count=1 ./sdk/go/... -run TestGenerate",
+    "peer-suites go",
+    "peer-suites go",
     "test -count=1 ./conformance/...",
 ]
 
-# The stub `go`. It logs its calls in calls.log and reads its scenario from
-# scenario.json: for call n (from 1), the .got files to write and the exit code.
-# A call the scenario does not list writes nothing and exits 0. "drift" makes every
-# test call write a new rendering of the first corpus and fail, as a
-# non-deterministic emitter would.
+# The stub `go`, and the stub peer-suites script, which differ only in the prefix they log.
+# A stub logs its calls in calls.log and reads its scenario from scenario.json: for call n
+# (from 1, over both stubs), the .got files to write and the exit code. A call the scenario
+# does not list writes nothing and exits 0. "drift" makes every test call, and every call of
+# the peer suite, write a new rendering of the first corpus and fail, as a non-deterministic
+# emitter would.
 STUB = """import json, pathlib, sys
 root = pathlib.Path.cwd()
 log = root / "calls.log"
 calls = log.read_text().splitlines() if log.exists() else []
-calls.append(" ".join(sys.argv[1:]))
+calls.append("{prefix}" + " ".join(sys.argv[1:]))
 log.write_text("\\n".join(calls) + "\\n")
 n = len(calls)
 scenario = json.loads((root / "scenario.json").read_text())
 if scenario == "drift":
-    if sys.argv[1] == "test":
+    if sys.argv[1] in ("test", "go"):
         (root / "{first}.got").write_text(f"rendering {{n}}\\n")
         sys.exit(1)
     sys.exit(0)
@@ -66,7 +68,10 @@ class VectorsScriptTest(ToolTestCase):
         self.repo.copy_script("vectors.sh")
         for path in CORPORA:
             self.repo.write(path, "stale\n")
-        self.repo.stub("go", STUB.format(first=CORPORA[0]), interpreter=sys.executable)
+        self.repo.stub("go", STUB.format(first=CORPORA[0], prefix=""), interpreter=sys.executable)
+        suite = STUB.format(first=CORPORA[0], prefix="peer-suites ")
+        self.repo.write("scripts/peer-suites.sh", f"#!{sys.executable}\n{suite}\n", stage=False)
+        (self.root / "scripts/peer-suites.sh").chmod(0o755)
 
     def run_script(self, scenario: object) -> subprocess.CompletedProcess[str]:
         (self.root / "scenario.json").write_text(json.dumps(scenario))
