@@ -4,6 +4,7 @@
 // /protocol/, built from the blocks that used to live here.
 import SiteNav from '../components/SiteNav.astro';
 import SiteFooter from '../components/SiteFooter.astro';
+import Analytics from '../components/Analytics.astro';
 import SaleSteps from '../components/SaleSteps.astro';
 import ClosingCta from '../components/landing/ClosingCta.astro';
 import { BUILD_LINKS } from '../consts';
@@ -58,6 +59,7 @@ const FAQ = [
   <meta name="twitter:card" content="summary_large_image" />
   <title>FORA — Every AI agent is a customer. FORA is your storefront.</title>
   <meta name="description" content="FORA lets any AI agent find your pages or tracks, read your license, pay, and get a signed receipt. You decide every term. An open protocol, Apache 2.0." />
+  <Analytics />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />

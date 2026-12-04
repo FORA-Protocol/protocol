@@ -3,6 +3,7 @@
 // (icons, social card, fonts, the brand and landing stylesheets) and the
 // footer. A page passes its title and description and fills the body.
 import SiteFooter from "../components/SiteFooter.astro";
+import Analytics from "../components/Analytics.astro";
 import "../styles/brand.css";
 import "../styles/landing.css";
 
@@ -24,6 +25,7 @@ const { title, description } = Astro.props;
 		<meta name="twitter:card" content="summary_large_image">
 		<title>{title}</title>
 		<meta name="description" content={description}>
+		<Analytics />
 		<link rel="preconnect" href="https://fonts.googleapis.com">
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 		<link

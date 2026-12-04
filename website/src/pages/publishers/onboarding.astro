@@ -2,6 +2,7 @@
 // Public agent preview: one page URL, its service-generated offer and configuration.
 import SiteNav from '../../components/SiteNav.astro';
 import SiteFooter from '../../components/SiteFooter.astro';
+import Analytics from '../../components/Analytics.astro';
 import { FORA_PUBLISHER_CONSOLE_URL } from 'astro:env/client';
 import '../../styles/brand.css';
 ---
@@ -16,6 +17,7 @@ import '../../styles/brand.css';
   <meta name="twitter:card" content="summary_large_image" />
   <title>FORA Agent Preview</title>
   <meta name="description" content="See what an AI agent gets for your page. Preview its content, licensing terms, and FORA configuration." />
+  <Analytics />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
