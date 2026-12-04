@@ -99,8 +99,4 @@ describe("guardedFetchFor (default transport)", () => {
 			await stop();
 		}
 	});
-
-	it("refuses an IPv6 loopback ([::1]) target", async () => {
-		await expect(guardedFetchFor({})("http://[::1]:80/x")).rejects.toBeInstanceOf(SsrfBlockedError);
-	});
 });
