@@ -1627,6 +1627,13 @@ contract, not a gap in the docs.
 > `AGENTS.md` and ADR-003 decision 2 makes both an inherited violation, to be
 > removed from all three SDKs. A caller that needs another policy injects its own
 > client, as described below.
+>
+> **Note, 2026-12-04.** None of the three SDKs reads `SKIP_SSRF` or `ALLOW_INSECURE`.
+> The address guard and the https-only scheme guard are always on, in every guarded
+> fetch, the WBA directory fetch included. Go's `NewGuardedClientFromEnv`
+> and TypeScript's `guardedFetchFromEnv` remain as deprecated aliases that read no
+> environment variable, and Python's `guarded_client` reads none. The text below
+> records the design as it was when the flags existed.
 
 Every third-party-influenceable fetch across all three SDKs runs through a guarded
 client governed by exactly two orthogonal environment flags and nothing else — no
