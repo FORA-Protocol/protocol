@@ -63,11 +63,12 @@ def _scheme_option_accepted(scheme: str) -> bool:
 def refuse_scheme_option(
     scheme: str, op: str, error: type[ResolverError] = DirectoryUnavailableError
 ) -> None:
-    """Refuse a deprecated ``scheme`` argument that names anything but https.
+    """Refuse a deprecated ``scheme`` argument that names a scheme other than https.
 
     The readers, the well-known resolvers and the offer-directory fetch still take a
-    ``scheme`` argument, deprecated and removed in 2.0. An empty value means https, in
-    any letter case. Any other value raises ``error``, the face's own refusal
+    ``scheme`` argument, deprecated and removed in 2.0. https is accepted in any letter
+    case, and an empty value names no scheme and means https. Any other value raises
+    ``error``, the face's own refusal
     (:class:`DirectoryUnavailableError` for the readers, the error the face's allow
     list raises for the two well-known faces), before anything is dialled, whatever
     client was injected, so no value of it reaches a plaintext peer. Its message is

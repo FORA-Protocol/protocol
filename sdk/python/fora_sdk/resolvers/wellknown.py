@@ -230,9 +230,10 @@ class WellKnownEndpointResolver:
         # one path into these refusals that would name the credential.
         if not is_bare_host(host):
             raise _invalid_host(host, "not a bare host")
-        # The deprecated ``scheme`` argument accepts only https (removed in 2.0); any
-        # other value refuses every resolution, undialled, with the allow list's own
-        # verdict, which the client reports as not sent rather than retrying.
+        # The deprecated ``scheme`` argument accepts https, in any letter case, or nothing
+        # (removed in 2.0); any other value refuses every resolution, undialled, with the
+        # allow list's own verdict, which the client reports as not sent rather than
+        # retrying.
         refuse_scheme_option(self._scheme, "resolve endpoint", NoEndpointError)
         if self._allow is not None and not self._allow(host):
             raise NoEndpointError(f"host {host} not allowed")

@@ -319,9 +319,9 @@ def read_manifest(
     with ``verify`` and closed after it. A client passed in is used as given, left open, and
     is the caller's responsibility (AGENTS.md, "SDK code").
 
-    ``scheme`` is deprecated (removed in 2.0): passing it warns, whatever its value, and
-    any value but https then raises :class:`DirectoryUnavailableError` before anything
-    is dialled.
+    ``scheme`` is deprecated (removed in 2.0): passing it warns, whatever its value. An
+    empty value or https, in any letter case, is accepted; any other value then raises
+    :class:`DirectoryUnavailableError` before anything is dialled.
     """
     if not is_bare_host(domain):
         raise _invalid_host(domain, "not a bare host")
@@ -343,7 +343,7 @@ def read_wba_directory(
 
     ``url_or_domain`` is either the directory's full URL or a bare host, in which case
     the directory is read from
-    ``scheme://host/.well-known/http-message-signatures-directory``. The directory is
+    ``https://host/.well-known/http-message-signatures-directory``. The directory is
     fetched with no redirect: a redirect fails the fetch. The media type must be
     ``application/http-message-signatures-directory+json``, the body must pass the
     strict ``WBAFile`` schema and the cross-field rules, and the response must carry a
