@@ -394,7 +394,8 @@ In short:
 - Record every row's outcome in its `outcome` column: `accepted`, or
   `refused:<token>` with a token from the vocabulary, `sdk/parity/reasons.json`.
   Make the replay compare the token the SDK's public API reports, so a row
-  that is refused for a different reason fails.
+  that is refused for a different reason fails. ADR-002 rule 4 names the one
+  face whose replay cannot, and what that replay asserts instead.
 - Name a row by its pointer, `<corpus>#<row>`, wherever you reference it.
 - Drive the replay through the SDK's public API, the same entry point a user
   calls.

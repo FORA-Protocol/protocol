@@ -99,7 +99,7 @@ def _render(parity_map: dict[str, Any]) -> str:
     w("                          (enforced against live exports by")
     w("                           sdk/python/tests/test_api_surface_parity.py)")
     w("       • Vector replay  — the corpora sdk/parity/corpora.json lists (enforced by")
-    w("                          gate-corpus-contract.sh), and rows a port meets another way")
+    w("                          gate-corpus-contract.sh)")
     w("     Regenerate:  python3 scripts/gen-parity-matrix.py")
     w("     Drift-gated in scripts/ci-local.sh. Narrative/rationale: docs/design-history.md. -->")
     w("")

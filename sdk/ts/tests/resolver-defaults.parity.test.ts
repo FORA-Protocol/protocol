@@ -15,7 +15,8 @@
 // A row's outcome is "accepted" when a connection reached the listener, or
 // refused:<token> with the token of the face's refusal (refusalOutcome), so a face refused for
 // another reason does not pass. The offer-directory fetch answers undefined for every
-// failure, so its refused row is replayed as nothing reached and nothing thrown. Nothing in
+// failure, so its refused row is replayed as nothing reached and nothing thrown (ADR-002
+// rule 4). Nothing in
 // the SDK is mocked: the transport under test is the face's own default, except in a
 // control row, which injects the harness's plain loopbackFetch.
 //
@@ -87,7 +88,8 @@ function run(v: ResolverDefaultVector, host: string): Promise<unknown> {
 	return rejection(exerciseRow(v, host));
 }
 
-/** The face that answers undefined for every failure, so its refusal cannot be read here. */
+/** The face that answers undefined for every failure, so its refusal cannot be read here
+ * (ADR-002 rule 4). */
 const CONTAINS_FAILURES = "offer_directory_fetch";
 
 /** The outcome of a row that reached no listener: refused:<token> with the token of the

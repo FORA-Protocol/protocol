@@ -15,8 +15,8 @@
 // port other than https's default is refused:port_refused: the deprecated option is
 // refused when the fetch is built, so this replay compares that token. A row whose domain
 // does not form a URL is refused:malformed_url, a failure of a fetch, which the fetch
-// contains as undefined, so this replay checks only that nothing was dialled; Go's replay
-// compares that token. The document read parses the URL before it calls the transport,
+// contains as undefined, so this replay checks only that nothing was dialled (ADR-002
+// rule 4). The document read parses the URL before it calls the transport,
 // so a domain that does not form a URL never reaches the recorder.
 import { describe, expect, it } from "vitest";
 
@@ -41,7 +41,8 @@ interface WbaJoinCorpus {
 const c = corpus as WbaJoinCorpus;
 
 /** The one failure of a fetch the corpus records. The fetch contains it as undefined, so its
- * token is not visible here; every other refused row is refused when the fetch is built. */
+ * token is not visible here (ADR-002 rule 4); every other refused row is refused when the
+ * fetch is built. */
 const CONTAINED = "refused:malformed_url";
 
 /** Build the fetch over `fetch` with the row's deprecated port: the fetch, or the error

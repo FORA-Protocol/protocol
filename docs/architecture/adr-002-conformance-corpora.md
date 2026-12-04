@@ -19,8 +19,9 @@ reads every corpus through the registry and enforces:
 
 Each migrated replay enforces the rest of rules 3, 4 and 6: it compares the token
 the SDK's public API reports with the row's outcome, or with the port's
-expected-failure entry. Rule 7 is enforced by each emitter's comparison, by the
-corpusgen drift step in `scripts/ci-local.sh` for the corpora under
+expected-failure entry, except a fetch-time refusal of the one face rule 4 names,
+which its Python and TypeScript replays see as nothing dialled. Rule 7 is
+enforced by each emitter's comparison, by the corpusgen drift step in `scripts/ci-local.sh` for the corpora under
 `conformance/corpus`, by forbidigo in the Go lint gate (`.golangci.yml`), and by
 `scripts/check-tree-unchanged.sh` around the Go tests, except a switch read that no
 forbid entry names or that sits outside the files forbidigo checks, a write a test
@@ -103,7 +104,16 @@ its own conventions:
    each token (`[a-z][a-z0-9_]*`) to its meaning. A token is added in the change
    that first records it in a corpus, and removed when no row records it. All
    three SDKs report the token through their public API, so a replay compares
-   tokens directly, with no translation table and no substring match. A function
+   tokens directly, with no translation table and no substring match. One face
+   contains every failure of a fetch behind its public contract: the Python and
+   TypeScript offer-directory fetch (`create_wba_offer_directory_fetch`,
+   `createWBAOfferDirectoryFetch`) answers `None` or `undefined` when it cannot
+   fetch a directory, so a refusal at fetch time reports no token there. Their
+   replay of such a refused row asserts what the contract reports: nothing was
+   dialled, and the fetch answered `None` or `undefined`. Go's replay compares the
+   token. The row is met, not an expected failure. A refused deprecated option is
+   not a failure of a fetch: those two SDKs refuse it with its token when the fetch
+   is built, and their replays compare it. No other face contains a refusal. A function
    that refuses with an error reports the token through one public refusal type,
    under one name: `helpers.RefusalError` with a `Reason` field in Go,
    `fora_sdk.RefusalError` with a `reason` attribute in Python, and `RefusalError`
@@ -164,7 +174,9 @@ its own conventions:
 
 ## Consequences
 
-- A refusal for the wrong reason fails the replay in every language.
+- A refusal for the wrong reason fails the replay in every language, except a
+  fetch-time refusal of the face rule 4 names, which its Python and TypeScript
+  replays see only as nothing dialled; Go's replay compares its token.
 - Adding a corpus means adding it to the registry; every gate then checks it.
 - Migrating the existing corpora to one outcome format and one vocabulary changes
   the corpus files, their replays and the SDK errors behind them once, one group

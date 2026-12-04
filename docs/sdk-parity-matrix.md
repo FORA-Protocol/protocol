@@ -6,7 +6,7 @@
                           (enforced against live exports by
                            sdk/python/tests/test_api_surface_parity.py)
        • Vector replay  — the corpora sdk/parity/corpora.json lists (enforced by
-                          gate-corpus-contract.sh), and rows a port meets another way
+                          gate-corpus-contract.sh)
      Regenerate:  python3 scripts/gen-parity-matrix.py
      Drift-gated in scripts/ci-local.sh. Narrative/rationale: docs/design-history.md. -->
 

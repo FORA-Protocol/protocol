@@ -15,7 +15,8 @@ through this SDK's public constructor against the same harness:
 A row's outcome is ``accepted`` when a connection reached the listener, or
 ``refused:<token>`` with the token of the face's refusal (``harness.corpus``), so a face
 refused for another reason does not pass. The offer-directory fetch contains every failure
-as None, so its refused row is replayed as nothing reached and nothing raised. Nothing in the
+as None, so its refused row is replayed as nothing reached and nothing raised (ADR-002
+rule 4). Nothing in the
 SDK is replaced: the transport under test is the face's own default, except in a control
 row, which injects the harness's plain ``loopback_client()``.
 
@@ -83,7 +84,8 @@ def _exercise(face: str, scheme: str, host: str, http: httpx.Client | None) -> N
         raise AssertionError(f"{face} takes no injected client in this replay")
 
 
-#: The face that contains every failure as None, so its refusal cannot be read here.
+#: The face that contains every failure as None, so its refusal cannot be read here
+#: (ADR-002 rule 4).
 _CONTAINS_FAILURES = "offer_directory_fetch"
 
 

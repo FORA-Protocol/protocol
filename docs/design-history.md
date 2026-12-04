@@ -1718,8 +1718,9 @@ the contract.
 The offer-directory fetch is the one face whose refusal the ports cannot read. They contain
 its failures as "no directory" where Go returns the error, so its row records Go's
 `refused:address_refused`, and the ports observe that no connection was made and nothing
-was raised. A control row runs the same input through an injected plain client and records
-`accepted`, so a check that rejects the input before any dial cannot pass for the guard.
+was raised; ADR-002 rule 4 states the rule. A control row runs the same input through an
+injected plain client and records `accepted`, so a check that rejects the input before any
+dial cannot pass for the guard.
 
 ## Active-key selection: deterministic, non-normative, unbounded by default
 

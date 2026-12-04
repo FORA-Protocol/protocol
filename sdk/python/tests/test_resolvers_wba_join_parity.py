@@ -16,8 +16,8 @@ Which rows the fetch dials comes from the corpus's ``outcome`` column. A row nam
 port other than https's default is ``refused:port_refused``: the deprecated argument is
 refused when the fetch is built, so this replay compares that token. A row whose domain
 does not form a URL is ``refused:malformed_url``, a failure of a fetch, which the fetch
-contains as None, so this replay checks only that nothing was dialled; Go's replay
-compares that token.
+contains as None, so this replay checks only that nothing was dialled (ADR-002 rule
+4).
 """
 
 from __future__ import annotations
@@ -50,7 +50,8 @@ _CORPUS = load_json(GO_RESOLVERS_TESTDATA / "wba-join-vectors.json")
 
 
 #: The one failure of a fetch the corpus records. The fetch contains it as None, so its
-#: token is not visible here; every other refused row is refused when the fetch is built.
+#: token is not visible here (ADR-002 rule 4); every other refused row is refused when the
+#: fetch is built.
 _CONTAINED = "refused:malformed_url"
 
 
