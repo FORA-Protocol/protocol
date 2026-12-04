@@ -1,4 +1,4 @@
-// Transport-WIRING coverage for the SSRF-guarded default transport (guardedFetch).
+// Transport-WIRING coverage for the SSRF-guarded default transport (guardedFetchFor).
 // The ADDRESS decision is corpus-locked in resolvers-ssrf.parity.test.ts; this
 // file proves the non-address wiring the corpus can't express as data: a non-2xx
 // is surfaced as a status (not a crash / misclassification), and — now that the
@@ -11,8 +11,9 @@
 // A document read asks the transport not to follow and follows redirects itself
 // (fetch.ts), calling the transport once per hop, so through fetchStrict each hop is
 // dialed — and refused — by the same guarded connector, and the reader's own cap and
-// scheme checks apply on top. The direct guardedFetch calls exercise the transport's
-// interceptor, which still bounds a caller that uses it without the reader.
+// scheme checks apply on top. The direct calls of the transport guardedFetchFor({})
+// returns exercise its interceptor, which still bounds a caller that uses it without the
+// reader.
 //
 // The guard blocks loopback, so — to exercise the wiring against a live in-process
 // origin — blockedAddress is mocked (a reconfigurable spy). allowedScheme stays
@@ -29,7 +30,7 @@ vi.mock("../resolvers/ssrf.ts", async (importOriginal) => {
 });
 
 import { DirectoryUnavailable } from "../resolvers/errors.ts";
-import { fetchSoft, fetchStrict, guardedFetch, SsrfBlockedError } from "../resolvers/http.ts";
+import { fetchSoft, fetchStrict, guardedFetchFor, SsrfBlockedError } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
 import { listenAnswering, listenRedirectChain } from "./harness/loopback.ts";
 
@@ -40,19 +41,19 @@ beforeEach(() => {
 	blockedAddressMock.mockImplementation(() => false); // allow the loopback origin
 });
 
-describe("guardedFetch transport wiring", () => {
+describe("guardedFetchFor transport wiring", () => {
 	it("surfaces a non-2xx as a status, and the taxonomy classifies it (no crash)", async () => {
 		// Regression parity with Python's opener bug: a non-2xx must not throw an
-		// unmapped error. undici owns the status machine, so guardedFetch returns the
+		// unmapped error. undici owns the status machine, so the guarded transport returns the
 		// status; fetchStrict maps it to a fail-closed outage; fetchSoft drops the
 		// refresh (revocation poller safe).
 		const server = await listenAnswering(404, "nope");
 		const url = server.url + PATH;
 		try {
-			const resp = await guardedFetch(url);
+			const resp = await guardedFetchFor({})(url);
 			expect(resp.status).toBe(404);
-			await expect(fetchStrict(guardedFetch, url)).rejects.toBeInstanceOf(DirectoryUnavailable);
-			expect(await fetchSoft(guardedFetch, url)).toBeUndefined();
+			await expect(fetchStrict(guardedFetchFor({}), url)).rejects.toBeInstanceOf(DirectoryUnavailable);
+			expect(await fetchSoft(guardedFetchFor({}), url)).toBeUndefined();
 		} finally {
 			await server.stop();
 		}
@@ -67,8 +68,8 @@ describe("guardedFetch transport wiring", () => {
 		const server = await listenAnswering(302, "", { location: "http://169.254.169.254/latest/meta-data/" });
 		const url = server.url + PATH;
 		try {
-			await expect(guardedFetch(url)).rejects.toBeInstanceOf(SsrfBlockedError);
-			await expect(fetchStrict(guardedFetch, url)).rejects.toBeInstanceOf(DirectoryUnavailable);
+			await expect(guardedFetchFor({})(url)).rejects.toBeInstanceOf(SsrfBlockedError);
+			await expect(fetchStrict(guardedFetchFor({}), url)).rejects.toBeInstanceOf(DirectoryUnavailable);
 		} finally {
 			await server.stop();
 		}
@@ -84,9 +85,9 @@ describe("guardedFetch transport wiring", () => {
 		const base = server.url;
 		try {
 			// Exactly at the cap: followed to the 200 terminal.
-			expect((await guardedFetch(`${base}/${MAX_REDIRECTS}`)).status).toBe(200);
+			expect((await guardedFetchFor({})(`${base}/${MAX_REDIRECTS}`)).status).toBe(200);
 			// One hop over the cap: not followed → non-2xx → fail-closed outage.
-			await expect(fetchStrict(guardedFetch, `${base}/${MAX_REDIRECTS + 1}`)).rejects.toBeInstanceOf(
+			await expect(fetchStrict(guardedFetchFor({}), `${base}/${MAX_REDIRECTS + 1}`)).rejects.toBeInstanceOf(
 				DirectoryUnavailable,
 			);
 		} finally {
@@ -100,7 +101,7 @@ describe("guardedFetch transport wiring", () => {
 		// allowlist, no hand-rolled redirect handler. The ftp target is never dialed.
 		const server = await listenAnswering(302, "", { location: "ftp://ftp.example.com/secret" });
 		try {
-			await expect(fetchStrict(guardedFetch, server.url + PATH)).rejects.toBeInstanceOf(DirectoryUnavailable);
+			await expect(fetchStrict(guardedFetchFor({}), server.url + PATH)).rejects.toBeInstanceOf(DirectoryUnavailable);
 		} finally {
 			await server.stop();
 		}

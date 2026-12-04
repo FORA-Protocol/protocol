@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from script_harness import ToolRepo, ToolTestCase
+from script_harness import SYSTEM_TOOLS, ToolRepo, ToolTestCase
 
 if TYPE_CHECKING:
     import subprocess
@@ -31,22 +31,6 @@ SCRIPTS = (
     "tsc-projects.sh",
     "jscpd-report.sh",
     "npm_installed.py",
-)
-
-# The system tools the scripts run. Nothing else is on PATH.
-SYSTEM_TOOLS = (
-    "bash",
-    "cat",
-    "cksum",
-    "cut",
-    "dirname",
-    "env",
-    "git",
-    "grep",
-    "mktemp",
-    "python3",
-    "rm",
-    "sh",
 )
 
 

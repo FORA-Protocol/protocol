@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, TypeVar
 from urllib.parse import urlsplit
 
 import httpx
@@ -28,8 +29,11 @@ from fora_sdk.resolvers import RegistrationRequirements
 from fora_sdk.signing_transport import SigningTransport
 from fora_sdk.wire import WellKnownManifestVersion
 
-from .loopback import CountingServer, serve_responder
+from .loopback import LOOPBACK_ADDRESS, CountingServer, Tls, serve_responder
 from .origin import TestKey, make_key, manifest_json
+
+if TYPE_CHECKING:
+    import ssl
 
 #: The Exchange a client is configured for: its host, and its URL.
 EXCHANGE_HOST = "exchange.test"
@@ -158,11 +162,16 @@ def offer_verifier(
 
 
 def verified_offer(
-    offer: dict[str, Any], public: bytes | None = None, mode: Mode = Mode.STRICT
+    offer: dict[str, Any],
+    public: bytes | None = None,
+    mode: Mode = Mode.STRICT,
+    *,
+    resolver: OfferKeyResolver | None = None,
 ) -> VerifiedOffer:
-    """``offer`` as ``offer_verifier`` in ``mode`` accepts it under ``public``; fails the
-    test when it does not."""
-    result = offer_verifier(public, str(offer.get("exchange", "")), mode).sort([offer])
+    """``offer`` as ``offer_verifier`` in ``mode`` accepts it under ``public``, or reading its
+    key from ``resolver``; fails the test when it does not."""
+    verifier = offer_verifier(public, str(offer.get("exchange", "")), mode, resolver=resolver)
+    result = verifier.sort([offer])
     assert result.verified, result.rejected[0].reason if result.rejected else "no offer"
     return result.verified[0]
 
@@ -171,6 +180,20 @@ def unaddressed_offer() -> VerifiedOffer:
     """A signed offer that names no Exchange, as a verifier with verification off accepts
     it: no wire-valid offer has this shape."""
     return verified_offer(signed_offer(exchange="")[0], mode=Mode.OFF)
+
+
+def exchange_offer_key(exchange: str) -> TestKey:
+    """``exchange``'s own offer key, seeded from the SHA-256 of its name, so two Exchanges
+    get two keys."""
+    return make_key(hashlib.sha256(exchange.encode()).digest(), register=False)
+
+
+def issued_offer(exchange: str, offer_id: str) -> VerifiedOffer:
+    """An offer ``offer_id`` issued by ``exchange`` under its ``exchange_offer_key``, and
+    verified under that key."""
+    key = exchange_offer_key(exchange)
+    offer, _ = signed_offer(exchange, offer_id, seed=key.seed)
+    return verified_offer(offer, key.raw_pub)
 
 
 #: What an answerer records of each request it answers.
@@ -192,9 +215,12 @@ class Answerer(Generic[Seen]):
     def async_(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self._respond))
 
-    def serve(self, *, tls: bool = False) -> CountingServer:
-        """This answerer on a loopback server, started and stopped as ``loopback.serve``'s."""
-        return serve_responder(self._respond, tls=tls)
+    def serve(
+        self, *, tls: Tls = False, address: tuple[str, int] = LOOPBACK_ADDRESS
+    ) -> CountingServer:
+        """This answerer on a server, by default on loopback, started and stopped as
+        ``loopback.serve``'s."""
+        return serve_responder(self._respond, tls=tls, address=address)
 
     def only(self) -> Seen:
         """What this answerer recorded of the single request it received; fails the test
@@ -264,23 +290,43 @@ class Face:
         return CLIENT_CLASSES[face_class][0 if self._async else 1]
 
     def build(
-        self, face_class: str, config: ClientConfig, answer: Answerer[Any] | None = None
+        self,
+        face_class: str,
+        config: ClientConfig,
+        answer: Answerer[Any] | None = None,
+        *,
+        verify: ssl.SSLContext | None = None,
     ) -> Any:
-        """The ``face_class`` client of this face over ``answer``. With no ``answer`` the
-        client builds its own default transport."""
-        cls = self.client_class(face_class)
-        if answer is None:
-            return cls(config)
-        return cls(config, http=answer.async_() if self._async else answer.sync())
+        """The ``face_class`` client of this face over ``answer``, with ``verify`` as its
+        trust parameter. With no ``answer`` the client builds its own default transport."""
+        http = None if answer is None else answer.async_() if self._async else answer.sync()
+        return self.client_class(face_class)(config, http=http, verify=verify)
 
     def client(self, config: ClientConfig, answer: Answerer[Any] | None = None) -> Any:
         return self.build("Client", config, answer)
+
+    def closing(self, client: Any, call: Callable[[Any], Any]) -> Any:
+        """``call(client)`` run on this face, with ``client`` closed when it returns or
+        raises."""
+        if not self._async:
+            with client:
+                return call(client)
+
+        async def go() -> Any:
+            async with client:
+                return await call(client)
+
+        return asyncio.run(go())
 
     def run(self, call: Any) -> Any:
         return asyncio.run(call) if self._async else call
 
 
-FACES = [Face("async", True), Face("sync", False)]
+#: The async face: the ``fora_sdk.client`` classes, each call run under ``asyncio.run``.
+ASYNC_FACE = Face("async", True)
+#: The blocking face: the ``fora_sdk.sync`` classes, each call run as it is.
+SYNC_FACE = Face("sync", False)
+FACES = [ASYNC_FACE, SYNC_FACE]
 FACE_IDS = [f.name for f in FACES]
 
 
@@ -345,6 +391,19 @@ def call_fails(call: Callable[[], object], face: Face | None = None) -> CallErro
         else:
             face.run(call())
     return caught.value
+
+
+def caused_by(exc: BaseException | None, kind: type[BaseException]) -> BaseException | None:
+    """The first exception of type ``kind`` in ``exc``'s chain, ``exc`` included, or
+    ``None``. The chain follows ``__cause__``, else ``__context__``, and stops at a link
+    it has seen, so a cycle ends it."""
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        if isinstance(exc, kind):
+            return exc
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return None
 
 
 def discover_query() -> dict[str, Any]:

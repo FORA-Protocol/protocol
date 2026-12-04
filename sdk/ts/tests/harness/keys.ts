@@ -3,12 +3,13 @@
 import { decodeBase64Url, utf8Bytes } from "@fora-protocol/sdk-l1/base64url";
 import { generateKey } from "@fora-protocol/sdk-l1/identity";
 import { exportRawPublicKey, thumbprint } from "@fora-protocol/sdk-l1/thumbprint";
+import { hexToBytes as decodeHex } from "../../src/hex.ts";
 
+/** A fixture's hex field decoded by the SDK's own decoder; a field that is not hex is a
+ * broken fixture, so it throws. */
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
-	const out = new Uint8Array(hex.length / 2);
-	for (let i = 0; i < out.length; i++) {
-		out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-	}
+	const out = decodeHex(hex);
+	if (out === undefined) throw new Error(`fixture field is not hex: ${JSON.stringify(hex)}`);
 	return out;
 }
 

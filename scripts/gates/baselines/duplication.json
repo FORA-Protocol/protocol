@@ -415,24 +415,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/resolvers/wbakeyresolver_debounce_test.go",
-      "rule": "clone",
-      "message": "duplicated in sdk/go/resolvers/wellknownkeyresolver_singleflight_test.go, fragment 00b6e83c99be36fc",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_debounce_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 073d741c97a23116",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 1f264407a8ebd594",
-      "count": 1
-    },
-    {
       "path": "sdk/go/resolvers/wbakeyresolver_test.go",
       "rule": "clone",
       "message": "duplicated within this file, fragment 18ee6544e1aec498",
@@ -529,18 +511,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/resolvers/wellknownkeyresolver_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment c83de8008f985b97",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wellknownkeyresolver_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment e1f6adc2fa7806f7",
-      "count": 1
-    },
-    {
       "path": "sdk/python/fora_sdk/client/__init__.py",
       "rule": "clone",
       "message": "duplicated in sdk/python/fora_sdk/sync/__init__.py, fragment 1549dc2e85a9acb4",
@@ -589,12 +559,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_document_readers.py",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 6ce048e74b49e50e",
-      "count": 1
-    },
-    {
       "path": "sdk/python/tests/test_resolvers_offer_key_cache.py",
       "rule": "clone",
       "message": "duplicated within this file, fragment 782c49eb805ff246",
@@ -628,12 +592,6 @@
       "path": "sdk/ts/core/sign-request.ts",
       "rule": "clone",
       "message": "duplicated within this file, fragment 4c94d872dbfd0dc9",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/core/verifier.ts",
-      "rule": "clone",
-      "message": "duplicated in sdk/ts/src/acceptance.ts, fragment 627f7ee741146838",
       "count": 1
     },
     {

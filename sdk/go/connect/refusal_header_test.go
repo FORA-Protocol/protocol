@@ -20,60 +20,9 @@ import (
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	foraconnect "github.com/FORA-Protocol/protocol/sdk/go/connect"
-	foraserver "github.com/FORA-Protocol/protocol/sdk/go/connectserver"
 	"github.com/FORA-Protocol/protocol/sdk/go/helpers"
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
-
-// fieldLine is one header line an answer is served with.
-type fieldLine struct{ name, value string }
-
-// refusalAnswer serves one fixed answer to every request: the status, the content
-// type, the body and each header line in order, a repeated name as repeated lines.
-func refusalAnswer(t *testing.T, status int, contentType, body string, lines ...fieldLine) *httptest.Server {
-	t.Helper()
-	srv := httptest.NewServer(refusalHandler(status, contentType, body, lines...))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
-// refusal is one fixed answer, as refusalAnswer serves it.
-type refusal struct {
-	status      int
-	contentType string
-	body        string
-	lines       []fieldLine
-}
-
-// serve is a server that answers r to every request.
-func (r refusal) serve(t *testing.T) *httptest.Server {
-	t.Helper()
-	return refusalAnswer(t, r.status, r.contentType, r.body, r.lines...)
-}
-
-// discover is the error a discover ends in against a server that answers r; opts
-// build the client.
-func (r refusal) discover(t *testing.T, opts ...foraconnect.ClientOption) error {
-	t.Helper()
-	return discoverError(context.Background(), r.serve(t).URL, opts...)
-}
-
-func refusalHandler(status int, contentType, body string, lines ...fieldLine) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", contentType)
-		for _, line := range lines {
-			w.Header().Add(line.name, line.value)
-		}
-		w.WriteHeader(status)
-		_, _ = w.Write([]byte(body))
-	})
-}
-
-// fieldValue reads a field the way the Python and TypeScript clients return it: every
-// line of it, joined with ", ".
-func fieldValue(h http.Header, name string) string {
-	return strings.Join(h.Values(name), ", ")
-}
 
 // assertFieldsNotRendered fails when a carried value appears in the error's message.
 // The values are the peer's, so a log line must never repeat them.
@@ -88,14 +37,9 @@ func assertFieldsNotRendered(t *testing.T, cerr *foraconnect.CallError) {
 	}
 }
 
-const (
-	unauthenticatedEnvelope = `{"code":"unauthenticated","message":"the request is not signed"}`
-	// headerProbe is a value no message carries by accident, so its absence from
-	// Error() is evidence rather than luck.
-	headerProbe = "probe-6c1f0e"
-)
-
-var acceptSignatureLine = fieldLine{helpers.AcceptSignatureHeader, helpers.AcceptSignature(false)}
+// headerProbe is a value no message carries by accident, so its absence from
+// Error() is evidence rather than luck.
+const headerProbe = "probe-6c1f0e"
 
 // wantSignatureAsked fails the test unless err is a CallError of a 401 answer
 // carrying the Accept-Signature a request verifier writes.
@@ -270,11 +214,7 @@ func TestTheOfferDerivedLegCarriesARefusalsHeaderFields(t *testing.T) {
 func TestTheSDKsOwnServerRefusalIsReadable(t *testing.T) {
 	t.Parallel()
 	sig := newSigningFixture(t)
-	path, h := foraserver.NewExchangeServiceHandler(&stubExchange{}, foraserver.WithKeyResolver(sig.resolver))
-	mux := http.NewServeMux()
-	mux.Handle(path, h)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
+	srv := serveExchange(t, sig, &stubExchange{})
 
 	err := discoverError(context.Background(), srv.URL)
 	wantCallError(t, err, foraconnect.CallRefused)

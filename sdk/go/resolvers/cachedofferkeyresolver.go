@@ -3,6 +3,7 @@ package resolvers
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/x509"
 	"net"
 	"net/http"
 	"time"
@@ -169,21 +170,26 @@ func clampOfferKeyExpiry(now time.Time, ttl time.Duration, notAfter time.Time) t
 // signed returns a file listing no key, and no error.
 //
 // opts is variadic so the common call omits it; at most ONE options value is honored
-// (the first). Its Now is the clock the response signatures are judged at.
+// (the first). Its Now is the clock the response signatures are judged at, and its
+// RootCAs the roots the default client trusts.
 func NewWBADirectoryFetcher(
 	client *http.Client,
 	scheme, port string,
 	opts ...WBADirectoryFetcherOptions,
 ) OfferDirectoryFetcher {
+	var o WBADirectoryFetcherOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
 	if client == nil {
-		client = newGuardedWBAClient()
+		client = newGuardedWBAClient(o.RootCAs)
 	}
 	if scheme == "" {
 		scheme = "https"
 	}
 	now := time.Now
-	if len(opts) > 0 && opts[0].Now != nil {
-		now = opts[0].Now
+	if o.Now != nil {
+		now = o.Now
 	}
 	return func(ctx context.Context, domain string) (*forav1.WBAFile, error) {
 		return fetchWBAFile(ctx, client, wbadir.URL(scheme+"://"+joinDirectoryHost(domain, port)), now())
@@ -197,6 +203,11 @@ type WBADirectoryFetcherOptions struct {
 	// every fetch; nil uses time.Now. Pass the clock CachedOfferKeyResolverConfig.Now
 	// selects keys with, so the two agree. Tests inject.
 	Now func() time.Time
+	// RootCAs, when non-nil, is the only set of roots the default client verifies a
+	// directory's certificate chain against, in place of the system pool. It applies
+	// only when the fetcher builds its client (client nil); an injected client is the
+	// caller's own and keeps its trust.
+	RootCAs *x509.CertPool
 }
 
 // joinDirectoryHost joins an exchange domain and a configured port into the

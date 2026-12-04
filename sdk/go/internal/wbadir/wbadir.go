@@ -1,4 +1,5 @@
-// Package wbadir holds the well-known path of a Web Bot Auth key directory.
+// Package wbadir holds the well-known path of a Web Bot Auth key directory and the
+// reader of a Signature-Agent value.
 //
 // draft-ietf-webbotauth-httpsig-protocol-01 makes every Signature-Agent member the
 // URL of the key set itself, so a FORA signer sends
@@ -9,7 +10,30 @@
 //
 // Internal on purpose: every SDK already exports the path under its own name
 // (resolvers.WBADirectoryPath here), and the helpers tier may not import resolvers.
+// The reader is here because the helpers signers and the connect purchase check
+// share it, and it is internal because the Python and TypeScript signers have no
+// reader for the well-known URL form, so it has no counterpart in their public APIs.
+// The helpers package re-exports CheckHTTPSOrigin and both errors.
 package wbadir
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/hostredact"
+)
+
+var (
+	// ErrNotOrigin is helpers.ErrSignatureAgentNotOrigin.
+	ErrNotOrigin = errors.New("helpers: Signature-Agent is not an https origin")
+	// ErrNotKeyDirectory is helpers.ErrSignatureAgentNotKeyDirectory.
+	ErrNotKeyDirectory = errors.New(
+		"helpers: Signature-Agent is not the well-known key directory URL of an https origin")
+)
 
 // Path is the well-known path a key directory is served at (RFC 8615, registered
 // by the Web Bot Auth draft).
@@ -19,3 +43,130 @@ const Path = "/.well-known/http-message-signatures-directory"
 // trailing slash: the URL a signer names, a verifier reports as KeyDirectory, and a
 // resolver fetches.
 func URL(origin string) string { return origin + Path }
+
+// CheckHTTPSOrigin reports whether s is the ASCII serialization of an https
+// origin, the origin a Signature-Agent key directory is served from:
+// "https://" followed by a lowercase host (an IP literal allowed, an IPv6 one in
+// brackets) and, only when it is not 443, ":port". Anything else wraps
+// ErrNotOrigin: another scheme, uppercase, a path (even "/"), a
+// query, a fragment, credentials, or a non-ASCII host, which an origin carries
+// punycoded.
+func CheckHTTPSOrigin(s string) error {
+	rest, ok := strings.CutPrefix(s, "https://")
+	if !ok {
+		return notOrigin(s, "does not start with https://")
+	}
+	if rest == "" || strings.ContainsAny(rest, "/?#@\\%") {
+		return notOrigin(s, "carries more than a host and port")
+	}
+	if !isLowerPrintableASCII(rest) {
+		return notOrigin(s, "is not a lowercase ASCII origin")
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Host != rest || !isOriginHost(u.Hostname()) {
+		return notOrigin(s, "is not a host[:port]")
+	}
+	return checkOriginPort(s, rest, u.Port())
+}
+
+// notOrigin is the ErrNotOrigin refusal of s, which names s with any userinfo
+// redacted: a Signature-Agent can carry a credential, and the message reaches logs.
+func notOrigin(s, why string) error {
+	return fmt.Errorf("%w: %q %s", ErrNotOrigin, hostredact.Userinfo(s), why)
+}
+
+// isLowerPrintableASCII reports whether s holds only printable ASCII with no
+// uppercase letter.
+func isLowerPrintableASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c >= 0x80 || c < 0x21 || (c >= 'A' && c <= 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
+// isOriginHost reports whether host, as url.Hostname returns it, is an IP literal
+// or a registered name isOriginHostName accepts.
+func isOriginHost(host string) bool {
+	if strings.Contains(host, ":") {
+		return net.ParseIP(host) != nil
+	}
+	return isOriginHostName(host)
+}
+
+// checkOriginPort refuses a port that is empty after a colon, zero, written with a
+// leading zero, out of range, or the https default 443.
+func checkOriginPort(s, rest, port string) error {
+	if port == "" && !strings.HasSuffix(rest, ":") {
+		return nil
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || n == 0 || port[0] == '0' {
+		return notOrigin(s, "carries an invalid port")
+	}
+	if n == 443 {
+		return notOrigin(s, "spells out the default port")
+	}
+	return nil
+}
+
+// isOriginHostName reports whether name is a lowercase registered name or IPv4
+// literal: letters, digits, '-', '.' and '_' only, with no empty label.
+func isOriginHostName(name string) bool {
+	if name == "" || strings.HasPrefix(name, ".") || strings.Contains(name, "..") {
+		return false
+	}
+	for _, c := range name {
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '-', c == '.', c == '_':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// ReadKeyDirectory reads a Signature-Agent value as the key directory it names
+// and returns that directory's https origin. It is the one reader of a
+// Signature-Agent value: the helpers signers and the connect Broker purchase check
+// both call it, so they agree on what a valid value is. Two values name one:
+//
+//   - the well-known URL https://<origin>/.well-known/http-message-signatures-directory,
+//     the form WG-01 signers send;
+//   - the bare origin https://<origin>, which FORA completes to that URL. A -01
+//     verifier would fetch the origin itself, so this is part of FORA's listed
+//     Signature-Agent departure. It keeps every signer that sends the origin
+//     working, and it does not widen whose key verifies: the identity is the host
+//     in both readings.
+//
+// <origin> is what CheckHTTPSOrigin accepts, so a value that gets past it carries
+// no userinfo; the refusals before it name the value with its userinfo redacted. A value with another scheme, or an
+// authority that is not such an origin, wraps ErrNotOrigin. An https
+// origin followed by another path, a query or a fragment wraps
+// ErrNotKeyDirectory. The path is compared byte for byte, with no
+// normalization.
+func ReadKeyDirectory(value string) (string, error) {
+	rest, ok := strings.CutPrefix(value, "https://")
+	if !ok {
+		return "", notOrigin(value, "does not start with https://")
+	}
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	origin := value[:len(value)-len(rest)+end]
+	if err := CheckHTTPSOrigin(origin); err != nil {
+		return "", err
+	}
+	switch tail := rest[end:]; {
+	case tail == "" || tail == Path:
+		return origin, nil
+	case strings.Contains(tail, "#"):
+		return "", fmt.Errorf("%w: %q carries a fragment", ErrNotKeyDirectory, value)
+	case strings.Contains(tail, "?"):
+		return "", fmt.Errorf("%w: %q carries a query", ErrNotKeyDirectory, value)
+	default:
+		return "", fmt.Errorf("%w: %q names a path other than %s", ErrNotKeyDirectory, value, Path)
+	}
+}

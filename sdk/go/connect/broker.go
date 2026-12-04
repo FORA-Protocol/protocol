@@ -168,11 +168,15 @@ func (b *BrokerClient) discoveryResult(ctx context.Context, msg *forav1.Discover
 // Exchange, so a retry with the same key is answered from each Exchange's stored
 // result.
 //
-// Refused locally, with nothing sent: no requester, or one with an empty id or
-// domain (CallMalformed), no signer (CallNotSignable), no offers, an unsigned
-// offer, an offer that names no exchange, and a requester.domain that is not the
-// host of the directory this client signs as (all CallMalformed). The last mirrors the Broker's own check,
-// which it refuses with request_auth_failure SIGNATURE_INVALID.
+// Refused locally, with nothing sent: no signer (CallNotSignable); no requester,
+// or one with an empty id or domain; no Signature-Agent, one the signer would
+// refuse (the reader its signer uses), or a requester.domain that is not the host of the directory this client
+// signs as; no offers, an item that carries no offer (such as the zero
+// VerifiedOffer), an offer that names no exchange, and an unsigned offer (all
+// CallMalformed). Which one a request with several faults is refused for is not
+// part of the contract. The requester.domain check mirrors the
+// Broker's own, which it refuses with request_auth_failure SIGNATURE_INVALID.
+// Each refusal carries a helpers.RefusalError naming its reason token.
 //
 // An Exchange that refused the Broker's whole sub-request is NOT an error here:
 // the call succeeds, and each affected item carries the refusal in
@@ -200,21 +204,12 @@ func (b *BrokerClient) Execute(
 		return rawCall[forav1.BrokerTransactionResponse](ctx, b.raw, op, b.baseURL,
 			forav1connect.BrokerServiceExecuteTransactionProcedure, cc.rawBody)
 	}
-	if b.requester == nil {
-		return nil, malformed(op, errors.New(
-			"no requester configured; a Broker resolves who is buying (see WithRequester)"))
-	}
-	if err := requireNamedRequester(op, b.requester); err != nil {
-		return nil, err
-	}
-	if err := requireRoutable(op, offers); err != nil {
-		return nil, err
-	}
-	if err := requireRequesterIsSigner(op, b.requester, b.signatureAgent); err != nil {
-		return nil, err
-	}
 	req, err := buildTransaction(ctx, purchase{
-		op: op, signer: b.signer, requester: b.requester, offers: offers, opts: opts,
+		op: op, signer: b.signer, requester: b.requester, offers: offers,
+		vet: func(op string, requester *forav1.Requester) error {
+			return requireRequesterIsSigner(op, requester, b.signatureAgent)
+		},
+		admit: requireRoutable, opts: opts,
 	})
 	if err != nil {
 		return nil, err

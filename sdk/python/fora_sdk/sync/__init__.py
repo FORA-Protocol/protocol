@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from fora_sdk.client import _admin, _fetch_inputs, _verbs
+from fora_sdk.client import _admin, _catalog, _defaults, _fetch_inputs, _verbs
 from fora_sdk.client._call import Answer, as_call_error
 from fora_sdk.client._read import (
     IDENTITY_ENCODING,
@@ -26,7 +26,7 @@ from fora_sdk.client._read import (
     require_dialable_scheme,
     rpc_headers,
 )
-from fora_sdk.client._verbs import ClientConfig, _with_defaults
+from fora_sdk.client._verbs import ClientConfig
 from fora_sdk.client.content import (
     MAX_ERROR_BODY_BYTES,
     Content,
@@ -37,8 +37,10 @@ from fora_sdk.client.content import (
 )
 from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.resolvers import _ssrf, guarded_client
+from fora_sdk.resolvers._trust import plain_client
 
 if TYPE_CHECKING:
+    import ssl
     from collections.abc import Sequence
 
     from wire.models import (
@@ -69,28 +71,25 @@ class _Face:
 
     The same split as the async face, for the same reason: the configured home Exchange
     and the Broker over a plain transport, the offer-derived legs over an address-guarded
-    one. See :class:`fora_sdk.client._Face`.
+    one, and ``verify`` applied to every client it builds. See :class:`fora_sdk.client._Face`.
     """
 
     def __init__(
         self,
         config: ClientConfig,
-        http: httpx.Client | None,
-        guarded: httpx.Client | None = None,
+        *,
+        http: httpx.Client | None = None,
+        verify: ssl.SSLContext | None = None,
     ) -> None:
         self._owns = http is None
-        self._http = (
-            http if http is not None else httpx.Client(follow_redirects=False, trust_env=False)
-        )
+        self._http = http if http is not None else plain_client(verify, follow_redirects=False)
         # An injected client carries BOTH legs: a caller that replaced the transport
         # replaced it, and quietly routing half the calls somewhere else would make the
         # injection a lie.
         self._guarded = (
-            guarded
-            if guarded is not None
-            else (self._http if not self._owns else guarded_client(follow_redirects=False))
+            self._http if not self._owns else guarded_client(verify=verify, follow_redirects=False)
         )
-        self._config, self._owned = _with_defaults(config)
+        self._config, self._owned = _defaults._with_defaults(config, verify)
         #: The requirements reader's transport when this client built it; kept by name
         #: because a test proves it is closed with the client.
         self._requirements_http = self._owned.requirements
@@ -159,9 +158,6 @@ class _Face:
 
 class Client(_Face):
     """The blocking Exchange client. See :class:`fora_sdk.client.Client` for the contract."""
-
-    def __init__(self, config: ClientConfig, *, http: httpx.Client | None = None) -> None:
-        super().__init__(config, http)
 
     def discover(self, query: RequestMessage) -> DiscoveryResult:
         plan = _verbs.plan_discover(self._config, query)
@@ -255,9 +251,6 @@ class Client(_Face):
 class BrokerClient(_Face):
     """The blocking Broker client. See :class:`fora_sdk.client.BrokerClient`."""
 
-    def __init__(self, config: ClientConfig, *, http: httpx.Client | None = None) -> None:
-        super().__init__(config, http)
-
     def resolve(self, request: RequestMessage) -> DiscoveryResult:
         plan = _verbs.plan_resolve(self._config, request)
         answer = self._send(plan)
@@ -274,30 +267,24 @@ class BrokerClient(_Face):
 class CatalogClient(_Face):
     """The blocking Catalog client. See :class:`fora_sdk.client.CatalogClient`."""
 
-    def __init__(self, config: ClientConfig, *, http: httpx.Client | None = None) -> None:
-        super().__init__(config, http)
-
     def push_resources(self, request: RequestMessage) -> PushResourcesResponse:
-        plan = _verbs.plan_push_resources(self._config, request)
+        plan = _catalog.plan_push_resources(self._config, request)
         answer = self._send(plan)
-        return _verbs.finish_push_resources(plan, answer)
+        return _catalog.finish_push_resources(plan, answer)
 
     def remove_resources(self, request: RequestMessage) -> RemoveResourcesResponse:
-        plan = _verbs.plan_remove_resources(self._config, request)
+        plan = _catalog.plan_remove_resources(self._config, request)
         answer = self._send(plan)
-        return _verbs.finish_remove_resources(plan, answer)
+        return _catalog.finish_remove_resources(plan, answer)
 
     def refresh_catalog(self, request: RequestMessage) -> RefreshCatalogResponse:
-        plan = _verbs.plan_refresh_catalog(self._config, request)
+        plan = _catalog.plan_refresh_catalog(self._config, request)
         answer = self._send(plan)
-        return _verbs.finish_refresh_catalog(plan, answer)
+        return _catalog.finish_refresh_catalog(plan, answer)
 
 
 class AdminClient(_Face):
     """The blocking operator client. See :class:`fora_sdk.client.AdminClient`."""
-
-    def __init__(self, config: ClientConfig, *, http: httpx.Client | None = None) -> None:
-        super().__init__(config, http)
 
     def set_tenant_fee_rate(self, request: RequestMessage) -> SetTenantFeeRateResponse:
         plan = _admin.plan_set_tenant_fee_rate(self._config, request)

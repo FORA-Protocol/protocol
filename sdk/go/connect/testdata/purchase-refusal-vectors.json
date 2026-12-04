@@ -1,0 +1,455 @@
+{
+  "note": "Local refusals of the purchase verbs' own checks whose token the three SDKs share, one fault per row except for a dependency the emitter names, captured from the real Go client: nothing is sent, and the refusal carries the row's token. A null item is a VerifiedOffer that carries no offer. Offer signatures are placeholders: no purchase verb verifies an offer, and every row is refused before anything is signed.",
+  "vectors": [
+    {
+      "name": "execute_no_signer",
+      "verb": "execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": false,
+      "signature_agent": "",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        }
+      ],
+      "kind": "not_signable",
+      "item": null,
+      "outcome": "refused:no_signer"
+    },
+    {
+      "name": "execute_no_requester",
+      "verb": "execute",
+      "requester": null,
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:no_requester"
+    },
+    {
+      "name": "execute_requester_no_id",
+      "verb": "execute",
+      "requester": {
+        "id": "",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:unnamed_requester"
+    },
+    {
+      "name": "execute_requester_no_domain",
+      "verb": "execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": ""
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:unnamed_requester"
+    },
+    {
+      "name": "execute_zero_offer",
+      "verb": "execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        null
+      ],
+      "kind": "malformed",
+      "item": 0,
+      "outcome": "refused:no_offer"
+    },
+    {
+      "name": "execute_unsigned_offer",
+      "verb": "execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-unsigned",
+          "exchange": "exchange-a.test",
+          "signature": ""
+        }
+      ],
+      "kind": "malformed",
+      "item": 0,
+      "outcome": "refused:unsigned_offer"
+    },
+    {
+      "name": "execute_batch_no_offers",
+      "verb": "execute_batch",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:no_offers"
+    },
+    {
+      "name": "execute_batch_zero_offer_between",
+      "verb": "execute_batch",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        },
+        null,
+        {
+          "offer_id": "offer-a2",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a2"
+        }
+      ],
+      "kind": "malformed",
+      "item": 1,
+      "outcome": "refused:no_offer"
+    },
+    {
+      "name": "execute_batch_two_exchanges",
+      "verb": "execute_batch",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        },
+        {
+          "offer_id": "offer-b",
+          "exchange": "exchange-b.test",
+          "signature": "sig-offer-b"
+        }
+      ],
+      "kind": "malformed",
+      "item": 1,
+      "outcome": "refused:mixed_exchanges"
+    },
+    {
+      "name": "execute_batch_unsigned_offer",
+      "verb": "execute_batch",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        },
+        {
+          "offer_id": "offer-unsigned",
+          "exchange": "exchange-a.test",
+          "signature": ""
+        }
+      ],
+      "kind": "malformed",
+      "item": 1,
+      "outcome": "refused:unsigned_offer"
+    },
+    {
+      "name": "broker_execute_no_signer",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": false,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        }
+      ],
+      "kind": "not_signable",
+      "item": null,
+      "outcome": "refused:no_signer"
+    },
+    {
+      "name": "broker_execute_no_requester",
+      "verb": "broker_execute",
+      "requester": null,
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:no_requester"
+    },
+    {
+      "name": "broker_execute_requester_no_id",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:unnamed_requester"
+    },
+    {
+      "name": "broker_execute_no_signature_agent",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:signature_agent_required"
+    },
+    {
+      "name": "broker_execute_signature_agent_no_host",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "broker_execute_signature_agent_host_not_bare",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent_x.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "broker_execute_signature_agent_not_https",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "http://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:signature_agent_not_origin"
+    },
+    {
+      "name": "broker_execute_requester_not_signer",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "someone-else.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        }
+      ],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:requester_not_signer"
+    },
+    {
+      "name": "broker_execute_no_offers",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [],
+      "kind": "malformed",
+      "item": null,
+      "outcome": "refused:no_offers"
+    },
+    {
+      "name": "broker_execute_zero_offer_between",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        },
+        null,
+        {
+          "offer_id": "offer-b",
+          "exchange": "exchange-b.test",
+          "signature": "sig-offer-b"
+        }
+      ],
+      "kind": "malformed",
+      "item": 1,
+      "outcome": "refused:no_offer"
+    },
+    {
+      "name": "broker_execute_offer_names_no_exchange",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        },
+        {
+          "offer_id": "offer-unaddressed",
+          "exchange": "",
+          "signature": "sig-offer-unaddressed"
+        }
+      ],
+      "kind": "malformed",
+      "item": 1,
+      "outcome": "refused:unaddressed_offer"
+    },
+    {
+      "name": "broker_execute_unsigned_offer",
+      "verb": "broker_execute",
+      "requester": {
+        "id": "agent-1",
+        "domain": "agent.test"
+      },
+      "signer": true,
+      "signature_agent": "https://agent.test",
+      "offers": [
+        {
+          "offer_id": "offer-a",
+          "exchange": "exchange-a.test",
+          "signature": "sig-offer-a"
+        },
+        {
+          "offer_id": "offer-unsigned",
+          "exchange": "exchange-a.test",
+          "signature": ""
+        }
+      ],
+      "kind": "malformed",
+      "item": 1,
+      "outcome": "refused:unsigned_offer"
+    }
+  ]
+}

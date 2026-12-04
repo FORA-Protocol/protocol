@@ -1889,36 +1889,6 @@
       ]
     },
     {
-      "path": "sdk/go/connect/purchase.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function buildTransaction is N, max is 10",
-      "source": "func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionRequest, error) {",
-      "count": 1,
-      "sizes": [
-        13
-      ]
-    },
-    {
-      "path": "sdk/go/connect/purchase.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `buildTransaction` is high (> 15)",
-      "source": "func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionRequest, error) {",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/go/connect/purchase.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `buildTransaction` is high (> 10)",
-      "source": "func buildTransaction(ctx context.Context, p purchase) (*forav1.TransactionRequest, error) {",
-      "count": 1,
-      "sizes": [
-        13
-      ]
-    },
-    {
       "path": "sdk/go/connect/raw.go",
       "rule": "revive",
       "message": "argument-limit: maximum number of arguments per function exceeded; max 5 but got N",
@@ -4020,16 +3990,6 @@
     {
       "path": "sdk/go/helpers/wba.go",
       "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function CheckHTTPSOrigin is N, max is 10",
-      "source": "func CheckHTTPSOrigin(s string) error {",
-      "count": 1,
-      "sizes": [
-        22
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/wba.go",
-      "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function signatureDirectory is N, max is 10",
       "source": "func signatureDirectory(h http.Header, p sigParams, sigCount int) (string, error) {",
       "count": 1,
@@ -4050,31 +4010,11 @@
     {
       "path": "sdk/go/helpers/wba.go",
       "rule": "gocognit",
-      "message": "cognitive complexity N of func `CheckHTTPSOrigin` is high (> 15)",
-      "source": "func CheckHTTPSOrigin(s string) error {",
-      "count": 1,
-      "sizes": [
-        21
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/wba.go",
-      "rule": "gocognit",
       "message": "cognitive complexity N of func `signatureDirectory` is high (> 15)",
       "source": "func signatureDirectory(h http.Header, p sigParams, sigCount int) (string, error) {",
       "count": 1,
       "sizes": [
         23
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/wba.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `CheckHTTPSOrigin` is high (> 10)",
-      "source": "func CheckHTTPSOrigin(s string) error {",
-      "count": 1,
-      "sizes": [
-        22
       ]
     },
     {
@@ -5141,48 +5081,6 @@
     },
     {
       "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "_, err := newGuardedWBAClient().Get(srv.URL)",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "_, err := newGuardedWBAClient().Get(srv.URL) // srv.URL == http://127.0.0.1:<port>",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := client.Get(srv.URL); err == nil { // srv.URL is loopback",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := newGuardedWBAClient().Get(srv.URL + \"/\" + strconv.Itoa(maxWBARedirects+1)); err == nil {",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "bodyclose",
-      "message": "response body must be closed",
-      "source": "if _, err := newGuardedWBAClient().Get(srv.URL); err == nil {",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "errcheck",
-      "message": "Error return value of `resp.Body.Close` is not checked",
-      "source": "defer resp.Body.Close()",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
       "rule": "lll",
       "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
       "source": "\"SSRFGuard left a custom TLS dialer installed \u2014 net/http prefers it over DialContext on https, so the address pin never runs\",",
@@ -5190,55 +5088,6 @@
       "sizes": [
         129
       ]
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "_, err := newGuardedWBAClient().Get(srv.URL)",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "_, err := newGuardedWBAClient().Get(srv.URL) // srv.URL == http://127.0.0.1:<port>",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "if _, err := client.Get(srv.URL); err == nil { // srv.URL is loopback",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "if _, err := newGuardedWBAClient().Get(srv.URL + \"/\" + strconv.Itoa(maxWBARedirects+1)); err == nil {",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "if _, err := newGuardedWBAClient().Get(srv.URL); err == nil {",
-      "count": 2
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "resp, err := newGuardedWBAClient().Get(srv.URL + \"/\" + strconv.Itoa(maxWBARedirects))",
-      "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "noctx",
-      "message": "(*net/http.Client).Get must not be called. use (*net/http.Client).Do(*http.Request)",
-      "source": "resp, err := newGuardedWBAClient().Get(srv.URL)",
-      "count": 2
     },
     {
       "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",

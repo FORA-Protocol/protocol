@@ -124,43 +124,6 @@ type LicenseDocument struct {
 	URL string
 }
 
-// ReadOptions configures a document reader. The zero value reads over https
-// through the SDK's guarded client.
-type ReadOptions struct {
-	// Client dials the document. Nil builds NewGuardedClientFromEnv: the dial-time
-	// SSRF guard refuses loopback, private and metadata addresses and the scheme
-	// guard refuses anything but https, relaxed only by the SKIP_SSRF and
-	// ALLOW_INSECURE flags.
-	Client *http.Client
-	// Scheme is used when a reader builds the URL from a domain. "" means https.
-	Scheme string
-	// Now is the instant a key directory's response signatures are judged at; the
-	// zero value is the wall clock at the read. Only ReadWBADirectory reads it, so a
-	// ReadOptions built once and reused leaves it zero.
-	Now time.Time
-}
-
-func (o ReadOptions) client() *http.Client {
-	if o.Client != nil {
-		return o.Client
-	}
-	return NewGuardedClientFromEnv()
-}
-
-func (o ReadOptions) now() time.Time {
-	if !o.Now.IsZero() {
-		return o.Now
-	}
-	return time.Now()
-}
-
-func (o ReadOptions) scheme() string {
-	if o.Scheme != "" {
-		return o.Scheme
-	}
-	return "https"
-}
-
 // ReadManifest fetches and checks domain's /.well-known/fora.json.
 //
 // The media type must be application/json, the body JSON, ver a recognised major

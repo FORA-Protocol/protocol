@@ -30,3 +30,4 @@ export {
 	type WellKnownOptions,
 	type WellKnownRequirementsOptions,
 } from "./node-defaults.ts";
+export type { TrustOptions, TrustRoots } from "./trust.ts";

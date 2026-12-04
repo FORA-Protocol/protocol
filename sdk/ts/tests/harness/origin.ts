@@ -7,8 +7,9 @@ import type { FetchLike } from "../../resolvers/fetch.ts";
 import { createWBAKeyResolver, type WBAKeyResolver, type WBAKeyResolverOptions } from "../../resolvers/wba.ts";
 import { encodeBase64Url } from "../../src/base64url.ts";
 import { WellKnownManifestVersion, WellKnownPath } from "../../src/wire.ts";
+import { type Settled, settle } from "./client.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
-import { fetchAnswering, JSON_TYPE, listenLoopback } from "./loopback.ts";
+import { countConnections, fetchAnswering, JSON_TYPE, listenLoopback, requestPath } from "./loopback.ts";
 import { fixedClock } from "./requests.ts";
 
 // Well-known paths the origin serves beside the SDK's WBA_DIRECTORY_PATH and
@@ -241,7 +242,7 @@ export async function startOrigin(): Promise<Origin> {
 		manifestHits: 0,
 	};
 	const { server, host, url, stop } = await listenLoopback((req, res) => {
-		const path = (req.url ?? "").split("?")[0] ?? "";
+		const path = requestPath(req);
 		const hit = route(state, path);
 		if (hit === undefined) {
 			res.writeHead(404);
@@ -258,10 +259,7 @@ export async function startOrigin(): Promise<Origin> {
 			res.end(hit.body);
 		});
 	});
-	let connections = 0;
-	server.on("connection", () => {
-		connections += 1;
-	});
+	const connections = countConnections(server);
 	return {
 		url,
 		host,
@@ -290,10 +288,23 @@ export async function startOrigin(): Promise<Origin> {
 			state.manifestStatus = c;
 		},
 		manifestHits: () => state.manifestHits,
-		connections: () => connections,
+		connections,
 		revocationURL: () => url + REVOCATION_PATH,
 		close: stop,
 	};
+}
+
+/** Drives `run` against a fresh origin, closed once the call has settled, and reports what
+ * the call came to and how many connections the origin accepted. */
+export async function atOrigin<T>(
+	run: (origin: Origin) => Promise<T>,
+): Promise<{ outcome: Settled<T>; connections: number }> {
+	const origin = await startOrigin();
+	try {
+		return { outcome: await settle(() => run(origin)), connections: origin.connections() };
+	} finally {
+		await origin.close();
+	}
 }
 
 // Time constants shared by the suites. The anchor sits well inside the validity
@@ -335,28 +346,6 @@ export const httpsToLoopback: FetchLike = (url, init) =>
  * on top. */
 export function anchoredResolver(opts: Partial<WBAKeyResolverOptions> = {}): WBAKeyResolver {
 	return createWBAKeyResolver({ fetch: httpsToLoopback, now: fixedClock(ANCHOR_MS), ...opts });
-}
-
-/** A served body that yields `first`, when given, and then never another chunk, recording
- * whether its reader cancelled it: what a document read meets from an origin that stops
- * sending, before or after its first bytes. */
-export function stalledBody(first?: Uint8Array): { stream: ReadableStream<Uint8Array>; cancelled: () => boolean } {
-	let cancelled = false;
-	let sent = false;
-	const stream = new ReadableStream<Uint8Array>({
-		pull(controller) {
-			if (first !== undefined && !sent) {
-				sent = true;
-				controller.enqueue(first);
-				return;
-			}
-			return new Promise<void>(() => undefined);
-		},
-		cancel() {
-			cancelled = true;
-		},
-	});
-	return { stream, cancelled: () => cancelled };
 }
 
 // Parsed-WBAFile builders. These mirror the inline helpers the active-key

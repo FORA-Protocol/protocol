@@ -26,8 +26,7 @@ import {
 import { guardedFetchFromEnv } from "../resolvers/http.ts";
 import { MAX_REDIRECTS } from "../resolvers/ssrf.ts";
 import { rejection } from "./harness/client.ts";
-import { fetchRouting, listenAnswering, listenRedirectChain } from "./harness/loopback.ts";
-import { stalledBody } from "./harness/origin.ts";
+import { fetchRouting, listenAnswering, listenRedirectChain, stalledBody } from "./harness/loopback.ts";
 import { isolateSsrfEnv, setSsrfFlags } from "./harness/ssrf-env.ts";
 
 const ok = (body: BodyInit, contentType = "application/json"): Response =>

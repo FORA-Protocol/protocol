@@ -14,8 +14,10 @@ import { expect } from "vitest";
 import { type Content, type ContentFetchOptions, fetchContent } from "../../client/content.ts";
 import { createUnarySend } from "../../client/send.ts";
 import { type UnaryCallOptions, unaryCall } from "../../client/transport.ts";
+import { SsrfBlockedError } from "../../resolvers/http.ts";
 import { ProtocolVersion } from "../../src/wire.ts";
 import { type Ed25519Identity, ed25519Identity } from "./keys.ts";
+import { GUARD_REFUSAL } from "./loopback.ts";
 import { fixedClock } from "./requests.ts";
 import { type SsrfFlag, withLoopback } from "./ssrf-env.ts";
 
@@ -44,16 +46,44 @@ function checked<E>(err: unknown, cls: ErrorClass<E>, label?: string): E {
 	return err as E;
 }
 
+/** What a call came to: the value it returned, or the error it threw or rejected with. */
+export type Settled<T = unknown> = { ok: true; value: T } | { ok: false; error: unknown };
+
+/** What `run` came to when it ran: its value, or what it threw. */
+function ran<T>(run: () => T): Settled<T> {
+	try {
+		return { ok: true, value: run() };
+	} catch (error) {
+		return { ok: false, error };
+	}
+}
+
+/** What `p` came to: its value, or what it rejected with. */
+function resolved<T>(p: Promise<T>): Promise<Settled<T>> {
+	return p.then(
+		(value): Settled<T> => ({ ok: true, value }),
+		(error: unknown): Settled<T> => ({ ok: false, error }),
+	);
+}
+
+/** The error a call came to, or undefined when it returned. */
+const errorOf = (outcome: Settled<unknown>): unknown => (outcome.ok ? undefined : outcome.error);
+
+/** What `run` came to, whether it threw before it returned a promise or the promise
+ * rejected: a call that may refuse its arguments synchronously, as a Node reader refuses
+ * a `ca` that names no certificate, is observed the same way as one that rejects. */
+export async function settle<T>(run: () => Promise<T>): Promise<Settled<T>> {
+	const started = ran(run);
+	return started.ok ? resolved(started.value) : started;
+}
+
 /** What `p` rejects with, or undefined when it resolves. With `cls`, the rejection checked
  * to be a `cls`: the test fails, under `label` when given, when `p` resolves or rejects
  * with anything else. */
 export function rejection(p: Promise<unknown>): Promise<unknown>;
 export function rejection<E>(p: Promise<unknown>, cls: ErrorClass<E>, label?: string): Promise<E>;
 export async function rejection<E>(p: Promise<unknown>, cls?: ErrorClass<E>, label?: string): Promise<unknown> {
-	const err = await p.then(
-		() => undefined,
-		(e: unknown) => e,
-	);
+	const err = errorOf(await resolved(p));
 	return cls === undefined ? err : checked(err, cls, label);
 }
 
@@ -63,13 +93,28 @@ export async function rejection<E>(p: Promise<unknown>, cls?: ErrorClass<E>, lab
 export function thrown(run: () => unknown): unknown;
 export function thrown<E>(run: () => unknown, cls: ErrorClass<E>, label?: string): E;
 export function thrown<E>(run: () => unknown, cls?: ErrorClass<E>, label?: string): unknown {
-	let err: unknown;
-	try {
-		run();
-	} catch (e) {
-		err = e;
-	}
+	const err = errorOf(ran(run));
 	return cls === undefined ? err : checked(err, cls, label);
+}
+
+/** The first error in `err`'s cause chain, `err` included, that `match` accepts, or
+ * undefined. The chain follows `cause` while it holds an Error, and stops at a link it has
+ * seen, so a cycle ends it. */
+export function causedBy(err: unknown, match: (e: Error) => boolean): Error | undefined {
+	const seen = new Set<Error>();
+	for (let e: unknown = err; e instanceof Error && !seen.has(e); e = e.cause) {
+		if (match(e)) return e;
+		seen.add(e);
+	}
+	return undefined;
+}
+
+/** Report whether `err`, or an error in its cause chain, is the guard's refusal: an
+ * SsrfBlockedError, or an error whose message is the refusal's, as the delivery leg keeps
+ * it. That leg redacts its cause to a plain Error carrying the message alone, because a
+ * delivery URL holds a credential. */
+export function refusedByGuard(err: unknown): boolean {
+	return causedBy(err, (e) => e instanceof SsrfBlockedError || e.message.startsWith(GUARD_REFUSAL)) !== undefined;
 }
 
 /** The ForaCallError `p` rejects with; fails the test when it resolves or rejects with
@@ -265,13 +310,15 @@ export function signingClient<O extends ClientOptions = Record<never, never>>(
 	return signingFace(createClient, EXCHANGE_URL, answer, status, options);
 }
 
-/** An offer `id` of `exchange`, signed by a fresh key, and the raw public key that verifies it. */
+/** An offer `id` of `exchange`, with any further `fields` inside the signature, signed by a
+ * fresh key, and the raw public key that verifies it. */
 export async function signedOffer(
 	id = "offer-1",
 	exchange = EXCHANGE_HOST,
+	fields: Record<string, unknown> = {},
 ): Promise<{ offer: Record<string, unknown>; publicKey: Uint8Array<ArrayBuffer> }> {
 	const { keyPair, pub } = await ed25519Identity();
-	const unsigned: Record<string, unknown> = { offer_id: id, exchange, expires_at: "2099-01-01T00:00:00Z" };
+	const unsigned: Record<string, unknown> = { offer_id: id, exchange, expires_at: "2099-01-01T00:00:00Z", ...fields };
 	const signature = await signOffer(unsigned, keyPair.privateKey);
 	return { offer: { ...unsigned, signature, signature_algorithm: OFFER_SIGNATURE_ALGORITHM }, publicKey: pub };
 }
@@ -284,7 +331,7 @@ export function strictVerifier(key: Uint8Array<ArrayBuffer> | undefined | Verifi
 }
 
 /** The VerifiedOffer `verifier` surfaces for `offer`; throws when it rejects it. */
-async function surfacedBy(verifier: Verifier, offer: Record<string, unknown>): Promise<VerifiedOffer> {
+export async function surfacedBy(verifier: Verifier, offer: Record<string, unknown>): Promise<VerifiedOffer> {
 	const sorted = await verifier.sort([offer]);
 	const verified = sorted.verified[0];
 	if (verified === undefined) {
@@ -293,9 +340,15 @@ async function surfacedBy(verifier: Verifier, offer: Record<string, unknown>): P
 	return verified;
 }
 
+/** A verifier with verification off: it surfaces every offer it is handed, whatever it
+ * carries. */
+export function offVerifier(): Verifier {
+	return createVerifier("off", { resolve: async () => undefined, now: fixedClock(0) });
+}
+
 /** `offer` as verification off surfaces it, whatever it carries. */
 export function unverifiedOffer(offer: Record<string, unknown>): Promise<VerifiedOffer> {
-	return surfacedBy(createVerifier("off", { resolve: async () => undefined, now: fixedClock(0) }), offer);
+	return surfacedBy(offVerifier(), offer);
 }
 
 /** signedOffer's offer, and the same offer as strictVerifier verifies it. */

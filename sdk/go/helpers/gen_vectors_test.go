@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -41,15 +40,6 @@ import (
 
 // popVector is a row of the pop corpus, which the Go replays in helpers_test read too.
 type popVector = vectorio.PopRow
-
-// fixedSeed returns a deterministic 32-byte Ed25519 seed: byte i = (b+i) mod 256.
-func fixedSeed(b byte) []byte {
-	s := make([]byte, ed25519.SeedSize)
-	for i := range s {
-		s[i] = byte(int(b) + i)
-	}
-	return s
-}
 
 func b64urlNoPad(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
@@ -152,11 +142,7 @@ func mustB64URL(s string) []byte {
 func seedThumbprint(t *testing.T, seed []byte) string {
 	t.Helper()
 	_, pub := vectorio.KeyFromSeed(seed)
-	tp, err := Thumbprint(pub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tp
+	return vectorio.Thumbprint(t, Thumbprint, pub)
 }
 
 // acceptanceSeedHex is the fixed seed shared with the app's committed
@@ -1373,60 +1359,4 @@ func readFile(t *testing.T, path string) []byte {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return b
-}
-
-// TestGenerateVectors renders the PoP, request-signing, acceptance,
-// offer-verify and wire-canonical corpora and requires each committed file to match. A
-// mismatch leaves the rendering beside the corpus as a .got file (vectorio.Check), which
-// scripts/vectors.sh moves into place.
-func TestGenerateVectors(t *testing.T) {
-	popVectors := buildPopVectors(t)
-
-	signRequestVectors := buildSignRequestVectors(t)
-	for _, v := range signRequestVectors {
-		verifySignRequestVector(t, v)
-	}
-	verifyRequestNegVectors := buildVerifyRequestNegVectors(t)
-	for _, v := range verifyRequestNegVectors {
-		verifyNegVectorOutcome(t, v)
-	}
-	verifyRequestAcceptVectors := buildVerifyRequestAcceptVectors(t)
-	for _, v := range verifyRequestAcceptVectors {
-		verifyNegVectorOutcome(t, v)
-	}
-	acceptanceVectors := buildAcceptanceVectors(t)
-	refusedAcceptanceVectors := buildRefusedAcceptanceVectors(t)
-	offerVerifyVectors := buildOfferVerifyVectors(t)
-	wireCanonicalVectors := buildWireCanonicalVectors(t)
-
-	popPath := filepath.Join("testdata", vectorio.PopFile)
-	signRequestPath := filepath.Join("testdata", "sign-request-vectors.json")
-	verifyNegPath := filepath.Join("testdata", "verify-request-neg-vectors.json")
-	verifyAcceptPath := filepath.Join("testdata", "verify-request-accept-vectors.json")
-	acceptancePath := filepath.Join("testdata", "acceptance-vectors.json")
-	offerVerifyPath := filepath.Join("testdata", "offer-verify-vectors.json")
-	wireCanonicalPath := filepath.Join("testdata", "wire-canonical-vectors.json")
-
-	// The sign-request + acceptance parity suites read a {"vectors": [...]} object
-	// (the thumbprint-vectors.json shape), not a bare array like signedurl/pop. The
-	// acceptance + offer-verify docs additionally carry a canonicalization marker
-	// ("jcs") so a reader cannot confuse them with the old proto-binary form.
-	signRequestDoc := map[string]any{"vectors": signRequestVectors}
-	verifyNegDoc := map[string]any{"vectors": verifyRequestNegVectors}
-	verifyAcceptDoc := map[string]any{"vectors": verifyRequestAcceptVectors}
-	acceptanceDoc := map[string]any{
-		"canonicalization": "jcs",
-		"vectors":          acceptanceVectors,
-		"refused":          refusedAcceptanceVectors,
-	}
-	offerVerifyDocValue := offerVerifyDoc{Canonicalization: "jcs", Vectors: offerVerifyVectors}
-	wireCanonicalDoc := map[string]any{"canonicalization": "jcs", "vectors": wireCanonicalVectors}
-
-	vectorio.Require(t, popPath, popVectors)
-	vectorio.Require(t, signRequestPath, signRequestDoc)
-	vectorio.Require(t, verifyNegPath, verifyNegDoc)
-	vectorio.Require(t, verifyAcceptPath, verifyAcceptDoc)
-	vectorio.Require(t, acceptancePath, acceptanceDoc)
-	vectorio.Require(t, offerVerifyPath, offerVerifyDocValue)
-	vectorio.Require(t, wireCanonicalPath, wireCanonicalDoc)
 }

@@ -3,7 +3,8 @@
 The deterministic-protobuf acceptance form that used to live here is
 SUPERSEDED: the platform's canonical acceptance bytes are
 JCS(protojson(AgentAcceptancePayload)) — the same RFC 8785 canonicalization the
-offer signature uses — implemented in :mod:`fora_sdk.core` as
+offer signature uses — exposed by :mod:`fora_sdk.core` (implemented in
+``fora_sdk._acceptance_jcs``) as
 ``jcs_acceptance_payload`` / ``sign_offer_acceptance_jcs`` /
 ``verify_offer_acceptance_jcs`` and pinned cross-language by
 sdk/go/helpers/testdata/acceptance-vectors.json (``"canonicalization": "jcs"``).

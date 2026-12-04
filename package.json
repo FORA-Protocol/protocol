@@ -19,6 +19,7 @@
     "./pop": "./sdk/ts/src/pop.ts",
     "./crossfield": "./sdk/ts/src/crossfield.ts",
     "./errordetail": "./sdk/ts/src/errordetail.ts",
+    "./refusal": "./sdk/ts/src/refusal.ts",
     "./money": "./sdk/ts/src/money.ts",
     "./idempotency": "./sdk/ts/src/idempotency.ts",
     "./scopes": "./sdk/ts/src/scopes.ts",

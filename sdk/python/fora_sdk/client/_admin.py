@@ -32,6 +32,7 @@ from wire.models import (
 )
 
 from ._call import RawBody, validate_request
+from ._fields import _str_field
 from ._verbs import (
     EXCHANGE_SERVICE,
     ClientConfig,
@@ -41,7 +42,6 @@ from ._verbs import (
     _require_recipient,
     _Route,
     _stamp_ver,
-    _str_field,
     decode_answer,
 )
 

@@ -6,6 +6,8 @@
 import { createVerifier, type Mode, type Verifier } from "../core/verifier.ts";
 import type { Window } from "../core/window.ts";
 import { createWellKnownRequirementsReader, type RegistrationRequirements } from "../resolvers/index.ts";
+import { type TrustRoots, trustOf } from "../resolvers/trust.ts";
+import { type ContentFetch, type ContentFetchOptions, createContentFetch } from "./content.ts";
 import type { EndpointResolver } from "./route.ts";
 import { createUnarySend } from "./send.ts";
 import { refuseUnlessStrict } from "./strict.ts";
@@ -152,6 +154,16 @@ export interface ClientOptions {
 	 * Defaults to false: the generated schemas drop unknown fields, which keeps a client
 	 * working against a newer Exchange. */
 	strict?: boolean;
+	/** The roots every leg this client builds trusts for TLS, in place of Node's default
+	 * store: one PEM certificate or a list of them. It applies to the home send, the
+	 * guarded send, the default registration-requirements reader and the delivery fetch;
+	 * the last three keep their address guard. A value that names no certificate is
+	 * refused with a TypeError when the client is built. A `send`, `guardedSend` or
+	 * `registrationRequirements` the caller injects is the caller's own and does not take
+	 * it. Absent, Node's default store applies, which the runtime may extend with
+	 * NODE_EXTRA_CA_CERTS; the client reads no environment variable for it and takes no
+	 * proxy from the environment on any leg. */
+	ca?: TrustRoots;
 }
 
 /** Tunes a single state-mutating call. */
@@ -180,11 +192,27 @@ export interface Resolved {
 	 * because the default holds a dispatcher, so building it per call would open
 	 * one per registration and close none. */
 	requirements: RegistrationRequirementsReader;
+	/** The delivery fetch, built once with the client over its roots (content.ts builds
+	 * the guarded dispatcher it dials through), and what it takes from the client's
+	 * options: its deadline, its bound and the correlation id. */
+	fetchContent: ContentFetch;
+	delivery: Pick<ContentFetchOptions, "timeoutMs" | "maxBytes" | "requestId">;
 	signer: CallSigner | undefined;
+}
+
+/** The delivery fetch's settings, resolved once per client (Resolved.delivery). */
+function delivery(opts: ClientOptions): Resolved["delivery"] {
+	return {
+		...(opts.contentTimeoutMs !== undefined ? { timeoutMs: opts.contentTimeoutMs } : {}),
+		...(opts.maxContentBytes !== undefined ? { maxBytes: opts.maxContentBytes } : {}),
+		...(opts.requestId !== undefined ? { requestId: opts.requestId } : {}),
+	};
 }
 
 export function resolve(opts: ClientOptions): Resolved {
 	const now = opts.now ?? (() => Date.now());
+	// Only the roots: the client's own options must not reach a face that reads others.
+	const trust = trustOf(opts);
 	const verifier = createVerifier(opts.verification ?? "strict", {
 		// Fail-closed by default: with no resolver injected nothing resolves, so every
 		// offer lands in `rejected` with a reason rather than being surfaced unchecked.
@@ -203,9 +231,11 @@ export function resolve(opts: ClientOptions): Resolved {
 	return {
 		opts,
 		verifier,
-		send: opts.send ?? createUnarySend({ guarded: false }),
-		guardedSend: opts.guardedSend ?? createUnarySend({ guarded: true }),
-		requirements: opts.registrationRequirements ?? createWellKnownRequirementsReader(),
+		send: opts.send ?? createUnarySend({ ...trust, guarded: false }),
+		guardedSend: opts.guardedSend ?? createUnarySend({ ...trust, guarded: true }),
+		requirements: opts.registrationRequirements ?? createWellKnownRequirementsReader(trust),
+		fetchContent: createContentFetch(trust),
+		delivery: delivery(opts),
 		signer,
 	};
 }

@@ -23,10 +23,13 @@ package resolvers
 //	on        on              off           http+https   (fully plain)
 
 import (
+	"crypto/x509"
 	"fmt"
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/FORA-Protocol/protocol/sdk/go/internal/trust"
 )
 
 const (
@@ -51,20 +54,25 @@ func allowInsecure() bool { return envFlag(envAllowInsecure) }
 
 // NewGuardedClientFromEnv builds the single env-driven best-effort guarded HTTP
 // client. SKIP_SSRF toggles the dial-time address pin; ALLOW_INSECURE toggles the
-// https-only scheme guard. Both default to the guarded posture. The guarded
-// (non-skip) path dials through a no-proxy transport, so a set HTTP(S)_PROXY
-// cannot tunnel a private target past the dial-time address pin.
-func NewGuardedClientFromEnv() *http.Client {
-	return &http.Client{
-		Timeout:       defaultWBAHTTPTimeout,
-		Transport:     NewGuardedTransport(nil),
-		CheckRedirect: schemeCheckRedirect,
-	}
-}
+// https-only scheme guard. Both default to the guarded posture. Both paths dial
+// through a transport whose Proxy is nil, so a set HTTP(S)_PROXY is never honoured:
+// on the guarded path it cannot tunnel a private target past the dial-time address
+// pin.
+func NewGuardedClientFromEnv() *http.Client { return guardedClient(nil) }
+
+// NewGuardedClientWithRootCAs is NewGuardedClientFromEnv with pool as the only roots
+// a peer's certificate chain is verified against: the same guards, the same two env
+// flags, the same timeout and redirect policy, and no proxy from the environment. A
+// nil pool keeps the system pool, which is NewGuardedClientFromEnv.
+func NewGuardedClientWithRootCAs(pool *x509.CertPool) *http.Client { return guardedClient(pool) }
 
 // NewGuardedTransport returns the guarded round-tripper — the scheme guard over
 // the dial-time address pin — with base underneath it, honouring the same two env
-// flags NewGuardedClientFromEnv reads. A nil base gets a fresh transport.
+// flags NewGuardedClientFromEnv reads. Both paths start from the same transport:
+// a clone of base with its Proxy dropped, or, for a nil base, the SDK's own fresh
+// transport with the system pool, built from settings the SDK writes out and never
+// from http.DefaultTransport. So no proxy is honoured on either path, whether it
+// comes from the environment or from base.
 //
 // base exists so a caller can carry its OWN transport settings (a tuned
 // connection pool, client certificates) UNDER the guard rather than instead of
@@ -74,22 +82,28 @@ func NewGuardedClientFromEnv() *http.Client {
 // only way to drop the guard is the deliberate, deployment-level SKIP_SSRF /
 // ALLOW_INSECURE opt-out.
 //
-// SSRFGuard clones what it is given, so the caller's value is never mutated, and
-// drops the two settings that would route a dial around the address pin: a proxy,
-// which would tunnel a private target past it, and a custom TLS dialer, which
-// net/http prefers over the pinned dialer on https. TLSClientConfig is kept, so
-// client certificates and a pinned root set are carried the way the pin allows.
+// The caller's value is never mutated. On the guarded path SSRFGuard also drops
+// the custom TLS dialer, which net/http prefers over the pinned dialer on https;
+// a proxy would likewise tunnel a private target past the pin. TLSClientConfig is
+// kept on both paths, so client certificates and a pinned root set are carried the
+// way the pin allows.
 func NewGuardedTransport(base *http.Transport) http.RoundTripper {
-	var inner http.RoundTripper
-	switch {
-	case !skipSSRF():
-		inner = SSRFGuard(base) // dial-time address pin, no proxy
-	case base != nil:
-		inner = base.Clone()
-	default:
-		inner = http.DefaultTransport // no address guard
+	base = trust.Transport(base, nil)
+	if skipSSRF() {
+		return &schemeGuardRoundTripper{base: base} // no address guard
 	}
-	return &schemeGuardRoundTripper{base: inner}
+	return &schemeGuardRoundTripper{base: SSRFGuard(base)} // dial-time address pin
+}
+
+// NewGuardedTransportWithRootCAs is NewGuardedTransport with pool as the only roots a
+// peer's certificate chain is verified against. The pool replaces the root set of
+// base's TLSClientConfig, whose other settings are kept, and base itself is never
+// mutated. A nil pool is no trust parameter: the result is NewGuardedTransport(base).
+// A pool that holds no certificate names no root, so no transport is built: every
+// request on the returned round-tripper fails, before any dial, with an error that
+// names the empty pool.
+func NewGuardedTransportWithRootCAs(base *http.Transport, pool *x509.CertPool) http.RoundTripper {
+	return trust.Leg(base, pool, NewGuardedTransport)
 }
 
 // schemeGuardRoundTripper enforces the scheme policy on the INITIAL request

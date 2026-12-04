@@ -34,12 +34,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 	"github.com/FORA-Protocol/protocol/sdk/go/resolvers"
@@ -337,15 +334,4 @@ func buildActiveKeyCorpus(t *testing.T) activeKeyCorpus {
 		Now:     rfc(wbaAnchor),
 		Vectors: vectors,
 	}
-}
-
-// TestGenerateActiveKeyVector emits the active-key golden vector. It asserts the committed
-// file is byte-identical to a fresh emit; a mismatch leaves a .got file beside the corpus
-// (vectorio.Check).
-func TestGenerateActiveKeyVector(t *testing.T) {
-	t.Parallel()
-	corpus := buildActiveKeyCorpus(t)
-	path := filepath.Join("testdata", "active-ed25519-key-vectors.json")
-
-	vectorio.Require(t, path, corpus)
 }
