@@ -54,7 +54,8 @@ func buildWBAURLCorpus() wbaURLCorpus {
 		}
 	}
 	return wbaURLCorpus{
-		Note: "WBA directory URL = scheme://host + /.well-known/http-message-signatures-directory, produced by the sdk/go WBADirectoryURL oracle; py/ts replay and must match every vector",
+		Note: "WBA directory URL = scheme://host + /.well-known/http-message-signatures-directory, produced by the sdk/go " +
+			"WBADirectoryURL oracle; py/ts replay and must match every vector",
 		Vectors: []wbaURLVector{
 			build("https-default", "", "exchange.example"),
 			build("explicit-http", "http", "exchange.example"),

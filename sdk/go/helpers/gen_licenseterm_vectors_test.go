@@ -667,6 +667,9 @@ func buildLTValidateVectors(t *testing.T) []ltValidateVector {
 	return out
 }
 
+// ltRender spells a resource entry into the corpus.
+type ltRender func(*testing.T, proto.Message) json.RawMessage
+
 // buildLTEntryVectors emits the ValidateResourceEntry corpus: the composition of
 // the two tiers in the Exchange's order, over the entry exactly as given.
 func buildLTEntryVectors(t *testing.T) []ltEntryVector {
@@ -891,7 +894,7 @@ func buildLTEntryVectors(t *testing.T) []ltEntryVector {
 	celIDs := CrossFieldRuleIDsForTest(t)
 	// render is how the case's entry is spelled into the corpus. The verdict is
 	// taken from the MESSAGE either way, so the spelling is the only variable.
-	emit := func(name string, e *forav1.ResourceEntry, render func(*testing.T, proto.Message) json.RawMessage) ltEntryVector {
+	emit := func(name string, e *forav1.ResourceEntry, render ltRender) ltEntryVector {
 		before := render(t, e)
 		verdict := ValidateResourceEntry(e) // REAL face
 		if after := render(t, e); string(after) != string(before) {

@@ -87,7 +87,8 @@ func buildWBAJoinCorpus() wbaJoinCorpus {
 		}
 	}
 	return wbaJoinCorpus{
-		Note: "fetcher-level host+port join, produced by the sdk/go joinDirectoryHost oracle (net.JoinHostPort, empty port passes through); go/py/ts all replay it and must match every vector, dialable included",
+		Note: "fetcher-level host+port join, produced by the sdk/go joinDirectoryHost oracle (net.JoinHostPort, empty " +
+			"port passes through); go/py/ts all replay it and must match every vector, dialable included",
 		Vectors: []wbaJoinVector{
 			build("empty-port", "exchange.example", ""),
 			build("plain-domain", "exchange.example", "8443"),

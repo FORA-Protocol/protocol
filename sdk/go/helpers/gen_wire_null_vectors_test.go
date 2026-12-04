@@ -87,7 +87,8 @@ func buildWireNullVectors(t *testing.T) []wireNullVector {
 		emit(
 			"attestation_without_an_attested_at",
 			"ResourceAttestation",
-			"an unset Timestamp renders as null; the type generator flattens it to a string schema, so a rule written for message-typed fields refuses it",
+			"an unset Timestamp renders as null; the type generator flattens it to a string schema, so a rule written for "+
+				"message-typed fields refuses it",
 			&forav1.ResourceAttestation{Verifier: "v.test"},
 		),
 		emit(
@@ -111,7 +112,8 @@ func buildWireNullVectors(t *testing.T) []wireNullVector {
 			Message:  "ResourceAttestation",
 			WireJSON: defaulted,
 			Accepted: acceptedByOracle(t, "defaulted_scalar_sent_as_null", "ResourceAttestation", defaulted),
-			Note:     "a null on a field carrying a default is the default, not an absence — the oracle reads keyid as the empty string",
+			Note: "a null on a field carrying a default is the default, not an absence — the oracle reads keyid as the " +
+				"empty string",
 		},
 	}
 }

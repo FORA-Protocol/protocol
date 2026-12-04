@@ -36,9 +36,10 @@ func TestSignDirectoryResponse_reproducesTheDocumentedExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := helpers.DirectoryResponseSignature{
-		ContentDigest:  "sha-256=:790zBSpytdqSLeC++/y/q72IapdMYR4jZR2Fh6mUBLs=:",
-		SignatureInput: `sig1=("@authority";req "content-digest");created=1790812200;expires=1790815800;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";tag="http-message-signatures-directory"`,
-		Signature:      "sig1=:SNFe3M2pICeaejohTpUXWW670ZQlOzSTUfCY7noxMcupP/auNzVakY8LR4mqzKfJAXOFL2IX6X3uURyGdMbEAg==:",
+		ContentDigest: "sha-256=:790zBSpytdqSLeC++/y/q72IapdMYR4jZR2Fh6mUBLs=:",
+		SignatureInput: `sig1=("@authority";req "content-digest");created=1790812200;expires=1790815800;` +
+			`keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";tag="http-message-signatures-directory"`,
+		Signature: "sig1=:SNFe3M2pICeaejohTpUXWW670ZQlOzSTUfCY7noxMcupP/auNzVakY8LR4mqzKfJAXOFL2IX6X3uURyGdMbEAg==:",
 	}
 	if got != want {
 		t.Fatalf("directory response\n got %+v\nwant %+v", got, want)

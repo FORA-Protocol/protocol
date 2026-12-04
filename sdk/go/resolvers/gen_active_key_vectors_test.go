@@ -330,7 +330,8 @@ func buildActiveKeyCorpus(t *testing.T) activeKeyCorpus {
 	vectors = append(vectors, buildScanVectors(t)...)
 	vectors = append(vectors, buildRevocationVectors(t)...)
 	return activeKeyCorpus{
-		Note:    "active_ed25519_key document-order selection verdicts produced by the sdk/go oracle; py/ts replay and must match every vector",
+		Note: "active_ed25519_key document-order selection verdicts produced by the sdk/go oracle; py/ts replay and " +
+			"must match every vector",
 		Now:     rfc(wbaAnchor),
 		Vectors: vectors,
 	}

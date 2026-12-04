@@ -1055,8 +1055,9 @@ type ActiveKeyScanOptions struct {
 // caller on a VERIFICATION path MUST NOT trust the result until it has screened the
 // selected key's RFC 7638 thumbprint against the revocation list of the directory it
 // came from (WBAKeyResolver.Revoked with that directory, or a snapshot of that
-// list); otherwise adopting this selector defeats emergency revocation. Prefer ActiveEd25519KeyScreened, which folds that
-// screen into selection. This bare form is for non-verification callers only.
+// list); otherwise adopting this selector defeats emergency revocation. Prefer
+// ActiveEd25519KeyScreened, which folds that screen into selection. This bare form is
+// for non-verification callers only.
 func ActiveEd25519Key(
 	directory *forav1.WBAFile,
 	now time.Time,

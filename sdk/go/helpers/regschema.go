@@ -691,8 +691,10 @@ func checkEvaluationCost(doc any) SchemaVerdict {
 type costWalker struct {
 	root    any
 	anchors map[string]any
-	memo    map[string]refFacts // resolved reference location -> what is true of it, so a target reached twice is counted once
-	onStack map[string]bool     // resolved locations currently being counted, which is how a cycle is seen
+	// memo maps a resolved reference location to what is true of it, so a target reached
+	// twice is counted once.
+	memo    map[string]refFacts
+	onStack map[string]bool // resolved locations currently being counted, which is how a cycle is seen
 	verdict SchemaVerdict
 }
 

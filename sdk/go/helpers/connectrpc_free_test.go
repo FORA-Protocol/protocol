@@ -86,7 +86,9 @@ func TestHelpersConnectrpcFree(t *testing.T) {
 			name, _ := filepath.Rel(root, file)
 			if path, bad := importsConnectrpc(t, name, readSourceFile(t, file)); bad {
 				t.Errorf(
-					"%s imports %q; every package the L1 helpers are built from must be transport-neutral (zero Connect) so a non-Connect consumer compiles no connectrpc — move the Connect-coupled code (AsConnectError / connect.Error unwrap) into the connect binding",
+					"%s imports %q; every package the L1 helpers are built from must be transport-neutral (zero Connect) so a "+
+						"non-Connect consumer compiles no connectrpc — move the Connect-coupled code (AsConnectError / connect.Error "+
+						"unwrap) into the connect binding",
 					name,
 					path,
 				)
@@ -108,7 +110,8 @@ func TestHelpersConnectrpcFree(t *testing.T) {
 // substring scan would hit cannot occur. ---
 
 func TestHelpersConnectrpcFree_Meta_CatchesRealImport(t *testing.T) {
-	src := "package helpers\n\nimport (\n\t\"errors\"\n\n\t\"connectrpc.com/connect\"\n)\n\nvar _ = errors.New\nvar _ = connect.CodeUnauthenticated\n"
+	src := "package helpers\n\nimport (\n\t\"errors\"\n\n\t\"connectrpc.com/connect\"\n)\n\nvar _ = errors.New\nvar _ " +
+		"= connect.CodeUnauthenticated\n"
 	path, bad := importsConnectrpc(t, "synthetic.go", src)
 	if !bad {
 		t.Fatal("guard must flag a real connectrpc.com/connect import")
@@ -121,14 +124,16 @@ func TestHelpersConnectrpcFree_Meta_CatchesRealImport(t *testing.T) {
 func TestHelpersConnectrpcFree_Meta_IgnoresCommentMention(t *testing.T) {
 	// A file that only MENTIONS connectrpc.com in a comment (as validate.go does)
 	// must NOT be flagged — only real imports count.
-	src := "package helpers\n\n// This wraps connectrpc.com/validate under the hood, but imports nothing from it.\nimport \"sync\"\n\nvar _ sync.Mutex\n"
+	src := "package helpers\n\n// This wraps connectrpc.com/validate under the hood, but imports nothing from it.\n" +
+		"import \"sync\"\n\nvar _ sync.Mutex\n"
 	if _, bad := importsConnectrpc(t, "synthetic.go", src); bad {
 		t.Fatal("guard must NOT fire on a comment-only connectrpc.com mention")
 	}
 }
 
 func TestHelpersConnectrpcFree_Meta_PassesCleanSource(t *testing.T) {
-	src := "package helpers\n\nimport (\n\t\"errors\"\n\n\tforav1 \"github.com/FORA-Protocol/protocol/gen/go/fora/v1\"\n)\n\nvar _ = errors.New\nvar _ *forav1.ErrorDetail\n"
+	src := "package helpers\n\nimport (\n\t\"errors\"\n\n\tforav1 " +
+		"\"github.com/FORA-Protocol/protocol/gen/go/fora/v1\"\n)\n\nvar _ = errors.New\nvar _ *forav1.ErrorDetail\n"
 	if path, bad := importsConnectrpc(t, "synthetic.go", src); bad {
 		t.Fatalf("guard must PASS a connect-free file; flagged %q", path)
 	}

@@ -1600,16 +1600,6 @@
       ]
     },
     {
-      "path": "sdk/go/connect/callerror.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "// sign, or an answer strict decoding refused \u2014 and nil for anything else. connect-go wraps an error a transport returns as",
-      "count": 1,
-      "sizes": [
-        123
-      ]
-    },
-    {
       "path": "sdk/go/connect/catalog_test.go",
       "rule": "staticcheck",
       "message": "SA1019: req.Msg.GetPaths is deprecated: Marked as deprecated in fora/v1/fora.proto. ",
@@ -1704,16 +1694,6 @@
       "count": 1,
       "sizes": [
         15
-      ]
-    },
-    {
-      "path": "sdk/go/connect/gen_error_detail_wire_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "for _, k := range []forav1.RestrictionKind{forav1.RestrictionKind_RESTRICTION_KIND_USER_TYPE, forav1.RestrictionKind_RESTRICTION_KIND_OTHER} {",
-      "count": 1,
-      "sizes": [
-        143
       ]
     },
     {
@@ -1901,16 +1881,6 @@
       ]
     },
     {
-      "path": "sdk/go/connect/strict_envelope_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "body:   `{\"code\":\"permission_denied\",\"message\":\"no\",\"details\":[{\"type\":\"fora.v1.ErrorDetail\",\"value\":\"` + valid + `\"}]}`,",
-      "count": 1,
-      "sizes": [
-        124
-      ]
-    },
-    {
       "path": "sdk/go/connect/synthesized_detail_corpus_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestSynthesizedDetailCorpus_EdgeRowsAgreeWithTheTokenTable is N, max is 10",
@@ -1988,16 +1958,6 @@
       "count": 1,
       "sizes": [
         11
-      ]
-    },
-    {
-      "path": "sdk/go/connectserver/handler.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"connectserver: WithValidation(ValidationStrict) was requested but the validator could not be built: \" + err.Error(),",
-      "count": 1,
-      "sizes": [
-        121
       ]
     },
     {
@@ -2091,46 +2051,6 @@
       ]
     },
     {
-      "path": "sdk/go/core/library_adoption_guard_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"%s imports %q; core and every package it is built from must be transport-neutral (zero Connect) so a non-Connect consumer compiles no connectrpc \u2014 the Connect binding lives ONLY in sdk/go/connect\",",
-      "count": 1,
-      "sizes": [
-        203
-      ]
-    },
-    {
-      "path": "sdk/go/core/library_adoption_guard_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "src := \"package core\\n\\n// This wraps connectrpc.com/validate under the hood, but imports nothing from it.\\nimport \\\"sync\\\"\\n\\nvar _ sync.Mutex\\n\"",
-      "count": 1,
-      "sizes": [
-        147
-      ]
-    },
-    {
-      "path": "sdk/go/core/library_adoption_guard_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "src := \"package core\\n\\nimport (\\n\\t\\\"errors\\\"\\n\\n\\t\\\"connectrpc.com/connect\\\"\\n)\\n\\nvar _ = errors.New\\nvar _ = connect.CodeUnauthenticated\\n\"",
-      "count": 1,
-      "sizes": [
-        144
-      ]
-    },
-    {
-      "path": "sdk/go/core/library_adoption_guard_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "src := \"package core\\n\\nimport (\\n\\t\\\"errors\\\"\\n\\n\\tforav1 \\\"github.com/FORA-Protocol/protocol/gen/go/fora/v1\\\"\\n)\\n\\nvar _ = errors.New\\nvar _ *forav1.ErrorDetail\\n\"",
-      "count": 1,
-      "sizes": [
-        167
-      ]
-    },
-    {
       "path": "sdk/go/examples/agent/agent.go",
       "rule": "gosec",
       "message": "G115: integer overflow conversion int -> int32",
@@ -2185,56 +2105,6 @@
       "count": 1,
       "sizes": [
         13
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/audience_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "for _, self := range []string{\"\", \"https://exchange.example\", \"exchange.example/v1\", \"-bad.example\", \"exchange.example.\"} {",
-      "count": 1,
-      "sizes": [
-        124
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/connectrpc_free_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"%s imports %q; every package the L1 helpers are built from must be transport-neutral (zero Connect) so a non-Connect consumer compiles no connectrpc \u2014 move the Connect-coupled code (AsConnectError / connect.Error unwrap) into the connect binding\",",
-      "count": 1,
-      "sizes": [
-        253
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/connectrpc_free_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "src := \"package helpers\\n\\n// This wraps connectrpc.com/validate under the hood, but imports nothing from it.\\nimport \\\"sync\\\"\\n\\nvar _ sync.Mutex\\n\"",
-      "count": 1,
-      "sizes": [
-        150
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/connectrpc_free_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "src := \"package helpers\\n\\nimport (\\n\\t\\\"errors\\\"\\n\\n\\t\\\"connectrpc.com/connect\\\"\\n)\\n\\nvar _ = errors.New\\nvar _ = connect.CodeUnauthenticated\\n\"",
-      "count": 1,
-      "sizes": [
-        147
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/connectrpc_free_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "src := \"package helpers\\n\\nimport (\\n\\t\\\"errors\\\"\\n\\n\\tforav1 \\\"github.com/FORA-Protocol/protocol/gen/go/fora/v1\\\"\\n)\\n\\nvar _ = errors.New\\nvar _ *forav1.ErrorDetail\\n\"",
-      "count": 1,
-      "sizes": [
-        170
       ]
     },
     {
@@ -2418,26 +2288,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/directory_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "SignatureInput: `sig1=(\"@authority\";req \"content-digest\");created=1790812200;expires=1790815800;keyid=\"kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k\";alg=\"ed25519\";tag=\"http-message-signatures-directory\"`,",
-      "count": 1,
-      "sizes": [
-        205
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/doc.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "//\tL2  transport-neutral core + Connect bindings  sdk/go/core; sdk/go/connect (client), sdk/go/connectserver (server)  (state injected)",
-      "count": 1,
-      "sizes": [
-        135
-      ]
-    },
-    {
       "path": "sdk/go/helpers/gen_audience_vectors_test.go",
       "rule": "funlen",
       "message": "Function 'buildAudienceVectors' is too long (N > 80)",
@@ -2455,46 +2305,6 @@
       "count": 1,
       "sizes": [
         53
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_delegation_chains_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"expect.token_index is 0 when the refusal is found while decoding, before the chain depth is known (size, syntax, header and claim checks), \" +",
-      "count": 1,
-      "sizes": [
-        144
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_delegation_chains_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"otherwise the root-relative position, 1 for the root. mirrors are the plaintext Delegation fields next to the token; \" +",
-      "count": 1,
-      "sizes": [
-        122
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_delegation_chains_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"plaintext Delegation fields that disagree with the signed chain change nothing; an Exchange verifies the chain and never reads them for trust\",",
-      "count": 1,
-      "sizes": [
-        148
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_delegation_chains_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"the fifth token is not a compact JWS; depth is counted before it would be decoded, so the outcome is too_deep, not malformed\",",
-      "count": 1,
-      "sizes": [
-        130
       ]
     },
     {
@@ -2606,16 +2416,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/gen_documented_chains_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "Note: \"authentication page, Delegated Sub-Agent example: the legal agent narrows the IAM grant to credit:read for a sub-agent, one hour shorter\",",
-      "count": 1,
-      "sizes": [
-        148
-      ]
-    },
-    {
       "path": "sdk/go/helpers/gen_errordetail_vectors_test.go",
       "rule": "funlen",
       "message": "Function 'buildErrorDetailVectors' is too long (N > 80)",
@@ -2673,16 +2473,6 @@
       "count": 1,
       "sizes": [
         229
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_licenseterm_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "emit := func(name string, e *forav1.ResourceEntry, render func(*testing.T, proto.Message) json.RawMessage) ltEntryVector {",
-      "count": 1,
-      "sizes": [
-        123
       ]
     },
     {
@@ -2776,26 +2566,6 @@
     },
     {
       "path": "sdk/go/helpers/gen_regschema_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "`{\"$defs\":{\"default\":{\"$ref\":\"https://evil.example/s.json\"}},\"type\":\"object\",\"properties\":{\"v\":{\"$ref\":\"#/$defs/default\"}}}`,",
-      "count": 1,
-      "sizes": [
-        128
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_regschema_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "`{\"$schema\":\"` + RegistrationSchemaDialect + `\",\"type\":\"object\",\"required\":[\"legal_name\",\"vat_id\"],\"properties\":{\"legal_name\":{\"type\":\"string\",\"minLength\":1},\"vat_id\":{\"type\":\"string\",\"pattern\":\"^[A-Z]{2}[0-9]+$\"},\"address\":{\"type\":\"object\",\"properties\":{\"postal_code\":{\"type\":\"string\"}}}},\"additionalProperties\":false}`,",
-      "count": 1,
-      "sizes": [
-        324
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_regschema_vectors_test.go",
       "rule": "maintidx",
       "message": "Function name: buildRegSchemaCompileVectors, Cyclomatic Complexity: N, Halstead Volume: N, Maintainability Index: N",
       "source": "func buildRegSchemaCompileVectors(t *testing.T) []compileVector {",
@@ -2851,46 +2621,6 @@
       "message": "buildVerifyRequestNegVectors$3 - now always receives negFreshNow (1700000100)",
       "source": "mkEmpty := func(name string, now int64) verifyRequestNegVector { return mkFrom(emptyBase, name, now) }",
       "count": 1
-    },
-    {
-      "path": "sdk/go/helpers/gen_wire_null_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"an unset Timestamp renders as null; the type generator flattens it to a string schema, so a rule written for message-typed fields refuses it\",",
-      "count": 1,
-      "sizes": [
-        146
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/gen_wire_null_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "Note:     \"a null on a field carrying a default is the default, not an absence \u2014 the oracle reads keyid as the empty string\",",
-      "count": 1,
-      "sizes": [
-        128
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/hosts.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "const BareDomainPattern = `^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$`",
-      "count": 1,
-      "sizes": [
-        201
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/io_leaf_guard_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"pure L1 file %s names a DIALING/socket surface \u2014 the trust core must open no sockets; move any fetch into sdk/go/resolvers behind the SSRF guard\",",
-      "count": 1,
-      "sizes": [
-        151
-      ]
     },
     {
       "path": "sdk/go/helpers/licenseterm.go",
@@ -2983,36 +2713,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/multisig_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "for _, want := range []string{`\"signature-agent\";key=\"sig1\"`, `\"signature\";key=\"sig1\"`, `\"signature-input\";key=\"sig1\"`, `\"signature-agent\";key=\"sig2\"`} {",
-      "count": 1,
-      "sizes": [
-        154
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/multisig_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "{\"signature without signature-input\", append(append([]helpers.CoveredComponent{}, own...), memberCovered(\"sig1\"), link(\"signature\", \"sig1\"))},",
-      "count": 1,
-      "sizes": [
-        144
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/multisig_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "{\"without a component sig1 lists\", append(append([]helpers.CoveredComponent{}, own...), link(\"signature\", \"sig1\"), link(\"signature-input\", \"sig1\"))},",
-      "count": 1,
-      "sizes": [
-        151
-      ]
-    },
-    {
       "path": "sdk/go/helpers/pop_base_internal_test.go",
       "rule": "revive",
       "message": "argument-limit: maximum number of arguments per function exceeded; max 5 but got N",
@@ -3050,16 +2750,6 @@
       "count": 1,
       "sizes": [
         15
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/pop_verify.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "const PoPAcceptSignature = `sig1=(\"@method\" \"@target-uri\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"` + WBATag + `\"`",
-      "count": 1,
-      "sizes": [
-        125
       ]
     },
     {
@@ -3343,16 +3033,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "memo    map[string]refFacts // resolved reference location -> what is true of it, so a target reached twice is counted once",
-      "count": 1,
-      "sizes": [
-        124
-      ]
-    },
-    {
       "path": "sdk/go/helpers/regschema_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestTheRawEntryPointPinsTheOrderOfItsChecks is N, max is 10",
@@ -3543,16 +3223,6 @@
       ]
     },
     {
-      "path": "sdk/go/helpers/verify_wireorder_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "`(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");tag=\"web-bot-auth\";keyid=%q;alg=%q;expires=%d;created=%d`,",
-      "count": 1,
-      "sizes": [
-        149
-      ]
-    },
-    {
       "path": "sdk/go/helpers/wba.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function signatureDirectory is N, max is 10",
@@ -3620,36 +3290,6 @@
       "count": 1,
       "sizes": [
         18
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/wba_profile_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "want := `sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created;expires;tag=\"web-bot-auth\"`",
-      "count": 1,
-      "sizes": [
-        138
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/wba_profile_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "wantInput: `sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created=1790812800;expires=1790813100;keyid=\"kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k\";alg=\"ed25519\";nonce=\"TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg\";tag=\"web-bot-auth\"`,",
-      "count": 1,
-      "sizes": [
-        327
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/wba_profile_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "wantInput: `sig1=(\"@method\" \"@target-uri\" \"content-digest\" \"authorization\" \"signature-agent\";key=\"sig1\");created=1790812801;expires=1790813101;keyid=\"poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U\";alg=\"ed25519\";nonce=\"7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg\";tag=\"web-bot-auth\"`,",
-      "count": 1,
-      "sizes": [
-        327
       ]
     },
     {
@@ -4163,16 +3803,6 @@
       ]
     },
     {
-      "path": "sdk/go/resolvers/documents_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "const readerJWK = `{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"x\":\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\",\"not_before\":\"2026-05-01T00:00:00Z\",\"not_after\":\"2027-05-01T00:00:00Z\"}`",
-      "count": 1,
-      "sizes": [
-        196
-      ]
-    },
-    {
       "path": "sdk/go/resolvers/endpointresolver.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function ResolveEndpoint is N, max is 10",
@@ -4200,16 +3830,6 @@
       "count": 1,
       "sizes": [
         15
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/gen_active_key_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "Note:    \"active_ed25519_key document-order selection verdicts produced by the sdk/go oracle; py/ts replay and must match every vector\",",
-      "count": 1,
-      "sizes": [
-        138
       ]
     },
     {
@@ -4253,76 +3873,6 @@
       ]
     },
     {
-      "path": "sdk/go/resolvers/gen_document_check_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "Body:        `{\"keys\":[` + jwkOK + `],\"revocation_url\":\"https://agent.example/.well-known/fora-key-revocations.json\"}`,",
-      "count": 1,
-      "sizes": [
-        122
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/gen_document_check_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "Body:        `{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"terms_digest\":\"sha256:0000000000000000000000000000000000000000000000000000000000000000\"}`,",
-      "count": 1,
-      "sizes": [
-        144
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/gen_document_check_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "Note:    \"The verdict each document reader reaches for the bytes and the Content-Type a party served, produced by the sdk/go acceptDocument oracle; py/ts replay and must match every vector\",",
-      "count": 1,
-      "sizes": [
-        192
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/gen_document_check_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "Note:    \"Whether the bytes at License.uri match License.uri_digest, produced by the sdk/go verifyLicenseDigest oracle; py/ts replay and must match every vector\",",
-      "count": 1,
-      "sizes": [
-        164
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/gen_document_check_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "jwkOK      = `{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"x\":\"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\",\"not_before\":\"2026-05-01T00:00:00Z\",\"not_after\":\"2027-05-01T00:00:00Z\"}`",
-      "count": 1,
-      "sizes": [
-        192
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/gen_document_check_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "manifestOK = `{\"ver\":\"1.0\",\"role\":\"ROLE_EXCHANGE\",\"domain\":\"exchange.example\",\"endpoint\":\"https://exchange.example/rpc\"}`",
-      "count": 1,
-      "sizes": [
-        122
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/gen_offer_key_clamp_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "Note: \"offer-key cache expiry = min(now+ttl, not_after), produced by the sdk/go clampOfferKeyExpiry oracle; py/ts replay and must match every vector\",",
-      "count": 1,
-      "sizes": [
-        152
-      ]
-    },
-    {
       "path": "sdk/go/resolvers/gen_revocation_membership_vectors_test.go",
       "rule": "funlen",
       "message": "Function 'buildRevocationMembershipVector' is too long (N > 80)",
@@ -4330,46 +3880,6 @@
       "count": 1,
       "sizes": [
         84
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/gen_revocation_membership_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "Note: \"revoked(thumbprint, directory) reports membership in that directory's own revocation list, independent of WBA directory membership; no directory's list answers for another's keys; verdicts produced by the sdk/go oracle\",",
-      "count": 1,
-      "sizes": [
-        229
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/gen_wba_join_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "Note: \"fetcher-level host+port join, produced by the sdk/go joinDirectoryHost oracle (net.JoinHostPort, empty port passes through); go/py/ts all replay it and must match every vector, dialable included\",",
-      "count": 1,
-      "sizes": [
-        205
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/gen_wba_url_vectors_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "Note: \"WBA directory URL = scheme://host + /.well-known/http-message-signatures-directory, produced by the sdk/go WBADirectoryURL oracle; py/ts replay and must match every vector\",",
-      "count": 1,
-      "sizes": [
-        182
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/library_adoption_guard_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"wellknownkeyresolver.go is missing the vetted-library replacement \\\"jose.JSONWebKeySet\\\"; the hand-rolled path was not upgraded\",",
-      "count": 1,
-      "sizes": [
-        133
       ]
     },
     {
@@ -4400,16 +3910,6 @@
       "count": 1,
       "sizes": [
         14
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/wba_join_corpus_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"%s: the oracle joins domain=%q port=%q to %q, which is not a valid authority \u2014 the fetcher must dial nothing, but it dialled %v\",",
-      "count": 1,
-      "sizes": [
-        136
       ]
     },
     {
@@ -4494,16 +3994,6 @@
     },
     {
       "path": "sdk/go/resolvers/wbakeyresolver.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "// list); otherwise adopting this selector defeats emergency revocation. Prefer ActiveEd25519KeyScreened, which folds that",
-      "count": 1,
-      "sizes": [
-        122
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver.go",
       "rule": "nilerr",
       "message": "error is not nil (line N) but it returns nil",
       "source": "return nil",
@@ -4517,41 +4007,11 @@
       "count": 1
     },
     {
-      "path": "sdk/go/resolvers/wbakeyresolver_directorybase_internal_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "{\"bare host:port with a bare trailing slash\", \"agent.example:8443/\", \"https://agent.example:8443\", \"agent.example:8443\"},",
-      "count": 1,
-      "sizes": [
-        123
-      ]
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"SSRFGuard left a custom TLS dialer installed \u2014 net/http prefers it over DialContext on https, so the address pin never runs\",",
-      "count": 1,
-      "sizes": [
-        129
-      ]
-    },
-    {
       "path": "sdk/go/resolvers/wbakeyresolver_ssrf_internal_test.go",
       "rule": "staticcheck",
       "message": "SA1019: guarded.DialTLS has been deprecated since Go 1.14: Use DialTLSContext instead, which allows the transport to cancel dials as soon as they are no longer needed. If both are set, DialTLSContext takes priority. ",
       "source": "if guarded.DialTLSContext != nil || guarded.DialTLS != nil {",
       "count": 1
-    },
-    {
-      "path": "sdk/go/resolvers/wbakeyresolver_test.go",
-      "rule": "lll",
-      "message": "The line is N characters long, which exceeds the maximum of 120 characters.",
-      "source": "\"fetch/parse failure must be errors.Is-DISTINCT from ErrUnknownKey to preserve broker composite fail-closed semantics\",",
-      "count": 1,
-      "sizes": [
-        124
-      ]
     }
   ]
 }

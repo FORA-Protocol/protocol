@@ -162,7 +162,8 @@ func IsBareHost(ref string) (bool, error) {
 // exactly the values a digit count waves through: :0, :65536 and :99999 name no
 // port at all, and :0443 is not a spelling of 443 but a different string that
 // would compare unequal to it.
-const BareDomainPattern = `^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$`
+const BareDomainPattern = `^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*` +
+	`(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$`
 
 // MaxBareDomainLen is the length bound belonging to the same rule — the
 // protovalidate `string.max_len` those fields carry. Without it a client would

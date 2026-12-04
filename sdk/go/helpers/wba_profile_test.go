@@ -120,13 +120,19 @@ func TestSignRequest_reproducesTheDocumentedExamples(t *testing.T) {
 	}{
 		{
 			name: "single hop", ex: vectorio.DocSingleHop,
-			wantInput: `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812800;expires=1790813100;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";nonce="TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg";tag="web-bot-auth"`,
-			wantSig:   "sig1=:aULb8FS7RPjIIqkdeKtlStcLXJX4lPVgj2ua6xCJLFua1TmlzUsN6nqdgAUV0rz9w6QCkf5mZbZUD/EDP3JaDQ==:",
+			wantInput: `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");` +
+				`created=1790812800;expires=1790813100;keyid="kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k";alg="ed25519";` +
+				`nonce="TsrHAzO3DzKC9fj7sOvG6npFB86tAdaQ1XH4pBDIAPmZ93MbjGmCgXXhEyx-lC4CG6yY3ZwTqAVPC6LEeNMXIg";` +
+				`tag="web-bot-auth"`,
+			wantSig: "sig1=:aULb8FS7RPjIIqkdeKtlStcLXJX4lPVgj2ua6xCJLFua1TmlzUsN6nqdgAUV0rz9w6QCkf5mZbZUD/EDP3JaDQ==:",
 		},
 		{
 			name: "broker", ex: vectorio.DocBroker,
-			wantInput: `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created=1790812801;expires=1790813101;keyid="poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U";alg="ed25519";nonce="7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg";tag="web-bot-auth"`,
-			wantSig:   "sig1=:UxLUQx12bkE64vcjKd7SPWf2KH373Y43g+zchO7W9HPLx9DEBWXOQf1CE8dqcN6E6+cITXiBgUZ5mDaO6HZzDg==:",
+			wantInput: `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");` +
+				`created=1790812801;expires=1790813101;keyid="poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U";alg="ed25519";` +
+				`nonce="7jwqQ5Qo8ytp-rXrRXvOS6tktBBVNJ1Rds5Ypdvh2L3QwG_335-eo89DX7NoxoLuwpT-4uz2aEaIZEzqlKbNIg";` +
+				`tag="web-bot-auth"`,
+			wantSig: "sig1=:UxLUQx12bkE64vcjKd7SPWf2KH373Y43g+zchO7W9HPLx9DEBWXOQf1CE8dqcN6E6+cITXiBgUZ5mDaO6HZzDg==:",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -320,7 +326,8 @@ func TestVerifyRequest_refusesWhatTheProfileDoesNot(t *testing.T) {
 // TestAcceptSignature_value pins the field a refusal carries, the one the
 // authentication page shows.
 func TestAcceptSignature_value(t *testing.T) {
-	want := `sig1=("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");created;expires;tag="web-bot-auth"`
+	want := `sig1=("@method" "@target-uri" "content-digest" "authorization" ` +
+		`"signature-agent";key="sig1");created;expires;tag="web-bot-auth"`
 	if got := helpers.AcceptSignature(false); got != want {
 		t.Errorf("AcceptSignature(false)\n got %s\nwant %s", got, want)
 	}

@@ -39,7 +39,8 @@ func wireOrderSignedRequest(t *testing.T, body []byte) (*http.Request, ed25519.P
 
 	// Foreign param order: tag;keyid;alg;expires;created (NOT this SDK's order).
 	inner := fmt.Sprintf(
-		`("@method" "@target-uri" "content-digest" "authorization" "signature-agent";key="sig1");tag="web-bot-auth";keyid=%q;alg=%q;expires=%d;created=%d`,
+		`("@method" "@target-uri" "content-digest" "authorization" `+
+			`"signature-agent";key="sig1");tag="web-bot-auth";keyid=%q;alg=%q;expires=%d;created=%d`,
 		harness.AgentKeyID,
 		helpers.AlgEd25519,
 		tExpires,

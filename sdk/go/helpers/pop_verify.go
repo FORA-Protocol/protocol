@@ -48,7 +48,8 @@ const (
 // PoPAcceptSignature is the Accept-Signature value a refused delivery proof is
 // answered with: the components a proof must cover at least, the dictionary form
 // of Signature-Agent, and the created, expires and tag parameters.
-const PoPAcceptSignature = `sig1=("@method" "@target-uri" "signature-agent";key="sig1");created;expires;tag="` + WBATag + `"`
+const PoPAcceptSignature = `sig1=("@method" "@target-uri" "signature-agent";key="sig1");` +
+	`created;expires;tag="` + WBATag + `"`
 
 // PoPError is the refusal of a delivery proof. AcceptSignature is
 // PoPAcceptSignature when the fetcher can fix the refusal by signing again as the

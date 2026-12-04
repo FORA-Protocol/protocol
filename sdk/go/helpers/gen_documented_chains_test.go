@@ -16,6 +16,10 @@ import (
 	"github.com/FORA-Protocol/protocol/sdk/go/internal/vectorio"
 )
 
+// subAgentNote is the note of the Delegated Sub-Agent case.
+const subAgentNote = "authentication page, Delegated Sub-Agent example: the legal agent narrows the IAM grant to " +
+	"credit:read for a sub-agent, one hour shorter"
+
 // documentedChains are the chains the documentation embeds as real tokens, with
 // the identities, audiences and scopes the pages' stories use. The conformance
 // test in conformance/docdelegation_test.go finds every documented token, looks
@@ -108,7 +112,7 @@ func documentedChains(t *testing.T) []chainCase {
 		},
 		{
 			Name: "docs_delegated_sub_agent",
-			Note: "authentication page, Delegated Sub-Agent example: the legal agent narrows the IAM grant to credit:read for a sub-agent, one hour shorter",
+			Note: subAgentNote,
 			Token: mintChain(
 				t,
 				[]ed25519.PrivateKey{iam, legal},

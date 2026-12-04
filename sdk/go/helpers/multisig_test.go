@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -165,7 +166,10 @@ func TestMultisig_coverPreviousCoversTheEarlierSignatureCompletely(t *testing.T)
 		t.Fatalf("Signature-Input = %s", req.Header.Get("Signature-Input"))
 	}
 	sig2 := members[1]
-	for _, want := range []string{`"signature-agent";key="sig1"`, `"signature";key="sig1"`, `"signature-input";key="sig1"`, `"signature-agent";key="sig2"`} {
+	for _, want := range []string{
+		`"signature-agent";key="sig1"`, `"signature";key="sig1"`,
+		`"signature-input";key="sig1"`, `"signature-agent";key="sig2"`,
+	} {
 		if !strings.Contains(sig2, want) {
 			t.Errorf("sig2 does not cover %s: %s", want, sig2)
 		}
@@ -197,8 +201,14 @@ func TestMultisig_incompleteCoverageIsRefused(t *testing.T) {
 		name    string
 		covered []helpers.CoveredComponent
 	}{
-		{"signature without signature-input", append(append([]helpers.CoveredComponent{}, own...), memberCovered("sig1"), link("signature", "sig1"))},
-		{"without a component sig1 lists", append(append([]helpers.CoveredComponent{}, own...), link("signature", "sig1"), link("signature-input", "sig1"))},
+		{
+			"signature without signature-input",
+			slices.Concat(own, []helpers.CoveredComponent{memberCovered("sig1"), link("signature", "sig1")}),
+		},
+		{
+			"without a component sig1 lists",
+			slices.Concat(own, []helpers.CoveredComponent{link("signature", "sig1"), link("signature-input", "sig1")}),
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := []byte(`{"q":3}`)

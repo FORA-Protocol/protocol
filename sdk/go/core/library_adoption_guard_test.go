@@ -189,7 +189,8 @@ func TestCoreConnectrpcFree(t *testing.T) {
 			name, _ := filepath.Rel(root, file)
 			if path, bad := importsConnectrpc(t, name, readSource(t, file)); bad {
 				t.Errorf(
-					"%s imports %q; core and every package it is built from must be transport-neutral (zero Connect) so a non-Connect consumer compiles no connectrpc — the Connect binding lives ONLY in sdk/go/connect",
+					"%s imports %q; core and every package it is built from must be transport-neutral (zero Connect) so a "+
+						"non-Connect consumer compiles no connectrpc — the Connect binding lives ONLY in sdk/go/connect",
 					name,
 					path,
 				)
@@ -210,7 +211,8 @@ func TestCoreConnectrpcFree(t *testing.T) {
 // scan would hit cannot occur. ---
 
 func TestConnectrpcFree_Meta_CatchesRealImport(t *testing.T) {
-	src := "package core\n\nimport (\n\t\"errors\"\n\n\t\"connectrpc.com/connect\"\n)\n\nvar _ = errors.New\nvar _ = connect.CodeUnauthenticated\n"
+	src := "package core\n\nimport (\n\t\"errors\"\n\n\t\"connectrpc.com/connect\"\n)\n\nvar _ = errors.New\nvar _ = " +
+		"connect.CodeUnauthenticated\n"
 	path, bad := importsConnectrpc(t, "synthetic.go", src)
 	if !bad {
 		t.Fatal("guard must flag a real connectrpc.com/connect import")
@@ -221,14 +223,16 @@ func TestConnectrpcFree_Meta_CatchesRealImport(t *testing.T) {
 }
 
 func TestConnectrpcFree_Meta_IgnoresCommentMention(t *testing.T) {
-	src := "package core\n\n// This wraps connectrpc.com/validate under the hood, but imports nothing from it.\nimport \"sync\"\n\nvar _ sync.Mutex\n"
+	src := "package core\n\n// This wraps connectrpc.com/validate under the hood, but imports nothing from it.\nimport " +
+		"\"sync\"\n\nvar _ sync.Mutex\n"
 	if _, bad := importsConnectrpc(t, "synthetic.go", src); bad {
 		t.Fatal("guard must NOT fire on a comment-only connectrpc.com mention")
 	}
 }
 
 func TestConnectrpcFree_Meta_PassesCleanSource(t *testing.T) {
-	src := "package core\n\nimport (\n\t\"errors\"\n\n\tforav1 \"github.com/FORA-Protocol/protocol/gen/go/fora/v1\"\n)\n\nvar _ = errors.New\nvar _ *forav1.ErrorDetail\n"
+	src := "package core\n\nimport (\n\t\"errors\"\n\n\tforav1 \"github.com/FORA-Protocol/protocol/gen/go/fora/v1\"\n" +
+		")\n\nvar _ = errors.New\nvar _ *forav1.ErrorDetail\n"
 	if path, bad := importsConnectrpc(t, "synthetic.go", src); bad {
 		t.Fatalf("guard must PASS a connect-free file; flagged %q", path)
 	}

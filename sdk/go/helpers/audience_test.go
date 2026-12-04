@@ -18,7 +18,8 @@ import (
 // the whole reason AudienceAccepted is not the zero value, so it is pinned here
 // rather than left to the declaration order.
 func TestCheckAudience_UnusableIdentityIsAnErrorAndNeverAnAcceptance(t *testing.T) {
-	for _, self := range []string{"", "https://exchange.example", "exchange.example/v1", "-bad.example", "exchange.example."} {
+	unusable := []string{"", "https://exchange.example", "exchange.example/v1", "-bad.example", "exchange.example."}
+	for _, self := range unusable {
 		verdict, err := helpers.CheckAudience(self, "exchange.example")
 		if !errors.Is(err, helpers.ErrAudienceIdentity) {
 			t.Errorf("CheckAudience(%q, ...) error = %v, want ErrAudienceIdentity", self, err)

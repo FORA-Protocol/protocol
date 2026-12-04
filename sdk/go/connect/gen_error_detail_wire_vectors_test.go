@@ -170,7 +170,10 @@ func buildErrorDetailWireVectors(t *testing.T) []wireVector {
 	unpacked := deterministic(t, &forav1.ErrorDetail{Domain: exchangeDomain})
 	denial := protowire.AppendTag(nil, 1, protowire.VarintType)
 	denial = protowire.AppendVarint(denial, uint64(forav1.DenialReason_DENIAL_REASON_RESTRICTION_NOT_SATISFIED))
-	for _, k := range []forav1.RestrictionKind{forav1.RestrictionKind_RESTRICTION_KIND_USER_TYPE, forav1.RestrictionKind_RESTRICTION_KIND_OTHER} {
+	kinds := []forav1.RestrictionKind{
+		forav1.RestrictionKind_RESTRICTION_KIND_USER_TYPE, forav1.RestrictionKind_RESTRICTION_KIND_OTHER,
+	}
+	for _, k := range kinds {
 		denial = protowire.AppendTag(denial, 2, protowire.VarintType)
 		denial = protowire.AppendVarint(denial, uint64(k))
 	}

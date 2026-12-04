@@ -481,6 +481,19 @@ func buildRegSchemaMatchVectors(t *testing.T) []matchVector {
 	return out
 }
 
+// realisticRegistrationSchema is a schema of the shape an Exchange publishes: required
+// members, a pattern, and a nested object.
+const realisticRegistrationSchema = `{"$schema":"` + RegistrationSchemaDialect +
+	`","type":"object","required":["legal_name","vat_id"],` +
+	`"properties":{"legal_name":{"type":"string","minLength":1},"vat_id":{"type":"string",` +
+	`"pattern":"^[A-Z]{2}[0-9]+$"},"address":{"type":"object","properties":{"postal_code":{"type":"string"}}}},` +
+	`"additionalProperties":false}`
+
+// defaultNamedRemoteRefSchema is a schema whose definition is named default and carries
+// a remote reference.
+const defaultNamedRemoteRefSchema = `{"$defs":{"default":{"$ref":"https://evil.example/s.json"}},"type":"object",` +
+	`"properties":{"v":{"$ref":"#/$defs/default"}}}`
+
 // buildRegSchemaCompileVectors enumerates what a published schema may and may not
 // be. Every compile rule gets at least one acceptance and one refusal, and the
 // caps get both sides of their boundary, so a port that implemented "> " as ">="
@@ -503,7 +516,7 @@ func buildRegSchemaCompileVectors(t *testing.T) []compileVector {
 		{"omits_the_dialect", `{"type":"object","required":["vat_id"]}`, SchemaAccepted},
 		{
 			"realistic_registration_schema",
-			`{"$schema":"` + RegistrationSchemaDialect + `","type":"object","required":["legal_name","vat_id"],"properties":{"legal_name":{"type":"string","minLength":1},"vat_id":{"type":"string","pattern":"^[A-Z]{2}[0-9]+$"},"address":{"type":"object","properties":{"postal_code":{"type":"string"}}}},"additionalProperties":false}`,
+			realisticRegistrationSchema,
 			SchemaAccepted,
 		},
 
@@ -598,7 +611,7 @@ func buildRegSchemaCompileVectors(t *testing.T) []compileVector {
 		},
 		{
 			"a_definition_named_default_carrying_a_remote_ref",
-			`{"$defs":{"default":{"$ref":"https://evil.example/s.json"}},"type":"object","properties":{"v":{"$ref":"#/$defs/default"}}}`,
+			defaultNamedRemoteRefSchema,
 			SchemaRemoteRef,
 		},
 

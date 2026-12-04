@@ -240,10 +240,10 @@ func sendError(op string, err error) error {
 
 // localRefusal returns the CallError for a failure this client computed during the
 // round trip — a pre-signing hook it refused, a request the signer refused to
-// sign, or an answer strict decoding refused — and nil for anything else. connect-go wraps an error a transport returns as
-// CodeUnavailable and passes an interceptor's through as given, so without this the
-// first would read as a peer that never answered and the second as an unclassified
-// failure.
+// sign, or an answer strict decoding refused — and nil for anything else. connect-go
+// wraps an error a transport returns as CodeUnavailable and passes an interceptor's
+// through as given, so without this the first would read as a peer that never answered
+// and the second as an unclassified failure.
 func localRefusal(op string, err error) *CallError {
 	var hook *beforeSignError
 	if errors.As(err, &hook) {

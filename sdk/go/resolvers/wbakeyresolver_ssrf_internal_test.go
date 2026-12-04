@@ -132,7 +132,8 @@ func TestSSRFGuardNilsCustomTLSDialers(t *testing.T) {
 	guarded := SSRFGuard(harness.DialingBase(blocked.Trust))
 	if guarded.DialTLSContext != nil || guarded.DialTLS != nil {
 		t.Fatal(
-			"SSRFGuard left a custom TLS dialer installed — net/http prefers it over DialContext on https, so the address pin never runs",
+			"SSRFGuard left a custom TLS dialer installed — net/http prefers it over DialContext on https, so the address " +
+				"pin never runs",
 		)
 	}
 	if guarded.TLSClientConfig == nil {

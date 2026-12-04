@@ -70,10 +70,19 @@ type licenseDigestCorpus struct {
 }
 
 const (
-	manifestOK = `{"ver":"1.0","role":"ROLE_EXCHANGE","domain":"exchange.example","endpoint":"https://exchange.example/rpc"}`
-	jwkOK      = `{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo","not_before":"2026-05-01T00:00:00Z","not_after":"2027-05-01T00:00:00Z"}`
-	jwksType   = "application/jwk-set+json"
-	jsonType   = "application/json"
+	manifestOK = `{"ver":"1.0","role":"ROLE_EXCHANGE","domain":"exchange.example",` +
+		`"endpoint":"https://exchange.example/rpc"}`
+	jwkOK = `{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA",` +
+		`"x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo","not_before":"2026-05-01T00:00:00Z",` +
+		`"not_after":"2027-05-01T00:00:00Z"}`
+	// manifestCrossFieldBody is a manifest whose fields are individually valid and whose
+	// combination is not.
+	manifestCrossFieldBody = `{"ver":"1.0","role":"ROLE_EXCHANGE",` +
+		`"terms_digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}`
+	wbaOKBody = `{"keys":[` + jwkOK + `],` +
+		`"revocation_url":"https://agent.example/.well-known/fora-key-revocations.json"}`
+	jwksType = "application/jwk-set+json"
+	jsonType = "application/json"
 )
 
 // documentCheckInputs are the documents the corpus pins. Each is chosen to separate
@@ -153,7 +162,7 @@ func documentCheckInputs() []documentCheckVector {
 			Label:       "manifest-cross-field-rule",
 			Document:    "manifest",
 			ContentType: jsonType,
-			Body:        `{"ver":"1.0","role":"ROLE_EXCHANGE","terms_digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}`,
+			Body:        manifestCrossFieldBody,
 		},
 		{
 			Label:       "manifest-int32-as-string",
@@ -179,7 +188,7 @@ func documentCheckInputs() []documentCheckVector {
 			Label:       "wba-ok",
 			Document:    "wba_directory",
 			ContentType: jwksType,
-			Body:        `{"keys":[` + jwkOK + `],"revocation_url":"https://agent.example/.well-known/fora-key-revocations.json"}`,
+			Body:        wbaOKBody,
 		},
 		{Label: "wba-empty", Document: "wba_directory", ContentType: jwksType, Body: `{}`},
 		{
@@ -287,7 +296,8 @@ func buildDocumentCheckCorpus() documentCheckCorpus {
 		v.Verdict = documentVerdict(err)
 	}
 	return documentCheckCorpus{
-		Note:    "The verdict each document reader reaches for the bytes and the Content-Type a party served, produced by the sdk/go acceptDocument oracle; py/ts replay and must match every vector",
+		Note: "The verdict each document reader reaches for the bytes and the Content-Type a party served, produced by " +
+			"the sdk/go acceptDocument oracle; py/ts replay and must match every vector",
 		Vectors: vectors,
 	}
 }
@@ -327,7 +337,8 @@ func buildLicenseDigestCorpus() licenseDigestCorpus {
 		}
 	}
 	return licenseDigestCorpus{
-		Note:    "Whether the bytes at License.uri match License.uri_digest, produced by the sdk/go verifyLicenseDigest oracle; py/ts replay and must match every vector",
+		Note: "Whether the bytes at License.uri match License.uri_digest, produced by the sdk/go verifyLicenseDigest " +
+			"oracle; py/ts replay and must match every vector",
 		Vectors: vectors,
 	}
 }

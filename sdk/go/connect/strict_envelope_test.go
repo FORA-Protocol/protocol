@@ -69,7 +69,8 @@ func TestStrictDecoding_ErrorEnvelopeRules(t *testing.T) {
 		{
 			name:   "valid envelope",
 			status: 403,
-			body:   `{"code":"permission_denied","message":"no","details":[{"type":"fora.v1.ErrorDetail","value":"` + valid + `"}]}`,
+			body: `{"code":"permission_denied","message":"no",` +
+				`"details":[{"type":"fora.v1.ErrorDetail","value":"` + valid + `"}]}`,
 		},
 		{
 			name: "null members read as absent", status: 500,

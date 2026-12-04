@@ -411,7 +411,8 @@ func TestWBAKeyResolver_FetchError(t *testing.T) {
 			// composite resolver must halt (fail closed), not fall through.
 			if errors.Is(err, helpers.ErrUnknownKey) {
 				t.Fatal(
-					"fetch/parse failure must be errors.Is-DISTINCT from ErrUnknownKey to preserve broker composite fail-closed semantics",
+					"fetch/parse failure must be errors.Is-DISTINCT from ErrUnknownKey to preserve broker composite fail-closed " +
+						"semantics",
 				)
 			}
 		})

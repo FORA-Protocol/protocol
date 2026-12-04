@@ -90,7 +90,8 @@ func TestWBADirectoryFetcherReplaysJoinCorpus(t *testing.T) {
 				// and TypeScript replays assert for this vector.
 				if len(rec.URLs()) != 0 {
 					t.Fatalf(
-						"%s: the oracle joins domain=%q port=%q to %q, which is not a valid authority — the fetcher must dial nothing, but it dialled %v",
+						"%s: the oracle joins domain=%q port=%q to %q, which is not a valid authority — the fetcher must dial "+
+							"nothing, but it dialled %v",
 						v.Label,
 						v.Domain,
 						v.Port,

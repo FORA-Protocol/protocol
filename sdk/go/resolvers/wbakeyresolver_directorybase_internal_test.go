@@ -39,7 +39,10 @@ func TestDirectoryBase_acceptsFetchableForms(t *testing.T) {
 		{"bare host with path", "agent.example/dir", "https://agent.example", "agent.example"},
 		// A lone trailing slash was enough to break this form once: the whole
 		// opaque part was read as the port, so "8443/" failed the digits test.
-		{"bare host:port with a bare trailing slash", "agent.example:8443/", "https://agent.example:8443", "agent.example:8443"},
+		{
+			"bare host:port with a bare trailing slash", "agent.example:8443/",
+			"https://agent.example:8443", "agent.example:8443",
+		},
 		{"bare host:port with query", "agent.example:8443?x=1", "https://agent.example:8443", "agent.example:8443"},
 		{"bare host:port with fragment", "agent.example:8443#f", "https://agent.example:8443", "agent.example:8443"},
 		// IPv6 survives the host re-assembly check: Hostname() drops the brackets

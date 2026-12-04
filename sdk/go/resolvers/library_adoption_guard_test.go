@@ -37,7 +37,8 @@ func TestLibraryAdoptionGuard_KeyResolverUsesGoJoseJWKS(t *testing.T) {
 	}
 	if !strings.Contains(jwksSrc, "jose.JSONWebKeySet") {
 		t.Error(
-			"wellknownkeyresolver.go is missing the vetted-library replacement \"jose.JSONWebKeySet\"; the hand-rolled path was not upgraded",
+			"wellknownkeyresolver.go is missing the vetted-library replacement \"jose.JSONWebKeySet\"; the hand-rolled path " +
+				"was not upgraded",
 		)
 	}
 

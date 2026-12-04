@@ -177,7 +177,9 @@ func TestReadManifestDialsThroughTheGuards(t *testing.T) {
 	})
 }
 
-const readerJWK = `{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo","not_before":"2026-05-01T00:00:00Z","not_after":"2027-05-01T00:00:00Z"}`
+const readerJWK = `{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA",` +
+	`"x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo","not_before":"2026-05-01T00:00:00Z",` +
+	`"not_after":"2027-05-01T00:00:00Z"}`
 
 func init() {
 	// The private half of readerJWK, the RFC 8037 Appendix A test key.

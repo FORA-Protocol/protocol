@@ -63,7 +63,8 @@ func buildOfferKeyClampCorpus() offerKeyClampCorpus {
 		}
 	}
 	return offerKeyClampCorpus{
-		Note: "offer-key cache expiry = min(now+ttl, not_after), produced by the sdk/go clampOfferKeyExpiry oracle; py/ts replay and must match every vector",
+		Note: "offer-key cache expiry = min(now+ttl, not_after), produced by the sdk/go clampOfferKeyExpiry oracle; py/ts " +
+			"replay and must match every vector",
 		Vectors: []offerKeyClampVector{
 			build("ttl-expires-first",
 				anchor, 300*time.Second, anchor.Add(time.Hour)),

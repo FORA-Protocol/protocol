@@ -40,8 +40,10 @@ const delegationChainsPath = "testdata/delegation-chains.json"
 // chainFileNote is written at the top of delegation-chains.json so a reader of
 // the file sees the two contracts above without opening this generator.
 const chainFileNote = "Signed delegation chain cases with declared outcomes; regenerate with scripts/vectors.sh. " +
-	"expect.token_index is 0 when the refusal is found while decoding, before the chain depth is known (size, syntax, header and claim checks), " +
-	"otherwise the root-relative position, 1 for the root. mirrors are the plaintext Delegation fields next to the token; " +
+	"expect.token_index is 0 when the refusal is found while decoding, before the chain depth is known " +
+	"(size, syntax, header and claim checks), " +
+	"otherwise the root-relative position, 1 for the root. " +
+	"mirrors are the plaintext Delegation fields next to the token; " +
 	"only an Exchange's own tests replay them, nothing in the protocol repository reads them."
 
 type chainFile struct {
@@ -241,7 +243,8 @@ func buildDelegationChains(t *testing.T) []chainCase {
 		),
 		c(
 			"five_tokens_fifth_malformed",
-			"the fifth token is not a compact JWS; depth is counted before it would be decoded, so the outcome is too_deep, not malformed",
+			"the fifth token is not a compact JWS; depth is counted before it would be decoded, so the outcome is too_deep, "+
+				"not malformed",
 			mint(4, "quote:*", tokenSpec{claims: map[string]any{"fora_parent": "not-a-compact-jws"}}),
 			fail(DelegationTooDeep, 0),
 		),
@@ -613,7 +616,8 @@ func buildDelegationChains(t *testing.T) []chainCase {
 		with(
 			c(
 				"mirrors_disagree_no_effect",
-				"plaintext Delegation fields that disagree with the signed chain change nothing; an Exchange verifies the chain and never reads them for trust",
+				"plaintext Delegation fields that disagree with the signed chain change nothing; an Exchange verifies the chain "+
+					"and never reads them for trust",
 				mint(1, "quote:*"),
 				ok([]string{"quote:*"}, 1),
 			),

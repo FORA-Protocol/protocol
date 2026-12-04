@@ -134,7 +134,8 @@ func handlerInterceptors(cfg serverConfig) []connectrpc.Interceptor {
 		v, err := foraconnect.NewValidateInterceptor()
 		if err != nil {
 			panic(
-				"connectserver: WithValidation(ValidationStrict) was requested but the validator could not be built: " + err.Error(),
+				"connectserver: WithValidation(ValidationStrict) was requested " +
+					"but the validator could not be built: " + err.Error(),
 			)
 		}
 		out = append(out, v)

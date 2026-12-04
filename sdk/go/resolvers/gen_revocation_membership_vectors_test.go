@@ -82,6 +82,11 @@ type revMembershipVector struct {
 // well inside the emitted validity windows.
 var revMembershipAnchor = time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
+// revMembershipNote is the corpus's note.
+const revMembershipNote = "revoked(thumbprint, directory) reports membership in that directory's own revocation " +
+	"list, independent of WBA directory membership; no directory's list answers for another's keys; verdicts " +
+	"produced by the sdk/go oracle"
+
 // buildRevocationMembershipVector constructs the served docs, runs the real Go
 // resolver as the oracle, and returns the vector with oracle-produced verdicts.
 //
@@ -153,7 +158,7 @@ func buildRevocationMembershipVector(t *testing.T) revMembershipVector {
 	assertRevMembershipSemantics(t, cases)
 
 	return revMembershipVector{
-		Note: "revoked(thumbprint, directory) reports membership in that directory's own revocation list, independent of WBA directory membership; no directory's list answers for another's keys; verdicts produced by the sdk/go oracle",
+		Note: revMembershipNote,
 		AsOf: revMembershipAnchor.UTC().Format(time.RFC3339),
 		Directories: []revMembershipDirectory{
 			{
