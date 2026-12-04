@@ -3,14 +3,12 @@
 import { type ParsedSignature, parseSignatureHeaders } from "./multisig-parse.ts";
 import { parseDictionary } from "./sfv.ts";
 import {
-	buildSignatureBase,
 	checkSignOptions,
 	contentDigest,
 	ed25519Sign,
-	headerLookup,
-	requestComponentValue,
 	rpcCovered,
 	rpcParams,
+	rpcSignatureBase,
 	type SignedRequest,
 	type SignRequestOptions,
 	signatureInputInner,
@@ -119,19 +117,16 @@ export async function appendSignature(
 		prev.contentDigest !== undefined && prev.contentDigest !== "" ? prev.contentDigest : await contentDigest(opts.body);
 	const signatureAgent = joined(existingAgent, signatureAgentMember(label, opts.signatureAgent));
 	const inner = signatureInputInner(rpcParams(opts, covered));
-	const base = buildSignatureBase(
+	const base = rpcSignatureBase(
 		covered,
-		requestComponentValue({
-			method: opts.method,
-			url: opts.url,
-			header: headerLookup({
-				"content-digest": digestHeader,
-				authorization: opts.authorization,
-				"signature-agent": signatureAgent,
-				"signature-input": prev.signatureInput,
-				signature: prev.signature,
-			}),
-		}),
+		opts,
+		{
+			"content-digest": digestHeader,
+			authorization: opts.authorization,
+			"signature-agent": signatureAgent,
+			"signature-input": prev.signatureInput,
+			signature: prev.signature,
+		},
 		inner,
 	);
 	return {

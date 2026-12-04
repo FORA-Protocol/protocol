@@ -4,14 +4,12 @@ import * as functiontokens from "../../../gen/ts/vocab/functiontokens.ts";
 import * as geographytokens from "../../../gen/ts/vocab/geographytokens.ts";
 import * as usertypes from "../../../gen/ts/vocab/usertypes.ts";
 import {
-	asArr,
-	type Obj,
 	RULE_RESTRICTION_CANONICAL_DISJOINT,
 	RULE_RESTRICTION_TOKEN_REGISTERED,
 	type RuleViolation,
 	type RuleWarning,
-	str,
 } from "./licenseterm-base.ts";
+import { asArr, type Obj, str } from "./loose-object.ts";
 
 const KIND_FUNCTION = "RESTRICTION_KIND_FUNCTION";
 

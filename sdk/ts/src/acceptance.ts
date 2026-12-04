@@ -72,6 +72,29 @@ export async function signOfferAcceptance(input: AcceptanceInput, privateKey: Cr
 	return signPayload(acceptancePayload(input), privateKey);
 }
 
+/** Whether `signatureHex` is `publicKey`'s Ed25519 signature over the payload `payloadOf` builds.
+ * A payload that cannot be built, a signature that is not hex and a verification that throws
+ * are each a refusal, never an exception. */
+async function verifyHexSignature(
+	payloadOf: () => Uint8Array<ArrayBuffer>,
+	signatureHex: string,
+	publicKey: CryptoKey,
+): Promise<boolean> {
+	let payload: Uint8Array<ArrayBuffer>;
+	try {
+		payload = payloadOf();
+	} catch {
+		return false;
+	}
+	const signature = hexToBytes(signatureHex);
+	if (signature === undefined) return false;
+	try {
+		return await crypto.subtle.verify("Ed25519", publicKey, signature, payload);
+	} catch {
+		return false;
+	}
+}
+
 /**
  * verifyOfferAcceptance verifies a hex acceptance signature over the canonical
  * payload with the agent's Ed25519 public key. Returns false (never throws) on a
@@ -83,19 +106,7 @@ export async function verifyOfferAcceptance(
 	signatureHex: string,
 	publicKey: CryptoKey,
 ): Promise<boolean> {
-	let payload: Uint8Array<ArrayBuffer>;
-	try {
-		payload = acceptancePayload(input);
-	} catch {
-		return false;
-	}
-	const signature = hexToBytes(signatureHex);
-	if (signature === undefined) return false;
-	try {
-		return await crypto.subtle.verify("Ed25519", publicKey, signature, payload);
-	} catch {
-		return false;
-	}
+	return verifyHexSignature(() => acceptancePayload(input), signatureHex, publicKey);
 }
 
 export interface RequestAcceptanceItemInput {
@@ -126,17 +137,5 @@ export async function verifyRequestAcceptance(
 	signatureHex: string,
 	publicKey: CryptoKey,
 ): Promise<boolean> {
-	let payload: Uint8Array<ArrayBuffer>;
-	try {
-		payload = requestAcceptancePayload(input);
-	} catch {
-		return false;
-	}
-	const signature = hexToBytes(signatureHex);
-	if (signature === undefined) return false;
-	try {
-		return await crypto.subtle.verify("Ed25519", publicKey, signature, payload);
-	} catch {
-		return false;
-	}
+	return verifyHexSignature(() => requestAcceptancePayload(input), signatureHex, publicKey);
 }

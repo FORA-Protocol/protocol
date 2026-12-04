@@ -150,16 +150,11 @@ async function selectActiveEd25519KeyScreened(
 	maxScan?: number,
 ): Promise<{ key: Uint8Array; notAfter: number } | null> {
 	const { scanned, keys } = scanWindow(directory, maxScan);
-	for (const key of scanned) {
-		if (!keyActiveAt(key, now)) continue;
-		const raw = publicKeyOfSafe(key);
-		if (!raw) continue;
+	for (const candidate of activeKeys(scanned, now)) {
 		// Revocation screen: skip a window-active key whose thumbprint is revoked, so an
 		// emergency-revoked key still listed in a CDN-cached directory is never selected.
-		if (revoked(await thumbprint(raw))) continue;
-		const notAfter = parseRfc3339Ms(key.not_after);
-		if (Number.isNaN(notAfter)) continue; // unreachable: keyActiveAt required a parseable bound
-		return { key: raw, notAfter };
+		if (revoked(await thumbprint(candidate.key))) continue;
+		return candidate;
 	}
 	logScanExhaustion(maxScan, keys.length);
 	return null;
@@ -177,6 +172,15 @@ function selectActiveEd25519Key(
 	maxScan?: number,
 ): { key: Uint8Array; notAfter: number } | null {
 	const { scanned, keys } = scanWindow(directory, maxScan);
+	const first = activeKeys(scanned, now).next();
+	if (!first.done) return first.value;
+	logScanExhaustion(maxScan, keys.length);
+	return null;
+}
+
+/** The window-active, well-formed Ed25519 keys of `scanned`, in document order, each with its
+ * `notAfter`; lazy, so a selector that stops at the first never reads the rest. */
+function* activeKeys(scanned: WBAJwk[], now: number): Generator<{ key: Uint8Array; notAfter: number }> {
 	for (const key of scanned) {
 		if (!keyActiveAt(key, now)) continue;
 		const raw = publicKeyOfSafe(key);
@@ -185,10 +189,8 @@ function selectActiveEd25519Key(
 		// window bounds do not parse, so the selected key always has one.
 		const notAfter = parseRfc3339Ms(key.not_after);
 		if (Number.isNaN(notAfter)) continue; // unreachable: keyActiveAt required a parseable bound
-		return { key: raw, notAfter };
+		yield { key: raw, notAfter };
 	}
-	logScanExhaustion(maxScan, keys.length);
-	return null;
 }
 
 /** Resolve the document-order scan window shared by both selectors. A null/undefined

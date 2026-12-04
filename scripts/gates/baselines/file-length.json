@@ -226,15 +226,6 @@
       ]
     },
     {
-      "path": "sdk/ts/tests/client.test.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        484
-      ]
-    },
-    {
       "path": "website/src/components/LicensingCore.astro",
       "rule": "file-length",
       "message": "over the limit of 400 lines",

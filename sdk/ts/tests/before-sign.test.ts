@@ -136,7 +136,9 @@ describe("beforeSign", () => {
 			value: "CATALOG_REJECTION_REASON_MALFORMED_ENTRY",
 		});
 	});
+});
 
+describe("beforeSign (part 2)", () => {
 	test("drops host and content-length from the returned request", async ({ peer, agent, client: build }) => {
 		const client = fixture({ peer, agent, client: build });
 		await client({
@@ -161,9 +163,11 @@ describe("beforeSign", () => {
 		expect(peer.only().header("x-probe")).toBe("1");
 		expect(peer.only().verdict?.valid).toBe(true);
 	});
+});
 
-	describe("refuses locally, with nothing sent", refusesLocally);
+describe("refuses locally, with nothing sent", refusesLocally);
 
+describe("beforeSign (part 4)", () => {
 	test("runs without a signer, and the patched body is what goes out", async ({ peer, client }) => {
 		peer.answer(Answer.json({}));
 		await client(peer, {

@@ -20,14 +20,12 @@
 // normalizes it.
 
 import {
-	buildSignatureBase,
 	checkSignOptions,
 	contentDigest,
 	ed25519Sign,
-	headerLookup,
-	requestComponentValue,
 	rpcCovered,
 	rpcParams,
+	rpcSignatureBase,
 	type SignedRequest,
 	type SignRequestOptions,
 	signatureInputInner,
@@ -71,17 +69,14 @@ export async function signRequest(privKey: CryptoKey, opts: SignRequestOptions):
 	const signatureAgent = signatureAgentMember(label, opts.signatureAgent);
 	const covered = rpcCovered(label);
 	const inner = signatureInputInner(rpcParams(opts, covered));
-	const base = buildSignatureBase(
+	const base = rpcSignatureBase(
 		covered,
-		requestComponentValue({
-			method: opts.method,
-			url: opts.url,
-			header: headerLookup({
-				"content-digest": digestHeader,
-				authorization: opts.authorization,
-				"signature-agent": signatureAgent,
-			}),
-		}),
+		opts,
+		{
+			"content-digest": digestHeader,
+			authorization: opts.authorization,
+			"signature-agent": signatureAgent,
+		},
 		inner,
 	);
 	return {

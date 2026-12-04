@@ -59,17 +59,3 @@ export interface EntryVerdict {
 	violations: RuleViolation[];
 	warnings: RuleWarning[];
 }
-
-export type Obj = Record<string, unknown>;
-
-export function asObj(v: unknown): Obj | undefined {
-	return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Obj) : undefined;
-}
-
-export function asArr(v: unknown): unknown[] {
-	return Array.isArray(v) ? v : [];
-}
-
-export function str(v: unknown): string {
-	return typeof v === "string" ? v : "";
-}

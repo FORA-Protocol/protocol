@@ -97,7 +97,9 @@ describe("hex decoding refuses what the oracle refuses", () => {
 		// parseInt(" a", 16) === 0x0a, so a lenient decoder rebuilds the exact signature.
 		expect(await verifyOfferAcceptance(input, lenientOnly, kp.publicKey)).toBe(false);
 	});
+});
 
+describe("hex decoding refuses what the oracle refuses (part 2)", () => {
 	for (const v of doc.hex_decode) {
 		test(`${v.name}: decodes = ${v.ok}`, async () => {
 			const verifier = strictVerifier(new Uint8Array(32) as Uint8Array<ArrayBuffer>);

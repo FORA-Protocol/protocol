@@ -196,6 +196,21 @@ export function headerLookup(headers: Record<string, string>): (name: string) =>
 	return (name) => headers[name.toLowerCase()];
 }
 
+/** The signature base of a FORA RPC over `covered`: the request's method and URL, and the
+ * `headers` it carries (lowercase-keyed). */
+export function rpcSignatureBase(
+	covered: readonly CoveredComponent[],
+	opts: Pick<SignRequestOptions, "method" | "url">,
+	headers: Record<string, string>,
+	inner: string,
+): string {
+	return buildSignatureBase(
+		covered,
+		requestComponentValue({ method: opts.method, url: opts.url, header: headerLookup(headers) }),
+		inner,
+	);
+}
+
 // --- signing ---------------------------------------------------------------------------
 
 // The covered set of a FORA RPC signature labelled label: the FORA RPC components and

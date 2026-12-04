@@ -11,7 +11,8 @@ import {
 	RestrictionSchema,
 	WellKnownManifestSchema,
 } from "../../../gen/ts/wire/schemas.ts";
-import { asObj, RULES_BY_MESSAGE } from "./crossfield-rules.ts";
+import { RULES_BY_MESSAGE } from "./crossfield-rules.ts";
+import { asObj } from "./loose-object.ts";
 
 /** Stable rule-id carried on each cross-field Zod issue via params.ruleId. */
 export interface CrossFieldIssueParams {

@@ -1,12 +1,7 @@
 // The cross-field rules of each message, by message name (see crossfield.ts).
 
+import { asObj, type Obj, str } from "./loose-object.ts";
 import { checkMeteredEstimate, checkOfferTermsUnpriced } from "./money.ts";
-
-type Obj = Record<string, unknown>;
-
-export function asObj(v: unknown): Obj | undefined {
-	return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Obj) : undefined;
-}
 
 /** Read a field by its snake_case name (the only wire naming). */
 export function field(o: Obj, ...names: string[]): unknown {
@@ -14,10 +9,6 @@ export function field(o: Obj, ...names: string[]): unknown {
 		if (o[n] !== undefined) return o[n];
 	}
 	return undefined;
-}
-
-function str(v: unknown): string {
-	return typeof v === "string" ? v : "";
 }
 
 // ---- generated enum members (reused, not forked) --------------------------

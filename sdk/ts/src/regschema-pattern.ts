@@ -20,6 +20,28 @@ const portableSyntaxEscapes = new Set("$()*+./?[\\]^{|}".split(""));
 // an error or a reinterpretation.
 const shorthandClassEscapes = new Set("dDwW".split(""));
 
+/** One unit of a bracket- and escape-aware scan of a pattern: an escape (the backslash and the
+ * character it escapes) or a single character, with its index and whether it sits inside a
+ * character class. A "[" is reported from outside the class it opens, a "]" from inside the
+ * class it closes. */
+interface PatternUnit {
+	at: number;
+	text: string;
+	inClass: boolean;
+}
+
+function* patternUnits(pattern: string, from = 0): Generator<PatternUnit> {
+	let inClass = false;
+	for (let i = from; i < pattern.length; i++) {
+		const escaped = pattern[i] === "\\";
+		const text = escaped ? pattern.slice(i, i + 2) : (pattern[i] as string);
+		yield { at: i, text, inClass };
+		if (escaped) i++;
+		else if (text === "[") inClass = true;
+		else if (text === "]") inClass = false;
+	}
+}
+
 /**
  * correctedPatternSource rewrites one author-written regex into a source that means the
  * SAME thing here as it does in RE2 and in Python's `re`.
@@ -35,24 +57,9 @@ const shorthandClassEscapes = new Set("dDwW".split(""));
  * literal dot, and an escaped `\.` is a literal everywhere.
  */
 export function correctedPatternSource(pattern: string): string {
-	const out: string[] = [];
-	let inClass = false;
-	for (let i = 0; i < pattern.length; i++) {
-		const ch = pattern[i]!;
-		if (ch === "\\") {
-			out.push(pattern.slice(i, i + 2));
-			i++;
-			continue;
-		}
-		if (ch === "[") inClass = true;
-		else if (ch === "]") inClass = false;
-		else if (ch === "." && !inClass) {
-			out.push("[^\n]");
-			continue;
-		}
-		out.push(ch);
-	}
-	return out.join("");
+	let out = "";
+	for (const unit of patternUnits(pattern)) out += unit.text === "." && !unit.inClass ? "[^\n]" : unit.text;
+	return out;
 }
 
 /**
@@ -147,19 +154,12 @@ function quantifierLen(s: string): number {
 /** The text between the parenthesis at `open` and its match, plus the index past it. */
 function groupBody(p: string, open: number): { body: string; after: number } | null {
 	let depth = 0;
-	let inClass = false;
-	for (let i = open; i < p.length; i++) {
-		const ch = p[i];
-		if (ch === "\\") {
-			i++;
-			continue;
-		}
-		if (ch === "[") inClass = true;
-		else if (ch === "]") inClass = false;
-		else if (ch === "(" && !inClass) depth++;
-		else if (ch === ")" && !inClass) {
+	for (const unit of patternUnits(p, open)) {
+		if (unit.inClass) continue;
+		if (unit.text === "(") depth++;
+		else if (unit.text === ")") {
 			depth--;
-			if (depth === 0) return { body: p.slice(open + 1, i), after: i + 1 };
+			if (depth === 0) return { body: p.slice(open + 1, unit.at), after: unit.at + 1 };
 		}
 	}
 	return null;
@@ -195,27 +195,99 @@ function stripEscapes(s: string): string {
  * one costs a service its availability.
  */
 function hasNestedQuantifier(p: string): boolean {
-	let inClass = false;
-	for (let i = 0; i < p.length; i++) {
-		const ch = p[i];
-		if (ch === "\\") {
-			i++;
-			continue;
-		}
-		if (ch === "[") inClass = true;
-		else if (ch === "]") inClass = false;
-		else if (ch === "(" && !inClass) {
-			const found = groupBody(p, i);
-			if (found === null) continue;
-			// A non-capturing group's "?:" is syntax, not content.
-			const body = found.body.startsWith("?:") ? found.body.slice(2) : found.body;
-			const next = p[found.after];
-			if ((next === "*" || next === "+" || next === "?" || next === "{") && /[*+?{|]/.test(stripEscapes(body))) {
-				return true;
-			}
+	for (const unit of patternUnits(p)) {
+		if (unit.inClass || unit.text !== "(") continue;
+		const found = groupBody(p, unit.at);
+		if (found === null) continue;
+		// A non-capturing group's "?:" is syntax, not content.
+		const body = found.body.startsWith("?:") ? found.body.slice(2) : found.body;
+		const next = p[found.after];
+		if ((next === "*" || next === "+" || next === "?" || next === "{") && /[*+?{|]/.test(stripEscapes(body))) {
+			return true;
 		}
 	}
 	return false;
+}
+
+/** Where a safety scan stands after one step: the index of the next unit, and whether it is in a class. */
+interface ScanPosition {
+	next: number;
+	inClass: boolean;
+}
+
+/** The step over the escape at `i`, or undefined when the pattern is refused there. */
+function escapeStep(p: string, i: number, inClass: boolean): ScanPosition | undefined {
+	// A trailing backslash is not a pattern any engine compiles.
+	if (i + 1 >= p.length) return undefined;
+	// The whole \xHH is consumed, never re-read as syntax.
+	if (hexEscapeLen(p, i) > 0) return { next: i + 4, inClass };
+	const escaped = p[i + 1] as string;
+	if (!portableEscapes.has(escaped) && !portableSyntaxEscapes.has(escaped)) return undefined;
+	// A range whose endpoint is a shorthand CLASS rather than a character —
+	// "[\w-x]". RE2 reads it as a range and compiles; Python and this runtime
+	// under the `u` flag both refuse it. Only the adjacency is refused.
+	if (inClass && shorthandClassEscapes.has(escaped) && isRangeHyphenAt(p, i + 2)) return undefined;
+	// The escaped character is consumed, never re-read as syntax.
+	return { next: i + 2, inClass };
+}
+
+/** The step over the "[" at `i`, or undefined when the pattern is refused there. */
+function openBracketStep(p: string, i: number, inClass: boolean): ScanPosition | undefined {
+	if (inClass) {
+		// A literal "[" inside a class — EXCEPT when it opens a POSIX name.
+		// "[:alpha:]" is a character class to RE2 and the literal characters
+		// ":alph" here: both compile, then match different strings.
+		return p.startsWith("[:", i) ? undefined : { next: i + 1, inClass };
+	}
+	let rest = p.slice(i + 1);
+	if (rest.startsWith("^")) rest = rest.slice(1);
+	// "]" straight after the opening bracket is a literal in POSIX and an
+	// empty class in ECMA; the engines disagree about whether it compiles.
+	if (rest.startsWith("]") || rest === "") return undefined;
+	if (p.startsWith("[[:", i)) return undefined;
+	return { next: i + 1, inClass: true };
+}
+
+/** The step over the character at `i`, outside any class, or undefined when it is refused. */
+function outsideClassStep(p: string, i: number): ScanPosition | undefined {
+	const ch = p[i];
+	if (ch === "(") {
+		if (p[i + 1] !== "?") return { next: i + 1, inClass: false };
+		// Everything spelled "(?..." is refused except the non-capturing
+		// group, the only one all three engines write the same way.
+		return p[i + 2] === ":" ? { next: i + 3, inClass: false } : undefined;
+	}
+	if (ch === "{") {
+		const consumed = quantifierLen(p.slice(i));
+		// Consumed through the closing brace.
+		return consumed === 0 ? undefined : { next: i + consumed, inClass: false };
+	}
+	// Every well-formed quantifier was stepped over above, so a "}" reached here
+	// closes nothing. RE2 and Python read it as a literal and ECMA-262 under the
+	// `u` flag refuses it outright — the same split the unmatched "]" rule exists
+	// for, so it gets the same answer. A literal brace is written "\}", which the
+	// alphabet admits.
+	return ch === "}" ? undefined : { next: i + 1, inClass: false };
+}
+
+/** The step over the unit at `i`, or undefined when the pattern is refused there. */
+function patternStep(p: string, i: number, inClass: boolean): ScanPosition | undefined {
+	const ch = p[i];
+	if (ch === "\\") return escapeStep(p, i, inClass);
+	// The mirror of the escape case: "[a-\w]".
+	if (
+		ch === "-" &&
+		inClass &&
+		isRangeHyphenAt(p, i) &&
+		p[i + 1] === "\\" &&
+		shorthandClassEscapes.has(p[i + 2] ?? "")
+	) {
+		return undefined;
+	}
+	if (ch === "[") return openBracketStep(p, i, inClass);
+	// An unmatched "]" is a literal to RE2 and a syntax error here.
+	if (ch === "]") return inClass ? { next: i + 1, inClass: false } : undefined;
+	return inClass ? { next: i + 1, inClass } : outsideClassStep(p, i);
 }
 
 /**
@@ -242,79 +314,9 @@ function hasNestedQuantifier(p: string): boolean {
  * catastrophic and no timer here could stop one.
  */
 export function isSafeSchemaPattern(pattern: string): boolean {
-	let inClass = false;
-	for (let i = 0; i < pattern.length; i++) {
-		const ch = pattern[i];
-		if (ch === "\\") {
-			if (i + 1 >= pattern.length) {
-				// A trailing backslash is not a pattern any engine compiles.
-				return false;
-			}
-			if (hexEscapeLen(pattern, i) > 0) {
-				i += 3; // the whole \xHH is consumed, never re-read as syntax
-				continue;
-			}
-			const next = pattern[i + 1]!;
-			if (!portableEscapes.has(next) && !portableSyntaxEscapes.has(next)) return false;
-			// A range whose endpoint is a shorthand CLASS rather than a character —
-			// "[\w-x]". RE2 reads it as a range and compiles; Python and this runtime
-			// under the `u` flag both refuse it. Only the adjacency is refused.
-			if (inClass && shorthandClassEscapes.has(next) && isRangeHyphenAt(pattern, i + 2)) {
-				return false;
-			}
-			i++; // the escaped character is consumed, never re-read as syntax
-			continue;
-		}
-		// The mirror of the case above: "[a-\w]".
-		if (
-			ch === "-" &&
-			inClass &&
-			isRangeHyphenAt(pattern, i) &&
-			pattern[i + 1] === "\\" &&
-			shorthandClassEscapes.has(pattern[i + 2] ?? "")
-		) {
-			return false;
-		}
-		if (ch === "[") {
-			if (inClass) {
-				// A literal "[" inside a class — EXCEPT when it opens a POSIX name.
-				// "[:alpha:]" is a character class to RE2 and the literal characters
-				// ":alph" here: both compile, then match different strings.
-				if (pattern.startsWith("[:", i)) return false;
-				continue;
-			}
-			inClass = true;
-			let rest = pattern.slice(i + 1);
-			if (rest.startsWith("^")) rest = rest.slice(1);
-			// "]" straight after the opening bracket is a literal in POSIX and an
-			// empty class in ECMA; the engines disagree about whether it compiles.
-			if (rest.startsWith("]") || rest === "") return false;
-			if (pattern.startsWith("[[:", i)) return false;
-		} else if (ch === "]") {
-			// An unmatched "]" is a literal to RE2 and a syntax error here.
-			if (!inClass) return false;
-			inClass = false;
-		} else if (ch === "(" && !inClass) {
-			if (pattern[i + 1] === "?") {
-				// Everything spelled "(?..." is refused except the non-capturing
-				// group, the only one all three engines write the same way.
-				if (pattern[i + 2] !== ":") return false;
-				i += 2;
-			}
-		} else if (ch === "{" && !inClass) {
-			const consumed = quantifierLen(pattern.slice(i));
-			if (consumed === 0) return false;
-			i += consumed - 1; // consume through the closing brace
-		} else if (ch === "}" && !inClass) {
-			// Every well-formed quantifier was stepped over above, so a "}" reached here
-			// closes nothing. RE2 and Python read it as a literal and ECMA-262 under the
-			// `u` flag refuses it outright — the same split the unmatched "]" rule exists
-			// for, so it gets the same answer. A literal brace is written "\}", which the
-			// alphabet admits.
-			return false;
-		}
-	}
+	let at: ScanPosition | undefined = { next: 0, inClass: false };
+	while (at !== undefined && at.next < pattern.length) at = patternStep(pattern, at.next, at.inClass);
 	// An unclosed class is a literal "[" to RE2 and a syntax error here.
-	if (inClass) return false;
+	if (at === undefined || at.inClass) return false;
 	return !hasNestedQuantifier(pattern);
 }

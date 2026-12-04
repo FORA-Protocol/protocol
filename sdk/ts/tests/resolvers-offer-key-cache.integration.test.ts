@@ -94,7 +94,9 @@ describe("CachedOfferKeyResolver", () => {
 		await resolver.resolve(EXCHANGE_HOST);
 		expect(calls()).toBe(2);
 	});
+});
 
+describe("CachedOfferKeyResolver (part 2)", () => {
 	test("clamps the cache-entry expiry to not_after, not now+TTL", async ({ keys, clock }) => {
 		// The TTL is far longer than the key's remaining window, so the entry MUST
 		// expire at not_after (ANCHOR+1h), NOT at now+TTL — otherwise a key would keep
@@ -147,7 +149,9 @@ describe("CachedOfferKeyResolver", () => {
 		expect(asked.length).toBeGreaterThan(0);
 		expect(new Set(asked)).toEqual(new Set([EXCHANGE_HOST]));
 	});
+});
 
+describe("CachedOfferKeyResolver (part 3)", () => {
 	test("returns undefined when the fetch is unresolvable (returns undefined)", async ({ clock }) => {
 		// TS mapping of Go's PropagatesFetchError: Go propagates the fetch error;
 		// TS is fail-closed by ABSENCE — resolve() returns undefined, never throws.
@@ -176,7 +180,9 @@ describe("CachedOfferKeyResolver", () => {
 		// at construction, NOT a per-resolve fail-closed absence.
 		expect(() => createCachedOfferKeyResolver({} as CachedOfferKeyResolverOptions)).toThrow(TypeError);
 	});
+});
 
+describe("CachedOfferKeyResolver (part 4)", () => {
 	test("coalesces concurrent resolves into a single fetch (TS-NATIVE single-flight)", async ({ keys, clock }) => {
 		// NOT present in the Go/Python oracle — Go fetches outside the mutex, Python
 		// batches in prefetch. This mirrors EndpointResolverImpl's per-host single-flight
@@ -203,40 +209,40 @@ describe("CachedOfferKeyResolver", () => {
 		expect(b).toEqual(key.pub);
 		expect(calls).toBe(1);
 	});
+});
 
-	describe("structural fail-closed (invariant-critical)", () => {
-		// Core Invariant guard: core.Verifier.sort()→check() awaits resolve() with NO
-		// try/catch (verifier.ts:208). A throw would propagate out of sort() and
-		// fail-CRASH the whole batch instead of fail-closed-REJECTING the offer. resolve()
-		// MUST convert EVERY fallible step (fetch, async selection/screening, the
-		// caller-supplied revoked() callback) into undefined — never rely on a
-		// "fetcher never throws" contract.
-		test("returns undefined when the fetch seam THROWS (never propagates)", async ({ clock }) => {
-			const boom: OfferDirectoryFetch = async () => {
-				throw new Error("directory unreachable");
-			};
-			const resolver = createCachedOfferKeyResolver({
-				fetch: boom,
-				now: clock().now,
-			});
-
-			await expect(resolver.resolve(EXCHANGE_HOST)).resolves.toBeUndefined();
+describe("structural fail-closed (invariant-critical)", () => {
+	// Core Invariant guard: core.Verifier.sort()→check() awaits resolve() with NO
+	// try/catch (verifier.ts:208). A throw would propagate out of sort() and
+	// fail-CRASH the whole batch instead of fail-closed-REJECTING the offer. resolve()
+	// MUST convert EVERY fallible step (fetch, async selection/screening, the
+	// caller-supplied revoked() callback) into undefined — never rely on a
+	// "fetcher never throws" contract.
+	test("returns undefined when the fetch seam THROWS (never propagates)", async ({ clock }) => {
+		const boom: OfferDirectoryFetch = async () => {
+			throw new Error("directory unreachable");
+		};
+		const resolver = createCachedOfferKeyResolver({
+			fetch: boom,
+			now: clock().now,
 		});
 
-		test("returns undefined when the revoked() callback THROWS (never propagates)", async ({ keys, clock }) => {
-			const key = await keys("key");
-			const { fetch } = countingFetch({
-				[EXCHANGE_HOST]: directory([activeJwk(String(key.jwk.x))]),
-			});
-			const resolver = createCachedOfferKeyResolver({
-				fetch,
-				now: clock().now,
-				revoked: () => {
-					throw new Error("revocation channel exploded");
-				},
-			});
+		await expect(resolver.resolve(EXCHANGE_HOST)).resolves.toBeUndefined();
+	});
 
-			await expect(resolver.resolve(EXCHANGE_HOST)).resolves.toBeUndefined();
+	test("returns undefined when the revoked() callback THROWS (never propagates)", async ({ keys, clock }) => {
+		const key = await keys("key");
+		const { fetch } = countingFetch({
+			[EXCHANGE_HOST]: directory([activeJwk(String(key.jwk.x))]),
 		});
+		const resolver = createCachedOfferKeyResolver({
+			fetch,
+			now: clock().now,
+			revoked: () => {
+				throw new Error("revocation channel exploded");
+			},
+		});
+
+		await expect(resolver.resolve(EXCHANGE_HOST)).resolves.toBeUndefined();
 	});
 });

@@ -24,16 +24,12 @@ import { JSON_NAME_ALIAS_ERROR, underWirePolicy, WireNamingError } from "../../.
 import { ResourceEntrySchema } from "../../../gen/ts/wire/schemas.ts";
 import { crossFieldRuleIds } from "./crossfield.ts";
 import {
-	asArr,
-	asObj,
 	type EntryVerdict,
-	type Obj,
 	RULE_OBLIGATION_OTHER_REQUIRES_DETAIL,
 	RULE_PRICING_UNIT_REGISTERED,
 	RULE_QUOTA_METRIC_REGISTERED,
 	type RuleViolation,
 	type RuleWarning,
-	str,
 	type TermVerdict,
 } from "./licenseterm-base.ts";
 import {
@@ -43,8 +39,9 @@ import {
 	hasCanonicalRule,
 	restrictionTokenWarning,
 } from "./licenseterm-tokens.ts";
+import { asArr, asObj, type Obj, str } from "./loose-object.ts";
 
-export type { EntryVerdict, Obj, RuleViolation, RuleWarning, TermVerdict } from "./licenseterm-base.ts";
+export type { EntryVerdict, RuleViolation, RuleWarning, TermVerdict } from "./licenseterm-base.ts";
 export {
 	RULE_OBLIGATION_OTHER_REQUIRES_DETAIL,
 	RULE_PRICING_UNIT_REGISTERED,
@@ -53,6 +50,7 @@ export {
 	RULE_RESTRICTION_TOKEN_REGISTERED,
 } from "./licenseterm-base.ts";
 export { canonicalRestrictionToken, knownRestrictionToken } from "./licenseterm-tokens.ts";
+export type { Obj } from "./loose-object.ts";
 
 const OBLIGATION_KIND_OTHER = "OBLIGATION_KIND_OTHER";
 

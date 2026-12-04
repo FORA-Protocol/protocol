@@ -60,7 +60,7 @@ describe("signature-base builder reuse structural guard", () => {
 	test("the append face and the multisig verifier compose the shared helpers", () => {
 		const sign = sourceText("core/sign-append.ts");
 		const appendBody = sign.slice(sign.indexOf("function appendSignature"));
-		expect(/buildSignatureBase\(/.test(appendBody)).toBe(true);
+		expect(/rpcSignatureBase\(/.test(appendBody)).toBe(true);
 		const multisig = sourceText("core/verify-multisig-request.ts");
 		expect(rendersBase(multisig)).toBe(false);
 		expect(/verifyParsedSignature/.test(multisig)).toBe(true);

@@ -73,6 +73,23 @@ interface RefFacts {
 	readonly below: number;
 }
 
+/** One step of an RFC 6901 pointer: the child `token` names in `node`, or undefined when it names none. */
+function pointerStep(node: unknown, token: string): { node: unknown } | undefined {
+	if (isPlainObject(node)) return token in node ? { node: node[token] } : undefined;
+	if (Array.isArray(node)) {
+		return /^[0-9]+$/.test(token) && Number(token) < node.length ? { node: node[Number(token)] } : undefined;
+	}
+	return undefined;
+}
+
+/** The subschemas a keyword delegates to at the same reference depth. */
+function subschemasOf(key: string, value: unknown): unknown[] {
+	if (branchKeywords.has(key)) return Array.isArray(value) ? value : [value];
+	if (singleSubschemaKeywords.has(key)) return [value];
+	if (schemaMapKeywords.has(key)) return isPlainObject(value) ? sortedKeys(value).map((name) => value[name]) : [value];
+	return [];
+}
+
 class CostWalker {
 	readonly #root: unknown;
 	readonly #anchors = new Map<string, unknown>();
@@ -110,48 +127,27 @@ class CostWalker {
 		let total = 1;
 		let below = 0;
 		for (const key of sortedKeys(node)) {
-			const value = node[key];
-			if (nonSchemaKeywords.has(key) || key === "$defs" || key === "definitions") continue;
-			if ((referenceKeywords as readonly string[]).includes(key)) {
-				if (typeof value === "string") {
-					const r = this.refCost(value, hops + 1);
-					total = addCost(total, r.cost);
-					// The reference is itself a hop, so the chain through it is one longer
-					// than whatever chain remains below its target.
-					below = Math.max(below, 1 + r.below);
-				}
-			} else if (branchKeywords.has(key)) {
-				if (Array.isArray(value)) {
-					for (const item of value) {
-						const r = this.cost(item, hops);
-						total = addCost(total, r.cost);
-						below = Math.max(below, r.below);
-					}
-				} else {
-					const r = this.cost(value, hops);
-					total = addCost(total, r.cost);
-					below = Math.max(below, r.below);
-				}
-			} else if (singleSubschemaKeywords.has(key)) {
-				const r = this.cost(value, hops);
+			for (const r of this.#keywordFacts(key, node[key], hops)) {
 				total = addCost(total, r.cost);
 				below = Math.max(below, r.below);
-			} else if (schemaMapKeywords.has(key)) {
-				if (isPlainObject(value)) {
-					for (const name of sortedKeys(value)) {
-						const r = this.cost(value[name], hops);
-						total = addCost(total, r.cost);
-						below = Math.max(below, r.below);
-					}
-				} else {
-					const r = this.cost(value, hops);
-					total = addCost(total, r.cost);
-					below = Math.max(below, r.below);
-				}
 			}
 			if (total >= costCeiling) return { cost: costCeiling, below };
 		}
 		return { cost: total, below };
+	}
+
+	/** What one keyword of a schema contributes: the facts of each subschema it delegates to, and for a
+	 * reference the facts of its target, one hop further. A keyword that holds data contributes none. */
+	#keywordFacts(key: string, value: unknown, hops: number): RefFacts[] {
+		if (nonSchemaKeywords.has(key) || key === "$defs" || key === "definitions") return [];
+		if ((referenceKeywords as readonly string[]).includes(key)) {
+			if (typeof value !== "string") return [];
+			const r = this.refCost(value, hops + 1);
+			// The reference is itself a hop, so the chain through it is one longer
+			// than whatever chain remains below its target.
+			return [{ cost: r.cost, below: 1 + r.below }];
+		}
+		return subschemasOf(key, value).map((child) => this.cost(child, hops));
 	}
 
 	/**
@@ -236,18 +232,9 @@ class CostWalker {
 		}
 		let node: unknown = this.#root;
 		for (const raw of frag.slice(1).split("/")) {
-			const token = raw.replaceAll("~1", "/").replaceAll("~0", "~");
-			if (isPlainObject(node)) {
-				if (!(token in node)) return { node: undefined, ok: false };
-				node = node[token];
-			} else if (Array.isArray(node)) {
-				if (!/^[0-9]+$/.test(token) || Number(token) >= node.length) {
-					return { node: undefined, ok: false };
-				}
-				node = node[Number(token)];
-			} else {
-				return { node: undefined, ok: false };
-			}
+			const step = pointerStep(node, raw.replaceAll("~1", "/").replaceAll("~0", "~"));
+			if (step === undefined) return { node: undefined, ok: false };
+			node = step.node;
 		}
 		return { node, ok: true };
 	}
