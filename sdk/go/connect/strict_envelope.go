@@ -183,6 +183,11 @@ func checkStrictEnvelope(body []byte) error {
 			return errors.New("error envelope message is not a string")
 		}
 	}
+	return checkEnvelopeDetails(envelope)
+}
+
+// checkEnvelopeDetails checks the details array of an envelope, when it has one.
+func checkEnvelopeDetails(envelope map[string]json.RawMessage) error {
 	raw, ok := present(envelope, "details")
 	if !ok {
 		return nil
@@ -246,6 +251,12 @@ func checkDetailEntry(i int, raw json.RawMessage) error {
 	if typ != errorDetailType {
 		return nil
 	}
+	return checkErrorDetailPayload(i, value, hasValue, debug, hasDebug)
+}
+
+// checkErrorDetailPayload checks the ErrorDetail a details entry carries, as its value, as
+// its debug projection, or as both.
+func checkErrorDetailPayload(i int, value []byte, hasValue bool, debug json.RawMessage, hasDebug bool) error {
 	if hasValue {
 		msg := &forav1.ErrorDetail{}
 		if err := proto.Unmarshal(value, msg); err != nil {

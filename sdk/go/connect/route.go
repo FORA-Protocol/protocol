@@ -95,9 +95,10 @@ type RegistrationRequirementsReader interface {
 // only the class tells them apart: a verdict is final, a transport failure is
 // worth retrying.
 //
-// It is one function so the vetting reads in one place: the checks are the part
-// that grows, and seeing them together is what makes it evident that no branch
-// falls through to the send.
+// The checks that decline a call read in one function: they are the part that
+// grows, and seeing them together is what makes it evident that no branch falls
+// through to the send. Only the classification of a resolver's failure is apart,
+// in resolveFailure.
 func vetExchangeEndpoint(ctx context.Context, resolver EndpointResolver, exchangeDomain, op string) (string, error) {
 	if resolver == nil {
 		return "", notSent(op, errors.New("no endpoint resolver configured"))
@@ -123,29 +124,7 @@ func vetExchangeEndpoint(ctx context.Context, resolver EndpointResolver, exchang
 	}
 	endpoint, err := resolver.ResolveEndpoint(ctx, exchangeDomain)
 	if err != nil {
-		// Classified by CAUSE, not by position. Reaching the manifest is a network
-		// operation, and a DNS blip or a 500 from an otherwise healthy Exchange is
-		// TRANSIENT — reporting it as a refusal would tell a caller "we declined to
-		// send this, do not retry" and permanently drop a usage report over a
-		// momentary outage. Only a verdict is a refusal: the value was not a usable
-		// host, the host was not allowed, the manifest was read and advertises no
-		// endpoint at all, or it advertises one the resolver will not hand back.
-		//
-		// ErrInvalidHost is in the set because the resolver checks the host itself
-		// too, and a value that is not a host will not become one on a later attempt.
-		// This package checks it before resolving, so the SDK's own resolver never
-		// reaches here that way — an injected one can.
-		kind := CallUnreachable
-		if errors.Is(err, helpers.ErrInvalidHost) ||
-			errors.Is(err, resolvers.ErrManifestVersionRefused) ||
-			errors.Is(err, resolvers.ErrNoEndpoint) ||
-			errors.Is(err, resolvers.ErrEndpointRefused) {
-			kind = CallNotSent
-		}
-		return "", &CallError{
-			Kind: kind, Op: op,
-			Err: fmt.Errorf("resolve exchange %q: %w", exchangeDomain, err),
-		}
+		return "", resolveFailure(err, exchangeDomain, op)
 	}
 	// Re-checked here even though the SDK's own resolver already refuses such an
 	// endpoint. The resolver is an injectable seam: a caller may supply one, and
@@ -162,6 +141,33 @@ func vetExchangeEndpoint(ctx context.Context, resolver EndpointResolver, exchang
 			exchangeDomain, err))
 	}
 	return endpoint, nil
+}
+
+// resolveFailure is the CallError for a failed endpoint resolution.
+func resolveFailure(err error, exchangeDomain, op string) error {
+	// Classified by CAUSE, not by position. Reaching the manifest is a network
+	// operation, and a DNS blip or a 500 from an otherwise healthy Exchange is
+	// TRANSIENT — reporting it as a refusal would tell a caller "we declined to
+	// send this, do not retry" and permanently drop a usage report over a
+	// momentary outage. Only a verdict is a refusal: the value was not a usable
+	// host, the host was not allowed, the manifest was read and advertises no
+	// endpoint at all, or it advertises one the resolver will not hand back.
+	//
+	// ErrInvalidHost is in the set because the resolver checks the host itself
+	// too, and a value that is not a host will not become one on a later attempt.
+	// This package checks it before resolving, so the SDK's own resolver never
+	// reaches here that way — an injected one can.
+	kind := CallUnreachable
+	if errors.Is(err, helpers.ErrInvalidHost) ||
+		errors.Is(err, resolvers.ErrManifestVersionRefused) ||
+		errors.Is(err, resolvers.ErrNoEndpoint) ||
+		errors.Is(err, resolvers.ErrEndpointRefused) {
+		kind = CallNotSent
+	}
+	return &CallError{
+		Kind: kind, Op: op,
+		Err: fmt.Errorf("resolve exchange %q: %w", exchangeDomain, err),
+	}
 }
 
 // maxPooledExchanges bounds the per-origin client pool. Which Exchanges appear is

@@ -1781,26 +1781,6 @@
       ]
     },
     {
-      "path": "sdk/go/connect/route.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function vetExchangeEndpoint is N, max is 10",
-      "source": "func vetExchangeEndpoint(ctx context.Context, resolver EndpointResolver, exchangeDomain, op string) (string, error) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/go/connect/route.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `vetExchangeEndpoint` is high (> 10)",
-      "source": "func vetExchangeEndpoint(ctx context.Context, resolver EndpointResolver, exchangeDomain, op string) (string, error) {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
       "path": "sdk/go/connect/route_injected_resolver_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestInjectedResolverAnswerIsRecheckedAgainstTheEndpointRule is N, max is 10",
@@ -1837,27 +1817,7 @@
       "source": "func checkDetailEntry(i int, raw json.RawMessage) error {",
       "count": 1,
       "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/go/connect/strict_envelope.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function checkStrictEnvelope is N, max is 10",
-      "source": "func checkStrictEnvelope(body []byte) error {",
-      "count": 1,
-      "sizes": [
-        12
-      ]
-    },
-    {
-      "path": "sdk/go/connect/strict_envelope.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `checkDetailEntry` is high (> 15)",
-      "source": "func checkDetailEntry(i int, raw json.RawMessage) error {",
-      "count": 1,
-      "sizes": [
-        19
+        11
       ]
     },
     {
@@ -1867,17 +1827,7 @@
       "source": "func checkDetailEntry(i int, raw json.RawMessage) error {",
       "count": 1,
       "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/go/connect/strict_envelope.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `checkStrictEnvelope` is high (> 10)",
-      "source": "func checkStrictEnvelope(body []byte) error {",
-      "count": 1,
-      "sizes": [
-        12
+        11
       ]
     },
     {
