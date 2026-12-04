@@ -51,20 +51,32 @@ import { decodeBase64UrlStrict } from "../src/base64url.ts";
 import { invalidHost } from "../src/host-ref.ts";
 import { isBareHost } from "../src/hosts.ts";
 import type { Ed25519Verify } from "../src/pop.ts";
-import { checkStrictOf, type StrictMessage, StrictViolation } from "../src/strict-core.ts";
+import { checkStrictOf, StrictViolation } from "../src/strict-core.ts";
 import { thumbprint } from "../src/thumbprint.ts";
 import { manifestVersionRefusal, WellKnownPath } from "../src/wire.ts";
-import {
-	DigestMismatch,
-	DirectoryResponseUnsigned,
-	DirectoryUnavailable,
-	ManifestVersionRefused,
-	MediaTypeRefused,
-} from "./errors.ts";
+import type {
+	DirectoryReadOptions,
+	Document,
+	DocumentKind,
+	LicenseDocument,
+	ReadDocumentOptions,
+} from "./documents-types.ts";
+import { DirectoryResponseUnsigned, DirectoryUnavailable, ManifestVersionRefused, MediaTypeRefused } from "./errors.ts";
 import { decodeUtf8, type Fetched, type FetchLike, fetchDocument } from "./fetch.ts";
+import { verifyDigest } from "./license-digest.ts";
+
+export type {
+	DirectoryReadOptions,
+	Document,
+	DocumentKind,
+	LicenseDocument,
+	ReadDocumentOptions,
+} from "./documents-types.ts";
+export { verifyDigest } from "./license-digest.ts";
 
 /** The media type /.well-known/fora.json is served under. */
 export const MANIFEST_MEDIA_TYPE = "application/json";
+
 /** The media type a Web Bot Auth key directory is served under (WG-00 §5.5). Any other
  * label, the JWK Set type application/jwk-set+json included, is refused. */
 export const WBA_DIRECTORY_MEDIA_TYPE = "application/http-message-signatures-directory+json";
@@ -87,65 +99,12 @@ export function wbaDirectoryURL(scheme: string, host: string): string {
 }
 
 export type WellKnownManifest = ReturnType<typeof WellKnownManifestSchema.parse>;
+
 export type WBAFile = ReturnType<typeof WBAFileSchema.parse>;
+
 export type KeyRevocationList = ReturnType<typeof KeyRevocationListSchema.parse>;
+
 export type License = ReturnType<typeof LicenseSchema.parse>;
-
-/** One document a reader fetched and accepted. */
-export interface Document<T> {
-	/** The parsed generated model. */
-	message: T;
-	/** The Content-Type essence the document was served under, lowercased and without
-	 * parameters. For the manifest and the WBA directory it is the media type the
-	 * protocol names, since anything else is refused; for a revocation list, which the
-	 * protocol names none for, it is whatever was served, or undefined. */
-	mediaType: string | undefined;
-	/** The URL that was fetched. */
-	url: string;
-	/** The bytes as served. */
-	body: Uint8Array;
-}
-
-/** The document a License.uri names, verified against License.uri_digest. */
-export interface LicenseDocument {
-	/** The bytes as served. */
-	body: Uint8Array;
-	/** The digest of `body` in "method:hexdigest" form. Equal to the license's
-	 * uri_digest, since anything else is refused. */
-	digest: string;
-	/** The Content-Type essence the document was served under, or undefined. The protocol
-	 * names no media type for a license document, so it is not checked. */
-	mediaType: string | undefined;
-	/** The URL that was fetched. */
-	url: string;
-}
-
-/** How a document reader dials. */
-export interface ReadDocumentOptions {
-	/** The transport. Required here; the Node entry's readers default it to
-	 * guardedFetchFromEnv(), built for the call. */
-	fetch: FetchLike;
-	/** Used when a reader builds the URL from a domain. Defaults to https. */
-	scheme?: string;
-	/** The Ed25519 verify primitive readWBADirectory checks the directory's response
-	 * signatures with, for a runtime without WebCrypto Ed25519. Defaults to WebCrypto. */
-	verifyEd25519?: Ed25519Verify;
-	/** The clock, in epoch milliseconds, readWBADirectory judges the directory's response
-	 * signatures at. Defaults to Date.now. Only readWBADirectory reads it. */
-	now?: () => number;
-}
-
-/** How the resolvers' lenient directory read checks a response. */
-export interface DirectoryReadOptions {
-	/** The epoch-ms clock the response signatures' windows are judged against. Defaults
-	 * to Date.now(). */
-	now?: number | undefined;
-	/** The Ed25519 verify primitive the response signatures are checked with. Defaults to
-	 * WebCrypto. */
-	verifyEd25519?: Ed25519Verify | undefined;
-}
-
-// --- the shared reads: one fetch-and-decode per document --------------------------------
 
 /** The URL of `host`'s well-known manifest. An empty scheme means https. */
 export function manifestURL(scheme: string, host: string): string {
@@ -257,30 +216,20 @@ function lenient<T>(fetched: Fetched, schema: { parse(v: unknown): T }, what: st
 
 // --- the checks a public reader applies ------------------------------------------------
 
-/** What the contract says about one document: its message's strict check, compiled at
- * build time, and the media type it is served under when the protocol names one. */
-export interface DocumentKind<T> {
-	strict: StrictMessage;
-	schema: { safeParse: (v: unknown) => { success: boolean; data?: unknown } };
-	mediaType: string | undefined;
-	/** Whether `ver` is read before any other member (the manifest's rule). */
-	versionGate: boolean;
-	/** Carries the model type; never read. */
-	readonly model?: T;
-}
-
 export const MANIFEST: DocumentKind<WellKnownManifest> = {
 	strict: WELL_KNOWN_MANIFEST_STRICT,
 	schema: WellKnownManifestSchema,
 	mediaType: MANIFEST_MEDIA_TYPE,
 	versionGate: true,
 };
+
 export const WBA_DIRECTORY: DocumentKind<WBAFile> = {
 	strict: WBA_FILE_STRICT,
 	schema: WBAFileSchema,
 	mediaType: WBA_DIRECTORY_MEDIA_TYPE,
 	versionGate: false,
 };
+
 export const REVOCATION_LIST: DocumentKind<KeyRevocationList> = {
 	strict: KEY_REVOCATION_LIST_STRICT,
 	schema: KeyRevocationListSchema,
@@ -326,44 +275,6 @@ export function accept<T>(kind: DocumentKind<T>, fetched: Fetched): Document<T> 
 	}
 	return { message: parsed.data, mediaType: fetched.mediaType, url: fetched.url, body: fetched.body };
 }
-
-// The WebCrypto digest each uri_digest method names.
-const DIGEST_METHODS: Readonly<Record<string, string>> = { sha256: "SHA-256", sha384: "SHA-384", sha512: "SHA-512" };
-
-/** verifyDigest hashes the fetched bytes with `uriDigest`'s method and compares, or
- * throws. Pure apart from the WebCrypto digest, and replayed by the license-digest
- * corpus. `uriDigest` has passed the strict License check by the time a reader calls
- * this, so its method is one of the three the contract admits; a value that is not
- * throws a plain Error. */
-export async function verifyDigest(uriDigest: string, fetched: Fetched): Promise<LicenseDocument> {
-	const colon = uriDigest.indexOf(":");
-	const method = colon < 0 ? uriDigest : uriDigest.slice(0, colon);
-	const expected = colon < 0 ? "" : uriDigest.slice(colon + 1);
-	const algorithm = DIGEST_METHODS[method];
-	if (algorithm === undefined) throw new Error(`uri_digest names no supported method: ${JSON.stringify(method)}`);
-	const actual = hex(new Uint8Array(await crypto.subtle.digest(algorithm, fetched.body as Uint8Array<ArrayBuffer>)));
-	if (!constantTimeEqual(actual, expected)) {
-		throw new DigestMismatch(`document at ${fetched.url} hashes to ${method}:${actual}, the license pins ${uriDigest}`);
-	}
-	return { body: fetched.body, digest: `${method}:${actual}`, mediaType: fetched.mediaType, url: fetched.url };
-}
-
-// hex renders bytes as lowercase hexadecimal, the form uri_digest carries.
-function hex(bytes: Uint8Array): string {
-	return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-// constantTimeEqual compares two strings in time that depends only on their lengths, not
-// on where they first differ. Strings of different length are unequal at once: the
-// length of a digest is public, fixed by its method.
-function constantTimeEqual(a: string, b: string): boolean {
-	if (a.length !== b.length) return false;
-	let diff = 0;
-	for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-	return diff === 0;
-}
-
-// --- the public readers ----------------------------------------------------------------
 
 /**
  * readManifest fetches and checks `domain`'s /.well-known/fora.json.

@@ -83,7 +83,7 @@
       ]
     },
     {
-      "path": "sdk/ts/core/sign-request.ts",
+      "path": "sdk/ts/core/sign-parts.ts",
       "rule": "lint/suspicious/noShadowRestrictedNames",
       "message": "Do not shadow the global \"valueOf\" property.",
       "source": "valueOf: (c: CoveredComponent) => string,",
@@ -170,7 +170,7 @@
       ]
     },
     {
-      "path": "sdk/ts/resolvers/fetch.ts",
+      "path": "sdk/ts/resolvers/fetch-read.ts",
       "rule": "lint/complexity/noExcessiveCognitiveComplexity",
       "message": "Excessive complexity of N detected (max: 15).",
       "source": "async function readCapped(resp: FetchResponse, url: string, onExpiry: OnExpiry): Promise<Uint8Array> {",

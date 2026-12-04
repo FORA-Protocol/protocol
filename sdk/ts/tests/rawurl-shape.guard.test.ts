@@ -13,7 +13,7 @@ import { present } from "./harness/view.ts";
 //
 // SCOPE — every URL-consuming SDK face: the verify faces (src/verify.ts,
 // src/pop.ts), the sign faces (src/signurl.ts, core/sign.ts), and the shared
-// @target-uri sink of the signature base (core/sign-request.ts requestComponentValue,
+// @target-uri sink of the signature base (core/sign-parts.ts requestComponentValue,
 // used by every signer and verifier). signurl.ts:53 canonicalUrl(unsigned) is
 // intentionally NOT guarded: `unsigned` is canonicalUrl's own output, always a
 // primitive string.
@@ -81,7 +81,7 @@ const GUARDS: SiteGuard[] = [
 		required: [/\bopaqueUrl\(\s*url\s*\)/],
 	},
 	{
-		file: "core/sign-request.ts",
+		file: "core/sign-parts.ts",
 		// The shared @target-uri sink (requestComponentValue, used by every signer and
 		// verifier) must coerce req.url, never return it raw.
 		forbidden: [/\breturn\s+req\.url\b/],

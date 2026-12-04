@@ -11,7 +11,7 @@ import { expect, test } from "./harness/test.ts";
 // proof, stop rebuilding the same bytes.
 //
 // The invariant: exactly one file under sdk/ts/core + sdk/ts/src renders the
-// @signature-params line, core/sign-request.ts (buildSignatureBase), and every face
+// @signature-params line, core/sign-parts.ts (buildSignatureBase), and every face
 // that signs or verifies — the request signer and appender, both request verifiers, the
 // delivery proof's signer and verifier, and the key-directory response signatures —
 // composes it.
@@ -21,7 +21,7 @@ import { expect, test } from "./harness/test.ts";
 // reformatted fork and asserts it is still caught.
 
 const SRC_DIRS = ["core", "src"];
-const CANONICAL_RENDERER = "core/sign-request.ts";
+const CANONICAL_RENDERER = "core/sign-parts.ts";
 const COMPOSERS = ["core/sign.ts", "core/verify-request.ts", "core/directory-response.ts", "src/pop.ts"];
 
 // The fingerprint of a signature-base renderer: the @signature-params line written as a
@@ -58,7 +58,7 @@ describe("signature-base builder reuse structural guard", () => {
 	}
 
 	test("the append face and the multisig verifier compose the shared helpers", () => {
-		const sign = sourceText("core/sign-request.ts");
+		const sign = sourceText("core/sign-append.ts");
 		const appendBody = sign.slice(sign.indexOf("function appendSignature"));
 		expect(/buildSignatureBase\(/.test(appendBody)).toBe(true);
 		const multisig = sourceText("core/verify-multisig-request.ts");

@@ -101,6 +101,16 @@ export async function readBounded(
 	maxBytes: number,
 	op = "read response",
 ): Promise<string> {
+	return new TextDecoder().decode(await readBoundedBytes(body, maxBytes, op));
+}
+
+/** readBoundedBytes is readBounded's read, left as bytes: the delivery leg returns the content
+ * undecoded. */
+export async function readBoundedBytes(
+	body: AsyncIterable<Uint8Array>,
+	maxBytes: number,
+	op = "read response",
+): Promise<Uint8Array> {
 	const chunks: Uint8Array[] = [];
 	let total = 0;
 	for await (const chunk of body) {
@@ -114,7 +124,7 @@ export async function readBounded(
 		}
 		chunks.push(chunk);
 	}
-	return new TextDecoder().decode(concat(chunks, total));
+	return concat(chunks, total);
 }
 
 /**

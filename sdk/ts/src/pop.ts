@@ -1,5 +1,6 @@
 import { algAccepted, type ParsedSignature, parseSignatureHeaders } from "../core/multisig-parse.ts";
 import { buildSignatureBase, ComponentUnavailable, requestComponentValue } from "../core/sign-request.ts";
+import { ed25519Verify } from "../core/verify-request.ts";
 import { keyed, plain, renderComponent, signatureDirectory } from "../core/wba.ts";
 import { decodeBase64Url, utf8Bytes } from "./base64url.ts";
 import { opaqueUrl } from "./opaque-url.ts";
@@ -235,11 +236,4 @@ function freshnessFailure(sig: ParsedSignature, now?: () => number): PopFailure 
 	return undefined;
 }
 
-const defaultVerifyEd25519: Ed25519Verify = async (pubkey, sig, message) => {
-	try {
-		const key = await crypto.subtle.importKey("raw", pubkey, { name: "Ed25519" }, false, ["verify"]);
-		return await crypto.subtle.verify("Ed25519", key, sig, message);
-	} catch {
-		return false;
-	}
-};
+const defaultVerifyEd25519: Ed25519Verify = ed25519Verify;
