@@ -13,15 +13,9 @@
 //  - the `blocked` target, a loopback listener the guard refuses, for a row whose outcome
 //    is a refusal of the address. The fixture fails the test if a connection arrives.
 //
-// A row whose `allow_insecure` column is set asks the oracle for the ALLOW_INSECURE switch on a
-// face with a guarded default, so that its plain-http target reaches the address check. No test
-// may depend on that switch (AGENTS.md, "SDK code"), so such a row runs without it, and this
-// port's expected-failure file records the outcome it gives: the guard refuses the scheme before
-// the address ("refused_scheme"). The replay asserts that outcome, so the entry fails when the
-// row starts passing and when the face fails differently. The row's own host is dialled when it
-// names one ("10.0.0.5:9", "169.254.169.254:9"); no listener is there, and the scheme is refused
-// before any dial. The one face with a plain default, the key resolver, reads no switch and
-// meets all its rows.
+// The rows name their own host when they dial an address the guard refuses ("10.0.0.5:9",
+// "169.254.169.254:9"); no listener is there, and the address check refuses before any dial. The
+// key resolver's default is the plain transport, so its rows are reached.
 //
 // A refusal is classified by the oracle's own rule (classifyRefusal), so a face refused
 // for another reason does not pass. Nothing in the SDK is mocked: the transport under test
@@ -48,7 +42,7 @@ import {
 	readWBADirectory,
 } from "../resolvers/index.ts";
 import { rejection } from "./harness/client.ts";
-import { expectedOutcome, ownResultApplies, rows } from "./harness/corpus.ts";
+import { expectedOutcome, rows } from "./harness/corpus.ts";
 import { expect, test } from "./harness/test.ts";
 
 interface ResolverDefaultVector {
@@ -58,7 +52,6 @@ interface ResolverDefaultVector {
 	scheme: string;
 	/** The address the Go oracle dialled, empty for its loopback listener. This replay dials its own targets. */
 	host: string;
-	allow_insecure: boolean;
 	/** "default" runs the face's own transport; "plain" injects the transport of a client the user supplies. */
 	transport: string;
 	outcome: string;
@@ -95,21 +88,10 @@ function exercise(face: string, scheme: string, host: string, fetch: FetchLike |
 	return createWBAOfferDirectoryFetch({ scheme, fetch })(host);
 }
 
-/** The faces whose default transport is the plain one: a fixed, operator-chosen URL, so no
- * guard, and no switch read. */
-const PLAIN_FACES: ReadonlySet<string> = new Set(["wellknown_key_resolver"]);
-
-/** Whether the oracle ran the row under the ALLOW_INSECURE switch: its column is set on a face
- * whose default is guarded. */
-const needsSwitch = (v: ResolverDefaultVector): boolean => v.allow_insecure && !PLAIN_FACES.has(v.face);
-
-/** Whether the row's target is this run's loopback address: a guarded default is sent to the
- * `blocked` target, which it must refuse before a connection. */
+/** Whether the row's target is this run's loopback address: a default that refuses the address is
+ * sent to the `blocked` target, which must see no connection. */
 const dialsBlocked = (v: ResolverDefaultVector): boolean =>
-	!PLAIN_FACES.has(v.face) &&
-	v.transport === "default" &&
-	v.host === "" &&
-	["loopback", "loopback_https"].includes(v.target);
+	v.transport === "default" && v.host === "" && v.target === "loopback_https" && v.outcome !== "reached";
 
 /** Which check refused, by the Go oracle's classifyRefusal rule applied to the rejection's
  * message and the messages of its cause chain, as Go applies it to a wrapped error. */
@@ -140,10 +122,6 @@ describe("resolver default transports match the Go oracle", () => {
 
 	for (const { pointer, row: v } of rows<ResolverDefaultVector>("resolver-default")) {
 		test(pointer, async ({ peer, blocked, ownClient }) => {
-			expect(
-				needsSwitch(v),
-				`${pointer}: a row that needs the switch is listed as an expected failure, and only such a row is`,
-			).toBe(!ownResultApplies(pointer));
 			const target = dialsBlocked(v) ? blocked : peer;
 			const host = v.host === "" ? target.host : v.host;
 			const fetch = v.transport === "plain" ? ownClient(peer).fetch : undefined;
