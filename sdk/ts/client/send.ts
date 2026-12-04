@@ -58,10 +58,8 @@ export interface SendOptions extends TrustOptions {
  * an ordinary response this tier can classify.
  */
 export function createUnarySend(opts: SendOptions): UnarySend {
-	// The address guard, unless the deployment turned it off — the same SKIP_SSRF switch
-	// Go reads in NewGuardedTransport and Python in guarded_client. The scheme gate in
-	// unaryCall is separate and is NOT covered by that flag; ALLOW_INSECURE is its own
-	// decision.
+	// The address guard, when the send is a guarded one. The scheme gate in unaryCall is
+	// a separate decision.
 	const dispatcher: Dispatcher = dialAgent(opts.guarded ? "guarded" : "plain", trustOf(opts));
 	return async (req: UnaryRequest): Promise<UnaryResponse> => {
 		const response = await undiciRequest(req.url, {

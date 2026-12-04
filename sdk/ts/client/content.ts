@@ -83,11 +83,11 @@ export interface ContentFetchOptions {
 }
 
 // The delivery leg's dispatcher, built here and nowhere else, over the client's roots. It
-// always composes the address guard, unless the deployment set SKIP_SSRF: a delivery URL
-// names a host chosen by another party. An Agent holds a connection pool, so one per fetch
-// would discard every kept-alive connection and re-dial for each item of a batch; a client
-// that names no roots shares one, and a client that names roots holds its own. The scheme
-// gate in vetDialable is separate from the dispatcher and applies to both.
+// always composes the address guard: a delivery URL names a host chosen by another party.
+// An Agent holds a connection pool, so one per fetch would discard every kept-alive
+// connection and re-dial for each item of a batch; a client that names no roots shares one,
+// and a client that names roots holds its own. The scheme gate in vetDialable is separate
+// from the dispatcher and applies to both.
 const deliveryDispatcher = sharedUnlessRoots((trust) => dialAgent("guarded", trust));
 
 /** One client's delivery fetch. */
