@@ -235,15 +235,6 @@
       ]
     },
     {
-      "path": "sdk/ts/client/index.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        959
-      ]
-    },
-    {
       "path": "sdk/ts/client/transport.ts",
       "rule": "file-length",
       "message": "over the limit of 400 lines",
@@ -276,7 +267,7 @@
       "message": "over the limit of 400 lines",
       "count": 1,
       "sizes": [
-        468
+        467
       ]
     },
     {

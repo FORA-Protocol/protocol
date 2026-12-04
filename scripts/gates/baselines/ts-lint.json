@@ -53,36 +53,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/client/index.ts",
-      "rule": "lint/complexity/useMaxParams",
-      "message": "Function has N parameters, but only 5 are allowed.",
-      "source": "async function catalogCall<T>(",
-      "count": 1,
-      "sizes": [
-        8
-      ]
-    },
-    {
-      "path": "sdk/ts/client/index.ts",
-      "rule": "lint/complexity/useMaxParams",
-      "message": "Function has N parameters, but only 5 are allowed.",
-      "source": "async function routedRaw<T>(",
-      "count": 1,
-      "sizes": [
-        6
-      ]
-    },
-    {
-      "path": "sdk/ts/client/options.ts",
-      "rule": "lint/complexity/useMaxParams",
-      "message": "Function has N parameters, but only 5 are allowed.",
-      "source": "export async function call(",
-      "count": 1,
-      "sizes": [
-        8
-      ]
-    },
-    {
       "path": "sdk/ts/core/directory-response.ts",
       "rule": "lint/complexity/useMaxParams",
       "message": "Function has N parameters, but only 5 are allowed.",
@@ -111,6 +81,13 @@
       "sizes": [
         19
       ]
+    },
+    {
+      "path": "sdk/ts/core/sign-request.ts",
+      "rule": "lint/suspicious/noShadowRestrictedNames",
+      "message": "Do not shadow the global \"valueOf\" property.",
+      "source": "valueOf: (c: CoveredComponent) => string,",
+      "count": 1
     },
     {
       "path": "sdk/ts/core/sign.ts",
