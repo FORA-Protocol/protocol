@@ -26,7 +26,7 @@ from wire.models import ResourceResponse
 
 from fora_sdk import AcceptSignatureHeader, parse_discovery_hint
 from fora_sdk.client import CallError, CallErrorKind
-from fora_sdk.client._call import decode
+from fora_sdk.client._answer import decode
 from fora_sdk.pop import POP_ACCEPT_SIGNATURE
 from fora_sdk.wba import accept_signature
 from fora_sdk.wire import ContentRulesHeader, ExchangeHeader, ProtocolVersion

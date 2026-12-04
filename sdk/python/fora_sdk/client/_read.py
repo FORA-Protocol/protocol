@@ -36,7 +36,7 @@ from fora_sdk.resolvers._ssrf import SsrfError as _SsrfError
 from .errors import CallError, CallErrorKind
 
 if TYPE_CHECKING:
-    from . import _verbs
+    from . import _planning
 
 #: Asks the peer for no content coding. See the module docstring.
 IDENTITY_ENCODING = {"accept-encoding": "identity"}
@@ -121,12 +121,12 @@ def decode_body(chunks: list[bytes]) -> str:
     return b"".join(chunks).decode("utf-8", errors="replace")
 
 
-def rpc_headers(plan: _verbs.Plan) -> dict[str, str]:
+def rpc_headers(plan: _planning.Plan) -> dict[str, str]:
     """The plan's own headers plus the encoding request every leg makes."""
     return {**plan.headers, **IDENTITY_ENCODING}
 
 
-def guarded_leg(plan: _verbs.Plan) -> bool:
+def guarded_leg(plan: _planning.Plan) -> bool:
     """Whether this plan dials a host another party named.
 
     Mirrors the Go client's split: a second, address-guarded transport carries the

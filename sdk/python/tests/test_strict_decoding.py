@@ -26,7 +26,7 @@ from harness.verbs import TERMS_DIGEST, verb_answer
 from wire.models import ResourceResponse
 
 from fora_sdk.client import CallError, CallErrorKind, RawBody
-from fora_sdk.client._call import decode
+from fora_sdk.client._answer import decode
 from fora_sdk.wire import ProtocolVersion
 
 if TYPE_CHECKING:

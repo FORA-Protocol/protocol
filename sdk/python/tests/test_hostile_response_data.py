@@ -32,7 +32,7 @@ from wire.models import ResourceResponse
 from fora_sdk import sync as blocking
 from fora_sdk._jsondepth import _MAX_BODY_DEPTH, _raw_nesting_depth
 from fora_sdk.client import CallError
-from fora_sdk.client._call import decode
+from fora_sdk.client._answer import decode
 from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.core import OfferKeyResolver
 from fora_sdk.errordetail import error_detail_from, reason

@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
     from fora_sdk.signing_transport import SigningTransport
 
-    from ._verbs import ClientConfig
+    from ._planning import ClientConfig
 
 
 def _refused(op: str, reason: str, message: str, cause: BaseException | None = None) -> CallError:

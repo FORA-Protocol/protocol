@@ -64,13 +64,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/tests/test_api_surface_parity.py",
-      "rule": "noqa",
-      "message": "inline suppression",
-      "source": "proc = subprocess.run(  # noqa: S603 \u2014 fixed argv, resolved `go` binary, repo-local package path",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/core/wire-canon.ts",
       "rule": "as-unknown-as",
       "message": "inline suppression",

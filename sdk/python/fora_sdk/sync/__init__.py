@@ -18,8 +18,17 @@ from typing import TYPE_CHECKING, Self
 import httpx
 
 from fora_sdk._trust import plain_client
-from fora_sdk.client import _admin, _catalog, _defaults, _fetch_inputs, _verbs
+from fora_sdk.client import (
+    _admin,
+    _catalog,
+    _defaults,
+    _fetch_inputs,
+    _planning,
+    _registration,
+    _verbs,
+)
 from fora_sdk.client._call import Answer, as_call_error
+from fora_sdk.client._planning import ClientConfig
 from fora_sdk.client._read import (
     IDENTITY_ENCODING,
     bounded_chunks,
@@ -27,7 +36,6 @@ from fora_sdk.client._read import (
     require_dialable_scheme,
     rpc_headers,
 )
-from fora_sdk.client._verbs import ClientConfig
 from fora_sdk.client.content import (
     MAX_ERROR_BODY_BYTES,
     Content,
@@ -60,7 +68,7 @@ if TYPE_CHECKING:
     )
 
     from fora_sdk.client._call import RawBody
-    from fora_sdk.client._verbs import RequestMessage
+    from fora_sdk.client._planning import RequestMessage
     from fora_sdk.core import DiscoveryResult, VerifiedOffer
 
 __all__ = ["AdminClient", "BrokerClient", "CatalogClient", "Client", "ClientConfig"]
@@ -120,7 +128,7 @@ class _Face:
         if self._http.is_closed or self._guarded.is_closed:
             raise CallError(CallErrorKind.NOT_SENT, op, cause="the client has been closed")
 
-    def _send(self, plan: _verbs.Plan) -> Answer:
+    def _send(self, plan: _planning.Plan) -> Answer:
         """Send one RPC and read its answer under the cap. The async twin's own docstring
         carries the reasoning; only the iteration differs."""
         self._refuse_if_closed(plan.op)
@@ -189,14 +197,14 @@ class Client(_Face):
         return _verbs.finish_dispute(plan, answer)
 
     def register(self, request: RequestMessage) -> RegisterResponse:
-        plan = _verbs.plan_register(self._config, request)
+        plan = _registration.plan_register(self._config, request)
         answer = self._send(plan)
-        return _verbs.finish_register(plan, answer)
+        return _registration.finish_register(plan, answer)
 
     def get_account_status(self, request: RequestMessage) -> GetAccountStatusResponse:
-        plan = _verbs.plan_get_account_status(self._config, request)
+        plan = _registration.plan_get_account_status(self._config, request)
         answer = self._send(plan)
-        return _verbs.finish_get_account_status(plan, answer)
+        return _registration.finish_get_account_status(plan, answer)
 
     def fetch(self, signed_url: str) -> Content:
         url = signed_url

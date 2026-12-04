@@ -20,7 +20,7 @@ from harness.answers import Answer
 from harness.clients import ClientFactory, client_config
 from harness.verbs import verb_answer
 
-from fora_sdk.client import CallError, _call, _verbs
+from fora_sdk.client import CallError, _call, _planning, _verbs
 from fora_sdk.client.errors import CallErrorKind
 from fora_sdk.pop import AGENT_KEY_HEADER
 from fora_sdk.wire import ProtocolVersion
@@ -174,7 +174,7 @@ def test_fetch_proves_possession_of_the_signers_key_not_a_second_one(
 def _rate_limit_of(agent: Agent, rate_limit: dict[str, Any]) -> dict[str, Any]:
     """The rate_limit finish_discover hands back for a discover answer carrying ``rate_limit``."""
 
-    plan = _verbs.Plan(
+    plan = _planning.Plan(
         op="discover", url="u", body=b"", headers={}, timeout=1.0, max_bytes=1 << 20, sent={}
     )
     body = json.dumps({**verb_answer(), "rate_limit": rate_limit})

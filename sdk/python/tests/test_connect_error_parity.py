@@ -33,7 +33,7 @@ from harness.corpus import GO_CONNECT_TESTDATA, load_json
 from harness.replay import assert_recorded_reason
 from wire.models import ResourceResponse
 
-from fora_sdk.client._call import decode
+from fora_sdk.client._answer import decode
 from fora_sdk.client.errors import CallError, CallErrorKind
 from fora_sdk.errordetail import error_detail_from, reason
 from fora_sdk.wire import to_wire

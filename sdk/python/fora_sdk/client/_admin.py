@@ -3,7 +3,7 @@
 ``fora.admin.v1.AdminService`` sets a tenant's fee rate and reporting policy. The two
 domain-verification RPCs live on ``fora.v1.ExchangeService`` but serve the same audience:
 the tooling that onboards a publisher, not an agent. Both faces of :class:`AdminClient`
-share these plans, the way every other client shares :mod:`._verbs`.
+share these plans, the way every other client shares :mod:`._planning`.
 
 Every call goes to the configured base URL over the plain transport. The operator chose
 that address, as a publisher chooses its catalog endpoint, so nothing here is routed by
@@ -33,7 +33,7 @@ from wire.models import (
 
 from ._call import RawBody, validate_request
 from ._fields import _str_field
-from ._verbs import (
+from ._planning import (
     EXCHANGE_SERVICE,
     ClientConfig,
     Plan,

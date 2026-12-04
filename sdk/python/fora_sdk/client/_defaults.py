@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
     import httpx
 
-    from ._verbs import ClientConfig
+    from ._planning import ClientConfig
 
 
 @dataclass(frozen=True)

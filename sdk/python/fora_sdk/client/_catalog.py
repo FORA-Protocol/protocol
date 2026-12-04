@@ -2,7 +2,7 @@
 
 A publisher's catalog is pushed to the Exchange it chose, at the address it configured.
 Both faces of :class:`CatalogClient` share these plans, the way every other client shares
-:mod:`._verbs`.
+:mod:`._planning`.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from wire.models import (
 
 from ._call import RawBody, validate_request
 from ._fields import _str_field
-from ._verbs import (
+from ._planning import (
     ClientConfig,
     Plan,
     RequestMessage,
