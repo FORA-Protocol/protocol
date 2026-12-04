@@ -1,20 +1,6 @@
 {
   "findings": [
     {
-      "path": "gen/ts/wire/base.ts",
-      "rule": "as-unknown-as",
-      "message": "inline suppression",
-      "source": "return (s as unknown as { _def: { effect: { type: string } } })._def.effect.type;",
-      "count": 1
-    },
-    {
-      "path": "gen/ts/wire/base.ts",
-      "rule": "as-unknown-as",
-      "message": "inline suppression",
-      "source": "return schema instanceof z.ZodObject ? (schema.strip() as unknown as T) : schema;",
-      "count": 1
-    },
-    {
       "path": "sdk/python/fora_sdk/acceptance.py",
       "rule": "noqa",
       "message": "inline suppression",
