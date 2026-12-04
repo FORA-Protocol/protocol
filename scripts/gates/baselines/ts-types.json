@@ -1,20 +1,6 @@
 {
   "findings": [
     {
-      "path": "gen/ts/tests/numeric_wire_forms.test.ts",
-      "rule": "TS18048",
-      "message": "'schema' is possibly 'undefined'.",
-      "source": "expect(schema.safeParse({ tenant_id: \"x\", [field]: value }).success).toBe(accepted);",
-      "count": 1
-    },
-    {
-      "path": "gen/ts/tests/parity.test.ts",
-      "rule": "TS18048",
-      "message": "'schema' is possibly 'undefined'.",
-      "source": "expect(schema.safeParse(c.json).success).toBe(c.valid);",
-      "count": 1
-    },
-    {
       "path": "website/plugins/profile-schema.mjs",
       "rule": "TS2345",
       "message": "Argument of type 'string | undefined' is not assignable to parameter of type 'string'. Type 'undefined' is not assignable to type 'string'.",

@@ -54,7 +54,9 @@ describe("an unset message field arrives as null", () => {
 		});
 		expect(r.success).toBe(true);
 		// The null is gone rather than carried: absent and null are the same state here.
-		expect(r.success && "cost" in r.data.items[0]!).toBe(false);
+		const item = r.success ? r.data.items[0] : undefined;
+		expect(item, "the answer carries its one item").toBeDefined();
+		expect(item !== undefined && "cost" in item).toBe(false);
 	});
 
 	it("a null inside an open map is a VALUE, and survives", () => {

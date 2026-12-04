@@ -8,7 +8,7 @@
 // identical corpus against Pydantic.
 import { describe, expect, it } from "vitest";
 import cases from "../../../conformance/corpus/cases.json";
-import * as schemas from "../wire/schemas.ts";
+import { generatedSchema } from "./generated_schema.ts";
 
 type Case = { id: string; message: string; valid: boolean; rules?: string[]; json: unknown };
 
@@ -18,11 +18,7 @@ describe("Zod schemas match the Go protovalidate verdict", () => {
 
 	for (const c of all) {
 		it(c.id, () => {
-			const schema = (schemas as Record<string, { safeParse: (v: unknown) => { success: boolean } }>)[
-				`${c.message}Schema`
-			];
-			expect(schema, `no generated schema ${c.message}Schema`).toBeDefined();
-			expect(schema.safeParse(c.json).success).toBe(c.valid);
+			expect(generatedSchema(c.message).safeParse(c.json).success).toBe(c.valid);
 		});
 	}
 });

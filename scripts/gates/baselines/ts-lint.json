@@ -1,37 +1,6 @@
 {
   "findings": [
     {
-      "path": "gen/ts/tests/snake_fields.test.ts",
-      "rule": "lint/correctness/noVoidTypeReturn",
-      "message": "The function should not return a value because its return type is void.",
-      "source": "if (inner) return keysOf(inner, seen, out);",
-      "count": 1
-    },
-    {
-      "path": "gen/ts/tests/wire_policy.test.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "expect(r.success && \"cost\" in r.data.items[0]!).toBe(false);",
-      "count": 1
-    },
-    {
-      "path": "gen/ts/wire/base.ts",
-      "rule": "lint/complexity/noExcessiveCognitiveComplexity",
-      "message": "Excessive complexity of N detected (max: 15).",
-      "source": "export function underWirePolicy(schema: unknown, value: unknown, path: string): unknown {",
-      "count": 1,
-      "sizes": [
-        19
-      ]
-    },
-    {
-      "path": "gen/ts/wire/base.ts",
-      "rule": "lint/suspicious/noPrototypeBuiltins",
-      "message": "Do not access Object.prototype method 'hasOwnProperty' from target object.",
-      "source": "const hasOwn = (o: object, k: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(o, k);",
-      "count": 1
-    },
-    {
       "path": "sdk/ts/client/index.ts",
       "rule": "lint/complexity/useMaxParams",
       "message": "Function has N parameters, but only 5 are allowed.",
