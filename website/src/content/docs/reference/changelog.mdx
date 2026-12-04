@@ -8,6 +8,16 @@ and protocol history, see [`proto/CHANGELOG.md`](https://github.com/FORA-Protoco
 
 ## Unreleased
 
+**The SDKs' address guard and scheme guard are unconditional (SDK API additions; no
+wire change).** In the Go, Python and TypeScript SDKs, the dial-time address guard and
+the https-only scheme guard of the guarded client are always on, and no SDK reads
+`SKIP_SSRF` or `ALLOW_INSECURE`. Go's `NewGuardedClientFromEnv` and TypeScript's
+`guardedFetchFromEnv` keep their names as deprecated aliases that read no environment
+variable; Python's `guarded_client` keeps its name and reads none. Go's
+`NewGuardedClientWithRootCAs(nil)` builds the same client as `NewGuardedClientFromEnv`.
+A deployment that set either variable to reach a private address or a plaintext origin
+passes its own client instead, which the SDK uses as given.
+
 **The Python SDK's annotations match what its code accepts and returns (SDK API
 additions; no wire change).** The blocking clients' `__enter__` returns `Self`, so
 `with Client(...) as client` types `client` as the client, not as its base class, and
