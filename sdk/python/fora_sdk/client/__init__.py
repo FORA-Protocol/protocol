@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 import httpx
 
 from fora_sdk._trust import plain_async_client
-from fora_sdk.resolvers import _ssrf, guarded_async_client, guarded_client
+from fora_sdk.resolvers import _ssrf, guarded_async_client
 from fora_sdk.strict import StrictViolationError, check_strict
 from fora_sdk.window import clock_window
 
@@ -430,9 +430,10 @@ class CatalogClient(_Face):
     different one. An Exchange advertises CatalogService at its manifest's
     ``catalog_endpoint``, distinct from the ExchangeService endpoint the agent client
     dials, and the caller is a different party holding a different key — a publisher's or
-    a contributor's, identified by the request signature, never an agent's. The publisher chose the Exchange, so the
-    origin is configuration and every call runs on the plain transport — the posture of
-    the agent client's home Exchange, not of its offer-derived leg.
+    a contributor's, identified by the request signature, never an agent's. The publisher
+    chose the Exchange, so the origin is configuration and every call runs on the plain
+    transport — the posture of the agent client's home Exchange, not of its offer-derived
+    leg.
 
     It takes the same config; ``signer`` is what a real push needs (an Exchange refuses an
     unsigned catalog call), and the agent-only parts — the requester, the verifier, the

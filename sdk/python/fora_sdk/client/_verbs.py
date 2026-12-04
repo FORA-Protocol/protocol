@@ -36,6 +36,7 @@ from wire.models import (
 )
 
 from fora_sdk._hostref import _is_invalid_host_refusal
+from fora_sdk._hostref import _redact_userinfo as redact_userinfo
 from fora_sdk.core import (
     DiscoveryResult,
     Mode,
@@ -58,7 +59,6 @@ from fora_sdk.window import Window
 from fora_sdk.wire import ProtocolVersion, to_wire
 from fora_sdk.wire_canon import from_wire_offer
 
-from .._hostref import _redact_userinfo as redact_userinfo
 from ._call import (
     DEFAULT_CALL_TIMEOUT_SEC,
     DEFAULT_MAX_RPC_READ_BYTES,

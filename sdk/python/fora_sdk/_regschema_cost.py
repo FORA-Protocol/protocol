@@ -47,6 +47,19 @@ _SINGLE_SUBSCHEMA_KEYWORDS = frozenset(
 _COST_CEILING = MAX_REGISTRATION_SCHEMA_EVALUATIONS + 1
 
 
+def _subschemas(key: str, value: Any) -> list[Any]:
+    """The subschemas a keyword's value holds: each member of a branch list or a name map,
+    or the value itself when it is not the shape the keyword takes, which is the
+    compiler's to reject."""
+    if key in _BRANCH_KEYWORDS:
+        return list(value) if isinstance(value, list) else [value]
+    if key in _SINGLE_SUBSCHEMA_KEYWORDS:
+        return [value]
+    if key in _SCHEMA_MAP_KEYWORDS:
+        return [value[name] for name in sorted(value)] if isinstance(value, dict) else [value]
+    return []
+
+
 class _CostWalker:
     """Counts the worst-case number of subschema evaluations, and — because counting
     means following every reference to its target — also decides whether a reference
@@ -102,37 +115,29 @@ class _CostWalker:
         total = 1
         below = 0
         for key in sorted(node):
-            value = node[key]
             if key in _NON_SCHEMA_KEYWORDS or key in ("$defs", "definitions"):
                 continue
-            if key in _REFERENCE_KEYWORDS:
-                if isinstance(value, str):
-                    cost, ref_below = self._ref_contribution(value, missing, hops + 1)
-                    total = _add_cost(total, cost)
-                    # The reference is itself a hop, so the chain through it is one
-                    # longer than whatever chain remains below its target.
-                    below = max(below, 1 + ref_below)
-            elif key in _BRANCH_KEYWORDS:
-                if isinstance(value, list):
-                    for item in value:
-                        cost, sub_below = self.cost(item, missing, hops)
-                        total, below = _add_cost(total, cost), max(below, sub_below)
-                else:
-                    cost, sub_below = self.cost(value, missing, hops)
-                    total, below = _add_cost(total, cost), max(below, sub_below)
-            elif key in _SINGLE_SUBSCHEMA_KEYWORDS:
-                cost, sub_below = self.cost(value, missing, hops)
-                total, below = _add_cost(total, cost), max(below, sub_below)
-            elif key in _SCHEMA_MAP_KEYWORDS:
-                if isinstance(value, dict):
-                    for name in sorted(value):
-                        cost, sub_below = self.cost(value[name], missing, hops)
-                        total, below = _add_cost(total, cost), max(below, sub_below)
-                else:
-                    cost, sub_below = self.cost(value, missing, hops)
-                    total, below = _add_cost(total, cost), max(below, sub_below)
+            cost, sub_below = self._keyword_cost(key, node[key], missing, hops)
+            total, below = _add_cost(total, cost), max(below, sub_below)
             if total >= _COST_CEILING:
                 return _COST_CEILING, below
+        return total, below
+
+    def _keyword_cost(self, key: str, value: Any, missing: set[str], hops: int) -> tuple[int, int]:
+        """What one keyword of a schema adds: its cost, and the longest reference chain
+        below it. A keyword that holds no subschema and no reference adds nothing."""
+        if key in _REFERENCE_KEYWORDS:
+            if not isinstance(value, str):
+                return 0, 0
+            cost, ref_below = self._ref_contribution(value, missing, hops + 1)
+            # The reference is itself a hop, so the chain through it is one
+            # longer than whatever chain remains below its target.
+            return cost, 1 + ref_below
+        total = 0
+        below = 0
+        for sub in _subschemas(key, value):
+            cost, sub_below = self.cost(sub, missing, hops)
+            total, below = _add_cost(total, cost), max(below, sub_below)
         return total, below
 
     def root_cost(self) -> int:
@@ -259,18 +264,19 @@ class _CostWalker:
             return None, False
         node = self.root
         for raw_token in frag[1:].split("/"):
-            token = raw_token.replace("~1", "/").replace("~0", "~")
-            if isinstance(node, dict):
-                if token not in node:
-                    return None, False
-                node = node[token]
-            elif isinstance(node, list):
-                if not token.isdigit() or int(token) >= len(node):
-                    return None, False
-                node = node[int(token)]
-            else:
+            found, node = _member(node, raw_token.replace("~1", "/").replace("~0", "~"))
+            if not found:
                 return None, False
         return node, True
+
+
+def _member(node: Any, token: str) -> tuple[bool, Any]:
+    """Step one RFC 6901 token into ``node``: whether it names a member, and the member."""
+    if isinstance(node, dict) and token in node:
+        return True, node[token]
+    if isinstance(node, list) and token.isdigit() and int(token) < len(node):
+        return True, node[int(token)]
+    return False, None
 
 
 def _add_cost(a: int, b: int) -> int:

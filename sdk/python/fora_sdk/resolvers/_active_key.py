@@ -68,9 +68,9 @@ def active_ed25519_key(
     caller on a VERIFICATION path MUST NOT trust the result until it has screened the
     selected key's RFC 7638 thumbprint against the revocation list of the directory it
     came from (:meth:`WBAKeyResolver.revoked` with that directory, or a snapshot of that
-    list); otherwise adopting this selector defeats emergency revocation. Prefer :func:`active_ed25519_key_screened`,
-    which folds that screen into selection. This bare form is for non-verification
-    callers only.
+    list); otherwise adopting this selector defeats emergency revocation. Prefer
+    :func:`active_ed25519_key_screened`, which folds that screen into selection. This bare
+    form is for non-verification callers only.
     """
     selected = _select_active_ed25519_key(directory, now, max_scan)
     return None if selected is None else selected[0]
@@ -116,9 +116,10 @@ def active_ed25519_key_screened(
     the next active, non-revoked key. ``revoked`` is REQUIRED: pass a predicate over
     the revocation list of the directory being selected from (e.g.
     ``lambda tp: wba.revoked(tp, directory)``) or, for a caller with no revocation
-    channel, an explicit ``lambda _tp: False`` to make the waiver visible. The thumbprint is computed with :func:`fora_sdk.thumbprint`
-    (RFC 7638) — the SAME primitive :meth:`WBAKeyResolver.resolve` keys on. Returns
-    ``None`` when no examined, non-revoked key qualifies.
+    channel, an explicit ``lambda _tp: False`` to make the waiver
+    visible. The thumbprint is computed with :func:`fora_sdk.thumbprint` (RFC 7638) — the
+    SAME primitive :meth:`WBAKeyResolver.resolve` keys on. Returns ``None`` when no
+    examined, non-revoked key qualifies.
     """
     selected = _select_active_ed25519_key(directory, now, max_scan, revoked)
     return None if selected is None else selected[0]

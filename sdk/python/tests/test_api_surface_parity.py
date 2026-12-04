@@ -168,7 +168,7 @@ def _declared_name(section: str | None, line: str) -> str | None:
         match = _TOP_TYPE_RE.match(line) or _TOP_FUNC_RE.match(line)
     else:
         match = None
-    return match.group(1) if match else None
+    return str(match.group(1)) if match else None
 
 
 def _parse_go_doc(text: str) -> set[str]:

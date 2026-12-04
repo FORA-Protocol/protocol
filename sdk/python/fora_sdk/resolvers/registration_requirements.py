@@ -27,8 +27,6 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-import httpx
-
 from fora_sdk._hostref import _invalid_host
 from fora_sdk.hosts import is_bare_domain
 from fora_sdk.regschema import (
@@ -43,11 +41,14 @@ from fora_sdk.resolvers.errors import (
     ManifestNotExchangeError,
     ManifestUnusableError,
 )
-from fora_sdk.resolvers.wellknown import AllowFn
 from fora_sdk.wire import manifest_version_refusal
 
 if TYPE_CHECKING:
     import ssl
+
+    import httpx
+
+    from fora_sdk.resolvers.wellknown import AllowFn
 
 __all__ = [
     "RegistrationRequirements",
@@ -227,20 +228,10 @@ def _member_extent(body: str, start: int, key: str) -> tuple[int, int] | None:
     if i < len(body) and body[i] == "}":
         return None
     while True:
-        try:
-            name, i = _DECODER.raw_decode(body, i)
-        except ValueError:
+        member = _member_at(body, i)
+        if member is None:
             return None
-        if not isinstance(name, str):
-            return None
-        i = _skip_ws(body, i)
-        if i >= len(body) or body[i] != ":":
-            return None
-        value_start = _skip_ws(body, i + 1)
-        try:
-            _, value_end = _DECODER.raw_decode(body, value_start)
-        except ValueError:
-            return None
+        name, value_start, value_end = member
         if name == key:
             return value_start, value_end
         i = _skip_ws(body, value_end)
@@ -248,6 +239,26 @@ def _member_extent(body: str, start: int, key: str) -> tuple[int, int] | None:
             i = _skip_ws(body, i + 1)
             continue
         return None
+
+
+def _member_at(body: str, i: int) -> tuple[str, int, int] | None:
+    """The member name and the ``[start, end)`` of the value of the ``"name": value`` pair
+    that begins at ``i``, or ``None`` when what is there is not one."""
+    try:
+        name, i = _DECODER.raw_decode(body, i)
+    except ValueError:
+        return None
+    if not isinstance(name, str):
+        return None
+    i = _skip_ws(body, i)
+    if i >= len(body) or body[i] != ":":
+        return None
+    value_start = _skip_ws(body, i + 1)
+    try:
+        _, value_end = _DECODER.raw_decode(body, value_start)
+    except ValueError:
+        return None
+    return name, value_start, value_end
 
 
 def _skip_ws(body: str, i: int) -> int:

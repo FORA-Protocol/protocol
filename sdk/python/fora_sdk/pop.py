@@ -308,6 +308,60 @@ def _parse(headers: Mapping[str, str]) -> tuple[SigParams, bytes, int] | PopResu
     return p, sig_map[p.label], len(all_params)
 
 
+def _profile_directory(headers: Mapping[str, str], p: SigParams, sig_count: int) -> str | PopResult:
+    """The directory the proof's Signature-Agent member names, or the refusal of a proof
+    that is not this profile's: alg, tag, covered components, member."""
+    if not alg_accepted(p):
+        return _refuse("unsupported_alg")
+    if p.tag != WBATag:
+        return _refuse("bad_tag", accept=True)
+    if not _covers_the_profile(p):
+        return _refuse("bad_covered_components", accept=True)
+    try:
+        return signature_directory(headers, p, sig_count)
+    except MissingComponentError:
+        return _refuse("bad_covered_components", accept=True)
+    except SignatureProfileError:
+        return _refuse("bad_signature_agent", accept=True)
+
+
+def _identity_refusal(p: SigParams, presented: bytes, agent_id: str, now: int) -> PopResult | None:
+    """The refusal of a proof whose identity or window fails, before any signature work.
+
+    3-way identity: keyid and the presented-key thumbprint must both equal the URL-bound
+    agent_id before any signature work is trusted.
+    """
+    if p.keyid != agent_id:
+        return PopResult(ok=False, reason="keyid_mismatch")
+    if thumbprint(presented) != agent_id:
+        return PopResult(ok=False, reason="thumbprint_mismatch")
+    stale = _freshness_failure(p, now)
+    return None if stale is None else PopResult(ok=False, reason=stale)
+
+
+def _signature_refusal(
+    method: str,
+    url: str,
+    headers: Mapping[str, str],
+    p: SigParams,
+    signed: tuple[bytes, bytes, Ed25519Verify],
+) -> PopResult | None:
+    """The refusal of a proof whose Ed25519 signature does not verify over the rebuilt base.
+
+    ``signed`` is the presented key, the signature bytes and the verifier to check them with.
+    """
+    presented, sig_bytes, verify = signed
+    try:
+        base = build_signature_base(method, url, headers, p).encode()
+    except SignatureCheckError:
+        # A covered component this request cannot supply: a header it does not carry,
+        # or a derived component the verifier does not support.
+        return _refuse("bad_covered_components", accept=True)
+    if not verify(presented, sig_bytes, base):
+        return PopResult(ok=False, reason="pop_sig_invalid")
+    return None
+
+
 def verify_agent_binding(
     *,
     method: str,
@@ -335,37 +389,11 @@ def verify_agent_binding(
     if isinstance(parsed, PopResult):
         return parsed
     p, sig_bytes, sig_count = parsed
-    if not alg_accepted(p):
-        return _refuse("unsupported_alg")
-    if p.tag != WBATag:
-        return _refuse("bad_tag", accept=True)
-    if not _covers_the_profile(p):
-        return _refuse("bad_covered_components", accept=True)
-    try:
-        directory = signature_directory(headers, p, sig_count)
-    except MissingComponentError:
-        return _refuse("bad_covered_components", accept=True)
-    except SignatureProfileError:
-        return _refuse("bad_signature_agent", accept=True)
-
-    # 3-way identity: keyid and the presented-key thumbprint must both equal the
-    # URL-bound agent_id before any signature work is trusted.
-    if p.keyid != agent_id:
-        return PopResult(ok=False, reason="keyid_mismatch")
-    if thumbprint(presented) != agent_id:
-        return PopResult(ok=False, reason="thumbprint_mismatch")
-
-    stale = _freshness_failure(p, now)
-    if stale is not None:
-        return PopResult(ok=False, reason=stale)
-
-    try:
-        base = build_signature_base(method, url, headers, p).encode()
-    except SignatureCheckError:
-        # A covered component this request cannot supply: a header it does not carry,
-        # or a derived component the verifier does not support.
-        return _refuse("bad_covered_components", accept=True)
-    verify = verify_ed25519 if verify_ed25519 is not None else _default_verify_ed25519
-    if not verify(presented, sig_bytes, base):
-        return PopResult(ok=False, reason="pop_sig_invalid")
-    return PopResult(ok=True, signature_agent=directory)
+    directory = _profile_directory(headers, p, sig_count)
+    if isinstance(directory, PopResult):
+        return directory
+    refusal = _identity_refusal(p, presented, agent_id, now)
+    if refusal is None:
+        verify = verify_ed25519 if verify_ed25519 is not None else _default_verify_ed25519
+        refusal = _signature_refusal(method, url, headers, p, (presented, sig_bytes, verify))
+    return PopResult(ok=True, signature_agent=directory) if refusal is None else refusal

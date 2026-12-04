@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from fora_sdk.signing_transport import SigningTransport
-from fora_sdk.window import Window
+    from fora_sdk.window import Window
 
 #: Caps the response body a single FORA call will read.
 #:

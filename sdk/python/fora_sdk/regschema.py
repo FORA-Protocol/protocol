@@ -295,6 +295,30 @@ def _refuse_retrieve(uri: str) -> Any:
 _REFUSING_REGISTRY = cast("Any", Registry)(retrieve=_refuse_retrieve)  # checkers miss retrieve
 
 
+def _preparse_refusal(raw: bytes) -> SchemaVerdict | None:
+    """The bounds that hold over the raw bytes, in the order they apply, or ``None``."""
+    if _is_json_blank(raw):
+        # Nothing to compile is its own answer, not a malformed document: an Exchange
+        # that publishes no data_schema is the contract's ordinary case.
+        return "not_published"
+    if len(raw) > MAX_REGISTRATION_SCHEMA_BYTES:
+        return "too_large"
+    # The ENCODING, still on the raw bytes, because every rule below is stated over a
+    # document and this decides WHICH document that is. RFC 8259 forbids adding a byte
+    # order mark and lets a parser ignore one, so both policies conform and the choice
+    # had to be made once for all three SDKs: ``json.loads`` strips it from bytes and
+    # JavaScript's TextDecoder strips it by default, while Go's parser does not, so the
+    # same document compiled in two SDKs and was malformed in the third. It is refused
+    # — a stripped mark would make the size cap above count three bytes the schema does
+    # not contain, and a mark is only valid at the start of a JSON text, never inside
+    # the fora.json member this schema lives in.
+    if raw.startswith(codecs.BOM_UTF8):
+        return "malformed"
+    if _raw_nesting_depth(raw) > MAX_REGISTRATION_SCHEMA_DEPTH:
+        return "too_deep"
+    return None
+
+
 def _decode(raw: bytes) -> tuple[Any, SchemaVerdict]:
     """The pre-parse gauntlet: the two bounds that must hold BEFORE a parser sees the
     document, then the parse, then the top-level shape.
@@ -326,25 +350,9 @@ def _decode(raw: bytes) -> tuple[Any, SchemaVerdict]:
         )
         raise TypeError(msg)
     raw = bytes(raw)
-    if _is_json_blank(raw):
-        # Nothing to compile is its own answer, not a malformed document: an Exchange
-        # that publishes no data_schema is the contract's ordinary case.
-        return None, "not_published"
-    if len(raw) > MAX_REGISTRATION_SCHEMA_BYTES:
-        return None, "too_large"
-    # The ENCODING, still on the raw bytes, because every rule below is stated over a
-    # document and this decides WHICH document that is. RFC 8259 forbids adding a byte
-    # order mark and lets a parser ignore one, so both policies conform and the choice
-    # had to be made once for all three SDKs: ``json.loads`` strips it from bytes and
-    # JavaScript's TextDecoder strips it by default, while Go's parser does not, so the
-    # same document compiled in two SDKs and was malformed in the third. It is refused
-    # — a stripped mark would make the size cap above count three bytes the schema does
-    # not contain, and a mark is only valid at the start of a JSON text, never inside
-    # the fora.json member this schema lives in.
-    if raw.startswith(codecs.BOM_UTF8):
-        return None, "malformed"
-    if _raw_nesting_depth(raw) > MAX_REGISTRATION_SCHEMA_DEPTH:
-        return None, "too_deep"
+    refusal = _preparse_refusal(raw)
+    if refusal is not None:
+        return None, refusal
     try:
         # parse_constant refuses NaN, Infinity and -Infinity. RFC 8259 excludes them
         # from the grammar, but this parser accepts all three as an extension, so

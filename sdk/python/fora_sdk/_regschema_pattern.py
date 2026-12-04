@@ -184,7 +184,7 @@ def is_safe_schema_pattern(pattern: str) -> bool:
     ``\\d`` is Unicode-aware in this port and ASCII in the other two, and ``$`` also
     matches before a trailing newline here. Those are NOT refused — they appear in
     almost every real pattern — they are corrected, by compiling with the ASCII flag
-    and rewriting ``$``. See ``_fora_pattern`` below.
+    and rewriting ``$``. See ``_corrected_pattern_source`` below.
 
     The escape rule is an ALLOWLIST rather than a list of the divergent escapes,
     because the divergent set is open-ended: two successive reviews found new
@@ -198,87 +198,104 @@ def is_safe_schema_pattern(pattern: str) -> bool:
     """
     in_class = False
     i = 0
-    n = len(pattern)
-    while i < n:
-        ch = pattern[i]
-        if ch == "\\":
-            if i + 1 >= n:
-                # A trailing backslash is not a pattern any engine compiles.
-                return False
-            if _hex_escape_len(pattern, i):
-                i += 4  # the whole \xHH is consumed, never re-read as syntax
-                continue
-            nxt = pattern[i + 1]
-            if nxt not in _PORTABLE_ESCAPES and nxt not in _PORTABLE_SYNTAX_ESCAPES:
-                return False
-            # A range whose endpoint is a shorthand CLASS rather than a character —
-            # "[\w-x]". RE2 reads it as a range and compiles; this port and ECMA-262
-            # under the ``u`` flag both refuse it. Only the adjacency is refused.
-            if in_class and nxt in _SHORTHAND_CLASS_ESCAPES and _is_range_hyphen(pattern, i + 2):
-                return False
-            i += 2  # the escaped character is consumed, never re-read as syntax
-            continue
-        # The mirror of the case above: "[a-\w]".
-        if (
-            ch == "-"
-            and in_class
-            and _is_range_hyphen(pattern, i)
-            and pattern[i + 1] == "\\"
-            and i + 2 < n
-            and pattern[i + 2] in _SHORTHAND_CLASS_ESCAPES
-        ):
+    while i < len(pattern):
+        step = _scan_one(pattern, i, in_class)
+        if step is None:
             return False
-        if ch == "[":
-            if in_class:
-                # A literal "[" inside a class — EXCEPT when it opens a POSIX name.
-                # "[:alpha:]" is a character class to RE2 and the literal characters
-                # ":alph" to JavaScript: both compile, then match different strings.
-                if pattern.startswith("[:", i):
-                    return False
-                i += 1
-                continue
-            in_class = True
-            rest = pattern[i + 1 :]
-            rest = rest.removeprefix("^")
-            # "]" straight after the opening bracket is a literal in POSIX and an
-            # empty class in ECMA; the engines disagree about whether it compiles.
-            if rest.startswith("]") or not rest:
-                return False
-            if pattern.startswith("[[:", i):
-                return False
-        elif ch == "]":
-            if not in_class:
-                # An unmatched "]" is a literal to RE2 and a syntax error to ajv.
-                return False
-            in_class = False
-        elif ch == "(" and not in_class:
-            if i + 1 < n and pattern[i + 1] == "?":
-                # Everything spelled "(?..." is refused except the non-capturing
-                # group, the only one all three engines write the same way. That
-                # covers lookaround, the atomic group "(?>", inline flags "(?i)", and
-                # the named group whose spelling differs by engine.
-                if i + 2 >= n or pattern[i + 2] != ":":
-                    return False
-                i += 3
-                continue
-        elif ch == "{" and not in_class:
-            consumed = _quantifier_len(pattern[i:])
-            if consumed == 0:
-                return False
-            i += consumed
-            continue
-        elif ch == "}" and not in_class:
-            # Every well-formed quantifier was stepped over above, so a "}" reached here
-            # closes nothing. RE2 and this engine read it as a literal and ECMA-262 under
-            # the `u` flag refuses it outright — the same split the unmatched "]" rule
-            # exists for, so it gets the same answer. A literal brace is written "\}",
-            # which the alphabet admits.
-            return False
-        i += 1
+        i, in_class = step
     # An unclosed class is a literal "[" to RE2 and a syntax error to ajv.
+    return not in_class and not _has_nested_quantifier(pattern)
+
+
+#: Where the scan of a pattern goes next: the index and whether it is inside a class; or
+#: ``None`` for a construct that refuses the pattern.
+_Step = tuple[int, bool] | None
+
+
+def _scan_one(pattern: str, i: int, in_class: bool) -> _Step:
+    """Read the construct at ``i`` and say where the scan goes on, or refuse the pattern."""
+    ch = pattern[i]
+    if ch == "\\":
+        return _escape_step(pattern, i, in_class)
+    if ch == "[":
+        return _open_bracket_step(pattern, i, in_class)
+    if ch == "]":
+        # An unmatched "]" is a literal to RE2 and a syntax error to ajv.
+        return (i + 1, False) if in_class else None
+    if ch == "-" and in_class and _range_ends_in_shorthand(pattern, i):
+        return None
+    outside_class = None if in_class else _OUTSIDE_CLASS.get(ch)
+    return (i + 1, in_class) if outside_class is None else outside_class(pattern, i, in_class)
+
+
+def _escape_step(pattern: str, i: int, in_class: bool) -> _Step:
+    if i + 1 >= len(pattern):
+        # A trailing backslash is not a pattern any engine compiles.
+        return None
+    if _hex_escape_len(pattern, i):
+        return i + 4, in_class  # the whole \xHH is consumed, never re-read as syntax
+    nxt = pattern[i + 1]
+    if nxt not in _PORTABLE_ESCAPES and nxt not in _PORTABLE_SYNTAX_ESCAPES:
+        return None
+    # A range whose endpoint is a shorthand CLASS rather than a character —
+    # "[\w-x]". RE2 reads it as a range and compiles; this port and ECMA-262
+    # under the ``u`` flag both refuse it. Only the adjacency is refused.
+    if in_class and nxt in _SHORTHAND_CLASS_ESCAPES and _is_range_hyphen(pattern, i + 2):
+        return None
+    return i + 2, in_class  # the escaped character is consumed, never re-read as syntax
+
+
+def _range_ends_in_shorthand(pattern: str, i: int) -> bool:
+    """The mirror of the escape case: the "-" at ``i`` ends a range at a shorthand class,
+    as in "[a-\\w]"."""
+    return (
+        _is_range_hyphen(pattern, i)
+        and pattern[i + 1] == "\\"
+        and i + 2 < len(pattern)
+        and pattern[i + 2] in _SHORTHAND_CLASS_ESCAPES
+    )
+
+
+def _open_bracket_step(pattern: str, i: int, in_class: bool) -> _Step:
     if in_class:
-        return False
-    return not _has_nested_quantifier(pattern)
+        # A literal "[" inside a class — EXCEPT when it opens a POSIX name.
+        # "[:alpha:]" is a character class to RE2 and the literal characters
+        # ":alph" to JavaScript: both compile, then match different strings.
+        return None if pattern.startswith("[:", i) else (i + 1, True)
+    rest = pattern[i + 1 :].removeprefix("^")
+    # "]" straight after the opening bracket is a literal in POSIX and an
+    # empty class in ECMA; the engines disagree about whether it compiles.
+    if rest.startswith("]") or not rest or pattern.startswith("[[:", i):
+        return None
+    return i + 1, True
+
+
+def _group_step(pattern: str, i: int, in_class: bool) -> _Step:
+    if i + 1 < len(pattern) and pattern[i + 1] == "?":
+        # Everything spelled "(?..." is refused except the non-capturing
+        # group, the only one all three engines write the same way. That
+        # covers lookaround, the atomic group "(?>", inline flags "(?i)", and
+        # the named group whose spelling differs by engine.
+        if i + 2 >= len(pattern) or pattern[i + 2] != ":":
+            return None
+        return i + 3, in_class
+    return i + 1, in_class
+
+
+def _brace_step(pattern: str, i: int, in_class: bool) -> _Step:
+    """A "{" opens a counted repeat, which is stepped over whole. A "}" reached here
+    closes nothing, because every well-formed quantifier was stepped over with its
+    brace. RE2 and this engine read it as a literal and ECMA-262 under the `u` flag
+    refuses it outright — the same split the unmatched "]" rule exists for, so it gets
+    the same answer. A literal brace is written "\\}", which the alphabet admits."""
+    if pattern[i] == "}":
+        return None
+    consumed = _quantifier_len(pattern[i:])
+    return None if consumed == 0 else (i + consumed, in_class)
+
+
+#: What a character outside a class does to the scan, for the characters that do anything.
+_OUTSIDE_CLASS = {"(": _group_step, "{": _brace_step, "}": _brace_step}
 
 
 def _rewrite_dollar(pattern: str) -> str:

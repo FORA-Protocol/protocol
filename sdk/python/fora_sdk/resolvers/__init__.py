@@ -6,7 +6,8 @@ fetching faces port the Go oracle — a well-known JWKS key resolver, a host-key
 well-known endpoint resolver, and the WBA identity-directory resolver +
 revocation poller — and the readers that fetch and strictly check each document
 the protocol defines (:mod:`fora_sdk.resolvers.documents`), alongside the typed
-exceptions that preserve the oracle's errors.Is-DISTINCT fail-closed taxonomy. The static face stays in
+exceptions that preserve the oracle's errors.Is-DISTINCT fail-closed
+taxonomy. The static face stays in
 :mod:`fora_sdk.keyresolver` (:class:`~fora_sdk.keyresolver.StaticKeyResolver`).
 """
 

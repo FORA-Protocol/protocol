@@ -126,7 +126,10 @@ def check_offer_terms_unpriced(offer: Mapping[str, Any]) -> None:
         return
     for i, t in enumerate(terms):
         if isinstance(t, Mapping) and t.get("pricing") is not None:
-            msg = f"money: an offer's term carries pricing; the offer's price is Offer.pricing (terms[{i}])"
+            msg = (
+                "money: an offer's term carries pricing; "
+                f"the offer's price is Offer.pricing (terms[{i}])"
+            )
             raise ValueError(msg)
 
 
@@ -150,8 +153,8 @@ def check_metered_estimate(offer: Mapping[str, Any]) -> None:
     ``estimated_quantity`` that is not positive; return quietly otherwise.
 
     A metered offer that states no estimate passes: the estimate is optional, and
-    without one the purchase charges one unit at the rate (1 × R) instead of the
-    estimate times the rate (E × R). Either charge is final, and a usage report
+    without one the purchase charges one unit at the rate (1 x R) instead of the
+    estimate times the rate (E x R). Either charge is final, and a usage report
     afterwards is only a record. The offer.metered.estimate_positive rule as a
     standalone check, for a verifier that runs without wire validation. A
     non-metered offer passes whatever its pricing says.

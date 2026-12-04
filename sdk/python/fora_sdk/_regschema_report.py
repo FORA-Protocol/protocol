@@ -6,9 +6,7 @@ Split from :mod:`fora_sdk.regschema`.
 
 from __future__ import annotations
 
-from typing import Any
-
-import jsonschema
+from typing import TYPE_CHECKING, Any
 
 from fora_sdk._regschema_pattern import _authored_pattern_source
 from fora_sdk._regschema_vocab import (
@@ -16,6 +14,9 @@ from fora_sdk._regschema_vocab import (
     MAX_REGISTRATION_FIELD_ERROR_PATH_LEN,
     MAX_REGISTRATION_FIELD_ERROR_TEXT_LEN,
 )
+
+if TYPE_CHECKING:
+    import jsonschema
 
 
 def _json_pointer(tokens: Any) -> str:

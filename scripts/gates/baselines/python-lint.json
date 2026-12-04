@@ -353,54 +353,6 @@
       "count": 1
     },
     {
-      "path": "sdk/python/fora_sdk/_hostref.py",
-      "rule": "C901",
-      "message": "`_parse_ref` is too complex (N > 10)",
-      "source": "def _parse_ref(ref: str) -> ParsedRef:",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/_hostref.py",
-      "rule": "PLR2004",
-      "message": "Magic value used in comparison, consider replacing `6` with a constant variable",
-      "source": "if parsed.version != 6:",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/client/__init__.py",
-      "rule": "E501",
-      "message": "Line too long (N > 100)",
-      "source": "a contributor's, identified by the request signature, never an agent's. The publisher chose the Exchange, so the",
-      "count": 1,
-      "sizes": [
-        116
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/client/__init__.py",
-      "rule": "F401",
-      "message": "`fora_sdk.resolvers.guarded_client` imported but unused; consider removing, adding to `__all__`, or using a redundant alias",
-      "source": "from fora_sdk.resolvers import _ssrf, guarded_async_client, guarded_client",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/client/_call.py",
-      "rule": "TC001",
-      "message": "Move application import `fora_sdk.window.Window` into a type-checking block",
-      "source": "from fora_sdk.window import Window",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/client/_verbs.py",
-      "rule": "TID252",
-      "message": "Prefer absolute imports over relative imports from parent modules",
-      "source": "from .._hostref import _redact_userinfo as redact_userinfo",
-      "count": 1
-    },
-    {
       "path": "sdk/python/fora_sdk/client/errors.py",
       "rule": "PLR0913",
       "message": "Too many arguments in function definition (N > 6)",
@@ -409,23 +361,6 @@
       "sizes": [
         9
       ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/core.py",
-      "rule": "PLR0911",
-      "message": "Too many return statements (N > 6)",
-      "source": "def _check(self, offer: Any) -> str | None:",
-      "count": 1,
-      "sizes": [
-        10
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/crossfield.py",
-      "rule": "SIM102",
-      "message": "Use a single `if` statement instead of nested `if` statements",
-      "source": "if isinstance(field_errors, list) and field_errors:",
-      "count": 1
     },
     {
       "path": "sdk/python/fora_sdk/httpsig.py",
@@ -459,115 +394,10 @@
     },
     {
       "path": "sdk/python/fora_sdk/licenseterm.py",
-      "rule": "C901",
-      "message": "`validate_license_term` is too complex (N > 10)",
-      "source": "def validate_license_term(term: dict[str, Any]) -> TermVerdict:",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/licenseterm.py",
-      "rule": "E501",
-      "message": "Line too long (N > 100)",
-      "source": "message=f'restriction token \"{canon}\" is both permitted and prohibited after canonicalisation',",
-      "count": 1,
-      "sizes": [
-        107
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/licenseterm.py",
-      "rule": "E501",
-      "message": "Line too long (N > 100)",
-      "source": "message=f'unregistered {kind or _KIND_UNSPECIFIED} restriction token \"{tok}\" (term accepted)',",
-      "count": 1,
-      "sizes": [
-        102
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/licenseterm.py",
-      "rule": "PERF401",
-      "message": "Use `list.extend` to create a transformed list",
-      "source": "violations.append(",
-      "count": 2
-    },
-    {
-      "path": "sdk/python/fora_sdk/licenseterm.py",
-      "rule": "PERF401",
-      "message": "Use `list.extend` to create a transformed list",
-      "source": "warnings.append(",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/licenseterm.py",
-      "rule": "PLR0912",
-      "message": "Too many branches (N > 12)",
-      "source": "def validate_license_term(term: dict[str, Any]) -> TermVerdict:",
-      "count": 1,
-      "sizes": [
-        15
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/licenseterm.py",
-      "rule": "PLR2004",
-      "message": "Magic value used in comparison, consider replacing `2` with a constant variable",
-      "source": "return len(token) == 2 and all(\"A\" <= c <= \"Z\" for c in token)",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/licenseterm.py",
       "rule": "S105",
       "message": "Possible hardcoded password assigned to: \"RULE_RESTRICTION_TOKEN_REGISTERED\"",
       "source": "RULE_RESTRICTION_TOKEN_REGISTERED = \"restriction.token.registered\"",
       "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/money.py",
-      "rule": "E501",
-      "message": "Line too long (N > 100)",
-      "source": "msg = f\"money: an offer's term carries pricing; the offer's price is Offer.pricing (terms[{i}])\"",
-      "count": 1,
-      "sizes": [
-        108
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/money.py",
-      "rule": "RUF002",
-      "message": "Docstring contains ambiguous `\u00d7` (MULTIPLICATION SIGN). Did you mean `x` (LATIN SMALL LETTER X)?",
-      "source": "estimate times the rate (E \u00d7 R). Either charge is final, and a usage report",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/money.py",
-      "rule": "RUF002",
-      "message": "Docstring contains ambiguous `\u00d7` (MULTIPLICATION SIGN). Did you mean `x` (LATIN SMALL LETTER X)?",
-      "source": "without one the purchase charges one unit at the rate (1 \u00d7 R) instead of the",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/pop.py",
-      "rule": "C901",
-      "message": "`verify_agent_binding` is too complex (N > 10)",
-      "source": "def verify_agent_binding(",
-      "count": 1,
-      "sizes": [
-        13
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/pop.py",
-      "rule": "PLR0911",
-      "message": "Too many return statements (N > 6)",
-      "source": "def verify_agent_binding(",
-      "count": 1,
-      "sizes": [
-        13
-      ]
     },
     {
       "path": "sdk/python/fora_sdk/pop.py",
@@ -580,130 +410,6 @@
       ]
     },
     {
-      "path": "sdk/python/fora_sdk/regschema.py",
-      "rule": "C901",
-      "message": "`cost` is too complex (N > 10)",
-      "source": "def cost(self, node: Any, missing: set[str] | None = None, hops: int = 0) -> tuple[int, int]:",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/regschema.py",
-      "rule": "C901",
-      "message": "`is_safe_schema_pattern` is too complex (N > 10)",
-      "source": "def is_safe_schema_pattern(pattern: str) -> bool:",
-      "count": 1,
-      "sizes": [
-        22
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/regschema.py",
-      "rule": "PLR0911",
-      "message": "Too many return statements (N > 6)",
-      "source": "def _decode(raw: bytes) -> tuple[Any, SchemaVerdict]:",
-      "count": 1,
-      "sizes": [
-        7
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/regschema.py",
-      "rule": "PLR0911",
-      "message": "Too many return statements (N > 6)",
-      "source": "def is_safe_schema_pattern(pattern: str) -> bool:",
-      "count": 1,
-      "sizes": [
-        13
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/regschema.py",
-      "rule": "PLR0911",
-      "message": "Too many return statements (N > 6)",
-      "source": "def resolve(self, ref: str) -> tuple[Any, bool]:",
-      "count": 1,
-      "sizes": [
-        7
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/regschema.py",
-      "rule": "PLR0912",
-      "message": "Too many branches (N > 12)",
-      "source": "def cost(self, node: Any, missing: set[str] | None = None, hops: int = 0) -> tuple[int, int]:",
-      "count": 1,
-      "sizes": [
-        17
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/regschema.py",
-      "rule": "PLR0912",
-      "message": "Too many branches (N > 12)",
-      "source": "def is_safe_schema_pattern(pattern: str) -> bool:",
-      "count": 1,
-      "sizes": [
-        21
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/__init__.py",
-      "rule": "E501",
-      "message": "Line too long (N > 100)",
-      "source": "exceptions that preserve the oracle's errors.Is-DISTINCT fail-closed taxonomy. The static face stays in",
-      "count": 1,
-      "sizes": [
-        103
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/_active_key.py",
-      "rule": "E501",
-      "message": "Line too long (N > 100)",
-      "source": "channel, an explicit ``lambda _tp: False`` to make the waiver visible. The thumbprint is computed with :func:`fora_sdk.thumbprint`",
-      "count": 1,
-      "sizes": [
-        134
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/_active_key.py",
-      "rule": "E501",
-      "message": "Line too long (N > 100)",
-      "source": "list); otherwise adopting this selector defeats emergency revocation. Prefer :func:`active_ed25519_key_screened`,",
-      "count": 1,
-      "sizes": [
-        117
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/registration_requirements.py",
-      "rule": "PLR0911",
-      "message": "Too many return statements (N > 6)",
-      "source": "def _member_extent(body: str, start: int, key: str) -> tuple[int, int] | None:",
-      "count": 1,
-      "sizes": [
-        8
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/registration_requirements.py",
-      "rule": "TC001",
-      "message": "Move application import `fora_sdk.resolvers.wellknown.AllowFn` into a type-checking block",
-      "source": "from fora_sdk.resolvers.wellknown import AllowFn",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/registration_requirements.py",
-      "rule": "TC002",
-      "message": "Move third-party import `httpx` into a type-checking block",
-      "source": "import httpx",
-      "count": 1
-    },
-    {
       "path": "sdk/python/fora_sdk/resolvers/wba.py",
       "rule": "PLR0913",
       "message": "Too many arguments in function definition (N > 6)",
@@ -712,34 +418,6 @@
       "sizes": [
         9
       ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/wba.py",
-      "rule": "TC002",
-      "message": "Move third-party import `httpx` into a type-checking block",
-      "source": "import httpx",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/wba.py",
-      "rule": "TC002",
-      "message": "Move third-party import `wire.models.JsonWebKey` into a type-checking block",
-      "source": "from wire.models import JsonWebKey, KeyRevocationList, WBAFile",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/wba.py",
-      "rule": "TC002",
-      "message": "Move third-party import `wire.models.KeyRevocationList` into a type-checking block",
-      "source": "from wire.models import JsonWebKey, KeyRevocationList, WBAFile",
-      "count": 1
-    },
-    {
-      "path": "sdk/python/fora_sdk/resolvers/wba.py",
-      "rule": "TC002",
-      "message": "Move third-party import `wire.models.WBAFile` into a type-checking block",
-      "source": "from wire.models import JsonWebKey, KeyRevocationList, WBAFile",
-      "count": 1
     },
     {
       "path": "sdk/python/fora_sdk/server_verify.py",
@@ -762,26 +440,6 @@
       ]
     },
     {
-      "path": "sdk/python/fora_sdk/sfv.py",
-      "rule": "C901",
-      "message": "`_parse_number` is too complex (N > 10)",
-      "source": "def _parse_number(r: _Reader) -> int | Decimal:",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/signedurl.py",
-      "rule": "PLR0911",
-      "message": "Too many return statements (N > 6)",
-      "source": "def verify_ed25519_signed_url(",
-      "count": 1,
-      "sizes": [
-        7
-      ]
-    },
-    {
       "path": "sdk/python/fora_sdk/signing_transport.py",
       "rule": "PLR0913",
       "message": "Too many arguments in function definition (N > 6)",
@@ -789,16 +447,6 @@
       "count": 1,
       "sizes": [
         9
-      ]
-    },
-    {
-      "path": "sdk/python/fora_sdk/wba.py",
-      "rule": "C901",
-      "message": "`check_https_origin` is too complex (N > 10)",
-      "source": "def check_https_origin(s: str) -> None:",
-      "count": 1,
-      "sizes": [
-        11
       ]
     },
     {

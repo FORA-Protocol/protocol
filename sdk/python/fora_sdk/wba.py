@@ -133,18 +133,18 @@ def check_https_origin(s: str) -> None:
     if any(ord(c) >= _ASCII_HIGH or ord(c) < _ASCII_LOW or "A" <= c <= "Z" for c in rest):
         raise SignatureAgentNotOriginError(f"{shown!r} is not a lowercase ASCII origin")
     host, port, has_port = _split_host_port(rest)
-    if host is None:
-        raise SignatureAgentNotOriginError(f"{shown!r} is not a host[:port]")
-    if ":" in host:
-        if not _is_ip(host):
-            raise SignatureAgentNotOriginError(f"{shown!r} is not a host[:port]")
-    elif not _is_origin_host_name(host):
+    if host is None or not (_is_ip(host) if ":" in host else _is_origin_host_name(host)):
         raise SignatureAgentNotOriginError(f"{shown!r} is not a host[:port]")
     if has_port:
-        if not port.isdigit() or port[0] == "0" or not 0 < int(port) <= _MAX_PORT:
-            raise SignatureAgentNotOriginError(f"{shown!r} carries an invalid port")
-        if int(port) == _DEFAULT_PORT:
-            raise SignatureAgentNotOriginError(f"{shown!r} spells out the default port")
+        _check_origin_port(shown, port)
+
+
+def _check_origin_port(shown: str, port: str) -> None:
+    """Refuse a port that is not a canonical number, or that spells out the default."""
+    if not port.isdigit() or port[0] == "0" or not 0 < int(port) <= _MAX_PORT:
+        raise SignatureAgentNotOriginError(f"{shown!r} carries an invalid port")
+    if int(port) == _DEFAULT_PORT:
+        raise SignatureAgentNotOriginError(f"{shown!r} spells out the default port")
 
 
 def _split_host_port(rest: str) -> tuple[str | None, str, bool]:
