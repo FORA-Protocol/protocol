@@ -22,7 +22,7 @@ const FORA_GLANCE: Record<GlanceKey, string> = {
 };
 const GLANCE_TITLES = ["FORA for your revenue team", "What FORA takes on your stack"];
 export const GLANCE = GLANCE_GROUPS.map((g, i) => ({
-	title: GLANCE_TITLES[i],
+	title: GLANCE_TITLES[i] ?? g.name,
 	group: g.name,
 	rows: g.rows.map((r) => ({ label: r.label, cell: FORA_GLANCE[r.key] })),
 }));
