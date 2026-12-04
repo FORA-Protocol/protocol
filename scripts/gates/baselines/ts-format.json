@@ -1,16 +1,3 @@
 {
-  "findings": [
-    {
-      "path": "website/src/pages/resources/music-dsp.astro",
-      "rule": "format",
-      "message": "Formatter would have printed the following content:",
-      "count": 1
-    },
-    {
-      "path": "website/src/pages/resources/transparent-collective.astro",
-      "rule": "format",
-      "message": "Formatter would have printed the following content:",
-      "count": 1
-    }
-  ]
+  "findings": []
 }
