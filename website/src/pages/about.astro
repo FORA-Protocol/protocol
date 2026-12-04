@@ -20,11 +20,23 @@ import { BUILD_LINKS, REPO_URL } from "../consts";
 import { POSITIONING, TAGLINE } from "../data/content-marketplaces";
 import { STANDARDS } from "../data/standards.mjs";
 import LandingLayout from "../layouts/LandingLayout.astro";
+import { required } from "../lib/required";
+import { link } from "../lib/resource-markup";
 
-const SERVER_URL = BUILD_LINKS.find((l) => l.label === "FORA Server")!.url;
+const SERVER_URL = required(
+	BUILD_LINKS.find((l) => l.label === "FORA Server"),
+	"the FORA Server link",
+).url;
 const ISSUES_URL = `${REPO_URL}/issues`;
-const a = (href: string, text: string) => `<a href="${href}">${text}</a>`;
-const std = (id: string, text: string) => a(STANDARDS.find((s) => s.id === id)!.url, text);
+const a = link;
+const std = (id: string, text: string) =>
+	a(
+		required(
+			STANDARDS.find((s) => s.id === id),
+			`standard ${id}`,
+		).url,
+		text,
+	);
 
 // The v1 announcement on LinkedIn, 10 September 2026.
 const V1_POST = "https://lnkd.in/p/dxJURtKj";

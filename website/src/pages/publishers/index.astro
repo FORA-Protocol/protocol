@@ -24,8 +24,12 @@ import SaleSteps from "../../components/SaleSteps.astro";
 import { SEARCH_ONLY_CONTRACT_URL } from "../../consts";
 import { EXAMPLES } from "../../data/license-examples";
 import LandingLayout from "../../layouts/LandingLayout.astro";
+import { required } from "../../lib/required";
 
-const ARTICLE = EXAMPLES.find((e) => e.id === "article")!;
+const ARTICLE = required(
+	EXAMPLES.find((e) => e.id === "article"),
+	"the article example",
+);
 const DEMO = "/getting-started/poc-walkthrough/";
 const GUIDE = "/getting-started/publisher-onboarding/";
 

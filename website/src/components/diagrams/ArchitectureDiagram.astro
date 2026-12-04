@@ -14,6 +14,7 @@
 // list. Under 40rem of width the columns fold into a vertical list.
 
 import "./tokens.css";
+import { required } from "../../lib/required";
 
 type PartyId = "agent" | "broker" | "exchange" | "provider";
 
@@ -143,7 +144,11 @@ const RELAY = "The Broker can make this call instead of the agent.";
 
 const order: PartyId[] = PARTIES.map((p) => p.id);
 const col = (id: PartyId) => order.indexOf(id) + 1;
-const nameOf = (id: PartyId) => PARTIES.find((p) => p.id === id)!.name;
+const nameOf = (id: PartyId) =>
+	required(
+		PARTIES.find((p) => p.id === id),
+		`party ${id}`,
+	).name;
 const BROKER = col("broker");
 const EXCHANGE = col("exchange");
 
@@ -199,7 +204,7 @@ const steps = STEPS.map((r) => ({ ...r, ...place(r) }));
           <p class="card-job">{p.job}</p>
           <div class="card-server">
             <p class="card-server-label">In FORA Server</p>
-            <ul class="chips" role="list">
+            <ul class="chips">
               {p.server.map((c) => (
                 <li class:list={['chip', { 'is-optional': c.optional }]}>
                   {c.label}{c.optional && <span class="sr-only"> (optional)</span>}
