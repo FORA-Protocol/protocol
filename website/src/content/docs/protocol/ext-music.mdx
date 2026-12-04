@@ -378,7 +378,7 @@ An agent sends a tempo word instead of a range:
 }
 ```
 
-`"fast"` is not in the `MIN-MAX`, `MIN-` or `-MAX` format, so a Broker that takes its filter keys from this profile rejects the request with `INVALID_ARGUMENT` and runs no search. The agent can send `"music.bpm_range": "160-"`, or leave the tempo in the free-text `query`. A date range written with a dash, `"music.release_date_range": "2015-2019"`, is rejected the same way: the separator of a date range is `/`. A Broker whose deployment declares its filter keys without `music.bpm_range` rejects the request with `UNIMPLEMENTED` whatever the format; there, the agent leaves the tempo in the `query`.
+`"fast"` is not in the `MIN-MAX`, `MIN-` or `-MAX` format, so a Broker that takes its filter keys from this profile rejects the request with `INVALID_ARGUMENT` and runs no search. One whose catalog search is switched off may reject it with `UNIMPLEMENTED` instead, as [Checks and Errors](#checks-and-errors) allows. The agent can send `"music.bpm_range": "160-"`, or leave the tempo in the free-text `query`. A date range written with a dash, `"music.release_date_range": "2015-2019"`, is rejected the same way: the separator of a date range is `/`. A Broker whose deployment declares its filter keys without `music.bpm_range` rejects the request with `UNIMPLEMENTED` whatever the format; there, the agent leaves the tempo in the `query`.
 
 ---
 
