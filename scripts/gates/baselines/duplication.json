@@ -259,18 +259,6 @@
       "count": 1
     },
     {
-      "path": "sdk/ts/src/regschema.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment 3b2b8fbb0d111735",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/src/regschema.ts",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment f2422c268dacad6e",
-      "count": 1
-    },
-    {
       "path": "website/plugins/remark-standards.test.mjs",
       "rule": "clone",
       "message": "duplicated in website/plugins/remark-version.test.mjs, fragment 96d86b479594879e",

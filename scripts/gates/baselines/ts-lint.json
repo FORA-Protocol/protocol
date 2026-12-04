@@ -280,7 +280,7 @@
       ]
     },
     {
-      "path": "sdk/ts/src/regschema.ts",
+      "path": "sdk/ts/src/regschema-cost.ts",
       "rule": "lint/complexity/noExcessiveCognitiveComplexity",
       "message": "Excessive complexity of N detected (max: 15).",
       "source": "cost(node: unknown, hops: number): RefFacts {",
@@ -290,7 +290,24 @@
       ]
     },
     {
-      "path": "sdk/ts/src/regschema.ts",
+      "path": "sdk/ts/src/regschema-cost.ts",
+      "rule": "lint/complexity/noExcessiveCognitiveComplexity",
+      "message": "Excessive complexity of N detected (max: 15).",
+      "source": "resolve(ref: string): { node: unknown; ok: boolean } {",
+      "count": 1,
+      "sizes": [
+        16
+      ]
+    },
+    {
+      "path": "sdk/ts/src/regschema-data.ts",
+      "rule": "lint/style/noNonNullAssertion",
+      "message": "Forbidden non-null assertion.",
+      "source": "const { node, depth } = stack.pop()!;",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/src/regschema-pattern.ts",
       "rule": "lint/complexity/noExcessiveCognitiveComplexity",
       "message": "Excessive complexity of N detected (max: 15).",
       "source": "export function isSafeSchemaPattern(pattern: string): boolean {",
@@ -300,17 +317,7 @@
       ]
     },
     {
-      "path": "sdk/ts/src/regschema.ts",
-      "rule": "lint/complexity/noExcessiveCognitiveComplexity",
-      "message": "Excessive complexity of N detected (max: 15).",
-      "source": "function correctRegexes(node: unknown): unknown {",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/ts/src/regschema.ts",
+      "path": "sdk/ts/src/regschema-pattern.ts",
       "rule": "lint/complexity/noExcessiveCognitiveComplexity",
       "message": "Excessive complexity of N detected (max: 15).",
       "source": "function groupBody(p: string, open: number): { body: string; after: number } | null {",
@@ -320,7 +327,7 @@
       ]
     },
     {
-      "path": "sdk/ts/src/regschema.ts",
+      "path": "sdk/ts/src/regschema-pattern.ts",
       "rule": "lint/complexity/noExcessiveCognitiveComplexity",
       "message": "Excessive complexity of N detected (max: 15).",
       "source": "function hasNestedQuantifier(p: string): boolean {",
@@ -330,10 +337,48 @@
       ]
     },
     {
+      "path": "sdk/ts/src/regschema-pattern.ts",
+      "rule": "lint/complexity/noExcessiveLinesPerFunction",
+      "message": "This function has too many lines (N). Maximum allowed is 60.",
+      "source": "export function isSafeSchemaPattern(pattern: string): boolean {",
+      "count": 1,
+      "sizes": [
+        62
+      ]
+    },
+    {
+      "path": "sdk/ts/src/regschema-pattern.ts",
+      "rule": "lint/style/noNonNullAssertion",
+      "message": "Forbidden non-null assertion.",
+      "source": "const ch = pattern[i]!;",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/src/regschema-pattern.ts",
+      "rule": "lint/style/noNonNullAssertion",
+      "message": "Forbidden non-null assertion.",
+      "source": "const next = pattern[i + 1]!;",
+      "count": 1
+    },
+    {
+      "path": "sdk/ts/src/regschema-scan.ts",
+      "rule": "lint/style/noNonNullAssertion",
+      "message": "Forbidden non-null assertion.",
+      "source": "const x = ac[i]!.codePointAt(0)!;",
+      "count": 2
+    },
+    {
+      "path": "sdk/ts/src/regschema-scan.ts",
+      "rule": "lint/style/noNonNullAssertion",
+      "message": "Forbidden non-null assertion.",
+      "source": "const y = bc[i]!.codePointAt(0)!;",
+      "count": 2
+    },
+    {
       "path": "sdk/ts/src/regschema.ts",
       "rule": "lint/complexity/noExcessiveCognitiveComplexity",
       "message": "Excessive complexity of N detected (max: 15).",
-      "source": "resolve(ref: string): { node: unknown; ok: boolean } {",
+      "source": "function correctRegexes(node: unknown): unknown {",
       "count": 1,
       "sizes": [
         16
@@ -348,51 +393,6 @@
       "sizes": [
         69
       ]
-    },
-    {
-      "path": "sdk/ts/src/regschema.ts",
-      "rule": "lint/complexity/noExcessiveLinesPerFunction",
-      "message": "This function has too many lines (N). Maximum allowed is 60.",
-      "source": "export function isSafeSchemaPattern(pattern: string): boolean {",
-      "count": 1,
-      "sizes": [
-        62
-      ]
-    },
-    {
-      "path": "sdk/ts/src/regschema.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "const ch = pattern[i]!;",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/src/regschema.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "const next = pattern[i + 1]!;",
-      "count": 1
-    },
-    {
-      "path": "sdk/ts/src/regschema.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "const x = ac[i]!.codePointAt(0)!;",
-      "count": 2
-    },
-    {
-      "path": "sdk/ts/src/regschema.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "const y = bc[i]!.codePointAt(0)!;",
-      "count": 2
-    },
-    {
-      "path": "sdk/ts/src/regschema.ts",
-      "rule": "lint/style/noNonNullAssertion",
-      "message": "Forbidden non-null assertion.",
-      "source": "const { node, depth } = stack.pop()!;",
-      "count": 1
     },
     {
       "path": "sdk/ts/src/regschema.ts",

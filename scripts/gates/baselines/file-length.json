@@ -325,15 +325,6 @@
       ]
     },
     {
-      "path": "sdk/ts/src/regschema.ts",
-      "rule": "file-length",
-      "message": "over the limit of 400 lines",
-      "count": 1,
-      "sizes": [
-        1348
-      ]
-    },
-    {
       "path": "sdk/ts/tests/client.test.ts",
       "rule": "file-length",
       "message": "over the limit of 400 lines",
