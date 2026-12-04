@@ -42,7 +42,7 @@
       "message": "over the limit of 500 lines",
       "count": 1,
       "sizes": [
-        639
+        638
       ]
     },
     {
@@ -70,15 +70,6 @@
       "count": 1,
       "sizes": [
         594
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/delegation.go",
-      "rule": "file-length",
-      "message": "over the limit of 500 lines",
-      "count": 1,
-      "sizes": [
-        556
       ]
     },
     {
