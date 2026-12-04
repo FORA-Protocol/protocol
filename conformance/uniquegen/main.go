@@ -16,21 +16,17 @@
 package main
 
 import (
-	"encoding/json"
-	"os"
 	"sort"
 
 	protovalidate "buf.build/go/protovalidate"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/FORA-Protocol/protocol/conformance"
+	"github.com/FORA-Protocol/protocol/conformance/genio"
 )
 
 func main() {
-	out := "unique_items.json"
-	if len(os.Args) > 1 {
-		out = os.Args[1]
-	}
+	out := genio.OutputPath("unique_items.json")
 	uniq := map[string][]string{}
 	conformance.EachMessage(func(md protoreflect.MessageDescriptor) {
 		var names []string
@@ -45,11 +41,7 @@ func main() {
 			uniq[string(md.Name())] = names
 		}
 	})
-	b, err := json.MarshalIndent(uniq, "", "  ")
-	if err != nil {
-		panic(err)
-	}
-	if err := os.WriteFile(out, append(b, '\n'), 0o644); err != nil {
+	if err := genio.WriteJSON(out, uniq); err != nil {
 		panic(err)
 	}
 }

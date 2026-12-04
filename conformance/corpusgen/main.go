@@ -16,6 +16,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -27,6 +28,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/FORA-Protocol/protocol/conformance"
+	"github.com/FORA-Protocol/protocol/conformance/genio"
 )
 
 // Fixed well-known-type values so the canonical proto-JSON round-trip test
@@ -59,65 +61,91 @@ func main() {
 		die("%v", err)
 	}
 
-	var cases []Case
-	conformance.EachMessage(func(md protoreflect.MessageDescriptor) {
-		var constrained []protoreflect.FieldDescriptor
-		for i := 0; i < md.Fields().Len(); i++ {
-			fd := md.Fields().Get(i)
-			if fr := rules(fd); fr != nil && hasConstraint(fr) {
-				constrained = append(constrained, fd)
-			}
-		}
-		if len(constrained) == 0 {
-			return
-		}
-		short := string(md.Name())
-		base, err := baseline(md, sd)
-		if err != nil {
-			die("baseline %s: %v", short, err)
-		}
-		if verr := v.Validate(base.Interface()); verr != nil {
-			die("baseline %s is not valid (add/fix a seed): %v", short, verr)
-		}
-		cases = append(cases, mkCase(short+"/valid", short, base.Interface(), true, nil, v))
-
-		for _, fd := range constrained {
-			for _, e := range edges(fd, rules(fd), sd) {
-				m := proto.Clone(base.Interface()).ProtoReflect()
-				e.apply(m)
-				verr := v.Validate(m.Interface())
-				ids := ruleIDs(verr)
-				id := fmt.Sprintf("%s/%s/%s", short, fd.Name(), e.label)
-				if e.valid {
-					// Positive edge: Go must accept it. Proves the ACCEPT boundary
-					// (e.g. money "") the negative-only mutants never exercise.
-					if verr != nil {
-						die("positive edge %s expected valid, got %v", id, ids)
-					}
-					cases = append(cases, mkCase(id, short, m.Interface(), true, nil, v))
-					continue
-				}
-				if verr == nil {
-					die("mutant %s.%s/%s did not violate any rule — edge is wrong", short, fd.Name(), e.label)
-				}
-				if !contains(ids, e.want) {
-					die("mutant %s.%s/%s expected rule %q, got %v", short, fd.Name(), e.label, e.want, ids)
-				}
-				cases = append(cases, mkCase(id, short, m.Interface(), false, ids, v))
-			}
-		}
-	})
-
+	cases := fieldCases(v, sd)
 	sort.Slice(cases, func(i, j int) bool { return cases[i].ID < cases[j].ID })
-	out, err := json.MarshalIndent(cases, "", "  ")
-	must(err)
-	must(os.WriteFile("conformance/corpus/cases.json", append(out, '\n'), 0o644))
+	must(genio.WriteJSON("conformance/corpus/cases.json", cases))
 	fmt.Printf("wrote %d cases -> conformance/corpus/cases.json\n", len(cases))
 
 	writeCrossField(v)
 }
 
-func mkCase(id, short string, m proto.Message, valid bool, ids []string, _ protovalidate.Validator) Case {
+// fieldCases is the valid baseline and the edges of every message that has a field rule.
+func fieldCases(v protovalidate.Validator, sd map[string]proto.Message) []Case {
+	var cases []Case
+	conformance.EachMessage(func(md protoreflect.MessageDescriptor) {
+		cases = append(cases, messageCases(v, sd, md)...)
+	})
+	return cases
+}
+
+// constrainedFields are the fields of md that carry at least one field rule.
+func constrainedFields(md protoreflect.MessageDescriptor) []protoreflect.FieldDescriptor {
+	var constrained []protoreflect.FieldDescriptor
+	for i := 0; i < md.Fields().Len(); i++ {
+		fd := md.Fields().Get(i)
+		if fr := rules(fd); fr != nil && hasConstraint(fr) {
+			constrained = append(constrained, fd)
+		}
+	}
+	return constrained
+}
+
+// messageCases is the valid baseline of one message and one case per edge of each of its
+// constrained fields; a message with no field rule has none.
+func messageCases(v protovalidate.Validator, sd map[string]proto.Message, md protoreflect.MessageDescriptor) []Case {
+	constrained := constrainedFields(md)
+	if len(constrained) == 0 {
+		return nil
+	}
+	short := string(md.Name())
+	base, err := baseline(md, sd)
+	if err != nil {
+		die("baseline %s: %v", short, err)
+	}
+	if verr := v.Validate(base.Interface()); verr != nil {
+		die("baseline %s is not valid (add/fix a seed): %v", short, verr)
+	}
+	cases := []Case{mkCase(short+"/valid", short, base.Interface(), true, nil)}
+	for _, fd := range constrained {
+		for _, e := range edges(fd, rules(fd), sd) {
+			cases = append(cases, edgeCase(v, base.Interface(), short, fd, e))
+		}
+	}
+	return cases
+}
+
+// edgeCase applies one edge to a copy of the baseline and records Go's verdict, which has to
+// be the one the edge was written for.
+func edgeCase(
+	v protovalidate.Validator,
+	base proto.Message,
+	short string,
+	fd protoreflect.FieldDescriptor,
+	e edge,
+) Case {
+	m := proto.Clone(base).ProtoReflect()
+	e.apply(m)
+	verr := v.Validate(m.Interface())
+	ids := ruleIDs(verr)
+	id := fmt.Sprintf("%s/%s/%s", short, fd.Name(), e.label)
+	if e.valid {
+		// Positive edge: Go must accept it. Proves the ACCEPT boundary
+		// (e.g. money "") the negative-only mutants never exercise.
+		if verr != nil {
+			die("positive edge %s expected valid, got %v", id, ids)
+		}
+		return mkCase(id, short, m.Interface(), true, nil)
+	}
+	if verr == nil {
+		die("mutant %s.%s/%s did not violate any rule — edge is wrong", short, fd.Name(), e.label)
+	}
+	if !contains(ids, e.want) {
+		die("mutant %s.%s/%s expected rule %q, got %v", short, fd.Name(), e.label, e.want, ids)
+	}
+	return mkCase(id, short, m.Interface(), false, ids)
+}
+
+func mkCase(id, short string, m proto.Message, valid bool, ids []string) Case {
 	b, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(m)
 	must(err)
 	// re-indent to canonical form so the committed corpus is stable
@@ -130,8 +158,8 @@ func mkCase(id, short string, m proto.Message, valid bool, ids []string, _ proto
 }
 
 func ruleIDs(err error) []string {
-	verr, ok := err.(*protovalidate.ValidationError)
-	if !ok {
+	var verr *protovalidate.ValidationError
+	if !errors.As(err, &verr) {
 		return nil
 	}
 	var ids []string

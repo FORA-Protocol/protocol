@@ -14,37 +14,7 @@ import (
 // a restatement of any rule. Auto-fill handles everything else; a message that
 // auto-fill cannot make valid AND has no seed fails the run loudly.
 func seeds() map[string]proto.Message {
-	pricing := func() *forav1.Pricing {
-		return &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"}
-	}
-	// Exchange is presence-enforced on Offer (it is the execute-routing target
-	// and the audience statement of a TransactionRequest), so a seed without it
-	// is not a valid baseline — seeds bypass auto-fill entirely. terms is bounded
-	// to exactly one: an offer IS one licensing arrangement, so the baseline
-	// carries the single term it sells rather than an empty list. The term
-	// carries no pricing: the offer states its price once, in Offer.pricing.
-	offer := func() *forav1.Offer {
-		return &forav1.Offer{
-			OfferId:  "offer-seed",
-			Exchange: "exchange.example",
-			Pricing:  pricing(),
-			Terms: []*forav1.LicenseTerm{{
-				Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
-			}},
-		}
-	}
-	// requester is the required sub-message of ResourceQuery, DiscoveryRequest and
-	// TransactionRequest, so auto-fill needs its seed. It is exactly the Requester the
-	// auto-fill built before the field was required, so the Requester/* cases are
-	// unchanged.
-	requester := func() *forav1.Requester {
-		return &forav1.Requester{
-			Id:     "x",
-			Domain: "x",
-			Type:   forav1.RequesterType_REQUESTER_TYPE_AGENT,
-			Scopes: []string{"x"},
-		}
-	}
+	pricing, offer, requester := seedPricing, seedOffer, seedRequester
 	return map[string]proto.Message{
 		"Pricing": pricing(),
 		"License": &forav1.License{Id: proto.String("CC-BY-4.0")},
@@ -136,5 +106,39 @@ func seeds() map[string]proto.Message {
 		},
 		"TenantFeeRate":   &foraadminv1.TenantFeeRate{TenantId: "tenant-seed", FeeRateBps: 0},
 		"ReportingPolicy": &foraadminv1.ReportingPolicy{TenantId: "tenant-seed", RequiredFields: []string{"x"}},
+	}
+}
+
+// seedPricing is a FREE pricing, the smallest one that satisfies its cross-field rules.
+func seedPricing() *forav1.Pricing {
+	return &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"}
+}
+
+// seedOffer is a valid offer with one term. Exchange is presence-enforced on Offer (it is
+// the execute-routing target and the audience statement of a TransactionRequest), so a seed
+// without it is not a valid baseline — seeds bypass auto-fill entirely. terms is bounded to
+// exactly one: an offer IS one licensing arrangement, so the baseline carries the single
+// term it sells rather than an empty list. The term carries no pricing: the offer states
+// its price once, in Offer.pricing.
+func seedOffer() *forav1.Offer {
+	return &forav1.Offer{
+		OfferId:  "offer-seed",
+		Exchange: "exchange.example",
+		Pricing:  seedPricing(),
+		Terms: []*forav1.LicenseTerm{{
+			Semantics: forav1.TermSemantics_TERM_SEMANTICS_ENUMERATED,
+		}},
+	}
+}
+
+// seedRequester is the required sub-message of ResourceQuery, DiscoveryRequest and
+// TransactionRequest, so auto-fill needs its seed. It is exactly the Requester the
+// auto-fill built before the field was required, so the Requester/* cases are unchanged.
+func seedRequester() *forav1.Requester {
+	return &forav1.Requester{
+		Id:     "x",
+		Domain: "x",
+		Type:   forav1.RequesterType_REQUESTER_TYPE_AGENT,
+		Scopes: []string{"x"},
 	}
 }

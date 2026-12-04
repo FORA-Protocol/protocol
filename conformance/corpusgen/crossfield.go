@@ -1,15 +1,14 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 
 	protovalidate "buf.build/go/protovalidate"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/FORA-Protocol/protocol/conformance/genio"
 	forav1 "github.com/FORA-Protocol/protocol/gen/go/fora/v1"
 )
 
@@ -21,13 +20,45 @@ import (
 // against THIS file; the TS and Python L1 validators (sdk/ts/src/crossfield.ts,
 // sdk/python/fora_sdk/crossfield.py) replay it as their oracle, beside the field-level parity.
 func writeCrossField(v protovalidate.Validator) {
-	type mutant struct {
-		id   string
-		msg  proto.Message
-		want string // the message CEL rule id this mutant must trip
+	var mutants []crossMutant
+	for _, group := range [][]crossMutant{
+		pricingMutants(),
+		registryDocumentMutants(),
+		accountStatusMutants(),
+		restrictionMutants(),
+		reportingMutants(),
+	} {
+		mutants = append(mutants, group...)
 	}
-	freePricing := &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"}
-	mutants := []mutant{
+
+	cases := make([]Case, 0, len(mutants))
+	for _, mt := range mutants {
+		verr := v.Validate(mt.msg)
+		if verr == nil {
+			die("cross-field mutant %s did not violate any rule", mt.id)
+		}
+		ids := ruleIDs(verr)
+		if !contains(ids, mt.want) {
+			die("cross-field mutant %s expected rule %q, got %v", mt.id, mt.want, ids)
+		}
+		short := string(mt.msg.ProtoReflect().Descriptor().Name())
+		cases = append(cases, mkCase(mt.id, short, mt.msg, false, ids))
+	}
+	sort.Slice(cases, func(i, j int) bool { return cases[i].ID < cases[j].ID })
+	must(genio.WriteJSON("conformance/corpus/crossfield.json", cases))
+	fmt.Printf("wrote %d cross-field cases -> conformance/corpus/crossfield.json\n", len(cases))
+}
+
+// crossMutant is one invalid message and the message CEL rule id it must trip.
+type crossMutant struct {
+	id   string
+	msg  proto.Message
+	want string // the message CEL rule id this mutant must trip
+}
+
+// pricingMutants are the mutants of: pricing and the offer-level pricing rules.
+func pricingMutants() []crossMutant {
+	return []crossMutant{
 		{
 			"Pricing/cel/per_unit_requires_unit",
 			&forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_PER_UNIT, Rate: "0.05", Currency: "USD"},
@@ -85,6 +116,12 @@ func writeCrossField(v protovalidate.Validator) {
 			}(),
 			"offer.terms.pricing_unset",
 		},
+	}
+}
+
+// registryDocumentMutants are the mutants of: the rules of the documents a registry serves.
+func registryDocumentMutants() []crossMutant {
+	return []crossMutant{
 		{
 			// A catalog term carries its price: absent Pricing is not free.
 			"ResourceEntry/cel/terms_pricing_required",
@@ -122,6 +159,12 @@ func writeCrossField(v protovalidate.Validator) {
 			},
 			"well_known_manifest.terms_digest_requires_terms_uri",
 		},
+	}
+}
+
+// accountStatusMutants are the mutants of: the rules of GetAccountStatusResponse.
+func accountStatusMutants() []crossMutant {
+	return []crossMutant{
 		{
 			// The read-side mirror: the digest is what an ACCOUNT accepted, so it
 			// cannot travel without the handle it hangs on. A client that read it
@@ -191,6 +234,13 @@ func writeCrossField(v protovalidate.Validator) {
 			},
 			"get_account_status_response.balances_currency_unique",
 		},
+	}
+}
+
+// restrictionMutants are the mutants of: the rules of Restriction, Obligation and LicenseTerm.
+func restrictionMutants() []crossMutant {
+	freePricing := &forav1.Pricing{Model: forav1.PricingModel_PRICING_MODEL_FREE, Rate: "0"}
+	return []crossMutant{
 		{
 			"Restriction/cel/permitted_prohibited_disjoint",
 			&forav1.Restriction{
@@ -243,6 +293,12 @@ func writeCrossField(v protovalidate.Validator) {
 			},
 			"obligation.reporting.no_endpoint",
 		},
+	}
+}
+
+// reportingMutants are the mutants of: the rules that tie reporting to the metering of a term.
+func reportingMutants() []crossMutant {
+	return []crossMutant{
 		{
 			// A term whose metering is NONE needs no report, so a REPORTING
 			// obligation on it contradicts the term.
@@ -279,25 +335,6 @@ func writeCrossField(v protovalidate.Validator) {
 			"offer.reporting.required_by_term",
 		},
 	}
-
-	var cases []Case
-	for _, mt := range mutants {
-		verr := v.Validate(mt.msg)
-		if verr == nil {
-			die("cross-field mutant %s did not violate any rule", mt.id)
-		}
-		ids := ruleIDs(verr)
-		if !contains(ids, mt.want) {
-			die("cross-field mutant %s expected rule %q, got %v", mt.id, mt.want, ids)
-		}
-		short := string(mt.msg.ProtoReflect().Descriptor().Name())
-		cases = append(cases, mkCase(mt.id, short, mt.msg, false, ids, v))
-	}
-	sort.Slice(cases, func(i, j int) bool { return cases[i].ID < cases[j].ID })
-	out, err := json.MarshalIndent(cases, "", "  ")
-	must(err)
-	must(os.WriteFile("conformance/corpus/crossfield.json", append(out, '\n'), 0o644))
-	fmt.Printf("wrote %d cross-field cases -> conformance/corpus/crossfield.json\n", len(cases))
 }
 
 // meteredOffer is a PER_UNIT offer, otherwise valid, whose pricing carries the

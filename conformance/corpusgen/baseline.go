@@ -134,33 +134,39 @@ func validScalar(fd protoreflect.FieldDescriptor, fr *validate.FieldRules) (prot
 		}
 		return protoreflect.ValueOfString(s), nil
 	case protoreflect.Int64Kind:
-		return protoreflect.ValueOfInt64(int64(gte(fr.GetInt64()))), nil
+		return protoreflect.ValueOfInt64(gte(fr.GetInt64())), nil
 	case protoreflect.Int32Kind:
-		if r := fr.GetInt32(); r != nil {
-			switch x := r.GetGreaterThan().(type) {
-			case *validate.Int32Rules_Gte:
-				return protoreflect.ValueOfInt32(x.Gte), nil
-			case *validate.Int32Rules_Gt:
-				return protoreflect.ValueOfInt32(x.Gt + 1), nil
-			}
-		}
-		return protoreflect.ValueOfInt32(0), nil
+		return protoreflect.ValueOfInt32(lowerBound32(fr.GetInt32())), nil
 	case protoreflect.DoubleKind:
-		if r := fr.GetDouble(); r != nil {
-			switch x := r.GetGreaterThan().(type) {
-			case *validate.DoubleRules_Gte:
-				return protoreflect.ValueOfFloat64(x.Gte), nil
-			case *validate.DoubleRules_Gt:
-				return protoreflect.ValueOfFloat64(x.Gt + 1), nil
-			}
-		}
-		return protoreflect.ValueOfFloat64(0), nil
+		return protoreflect.ValueOfFloat64(lowerBoundDouble(fr.GetDouble())), nil
 	case protoreflect.BytesKind:
 		return protoreflect.ValueOfBytes(nil), nil // the contract's bytes rules only bound length from above
 	case protoreflect.MessageKind:
 		return protoreflect.Value{}, nil // handled by caller via seed
 	}
 	return protoreflect.Value{}, fmt.Errorf("unhandled kind %s", fd.Kind())
+}
+
+// lowerBound32 is the smallest value r admits from below, or 0 when r sets no lower bound.
+func lowerBound32(r *validate.Int32Rules) int32 {
+	switch x := r.GetGreaterThan().(type) {
+	case *validate.Int32Rules_Gte:
+		return x.Gte
+	case *validate.Int32Rules_Gt:
+		return x.Gt + 1
+	}
+	return 0
+}
+
+// lowerBoundDouble is the value just inside the lower bound of r, or 0 when r sets none.
+func lowerBoundDouble(r *validate.DoubleRules) float64 {
+	switch x := r.GetGreaterThan().(type) {
+	case *validate.DoubleRules_Gte:
+		return x.Gte
+	case *validate.DoubleRules_Gt:
+		return x.Gt + 1
+	}
+	return 0
 }
 
 // ── edges (boundary-violating mutants) ───────────────────────────────────────
@@ -198,23 +204,18 @@ func validString(r *validate.StringRules) (string, bool) {
 	if r != nil && r.GetPattern() != "" {
 		re = regexp.MustCompile(r.GetPattern())
 	}
-	min, max := uint64(0), uint64(0)
-	if r != nil {
-		min, max = r.GetMinLen(), r.GetMaxLen()
-	}
 	for _, s := range stringSamples {
-		if re != nil && !re.MatchString(s) {
-			continue
+		if (re == nil || re.MatchString(s)) && fitsLength(s, r.GetMinLen(), r.GetMaxLen()) {
+			return s, true
 		}
-		if min > 0 && uint64(len(s)) < min {
-			continue
-		}
-		if max > 0 && uint64(len(s)) > max {
-			continue
-		}
-		return s, true
 	}
 	return "", false
+}
+
+// fitsLength reports whether s is at least min and at most max long; a bound of 0 is unset.
+func fitsLength(s string, min, max uint64) bool {
+	n := uint64(len(s))
+	return (min == 0 || n >= min) && (max == 0 || n <= max)
 }
 
 func gte(r *validate.Int64Rules) int64 {
