@@ -163,42 +163,32 @@ const (
 	SchemaNotPublished
 )
 
+// schemaVerdictNames is the token each verdict is written as.
+var schemaVerdictNames = map[SchemaVerdict]string{
+	SchemaNoVerdict:       "no_verdict",
+	SchemaAccepted:        "accepted",
+	SchemaMalformed:       "malformed",
+	SchemaWrongDialect:    "wrong_dialect",
+	SchemaRemoteRef:       "remote_ref",
+	SchemaTooLarge:        "too_large",
+	SchemaTooDeep:         "too_deep",
+	SchemaUnsafePattern:   "unsafe_pattern",
+	SchemaTooComplex:      "too_complex",
+	SchemaRefCycle:        "ref_cycle",
+	SchemaRefChainTooLong: "ref_chain_too_long",
+	SchemaCompileTimeout:  "compile_timeout",
+	SchemaUncompilable:    "uncompilable",
+	SchemaNotPublished:    "not_published",
+}
+
 // String renders the verdict as the stable token the shared conformance vectors
 // record, so a port asserts against the same word rather than a number whose
 // meaning depends on declaration order.
 func (v SchemaVerdict) String() string {
-	switch v {
-	case SchemaNoVerdict:
-		return "no_verdict"
-	case SchemaAccepted:
-		return "accepted"
-	case SchemaMalformed:
-		return "malformed"
-	case SchemaWrongDialect:
-		return "wrong_dialect"
-	case SchemaRemoteRef:
-		return "remote_ref"
-	case SchemaTooLarge:
-		return "too_large"
-	case SchemaTooDeep:
-		return "too_deep"
-	case SchemaUnsafePattern:
-		return "unsafe_pattern"
-	case SchemaTooComplex:
-		return "too_complex"
-	case SchemaRefCycle:
-		return "ref_cycle"
-	case SchemaRefChainTooLong:
-		return "ref_chain_too_long"
-	case SchemaCompileTimeout:
-		return "compile_timeout"
-	case SchemaUncompilable:
-		return "uncompilable"
-	case SchemaNotPublished:
-		return "not_published"
-	default:
-		return fmt.Sprintf("SchemaVerdict(%d)", int(v))
+	if name, ok := schemaVerdictNames[v]; ok {
+		return name
 	}
+	return fmt.Sprintf("SchemaVerdict(%d)", int(v))
 }
 
 // RegistrationSchema is a compiled, accepted data_schema. It is immutable and safe
@@ -230,6 +220,46 @@ type RegistrationSchema struct {
 //	involved, and serving a manifest advertising a schema it cannot itself enforce
 //	is the one outcome it must not reach.
 func CompileRegistrationSchema(raw []byte) (*RegistrationSchema, SchemaVerdict) {
+	doc, v := decodeSchemaDocument(raw)
+	if v != SchemaAccepted {
+		return nil, v
+	}
+	if v := scanRegistrationSchema(doc); v != SchemaAccepted {
+		return nil, v
+	}
+	// The work bound, still before the compiler is involved. This is also where a
+	// reference cycle and a same-document reference that resolves to nothing are
+	// found, because counting the cost means following every reference to its target.
+	if v := checkEvaluationCost(doc); v != SchemaAccepted {
+		return nil, v
+	}
+
+	c := jsonschema.NewCompiler()
+	// An explicitly REFUSING loader, not the absence of one. The library installs a
+	// FileLoader by default, so leaving this unset does not mean "resolves nothing" —
+	// it means a reference the scan above missed is read off local disk. The scan is
+	// the rule the ports implement; this is the backstop under it, and it has to be
+	// installed to exist.
+	c.UseLoader(refusingSchemaLoader{})
+	c.DefaultDraft(jsonschema.Draft2020)
+	// format / contentEncoding / contentMediaType stay ANNOTATIONS, never assertions.
+	// The three languages' libraries default differently, so leaving this to a
+	// default would make the same document conform in one SDK and not in another.
+	const schemaURL = "fora:registration-data-schema"
+	if err := c.AddResource(schemaURL, doc); err != nil {
+		return nil, SchemaUncompilable
+	}
+	sch, v := compileWithin(c, schemaURL, RegistrationSchemaCompileTimeout)
+	if v != SchemaAccepted {
+		return nil, v
+	}
+	return &RegistrationSchema{sch: sch}, SchemaAccepted
+}
+
+// decodeSchemaDocument applies the rules that read the raw bytes, in order, and returns the
+// document as a JSON object. Its verdict is SchemaAccepted when the document may go on to the
+// scan.
+func decodeSchemaDocument(raw []byte) (map[string]any, SchemaVerdict) {
 	// Nothing to compile is its own answer, not a malformed document. An Exchange
 	// that publishes no data_schema is the contract's ordinary case.
 	if isJSONBlank(raw) {
@@ -282,39 +312,11 @@ func CompileRegistrationSchema(raw []byte) (*RegistrationSchema, SchemaVerdict) 
 	// data_schema is a google.protobuf.Struct, which carries an object — so a boolean
 	// cannot reach this face over the wire at all, and admitting one would pin
 	// behaviour for a document the contract has no way to transport.
-	if _, isObject := doc.(map[string]any); !isObject {
+	obj, isObject := doc.(map[string]any)
+	if !isObject {
 		return nil, SchemaMalformed
 	}
-	if v := scanRegistrationSchema(doc); v != SchemaAccepted {
-		return nil, v
-	}
-	// The work bound, still before the compiler is involved. This is also where a
-	// reference cycle and a same-document reference that resolves to nothing are
-	// found, because counting the cost means following every reference to its target.
-	if v := checkEvaluationCost(doc); v != SchemaAccepted {
-		return nil, v
-	}
-
-	c := jsonschema.NewCompiler()
-	// An explicitly REFUSING loader, not the absence of one. The library installs a
-	// FileLoader by default, so leaving this unset does not mean "resolves nothing" —
-	// it means a reference the scan above missed is read off local disk. The scan is
-	// the rule the ports implement; this is the backstop under it, and it has to be
-	// installed to exist.
-	c.UseLoader(refusingSchemaLoader{})
-	c.DefaultDraft(jsonschema.Draft2020)
-	// format / contentEncoding / contentMediaType stay ANNOTATIONS, never assertions.
-	// The three languages' libraries default differently, so leaving this to a
-	// default would make the same document conform in one SDK and not in another.
-	const schemaURL = "fora:registration-data-schema"
-	if err := c.AddResource(schemaURL, doc); err != nil {
-		return nil, SchemaUncompilable
-	}
-	sch, v := compileWithin(c, schemaURL, RegistrationSchemaCompileTimeout)
-	if v != SchemaAccepted {
-		return nil, v
-	}
-	return &RegistrationSchema{sch: sch}, SchemaAccepted
+	return obj, SchemaAccepted
 }
 
 // refusingSchemaLoader is the SSRF backstop. Every reference that reaches it has

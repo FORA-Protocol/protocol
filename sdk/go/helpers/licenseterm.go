@@ -208,8 +208,31 @@ func NormalizeResourceEntry(entry *forav1.ResourceEntry) {
 // the first clears can still fail the second, and a term that fails both is
 // reported by both.
 func ValidateLicenseTerm(term *forav1.LicenseTerm) ([]RuleWarning, error) {
+	if err := checkRegisteredTokens(term); err != nil {
+		return nil, err
+	}
+	for i, r := range term.GetRestrictions() {
+		if v := canonicalDisjointViolation(i, r); v != nil {
+			return nil, v
+		}
+	}
+	warnings := restrictionWarnings(term)
+	for i, o := range term.GetObligations() {
+		if o.GetKind() == forav1.ObligationKind_OBLIGATION_KIND_OTHER && o.GetDetail() == "" {
+			warnings = append(warnings, RuleWarning{
+				Rule:    RuleObligationOtherRequiresDetail,
+				Path:    fmt.Sprintf("obligations[%d].detail", i),
+				Message: "obligation of kind OTHER has no detail (term accepted)",
+			})
+		}
+	}
+	return warnings, nil
+}
+
+// checkRegisteredTokens refuses a bare pricing unit or quota metric that is not registered.
+func checkRegisteredTokens(term *forav1.LicenseTerm) error {
 	if unit := term.GetPricing().GetUnit(); bareUnregistered(unit, pricingunits.IsRegistered) {
-		return nil, &RuleViolation{
+		return &RuleViolation{
 			Rule:    RulePricingUnitRegistered,
 			Path:    "pricing.unit",
 			Token:   unit,
@@ -218,7 +241,7 @@ func ValidateLicenseTerm(term *forav1.LicenseTerm) ([]RuleWarning, error) {
 	}
 	for i, q := range term.GetQuotas() {
 		if metric := q.GetMetric(); bareUnregistered(metric, quotametrics.IsRegistered) {
-			return nil, &RuleViolation{
+			return &RuleViolation{
 				Rule:    RuleQuotaMetricRegistered,
 				Path:    fmt.Sprintf("quotas[%d].metric", i),
 				Token:   metric,
@@ -226,11 +249,12 @@ func ValidateLicenseTerm(term *forav1.LicenseTerm) ([]RuleWarning, error) {
 			}
 		}
 	}
-	for i, r := range term.GetRestrictions() {
-		if v := canonicalDisjointViolation(i, r); v != nil {
-			return nil, v
-		}
-	}
+	return nil
+}
+
+// restrictionWarnings collects the warning each permitted and prohibited token of the term's
+// restrictions earns, permitted before prohibited within a restriction.
+func restrictionWarnings(term *forav1.LicenseTerm) []RuleWarning {
 	var warnings []RuleWarning
 	for i, r := range term.GetRestrictions() {
 		kind := r.GetKind()
@@ -245,16 +269,7 @@ func ValidateLicenseTerm(term *forav1.LicenseTerm) ([]RuleWarning, error) {
 			}
 		}
 	}
-	for i, o := range term.GetObligations() {
-		if o.GetKind() == forav1.ObligationKind_OBLIGATION_KIND_OTHER && o.GetDetail() == "" {
-			warnings = append(warnings, RuleWarning{
-				Rule:    RuleObligationOtherRequiresDetail,
-				Path:    fmt.Sprintf("obligations[%d].detail", i),
-				Message: "obligation of kind OTHER has no detail (term accepted)",
-			})
-		}
-	}
-	return warnings, nil
+	return warnings
 }
 
 // ValidateResourceEntry reports the verdict the Exchange reaches for one entry,
@@ -270,20 +285,7 @@ func ValidateResourceEntry(entry *forav1.ResourceEntry) EntryVerdict {
 		verdict.Violations = append(verdict.Violations, RuleViolation{Rule: "required", Message: "entry is nil"})
 		return verdict
 	}
-	if err := Validate(entry); err != nil {
-		var verr *protovalidate.ValidationError
-		if errors.As(err, &verr) {
-			for _, vi := range verr.Violations {
-				verdict.Violations = append(verdict.Violations, RuleViolation{
-					Rule:    vi.Proto.GetRuleId(),
-					Path:    protovalidate.FieldPathString(vi.Proto.GetField()),
-					Message: vi.Proto.GetMessage(),
-				})
-			}
-		} else {
-			verdict.Violations = append(verdict.Violations, RuleViolation{Rule: "validator", Message: err.Error()})
-		}
-	}
+	verdict.Violations = append(verdict.Violations, wireTierViolations(entry)...)
 	normalized, ok := proto.Clone(entry).(*forav1.ResourceEntry)
 	if !ok {
 		verdict.Violations = append(
@@ -311,6 +313,28 @@ func ValidateResourceEntry(entry *forav1.ResourceEntry) EntryVerdict {
 		}
 	}
 	return verdict
+}
+
+// wireTierViolations runs protovalidate over the entry exactly as given and reports each
+// violation, or the validator's own failure as one.
+func wireTierViolations(entry *forav1.ResourceEntry) []RuleViolation {
+	err := Validate(entry)
+	if err == nil {
+		return nil
+	}
+	var verr *protovalidate.ValidationError
+	if !errors.As(err, &verr) {
+		return []RuleViolation{{Rule: "validator", Message: err.Error()}}
+	}
+	out := make([]RuleViolation, 0, len(verr.Violations))
+	for _, vi := range verr.Violations {
+		out = append(out, RuleViolation{
+			Rule:    vi.Proto.GetRuleId(),
+			Path:    protovalidate.FieldPathString(vi.Proto.GetField()),
+			Message: vi.Proto.GetMessage(),
+		})
+	}
+	return out
 }
 
 // canonicalDisjointViolation returns the violation for the first permitted token

@@ -77,38 +77,7 @@ func rawNestingDepth(raw []byte) int {
 func scanRegistrationSchema(node any) SchemaVerdict {
 	switch n := node.(type) {
 	case map[string]any:
-		if v := checkSchemaKeywords(n); v != SchemaAccepted {
-			return v
-		}
-		// Sorted so a document with two faults answers the same way on every run;
-		// Go's map order is randomised and the verdict must not be.
-		for _, k := range sortedKeys(n) {
-			// A non-schema keyword's value is DATA. Its contents are not read as
-			// keywords at all, so a `const` carrying a "$ref" member is a value a
-			// payload may equal rather than a reference to resolve.
-			if nonSchemaKeywords[k] {
-				continue
-			}
-			child := n[k]
-			if schemaMapKeywords[k] {
-				if sub, ok := child.(map[string]any); ok {
-					// The child's KEYS are property or definition names, never
-					// keywords, so only its values are read as schemas.
-					for _, name := range sortedKeys(sub) {
-						if v := scanRegistrationSchema(sub[name]); v != SchemaAccepted {
-							return v
-						}
-					}
-					continue
-				}
-				// Not the shape the keyword takes; fall through and walk it
-				// generically rather than guess. An invalid schema is the compiler's
-				// to reject.
-			}
-			if v := scanRegistrationSchema(child); v != SchemaAccepted {
-				return v
-			}
-		}
+		return scanSchemaObject(n)
 	case []any:
 		for _, item := range n {
 			if v := scanRegistrationSchema(item); v != SchemaAccepted {
@@ -117,6 +86,44 @@ func scanRegistrationSchema(node any) SchemaVerdict {
 		}
 	}
 	return SchemaAccepted
+}
+
+// scanSchemaObject checks one schema object's own keywords, then each member's value.
+func scanSchemaObject(n map[string]any) SchemaVerdict {
+	if v := checkSchemaKeywords(n); v != SchemaAccepted {
+		return v
+	}
+	// Sorted so a document with two faults answers the same way on every run;
+	// Go's map order is randomised and the verdict must not be.
+	for _, k := range sortedKeys(n) {
+		// A non-schema keyword's value is DATA. Its contents are not read as
+		// keywords at all, so a `const` carrying a "$ref" member is a value a
+		// payload may equal rather than a reference to resolve.
+		if nonSchemaKeywords[k] {
+			continue
+		}
+		if v := scanSchemaMember(k, n[k]); v != SchemaAccepted {
+			return v
+		}
+	}
+	return SchemaAccepted
+}
+
+// scanSchemaMember scans the value of the member named k.
+func scanSchemaMember(k string, child any) SchemaVerdict {
+	if sub, ok := child.(map[string]any); ok && schemaMapKeywords[k] {
+		// The child's KEYS are property or definition names, never keywords, so only
+		// its values are read as schemas.
+		for _, name := range sortedKeys(sub) {
+			if v := scanRegistrationSchema(sub[name]); v != SchemaAccepted {
+				return v
+			}
+		}
+		return SchemaAccepted
+	}
+	// Not the shape a schema-map keyword takes: walk it generically rather than
+	// guess. An invalid schema is the compiler's to reject.
+	return scanRegistrationSchema(child)
 }
 
 // --- work bound ----------------------------------------------------------------
@@ -418,19 +425,29 @@ func checkSchemaKeywords(obj map[string]any) SchemaVerdict {
 	if s, ok := obj["$schema"].(string); ok && !isRegistrationSchemaDialect(s) {
 		return SchemaWrongDialect
 	}
+	if hasRemoteReference(obj) {
+		return SchemaRemoteRef
+	}
+	return checkSchemaPatterns(obj)
+}
+
+// hasRemoteReference reports whether a reference keyword of obj names something outside the
+// document. A same-document reference starts at the document root ("#/$defs/x") or at an
+// anchor in it ("#name"). Anything else — an absolute URL, a relative file name, a bare
+// fragmentless URI — names a resource this document does not carry, and resolving it is the
+// fetch the contract forbids.
+func hasRemoteReference(obj map[string]any) bool {
 	for _, kw := range referenceKeywords {
-		ref, ok := obj[kw].(string)
-		if !ok {
-			continue
-		}
-		// A same-document reference starts at the document root ("#/$defs/x") or at
-		// an anchor in it ("#name"). Anything else — an absolute URL, a relative file
-		// name, a bare fragmentless URI — names a resource this document does not
-		// carry, and resolving it is the fetch the contract forbids.
-		if !strings.HasPrefix(ref, "#") {
-			return SchemaRemoteRef
+		if ref, ok := obj[kw].(string); ok && !strings.HasPrefix(ref, "#") {
+			return true
 		}
 	}
+	return false
+}
+
+// checkSchemaPatterns refuses a pattern that is not one all three languages express the same
+// way, in pattern and in patternProperties.
+func checkSchemaPatterns(obj map[string]any) SchemaVerdict {
 	if p, ok := obj["pattern"].(string); ok && !IsSafeSchemaPattern(p) {
 		return SchemaUnsafePattern
 	}

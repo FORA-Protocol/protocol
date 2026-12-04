@@ -3,7 +3,9 @@ package helpers
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 
 	"github.com/gowebpki/jcs"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -244,28 +246,31 @@ func registrationStructWalk(data *structpb.Struct) (depth int, noJSONForm bool) 
 	if data == nil {
 		return 1, false
 	}
+	depth = containerDepth(structpb.NewStructValue(data), func(node *structpb.Value) []*structpb.Value {
+		var containers []*structpb.Value
+		for _, child := range structChildren(node) {
+			container, noJSON := classifyStructChild(child)
+			if container {
+				containers = append(containers, child)
+			}
+			noJSONForm = noJSONForm || noJSON
+		}
+		return containers
+	})
+	return depth, noJSONForm
+}
+
+// containerDepth returns how many containers deep the tree below root nests, counting root as
+// the first, where children yields the containers directly under a node. The walk is
+// ITERATIVE: it runs before the depth bound is known to hold, so it is the one walk that must
+// survive any input.
+func containerDepth[N any](root N, children func(N) []N) int {
 	type frame struct {
-		node  *structpb.Value
+		node  N
 		depth int
 	}
 	deepest := 0
-	stack := []frame{{node: structpb.NewStructValue(data), depth: 1}}
-	push := func(child *structpb.Value, depth int) {
-		switch kind := child.GetKind().(type) {
-		case *structpb.Value_StructValue, *structpb.Value_ListValue:
-			stack = append(stack, frame{node: child, depth: depth})
-		case *structpb.Value_NumberValue:
-			if math.IsNaN(kind.NumberValue) || math.IsInf(kind.NumberValue, 0) {
-				noJSONForm = true
-			}
-		case nil:
-			// No member of the kind oneof is set. The binary decoder accepts this and
-			// protojson refuses it, so the payload has no JSON form. GetKind returns a
-			// nil interface both for a Value that carries no kind and for a nil *Value;
-			// neither can be rendered, so both belong in this verdict.
-			noJSONForm = true
-		}
-	}
+	stack := []frame{{node: root, depth: 1}}
 	for len(stack) > 0 {
 		f := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -275,20 +280,43 @@ func registrationStructWalk(data *structpb.Struct) (depth int, noJSONForm bool) 
 		// No need to walk past the bound: the answer is already decided, and a payload
 		// deep enough to matter is also deep enough to be expensive to finish walking.
 		if f.depth > MaxRegistrationDataDepth {
-			return f.depth, noJSONForm
+			return f.depth
 		}
-		switch v := f.node.GetKind().(type) {
-		case *structpb.Value_StructValue:
-			for _, child := range v.StructValue.GetFields() {
-				push(child, f.depth+1)
-			}
-		case *structpb.Value_ListValue:
-			for _, child := range v.ListValue.GetValues() {
-				push(child, f.depth+1)
-			}
+		for _, child := range children(f.node) {
+			stack = append(stack, frame{node: child, depth: f.depth + 1})
 		}
 	}
-	return deepest, noJSONForm
+	return deepest
+}
+
+// classifyStructChild says whether child is a container the walk descends into, and whether
+// it has no JSON form: a non-finite number, or a Value with no member of the kind oneof set.
+func classifyStructChild(child *structpb.Value) (container, noJSONForm bool) {
+	switch kind := child.GetKind().(type) {
+	case *structpb.Value_StructValue, *structpb.Value_ListValue:
+		return true, false
+	case *structpb.Value_NumberValue:
+		return false, math.IsNaN(kind.NumberValue) || math.IsInf(kind.NumberValue, 0)
+	case nil:
+		// No member of the kind oneof is set. The binary decoder accepts this and
+		// protojson refuses it, so the payload has no JSON form. GetKind returns a
+		// nil interface both for a Value that carries no kind and for a nil *Value;
+		// neither can be rendered, so both belong in this verdict.
+		return false, true
+	}
+	return false, false
+}
+
+// structChildren returns the members of a Struct value and the elements of a list value,
+// and nothing for any other kind.
+func structChildren(node *structpb.Value) []*structpb.Value {
+	switch v := node.GetKind().(type) {
+	case *structpb.Value_StructValue:
+		return slices.Collect(maps.Values(v.StructValue.GetFields()))
+	case *structpb.Value_ListValue:
+		return v.ListValue.GetValues()
+	}
+	return nil
 }
 
 // registrationDataDepth returns how many JSON containers the payload nests, counting
@@ -303,41 +331,28 @@ func registrationDataDepth(data map[string]any) int {
 	if data == nil {
 		return 1
 	}
-	type frame struct {
-		node  any
-		depth int
-	}
-	deepest := 0
-	stack := []frame{{node: data, depth: 1}}
-	push := func(child any, depth int) {
-		switch child.(type) {
-		case map[string]any, []any:
-			stack = append(stack, frame{node: child, depth: depth})
-		}
-	}
-	for len(stack) > 0 {
-		f := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		if f.depth > deepest {
-			deepest = f.depth
-		}
-		// No need to walk past the bound: the answer is already decided, and a payload
-		// deep enough to matter is also deep enough to be expensive to finish walking.
-		if f.depth > MaxRegistrationDataDepth {
-			return f.depth
-		}
-		switch v := f.node.(type) {
-		case map[string]any:
-			for _, child := range v {
-				push(child, f.depth+1)
-			}
-		case []any:
-			for _, child := range v {
-				push(child, f.depth+1)
+	return containerDepth[any](data, func(node any) []any {
+		var containers []any
+		for _, child := range containerChildren(node) {
+			switch child.(type) {
+			case map[string]any, []any:
+				containers = append(containers, child)
 			}
 		}
+		return containers
+	})
+}
+
+// containerChildren returns the members of an object and the elements of an array, and
+// nothing for any other value.
+func containerChildren(node any) []any {
+	switch v := node.(type) {
+	case map[string]any:
+		return slices.Collect(maps.Values(v))
+	case []any:
+		return v
 	}
-	return deepest
+	return nil
 }
 
 // registrationDataBytes returns the length of the payload's RFC 8785 canonical JSON

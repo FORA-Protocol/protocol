@@ -2513,46 +2513,6 @@
       "count": 1
     },
     {
-      "path": "sdk/go/helpers/licenseterm.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function ValidateLicenseTerm is N, max is 10",
-      "source": "func ValidateLicenseTerm(term *forav1.LicenseTerm) ([]RuleWarning, error) {",
-      "count": 1,
-      "sizes": [
-        14
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/licenseterm.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `ValidateLicenseTerm` is high (> 15)",
-      "source": "func ValidateLicenseTerm(term *forav1.LicenseTerm) ([]RuleWarning, error) {",
-      "count": 1,
-      "sizes": [
-        22
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/licenseterm.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `ValidateResourceEntry` is high (> 15)",
-      "source": "func ValidateResourceEntry(entry *forav1.ResourceEntry) EntryVerdict {",
-      "count": 1,
-      "sizes": [
-        17
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/licenseterm.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `ValidateLicenseTerm` is high (> 10)",
-      "source": "func ValidateLicenseTerm(term *forav1.LicenseTerm) ([]RuleWarning, error) {",
-      "count": 1,
-      "sizes": [
-        14
-      ]
-    },
-    {
       "path": "sdk/go/helpers/licenseterm_corpus_test.go",
       "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function TestLicenseTermCorpus_Entry is N, max is 10",
@@ -2630,86 +2590,6 @@
       "count": 1,
       "sizes": [
         18
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/registrationdata.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function registrationStructWalk is N, max is 10",
-      "source": "func registrationStructWalk(data *structpb.Struct) (depth int, noJSONForm bool) {",
-      "count": 1,
-      "sizes": [
-        14
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/registrationdata.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `registrationDataDepth` is high (> 15)",
-      "source": "func registrationDataDepth(data map[string]any) int {",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/registrationdata.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `registrationStructWalk` is high (> 15)",
-      "source": "func registrationStructWalk(data *structpb.Struct) (depth int, noJSONForm bool) {",
-      "count": 1,
-      "sizes": [
-        20
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/registrationdata.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `registrationStructWalk` is high (> 10)",
-      "source": "func registrationStructWalk(data *structpb.Struct) (depth int, noJSONForm bool) {",
-      "count": 1,
-      "sizes": [
-        14
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function CompileRegistrationSchema is N, max is 10",
-      "source": "func CompileRegistrationSchema(raw []byte) (*RegistrationSchema, SchemaVerdict) {",
-      "count": 1,
-      "sizes": [
-        12
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function String is N, max is 10",
-      "source": "func (v SchemaVerdict) String() string {",
-      "count": 1,
-      "sizes": [
-        16
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `(SchemaVerdict).String` is high (> 10)",
-      "source": "func (v SchemaVerdict) String() string {",
-      "count": 1,
-      "sizes": [
-        15
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `CompileRegistrationSchema` is high (> 10)",
-      "source": "func CompileRegistrationSchema(raw []byte) (*RegistrationSchema, SchemaVerdict) {",
-      "count": 1,
-      "sizes": [
-        12
       ]
     },
     {
@@ -2815,16 +2695,6 @@
     {
       "path": "sdk/go/helpers/regschema_scan.go",
       "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function checkSchemaKeywords is N, max is 10",
-      "source": "func checkSchemaKeywords(obj map[string]any) SchemaVerdict {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema_scan.go",
-      "rule": "cyclop",
       "message": "calculated cyclomatic complexity for function cost is N, max is 10",
       "source": "func (w *costWalker) cost(node any, hops int) (int, int) {",
       "count": 1,
@@ -2844,16 +2714,6 @@
     },
     {
       "path": "sdk/go/helpers/regschema_scan.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function scanRegistrationSchema is N, max is 10",
-      "source": "func scanRegistrationSchema(node any) SchemaVerdict {",
-      "count": 1,
-      "sizes": [
-        13
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema_scan.go",
       "rule": "gocognit",
       "message": "cognitive complexity N of func `(*costWalker).cost` is high (> 15)",
       "source": "func (w *costWalker) cost(node any, hops int) (int, int) {",
@@ -2864,42 +2724,12 @@
     },
     {
       "path": "sdk/go/helpers/regschema_scan.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `scanRegistrationSchema` is high (> 15)",
-      "source": "func scanRegistrationSchema(node any) SchemaVerdict {",
-      "count": 1,
-      "sizes": [
-        37
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema_scan.go",
       "rule": "gocyclo",
       "message": "cyclomatic complexity N of func `(*costWalker).cost` is high (> 10)",
       "source": "func (w *costWalker) cost(node any, hops int) (int, int) {",
       "count": 1,
       "sizes": [
         17
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema_scan.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `checkSchemaKeywords` is high (> 10)",
-      "source": "func checkSchemaKeywords(obj map[string]any) SchemaVerdict {",
-      "count": 1,
-      "sizes": [
-        11
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/regschema_scan.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `scanRegistrationSchema` is high (> 10)",
-      "source": "func scanRegistrationSchema(node any) SchemaVerdict {",
-      "count": 1,
-      "sizes": [
-        13
       ]
     },
     {
@@ -2930,36 +2760,6 @@
       "count": 1,
       "sizes": [
         28
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/sigbase.go",
-      "rule": "cyclop",
-      "message": "calculated cyclomatic complexity for function componentValue is N, max is 10",
-      "source": "func componentValue(req *http.Request, c CoveredComponent) (string, error) {",
-      "count": 1,
-      "sizes": [
-        13
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/sigbase.go",
-      "rule": "gocyclo",
-      "message": "cyclomatic complexity N of func `componentValue` is high (> 10)",
-      "source": "func componentValue(req *http.Request, c CoveredComponent) (string, error) {",
-      "count": 1,
-      "sizes": [
-        12
-      ]
-    },
-    {
-      "path": "sdk/go/helpers/strict.go",
-      "rule": "gocognit",
-      "message": "cognitive complexity N of func `unknownFieldPath` is high (> 15)",
-      "source": "func unknownFieldPath(m protoreflect.Message, path string) string {",
-      "count": 1,
-      "sizes": [
-        17
       ]
     },
     {

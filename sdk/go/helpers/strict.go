@@ -96,26 +96,33 @@ func unknownFieldPath(m protoreflect.Message, path string) string {
 	}
 	found := ""
 	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		here := path + "." + string(fd.Name())
-		switch {
-		case fd.IsMap():
-			if fd.MapValue().Kind() == protoreflect.MessageKind {
-				v.Map().Range(func(k protoreflect.MapKey, mv protoreflect.Value) bool {
-					found = unknownFieldPath(mv.Message(), fmt.Sprintf("%s[%v]", here, k.Interface()))
-					return found == ""
-				})
-			}
-		case fd.IsList():
-			if fd.Kind() == protoreflect.MessageKind {
-				for i := 0; i < v.List().Len() && found == ""; i++ {
-					found = unknownFieldPath(v.List().Get(i).Message(), fmt.Sprintf("%s[%d]", here, i))
-				}
-			}
-		case fd.Kind() == protoreflect.MessageKind:
-			found = unknownFieldPath(v.Message(), here)
-		}
+		found = unknownInField(fd, v, path+"."+string(fd.Name()))
 		return found == ""
 	})
+	return found
+}
+
+// unknownInField is unknownFieldPath for one populated field, at path here: the first
+// path under it that holds unknown fields, or "".
+func unknownInField(fd protoreflect.FieldDescriptor, v protoreflect.Value, here string) string {
+	found := ""
+	switch {
+	case fd.IsMap():
+		if fd.MapValue().Kind() == protoreflect.MessageKind {
+			v.Map().Range(func(k protoreflect.MapKey, mv protoreflect.Value) bool {
+				found = unknownFieldPath(mv.Message(), fmt.Sprintf("%s[%v]", here, k.Interface()))
+				return found == ""
+			})
+		}
+	case fd.IsList():
+		if fd.Kind() == protoreflect.MessageKind {
+			for i := 0; i < v.List().Len() && found == ""; i++ {
+				found = unknownFieldPath(v.List().Get(i).Message(), fmt.Sprintf("%s[%d]", here, i))
+			}
+		}
+	case fd.Kind() == protoreflect.MessageKind:
+		found = unknownFieldPath(v.Message(), here)
+	}
 	return found
 }
 

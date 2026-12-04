@@ -290,34 +290,47 @@ func componentValue(req *http.Request, c CoveredComponent) (string, error) {
 	case "@method":
 		return strings.ToUpper(req.Method), nil
 	case "@path":
-		if req.URL == nil {
-			return "", fmt.Errorf("helpers: request URL unset for @path")
-		}
-		p := req.URL.Path
-		if p == "" {
-			p = "/"
-		}
-		return p, nil
+		return pathComponent(req)
 	case "@authority":
-		auth := req.Host
-		if auth == "" && req.URL != nil {
-			auth = req.URL.Host
-		}
-		return strings.ToLower(auth), nil
+		return authorityComponent(req), nil
 	case "@target-uri":
 		if req.URL == nil {
 			return "", fmt.Errorf("helpers: request URL unset for @target-uri")
 		}
 		return reconstructTargetURI(req), nil
 	default:
-		// Values (not Get) so an explicitly-set empty header (bound
-		// intentionally) is distinguished from an absent one.
-		values := req.Header.Values(http.CanonicalHeaderKey(c.Name))
-		if len(values) == 0 {
-			return "", fmt.Errorf("helpers: header %q missing from request", c.Name)
-		}
-		return strings.TrimSpace(strings.Join(values, ", ")), nil
+		return headerComponent(req, c)
 	}
+}
+
+// pathComponent is the @path value: the URL path, or "/" when it is empty.
+func pathComponent(req *http.Request) (string, error) {
+	if req.URL == nil {
+		return "", fmt.Errorf("helpers: request URL unset for @path")
+	}
+	if req.URL.Path == "" {
+		return "/", nil
+	}
+	return req.URL.Path, nil
+}
+
+// authorityComponent is the @authority value: the Host, else the URL's host, lowercased.
+func authorityComponent(req *http.Request) string {
+	auth := req.Host
+	if auth == "" && req.URL != nil {
+		auth = req.URL.Host
+	}
+	return strings.ToLower(auth)
+}
+
+// headerComponent is the value of a literal request header component. Values (not Get)
+// distinguishes an explicitly-set empty header (bound intentionally) from an absent one.
+func headerComponent(req *http.Request, c CoveredComponent) (string, error) {
+	values := req.Header.Values(http.CanonicalHeaderKey(c.Name))
+	if len(values) == 0 {
+		return "", fmt.Errorf("helpers: header %q missing from request", c.Name)
+	}
+	return strings.TrimSpace(strings.Join(values, ", ")), nil
 }
 
 // memberValue resolves a header component carrying a "key" parameter to the
