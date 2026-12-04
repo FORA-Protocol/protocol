@@ -132,30 +132,7 @@ func TestVocabAliasParity(t *testing.T) {
 	}
 	var aliasedAxes int
 	for _, dir := range axisDirs {
-		axis := filepath.Base(dir)
-		goPath := filepath.Join(root, "gen", "go", "vocab", axis, axis+".go")
-		goAliases := extractAliases(t, goPath, goTokenDef, goAlias)
-		pyAliases := extractAliases(t, filepath.Join(root, "gen", "python", "vocab", axis+".py"), pyTokenDef, pyAlias)
-		tsAliases := extractAliases(t, filepath.Join(root, "gen", "ts", "vocab", axis+".ts"), tsTokenDef, tsAlias)
-		if !equalStringMaps(goAliases, pyAliases) {
-			t.Errorf("%s: Python aliases differ from Go.\n  go=%v\n  py=%v", axis, goAliases, pyAliases)
-		}
-		if !equalStringMaps(goAliases, tsAliases) {
-			t.Errorf("%s: TS aliases differ from Go.\n  go=%v\n  ts=%v", axis, goAliases, tsAliases)
-		}
-		registered := map[string]bool{}
-		for _, tok := range extractTokens(t, goPath, goToken) {
-			registered[tok] = true
-		}
-		for alias, canonical := range goAliases {
-			if registered[alias] {
-				t.Errorf("%s: alias %q is itself a registered token", axis, alias)
-			}
-			if !registered[canonical] {
-				t.Errorf("%s: alias %q canonicalises to %q, which is not a registered token", axis, alias, canonical)
-			}
-		}
-		if len(goAliases) > 0 {
+		if checkAxisAliases(t, root, filepath.Base(dir)) {
 			aliasedAxes++
 		}
 	}
@@ -169,6 +146,35 @@ func TestVocabAliasParity(t *testing.T) {
 			aliasedAxes,
 		)
 	}
+}
+
+// checkAxisAliases holds the aliases of one axis equal in the three languages and each one to a
+// registered token, and reports whether the axis has any.
+func checkAxisAliases(t *testing.T, root, axis string) bool {
+	t.Helper()
+	goPath := filepath.Join(root, "gen", "go", "vocab", axis, axis+".go")
+	goAliases := extractAliases(t, goPath, goTokenDef, goAlias)
+	pyAliases := extractAliases(t, filepath.Join(root, "gen", "python", "vocab", axis+".py"), pyTokenDef, pyAlias)
+	tsAliases := extractAliases(t, filepath.Join(root, "gen", "ts", "vocab", axis+".ts"), tsTokenDef, tsAlias)
+	if !equalStringMaps(goAliases, pyAliases) {
+		t.Errorf("%s: Python aliases differ from Go.\n  go=%v\n  py=%v", axis, goAliases, pyAliases)
+	}
+	if !equalStringMaps(goAliases, tsAliases) {
+		t.Errorf("%s: TS aliases differ from Go.\n  go=%v\n  ts=%v", axis, goAliases, tsAliases)
+	}
+	registered := map[string]bool{}
+	for _, tok := range extractTokens(t, goPath, goToken) {
+		registered[tok] = true
+	}
+	for alias, canonical := range goAliases {
+		if registered[alias] {
+			t.Errorf("%s: alias %q is itself a registered token", axis, alias)
+		}
+		if !registered[canonical] {
+			t.Errorf("%s: alias %q canonicalises to %q, which is not a registered token", axis, alias, canonical)
+		}
+	}
+	return len(goAliases) > 0
 }
 
 func equalStringMaps(a, b map[string]string) bool {

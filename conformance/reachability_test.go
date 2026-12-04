@@ -19,6 +19,7 @@
 package conformance
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -159,48 +160,12 @@ func TestEveryTypeIsReachable(t *testing.T) {
 		t.Fatal("no RPC root messages found — service iteration drifted; INV-4 would be vacuous.")
 	}
 
-	// Resolve the out-of-band roots, proving each names a real top-level message.
-	var seeds []protoreflect.MessageDescriptor
-	seeds = append(seeds, rpcRoots...)
-	for name := range outOfBandRoots {
-		if strings.TrimSpace(outOfBandRoots[name]) == "" {
-			t.Errorf("outOfBandRoots[%q] has an empty reason; every root must say why.", name)
-		}
-		md, ok := topByName[name]
-		if !ok {
-			t.Errorf("outOfBandRoots[%q] is stale: no top-level message by that name exists — remove or fix it.", name)
-			continue
-		}
-		seeds = append(seeds, md)
-	}
-
-	// Self-cleaning: an out-of-band root that is ALSO reachable from RPC bodies
-	// alone is an unnecessary exemption that could mask an orphan beneath it.
-	rpcMsg, _ := reachFrom(rpcRoots)
-	for name := range outOfBandRoots {
-		if md, ok := topByName[name]; ok && rpcMsg[md.FullName()] {
-			t.Errorf(
-				"outOfBandRoots[%q] is already reachable from an RPC body — remove the (now redundant) exemption.",
-				name,
-			)
-		}
-	}
+	seeds := slices.Concat(rpcRoots, resolveOutOfBandRoots(t, topByName))
+	checkRedundantRoots(t, topByName, rpcRoots)
 
 	reachMsg, reachEnum := reachFrom(seeds)
-
-	var orphanM, orphanE []string
-	for fn, md := range msgs {
-		if !reachMsg[fn] {
-			orphanM = append(orphanM, string(md.Name()))
-		}
-	}
-	for fn, ed := range enums {
-		if !reachEnum[fn] {
-			orphanE = append(orphanE, string(ed.Name()))
-		}
-	}
-	sort.Strings(orphanM)
-	sort.Strings(orphanE)
+	orphanM := orphanNames(msgs, reachMsg)
+	orphanE := orphanNames(enums, reachEnum)
 
 	t.Logf("reachable: %d/%d messages, %d/%d enums (from %d RPC roots + %d out-of-band roots)",
 		len(reachMsg), len(msgs), len(reachEnum), len(enums), len(rpcRoots), len(outOfBandRoots))
@@ -214,4 +179,60 @@ func TestEveryTypeIsReachable(t *testing.T) {
 		t.Errorf("enum %s is an orphan: no field on any reachable message uses it. "+
 			"Attach it to a delivered message, or delete it.", n)
 	}
+}
+
+// resolveOutOfBandRoots resolves the out-of-band roots, proving each names a real top-level
+// message and says why it is a root.
+func resolveOutOfBandRoots(
+	t *testing.T,
+	topByName map[string]protoreflect.MessageDescriptor,
+) []protoreflect.MessageDescriptor {
+	t.Helper()
+	var roots []protoreflect.MessageDescriptor
+	for name := range outOfBandRoots {
+		if strings.TrimSpace(outOfBandRoots[name]) == "" {
+			t.Errorf("outOfBandRoots[%q] has an empty reason; every root must say why.", name)
+		}
+		md, ok := topByName[name]
+		if !ok {
+			t.Errorf("outOfBandRoots[%q] is stale: no top-level message by that name exists — remove or fix it.", name)
+			continue
+		}
+		roots = append(roots, md)
+	}
+	return roots
+}
+
+// checkRedundantRoots is the self-cleaning check: an out-of-band root that is ALSO reachable from
+// RPC bodies alone is an unnecessary exemption that could mask an orphan beneath it.
+func checkRedundantRoots(
+	t *testing.T,
+	topByName map[string]protoreflect.MessageDescriptor,
+	rpcRoots []protoreflect.MessageDescriptor,
+) {
+	t.Helper()
+	rpcMsg, _ := reachFrom(rpcRoots)
+	for name := range outOfBandRoots {
+		if md, ok := topByName[name]; ok && rpcMsg[md.FullName()] {
+			t.Errorf(
+				"outOfBandRoots[%q] is already reachable from an RPC body — remove the (now redundant) exemption.",
+				name,
+			)
+		}
+	}
+}
+
+// orphanNames are the sorted names of the defined types that the walk did not reach.
+func orphanNames[D interface{ Name() protoreflect.Name }](
+	defined map[protoreflect.FullName]D,
+	reached map[protoreflect.FullName]bool,
+) []string {
+	var orphans []string
+	for fn, d := range defined {
+		if !reached[fn] {
+			orphans = append(orphans, string(d.Name()))
+		}
+	}
+	sort.Strings(orphans)
+	return orphans
 }

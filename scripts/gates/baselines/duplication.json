@@ -19,12 +19,6 @@
       "count": 1
     },
     {
-      "path": "conformance/validate_test.go",
-      "rule": "clone",
-      "message": "duplicated within this file, fragment f6340e83272b107f",
-      "count": 1
-    },
-    {
       "path": "sdk/go/connect/account.go",
       "rule": "clone",
       "message": "duplicated in sdk/go/connect/catalog.go, fragment 2132a960b189315b",

@@ -36,6 +36,7 @@ package conformance
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -139,27 +140,35 @@ func TestErrorDetailDomain_SuffixSaysWhetherItNamesAService(t *testing.T) {
 			continue
 		}
 		checked++
-		if !inAContractPackage(u.Domain) {
-			t.Errorf("%s/%s: domain %q is outside every contract package, so nothing "+
-				"groups by it", u.Corpus, u.Vector, u.Domain)
-			continue
-		}
-		named := services[u.Domain]
-		switch {
-		case strings.HasSuffix(u.Domain, "Service") && !named:
-			t.Errorf("%s/%s: domain %q is spelled as a service and the contract defines "+
-				"none by that name; either it names a real service or it drops the "+
-				"suffix and names the tier that refused",
-				u.Corpus, u.Vector, u.Domain)
-		case !strings.HasSuffix(u.Domain, "Service") && named:
-			t.Errorf("%s/%s: domain %q names a service without saying so; the suffix is "+
-				"what tells a reader an RPC service refused rather than a tier",
-				u.Corpus, u.Vector, u.Domain)
+		if msg := domainFinding(u, services); msg != "" {
+			t.Error(msg)
 		}
 	}
 	if checked == 0 {
 		t.Fatal("every recorded domain was empty — this guard would vacuously pass")
 	}
+}
+
+// domainFinding says what is wrong with a recorded domain, or returns "".
+func domainFinding(u domainUse, services map[string]bool) string {
+	if !inAContractPackage(u.Domain) {
+		return fmt.Sprintf("%s/%s: domain %q is outside every contract package, so nothing "+
+			"groups by it", u.Corpus, u.Vector, u.Domain)
+	}
+	named := services[u.Domain]
+	spelledAsService := strings.HasSuffix(u.Domain, "Service")
+	switch {
+	case spelledAsService && !named:
+		return fmt.Sprintf("%s/%s: domain %q is spelled as a service and the contract defines "+
+			"none by that name; either it names a real service or it drops the "+
+			"suffix and names the tier that refused",
+			u.Corpus, u.Vector, u.Domain)
+	case !spelledAsService && named:
+		return fmt.Sprintf("%s/%s: domain %q names a service without saying so; the suffix is "+
+			"what tells a reader an RPC service refused rather than a tier",
+			u.Corpus, u.Vector, u.Domain)
+	}
+	return ""
 }
 
 // inAContractPackage reports whether a domain sits under one of the contract's packages.

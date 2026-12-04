@@ -415,20 +415,10 @@ func TestDocTransactionExamplesAreItemsOnly(t *testing.T) {
 	scanned := 0
 	var bad []string
 	walkDocs(t, func(path, content string) {
-		for _, f := range codeFences(content) {
-			for _, obj := range balancedJSONObjects(f) {
-				var top map[string]json.RawMessage
-				if json.Unmarshal([]byte(obj), &top) != nil {
-					continue
-				}
-				isTransaction, finding := transactionExampleFinding(top)
-				if isTransaction {
-					scanned++
-				}
-				if finding != "" {
-					bad = append(bad, filepath.Base(path)+": "+finding)
-				}
-			}
+		n, findings := transactionFenceFindings(content)
+		scanned += n
+		for _, f := range findings {
+			bad = append(bad, filepath.Base(path)+": "+f)
 		}
 	})
 	if scanned < 2 {
@@ -438,6 +428,27 @@ func TestDocTransactionExamplesAreItemsOnly(t *testing.T) {
 	for _, b := range bad {
 		t.Error(b)
 	}
+}
+
+// transactionFenceFindings scans the JSON objects of every fence of one page, and returns how
+// many were transaction examples and what was wrong with them.
+func transactionFenceFindings(content string) (scanned int, findings []string) {
+	for _, f := range codeFences(content) {
+		for _, obj := range balancedJSONObjects(f) {
+			var top map[string]json.RawMessage
+			if json.Unmarshal([]byte(obj), &top) != nil {
+				continue
+			}
+			isTransaction, finding := transactionExampleFinding(top)
+			if isTransaction {
+				scanned++
+			}
+			if finding != "" {
+				findings = append(findings, finding)
+			}
+		}
+	}
+	return scanned, findings
 }
 
 // transactionExampleFinding says whether the object is a transaction request or response example,

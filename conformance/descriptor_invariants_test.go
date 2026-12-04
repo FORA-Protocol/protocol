@@ -230,24 +230,6 @@ func TestCELIDPrefixMatchesMessage(t *testing.T) {
 	}
 }
 
-// declaredCELIDsOf are the ids of the CEL rules md declares, on the message and on its fields.
-func declaredCELIDsOf(md protoreflect.MessageDescriptor) []string {
-	var ids []string
-	if mr, err := protovalidate.ResolveMessageRules(md); err == nil && mr != nil {
-		for _, r := range mr.GetCel() {
-			ids = append(ids, r.GetId())
-		}
-	}
-	for j := 0; j < md.Fields().Len(); j++ {
-		if fr, err := protovalidate.ResolveFieldRules(md.Fields().Get(j)); err == nil && fr != nil {
-			for _, r := range fr.GetCel() {
-				ids = append(ids, r.GetId())
-			}
-		}
-	}
-	return ids
-}
-
 // messageSnake turns a PascalCase message name into snake_case:
 // "Usage" → "usage", "UsageReport" → "usage_report",
 // "AcceptableRestriction" → "acceptable_restriction".

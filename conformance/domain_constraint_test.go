@@ -167,12 +167,8 @@ func findFieldsWithPattern(t *testing.T, pattern string) []domainField {
 			}
 			if s := rules.GetString(); s != nil && s.GetPattern() == pattern {
 				out = append(out, domainField{md, fd, false})
-				continue
-			}
-			if r := rules.GetRepeated(); r != nil && r.GetItems() != nil {
-				if s := r.GetItems().GetString(); s != nil && s.GetPattern() == pattern {
-					out = append(out, domainField{md, fd, true})
-				}
+			} else if rules.GetRepeated().GetItems().GetString().GetPattern() == pattern {
+				out = append(out, domainField{md, fd, true})
 			}
 		}
 	})
@@ -282,27 +278,7 @@ func TestSharedDomainConstraintRejectsMalformedValues(t *testing.T) {
 	for _, df := range fields {
 		name := fmt.Sprintf("%s.%s", df.msg.Name(), df.fd.Name())
 		for _, bad := range malformedDomains {
-			t.Run(name+"/"+bad.name, func(t *testing.T) {
-				err := v.Validate(messageWith(t, df, bad.value))
-				var verr *protovalidate.ValidationError
-				if !errors.As(err, &verr) {
-					// Three-way, like the validation cases: a nil error means the
-					// value was accepted, and a NON-validation error means the
-					// validator itself failed — swallowing that would let a CEL
-					// compile error read as a passing subtest.
-					if err != nil {
-						t.Fatalf("%s = %q: validator error: %v", name, bad.value, err)
-					}
-					t.Fatalf("%s = %q must be rejected, but validation passed", name, bad.value)
-				}
-				// Scoped to THIS field: a sibling's rule firing on the same
-				// bare message would otherwise let the case pass without the
-				// value under test being refused at all.
-				if !fieldViolatedShape(verr, df.fd) {
-					t.Errorf("%s = %q was rejected, but not by its own string.pattern (got %v) — "+
-						"the case would pass for the wrong reason", name, bad.value, violationIDs(verr))
-				}
-			})
+			t.Run(name+"/"+bad.name, func(t *testing.T) { checkDomainRejected(t, v, df, name, bad.value) })
 		}
 	}
 }
@@ -340,5 +316,29 @@ func TestSharedDomainConstraintAcceptsRealHosts(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// checkDomainRejected holds the field to refusing the malformed value by its own string pattern.
+func checkDomainRejected(t *testing.T, v protovalidate.Validator, df domainField, name, value string) {
+	t.Helper()
+	err := v.Validate(messageWith(t, df, value))
+	var verr *protovalidate.ValidationError
+	if !errors.As(err, &verr) {
+		// Three-way, like the validation cases: a nil error means the
+		// value was accepted, and a NON-validation error means the
+		// validator itself failed — swallowing that would let a CEL
+		// compile error read as a passing subtest.
+		if err != nil {
+			t.Fatalf("%s = %q: validator error: %v", name, value, err)
+		}
+		t.Fatalf("%s = %q must be rejected, but validation passed", name, value)
+	}
+	// Scoped to THIS field: a sibling's rule firing on the same
+	// bare message would otherwise let the case pass without the
+	// value under test being refused at all.
+	if !fieldViolatedShape(verr, df.fd) {
+		t.Errorf("%s = %q was rejected, but not by its own string.pattern (got %v) — "+
+			"the case would pass for the wrong reason", name, value, violationIDs(verr))
 	}
 }

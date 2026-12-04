@@ -24,7 +24,6 @@ import (
 	"strings"
 	"testing"
 
-	"buf.build/go/protovalidate"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
@@ -32,6 +31,54 @@ const licenseTermVectors = "../sdk/go/helpers/testdata/licenseterm-vectors.json"
 
 var errNoLicenseTermRules = errors.New(
 	"the license-term corpus carries no rule ids — regenerate it with scripts/vectors.sh")
+
+// licenseTermFinding is a rule id the corpus reports.
+type licenseTermFinding struct {
+	Rule string `json:"rule"`
+}
+
+// licenseTermDoc is the part of the license-term corpus that lists the rule ids the SDKs report.
+type licenseTermDoc struct {
+	Validate []struct {
+		Violation *licenseTermFinding  `json:"violation"`
+		Warnings  []licenseTermFinding `json:"warnings"`
+	} `json:"validate"`
+	Entry []struct {
+		TermRules []licenseTermFinding `json:"term_rules"`
+		Warnings  []licenseTermFinding `json:"warnings"`
+		// cross_field_rules is DELIBERATELY not collected. Those ids ARE the
+		// descriptor's own message-CEL ids — the corpus records them precisely
+		// because all three languages emit the proto's exact strings — so feeding
+		// them to the check below would trip its "an id must not also be a CEL id"
+		// rule on every one. That rule exists to stop SDK-OWNED ids colliding with
+		// the descriptor's namespace; an id that IS the descriptor's is not a
+		// collision, it is a quotation. The field-level wire ids are absent from
+		// the corpus for the opposite reason: they are language-local (Go reports
+		// protovalidate's, TypeScript Zod's, Python Pydantic's), so there is no one
+		// id to hold to any namespace, and the corpus records only that one fired.
+	} `json:"entry"`
+}
+
+// ruleIDs is every rule id the validate and entry lists report.
+func (doc licenseTermDoc) ruleIDs() map[string]bool {
+	ids := map[string]bool{}
+	add := func(fs ...licenseTermFinding) {
+		for _, f := range fs {
+			ids[f.Rule] = true
+		}
+	}
+	for _, v := range doc.Validate {
+		if v.Violation != nil {
+			add(*v.Violation)
+		}
+		add(v.Warnings...)
+	}
+	for _, e := range doc.Entry {
+		add(e.TermRules...)
+		add(e.Warnings...)
+	}
+	return ids
+}
 
 // sdkLicenseTermRuleIDs collects every rule id the corpus's validate and entry
 // lists report, as the set the three SDKs are pinned to.
@@ -41,49 +88,11 @@ func sdkLicenseTermRuleIDs(t *testing.T) map[string]bool {
 	if err != nil {
 		t.Fatalf("read %s: %v", licenseTermVectors, err)
 	}
-	type finding struct {
-		Rule string `json:"rule"`
-	}
-	var doc struct {
-		Validate []struct {
-			Violation *finding  `json:"violation"`
-			Warnings  []finding `json:"warnings"`
-		} `json:"validate"`
-		Entry []struct {
-			TermRules []finding `json:"term_rules"`
-			Warnings  []finding `json:"warnings"`
-			// cross_field_rules is DELIBERATELY not collected. Those ids ARE the
-			// descriptor's own message-CEL ids — the corpus records them precisely
-			// because all three languages emit the proto's exact strings — so feeding
-			// them to the check below would trip its "an id must not also be a CEL id"
-			// rule on every one. That rule exists to stop SDK-OWNED ids colliding with
-			// the descriptor's namespace; an id that IS the descriptor's is not a
-			// collision, it is a quotation. The field-level wire ids are absent from
-			// the corpus for the opposite reason: they are language-local (Go reports
-			// protovalidate's, TypeScript Zod's, Python Pydantic's), so there is no one
-			// id to hold to any namespace, and the corpus records only that one fired.
-		} `json:"entry"`
-	}
+	var doc licenseTermDoc
 	if err := json.Unmarshal(b, &doc); err != nil {
 		t.Fatalf("decode %s: %v", licenseTermVectors, err)
 	}
-	ids := map[string]bool{}
-	for _, v := range doc.Validate {
-		if v.Violation != nil {
-			ids[v.Violation.Rule] = true
-		}
-		for _, w := range v.Warnings {
-			ids[w.Rule] = true
-		}
-	}
-	for _, e := range doc.Entry {
-		for _, r := range e.TermRules {
-			ids[r.Rule] = true
-		}
-		for _, w := range e.Warnings {
-			ids[w.Rule] = true
-		}
-	}
+	ids := doc.ruleIDs()
 	if len(ids) == 0 {
 		t.Fatal(errNoLicenseTermRules)
 	}
@@ -106,17 +115,8 @@ func sdkLicenseTermRuleIDs(t *testing.T) map[string]bool {
 func declaredCELIDs() map[string]bool {
 	ids := map[string]bool{}
 	EachMessage(func(md protoreflect.MessageDescriptor) {
-		if mr, err := protovalidate.ResolveMessageRules(md); err == nil && mr != nil {
-			for _, r := range mr.GetCel() {
-				ids[r.GetId()] = true
-			}
-		}
-		for j := 0; j < md.Fields().Len(); j++ {
-			if fr, err := protovalidate.ResolveFieldRules(md.Fields().Get(j)); err == nil && fr != nil {
-				for _, r := range fr.GetCel() {
-					ids[r.GetId()] = true
-				}
-			}
+		for _, id := range declaredCELIDsOf(md) {
+			ids[id] = true
 		}
 	})
 	return ids
